@@ -77,6 +77,13 @@ wasm-pack build --target web --release --out-dir docs/pkg
 gzip -9 -c docs/pkg/quar_engine_bg.wasm > docs/pkg/quar_engine_bg.wasm.gz
 python3 scripts/stamp-assets.py
 
+# The built WASM package under Node: the simulated room, a session replayed
+node --test tests/wasm/engine.test.mjs
+
+# The site in a headless browser: every page with a fake camera, QR and
+# picture detection, recording (first time: npm ci && npx playwright install chromium)
+cd tests/site && npx playwright test
+
 # TypeScript SDK
 cd sdk && npm ci && npm run typecheck && npm run lint && npm test
 ```

@@ -1,0 +1,12 @@
+{
+  "name": "quar-site-tests",
+  "private": true,
+  "type": "module",
+  "description": "Browser tests of the landing page and the demos in docs/",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.60.0"
+  }
+}

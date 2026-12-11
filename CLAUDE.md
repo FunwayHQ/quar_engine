@@ -63,6 +63,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `node tools/replay.mjs recording.zip` replays it and must report "Matches the poses recorded on the device exactly" when run with the same engine build. It also compares the camera's turning with the gyroscope's (delay, axis correspondence) and `--fov-search` finds the lens. Options: `--smoothing`, `--scale`, `--fov`, `--csv`.
 - Recordings contain camera pictures: never commit them.
 
+### Tests of what is shipped
+- `node --test tests/wasm/engine.test.mjs` runs the built WASM package (`docs/pkg`, or `QUAR_PKG=dir`): loading, settings, the landing page's simulated room within drift bounds, determinism, a synthetic recording replayed exactly with a known gyroscope delay recovered.
+- `cd tests/site && npx playwright test` (Node, `@playwright/test` pinned to 1.60.0) serves `docs/` and checks the landing page and every demo with Chromium's fake camera: no errors, readings shown, version tags on every request. QR and image-target detection are tested by replacing `getUserMedia` with a canvas showing `assets/qr-landing.svg` / `assets/demo-target.jpg`. A new demo page must be added to `DEMOS` in `tests/site/site.spec.mjs` and linked from the landing page (a test compares the two).
+- Both run in CI (WASM job and "Site Tests").
+
 ### Ground-Truth Tests (the tests that matter)
 - `tests/solver_ground_truth.rs` - solvers on exact and noisy correspondences
 - `tests/tracker_ground_truth.rs` - renders a synthetic scene along a known camera path and runs the whole tracker (`cargo test --test tracker_ground_truth -- --ignored --nocapture report` prints a diagnostic table)

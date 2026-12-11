@@ -94,6 +94,12 @@ and rebuilds the landing page and the demos on top of it.
   readings, the engine's answers) as a zip. `tools/replay.mjs` replays it
   through the engine bit for bit, compares the camera's turning with the
   gyroscope's, and with `--fov-search` finds the camera's field of view.
+- **Tests of what is shipped, in CI.** `tests/wasm/` runs the built WASM
+  package under Node (the simulated room within drift bounds, determinism, a
+  recording replayed exactly). `tests/site/` opens the landing page and every
+  demo in a headless browser with a fake camera, finds a real QR code and the
+  demo picture through a canvas standing in for the camera, and records and
+  replays a session. The placeholder integration job is replaced by these.
 - **Field of view.** `set_field_of_view(degrees)`, `get_field_of_view()` and
   `set_intrinsics(fx, fy, cx, cy)` on the 6DoF handle. It matters more than
   expected: a lens 10 degrees wider than the assumed 60 makes the pose about

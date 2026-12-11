@@ -81,6 +81,12 @@ jobs:
           echo "Gzipped size:"
           gzip -c pkg/quar_engine_bg.wasm | wc -c | awk '{printf "%.2f KB\n", $1/1024}'
 
+      # The Rust tests run the same code compiled natively. This runs the
+      # binary that was just built: the simulated room, and a recorded
+      # session replayed.
+      - name: Test the built package
+        run: QUAR_PKG=pkg node --test tests/wasm/engine.test.mjs
+
       - name: Upload WASM artifact
         uses: actions/upload-artifact@v4
         with:
@@ -122,49 +128,39 @@ jobs:
         working-directory: sdk
         run: npm run build
 
-  # The site in docs/ refers to its scripts and to the engine by a version tag,
-  # so that a browser never pairs a new page with stale cached files.
-  site:
-    name: Site
+  # The published site (docs/): the landing page and every demo in a headless
+  # browser with a fake camera, QR and picture detection through a canvas
+  # standing in for the camera, and a recorded session replayed.
+  integration:
+    name: Site Tests
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
 
+      # The pages refer to their scripts and to the engine by a version tag,
+      # so that a browser never pairs a new page with stale cached files.
       - name: Check asset version tags
         run: python3 scripts/stamp-assets.py --check
-
-  # Integration test (WASM + SDK)
-  integration:
-    name: Integration Test
-    runs-on: ubuntu-latest
-    needs: [wasm, sdk]
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Download WASM artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: wasm-pkg
-          path: pkg/
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: tests/site/package-lock.json
 
-      - name: Install SDK dependencies
-        working-directory: sdk
+      - name: Install the test runner
+        working-directory: tests/site
         run: npm ci
 
-      - name: Build SDK
-        working-directory: sdk
-        run: npm run build
+      - name: Install Chromium
+        working-directory: tests/site
+        run: npx playwright install --with-deps chromium
 
-      # TODO: Add browser-based integration tests
-      - name: Integration test placeholder
-        run: echo "Integration tests will be added in future sprints"
+      - name: Run the site tests
+        working-directory: tests/site
+        run: npx playwright test
 
   # Release job (only on main)
   release:

@@ -1,7 +1,7 @@
 # QUAR Engine - Makefile
 # Build automation for Rust/WASM and TypeScript SDK
 
-.PHONY: all build build-dev build-release test lint clean setup serve help site
+.PHONY: all build build-dev build-release test test-pkg test-site lint clean setup serve help site
 
 # Default target
 all: build
@@ -59,6 +59,16 @@ test:
 test-wasm:
 	@echo "Running WASM tests..."
 	wasm-pack test --headless --chrome
+
+# Test the WASM package the demos load (docs/pkg) under Node
+test-pkg:
+	@echo "Testing the built WASM package..."
+	node --test tests/wasm/engine.test.mjs
+
+# Test the site in a headless browser (first time: cd tests/site && npm ci && npx playwright install chromium)
+test-site:
+	@echo "Testing the site in a headless browser..."
+	cd tests/site && npx playwright test
 
 # Run SDK tests
 test-sdk:
