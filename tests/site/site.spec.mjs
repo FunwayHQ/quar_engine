@@ -14,7 +14,7 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
-  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'basic-tracking.html',
+  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'rocket-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'record.html',
 ];
@@ -215,6 +215,44 @@ test('hit testing: the floor follows gravity, not the screen', async ({ page }) 
   await page.click('.readout-more');
   await page.click('#place-btn');
   await expect(page.locator('#placed')).toHaveText('1');
+  expect(problems).toEqual([]);
+});
+
+test('toy rocket: the pad goes down on the floor, the rocket flies and comes back', async ({ page }) => {
+  test.setTimeout(120_000);
+  // A phone tilted 45 degrees down sees the level floor 1.2 m below it.
+  await page.addInitScript(() => {
+    setInterval(() => {
+      window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: 45, gamma: 0 }));
+    }, 40);
+  });
+  const { problems } = watch(page);
+  await page.goto('/rocket-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+
+  // First the floor: nothing to launch until the pad is down.
+  await expect(page.locator('#rocket')).toHaveText('Aiming');
+  await expect(page.locator('#launch-btn')).toBeHidden();
+  await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+  await page.click('#place-btn');
+  await expect(page.locator('#place-btn')).toBeHidden();
+  await expect(page.locator('#rocket')).toHaveText('Ready');
+  await expect(page.locator('#launch-btn')).toBeEnabled({ timeout: 10_000 });
+
+  // It leaves the pad, opens its parachute, and stands on the pad again.
+  await page.click('#launch-btn');
+  await expect(page.locator('#launch-btn')).toBeDisabled();
+  await expect(page.locator('#rocket')).toHaveText('Parachute', { timeout: 30_000 });
+  expect(parseFloat(await page.locator('#height').textContent())).toBeGreaterThan(0.3);
+  await expect(page.locator('#rocket')).toHaveText('Ready', { timeout: 30_000 });
+  await expect(page.locator('#height')).toHaveText('0.0 m');
+  await expect(page.locator('#launch-btn')).toBeEnabled();
+
+  // Moving the pad goes back to aiming.
+  await page.click('#move-btn');
+  await expect(page.locator('#rocket')).toHaveText('Aiming');
+  await expect(page.locator('#place-btn')).toBeVisible();
   expect(problems).toEqual([]);
 });
 

@@ -52,6 +52,7 @@ Start at the **[landing page](https://funwayhq.github.io/quar_engine/)**: it run
 | [6DoF tracking](https://funwayhq.github.io/quar_engine/6dof-demo.html) | The full tracker: a world-locked cube, position, heading and map points |
 | [AR cube](https://funwayhq.github.io/quar_engine/ar-demo.html) | A cube on a level grid |
 | [Hit testing](https://funwayhq.github.io/quar_engine/hit-testing.html) | Place markers on an assumed floor |
+| [Toy rocket](https://funwayhq.github.io/quar_engine/rocket-demo.html) | Stand a rocket on the floor, launch it, follow it up; it lands by parachute |
 | [Basic tracking](https://funwayhq.github.io/quar_engine/basic-tracking.html) | The shortest complete example |
 | [QR detection](https://funwayhq.github.io/quar_engine/qr-target-demo.html) | Outline a QR code and estimate its distance |
 | [QR anchor](https://funwayhq.github.io/quar_engine/qr-tracking-demo.html) | A 3D object that stays on a QR code |

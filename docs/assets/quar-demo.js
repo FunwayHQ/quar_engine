@@ -9,8 +9,8 @@
 
 // The `?v=` tags are written by scripts/stamp-assets.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=c7cdf4a51a', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=c7cdf4a51a', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=3ec1efdd19', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=3ec1efdd19', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 

@@ -183,6 +183,13 @@ and rebuilds the landing page and the demos on top of it.
   its strength. Worth switching on where the estimate really is noisy (poor
   light, few features) or the picture is not shown behind the objects. The
   6DoF demo has a slider for it.
+- **Toy rocket demo** (`docs/rocket-demo.html`). Aim a ring at the floor, put
+  the launch pad down where it shows, and launch: a countdown, lift-off in a
+  cloud of smoke, a climb to follow with the phone, and a landing back on the
+  pad under a parachute. The rocket throws a shadow on the real floor, which
+  shows how high it is. Rocket, pad, parachute and smoke are built from
+  Three.js shapes when the page starts (`docs/assets/quar-rocket.js`); there
+  are no model files.
 - **Landing page** with the tracker running live on a simulated room, so the
   engine can be seen working without a camera.
 - **Shared design system** for the landing page and all eleven demos
