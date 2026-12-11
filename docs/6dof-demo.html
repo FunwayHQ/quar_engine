@@ -37,10 +37,16 @@
         <output id="depth-value" for="depth">1.5 m</output>
       </div>
       <div class="row">
+        <label for="smoothing">Smoothing</label>
+        <input type="range" id="smoothing" min="0" max="100" step="5" value="50">
+        <output id="smoothing-value" for="smoothing">50%</output>
+      </div>
+      <div class="row">
         <label for="show-map">Show map points</label>
         <input type="checkbox" id="show-map" checked>
       </div>
       <p>One camera cannot measure distance. Set how far away the scene is and positions come out in metres.</p>
+      <p>Smoothing steadies the cube while the phone is nearly still. More of it also makes the cube trail a little when you move.</p>
     </section>
 
     <p class="hint" id="hint" hidden>Point the camera at something with detail, such as a desk or a bookshelf.</p>
@@ -140,6 +146,7 @@
       if (tracker) tracker.free();
       tracker = new engine.Tracker6DoFHandle(grabber.width, grabber.height);
       tracker.set_scale(parseFloat($('depth').value));
+      tracker.set_smoothing(parseInt($('smoothing').value, 10) / 100);
       camera.position.set(0, 0, 0);
       camera.quaternion.identity();
       mapCloud.geometry.setDrawRange(0, 0);
@@ -219,6 +226,12 @@
       const metres = parseFloat(event.target.value);
       $('depth-value').textContent = `${metres.toFixed(1)} m`;
       if (tracker) tracker.set_scale(metres);
+    });
+
+    $('smoothing').addEventListener('input', (event) => {
+      const percent = parseInt(event.target.value, 10);
+      $('smoothing-value').textContent = percent === 0 ? 'Off' : `${percent}%`;
+      if (tracker) tracker.set_smoothing(percent / 100);
     });
 
     $('show-map').addEventListener('change', (event) => {

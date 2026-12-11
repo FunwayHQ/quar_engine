@@ -244,6 +244,9 @@ export function createSimulation(Tracker) {
         // One camera cannot measure distance. Tell the engine how far away
         // the scene typically is, so that its positions come out in metres.
         tracker.set_scale(distance);
+        // Show the estimate as measured. Smoothing is for steadying a real
+        // camera's noise; here it would only make the cube trail the truth.
+        tracker.set_smoothing(0);
       }
       const { R, C } = truePose(phase);
       const frame = renderer.render(R, C);

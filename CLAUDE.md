@@ -40,8 +40,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Sprint 13: Image Target & QR Detection** - Homography DLT/RANSAC/decomposition, image target detection with ORB matching, QR finder pattern detection (1:1:3:1:1 ratio), pose estimation from planar targets (39 tests)
 
 ### Current Status
-- **6DoF tracking from the camera alone works and is verified against ground truth** (`tests/`). WASM is ~417KB uncompressed, ~175KB gzipped.
-- 550 unit tests + 24 ground-truth tests (Rust), 494 SDK tests (TypeScript)
+- **6DoF tracking from the camera alone works and is verified against ground truth** (`tests/`). WASM is ~419KB uncompressed, ~175KB gzipped.
+- 559 unit tests + 26 ground-truth tests (Rust), 494 SDK tests (TypeScript)
 - **Connected to the tracker**: FAST-9 + grid NMS, pyramidal Lucas-Kanade, five-point essential matrix in MSAC with nonlinear refinement, keyframe-relative pose, triangulated map points
 - **Present as modules with unit tests but NOT connected to the tracker**: bundle adjustment, loop closure, VIO / IMU preintegration, Kalman filter, position stabilizer. The handle methods for them exist, but `process_frame` does not use them.
 - QR detection (finder patterns, symbol corners, distance, in-plane rotation) and image targets (ORB + homography + planar pose) work; see limits below
@@ -54,6 +54,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Scale**: one camera cannot measure distance. Positions are scaled so that the median scene point is `scale` units away (`DEFAULT_SCENE_DEPTH = 1.5`). `set_scale` / `get_scale` mean this assumed scene distance, not "meters per unit".
 - **Thresholds** in config are pixels (`ransac_threshold_px`), converted to normalized units with the focal length. `sampson_distance` returns the *squared* distance.
 - **Default intrinsics**: 60 degree field of view along the *longer* side of the frame, square pixels. Feed frames at the camera's own aspect ratio (never stretch to 640x480).
+- **Smoothing is applied to the output only** (`src/tracker/pose_filter.rs`, a "1 euro" speed-adaptive low-pass; `set_smoothing(0..1)`, default 0.5). The estimate itself stays unfiltered, and the ground-truth tests run with smoothing 0. It assumes about 30 frames per second.
 - **Translation needs parallax**: below about half of `min_parallax` the tracker reports the keyframe's position (soft dead zone), so pure rotation does not produce fake translation.
 
 ### Ground-Truth Tests (the tests that matter)
@@ -186,7 +187,7 @@ Based on ORB-SLAM3 (Campos et al., IEEE T-RO 2021) - see `docs/ORB-SLAM3-REFEREN
 **Landing page and demos (`/docs/`, served by GitHub Pages from `main`):**
 - `docs/index.html` + `assets/quar-site.css` + `assets/quar-hero.js` - landing page; the hero runs the real tracker on a simulated room (`assets/quar-sim.js`, in `assets/hero-worker.js`)
 - `docs/assets/quar.css` - design tokens (palette from the logo), buttons, viewfinder brackets, demo chrome
-- `docs/assets/quar-demo.js` - shared demo helpers: camera start, `FrameGrabber` (frames at the camera's aspect ratio), cover-fit mapping, `applyPose`, readout
+- `docs/assets/quar-demo.js` - shared demo helpers: camera start, `FrameGrabber` (frames at the camera's aspect ratio), cover-fit mapping, `applyPose`, readout, `watchGravity` (which way is up, from the orientation sensor; the tracker's world is aligned with the *screen* at start, so anything level needs it)
 - `docs/assets/tracker-worker.js` - tracker in a module worker (worker demo)
 - Every demo page uses the same chrome: start screen with the logo, readout bar, brackets coloured by tracking state. Copy is plain sentence case and does not claim what is not measured.
 - `examples/*.html` are copies of three demos with `../docs/assets/` paths

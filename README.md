@@ -13,7 +13,7 @@
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![WASM](https://img.shields.io/badge/WebAssembly-Ready-blueviolet.svg)](https://webassembly.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-574%20Rust%20%7C%20494%20SDK-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/Tests-585%20Rust%20%7C%20494%20SDK-brightgreen.svg)](#testing)
 
 QUAR Engine works out how a phone is moving from its camera picture alone: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 175 KB gzipped), and runs entirely on the device.
 
@@ -22,6 +22,7 @@ QUAR Engine works out how a phone is moving from its camera picture alone: rotat
 Working, and checked against simulated scenes with known answers:
 
 - **6DoF tracking** from the camera alone: FAST-9 corners, pyramidal Lucas-Kanade flow, five-point relative pose inside MSAC with nonlinear refinement, keyframe-relative pose
+- **Pose smoothing** - a speed-adaptive filter steadies the reported pose while the camera is nearly still without making it trail when the camera moves
 - **QR detection** - finder patterns on light or dark backgrounds, distance and in-plane rotation
 - **Image targets** - ORB matching, RANSAC homography, planar pose
 - **Lighting estimation** - ambient and directional light, colour temperature
@@ -87,6 +88,8 @@ console.log('QUAR Engine:', version());
 
 // Create 6DoF tracker
 const tracker = new Tracker6DoFHandle(640, 480);
+tracker.set_scale(1.5);      // how far away the scene is, in metres (a single camera cannot measure it)
+tracker.set_smoothing(0.5);  // 0 = off ... 1 = steadiest; the default is 0.5
 
 // In your render loop
 function animate() {
@@ -189,7 +192,7 @@ quar_engine/
 | Metric | Target | Current |
 |--------|--------|---------|
 | Tracking loop | <16 ms (60 FPS) | 7-16 ms per frame on a laptop (480x360 to 640x480); not yet measured on phones |
-| WASM binary | <300 KB gzipped | 417 KB / 175 KB gzipped |
+| WASM binary | <300 KB gzipped | 419 KB / 175 KB gzipped |
 | JS bindings | - | 102 KB |
 | Feature detection | <5 ms (640x480) | 2-3 ms on a laptop |
 | Motion-to-photon | <30 ms | Not measured |
@@ -225,7 +228,7 @@ cargo clippy -- -D warnings
 
 The project has comprehensive test coverage:
 
-- **Rust**: 550 unit tests, plus 24 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known
+- **Rust**: 559 unit tests, plus 26 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known
 - **SDK**: 494 TypeScript tests with Jest (20 suites)
 
 ```bash

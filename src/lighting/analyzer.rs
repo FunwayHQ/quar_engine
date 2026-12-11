@@ -211,7 +211,7 @@ pub fn downsample_4x(gray: &[u8], width: u32, height: u32) -> (Vec<u8>, u32, u32
                 }
             }
 
-            let avg = if count > 0 { sum / count } else { 0 };
+            let avg = sum.checked_div(count).unwrap_or(0);
             result.push(avg as u8);
         }
     }

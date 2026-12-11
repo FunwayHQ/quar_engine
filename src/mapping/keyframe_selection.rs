@@ -115,11 +115,7 @@ impl KeyFrameSelector {
 
         // Check parallax (rotation difference as proxy)
         let parallax = self.compute_parallax(current_pose, last_keyframe);
-        if parallax > self.min_parallax_degrees {
-            return true;
-        }
-
-        false
+        parallax > self.min_parallax_degrees
     }
 
     /// Compute translation distance between current pose and keyframe.

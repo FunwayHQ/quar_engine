@@ -95,6 +95,9 @@
       grabber = new FrameGrabber(video);
       if (tracker) tracker.free();
       tracker = new engine.Tracker6DoFHandle(grabber.width, grabber.height);
+      // Compare the gyroscope with what the camera measures, not with a
+      // smoothed version of it (the plot does its own averaging).
+      tracker.set_smoothing(0);
       previousRotation = null;
       camera.position.set(0, 0, 0);
       camera.quaternion.identity();

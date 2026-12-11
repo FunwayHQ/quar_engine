@@ -14,6 +14,7 @@ pub mod imu_preintegration;
 pub mod kalman;
 pub mod linalg;
 mod optical_flow;
+pub mod pose_filter;
 mod pyramid;
 pub mod robust;
 mod rotation;
@@ -884,6 +885,21 @@ impl Tracker6DoFHandle {
     #[wasm_bindgen]
     pub fn get_pose(&self) -> JsValue {
         serde_wasm_bindgen::to_value(&self.tracker.get_pose()).unwrap_or(JsValue::NULL)
+    }
+
+    /// How strongly reported poses are smoothed: 0 (off) to 1 (heaviest).
+    #[wasm_bindgen]
+    pub fn get_smoothing(&self) -> f32 {
+        self.tracker.get_smoothing()
+    }
+
+    /// Set how strongly reported poses are smoothed: 0 turns smoothing off,
+    /// 1 is the heaviest. The filter smooths hard while the camera is nearly
+    /// still and lightly while it moves, so that virtual objects stop
+    /// shaking without trailing behind the picture. Default 0.5.
+    #[wasm_bindgen]
+    pub fn set_smoothing(&mut self, strength: f32) {
+        self.tracker.set_smoothing(strength);
     }
 
     /// Get the translation scale: the assumed distance (world units,

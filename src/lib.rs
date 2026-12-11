@@ -4,6 +4,10 @@
 //! This crate compiles to WebAssembly and provides the core computer vision functionality
 //! for the QUAR SDK.
 
+// Matrix and vector code is written with indexed loops on purpose: it reads
+// like the maths it implements. Newer Clippy versions flag ever more of them.
+#![allow(clippy::needless_range_loop)]
+
 use wasm_bindgen::prelude::*;
 
 // Re-export core types for use by other modules

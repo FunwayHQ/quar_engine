@@ -85,11 +85,19 @@ impl Run {
     }
 }
 
+/// Runs the tracker along `path` and returns its unsmoothed estimates: these
+/// tests are about what the tracker measures, not about how it is presented.
 fn run(path: Path) -> Run {
+    run_smoothed(path, 0.0)
+}
+
+/// Runs the tracker along `path` with the given output smoothing strength.
+fn run_smoothed(path: Path, smoothing: f32) -> Run {
     let scene = Scene::new(7, 90);
     let intrinsics = Intrinsics::tracker_default(WIDTH, HEIGHT);
     let mut noise = Rng::new(1234);
     let mut tracker = Tracker6DoF::new(WIDTH, HEIGHT);
+    tracker.set_smoothing(smoothing);
 
     let mut out = Run {
         poses: Vec::new(),
@@ -342,4 +350,35 @@ fn report() {
         );
         let _ = run.last();
     }
+}
+
+/// How much the smoothing removes is measured on noisy poses in the filter's
+/// own unit tests. Here: on a real tracking run it must keep up with the
+/// camera, trailing a little at most and never running ahead.
+#[test]
+fn smoothing_keeps_up_with_a_pan() {
+    let unsmoothed = run_smoothed(path_pan_right, 0.0);
+    let smoothed = run_smoothed(path_pan_right, 0.5);
+
+    let (r_true, _) = &smoothed.truth[FRAMES - 1];
+    let behind = rotation_angle_deg(r_true, &smoothed.rotation(FRAMES - 1));
+    assert!(
+        behind < 1.0,
+        "smoothed pose trails the pan by {behind:.2} deg"
+    );
+    assert!(
+        smoothed.rotation_magnitude_deg(FRAMES - 1)
+            <= unsmoothed.rotation_magnitude_deg(FRAMES - 1) + 0.05,
+        "the smoothed pose must not run ahead of the measured one"
+    );
+}
+
+#[test]
+fn smoothing_is_on_by_default_and_can_be_switched_off() {
+    let mut tracker = Tracker6DoF::new(WIDTH, HEIGHT);
+    assert!(tracker.get_smoothing() > 0.0);
+    tracker.set_smoothing(0.0);
+    assert_eq!(tracker.get_smoothing(), 0.0);
+    tracker.set_smoothing(5.0);
+    assert_eq!(tracker.get_smoothing(), 1.0);
 }

@@ -22,6 +22,7 @@ use super::five_point::compute_essential_5pt_ransac;
 use super::imu_preintegration::{ImuBias, ImuBuffer, ImuMeasurement, PreintegratedImu};
 use super::kalman::MotionState;
 use super::linalg::{rotation_matrix_to_quaternion, EssentialSolution, Mat3, Vec2, Vec3};
+use super::pose_filter::PoseSmoother;
 use super::pyramid::build_pyramid;
 use super::scale_estimator::{GravityEstimator, ScaleEstimator};
 use super::stabilization::PositionStabilizer;
@@ -256,6 +257,10 @@ pub struct Tracker6DoF {
     fast_detector: FastDetector,
     /// Current pose estimate (rotation + translation)
     current_pose: Pose3D,
+    /// Smooths the poses handed out (the estimate itself stays unfiltered)
+    smoother: PoseSmoother,
+    /// The pose last handed out by `process_frame`
+    shown_pose: Pose3D,
     /// Camera intrinsics
     camera: CameraIntrinsics,
     /// Configuration
@@ -364,6 +369,8 @@ impl Tracker6DoF {
             ),
             fast_detector: FastDetector::new(config.base.fast_threshold),
             current_pose: Pose3D::identity(),
+            smoother: PoseSmoother::default(),
+            shown_pose: Pose3D::identity(),
             camera,
             config,
             frame_count: 0,
@@ -417,6 +424,15 @@ impl Tracker6DoF {
     /// world (camera-to-world), expressed in the frame of the first camera:
     /// X right, Y down, Z forward.
     pub fn process_frame(&mut self, rgba: &[u8], width: u32, height: u32) -> Option<Pose3D> {
+        let estimate = self.estimate_frame(rgba, width, height)?;
+        // Smoothing is applied to what is handed out only. Feeding smoothed
+        // poses back into the estimate would make its errors persist.
+        self.shown_pose = self.smoother.update(&estimate, self.scale);
+        Some(self.shown_pose)
+    }
+
+    /// The unsmoothed pose estimate for a frame; see `process_frame`.
+    fn estimate_frame(&mut self, rgba: &[u8], width: u32, height: u32) -> Option<Pose3D> {
         self.frame_count += 1;
 
         // Convert to grayscale
@@ -980,6 +996,8 @@ impl Tracker6DoF {
         self.keyframe_frame = 0;
         self.keyframe_pose = Pose3D::identity();
         self.current_pose = Pose3D::identity();
+        self.smoother.reset();
+        self.shown_pose = Pose3D::identity();
         self.frame_count = 0;
         self.last_rotation = None;
         self.last_translation = None;
@@ -1009,12 +1027,25 @@ impl Tracker6DoF {
 
     /// Get the current pose.
     pub fn get_pose(&self) -> Pose3D {
-        self.current_pose
+        self.shown_pose
     }
 
     /// Get the number of currently tracked points.
     pub fn tracked_point_count(&self) -> usize {
         self.prev_points.len()
+    }
+
+    /// How strongly reported poses are smoothed: 0 (off) to 1 (heaviest).
+    pub fn get_smoothing(&self) -> f32 {
+        self.smoother.strength()
+    }
+
+    /// Set how strongly reported poses are smoothed: 0 turns smoothing off,
+    /// 1 is the heaviest. Smoothing is heavy while the camera is nearly
+    /// still and light while it moves, so that virtual objects stop shaking
+    /// without trailing behind the picture. Default 0.5.
+    pub fn set_smoothing(&mut self, strength: f32) {
+        self.smoother.set_strength(strength);
     }
 
     /// Get the translation scale: the distance, in world units, at which the

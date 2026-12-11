@@ -181,7 +181,7 @@ impl PlaneDetector {
         }
 
         // Sort by inlier count (largest first)
-        planes.sort_by(|a, b| b.inlier_count.cmp(&a.inlier_count));
+        planes.sort_by_key(|a| std::cmp::Reverse(a.inlier_count));
 
         // Merge similar planes and refit using combined inlier sets
         self.merge_planes(&mut planes, points);
@@ -417,14 +417,11 @@ impl PlaneDetector {
 
         for _ in 0..20 {
             // Solve m * v_new = v  (using Cramer's rule for 3x3)
-            if let Some(v_new) = Self::solve_3x3(&m, &v) {
-                // Normalize
-                let len = (v_new[0].powi(2) + v_new[1].powi(2) + v_new[2].powi(2)).sqrt();
-                if len > 1e-10 {
-                    v = [v_new[0] / len, v_new[1] / len, v_new[2] / len];
-                }
-            } else {
-                return None;
+            let v_new = Self::solve_3x3(&m, &v)?;
+            // Normalize
+            let len = (v_new[0].powi(2) + v_new[1].powi(2) + v_new[2].powi(2)).sqrt();
+            if len > 1e-10 {
+                v = [v_new[0] / len, v_new[1] / len, v_new[2] / len];
             }
         }
 

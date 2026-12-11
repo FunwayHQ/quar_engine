@@ -2336,6 +2336,14 @@ export class Tracker6DoFHandle {
         return v1;
     }
     /**
+     * How strongly reported poses are smoothed: 0 (off) to 1 (heaviest).
+     * @returns {number}
+     */
+    get_smoothing() {
+        const ret = wasm.tracker6dofhandle_get_smoothing(this.__wbg_ptr);
+        return ret;
+    }
+    /**
      * Get current VIO scale estimate.
      * @returns {number}
      */
@@ -2366,6 +2374,16 @@ export class Tracker6DoFHandle {
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.tracker6dofhandle_process_frame(this.__wbg_ptr, ptr0, len0, width, height);
         return ret;
+    }
+    /**
+     * Set how strongly reported poses are smoothed: 0 turns smoothing off,
+     * 1 is the heaviest. The filter smooths hard while the camera is nearly
+     * still and lightly while it moves, so that virtual objects stop
+     * shaking without trailing behind the picture. Default 0.5.
+     * @param {number} strength
+     */
+    set_smoothing(strength) {
+        wasm.tracker6dofhandle_set_smoothing(this.__wbg_ptr, strength);
     }
     /**
      * Get map points as a flat array [x1, y1, z1, x2, y2, z2, ...].

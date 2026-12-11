@@ -19,7 +19,9 @@ pub fn rgba_to_grayscale(rgba: &[u8]) -> Vec<u8> {
     let pixel_count = rgba.len() / 4;
     let mut grayscale = Vec::with_capacity(pixel_count);
 
-    // Process 4 pixels at a time when possible for better cache utilization
+    // Process 4 pixels at a time when possible for better cache utilization.
+    // (`as_chunks` would need a newer compiler than the project asks for.)
+    #[allow(unknown_lints, clippy::chunks_exact_to_as_chunks)]
     let chunks = rgba.chunks_exact(16);
     let remainder = chunks.remainder();
 

@@ -39,6 +39,9 @@ and rebuilds the landing page and the demos on top of it.
   registered size, and were rejected when partly out of view. Templates now
   carry a size pyramid, descriptors are computed on a smoothed image, and the
   pose comes from the planar-target formula.
+- **Hit testing and AR cube demos** took "down" to be the bottom of the
+  screen at the moment they started, so a phone that was tilted at the start
+  got a tilted floor. They now ask the orientation sensor which way is up.
 - **Default camera intrinsics** assumed the 60 degree field of view lay along
   the frame's width even for portrait frames; it now lies along the longer
   side.
@@ -51,7 +54,8 @@ and rebuilds the landing page and the demos on top of it.
   that does not exist (`CalibrationState.Idle`), which also failed the type
   check; it now becomes `Failed`. The SDK had no ESLint configuration, so its
   lint step could not run; `sdk/.eslintrc.cjs` adds one.
-- **CI**: the codebase did not pass `cargo fmt --check`; it is formatted now.
+- **CI**: the codebase did not pass `cargo fmt --check`, nor Clippy on the
+  current stable toolchain (1.100); both pass now.
 
 ### Changed
 
@@ -77,9 +81,14 @@ and rebuilds the landing page and the demos on top of it.
 
 ### Added
 
-- **Ground-truth tests** in `tests/`: 15 for the geometry solvers and 9 that
+- **Ground-truth tests** in `tests/`: 15 for the geometry solvers and 11 that
   render a synthetic scene along a known camera path and run the whole
   tracker on it.
+- **Pose smoothing.** The pose `process_frame` returns is passed through a
+  speed-adaptive low-pass filter ("1 euro"): firm while the camera is nearly
+  still, where shake shows, and light while it moves, where lag shows.
+  `set_smoothing(0..1)` sets its strength (default 0.5, 0 turns it off). The
+  6DoF and AR cube demos have a slider for it.
 - **Landing page** with the tracker running live on a simulated room, so the
   engine can be seen working without a camera.
 - **Shared design system** for the landing page and all eleven demos

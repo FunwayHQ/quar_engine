@@ -712,6 +712,10 @@ export class Tracker6DoFHandle {
    */
   get_gravity(): Float64Array;
   /**
+   * How strongly reported poses are smoothed: 0 (off) to 1 (heaviest).
+   */
+  get_smoothing(): number;
+  /**
    * Get current VIO scale estimate.
    */
   get_vio_scale(): number;
@@ -726,6 +730,13 @@ export class Tracker6DoFHandle {
    * X right, Y down, Z forward.
    */
   process_frame(rgba: Uint8Array, width: number, height: number): any;
+  /**
+   * Set how strongly reported poses are smoothed: 0 turns smoothing off,
+   * 1 is the heaviest. The filter smooths hard while the camera is nearly
+   * still and lightly while it moves, so that virtual objects stop
+   * shaking without trailing behind the picture. Default 0.5.
+   */
+  set_smoothing(strength: number): void;
   /**
    * Get map points as a flat array [x1, y1, z1, x2, y2, z2, ...].
    * Points are in camera frame coordinates (scaled by current scale factor).
@@ -1244,6 +1255,7 @@ export interface InitOutput {
   readonly tracker6dofhandle_get_pose: (a: number) => any;
   readonly tracker6dofhandle_get_scale: (a: number) => number;
   readonly tracker6dofhandle_get_scale_confidence: (a: number) => number;
+  readonly tracker6dofhandle_get_smoothing: (a: number) => number;
   readonly tracker6dofhandle_get_vio_scale: (a: number) => number;
   readonly tracker6dofhandle_imu_buffer_len: (a: number) => number;
   readonly tracker6dofhandle_is_keyframe_translation_enabled: (a: number) => number;
@@ -1262,6 +1274,7 @@ export interface InitOutput {
   readonly tracker6dofhandle_reset_stabilizer: (a: number) => void;
   readonly tracker6dofhandle_set_keyframe_translation_enabled: (a: number, b: number) => void;
   readonly tracker6dofhandle_set_scale: (a: number, b: number) => void;
+  readonly tracker6dofhandle_set_smoothing: (a: number, b: number) => void;
   readonly tracker6dofhandle_set_stabilization_enabled: (a: number, b: number) => void;
   readonly tracker6dofhandle_set_vio_enabled: (a: number, b: number) => void;
   readonly tracker6dofhandle_stabilizer_stationary_duration: (a: number) => number;

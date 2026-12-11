@@ -283,6 +283,59 @@ export function applyPose(camera, pose) {
   camera.position.set(t[0], -t[1], -t[2]);
 }
 
+// -------------------------------------------------------------- gravity
+
+/**
+ * Which way is up.
+ *
+ * The tracker's world is the camera's own frame at the moment it starts, so
+ * "down" in that world is wherever the bottom of the screen pointed. Anything
+ * that should be level (a floor, a grid) needs the real direction of gravity,
+ * which the phone's orientation sensor knows.
+ *
+ * Call this first thing in the start handler: iOS only grants access to the
+ * sensor from inside a tap. Returns `{ up() }`, where `up()` gives the
+ * direction opposite to gravity as `[x, y, z]` in the axes a Three.js scene
+ * has when the tracker starts (X right, Y up, Z towards the viewer, all
+ * relative to the screen), or `null` when there is no sensor to ask.
+ */
+export async function watchGravity() {
+  const none = { up: () => null };
+  const Orientation = window.DeviceOrientationEvent;
+  if (!Orientation) return none;
+  if (typeof Orientation.requestPermission === 'function') {
+    try {
+      if ((await Orientation.requestPermission()) !== 'granted') return none;
+    } catch (err) {
+      console.warn('Orientation sensor not available', err);
+      return none;
+    }
+  }
+
+  let latest = null;
+  window.addEventListener('deviceorientation', (event) => {
+    if (event.beta === null || event.gamma === null) return;
+    latest = { beta: event.beta, gamma: event.gamma };
+  });
+
+  return {
+    up() {
+      if (!latest) return null;
+      // Up in the device's own axes (X right, Y to the top edge, Z out of the
+      // screen), from the tilt angles front-to-back (beta) and side-to-side (gamma).
+      const beta = (latest.beta * Math.PI) / 180;
+      const gamma = (latest.gamma * Math.PI) / 180;
+      const x = -Math.cos(beta) * Math.sin(gamma);
+      const y = Math.sin(beta);
+      const z = Math.cos(beta) * Math.cos(gamma);
+      // The picture is drawn upright for however the phone is turned.
+      const turned = screen.orientation ? screen.orientation.angle : window.orientation || 0;
+      const angle = (turned * Math.PI) / 180;
+      return [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle), z];
+    },
+  };
+}
+
 // -------------------------------------------------------------- readout
 
 /** Tracking state: 'tracking' | 'searching' | 'lost'. Colours the brackets and the state word. */

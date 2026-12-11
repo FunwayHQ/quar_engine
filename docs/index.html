@@ -54,7 +54,7 @@
           </dl>
           <button class="btn" type="button" id="live-toggle" disabled>Pause</button>
         </div>
-        <figcaption class="live-caption" id="live-caption">The engine is running in this page, on a simulated room where the right answer is known. The dashed outline is where the cube belongs; the solid cube is where the engine's pose puts it. Drift is the gap between them, in a frame 480 pixels wide. Each run lasts 15 seconds, then starts again.</figcaption>
+        <figcaption class="live-caption" id="live-caption">The engine is running in this page, on a simulated room where the right answer is known. The dashed outline is where the cube belongs; the solid cube is where the engine's pose puts it. Drift is the gap between them, in a frame 480 pixels wide. Each run lasts 15 seconds, then starts again. Poses are shown as measured, without the smoothing the camera demos apply.</figcaption>
       </figure>
     </section>
 
@@ -158,7 +158,7 @@
           </li>
           <li class="step">
             <h3 class="step-title">Place the camera</h3>
-            <p class="step-text">Motion is measured against a recent reference frame and chained from one reference to the next, giving the camera's orientation and position in the room.</p>
+            <p class="step-text">Motion is measured against a recent reference frame and chained from one reference to the next, giving the camera's orientation and position in the room. The result is smoothed: firmly while the phone is still, lightly while it moves.</p>
           </li>
         </ol>
 

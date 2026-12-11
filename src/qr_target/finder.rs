@@ -143,7 +143,7 @@ impl QrFinderDetector {
         // Keep patterns confirmed by enough scan lines, strongest first, and
         // cap their number so that forming triplets stays cheap.
         patterns.retain(|p| p.hits as f32 >= (p.module_size * 1.2).max(2.0));
-        patterns.sort_by(|a, b| b.hits.cmp(&a.hits));
+        patterns.sort_by_key(|p| std::cmp::Reverse(p.hits));
         patterns.truncate(MAX_FINDER_PATTERNS);
         patterns
     }

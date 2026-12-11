@@ -134,7 +134,7 @@ pub fn adaptive_non_maximum_suppression(
     }
 
     // Sort by suppression radius descending (prefer points far from stronger points)
-    radii.sort_by(|a, b| b.1.cmp(&a.1));
+    radii.sort_by_key(|a| std::cmp::Reverse(a.1));
 
     // Take the top N keypoints with largest radii
     radii

@@ -18,7 +18,7 @@
       <a class="home" href="../docs/index.html" aria-label="All demos"><img src="../docs/assets/quar-icon.svg" alt=""></a>
       <dl class="readout-values">
         <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
-        <div><dt>Aim</dt><dd id="aim">No surface</dd></div>
+        <div><dt>Aim</dt><dd id="aim">No floor</dd></div>
         <div><dt>Placed</dt><dd id="placed">0</dd></div>
       </dl>
       <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
@@ -30,7 +30,10 @@
         <input type="range" id="floor" min="0.4" max="2" step="0.1" value="1.2">
         <output id="floor-value" for="floor">1.2 m</output>
       </div>
-      <p>The engine's plane detector is not connected to this demo yet. The floor here is an assumption you set, and the hit test is a ray from the screen centre against it.</p>
+      <dl>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+      </dl>
+      <p>Which way is down comes from the phone's motion sensor; how far down the floor is, you set above. The engine's plane detector is not connected to this demo yet.</p>
     </section>
 
     <p class="hint" id="hint" hidden>Tilt the phone down until the ring appears on the floor.</p>
@@ -43,10 +46,10 @@
     <section class="start" id="start">
       <img class="start-logo" src="../docs/assets/quar-logo.svg" alt="QUAR" width="830" height="270">
       <h1>Hit testing</h1>
-      <p class="start-lede">Aim at the floor and place markers on it. Hold the phone upright when you start: the floor is taken to be level and a set distance below it.</p>
+      <p class="start-lede">Aim at the floor and place markers on it. The floor is taken to be level, a set distance below the phone.</p>
       <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
-      <p class="start-note">The camera image is processed on this device and never leaves it.</p>
+      <p class="start-note">Uses the camera and the motion sensor. Nothing leaves this device.</p>
       <a class="start-back" href="../docs/index.html">All demos</a>
     </section>
   </div>
@@ -57,12 +60,12 @@
 
   <script type="module">
     import {
-      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
+      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber, watchGravity,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart,
     } from '../docs/assets/quar-demo.js';
 
-    let THREE, engine, video, grabber, tracker, renderer, scene, camera;
-    let floor, reticle, raycaster, markers, hit = null;
+    let THREE, engine, video, grabber, tracker, gravity, renderer, scene, camera;
+    let floor, up, reticle, raycaster, markers, hit = null;
 
     function createTracker() {
       grabber = new FrameGrabber(video);
@@ -70,6 +73,19 @@
       tracker = new engine.Tracker6DoFHandle(grabber.width, grabber.height);
       camera.position.set(0, 0, 0);
       camera.quaternion.identity();
+
+      // The tracker's world starts out aligned with the screen, however the
+      // phone is held. Ask the motion sensor which way is really up in it.
+      const sensed = gravity.up();
+      up.set(0, 1, 0);
+      if (sensed) up.set(sensed[0], sensed[1], sensed[2]).normalize();
+      setText('level', sensed ? 'Motion sensor' : 'The screen (hold the phone upright when you start)');
+
+      // A level plane below the start position, and a ring that lies on it.
+      floor.normal.copy(up);
+      floor.constant = parseFloat($('floor').value);
+      reticle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+      clearMarkers(); // they belonged to the previous world
       fit();
     }
 
@@ -91,7 +107,7 @@
       else if (points >= 8) setState('searching', 'Few features');
       else setState('lost', 'No features');
 
-      // Ray through the centre of the screen against the assumed floor.
+      // Ray through the centre of the screen against the floor.
       camera.updateMatrixWorld();
       raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
       hit = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
@@ -101,22 +117,29 @@
       if (hit) reticle.position.copy(hit);
       $('place-btn').disabled = !hit;
       $('hint').hidden = Boolean(hit);
-      setText('aim', hit ? `${hit.distanceTo(camera.position).toFixed(1)} m away` : 'No surface');
+      setText('aim', hit ? `${hit.distanceTo(camera.position).toFixed(1)} m` : 'No floor');
     }
 
     function placeMarker() {
       if (!hit) return;
+      // A cone standing on the floor: its axis along "up", its base on the hit point.
       const marker = new THREE.Mesh(
         new THREE.ConeGeometry(0.06, 0.2, 24),
         new THREE.MeshStandardMaterial({ color: markers.children.length % 2 ? 0xffb84d : 0x9a4fd8, roughness: 0.4 }),
       );
-      marker.position.copy(hit);
-      marker.position.y += 0.1;
+      marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+      marker.position.copy(hit).addScaledVector(up, 0.1);
       markers.add(marker);
       setText('placed', String(markers.children.length));
     }
 
+    function clearMarkers() {
+      markers.clear();
+      setText('placed', '0');
+    }
+
     wireStart(async () => {
+      gravity = await watchGravity(); // first, while the tap still counts as a gesture
       engine = await loadEngine();
       THREE = await loadThree();
       ({ video } = await startCamera());
@@ -128,20 +151,17 @@
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       raycaster = new THREE.Raycaster();
 
-      // y = -height: a level plane below the start position.
-      floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), parseFloat($('floor').value));
-
+      up = new THREE.Vector3(0, 1, 0);
+      floor = new THREE.Plane(up.clone(), parseFloat($('floor').value));
       reticle = new THREE.Mesh(
         new THREE.RingGeometry(0.07, 0.09, 40).rotateX(-Math.PI / 2),
-        new THREE.MeshBasicMaterial({ color: 0xeef0ff }),
+        new THREE.MeshBasicMaterial({ color: 0xeef0ff, side: THREE.DoubleSide }),
       );
       reticle.visible = false;
       markers = new THREE.Group();
 
-      scene.add(reticle, markers, new THREE.AmbientLight(0xffffff, 0.9));
-      const sun = new THREE.DirectionalLight(0xffffff, 1.4);
-      sun.position.set(2, 4, 3);
-      scene.add(sun);
+      // Lit from above, whichever way "above" turns out to be.
+      scene.add(reticle, markers, new THREE.HemisphereLight(0xffffff, 0x6a5a8a, 1.6));
 
       createTracker();
       showRunning();
@@ -157,9 +177,7 @@
 
     $('place-btn').addEventListener('click', placeMarker);
     $('clear-btn').addEventListener('click', () => {
-      if (!markers) return;
-      markers.clear();
-      setText('placed', '0');
+      if (markers) clearMarkers();
     });
     $('floor').addEventListener('input', (event) => {
       const metres = parseFloat(event.target.value);
