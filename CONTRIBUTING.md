@@ -20,7 +20,13 @@ issue with what you saw. Please include:
 - which demo, and what you pointed the camera at (a desk, a floor, a blank wall);
 - what happened and what you expected;
 - the readings in the bar at the top of the demo (state, points, engine time);
-- a screen recording if you can make one.
+- a screen recording if you can make one;
+- best of all, a recording made with the
+  [Record a session](https://funwayhq.github.io/quar_engine/record.html) page:
+  it saves the camera frames (black and white) and the motion sensor readings
+  of a few seconds as a zip file, and `node tools/replay.mjs recording.zip`
+  replays it through the engine exactly as it ran on your phone. Mind what is
+  in view before you share it: the file contains the pictures.
 
 **Report a bug.** Open an issue. For a tracking problem, say what the camera was
 doing (turning, walking sideways, standing still) and how the virtual object

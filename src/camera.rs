@@ -9,6 +9,14 @@
 
 use crate::tracker::linalg::{Mat3, Vec2, Vec3};
 
+/// Field of view, along the longer side of the frame, assumed for a camera
+/// nobody has described: a typical phone's main camera in video mode.
+pub const DEFAULT_FIELD_OF_VIEW_DEG: f64 = 60.0;
+
+/// Narrowest and widest field of view accepted, in degrees.
+pub const MIN_FIELD_OF_VIEW_DEG: f64 = 10.0;
+pub const MAX_FIELD_OF_VIEW_DEG: f64 = 170.0;
+
 /// Camera intrinsic parameters.
 ///
 /// The intrinsic matrix K is:
@@ -83,17 +91,43 @@ impl CameraIntrinsics {
     /// to the width of a portrait frame would make the assumed focal length
     /// about 1.3-1.8 times too short.)
     pub fn default_webcam(width: u32, height: u32) -> Self {
-        let long_side = width.max(height) as f64;
-        let focal = (long_side / 2.0) / (30.0_f64.to_radians()).tan();
+        Self::with_field_of_view(width, height, DEFAULT_FIELD_OF_VIEW_DEG)
+            .expect("the default field of view is valid")
+    }
 
-        Self {
+    /// Intrinsics for a camera whose field of view along the LONGER side of
+    /// the frame is `degrees`, with square pixels and the principal point at
+    /// the centre. Returns `None` for a field of view outside 10..170
+    /// degrees or an empty frame.
+    pub fn with_field_of_view(width: u32, height: u32, degrees: f64) -> Option<Self> {
+        if !(MIN_FIELD_OF_VIEW_DEG..=MAX_FIELD_OF_VIEW_DEG).contains(&degrees)
+            || width == 0
+            || height == 0
+        {
+            return None;
+        }
+        let long_side = width.max(height) as f64;
+        let focal = (long_side / 2.0) / (degrees / 2.0).to_radians().tan();
+
+        Some(Self {
             fx: focal,
             fy: focal,
             cx: width as f64 / 2.0,
             cy: height as f64 / 2.0,
             width,
             height,
-        }
+        })
+    }
+
+    /// Field of view along the longer side of the frame, in degrees.
+    pub fn field_of_view(&self) -> f64 {
+        let long_side = self.width.max(self.height) as f64;
+        let focal = if self.width >= self.height {
+            self.fx
+        } else {
+            self.fy
+        };
+        (2.0 * (long_side / 2.0 / focal).atan()).to_degrees()
     }
 
     /// Normalize a pixel coordinate to camera coordinates.
@@ -312,5 +346,40 @@ mod tests {
 
         assert!(cam.is_in_bounds_with_margin(10.0, 10.0, 10.0));
         assert!(!cam.is_in_bounds_with_margin(5.0, 10.0, 10.0));
+    }
+
+    #[test]
+    fn test_field_of_view_round_trip() {
+        for &(width, height) in &[(640u32, 480u32), (360, 640), (500, 500)] {
+            for &degrees in &[45.0, 60.0, 72.5, 90.0] {
+                let cam = CameraIntrinsics::with_field_of_view(width, height, degrees).unwrap();
+                assert!((cam.field_of_view() - degrees).abs() < 1e-9);
+                assert_eq!(cam.fx, cam.fy);
+                assert_eq!(cam.cx, width as f64 / 2.0);
+            }
+        }
+    }
+
+    #[test]
+    fn test_field_of_view_is_along_the_longer_side() {
+        // The same lens, turned: the focal length in pixels does not change.
+        let landscape = CameraIntrinsics::with_field_of_view(640, 360, 65.0).unwrap();
+        let portrait = CameraIntrinsics::with_field_of_view(360, 640, 65.0).unwrap();
+        assert!((landscape.fx - portrait.fx).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_field_of_view_rejects_nonsense() {
+        assert!(CameraIntrinsics::with_field_of_view(640, 480, 0.0).is_none());
+        assert!(CameraIntrinsics::with_field_of_view(640, 480, 9.9).is_none());
+        assert!(CameraIntrinsics::with_field_of_view(640, 480, 171.0).is_none());
+        assert!(CameraIntrinsics::with_field_of_view(640, 480, f64::NAN).is_none());
+        assert!(CameraIntrinsics::with_field_of_view(0, 480, 60.0).is_none());
+    }
+
+    #[test]
+    fn test_default_webcam_is_sixty_degrees() {
+        let cam = CameraIntrinsics::default_webcam(640, 480);
+        assert!((cam.field_of_view() - DEFAULT_FIELD_OF_VIEW_DEG).abs() < 1e-9);
     }
 }

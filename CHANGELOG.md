@@ -86,9 +86,18 @@ and rebuilds the landing page and the demos on top of it.
 
 ### Added
 
-- **Ground-truth tests** in `tests/`: 15 for the geometry solvers and 11 that
+- **Ground-truth tests** in `tests/`: 15 for the geometry solvers and 14 that
   render a synthetic scene along a known camera path and run the whole
   tracker on it.
+- **Record and replay.** `docs/record.html` saves a few seconds of a session
+  (every frame as the grey image the engine works on, the raw motion sensor
+  readings, the engine's answers) as a zip. `tools/replay.mjs` replays it
+  through the engine bit for bit, compares the camera's turning with the
+  gyroscope's, and with `--fov-search` finds the camera's field of view.
+- **Field of view.** `set_field_of_view(degrees)`, `get_field_of_view()` and
+  `set_intrinsics(fx, fy, cx, cy)` on the 6DoF handle. It matters more than
+  expected: a lens 10 degrees wider than the assumed 60 makes the pose about
+  seven times shakier while the camera travels.
 - **Pose smoothing.** The pose `process_frame` returns is passed through a
   speed-adaptive low-pass filter ("1 euro"): firm while the camera is nearly
   still, where shake shows, and light while it moves, where lag shows.

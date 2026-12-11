@@ -337,6 +337,18 @@ impl Intrinsics {
             cy: cam.cy,
         }
     }
+
+    /// A camera whose field of view along the longer side is `degrees`.
+    pub fn with_field_of_view(width: u32, height: u32, degrees: f64) -> Self {
+        let cam = quar_engine::camera::CameraIntrinsics::with_field_of_view(width, height, degrees)
+            .expect("a valid field of view");
+        Intrinsics {
+            fx: cam.fx,
+            fy: cam.fy,
+            cx: cam.cx,
+            cy: cam.cy,
+        }
+    }
 }
 
 /// Render the scene as seen from the camera pose `(r_wc, centre)` into an

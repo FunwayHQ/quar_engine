@@ -9,8 +9,8 @@
 
 // The `?v=` tags are written by scripts/stamp-assets.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=b1acf0eee1', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=b1acf0eee1', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=6a879265e8', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=6a879265e8', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -130,13 +130,18 @@ export function stopCamera(stream) {
   if (stream) stream.getTracks().forEach((track) => track.stop());
 }
 
-/** Call `onFrame` once per new camera frame, not once per display refresh. */
+/**
+ * Call `onFrame(at, metadata)` once per new camera frame, not once per display
+ * refresh. `at` is the time on the page's clock; `metadata` is what the
+ * browser knows about the frame (capture and presentation times), or null
+ * where it does not say.
+ */
 export function onVideoFrame(video, onFrame) {
   let stopped = false;
-  const run = () => {
+  const run = (at, metadata) => {
     if (stopped) return false;
     try {
-      onFrame();
+      onFrame(at, metadata);
       return true;
     } catch (err) {
       stopped = true;
@@ -152,8 +157,8 @@ export function onVideoFrame(video, onFrame) {
   };
 
   if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
-    const step = () => {
-      if (run()) video.requestVideoFrameCallback(step);
+    const step = (at, metadata) => {
+      if (run(at, metadata)) video.requestVideoFrameCallback(step);
     };
     video.requestVideoFrameCallback(step);
   } else {
@@ -161,7 +166,7 @@ export function onVideoFrame(video, onFrame) {
     const step = () => {
       if (video.currentTime !== lastTime) {
         lastTime = video.currentTime;
-        if (!run()) return;
+        if (!run(performance.now(), null)) return;
       }
       requestAnimationFrame(step);
     };

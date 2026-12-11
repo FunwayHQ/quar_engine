@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Record a session | QUAR Engine</title>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/quar.css?v=6a879265e8">
+</head>
+<body class="demo">
+  <script>
+    // If this page's code does not load completely, say so on the start
+    // screen instead of leaving a button that does nothing.
+    window.addEventListener('error', function () {
+      var start = document.getElementById('start');
+      var box = document.getElementById('start-error');
+      if (!start || start.hidden || !box || !box.hidden) return;
+      box.textContent = 'This page did not load completely. Reload it. If that does not help, wait a few minutes and try again.';
+      box.hidden = false;
+    });
+  </script>
+  <div class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Points</dt><dd id="points">0</dd></div>
+        <div><dt>Engine</dt><dd id="ms">0 ms</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Motion sensors</dt><dd id="sensors">Waiting</dd></div>
+        <div><dt>Frames recorded</dt><dd id="frames">0</dd></div>
+        <div><dt>File size</dt><dd id="size">n/a</dd></div>
+      </dl>
+      <p>A recording holds every camera frame of those seconds in black and white, at the size the engine works on, the phone's motion sensor readings, and the engine's answers. Replayed, it reproduces the session exactly.</p>
+      <p>The file stays on this device until you share or send it yourself.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Recording restarts tracking. Press Record, then move the phone the way that shows the problem.</p>
+
+    <footer class="actions" id="actions" hidden>
+      <button class="btn btn-primary" type="button" id="record-btn">Record 8 seconds</button>
+      <button class="btn btn-primary" type="button" id="share-btn" hidden>Share recording</button>
+      <a class="btn" id="save-link" hidden>Save recording</a>
+    </footer>
+
+    <section class="start" id="start">
+      <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>Record a session</h1>
+      <p class="start-lede">Save a few seconds of what the camera and the motion sensors saw, as a file. Attach it when you report a tracking problem, so the problem can be replayed and studied.</p>
+      <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">Nothing is uploaded. The recording is a file on this device, about 40 MB, and it is yours to send or delete.</p>
+      <a class="start-back" href="index.html">All demos</a>
+    </section>
+  </div>
+
+  <script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+  </script>
+
+  <script type="module">
+    import {
+      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
+      overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter,
+    } from './assets/quar-demo.js?v=6a879265e8';
+    import { SessionRecorder, SensorLog, requestSensorAccess } from './assets/quar-record.js?v=6a879265e8';
+
+    const RECORD_MS = 8000;
+    const MAX_FRAMES = 600; // a guard, should the camera run faster than expected
+
+    let THREE, engine, video, stream, grabber, tracker, renderer, scene, camera;
+    let recorder = null;
+    let saveUrl = null;
+    let recordingFile = null;
+    const sensors = new SensorLog();
+    const meter = new Meter();
+
+    function createTracker() {
+      grabber = new FrameGrabber(video);
+      if (tracker) tracker.free();
+      tracker = new engine.Tracker6DoFHandle(grabber.width, grabber.height);
+      camera.position.set(0, 0, 0);
+      camera.quaternion.identity();
+      fit();
+    }
+
+    function fit() {
+      const { width, height } = stageSize();
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.fov = overlayFovY(grabber.width, grabber.height);
+      camera.updateProjectionMatrix();
+    }
+
+    function processFrame(at, metadata) {
+      const frame = grabber.grab();
+      const began = performance.now();
+      const pose = tracker.process_frame(frame.data, grabber.width, grabber.height);
+      const elapsed = performance.now() - began;
+      if (pose) applyPose(camera, pose);
+      const points = tracker.tracked_points();
+
+      if (recorder && recorder.active) {
+        recorder.addFrame(frame, { at, metadata, pose, points, ms: elapsed });
+        const left = Math.max(0, Math.ceil((RECORD_MS - recorder.elapsed) / 1000));
+        setState('searching', `Recording ${left}`);
+        setText('frames', String(recorder.frames.length));
+        if (recorder.elapsed >= RECORD_MS || recorder.frames.length >= MAX_FRAMES) finishRecording();
+      } else if (points >= 40) setState('tracking', 'Tracking');
+      else if (points >= 8) setState('searching', 'Few features');
+      else setState('lost', 'No features');
+
+      if (meter.tick(elapsed)) {
+        setText('points', String(points));
+        setText('ms', `${meter.ms.toFixed(1)} ms`);
+        const seen = sensors.motion.length > 0;
+        setText('sensors', seen ? 'Recording them' : 'None on this device');
+      }
+    }
+
+    function startRecording() {
+      // A fresh tracker, so that the recording is complete in itself and
+      // replaying it from its first frame gives the same poses.
+      createTracker();
+      const track = stream.getVideoTracks()[0];
+      recorder = new SessionRecorder({
+        width: grabber.width,
+        height: grabber.height,
+        engine: engine.version(),
+        settings: { scale: tracker.get_scale(), smoothing: tracker.get_smoothing(), fieldOfView: tracker.get_field_of_view() },
+        camera: {
+          settings: track && track.getSettings ? track.getSettings() : null,
+          videoWidth: video.videoWidth,
+          videoHeight: video.videoHeight,
+        },
+      }, sensors);
+      forgetRecording();
+      $('record-btn').disabled = true;
+      $('hint').hidden = true;
+      recorder.begin();
+    }
+
+    async function finishRecording() {
+      recorder.stop();
+      $('record-btn').textContent = 'Packing…';
+      try {
+        recordingFile = await recorder.pack((done) => {
+          $('record-btn').textContent = `Packing ${Math.round(done * 100)}%`;
+        });
+      } catch (err) {
+        console.error(err);
+        $('hint').hidden = false;
+        $('hint').textContent = 'The recording could not be packed. This device may be short of memory; reload and try again.';
+        $('record-btn').disabled = false;
+        $('record-btn').textContent = 'Record 8 seconds';
+        return;
+      }
+      setText('size', `${(recordingFile.size / 1e6).toFixed(1)} MB`);
+
+      saveUrl = URL.createObjectURL(recordingFile);
+      const save = $('save-link');
+      save.href = saveUrl;
+      save.download = recordingFile.name;
+      save.hidden = false;
+      // Sharing straight to another device, where the browser can share files.
+      const canShare = Boolean(navigator.canShare && navigator.canShare({ files: [recordingFile] }));
+      $('share-btn').hidden = !canShare;
+      save.classList.toggle('btn-primary', !canShare); // one main action at a time
+
+      $('record-btn').disabled = false;
+      $('record-btn').textContent = 'Record again';
+      $('record-btn').classList.remove('btn-primary');
+      $('hint').hidden = false;
+      $('hint').textContent = `Recorded ${recorder.log.length} frames. Share or save the file.`;
+    }
+
+    function forgetRecording() {
+      if (saveUrl) URL.revokeObjectURL(saveUrl);
+      saveUrl = null;
+      recordingFile = null;
+      $('save-link').hidden = true;
+      $('share-btn').hidden = true;
+      setText('size', 'n/a');
+    }
+
+    wireStart(async () => {
+      await requestSensorAccess(); // first, while the tap still counts as a gesture
+      sensors.start();
+      engine = await loadEngine();
+      THREE = await loadThree();
+      ({ video, stream } = await startCamera());
+      $('stage').prepend(video);
+
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+      renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+      // The same cube as the other demos, so that what you see while
+      // recording is what the recording explains.
+      const cube = new THREE.Mesh(
+        new THREE.BoxGeometry(0.25, 0.25, 0.25),
+        new THREE.MeshStandardMaterial({ color: 0x9a4fd8, roughness: 0.45 }),
+      );
+      cube.position.set(0, 0, -1.5);
+      cube.add(new THREE.LineSegments(new THREE.EdgesGeometry(cube.geometry), new THREE.LineBasicMaterial({ color: 0xeef0ff })));
+      scene.add(cube, new THREE.AmbientLight(0xffffff, 0.9));
+      const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+      sun.position.set(2, 4, 3);
+      scene.add(sun);
+
+      createTracker();
+      showRunning();
+
+      onVideoResize(video, () => {
+        if (recorder && recorder.active) recorder.stop(); // the frame size changed under the recording
+        createTracker();
+      });
+      window.addEventListener('resize', fit);
+      onVideoFrame(video, processFrame);
+      (function render() {
+        renderer.render(scene, camera);
+        requestAnimationFrame(render);
+      })();
+    });
+
+    $('record-btn').addEventListener('click', startRecording);
+    $('share-btn').addEventListener('click', async () => {
+      if (!recordingFile) return;
+      try {
+        await navigator.share({ files: [recordingFile], title: 'QUAR recording' });
+      } catch (err) {
+        if (err && err.name !== 'AbortError') console.error(err); // closing the share sheet is not an error
+      }
+    });
+  </script>
+</body>
+</html>

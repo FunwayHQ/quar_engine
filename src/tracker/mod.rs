@@ -887,6 +887,31 @@ impl Tracker6DoFHandle {
         serde_wasm_bindgen::to_value(&self.tracker.get_pose()).unwrap_or(JsValue::NULL)
     }
 
+    /// Field of view the tracker assumes along the longer side of the
+    /// frame, in degrees. 60 unless set.
+    #[wasm_bindgen]
+    pub fn get_field_of_view(&self) -> f64 {
+        self.tracker.get_field_of_view()
+    }
+
+    /// Tell the tracker the camera's field of view along the longer side of
+    /// the frame, in degrees. Returns false, changing nothing, for a value
+    /// outside 10..170. Worth getting right: a camera 10 degrees wider than
+    /// assumed makes the pose several times shakier. Tracking restarts.
+    #[wasm_bindgen]
+    pub fn set_field_of_view(&mut self, degrees: f64) -> bool {
+        self.tracker.set_field_of_view(degrees)
+    }
+
+    /// Set calibrated camera intrinsics, in pixels of the frames passed to
+    /// `process_frame`: focal lengths and principal point. Returns false,
+    /// changing nothing, for values that are not finite or focal lengths
+    /// that are not positive. Tracking restarts.
+    #[wasm_bindgen]
+    pub fn set_intrinsics(&mut self, fx: f64, fy: f64, cx: f64, cy: f64) -> bool {
+        self.tracker.set_intrinsics(fx, fy, cx, cy)
+    }
+
     /// How strongly reported poses are smoothed: 0 (off) to 1 (heaviest).
     #[wasm_bindgen]
     pub fn get_smoothing(&self) -> f32 {

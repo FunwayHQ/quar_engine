@@ -176,6 +176,7 @@ export const tracker6dofhandle_clear_map_points: (a: number) => void;
 export const tracker6dofhandle_get_accel_position: (a: number) => [number, number];
 export const tracker6dofhandle_get_accel_speed: (a: number) => number;
 export const tracker6dofhandle_get_accel_velocity: (a: number) => [number, number];
+export const tracker6dofhandle_get_field_of_view: (a: number) => number;
 export const tracker6dofhandle_get_gravity: (a: number) => [number, number];
 export const tracker6dofhandle_get_gravity_rotation: (a: number) => [number, number];
 export const tracker6dofhandle_get_last_parallax: (a: number) => number;
@@ -201,6 +202,8 @@ export const tracker6dofhandle_push_imu: (a: number, b: number, c: number, d: nu
 export const tracker6dofhandle_reset: (a: number) => void;
 export const tracker6dofhandle_reset_accel_position: (a: number) => void;
 export const tracker6dofhandle_reset_stabilizer: (a: number) => void;
+export const tracker6dofhandle_set_field_of_view: (a: number, b: number) => number;
+export const tracker6dofhandle_set_intrinsics: (a: number, b: number, c: number, d: number, e: number) => number;
 export const tracker6dofhandle_set_keyframe_translation_enabled: (a: number, b: number) => void;
 export const tracker6dofhandle_set_scale: (a: number, b: number) => void;
 export const tracker6dofhandle_set_smoothing: (a: number, b: number) => void;

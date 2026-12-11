@@ -93,11 +93,29 @@ fn run(path: Path) -> Run {
 
 /// Runs the tracker along `path` with the given output smoothing strength.
 fn run_smoothed(path: Path, smoothing: f32) -> Run {
+    run_with(
+        path,
+        smoothing,
+        Intrinsics::tracker_default(WIDTH, HEIGHT),
+        None,
+    )
+}
+
+/// Runs the tracker on frames taken by a camera with a `true_fov` degree
+/// field of view. `told_fov` is what the tracker is told about it, if anything.
+fn run_with_lens(path: Path, true_fov: f64, told_fov: Option<f64>) -> Run {
+    let lens = Intrinsics::with_field_of_view(WIDTH, HEIGHT, true_fov);
+    run_with(path, 0.0, lens, told_fov)
+}
+
+fn run_with(path: Path, smoothing: f32, intrinsics: Intrinsics, told_fov: Option<f64>) -> Run {
     let scene = Scene::new(7, 90);
-    let intrinsics = Intrinsics::tracker_default(WIDTH, HEIGHT);
     let mut noise = Rng::new(1234);
     let mut tracker = Tracker6DoF::new(WIDTH, HEIGHT);
     tracker.set_smoothing(smoothing);
+    if let Some(degrees) = told_fov {
+        assert!(tracker.set_field_of_view(degrees));
+    }
 
     let mut out = Run {
         poses: Vec::new(),
@@ -381,4 +399,66 @@ fn smoothing_is_on_by_default_and_can_be_switched_off() {
     assert_eq!(tracker.get_smoothing(), 0.0);
     tracker.set_smoothing(5.0);
     assert_eq!(tracker.get_smoothing(), 1.0);
+}
+
+// ----- the camera's field of view -----------------------------------------
+
+#[test]
+fn a_wider_camera_is_tracked_once_the_tracker_is_told() {
+    // A 75 degree lens, and the tracker knows it.
+    let pan = run_with_lens(path_pan_right, 75.0, Some(75.0));
+    let angle = pan.rotation_magnitude_deg(FRAMES - 1);
+    assert!((angle - 6.0).abs() < 0.6, "6° pan measured as {angle:.2}°");
+
+    let moving = run_with_lens(path_pan_and_move, 75.0, Some(75.0));
+    let (r_true, c_true) = &moving.truth[FRAMES - 1];
+    let rotation_error = rotation_angle_deg(r_true, &moving.rotation(FRAMES - 1));
+    assert!(
+        rotation_error < 1.0,
+        "orientation is {rotation_error:.2}° off"
+    );
+    let direction_error = angle_between_deg(&moving.position(FRAMES - 1), c_true);
+    assert!(
+        direction_error < 15.0,
+        "travel direction is {direction_error:.0}° off"
+    );
+}
+
+#[test]
+fn a_wrong_field_of_view_spoils_the_pose() {
+    // The same 75 degree lens, but the tracker still assumes 60. This test
+    // documents why the field of view is worth setting: the same frames give
+    // a clearly worse orientation while the camera travels.
+    let told = run_with_lens(path_pan_and_move, 75.0, Some(75.0));
+    let untold = run_with_lens(path_pan_and_move, 75.0, None);
+    let (r_true, _) = &told.truth[FRAMES - 1];
+    let error_told = rotation_angle_deg(r_true, &told.rotation(FRAMES - 1));
+    let error_untold = rotation_angle_deg(r_true, &untold.rotation(FRAMES - 1));
+    assert!(
+        error_untold > 2.0 * error_told + 0.5,
+        "expected a clearly worse orientation with the wrong lens: {error_untold:.2}° against {error_told:.2}°"
+    );
+}
+
+#[test]
+fn field_of_view_setter_validates_and_keeps_other_settings() {
+    let mut tracker = Tracker6DoF::new(WIDTH, HEIGHT);
+    assert!((tracker.get_field_of_view() - 60.0).abs() < 1e-9);
+    tracker.set_scale(3.0);
+    tracker.set_smoothing(0.25);
+
+    assert!(!tracker.set_field_of_view(0.0));
+    assert!(!tracker.set_field_of_view(200.0));
+    assert!(!tracker.set_field_of_view(f64::NAN));
+    assert!((tracker.get_field_of_view() - 60.0).abs() < 1e-9);
+
+    assert!(tracker.set_field_of_view(72.5));
+    assert!((tracker.get_field_of_view() - 72.5).abs() < 1e-9);
+    assert_eq!(tracker.get_scale(), 3.0);
+    assert_eq!(tracker.get_smoothing(), 0.25);
+
+    assert!(!tracker.set_intrinsics(0.0, 300.0, 160.0, 120.0));
+    assert!(!tracker.set_intrinsics(300.0, f64::INFINITY, 160.0, 120.0));
+    assert!(tracker.set_intrinsics(300.0, 300.0, 160.0, 120.0));
+    assert_eq!(tracker.get_scale(), 3.0);
 }

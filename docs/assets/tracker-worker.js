@@ -9,10 +9,10 @@
  *   { type: 'result', pose, points, ms }      pose is null until tracking starts
  *   { type: 'error', message }
  */
-import init, { Tracker6DoFHandle } from '../pkg/quar_engine.js?v=b1acf0eee1';
+import init, { Tracker6DoFHandle } from '../pkg/quar_engine.js?v=6a879265e8';
 
 let tracker = null;
-const engineReady = init({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=b1acf0eee1', import.meta.url) });
+const engineReady = init({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=6a879265e8', import.meta.url) });
 
 self.onmessage = async (event) => {
   const message = event.data;

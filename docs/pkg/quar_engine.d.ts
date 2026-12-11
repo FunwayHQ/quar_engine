@@ -751,6 +751,13 @@ export class Tracker6DoFHandle {
    */
   is_vio_enabled(): boolean;
   /**
+   * Set calibrated camera intrinsics, in pixels of the frames passed to
+   * `process_frame`: focal lengths and principal point. Returns false,
+   * changing nothing, for values that are not finite or focal lengths
+   * that are not positive. Tracking restarts.
+   */
+  set_intrinsics(fx: number, fy: number, cx: number, cy: number): boolean;
+  /**
    * Test Essential matrix computation (for WASM debugging).
    */
   static test_essential(): boolean;
@@ -783,6 +790,11 @@ export class Tracker6DoFHandle {
    */
   reset_stabilizer(): void;
   /**
+   * Field of view the tracker assumes along the longer side of the
+   * frame, in degrees. 60 unless set.
+   */
+  get_field_of_view(): number;
+  /**
    * Median parallax in degrees between the keyframe and the current view
    * (near zero while the camera only rotates).
    */
@@ -792,6 +804,13 @@ export class Tracker6DoFHandle {
    * Returns the pose as JSON.
    */
   process_frame_vio(rgba: Uint8Array, width: number, height: number, timestamp: number): any;
+  /**
+   * Tell the tracker the camera's field of view along the longer side of
+   * the frame, in degrees. Returns false, changing nothing, for a value
+   * outside 10..170. Worth getting right: a camera 10 degrees wider than
+   * assumed makes the pose several times shakier. Tracking restarts.
+   */
+  set_field_of_view(degrees: number): boolean;
   /**
    * Update stabilizer with optical flow magnitude.
    * Call this each frame after processing.
@@ -1247,6 +1266,7 @@ export interface InitOutput {
   readonly tracker6dofhandle_get_accel_position: (a: number) => [number, number];
   readonly tracker6dofhandle_get_accel_speed: (a: number) => number;
   readonly tracker6dofhandle_get_accel_velocity: (a: number) => [number, number];
+  readonly tracker6dofhandle_get_field_of_view: (a: number) => number;
   readonly tracker6dofhandle_get_gravity: (a: number) => [number, number];
   readonly tracker6dofhandle_get_gravity_rotation: (a: number) => [number, number];
   readonly tracker6dofhandle_get_last_parallax: (a: number) => number;
@@ -1272,6 +1292,8 @@ export interface InitOutput {
   readonly tracker6dofhandle_reset: (a: number) => void;
   readonly tracker6dofhandle_reset_accel_position: (a: number) => void;
   readonly tracker6dofhandle_reset_stabilizer: (a: number) => void;
+  readonly tracker6dofhandle_set_field_of_view: (a: number, b: number) => number;
+  readonly tracker6dofhandle_set_intrinsics: (a: number, b: number, c: number, d: number, e: number) => number;
   readonly tracker6dofhandle_set_keyframe_translation_enabled: (a: number, b: number) => void;
   readonly tracker6dofhandle_set_scale: (a: number, b: number) => void;
   readonly tracker6dofhandle_set_smoothing: (a: number, b: number) => void;

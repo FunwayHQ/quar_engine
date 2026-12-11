@@ -414,8 +414,56 @@ impl Tracker6DoF {
     }
 
     /// Set camera intrinsics (for calibrated cameras).
+    ///
+    /// Tracking starts afresh from the next frame: the pose, the keyframe and
+    /// the map points were all worked out with the old intrinsics. The scene
+    /// distance and the smoothing strength are kept.
     pub fn set_camera(&mut self, camera: CameraIntrinsics) {
+        let scale = self.scale;
         self.camera = camera;
+        self.reset();
+        self.scale = scale;
+    }
+
+    /// The camera intrinsics in use.
+    pub fn camera(&self) -> &CameraIntrinsics {
+        &self.camera
+    }
+
+    /// Field of view along the longer side of the frame, in degrees.
+    pub fn get_field_of_view(&self) -> f64 {
+        self.camera.field_of_view()
+    }
+
+    /// Tell the tracker the camera's field of view along the longer side of
+    /// the frame, in degrees (square pixels, principal point at the centre).
+    /// Returns false, changing nothing, for a value outside 10..170.
+    ///
+    /// This matters: a camera 10 degrees wider than assumed makes the pose
+    /// several times shakier, because viewing directions computed with the
+    /// wrong focal length do not fit any rigid motion. Tracking restarts, as
+    /// for `set_camera`.
+    pub fn set_field_of_view(&mut self, degrees: f64) -> bool {
+        match CameraIntrinsics::with_field_of_view(self.camera.width, self.camera.height, degrees) {
+            Some(camera) => {
+                self.set_camera(camera);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Set calibrated intrinsics in pixels of the frames passed to
+    /// `process_frame`. Returns false, changing nothing, unless both focal
+    /// lengths are positive and all four values are finite.
+    pub fn set_intrinsics(&mut self, fx: f64, fy: f64, cx: f64, cy: f64) -> bool {
+        let valid = fx.is_finite() && fy.is_finite() && cx.is_finite() && cy.is_finite();
+        if !valid || fx <= 0.0 || fy <= 0.0 {
+            return false;
+        }
+        let (width, height) = (self.camera.width, self.camera.height);
+        self.set_camera(CameraIntrinsics::new(fx, fy, cx, cy, width, height));
+        true
     }
 
     /// Process a new frame and return the estimated 6DoF pose.

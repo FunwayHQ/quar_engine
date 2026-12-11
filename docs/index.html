@@ -7,8 +7,8 @@
   <title>QUAR Engine: AR camera tracking in the browser</title>
   <meta name="description" content="QUAR Engine works out how a phone is moving from its camera picture alone. Rust compiled to WebAssembly, about 175 KB, running entirely on the device.">
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=b1acf0eee1">
-  <link rel="stylesheet" href="assets/quar-site.css?v=b1acf0eee1">
+  <link rel="stylesheet" href="assets/quar.css?v=6a879265e8">
+  <link rel="stylesheet" href="assets/quar-site.css?v=6a879265e8">
 </head>
 <body class="site">
   <a class="skip" href="#demos">Skip to the demos</a>
@@ -133,6 +133,11 @@
               <span class="demo-about">The tracker in a background worker, compared with running on the page's own thread.</span>
               <span class="demo-needs"></span>
             </a></li>
+            <li class="demo-item"><a class="demo-row" href="record.html">
+              <span class="demo-name">Record a session</span>
+              <span class="demo-about">Save a few seconds of what the camera and motion sensors saw as a file, to report a tracking problem that can then be replayed exactly.</span>
+              <span class="demo-needs">Makes a file of about 40 MB</span>
+            </a></li>
           </ul>
         </div>
       </div>
@@ -233,6 +238,6 @@ if (pose) {
   </footer>
 
   <noscript><p class="wrap">The live tracker above and the camera demos need JavaScript.</p></noscript>
-  <script type="module" src="assets/quar-hero.js?v=b1acf0eee1"></script>
+  <script type="module" src="assets/quar-hero.js?v=6a879265e8"></script>
 </body>
 </html>

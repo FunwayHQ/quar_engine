@@ -2413,6 +2413,21 @@ export class Tracker6DoFHandle {
         return ret !== 0;
     }
     /**
+     * Set calibrated camera intrinsics, in pixels of the frames passed to
+     * `process_frame`: focal lengths and principal point. Returns false,
+     * changing nothing, for values that are not finite or focal lengths
+     * that are not positive. Tracking restarts.
+     * @param {number} fx
+     * @param {number} fy
+     * @param {number} cx
+     * @param {number} cy
+     * @returns {boolean}
+     */
+    set_intrinsics(fx, fy, cx, cy) {
+        const ret = wasm.tracker6dofhandle_set_intrinsics(this.__wbg_ptr, fx, fy, cx, cy);
+        return ret !== 0;
+    }
+    /**
      * Test Essential matrix computation (for WASM debugging).
      * @returns {boolean}
      */
@@ -2470,6 +2485,15 @@ export class Tracker6DoFHandle {
         wasm.tracker6dofhandle_reset_stabilizer(this.__wbg_ptr);
     }
     /**
+     * Field of view the tracker assumes along the longer side of the
+     * frame, in degrees. 60 unless set.
+     * @returns {number}
+     */
+    get_field_of_view() {
+        const ret = wasm.tracker6dofhandle_get_field_of_view(this.__wbg_ptr);
+        return ret;
+    }
+    /**
      * Median parallax in degrees between the keyframe and the current view
      * (near zero while the camera only rotates).
      * @returns {number}
@@ -2492,6 +2516,18 @@ export class Tracker6DoFHandle {
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.tracker6dofhandle_process_frame_vio(this.__wbg_ptr, ptr0, len0, width, height, timestamp);
         return ret;
+    }
+    /**
+     * Tell the tracker the camera's field of view along the longer side of
+     * the frame, in degrees. Returns false, changing nothing, for a value
+     * outside 10..170. Worth getting right: a camera 10 degrees wider than
+     * assumed makes the pose several times shakier. Tracking restarts.
+     * @param {number} degrees
+     * @returns {boolean}
+     */
+    set_field_of_view(degrees) {
+        const ret = wasm.tracker6dofhandle_set_field_of_view(this.__wbg_ptr, degrees);
+        return ret !== 0;
     }
     /**
      * Update stabilizer with optical flow magnitude.
