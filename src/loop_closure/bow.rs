@@ -147,10 +147,7 @@ impl FeatureVector {
 
         for (idx, desc) in descriptors.iter().enumerate() {
             let word_id = vocab.transform(desc);
-            features_per_word
-                .entry(word_id)
-                .or_default()
-                .push(idx);
+            features_per_word.entry(word_id).or_default().push(idx);
         }
 
         Self { features_per_word }
@@ -299,7 +296,10 @@ mod tests {
         let matches = fv1.find_matches(&fv2);
 
         // Should have matches since descriptors are identical
-        assert!(!matches.is_empty(), "Should find matches for identical features");
+        assert!(
+            !matches.is_empty(),
+            "Should find matches for identical features"
+        );
     }
 
     #[test]

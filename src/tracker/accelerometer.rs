@@ -17,8 +17,8 @@
 //! ## Reference
 //! - Woodman (2007): "An introduction to inertial navigation"
 
-use std::collections::VecDeque;
 use super::imu_preintegration::{RotationMatrix, GRAVITY_MAGNITUDE};
+use std::collections::VecDeque;
 
 /// Accelerometer processor with gravity removal.
 pub struct AccelerometerProcessor {
@@ -36,7 +36,7 @@ impl AccelerometerProcessor {
     pub fn new() -> Self {
         Self {
             gravity_world: [0.0, -GRAVITY_MAGNITUDE, 0.0], // Default: Y-down
-            alpha: 0.98, // High alpha = trust gyro more
+            alpha: 0.98,                                   // High alpha = trust gyro more
             initialized: false,
             bias: [0.0, 0.0, 0.0],
         }
@@ -59,9 +59,12 @@ impl AccelerometerProcessor {
 
             if self.initialized {
                 // Low-pass filter update
-                self.gravity_world[0] = self.alpha * self.gravity_world[0] + (1.0 - self.alpha) * gravity[0];
-                self.gravity_world[1] = self.alpha * self.gravity_world[1] + (1.0 - self.alpha) * gravity[1];
-                self.gravity_world[2] = self.alpha * self.gravity_world[2] + (1.0 - self.alpha) * gravity[2];
+                self.gravity_world[0] =
+                    self.alpha * self.gravity_world[0] + (1.0 - self.alpha) * gravity[0];
+                self.gravity_world[1] =
+                    self.alpha * self.gravity_world[1] + (1.0 - self.alpha) * gravity[1];
+                self.gravity_world[2] =
+                    self.alpha * self.gravity_world[2] + (1.0 - self.alpha) * gravity[2];
             } else {
                 self.gravity_world = gravity;
                 self.initialized = true;
@@ -79,7 +82,10 @@ impl AccelerometerProcessor {
             self.gravity_world = r_inv.rotate(self.gravity_world);
 
             // Re-normalize to exactly g
-            let mag = (self.gravity_world[0].powi(2) + self.gravity_world[1].powi(2) + self.gravity_world[2].powi(2)).sqrt();
+            let mag = (self.gravity_world[0].powi(2)
+                + self.gravity_world[1].powi(2)
+                + self.gravity_world[2].powi(2))
+            .sqrt();
             if mag > 0.1 {
                 self.gravity_world[0] *= GRAVITY_MAGNITUDE / mag;
                 self.gravity_world[1] *= GRAVITY_MAGNITUDE / mag;
@@ -254,10 +260,14 @@ impl ZuptDetector {
         }
 
         // Check accel variance is low (magnitude should be stable at ~g)
-        let accel_mean: f64 = self.accel_window.iter().sum::<f64>() / self.accel_window.len() as f64;
-        let accel_variance: f64 = self.accel_window.iter()
+        let accel_mean: f64 =
+            self.accel_window.iter().sum::<f64>() / self.accel_window.len() as f64;
+        let accel_variance: f64 = self
+            .accel_window
+            .iter()
             .map(|&x| (x - accel_mean).powi(2))
-            .sum::<f64>() / self.accel_window.len() as f64;
+            .sum::<f64>()
+            / self.accel_window.len() as f64;
 
         accel_variance < self.accel_variance_threshold
     }
@@ -340,12 +350,7 @@ impl AccelIntegrator {
     /// * `accel` - Raw accelerometer reading [ax, ay, az] in m/s²
     /// * `gyro_mag` - Gyroscope magnitude for ZUPT detection
     /// * `timestamp` - Measurement timestamp in seconds
-    pub fn integrate(
-        &mut self,
-        accel: [f64; 3],
-        gyro_mag: f64,
-        timestamp: f64,
-    ) {
+    pub fn integrate(&mut self, accel: [f64; 3], gyro_mag: f64, timestamp: f64) {
         // Compute dt
         let dt = if let Some(last) = self.last_time {
             let d = timestamp - last;
@@ -386,9 +391,21 @@ impl AccelIntegrator {
         // Apply threshold to reduce noise
         let threshold = 0.1; // m/s²
         let linear_accel = [
-            if linear_accel[0].abs() > threshold { linear_accel[0] } else { 0.0 },
-            if linear_accel[1].abs() > threshold { linear_accel[1] } else { 0.0 },
-            if linear_accel[2].abs() > threshold { linear_accel[2] } else { 0.0 },
+            if linear_accel[0].abs() > threshold {
+                linear_accel[0]
+            } else {
+                0.0
+            },
+            if linear_accel[1].abs() > threshold {
+                linear_accel[1]
+            } else {
+                0.0
+            },
+            if linear_accel[2].abs() > threshold {
+                linear_accel[2]
+            } else {
+                0.0
+            },
         ];
 
         // Integrate acceleration to velocity
@@ -556,8 +573,12 @@ impl TranslationFusion {
 
     /// Update scale estimate from visual and inertial magnitudes.
     fn update_scale(&mut self, visual_delta: [f64; 3], accel_velocity: [f64; 3], dt: f64) {
-        let visual_speed = (visual_delta[0].powi(2) + visual_delta[1].powi(2) + visual_delta[2].powi(2)).sqrt() / dt.max(0.001);
-        let accel_speed = (accel_velocity[0].powi(2) + accel_velocity[1].powi(2) + accel_velocity[2].powi(2)).sqrt();
+        let visual_speed =
+            (visual_delta[0].powi(2) + visual_delta[1].powi(2) + visual_delta[2].powi(2)).sqrt()
+                / dt.max(0.001);
+        let accel_speed =
+            (accel_velocity[0].powi(2) + accel_velocity[1].powi(2) + accel_velocity[2].powi(2))
+                .sqrt();
 
         // Only update scale when both have meaningful motion
         if visual_speed > 0.1 && accel_speed > 0.05 {
@@ -709,7 +730,7 @@ mod tests {
             0.8,              // High confidence
             [0.1, 0.0, 0.0],  // Accel: 0.1 m/s
             [0.0, 0.0, 0.0],
-            0.016,            // 60fps
+            0.016, // 60fps
         );
 
         assert!(result.position[0] > 0.0);
@@ -726,11 +747,11 @@ mod tests {
         // Expected scale: 1.0 / 62.5 = 0.016
         for _ in 0..30 {
             fusion.fuse(
-                [1.0, 0.0, 0.0],  // Visual: 1 unit delta
+                [1.0, 0.0, 0.0], // Visual: 1 unit delta
                 0.8,
                 [1.0, 0.0, 0.0], // Accel: 1.0 m/s velocity
                 [0.0, 0.0, 0.0],
-                0.016,           // 60fps
+                0.016, // 60fps
             );
         }
 

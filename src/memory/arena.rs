@@ -188,9 +188,7 @@ impl<T: Copy> ArenaVec<T> {
         if self.len == 0 {
             return &[];
         }
-        unsafe {
-            std::slice::from_raw_parts(self.ptr as *const T, self.len)
-        }
+        unsafe { std::slice::from_raw_parts(self.ptr as *const T, self.len) }
     }
 }
 
@@ -319,14 +317,22 @@ impl<T: Copy + Default, const N: usize> std::ops::Index<usize> for FixedVec<T, N
     type Output = T;
 
     fn index(&self, index: usize) -> &Self::Output {
-        assert!(index < self.len, "FixedVec index {index} out of bounds (len {})", self.len);
+        assert!(
+            index < self.len,
+            "FixedVec index {index} out of bounds (len {})",
+            self.len
+        );
         &self.data[index]
     }
 }
 
 impl<T: Copy + Default, const N: usize> std::ops::IndexMut<usize> for FixedVec<T, N> {
     fn index_mut(&mut self, index: usize) -> &mut Self::Output {
-        assert!(index < self.len, "FixedVec index {index} out of bounds (len {})", self.len);
+        assert!(
+            index < self.len,
+            "FixedVec index {index} out of bounds (len {})",
+            self.len
+        );
         &mut self.data[index]
     }
 }

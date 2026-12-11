@@ -31,8 +31,8 @@ pub mod template;
 pub use detector::{DetectedTarget, DetectorConfig, ImageTargetDetector, TargetPose};
 pub use template::ImageTemplate;
 
-use wasm_bindgen::prelude::*;
 use serde::{Deserialize, Serialize};
+use wasm_bindgen::prelude::*;
 
 /// WASM handle for image target detector.
 #[wasm_bindgen]
@@ -238,7 +238,13 @@ mod tests {
                 let dot_x = (x % 16) as i32 - 8;
                 let dot_y = (y % 16) as i32 - 8;
                 let dist_sq = dot_x * dot_x + dot_y * dot_y;
-                let val = if dist_sq < 9 { 255 } else if dist_sq < 16 { 200 } else { 30 };
+                let val = if dist_sq < 9 {
+                    255
+                } else if dist_sq < 16 {
+                    200
+                } else {
+                    30
+                };
                 rgba[idx] = val;
                 rgba[idx + 1] = val;
                 rgba[idx + 2] = val;

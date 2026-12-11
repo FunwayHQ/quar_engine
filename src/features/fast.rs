@@ -26,22 +26,22 @@ pub struct FastDetector {
 ///        12 11 10 9 8 7 6
 /// ```
 const CIRCLE_OFFSETS: [(i32, i32); 16] = [
-    (0, -3),   // 0: top
-    (1, -3),   // 1
-    (2, -2),   // 2
-    (3, -1),   // 3
-    (3, 0),    // 4: right
-    (3, 1),    // 5
-    (2, 2),    // 6
-    (1, 3),    // 7
-    (0, 3),    // 8: bottom
-    (-1, 3),   // 9
-    (-2, 2),   // 10
-    (-3, 1),   // 11
-    (-3, 0),   // 12: left
-    (-3, -1),  // 13
-    (-2, -2),  // 14
-    (-1, -3),  // 15
+    (0, -3),  // 0: top
+    (1, -3),  // 1
+    (2, -2),  // 2
+    (3, -1),  // 3
+    (3, 0),   // 4: right
+    (3, 1),   // 5
+    (2, 2),   // 6
+    (1, 3),   // 7
+    (0, 3),   // 8: bottom
+    (-1, 3),  // 9
+    (-2, 2),  // 10
+    (-3, 1),  // 11
+    (-3, 0),  // 12: left
+    (-3, -1), // 13
+    (-2, -2), // 14
+    (-1, -3), // 15
 ];
 
 impl FastDetector {
@@ -69,10 +69,7 @@ impl FastDetector {
         let h = height as i32;
 
         // Precompute row offsets for the circle pattern
-        let row_offsets: Vec<i32> = CIRCLE_OFFSETS
-            .iter()
-            .map(|&(dx, dy)| dy * w + dx)
-            .collect();
+        let row_offsets: Vec<i32> = CIRCLE_OFFSETS.iter().map(|&(dx, dy)| dy * w + dx).collect();
 
         // Skip border pixels (3 pixel margin for the circle)
         for y in 3..(h - 3) {
@@ -87,7 +84,9 @@ impl FastDetector {
                 }
 
                 // Full FAST-9 test
-                if let Some(score) = self.full_fast9_test(grayscale, center_idx, center, &row_offsets) {
+                if let Some(score) =
+                    self.full_fast9_test(grayscale, center_idx, center, &row_offsets)
+                {
                     keypoints.push(KeyPoint::new(x as u32, y as u32, score));
                 }
             }
@@ -281,7 +280,10 @@ mod tests {
         let detector_high = FastDetector::new(50);
         let kp_high = detector_high.detect(&img, 50, 50);
 
-        assert!(kp_low.len() >= kp_high.len(), "Lower threshold should find more corners");
+        assert!(
+            kp_low.len() >= kp_high.len(),
+            "Lower threshold should find more corners"
+        );
     }
 
     #[test]
@@ -289,16 +291,25 @@ mod tests {
         let detector = FastDetector::new(20);
 
         // 9 contiguous from start
-        let flags1 = [true, true, true, true, true, true, true, true, true, false, false, false, false, false, false, false];
+        let flags1 = [
+            true, true, true, true, true, true, true, true, true, false, false, false, false,
+            false, false, false,
+        ];
         assert!(detector.has_contiguous_arc(&flags1, 9));
 
         // 9 contiguous with wrap-around
-        let flags2 = [true, true, true, true, false, false, false, false, false, false, false, false, true, true, true, true];
+        let flags2 = [
+            true, true, true, true, false, false, false, false, false, false, false, false, true,
+            true, true, true,
+        ];
         // This has only 4 at end and 4 at start = 8, so should be false
         assert!(!detector.has_contiguous_arc(&flags2, 9));
 
         // Not enough contiguous
-        let flags3 = [true, true, true, true, false, true, true, true, true, false, false, false, false, false, false, false];
+        let flags3 = [
+            true, true, true, true, false, true, true, true, true, false, false, false, false,
+            false, false, false,
+        ];
         assert!(!detector.has_contiguous_arc(&flags3, 9));
     }
 

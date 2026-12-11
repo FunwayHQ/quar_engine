@@ -6,9 +6,9 @@
 //!
 //! The optimization minimizes total reprojection error across all observations.
 
-use crate::tracker::linalg::{Vec2, Vec3, Mat3};
-use super::residuals::{reprojection_residual, huber_weight};
-use super::jacobians::{jacobian_wrt_pose, jacobian_wrt_point};
+use super::jacobians::{jacobian_wrt_point, jacobian_wrt_pose};
+use super::residuals::{huber_weight, reprojection_residual};
+use crate::tracker::linalg::{Mat3, Vec2, Vec3};
 
 /// Configuration for bundle adjustment.
 #[derive(Debug, Clone)]
@@ -115,9 +115,8 @@ impl LocalBA {
         let mut opt_rotations = rotations.to_vec();
         let mut opt_translations = translations.to_vec();
 
-        let mut prev_error = compute_mean_reprojection_error(
-            rotations, translations, points, observations,
-        );
+        let mut prev_error =
+            compute_mean_reprojection_error(rotations, translations, points, observations);
         let mut actual_iterations = 0;
         let mut converged = false;
 
@@ -125,20 +124,12 @@ impl LocalBA {
             actual_iterations += 1;
 
             // Structure-only BA: optimize points with fixed cameras
-            opt_points = self.optimize_points(
-                &opt_rotations,
-                &opt_translations,
-                &opt_points,
-                observations,
-            );
+            opt_points =
+                self.optimize_points(&opt_rotations, &opt_translations, &opt_points, observations);
 
             // Motion-only BA: optimize cameras with fixed points
-            let (new_rots, new_trans) = self.optimize_poses(
-                &opt_rotations,
-                &opt_translations,
-                &opt_points,
-                observations,
-            );
+            let (new_rots, new_trans) =
+                self.optimize_poses(&opt_rotations, &opt_translations, &opt_points, observations);
             opt_rotations = new_rots;
             opt_translations = new_trans;
 
@@ -247,7 +238,8 @@ impl LocalBA {
                 #[allow(clippy::needless_range_loop)]
                 for i in 0..3 {
                     for k in 0..3 {
-                        jtj[i][k] += weight * (j.data[0][i] * j.data[0][k] + j.data[1][i] * j.data[1][k]);
+                        jtj[i][k] +=
+                            weight * (j.data[0][i] * j.data[0][k] + j.data[1][i] * j.data[1][k]);
                     }
                     jtr[i] -= weight * (j.data[0][i] * error.dx + j.data[1][i] * error.dy);
                 }
@@ -268,24 +260,44 @@ impl LocalBA {
             if let Some(delta) = solve_3x3(&jtj, &jtr) {
                 // Save old point and compute old cost
                 let old_point = point;
-                let old_cost: f64 = observations.iter().map(|obs| {
-                    let cam_idx = obs.camera_idx;
-                    if cam_idx >= rotations.len() { return 0.0; }
-                    let e = reprojection_residual(&old_point, &rotations[cam_idx], &translations[cam_idx], &obs.observation);
-                    e.dx * e.dx + e.dy * e.dy
-                }).sum();
+                let old_cost: f64 = observations
+                    .iter()
+                    .map(|obs| {
+                        let cam_idx = obs.camera_idx;
+                        if cam_idx >= rotations.len() {
+                            return 0.0;
+                        }
+                        let e = reprojection_residual(
+                            &old_point,
+                            &rotations[cam_idx],
+                            &translations[cam_idx],
+                            &obs.observation,
+                        );
+                        e.dx * e.dx + e.dy * e.dy
+                    })
+                    .sum();
 
                 point.x += delta[0];
                 point.y += delta[1];
                 point.z += delta[2];
 
                 // Compute new cost
-                let new_cost: f64 = observations.iter().map(|obs| {
-                    let cam_idx = obs.camera_idx;
-                    if cam_idx >= rotations.len() { return 0.0; }
-                    let e = reprojection_residual(&point, &rotations[cam_idx], &translations[cam_idx], &obs.observation);
-                    e.dx * e.dx + e.dy * e.dy
-                }).sum();
+                let new_cost: f64 = observations
+                    .iter()
+                    .map(|obs| {
+                        let cam_idx = obs.camera_idx;
+                        if cam_idx >= rotations.len() {
+                            return 0.0;
+                        }
+                        let e = reprojection_residual(
+                            &point,
+                            &rotations[cam_idx],
+                            &translations[cam_idx],
+                            &obs.observation,
+                        );
+                        e.dx * e.dx + e.dy * e.dy
+                    })
+                    .sum();
 
                 if new_cost < old_cost {
                     // Step accepted — decrease lambda
@@ -297,7 +309,8 @@ impl LocalBA {
                 }
 
                 // Check convergence
-                let delta_norm = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
+                let delta_norm =
+                    (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
                 if delta_norm < 1e-8 {
                     break;
                 }
@@ -387,7 +400,8 @@ impl LocalBA {
                 let point_cam = rotation.mul_vec(point_world).add(&translation);
 
                 // Compute residual
-                let error = reprojection_residual(point_world, &rotation, &translation, &obs.observation);
+                let error =
+                    reprojection_residual(point_world, &rotation, &translation, &obs.observation);
                 if !error.dx.is_finite() || !error.dy.is_finite() {
                     continue;
                 }
@@ -402,7 +416,8 @@ impl LocalBA {
                 #[allow(clippy::needless_range_loop)]
                 for i in 0..6 {
                     for k in 0..6 {
-                        jtj[i][k] += weight * (j.data[0][i] * j.data[0][k] + j.data[1][i] * j.data[1][k]);
+                        jtj[i][k] +=
+                            weight * (j.data[0][i] * j.data[0][k] + j.data[1][i] * j.data[1][k]);
                     }
                     jtr[i] -= weight * (j.data[0][i] * error.dx + j.data[1][i] * error.dy);
                 }
@@ -422,11 +437,21 @@ impl LocalBA {
             // Solve 6x6 system
             if let Some(delta) = solve_6x6(&jtj, &jtr) {
                 // Compute old cost before applying delta
-                let old_cost: f64 = observations.iter().map(|obs| {
-                    if obs.point_idx >= points.len() { return 0.0; }
-                    let e = reprojection_residual(&points[obs.point_idx], &rotation, &translation, &obs.observation);
-                    e.dx * e.dx + e.dy * e.dy
-                }).sum();
+                let old_cost: f64 = observations
+                    .iter()
+                    .map(|obs| {
+                        if obs.point_idx >= points.len() {
+                            return 0.0;
+                        }
+                        let e = reprojection_residual(
+                            &points[obs.point_idx],
+                            &rotation,
+                            &translation,
+                            &obs.observation,
+                        );
+                        e.dx * e.dx + e.dy * e.dy
+                    })
+                    .sum();
 
                 // Apply rotation update (using Rodrigues formula for small angles)
                 let angle_axis = [delta[0], delta[1], delta[2]];
@@ -441,11 +466,21 @@ impl LocalBA {
                 );
 
                 // Compute new cost after applying delta
-                let new_cost: f64 = observations.iter().map(|obs| {
-                    if obs.point_idx >= points.len() { return 0.0; }
-                    let e = reprojection_residual(&points[obs.point_idx], &new_rotation, &new_translation, &obs.observation);
-                    e.dx * e.dx + e.dy * e.dy
-                }).sum();
+                let new_cost: f64 = observations
+                    .iter()
+                    .map(|obs| {
+                        if obs.point_idx >= points.len() {
+                            return 0.0;
+                        }
+                        let e = reprojection_residual(
+                            &points[obs.point_idx],
+                            &new_rotation,
+                            &new_translation,
+                            &obs.observation,
+                        );
+                        e.dx * e.dx + e.dy * e.dy
+                    })
+                    .sum();
 
                 if new_cost < old_cost {
                     // Step accepted
@@ -552,8 +587,8 @@ fn compute_mean_reprojection_error(
 /// Solve a 3x3 linear system using Cramer's rule.
 fn solve_3x3(a: &[[f64; 3]; 3], b: &[f64; 3]) -> Option<[f64; 3]> {
     let det = a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1])
-            - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
-            + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+        - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
+        + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
 
     if det.abs() < 1e-15 {
         return None;
@@ -561,23 +596,20 @@ fn solve_3x3(a: &[[f64; 3]; 3], b: &[f64; 3]) -> Option<[f64; 3]> {
 
     let det_inv = 1.0 / det;
 
-    let x0 = det_inv * (
-        b[0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1])
-      - a[0][1] * (b[1] * a[2][2] - a[1][2] * b[2])
-      + a[0][2] * (b[1] * a[2][1] - a[1][1] * b[2])
-    );
+    let x0 = det_inv
+        * (b[0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1])
+            - a[0][1] * (b[1] * a[2][2] - a[1][2] * b[2])
+            + a[0][2] * (b[1] * a[2][1] - a[1][1] * b[2]));
 
-    let x1 = det_inv * (
-        a[0][0] * (b[1] * a[2][2] - a[1][2] * b[2])
-      - b[0] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
-      + a[0][2] * (a[1][0] * b[2] - b[1] * a[2][0])
-    );
+    let x1 = det_inv
+        * (a[0][0] * (b[1] * a[2][2] - a[1][2] * b[2])
+            - b[0] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
+            + a[0][2] * (a[1][0] * b[2] - b[1] * a[2][0]));
 
-    let x2 = det_inv * (
-        a[0][0] * (a[1][1] * b[2] - b[1] * a[2][1])
-      - a[0][1] * (a[1][0] * b[2] - b[1] * a[2][0])
-      + b[0] * (a[1][0] * a[2][1] - a[1][1] * a[2][0])
-    );
+    let x2 = det_inv
+        * (a[0][0] * (a[1][1] * b[2] - b[1] * a[2][1])
+            - a[0][1] * (a[1][0] * b[2] - b[1] * a[2][0])
+            + b[0] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]));
 
     Some([x0, x1, x2])
 }
@@ -586,7 +618,8 @@ fn solve_3x3(a: &[[f64; 3]; 3], b: &[f64; 3]) -> Option<[f64; 3]> {
 #[allow(clippy::needless_range_loop)]
 fn solve_6x6(a: &[[f64; 6]; 6], b: &[f64; 6]) -> Option<[f64; 6]> {
     // Convert to dynamic allocation for Gaussian elimination
-    let mut aug: Vec<Vec<f64>> = a.iter()
+    let mut aug: Vec<Vec<f64>> = a
+        .iter()
         .zip(b.iter())
         .map(|(row, &bi)| {
             let mut r: Vec<f64> = row.to_vec();
@@ -641,22 +674,33 @@ fn solve_6x6(a: &[[f64; 6]; 6], b: &[f64; 6]) -> Option<[f64; 6]> {
 /// Compute rotation matrix from angle-axis using Rodrigues formula.
 fn rodrigues(angle_axis: &[f64; 3]) -> Mat3 {
     let theta = (angle_axis[0] * angle_axis[0]
-               + angle_axis[1] * angle_axis[1]
-               + angle_axis[2] * angle_axis[2]).sqrt();
+        + angle_axis[1] * angle_axis[1]
+        + angle_axis[2] * angle_axis[2])
+        .sqrt();
 
     if theta < 1e-10 {
         return Mat3::identity();
     }
 
-    let k = [angle_axis[0] / theta, angle_axis[1] / theta, angle_axis[2] / theta];
+    let k = [
+        angle_axis[0] / theta,
+        angle_axis[1] / theta,
+        angle_axis[2] / theta,
+    ];
     let c = theta.cos();
     let s = theta.sin();
     let t = 1.0 - c;
 
     Mat3::new(
-        c + k[0] * k[0] * t,     k[0] * k[1] * t - k[2] * s, k[0] * k[2] * t + k[1] * s,
-        k[1] * k[0] * t + k[2] * s, c + k[1] * k[1] * t,     k[1] * k[2] * t - k[0] * s,
-        k[2] * k[0] * t - k[1] * s, k[2] * k[1] * t + k[0] * s, c + k[2] * k[2] * t,
+        c + k[0] * k[0] * t,
+        k[0] * k[1] * t - k[2] * s,
+        k[0] * k[2] * t + k[1] * s,
+        k[1] * k[0] * t + k[2] * s,
+        c + k[1] * k[1] * t,
+        k[1] * k[2] * t - k[0] * s,
+        k[2] * k[0] * t - k[1] * s,
+        k[2] * k[1] * t + k[0] * s,
+        c + k[2] * k[2] * t,
     )
 }
 
@@ -680,10 +724,7 @@ mod tests {
 
     fn create_test_scene() -> (Vec<Mat3>, Vec<Vec3>, Vec<Vec3>, Vec<BAObservation>) {
         // Two cameras looking at 4 points
-        let rotations = vec![
-            Mat3::identity(),
-            Mat3::identity(),
-        ];
+        let rotations = vec![Mat3::identity(), Mat3::identity()];
 
         let translations = vec![
             Vec3::new(0.0, 0.0, 0.0),
@@ -734,7 +775,8 @@ mod tests {
         let (rotations, translations, points, observations) = create_test_scene();
 
         // Add noise to points
-        let noisy_points: Vec<Vec3> = points.iter()
+        let noisy_points: Vec<Vec3> = points
+            .iter()
             .map(|p| Vec3::new(p.x + 0.05, p.y - 0.03, p.z + 0.02))
             .collect();
 
@@ -743,7 +785,10 @@ mod tests {
 
         // Error should decrease
         let initial_error = compute_mean_reprojection_error(
-            &rotations, &translations, &noisy_points, &observations
+            &rotations,
+            &translations,
+            &noisy_points,
+            &observations,
         );
 
         assert!(result.mean_error < initial_error);
@@ -755,15 +800,18 @@ mod tests {
         let (rotations, translations, points, observations) = create_test_scene();
 
         // Add noise to points
-        let noisy_points: Vec<Vec3> = points.iter()
+        let noisy_points: Vec<Vec3> = points
+            .iter()
             .map(|p| Vec3::new(p.x + 0.1, p.y - 0.05, p.z + 0.05))
             .collect();
 
-        let optimized = optimize_points_only(&rotations, &translations, &noisy_points, &observations);
+        let optimized =
+            optimize_points_only(&rotations, &translations, &noisy_points, &observations);
 
         // Points should be closer to ground truth
         for (i, (opt, gt)) in optimized.iter().zip(points.iter()).enumerate() {
-            let dist = ((opt.x - gt.x).powi(2) + (opt.y - gt.y).powi(2) + (opt.z - gt.z).powi(2)).sqrt();
+            let dist =
+                ((opt.x - gt.x).powi(2) + (opt.y - gt.y).powi(2) + (opt.z - gt.z).powi(2)).sqrt();
             assert!(dist < 0.05, "Point {} distance: {}", i, dist);
         }
     }
@@ -782,7 +830,8 @@ mod tests {
         let true_translation = Vec3::new(0.0, 0.0, 0.0);
 
         // Generate observations
-        let observations: Vec<Vec2> = points.iter()
+        let observations: Vec<Vec2> = points
+            .iter()
             .map(|p| {
                 let p_cam = true_rotation.mul_vec(p).add(&true_translation);
                 Vec2::new(p_cam.x / p_cam.z, p_cam.y / p_cam.z)
@@ -833,11 +882,7 @@ mod tests {
 
     #[test]
     fn test_solve_3x3() {
-        let a = [
-            [2.0, 1.0, 1.0],
-            [1.0, 3.0, 2.0],
-            [1.0, 2.0, 4.0],
-        ];
+        let a = [[2.0, 1.0, 1.0], [1.0, 3.0, 2.0], [1.0, 2.0, 4.0]];
         let b = [4.0, 6.0, 7.0];
 
         let x = solve_3x3(&a, &b).unwrap();

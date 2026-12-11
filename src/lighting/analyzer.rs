@@ -2,7 +2,9 @@
 //!
 //! Provides ambient and directional light estimation from image data.
 
-use super::histogram::{compute_histogram, histogram_confidence, histogram_mean, histogram_std_dev};
+use super::histogram::{
+    compute_histogram, histogram_confidence, histogram_mean, histogram_std_dev,
+};
 
 /// Ambient light estimation result
 #[derive(Debug, Clone, Copy)]
@@ -350,18 +352,12 @@ mod tests {
 
     #[test]
     fn test_estimate_light_direction_normalized() {
-        let grid = [
-            [255.0, 0.0, 0.0],
-            [0.0, 0.0, 0.0],
-            [0.0, 0.0, 0.0],
-        ];
+        let grid = [[255.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]];
         let dir = estimate_light_direction(&grid);
 
         // Direction should be normalized
-        let len = (dir.direction[0].powi(2)
-            + dir.direction[1].powi(2)
-            + dir.direction[2].powi(2))
-        .sqrt();
+        let len =
+            (dir.direction[0].powi(2) + dir.direction[1].powi(2) + dir.direction[2].powi(2)).sqrt();
         assert!((len - 1.0).abs() < 0.01);
     }
 

@@ -7,12 +7,12 @@
 //!
 //! This module implements a simplified DBoW2-style approach for WebAR.
 
-mod vocabulary;
 mod bow;
-mod place_recognition;
 mod loop_closing;
+mod place_recognition;
+mod vocabulary;
 
-pub use vocabulary::{Vocabulary, VocabConfig};
 pub use bow::{BowVector, FeatureVector};
-pub use place_recognition::{PlaceRecognitionDB, PlaceMatch};
-pub use loop_closing::{LoopCloser, LoopCandidate, LoopClosure, LoopConfig};
+pub use loop_closing::{LoopCandidate, LoopCloser, LoopClosure, LoopConfig};
+pub use place_recognition::{PlaceMatch, PlaceRecognitionDB};
+pub use vocabulary::{VocabConfig, Vocabulary};

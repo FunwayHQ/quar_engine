@@ -7,8 +7,8 @@
 //! - List of keyframe observations (covisibility)
 //! - Statistics for quality assessment and culling
 
-use std::collections::HashMap;
 use crate::features::OrbDescriptor;
+use std::collections::HashMap;
 
 /// Unique identifier for a MapPoint
 pub type MapPointId = u64;

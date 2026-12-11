@@ -13,8 +13,8 @@
 //! 2. Pull toward anchor during stationary period
 //! 3. Apply gradual decay toward origin for long stationary periods
 
-use std::collections::VecDeque;
 use crate::features::OrbDescriptor;
+use std::collections::VecDeque;
 
 // =============================================================================
 // Stationary Detection
@@ -104,7 +104,9 @@ impl StationaryDetector {
 
         if is_low {
             self.stationary_frames += 1;
-            if self.stationary_start_time.is_none() && self.stationary_frames >= self.min_stationary_frames {
+            if self.stationary_start_time.is_none()
+                && self.stationary_frames >= self.min_stationary_frames
+            {
                 self.stationary_start_time = Some(time);
             }
         } else {
@@ -124,9 +126,9 @@ impl StationaryDetector {
         let accel_mean = self.window_mean(&self.accel_window);
         let flow_mean = self.window_mean(&self.flow_window);
 
-        gyro_mean < self.gyro_threshold &&
-        accel_mean < self.accel_threshold &&
-        flow_mean < self.flow_threshold
+        gyro_mean < self.gyro_threshold
+            && accel_mean < self.accel_threshold
+            && flow_mean < self.flow_threshold
     }
 
     /// Calculate window mean.
@@ -196,8 +198,8 @@ impl PositionAnchor {
         Self {
             anchor_position: None,
             anchor_time: 0.0,
-            anchor_strength: 5.0,   // Pull toward anchor at 5x/second
-            max_drift: 0.1,         // 10cm maximum drift
+            anchor_strength: 5.0, // Pull toward anchor at 5x/second
+            max_drift: 0.1,       // 10cm maximum drift
         }
     }
 
@@ -236,12 +238,7 @@ impl PositionAnchor {
     ///
     /// When stationary, pulls position toward anchor.
     /// Returns the corrected position.
-    pub fn apply(
-        &self,
-        current_position: [f64; 3],
-        is_stationary: bool,
-        dt: f64,
-    ) -> [f64; 3] {
+    pub fn apply(&self, current_position: [f64; 3], is_stationary: bool, dt: f64) -> [f64; 3] {
         let Some(anchor) = self.anchor_position else {
             return current_position;
         };
@@ -302,10 +299,10 @@ impl DriftDecay {
     /// Create a new drift decay with default parameters.
     pub fn new() -> Self {
         Self {
-            decay_rate: 0.5,           // 50% decay per second
-            max_drift: 0.5,            // 50cm maximum drift
+            decay_rate: 0.5, // 50% decay per second
+            max_drift: 0.5,  // 50cm maximum drift
             origin: [0.0, 0.0, 0.0],
-            min_stationary_time: 2.0,  // Start after 2 seconds
+            min_stationary_time: 2.0, // Start after 2 seconds
         }
     }
 
@@ -445,7 +442,7 @@ impl AnchorManager {
         Self {
             anchors: Vec::with_capacity(20),
             max_anchors: 20,
-            max_age: 30.0,        // 30 seconds
+            max_age: 30.0, // 30 seconds
             min_confidence: 0.2,
         }
     }
@@ -469,7 +466,9 @@ impl AnchorManager {
             .min_by(|(_, a), (_, b)| {
                 let score_a = a.confidence / (a.match_count as f64 + 1.0);
                 let score_b = b.confidence / (b.match_count as f64 + 1.0);
-                score_a.partial_cmp(&score_b).unwrap_or(std::cmp::Ordering::Equal)
+                score_a
+                    .partial_cmp(&score_b)
+                    .unwrap_or(std::cmp::Ordering::Equal)
             })
             .map(|(idx, _)| idx)
     }
@@ -612,14 +611,9 @@ impl PositionStabilizer {
     }
 
     /// Update stationary detection with sensor data.
-    pub fn update_sensors(
-        &mut self,
-        gyro_mag: f64,
-        accel_variance: f64,
-        flow_mag: f64,
-        time: f64,
-    ) {
-        self.stationary.update(gyro_mag, accel_variance, flow_mag, time);
+    pub fn update_sensors(&mut self, gyro_mag: f64, accel_variance: f64, flow_mag: f64, time: f64) {
+        self.stationary
+            .update(gyro_mag, accel_variance, flow_mag, time);
 
         // Set/clear anchor based on stationary state
         if self.stationary.is_stationary() {
@@ -640,12 +634,7 @@ impl PositionStabilizer {
     /// * `position` - Current position (modified in place)
     /// * `velocity` - Current velocity (modified in place)
     /// * `dt` - Actual elapsed time since last frame (seconds)
-    pub fn stabilize(
-        &self,
-        position: &mut [f64; 3],
-        velocity: &mut [f64; 3],
-        dt: f64,
-    ) {
+    pub fn stabilize(&self, position: &mut [f64; 3], velocity: &mut [f64; 3], dt: f64) {
         if !self.enabled {
             return;
         }
@@ -660,7 +649,8 @@ impl PositionStabilizer {
         position[2] = stabilized[2];
 
         // Apply drift decay (modifies in place)
-        self.decay.apply(position, velocity, is_stationary, duration);
+        self.decay
+            .apply(position, velocity, is_stationary, duration);
     }
 
     /// Check if currently stationary.

@@ -149,9 +149,7 @@ mod tests {
     use super::*;
 
     fn create_test_image(width: u32, height: u32) -> GrayImage {
-        let data: Vec<u8> = (0..(width * height))
-            .map(|i| (i % 256) as u8)
-            .collect();
+        let data: Vec<u8> = (0..(width * height)).map(|i| (i % 256) as u8).collect();
         GrayImage::new(data, width, height)
     }
 

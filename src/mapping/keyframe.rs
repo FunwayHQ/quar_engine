@@ -6,10 +6,10 @@
 //! - Loop closure detection
 //! - Bundle adjustment optimization
 
-use std::collections::HashMap;
+use super::map_point::{KeyFrameId, MapPointId};
 use crate::features::{Feature, OrbDescriptor};
 use crate::tracker::Pose3D;
-use super::map_point::{KeyFrameId, MapPointId};
+use std::collections::HashMap;
 
 /// A reference frame stored in the map.
 #[derive(Debug, Clone)]
@@ -76,10 +76,7 @@ impl KeyFrame {
 
     /// Get all valid map point IDs observed by this keyframe.
     pub fn get_map_points(&self) -> Vec<MapPointId> {
-        self.map_points
-            .iter()
-            .filter_map(|&mp| mp)
-            .collect()
+        self.map_points.iter().filter_map(|&mp| mp).collect()
     }
 
     /// Set map point for a feature.
@@ -146,7 +143,11 @@ impl KeyFrame {
 
     /// Get all covisible keyframes sorted by shared points.
     pub fn get_covisible_keyframes(&self) -> Vec<(KeyFrameId, u32)> {
-        let mut covis: Vec<_> = self.covisible.iter().map(|(&id, &count)| (id, count)).collect();
+        let mut covis: Vec<_> = self
+            .covisible
+            .iter()
+            .map(|(&id, &count)| (id, count))
+            .collect();
         covis.sort_by(|a, b| b.1.cmp(&a.1));
         covis
     }
@@ -219,22 +220,27 @@ impl KeyFrame {
 
     /// Get 2D position of feature.
     pub fn get_feature_position(&self, idx: usize) -> Option<(f32, f32)> {
-        self.features.get(idx).map(|f| (f.keypoint.x as f32, f.keypoint.y as f32))
+        self.features
+            .get(idx)
+            .map(|f| (f.keypoint.x as f32, f.keypoint.y as f32))
     }
 
     /// Compute median depth of all mapped points.
     /// Useful for scale estimation.
     pub fn median_depth(&self, map_point_positions: &HashMap<MapPointId, [f64; 3]>) -> Option<f64> {
         let center = self.camera_center();
-        let mut depths: Vec<f64> = self.map_points
+        let mut depths: Vec<f64> = self
+            .map_points
             .iter()
             .filter_map(|&mp_id| {
-                mp_id.and_then(|id| map_point_positions.get(&id)).map(|pos| {
-                    let dx = pos[0] - center[0];
-                    let dy = pos[1] - center[1];
-                    let dz = pos[2] - center[2];
-                    (dx * dx + dy * dy + dz * dz).sqrt()
-                })
+                mp_id
+                    .and_then(|id| map_point_positions.get(&id))
+                    .map(|pos| {
+                        let dx = pos[0] - center[0];
+                        let dy = pos[1] - center[1];
+                        let dz = pos[2] - center[2];
+                        (dx * dx + dy * dy + dz * dz).sqrt()
+                    })
             })
             .collect();
 

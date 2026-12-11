@@ -221,17 +221,30 @@ pub fn make_correspondences(
             continue;
         }
         let (u1, v1, u2, v2) = (x.x / x.z, x.y / x.z, y.x / y.z, y.y / y.z);
-        if u1.abs() > HALF_WIDTH || v1.abs() > HALF_HEIGHT || u2.abs() > HALF_WIDTH || v2.abs() > HALF_HEIGHT {
+        if u1.abs() > HALF_WIDTH
+            || v1.abs() > HALF_HEIGHT
+            || u2.abs() > HALF_WIDTH
+            || v2.abs() > HALF_HEIGHT
+        {
             continue;
         }
 
         if rng.uniform() < outlier_fraction {
             out.points1.push(Vec2::new(u1, v1));
-            out.points2.push(Vec2::new(rng.symmetric(HALF_WIDTH), rng.symmetric(HALF_HEIGHT)));
+            out.points2.push(Vec2::new(
+                rng.symmetric(HALF_WIDTH),
+                rng.symmetric(HALF_HEIGHT),
+            ));
             out.is_inlier.push(false);
         } else {
-            out.points1.push(Vec2::new(u1 + rng.gauss() * sigma, v1 + rng.gauss() * sigma));
-            out.points2.push(Vec2::new(u2 + rng.gauss() * sigma, v2 + rng.gauss() * sigma));
+            out.points1.push(Vec2::new(
+                u1 + rng.gauss() * sigma,
+                v1 + rng.gauss() * sigma,
+            ));
+            out.points2.push(Vec2::new(
+                u2 + rng.gauss() * sigma,
+                v2 + rng.gauss() * sigma,
+            ));
             out.is_inlier.push(true);
         }
     }
@@ -272,7 +285,10 @@ impl Scene {
                     (170.0 + rng.uniform() * 80.0) as f32
                 };
             }
-            points.push(ScenePoint { position: Vec3::new(x, y, z), texture });
+            points.push(ScenePoint {
+                position: Vec3::new(x, y, z),
+                texture,
+            });
         };
 
         for _ in 0..points_per_group {
@@ -287,7 +303,11 @@ impl Scene {
         }
         for _ in 0..points_per_group {
             // Clutter at mixed depths.
-            let (x, y, z) = (rng.symmetric(3.0), -1.5 + rng.uniform() * 2.5, 1.5 + rng.uniform() * 5.0);
+            let (x, y, z) = (
+                rng.symmetric(3.0),
+                -1.5 + rng.uniform() * 2.5,
+                1.5 + rng.uniform() * 5.0,
+            );
             add(&mut rng, x, y, z);
         }
 
@@ -310,7 +330,12 @@ impl Intrinsics {
     /// point), so tests measure the tracker rather than a calibration error.
     pub fn tracker_default(width: u32, height: u32) -> Self {
         let cam = quar_engine::camera::CameraIntrinsics::default_webcam(width, height);
-        Intrinsics { fx: cam.fx, fy: cam.fy, cx: cam.cx, cy: cam.cy }
+        Intrinsics {
+            fx: cam.fx,
+            fy: cam.fy,
+            cx: cam.cx,
+            cy: cam.cy,
+        }
     }
 }
 
@@ -344,7 +369,11 @@ pub fn render(
         }
         let u = k.fx * pc.x / pc.z + k.cx;
         let v = k.fy * pc.y / pc.z + k.cy;
-        if u < -sprite_px || v < -sprite_px || u > width as f64 + sprite_px || v > height as f64 + sprite_px {
+        if u < -sprite_px
+            || v < -sprite_px
+            || u > width as f64 + sprite_px
+            || v > height as f64 + sprite_px
+        {
             continue;
         }
         visible.push((u, v, pc.z, point));
@@ -374,7 +403,8 @@ pub fn render(
 
                 let t = &point.texture;
                 let top_row = (1.0 - ax) * t[iy * TEXELS + ix] + ax * t[iy * TEXELS + ix + 1];
-                let bottom_row = (1.0 - ax) * t[(iy + 1) * TEXELS + ix] + ax * t[(iy + 1) * TEXELS + ix + 1];
+                let bottom_row =
+                    (1.0 - ax) * t[(iy + 1) * TEXELS + ix] + ax * t[(iy + 1) * TEXELS + ix + 1];
                 gray[y * width + x] = (1.0 - ay) * top_row + ay * bottom_row;
             }
         }

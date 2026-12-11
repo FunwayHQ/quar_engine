@@ -227,11 +227,7 @@ pub fn match_with_ratio_test(
 /// Find k nearest neighbors for each query descriptor.
 ///
 /// Returns a vector of match vectors, one per query descriptor.
-pub fn knn_match(
-    query: &[OrbDescriptor],
-    train: &[OrbDescriptor],
-    k: usize,
-) -> Vec<Vec<Match>> {
+pub fn knn_match(query: &[OrbDescriptor], train: &[OrbDescriptor], k: usize) -> Vec<Vec<Match>> {
     if query.is_empty() || train.is_empty() || k == 0 {
         return vec![Vec::new(); query.len()];
     }
@@ -399,8 +395,8 @@ mod tests {
         let mut query = vec![OrbDescriptor { data: [0u8; 32] }];
 
         let mut train = vec![
-            OrbDescriptor { data: [0u8; 32] },     // Perfect match (distance 0)
-            OrbDescriptor { data: [0xFF; 32] },    // Very different (distance 256)
+            OrbDescriptor { data: [0u8; 32] },  // Perfect match (distance 0)
+            OrbDescriptor { data: [0xFF; 32] }, // Very different (distance 256)
         ];
 
         let matches = match_with_ratio_test(&query, &train, 256, 0.75);

@@ -2,7 +2,7 @@
 //!
 //! Computes the error between observed 2D points and projected 3D points.
 
-use crate::tracker::linalg::{Vec2, Vec3, Mat3};
+use crate::tracker::linalg::{Mat3, Vec2, Vec3};
 
 /// Reprojection error result
 #[derive(Debug, Clone, Copy)]
@@ -66,10 +66,7 @@ pub fn reprojection_residual(
     let projected_y = point_cam.y / point_cam.z;
 
     // Residual: observation - projection
-    ReprojectionError::new(
-        observation.x - projected_x,
-        observation.y - projected_y,
-    )
+    ReprojectionError::new(observation.x - projected_x, observation.y - projected_y)
 }
 
 /// Compute reprojection error with camera intrinsics.
@@ -207,11 +204,7 @@ mod tests {
     fn rotation_y(angle: f64) -> Mat3 {
         let c = angle.cos();
         let s = angle.sin();
-        Mat3::new(
-            c, 0.0, s,
-            0.0, 1.0, 0.0,
-            -s, 0.0, c,
-        )
+        Mat3::new(c, 0.0, s, 0.0, 1.0, 0.0, -s, 0.0, c)
     }
 
     #[test]
@@ -225,7 +218,10 @@ mod tests {
         let observation = Vec2::new(0.0, 0.0);
 
         let error = reprojection_residual(&point, &rotation, &translation, &observation);
-        assert!(error.norm() < 1e-10, "Perfect projection should have zero error");
+        assert!(
+            error.norm() < 1e-10,
+            "Perfect projection should have zero error"
+        );
     }
 
     #[test]
@@ -239,7 +235,10 @@ mod tests {
         let observation = Vec2::new(0.2, 0.0);
 
         let error = reprojection_residual(&point, &rotation, &translation, &observation);
-        assert!(error.norm() < 1e-10, "Correct observation should have zero error");
+        assert!(
+            error.norm() < 1e-10,
+            "Correct observation should have zero error"
+        );
     }
 
     #[test]
@@ -361,13 +360,10 @@ mod tests {
 
     #[test]
     fn test_mean_reprojection_error() {
-        let points = vec![
-            Vec3::new(0.0, 0.0, 5.0),
-            Vec3::new(1.0, 0.0, 5.0),
-        ];
+        let points = vec![Vec3::new(0.0, 0.0, 5.0), Vec3::new(1.0, 0.0, 5.0)];
         // Add some error to observations
         let observations = vec![
-            Vec2::new(0.01, 0.0),  // 0.01 error in x
+            Vec2::new(0.01, 0.0), // 0.01 error in x
             Vec2::new(0.21, 0.0), // 0.01 error in x
         ];
         let rotation = Mat3::identity();
@@ -394,7 +390,14 @@ mod tests {
         let observation = Vec2::new(320.0, 240.0);
 
         let error = reprojection_residual_pixel(
-            &point, &rotation, &translation, &observation, fx, fy, cx, cy
+            &point,
+            &rotation,
+            &translation,
+            &observation,
+            fx,
+            fy,
+            cx,
+            cy,
         );
         assert!(error.norm() < 1e-10);
     }

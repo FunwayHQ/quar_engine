@@ -43,9 +43,15 @@ fn hartley_normalize(points: &[Vec2]) -> (Vec<Vec2>, Mat3) {
 
     // Build normalization matrix: T = [[s, 0, -s*cx], [0, s, -s*cy], [0, 0, 1]]
     let t = Mat3::new(
-        scale, 0.0, -scale * cx,
-        0.0, scale, -scale * cy,
-        0.0, 0.0, 1.0,
+        scale,
+        0.0,
+        -scale * cx,
+        0.0,
+        scale,
+        -scale * cy,
+        0.0,
+        0.0,
+        1.0,
     );
 
     // Apply normalization
@@ -89,17 +95,7 @@ pub fn compute_essential_matrix(points1: &[Vec2], points2: &[Vec2]) -> Option<Ma
         let x2 = norm_p2[i].x;
         let y2 = norm_p2[i].y;
 
-        let row = [
-            x2 * x1,
-            x2 * y1,
-            x2,
-            y2 * x1,
-            y2 * y1,
-            y2,
-            x1,
-            y1,
-            1.0,
-        ];
+        let row = [x2 * x1, x2 * y1, x2, y2 * x1, y2 * y1, y2, x1, y1, 1.0];
 
         // Accumulate outer product: A^T A += row^T * row
         for j in 0..9 {
@@ -127,11 +123,7 @@ pub fn compute_essential_matrix(points1: &[Vec2], points2: &[Vec2]) -> Option<Ma
     let f = eigenvectors[0];
 
     // Reshape to 3x3 matrix (row-major order)
-    let e_raw = Mat3::new(
-        f[0], f[1], f[2],
-        f[3], f[4], f[5],
-        f[6], f[7], f[8],
-    );
+    let e_raw = Mat3::new(f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8]);
 
     // Undo the Hartley normalisation first: E = T2^T * E_hat * T1.
     //
@@ -190,11 +182,7 @@ pub fn decompose_essential(e: &Mat3) -> [EssentialSolution; 4] {
     }
 
     // W matrix (90 degree rotation)
-    let w = Mat3::new(
-        0.0, -1.0, 0.0,
-        1.0, 0.0, 0.0,
-        0.0, 0.0, 1.0,
-    );
+    let w = Mat3::new(0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0);
     let w_t = w.transpose();
 
     // Two possible rotations: R1 = U * W * V^T, R2 = U * W^T * V^T
@@ -208,10 +196,22 @@ pub fn decompose_essential(e: &Mat3) -> [EssentialSolution; 4] {
     let t = Vec3::new(u.data[0][2], u.data[1][2], u.data[2][2]).normalize();
 
     [
-        EssentialSolution { rotation: r1, translation: t },
-        EssentialSolution { rotation: r1, translation: t.neg() },
-        EssentialSolution { rotation: r2, translation: t },
-        EssentialSolution { rotation: r2, translation: t.neg() },
+        EssentialSolution {
+            rotation: r1,
+            translation: t,
+        },
+        EssentialSolution {
+            rotation: r1,
+            translation: t.neg(),
+        },
+        EssentialSolution {
+            rotation: r2,
+            translation: t,
+        },
+        EssentialSolution {
+            rotation: r2,
+            translation: t.neg(),
+        },
     ]
 }
 
@@ -507,13 +507,14 @@ pub(crate) fn polish_on_inliers(
         let mut candidates = [None, None];
         candidates[0] = Some(refine_essential(&best, &in1, &in2));
         if linear_refit && in1.len() >= 8 {
-            candidates[1] =
-                compute_essential_matrix(&in1, &in2).map(|linear| refine_essential(&linear, &in1, &in2));
+            candidates[1] = compute_essential_matrix(&in1, &in2)
+                .map(|linear| refine_essential(&linear, &in1, &in2));
         }
 
         let mut improved = false;
         for candidate in candidates.iter().flatten() {
-            if let Some((cost, _)) = msac_cost(candidate, points1, points2, threshold_sq, best_cost) {
+            if let Some((cost, _)) = msac_cost(candidate, points1, points2, threshold_sq, best_cost)
+            {
                 if cost < best_cost {
                     best = *candidate;
                     best_cost = cost;
@@ -592,7 +593,8 @@ pub fn compute_essential_ransac(
         }
 
         if let Some(e) = compute_essential_matrix(&sample1, &sample2) {
-            if let Some((cost, inliers)) = msac_cost(&e, points1, points2, threshold_sq, best_cost) {
+            if let Some((cost, inliers)) = msac_cost(&e, points1, points2, threshold_sq, best_cost)
+            {
                 if cost < best_cost {
                     best_cost = cost;
                     best_e = Some(e);
@@ -619,11 +621,7 @@ pub fn compute_essential_ransac(
 
 /// Cross-product matrix `[v]x`.
 fn skew_matrix(v: &Vec3) -> Mat3 {
-    Mat3::new(
-        0.0, -v.z, v.y,
-        v.z, 0.0, -v.x,
-        -v.y, v.x, 0.0,
-    )
+    Mat3::new(0.0, -v.z, v.y, v.z, 0.0, -v.x, -v.y, v.x, 0.0)
 }
 
 /// Rotation matrix for a rotation vector (axis * angle), by Rodrigues' formula.
@@ -676,7 +674,13 @@ fn apply_pose_update(r: &Mat3, t: &Vec3, basis: &(Vec3, Vec3), delta: &[f64; 5])
 
 /// Signed Sampson distances of all correspondences for the pose `(R, t)`;
 /// returns their sum of squares.
-fn sampson_residuals(r: &Mat3, t: &Vec3, points1: &[Vec2], points2: &[Vec2], out: &mut [f64]) -> f64 {
+fn sampson_residuals(
+    r: &Mat3,
+    t: &Vec3,
+    points1: &[Vec2],
+    points2: &[Vec2],
+    out: &mut [f64],
+) -> f64 {
     let e = skew_matrix(t).mul(r);
     let mut cost = 0.0;
 
@@ -688,7 +692,11 @@ fn sampson_residuals(r: &Mat3, t: &Vec3, points1: &[Vec2], points2: &[Vec2], out
         let etx2_y = e.data[0][1] * x2.x + e.data[1][1] * x2.y + e.data[2][1] * x2.z;
 
         let denom = ex1.x * ex1.x + ex1.y * ex1.y + etx2_x * etx2_x + etx2_y * etx2_y;
-        let residual = if denom > 1e-300 { x2.dot(&ex1) / denom.sqrt() } else { 0.0 };
+        let residual = if denom > 1e-300 {
+            x2.dot(&ex1) / denom.sqrt()
+        } else {
+            0.0
+        };
 
         out[i] = residual;
         cost += residual * residual;
@@ -848,7 +856,9 @@ pub fn refine_essential(e: &Mat3, points1: &[Vec2], points2: &[Vec2]) -> Mat3 {
 
     if cost < initial_cost {
         // [t]x R with unit t has Frobenius norm sqrt(2); keep the unit-norm convention.
-        skew_matrix(&t).mul(&r).scale(std::f64::consts::FRAC_1_SQRT_2)
+        skew_matrix(&t)
+            .mul(&r)
+            .scale(std::f64::consts::FRAC_1_SQRT_2)
     } else {
         *e
     }
@@ -1015,7 +1025,11 @@ mod tests {
 
         // Most inliers should be found (at least 8 of the 10 good points)
         let inlier_count: usize = inliers.iter().filter(|&&x| x).count();
-        assert!(inlier_count >= 8, "Should find at least 8 inliers, got {}", inlier_count);
+        assert!(
+            inlier_count >= 8,
+            "Should find at least 8 inliers, got {}",
+            inlier_count
+        );
 
         // The Essential matrix should satisfy epipolar constraint for good points
         // (verify the computed E is valid by checking constraint for first 10 points)
@@ -1029,39 +1043,58 @@ mod tests {
                 constraint_violations += 1;
             }
         }
-        assert!(constraint_violations <= 2, "Too many epipolar constraint violations: {}", constraint_violations);
+        assert!(
+            constraint_violations <= 2,
+            "Too many epipolar constraint violations: {}",
+            constraint_violations
+        );
     }
 
     #[test]
     fn test_choose_valid_pose_degenerate_returns_none() {
         // Construct solutions where all 4 produce 0 positive-depth points.
         // A rotation that flips Z (180° about X) will put all points behind the camera.
-        let r = Mat3::new(
-            1.0, 0.0, 0.0,
-            0.0, -1.0, 0.0,
-            0.0, 0.0, -1.0,
-        );
+        let r = Mat3::new(1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, -1.0);
         let t = Vec3::new(1.0, 0.0, 0.0).normalize();
 
         let solutions = [
-            EssentialSolution { rotation: r, translation: t },
-            EssentialSolution { rotation: r, translation: t.neg() },
-            EssentialSolution { rotation: r, translation: t },
-            EssentialSolution { rotation: r, translation: t.neg() },
+            EssentialSolution {
+                rotation: r,
+                translation: t,
+            },
+            EssentialSolution {
+                rotation: r,
+                translation: t.neg(),
+            },
+            EssentialSolution {
+                rotation: r,
+                translation: t,
+            },
+            EssentialSolution {
+                rotation: r,
+                translation: t.neg(),
+            },
         ];
 
         // Points in front of camera 1 but behind camera 2 (due to 180° flip)
         let points1 = vec![
-            Vec2::new(0.1, 0.1), Vec2::new(-0.1, 0.1),
-            Vec2::new(0.1, -0.1), Vec2::new(-0.1, -0.1),
-            Vec2::new(0.2, 0.0), Vec2::new(0.0, 0.2),
-            Vec2::new(-0.2, 0.0), Vec2::new(0.0, -0.2),
+            Vec2::new(0.1, 0.1),
+            Vec2::new(-0.1, 0.1),
+            Vec2::new(0.1, -0.1),
+            Vec2::new(-0.1, -0.1),
+            Vec2::new(0.2, 0.0),
+            Vec2::new(0.0, 0.2),
+            Vec2::new(-0.2, 0.0),
+            Vec2::new(0.0, -0.2),
         ];
         // Identical correspondences (no actual motion)
         let points2 = points1.clone();
 
         let result = choose_valid_pose(&solutions, &points1, &points2);
-        assert!(result.is_none(), "Should return None when no solution has enough positive-depth points");
+        assert!(
+            result.is_none(),
+            "Should return None when no solution has enough positive-depth points"
+        );
     }
 
     #[test]
@@ -1089,11 +1122,16 @@ mod tests {
         assert!(cy.abs() < 1e-10, "centroid y should be 0, got {}", cy);
 
         // Mean distance should be sqrt(2)
-        let mean_dist: f64 = normalized.iter()
+        let mean_dist: f64 = normalized
+            .iter()
             .map(|p| (p.x * p.x + p.y * p.y).sqrt())
-            .sum::<f64>() / normalized.len() as f64;
-        assert!((mean_dist - std::f64::consts::SQRT_2).abs() < 1e-10,
-            "mean distance should be sqrt(2), got {}", mean_dist);
+            .sum::<f64>()
+            / normalized.len() as f64;
+        assert!(
+            (mean_dist - std::f64::consts::SQRT_2).abs() < 1e-10,
+            "mean distance should be sqrt(2), got {}",
+            mean_dist
+        );
 
         // Verify T transforms correctly: T * [x, y, 1]^T = [x', y', 1]^T
         for (orig, norm) in points.iter().zip(normalized.iter()) {
@@ -1125,11 +1163,13 @@ mod tests {
             Vec3::new(-0.5, 0.9, 8.5),
         ];
 
-        let points1: Vec<Vec2> = points_3d.iter()
+        let points1: Vec<Vec2> = points_3d
+            .iter()
             .map(|p| Vec2::new(p.x / p.z, p.y / p.z))
             .collect();
 
-        let points2: Vec<Vec2> = points_3d.iter()
+        let points2: Vec<Vec2> = points_3d
+            .iter()
             .map(|p| {
                 let p2 = r.mul_vec(p).add(&t);
                 Vec2::new(p2.x / p2.z, p2.y / p2.z)
@@ -1137,7 +1177,10 @@ mod tests {
             .collect();
 
         let e = compute_essential_matrix(&points1, &points2);
-        assert!(e.is_some(), "Essential matrix computation should succeed with spread-out points");
+        assert!(
+            e.is_some(),
+            "Essential matrix computation should succeed with spread-out points"
+        );
 
         let e = e.unwrap();
         let mut max_error = 0.0f64;
@@ -1146,10 +1189,16 @@ mod tests {
             let x2 = Vec3::new(points2[i].x, points2[i].y, 1.0);
             let ex1 = e.mul_vec(&x1);
             let error = x2.dot(&ex1).abs();
-            if error > max_error { max_error = error; }
+            if error > max_error {
+                max_error = error;
+            }
         }
         // The data is exact, so the constraint must hold to rounding error.
-        assert!(max_error < 1e-9, "Max epipolar error too large: {}", max_error);
+        assert!(
+            max_error < 1e-9,
+            "Max epipolar error too large: {}",
+            max_error
+        );
     }
 
     #[test]
@@ -1168,7 +1217,10 @@ mod tests {
             Vec3::new(1.0, -1.0, 6.5),
             Vec3::new(-0.5, 0.5, 8.5),
         ];
-        let points1: Vec<Vec2> = points_3d.iter().map(|p| Vec2::new(p.x / p.z, p.y / p.z)).collect();
+        let points1: Vec<Vec2> = points_3d
+            .iter()
+            .map(|p| Vec2::new(p.x / p.z, p.y / p.z))
+            .collect();
         let points2: Vec<Vec2> = points_3d
             .iter()
             .map(|p| {

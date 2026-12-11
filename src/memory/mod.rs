@@ -3,11 +3,11 @@
 //! Provides pre-allocated buffers and arena allocators to minimize
 //! allocations during the hot path of frame processing.
 
-mod frame_pool;
 mod arena;
+mod frame_pool;
 
-pub use frame_pool::{FramePool, FrameBuffer, rgba_to_grayscale_into, rgba_to_grayscale_frame};
-pub use arena::{FrameArena, ArenaVec, FixedVec};
+pub use arena::{ArenaVec, FixedVec, FrameArena};
+pub use frame_pool::{rgba_to_grayscale_frame, rgba_to_grayscale_into, FrameBuffer, FramePool};
 
 /// Configuration for memory pools.
 #[derive(Debug, Clone)]

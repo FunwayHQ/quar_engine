@@ -177,9 +177,9 @@ mod tests {
     #[test]
     fn test_nms_close_keypoints() {
         let keypoints = vec![
-            KeyPoint::new(10, 10, 1.0),  // Strongest
-            KeyPoint::new(11, 11, 0.9),  // Within radius of first
-            KeyPoint::new(12, 12, 0.8),  // Within radius of first
+            KeyPoint::new(10, 10, 1.0), // Strongest
+            KeyPoint::new(11, 11, 0.9), // Within radius of first
+            KeyPoint::new(12, 12, 0.8), // Within radius of first
         ];
         let result = non_maximum_suppression(&keypoints, 5);
         // Only the strongest should remain

@@ -110,14 +110,14 @@ mod tests {
     fn test_rgba_to_grayscale() {
         let rgba = vec![
             255, 255, 255, 255, // White
-            0, 0, 0, 255,       // Black
-            255, 0, 0, 255,     // Red
-            0, 255, 0, 255,     // Green
+            0, 0, 0, 255, // Black
+            255, 0, 0, 255, // Red
+            0, 255, 0, 255, // Green
         ];
         let grayscale = rgba_to_grayscale(&rgba);
         assert_eq!(grayscale.len(), 4);
         assert_eq!(grayscale[0], 255); // White
-        assert_eq!(grayscale[1], 0);   // Black
+        assert_eq!(grayscale[1], 0); // Black
     }
 
     #[test]

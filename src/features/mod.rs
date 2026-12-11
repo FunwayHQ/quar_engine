@@ -15,14 +15,15 @@ mod matcher;
 mod nms;
 mod orientation;
 
-pub use descriptor::{compute_descriptors, compute_descriptors_filtered, OrbDescriptor, DESCRIPTOR_BORDER};
+pub use descriptor::{
+    compute_descriptors, compute_descriptors_filtered, OrbDescriptor, DESCRIPTOR_BORDER,
+};
 pub use fast::FastDetector;
 pub use grayscale::rgba_to_grayscale;
 pub use keypoint::KeyPoint;
 pub use matcher::{
-    match_cross_check, match_descriptors, match_with_ratio_test, knn_match,
-    filter_by_distance, sort_by_distance, BruteForceMatcher, Match, MatchStats,
-    DEFAULT_MAX_DISTANCE, DEFAULT_RATIO,
+    filter_by_distance, knn_match, match_cross_check, match_descriptors, match_with_ratio_test,
+    sort_by_distance, BruteForceMatcher, Match, MatchStats, DEFAULT_MAX_DISTANCE, DEFAULT_RATIO,
 };
 pub use nms::{non_maximum_suppression, non_maximum_suppression_grid};
 pub use orientation::{compute_orientation, compute_orientations, DEFAULT_PATCH_RADIUS};
@@ -187,9 +188,8 @@ pub fn extract_features(
     let keypoints = detector.detect(grayscale, width as u32, height as u32);
 
     // Apply grid-based NMS — O(n) vs O(n²) for standard NMS
-    let mut keypoints = non_maximum_suppression_grid(
-        &keypoints, width as u32, height as u32, config.nms_radius,
-    );
+    let mut keypoints =
+        non_maximum_suppression_grid(&keypoints, width as u32, height as u32, config.nms_radius);
 
     // Limit number of features
     if let Some(max) = config.max_features {
@@ -341,8 +341,15 @@ mod tests {
 
         // Make a bright arc around it (9 contiguous pixels)
         let offsets: [(i32, i32); 9] = [
-            (0, -3), (1, -3), (2, -2), (3, -1), (3, 0),
-            (3, 1), (2, 2), (1, 3), (0, 3),
+            (0, -3),
+            (1, -3),
+            (2, -2),
+            (3, -1),
+            (3, 0),
+            (3, 1),
+            (2, 2),
+            (1, 3),
+            (0, 3),
         ];
 
         for &(dx, dy) in &offsets {

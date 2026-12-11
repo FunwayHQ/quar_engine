@@ -50,10 +50,7 @@ pub struct QuarError {
 impl QuarError {
     /// Create a new error with the given code and message.
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
-        let recoverable = matches!(
-            code,
-            ErrorCode::TrackingLost | ErrorCode::InvalidFrameData
-        );
+        let recoverable = matches!(code, ErrorCode::TrackingLost | ErrorCode::InvalidFrameData);
 
         QuarError {
             code,

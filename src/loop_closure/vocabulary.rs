@@ -198,9 +198,8 @@ mod tests {
     #[test]
     fn test_vocabulary_batch_transform() {
         let vocab = Vocabulary::with_defaults();
-        let descriptors: Vec<OrbDescriptor> = (0..10)
-            .map(|i| create_test_descriptor(i as u8))
-            .collect();
+        let descriptors: Vec<OrbDescriptor> =
+            (0..10).map(|i| create_test_descriptor(i as u8)).collect();
 
         let words = vocab.transform_batch(&descriptors);
         assert_eq!(words.len(), 10);
@@ -225,13 +224,21 @@ mod tests {
         // Word 0 appears in both images: IDF = ln((2+1)/(2+1)) + 1 = 1.0
         // Smoothed IDF ensures words in all images still have positive weight
         let expected_0 = (3.0_f64 / 3.0).ln() + 1.0; // = 1.0
-        assert!((vocab.idf(0) - expected_0).abs() < 1e-10,
-            "word in all images should have IDF={}, got {}", expected_0, vocab.idf(0));
+        assert!(
+            (vocab.idf(0) - expected_0).abs() < 1e-10,
+            "word in all images should have IDF={}, got {}",
+            expected_0,
+            vocab.idf(0)
+        );
 
         // Word 1 appears in one image: IDF = ln((2+1)/(1+1)) + 1 = ln(1.5) + 1
         let expected_1 = (3.0_f64 / 2.0).ln() + 1.0;
-        assert!((vocab.idf(1) - expected_1).abs() < 1e-10,
-            "word in 1 of 2 images should have IDF={}, got {}", expected_1, vocab.idf(1));
+        assert!(
+            (vocab.idf(1) - expected_1).abs() < 1e-10,
+            "word in 1 of 2 images should have IDF={}, got {}",
+            expected_1,
+            vocab.idf(1)
+        );
     }
 
     #[test]

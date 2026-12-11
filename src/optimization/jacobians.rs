@@ -4,7 +4,7 @@
 //! - Camera pose (6 DoF: rotation + translation)
 //! - 3D point position (3 DoF)
 
-use crate::tracker::linalg::{Vec2, Vec3, Mat3};
+use crate::tracker::linalg::{Mat3, Vec2, Vec3};
 
 /// Jacobian of reprojection error with respect to camera pose.
 ///
@@ -25,7 +25,9 @@ impl JacobianPose {
     }
 
     pub fn zero() -> Self {
-        Self { data: [[0.0; 6]; 2] }
+        Self {
+            data: [[0.0; 6]; 2],
+        }
     }
 
     /// Get element at row i, column j
@@ -63,7 +65,9 @@ impl JacobianPoint {
     }
 
     pub fn zero() -> Self {
-        Self { data: [[0.0; 3]; 2] }
+        Self {
+            data: [[0.0; 3]; 2],
+        }
     }
 
     /// Get element at row i, column j
@@ -129,17 +133,9 @@ pub fn jacobian_wrt_pose(point_cam: &Vec3) -> JacobianPose {
     //            = [0 - xy/z^2, z/z + x^2/z^2, -y/z + 0]
     //            = [-xy/z^2, 1 + x^2/z^2, -y/z]
 
-    let du_drot = [
-        -x * y * z2_inv,
-        1.0 + x * x * z2_inv,
-        -y * z_inv,
-    ];
+    let du_drot = [-x * y * z2_inv, 1.0 + x * x * z2_inv, -y * z_inv];
 
-    let dv_drot = [
-        -(1.0 + y * y * z2_inv),
-        x * y * z2_inv,
-        x * z_inv,
-    ];
+    let dv_drot = [-(1.0 + y * y * z2_inv), x * y * z2_inv, x * z_inv];
 
     // Translation part (last 3 columns): d(proj)/d(p_cam)
     let du_dtrans = [z_inv, 0.0, -x * z2_inv];
@@ -148,8 +144,22 @@ pub fn jacobian_wrt_pose(point_cam: &Vec3) -> JacobianPose {
     // Negate because residual = observation - projection
     // d(residual)/d(pose) = -d(projection)/d(pose)
     JacobianPose::new([
-        [-du_drot[0], -du_drot[1], -du_drot[2], -du_dtrans[0], -du_dtrans[1], -du_dtrans[2]],
-        [-dv_drot[0], -dv_drot[1], -dv_drot[2], -dv_dtrans[0], -dv_dtrans[1], -dv_dtrans[2]],
+        [
+            -du_drot[0],
+            -du_drot[1],
+            -du_drot[2],
+            -du_dtrans[0],
+            -du_dtrans[1],
+            -du_dtrans[2],
+        ],
+        [
+            -dv_drot[0],
+            -dv_drot[1],
+            -dv_drot[2],
+            -dv_dtrans[0],
+            -dv_dtrans[1],
+            -dv_dtrans[2],
+        ],
     ])
 }
 
@@ -180,10 +190,7 @@ pub fn jacobian_wrt_point(point_cam: &Vec3, rotation: &Mat3) -> JacobianPoint {
 
     // Jacobian of projection w.r.t. camera-frame point
     // d(u,v)/d(x_cam, y_cam, z_cam) = [[1/z, 0, -x/z^2], [0, 1/z, -y/z^2]]
-    let d_proj_d_cam = [
-        [z_inv, 0.0, -x * z2_inv],
-        [0.0, z_inv, -y * z2_inv],
-    ];
+    let d_proj_d_cam = [[z_inv, 0.0, -x * z2_inv], [0.0, z_inv, -y * z2_inv]];
 
     // d(point_cam)/d(point_world) = R
     // So d(proj)/d(point_world) = d(proj)/d(point_cam) * R
@@ -239,9 +246,18 @@ pub fn jacobian_wrt_pose_numerical(
         let mut t_minus = *translation;
 
         match j {
-            0 => { t_plus.x += epsilon; t_minus.x -= epsilon; }
-            1 => { t_plus.y += epsilon; t_minus.y -= epsilon; }
-            2 => { t_plus.z += epsilon; t_minus.z -= epsilon; }
+            0 => {
+                t_plus.x += epsilon;
+                t_minus.x -= epsilon;
+            }
+            1 => {
+                t_plus.y += epsilon;
+                t_minus.y -= epsilon;
+            }
+            2 => {
+                t_plus.z += epsilon;
+                t_minus.z -= epsilon;
+            }
             _ => {}
         }
 
@@ -297,9 +313,18 @@ pub fn jacobian_wrt_point_numerical(
         let mut p_minus = *point_world;
 
         match j {
-            0 => { p_plus.x += epsilon; p_minus.x -= epsilon; }
-            1 => { p_plus.y += epsilon; p_minus.y -= epsilon; }
-            2 => { p_plus.z += epsilon; p_minus.z -= epsilon; }
+            0 => {
+                p_plus.x += epsilon;
+                p_minus.x -= epsilon;
+            }
+            1 => {
+                p_plus.y += epsilon;
+                p_minus.y -= epsilon;
+            }
+            2 => {
+                p_plus.z += epsilon;
+                p_minus.z -= epsilon;
+            }
             _ => {}
         }
 
@@ -318,33 +343,21 @@ pub fn jacobian_wrt_point_numerical(
 fn rotation_x(angle: f64) -> Mat3 {
     let c = angle.cos();
     let s = angle.sin();
-    Mat3::new(
-        1.0, 0.0, 0.0,
-        0.0, c, -s,
-        0.0, s, c,
-    )
+    Mat3::new(1.0, 0.0, 0.0, 0.0, c, -s, 0.0, s, c)
 }
 
 #[allow(dead_code)]
 fn rotation_y(angle: f64) -> Mat3 {
     let c = angle.cos();
     let s = angle.sin();
-    Mat3::new(
-        c, 0.0, s,
-        0.0, 1.0, 0.0,
-        -s, 0.0, c,
-    )
+    Mat3::new(c, 0.0, s, 0.0, 1.0, 0.0, -s, 0.0, c)
 }
 
 #[allow(dead_code)]
 fn rotation_z(angle: f64) -> Mat3 {
     let c = angle.cos();
     let s = angle.sin();
-    Mat3::new(
-        c, -s, 0.0,
-        s, c, 0.0,
-        0.0, 0.0, 1.0,
-    )
+    Mat3::new(c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0)
 }
 
 #[allow(dead_code)]
@@ -377,18 +390,18 @@ mod tests {
         // For rotation (from the formula):
         // Raw: du/dtheta_y = 1 + x²/z² = 1 (before negation) → -1 after negation
         // Raw: dv/dtheta_x = -(1 + y²/z²) = -1 (before negation) → 1 after negation
-        assert!((j.data[0][0] - 0.0).abs() < 1e-10);   // du/dtheta_x
+        assert!((j.data[0][0] - 0.0).abs() < 1e-10); // du/dtheta_x
         assert!((j.data[0][1] - (-1.0)).abs() < 1e-10); // du/dtheta_y
-        assert!((j.data[0][2] - 0.0).abs() < 1e-10);   // du/dtheta_z
-        assert!((j.data[1][0] - 1.0).abs() < 1e-10);   // dv/dtheta_x
-        assert!((j.data[1][1] - 0.0).abs() < 1e-10);   // dv/dtheta_y
-        assert!((j.data[1][2] - 0.0).abs() < 1e-10);   // dv/dtheta_z
+        assert!((j.data[0][2] - 0.0).abs() < 1e-10); // du/dtheta_z
+        assert!((j.data[1][0] - 1.0).abs() < 1e-10); // dv/dtheta_x
+        assert!((j.data[1][1] - 0.0).abs() < 1e-10); // dv/dtheta_y
+        assert!((j.data[1][2] - 0.0).abs() < 1e-10); // dv/dtheta_z
 
         // Translation Jacobian: d(proj)/d(t) = [1/z, 0, -x/z²; 0, 1/z, -y/z²]
         // Negated: [-1/z, 0, x/z²; 0, -1/z, y/z²]
-        assert!((j.data[0][3] - (-0.2)).abs() < 1e-10);  // du/dtx = -1/z = -0.2
-        assert!((j.data[0][4] - 0.0).abs() < 1e-10);     // du/dty
-        assert!((j.data[0][5] - 0.0).abs() < 1e-10);     // du/dtz (x=0)
+        assert!((j.data[0][3] - (-0.2)).abs() < 1e-10); // du/dtx = -1/z = -0.2
+        assert!((j.data[0][4] - 0.0).abs() < 1e-10); // du/dty
+        assert!((j.data[0][5] - 0.0).abs() < 1e-10); // du/dtz (x=0)
     }
 
     #[test]
@@ -428,7 +441,11 @@ mod tests {
                 assert!(
                     diff < 1e-4,
                     "Mismatch at ({}, {}): analytical={}, numerical={}, diff={}",
-                    i, j, j_analytical.data[i][j], j_numerical.data[i][j], diff
+                    i,
+                    j,
+                    j_analytical.data[i][j],
+                    j_numerical.data[i][j],
+                    diff
                 );
             }
         }
@@ -439,7 +456,8 @@ mod tests {
                 assert!(
                     j_analytical.data[i][j].is_finite(),
                     "Rotation Jacobian should be finite at ({}, {})",
-                    i, j
+                    i,
+                    j
                 );
             }
         }
@@ -467,7 +485,11 @@ mod tests {
                 assert!(
                     diff < 1e-4,
                     "Mismatch at ({}, {}): analytical={}, numerical={}, diff={}",
-                    i, j, j_analytical.data[i][j], j_numerical.data[i][j], diff
+                    i,
+                    j,
+                    j_analytical.data[i][j],
+                    j_numerical.data[i][j],
+                    diff
                 );
             }
         }

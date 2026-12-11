@@ -62,7 +62,8 @@ pub fn estimate_rotation(
         if !angle_diff.is_finite() {
             continue;
         }
-        let angle_diff = (angle_diff + std::f32::consts::PI).rem_euclid(2.0 * std::f32::consts::PI) - std::f32::consts::PI;
+        let angle_diff = (angle_diff + std::f32::consts::PI).rem_euclid(2.0 * std::f32::consts::PI)
+            - std::f32::consts::PI;
 
         sum_rotation += angle_diff;
         valid_rotation_count += 1;

@@ -8,8 +8,8 @@
 //! This prevents creating redundant keyframes while ensuring
 //! adequate coverage for mapping and re-localization.
 
-use crate::tracker::Pose3D;
 use super::keyframe::KeyFrame;
+use crate::tracker::Pose3D;
 
 /// Configuration for keyframe selection.
 #[derive(Debug, Clone)]
@@ -32,12 +32,12 @@ impl KeyFrameSelector {
     /// Create a new selector with default parameters.
     pub fn new() -> Self {
         Self {
-            min_frames_since_last: 10,      // At least 10 frames (~160ms at 60fps)
-            max_frames_since_last: 60,      // Force keyframe after 1 second
-            min_tracked_ratio: 0.7,         // Need new KF if <70% points tracked
-            min_parallax_degrees: 1.0,      // 1 degree minimum baseline
-            min_tracked_points: 30,         // Absolute minimum tracked points
-            min_translation: 0.02,          // 2cm minimum movement
+            min_frames_since_last: 10, // At least 10 frames (~160ms at 60fps)
+            max_frames_since_last: 60, // Force keyframe after 1 second
+            min_tracked_ratio: 0.7,    // Need new KF if <70% points tracked
+            min_parallax_degrees: 1.0, // 1 degree minimum baseline
+            min_tracked_points: 30,    // Absolute minimum tracked points
+            min_translation: 0.02,     // 2cm minimum movement
         }
     }
 
@@ -226,11 +226,11 @@ impl KeyFrameDecision {
     pub fn should_create(&self) -> bool {
         matches!(
             self,
-            KeyFrameDecision::Timeout |
-            KeyFrameDecision::LowTrackingCount |
-            KeyFrameDecision::LowTrackingRatio |
-            KeyFrameDecision::SufficientTranslation |
-            KeyFrameDecision::SufficientParallax
+            KeyFrameDecision::Timeout
+                | KeyFrameDecision::LowTrackingCount
+                | KeyFrameDecision::LowTrackingRatio
+                | KeyFrameDecision::SufficientTranslation
+                | KeyFrameDecision::SufficientParallax
         )
     }
 }
@@ -296,14 +296,7 @@ mod tests {
     }
 
     fn make_keyframe() -> KeyFrame {
-        KeyFrame::new(
-            0,
-            0.0,
-            make_pose(0.0, 0.0, 0.0),
-            vec![],
-            640,
-            480,
-        )
+        KeyFrame::new(0, 0.0, make_pose(0.0, 0.0, 0.0), vec![], 640, 480)
     }
 
     #[test]

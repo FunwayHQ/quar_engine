@@ -255,7 +255,11 @@ impl LucasKanadeTracker {
             // Refine flow at this level. Coarse levels only have to bring the
             // estimate within reach of the next finer one, so they stop at a
             // looser tolerance; full precision is spent on level 0 only.
-            let epsilon = if level == 0 { self.epsilon } else { self.epsilon * COARSE_LEVEL_EPSILON_FACTOR };
+            let epsilon = if level == 0 {
+                self.epsilon
+            } else {
+                self.epsilon * COARSE_LEVEL_EPSILON_FACTOR
+            };
             match self.track_at_level(prev_img, curr_img, prev_pt, flow, epsilon) {
                 Some((new_flow, error)) => {
                     flow = new_flow;
@@ -711,7 +715,10 @@ mod tests {
 
         // All points in textured regions should track successfully
         let successful = results.iter().filter(|r| r.status).count();
-        assert!(successful >= 2, "At least 2 points should track successfully");
+        assert!(
+            successful >= 2,
+            "At least 2 points should track successfully"
+        );
 
         // Successful tracks should have low FB error
         for result in results.iter().filter(|r| r.status) {
@@ -783,10 +790,7 @@ mod tests {
 
         assert_eq!(results.len(), 1);
         // Should fail tracking in uniform region
-        assert!(
-            !results[0].status,
-            "Should fail tracking in uniform region"
-        );
+        assert!(!results[0].status, "Should fail tracking in uniform region");
     }
 
     #[test]

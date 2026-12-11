@@ -185,19 +185,20 @@ impl Plane {
 
     /// Distance from a point to this plane.
     pub fn distance_to_point(&self, point: &[f64; 3]) -> f64 {
-        (self.normal[0] * point[0] +
-         self.normal[1] * point[1] +
-         self.normal[2] * point[2] +
-         self.distance).abs()
+        (self.normal[0] * point[0]
+            + self.normal[1] * point[1]
+            + self.normal[2] * point[2]
+            + self.distance)
+            .abs()
     }
 
     /// Signed distance from a point to this plane.
     /// Positive if point is on the same side as the normal.
     pub fn signed_distance(&self, point: &[f64; 3]) -> f64 {
-        self.normal[0] * point[0] +
-        self.normal[1] * point[1] +
-        self.normal[2] * point[2] +
-        self.distance
+        self.normal[0] * point[0]
+            + self.normal[1] * point[1]
+            + self.normal[2] * point[2]
+            + self.distance
     }
 
     /// Project a point onto the plane.
@@ -216,11 +217,16 @@ impl Plane {
     }
 
     /// Check if this plane can be merged with another (similar normal and close).
-    pub fn can_merge_with(&self, other: &Plane, normal_threshold: f64, distance_threshold: f64) -> bool {
+    pub fn can_merge_with(
+        &self,
+        other: &Plane,
+        normal_threshold: f64,
+        distance_threshold: f64,
+    ) -> bool {
         // Check if normals are similar (dot product close to 1 or -1)
-        let dot = self.normal[0] * other.normal[0] +
-                  self.normal[1] * other.normal[1] +
-                  self.normal[2] * other.normal[2];
+        let dot = self.normal[0] * other.normal[0]
+            + self.normal[1] * other.normal[1]
+            + self.normal[2] * other.normal[2];
 
         if dot.abs() < normal_threshold {
             return false;
@@ -244,10 +250,16 @@ mod tests {
     #[test]
     fn test_plane_type_from_normal() {
         // Floor (pointing up)
-        assert_eq!(PlaneType::from_normal([0.0, 1.0, 0.0]), PlaneType::HorizontalUp);
+        assert_eq!(
+            PlaneType::from_normal([0.0, 1.0, 0.0]),
+            PlaneType::HorizontalUp
+        );
 
         // Ceiling (pointing down)
-        assert_eq!(PlaneType::from_normal([0.0, -1.0, 0.0]), PlaneType::HorizontalDown);
+        assert_eq!(
+            PlaneType::from_normal([0.0, -1.0, 0.0]),
+            PlaneType::HorizontalDown
+        );
 
         // Wall (pointing in X)
         assert_eq!(PlaneType::from_normal([1.0, 0.0, 0.0]), PlaneType::Vertical);
@@ -302,13 +314,7 @@ mod tests {
     #[test]
     fn test_project_point() {
         // XY plane at z=0
-        let plane = Plane::new(
-            0,
-            [0.0, 0.0, 1.0],
-            0.0,
-            &[[0.0, 0.0, 0.0]],
-            vec![0],
-        );
+        let plane = Plane::new(0, [0.0, 0.0, 1.0], 0.0, &[[0.0, 0.0, 0.0]], vec![0]);
 
         let projected = plane.project_point(&[3.0, 4.0, 5.0]);
         assert!((projected[0] - 3.0).abs() < 1e-6);
@@ -332,22 +338,10 @@ mod tests {
 
     #[test]
     fn test_can_merge() {
-        let plane1 = Plane::new(
-            0,
-            [0.0, 1.0, 0.0],
-            0.0,
-            &[[0.0, 0.0, 0.0]],
-            vec![0],
-        );
+        let plane1 = Plane::new(0, [0.0, 1.0, 0.0], 0.0, &[[0.0, 0.0, 0.0]], vec![0]);
 
         // Same plane - should merge
-        let plane2 = Plane::new(
-            1,
-            [0.0, 1.0, 0.0],
-            0.0,
-            &[[1.0, 0.0, 1.0]],
-            vec![0],
-        );
+        let plane2 = Plane::new(1, [0.0, 1.0, 0.0], 0.0, &[[1.0, 0.0, 1.0]], vec![0]);
         assert!(plane1.can_merge_with(&plane2, 0.95, 0.1));
 
         // Parallel but offset - should not merge
@@ -361,13 +355,7 @@ mod tests {
         assert!(!plane1.can_merge_with(&plane3, 0.95, 0.1));
 
         // Different orientation - should not merge
-        let plane4 = Plane::new(
-            3,
-            [1.0, 0.0, 0.0],
-            0.0,
-            &[[0.0, 0.0, 0.0]],
-            vec![0],
-        );
+        let plane4 = Plane::new(3, [1.0, 0.0, 0.0], 0.0, &[[0.0, 0.0, 0.0]], vec![0]);
         assert!(!plane1.can_merge_with(&plane4, 0.95, 0.1));
     }
 

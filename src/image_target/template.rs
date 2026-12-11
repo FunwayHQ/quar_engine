@@ -3,8 +3,8 @@
 //! Stores reference images with pre-computed features for efficient detection.
 
 use crate::features::{
-    compute_descriptors_filtered, non_maximum_suppression, rgba_to_grayscale,
-    FastDetector, KeyPoint, OrbDescriptor,
+    compute_descriptors_filtered, non_maximum_suppression, rgba_to_grayscale, FastDetector,
+    KeyPoint, OrbDescriptor,
 };
 use crate::tracker::linalg::Vec2;
 
@@ -67,7 +67,13 @@ pub(crate) fn smooth_for_descriptors(gray: &[u8], width: usize, height: usize) -
 /// Shrinks a greyscale image to `new_width` x `new_height` by bilinear
 /// interpolation. Meant for small steps (a factor of about 1.2), where one
 /// output pixel covers little more than one input pixel.
-fn shrink(gray: &[u8], width: usize, height: usize, new_width: usize, new_height: usize) -> Vec<u8> {
+fn shrink(
+    gray: &[u8],
+    width: usize,
+    height: usize,
+    new_width: usize,
+    new_height: usize,
+) -> Vec<u8> {
     let mut out = vec![0u8; new_width * new_height];
     let step_x = width as f64 / new_width as f64;
     let step_y = height as f64 / new_height as f64;
@@ -131,13 +137,7 @@ impl ImageTemplate {
     /// * `width` - Image width in pixels
     /// * `height` - Image height in pixels
     /// * `physical_width` - Real-world width in meters
-    pub fn from_image(
-        id: &str,
-        rgba: &[u8],
-        width: u32,
-        height: u32,
-        physical_width: f32,
-    ) -> Self {
+    pub fn from_image(id: &str, rgba: &[u8], width: u32, height: u32, physical_width: f32) -> Self {
         // Lower threshold than for camera frames: templates are clean images.
         Self::from_image_with_threshold(id, rgba, width, height, physical_width, 10)
     }
@@ -210,7 +210,13 @@ impl ImageTemplate {
             if next_width.min(next_height) < MIN_LEVEL_SIDE {
                 break;
             }
-            level_gray = shrink(&level_gray, level_width, level_height, next_width, next_height);
+            level_gray = shrink(
+                &level_gray,
+                level_width,
+                level_height,
+                next_width,
+                next_height,
+            );
             level_width = next_width;
             level_height = next_height;
         }
@@ -288,7 +294,7 @@ mod tests {
                 } else if dist_sq < 16 {
                     200 // Dot edge
                 } else {
-                    30  // Dark background
+                    30 // Dark background
                 };
 
                 rgba[idx] = val;
@@ -320,7 +326,10 @@ mod tests {
         let template = ImageTemplate::from_image("test", &image, 200, 200, 0.1);
 
         // Checkerboard should produce features at corners
-        assert!(template.feature_count() > 0, "Template should have features");
+        assert!(
+            template.feature_count() > 0,
+            "Template should have features"
+        );
     }
 
     #[test]
@@ -339,14 +348,22 @@ mod tests {
         let image = create_test_image(320, 240);
         let template = ImageTemplate::from_image("test", &image, 320, 240, 0.1);
 
-        assert!(template.levels >= 3, "expected several levels, got {}", template.levels);
+        assert!(
+            template.levels >= 3,
+            "expected several levels, got {}",
+            template.levels
+        );
         assert!(template.feature_count() > template.base_feature_count);
         assert_eq!(template.positions.len(), template.descriptors.len());
         assert_eq!(template.keypoints.len(), template.descriptors.len());
 
         // Every position, from whatever level, lies inside the template image.
         for p in &template.positions {
-            assert!(p.x >= 0.0 && p.x <= 320.0 && p.y >= 0.0 && p.y <= 240.0, "{:?}", p);
+            assert!(
+                p.x >= 0.0 && p.x <= 320.0 && p.y >= 0.0 && p.y <= 240.0,
+                "{:?}",
+                p
+            );
         }
     }
 

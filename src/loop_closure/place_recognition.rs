@@ -65,10 +65,7 @@ impl PlaceRecognitionDB {
 
         // Update inverted index
         for word_id in bow.word_ids() {
-            self.inverted_index
-                .entry(*word_id)
-                .or_default()
-                .push(kf_id);
+            self.inverted_index.entry(*word_id).or_default().push(kf_id);
         }
 
         // Update IDF weights (this changes weights for all existing BoW vectors)
@@ -158,7 +155,11 @@ impl PlaceRecognitionDB {
             .collect();
 
         // Sort by score descending
-        matches.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+        matches.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
 
         // Return top k
         matches.truncate(top_k);
@@ -371,10 +372,14 @@ mod tests {
         assert!(matches.len() >= 3, "Found only {} matches", matches.len());
 
         // Count how many of kf 1, 2, 3 are in results
-        let similar_count = matches.iter()
+        let similar_count = matches
+            .iter()
             .filter(|m| m.keyframe_id == 1 || m.keyframe_id == 2 || m.keyframe_id == 3)
             .count();
-        assert!(similar_count >= 2, "Should find at least 2 of the similar keyframes");
+        assert!(
+            similar_count >= 2,
+            "Should find at least 2 of the similar keyframes"
+        );
     }
 
     #[test]

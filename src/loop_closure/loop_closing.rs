@@ -7,7 +7,9 @@ use super::place_recognition::{KeyFrameId, PlaceRecognitionDB};
 use super::vocabulary::Vocabulary;
 use crate::camera::CameraIntrinsics;
 use crate::features::{match_cross_check, OrbDescriptor, DEFAULT_MAX_DISTANCE};
-use crate::tracker::essential_pure::{choose_valid_pose, compute_essential_ransac, decompose_essential};
+use crate::tracker::essential_pure::{
+    choose_valid_pose, compute_essential_ransac, decompose_essential,
+};
 use crate::tracker::linalg::{Mat3, Vec2, Vec3};
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -121,7 +123,8 @@ impl LoopCloser {
         self.db.add(kf_id, descriptors);
 
         // Store descriptors for later feature matching
-        self.keyframe_descriptors.insert(kf_id, descriptors.to_vec());
+        self.keyframe_descriptors
+            .insert(kf_id, descriptors.to_vec());
 
         // Track recent keyframes using VecDeque for O(1) push/pop
         self.recent_keyframes.push_back(kf_id);
@@ -154,16 +157,17 @@ impl LoopCloser {
             .into_iter()
             .map(|m| {
                 // Match query descriptors against stored keyframe descriptors
-                let feature_matches = if let Some(match_descs) = self.keyframe_descriptors.get(&m.keyframe_id) {
-                    let raw_matches = match_cross_check(
-                        query_descriptors,
-                        match_descs,
-                        DEFAULT_MAX_DISTANCE,
-                    );
-                    raw_matches.iter().map(|dm| (dm.query_idx, dm.train_idx)).collect()
-                } else {
-                    vec![]
-                };
+                let feature_matches =
+                    if let Some(match_descs) = self.keyframe_descriptors.get(&m.keyframe_id) {
+                        let raw_matches =
+                            match_cross_check(query_descriptors, match_descs, DEFAULT_MAX_DISTANCE);
+                        raw_matches
+                            .iter()
+                            .map(|dm| (dm.query_idx, dm.train_idx))
+                            .collect()
+                    } else {
+                        vec![]
+                    };
 
                 LoopCandidate {
                     query_kf: 0, // Will be set by caller
@@ -227,10 +231,7 @@ impl LoopCloser {
         // coordinates, so the pixel threshold is divided by the focal length.
         let threshold = self.config.ransac_threshold / (0.5 * (camera.fx + camera.fy));
         let (essential, inlier_mask) = compute_essential_ransac(
-            &points1,
-            &points2,
-            threshold,
-            200, // iterations
+            &points1, &points2, threshold, 200, // iterations
             0.99,
         )?;
 
@@ -255,10 +256,8 @@ impl LoopCloser {
         let solutions = decompose_essential(&essential);
         let best = choose_valid_pose(&solutions, &inlier_p1, &inlier_p2)?;
 
-        let inlier_matches: Vec<(usize, usize)> = inlier_indices
-            .iter()
-            .map(|&i| valid_matches[i])
-            .collect();
+        let inlier_matches: Vec<(usize, usize)> =
+            inlier_indices.iter().map(|&i| valid_matches[i]).collect();
 
         Some(LoopClosure {
             query_kf: candidate.query_kf,
@@ -366,7 +365,8 @@ impl PoseGraph {
         }
 
         // Build kf_id → node index lookup
-        let id_to_idx: HashMap<KeyFrameId, usize> = self.nodes
+        let id_to_idx: HashMap<KeyFrameId, usize> = self
+            .nodes
             .iter()
             .enumerate()
             .map(|(i, n)| (n.kf_id, i))
@@ -381,8 +381,14 @@ impl PoseGraph {
             let mut gradient = vec![[0.0f64; 6]; n_nodes];
 
             for edge in &self.edges {
-                let from_idx = match id_to_idx.get(&edge.from_kf) { Some(&i) => i, None => continue };
-                let to_idx = match id_to_idx.get(&edge.to_kf) { Some(&i) => i, None => continue };
+                let from_idx = match id_to_idx.get(&edge.from_kf) {
+                    Some(&i) => i,
+                    None => continue,
+                };
+                let to_idx = match id_to_idx.get(&edge.to_kf) {
+                    Some(&i) => i,
+                    None => continue,
+                };
 
                 let r_from = &self.nodes[from_idx].rotation;
                 let t_from = &self.nodes[from_idx].translation;
@@ -391,11 +397,7 @@ impl PoseGraph {
 
                 // Translation error in from's local frame:
                 // e_t = R_from^T * (t_to - t_from) - rel_t
-                let dt = Vec3::new(
-                    t_to.x - t_from.x,
-                    t_to.y - t_from.y,
-                    t_to.z - t_from.z,
-                );
+                let dt = Vec3::new(t_to.x - t_from.x, t_to.y - t_from.y, t_to.z - t_from.z);
                 let r_from_t = r_from.transpose();
                 let local_dt = r_from_t.mul_vec(&dt);
                 let e_t = Vec3::new(
@@ -458,12 +460,11 @@ impl PoseGraph {
                     }
                 }
 
-                max_delta = max_delta.max(
-                    delta.iter().map(|d| d.abs()).fold(0.0f64, f64::max)
-                );
+                max_delta = max_delta.max(delta.iter().map(|d| d.abs()).fold(0.0f64, f64::max));
 
                 // Apply rotation update via exponential map
-                let angle = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
+                let angle =
+                    (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
                 if angle > 1e-10 {
                     let axis = [delta[0] / angle, delta[1] / angle, delta[2] / angle];
                     let dr = exp_rotation(&axis, angle);
@@ -519,8 +520,16 @@ fn log_rotation(r: &Mat3) -> [f64; 3] {
         let ny = ((r.data[1][1] + 1.0) / 2.0).max(0.0).sqrt();
         let nz = ((r.data[2][2] + 1.0) / 2.0).max(0.0).sqrt();
         // Resolve sign ambiguity from off-diagonal elements
-        let ny = if r.data[0][1] + r.data[1][0] < 0.0 { -ny } else { ny };
-        let nz = if r.data[0][2] + r.data[2][0] < 0.0 { -nz } else { nz };
+        let ny = if r.data[0][1] + r.data[1][0] < 0.0 {
+            -ny
+        } else {
+            ny
+        };
+        let nz = if r.data[0][2] + r.data[2][0] < 0.0 {
+            -nz
+        } else {
+            nz
+        };
         return [nx * theta, ny * theta, nz * theta];
     }
 
@@ -543,9 +552,15 @@ fn exp_rotation(axis: &[f64; 3], angle: f64) -> Mat3 {
     let z = axis[2];
 
     Mat3::new(
-        t * x * x + c,     t * x * y - s * z, t * x * z + s * y,
-        t * x * y + s * z, t * y * y + c,     t * y * z - s * x,
-        t * x * z - s * y, t * y * z + s * x, t * z * z + c,
+        t * x * x + c,
+        t * x * y - s * z,
+        t * x * z + s * y,
+        t * x * y + s * z,
+        t * y * y + c,
+        t * y * z - s * x,
+        t * x * z - s * y,
+        t * y * z + s * x,
+        t * z * z + c,
     )
 }
 

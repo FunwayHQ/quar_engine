@@ -8,27 +8,30 @@
 use std::collections::VecDeque;
 
 use crate::camera::CameraIntrinsics;
-use crate::features::{non_maximum_suppression, rgba_to_grayscale, FastDetector, KeyPoint, OrbDescriptor, compute_descriptors_filtered};
+use crate::features::{
+    compute_descriptors_filtered, non_maximum_suppression, rgba_to_grayscale, FastDetector,
+    KeyPoint, OrbDescriptor,
+};
 
+use super::accelerometer::AccelIntegrator;
 use super::essential_pure::{
-    choose_valid_pose_with_support, compute_essential_ransac, compute_parallax, decompose_essential,
-    inverse_depths, PoseSupport,
+    choose_valid_pose_with_support, compute_essential_ransac, compute_parallax,
+    decompose_essential, inverse_depths, PoseSupport,
 };
 use super::five_point::compute_essential_5pt_ransac;
-use super::imu_preintegration::{ImuBuffer, ImuMeasurement, PreintegratedImu, ImuBias};
+use super::imu_preintegration::{ImuBias, ImuBuffer, ImuMeasurement, PreintegratedImu};
 use super::kalman::MotionState;
-use super::linalg::{EssentialSolution, Mat3, Vec2, Vec3, rotation_matrix_to_quaternion};
-use super::scale_estimator::{ScaleEstimator, GravityEstimator};
-use super::accelerometer::{AccelIntegrator};
+use super::linalg::{rotation_matrix_to_quaternion, EssentialSolution, Mat3, Vec2, Vec3};
+use super::pyramid::build_pyramid;
+use super::scale_estimator::{GravityEstimator, ScaleEstimator};
 use super::stabilization::PositionStabilizer;
 use super::triangulation::triangulate_valid_points;
 use super::types::{Point2, Pose3D, TrackerConfig};
-use super::pyramid::build_pyramid;
 use super::{GrayImage, LucasKanadeTracker};
 
 // Bundle Adjustment and Loop Closure integration
-use crate::optimization::{LocalBA, BAObservation};
 use crate::loop_closure::LoopCloser;
+use crate::optimization::{BAObservation, LocalBA};
 
 /// Configuration specific to 6DoF tracking.
 #[derive(Debug, Clone)]
@@ -150,7 +153,11 @@ fn median_parallax_deg(motion: &RelativeMotion) -> f64 {
 
 /// Median distance (pixels) between matched positions.
 fn median_displacement(from: &[Point2], to: &[Point2]) -> f32 {
-    let mut distances: Vec<f32> = from.iter().zip(to.iter()).map(|(a, b)| a.distance(b)).collect();
+    let mut distances: Vec<f32> = from
+        .iter()
+        .zip(to.iter())
+        .map(|(a, b)| a.distance(b))
+        .collect();
     if distances.is_empty() {
         return 0.0;
     }
@@ -442,7 +449,11 @@ impl Tracker6DoF {
 
         // Track points from previous frame
         if !self.prev_points.is_empty() {
-            let track_results = self.lk_tracker.track_with_pyramids(prev_pyramid_ref, &curr_pyramid, &self.prev_points);
+            let track_results = self.lk_tracker.track_with_pyramids(
+                prev_pyramid_ref,
+                &curr_pyramid,
+                &self.prev_points,
+            );
 
             // Keep the successfully tracked points, together with where each
             // of them was in the keyframe.
@@ -488,8 +499,11 @@ impl Tracker6DoF {
         // is limited to every few frames unless the situation is critical.
         let low = self.prev_points.len() < self.config.base.min_features;
         let critical = self.prev_points.len() < self.config.base.min_tracked_points * 3;
-        let periodic = self.frame_count.is_multiple_of(self.config.base.redetect_interval);
-        if low && (critical || periodic || self.frame_count.is_multiple_of(FEATURE_TOP_UP_INTERVAL)) {
+        let periodic = self
+            .frame_count
+            .is_multiple_of(self.config.base.redetect_interval);
+        if low && (critical || periodic || self.frame_count.is_multiple_of(FEATURE_TOP_UP_INTERVAL))
+        {
             self.refresh_features(&curr_gray);
         }
 
@@ -514,7 +528,11 @@ impl Tracker6DoF {
     /// selects the physically valid pose. Returns `None` when the matches do
     /// not support a reliable estimate (too few inliers, or a configuration
     /// the solver cannot handle such as an exactly static camera).
-    fn estimate_relative_motion(&self, points1: &[Point2], points2: &[Point2]) -> Option<RelativeMotion> {
+    fn estimate_relative_motion(
+        &self,
+        points1: &[Point2],
+        points2: &[Point2],
+    ) -> Option<RelativeMotion> {
         let norm1: Vec<Vec2> = points1
             .iter()
             .map(|p| self.camera.normalize_point(p.x as f64, p.y as f64))
@@ -529,8 +547,13 @@ impl Tracker6DoF {
             // 5-point: also valid for planar scenes
             compute_essential_5pt_ransac(&norm1, &norm2, self.config.ransac_iterations, threshold)?
         } else {
-            let (e, mask) =
-                compute_essential_ransac(&norm1, &norm2, threshold, self.config.ransac_iterations, 0.99)?;
+            let (e, mask) = compute_essential_ransac(
+                &norm1,
+                &norm2,
+                threshold,
+                self.config.ransac_iterations,
+                0.99,
+            )?;
             let indices = mask
                 .iter()
                 .enumerate()
@@ -568,7 +591,12 @@ impl Tracker6DoF {
     /// point is assumed to lie `self.scale` world units from the first view.
     /// `min_parallax_deg` is the smallest median parallax for which the
     /// translation direction is considered meaningful.
-    fn observable_baseline(&self, motion: &RelativeMotion, parallax_deg: f64, min_parallax_deg: f64) -> Option<f64> {
+    fn observable_baseline(
+        &self,
+        motion: &RelativeMotion,
+        parallax_deg: f64,
+        min_parallax_deg: f64,
+    ) -> Option<f64> {
         if parallax_deg <= min_parallax_deg {
             return None;
         }
@@ -578,10 +606,15 @@ impl Tracker6DoF {
             return None;
         }
 
-        let mut rho: Vec<f64> = inverse_depths(&motion.points1, &motion.points2, &motion.rotation, &motion.translation)
-            .into_iter()
-            .map(|(_, r)| r)
-            .collect();
+        let mut rho: Vec<f64> = inverse_depths(
+            &motion.points1,
+            &motion.points2,
+            &motion.rotation,
+            &motion.translation,
+        )
+        .into_iter()
+        .map(|(_, r)| r)
+        .collect();
         if rho.len() < MIN_POSE_INLIERS {
             return None;
         }
@@ -599,9 +632,20 @@ impl Tracker6DoF {
     ///
     /// `r_wc_first` / `centre_first` are the world pose of the first view of
     /// the pair and `baseline` its distance to the second view in world units.
-    fn add_map_points(&mut self, motion: &RelativeMotion, r_wc_first: &Mat3, centre_first: &Vec3, baseline: f64) {
+    fn add_map_points(
+        &mut self,
+        motion: &RelativeMotion,
+        r_wc_first: &Mat3,
+        centre_first: &Vec3,
+        baseline: f64,
+    ) {
         let scale = self.scale as f64;
-        for (i, rho) in inverse_depths(&motion.points1, &motion.points2, &motion.rotation, &motion.translation) {
+        for (i, rho) in inverse_depths(
+            &motion.points1,
+            &motion.points2,
+            &motion.rotation,
+            &motion.translation,
+        ) {
             if rho <= 0.0 {
                 continue;
             }
@@ -651,7 +695,13 @@ impl Tracker6DoF {
             // Camera centre of the current frame, seen from the previous one,
             // is -R^T t; rotate into the world and scale to world units.
             let step = r_wc_prev
-                .mul_vec(&motion.rotation.transpose().mul_vec(&motion.translation).neg())
+                .mul_vec(
+                    &motion
+                        .rotation
+                        .transpose()
+                        .mul_vec(&motion.translation)
+                        .neg(),
+                )
                 .scale(baseline);
             let new_position = [
                 centre_prev.x + step.x,
@@ -669,7 +719,8 @@ impl Tracker6DoF {
                 let gate_threshold = 11.34; // Chi-squared 99% for 3 DoF
 
                 // Filtered position if accepted, prediction if rejected as an outlier
-                self.motion_state.update_gated(new_position, confidence, gate_threshold);
+                self.motion_state
+                    .update_gated(new_position, confidence, gate_threshold);
                 self.current_pose.translation = self.motion_state.position_f32();
             } else {
                 self.current_pose.translation = [
@@ -707,12 +758,8 @@ impl Tracker6DoF {
         curr_points: &[Vec2],
         pose: &EssentialSolution,
     ) {
-        let valid_points = triangulate_valid_points(
-            prev_points,
-            curr_points,
-            &pose.rotation,
-            &pose.translation,
-        );
+        let valid_points =
+            triangulate_valid_points(prev_points, curr_points, &pose.rotation, &pose.translation);
 
         if valid_points.len() < 3 {
             return;
@@ -740,7 +787,8 @@ impl Tracker6DoF {
 
         // Blend slowly toward corrected scale
         let blend = 0.05;
-        let new_scale = self.scale as f64 * (1.0 - blend) + (self.scale as f64 * scale_correction) * blend;
+        let new_scale =
+            self.scale as f64 * (1.0 - blend) + (self.scale as f64 * scale_correction) * blend;
         self.scale = new_scale.clamp(0.0001, 10.0) as f32;
     }
 
@@ -814,10 +862,19 @@ impl Tracker6DoF {
                     // Indistinguishable from the keyframe's viewpoint: the
                     // camera is (back) where the keyframe was taken.
                     self.current_pose.translation = self.keyframe_pose.translation;
-                } else if let Some(baseline) = self.observable_baseline(&motion, parallax, parallax_none) {
-                    let weight = ((parallax - parallax_none) / (parallax_full - parallax_none)).clamp(0.0, 1.0);
+                } else if let Some(baseline) =
+                    self.observable_baseline(&motion, parallax, parallax_none)
+                {
+                    let weight = ((parallax - parallax_none) / (parallax_full - parallax_none))
+                        .clamp(0.0, 1.0);
                     let offset = r_wc_kf
-                        .mul_vec(&motion.rotation.transpose().mul_vec(&motion.translation).neg())
+                        .mul_vec(
+                            &motion
+                                .rotation
+                                .transpose()
+                                .mul_vec(&motion.translation)
+                                .neg(),
+                        )
                         .scale(baseline * weight);
                     self.current_pose.translation = [
                         (centre_kf.x + offset.x) as f32,
@@ -850,7 +907,8 @@ impl Tracker6DoF {
         // 4. Replace the keyframe when the view has changed enough that few
         //    of its points remain, or it is old.
         let image_shift = median_displacement(&kf_matched, &curr_kf_points);
-        let shift_limit = KEYFRAME_SHIFT_FRACTION * self.camera.width.max(self.camera.height) as f32;
+        let shift_limit =
+            KEYFRAME_SHIFT_FRACTION * self.camera.width.max(self.camera.height) as f32;
         let lost_many = kf_matched.len() < min_kf_points * 2
             || kf_matched.len() * 2 < self.keyframe_point_count;
         let too_old = self.frame_count.saturating_sub(self.keyframe_frame) > KEYFRAME_MAX_AGE;
@@ -1037,9 +1095,15 @@ impl Tracker6DoF {
     pub fn get_gravity_rotation(&self) -> Vec<f64> {
         let r = self.compute_gravity_rotation();
         vec![
-            r.data[0][0], r.data[0][1], r.data[0][2],
-            r.data[1][0], r.data[1][1], r.data[1][2],
-            r.data[2][0], r.data[2][1], r.data[2][2],
+            r.data[0][0],
+            r.data[0][1],
+            r.data[0][2],
+            r.data[1][0],
+            r.data[1][1],
+            r.data[1][2],
+            r.data[2][0],
+            r.data[2][1],
+            r.data[2][2],
         ]
     }
 
@@ -1076,7 +1140,8 @@ impl Tracker6DoF {
     /// * `gyro` - Angular velocity in rad/s [gx, gy, gz]
     /// * `timestamp` - Timestamp in seconds
     pub fn push_imu(&mut self, accel: [f64; 3], gyro: [f64; 3], timestamp: f64) {
-        self.imu_buffer.push(ImuMeasurement::new(accel, gyro, timestamp));
+        self.imu_buffer
+            .push(ImuMeasurement::new(accel, gyro, timestamp));
 
         // Update gravity estimation during low-motion periods
         let gyro_mag = (gyro[0].powi(2) + gyro[1].powi(2) + gyro[2].powi(2)).sqrt();
@@ -1098,8 +1163,12 @@ impl Tracker6DoF {
     #[allow(clippy::too_many_arguments)]
     pub fn push_imu_components(
         &mut self,
-        ax: f64, ay: f64, az: f64,
-        gx: f64, gy: f64, gz: f64,
+        ax: f64,
+        ay: f64,
+        az: f64,
+        gx: f64,
+        gy: f64,
+        gz: f64,
         timestamp: f64,
     ) {
         self.push_imu([ax, ay, az], [gx, gy, gz], timestamp);
@@ -1167,7 +1236,8 @@ impl Tracker6DoF {
     ) -> Option<Pose3D> {
         // Get IMU preintegration since last frame
         let preint = if self.vio_enabled && self.last_frame_time > 0.0 {
-            self.imu_buffer.preintegrate(self.last_frame_time, timestamp)
+            self.imu_buffer
+                .preintegrate(self.last_frame_time, timestamp)
         } else {
             None
         };
@@ -1214,7 +1284,7 @@ impl Tracker6DoF {
         // If visual and IMU rotations disagree significantly (~17°), blend toward IMU
         if rotation_diff > 0.3 {
             let alpha = 0.3_f32; // Conservative IMU weight
-            // Quaternion LERP with shortest-path correction
+                                 // Quaternion LERP with shortest-path correction
             let dot = self.current_pose.rotation[0] * imu_rotation[0] as f32
                 + self.current_pose.rotation[1] * imu_rotation[1] as f32
                 + self.current_pose.rotation[2] * imu_rotation[2] as f32
@@ -1222,8 +1292,8 @@ impl Tracker6DoF {
             let sign = if dot < 0.0 { -1.0_f32 } else { 1.0 };
 
             for (i, &imu_r) in imu_rotation.iter().enumerate() {
-                self.current_pose.rotation[i] = (1.0 - alpha) * self.current_pose.rotation[i]
-                    + alpha * sign * imu_r as f32;
+                self.current_pose.rotation[i] =
+                    (1.0 - alpha) * self.current_pose.rotation[i] + alpha * sign * imu_r as f32;
             }
             // Re-normalize quaternion
             let len = (self.current_pose.rotation[0].powi(2)
@@ -1328,17 +1398,27 @@ impl Tracker6DoF {
     pub fn update_stabilizer(&mut self, flow_magnitude: f64, time: f64) {
         // Use accelerometer's ZUPT detector for gyro info (simplified)
         // The ZUPT already combines gyro + accel
-        let gyro_mag = if self.accel_integrator.is_stationary() { 0.01 } else { 0.5 };
+        let gyro_mag = if self.accel_integrator.is_stationary() {
+            0.01
+        } else {
+            0.5
+        };
 
         // Get accel variance (simplified)
-        let accel_variance = if self.accel_integrator.is_stationary() { 0.0 } else { 0.2 };
+        let accel_variance = if self.accel_integrator.is_stationary() {
+            0.0
+        } else {
+            0.2
+        };
 
-        self.stabilizer.update_sensors(gyro_mag, accel_variance, flow_magnitude, time);
+        self.stabilizer
+            .update_sensors(gyro_mag, accel_variance, flow_magnitude, time);
 
         // Set anchor when becoming stationary
         if self.stabilizer.is_stationary() && !self.stabilizer.anchor.has_anchor() {
             let pos = self.current_pose.translation;
-            self.stabilizer.set_anchor([pos[0] as f64, pos[1] as f64, pos[2] as f64], time);
+            self.stabilizer
+                .set_anchor([pos[0] as f64, pos[1] as f64, pos[2] as f64], time);
         }
     }
 
@@ -1356,13 +1436,11 @@ impl Tracker6DoF {
         ];
         let mut velocity = [0.0, 0.0, 0.0]; // Could track velocity if needed
 
-        self.stabilizer.stabilize(&mut position, &mut velocity, self.frame_dt);
+        self.stabilizer
+            .stabilize(&mut position, &mut velocity, self.frame_dt);
 
-        self.current_pose.translation = [
-            position[0] as f32,
-            position[1] as f32,
-            position[2] as f32,
-        ];
+        self.current_pose.translation =
+            [position[0] as f32, position[1] as f32, position[2] as f32];
     }
 
     /// Reset the stabilizer.
@@ -1381,7 +1459,9 @@ impl Tracker6DoF {
     fn compute_gravity_rotation(&self) -> Mat3 {
         // Get gravity vector (in device frame)
         let g_device = self.gravity_estimator.gravity();
-        let g_mag = (g_device[0] * g_device[0] + g_device[1] * g_device[1] + g_device[2] * g_device[2]).sqrt();
+        let g_mag =
+            (g_device[0] * g_device[0] + g_device[1] * g_device[1] + g_device[2] * g_device[2])
+                .sqrt();
 
         // Need valid gravity estimate
         if g_mag < 1.0 {
@@ -1395,8 +1475,14 @@ impl Tracker6DoF {
         let g_camera = [g_device[0], -g_device[1], -g_device[2]];
 
         // Normalize gravity to get "down" direction in camera frame
-        let g_cam_mag = (g_camera[0] * g_camera[0] + g_camera[1] * g_camera[1] + g_camera[2] * g_camera[2]).sqrt();
-        let down = Vec3::new(g_camera[0] / g_cam_mag, g_camera[1] / g_cam_mag, g_camera[2] / g_cam_mag);
+        let g_cam_mag =
+            (g_camera[0] * g_camera[0] + g_camera[1] * g_camera[1] + g_camera[2] * g_camera[2])
+                .sqrt();
+        let down = Vec3::new(
+            g_camera[0] / g_cam_mag,
+            g_camera[1] / g_cam_mag,
+            g_camera[2] / g_cam_mag,
+        );
 
         // World Y-axis is "up" (opposite to gravity direction)
         // This is expressed in camera coordinates
@@ -1445,9 +1531,8 @@ impl Tracker6DoF {
         // Rotation matrix: columns are world frame axes expressed in camera frame
         // To transform camera point to world: R * p_cam = p_world
         Mat3::new(
-            world_x.x, world_y.x, world_z.x,
-            world_x.y, world_y.y, world_z.y,
-            world_x.z, world_y.z, world_z.z,
+            world_x.x, world_y.x, world_z.x, world_x.y, world_y.y, world_z.y, world_x.z, world_y.z,
+            world_z.z,
         )
     }
 
@@ -1472,7 +1557,10 @@ impl Tracker6DoF {
     ///
     /// Returns true if BA was run and improved the estimate.
     pub fn run_local_ba(&mut self) -> bool {
-        if !self.ba_enabled || self.keyframes.len() < 2 || self.map_points_3d.len() < self.min_points_for_ba {
+        if !self.ba_enabled
+            || self.keyframes.len() < 2
+            || self.map_points_3d.len() < self.min_points_for_ba
+        {
             return false;
         }
 
@@ -1502,12 +1590,9 @@ impl Tracker6DoF {
 
         // Run BA
         let map_points_slice = self.map_points_3d.make_contiguous();
-        let result = self.local_ba.optimize(
-            &rotations,
-            &translations,
-            map_points_slice,
-            &observations,
-        );
+        let result =
+            self.local_ba
+                .optimize(&rotations, &translations, map_points_slice, &observations);
 
         // Update map points with optimized positions
         if result.converged && result.points.len() == self.map_points_3d.len() {
@@ -1647,15 +1732,13 @@ impl Tracker6DoF {
         }
 
         // Detect features and compute descriptors
-        let keypoints = self.fast_detector.detect(gray_data, width as u32, height as u32);
+        let keypoints = self
+            .fast_detector
+            .detect(gray_data, width as u32, height as u32);
         let filtered_kps: Vec<KeyPoint> = keypoints.into_iter().take(200).collect();
 
-        let (descriptors, _valid_kps) = compute_descriptors_filtered(
-            gray_data,
-            width,
-            height,
-            &filtered_kps,
-        );
+        let (descriptors, _valid_kps) =
+            compute_descriptors_filtered(gray_data, width, height, &filtered_kps);
 
         if descriptors.len() < 20 {
             return None; // Not enough features
@@ -1666,7 +1749,9 @@ impl Tracker6DoF {
         self.next_keyframe_id += 1;
 
         let rotation = self.last_rotation.unwrap_or_else(Mat3::identity);
-        let translation = self.last_translation.unwrap_or_else(|| Vec3::new(0.0, 0.0, 0.0));
+        let translation = self
+            .last_translation
+            .unwrap_or_else(|| Vec3::new(0.0, 0.0, 0.0));
 
         let mut kf = TrackerKeyFrame::new(
             kf_id,
@@ -1698,7 +1783,10 @@ impl Tracker6DoF {
     /// Detect loop closure for the current frame.
     ///
     /// Returns a loop closure result if detected.
-    pub fn detect_loop_closure(&mut self, descriptors: &[OrbDescriptor]) -> Option<LoopClosureResult> {
+    pub fn detect_loop_closure(
+        &mut self,
+        descriptors: &[OrbDescriptor],
+    ) -> Option<LoopClosureResult> {
         if !self.loop_closure_enabled || descriptors.len() < 20 {
             return None;
         }
@@ -1712,7 +1800,8 @@ impl Tracker6DoF {
 
         // Try to verify candidates geometrically
         // Extract current keypoint positions (pixel coords) for verification
-        let query_keypoints: Vec<(f64, f64)> = self.prev_points
+        let query_keypoints: Vec<(f64, f64)> = self
+            .prev_points
             .iter()
             .map(|p| (p.x as f64, p.y as f64))
             .collect();
@@ -1725,16 +1814,23 @@ impl Tracker6DoF {
             };
 
             // Convert normalized coords back to pixel coords for verify()
-            let match_keypoints: Vec<(f64, f64)> = match_kf.observations
+            let match_keypoints: Vec<(f64, f64)> = match_kf
+                .observations
                 .iter()
-                .map(|obs| (
-                    obs.x * self.camera.fx + self.camera.cx,
-                    obs.y * self.camera.fy + self.camera.cy,
-                ))
+                .map(|obs| {
+                    (
+                        obs.x * self.camera.fx + self.camera.cx,
+                        obs.y * self.camera.fy + self.camera.cy,
+                    )
+                })
                 .collect();
 
             // Verify with geometric check (Essential matrix RANSAC)
-            if self.loop_closer.verify(candidate, &query_keypoints, &match_keypoints).is_some() {
+            if self
+                .loop_closer
+                .verify(candidate, &query_keypoints, &match_keypoints)
+                .is_some()
+            {
                 // Geometrically verified — use this candidate
                 let correction = Pose3D {
                     rotation: match_kf.pose.rotation,
@@ -1766,8 +1862,7 @@ impl Tracker6DoF {
 
         for i in 0..3 {
             self.current_pose.translation[i] =
-                (1.0 - alpha) * self.current_pose.translation[i] +
-                alpha * target.translation[i];
+                (1.0 - alpha) * self.current_pose.translation[i] + alpha * target.translation[i];
         }
 
         // Check quaternion dot product: if negative, negate target to take shortest path
@@ -1780,8 +1875,7 @@ impl Tracker6DoF {
         // Blend rotation quaternions (LERP with shortest-path correction)
         for i in 0..4 {
             self.current_pose.rotation[i] =
-                (1.0 - alpha) * self.current_pose.rotation[i] +
-                alpha * sign * target.rotation[i];
+                (1.0 - alpha) * self.current_pose.rotation[i] + alpha * sign * target.rotation[i];
         }
         // Normalize quaternion
         let len = (self.current_pose.rotation[0] * self.current_pose.rotation[0]
@@ -1811,9 +1905,9 @@ impl Tracker6DoF {
         self.frames_since_keyframe += 1;
 
         // Check if we should run BA
-        if self.ba_enabled &&
-           self.frames_since_ba >= self.ba_interval &&
-           self.map_points_3d.len() >= self.min_points_for_ba
+        if self.ba_enabled
+            && self.frames_since_ba >= self.ba_interval
+            && self.map_points_3d.len() >= self.min_points_for_ba
         {
             self.run_local_ba();
         }
@@ -1831,9 +1925,15 @@ fn quaternion_to_mat3(q: &[f32; 4]) -> Mat3 {
     let w = q[3] as f64;
 
     Mat3::new(
-        1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z),       2.0 * (x * z + w * y),
-        2.0 * (x * y + w * z),       1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x),
-        2.0 * (x * z - w * y),       2.0 * (y * z + w * x),       1.0 - 2.0 * (x * x + y * y),
+        1.0 - 2.0 * (y * y + z * z),
+        2.0 * (x * y - w * z),
+        2.0 * (x * z + w * y),
+        2.0 * (x * y + w * z),
+        1.0 - 2.0 * (x * x + z * z),
+        2.0 * (y * z - w * x),
+        2.0 * (x * z - w * y),
+        2.0 * (y * z + w * x),
+        1.0 - 2.0 * (x * x + y * y),
     )
 }
 
@@ -1873,11 +1973,7 @@ mod tests {
     #[test]
     fn test_rotation_matrix_to_quaternion_90_y() {
         // 90 degree rotation around Y axis
-        let r = Mat3::new(
-            0.0, 0.0, 1.0,
-            0.0, 1.0, 0.0,
-            -1.0, 0.0, 0.0,
-        );
+        let r = Mat3::new(0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0);
 
         let q = rotation_matrix_to_quaternion(&r);
 
@@ -1956,7 +2052,11 @@ mod tests {
 
         // Check gravity estimate points down (-Y)
         let gravity = tracker.get_gravity();
-        assert!(gravity[1] < -9.0, "Gravity Y should be negative: {:?}", gravity);
+        assert!(
+            gravity[1] < -9.0,
+            "Gravity Y should be negative: {:?}",
+            gravity
+        );
     }
 
     #[test]
@@ -2179,9 +2279,13 @@ mod tests {
 
         // Check that the matrix is orthogonal (R * R^T = I)
         let det = r.data[0][0] * (r.data[1][1] * r.data[2][2] - r.data[1][2] * r.data[2][1])
-                - r.data[0][1] * (r.data[1][0] * r.data[2][2] - r.data[1][2] * r.data[2][0])
-                + r.data[0][2] * (r.data[1][0] * r.data[2][1] - r.data[1][1] * r.data[2][0]);
-        assert!((det - 1.0).abs() < 0.01, "Rotation matrix should have determinant 1, got {}", det);
+            - r.data[0][1] * (r.data[1][0] * r.data[2][2] - r.data[1][2] * r.data[2][0])
+            + r.data[0][2] * (r.data[1][0] * r.data[2][1] - r.data[1][1] * r.data[2][0]);
+        assert!(
+            (det - 1.0).abs() < 0.01,
+            "Rotation matrix should have determinant 1, got {}",
+            det
+        );
     }
 
     #[test]
@@ -2203,7 +2307,10 @@ mod tests {
         let floor_point_world = r.mul_vec(&floor_point_cam);
 
         // In world frame with Y up, floor should have negative Y
-        assert!(floor_point_world.y < 0.0,
-            "Floor point should have negative Y in world frame (Y up), got {:?}", floor_point_world);
+        assert!(
+            floor_point_world.y < 0.0,
+            "Floor point should have negative Y in world frame (Y up), got {:?}",
+            floor_point_world
+        );
     }
 }

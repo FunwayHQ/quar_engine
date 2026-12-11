@@ -45,10 +45,7 @@ impl From<super::linalg::EssentialSolution> for EssentialDecomposition {
 ///
 /// # Returns
 /// The Essential matrix E such that x2ᵀ E x1 = 0, or None if computation fails.
-pub fn compute_essential_matrix(
-    points1: &[Vec2],
-    points2: &[Vec2],
-) -> Option<Mat3> {
+pub fn compute_essential_matrix(points1: &[Vec2], points2: &[Vec2]) -> Option<Mat3> {
     essential_pure::compute_essential_matrix(points1, points2)
 }
 
@@ -123,7 +120,13 @@ pub fn compute_essential_ransac(
     max_iterations: usize,
     confidence: f64,
 ) -> Option<(Mat3, Vec<bool>)> {
-    essential_pure::compute_essential_ransac(points1, points2, threshold, max_iterations, confidence)
+    essential_pure::compute_essential_ransac(
+        points1,
+        points2,
+        threshold,
+        max_iterations,
+        confidence,
+    )
 }
 
 #[cfg(test)]

@@ -24,12 +24,7 @@ use super::linalg::{self, Mat3, Vec2, Vec3};
 /// Uses the DLT (Direct Linear Transform) algorithm:
 /// For each view, x × (P * X) = 0 gives us 2 equations.
 /// We stack these into a 4x4 matrix A and solve AX = 0 via SVD.
-pub fn triangulate_point(
-    p1: &Vec2,
-    p2: &Vec2,
-    r: &Mat3,
-    t: &Vec3,
-) -> Option<Vec3> {
+pub fn triangulate_point(p1: &Vec2, p2: &Vec2, r: &Mat3, t: &Vec3) -> Option<Vec3> {
     // Projection matrices
     // P1 = [I | 0]
     // P2 = [R | t]
@@ -116,22 +111,15 @@ pub fn triangulate_points(
 /// * `r` - Rotation from camera 1 to camera 2
 /// * `t` - Translation from camera 1 to camera 2
 /// * `min_depth` - Minimum acceptable depth (default: 0.0)
-pub fn is_valid_triangulation(
-    point_3d: &Vec3,
-    r: &Mat3,
-    t: &Vec3,
-    min_depth: f64,
-) -> bool {
+pub fn is_valid_triangulation(point_3d: &Vec3, r: &Mat3, t: &Vec3, min_depth: f64) -> bool {
     // Check depth in camera 1
     if point_3d.z <= min_depth {
         return false;
     }
 
     // Transform to camera 2 and check depth
-    let point_cam2_z = r.data[2][0] * point_3d.x
-        + r.data[2][1] * point_3d.y
-        + r.data[2][2] * point_3d.z
-        + t.z;
+    let point_cam2_z =
+        r.data[2][0] * point_3d.x + r.data[2][1] * point_3d.y + r.data[2][2] * point_3d.z + t.z;
     point_cam2_z > min_depth
 }
 
@@ -193,18 +181,12 @@ pub fn reprojection_error(
     let err1 = dx1 * dx1 + dy1 * dy1;
 
     // Project to camera 2
-    let point_cam2_x = r.data[0][0] * point_3d.x
-        + r.data[0][1] * point_3d.y
-        + r.data[0][2] * point_3d.z
-        + t.x;
-    let point_cam2_y = r.data[1][0] * point_3d.x
-        + r.data[1][1] * point_3d.y
-        + r.data[1][2] * point_3d.z
-        + t.y;
-    let point_cam2_z = r.data[2][0] * point_3d.x
-        + r.data[2][1] * point_3d.y
-        + r.data[2][2] * point_3d.z
-        + t.z;
+    let point_cam2_x =
+        r.data[0][0] * point_3d.x + r.data[0][1] * point_3d.y + r.data[0][2] * point_3d.z + t.x;
+    let point_cam2_y =
+        r.data[1][0] * point_3d.x + r.data[1][1] * point_3d.y + r.data[1][2] * point_3d.z + t.y;
+    let point_cam2_z =
+        r.data[2][0] * point_3d.x + r.data[2][1] * point_3d.y + r.data[2][2] * point_3d.z + t.z;
     if point_cam2_z <= 0.0 {
         return f64::MAX;
     }
@@ -250,12 +232,7 @@ pub fn median_reprojection_error(
 ///
 /// Larger parallax = better triangulation accuracy.
 /// Returns angle in degrees.
-pub fn compute_parallax(
-    p1: &Vec2,
-    p2: &Vec2,
-    r: &Mat3,
-    _t: &Vec3,
-) -> f64 {
+pub fn compute_parallax(p1: &Vec2, p2: &Vec2, r: &Mat3, _t: &Vec3) -> f64 {
     // Ray direction in camera 1
     let ray1 = linalg::vec3::normalize(&[p1.x, p1.y, 1.0]);
 
@@ -343,7 +320,10 @@ mod tests {
 
         for point_3d_true in &points_3d_true {
             // Project to both cameras
-            let p1 = Vec2::new(point_3d_true.x / point_3d_true.z, point_3d_true.y / point_3d_true.z);
+            let p1 = Vec2::new(
+                point_3d_true.x / point_3d_true.z,
+                point_3d_true.y / point_3d_true.z,
+            );
             let point_cam2 = r.mul_vec(point_3d_true).add(&t);
             let p2 = Vec2::new(point_cam2.x / point_cam2.z, point_cam2.y / point_cam2.z);
 
@@ -429,7 +409,11 @@ mod tests {
         let p2 = Vec2::new(point_cam2.x / point_cam2.z, point_cam2.y / point_cam2.z);
 
         let err = reprojection_error(&point_3d, &p1, &p2, &r, &t);
-        assert!(err < 1e-10, "Perfect observation should have ~0 error: {}", err);
+        assert!(
+            err < 1e-10,
+            "Perfect observation should have ~0 error: {}",
+            err
+        );
 
         // Noisy observations
         let p1_noisy = Vec2::new(p1.x + 0.01, p1.y - 0.01);

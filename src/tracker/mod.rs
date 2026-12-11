@@ -4,59 +4,55 @@
 //! - 3DoF (rotation only) via homography decomposition
 //! - 6DoF (rotation + translation) via Essential matrix decomposition
 
-mod optical_flow;
-mod pyramid;
-mod rotation;
-mod types;
+pub mod accelerometer;
 pub mod essential;
 pub mod essential_pure;
-pub mod triangulation;
-mod tracker_6dof;
-pub mod linalg;
-pub mod robust;
-pub mod flow_compensation;
 pub mod five_point;
-pub mod kalman;
-pub mod imu_preintegration;
-pub mod scale_estimator;
-pub mod accelerometer;
-pub mod stabilization;
+pub mod flow_compensation;
 pub mod homography;
+pub mod imu_preintegration;
+pub mod kalman;
+pub mod linalg;
+mod optical_flow;
+mod pyramid;
+pub mod robust;
+mod rotation;
+pub mod scale_estimator;
+pub mod stabilization;
+mod tracker_6dof;
+pub mod triangulation;
+mod types;
 
-pub use optical_flow::{LucasKanadeTracker, FBTrackResult};
-pub use pyramid::{build_pyramid, downsample_bilinear, GrayImage};
-pub use rotation::estimate_rotation;
-pub use types::{Point2, Pose3D, TrackResult, TrackerConfig};
-pub use tracker_6dof::{Tracker6DoF, Tracker6DoFConfig, ScaleMethod};
-pub use robust::{
-    AffineModel, FeatureGrid, FeatureQuality, RobustTracker, TrackingConfidence,
-    TrackingThresholds, ransac_flow_filter,
-};
-pub use flow_compensation::{
-    FlowCameraParams, FlowCompensator, GyroBuffer, GyroReading,
-    compensate_flow_batch, compensate_point, predict_rotation_flow,
-};
-pub use five_point::{
-    compute_essential_5pt, compute_essential_5pt_ransac, FivePointResult,
-};
-pub use kalman::{MotionState, MotionModel};
-pub use imu_preintegration::{
-    ImuMeasurement, ImuBias, ImuBuffer, PreintegratedImu, RotationMatrix,
-    GRAVITY_MAGNITUDE, GRAVITY_WORLD,
-};
-pub use scale_estimator::{ScaleEstimate, ScaleEstimator, GravityEstimator};
 pub use accelerometer::{
-    AccelerometerProcessor, ZuptDetector, AccelIntegrator,
-    TranslationFusion, FusedTranslation,
+    AccelIntegrator, AccelerometerProcessor, FusedTranslation, TranslationFusion, ZuptDetector,
 };
-pub use stabilization::{
-    StationaryDetector, PositionAnchor, DriftDecay, VisualAnchor,
-    AnchorManager, PositionStabilizer,
+pub use five_point::{compute_essential_5pt, compute_essential_5pt_ransac, FivePointResult};
+pub use flow_compensation::{
+    compensate_flow_batch, compensate_point, predict_rotation_flow, FlowCameraParams,
+    FlowCompensator, GyroBuffer, GyroReading,
 };
 pub use homography::{
-    compute_homography, compute_homography_ransac, decompose_homography,
-    apply_homography, project_corners, forward_transfer_error, pose_from_planar_homography,
+    apply_homography, compute_homography, compute_homography_ransac, decompose_homography,
+    forward_transfer_error, pose_from_planar_homography, project_corners,
 };
+pub use imu_preintegration::{
+    ImuBias, ImuBuffer, ImuMeasurement, PreintegratedImu, RotationMatrix, GRAVITY_MAGNITUDE,
+    GRAVITY_WORLD,
+};
+pub use kalman::{MotionModel, MotionState};
+pub use optical_flow::{FBTrackResult, LucasKanadeTracker};
+pub use pyramid::{build_pyramid, downsample_bilinear, GrayImage};
+pub use robust::{
+    ransac_flow_filter, AffineModel, FeatureGrid, FeatureQuality, RobustTracker,
+    TrackingConfidence, TrackingThresholds,
+};
+pub use rotation::estimate_rotation;
+pub use scale_estimator::{GravityEstimator, ScaleEstimate, ScaleEstimator};
+pub use stabilization::{
+    AnchorManager, DriftDecay, PositionAnchor, PositionStabilizer, StationaryDetector, VisualAnchor,
+};
+pub use tracker_6dof::{ScaleMethod, Tracker6DoF, Tracker6DoFConfig};
+pub use types::{Point2, Pose3D, TrackResult, TrackerConfig};
 
 use wasm_bindgen::prelude::*;
 
@@ -154,7 +150,13 @@ impl Tracker {
     ///
     /// # Returns
     /// The estimated pose, or None if tracking failed.
-    pub fn process_frame_with_time(&mut self, rgba: &[u8], width: u32, height: u32, timestamp_ms: f64) -> Option<Pose3D> {
+    pub fn process_frame_with_time(
+        &mut self,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+        timestamp_ms: f64,
+    ) -> Option<Pose3D> {
         self.frame_count += 1;
 
         // Convert to grayscale
@@ -175,7 +177,9 @@ impl Tracker {
             // Filter successfully tracked points
             let (curr_points, prev_matched) = if self.config.use_fb_check {
                 // Use forward-backward consistency check for better quality
-                let fb_results = self.lk_tracker.track_with_fb_check(prev_gray, &curr_gray, &self.prev_points);
+                let fb_results =
+                    self.lk_tracker
+                        .track_with_fb_check(prev_gray, &curr_gray, &self.prev_points);
 
                 let mut curr = Vec::new();
                 let mut prev = Vec::new();
@@ -193,7 +197,9 @@ impl Tracker {
                 (curr, prev)
             } else {
                 // Standard tracking without FB check
-                let track_results = self.lk_tracker.track(prev_gray, &curr_gray, &self.prev_points);
+                let track_results = self
+                    .lk_tracker
+                    .track(prev_gray, &curr_gray, &self.prev_points);
 
                 let mut curr = Vec::new();
                 let mut prev = Vec::new();
@@ -210,14 +216,18 @@ impl Tracker {
             // Apply RANSAC filtering to reject outliers
             if curr_points.len() >= self.config.min_tracked_points {
                 let (inlier_prev, inlier_curr, confidence, _affine) =
-                    self.robust_tracker.process(&prev_matched, &curr_points, width, height);
+                    self.robust_tracker
+                        .process(&prev_matched, &curr_points, width, height);
 
                 self.tracking_confidence = confidence;
                 self.last_inlier_count = inlier_prev.len();
 
                 // Only update pose if confidence allows rotation
-                if confidence.allow_rotation() && inlier_prev.len() >= self.config.min_tracked_points {
-                    if let Some(rotation) = estimate_rotation(&inlier_prev, &inlier_curr, width, height)
+                if confidence.allow_rotation()
+                    && inlier_prev.len() >= self.config.min_tracked_points
+                {
+                    if let Some(rotation) =
+                        estimate_rotation(&inlier_prev, &inlier_curr, width, height)
                     {
                         self.current_pose.apply_rotation(&rotation);
                     }
@@ -225,14 +235,19 @@ impl Tracker {
                     // Only compute translation if confidence allows
                     if confidence.allow_translation() {
                         // Apply gyro compensation if enabled
-                        let (comp_prev, comp_curr) = if self.gyro_compensation_enabled && timestamp_ms > 0.0 {
-                            let compensated = self.flow_compensator.compensate(&inlier_prev, &inlier_curr, timestamp_ms);
-                            let prev: Vec<_> = compensated.iter().map(|(p, _)| *p).collect();
-                            let curr: Vec<_> = compensated.iter().map(|(_, c)| *c).collect();
-                            (prev, curr)
-                        } else {
-                            (inlier_prev.clone(), inlier_curr.clone())
-                        };
+                        let (comp_prev, comp_curr) =
+                            if self.gyro_compensation_enabled && timestamp_ms > 0.0 {
+                                let compensated = self.flow_compensator.compensate(
+                                    &inlier_prev,
+                                    &inlier_curr,
+                                    timestamp_ms,
+                                );
+                                let prev: Vec<_> = compensated.iter().map(|(p, _)| *p).collect();
+                                let curr: Vec<_> = compensated.iter().map(|(_, c)| *c).collect();
+                                (prev, curr)
+                            } else {
+                                (inlier_prev.clone(), inlier_curr.clone())
+                            };
 
                         // Calculate optical flow components for 6DoF translation
                         let (flow_x, flow_y, radial_z) =
@@ -261,7 +276,8 @@ impl Tracker {
                             self.motion_state.predict(dt);
 
                             // Adapt motion model based on flow magnitude
-                            let flow_mag = (flow_x * flow_x + flow_y * flow_y + radial_z * radial_z).sqrt();
+                            let flow_mag =
+                                (flow_x * flow_x + flow_y * flow_y + radial_z * radial_z).sqrt();
                             let gyro_mag = self.flow_compensator.current_rotation_rate() as f64;
                             self.motion_state.adapt_to_motion(gyro_mag, flow_mag as f64);
 
@@ -276,7 +292,11 @@ impl Tracker {
                             let kalman_confidence = confidence_scale as f64;
                             let gate_threshold = 11.34; // Chi-squared 99% for 3 DoF
 
-                            if self.motion_state.update_gated(new_position, kalman_confidence, gate_threshold) {
+                            if self.motion_state.update_gated(
+                                new_position,
+                                kalman_confidence,
+                                gate_threshold,
+                            ) {
                                 // Use Kalman-filtered position
                                 let filtered = self.motion_state.position_f32();
                                 self.accumulated_translation = filtered;
@@ -321,7 +341,10 @@ impl Tracker {
         }
 
         // Periodically refresh features to prevent drift
-        if self.frame_count.is_multiple_of(self.config.redetect_interval) {
+        if self
+            .frame_count
+            .is_multiple_of(self.config.redetect_interval)
+        {
             self.refresh_features(&curr_gray);
         }
 
@@ -456,7 +479,9 @@ impl Tracker {
 
     /// Detect new features in the image.
     fn detect_features(&mut self, gray: &GrayImage) {
-        let keypoints = self.fast_detector.detect(&gray.data, gray.width, gray.height);
+        let keypoints = self
+            .fast_detector
+            .detect(&gray.data, gray.width, gray.height);
         let filtered = non_maximum_suppression(&keypoints, 8);
 
         self.prev_points = filtered
@@ -470,7 +495,9 @@ impl Tracker {
     fn refresh_features(&mut self, gray: &GrayImage) {
         if self.prev_points.len() < self.config.min_features {
             // Detect new features
-            let keypoints = self.fast_detector.detect(&gray.data, gray.width, gray.height);
+            let keypoints = self
+                .fast_detector
+                .detect(&gray.data, gray.width, gray.height);
             let filtered = non_maximum_suppression(&keypoints, 8);
 
             // Build a spatial grid for O(1) proximity checks (20px cell size)
@@ -548,7 +575,8 @@ impl Tracker {
 
     /// Push a gyroscope reading for flow compensation.
     pub fn push_gyro(&mut self, omega_x: f32, omega_y: f32, omega_z: f32, timestamp_ms: f64) {
-        self.flow_compensator.push_gyro(omega_x, omega_y, omega_z, timestamp_ms);
+        self.flow_compensator
+            .push_gyro(omega_x, omega_y, omega_z, timestamp_ms);
         // Auto-enable compensation when we start receiving gyro data
         if !self.gyro_compensation_enabled && self.flow_compensator.gyro_buffer_len() >= 2 {
             self.gyro_compensation_enabled = true;
@@ -657,8 +685,17 @@ impl TrackerHandle {
     /// Process a frame with timestamp for gyro compensation.
     /// timestamp_ms should be from performance.now() for best results.
     #[wasm_bindgen]
-    pub fn process_frame_with_time(&mut self, rgba: &[u8], width: u32, height: u32, timestamp_ms: f64) -> JsValue {
-        match self.tracker.process_frame_with_time(rgba, width, height, timestamp_ms) {
+    pub fn process_frame_with_time(
+        &mut self,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+        timestamp_ms: f64,
+    ) -> JsValue {
+        match self
+            .tracker
+            .process_frame_with_time(rgba, width, height, timestamp_ms)
+        {
             Some(pose) => serde_wasm_bindgen::to_value(&pose).unwrap_or(JsValue::NULL),
             None => JsValue::NULL,
         }
@@ -699,7 +736,8 @@ impl TrackerHandle {
     /// timestamp_ms is the reading timestamp in milliseconds.
     #[wasm_bindgen]
     pub fn push_gyro(&mut self, omega_x: f32, omega_y: f32, omega_z: f32, timestamp_ms: f64) {
-        self.tracker.push_gyro(omega_x, omega_y, omega_z, timestamp_ms);
+        self.tracker
+            .push_gyro(omega_x, omega_y, omega_z, timestamp_ms);
     }
 
     /// Enable or disable gyro-based flow compensation.
@@ -790,8 +828,8 @@ impl Tracker6DoFHandle {
     /// Test Essential matrix computation (for WASM debugging).
     #[wasm_bindgen]
     pub fn test_essential() -> bool {
-        use crate::tracker::linalg::{Mat3, Vec2, Vec3};
         use crate::tracker::essential_pure;
+        use crate::tracker::linalg::{Mat3, Vec2, Vec3};
 
         // Create synthetic test data
         let r = Mat3::identity();
@@ -913,11 +951,16 @@ impl Tracker6DoFHandle {
     #[allow(clippy::too_many_arguments)]
     pub fn push_imu(
         &mut self,
-        ax: f64, ay: f64, az: f64,
-        gx: f64, gy: f64, gz: f64,
+        ax: f64,
+        ay: f64,
+        az: f64,
+        gx: f64,
+        gy: f64,
+        gz: f64,
         timestamp: f64,
     ) {
-        self.tracker.push_imu_components(ax, ay, az, gx, gy, gz, timestamp);
+        self.tracker
+            .push_imu_components(ax, ay, az, gx, gy, gz, timestamp);
     }
 
     /// Process a frame with VIO fusion.
@@ -930,7 +973,10 @@ impl Tracker6DoFHandle {
         height: u32,
         timestamp: f64,
     ) -> JsValue {
-        match self.tracker.process_frame_vio(rgba, width, height, timestamp) {
+        match self
+            .tracker
+            .process_frame_vio(rgba, width, height, timestamp)
+        {
             Some(pose) => serde_wasm_bindgen::to_value(&pose).unwrap_or(JsValue::NULL),
             None => JsValue::NULL,
         }

@@ -105,7 +105,11 @@ pub fn hit_test_planes(
         .filter_map(|plane| hit_test_plane(ray_origin, ray_direction, plane, max_distance))
         .collect();
 
-    hits.sort_by(|a, b| a.distance.partial_cmp(&b.distance).unwrap_or(std::cmp::Ordering::Equal));
+    hits.sort_by(|a, b| {
+        a.distance
+            .partial_cmp(&b.distance)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
 
     hits
 }
@@ -156,11 +160,7 @@ pub fn screen_to_ray(
     let half_width = half_height * aspect;
 
     // Camera-space ray direction (camera looking down -Z)
-    let dir_cam = [
-        screen_x * half_width,
-        screen_y * half_height,
-        -1.0,
-    ];
+    let dir_cam = [screen_x * half_width, screen_y * half_height, -1.0];
 
     // Normalize camera-space direction
     let len = (dir_cam[0].powi(2) + dir_cam[1].powi(2) + dir_cam[2].powi(2)).sqrt();
@@ -210,16 +210,15 @@ pub fn hit_test_horizontal(
 ) -> Option<HitResult> {
     let hits = hit_test_planes(ray_origin, ray_direction, planes, max_distance);
 
-    hits.into_iter()
-        .find(|hit| {
-            // Check if the plane's normal is roughly vertical (horizontal plane)
-            // Normal pointing up or down
-            planes
-                .iter()
-                .find(|p| p.id == hit.plane_id)
-                .map(|p| p.plane_type.is_horizontal())
-                .unwrap_or(false)
-        })
+    hits.into_iter().find(|hit| {
+        // Check if the plane's normal is roughly vertical (horizontal plane)
+        // Normal pointing up or down
+        planes
+            .iter()
+            .find(|p| p.id == hit.plane_id)
+            .map(|p| p.plane_type.is_horizontal())
+            .unwrap_or(false)
+    })
 }
 
 /// Hit test at a screen position, returning hits on vertical planes only.
@@ -233,20 +232,19 @@ pub fn hit_test_vertical(
 ) -> Option<HitResult> {
     let hits = hit_test_planes(ray_origin, ray_direction, planes, max_distance);
 
-    hits.into_iter()
-        .find(|hit| {
-            planes
-                .iter()
-                .find(|p| p.id == hit.plane_id)
-                .map(|p| p.plane_type.is_vertical())
-                .unwrap_or(false)
-        })
+    hits.into_iter().find(|hit| {
+        planes
+            .iter()
+            .find(|p| p.id == hit.plane_id)
+            .map(|p| p.plane_type.is_vertical())
+            .unwrap_or(false)
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::plane::PlaneType;
+    use super::*;
 
     fn make_floor_plane() -> Plane {
         Plane {
@@ -406,8 +404,8 @@ mod tests {
 
     #[test]
     fn test_hit_closest() {
-        let floor1 = make_floor_plane();          // y=0
-        let floor2 = make_offset_floor(0.5);      // y=0.5
+        let floor1 = make_floor_plane(); // y=0
+        let floor2 = make_offset_floor(0.5); // y=0.5
 
         let planes = vec![floor1, floor2];
 

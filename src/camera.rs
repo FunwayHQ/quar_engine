@@ -107,10 +107,7 @@ impl CameraIntrinsics {
     /// ```
     #[inline]
     pub fn normalize(&self, pixel: &Vec2) -> Vec2 {
-        Vec2::new(
-            (pixel.x - self.cx) / self.fx,
-            (pixel.y - self.cy) / self.fy,
-        )
+        Vec2::new((pixel.x - self.cx) / self.fx, (pixel.y - self.cy) / self.fy)
     }
 
     /// Normalize a point given as (x, y) tuple.
@@ -146,11 +143,7 @@ impl CameraIntrinsics {
 
     /// Get the 3x3 intrinsic matrix K.
     pub fn matrix(&self) -> Mat3 {
-        Mat3::new(
-            self.fx, 0.0, self.cx,
-            0.0, self.fy, self.cy,
-            0.0, 0.0, 1.0,
-        )
+        Mat3::new(self.fx, 0.0, self.cx, 0.0, self.fy, self.cy, 0.0, 0.0, 1.0)
     }
 
     /// Get the inverse intrinsic matrix K^(-1).
@@ -161,9 +154,15 @@ impl CameraIntrinsics {
             return Mat3::identity();
         }
         Mat3::new(
-            1.0 / self.fx, 0.0, -self.cx / self.fx,
-            0.0, 1.0 / self.fy, -self.cy / self.fy,
-            0.0, 0.0, 1.0,
+            1.0 / self.fx,
+            0.0,
+            -self.cx / self.fx,
+            0.0,
+            1.0 / self.fy,
+            -self.cy / self.fy,
+            0.0,
+            0.0,
+            1.0,
         )
     }
 

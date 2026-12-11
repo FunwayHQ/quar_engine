@@ -40,13 +40,21 @@ pub struct ImuMeasurement {
 
 impl ImuMeasurement {
     pub fn new(accel: [f64; 3], gyro: [f64; 3], timestamp: f64) -> Self {
-        Self { accel, gyro, timestamp }
+        Self {
+            accel,
+            gyro,
+            timestamp,
+        }
     }
 
     /// Create from separate components (convenience for JS interop).
     pub fn from_components(
-        ax: f64, ay: f64, az: f64,
-        gx: f64, gy: f64, gz: f64,
+        ax: f64,
+        ay: f64,
+        az: f64,
+        gx: f64,
+        gy: f64,
+        gz: f64,
         timestamp: f64,
     ) -> Self {
         Self {
@@ -103,11 +111,7 @@ impl RotationMatrix {
     /// Identity rotation.
     pub fn identity() -> Self {
         Self {
-            data: [
-                [1.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0],
-                [0.0, 0.0, 1.0],
-            ],
+            data: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
         }
     }
 
@@ -131,9 +135,9 @@ impl RotationMatrix {
 
         Self {
             data: [
-                [t * x * x + c,     t * x * y - s * z, t * x * z + s * y],
-                [t * x * y + s * z, t * y * y + c,     t * y * z - s * x],
-                [t * x * z - s * y, t * y * z + s * x, t * z * z + c    ],
+                [t * x * x + c, t * x * y - s * z, t * x * z + s * y],
+                [t * x * y + s * z, t * y * y + c, t * y * z - s * x],
+                [t * x * z - s * y, t * y * z + s * x, t * z * z + c],
             ],
         }
     }
@@ -161,14 +165,26 @@ impl RotationMatrix {
             let mut axis = [d0, d1, d2];
             // Use the largest component to determine signs of others
             if d0 >= d1 && d0 >= d2 {
-                if self.data[0][1] + self.data[1][0] < 0.0 { axis[1] = -axis[1]; }
-                if self.data[0][2] + self.data[2][0] < 0.0 { axis[2] = -axis[2]; }
+                if self.data[0][1] + self.data[1][0] < 0.0 {
+                    axis[1] = -axis[1];
+                }
+                if self.data[0][2] + self.data[2][0] < 0.0 {
+                    axis[2] = -axis[2];
+                }
             } else if d1 >= d0 && d1 >= d2 {
-                if self.data[0][1] + self.data[1][0] < 0.0 { axis[0] = -axis[0]; }
-                if self.data[1][2] + self.data[2][1] < 0.0 { axis[2] = -axis[2]; }
+                if self.data[0][1] + self.data[1][0] < 0.0 {
+                    axis[0] = -axis[0];
+                }
+                if self.data[1][2] + self.data[2][1] < 0.0 {
+                    axis[2] = -axis[2];
+                }
             } else {
-                if self.data[0][2] + self.data[2][0] < 0.0 { axis[0] = -axis[0]; }
-                if self.data[1][2] + self.data[2][1] < 0.0 { axis[1] = -axis[1]; }
+                if self.data[0][2] + self.data[2][0] < 0.0 {
+                    axis[0] = -axis[0];
+                }
+                if self.data[1][2] + self.data[2][1] < 0.0 {
+                    axis[1] = -axis[1];
+                }
             }
 
             let norm = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
@@ -273,11 +289,7 @@ impl Default for RotationMatrix {
 
 /// Skew-symmetric matrix from vector (for cross product).
 fn skew(v: [f64; 3]) -> [[f64; 3]; 3] {
-    [
-        [0.0, -v[2], v[1]],
-        [v[2], 0.0, -v[0]],
-        [-v[1], v[0], 0.0],
-    ]
+    [[0.0, -v[2], v[1]], [v[2], 0.0, -v[0]], [-v[1], v[0], 0.0]]
 }
 
 /// Right Jacobian of SO(3) for small angles.
@@ -466,8 +478,10 @@ impl PreintegratedImu {
             for j in 0..3 {
                 for k in 0..3 {
                     for l in 0..3 {
-                        self.j_velocity_gyro[i][j] -=
-                            delta_rotation_prev.data[i][k] * accel_skew[k][l] * j_rotation_gyro_prev[l][j] * dt;
+                        self.j_velocity_gyro[i][j] -= delta_rotation_prev.data[i][k]
+                            * accel_skew[k][l]
+                            * j_rotation_gyro_prev[l][j]
+                            * dt;
                     }
                 }
             }
@@ -527,7 +541,9 @@ impl PreintegratedImu {
                 rot_correction[i] += self.j_rotation_gyro[i][j] * delta_bias.gyro[j];
             }
         }
-        let delta_rotation = self.delta_rotation.mul(&RotationMatrix::from_axis_angle(rot_correction));
+        let delta_rotation = self
+            .delta_rotation
+            .mul(&RotationMatrix::from_axis_angle(rot_correction));
 
         // Correct velocity: Δv' = Δv + J_v^g * δb^g + J_v^a * δb^a
         let mut delta_velocity = self.delta_velocity;
@@ -593,8 +609,8 @@ impl ImuBuffer {
             max_measurements,
             bias: ImuBias::zero(),
             // Default noise values for typical phone IMU
-            gyro_noise: 0.01,    // ~0.01 rad/s/√Hz
-            accel_noise: 0.1,    // ~0.1 m/s²/√Hz
+            gyro_noise: 0.01, // ~0.01 rad/s/√Hz
+            accel_noise: 0.1, // ~0.1 m/s²/√Hz
         }
     }
 
@@ -626,11 +642,17 @@ impl ImuBuffer {
     #[allow(clippy::too_many_arguments)]
     pub fn push_components(
         &mut self,
-        ax: f64, ay: f64, az: f64,
-        gx: f64, gy: f64, gz: f64,
+        ax: f64,
+        ay: f64,
+        az: f64,
+        gx: f64,
+        gy: f64,
+        gz: f64,
         timestamp: f64,
     ) {
-        self.push(ImuMeasurement::from_components(ax, ay, az, gx, gy, gz, timestamp));
+        self.push(ImuMeasurement::from_components(
+            ax, ay, az, gx, gy, gz, timestamp,
+        ));
     }
 
     /// Get number of measurements.
@@ -651,7 +673,8 @@ impl ImuBuffer {
     /// Preintegrate measurements between two timestamps.
     pub fn preintegrate(&self, start_time: f64, end_time: f64) -> Option<PreintegratedImu> {
         // Find measurements in range
-        let in_range: Vec<_> = self.measurements
+        let in_range: Vec<_> = self
+            .measurements
             .iter()
             .filter(|m| m.timestamp >= start_time && m.timestamp <= end_time)
             .cloned()
@@ -699,7 +722,8 @@ impl ImuBuffer {
         let latest = self.measurements.back()?.timestamp;
         let start = latest - duration;
 
-        let in_range: Vec<_> = self.measurements
+        let in_range: Vec<_> = self
+            .measurements
             .iter()
             .filter(|m| m.timestamp >= start)
             .collect();
@@ -731,7 +755,8 @@ impl ImuBuffer {
         // accel_measured = gravity_in_body - bias
         // So bias = expected_gravity - accel_mean
         // Estimate gravity direction from mean accel vector (it points opposite to gravity)
-        let accel_norm = (accel_mean[0].powi(2) + accel_mean[1].powi(2) + accel_mean[2].powi(2)).sqrt();
+        let accel_norm =
+            (accel_mean[0].powi(2) + accel_mean[1].powi(2) + accel_mean[2].powi(2)).sqrt();
         let gravity_body = if accel_norm > 1.0 {
             // Normalize and scale to gravity magnitude
             [
@@ -867,11 +892,7 @@ mod tests {
 
         // Integrate some measurements
         for i in 0..50 {
-            let m = ImuMeasurement::new(
-                [0.1, -9.81, 0.0],
-                [0.01, 0.0, 0.5],
-                i as f64 * 0.01,
-            );
+            let m = ImuMeasurement::new([0.1, -9.81, 0.0], [0.01, 0.0, 0.5], i as f64 * 0.01);
             preint.integrate(&m, 0.01, 0.01, 0.1);
         }
 

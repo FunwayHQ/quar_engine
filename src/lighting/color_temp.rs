@@ -236,7 +236,11 @@ pub fn estimate_ambient_color(rgba: &[u8], width: u32, height: u32) -> [f32; 3] 
 
     // Normalize to preserve relative color but boost brightness
     let max_channel = avg_r.max(avg_g).max(avg_b).max(0.001);
-    [avg_r / max_channel, avg_g / max_channel, avg_b / max_channel]
+    [
+        avg_r / max_channel,
+        avg_g / max_channel,
+        avg_b / max_channel,
+    ]
 }
 
 #[cfg(test)]
@@ -340,27 +344,29 @@ mod tests {
     #[test]
     fn test_cct_to_rgb_warm() {
         let rgb = cct_to_rgb(2700.0); // Warm incandescent
-        // Should be orangish
+                                      // Should be orangish
         assert!(rgb[0] > rgb[2]); // More red than blue
     }
 
     #[test]
     fn test_cct_to_rgb_daylight() {
         let rgb = cct_to_rgb(6500.0); // Daylight
-        // Should be near white
+                                      // Should be near white
         assert!(rgb[0] > 0.9 && rgb[1] > 0.9 && rgb[2] > 0.9);
     }
 
     #[test]
     fn test_cct_to_rgb_cool() {
         let rgb = cct_to_rgb(10000.0); // Cool
-        // Should be bluish
+                                       // Should be bluish
         assert!(rgb[2] >= rgb[0]); // Blue >= Red
     }
 
     #[test]
     fn test_estimate_ambient_color_uniform() {
-        let rgba = vec![200, 150, 100, 255, 200, 150, 100, 255, 200, 150, 100, 255, 200, 150, 100, 255];
+        let rgba = vec![
+            200, 150, 100, 255, 200, 150, 100, 255, 200, 150, 100, 255, 200, 150, 100, 255,
+        ];
         let color = estimate_ambient_color(&rgba, 2, 2);
         // Normalized: max channel should be 1.0
         assert!((color[0] - 1.0).abs() < 0.01); // Red is max

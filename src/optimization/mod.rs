@@ -5,15 +5,14 @@
 //!
 //! Based on the Levenberg-Marquardt algorithm with Huber robust cost.
 
-mod residuals;
+mod bundle_adjustment;
 mod jacobians;
 mod levenberg_marquardt;
-mod bundle_adjustment;
+mod residuals;
 
-pub use residuals::{reprojection_residual, huber_cost, huber_weight, ReprojectionError};
-pub use jacobians::{jacobian_wrt_pose, jacobian_wrt_point, JacobianPose, JacobianPoint};
-pub use levenberg_marquardt::{LMOptimizer, LMConfig, LMResult};
 pub use bundle_adjustment::{
-    LocalBA, BAConfig, BAResult, BAObservation,
-    optimize_points_only, optimize_pose_only,
+    optimize_points_only, optimize_pose_only, BAConfig, BAObservation, BAResult, LocalBA,
 };
+pub use jacobians::{jacobian_wrt_point, jacobian_wrt_pose, JacobianPoint, JacobianPose};
+pub use levenberg_marquardt::{LMConfig, LMOptimizer, LMResult};
+pub use residuals::{huber_cost, huber_weight, reprojection_residual, ReprojectionError};

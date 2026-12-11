@@ -44,11 +44,7 @@ pub fn compute_essential_5pt(points1: &[Vec2], points2: &[Vec2]) -> Option<FiveP
         let x2 = points2[i].x;
         let y2 = points2[i].y;
 
-        a[i] = [
-            x2 * x1, x2 * y1, x2,
-            y2 * x1, y2 * y1, y2,
-            x1, y1, 1.0,
-        ];
+        a[i] = [x2 * x1, x2 * y1, x2, y2 * x1, y2 * y1, y2, x1, y1, 1.0];
     }
 
     // Find nullspace of A (4-dimensional)
@@ -189,11 +185,7 @@ fn compute_nullspace_5x9(a: &[[f64; 9]; 5]) -> Option<[[f64; 9]; 4]> {
 
 /// Reshape a 9-element vector to a 3x3 matrix (row-major)
 fn reshape_to_mat3(v: &[f64; 9]) -> [[f64; 3]; 3] {
-    [
-        [v[0], v[1], v[2]],
-        [v[3], v[4], v[5]],
-        [v[6], v[7], v[8]],
-    ]
+    [[v[0], v[1], v[2]], [v[3], v[4], v[5]], [v[6], v[7], v[8]]]
 }
 
 /// Combine 4 basis matrices with coefficients: E = x*E1 + y*E2 + z*E3 + w*E4
@@ -203,7 +195,10 @@ fn combine_essential(
     e2: &[[f64; 3]; 3],
     e3: &[[f64; 3]; 3],
     e4: &[[f64; 3]; 3],
-    x: f64, y: f64, z: f64, w: f64
+    x: f64,
+    y: f64,
+    z: f64,
+    w: f64,
 ) -> [[f64; 3]; 3] {
     let mut e = [[0.0f64; 3]; 3];
     for i in 0..3 {
@@ -296,28 +291,92 @@ fn solve_cubic_constraints(
 ///         x², xy, xz, y², yz, z², x, y, z, 1]
 fn monomials_with_gradient(x: f64, y: f64, z: f64) -> ([f64; 20], [[f64; 20]; 3]) {
     let m = [
-        x * x * x, x * x * y, x * x * z, x * y * y, x * y * z, x * z * z,
-        y * y * y, y * y * z, y * z * z, z * z * z,
-        x * x, x * y, x * z, y * y, y * z, z * z,
-        x, y, z, 1.0,
+        x * x * x,
+        x * x * y,
+        x * x * z,
+        x * y * y,
+        x * y * z,
+        x * z * z,
+        y * y * y,
+        y * y * z,
+        y * z * z,
+        z * z * z,
+        x * x,
+        x * y,
+        x * z,
+        y * y,
+        y * z,
+        z * z,
+        x,
+        y,
+        z,
+        1.0,
     ];
     let dx = [
-        3.0 * x * x, 2.0 * x * y, 2.0 * x * z, y * y, y * z, z * z,
-        0.0, 0.0, 0.0, 0.0,
-        2.0 * x, y, z, 0.0, 0.0, 0.0,
-        1.0, 0.0, 0.0, 0.0,
+        3.0 * x * x,
+        2.0 * x * y,
+        2.0 * x * z,
+        y * y,
+        y * z,
+        z * z,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        2.0 * x,
+        y,
+        z,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
     ];
     let dy = [
-        0.0, x * x, 0.0, 2.0 * x * y, x * z, 0.0,
-        3.0 * y * y, 2.0 * y * z, z * z, 0.0,
-        0.0, x, 0.0, 2.0 * y, z, 0.0,
-        0.0, 1.0, 0.0, 0.0,
+        0.0,
+        x * x,
+        0.0,
+        2.0 * x * y,
+        x * z,
+        0.0,
+        3.0 * y * y,
+        2.0 * y * z,
+        z * z,
+        0.0,
+        0.0,
+        x,
+        0.0,
+        2.0 * y,
+        z,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
     ];
     let dz = [
-        0.0, 0.0, x * x, 0.0, x * y, 2.0 * x * z,
-        0.0, y * y, 2.0 * y * z, 3.0 * z * z,
-        0.0, 0.0, x, 0.0, y, 2.0 * z,
-        0.0, 0.0, 1.0, 0.0,
+        0.0,
+        0.0,
+        x * x,
+        0.0,
+        x * y,
+        2.0 * x * z,
+        0.0,
+        y * y,
+        2.0 * y * z,
+        3.0 * z * z,
+        0.0,
+        0.0,
+        x,
+        0.0,
+        y,
+        2.0 * z,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
     ];
     (m, [dx, dy, dz])
 }
@@ -385,7 +444,8 @@ fn polish_solution(c: &[[f64; 20]; 10], x: f64, y: f64, z: f64) -> (f64, f64, f6
         if !(candidate.0.is_finite() && candidate.1.is_finite() && candidate.2.is_finite()) {
             break;
         }
-        let (cost, new_jtj, new_jtr) = residual_and_normal_eq(candidate.0, candidate.1, candidate.2);
+        let (cost, new_jtj, new_jtr) =
+            residual_and_normal_eq(candidate.0, candidate.1, candidate.2);
         if cost < best_cost {
             best = candidate;
             best_cost = cost;
@@ -404,16 +464,16 @@ fn polish_solution(c: &[[f64; 20]; 10], x: f64, y: f64, z: f64) -> (f64, f64, f6
 /// Multiply two linear polynomials [x,y,z,1] → quadratic [x²,xy,xz,y²,yz,z²,x,y,z,1]
 fn poly_mul_ll(a: &[f64; 4], b: &[f64; 4]) -> [f64; 10] {
     [
-        a[0] * b[0],                         // x²
-        a[0] * b[1] + a[1] * b[0],           // xy
-        a[0] * b[2] + a[2] * b[0],           // xz
-        a[1] * b[1],                         // y²
-        a[1] * b[2] + a[2] * b[1],           // yz
-        a[2] * b[2],                         // z²
-        a[0] * b[3] + a[3] * b[0],           // x
-        a[1] * b[3] + a[3] * b[1],           // y
-        a[2] * b[3] + a[3] * b[2],           // z
-        a[3] * b[3],                         // 1
+        a[0] * b[0],               // x²
+        a[0] * b[1] + a[1] * b[0], // xy
+        a[0] * b[2] + a[2] * b[0], // xz
+        a[1] * b[1],               // y²
+        a[1] * b[2] + a[2] * b[1], // yz
+        a[2] * b[2],               // z²
+        a[0] * b[3] + a[3] * b[0], // x
+        a[1] * b[3] + a[3] * b[1], // y
+        a[2] * b[3] + a[3] * b[2], // z
+        a[3] * b[3],               // 1
     ]
 }
 
@@ -423,46 +483,82 @@ fn poly_mul_ql(q: &[f64; 10], l: &[f64; 4]) -> [f64; 20] {
     let mut r = [0.0; 20];
     // Multiply each quadratic monomial by each linear monomial
     // q[0]=x² * l: x²*x=x³(0), x²*y=x²y(1), x²*z=x²z(2), x²*1=x²(10)
-    r[0] += q[0] * l[0]; r[1] += q[0] * l[1]; r[2] += q[0] * l[2]; r[10] += q[0] * l[3];
+    r[0] += q[0] * l[0];
+    r[1] += q[0] * l[1];
+    r[2] += q[0] * l[2];
+    r[10] += q[0] * l[3];
     // q[1]=xy * l: xy*x=x²y(1), xy*y=xy²(3), xy*z=xyz(4), xy*1=xy(11)
-    r[1] += q[1] * l[0]; r[3] += q[1] * l[1]; r[4] += q[1] * l[2]; r[11] += q[1] * l[3];
+    r[1] += q[1] * l[0];
+    r[3] += q[1] * l[1];
+    r[4] += q[1] * l[2];
+    r[11] += q[1] * l[3];
     // q[2]=xz * l: xz*x=x²z(2), xz*y=xyz(4), xz*z=xz²(5), xz*1=xz(12)
-    r[2] += q[2] * l[0]; r[4] += q[2] * l[1]; r[5] += q[2] * l[2]; r[12] += q[2] * l[3];
+    r[2] += q[2] * l[0];
+    r[4] += q[2] * l[1];
+    r[5] += q[2] * l[2];
+    r[12] += q[2] * l[3];
     // q[3]=y² * l: y²*x=xy²(3), y²*y=y³(6), y²*z=y²z(7), y²*1=y²(13)
-    r[3] += q[3] * l[0]; r[6] += q[3] * l[1]; r[7] += q[3] * l[2]; r[13] += q[3] * l[3];
+    r[3] += q[3] * l[0];
+    r[6] += q[3] * l[1];
+    r[7] += q[3] * l[2];
+    r[13] += q[3] * l[3];
     // q[4]=yz * l: yz*x=xyz(4), yz*y=y²z(7), yz*z=yz²(8), yz*1=yz(14)
-    r[4] += q[4] * l[0]; r[7] += q[4] * l[1]; r[8] += q[4] * l[2]; r[14] += q[4] * l[3];
+    r[4] += q[4] * l[0];
+    r[7] += q[4] * l[1];
+    r[8] += q[4] * l[2];
+    r[14] += q[4] * l[3];
     // q[5]=z² * l: z²*x=xz²(5), z²*y=yz²(8), z²*z=z³(9), z²*1=z²(15)
-    r[5] += q[5] * l[0]; r[8] += q[5] * l[1]; r[9] += q[5] * l[2]; r[15] += q[5] * l[3];
+    r[5] += q[5] * l[0];
+    r[8] += q[5] * l[1];
+    r[9] += q[5] * l[2];
+    r[15] += q[5] * l[3];
     // q[6]=x * l: x*x=x²(10), x*y=xy(11), x*z=xz(12), x*1=x(16)
-    r[10] += q[6] * l[0]; r[11] += q[6] * l[1]; r[12] += q[6] * l[2]; r[16] += q[6] * l[3];
+    r[10] += q[6] * l[0];
+    r[11] += q[6] * l[1];
+    r[12] += q[6] * l[2];
+    r[16] += q[6] * l[3];
     // q[7]=y * l: y*x=xy(11), y*y=y²(13), y*z=yz(14), y*1=y(17)
-    r[11] += q[7] * l[0]; r[13] += q[7] * l[1]; r[14] += q[7] * l[2]; r[17] += q[7] * l[3];
+    r[11] += q[7] * l[0];
+    r[13] += q[7] * l[1];
+    r[14] += q[7] * l[2];
+    r[17] += q[7] * l[3];
     // q[8]=z * l: z*x=xz(12), z*y=yz(14), z*z=z²(15), z*1=z(18)
-    r[12] += q[8] * l[0]; r[14] += q[8] * l[1]; r[15] += q[8] * l[2]; r[18] += q[8] * l[3];
+    r[12] += q[8] * l[0];
+    r[14] += q[8] * l[1];
+    r[15] += q[8] * l[2];
+    r[18] += q[8] * l[3];
     // q[9]=1 * l: 1*x=x(16), 1*y=y(17), 1*z=z(18), 1*1=1(19)
-    r[16] += q[9] * l[0]; r[17] += q[9] * l[1]; r[18] += q[9] * l[2]; r[19] += q[9] * l[3];
+    r[16] += q[9] * l[0];
+    r[17] += q[9] * l[1];
+    r[18] += q[9] * l[2];
+    r[19] += q[9] * l[3];
     r
 }
 
 /// Add two quadratic polynomials
 fn poly_add_qq(a: &[f64; 10], b: &[f64; 10]) -> [f64; 10] {
     let mut r = [0.0; 10];
-    for i in 0..10 { r[i] = a[i] + b[i]; }
+    for i in 0..10 {
+        r[i] = a[i] + b[i];
+    }
     r
 }
 
 /// Subtract two cubic polynomials
 fn poly_sub_cc(a: &[f64; 20], b: &[f64; 20]) -> [f64; 20] {
     let mut r = [0.0; 20];
-    for i in 0..20 { r[i] = a[i] - b[i]; }
+    for i in 0..20 {
+        r[i] = a[i] - b[i];
+    }
     r
 }
 
 /// Scale a cubic polynomial
 fn poly_scale_c(a: &[f64; 20], s: f64) -> [f64; 20] {
     let mut r = [0.0; 20];
-    for i in 0..20 { r[i] = a[i] * s; }
+    for i in 0..20 {
+        r[i] = a[i] * s;
+    }
     r
 }
 
@@ -514,7 +610,9 @@ fn build_constraint_matrix(
             let mut eete_ij = [0.0f64; 20];
             for k in 0..3 {
                 let prod = poly_mul_ql(&eet[i][k], &ep[k][j]);
-                for m in 0..20 { eete_ij[m] += prod[m]; }
+                for m in 0..20 {
+                    eete_ij[m] += prod[m];
+                }
             }
 
             // trace(E*E^T) * E[i][j]
@@ -1093,8 +1191,8 @@ fn constraint_residual(e: &[[f64; 3]; 3]) -> f64 {
     }
 
     let det = e[0][0] * (e[1][1] * e[2][2] - e[1][2] * e[2][1])
-            - e[0][1] * (e[1][0] * e[2][2] - e[1][2] * e[2][0])
-            + e[0][2] * (e[1][0] * e[2][1] - e[1][1] * e[2][0]);
+        - e[0][1] * (e[1][0] * e[2][2] - e[1][2] * e[2][0])
+        + e[0][2] * (e[1][0] * e[2][1] - e[1][1] * e[2][0]);
     residual += det * det;
 
     residual.sqrt()
@@ -1120,20 +1218,31 @@ fn enforce_rank2(e: &[[f64; 3]; 3]) -> Option<Mat3> {
     for i in 0..3 {
         for j in 0..3 {
             e_clean[i][j] = svd.u.data[i][0] * avg * svd.v_t.data[0][j]
-                         + svd.u.data[i][1] * avg * svd.v_t.data[1][j];
+                + svd.u.data[i][1] * avg * svd.v_t.data[1][j];
         }
     }
 
     // Normalize
-    let norm: f64 = e_clean.iter().flat_map(|row| row.iter()).map(|x| x * x).sum::<f64>().sqrt();
+    let norm: f64 = e_clean
+        .iter()
+        .flat_map(|row| row.iter())
+        .map(|x| x * x)
+        .sum::<f64>()
+        .sqrt();
     if norm < 1e-10 {
         return None;
     }
 
     Some(Mat3::new(
-        e_clean[0][0] / norm, e_clean[0][1] / norm, e_clean[0][2] / norm,
-        e_clean[1][0] / norm, e_clean[1][1] / norm, e_clean[1][2] / norm,
-        e_clean[2][0] / norm, e_clean[2][1] / norm, e_clean[2][2] / norm,
+        e_clean[0][0] / norm,
+        e_clean[0][1] / norm,
+        e_clean[0][2] / norm,
+        e_clean[1][0] / norm,
+        e_clean[1][1] / norm,
+        e_clean[1][2] / norm,
+        e_clean[2][0] / norm,
+        e_clean[2][1] / norm,
+        e_clean[2][2] / norm,
     ))
 }
 
@@ -1178,7 +1287,9 @@ pub fn compute_essential_5pt_ransac(
     // Simple deterministic RNG for RANSAC
     let mut rng_state: u64 = 12345;
     let next_rand = |state: &mut u64| -> usize {
-        *state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        *state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         ((*state >> 33) as usize) % n
     };
 
@@ -1187,7 +1298,11 @@ pub fn compute_essential_5pt_ransac(
     let mut sample2 = Vec::with_capacity(5);
 
     // With exactly five points there is only one sample to draw.
-    let mut iteration_limit = if n == 5 { iterations.min(1) } else { iterations };
+    let mut iteration_limit = if n == 5 {
+        iterations.min(1)
+    } else {
+        iterations
+    };
     let mut iteration = 0;
     while iteration < iteration_limit {
         iteration += 1;
@@ -1211,7 +1326,9 @@ pub fn compute_essential_5pt_ransac(
         // Up to 10 Essential matrix candidates per sample
         if let Some(result) = compute_essential_5pt(&sample1, &sample2) {
             for e in &result.solutions {
-                if let Some((cost, inliers)) = msac_cost(e, points1, points2, threshold_sq, best_cost) {
+                if let Some((cost, inliers)) =
+                    msac_cost(e, points1, points2, threshold_sq, best_cost)
+                {
                     if cost < best_cost {
                         best_cost = cost;
                         best_e = Some(*e);
@@ -1267,7 +1384,10 @@ mod tests {
         // Identity matrix violates Essential constraints
         let e = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
         let residual = constraint_residual(&e);
-        assert!(residual > 0.1, "Identity should not satisfy Essential constraints");
+        assert!(
+            residual > 0.1,
+            "Identity should not satisfy Essential constraints"
+        );
     }
 
     #[test]
@@ -1276,7 +1396,11 @@ mod tests {
         // For pure translation in x: E = [[0, 0, 0], [0, 0, -1], [0, 1, 0]]
         let e = [[0.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]];
         let residual = constraint_residual(&e);
-        assert!(residual < 0.1, "Valid Essential should satisfy constraints, got {}", residual);
+        assert!(
+            residual < 0.1,
+            "Valid Essential should satisfy constraints, got {}",
+            residual
+        );
     }
 
     #[test]

@@ -5,7 +5,7 @@
 //! - RANSAC-based robust homography estimation
 //! - Homography decomposition into rotation, translation, and plane normal
 
-use super::linalg::{Mat3, Vec2, Vec3, Matrix9x9, smallest_eigenvector_9x9, svd_3x3};
+use super::linalg::{smallest_eigenvector_9x9, svd_3x3, Mat3, Matrix9x9, Vec2, Vec3};
 
 /// Compute 3x3 homography from 4+ point correspondences using DLT algorithm.
 ///
@@ -62,9 +62,7 @@ pub fn compute_homography(src_points: &[Vec2], dst_points: &[Vec2]) -> Option<Ma
 
     // Reshape to 3x3 matrix (row-major)
     let h_norm = Mat3::new(
-        h_vec[0], h_vec[1], h_vec[2],
-        h_vec[3], h_vec[4], h_vec[5],
-        h_vec[6], h_vec[7], h_vec[8],
+        h_vec[0], h_vec[1], h_vec[2], h_vec[3], h_vec[4], h_vec[5], h_vec[6], h_vec[7], h_vec[8],
     );
 
     // Denormalize: H = T_dst^-1 * H_norm * T_src
@@ -159,7 +157,8 @@ pub fn compute_homography_ransac(
         if let Some(h_refined) = compute_homography(&inlier_src, &inlier_dst) {
             // Recompute inliers with refined homography
             for i in 0..n {
-                let err = forward_transfer_error_squared(&h_refined, &src_points[i], &dst_points[i]);
+                let err =
+                    forward_transfer_error_squared(&h_refined, &src_points[i], &dst_points[i]);
                 best_inlier_mask[i] = err < threshold * threshold;
             }
             return Some((h_refined, best_inlier_mask));
@@ -243,11 +242,7 @@ pub fn decompose_homography(h: &Mat3, k: &Mat3) -> Vec<(Mat3, Vec3, Vec3)> {
     let t = h3.scale(lambda);
 
     // Build rotation matrix R = [r1 | r2 | r3]
-    let r = Mat3::new(
-        r1.x, r2.x, r3.x,
-        r1.y, r2.y, r3.y,
-        r1.z, r2.z, r3.z,
-    );
+    let r = Mat3::new(r1.x, r2.x, r3.x, r1.y, r2.y, r3.y, r1.z, r2.z, r3.z);
 
     // Enforce orthogonality via SVD, ensuring proper rotation (det = +1)
     let r_matrix = r.to_matrix3x3();
@@ -307,11 +302,7 @@ pub fn pose_from_planar_homography(h: &Mat3, k: &Mat3) -> Option<(Mat3, Vec3)> {
 
     // With noise [r1 r2 r3] is only approximately a rotation: take the
     // nearest one (U * V^T of its SVD).
-    let approx = Mat3::new(
-        r1.x, r2.x, r3.x,
-        r1.y, r2.y, r3.y,
-        r1.z, r2.z, r3.z,
-    );
+    let approx = Mat3::new(r1.x, r2.x, r3.x, r1.y, r2.y, r3.y, r1.z, r2.z, r3.z);
     let svd = svd_3x3(&approx.to_matrix3x3());
     let mut u = svd.u;
     let mut r = Mat3::from_matrix3x3(&u.mul(&svd.v_t));
@@ -385,11 +376,7 @@ pub fn decompose_homography_full(h: &Mat3, k: &Mat3) -> Vec<(Mat3, Vec3, Vec3)> 
             for &sign2 in &[-1.0, 1.0] {
                 let n_prime = Vec3::new(sign1 * x1, 0.0, sign2 * x3);
 
-                let t_prime = Vec3::new(
-                    (d1 - d3) * sign1 * x1,
-                    0.0,
-                    -(d1 - d3) * sign2 * x3,
-                );
+                let t_prime = Vec3::new((d1 - d3) * sign1 * x1, 0.0, -(d1 - d3) * sign2 * x3);
 
                 // Rotation about y-axis in SVD frame
                 let sin_a = sign1 * sign2 * sin_theta;
@@ -476,9 +463,15 @@ fn normalize_points(points: &[Vec2]) -> (Vec<Vec2>, Mat3) {
 
     // Normalization transform: T = [s, 0, -s*cx; 0, s, -s*cy; 0, 0, 1]
     let t = Mat3::new(
-        scale, 0.0, -scale * cx,
-        0.0, scale, -scale * cy,
-        0.0, 0.0, 1.0,
+        scale,
+        0.0,
+        -scale * cx,
+        0.0,
+        scale,
+        -scale * cy,
+        0.0,
+        0.0,
+        1.0,
     );
 
     (normalized, t)
@@ -492,11 +485,7 @@ fn invert_normalization_transform(t: &Mat3) -> Mat3 {
 
     let s_inv = 1.0 / s;
 
-    Mat3::new(
-        s_inv, 0.0, -tx / s,
-        0.0, s_inv, -ty / s,
-        0.0, 0.0, 1.0,
-    )
+    Mat3::new(s_inv, 0.0, -tx / s, 0.0, s_inv, -ty / s, 0.0, 0.0, 1.0)
 }
 
 /// Invert a 3x3 matrix.
@@ -578,11 +567,9 @@ fn rotation_from_theta_and_axis(cos_theta: f64, sin_theta: f64, axis: &Vec3) -> 
         cos_theta + nx * nx * one_minus_cos,
         nx * ny * one_minus_cos - nz * sin_theta,
         nx * nz * one_minus_cos + ny * sin_theta,
-
         ny * nx * one_minus_cos + nz * sin_theta,
         cos_theta + ny * ny * one_minus_cos,
         ny * nz * one_minus_cos - nx * sin_theta,
-
         nz * nx * one_minus_cos - ny * sin_theta,
         nz * ny * one_minus_cos + nx * sin_theta,
         cos_theta + nz * nz * one_minus_cos,
@@ -613,7 +600,10 @@ mod tests {
                 assert!(
                     (h.get(i, j) - expected).abs() < 1e-6,
                     "H[{},{}] = {} != {}",
-                    i, j, h.get(i, j), expected
+                    i,
+                    j,
+                    h.get(i, j),
+                    expected
                 );
             }
         }
@@ -628,7 +618,10 @@ mod tests {
             Vec2::new(0.0, 100.0),
         ];
 
-        let dst: Vec<Vec2> = src.iter().map(|p| Vec2::new(p.x + 50.0, p.y + 30.0)).collect();
+        let dst: Vec<Vec2> = src
+            .iter()
+            .map(|p| Vec2::new(p.x + 50.0, p.y + 30.0))
+            .collect();
 
         let h = compute_homography(&src, &dst).unwrap();
 
@@ -638,7 +631,8 @@ mod tests {
             assert!(
                 (projected.x - d.x).abs() < 1e-6 && (projected.y - d.y).abs() < 1e-6,
                 "Projected {:?} != expected {:?}",
-                projected, d
+                projected,
+                d
             );
         }
     }
@@ -652,7 +646,10 @@ mod tests {
             Vec2::new(0.0, 100.0),
         ];
 
-        let dst: Vec<Vec2> = src.iter().map(|p| Vec2::new(p.x * 2.0, p.y * 2.0)).collect();
+        let dst: Vec<Vec2> = src
+            .iter()
+            .map(|p| Vec2::new(p.x * 2.0, p.y * 2.0))
+            .collect();
 
         let h = compute_homography(&src, &dst).unwrap();
 
@@ -661,7 +658,8 @@ mod tests {
             assert!(
                 (projected.x - d.x).abs() < 1e-6 && (projected.y - d.y).abs() < 1e-6,
                 "Projected {:?} != expected {:?}",
-                projected, d
+                projected,
+                d
             );
         }
     }
@@ -692,7 +690,8 @@ mod tests {
             assert!(
                 (projected.x - d.x).abs() < 1e-4 && (projected.y - d.y).abs() < 1e-4,
                 "Projected {:?} != expected {:?}",
-                projected, d
+                projected,
+                d
             );
         }
     }
@@ -721,7 +720,8 @@ mod tests {
             assert!(
                 (projected.x - d.x).abs() < 1e-4 && (projected.y - d.y).abs() < 1e-4,
                 "Projected {:?} != expected {:?}",
-                projected, d
+                projected,
+                d
             );
         }
     }
@@ -759,7 +759,8 @@ mod tests {
 
         // Last point should be outlier (error > 5 pixels)
         let projected = apply_homography(&h, &src[8]);
-        let outlier_err = ((projected.x - dst[8].x).powi(2) + (projected.y - dst[8].y).powi(2)).sqrt();
+        let outlier_err =
+            ((projected.x - dst[8].x).powi(2) + (projected.y - dst[8].y).powi(2)).sqrt();
         assert!(
             outlier_err > 5.0 || !inlier_mask[8],
             "Outlier should have large error ({}) or be rejected",
@@ -768,7 +769,11 @@ mod tests {
 
         // At least 6 inliers should be found
         let inlier_count: usize = inlier_mask.iter().filter(|&&x| x).count();
-        assert!(inlier_count >= 6, "Should have at least 6 inliers, got {}", inlier_count);
+        assert!(
+            inlier_count >= 6,
+            "Should have at least 6 inliers, got {}",
+            inlier_count
+        );
     }
 
     #[test]
@@ -840,11 +845,7 @@ mod tests {
 
     #[test]
     fn test_invert_3x3() {
-        let m = Mat3::new(
-            1.0, 2.0, 3.0,
-            0.0, 1.0, 4.0,
-            5.0, 6.0, 0.0,
-        );
+        let m = Mat3::new(1.0, 2.0, 3.0, 0.0, 1.0, 4.0, 5.0, 6.0, 0.0);
 
         let m_inv = invert_3x3(&m).unwrap();
         let product = m.mul(&m_inv);
@@ -855,7 +856,10 @@ mod tests {
                 assert!(
                     (product.get(i, j) - expected).abs() < 1e-10,
                     "M * M^-1 [{},{}] = {} != {}",
-                    i, j, product.get(i, j), expected
+                    i,
+                    j,
+                    product.get(i, j),
+                    expected
                 );
             }
         }
@@ -864,18 +868,10 @@ mod tests {
     #[test]
     fn test_decompose_homography_basic() {
         // Create a simple homography (translation in image plane)
-        let h = Mat3::new(
-            1.0, 0.0, 10.0,
-            0.0, 1.0, 20.0,
-            0.0, 0.0, 1.0,
-        );
+        let h = Mat3::new(1.0, 0.0, 10.0, 0.0, 1.0, 20.0, 0.0, 0.0, 1.0);
 
         // Camera intrinsics (focal length 500, principal point at 320, 240)
-        let k = Mat3::new(
-            500.0, 0.0, 320.0,
-            0.0, 500.0, 240.0,
-            0.0, 0.0, 1.0,
-        );
+        let k = Mat3::new(500.0, 0.0, 320.0, 0.0, 500.0, 240.0, 0.0, 0.0, 1.0);
 
         let solutions = decompose_homography(&h, &k);
         assert!(!solutions.is_empty(), "Should have at least one solution");
@@ -891,7 +887,9 @@ mod tests {
                 assert!(
                     (rt_r.get(i, j) - expected).abs() < 0.3,
                     "R not orthogonal at ({}, {}): {}",
-                    i, j, rt_r.get(i, j)
+                    i,
+                    j,
+                    rt_r.get(i, j)
                 );
             }
         }
@@ -900,11 +898,7 @@ mod tests {
     #[test]
     fn test_decompose_homography_returns_solutions() {
         // Simple test just verifying we get solutions
-        let h = Mat3::new(
-            1.1, 0.1, 5.0,
-            0.05, 0.95, 10.0,
-            0.001, 0.001, 1.0,
-        );
+        let h = Mat3::new(1.1, 0.1, 5.0, 0.05, 0.95, 10.0, 0.001, 0.001, 1.0);
 
         let k = Mat3::identity();
         let solutions = decompose_homography(&h, &k);

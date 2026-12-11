@@ -7,15 +7,15 @@
 use wasm_bindgen::prelude::*;
 
 // Re-export core types for use by other modules
+pub mod camera;
 pub mod error;
 pub mod features;
 pub mod tracker;
-pub mod camera;
 
 // Sprint 6: Performance optimization modules
+pub mod adaptive;
 pub mod memory;
 pub mod profiling;
-pub mod adaptive;
 
 // Sprint 15: Mapping module
 pub mod mapping;
@@ -58,7 +58,11 @@ pub fn version() -> String {
 #[wasm_bindgen]
 pub fn greet(name: &str) -> String {
     log(&format!("QUAR Engine initialized for: {}", name));
-    format!("Hello, {}! QUAR WebAR Engine v{} is ready.", name, version())
+    format!(
+        "Hello, {}! QUAR WebAR Engine v{} is ready.",
+        name,
+        version()
+    )
 }
 
 // NOTE on export names: `#[wasm_bindgen]` exports a free function under its
@@ -228,16 +232,16 @@ impl Pose3D {
     }
 
     /// Create a pose from position and quaternion components.
-    pub fn from_components(
-        x: f32,
-        y: f32,
-        z: f32,
-        qx: f32,
-        qy: f32,
-        qz: f32,
-        qw: f32,
-    ) -> Pose3D {
-        Pose3D { x, y, z, qx, qy, qz, qw }
+    pub fn from_components(x: f32, y: f32, z: f32, qx: f32, qy: f32, qz: f32, qw: f32) -> Pose3D {
+        Pose3D {
+            x,
+            y,
+            z,
+            qx,
+            qy,
+            qz,
+            qw,
+        }
     }
 
     /// Get the position as a JavaScript array [x, y, z].
@@ -273,10 +277,22 @@ impl Pose3D {
 
         // Column-major order for WebGL/Three.js compatibility
         vec![
-            1.0 - 2.0 * (yy + zz), 2.0 * (xy + wz), 2.0 * (xz - wy), 0.0,
-            2.0 * (xy - wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz + wx), 0.0,
-            2.0 * (xz + wy), 2.0 * (yz - wx), 1.0 - 2.0 * (xx + yy), 0.0,
-            self.x, self.y, self.z, 1.0,
+            1.0 - 2.0 * (yy + zz),
+            2.0 * (xy + wz),
+            2.0 * (xz - wy),
+            0.0,
+            2.0 * (xy - wz),
+            1.0 - 2.0 * (xx + zz),
+            2.0 * (yz + wx),
+            0.0,
+            2.0 * (xz + wy),
+            2.0 * (yz - wx),
+            1.0 - 2.0 * (xx + yy),
+            0.0,
+            self.x,
+            self.y,
+            self.z,
+            1.0,
         ]
     }
 }

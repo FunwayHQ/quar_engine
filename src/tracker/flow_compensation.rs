@@ -50,7 +50,12 @@ impl FlowCameraParams {
     ///
     /// Clamps fx and fy to a minimum of 1.0 to prevent division by zero.
     pub fn new(fx: f32, fy: f32, cx: f32, cy: f32) -> Self {
-        Self { fx: fx.max(1.0), fy: fy.max(1.0), cx, cy }
+        Self {
+            fx: fx.max(1.0),
+            fy: fy.max(1.0),
+            cx,
+            cy,
+        }
     }
 
     /// Normalize a pixel coordinate to camera coordinates.
@@ -593,9 +598,9 @@ mod tests {
         // Compensated flow should be less than original flow
         // because we're removing rotation component
         let _orig_flow = ((curr[0].x - prev[0].x).powi(2) + (curr[0].y - prev[0].y).powi(2)).sqrt();
-        let comp_flow =
-            ((result[0].1.x - result[0].0.x).powi(2) + (result[0].1.y - result[0].0.y).powi(2))
-                .sqrt();
+        let comp_flow = ((result[0].1.x - result[0].0.x).powi(2)
+            + (result[0].1.y - result[0].0.y).powi(2))
+        .sqrt();
 
         // With yaw rotation, compensated flow could be larger or smaller
         // depending on whether flow and rotation are aligned

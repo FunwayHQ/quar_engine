@@ -471,7 +471,10 @@ mod tests {
         }
 
         // Should have degraded
-        assert!(controller.quality_level() != QualityLevel::High || controller.avg_frame_time_ms > 16.67);
+        assert!(
+            controller.quality_level() != QualityLevel::High
+                || controller.avg_frame_time_ms > 16.67
+        );
     }
 
     #[test]

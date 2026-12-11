@@ -346,18 +346,18 @@ mod tests {
         // White (255, 255, 255) -> ((77 + 150 + 29) * 255) >> 8 = 254
 
         let rgba = [
-            255, 0, 0, 255,     // Red
-            0, 255, 0, 255,     // Green
-            0, 0, 255, 255,     // Blue
+            255, 0, 0, 255, // Red
+            0, 255, 0, 255, // Green
+            0, 0, 255, 255, // Blue
             255, 255, 255, 255, // White
         ];
 
         rgba_to_grayscale_into(&rgba, &mut buffer);
 
         assert_eq!(buffer.len(), 4);
-        assert_eq!(buffer.as_slice()[0], 76);  // Red
+        assert_eq!(buffer.as_slice()[0], 76); // Red
         assert_eq!(buffer.as_slice()[1], 149); // Green
-        assert_eq!(buffer.as_slice()[2], 28);  // Blue
+        assert_eq!(buffer.as_slice()[2], 28); // Blue
         assert_eq!(buffer.as_slice()[3], 255); // White
     }
 

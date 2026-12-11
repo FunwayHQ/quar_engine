@@ -220,9 +220,7 @@ impl Matrix3x3 {
 
     /// Create from row-major array.
     pub fn from_rows(r0: [f64; 3], r1: [f64; 3], r2: [f64; 3]) -> Self {
-        Self {
-            data: [r0, r1, r2],
-        }
+        Self { data: [r0, r1, r2] }
     }
 
     /// Get element at (row, col).
@@ -324,7 +322,6 @@ impl Matrix3x3 {
             ],
         }
     }
-
 }
 
 /// Result of 3x3 SVD: A = U * S * V^T
@@ -791,7 +788,11 @@ impl Vec3 {
 
     #[inline]
     pub fn zero() -> Self {
-        Self { x: 0.0, y: 0.0, z: 0.0 }
+        Self {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        }
     }
 
     #[inline]
@@ -875,7 +876,11 @@ impl Vec3 {
 
     #[inline]
     pub fn from_array(arr: [f64; 3]) -> Self {
-        Self { x: arr[0], y: arr[1], z: arr[2] }
+        Self {
+            x: arr[0],
+            y: arr[1],
+            z: arr[2],
+        }
     }
 }
 
@@ -890,32 +895,32 @@ impl Mat3 {
     #[inline]
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        m00: f64, m01: f64, m02: f64,
-        m10: f64, m11: f64, m12: f64,
-        m20: f64, m21: f64, m22: f64,
+        m00: f64,
+        m01: f64,
+        m02: f64,
+        m10: f64,
+        m11: f64,
+        m12: f64,
+        m20: f64,
+        m21: f64,
+        m22: f64,
     ) -> Self {
         Self {
-            data: [
-                [m00, m01, m02],
-                [m10, m11, m12],
-                [m20, m21, m22],
-            ],
+            data: [[m00, m01, m02], [m10, m11, m12], [m20, m21, m22]],
         }
     }
 
     #[inline]
     pub fn zeros() -> Self {
-        Self { data: [[0.0; 3]; 3] }
+        Self {
+            data: [[0.0; 3]; 3],
+        }
     }
 
     #[inline]
     pub fn identity() -> Self {
         Self {
-            data: [
-                [1.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0],
-                [0.0, 0.0, 1.0],
-            ],
+            data: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
         }
     }
 
@@ -1051,7 +1056,10 @@ pub fn rotation_matrix_to_quaternion(r: &Mat3) -> [f32; 4] {
             (r.data[1][0] - r.data[0][1]) / s,
         )
     } else if r.data[0][0] > r.data[1][1] && r.data[0][0] > r.data[2][2] {
-        let s = (1.0 + r.data[0][0] - r.data[1][1] - r.data[2][2]).max(0.0).sqrt() * 2.0;
+        let s = (1.0 + r.data[0][0] - r.data[1][1] - r.data[2][2])
+            .max(0.0)
+            .sqrt()
+            * 2.0;
         if s < 1e-6 {
             // 180° about X axis
             return [1.0, 0.0, 0.0, 0.0];
@@ -1063,7 +1071,10 @@ pub fn rotation_matrix_to_quaternion(r: &Mat3) -> [f32; 4] {
             (r.data[0][2] + r.data[2][0]) / s,
         )
     } else if r.data[1][1] > r.data[2][2] {
-        let s = (1.0 + r.data[1][1] - r.data[0][0] - r.data[2][2]).max(0.0).sqrt() * 2.0;
+        let s = (1.0 + r.data[1][1] - r.data[0][0] - r.data[2][2])
+            .max(0.0)
+            .sqrt()
+            * 2.0;
         if s < 1e-6 {
             // 180° about Y axis
             return [0.0, 1.0, 0.0, 0.0];
@@ -1075,7 +1086,10 @@ pub fn rotation_matrix_to_quaternion(r: &Mat3) -> [f32; 4] {
             (r.data[1][2] + r.data[2][1]) / s,
         )
     } else {
-        let s = (1.0 + r.data[2][2] - r.data[0][0] - r.data[1][1]).max(0.0).sqrt() * 2.0;
+        let s = (1.0 + r.data[2][2] - r.data[0][0] - r.data[1][1])
+            .max(0.0)
+            .sqrt()
+            * 2.0;
         if s < 1e-6 {
             // 180° about Z axis
             return [0.0, 0.0, 1.0, 0.0];
@@ -1180,7 +1194,10 @@ mod tests {
                 assert!(
                     (product.data[i][j] - expected).abs() < 1e-10,
                     "Element ({}, {}): {} != {}",
-                    i, j, product.data[i][j], expected
+                    i,
+                    j,
+                    product.data[i][j],
+                    expected
                 );
             }
         }
@@ -1255,7 +1272,10 @@ mod tests {
                 assert!(
                     (product.data[i][j] - expected).abs() < 1e-10,
                     "Element ({}, {}): {} != {}",
-                    i, j, product.data[i][j], expected
+                    i,
+                    j,
+                    product.data[i][j],
+                    expected
                 );
             }
         }
@@ -1379,7 +1399,8 @@ mod tests {
             assert!(
                 (svd.s[i] - 1.0).abs() < 1e-10,
                 "Singular value {}: {} != 1.0",
-                i, svd.s[i]
+                i,
+                svd.s[i]
             );
         }
 
@@ -1419,7 +1440,10 @@ mod tests {
                 assert!(
                     (reconstructed.data[i][j] - m.data[i][j]).abs() < 1e-10,
                     "Reconstruction error at ({}, {}): {} != {}",
-                    i, j, reconstructed.data[i][j], m.data[i][j]
+                    i,
+                    j,
+                    reconstructed.data[i][j],
+                    m.data[i][j]
                 );
             }
         }
@@ -1438,7 +1462,9 @@ mod tests {
                 assert!(
                     (ut_u.data[i][j] - expected).abs() < 1e-8,
                     "U not orthogonal at ({}, {}): {}",
-                    i, j, ut_u.data[i][j]
+                    i,
+                    j,
+                    ut_u.data[i][j]
                 );
             }
         }
@@ -1458,7 +1484,9 @@ mod tests {
                 assert!(
                     (v_vt.data[i][j] - expected).abs() < 1e-8,
                     "V not orthogonal at ({}, {}): {}",
-                    i, j, v_vt.data[i][j]
+                    i,
+                    j,
+                    v_vt.data[i][j]
                 );
             }
         }
@@ -1470,7 +1498,12 @@ mod tests {
         let svd = svd_3x3(&m);
 
         for i in 0..3 {
-            assert!(svd.s[i] >= 0.0, "Singular value {} is negative: {}", i, svd.s[i]);
+            assert!(
+                svd.s[i] >= 0.0,
+                "Singular value {} is negative: {}",
+                i,
+                svd.s[i]
+            );
         }
     }
 
@@ -1479,8 +1512,18 @@ mod tests {
         let m = Matrix3x3::from_rows([1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 10.0]);
         let svd = svd_3x3(&m);
 
-        assert!(svd.s[0] >= svd.s[1], "Singular values not sorted: {} < {}", svd.s[0], svd.s[1]);
-        assert!(svd.s[1] >= svd.s[2], "Singular values not sorted: {} < {}", svd.s[1], svd.s[2]);
+        assert!(
+            svd.s[0] >= svd.s[1],
+            "Singular values not sorted: {} < {}",
+            svd.s[0],
+            svd.s[1]
+        );
+        assert!(
+            svd.s[1] >= svd.s[2],
+            "Singular values not sorted: {} < {}",
+            svd.s[1],
+            svd.s[2]
+        );
     }
 
     // ==================== Eigenvector Tests ====================
@@ -1497,7 +1540,11 @@ mod tests {
         let v = smallest_eigenvector_4x4(&m).unwrap();
 
         // Should be close to [0, 0, 0, ±1]
-        assert!(v[3].abs() > 0.99, "Expected eigenvector for smallest eigenvalue, got {:?}", v);
+        assert!(
+            v[3].abs() > 0.99,
+            "Expected eigenvector for smallest eigenvalue, got {:?}",
+            v
+        );
     }
 
     #[test]
@@ -1518,7 +1565,11 @@ mod tests {
 
         // Check it's normalized
         let norm: f64 = v.iter().map(|x| x * x).sum::<f64>().sqrt();
-        assert!((norm - 1.0).abs() < 1e-10, "Eigenvector not normalized: {}", norm);
+        assert!(
+            (norm - 1.0).abs() < 1e-10,
+            "Eigenvector not normalized: {}",
+            norm
+        );
 
         // Check Av is parallel to v (eigenvalue equation)
         let av = m.mul_vec(&v);
@@ -1535,7 +1586,9 @@ mod tests {
             assert!(
                 (av[i] - lambda * v[i]).abs() < 1e-8,
                 "Not an eigenvector at component {}: av={}, lambda*v={}",
-                i, av[i], lambda * v[i]
+                i,
+                av[i],
+                lambda * v[i]
             );
         }
     }
@@ -1550,7 +1603,11 @@ mod tests {
         let v = smallest_eigenvector_9x9(&m).unwrap();
 
         // Should be close to [0, 0, ..., 0, ±1] (last component)
-        assert!(v[8].abs() > 0.99, "Expected eigenvector for smallest eigenvalue, got {:?}", v);
+        assert!(
+            v[8].abs() > 0.99,
+            "Expected eigenvector for smallest eigenvalue, got {:?}",
+            v
+        );
     }
 
     #[test]
@@ -1568,7 +1625,11 @@ mod tests {
 
         // Check it's normalized
         let norm: f64 = v.iter().map(|x| x * x).sum::<f64>().sqrt();
-        assert!((norm - 1.0).abs() < 1e-10, "Eigenvector not normalized: {}", norm);
+        assert!(
+            (norm - 1.0).abs() < 1e-10,
+            "Eigenvector not normalized: {}",
+            norm
+        );
     }
 
     // ==================== Symmetric Jacobi Eigen Tests ====================
@@ -1589,7 +1650,10 @@ mod tests {
                 assert!(
                     (mtm.data[i][j] - expected).abs() < tol,
                     "{} is not orthonormal at ({}, {}): {}",
-                    what, i, j, mtm.data[i][j]
+                    what,
+                    i,
+                    j,
+                    mtm.data[i][j]
                 );
             }
         }
@@ -1610,7 +1674,8 @@ mod tests {
                 assert!(
                     (av - values[k] * vectors[k][i]).abs() < 1e-12,
                     "eigen equation failed for pair {}, component {}",
-                    k, i
+                    k,
+                    i
                 );
             }
         }
@@ -1648,7 +1713,10 @@ mod tests {
             }
 
             let (values, vectors) = jacobi_eigen_symmetric(&ata);
-            assert!(values[4] > 1e-6, "fifth eigenvalue should be clearly non-zero");
+            assert!(
+                values[4] > 1e-6,
+                "fifth eigenvalue should be clearly non-zero"
+            );
 
             for k in 0..4 {
                 // In the null space of A
@@ -1660,7 +1728,10 @@ mod tests {
                 for l in 0..4 {
                     let d: f64 = (0..9).map(|j| vectors[k][j] * vectors[l][j]).sum();
                     let expected = if k == l { 1.0 } else { 0.0 };
-                    assert!((d - expected).abs() < 1e-12, "null-space basis not orthonormal");
+                    assert!(
+                        (d - expected).abs() < 1e-12,
+                        "null-space basis not orthonormal"
+                    );
                 }
             }
         }
@@ -1702,7 +1773,8 @@ mod tests {
                     assert!(
                         (rebuilt.data[i][j] - m.data[i][j]).abs() < 1e-11,
                         "reconstruction error at ({}, {})",
-                        i, j
+                        i,
+                        j
                     );
                 }
             }
@@ -1744,16 +1816,17 @@ mod tests {
                 test_rng(&mut seed),
                 test_rng(&mut seed) + 1.5,
             ]);
-            let tx = Matrix3x3::from_rows(
-                [0.0, -t[2], t[1]],
-                [t[2], 0.0, -t[0]],
-                [-t[1], t[0], 0.0],
-            );
+            let tx =
+                Matrix3x3::from_rows([0.0, -t[2], t[1]], [t[2], 0.0, -t[0]], [-t[1], t[0], 0.0]);
             let e = tx.mul(&r);
 
             let svd = svd_3x3(&e);
             assert!((svd.s[0] - 1.0).abs() < 1e-12 && (svd.s[1] - 1.0).abs() < 1e-12);
-            assert!(svd.s[2] < 1e-12, "third singular value should vanish: {}", svd.s[2]);
+            assert!(
+                svd.s[2] < 1e-12,
+                "third singular value should vanish: {}",
+                svd.s[2]
+            );
             assert_orthonormal(&svd.u, 1e-12, "U");
             assert_orthonormal(&svd.v_t, 1e-12, "V^T");
 
@@ -1818,46 +1891,58 @@ mod tests {
     #[test]
     fn test_rotation_to_quat_180_about_x() {
         // 180° about X: diag(1, -1, -1)
-        let r = Mat3::new(
-            1.0, 0.0, 0.0,
-            0.0, -1.0, 0.0,
-            0.0, 0.0, -1.0,
-        );
+        let r = Mat3::new(1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, -1.0);
         let q = rotation_matrix_to_quaternion(&r);
-        let len = (q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3]).sqrt();
-        assert!((len - 1.0).abs() < 1e-6, "quaternion should be unit, len={}", len);
+        let len = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
+        assert!(
+            (len - 1.0).abs() < 1e-6,
+            "quaternion should be unit, len={}",
+            len
+        );
         // Should be ±[1,0,0,0]
-        assert!((q[0].abs() - 1.0).abs() < 1e-4, "x should be ±1, got {}", q[0]);
+        assert!(
+            (q[0].abs() - 1.0).abs() < 1e-4,
+            "x should be ±1, got {}",
+            q[0]
+        );
         assert!(q[3].abs() < 1e-4, "w should be ~0, got {}", q[3]);
     }
 
     #[test]
     fn test_rotation_to_quat_180_about_y() {
         // 180° about Y: diag(-1, 1, -1)
-        let r = Mat3::new(
-            -1.0, 0.0, 0.0,
-            0.0, 1.0, 0.0,
-            0.0, 0.0, -1.0,
-        );
+        let r = Mat3::new(-1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0);
         let q = rotation_matrix_to_quaternion(&r);
-        let len = (q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3]).sqrt();
-        assert!((len - 1.0).abs() < 1e-6, "quaternion should be unit, len={}", len);
-        assert!((q[1].abs() - 1.0).abs() < 1e-4, "y should be ±1, got {}", q[1]);
+        let len = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
+        assert!(
+            (len - 1.0).abs() < 1e-6,
+            "quaternion should be unit, len={}",
+            len
+        );
+        assert!(
+            (q[1].abs() - 1.0).abs() < 1e-4,
+            "y should be ±1, got {}",
+            q[1]
+        );
         assert!(q[3].abs() < 1e-4, "w should be ~0, got {}", q[3]);
     }
 
     #[test]
     fn test_rotation_to_quat_180_about_z() {
         // 180° about Z: diag(-1, -1, 1)
-        let r = Mat3::new(
-            -1.0, 0.0, 0.0,
-            0.0, -1.0, 0.0,
-            0.0, 0.0, 1.0,
-        );
+        let r = Mat3::new(-1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0);
         let q = rotation_matrix_to_quaternion(&r);
-        let len = (q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3]).sqrt();
-        assert!((len - 1.0).abs() < 1e-6, "quaternion should be unit, len={}", len);
-        assert!((q[2].abs() - 1.0).abs() < 1e-4, "z should be ±1, got {}", q[2]);
+        let len = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
+        assert!(
+            (len - 1.0).abs() < 1e-6,
+            "quaternion should be unit, len={}",
+            len
+        );
+        assert!(
+            (q[2].abs() - 1.0).abs() < 1e-4,
+            "z should be ±1, got {}",
+            q[2]
+        );
         assert!(q[3].abs() < 1e-4, "w should be ~0, got {}", q[3]);
     }
 
@@ -1867,28 +1952,28 @@ mod tests {
         let angle = 179.9_f64.to_radians();
         let c = angle.cos();
         let s = angle.sin();
-        let r = Mat3::new(
-            1.0, 0.0, 0.0,
-            0.0, c, -s,
-            0.0, s, c,
-        );
+        let r = Mat3::new(1.0, 0.0, 0.0, 0.0, c, -s, 0.0, s, c);
         let q = rotation_matrix_to_quaternion(&r);
-        let len = (q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3]).sqrt();
-        assert!((len - 1.0).abs() < 1e-4, "quaternion should be unit, len={}", len);
+        let len = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
+        assert!(
+            (len - 1.0).abs() < 1e-4,
+            "quaternion should be unit, len={}",
+            len
+        );
         assert!(!q[0].is_nan() && !q[1].is_nan() && !q[2].is_nan() && !q[3].is_nan());
     }
 
     #[test]
     fn test_rotation_to_quat_degenerate_zero_matrix() {
         // Zero matrix (degenerate, not a valid rotation) — should not panic
-        let r = Mat3::new(
-            0.0, 0.0, 0.0,
-            0.0, 0.0, 0.0,
-            0.0, 0.0, 0.0,
-        );
+        let r = Mat3::new(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
         let q = rotation_matrix_to_quaternion(&r);
-        let len = (q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3]).sqrt();
-        assert!((len - 1.0).abs() < 1e-4, "quaternion should be unit even for degenerate input, len={}", len);
+        let len = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
+        assert!(
+            (len - 1.0).abs() < 1e-4,
+            "quaternion should be unit even for degenerate input, len={}",
+            len
+        );
         assert!(!q[0].is_nan() && !q[1].is_nan() && !q[2].is_nan() && !q[3].is_nan());
     }
 }

@@ -363,8 +363,8 @@ impl Matrix3x3 {
 
         // Compute determinant
         let det = a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1])
-                - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
-                + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+            - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
+            + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
 
         if det.abs() < 1e-14 {
             return None;
@@ -418,9 +418,9 @@ impl MotionModel {
     /// Get velocity decay factor (models friction/damping).
     pub fn velocity_decay(&self) -> f64 {
         match self {
-            MotionModel::Stationary => 0.8,  // Strong damping when stationary
-            MotionModel::Walking => 0.95,    // Light damping
-            MotionModel::Running => 0.98,    // Very light damping
+            MotionModel::Stationary => 0.8, // Strong damping when stationary
+            MotionModel::Walking => 0.95,   // Light damping
+            MotionModel::Running => 0.98,   // Very light damping
         }
     }
 }
@@ -459,14 +459,18 @@ impl MotionState {
     /// Create a new motion state at the origin.
     pub fn new() -> Self {
         // Initial covariance - high uncertainty
-        let initial_position_var = 0.1;  // 10cm std dev
-        let initial_velocity_var = 0.5;  // 0.5 m/s std dev
+        let initial_position_var = 0.1; // 10cm std dev
+        let initial_velocity_var = 0.5; // 0.5 m/s std dev
 
         Self {
             state: [0.0; 6],
             covariance: Matrix6x6::from_diagonal(&[
-                initial_position_var, initial_position_var, initial_position_var,
-                initial_velocity_var, initial_velocity_var, initial_velocity_var,
+                initial_position_var,
+                initial_position_var,
+                initial_position_var,
+                initial_velocity_var,
+                initial_velocity_var,
+                initial_velocity_var,
             ]),
             base_process_noise: 0.01,      // Position noise variance
             base_measurement_noise: 0.001, // Measurement noise variance
@@ -493,7 +497,11 @@ impl MotionState {
     /// Get current position as f32.
     #[inline]
     pub fn position_f32(&self) -> [f32; 3] {
-        [self.state[0] as f32, self.state[1] as f32, self.state[2] as f32]
+        [
+            self.state[0] as f32,
+            self.state[1] as f32,
+            self.state[2] as f32,
+        ]
     }
 
     /// Get current velocity.
@@ -505,7 +513,11 @@ impl MotionState {
     /// Get current velocity as f32.
     #[inline]
     pub fn velocity_f32(&self) -> [f32; 3] {
-        [self.state[3] as f32, self.state[4] as f32, self.state[5] as f32]
+        [
+            self.state[3] as f32,
+            self.state[4] as f32,
+            self.state[5] as f32,
+        ]
     }
 
     /// Get position uncertainty (diagonal of covariance).
@@ -590,8 +602,7 @@ impl MotionState {
         let pos_noise = self.base_process_noise * noise_scale * dt;
         let vel_noise = self.base_process_noise * noise_scale * 10.0 * dt;
         let q = Matrix6x6::from_diagonal(&[
-            pos_noise, pos_noise, pos_noise,
-            vel_noise, vel_noise, vel_noise,
+            pos_noise, pos_noise, pos_noise, vel_noise, vel_noise, vel_noise,
         ]);
 
         self.covariance = fpft.add(&q);
@@ -748,15 +759,20 @@ impl MotionState {
 
         // S^-1 * y
         let s_inv_y = [
-            s_inv.data[0][0] * innovation[0] + s_inv.data[0][1] * innovation[1] + s_inv.data[0][2] * innovation[2],
-            s_inv.data[1][0] * innovation[0] + s_inv.data[1][1] * innovation[1] + s_inv.data[1][2] * innovation[2],
-            s_inv.data[2][0] * innovation[0] + s_inv.data[2][1] * innovation[1] + s_inv.data[2][2] * innovation[2],
+            s_inv.data[0][0] * innovation[0]
+                + s_inv.data[0][1] * innovation[1]
+                + s_inv.data[0][2] * innovation[2],
+            s_inv.data[1][0] * innovation[0]
+                + s_inv.data[1][1] * innovation[1]
+                + s_inv.data[1][2] * innovation[2],
+            s_inv.data[2][0] * innovation[0]
+                + s_inv.data[2][1] * innovation[1]
+                + s_inv.data[2][2] * innovation[2],
         ];
 
         // y^T * (S^-1 * y)
-        let mahalanobis_sq = innovation[0] * s_inv_y[0]
-            + innovation[1] * s_inv_y[1]
-            + innovation[2] * s_inv_y[2];
+        let mahalanobis_sq =
+            innovation[0] * s_inv_y[0] + innovation[1] * s_inv_y[1] + innovation[2] * s_inv_y[2];
 
         // Gate check
         if mahalanobis_sq > gate_threshold {
@@ -764,7 +780,9 @@ impl MotionState {
             // Scale covariance uniformly to preserve PSD property
             self.covariance = self.covariance.scale(1.1);
             let max_variance = 100.0;
-            let max_diag = (0..6).map(|i| self.covariance.data[i][i]).fold(0.0_f64, f64::max);
+            let max_diag = (0..6)
+                .map(|i| self.covariance.data[i][i])
+                .fold(0.0_f64, f64::max);
             if max_diag > max_variance {
                 let scale_factor = max_variance / max_diag;
                 self.covariance = self.covariance.scale(scale_factor);
@@ -999,7 +1017,7 @@ mod tests {
 
         // Check diagonal elements
         assert!((inv.data[0][0] - 0.5).abs() < 1e-10);
-        assert!((inv.data[1][1] - 1.0/3.0).abs() < 1e-10);
+        assert!((inv.data[1][1] - 1.0 / 3.0).abs() < 1e-10);
         assert!((inv.data[2][2] - 0.25).abs() < 1e-10);
     }
 }

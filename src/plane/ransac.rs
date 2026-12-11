@@ -60,13 +60,13 @@ pub struct PlaneDetectorConfig {
 impl Default for PlaneDetectorConfig {
     fn default() -> Self {
         Self {
-            inlier_threshold: 0.10,       // 10cm tolerance for noisy reconstruction
-            max_iterations: 150,          // RANSAC iterations
-            min_inliers: 5,               // Minimum points for a valid plane
-            max_planes: 5,                // Maximum planes to detect
-            min_inlier_ratio: 0.05,       // At least 5% of points
-            random_seed: 42,              // Reproducible results
-            merge_normal_threshold: 0.95, // ~18 degrees difference
+            inlier_threshold: 0.10,         // 10cm tolerance for noisy reconstruction
+            max_iterations: 150,            // RANSAC iterations
+            min_inliers: 5,                 // Minimum points for a valid plane
+            max_planes: 5,                  // Maximum planes to detect
+            min_inlier_ratio: 0.05,         // At least 5% of points
+            random_seed: 42,                // Reproducible results
+            merge_normal_threshold: 0.95,   // ~18 degrees difference
             merge_distance_threshold: 0.10, // 10cm merge distance
         }
     }
@@ -76,11 +76,11 @@ impl PlaneDetectorConfig {
     /// Create a config optimized for floor detection.
     pub fn floor_detection() -> Self {
         Self {
-            inlier_threshold: 0.15,       // 15cm tolerance for floor
+            inlier_threshold: 0.15, // 15cm tolerance for floor
             max_iterations: 200,
-            min_inliers: 8,               // Need enough points for reliable floor
+            min_inliers: 8, // Need enough points for reliable floor
             max_planes: 1,
-            min_inlier_ratio: 0.08,       // 8% of points
+            min_inlier_ratio: 0.08, // 8% of points
             ..Default::default()
         }
     }
@@ -138,10 +138,8 @@ impl PlaneDetector {
 
         while planes.len() < self.config.max_planes && remaining_indices.len() >= 3 {
             // Get remaining points
-            let remaining_points: Vec<[f64; 3]> = remaining_indices
-                .iter()
-                .map(|&i| points[i])
-                .collect();
+            let remaining_points: Vec<[f64; 3]> =
+                remaining_indices.iter().map(|&i| points[i]).collect();
 
             // Find best plane in remaining points
             if let Some((normal, distance, inlier_mask)) = self.ransac_plane(&remaining_points) {
@@ -153,10 +151,8 @@ impl PlaneDetector {
                     .map(|(local_idx, _)| remaining_indices[local_idx])
                     .collect();
 
-                let inlier_points: Vec<[f64; 3]> = inlier_indices
-                    .iter()
-                    .map(|&i| points[i])
-                    .collect();
+                let inlier_points: Vec<[f64; 3]> =
+                    inlier_indices.iter().map(|&i| points[i]).collect();
 
                 // Check minimum inlier requirements
                 if inlier_points.len() >= self.config.min_inliers {
@@ -196,9 +192,7 @@ impl PlaneDetector {
     /// Find the best horizontal plane (floor or table).
     pub fn detect_horizontal_plane(&mut self, points: &[[f64; 3]]) -> Option<Plane> {
         let planes = self.detect_planes(points);
-        planes
-            .into_iter()
-            .find(|p| p.plane_type.is_horizontal())
+        planes.into_iter().find(|p| p.plane_type.is_horizontal())
     }
 
     /// Find the dominant floor plane.
@@ -240,7 +234,8 @@ impl PlaneDetector {
                 let mut mask = vec![false; n];
 
                 for (i, p) in points.iter().enumerate() {
-                    let dist = (normal[0] * p[0] + normal[1] * p[1] + normal[2] * p[2] + distance).abs();
+                    let dist =
+                        (normal[0] * p[0] + normal[1] * p[1] + normal[2] * p[2] + distance).abs();
                     if dist < self.config.inlier_threshold {
                         mask[i] = true;
                         inlier_count += 1;
@@ -270,11 +265,16 @@ impl PlaneDetector {
                 .map(|(i, _)| points[i])
                 .collect();
 
-            if let Some((refined_normal, refined_distance)) = Self::fit_plane_least_squares(&inlier_points) {
+            if let Some((refined_normal, refined_distance)) =
+                Self::fit_plane_least_squares(&inlier_points)
+            {
                 // Re-count inliers with refined plane
                 for (i, p) in points.iter().enumerate() {
-                    let dist = (refined_normal[0] * p[0] + refined_normal[1] * p[1] +
-                               refined_normal[2] * p[2] + refined_distance).abs();
+                    let dist = (refined_normal[0] * p[0]
+                        + refined_normal[1] * p[1]
+                        + refined_normal[2] * p[2]
+                        + refined_distance)
+                        .abs();
                     best_mask[i] = dist < self.config.inlier_threshold;
                 }
                 return Some((refined_normal, refined_distance, best_mask));
@@ -440,8 +440,8 @@ impl PlaneDetector {
     /// Solve 3x3 linear system using Cramer's rule.
     fn solve_3x3(m: &[[f64; 3]; 3], b: &[f64; 3]) -> Option<[f64; 3]> {
         let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
-                - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
-                + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
 
         if det.abs() < 1e-12 {
             return None;
@@ -449,17 +449,20 @@ impl PlaneDetector {
 
         let det_inv = 1.0 / det;
 
-        let x = det_inv * (b[0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
-                         - m[0][1] * (b[1] * m[2][2] - m[1][2] * b[2])
-                         + m[0][2] * (b[1] * m[2][1] - m[1][1] * b[2]));
+        let x = det_inv
+            * (b[0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+                - m[0][1] * (b[1] * m[2][2] - m[1][2] * b[2])
+                + m[0][2] * (b[1] * m[2][1] - m[1][1] * b[2]));
 
-        let y = det_inv * (m[0][0] * (b[1] * m[2][2] - m[1][2] * b[2])
-                         - b[0] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
-                         + m[0][2] * (m[1][0] * b[2] - b[1] * m[2][0]));
+        let y = det_inv
+            * (m[0][0] * (b[1] * m[2][2] - m[1][2] * b[2])
+                - b[0] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+                + m[0][2] * (m[1][0] * b[2] - b[1] * m[2][0]));
 
-        let z = det_inv * (m[0][0] * (m[1][1] * b[2] - b[1] * m[2][1])
-                         - m[0][1] * (m[1][0] * b[2] - b[1] * m[2][0])
-                         + b[0] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]));
+        let z = det_inv
+            * (m[0][0] * (m[1][1] * b[2] - b[1] * m[2][1])
+                - m[0][1] * (m[1][0] * b[2] - b[1] * m[2][0])
+                + b[0] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]));
 
         Some([x, y, z])
     }
@@ -502,7 +505,9 @@ impl PlaneDetector {
                         .iter()
                         .filter_map(|&idx| points.get(idx).copied())
                         .collect();
-                    if let Some((normal, distance)) = Self::fit_plane_least_squares(&combined_points) {
+                    if let Some((normal, distance)) =
+                        Self::fit_plane_least_squares(&combined_points)
+                    {
                         planes[i].normal = normal;
                         planes[i].distance = distance;
                         planes[i].plane_type = PlaneType::from_normal(normal);

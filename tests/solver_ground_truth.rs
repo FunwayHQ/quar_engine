@@ -71,8 +71,14 @@ fn decomposition_of_exact_essential_matrices_returns_the_true_pose() {
             .iter()
             .map(|s| angle_between_deg(&t, &s.translation))
             .fold(f64::MAX, f64::min);
-        assert!(best_rotation < 1e-5, "trial {trial}: closest rotation is {best_rotation}° off");
-        assert!(best_translation < 1e-5, "trial {trial}: closest translation is {best_translation}° off");
+        assert!(
+            best_rotation < 1e-5,
+            "trial {trial}: closest rotation is {best_rotation}° off"
+        );
+        assert!(
+            best_translation < 1e-5,
+            "trial {trial}: closest translation is {best_translation}° off"
+        );
     }
 }
 
@@ -88,8 +94,14 @@ fn pose_selection_picks_the_true_pose_on_exact_data() {
         let chosen = choose_valid_pose(&decompose_essential(&e), &c.points1, &c.points2)
             .unwrap_or_else(|| panic!("trial {trial}: no pose selected for valid data"));
 
-        assert!(rotation_angle_deg(&r, &chosen.rotation) < 1e-5, "trial {trial}: wrong rotation chosen");
-        assert!(angle_between_deg(&t, &chosen.translation) < 1e-4, "trial {trial}: wrong translation chosen");
+        assert!(
+            rotation_angle_deg(&r, &chosen.rotation) < 1e-5,
+            "trial {trial}: wrong rotation chosen"
+        );
+        assert!(
+            angle_between_deg(&t, &chosen.translation) < 1e-4,
+            "trial {trial}: wrong translation chosen"
+        );
     }
 }
 
@@ -118,7 +130,12 @@ fn svd_of_rank_two_matrices_has_orthonormal_factors() {
 
 /// Fraction of random exact 5-point problems for which one of the returned
 /// solutions is the true Essential matrix.
-fn five_point_recovery_rate(seed: u64, trials: usize, max_rotation_deg: f64, scene: SceneKind) -> f64 {
+fn five_point_recovery_rate(
+    seed: u64,
+    trials: usize,
+    max_rotation_deg: f64,
+    scene: SceneKind,
+) -> f64 {
     let mut rng = Rng::new(seed);
     let mut recovered = 0;
 
@@ -129,12 +146,18 @@ fn five_point_recovery_rate(seed: u64, trials: usize, max_rotation_deg: f64, sce
         let e_true = essential_from_pose(&r, &t);
 
         if let Some(result) = compute_essential_5pt(&c.points1, &c.points2) {
-            assert!(result.solutions.len() <= 10, "more than 10 solutions returned");
+            assert!(
+                result.solutions.len() <= 10,
+                "more than 10 solutions returned"
+            );
 
             for e in &result.solutions {
                 // Each solution must be a valid Essential matrix...
                 let s = svd_3x3(&e.to_matrix3x3()).s;
-                assert!((s[0] - s[1]).abs() < 1e-9 * s[0], "singular values differ: {s:?}");
+                assert!(
+                    (s[0] - s[1]).abs() < 1e-9 * s[0],
+                    "singular values differ: {s:?}"
+                );
                 assert!(s[2] < 1e-9 * s[0], "not rank 2: {s:?}");
                 // ...that satisfies all five epipolar constraints.
                 for (p1, p2) in c.points1.iter().zip(c.points2.iter()) {
@@ -162,21 +185,33 @@ fn five_point_recovery_rate(seed: u64, trials: usize, max_rotation_deg: f64, sce
 #[test]
 fn five_point_solver_recovers_exact_motion_in_general_scenes() {
     let rate = five_point_recovery_rate(12345, 500, 20.0, SceneKind::General);
-    assert!(rate >= 0.99, "true solution found in only {:.1}% of samples", rate * 100.0);
+    assert!(
+        rate >= 0.99,
+        "true solution found in only {:.1}% of samples",
+        rate * 100.0
+    );
 }
 
 #[test]
 fn five_point_solver_recovers_exact_motion_for_small_rotations() {
     // Frame-to-frame motion: rotations of a degree or two.
     let rate = five_point_recovery_rate(777, 500, 2.0, SceneKind::General);
-    assert!(rate >= 0.99, "true solution found in only {:.1}% of samples", rate * 100.0);
+    assert!(
+        rate >= 0.99,
+        "true solution found in only {:.1}% of samples",
+        rate * 100.0
+    );
 }
 
 #[test]
 fn five_point_solver_recovers_exact_motion_in_planar_scenes() {
     // All points on a floor: the case the 8-point algorithm cannot handle.
     let rate = five_point_recovery_rate(4242, 500, 10.0, SceneKind::Floor);
-    assert!(rate >= 0.98, "true solution found in only {:.1}% of samples", rate * 100.0);
+    assert!(
+        rate >= 0.98,
+        "true solution found in only {:.1}% of samples",
+        rate * 100.0
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -199,7 +234,10 @@ fn eight_point_solver_recovers_exact_motion() {
         // Exact data must give the exact matrix. (Enforcing the singular
         // value constraint in the wrong coordinate system used to leave an
         // error of 1e-3..1e-2 here, i.e. several tenths of a degree.)
-        assert!(distance < 1e-7, "trial {trial}: |E - E_true| = {distance:e}");
+        assert!(
+            distance < 1e-7,
+            "trial {trial}: |E - E_true| = {distance:e}"
+        );
     }
 }
 
@@ -213,7 +251,15 @@ fn eight_point_solver_reports_degenerate_configurations() {
     assert!(compute_essential_matrix(&floor.points1, &floor.points2).is_none());
 
     // Neither does a camera that did not move.
-    let still = make_correspondences(&mut rng, 30, &Mat3::identity(), &Vec3::zero(), 0.0, 0.0, SceneKind::General);
+    let still = make_correspondences(
+        &mut rng,
+        30,
+        &Mat3::identity(),
+        &Vec3::zero(),
+        0.0,
+        0.0,
+        SceneKind::General,
+    );
     assert!(compute_essential_matrix(&still.points1, &still.points2).is_none());
 }
 
@@ -256,10 +302,17 @@ fn run_ransac_trials(
         let result: Option<(Mat3, Vec<usize>)> = if five_point {
             compute_essential_5pt_ransac(&c.points1, &c.points2, 100, ONE_PIXEL)
         } else {
-            compute_essential_ransac(&c.points1, &c.points2, ONE_PIXEL, 100, 0.99).map(|(e, mask)| {
-                let indices = mask.iter().enumerate().filter(|(_, &keep)| keep).map(|(i, _)| i).collect();
-                (e, indices)
-            })
+            compute_essential_ransac(&c.points1, &c.points2, ONE_PIXEL, 100, 0.99).map(
+                |(e, mask)| {
+                    let indices = mask
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, &keep)| keep)
+                        .map(|(i, _)| i)
+                        .collect();
+                    (e, indices)
+                },
+            )
         };
 
         let Some((e, inliers)) = result else {
@@ -274,9 +327,13 @@ fn run_ransac_trials(
             continue;
         };
 
-        stats.rotation_errors.push(rotation_angle_deg(&r, &pose.rotation));
+        stats
+            .rotation_errors
+            .push(rotation_angle_deg(&r, &pose.rotation));
         if baseline > 0.0 {
-            stats.translation_errors.push(angle_between_deg(&t, &pose.translation));
+            stats
+                .translation_errors
+                .push(angle_between_deg(&t, &pose.translation));
         }
 
         let true_total = c.is_inlier.iter().filter(|&&x| x).count() as f64;
@@ -298,14 +355,26 @@ fn five_point_ransac_is_accurate_with_noise_and_outliers() {
     let mut s = run_ransac_trials(777, 60, 0.20, 5.0, SceneKind::General, true);
 
     assert_eq!(s.failures, 0, "RANSAC failed on solvable problems");
-    let (r_med, r_p90) = (percentile(&mut s.rotation_errors, 0.5), percentile(&mut s.rotation_errors, 0.9));
+    let (r_med, r_p90) = (
+        percentile(&mut s.rotation_errors, 0.5),
+        percentile(&mut s.rotation_errors, 0.9),
+    );
     let t_med = percentile(&mut s.translation_errors, 0.5);
     assert!(r_med < 0.15, "median rotation error {r_med:.3}°");
     assert!(r_p90 < 0.6, "90th percentile rotation error {r_p90:.3}°");
-    assert!(t_med < 2.5, "median translation direction error {t_med:.2}°");
+    assert!(
+        t_med < 2.5,
+        "median translation direction error {t_med:.2}°"
+    );
 
-    assert!(percentile(&mut s.inlier_recall, 0.5) > 0.9, "true matches are being rejected");
-    assert!(percentile(&mut s.outlier_acceptance, 0.5) < 0.15, "mismatches are being accepted");
+    assert!(
+        percentile(&mut s.inlier_recall, 0.5) > 0.9,
+        "true matches are being rejected"
+    );
+    assert!(
+        percentile(&mut s.outlier_acceptance, 0.5) < 0.15,
+        "mismatches are being accepted"
+    );
 }
 
 #[test]
@@ -313,11 +382,17 @@ fn eight_point_ransac_is_accurate_with_noise_and_outliers() {
     let mut s = run_ransac_trials(777, 60, 0.20, 5.0, SceneKind::General, false);
 
     assert_eq!(s.failures, 0, "RANSAC failed on solvable problems");
-    let (r_med, r_p90) = (percentile(&mut s.rotation_errors, 0.5), percentile(&mut s.rotation_errors, 0.9));
+    let (r_med, r_p90) = (
+        percentile(&mut s.rotation_errors, 0.5),
+        percentile(&mut s.rotation_errors, 0.9),
+    );
     let t_med = percentile(&mut s.translation_errors, 0.5);
     assert!(r_med < 0.2, "median rotation error {r_med:.3}°");
     assert!(r_p90 < 1.5, "90th percentile rotation error {r_p90:.3}°");
-    assert!(t_med < 3.0, "median translation direction error {t_med:.2}°");
+    assert!(
+        t_med < 3.0,
+        "median translation direction error {t_med:.2}°"
+    );
 }
 
 #[test]
@@ -343,7 +418,10 @@ fn pose_support_tells_translation_apart_from_pure_rotation() {
     let mut in_front_share_rotating = Vec::new();
 
     for _ in 0..40 {
-        for (baseline, shares) in [(0.20, &mut in_front_share_translating), (0.0, &mut in_front_share_rotating)] {
+        for (baseline, shares) in [
+            (0.20, &mut in_front_share_translating),
+            (0.0, &mut in_front_share_rotating),
+        ] {
             let (r, t) = random_motion(&mut rng, 5.0, baseline);
             let c = make_correspondences(&mut rng, 120, &r, &t, 0.3, 0.0, SceneKind::General);
             let (e, inliers) = compute_essential_5pt_ransac(&c.points1, &c.points2, 100, ONE_PIXEL)
@@ -360,8 +438,16 @@ fn pose_support_tells_translation_apart_from_pure_rotation() {
     // cameras; without one most rays are parallel and carry no depth.
     let translating = percentile(&mut in_front_share_translating, 0.5);
     let rotating = percentile(&mut in_front_share_rotating, 0.5);
-    assert!(translating > 0.9, "translating camera: only {:.0}% of points in front", translating * 100.0);
-    assert!(rotating < 0.6, "rotating camera: {:.0}% of points claim a depth", rotating * 100.0);
+    assert!(
+        translating > 0.9,
+        "translating camera: only {:.0}% of points in front",
+        translating * 100.0
+    );
+    assert!(
+        rotating < 0.6,
+        "rotating camera: {:.0}% of points claim a depth",
+        rotating * 100.0
+    );
 }
 
 #[test]
@@ -384,7 +470,11 @@ fn five_point_ransac_fits_planar_scenes() {
             .zip(c.points2.iter())
             .map(|(p1, p2)| sampson_distance(p1, p2, &e).sqrt())
             .fold(0.0, f64::max);
-        assert!(worst < 1e-3 * ONE_PIXEL, "trial {trial}: residual {:.2e} px", worst / ONE_PIXEL);
+        assert!(
+            worst < 1e-3 * ONE_PIXEL,
+            "trial {trial}: residual {:.2e} px",
+            worst / ONE_PIXEL
+        );
     }
 }
 
@@ -404,7 +494,10 @@ fn refinement_pulls_a_perturbed_estimate_back_to_the_truth() {
 
         // Start about a degree away in rotation and five in translation.
         let r_start = random_rotation(&mut rng, 1.0).mul(&r);
-        let t_start = t.normalize().add(&random_direction(&mut rng).scale(0.09)).normalize();
+        let t_start = t
+            .normalize()
+            .add(&random_direction(&mut rng).scale(0.09))
+            .normalize();
         let e_start = essential_from_pose(&r_start, &t_start);
 
         let e_refined = refine_essential(&e_start, &c.points1, &c.points2);
@@ -420,8 +513,14 @@ fn refinement_pulls_a_perturbed_estimate_back_to_the_truth() {
     }
 
     let (before_med, after_med) = (percentile(&mut before, 0.5), percentile(&mut after, 0.5));
-    assert!(before_med > 0.3, "test setup: start should be clearly off ({before_med:.3}°)");
-    assert!(after_med < 0.1, "median rotation error after refinement {after_med:.3}°");
+    assert!(
+        before_med > 0.3,
+        "test setup: start should be clearly off ({before_med:.3}°)"
+    );
+    assert!(
+        after_med < 0.1,
+        "median rotation error after refinement {after_med:.3}°"
+    );
     assert!(percentile(&mut after, 0.9) < 0.3);
 }
 
@@ -446,11 +545,21 @@ fn ransac_threshold_is_a_distance_in_image_units() {
     }
 
     // 1 px threshold: every displaced point is rejected, every exact one kept.
-    let (_, inliers) = compute_essential_5pt_ransac(&c.points1, &c.points2, 200, ONE_PIXEL).expect("solvable");
-    assert_eq!(inliers.iter().filter(|&&i| i < 100).count(), 100, "exact points rejected at 1 px");
-    assert_eq!(inliers.iter().filter(|&&i| i >= 100).count(), 0, "displaced points accepted at 1 px");
+    let (_, inliers) =
+        compute_essential_5pt_ransac(&c.points1, &c.points2, 200, ONE_PIXEL).expect("solvable");
+    assert_eq!(
+        inliers.iter().filter(|&&i| i < 100).count(),
+        100,
+        "exact points rejected at 1 px"
+    );
+    assert_eq!(
+        inliers.iter().filter(|&&i| i >= 100).count(),
+        0,
+        "displaced points accepted at 1 px"
+    );
 
-    let (_, mask) = compute_essential_ransac(&c.points1, &c.points2, ONE_PIXEL, 200, 0.99).expect("solvable");
+    let (_, mask) =
+        compute_essential_ransac(&c.points1, &c.points2, ONE_PIXEL, 200, 0.99).expect("solvable");
     assert_eq!(mask[..100].iter().filter(|&&keep| keep).count(), 100);
     assert_eq!(mask[100..].iter().filter(|&&keep| keep).count(), 0);
 

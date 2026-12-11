@@ -102,10 +102,7 @@ impl AffineModel {
         let y_rot = self.scale * (sin_r * x + cos_r * y);
 
         // Translate back and apply translation
-        Point2::new(
-            x_rot + center.0 + self.tx,
-            y_rot + center.1 + self.ty,
-        )
+        Point2::new(x_rot + center.0 + self.tx, y_rot + center.1 + self.ty)
     }
 
     /// Compute residual (prediction error) for a point pair.
@@ -118,7 +115,11 @@ impl AffineModel {
 }
 
 /// Fit an affine model from point correspondences using least squares.
-fn fit_affine_model(prev_points: &[Point2], curr_points: &[Point2], center: (f32, f32)) -> AffineModel {
+fn fit_affine_model(
+    prev_points: &[Point2],
+    curr_points: &[Point2],
+    center: (f32, f32),
+) -> AffineModel {
     if prev_points.len() < 2 {
         return AffineModel::default();
     }
@@ -194,7 +195,15 @@ pub fn ransac_flow_filter(
     width: u32,
     height: u32,
 ) -> (Vec<bool>, AffineModel) {
-    ransac_flow_filter_seeded(prev_points, curr_points, threshold, iterations, width, height, 0)
+    ransac_flow_filter_seeded(
+        prev_points,
+        curr_points,
+        threshold,
+        iterations,
+        width,
+        height,
+        0,
+    )
 }
 
 /// RANSAC-based flow outlier rejection with frame-derived seed.
@@ -221,7 +230,9 @@ pub fn ransac_flow_filter_seeded(
     let mut best_model = AffineModel::default();
 
     // Deterministic RANSAC with frame-derived seed for varied sampling
-    let mut seed: u64 = frame_count.wrapping_mul(6364136223846793005).wrapping_add(12345);
+    let mut seed: u64 = frame_count
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(12345);
     for _iter in 0..iterations {
         // Deterministic sampling via LCG
         seed = seed.wrapping_mul(1103515245).wrapping_add(12345);
@@ -329,7 +340,7 @@ impl TrackingConfidence {
         match self {
             TrackingConfidence::High => 1.0,
             TrackingConfidence::Medium => 0.7,
-            TrackingConfidence::Low => 0.3,  // Was 0.0, now allows some translation
+            TrackingConfidence::Low => 0.3, // Was 0.0, now allows some translation
             TrackingConfidence::Lost => 0.0,
         }
     }
@@ -528,7 +539,10 @@ impl RobustTracker {
 
     /// Initialize with detected keypoints.
     pub fn initialize(&mut self, keypoints: &[KeyPoint]) {
-        self.qualities = keypoints.iter().map(FeatureQuality::from_keypoint).collect();
+        self.qualities = keypoints
+            .iter()
+            .map(FeatureQuality::from_keypoint)
+            .collect();
         self.prev_flows = vec![None; keypoints.len()];
         self.confidence = TrackingConfidence::Lost;
     }
@@ -546,7 +560,12 @@ impl RobustTracker {
         let n = prev_points.len().min(curr_points.len());
         if n < self.thresholds.min_points_pose {
             self.confidence = TrackingConfidence::Lost;
-            return (vec![], vec![], TrackingConfidence::Lost, AffineModel::default());
+            return (
+                vec![],
+                vec![],
+                TrackingConfidence::Lost,
+                AffineModel::default(),
+            );
         }
 
         // Run RANSAC to filter outliers
@@ -571,7 +590,10 @@ impl RobustTracker {
                 inlier_count += 1;
 
                 // Update quality for inliers
-                let flow = (curr_points[i].x - prev_points[i].x, curr_points[i].y - prev_points[i].y);
+                let flow = (
+                    curr_points[i].x - prev_points[i].x,
+                    curr_points[i].y - prev_points[i].y,
+                );
                 if i < self.qualities.len() {
                     let prev_flow = if i < self.prev_flows.len() {
                         self.prev_flows[i]
@@ -666,12 +688,19 @@ mod tests {
         let prev: Vec<_> = (0..20)
             .map(|i| Point2::new((i * 30) as f32, (i * 20) as f32))
             .collect();
-        let curr: Vec<_> = prev.iter().map(|p| Point2::new(p.x + 5.0, p.y + 3.0)).collect();
+        let curr: Vec<_> = prev
+            .iter()
+            .map(|p| Point2::new(p.x + 5.0, p.y + 3.0))
+            .collect();
 
         let (inliers, model) = ransac_flow_filter(&prev, &curr, 5.0, 50, 640, 480);
 
         let inlier_count: usize = inliers.iter().filter(|&&b| b).count();
-        assert!(inlier_count >= 18, "Expected most points to be inliers, got {}", inlier_count);
+        assert!(
+            inlier_count >= 18,
+            "Expected most points to be inliers, got {}",
+            inlier_count
+        );
         assert!((model.tx - 5.0).abs() < 1.0);
         assert!((model.ty - 3.0).abs() < 1.0);
     }
@@ -682,7 +711,10 @@ mod tests {
         let prev: Vec<_> = (0..20)
             .map(|i| Point2::new((i * 30 + 50) as f32, (i * 20 + 50) as f32))
             .collect();
-        let mut curr: Vec<_> = prev.iter().map(|p| Point2::new(p.x + 5.0, p.y + 3.0)).collect();
+        let mut curr: Vec<_> = prev
+            .iter()
+            .map(|p| Point2::new(p.x + 5.0, p.y + 3.0))
+            .collect();
 
         // Add outliers (4 points with wrong motion)
         for i in 0..4 {
@@ -698,7 +730,11 @@ mod tests {
 
         // Most of the rest should be inliers
         let inlier_count: usize = inliers[4..].iter().filter(|&&b| b).count();
-        assert!(inlier_count >= 14, "Expected most remaining points to be inliers, got {}", inlier_count);
+        assert!(
+            inlier_count >= 14,
+            "Expected most remaining points to be inliers, got {}",
+            inlier_count
+        );
     }
 
     #[test]
@@ -732,10 +768,10 @@ mod tests {
 
         // Add points spread across the image
         let points = vec![
-            Point2::new(50.0, 50.0),   // Cell (0,0)
-            Point2::new(200.0, 50.0),  // Cell (1,0)
-            Point2::new(350.0, 50.0),  // Cell (2,0)
-            Point2::new(500.0, 50.0),  // Cell (3,0)
+            Point2::new(50.0, 50.0),  // Cell (0,0)
+            Point2::new(200.0, 50.0), // Cell (1,0)
+            Point2::new(350.0, 50.0), // Cell (2,0)
+            Point2::new(500.0, 50.0), // Cell (3,0)
         ];
 
         grid.populate(&points);
@@ -764,7 +800,10 @@ mod tests {
             .iter()
             .map(|kp| Point2::new(kp.x as f32, kp.y as f32))
             .collect();
-        let curr: Vec<_> = prev.iter().map(|p| Point2::new(p.x + 3.0, p.y + 2.0)).collect();
+        let curr: Vec<_> = prev
+            .iter()
+            .map(|p| Point2::new(p.x + 3.0, p.y + 2.0))
+            .collect();
 
         let (inlier_prev, _inlier_curr, confidence, _) = tracker.process(&prev, &curr, 640, 480);
 

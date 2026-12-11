@@ -29,7 +29,7 @@ use crate::camera::CameraIntrinsics;
 use crate::features::rgba_to_grayscale;
 use crate::image_target::TargetPose;
 use crate::tracker::homography::{compute_homography, pose_from_planar_homography};
-use crate::tracker::linalg::{Mat3, Vec2, rotation_matrix_to_quaternion};
+use crate::tracker::linalg::{rotation_matrix_to_quaternion, Mat3, Vec2};
 
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -95,7 +95,9 @@ impl QrDetector {
         let gray = rgba_to_grayscale(rgba);
 
         // Detect finder patterns
-        let patterns = self.finder_detector.detect_finder_patterns(&gray, width, height);
+        let patterns = self
+            .finder_detector
+            .detect_finder_patterns(&gray, width, height);
 
         if patterns.len() < 3 {
             return Vec::new();
@@ -160,9 +162,15 @@ impl QrDetector {
 
         // Build camera matrix K
         let k = Mat3::new(
-            intrinsics.fx, 0.0, intrinsics.cx,
-            0.0, intrinsics.fy, intrinsics.cy,
-            0.0, 0.0, 1.0,
+            intrinsics.fx,
+            0.0,
+            intrinsics.cx,
+            0.0,
+            intrinsics.fy,
+            intrinsics.cy,
+            0.0,
+            0.0,
+            1.0,
         );
 
         // The symbol's geometry is known, so its pose follows directly from
@@ -291,7 +299,8 @@ impl QrDetectorHandle {
     pub fn set_intrinsics(&mut self, fx: f64, fy: f64, cx: f64, cy: f64) {
         let width = (cx * 2.0) as u32;
         let height = (cy * 2.0) as u32;
-        self.detector.set_intrinsics(CameraIntrinsics::new(fx, fy, cx, cy, width, height));
+        self.detector
+            .set_intrinsics(CameraIntrinsics::new(fx, fy, cx, cy, width, height));
     }
 
     /// Detect QR codes in a camera frame.
@@ -321,7 +330,10 @@ impl QrDetectorHandle {
     #[wasm_bindgen]
     pub fn debug_detect_patterns(&self, rgba: &[u8], width: u32, height: u32) -> usize {
         let gray = crate::features::rgba_to_grayscale(rgba);
-        let patterns = self.detector.finder_detector.detect_finder_patterns(&gray, width, height);
+        let patterns = self
+            .detector
+            .finder_detector
+            .detect_finder_patterns(&gray, width, height);
         patterns.len()
     }
 
@@ -329,16 +341,22 @@ impl QrDetectorHandle {
     #[wasm_bindgen]
     pub fn debug_get_patterns(&self, rgba: &[u8], width: u32, height: u32) -> JsValue {
         let gray = crate::features::rgba_to_grayscale(rgba);
-        let patterns = self.detector.finder_detector.detect_finder_patterns(&gray, width, height);
+        let patterns = self
+            .detector
+            .finder_detector
+            .detect_finder_patterns(&gray, width, height);
 
-        let pattern_info: Vec<_> = patterns.iter().map(|p| {
-            serde_json::json!({
-                "center_x": p.center.x,
-                "center_y": p.center.y,
-                "module_size": p.module_size,
-                "size": p.size
+        let pattern_info: Vec<_> = patterns
+            .iter()
+            .map(|p| {
+                serde_json::json!({
+                    "center_x": p.center.x,
+                    "center_y": p.center.y,
+                    "module_size": p.module_size,
+                    "size": p.size
+                })
             })
-        }).collect();
+            .collect();
 
         serde_wasm_bindgen::to_value(&pattern_info).unwrap_or(JsValue::NULL)
     }
@@ -347,7 +365,9 @@ impl QrDetectorHandle {
     #[wasm_bindgen]
     pub fn debug_get_threshold(&self, rgba: &[u8], width: u32, height: u32) -> u8 {
         let gray = crate::features::rgba_to_grayscale(rgba);
-        self.detector.finder_detector.compute_threshold(&gray, width, height)
+        self.detector
+            .finder_detector
+            .compute_threshold(&gray, width, height)
     }
 
     /// Debug: Get image stats (min, max, mean) to verify grayscale conversion.
@@ -357,7 +377,8 @@ impl QrDetectorHandle {
         if gray.is_empty() {
             return serde_wasm_bindgen::to_value(&serde_json::json!({
                 "error": "empty grayscale"
-            })).unwrap_or(JsValue::NULL);
+            }))
+            .unwrap_or(JsValue::NULL);
         }
 
         let min = *gray.iter().min().unwrap_or(&0);
@@ -370,7 +391,8 @@ impl QrDetectorHandle {
             "max": max,
             "mean": mean,
             "len": gray.len()
-        })).unwrap_or(JsValue::NULL)
+        }))
+        .unwrap_or(JsValue::NULL)
     }
 }
 

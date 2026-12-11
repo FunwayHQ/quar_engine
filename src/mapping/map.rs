@@ -6,9 +6,9 @@
 //! - Covisibility graph connecting keyframes
 //! - Methods for adding, removing, and querying map elements
 
-use std::collections::HashMap;
 use super::keyframe::KeyFrame;
 use super::map_point::{KeyFrameId, MapPoint, MapPointId};
+use std::collections::HashMap;
 
 /// The global map containing all keyframes and map points.
 #[derive(Debug)]
@@ -151,9 +151,7 @@ impl Map {
         feat2_idx: usize,
     ) -> Option<MapPointId> {
         // Get descriptor from first keyframe
-        let descriptor = *self.keyframes
-            .get(&kf1_id)?
-            .get_descriptor(feat1_idx)?;
+        let descriptor = *self.keyframes.get(&kf1_id)?.get_descriptor(feat1_idx)?;
 
         // Create map point
         let mut mp = MapPoint::new(self.next_mp_id, position, kf1_id, feat1_idx, descriptor);
@@ -205,7 +203,8 @@ impl Map {
     /// Cull bad map points.
     /// Returns the number of points removed.
     pub fn cull_map_points(&mut self, min_observations: usize, min_found_ratio: f32) -> usize {
-        let bad_points: Vec<MapPointId> = self.map_points
+        let bad_points: Vec<MapPointId> = self
+            .map_points
             .iter()
             .filter(|(_, mp)| mp.should_cull(min_observations, min_found_ratio))
             .map(|(&id, _)| id)
@@ -277,7 +276,8 @@ impl Map {
 
     /// Get map statistics.
     pub fn stats(&self) -> MapStats {
-        let total_observations: usize = self.map_points
+        let total_observations: usize = self
+            .map_points
             .values()
             .map(|mp| mp.num_observations())
             .sum();
@@ -330,7 +330,10 @@ mod tests {
         KeyFrame::new(
             0,
             0.0,
-            Pose3D { rotation: [0.0, 0.0, 0.0, 1.0], translation: [0.0, 0.0, 0.0] },
+            Pose3D {
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                translation: [0.0, 0.0, 0.0],
+            },
             features,
             640,
             480,
@@ -401,7 +404,13 @@ mod tests {
         let kf = make_keyframe(vec![make_feature(100, 100)]);
         let kf_id = map.add_keyframe(kf);
 
-        let mp = MapPoint::new(0, [1.0, 2.0, 3.0], kf_id, 0, OrbDescriptor { data: [0u8; 32] });
+        let mp = MapPoint::new(
+            0,
+            [1.0, 2.0, 3.0],
+            kf_id,
+            0,
+            OrbDescriptor { data: [0u8; 32] },
+        );
         let mp_id = map.add_map_point(mp);
 
         // Link keyframe to map point

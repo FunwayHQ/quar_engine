@@ -59,7 +59,9 @@ impl Run {
 
     /// Largest distance of the returned position from the origin.
     fn max_displacement(&self) -> f64 {
-        (0..self.poses.len()).map(|i| self.position(i).norm()).fold(0.0, f64::max)
+        (0..self.poses.len())
+            .map(|i| self.position(i).norm())
+            .fold(0.0, f64::max)
     }
 
     /// Worst on-screen error (pixels) of a virtual object 4 m in front of the
@@ -71,7 +73,12 @@ impl Run {
         let mut worst: f64 = 0.0;
         for (i, (r_true, c_true)) in self.truth.iter().enumerate() {
             let (u0, v0) = project(&self.intrinsics, r_true, c_true, &anchor);
-            let (u1, v1) = project(&self.intrinsics, &self.rotation(i), &self.position(i), &anchor);
+            let (u1, v1) = project(
+                &self.intrinsics,
+                &self.rotation(i),
+                &self.position(i),
+                &anchor,
+            );
             worst = worst.max(((u1 - u0).powi(2) + (v1 - v0).powi(2)).sqrt());
         }
         worst
@@ -84,7 +91,11 @@ fn run(path: Path) -> Run {
     let mut noise = Rng::new(1234);
     let mut tracker = Tracker6DoF::new(WIDTH, HEIGHT);
 
-    let mut out = Run { poses: Vec::new(), truth: Vec::new(), intrinsics };
+    let mut out = Run {
+        poses: Vec::new(),
+        truth: Vec::new(),
+        intrinsics,
+    };
     for i in 0..FRAMES {
         let progress = i as f64 / (FRAMES - 1) as f64;
         let (r_wc, centre) = path(progress);
@@ -126,7 +137,10 @@ fn path_move_right(s: f64) -> (Mat3, Vec3) {
     (Mat3::identity(), Vec3::new(0.25 * s, 0.0, 0.0))
 }
 fn path_out_and_back(s: f64) -> (Mat3, Vec3) {
-    (Mat3::identity(), Vec3::new(0.2 * (std::f64::consts::PI * s).sin(), 0.0, 0.0))
+    (
+        Mat3::identity(),
+        Vec3::new(0.2 * (std::f64::consts::PI * s).sin(), 0.0, 0.0),
+    )
 }
 fn path_pan_tilt_roll(s: f64) -> (Mat3, Vec3) {
     // Rotation about a changing axis: the order in which the per-frame
@@ -148,7 +162,10 @@ fn path_pan_and_move(s: f64) -> (Mat3, Vec3) {
 fn static_camera_does_not_drift() {
     let run = run(path_static);
     for i in 0..FRAMES {
-        assert!(run.rotation_magnitude_deg(i) < 0.1, "frame {i}: rotation drifted");
+        assert!(
+            run.rotation_magnitude_deg(i) < 0.1,
+            "frame {i}: rotation drifted"
+        );
         assert!(run.position(i).norm() < 0.01, "frame {i}: position drifted");
     }
 }
@@ -168,10 +185,20 @@ fn pan_is_tracked_with_the_right_magnitude_and_axis() {
         r.data[1][0] - r.data[0][1],
     )
     .normalize();
-    assert!(axis.y.abs() > 0.99, "pan reported about axis ({:.2}, {:.2}, {:.2})", axis.x, axis.y, axis.z);
+    assert!(
+        axis.y.abs() > 0.99,
+        "pan reported about axis ({:.2}, {:.2}, {:.2})",
+        axis.x,
+        axis.y,
+        axis.z
+    );
 
     // Pure rotation must not be mistaken for travel.
-    assert!(run.max_displacement() < 0.02, "pan produced a displacement of {}", run.max_displacement());
+    assert!(
+        run.max_displacement() < 0.02,
+        "pan produced a displacement of {}",
+        run.max_displacement()
+    );
 }
 
 #[test]
@@ -188,20 +215,28 @@ fn sideways_motion_moves_the_pose_along_a_straight_line() {
     let run = run(path_move_right);
 
     let end = run.position(FRAMES - 1);
-    assert!(end.norm() > 0.01, "25 cm of travel produced no displacement");
+    assert!(
+        end.norm() > 0.01,
+        "25 cm of travel produced no displacement"
+    );
 
     // Along the X axis (sign and scale are not asserted here).
     assert!(
         end.x.abs() > 0.97 * end.norm(),
         "sideways travel reported along ({:.3}, {:.3}, {:.3})",
-        end.x, end.y, end.z
+        end.x,
+        end.y,
+        end.z
     );
     // No spurious rotation.
     assert!(run.rotation_magnitude_deg(FRAMES - 1) < 0.5);
 
     // Monotonic: the pose keeps moving the same way.
     let mid = run.position(FRAMES / 2);
-    assert!(mid.norm() < end.norm() && mid.x * end.x > 0.0, "path is not monotonic");
+    assert!(
+        mid.norm() < end.norm() && mid.x * end.x > 0.0,
+        "path is not monotonic"
+    );
 }
 
 #[test]
@@ -210,7 +245,10 @@ fn out_and_back_returns_near_the_start() {
     let peak = run.max_displacement();
     let end = run.position(FRAMES - 1).norm();
     assert!(peak > 0.01, "no displacement registered");
-    assert!(end < 0.25 * peak, "ended {end:.4} from the start after a peak of {peak:.4}");
+    assert!(
+        end < 0.25 * peak,
+        "ended {end:.4} from the start after a peak of {peak:.4}"
+    );
 }
 
 // ===========================================================================
@@ -222,8 +260,15 @@ fn contract_pan_keeps_a_virtual_object_in_place() {
     let run = run(path_pan_right);
     let (r_true, _) = &run.truth[FRAMES - 1];
     let error = rotation_angle_deg(r_true, &run.rotation(FRAMES - 1));
-    assert!(error < 0.6, "orientation is {error:.2}° from the true camera orientation");
-    assert!(run.max_anchor_drift_px() < 6.0, "object drifts {:.0} px on screen", run.max_anchor_drift_px());
+    assert!(
+        error < 0.6,
+        "orientation is {error:.2}° from the true camera orientation"
+    );
+    assert!(
+        run.max_anchor_drift_px() < 6.0,
+        "object drifts {:.0} px on screen",
+        run.max_anchor_drift_px()
+    );
 }
 
 #[test]
@@ -231,7 +276,10 @@ fn contract_rotation_about_a_changing_axis() {
     let run = run(path_pan_tilt_roll);
     let (r_true, _) = &run.truth[FRAMES - 1];
     let error = rotation_angle_deg(r_true, &run.rotation(FRAMES - 1));
-    assert!(error < 1.0, "orientation is {error:.2}° from the true camera orientation");
+    assert!(
+        error < 1.0,
+        "orientation is {error:.2}° from the true camera orientation"
+    );
 }
 
 #[test]
@@ -241,7 +289,10 @@ fn contract_sideways_motion_has_the_right_direction() {
     // Moving right is +X for the camera position. Scale is unknown for a
     // single camera, so only the direction is checked.
     let error = angle_between_deg(&end, &Vec3::new(1.0, 0.0, 0.0));
-    assert!(error < 10.0, "moved right, reported direction is {error:.0}° off");
+    assert!(
+        error < 10.0,
+        "moved right, reported direction is {error:.0}° off"
+    );
 }
 
 #[test]
@@ -249,9 +300,15 @@ fn contract_pan_while_moving() {
     let run = run(path_pan_and_move);
     let (r_true, c_true) = &run.truth[FRAMES - 1];
     let rotation_error = rotation_angle_deg(r_true, &run.rotation(FRAMES - 1));
-    assert!(rotation_error < 1.0, "orientation is {rotation_error:.2}° off");
+    assert!(
+        rotation_error < 1.0,
+        "orientation is {rotation_error:.2}° off"
+    );
     let direction_error = angle_between_deg(&run.position(FRAMES - 1), c_true);
-    assert!(direction_error < 15.0, "travel direction is {direction_error:.0}° off");
+    assert!(
+        direction_error < 15.0,
+        "travel direction is {direction_error:.0}° off"
+    );
 }
 
 /// Prints the measured numbers for every path; handy when tuning the tracker.

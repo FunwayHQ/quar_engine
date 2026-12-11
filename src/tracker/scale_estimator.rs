@@ -151,15 +151,10 @@ impl ScaleEstimator {
         quality: f64,
     ) {
         let visual_speed_sq =
-            visual_velocity[0].powi(2) +
-            visual_velocity[1].powi(2) +
-            visual_velocity[2].powi(2);
+            visual_velocity[0].powi(2) + visual_velocity[1].powi(2) + visual_velocity[2].powi(2);
 
-        let imu_speed = (
-            imu_velocity[0].powi(2) +
-            imu_velocity[1].powi(2) +
-            imu_velocity[2].powi(2)
-        ).sqrt();
+        let imu_speed =
+            (imu_velocity[0].powi(2) + imu_velocity[1].powi(2) + imu_velocity[2].powi(2)).sqrt();
 
         let visual_speed = visual_speed_sq.sqrt();
 
@@ -170,10 +165,9 @@ impl ScaleEstimator {
 
         // Use 3D dot product for scale: s = (v_visual . v_imu) / |v_visual|^2
         // This projects IMU velocity onto visual direction for better alignment
-        let dot_product =
-            visual_velocity[0] * imu_velocity[0] +
-            visual_velocity[1] * imu_velocity[1] +
-            visual_velocity[2] * imu_velocity[2];
+        let dot_product = visual_velocity[0] * imu_velocity[0]
+            + visual_velocity[1] * imu_velocity[1]
+            + visual_velocity[2] * imu_velocity[2];
         let directional_imu_speed = dot_product / visual_speed;
 
         // Reject samples where IMU and visual directions disagree
@@ -223,7 +217,11 @@ impl ScaleEstimator {
         ];
 
         // Quality based on preintegration validity
-        let quality = if preint.num_measurements > 10 { 0.8 } else { 0.4 };
+        let quality = if preint.num_measurements > 10 {
+            0.8
+        } else {
+            0.4
+        };
 
         self.add_velocity_sample(visual_velocity, imu_velocity, timestamp, quality);
     }
@@ -431,7 +429,7 @@ mod tests {
         // Add samples where visual is 10x IMU (scale = 0.1)
         for i in 0..20 {
             estimator.add_velocity_sample(
-                [1.0, 0.0, 0.0],  // visual velocity
+                [1.0, 0.0, 0.0], // visual velocity
                 [0.1, 0.0, 0.0], // IMU velocity (10x smaller)
                 i as f64 * 0.1,
                 0.8,
@@ -480,12 +478,7 @@ mod tests {
 
         // Add slow samples (should be rejected)
         for i in 0..10 {
-            estimator.add_velocity_sample(
-                [0.01, 0.0, 0.0],
-                [0.01, 0.0, 0.0],
-                i as f64,
-                1.0,
-            );
+            estimator.add_velocity_sample([0.01, 0.0, 0.0], [0.01, 0.0, 0.0], i as f64, 1.0);
         }
 
         assert_eq!(estimator.num_samples(), 0);

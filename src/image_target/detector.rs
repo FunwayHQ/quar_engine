@@ -6,13 +6,13 @@
 use super::template::{smooth_for_descriptors, ImageTemplate};
 use crate::camera::CameraIntrinsics;
 use crate::features::{
-    compute_descriptors_filtered, non_maximum_suppression_grid, rgba_to_grayscale,
-    FastDetector, KeyPoint, OrbDescriptor, DEFAULT_RATIO,
+    compute_descriptors_filtered, non_maximum_suppression_grid, rgba_to_grayscale, FastDetector,
+    KeyPoint, OrbDescriptor, DEFAULT_RATIO,
 };
 use crate::tracker::homography::{
     compute_homography_ransac, pose_from_planar_homography, project_corners,
 };
-use crate::tracker::linalg::{Mat3, Vec2, rotation_matrix_to_quaternion};
+use crate::tracker::linalg::{rotation_matrix_to_quaternion, Mat3, Vec2};
 
 /// Side of the grid cells, in pixels, that each keep one corner of the frame.
 const FRAME_CELL_SIZE: u32 = 10;
@@ -270,7 +270,10 @@ impl ImageTargetDetector {
             .iter()
             .map(|m| template_positions[m.query_idx])
             .collect();
-        let dst_points: Vec<Vec2> = matches.iter().map(|m| frame_positions[m.train_idx]).collect();
+        let dst_points: Vec<Vec2> = matches
+            .iter()
+            .map(|m| frame_positions[m.train_idx])
+            .collect();
 
         // Compute homography with RANSAC
         let (homography, inlier_mask) = compute_homography_ransac(
@@ -328,9 +331,15 @@ impl ImageTargetDetector {
 
         // Build camera intrinsics matrix K
         let k = Mat3::new(
-            intrinsics.fx, 0.0, intrinsics.cx,
-            0.0, intrinsics.fy, intrinsics.cy,
-            0.0, 0.0, 1.0,
+            intrinsics.fx,
+            0.0,
+            intrinsics.cx,
+            0.0,
+            intrinsics.fy,
+            intrinsics.cy,
+            0.0,
+            0.0,
+            1.0,
         );
 
         // The homography maps template pixels to frame pixels. Prepend the
@@ -339,9 +348,15 @@ impl ImageTargetDetector {
         // metres and is anchored at the centre of the target.
         let pixels_per_metre = template.image_width as f64 / template.width_meters as f64;
         let metric_to_template = Mat3::new(
-            pixels_per_metre, 0.0, template.image_width as f64 / 2.0,
-            0.0, pixels_per_metre, template.image_height as f64 / 2.0,
-            0.0, 0.0, 1.0,
+            pixels_per_metre,
+            0.0,
+            template.image_width as f64 / 2.0,
+            0.0,
+            pixels_per_metre,
+            template.image_height as f64 / 2.0,
+            0.0,
+            0.0,
+            1.0,
         );
         let metric_to_frame = homography.mul(&metric_to_template);
 
@@ -430,7 +445,13 @@ mod tests {
                 let dot_x = (x % 16) as i32 - 8;
                 let dot_y = (y % 16) as i32 - 8;
                 let dist_sq = dot_x * dot_x + dot_y * dot_y;
-                let val = if dist_sq < 9 { 255 } else if dist_sq < 16 { 200 } else { 30 };
+                let val = if dist_sq < 9 {
+                    255
+                } else if dist_sq < 16 {
+                    200
+                } else {
+                    30
+                };
                 rgba[idx] = val;
                 rgba[idx + 1] = val;
                 rgba[idx + 2] = val;

@@ -18,18 +18,17 @@
 //! }
 //! ```
 
+pub mod hit_test;
 #[allow(clippy::module_inception)]
 pub mod plane;
 pub mod ransac;
-pub mod hit_test;
 
-pub use plane::{Plane, PlaneType, PlaneId};
+pub use hit_test::{hit_test_plane, hit_test_planes, HitResult};
+pub use plane::{Plane, PlaneId, PlaneType};
 pub use ransac::{PlaneDetector, PlaneDetectorConfig};
-pub use hit_test::{HitResult, hit_test_planes, hit_test_plane};
 
 // WASM bindings
 use wasm_bindgen::prelude::*;
-
 
 /// JavaScript-friendly hit test result.
 #[wasm_bindgen]
@@ -156,10 +155,7 @@ impl PlaneDetectorHandle {
             return 0;
         }
 
-        let points_3d: Vec<[f64; 3]> = points
-            .chunks(3)
-            .map(|c| [c[0], c[1], c[2]])
-            .collect();
+        let points_3d: Vec<[f64; 3]> = points.chunks(3).map(|c| [c[0], c[1], c[2]]).collect();
 
         self.planes = self.detector.detect_planes(&points_3d);
         self.planes.len()
@@ -203,21 +199,19 @@ impl PlaneDetectorHandle {
             .iter()
             .filter(|p| matches!(p.plane_type, PlaneType::HorizontalUp))
             .max_by_key(|p| p.inlier_count)
-            .map(|p| {
-                JsPlaneInfo {
-                    id: p.id,
-                    center_x: p.center[0],
-                    center_y: p.center[1],
-                    center_z: p.center[2],
-                    normal_x: p.normal[0],
-                    normal_y: p.normal[1],
-                    normal_z: p.normal[2],
-                    width: p.extents[0],
-                    height: p.extents[1],
-                    inlier_count: p.inlier_count as u32,
-                    confidence: p.confidence,
-                    plane_type: 0,
-                }
+            .map(|p| JsPlaneInfo {
+                id: p.id,
+                center_x: p.center[0],
+                center_y: p.center[1],
+                center_z: p.center[2],
+                normal_x: p.normal[0],
+                normal_y: p.normal[1],
+                normal_z: p.normal[2],
+                width: p.extents[0],
+                height: p.extents[1],
+                inlier_count: p.inlier_count as u32,
+                confidence: p.confidence,
+                plane_type: 0,
             })
     }
 
@@ -244,8 +238,8 @@ impl PlaneDetectorHandle {
         let origin = [origin_x, origin_y, origin_z];
         let direction = [direction_x, direction_y, direction_z];
 
-        hit_test::hit_test_closest(&origin, &direction, &self.planes, max_distance)
-            .map(|hit| JsHitResult {
+        hit_test::hit_test_closest(&origin, &direction, &self.planes, max_distance).map(|hit| {
+            JsHitResult {
                 x: hit.position[0],
                 y: hit.position[1],
                 z: hit.position[2],
@@ -254,7 +248,8 @@ impl PlaneDetectorHandle {
                 normal_z: hit.normal[2],
                 distance: hit.distance,
                 plane_id: hit.plane_id,
-            })
+            }
+        })
     }
 
     /// Perform a hit test on horizontal planes only (floors/tables).
@@ -272,8 +267,8 @@ impl PlaneDetectorHandle {
         let origin = [origin_x, origin_y, origin_z];
         let direction = [direction_x, direction_y, direction_z];
 
-        hit_test::hit_test_horizontal(&origin, &direction, &self.planes, max_distance)
-            .map(|hit| JsHitResult {
+        hit_test::hit_test_horizontal(&origin, &direction, &self.planes, max_distance).map(|hit| {
+            JsHitResult {
                 x: hit.position[0],
                 y: hit.position[1],
                 z: hit.position[2],
@@ -282,7 +277,8 @@ impl PlaneDetectorHandle {
                 normal_z: hit.normal[2],
                 distance: hit.distance,
                 plane_id: hit.plane_id,
-            })
+            }
+        })
     }
 
     /// Perform a hit test on vertical planes only (walls).
@@ -300,8 +296,8 @@ impl PlaneDetectorHandle {
         let origin = [origin_x, origin_y, origin_z];
         let direction = [direction_x, direction_y, direction_z];
 
-        hit_test::hit_test_vertical(&origin, &direction, &self.planes, max_distance)
-            .map(|hit| JsHitResult {
+        hit_test::hit_test_vertical(&origin, &direction, &self.planes, max_distance).map(|hit| {
+            JsHitResult {
                 x: hit.position[0],
                 y: hit.position[1],
                 z: hit.position[2],
@@ -310,7 +306,8 @@ impl PlaneDetectorHandle {
                 normal_z: hit.normal[2],
                 distance: hit.distance,
                 plane_id: hit.plane_id,
-            })
+            }
+        })
     }
 
     /// Clear all detected planes.

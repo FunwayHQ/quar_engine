@@ -99,12 +99,7 @@ impl LMOptimizer {
     ///
     /// # Returns
     /// Optimization result containing final parameters and convergence info
-    pub fn optimize<R, J>(
-        &self,
-        initial_params: &[f64],
-        residual_fn: R,
-        jacobian_fn: J,
-    ) -> LMResult
+    pub fn optimize<R, J>(&self, initial_params: &[f64], residual_fn: R, jacobian_fn: J) -> LMResult
     where
         R: Fn(&[f64]) -> Vec<f64>,
         J: Fn(&[f64]) -> Vec<Vec<f64>>,
@@ -164,7 +159,9 @@ impl LMOptimizer {
                 }
 
                 // Try the step
-                let new_params: Vec<f64> = params.iter().zip(delta.iter())
+                let new_params: Vec<f64> = params
+                    .iter()
+                    .zip(delta.iter())
                     .map(|(p, d)| p + d)
                     .collect();
 
@@ -371,7 +368,8 @@ fn solve_gaussian(a: &[Vec<f64>], b: &[f64]) -> Vec<f64> {
     }
 
     // Augmented matrix
-    let mut aug: Vec<Vec<f64>> = a.iter()
+    let mut aug: Vec<Vec<f64>> = a
+        .iter()
         .zip(b.iter())
         .map(|(row, &bi)| {
             let mut r = row.clone();
@@ -439,10 +437,7 @@ mod tests {
     #[test]
     fn test_solve_cholesky() {
         // Simple 2x2 positive definite matrix
-        let a = vec![
-            vec![4.0, 2.0],
-            vec![2.0, 3.0],
-        ];
+        let a = vec![vec![4.0, 2.0], vec![2.0, 3.0]];
         let b = vec![1.0, 2.0];
 
         let x = solve_cholesky(&a, &b).unwrap();
@@ -457,10 +452,7 @@ mod tests {
 
     #[test]
     fn test_solve_gaussian() {
-        let a = vec![
-            vec![2.0, 1.0],
-            vec![1.0, 3.0],
-        ];
+        let a = vec![vec![2.0, 1.0], vec![1.0, 3.0]];
         let b = vec![3.0, 4.0];
 
         let x = solve_gaussian(&a, &b);
@@ -479,16 +471,9 @@ mod tests {
         // Optimal: x = 3, y = 2
         let optimizer = LMOptimizer::with_defaults();
 
-        let residual_fn = |params: &[f64]| {
-            vec![params[0] - 3.0, params[1] - 2.0]
-        };
+        let residual_fn = |params: &[f64]| vec![params[0] - 3.0, params[1] - 2.0];
 
-        let jacobian_fn = |_params: &[f64]| {
-            vec![
-                vec![1.0, 0.0],
-                vec![0.0, 1.0],
-            ]
-        };
+        let jacobian_fn = |_params: &[f64]| vec![vec![1.0, 0.0], vec![0.0, 1.0]];
 
         let result = optimizer.optimize(&[0.0, 0.0], residual_fn, jacobian_fn);
 
@@ -510,23 +495,21 @@ mod tests {
         let residual_fn = |params: &[f64]| {
             let x = params[0];
             let y = params[1];
-            vec![
-                1.0 - x,
-                10.0 * (y - x * x),
-            ]
+            vec![1.0 - x, 10.0 * (y - x * x)]
         };
 
         let jacobian_fn = |params: &[f64]| {
             let x = params[0];
-            vec![
-                vec![-1.0, 0.0],
-                vec![-20.0 * x, 10.0],
-            ]
+            vec![vec![-1.0, 0.0], vec![-20.0 * x, 10.0]]
         };
 
         let result = optimizer.optimize(&[0.0, 0.0], residual_fn, jacobian_fn);
 
-        assert!(result.converged, "Rosenbrock did not converge: {:?}", result.termination_reason);
+        assert!(
+            result.converged,
+            "Rosenbrock did not converge: {:?}",
+            result.termination_reason
+        );
         assert!((result.params[0] - 1.0).abs() < 1e-4);
         assert!((result.params[1] - 1.0).abs() < 1e-4);
     }
@@ -536,14 +519,19 @@ mod tests {
         // Fit y = a * exp(-b * x) to data
         // True: a = 2, b = 0.5
         let x_data = vec![0.0, 1.0, 2.0, 3.0, 4.0];
-        let y_data: Vec<f64> = x_data.iter().map(|&x: &f64| 2.0 * (-0.5 * x).exp()).collect();
+        let y_data: Vec<f64> = x_data
+            .iter()
+            .map(|&x: &f64| 2.0 * (-0.5 * x).exp())
+            .collect();
 
         let optimizer = LMOptimizer::with_defaults();
 
         let residual_fn = |params: &[f64]| {
             let a = params[0];
             let b = params[1];
-            x_data.iter().zip(y_data.iter())
+            x_data
+                .iter()
+                .zip(y_data.iter())
                 .map(|(&x, &y)| a * (-b * x).exp() - y)
                 .collect()
         };
@@ -551,7 +539,8 @@ mod tests {
         let jacobian_fn = |params: &[f64]| {
             let a = params[0];
             let b = params[1];
-            x_data.iter()
+            x_data
+                .iter()
                 .map(|&x| {
                     let exp_bx = (-b * x).exp();
                     vec![exp_bx, -a * x * exp_bx]
@@ -562,8 +551,16 @@ mod tests {
         let result = optimizer.optimize(&[1.0, 1.0], residual_fn, jacobian_fn);
 
         assert!(result.converged);
-        assert!((result.params[0] - 2.0).abs() < 1e-4, "a = {} (expected 2)", result.params[0]);
-        assert!((result.params[1] - 0.5).abs() < 1e-4, "b = {} (expected 0.5)", result.params[1]);
+        assert!(
+            (result.params[0] - 2.0).abs() < 1e-4,
+            "a = {} (expected 2)",
+            result.params[0]
+        );
+        assert!(
+            (result.params[1] - 0.5).abs() < 1e-4,
+            "b = {} (expected 0.5)",
+            result.params[1]
+        );
     }
 
     #[test]
@@ -598,10 +595,7 @@ mod tests {
     #[test]
     fn test_normal_equations() {
         // J = [[1, 2], [3, 4]], r = [1, 2]
-        let jacobian = vec![
-            vec![1.0, 2.0],
-            vec![3.0, 4.0],
-        ];
+        let jacobian = vec![vec![1.0, 2.0], vec![3.0, 4.0]];
         let residuals = vec![1.0, 2.0];
 
         let (jtj, jtr) = compute_normal_equations(&jacobian, &residuals);

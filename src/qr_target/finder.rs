@@ -84,10 +84,10 @@ pub struct QrFinderConfig {
 impl Default for QrFinderConfig {
     fn default() -> Self {
         Self {
-            ratio_tolerance: 0.6,  // Permissive enough for blur and tilt
-            min_module_size: 1.0,  // Allow small QR codes
+            ratio_tolerance: 0.6,   // Permissive enough for blur and tilt
+            min_module_size: 1.0,   // Allow small QR codes
             max_module_size: 200.0, // Allow large QR codes
-            scan_step: 1,          // Scan every line for better detection
+            scan_step: 1,           // Scan every line for better detection
         }
     }
 }
@@ -133,24 +133,12 @@ impl QrFinderDetector {
 
         // Scan horizontal lines for 1:1:3:1:1 ratio
         for y in (0..height).step_by(self.config.scan_step) {
-            self.scan_line_horizontal(
-                grayscale,
-                width,
-                height,
-                y,
-                threshold,
-                &mut candidates,
-            );
+            self.scan_line_horizontal(grayscale, width, height, y, threshold, &mut candidates);
         }
 
         // Verify patterns vertically and cluster
-        let mut patterns = self.verify_and_cluster(
-            grayscale,
-            width,
-            height,
-            threshold,
-            &candidates,
-        );
+        let mut patterns =
+            self.verify_and_cluster(grayscale, width, height, threshold, &candidates);
 
         // Keep patterns confirmed by enough scan lines, strongest first, and
         // cap their number so that forming triplets stays cheap.
@@ -176,7 +164,9 @@ impl QrFinderDetector {
         for i in 0..patterns.len() {
             for j in (i + 1)..patterns.len() {
                 for k in (j + 1)..patterns.len() {
-                    if let Some(candidate) = self.try_form_qr(&patterns[i], &patterns[j], &patterns[k]) {
+                    if let Some(candidate) =
+                        self.try_form_qr(&patterns[i], &patterns[j], &patterns[k])
+                    {
                         scored.push(([i, j, k], candidate));
                     }
                 }
@@ -307,7 +297,15 @@ impl QrFinderDetector {
 
         for &(cx, cy, module_size) in candidates {
             // Verify vertical pattern at this location
-            if self.verify_vertical(grayscale, width, height, cx as u32, cy as u32, threshold, module_size) {
+            if self.verify_vertical(
+                grayscale,
+                width,
+                height,
+                cx as u32,
+                cy as u32,
+                threshold,
+                module_size,
+            ) {
                 verified.push((cx, cy, module_size));
             }
         }
@@ -412,7 +410,8 @@ impl QrFinderDetector {
                 continue;
             }
 
-            let (mut sum_x, mut sum_y, mut sum_module) = (patterns[i].0, patterns[i].1, patterns[i].2);
+            let (mut sum_x, mut sum_y, mut sum_module) =
+                (patterns[i].0, patterns[i].1, patterns[i].2);
             let mut count = 1;
             used[i] = true;
 
@@ -495,7 +494,11 @@ impl QrFinderDetector {
                     let m2 = other1.module_size;
                     let m3 = other2.module_size;
                     let avg_m = (m1 + m2 + m3) / 3.0;
-                    let max_deviation = ((m1 - avg_m).abs().max((m2 - avg_m).abs()).max((m3 - avg_m).abs())) / avg_m;
+                    let max_deviation = ((m1 - avg_m)
+                        .abs()
+                        .max((m2 - avg_m).abs())
+                        .max((m3 - avg_m).abs()))
+                        / avg_m;
                     if max_deviation > 0.35 {
                         continue; // Module sizes too different
                     }
@@ -516,7 +519,9 @@ impl QrFinderDetector {
                     // the modules between them to get the symbol size, snapped
                     // to a valid QR size (21, 25, 29, ...).
                     let avg_side = (mag1 + mag2) / 2.0;
-                    let avg_module = (origin.module_size + top_right.module_size + bottom_left.module_size) / 3.0;
+                    let avg_module =
+                        (origin.module_size + top_right.module_size + bottom_left.module_size)
+                            / 3.0;
                     let between = avg_side / avg_module as f64;
                     let version = (((between + 7.0) - 17.0) / 4.0).round().clamp(1.0, 40.0);
                     let modules = 17.0 + 4.0 * version;
