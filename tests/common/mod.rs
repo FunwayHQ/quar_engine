@@ -325,9 +325,10 @@ pub struct Intrinsics {
 }
 
 impl Intrinsics {
-    /// Exactly the intrinsics `Tracker6DoF::new(width, height)` assumes
-    /// (60° horizontal field of view, square pixels, centred principal
-    /// point), so tests measure the tracker rather than a calibration error.
+    /// Exactly the intrinsics `Tracker6DoF::new(width, height)` assumes (the
+    /// default field of view along the longer side, square pixels, centred
+    /// principal point), so tests measure the tracker rather than a
+    /// calibration error.
     pub fn tracker_default(width: u32, height: u32) -> Self {
         let cam = quar_engine::camera::CameraIntrinsics::default_webcam(width, height);
         Intrinsics {

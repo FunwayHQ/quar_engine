@@ -41,7 +41,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ### Current Status
 - **6DoF tracking from the camera alone works and is verified against ground truth** (`tests/`). WASM is ~419KB uncompressed, ~175KB gzipped.
-- 563 unit tests + 29 ground-truth tests (Rust), 494 SDK tests (TypeScript)
+- 569 unit tests + 29 ground-truth tests (Rust), 494 SDK tests (TypeScript)
 - **Connected to the tracker**: FAST-9 + grid NMS, pyramidal Lucas-Kanade, five-point essential matrix in MSAC with nonlinear refinement, keyframe-relative pose, triangulated map points
 - **Present as modules with unit tests but NOT connected to the tracker**: bundle adjustment, loop closure, VIO / IMU preintegration, Kalman filter, position stabilizer. The handle methods for them exist, but `process_frame` does not use them.
 - QR detection (finder patterns, symbol corners, distance, in-plane rotation) and image targets (ORB + homography + planar pose) work; see limits below
@@ -53,15 +53,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Composition** from a keyframe: `R_wc = R_wc_kf * R^T`, `C = C_kf + R_wc_kf * (-R^T t) * baseline`, where `(R, t)` maps keyframe-camera coordinates to current-camera coordinates.
 - **Scale**: one camera cannot measure distance. Positions are scaled so that the median scene point is `scale` units away (`DEFAULT_SCENE_DEPTH = 1.5`). `set_scale` / `get_scale` mean this assumed scene distance, not "meters per unit".
 - **Thresholds** in config are pixels (`ransac_threshold_px`), converted to normalized units with the focal length. `sampson_distance` returns the *squared* distance.
-- **Default intrinsics**: 60 degree field of view along the *longer* side of the frame, square pixels. Feed frames at the camera's own aspect ratio (never stretch to 640x480).
-- **The field of view has to be about right** (`set_field_of_view(degrees)`, `set_intrinsics`; both restart tracking). Measured on the simulated room with travel: a true lens of 65 degrees against the assumed 60 triples the frame-to-frame shake, 70 degrees makes it seven times worse; a narrower lens hurts much less.
+- **Default intrinsics**: 70 degree field of view along the *longer* side of the frame (`DEFAULT_FIELD_OF_VIEW_DEG`), square pixels. Feed frames at the camera's own aspect ratio (never stretch to 640x480).
+- **The field of view has to be about right** (`set_field_of_view(degrees)`, `set_intrinsics`; both restart tracking). Assuming a lens narrower than the real one is the costly mistake: in simulation a true 70 against an assumed 60 makes the pose about seven times shakier, while assuming 10 degrees too wide costs little. On an iPhone (recordings of 2026-12-11) the camera's turning matches the gyroscope's at about 70-72 degrees and the pose is steadiest at 67.5-72.5; with 60 assumed, the rotation error against the gyroscope was three to five times larger. The demos keep one value per device (`cameraFieldOfView()` in `quar-demo.js`, a slider in the 6DoF demo) and pass it to every tracker they create (`newTracker`).
+- **Turning without travelling** is fitted as a rotation only (`src/tracker/rotation_fit.rs`): each frame the tracker fits both a pure rotation (three unknowns) and the full essential-matrix solution (five), and takes the rotation when it explains at least 90% of the matches the full solution does. With no real travel the full solution lets a turn error pass as a sideways step, which made the pose wobble.
+- **Tracks that disagree with the motion three frames running are dropped** (`track_misses`). A match counts against its track only if it fits neither the rotation nor the full solution, so near points showing parallax are kept.
 - **Smoothing is applied to the output only** (`src/tracker/pose_filter.rs`, a "1 euro" speed-adaptive low-pass; `set_smoothing(0..1)`, default 0.5). The estimate itself stays unfiltered, and the ground-truth tests run with smoothing 0. It assumes about 30 frames per second.
-- **Translation needs parallax**: below about half of `min_parallax` the tracker reports the keyframe's position (soft dead zone), so pure rotation does not produce fake translation.
+- **Translation needs parallax**: while the rotation-only fit explains the matches, and below about half of `min_parallax` otherwise, the tracker reports the keyframe's position, so pure rotation does not produce fake translation.
 
 ### Recordings from a real device
 - `docs/record.html` (+ `docs/assets/quar-record.js`) saves a session as a zip: `session.json` (frame times, the engine's live answers, raw `devicemotion` / `deviceorientation` readings, settings) plus every frame as a `.pgm` grey image. The grey is computed with the engine's own formula, whose weights sum to 256, so a replayed frame is bit-identical to what the engine saw.
 - `node tools/replay.mjs recording.zip` replays it and must report "Matches the poses recorded on the device exactly" when run with the same engine build. It also compares the camera's turning with the gyroscope's (delay, axis correspondence) and `--fov-search` finds the lens. Options: `--smoothing`, `--scale`, `--fov`, `--csv`.
 - Recordings contain camera pictures: never commit them.
+- What real recordings have shown so far (iPhone, iOS 18, Safari): 360x640 processing frames at 30 per second; the engine takes about 3 ms a frame on the device; `requestVideoFrameCallback` gives a regular `captureTime` (the callback time itself wanders by 10 ms and more); frames reach the page about 30 ms after the motion they show; **WebKit names the gyroscope rates in X, Y, Z order** (`alpha` about X, `beta` about Y, `gamma` about Z) where the standard says Z, X, Y; `accelerationIncludingGravity` has the opposite sign to the standard and `interval` is in seconds.
 
 ### Tests of what is shipped
 - `node --test tests/wasm/engine.test.mjs` runs the built WASM package (`docs/pkg`, or `QUAR_PKG=dir`): loading, settings, the landing page's simulated room within drift bounds, determinism, a synthetic recording replayed exactly with a known gyroscope delay recovered.

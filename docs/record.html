@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Record a session | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=6a879265e8">
+  <link rel="stylesheet" href="assets/quar.css?v=17add6dfca">
 </head>
 <body class="demo">
   <script>
@@ -70,9 +70,9 @@
   <script type="module">
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
-      overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter,
-    } from './assets/quar-demo.js?v=6a879265e8';
-    import { SessionRecorder, SensorLog, requestSensorAccess } from './assets/quar-record.js?v=6a879265e8';
+      overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
+    } from './assets/quar-demo.js?v=17add6dfca';
+    import { SessionRecorder, SensorLog, requestSensorAccess } from './assets/quar-record.js?v=17add6dfca';
 
     const RECORD_MS = 8000;
     const MAX_FRAMES = 600; // a guard, should the camera run faster than expected
@@ -87,7 +87,7 @@
     function createTracker() {
       grabber = new FrameGrabber(video);
       if (tracker) tracker.free();
-      tracker = new engine.Tracker6DoFHandle(grabber.width, grabber.height);
+      tracker = newTracker(engine, grabber.width, grabber.height);
       camera.position.set(0, 0, 0);
       camera.quaternion.identity();
       fit();

@@ -9,8 +9,8 @@
 
 // The `?v=` tags are written by scripts/stamp-assets.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=6a879265e8', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=6a879265e8', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=17add6dfca', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=17add6dfca', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -258,12 +258,56 @@ export function fitOverlay(canvas) {
 }
 
 /**
- * Focal length, in pixels of the processed frame, that the engine assumes
- * when it is not given calibrated intrinsics: a 60 degree field of view along
- * the longer side.
+ * Field of view of a phone's main camera along the longer side of the frame,
+ * in degrees. Measured on an iPhone: its camera and its gyroscope agree at
+ * about 70. It is also the engine's own default.
+ */
+export const DEFAULT_FIELD_OF_VIEW = 70;
+
+const FIELD_OF_VIEW_KEY = 'quar.fieldOfView';
+
+/**
+ * The field of view the demos take this device's camera to have. A value set
+ * with `setCameraFieldOfView` is remembered on this device, for all demos.
+ */
+export function cameraFieldOfView() {
+  try {
+    const stored = Number(localStorage.getItem(FIELD_OF_VIEW_KEY));
+    if (stored >= 30 && stored <= 120) return stored;
+  } catch (err) {
+    // No storage (private browsing, or a worker): the default will do.
+  }
+  return DEFAULT_FIELD_OF_VIEW;
+}
+
+/** Remember another field of view for this device's camera. */
+export function setCameraFieldOfView(degrees) {
+  try {
+    localStorage.setItem(FIELD_OF_VIEW_KEY, String(degrees));
+  } catch (err) {
+    console.warn('The field of view could not be saved on this device.', err);
+  }
+}
+
+/**
+ * A 6DoF tracker for frames of this size, told the field of view of this
+ * device's camera. The lens angle matters: assume it ten degrees too narrow
+ * and the pose is several times shakier.
+ */
+export function newTracker(engine, width, height) {
+  const tracker = new engine.Tracker6DoFHandle(width, height);
+  tracker.set_field_of_view(cameraFieldOfView());
+  return tracker;
+}
+
+/**
+ * Focal length, in pixels of the processed frame, for the field of view the
+ * demos assume (`cameraFieldOfView`). Detectors that take intrinsics are
+ * given this, and overlays are drawn with it.
  */
 export function engineFocal(frameWidth, frameHeight) {
-  return Math.max(frameWidth, frameHeight) / 2 / Math.tan(Math.PI / 6);
+  const halfAngle = (cameraFieldOfView() * Math.PI) / 360;
+  return Math.max(frameWidth, frameHeight) / 2 / Math.tan(halfAngle);
 }
 
 /**

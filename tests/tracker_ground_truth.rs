@@ -426,11 +426,12 @@ fn a_wider_camera_is_tracked_once_the_tracker_is_told() {
 
 #[test]
 fn a_wrong_field_of_view_spoils_the_pose() {
-    // The same 75 degree lens, but the tracker still assumes 60. This test
+    // A 75 degree lens, with the tracker told 60 (the default until real
+    // phones were measured). This test
     // documents why the field of view is worth setting: the same frames give
     // a clearly worse orientation while the camera travels.
     let told = run_with_lens(path_pan_and_move, 75.0, Some(75.0));
-    let untold = run_with_lens(path_pan_and_move, 75.0, None);
+    let untold = run_with_lens(path_pan_and_move, 75.0, Some(60.0));
     let (r_true, _) = &told.truth[FRAMES - 1];
     let error_told = rotation_angle_deg(r_true, &told.rotation(FRAMES - 1));
     let error_untold = rotation_angle_deg(r_true, &untold.rotation(FRAMES - 1));
@@ -443,14 +444,15 @@ fn a_wrong_field_of_view_spoils_the_pose() {
 #[test]
 fn field_of_view_setter_validates_and_keeps_other_settings() {
     let mut tracker = Tracker6DoF::new(WIDTH, HEIGHT);
-    assert!((tracker.get_field_of_view() - 60.0).abs() < 1e-9);
+    let default = quar_engine::camera::DEFAULT_FIELD_OF_VIEW_DEG;
+    assert!((tracker.get_field_of_view() - default).abs() < 1e-9);
     tracker.set_scale(3.0);
     tracker.set_smoothing(0.25);
 
     assert!(!tracker.set_field_of_view(0.0));
     assert!(!tracker.set_field_of_view(200.0));
     assert!(!tracker.set_field_of_view(f64::NAN));
-    assert!((tracker.get_field_of_view() - 60.0).abs() < 1e-9);
+    assert!((tracker.get_field_of_view() - default).abs() < 1e-9);
 
     assert!(tracker.set_field_of_view(72.5));
     assert!((tracker.get_field_of_view() - 72.5).abs() < 1e-9);

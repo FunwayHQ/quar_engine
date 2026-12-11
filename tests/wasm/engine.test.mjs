@@ -36,7 +36,7 @@ test('settings are validated and reported back', () => {
   const tracker = new engine.Tracker6DoFHandle(640, 480);
   assert.equal(tracker.get_smoothing(), 0.5);
   assert.equal(tracker.get_scale(), 1.5);
-  assert.ok(Math.abs(tracker.get_field_of_view() - 60) < 1e-9);
+  assert.ok(Math.abs(tracker.get_field_of_view() - 70) < 1e-9);
 
   tracker.set_smoothing(7);
   assert.equal(tracker.get_smoothing(), 1);
@@ -91,6 +91,7 @@ async function syntheticRecording(file, { frames, latency }) {
   const k = intrinsics();
   const renderer = new sim.FrameRenderer(sim.makeRoom(), k);
   const tracker = new engine.Tracker6DoFHandle(SIM.width, SIM.height);
+  tracker.set_field_of_view(sim.SIM_FIELD_OF_VIEW); // the simulated camera's lens
   const settings = { scale: tracker.get_scale(), smoothing: tracker.get_smoothing(), fieldOfView: tracker.get_field_of_view() };
   const period = 8000;
   const phaseAt = (ms) => (2 * Math.PI * ms) / period;

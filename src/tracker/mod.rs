@@ -18,6 +18,7 @@ pub mod pose_filter;
 mod pyramid;
 pub mod robust;
 mod rotation;
+pub mod rotation_fit;
 pub mod scale_estimator;
 pub mod stabilization;
 mod tracker_6dof;

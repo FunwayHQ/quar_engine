@@ -9,6 +9,10 @@ import { fileURLToPath } from 'node:url';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
+// Focal length, in pixels of a frame 960 px on its long side, of the 70
+// degree lens the demos assume unless told otherwise.
+const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
+
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'lighting-estimation.html',
@@ -144,11 +148,13 @@ test('QR detection: finds a real code, its size and its distance', async ({ page
   await page.click('.readout-more');
   await expect(page.locator('#modules')).toHaveText('29');
 
-  // 5 cm code, 60 degree lens: distance = 0.05 m x focal / side, with the
-  // frame processed 960 px wide (focal 831 px, side 217.5 px).
+  // A 5 cm code seen through the 70 degree lens the demos assume:
+  // distance = size x focal / side, with the frame processed 960 px wide
+  // (focal 480 / tan 35 = 685.5 px) and the code 217.5 px across.
+  const expected = (0.05 * FOCAL_960) / 217.5;
   const distance = parseFloat(await page.locator('#distance').textContent());
-  expect(distance).toBeGreaterThan(0.191 * 0.9);
-  expect(distance).toBeLessThan(0.191 * 1.1);
+  expect(distance).toBeGreaterThan(expected * 0.9);
+  expect(distance).toBeLessThan(expected * 1.1);
   expect(problems).toEqual([]);
 });
 
@@ -171,10 +177,11 @@ test('image target: finds the demo picture and not something else', async ({ pag
   const matches = parseInt(await page.locator('#matches').textContent(), 10);
   expect(matches).toBeGreaterThan(15);
 
-  // 15 cm picture seen 220 px wide in the 640 px frame: about 0.38 m away.
+  // A 15 cm picture seen 220 px wide in the 640 px frame (focal 457 px).
+  const expected = (0.15 * FOCAL_960 * (640 / 960)) / 220;
   const distance = parseFloat(await page.locator('#distance').textContent());
-  expect(distance).toBeGreaterThan(0.33);
-  expect(distance).toBeLessThan(0.43);
+  expect(distance).toBeGreaterThan(expected * 0.88);
+  expect(distance).toBeLessThan(expected * 1.12);
   expect(problems).toEqual([]);
 });
 
@@ -239,8 +246,32 @@ test('record a session: the file replays to exactly the poses that were shown', 
   const { replay } = await import(path.join(repo, 'tools', 'replay.mjs'));
   const lines = [];
   const result = await replay({ file, pkg: null, smoothing: null, scale: null, fov: null, fovSearch: false, csv: null }, (line) => lines.push(line));
-  expect(result.session.frames.length).toBeGreaterThan(60);
-  expect(result.session.sensors.motion.length).toBeGreaterThan(50);
+  // How many frames fit in the 8 seconds depends on how busy the machine is
+  // (a loaded headless browser manages fewer than ten a second); what
+  // matters is that those recorded replay exactly.
+  expect(result.session.frames.length).toBeGreaterThan(20);
+  expect(result.session.sensors.motion.length).toBeGreaterThan(10);
   expect(lines.join('\n')).toContain('Matches the poses recorded on the device exactly');
+  expect(problems).toEqual([]);
+});
+
+test('6DoF demo: the field of view is adjustable and remembered', async ({ page }) => {
+  const { problems } = watch(page);
+  await page.goto('/6dof-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await page.click('.readout-more');
+  await expect(page.locator('#fov-value')).toHaveText('70°');
+
+  await page.locator('#fov').fill('64');
+  await page.locator('#fov').dispatchEvent('change');
+  await expect(page.locator('#fov-value')).toHaveText('64°');
+
+  // Another demo, same device: it starts from the remembered value.
+  await page.goto('/6dof-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await page.click('.readout-more');
+  await expect(page.locator('#fov-value')).toHaveText('64°');
   expect(problems).toEqual([]);
 });

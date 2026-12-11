@@ -27,9 +27,8 @@ export default defineConfig({
     },
   },
   webServer: {
-    command: `python3 -m http.server ${PORT} --bind 127.0.0.1 --directory ../../docs`,
+    command: `node serve.mjs ../../docs ${PORT}`,
     url: `http://127.0.0.1:${PORT}/index.html`,
     reuseExistingServer: true,
-    stderr: 'ignore', // the server logs every request there
   },
 });

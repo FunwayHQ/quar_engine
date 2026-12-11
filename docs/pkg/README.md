@@ -13,7 +13,7 @@
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![WASM](https://img.shields.io/badge/WebAssembly-Ready-blueviolet.svg)](https://webassembly.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-585%20Rust%20%7C%20494%20SDK-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/Tests-592%20Rust%20%7C%20494%20SDK-brightgreen.svg)](#testing)
 
 QUAR Engine works out how a phone is moving from its camera picture alone: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 175 KB gzipped), and runs entirely on the device.
 
@@ -37,6 +37,7 @@ In the repository as modules with unit tests, but not yet connected to the track
 
 ### Limits to know about
 
+- **The field of view must be about right.** The tracker assumes 60 degrees along the longer side of the frame. A camera 10 degrees wider makes the pose several times shakier; set it with `set_field_of_view`. `tools/replay.mjs --fov-search` finds it from a recording.
 - **Scale is relative.** One camera cannot measure distance, so positions are scaled so that the typical scene point is `scale` units away (1.5 by default; `set_scale` changes it).
 - **Drift is not corrected.** The tracker chains motion from keyframe to keyframe and does not recognise places it has seen.
 - **Real phones are barely tested.** The tracker is verified on simulated scenes and in desktop Chrome. Reports from real devices are very welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -58,6 +59,7 @@ Start at the **[landing page](https://funwayhq.github.io/quar_engine/)**: it run
 | [Feature detection](https://funwayhq.github.io/quar_engine/feature-demo.html) | FAST corners, drawn live |
 | [Camera and gyroscope](https://funwayhq.github.io/quar_engine/advanced-demo.html) | The tracker's turn rate against the gyroscope's |
 | [Worker thread](https://funwayhq.github.io/quar_engine/worker-demo.html) | The tracker in a Web Worker, compared with the main thread |
+| [Record a session](https://funwayhq.github.io/quar_engine/record.html) | Save a few seconds of frames and sensor readings to a file that `tools/replay.mjs` replays exactly |
 
 ## Quick Start
 
@@ -88,8 +90,9 @@ console.log('QUAR Engine:', version());
 
 // Create 6DoF tracker
 const tracker = new Tracker6DoFHandle(640, 480);
-tracker.set_scale(1.5);      // how far away the scene is, in metres (a single camera cannot measure it)
-tracker.set_smoothing(0.5);  // 0 = off ... 1 = steadiest; the default is 0.5
+tracker.set_scale(1.5);          // how far away the scene is, in metres (a single camera cannot measure it)
+tracker.set_smoothing(0.5);      // 0 = off ... 1 = steadiest; the default is 0.5
+tracker.set_field_of_view(60);   // the camera's field of view along the frame's longer side, in degrees
 
 // In your render loop
 function animate() {
@@ -228,7 +231,7 @@ cargo clippy -- -D warnings
 
 The project has comprehensive test coverage:
 
-- **Rust**: 559 unit tests, plus 26 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known
+- **Rust**: 563 unit tests, plus 29 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known
 - **SDK**: 494 TypeScript tests with Jest (20 suites)
 
 ```bash

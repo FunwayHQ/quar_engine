@@ -81,6 +81,11 @@ jobs:
           echo "Gzipped size:"
           gzip -c pkg/quar_engine_bg.wasm | wc -c | awk '{printf "%.2f KB\n", $1/1024}'
 
+      # The pages refer to their scripts and to the engine by a version tag,
+      # so that a browser never pairs a new page with stale cached files.
+      - name: Check asset version tags
+        run: python3 scripts/stamp-assets.py --check
+
       # The Rust tests run the same code compiled natively. This runs the
       # binary that was just built: the simulated room, and a recorded
       # session replayed.
@@ -131,36 +136,28 @@ jobs:
   # The published site (docs/): the landing page and every demo in a headless
   # browser with a fake camera, QR and picture detection through a canvas
   # standing in for the camera, and a recorded session replayed.
+  #
+  # Runs in Playwright's own image, which carries the matching Chromium and
+  # the libraries it needs whatever the runner's operating system is. Keep
+  # the tag in step with @playwright/test in tests/site/package.json.
   integration:
     name: Site Tests
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.60.0-noble
 
     steps:
       - uses: actions/checkout@v4
-
-      # The pages refer to their scripts and to the engine by a version tag,
-      # so that a browser never pairs a new page with stale cached files.
-      - name: Check asset version tags
-        run: python3 scripts/stamp-assets.py --check
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-          cache-dependency-path: tests/site/package-lock.json
 
       - name: Install the test runner
         working-directory: tests/site
         run: npm ci
 
-      - name: Install Chromium
-        working-directory: tests/site
-        run: npx playwright install --with-deps chromium
-
       - name: Run the site tests
         working-directory: tests/site
         run: npx playwright test
+        env:
+          HOME: /root
 
   # Release job (only on main)
   release:

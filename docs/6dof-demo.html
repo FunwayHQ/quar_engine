@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#130c22">
   <title>6DoF tracking | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=6a879265e8">
+  <link rel="stylesheet" href="assets/quar.css?v=17add6dfca">
 </head>
 <body class="demo">
   <script>
@@ -48,6 +48,11 @@
         <output id="depth-value" for="depth">1.5 m</output>
       </div>
       <div class="row">
+        <label for="fov">Field of view</label>
+        <input type="range" id="fov" min="50" max="90" step="1" value="70">
+        <output id="fov-value" for="fov">70°</output>
+      </div>
+      <div class="row">
         <label for="smoothing">Smoothing</label>
         <input type="range" id="smoothing" min="0" max="100" step="5" value="50">
         <output id="smoothing-value" for="smoothing">50%</output>
@@ -58,6 +63,7 @@
       </div>
       <p>One camera cannot measure distance. Set how far away the scene is and positions come out in metres.</p>
       <p>Smoothing steadies the cube while the phone is nearly still. More of it also makes the cube trail a little when you move.</p>
+      <p>Field of view is the angle your camera sees along the long side of the picture: about 70° for a phone's main camera. The engine needs it about right; a wrong value makes the cube shake and drift. It is remembered on this device for all the demos.</p>
     </section>
 
     <p class="hint" id="hint" hidden>Point the camera at something with detail, such as a desk or a bookshelf.</p>
@@ -84,8 +90,8 @@
   <script type="module">
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
-      overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter,
-    } from './assets/quar-demo.js?v=6a879265e8';
+      overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker, cameraFieldOfView, setCameraFieldOfView,
+    } from './assets/quar-demo.js?v=17add6dfca';
 
     const MAX_MAP_POINTS = 500;
 
@@ -155,7 +161,7 @@
     function createTracker() {
       grabber = new FrameGrabber(video);
       if (tracker) tracker.free();
-      tracker = new engine.Tracker6DoFHandle(grabber.width, grabber.height);
+      tracker = newTracker(engine, grabber.width, grabber.height);
       tracker.set_scale(parseFloat($('depth').value));
       tracker.set_smoothing(parseInt($('smoothing').value, 10) / 100);
       camera.position.set(0, 0, 0);
@@ -237,6 +243,17 @@
       const metres = parseFloat(event.target.value);
       $('depth-value').textContent = `${metres.toFixed(1)} m`;
       if (tracker) tracker.set_scale(metres);
+    });
+
+    // The slider shows what is remembered for this device's camera.
+    $('fov').value = String(cameraFieldOfView());
+    $('fov-value').textContent = `${cameraFieldOfView()}°`;
+    $('fov').addEventListener('input', (event) => {
+      $('fov-value').textContent = `${event.target.value}°`;
+    });
+    $('fov').addEventListener('change', (event) => {
+      setCameraFieldOfView(parseInt(event.target.value, 10));
+      if (tracker) createTracker(); // tracking restarts with the new lens
     });
 
     $('smoothing').addEventListener('input', (event) => {

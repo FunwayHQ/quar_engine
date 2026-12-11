@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Camera and gyroscope | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=6a879265e8">
+  <link rel="stylesheet" href="assets/quar.css?v=17add6dfca">
   <style>
     .chart {
       position: absolute;
@@ -68,8 +68,8 @@
   <script type="module">
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
-      overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart,
-    } from './assets/quar-demo.js?v=6a879265e8';
+      overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, newTracker,
+    } from './assets/quar-demo.js?v=17add6dfca';
 
     const HISTORY_SECONDS = 8;
 
@@ -105,7 +105,7 @@
     function createTracker() {
       grabber = new FrameGrabber(video);
       if (tracker) tracker.free();
-      tracker = new engine.Tracker6DoFHandle(grabber.width, grabber.height);
+      tracker = newTracker(engine, grabber.width, grabber.height);
       // Compare the gyroscope with what the camera measures, not with a
       // smoothed version of it (the plot does its own averaging).
       tracker.set_smoothing(0);

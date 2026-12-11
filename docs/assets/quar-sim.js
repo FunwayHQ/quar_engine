@@ -104,9 +104,12 @@ export function makeRoom(seed = 7) {
   return tags;
 }
 
-/** The intrinsics the engine assumes by default: 60 degrees along the longer side. */
+/** The simulated camera's lens: this many degrees along the longer side of its frames. */
+export const SIM_FIELD_OF_VIEW = 60;
+
+/** Intrinsics of the simulated camera. */
 export function intrinsics(width = SIM.width, height = SIM.height) {
-  const f = Math.max(width, height) / 2 / Math.tan(Math.PI / 6);
+  const f = Math.max(width, height) / 2 / Math.tan((SIM_FIELD_OF_VIEW * Math.PI) / 360);
   return { fx: f, fy: f, cx: width / 2, cy: height / 2 };
 }
 
@@ -241,6 +244,7 @@ export function createSimulation(Tracker) {
       if (restart || !tracker) {
         if (tracker) tracker.free();
         tracker = new Tracker(SIM.width, SIM.height);
+        tracker.set_field_of_view(SIM_FIELD_OF_VIEW);
         // One camera cannot measure distance. Tell the engine how far away
         // the scene typically is, so that its positions come out in metres.
         tracker.set_scale(distance);

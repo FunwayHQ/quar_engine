@@ -24,6 +24,7 @@ use super::kalman::MotionState;
 use super::linalg::{rotation_matrix_to_quaternion, EssentialSolution, Mat3, Vec2, Vec3};
 use super::pose_filter::PoseSmoother;
 use super::pyramid::build_pyramid;
+use super::rotation_fit::fit_rotation_ransac;
 use super::scale_estimator::{GravityEstimator, ScaleEstimator};
 use super::stabilization::PositionStabilizer;
 use super::triangulation::triangulate_valid_points;
@@ -122,6 +123,35 @@ const MAP_POINT_MIN_DEPTH: f64 = 0.05;
 const MAP_POINT_MAX_DEPTH: f64 = 15.0;
 
 /// Motion between two views estimated from matched points: `x2 = R x1 + t`.
+/// How far from where a pure rotation puts it a match may be and still count
+/// as explained by the rotation, as a multiple of the RANSAC threshold. A
+/// little wider than the threshold itself, because this is a distance in the
+/// image (two directions) where the threshold applies across an epipolar
+/// line (one direction).
+const TURN_TOLERANCE_FACTOR: f64 = 1.5;
+
+/// Pairs of matches tried when fitting a pure rotation.
+const TURN_ITERATIONS: usize = 30;
+
+/// A pure rotation is taken as the whole story when it explains at least
+/// this share of the matches that the full (turn plus travel) solution
+/// explains: TURN_SHARE_NUM / TURN_SHARE_DEN.
+const TURN_SHARE_NUM: usize = 9;
+const TURN_SHARE_DEN: usize = 10;
+
+/// A track that disagrees with the camera's motion this many frames running
+/// is dropped: it sits on something that moves, or it has slid off its point.
+const MAX_TRACK_MISSES: u8 = 3;
+
+/// What `estimate_pose_with_keyframe` reports back to the frame loop.
+struct KeyframeUpdate {
+    /// The view has changed enough that this frame should become the keyframe.
+    new_keyframe: bool,
+    /// For each current track: `Some(true)` if the motion found explains it,
+    /// `Some(false)` if it does not, `None` if it could not be judged.
+    agrees: Vec<Option<bool>>,
+}
+
 struct RelativeMotion {
     /// Rotation taking first-view coordinates to second-view coordinates.
     rotation: Mat3,
@@ -241,6 +271,9 @@ pub struct Tracker6DoF {
     /// The correspondences are carried along the frame-to-frame tracks, so
     /// matching against the keyframe needs no optical-flow pass of its own.
     keyframe_points: Vec<Option<Point2>>,
+    /// For each track, how many frames running it has disagreed with the
+    /// camera's motion (same index as `prev_points`)
+    track_misses: Vec<u8>,
     /// Number of points the keyframe started with
     keyframe_point_count: usize,
     /// Frame count when keyframe was captured
@@ -358,6 +391,7 @@ impl Tracker6DoF {
 
             // Keyframe-based pose
             keyframe_points: Vec::new(),
+            track_misses: Vec::new(),
             keyframe_point_count: 0,
             keyframe_frame: 0,
             keyframe_pose: Pose3D::identity(),
@@ -524,25 +558,59 @@ impl Tracker6DoF {
             let mut curr_points = Vec::new();
             let mut prev_matched = Vec::new();
             let mut keyframe_matched = Vec::new();
+            let mut misses = Vec::new();
 
             for (i, result) in track_results.iter().enumerate() {
                 if result.status && result.error < self.config.base.max_error {
                     prev_matched.push(self.prev_points[i]);
                     curr_points.push(result.point);
                     keyframe_matched.push(self.keyframe_points.get(i).copied().flatten());
+                    misses.push(self.track_misses.get(i).copied().unwrap_or(0));
                 }
             }
 
             // Estimate pose if we have enough points
             if curr_points.len() >= self.config.base.min_tracked_points {
                 let new_keyframe = if self.use_keyframe_translation {
-                    self.estimate_pose_with_keyframe(&prev_matched, &curr_points, &keyframe_matched)
+                    let update = self.estimate_pose_with_keyframe(
+                        &prev_matched,
+                        &curr_points,
+                        &keyframe_matched,
+                    );
+
+                    // Drop the tracks that keep disagreeing with the camera's
+                    // motion. Left in, they are followed forever and weigh on
+                    // every later estimate.
+                    for (count, agrees) in misses.iter_mut().zip(update.agrees.iter()) {
+                        match agrees {
+                            Some(true) => *count = 0,
+                            Some(false) => *count = count.saturating_add(1),
+                            None => {}
+                        }
+                    }
+                    if misses.iter().any(|&count| count >= MAX_TRACK_MISSES) {
+                        let mut kept_points = Vec::with_capacity(curr_points.len());
+                        let mut kept_keyframe = Vec::with_capacity(curr_points.len());
+                        let mut kept_misses = Vec::with_capacity(curr_points.len());
+                        for i in 0..curr_points.len() {
+                            if misses[i] < MAX_TRACK_MISSES {
+                                kept_points.push(curr_points[i]);
+                                kept_keyframe.push(keyframe_matched[i]);
+                                kept_misses.push(misses[i]);
+                            }
+                        }
+                        curr_points = kept_points;
+                        keyframe_matched = kept_keyframe;
+                        misses = kept_misses;
+                    }
+                    update.new_keyframe
                 } else {
                     self.estimate_pose(&prev_matched, &curr_points);
                     false
                 };
                 self.prev_points = curr_points;
                 self.keyframe_points = keyframe_matched;
+                self.track_misses = misses;
                 if new_keyframe {
                     self.start_keyframe();
                 }
@@ -597,23 +665,35 @@ impl Tracker6DoF {
         points1: &[Point2],
         points2: &[Point2],
     ) -> Option<RelativeMotion> {
-        let norm1: Vec<Vec2> = points1
-            .iter()
-            .map(|p| self.camera.normalize_point(p.x as f64, p.y as f64))
-            .collect();
-        let norm2: Vec<Vec2> = points2
-            .iter()
-            .map(|p| self.camera.normalize_point(p.x as f64, p.y as f64))
-            .collect();
+        let norm1 = self.normalize_points(points1);
+        let norm2 = self.normalize_points(points2);
+        self.estimate_relative_motion_normalized(&norm1, &norm2)
+            .map(|(motion, _)| motion)
+    }
 
+    /// Pixel positions as normalized image coordinates.
+    fn normalize_points(&self, points: &[Point2]) -> Vec<Vec2> {
+        points
+            .iter()
+            .map(|p| self.camera.normalize_point(p.x as f64, p.y as f64))
+            .collect()
+    }
+
+    /// `estimate_relative_motion` for matches already in normalized
+    /// coordinates. Also returns which of the matches the motion explains.
+    fn estimate_relative_motion_normalized(
+        &self,
+        norm1: &[Vec2],
+        norm2: &[Vec2],
+    ) -> Option<(RelativeMotion, Vec<usize>)> {
         let threshold = self.ransac_threshold_normalized();
         let (e, inlier_indices): (Mat3, Vec<usize>) = if self.config.use_5point {
             // 5-point: also valid for planar scenes
-            compute_essential_5pt_ransac(&norm1, &norm2, self.config.ransac_iterations, threshold)?
+            compute_essential_5pt_ransac(norm1, norm2, self.config.ransac_iterations, threshold)?
         } else {
             let (e, mask) = compute_essential_ransac(
-                &norm1,
-                &norm2,
+                norm1,
+                norm2,
                 threshold,
                 self.config.ransac_iterations,
                 0.99,
@@ -639,13 +719,16 @@ impl Tracker6DoF {
         let (solution, support) =
             choose_valid_pose_with_support(&decompose_essential(&e), &inliers1, &inliers2)?;
 
-        Some(RelativeMotion {
-            rotation: solution.rotation,
-            translation: solution.translation,
-            points1: inliers1,
-            points2: inliers2,
-            support,
-        })
+        Some((
+            RelativeMotion {
+                rotation: solution.rotation,
+                translation: solution.translation,
+                points1: inliers1,
+                points2: inliers2,
+                support,
+            },
+            inlier_indices,
+        ))
     }
 
     /// Length of the baseline of `motion` in world units, or `None` if the
@@ -882,49 +965,116 @@ impl Tracker6DoF {
         prev_points: &[Point2],
         curr_points: &[Point2],
         keyframe_points: &[Option<Point2>],
-    ) -> bool {
-        // 1. Correspondences between the keyframe and the current frame.
+    ) -> KeyframeUpdate {
+        // 1. Correspondences between the keyframe and the current frame,
+        //    remembering which track each belongs to.
+        let mut track_of = Vec::with_capacity(curr_points.len());
         let mut kf_matched = Vec::with_capacity(curr_points.len());
         let mut curr_kf_points = Vec::with_capacity(curr_points.len());
-        for (kf, curr) in keyframe_points.iter().zip(curr_points.iter()) {
+        for (track, (kf, curr)) in keyframe_points.iter().zip(curr_points.iter()).enumerate() {
             if let Some(kf) = kf {
+                track_of.push(track);
                 kf_matched.push(*kf);
                 curr_kf_points.push(*curr);
             }
         }
+        let mut agrees: Vec<Option<bool>> = vec![None; curr_points.len()];
+        let mut judge = |explained: &[usize]| {
+            let mut explained_match = vec![false; track_of.len()];
+            for &k in explained {
+                explained_match[k] = true;
+            }
+            for (k, &track) in track_of.iter().enumerate() {
+                agrees[track] = Some(explained_match[k]);
+            }
+        };
 
         let min_kf_points = if self.config.use_5point { 8 } else { 12 };
-        let keyframe_motion = if kf_matched.len() >= min_kf_points {
-            self.estimate_relative_motion(&kf_matched, &curr_kf_points)
+        let enough = kf_matched.len() >= min_kf_points;
+        let norm_kf = self.normalize_points(&kf_matched);
+        let norm_curr = self.normalize_points(&curr_kf_points);
+
+        // 2. Two explanations of how the matches moved since the keyframe:
+        //    the camera turned and travelled (five unknowns), or it only
+        //    turned (three).
+        let full = if enough {
+            self.estimate_relative_motion_normalized(&norm_kf, &norm_curr)
         } else {
             None
+        };
+        let turn = if enough {
+            fit_rotation_ransac(
+                &norm_kf,
+                &norm_curr,
+                TURN_TOLERANCE_FACTOR * self.ransac_threshold_normalized(),
+                TURN_ITERATIONS,
+            )
+        } else {
+            None
+        };
+
+        // The turn alone is the whole story when it explains nearly all the
+        // matches the full solution does. Then the full solution's travel is
+        // noise, and so is the part of its rotation that trades against that
+        // travel: with no real travel, a turn error can pass as a sideways
+        // step at no cost, which is what makes the pose of a camera that
+        // only turns wobble.
+        let turned_only = match (&turn, &full) {
+            (Some(turn), Some((_, full_inliers))) => {
+                turn.inliers.len() * TURN_SHARE_DEN >= full_inliers.len() * TURN_SHARE_NUM
+            }
+            // No full solution (an exactly still camera defeats it): the
+            // turn stands if it explains most of the matches.
+            (Some(turn), None) => {
+                turn.inliers.len() >= MIN_POSE_INLIERS && turn.inliers.len() * 2 >= kf_matched.len()
+            }
+            (None, _) => false,
         };
 
         // Parallax (keyframe to current view) at which the position is taken
         // at face value, and below which it is not trusted at all. In
         // between, the offset from the keyframe is faded in, so the position
-        // neither jumps when the threshold is crossed nor picks up noise
-        // while the camera only rotates.
+        // neither jumps when the threshold is crossed nor picks up noise.
         let parallax_full = self.config.min_parallax;
         let parallax_none = 0.5 * parallax_full;
 
-        match keyframe_motion {
-            Some(motion) => {
+        let r_wc_kf = quaternion_to_mat3(&self.keyframe_pose.rotation);
+        let centre_kf = pose_position(&self.keyframe_pose);
+
+        match (turned_only, turn, full) {
+            (true, Some(turn), full) => {
+                // 3a. The camera has only turned since the keyframe: it is
+                //     where the keyframe was taken, looking another way.
+                let r_wc = r_wc_kf.mul(&turn.rotation.transpose());
+                self.current_pose.rotation = rotation_matrix_to_quaternion(&r_wc);
+                self.current_pose.translation = self.keyframe_pose.translation;
+                self.last_rotation = Some(turn.rotation);
+                self.last_max_parallax = 0.0;
+                // A match that the turn does not explain may still be a good
+                // one: a near point shows parallax long before the scene as
+                // a whole does, and it is exactly the match that will reveal
+                // travel. Only matches that fit neither explanation count
+                // against their track.
+                let mut explained = turn.inliers.clone();
+                if let Some((_, full_inliers)) = &full {
+                    explained.extend_from_slice(full_inliers);
+                }
+                judge(&explained);
+            }
+            (_, _, Some((motion, inliers))) => {
+                // 3b. The camera has travelled as well.
                 let parallax = median_parallax_deg(&motion);
                 self.last_max_parallax = parallax;
+                judge(&inliers);
 
-                let r_wc_kf = quaternion_to_mat3(&self.keyframe_pose.rotation);
-                let centre_kf = pose_position(&self.keyframe_pose);
-
-                // 2. Orientation, relative to the keyframe.
+                // Orientation, relative to the keyframe.
                 let r_wc = r_wc_kf.mul(&motion.rotation.transpose());
                 self.current_pose.rotation = rotation_matrix_to_quaternion(&r_wc);
                 self.last_rotation = Some(motion.rotation);
 
-                // 3. Position.
+                // Position.
                 if parallax <= parallax_none {
-                    // Indistinguishable from the keyframe's viewpoint: the
-                    // camera is (back) where the keyframe was taken.
+                    // Indistinguishable from the keyframe's viewpoint.
                     self.current_pose.translation = self.keyframe_pose.translation;
                 } else if let Some(baseline) =
                     self.observable_baseline(&motion, parallax, parallax_none)
@@ -955,10 +1105,9 @@ impl Tracker6DoF {
                 // Otherwise the translation is not observable for another
                 // reason (e.g. too few points with depth): keep the position.
             }
-            None => {
-                // Keyframe could not be matched (or the motion since it is
-                // degenerate). Keep the orientation going from the previous
-                // frame; the position stays where it was.
+            _ => {
+                // 3c. The keyframe could not be matched. Keep the orientation
+                //     going from the previous frame; the position stays.
                 if let Some(motion) = self.estimate_relative_motion(prev_points, curr_points) {
                     let r_wc_prev = quaternion_to_mat3(&self.current_pose.rotation);
                     let r_wc = r_wc_prev.mul(&motion.rotation.transpose());
@@ -977,7 +1126,10 @@ impl Tracker6DoF {
             || kf_matched.len() * 2 < self.keyframe_point_count;
         let too_old = self.frame_count.saturating_sub(self.keyframe_frame) > KEYFRAME_MAX_AGE;
 
-        image_shift > shift_limit || lost_many || too_old
+        KeyframeUpdate {
+            new_keyframe: image_shift > shift_limit || lost_many || too_old,
+            agrees,
+        }
     }
 
     /// RANSAC inlier threshold in normalized image units (the units of the
@@ -1006,6 +1158,7 @@ impl Tracker6DoF {
             .take(self.config.base.max_features)
             .map(|kp| Point2::new(kp.x as f32, kp.y as f32))
             .collect();
+        self.track_misses = vec![0; self.prev_points.len()];
     }
 
     /// Refresh features - add new ones in areas without coverage.
@@ -1029,6 +1182,7 @@ impl Tracker6DoF {
                     self.prev_points.push(new_point);
                     // Not part of the current keyframe.
                     self.keyframe_points.push(None);
+                    self.track_misses.push(0);
                 }
             }
         }
@@ -1040,6 +1194,7 @@ impl Tracker6DoF {
         self.prev_pyramid = None;
         self.prev_points.clear();
         self.keyframe_points.clear();
+        self.track_misses.clear();
         self.keyframe_point_count = 0;
         self.keyframe_frame = 0;
         self.keyframe_pose = Pose3D::identity();
@@ -1313,104 +1468,12 @@ impl Tracker6DoF {
         height: u32,
         timestamp: f64,
     ) -> Option<Pose3D> {
-        // Get IMU preintegration since last frame
-        let preint = if self.vio_enabled && self.last_frame_time > 0.0 {
-            self.imu_buffer
-                .preintegrate(self.last_frame_time, timestamp)
-        } else {
-            None
-        };
-
-        // Compute actual frame dt
-        if self.last_frame_time > 0.0 {
-            let dt = timestamp - self.last_frame_time;
-            if dt > 0.0 && dt < 1.0 {
-                self.frame_dt = dt;
-            }
-        }
-
-        // Store for later use
-        self.last_preintegration = preint.clone();
-        self.last_frame_time = timestamp;
-
-        // Process visual frame
-        let _visual_pose = self.process_frame(rgba, width, height)?;
-
-        // If VIO is enabled and we have preintegration, fuse the results
-        if self.vio_enabled && self.vio_initialized {
-            if let Some(preint) = self.last_preintegration.clone() {
-                self.fuse_vio(&preint, timestamp);
-            }
-        }
-
-        Some(self.current_pose)
-    }
-
-    /// Fuse visual odometry with IMU preintegration.
-    fn fuse_vio(&mut self, preint: &PreintegratedImu, _timestamp: f64) {
-        // Use IMU rotation as a prior/constraint
-        let imu_rotation = preint.delta_rotation.to_quaternion();
-
-        let visual_rotation = [
-            self.current_pose.rotation[0] as f64,
-            self.current_pose.rotation[1] as f64,
-            self.current_pose.rotation[2] as f64,
-            self.current_pose.rotation[3] as f64,
-        ];
-
-        let rotation_diff = quaternion_angle_diff(&imu_rotation, &visual_rotation);
-
-        // If visual and IMU rotations disagree significantly (~17°), blend toward IMU
-        if rotation_diff > 0.3 {
-            let alpha = 0.3_f32; // Conservative IMU weight
-                                 // Quaternion LERP with shortest-path correction
-            let dot = self.current_pose.rotation[0] * imu_rotation[0] as f32
-                + self.current_pose.rotation[1] * imu_rotation[1] as f32
-                + self.current_pose.rotation[2] * imu_rotation[2] as f32
-                + self.current_pose.rotation[3] * imu_rotation[3] as f32;
-            let sign = if dot < 0.0 { -1.0_f32 } else { 1.0 };
-
-            for (i, &imu_r) in imu_rotation.iter().enumerate() {
-                self.current_pose.rotation[i] =
-                    (1.0 - alpha) * self.current_pose.rotation[i] + alpha * sign * imu_r as f32;
-            }
-            // Re-normalize quaternion
-            let len = (self.current_pose.rotation[0].powi(2)
-                + self.current_pose.rotation[1].powi(2)
-                + self.current_pose.rotation[2].powi(2)
-                + self.current_pose.rotation[3].powi(2))
-            .sqrt();
-            if len > 1e-8 {
-                for r in &mut self.current_pose.rotation {
-                    *r /= len;
-                }
-            }
-        }
-
-        // Update scale estimate using visual and IMU velocities
-        if preint.delta_t > 0.01 {
-            let visual_velocity = self.motion_state.velocity();
-            let imu_velocity = [
-                preint.delta_velocity[0] / preint.delta_t,
-                preint.delta_velocity[1] / preint.delta_t,
-                preint.delta_velocity[2] / preint.delta_t,
-            ];
-
-            self.scale_estimator.add_velocity_sample(
-                visual_velocity,
-                imu_velocity,
-                _timestamp,
-                0.7, // Quality weight
-            );
-
-            // Update scale if VIO scale estimation is being used
-            if self.config.scale_method == ScaleMethod::Imu {
-                let vio_scale = self.scale_estimator.scale();
-                if self.scale_estimator.estimate().confidence > 0.5 {
-                    self.scale = vio_scale as f32;
-                }
-            }
-        }
+        // The old fusion step compared a one-frame gyroscope turn with the
+        // camera's whole orientation and pulled the pose toward it, and it
+        // returned the unsmoothed pose. Until the gyroscope is fused
+        // properly this is plain `process_frame`.
+        let _ = timestamp;
+        self.process_frame(rgba, width, height)
     }
 
     /// Get IMU buffer length.
@@ -2016,17 +2079,6 @@ fn quaternion_to_mat3(q: &[f32; 4]) -> Mat3 {
     )
 }
 
-fn quaternion_angle_diff(q1: &[f64; 4], q2: &[f64; 4]) -> f64 {
-    // Dot product of quaternions
-    let dot = q1[0] * q2[0] + q1[1] * q2[1] + q1[2] * q2[2] + q1[3] * q2[3];
-
-    // Clamp to handle numerical errors
-    let cos_half_angle = dot.abs().clamp(0.0, 1.0);
-
-    // Return full angle
-    2.0 * cos_half_angle.acos()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2136,20 +2188,6 @@ mod tests {
             "Gravity Y should be negative: {:?}",
             gravity
         );
-    }
-
-    #[test]
-    fn test_quaternion_angle_diff() {
-        // Identity quaternions should have zero difference
-        let q1 = [0.0, 0.0, 0.0, 1.0];
-        let q2 = [0.0, 0.0, 0.0, 1.0];
-        let diff = quaternion_angle_diff(&q1, &q2);
-        assert!(diff.abs() < 0.001);
-
-        // 90 degree rotation around Z
-        let q3 = [0.0, 0.0, 0.7071, 0.7071];
-        let diff2 = quaternion_angle_diff(&q1, &q3);
-        assert!((diff2 - std::f64::consts::FRAC_PI_2).abs() < 0.01);
     }
 
     // ==================== Bundle Adjustment Tests ====================

@@ -17,8 +17,9 @@
  * recorded settings and the same engine build it must reproduce the recorded
  * poses exactly, and it says so. It then reports how steady the pose is and,
  * where the phone's gyroscope was recorded, how the camera's idea of rotation
- * compares with it: the delay between the two, which device axis corresponds
- * to which camera axis, and the field of view the comparison implies.
+ * compares with it: the delay between the two, in which order the device
+ * names its gyroscope axes, and how far the camera's turn is from the
+ * gyroscope's frame by frame. --fov-search finds the camera's field of view.
  *
  * No dependencies beyond Node itself.
  */
@@ -234,10 +235,23 @@ function rotationOf(v) {
 }
 
 /**
- * The recorded gyroscope readings as turn rates in radians per second, in
- * the DEVICE's axes (X to the right edge, Y to the top edge, Z out of the
- * screen): the browser reports rate "alpha" about Z, "beta" about X and
- * "gamma" about Y, in degrees per second.
+ * Which rotation the browser's three rate fields describe.
+ *
+ * The standard says "alpha" is the rate about the device's Z axis (out of the
+ * screen), "beta" about X (to the right edge) and "gamma" about Y (to the top
+ * edge). WebKit, and so every browser on an iPhone, reports them in plain
+ * X, Y, Z order instead. Which one a recording uses is decided from the
+ * recording itself: the order under which the gyroscope agrees with the
+ * camera.
+ */
+const AXIS_ORDERS = {
+  standard: { label: 'the standard order (alpha about Z, beta about X, gamma about Y)', pick: ([alpha, beta, gamma]) => [beta, gamma, alpha] },
+  webkit: { label: 'WebKit\'s order (alpha about X, beta about Y, gamma about Z)', pick: ([alpha, beta, gamma]) => [alpha, beta, gamma] },
+};
+
+/**
+ * The recorded gyroscope readings: time, and the three rates as reported
+ * (alpha, beta, gamma) converted to radians per second.
  */
 function gyroSamples(sensors) {
   const f = Object.fromEntries(sensors.motionFields.map((name, i) => [name, i]));
@@ -246,7 +260,7 @@ function gyroSamples(sensors) {
     .map((s) => ({
       eventTime: s[f.eventTime],
       receivedAt: s[f.receivedAt],
-      rate: [s[f.rateBeta], s[f.rateGamma], s[f.rateAlpha]].map((v) => (v * Math.PI) / 180),
+      reported: [s[f.rateAlpha], s[f.rateBeta], s[f.rateGamma]].map((v) => (v * Math.PI) / 180),
     }));
   // Event times are usable when they are on the page's clock, as they should be.
   const gaps = samples.map((s) => Math.abs(s.eventTime - s.receivedAt));
@@ -254,6 +268,11 @@ function gyroSamples(sensors) {
   for (const s of samples) s.t = sameClock ? s.eventTime : s.receivedAt;
   samples.sort((a, b) => a.t - b.t);
   return { samples, clock: sameClock ? 'event times' : 'receipt times' };
+}
+
+/** The samples with their rates as device-axis vectors (X, Y, Z), for one axis order. */
+function inDeviceAxes(samples, order) {
+  return samples.map((s) => ({ t: s.t, rate: AXIS_ORDERS[order].pick(s.reported) }));
 }
 
 /**
@@ -368,29 +387,51 @@ function deviceToCamera(v, angle) {
   return [sx, -sy, -v[2]];
 }
 
+/** Share of the camera's turning that the gyroscope, mapped as the demos map it, accounts for. */
+function agreement(pairs, angle) {
+  let left = 0;
+  let total = 0;
+  for (const { camera, gyro } of pairs) {
+    const mapped = deviceToCamera(gyro, angle);
+    for (let k = 0; k < 3; k += 1) {
+      left += (camera[k] - mapped[k]) ** 2;
+      total += camera[k] ** 2;
+    }
+  }
+  return total > 0 ? 1 - left / total : -Infinity;
+}
+
 /**
  * Compare the camera's turning with the gyroscope's. Returns null when the
  * session has no usable gyroscope readings.
  *
+ * `order` is how the device names its gyroscope axes (see AXIS_ORDERS).
  * `lag` is the shift, in ms, that lines the gyroscope up with the frames
  * (negative: a frame reaches the page some time after the motion it shows).
  * `ratio` is camera turn over gyroscope turn on the pan and tilt axes, which
- * equals true focal length over assumed focal length.
+ * equals true focal length over assumed focal length. `frameError` is how far
+ * the camera's turn from one frame to the next is from the gyroscope's, in
+ * degrees, and `drift` how far the two orientations are apart by the end.
  */
 function gyroscopeComparison(session, results) {
   const { samples, clock } = gyroSamples(session.sensors);
   if (samples.length < 20) return null;
+  const angle = screenAngleDuring(session.sensors);
   const turns = cameraTurns(results, session.frames);
+
   let best = null;
-  for (let lag = -300; lag <= 150; lag += 5) {
-    const pairs = pairTurns(turns, samples, lag);
-    if (pairs.length < 8) continue;
-    const fit = fitAxes(pairs);
-    if (fit && (!best || fit.explained > best.fit.explained)) best = { lag, pairs, fit };
+  for (const order of Object.keys(AXIS_ORDERS)) {
+    const device = inDeviceAxes(samples, order);
+    for (let lag = -300; lag <= 150; lag += 5) {
+      const pairs = pairTurns(turns, device, lag);
+      if (pairs.length < 8) continue;
+      const score = agreement(pairs, angle);
+      if (!best || score > best.score) best = { order, lag, pairs, score, device };
+    }
   }
   if (!best) return null;
+  const fit = fitAxes(best.pairs);
 
-  const angle = screenAngleDuring(session.sensors);
   const axes = [];
   for (let k = 0; k < 3; k += 1) {
     const g = best.pairs.map((p) => deviceToCamera(p.gyro, angle)[k]);
@@ -406,18 +447,47 @@ function gyroscopeComparison(session, results) {
   const ratio = panTilt.length
     ? panTilt.reduce((sum, a) => sum + a.slope * a.energy, 0) / panTilt.reduce((sum, a) => sum + a.energy, 0)
     : null;
+
+  // Frame by frame: the camera's turn against the gyroscope's over the same
+  // interval, and the two orientations side by side from the first frame on.
+  const frames = session.frames;
+  const cursor = { value: 0 };
+  const frameErrors = [];
+  let gyroOrientation = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  let drift = 0;
+  let worstDrift = 0;
+  let start = null;
+  for (let i = 1; i < results.length; i += 1) {
+    const a = results[i - 1].pose;
+    const b = results[i].pose;
+    if (!a || !b) continue;
+    const g = gyroTurn(best.device, frames[i - 1].at + best.lag, frames[i].at + best.lag, cursor);
+    if (!g) continue;
+    const gyroInCamera = deviceToCamera(g, angle);
+    const cameraTurn = rotationVector(relative(quaternionToMatrix(a.rotation), quaternionToMatrix(b.rotation)));
+    frameErrors.push(degrees(norm([cameraTurn[0] - gyroInCamera[0], cameraTurn[1] - gyroInCamera[1], cameraTurn[2] - gyroInCamera[2]])));
+    if (!start) start = quaternionToMatrix(a.rotation);
+    gyroOrientation = multiply(gyroOrientation, rotationOf(gyroInCamera));
+    const cameraSinceStart = relative(start, quaternionToMatrix(b.rotation));
+    drift = degrees(norm(rotationVector(relative(gyroOrientation, cameraSinceStart))));
+    worstDrift = Math.max(worstDrift, drift);
+  }
+
   const span = (samples[samples.length - 1].t - samples[0].t) / 1000;
   return {
     clock,
+    order: best.order,
     readings: samples.length,
     perSecond: samples.length / span,
-    turning: rms(best.pairs.map((p) => degrees(norm(p.gyro)))) / ((WINDOW * 1) / 30),
+    turning: rms(best.pairs.map((p) => degrees(norm(p.gyro)))) / (WINDOW / 30),
     lag: best.lag,
-    explained: best.fit.explained,
-    map: best.fit.map,
+    explained: best.score,
+    map: fit ? fit.map : null,
     angle,
     axes,
     ratio,
+    frameError: { typical: percentile(frameErrors, 0.5), rms: rms(frameErrors), worst: Math.max(...frameErrors) },
+    drift: { end: drift, worst: worstDrift },
   };
 }
 
@@ -430,61 +500,55 @@ function reportGyroscope(session, comparison, assumedFieldOfView, log) {
   log(`\nGyroscope: ${c.readings} readings (${c.perSecond.toFixed(0)} per second), timed by ${c.clock}.`);
   log(`  Typical turn rate in this session: about ${c.turning.toFixed(0)} degrees per second.`);
   if (c.turning < 3) {
-    log('  The phone hardly turned, so camera and gyroscope cannot be compared. Record a session with a pan in it.');
-    return;
+    log('  The phone hardly turned, so the field of view and the delay cannot be read from this session.');
+  } else {
+    log(`  This device reports its gyroscope axes in ${AXIS_ORDERS[c.order].label}.`);
+    log(`  Mapped as the demos map it (screen turned ${c.angle} degrees), the gyroscope accounts for ${(c.explained * 100).toFixed(0)}% of the`);
+    log(`  camera's turning when frames are taken to reach the page ${-c.lag} ms after the motion they show.`);
+    c.axes.forEach((axis, k) => {
+      const share = Number.isNaN(axis.slope) ? 'n/a' : `${(axis.slope * 100).toFixed(0)}%`;
+      const name = ['tilt (about X)', 'pan (about Y)', 'roll (about Z)'][k];
+      log(`    ${name}: correlation ${axis.correlation.toFixed(2)}, camera reports ${share} of the gyroscope's turn`);
+    });
+    if (c.ratio && Math.abs(c.ratio - 1) > 0.04) {
+      // With the right lens the camera reports the gyroscope's turn. How far
+      // off it is does not say which way the lens is wrong (a tracker working
+      // with the wrong lens does not simply scale its answer), so search.
+      log(`  The camera does not report the gyroscope's turn, so the assumed field of view (${assumedFieldOfView.toFixed(0)} degrees) is probably`);
+      log('  wrong for this camera. Run again with --fov-search to find it.');
+    }
   }
-  log(`  The gyroscope explains ${(c.explained * 100).toFixed(0)}% of the camera's turning when frames are taken to reach`);
-  log(`  the page ${-c.lag} ms after the motion they show.`);
-  log('  Camera turn as a mix of the device\'s axes (a clean phone shows one large number per row):');
-  for (let i = 0; i < 3; i += 1) {
-    const row = [0, 1, 2].map((j) => c.map[i * 3 + j].toFixed(2).padStart(6));
-    log(`    camera ${'XYZ'[i]} = ${row[0]} device X ${row[1]} device Y ${row[2]} device Z`);
-  }
-  log(`  With the mapping the demos use (screen turned ${c.angle} degrees), camera turn against gyroscope turn:`);
-  c.axes.forEach((axis, k) => {
-    const share = Number.isNaN(axis.slope) ? 'n/a' : `${(axis.slope * 100).toFixed(0)}%`;
-    log(`    ${'XYZ'[k]}: correlation ${axis.correlation.toFixed(2)}, camera reports ${share} of the gyroscope's turn`);
-  });
-  if (c.explained < 0.95) {
-    // A poor fit usually means the tracker itself is struggling, most often
-    // because the assumed field of view is wrong; a single comparison then
-    // says little about the lens.
-    log('  That is a poor fit. If the turn rate above is not tiny, the assumed field of view is probably wrong:');
-    log('  run again with --fov-search.');
-  } else if (c.ratio) {
-    const implied = impliedFieldOfView(session, assumedFieldOfView, c.ratio);
-    log(`  Field of view this implies along the long side: about ${implied.toFixed(0)} degrees (this replay assumed ${assumedFieldOfView.toFixed(0)}).`);
-  }
-}
-
-/**
- * A camera that turns by an angle shifts the picture by focal length times
- * that angle; an assumed focal length that is too long reads the shift as a
- * smaller turn. So camera turn over gyroscope turn is true focal over assumed.
- */
-function impliedFieldOfView(session, assumedFieldOfView, ratio) {
-  const assumedFocal = 1 / Math.tan((assumedFieldOfView * Math.PI) / 360);
-  return degrees(2 * Math.atan(1 / (assumedFocal * ratio)));
+  // The gyroscope is steady over a few seconds, so it shows the camera's errors.
+  log(`  Camera against gyroscope, frame to frame: typically ${c.frameError.typical.toFixed(2)} degrees apart (rms ${c.frameError.rms.toFixed(2)}, worst ${c.frameError.worst.toFixed(1)}).`);
+  log(`  Orientation since the first frame: ${c.drift.end.toFixed(1)} degrees apart at the end, ${c.drift.worst.toFixed(1)} at worst.`);
 }
 
 /** Replay with a range of fields of view and report which fits. */
 function searchFieldOfView(engine, session, frameFiles, settings, log) {
   log('\nField of view search (unsmoothed replay at each value):');
-  log('   degrees   unsteadiness   gyroscope explains   camera/gyroscope turn');
+  log('   degrees   unsteadiness   gyroscope explains   camera/gyroscope turn   error per frame (degrees rms)');
   const rows = [];
   for (let fieldOfView = 45; fieldOfView <= 85; fieldOfView += 2.5) {
     const { results } = run(engine, session, frameFiles, { ...settings, smoothing: 0, fieldOfView });
     const comparison = session.sensors && session.sensors.motion ? gyroscopeComparison(session, results) : null;
-    const row = { fieldOfView, shake: shake(results), explained: comparison ? comparison.explained : null, ratio: comparison ? comparison.ratio : null };
+    const row = {
+      fieldOfView,
+      shake: shake(results),
+      explained: comparison ? comparison.explained : null,
+      ratio: comparison ? comparison.ratio : null,
+      frameError: comparison ? comparison.frameError.rms : null,
+    };
     rows.push(row);
-    log(`   ${fieldOfView.toFixed(1).padStart(7)}   ${row.shake.toFixed(3).padStart(12)}   ${row.explained === null ? '               n/a' : `${(row.explained * 100).toFixed(0).padStart(17)}%`}   ${row.ratio ? `${(row.ratio * 100).toFixed(0).padStart(20)}%` : '                  n/a'}`);
+    log(`   ${fieldOfView.toFixed(1).padStart(7)}   ${row.shake.toFixed(3).padStart(12)}   ${row.explained === null ? '               n/a' : `${(row.explained * 100).toFixed(0).padStart(17)}%`}   ${row.ratio ? `${(row.ratio * 100).toFixed(0).padStart(20)}%` : '                  n/a'}   ${row.frameError === null ? '   n/a' : row.frameError.toFixed(3).padStart(6)}`);
   }
   const steadiest = rows.reduce((a, b) => (b.shake < a.shake ? b : a));
   log(`  Steadiest at ${steadiest.fieldOfView} degrees.`);
   const withGyro = rows.filter((r) => r.explained !== null);
   if (withGyro.length) {
     const bestFit = withGyro.reduce((a, b) => (b.explained > a.explained ? b : a));
-    log(`  Gyroscope and camera agree best at ${bestFit.fieldOfView} degrees (${(bestFit.explained * 100).toFixed(0)}% explained).`);
+    log(`  Gyroscope and camera agree best at ${bestFit.fieldOfView} degrees (${(bestFit.explained * 100).toFixed(0)}% accounted for).`);
+    const closest = withGyro.reduce((a, b) => (b.frameError < a.frameError ? b : a));
+    log(`  Camera closest to the gyroscope frame to frame at ${closest.fieldOfView} degrees (${closest.frameError.toFixed(3)} degrees rms).`);
     // Where the camera reports exactly the gyroscope's turn, the assumed lens is the true one.
     for (let i = 1; i < withGyro.length; i += 1) {
       const a = withGyro[i - 1];
@@ -529,6 +593,11 @@ export async function replay(options, log = console.log) {
   if (session.format !== 'quar-recording') throw new Error('This zip is not a QUAR recording.');
   const frameFiles = [...entries.keys()].filter((name) => name.startsWith('frames/')).sort().map((name) => entries.get(name));
   const frames = session.frames;
+  // `at` is when the page was told of a frame, which wanders by tens of
+  // milliseconds. Where the browser also says when the camera captured the
+  // frame, that is the time to compare with the gyroscope.
+  const captured = frames.length > 0 && frames.every((f) => typeof f.captureTime === 'number');
+  for (const f of frames) f.at = captured ? f.captureTime : f.at;
   if (frameFiles.length !== frames.length) throw new Error(`session.json lists ${frames.length} frames, the zip holds ${frameFiles.length}.`);
 
   const { width, height } = session.processing;
@@ -537,18 +606,23 @@ export async function replay(options, log = console.log) {
   log(`Recording: ${frames.length} frames of ${width}x${height} over ${seconds.toFixed(1)} s (${(frames.length / Math.max(seconds, 1e-9)).toFixed(1)} per second).`);
   log(`  Made ${session.created} with engine ${session.engine}; this replay uses engine ${engine.version()} from ${path.relative(process.cwd(), pkg) || '.'}.`);
   log(`  Device: ${session.device ? session.device.userAgent : 'unknown'}`);
-  log(`  Time between frames: typically ${percentile(intervals, 0.5).toFixed(0)} ms, 95% under ${percentile(intervals, 0.95).toFixed(0)} ms, longest ${Math.max(...intervals).toFixed(0)} ms.`);
+  log(`  Time between frames (${captured ? 'capture times' : 'times the page was told'}): typically ${percentile(intervals, 0.5).toFixed(0)} ms, 95% under ${percentile(intervals, 0.95).toFixed(0)} ms, longest ${Math.max(...intervals).toFixed(0)} ms.`);
   const deviceMs = frames.map((f) => f.ms).filter((v) => typeof v === 'number');
   if (deviceMs.length) log(`  Engine time on the device: typically ${percentile(deviceMs, 0.5).toFixed(1)} ms per frame, 95% under ${percentile(deviceMs, 0.95).toFixed(1)} ms.`);
 
   const recorded = session.settings || {};
+  // A recording stores the field of view as the engine reports it, which for
+  // 60 is 59.99999999999999. Snap that to the half degree it stands for, so
+  // that setting it again gives the very same focal length. Recordings made
+  // before the field of view was stored were made at the old default of 60.
+  const snap = (degrees) => (Math.abs(degrees * 2 - Math.round(degrees * 2)) < 1e-6 ? Math.round(degrees * 2) / 2 : degrees);
   const settings = {
     smoothing: options.smoothing ?? recorded.smoothing ?? 0.5,
     scale: options.scale ?? recorded.scale ?? 1.5,
-    fieldOfView: options.fov ?? recorded.fieldOfView ?? 60,
+    fieldOfView: options.fov ?? snap(recorded.fieldOfView ?? 60),
   };
   const asRecorded = settings.smoothing === recorded.smoothing && settings.scale === recorded.scale
-    && Math.abs(settings.fieldOfView - (recorded.fieldOfView ?? 60)) < 1e-6;
+    && Math.abs(settings.fieldOfView - snap(recorded.fieldOfView ?? 60)) < 1e-6;
 
   const shown = run(engine, session, frameFiles, settings);
   const unsmoothed = settings.smoothing === 0 ? shown : run(engine, session, frameFiles, { ...settings, smoothing: 0 });

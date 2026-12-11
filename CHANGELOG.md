@@ -62,12 +62,29 @@ and rebuilds the landing page and the demos on top of it.
 - **CI**: the codebase did not pass `cargo fmt --check`, nor Clippy on the
   current stable toolchain (1.100); both pass now.
 
+- **Shaky pose on a real phone.** Recordings from an iPhone showed its camera
+  sees about 70 degrees along the long side, not the 60 the engine assumed.
+  With 60, the rotation error against the phone's gyroscope was three to
+  five times larger (1.05 against 0.39 degrees per frame while turning, 0.78
+  against 0.15 while tilting down to the floor). The default is now 70.
+- **A camera that only turns** is now fitted as a pure rotation when that
+  explains the matches as well as the full turn-plus-travel solution, which
+  let turn errors pass as sideways steps. In simulation, turning in place is
+  about ten times steadier.
+- Feature tracks that disagree with the camera's motion for three frames
+  running are dropped instead of being followed forever.
+- `process_frame_vio` no longer applies its "fusion" step, which pulled the
+  pose toward a one-frame gyroscope turn and returned the unsmoothed pose. It
+  is plain `process_frame` until the gyroscope is fused properly.
+
 ### Changed
 
 - **`Tracker6DoFHandle` pose contract.** `rotation` and `translation` are the
   camera's orientation and position in the world, in computer vision axes.
   `set_scale` and `get_scale` now mean the assumed distance to the typical
   scene point (default 1.5), because a single camera cannot measure scale.
+- **Default field of view: 70 degrees** along the longer side of the frame
+  (it was 60).
 - **Tracker configuration.** `ransac_threshold` (normalised units, squared)
   is replaced by `ransac_threshold_px` (pixels, default 1.0). Defaults are now
   a 15 pixel flow window, 150 features and a flow error limit of 30.
@@ -102,8 +119,9 @@ and rebuilds the landing page and the demos on top of it.
   replays a session. The placeholder integration job is replaced by these.
 - **Field of view.** `set_field_of_view(degrees)`, `get_field_of_view()` and
   `set_intrinsics(fx, fy, cx, cy)` on the 6DoF handle. It matters more than
-  expected: a lens 10 degrees wider than the assumed 60 makes the pose about
-  seven times shakier while the camera travels.
+  expected: a lens 10 degrees wider than assumed makes the pose about seven
+  times shakier while the camera travels. The 6DoF demo has a slider for it,
+  remembered per device and used by every demo.
 - **Pose smoothing.** The pose `process_frame` returns is passed through a
   speed-adaptive low-pass filter ("1 euro"): firm while the camera is nearly
   still, where shake shows, and light while it moves, where lag shows.

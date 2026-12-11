@@ -10,8 +10,14 @@
 use crate::tracker::linalg::{Mat3, Vec2, Vec3};
 
 /// Field of view, along the longer side of the frame, assumed for a camera
-/// nobody has described: a typical phone's main camera in video mode.
-pub const DEFAULT_FIELD_OF_VIEW_DEG: f64 = 60.0;
+/// nobody has described: a phone's main camera in video mode.
+///
+/// Measured on an iPhone (720x1280 video from `getUserMedia`, 2026-12): the
+/// camera's turning matches the gyroscope's at about 70 degrees, and the pose
+/// is at its steadiest between 67.5 and 72.5. Erring on the wide side is also
+/// the cheaper mistake: a lens assumed 10 degrees too narrow makes the pose
+/// several times shakier, one assumed 10 degrees too wide costs little.
+pub const DEFAULT_FIELD_OF_VIEW_DEG: f64 = 70.0;
 
 /// Narrowest and widest field of view accepted, in degrees.
 pub const MIN_FIELD_OF_VIEW_DEG: f64 = 10.0;
@@ -82,14 +88,15 @@ impl CameraIntrinsics {
         }
     }
 
-    /// Default intrinsics for an uncalibrated phone camera or webcam: a
-    /// 60 degree field of view along the *longer* side of the image.
+    /// Default intrinsics for an uncalibrated phone camera or webcam: the
+    /// default field of view (`DEFAULT_FIELD_OF_VIEW_DEG`) along the *longer*
+    /// side of the image.
     ///
     /// Tying the field of view to the longer side gives a portrait frame the
     /// same focal length as the landscape frame of the same camera, which is
-    /// what physically happens when a phone is turned. (Applying 60 degrees
-    /// to the width of a portrait frame would make the assumed focal length
-    /// about 1.3-1.8 times too short.)
+    /// what physically happens when a phone is turned. (Applying it to the
+    /// width of a portrait frame would make the assumed focal length about
+    /// 1.3-1.8 times too short.)
     pub fn default_webcam(width: u32, height: u32) -> Self {
         Self::with_field_of_view(width, height, DEFAULT_FIELD_OF_VIEW_DEG)
             .expect("the default field of view is valid")
@@ -218,8 +225,7 @@ impl CameraIntrinsics {
 
 impl Default for CameraIntrinsics {
     fn default() -> Self {
-        // Default to 640x480 with 60 degree FOV
-        Self::from_fov(640, 480, 60.0)
+        Self::default_webcam(640, 480)
     }
 }
 
@@ -378,7 +384,7 @@ mod tests {
     }
 
     #[test]
-    fn test_default_webcam_is_sixty_degrees() {
+    fn test_default_webcam_uses_the_default_field_of_view() {
         let cam = CameraIntrinsics::default_webcam(640, 480);
         assert!((cam.field_of_view() - DEFAULT_FIELD_OF_VIEW_DEG).abs() < 1e-9);
     }
