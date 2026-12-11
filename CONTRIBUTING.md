@@ -38,7 +38,7 @@ work yet. The larger items:
 - measuring the tilt of a QR code (it needs the fourth corner of the symbol);
 - using the plane detector in the hit testing demo;
 - the 3DoF tracker in `src/tracker/rotation.rs`, which mixes up its axes;
-- the TypeScript SDK's failing checks (see "Known problems" below).
+- the lint warnings in the TypeScript SDK (see "Known problems" below).
 
 ## Setting up
 
@@ -167,9 +167,9 @@ change, not about you.
 
 These are open at the time of writing. Fixes are welcome.
 
-- The SDK's `npm run typecheck` fails on `sdk/src/imu/IMUManager.ts`, and
-  `npm run lint` has no ESLint configuration to run with, so the SDK job in CI
-  does not pass.
+- `npm run lint` in `sdk/` passes with about 35 warnings, mostly unused
+  imports. `sdk/.eslintrc.cjs` reports those rules as warnings until they are
+  cleaned up.
 - `cargo clippy --all-targets` reports lints in older test code. CI runs
   `cargo clippy -- -D warnings`, which covers the library and passes.
 

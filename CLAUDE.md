@@ -46,7 +46,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Present as modules with unit tests but NOT connected to the tracker**: bundle adjustment, loop closure, VIO / IMU preintegration, Kalman filter, position stabilizer. The handle methods for them exist, but `process_frame` does not use them.
 - QR detection (finder patterns, symbol corners, distance, in-plane rotation) and image targets (ORB + homography + planar pose) work; see limits below
 - Pure-Rust linear algebra (no external math dependencies)
-- **TypeScript SDK** in `/sdk/` (builds to ES/CJS modules). Its CI checks currently fail: `npm run typecheck` (IMUManager.ts), `npm run lint` (no ESLint config)
+- **TypeScript SDK** in `/sdk/` (builds to ES/CJS modules). `npm run typecheck`, `npm run lint` (about 35 warnings, config in `sdk/.eslintrc.cjs`) and `npm test` pass
 
 ### Tracker Contract (do not break)
 - **Pose** returned by `Tracker6DoFHandle::process_frame` is the camera's orientation and position **in the world** (camera-to-world), CV axes. The world frame is the first frame's camera frame.

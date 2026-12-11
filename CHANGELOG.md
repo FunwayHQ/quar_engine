@@ -47,6 +47,12 @@ and rebuilds the landing page and the demos on top of it.
   video, and overlapped their panels on phones. The worker demo crashed when
   shared memory was available.
 
+- **SDK**: an IMU calibration that timed out set its state to an enum member
+  that does not exist (`CalibrationState.Idle`), which also failed the type
+  check; it now becomes `Failed`. The SDK had no ESLint configuration, so its
+  lint step could not run; `sdk/.eslintrc.cjs` adds one.
+- **CI**: the codebase did not pass `cargo fmt --check`; it is formatted now.
+
 ### Changed
 
 - **`Tracker6DoFHandle` pose contract.** `rotation` and `translation` are the
@@ -94,7 +100,7 @@ and rebuilds the landing page and the demos on top of it.
   to the tracker, so drift is not corrected and scale is not measured.
 - The tilt of a QR code is not measured.
 - The 3DoF tracker (`TrackerHandle`) mixes up its rotation axes.
-- The SDK's type check and lint fail in CI.
+- The SDK lints with about 35 warnings (unused imports and loose types).
 - The current tracker has not been tuned on real phones.
 
 ## [0.3.0] - 2024-12-31

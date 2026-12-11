@@ -413,6 +413,7 @@ describe('createARSceneFactory', () => {
     Scene: jest.fn().mockImplementation(() => ({
       add: jest.fn(),
       clear: jest.fn(),
+      traverse: jest.fn(),
     })),
     PerspectiveCamera: jest.fn().mockImplementation(() => ({
       aspect: 1,
@@ -483,6 +484,8 @@ describe('createARSceneFactory', () => {
 
     result.dispose();
 
+    // Geometries and materials are released before the scene is emptied.
+    expect(result.scene.traverse).toHaveBeenCalled();
     expect(result.renderer.dispose).toHaveBeenCalled();
     expect(result.scene.clear).toHaveBeenCalled();
   });

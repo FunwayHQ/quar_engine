@@ -218,8 +218,8 @@ export class IMUManager {
 
       setTimeout(() => {
         if (this.calibrationState === CalibrationState.Calibrating) {
-          this.calibrationState = CalibrationState.Idle;
-          this.emitCalibration(CalibrationState.Idle);
+          this.calibrationState = CalibrationState.Failed;
+          this.emitCalibration(CalibrationState.Failed);
           this.calibrationReject?.(new Error(`Calibration timed out after ${timeoutMs}ms`));
           this.calibrationResolve = null;
           this.calibrationReject = null;
@@ -367,7 +367,7 @@ export class IMUManager {
     let acceleration: Vector3 = zeroVector3();
     let accelerationIncludingGravity: Vector3 = zeroVector3();
     let rotationRate: Vector3 = zeroVector3();
-    let orientation: Orientation | null = null;
+    const orientation: Orientation | null = null;
 
     if (event.acceleration) {
       acceleration = {
