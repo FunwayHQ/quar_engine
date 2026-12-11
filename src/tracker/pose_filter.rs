@@ -24,7 +24,17 @@ use super::types::Pose3D;
 const FRAME_RATE: f64 = 30.0;
 
 /// Default smoothing strength (0 = off, 1 = heaviest).
-pub const DEFAULT_SMOOTHING: f32 = 0.5;
+///
+/// Off. Recordings from a phone (2026-12-11) were replayed with points of
+/// the picture followed independently of the tracker: with the lens angle
+/// right and turning told from travelling, the unsmoothed pose keeps a
+/// virtual object within a few hundredths of a pixel per frame of the point
+/// it is pinned to while the phone is held still, and every strength of
+/// smoothing made it slide more, not less, because a hand never holds
+/// still and a smoothed pose trails behind it. Smoothing is worth switching
+/// on where the estimate really is noisy (poor light, few features) or the
+/// picture is not shown behind the objects.
+pub const DEFAULT_SMOOTHING: f32 = 0.0;
 
 /// Cutoff of the low-pass filter on the speed estimates, in hertz.
 const SPEED_CUTOFF_HZ: f64 = 1.0;
@@ -49,6 +59,19 @@ fn normalized(q: [f64; 4]) -> [f64; 4] {
         return [0.0, 0.0, 0.0, 1.0];
     }
     [q[0] / norm, q[1] / norm, q[2] / norm, q[3] / norm]
+}
+
+/// Product of two quaternions `[x, y, z, w]`. As rotation matrices this is
+/// R(a) * R(b).
+fn multiply(a: &[f64; 4], b: &[f64; 4]) -> [f64; 4] {
+    let [ax, ay, az, aw] = *a;
+    let [bx, by, bz, bw] = *b;
+    [
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    ]
 }
 
 fn dot(a: &[f64; 4], b: &[f64; 4]) -> f64 {
@@ -120,6 +143,25 @@ impl PoseSmoother {
     /// `scene_distance` is the tracker's scale (the assumed distance to the
     /// scene), used to judge how fast the camera travels relative to it.
     pub fn update(&mut self, measured: &Pose3D, scene_distance: f32) -> Pose3D {
+        self.update_with(measured, scene_distance, None)
+    }
+
+    /// As `update`, for a frame where a gyroscope says how the camera turned
+    /// since the previous one: `gyro_turn` is that turn as a quaternion q
+    /// with orientation_now = orientation_before * q.
+    ///
+    /// The orientation shown is then carried forward by the gyroscope's turn
+    /// and only drawn towards the measured one at the resting rate. Real
+    /// turning comes through at once, since the gyroscope reports it, while
+    /// the frame-to-frame noise of the measurements is averaged away: there
+    /// is no longer a trade between shake and trailing behind. The position
+    /// is smoothed as before.
+    pub fn update_with(
+        &mut self,
+        measured: &Pose3D,
+        scene_distance: f32,
+        gyro_turn: Option<&[f64; 4]>,
+    ) -> Pose3D {
         let rotation = normalized([
             measured.rotation[0] as f64,
             measured.rotation[1] as f64,
@@ -155,7 +197,16 @@ impl PoseSmoother {
                 let turned = 2.0 * agreement.acos();
                 self.turning_speed += speed_weight * (turned * FRAME_RATE - self.turning_speed);
 
-                let weight = weight_for_cutoff(resting + ROTATION_BETA * self.turning_speed);
+                let (shown, weight) = match gyro_turn {
+                    Some(turn) => (
+                        normalized(multiply(&shown, &normalized(*turn))),
+                        weight_for_cutoff(resting),
+                    ),
+                    None => (
+                        shown,
+                        weight_for_cutoff(resting + ROTATION_BETA * self.turning_speed),
+                    ),
+                };
                 let sign = if dot(&shown, &rotation) < 0.0 {
                     -1.0
                 } else {
@@ -211,6 +262,9 @@ impl PoseSmoother {
 mod tests {
     use super::*;
 
+    /// Strength the filter is tested at (it is off by default).
+    const TEST_STRENGTH: f32 = 0.5;
+
     /// Deterministic noise in -1..1.
     struct Noise(u64);
 
@@ -243,7 +297,7 @@ mod tests {
 
     #[test]
     fn first_pose_passes_through() {
-        let mut smoother = PoseSmoother::default();
+        let mut smoother = PoseSmoother::new(TEST_STRENGTH);
         let out = smoother.update(&pose(0.3, 1.5), 1.5);
         assert!((yaw_of(&out) - 0.3).abs() < 1e-6);
         assert!((out.translation[0] - 1.5).abs() < 1e-6);
@@ -264,7 +318,7 @@ mod tests {
     #[test]
     fn a_still_camera_shakes_much_less() {
         // 0.3 degrees and 5 mm of independent noise per frame around a fixed pose.
-        let mut smoother = PoseSmoother::default();
+        let mut smoother = PoseSmoother::new(TEST_STRENGTH);
         let mut noise = Noise(42);
         let (mut yaw_in, mut yaw_out, mut x_in, mut x_out) = (vec![], vec![], vec![], vec![]);
         for frame in 0..300 {
@@ -293,7 +347,7 @@ mod tests {
     #[test]
     fn a_steady_pan_is_followed_closely() {
         // 30 degrees per second for two seconds, no noise.
-        let mut smoother = PoseSmoother::default();
+        let mut smoother = PoseSmoother::new(TEST_STRENGTH);
         let per_frame = 30.0f64.to_radians() / FRAME_RATE;
         let mut lag = 0.0;
         for frame in 0..60 {
@@ -329,7 +383,7 @@ mod tests {
     #[test]
     fn a_jump_is_caught_up_with_quickly() {
         // The tracker relocates: the pose jumps by 20 degrees and stays there.
-        let mut smoother = PoseSmoother::default();
+        let mut smoother = PoseSmoother::new(TEST_STRENGTH);
         for _ in 0..30 {
             smoother.update(&pose(0.0, 0.0), 1.5);
         }
@@ -344,7 +398,7 @@ mod tests {
 
     #[test]
     fn opposite_quaternion_signs_mean_the_same_rotation() {
-        let mut smoother = PoseSmoother::default();
+        let mut smoother = PoseSmoother::new(TEST_STRENGTH);
         let mut last = pose(0.1, 0.0);
         for frame in 0..40 {
             let mut input = pose(0.1, 0.0);
@@ -361,7 +415,7 @@ mod tests {
 
     #[test]
     fn reset_forgets_the_past() {
-        let mut smoother = PoseSmoother::default();
+        let mut smoother = PoseSmoother::new(TEST_STRENGTH);
         for _ in 0..20 {
             smoother.update(&pose(0.5, 2.0), 1.5);
         }
@@ -379,5 +433,63 @@ mod tests {
         assert_eq!(smoother.strength(), 0.0);
         smoother.set_strength(f32::NAN);
         assert_eq!(smoother.strength(), DEFAULT_SMOOTHING);
+    }
+
+    #[test]
+    fn with_a_gyroscope_a_turn_is_followed_without_trailing_and_noise_is_still_removed() {
+        // A steady pan of 0.01 rad per frame, measured with noise. The
+        // gyroscope reports the pan exactly.
+        let step = 0.01f64;
+        let turn = [0.0, (step / 2.0).sin(), 0.0, (step / 2.0).cos()];
+        let mut with_gyro = PoseSmoother::new(TEST_STRENGTH);
+        let mut without = PoseSmoother::new(TEST_STRENGTH);
+        let mut noise = Noise(11);
+        let (mut error_with, mut error_without, mut error_measured) = (vec![], vec![], vec![]);
+        for frame in 0..150 {
+            let truth = step * frame as f64;
+            let input = pose(truth + 0.003 * noise.next(), 0.3);
+            let a = with_gyro.update_with(&input, 1.5, Some(&turn));
+            let b = without.update(&input, 1.5);
+            if frame >= 30 {
+                error_with.push(yaw_of(&a) - truth);
+                error_without.push(yaw_of(&b) - truth);
+                error_measured.push(yaw_of(&input) - truth);
+            }
+        }
+        let rms = |v: &[f64]| (v.iter().map(|e| e * e).sum::<f64>() / v.len() as f64).sqrt();
+        let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+        // No trailing behind the pan...
+        assert!(
+            mean(&error_with).abs() < 0.0008,
+            "trails by {:.4} rad",
+            mean(&error_with)
+        );
+        assert!(
+            mean(&error_without) < -0.002,
+            "expected the plain filter to trail"
+        );
+        // ...and steadier than the measurements.
+        assert!(rms(&error_with) < 0.5 * rms(&error_measured));
+    }
+
+    #[test]
+    fn quaternion_product_matches_composition() {
+        // A quarter turn about Y, then (in the turned frame) a quarter turn about X.
+        let h = std::f64::consts::FRAC_1_SQRT_2;
+        let y = [0.0, h, 0.0, h];
+        let x = [h, 0.0, 0.0, h];
+        let q = multiply(&y, &x);
+        // R(y) * R(x) applied to the Z axis: R(x) sends Z to -Y, which R(y) leaves alone.
+        let rotate = |q: &[f64; 4], v: [f64; 3]| {
+            let p = [v[0], v[1], v[2], 0.0];
+            let conj = [-q[0], -q[1], -q[2], q[3]];
+            let r = multiply(&multiply(q, &p), &conj);
+            [r[0], r[1], r[2]]
+        };
+        let z = rotate(&q, [0.0, 0.0, 1.0]);
+        assert!(
+            (z[0]).abs() < 1e-12 && (z[1] + 1.0).abs() < 1e-12 && z[2].abs() < 1e-12,
+            "{z:?}"
+        );
     }
 }

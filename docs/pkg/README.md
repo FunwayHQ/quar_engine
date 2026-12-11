@@ -13,16 +13,17 @@
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![WASM](https://img.shields.io/badge/WebAssembly-Ready-blueviolet.svg)](https://webassembly.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-592%20Rust%20%7C%20494%20SDK-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/Tests-622%20Rust%20%7C%20494%20SDK-brightgreen.svg)](#testing)
 
-QUAR Engine works out how a phone is moving from its camera picture alone: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 175 KB gzipped), and runs entirely on the device.
+QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 196 KB gzipped), and runs entirely on the device.
 
 ## Features
 
 Working, and checked against simulated scenes with known answers:
 
-- **6DoF tracking** from the camera alone: FAST-9 corners, pyramidal Lucas-Kanade flow, five-point relative pose inside MSAC with nonlinear refinement, keyframe-relative pose
-- **Pose smoothing** - a speed-adaptive filter steadies the reported pose while the camera is nearly still without making it trail when the camera moves
+- **6DoF tracking** from the camera: FAST-9 corners, pyramidal Lucas-Kanade flow, five-point relative pose inside MSAC with nonlinear refinement, keyframe-relative pose
+- **Gyroscope for rotation** - tells a turn from a step sideways, which a camera alone often cannot, and keeps the orientation going when the picture gives nothing to hold on to. Browsers disagree about the gyroscope's axes and timing, so the engine checks the readings against the camera's own turning before using them, and leaves them out if they do not agree
+- **Checked on recordings from a phone** - a session can be recorded on the device and replayed bit for bit on a laptop, where a tool measures how far virtual objects would slide against the picture
 - **QR detection** - finder patterns on light or dark backgrounds, distance and in-plane rotation
 - **Image targets** - ORB matching, RANSAC homography, planar pose
 - **Lighting estimation** - ambient and directional light, colour temperature
@@ -37,7 +38,7 @@ In the repository as modules with unit tests, but not yet connected to the track
 
 ### Limits to know about
 
-- **The field of view must be about right.** The tracker assumes 60 degrees along the longer side of the frame. A camera 10 degrees wider makes the pose several times shakier; set it with `set_field_of_view`. `tools/replay.mjs --fov-search` finds it from a recording.
+- **The field of view must be about right.** The tracker assumes 70 degrees along the longer side of the frame, which is what an iPhone's main camera measures. Assuming a lens 10 degrees too narrow makes the pose several times shakier (too wide costs little); set it with `set_field_of_view`. `tools/replay.mjs --fov-search` finds it from a recording.
 - **Scale is relative.** One camera cannot measure distance, so positions are scaled so that the typical scene point is `scale` units away (1.5 by default; `set_scale` changes it).
 - **Drift is not corrected.** The tracker chains motion from keyframe to keyframe and does not recognise places it has seen.
 - **Real phones are barely tested.** The tracker is verified on simulated scenes and in desktop Chrome. Reports from real devices are very welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -49,7 +50,7 @@ Start at the **[landing page](https://funwayhq.github.io/quar_engine/)**: it run
 | Demo | What it shows |
 |------|---------------|
 | [6DoF tracking](https://funwayhq.github.io/quar_engine/6dof-demo.html) | The full tracker: a world-locked cube, position, heading and map points |
-| [AR cube](https://funwayhq.github.io/quar_engine/ar-demo.html) | A cube on a grid, with optional pose smoothing |
+| [AR cube](https://funwayhq.github.io/quar_engine/ar-demo.html) | A cube on a level grid |
 | [Hit testing](https://funwayhq.github.io/quar_engine/hit-testing.html) | Place markers on an assumed floor |
 | [Basic tracking](https://funwayhq.github.io/quar_engine/basic-tracking.html) | The shortest complete example |
 | [QR detection](https://funwayhq.github.io/quar_engine/qr-target-demo.html) | Outline a QR code and estimate its distance |
@@ -91,13 +92,24 @@ console.log('QUAR Engine:', version());
 // Create 6DoF tracker
 const tracker = new Tracker6DoFHandle(640, 480);
 tracker.set_scale(1.5);          // how far away the scene is, in metres (a single camera cannot measure it)
-tracker.set_smoothing(0.5);      // 0 = off ... 1 = steadiest; the default is 0.5
-tracker.set_field_of_view(60);   // the camera's field of view along the frame's longer side, in degrees
+tracker.set_field_of_view(70);   // the camera's field of view along the frame's longer side, in degrees (70 is the default)
 
-// In your render loop
-function animate() {
+// The gyroscope, exactly as the browser reports it. Nothing is converted:
+// the engine works out the axes and the timing itself, and uses the
+// readings only once they agree with the camera (tracker.gyro_status()).
+// On iOS, call DeviceMotionEvent.requestPermission() from a tap first.
+window.addEventListener('devicemotion', (event) => {
+  const r = event.rotationRate;
+  if (r && r.alpha !== null) {
+    tracker.push_rotation_rate(event.timeStamp, r.alpha, r.beta, r.gamma, screen.orientation.angle);
+  }
+});
+
+// For every camera frame, with the time it was captured
+function onFrame(now, metadata) {
+  ctx.drawImage(video, 0, 0, 640, 480);
   const imageData = ctx.getImageData(0, 0, 640, 480);
-  const pose = tracker.process_frame(imageData.data, 640, 480);
+  const pose = tracker.process_frame_at(imageData.data, 640, 480, metadata.captureTime ?? now);
 
   if (pose) {
     // The pose is the camera's orientation and position in the world, in
@@ -109,9 +121,14 @@ function animate() {
     camera.position.set(t[0], -t[1], -t[2]);
   }
 
-  requestAnimationFrame(animate);
+  video.requestVideoFrameCallback(onFrame);
 }
+video.requestVideoFrameCallback(onFrame);
 ```
+
+The demos do the same through `watchMotion()` and `trackFrame()` in
+[`docs/assets/quar-demo.js`](docs/assets/quar-demo.js); the shortest complete
+page is [`docs/basic-tracking.html`](docs/basic-tracking.html).
 
 ### TypeScript SDK
 
@@ -194,9 +211,9 @@ quar_engine/
 
 | Metric | Target | Current |
 |--------|--------|---------|
-| Tracking loop | <16 ms (60 FPS) | 7-16 ms per frame on a laptop (480x360 to 640x480); not yet measured on phones |
-| WASM binary | <300 KB gzipped | 419 KB / 175 KB gzipped |
-| JS bindings | - | 102 KB |
+| Tracking loop | <16 ms (60 FPS) | 7-16 ms per frame on a laptop (480x360 to 640x480); 3-4 ms on an iPhone at 360x640, in recordings made before the gyroscope was added |
+| WASM binary | <300 KB gzipped | 466 KB / 196 KB gzipped |
+| JS bindings | - | 110 KB |
 | Feature detection | <5 ms (640x480) | 2-3 ms on a laptop |
 | Motion-to-photon | <30 ms | Not measured |
 
@@ -231,7 +248,7 @@ cargo clippy -- -D warnings
 
 The project has comprehensive test coverage:
 
-- **Rust**: 563 unit tests, plus 29 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known
+- **Rust**: 587 unit tests, plus 35 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope
 - **SDK**: 494 TypeScript tests with Jest (20 suites)
 
 ```bash

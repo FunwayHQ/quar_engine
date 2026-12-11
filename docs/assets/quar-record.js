@@ -2,7 +2,8 @@
  * Recording a tracking session to a file.
  *
  * A recording holds exactly what the engine was given (every camera frame, as
- * the grey image the engine works on) together with what the phone's motion
+ * the grey image the engine works on, and every gyroscope reading, with which
+ * frame it arrived before) together with everything else the phone's motion
  * sensors said at the time and what the engine answered. Replaying it through
  * the engine (tools/replay.mjs) reproduces the session bit for bit, on any
  * machine, so a tracking problem seen on a phone can be studied without it.
@@ -14,7 +15,7 @@
  */
 
 export const RECORDING_FORMAT = 'quar-recording';
-export const RECORDING_VERSION = 1;
+export const RECORDING_VERSION = 2;
 
 /**
  * The grey level the engine computes for each RGBA pixel:
@@ -161,22 +162,6 @@ export async function packRecording(session, frames, onProgress = () => {}) {
 
 // -------------------------------------------------------------- sensors
 
-/**
- * Ask for the motion and orientation sensors. iOS only grants them from
- * inside a tap, so call this first thing in the tap handler. Both requests
- * are made in the same instant; iOS shows a single question for the two.
- * Resolves to false if access was refused.
- */
-export async function requestSensorAccess() {
-  const asks = [];
-  for (const Kind of [window.DeviceMotionEvent, window.DeviceOrientationEvent]) {
-    if (Kind && typeof Kind.requestPermission === 'function') {
-      asks.push(Kind.requestPermission().catch(() => 'denied'));
-    }
-  }
-  return (await Promise.all(asks)).every((answer) => answer === 'granted');
-}
-
 const num = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 
 /**
@@ -189,16 +174,25 @@ export class SensorLog {
     this.motion = [];
     this.orientation = [];
     this.screen = [];
-    this.onMotion = (event) => {
+    /** Motion events seen so far. Each logged sample carries its own number. */
+    this.seq = 0;
+    /**
+     * Log a motion event. `reading` and `fed` are what the page's gyroscope
+     * watcher made of it: the values handed to the engine, and whether a
+     * tracker took them.
+     */
+    this.onMotion = (event, reading = null, fed = false) => {
       const a = event.acceleration || {};
       const g = event.accelerationIncludingGravity || {};
       const r = event.rotationRate || {};
+      this.seq += 1;
       this.push(this.motion, [
         event.timeStamp, performance.now(),
         num(r.alpha), num(r.beta), num(r.gamma),
         num(a.x), num(a.y), num(a.z),
         num(g.x), num(g.y), num(g.z),
         num(event.interval),
+        this.seq, fed && reading ? reading.t : null, reading ? reading.angle : SensorLog.screenAngle(),
       ]);
     };
     this.onOrientation = (event) => {
@@ -224,8 +218,15 @@ export class SensorLog {
     while (list.length > 1 && receivedAt(list[0]) < cutoff) list.shift();
   }
 
-  start() {
-    window.addEventListener('devicemotion', this.onMotion);
+  /**
+   * Start listening. Pass the page's gyroscope watcher (`watchMotion()` in
+   * quar-demo.js) and the log records exactly which readings the engine was
+   * given, which is what lets a replay repeat the session. Without one, the
+   * motion events are logged on their own.
+   */
+  start(motion = null) {
+    if (motion) motion.onEvent(this.onMotion);
+    else window.addEventListener('devicemotion', (event) => this.onMotion(event));
     window.addEventListener('deviceorientation', this.onOrientation);
     if (screen.orientation && screen.orientation.addEventListener) {
       screen.orientation.addEventListener('change', this.onScreen);
@@ -241,8 +242,12 @@ export class SensorLog {
     // The screen's angle at the start counts too, even if it was set long before.
     const screenBefore = this.screen.filter((s) => s[0] < from).slice(-1);
     return {
+      // `seq` numbers the motion events; `fedTime` is the time a reading was
+      // given to the engine with (null if it was not given), `screenAngle`
+      // the screen's angle it was given with.
       motionFields: ['eventTime', 'receivedAt', 'rateAlpha', 'rateBeta', 'rateGamma',
-        'accelX', 'accelY', 'accelZ', 'gravityAccelX', 'gravityAccelY', 'gravityAccelZ', 'interval'],
+        'accelX', 'accelY', 'accelZ', 'gravityAccelX', 'gravityAccelY', 'gravityAccelZ', 'interval',
+        'seq', 'fedTime', 'screenAngle'],
       motion: cut(this.motion, 1),
       orientationFields: ['eventTime', 'receivedAt', 'alpha', 'beta', 'gamma', 'absolute', 'compassHeading'],
       orientation: cut(this.orientation, 1),
@@ -278,7 +283,9 @@ export class SessionRecorder {
    * @param {number} about.width      processing width of the frames
    * @param {number} about.height     processing height of the frames
    * @param {string} about.engine     engine version
-   * @param {object} about.settings   tracker settings in force (scale, smoothing)
+   * @param {object} about.settings   tracker settings in force (scale, smoothing,
+   *                                  fieldOfView, and gyro: true if the page
+   *                                  hands the gyroscope to the tracker)
    * @param {object} about.camera     camera track settings
    * @param {SensorLog} sensors
    */
@@ -296,6 +303,8 @@ export class SessionRecorder {
     this.log = [];
     this.active = true;
     this.startedAt = performance.now();
+    // Motion events up to here went to an earlier tracker, not to this one.
+    this.motionSeqAtStart = this.sensors.seq;
   }
 
   /** Milliseconds since `begin`. */
@@ -304,18 +313,25 @@ export class SessionRecorder {
   }
 
   /**
-   * Record one frame, as given to the engine, with the engine's answer.
-   * `at` is `performance.now()` when the frame callback ran.
+   * Record one frame, as given to the engine, with the engine's answer. Call
+   * it straight after the engine has processed the frame. `at` is
+   * `performance.now()` when the frame callback ran; `time` is the capture
+   * time the frame was given to the engine with (`process_frame_at`), if it
+   * was given one; `gyro` is the engine's gyroscope status after the frame.
    */
-  addFrame(imageData, { at, metadata, pose, points, ms }) {
+  addFrame(imageData, { at, metadata, time, pose, points, ms, gyro }) {
     if (!this.active) return;
     this.frames.push(greyFromRgba(imageData.data));
     this.log.push({
       at,
       ...frameTimes(metadata),
+      time: typeof time === 'number' ? time : null,
+      // The engine had been given every motion event up to this one.
+      motionSeq: this.sensors.seq,
       pose: pose ? { rotation: Array.from(pose.rotation), translation: Array.from(pose.translation) } : null,
       points,
       ms,
+      gyro,
     });
   }
 
@@ -344,9 +360,10 @@ export class SessionRecorder {
       },
       // Times are milliseconds on the page's clock (`performance.now()`).
       frames: this.log,
-      // Half a second of sensor readings before the first frame, so that
-      // motion can be integrated up to it.
-      sensors: this.sensors.between(first - 500, last + 200),
+      motionSeqAtStart: this.motionSeqAtStart,
+      // Half a second of sensor readings before the recording began, so that
+      // motion can be integrated up to the first frame.
+      sensors: this.sensors.between(Math.min(first, this.startedAt) - 500, last + 200),
     };
     const blob = await packRecording(session, this.frames, onProgress);
     const stamp = session.created.replace(/[-:]/g, '').replace('T', '-').slice(0, 15);

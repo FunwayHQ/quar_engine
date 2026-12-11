@@ -34,9 +34,13 @@ test('the engine loads and reports a version', () => {
 
 test('settings are validated and reported back', () => {
   const tracker = new engine.Tracker6DoFHandle(640, 480);
-  assert.equal(tracker.get_smoothing(), 0.5);
+  assert.equal(tracker.get_smoothing(), 0); // off unless asked for
   assert.equal(tracker.get_scale(), 1.5);
   assert.ok(Math.abs(tracker.get_field_of_view() - 70) < 1e-9);
+  assert.equal(tracker.gyro_status(), 'none');
+  assert.equal(tracker.gyro_axis_order(), '');
+  assert.ok(Number.isNaN(tracker.gyro_delay_ms()));
+  assert.equal(tracker.frame_report().mode, 'first');
 
   tracker.set_smoothing(7);
   assert.equal(tracker.get_smoothing(), 1);
@@ -86,54 +90,135 @@ test('the same frames give the same poses', () => {
   assert.deepEqual(run(), run());
 });
 
-/** A synthetic session: the simulated room, with a gyroscope that lags by a known time. */
-async function syntheticRecording(file, { frames, latency }) {
+/** Rotation vector (axis times angle) of a row-major rotation matrix. */
+function rotationVector(m) {
+  const angle = Math.acos(Math.max(-1, Math.min(1, (m[0] + m[4] + m[8] - 1) / 2)));
+  if (angle < 1e-12) return [0, 0, 0];
+  const s = angle / (2 * Math.sin(angle));
+  return [(m[7] - m[5]) * s, (m[2] - m[6]) * s, (m[3] - m[1]) * s];
+}
+
+const PERIOD = 8000; // the simulated camera goes round its path in this many ms
+const phaseAt = (ms) => (2 * Math.PI * ms) / PERIOD;
+
+/**
+ * What a phone's gyroscope would report at time `t` (ms) for the simulated
+ * camera: degrees per second about the device's axes (X right, Y up, Z out
+ * of the screen), named as the standard has it ("alpha" about Z, "beta"
+ * about X, "gamma" about Y) or as WebKit has it (alpha, beta, gamma about
+ * X, Y, Z).
+ */
+function gyroscopeAt(t, order) {
+  const a = truePose(phaseAt(t - 5)).R;
+  const b = truePose(phaseAt(t + 5)).R;
+  const camera = rotationVector(multiply(transpose(a), b)).map((v) => (v / 0.01) * (180 / Math.PI));
+  const device = [camera[0], -camera[1], -camera[2]];
+  return order === 'webkit' ? device : [device[2], device[0], device[1]];
+}
+
+test('the gyroscope is checked against the camera, then used', () => {
+  const k = intrinsics();
+  for (const [order, delay] of [['webkit', 30], ['standard', 70]]) {
+    const renderer = new sim.FrameRenderer(sim.makeRoom(), k);
+    const tracker = new engine.Tracker6DoFHandle(SIM.width, SIM.height);
+    tracker.set_field_of_view(sim.SIM_FIELD_OF_VIEW);
+    const statuses = [];
+    let nextReading = -300;
+    let rotation = 0;
+    const frames = 150;
+    for (let i = 0; i < frames; i += 1) {
+      const shown = (i * 1000) / 30; // the moment the frame shows
+      const stamped = shown + delay; // the time it is stamped with
+      for (; nextReading <= stamped; nextReading += 10) {
+        const [alpha, beta, gamma] = gyroscopeAt(nextReading, order);
+        tracker.push_rotation_rate(nextReading, alpha, beta, gamma, 0);
+      }
+      const { R, C } = truePose(phaseAt(shown));
+      const pose = tracker.process_frame_at(renderer.render(R, C), SIM.width, SIM.height, stamped);
+      statuses.push(tracker.gyro_status());
+      rotation += angleBetween(R, quaternionToMatrix(pose.rotation));
+    }
+    assert.equal(statuses[0], 'checking');
+    assert.equal(tracker.gyro_status(), 'used', `${order}: ${tracker.gyro_status()}, agreement ${tracker.gyro_agreement()}`);
+    assert.ok(statuses.indexOf('used') >= 12, 'believed before it could have been checked');
+    assert.equal(tracker.gyro_axis_order(), order);
+    // To within 10 ms here, where the camera turns slowly and travels as it
+    // turns; the Rust tests pin the delay down to 3 ms on brisker motion.
+    assert.ok(Math.abs(tracker.gyro_delay_ms() - delay) < 10, `${order}: delay found as ${tracker.gyro_delay_ms()} ms`);
+    assert.ok(tracker.gyro_agreement() > 0.9);
+    assert.ok(rotation / frames < 0.5, `mean rotation error ${(rotation / frames).toFixed(2)} degrees`);
+    const report = tracker.frame_report();
+    assert.ok(['turned', 'travelled'].includes(report.mode), report.mode);
+    assert.equal(report.gyro_used, true);
+    tracker.free();
+  }
+});
+
+/**
+ * A synthetic session: the simulated room, with a gyroscope and frames that
+ * reach the page a known time after the motion they show. With `fed`, the
+ * tracker is given the gyroscope as the record page gives it, and the
+ * recording says so reading by reading; without, it is a recording from
+ * before the engine took the gyroscope.
+ */
+async function syntheticRecording(file, { frames, latency, fed }) {
   const k = intrinsics();
   const renderer = new sim.FrameRenderer(sim.makeRoom(), k);
   const tracker = new engine.Tracker6DoFHandle(SIM.width, SIM.height);
   tracker.set_field_of_view(sim.SIM_FIELD_OF_VIEW); // the simulated camera's lens
   const settings = { scale: tracker.get_scale(), smoothing: tracker.get_smoothing(), fieldOfView: tracker.get_field_of_view() };
-  const period = 8000;
-  const phaseAt = (ms) => (2 * Math.PI * ms) / period;
+  if (fed) settings.gyro = true;
+
+  // The camera's true turn rate at 100 readings a second, named as the
+  // standard has it, each received 2 ms after it was measured.
+  const motion = [];
+  for (let t = 400; t < 1000 + (frames * 1000) / 30 + 300; t += 10) {
+    const [alpha, beta, gamma] = gyroscopeAt(t - 1000, 'standard');
+    const sample = [t, t + 2, alpha, beta, gamma, 0, 0, 0, 0, -9.8, 0, 10];
+    if (fed) sample.push(motion.length + 1, null, 0); // seq, fedTime (filled in when given), screenAngle
+    motion.push(sample);
+  }
+  // Readings before this one went to some earlier tracker.
+  const motionSeqAtStart = 20;
+  let given = motionSeqAtStart;
 
   const grey = [];
   const log = [];
   for (let i = 0; i < frames; i += 1) {
     const captured = 1000 + (i * 1000) / 30;
+    const at = captured + latency; // the page hears of a frame some time after the camera saw it
     const { R, C } = truePose(phaseAt(captured - 1000));
     const rgba = renderer.render(R, C);
-    const pose = tracker.process_frame(rgba, SIM.width, SIM.height);
+    let pose;
+    if (fed) {
+      while (given < motion.length && motion[given][1] <= at) {
+        const sample = motion[given];
+        tracker.push_rotation_rate(sample[0], sample[2], sample[3], sample[4], 0);
+        sample[13] = sample[0];
+        given += 1;
+      }
+      pose = tracker.process_frame_at(rgba, SIM.width, SIM.height, at);
+    } else {
+      pose = tracker.process_frame(rgba, SIM.width, SIM.height);
+    }
     grey.push(recording.greyFromRgba(rgba));
     log.push({
-      at: captured + latency, // the page hears of a frame some time after the camera saw it
+      at,
+      ...(fed ? { time: at, motionSeq: given } : {}),
       pose: pose ? { rotation: Array.from(pose.rotation), translation: Array.from(pose.translation) } : null,
       points: tracker.tracked_points(),
       ms: 1,
     });
   }
+  const status = tracker.gyro_status();
   tracker.free();
 
-  // The camera's true turn rate at 100 readings a second, as a phone would
-  // report it: in device axes (X right, Y up, Z out of the screen), degrees
-  // per second, "alpha" about Z, "beta" about X, "gamma" about Y.
-  const rotationVector = (m) => {
-    const angle = Math.acos(Math.max(-1, Math.min(1, (m[0] + m[4] + m[8] - 1) / 2)));
-    if (angle < 1e-12) return [0, 0, 0];
-    const s = angle / (2 * Math.sin(angle));
-    return [(m[7] - m[5]) * s, (m[2] - m[6]) * s, (m[3] - m[1]) * s];
-  };
-  const motion = [];
-  for (let t = 400; t < 1000 + (frames * 1000) / 30 + 300; t += 10) {
-    const a = truePose(phaseAt(t - 5 - 1000)).R;
-    const b = truePose(phaseAt(t + 5 - 1000)).R;
-    const camera = rotationVector(multiply(transpose(a), b)).map((v) => (v / 0.01) * (180 / Math.PI));
-    const device = [camera[0], -camera[1], -camera[2]];
-    motion.push([t, t + 2, device[2], device[0], device[1], 0, 0, 0, 0, -9.8, 0, 10]);
-  }
-
+  const motionFields = ['eventTime', 'receivedAt', 'rateAlpha', 'rateBeta', 'rateGamma',
+    'accelX', 'accelY', 'accelZ', 'gravityAccelX', 'gravityAccelY', 'gravityAccelZ', 'interval'];
+  if (fed) motionFields.push('seq', 'fedTime', 'screenAngle');
   const session = {
     format: recording.RECORDING_FORMAT,
-    version: recording.RECORDING_VERSION,
+    version: fed ? recording.RECORDING_VERSION : 1,
     created: new Date().toISOString(),
     engine: engine.version(),
     processing: { width: SIM.width, height: SIM.height },
@@ -141,9 +226,9 @@ async function syntheticRecording(file, { frames, latency }) {
     camera: null,
     device: { userAgent: 'synthetic' },
     frames: log,
+    ...(fed ? { motionSeqAtStart } : {}),
     sensors: {
-      motionFields: ['eventTime', 'receivedAt', 'rateAlpha', 'rateBeta', 'rateGamma',
-        'accelX', 'accelY', 'accelZ', 'gravityAccelX', 'gravityAccelY', 'gravityAccelZ', 'interval'],
+      motionFields,
       motion,
       orientationFields: ['eventTime', 'receivedAt', 'alpha', 'beta', 'gamma', 'absolute', 'compassHeading'],
       orientation: [],
@@ -153,19 +238,25 @@ async function syntheticRecording(file, { frames, latency }) {
   };
   const blob = await recording.packRecording(session, grey);
   writeFileSync(file, Buffer.from(await blob.arrayBuffer()));
+  return status;
 }
+
+const replayOptions = (file, more = {}) => ({
+  file, pkg, smoothing: null, scale: null, fov: null, fovSearch: false, gyro: null, slide: false, csv: null, ...more,
+});
 
 test('a recording replays exactly, and the gyroscope comparison finds a known delay', async () => {
   const folder = mkdtempSync(path.join(tmpdir(), 'quar-recording-'));
   const file = path.join(folder, 'synthetic.zip');
   try {
-    await syntheticRecording(file, { frames: 150, latency: 60 });
+    await syntheticRecording(file, { frames: 150, latency: 60, fed: false });
     const lines = [];
-    const result = await replay({ file, pkg, smoothing: null, scale: null, fov: null, fovSearch: false, csv: null }, (line) => lines.push(line));
+    const result = await replay(replayOptions(file), (line) => lines.push(line));
     const report = lines.join('\n');
 
     assert.ok(result.asRecorded);
     assert.match(report, /Matches the poses recorded on the device exactly/);
+    assert.match(report, /gyroscope not given to the engine/);
 
     // Frames reach the page 60 ms after the motion they show.
     assert.ok(Math.abs(-result.gyro.lag - 60) <= 20, `delay found as ${-result.gyro.lag} ms`);
@@ -174,6 +265,44 @@ test('a recording replays exactly, and the gyroscope comparison finds a known de
     const map = result.gyro.map;
     assert.ok(map[0] > 0.8 && map[4] < -0.8 && map[8] < -0.6, `axis map ${map.map((v) => v.toFixed(2))}`);
     assert.ok(Math.abs(result.gyro.ratio - 1) < 0.1, `camera/gyroscope turn ratio ${result.gyro.ratio}`);
+
+    // The same recording with the gyroscope given to the engine after all.
+    const again = await replay(replayOptions(file, { gyro: true }), () => {});
+    assert.equal(again.asRecorded, false);
+    assert.equal(again.shown.gyroUse.status, 'used');
+    assert.equal(again.shown.gyroUse.order, 'standard');
+    assert.ok(Math.abs(again.shown.gyroUse.delay - 60) < 6, `delay found as ${again.shown.gyroUse.delay} ms`);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('a recording made with the gyroscope replays exactly, reading by reading', async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'quar-recording-'));
+  const file = path.join(folder, 'synthetic-gyro.zip');
+  try {
+    const status = await syntheticRecording(file, { frames: 150, latency: 60, fed: true });
+    assert.equal(status, 'used'); // otherwise this would test nothing
+    const lines = [];
+    const result = await replay(replayOptions(file, { slide: true }), (line) => lines.push(line));
+    const report = lines.join('\n');
+
+    assert.ok(result.asRecorded);
+    assert.match(report, /gyroscope given to the engine/);
+    assert.match(report, /Matches the poses recorded on the device exactly/);
+    assert.ok(result.shown.gyroUse.exact);
+    assert.equal(result.shown.gyroUse.status, 'used');
+    assert.equal(result.shown.gyroUse.order, 'standard');
+
+    // Virtual objects pinned to points of the picture stay on them.
+    assert.ok(result.slide.tracks >= 20, `${result.slide.tracks} points followed`);
+    assert.ok(result.slide.shown.together.rms < 0.6, `objects shift by ${result.slide.shown.together.rms} px per frame`);
+
+    // Without the gyroscope the poses differ, and the replay says why.
+    const without = [];
+    const camera = await replay(replayOptions(file, { gyro: false }), (line) => without.push(line));
+    assert.equal(camera.asRecorded, false);
+    assert.match(without.join('\n'), /Settings differ from the recording/);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

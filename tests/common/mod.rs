@@ -439,3 +439,80 @@ pub fn project(k: &Intrinsics, r_wc: &Mat3, centre: &Vec3, world_point: &Vec3) -
     let pc = r_wc.transpose().mul_vec(&world_point.sub(centre));
     (k.fx * pc.x / pc.z + k.cx, k.fy * pc.y / pc.z + k.cy)
 }
+
+// ----- a simulated gyroscope -------------------------------------------------
+
+/// How a simulated browser reports its gyroscope.
+#[derive(Clone, Copy)]
+pub struct GyroModel {
+    /// Name the axes as WebKit does (alpha about X) instead of as the
+    /// standard does (alpha about Z).
+    pub webkit_order: bool,
+    /// Milliseconds between the motion a frame shows and the time the frame
+    /// is stamped with.
+    pub frame_delay_ms: f64,
+    /// Noise on each rate, degrees per second (uniform, this amplitude).
+    pub noise_deg_s: f64,
+    /// Report the rate about the device's Y axis with the wrong sign: a
+    /// gyroscope that no reading can reconcile with the camera.
+    pub broken: bool,
+}
+
+impl GyroModel {
+    /// An iPhone-like gyroscope: WebKit's axis order, frames stamped 30 ms late.
+    pub fn iphone() -> Self {
+        GyroModel {
+            webkit_order: true,
+            frame_delay_ms: 30.0,
+            noise_deg_s: 0.2,
+            broken: false,
+        }
+    }
+}
+
+/// Rotation vector (axis times angle) of a rotation matrix; small angles only.
+fn small_rotation_vector(r: &Mat3) -> Vec3 {
+    let trace = r.data[0][0] + r.data[1][1] + r.data[2][2];
+    let angle = ((trace - 1.0) / 2.0).clamp(-1.0, 1.0).acos();
+    let axis = Vec3::new(
+        r.data[2][1] - r.data[1][2],
+        r.data[0][2] - r.data[2][0],
+        r.data[1][0] - r.data[0][1],
+    );
+    if angle < 1e-9 {
+        axis.scale(0.5)
+    } else {
+        axis.scale(angle / (2.0 * angle.sin()))
+    }
+}
+
+/// The reading a gyroscope gives at `t_ms` for a camera whose orientation
+/// (camera-to-world) at any time is `orientation(t_ms)`: `(alpha, beta,
+/// gamma)` in degrees per second, as a browser would report them with the
+/// screen upright.
+pub fn gyro_reading(
+    orientation: &dyn Fn(f64) -> Mat3,
+    t_ms: f64,
+    model: &GyroModel,
+    rng: &mut Rng,
+) -> (f64, f64, f64) {
+    // Turn rate in the camera's own axes, by a central difference.
+    let half = 2.0;
+    let before = orientation(t_ms - half);
+    let after = orientation(t_ms + half);
+    let rate = small_rotation_vector(&before.transpose().mul(&after)).scale(1000.0 / (2.0 * half));
+    // Camera axes (X right, Y down, Z forward) to device axes (X right, Y up,
+    // Z out of the screen), in degrees per second.
+    let noise = model.noise_deg_s;
+    let x = rate.x.to_degrees() + rng.symmetric(noise);
+    let mut y = -rate.y.to_degrees() + rng.symmetric(noise);
+    let z = -rate.z.to_degrees() + rng.symmetric(noise);
+    if model.broken {
+        y = -y;
+    }
+    if model.webkit_order {
+        (x, y, z)
+    } else {
+        (z, x, y)
+    }
+}

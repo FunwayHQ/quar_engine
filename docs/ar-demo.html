@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#130c22">
   <title>AR cube | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=17add6dfca">
+  <link rel="stylesheet" href="assets/quar.css?v=43ec3946e0">
 </head>
 <body class="demo">
   <script>
@@ -39,13 +39,9 @@
         <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
         <div><dt>Yaw, pitch, roll</dt><dd id="heading">0° 0° 0°</dd></div>
         <div><dt>Position (m)</dt><dd id="position">0.00 0.00 0.00</dd></div>
+        <div><dt>Gyroscope</dt><dd id="gyro">None</dd></div>
       </dl>
-      <div class="row">
-        <label for="smoothing">Smoothing</label>
-        <input type="range" id="smoothing" min="0" max="100" step="5" value="50">
-        <output id="smoothing-value" for="smoothing">50%</output>
-      </div>
-      <p>Smoothing steadies the cube while the phone is nearly still. More of it also makes the cube trail a little when you move.</p>
+      <p>The grid is level because the motion sensor says which way is down. The gyroscope tells a turn from a step to the side; the engine checks it against the camera before using it, so move the phone about for a second or two.</p>
     </section>
 
     <p class="hint" id="hint" hidden>Point the camera at something with detail, such as a desk or a bookshelf.</p>
@@ -73,16 +69,16 @@
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber, watchGravity,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
-    } from './assets/quar-demo.js?v=17add6dfca';
+      watchMotion, trackFrame, gyroLabel,
+    } from './assets/quar-demo.js?v=43ec3946e0';
 
-    let THREE, engine, video, grabber, tracker, gravity, renderer, scene, camera, level;
+    let THREE, engine, video, grabber, tracker, gravity, motion, renderer, scene, camera, level;
     const meter = new Meter();
 
     function createTracker() {
       grabber = new FrameGrabber(video);
       if (tracker) tracker.free();
       tracker = newTracker(engine, grabber.width, grabber.height);
-      tracker.set_smoothing(parseInt($('smoothing').value, 10) / 100);
       camera.position.set(0, 0, 0);
       camera.quaternion.identity();
       levelTheScene();
@@ -114,10 +110,10 @@
       camera.updateProjectionMatrix();
     }
 
-    function processFrame() {
+    function processFrame(at, metadata) {
       const frame = grabber.grab();
       const began = performance.now();
-      const pose = tracker.process_frame(frame.data, grabber.width, grabber.height);
+      const pose = trackFrame(tracker, frame, at, metadata);
       const elapsed = performance.now() - began;
       if (pose) applyPose(camera, pose);
 
@@ -131,6 +127,7 @@
       setText('points', String(points));
       setText('ms', `${meter.ms.toFixed(1)} ms`);
       setText('fps', meter.fps.toFixed(0));
+      setText('gyro', gyroLabel(motion.status(tracker)));
       const p = camera.position;
       setText('position', `${p.x.toFixed(2)} ${p.y.toFixed(2)} ${p.z.toFixed(2)}`);
       const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
@@ -139,7 +136,9 @@
     }
 
     wireStart(async () => {
-      gravity = await watchGravity(); // first, while the tap still counts as a gesture
+      // Both first, while the tap still counts as a gesture.
+      motion = await watchMotion();
+      gravity = await watchGravity();
       engine = await loadEngine();
       THREE = await loadThree();
       ({ video } = await startCamera());
@@ -184,11 +183,6 @@
       if (tracker) createTracker();
     });
 
-    $('smoothing').addEventListener('input', (event) => {
-      const percent = parseInt(event.target.value, 10);
-      $('smoothing-value').textContent = percent === 0 ? 'Off' : `${percent}%`;
-      if (tracker) tracker.set_smoothing(percent / 100);
-    });
   </script>
 </body>
 </html>

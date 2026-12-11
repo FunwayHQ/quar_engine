@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Hit testing | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=17add6dfca">
+  <link rel="stylesheet" href="assets/quar.css?v=43ec3946e0">
 </head>
 <body class="demo">
   <script>
@@ -72,7 +72,8 @@
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber, watchGravity,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, newTracker,
-    } from './assets/quar-demo.js?v=17add6dfca';
+      watchMotion, trackFrame,
+    } from './assets/quar-demo.js?v=43ec3946e0';
 
     let THREE, engine, video, grabber, tracker, gravity, renderer, scene, camera;
     let floor, up, reticle, raycaster, markers, hit = null;
@@ -107,9 +108,9 @@
       camera.updateProjectionMatrix();
     }
 
-    function processFrame() {
+    function processFrame(at, metadata) {
       const frame = grabber.grab();
-      const pose = tracker.process_frame(frame.data, grabber.width, grabber.height);
+      const pose = trackFrame(tracker, frame, at, metadata);
       if (pose) applyPose(camera, pose);
 
       const points = tracker.tracked_points();
@@ -149,7 +150,9 @@
     }
 
     wireStart(async () => {
-      gravity = await watchGravity(); // first, while the tap still counts as a gesture
+      // Both first, while the tap still counts as a gesture.
+      await watchMotion();
+      gravity = await watchGravity();
       engine = await loadEngine();
       THREE = await loadThree();
       ({ video } = await startCamera());

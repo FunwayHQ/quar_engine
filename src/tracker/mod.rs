@@ -9,6 +9,7 @@ pub mod essential;
 pub mod essential_pure;
 pub mod five_point;
 pub mod flow_compensation;
+pub mod gyro;
 pub mod homography;
 pub mod imu_preintegration;
 pub mod kalman;
@@ -888,8 +889,98 @@ impl Tracker6DoFHandle {
         serde_wasm_bindgen::to_value(&self.tracker.get_pose()).unwrap_or(JsValue::NULL)
     }
 
+    /// Process a frame, saying when the camera captured it: milliseconds on
+    /// the page's clock (`performance.now()`), which is what
+    /// `requestVideoFrameCallback` reports as a frame's `captureTime`. Same
+    /// result as `process_frame`, plus: the time lets gyroscope readings
+    /// given to `push_rotation_rate` be lined up with the picture.
+    #[wasm_bindgen]
+    pub fn process_frame_at(
+        &mut self,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+        time_ms: f64,
+    ) -> JsValue {
+        match self.tracker.process_frame_at(rgba, width, height, time_ms) {
+            Some(pose) => serde_wasm_bindgen::to_value(&pose).unwrap_or(JsValue::NULL),
+            None => JsValue::NULL,
+        }
+    }
+
+    /// Give the tracker a gyroscope reading exactly as the browser reports
+    /// it in a `devicemotion` event: `event.timeStamp`, then
+    /// `event.rotationRate.alpha`, `.beta`, `.gamma` (degrees per second),
+    /// then `screen.orientation.angle`.
+    ///
+    /// Do not convert or reorder anything. Browsers disagree about which
+    /// axis each rate belongs to (WebKit differs from the standard), and
+    /// devices about how late a camera frame is stamped, so the tracker
+    /// works both out itself by checking the readings against the camera's
+    /// own turning, and uses the gyroscope only once they agree. Frames must
+    /// be given with `process_frame_at` for this to work.
+    #[wasm_bindgen]
+    pub fn push_rotation_rate(
+        &mut self,
+        time_ms: f64,
+        alpha: f64,
+        beta: f64,
+        gamma: f64,
+        screen_angle: f64,
+    ) {
+        self.tracker
+            .push_rotation_rate(time_ms, alpha, beta, gamma, screen_angle);
+    }
+
+    /// What the tracker made of the frame last processed, for looking inside
+    /// it: `{ mode, new_keyframe, matches, turn_inliers, travel_inliers,
+    /// parallax_deg, travel_share, gyro_gap_deg, gyro_used }`. `mode` is
+    /// "first", "turned" (the camera only turned since the keyframe),
+    /// "travelled", "unmatched" (orientation carried forward, position
+    /// kept) or "restarted" (new points were detected).
+    #[wasm_bindgen]
+    pub fn frame_report(&self) -> JsValue {
+        serde_wasm_bindgen::to_value(&self.tracker.frame_report()).unwrap_or(JsValue::NULL)
+    }
+
+    /// Whether the gyroscope is in use: "none" (no readings), "checking"
+    /// (being compared with the camera; this takes a few degrees of
+    /// turning), "used", or "rejected" (it contradicts the camera and is
+    /// left out).
+    #[wasm_bindgen]
+    pub fn gyro_status(&self) -> String {
+        self.tracker.gyro_status().name().to_string()
+    }
+
+    /// Share of the camera's turning that the gyroscope accounts for, under
+    /// the best way found of reading it: 1 is all of it.
+    #[wasm_bindgen]
+    pub fn gyro_agreement(&self) -> f64 {
+        self.tracker.gyro_agreement()
+    }
+
+    /// Once the gyroscope is in use: how many milliseconds after the motion
+    /// it shows a camera frame is stamped. NaN before that.
+    #[wasm_bindgen]
+    pub fn gyro_delay_ms(&self) -> f64 {
+        self.tracker
+            .gyro_reading()
+            .map(|(_, delay)| delay)
+            .unwrap_or(f64::NAN)
+    }
+
+    /// Once the gyroscope is in use: the order in which this browser names
+    /// its axes, "standard" or "webkit". Empty before that.
+    #[wasm_bindgen]
+    pub fn gyro_axis_order(&self) -> String {
+        self.tracker
+            .gyro_reading()
+            .map(|(order, _)| order.name().to_string())
+            .unwrap_or_default()
+    }
+
     /// Field of view the tracker assumes along the longer side of the
-    /// frame, in degrees. 60 unless set.
+    /// frame, in degrees. 70 unless set.
     #[wasm_bindgen]
     pub fn get_field_of_view(&self) -> f64 {
         self.tracker.get_field_of_view()

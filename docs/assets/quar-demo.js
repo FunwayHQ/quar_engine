@@ -9,8 +9,8 @@
 
 // The `?v=` tags are written by scripts/stamp-assets.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=17add6dfca', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=17add6dfca', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=43ec3946e0', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=43ec3946e0', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -297,7 +297,32 @@ export function setCameraFieldOfView(degrees) {
 export function newTracker(engine, width, height) {
   const tracker = new engine.Tracker6DoFHandle(width, height);
   tracker.set_field_of_view(cameraFieldOfView());
+  // Where the page watches the gyroscope, the new tracker gets its readings.
+  if (motionWatcher) motionWatcher.feed(tracker);
   return tracker;
+}
+
+/**
+ * When the camera captured a frame, on the page's clock, as far as the
+ * browser says. `at` and `metadata` are what `onVideoFrame` hands over.
+ * Browsers that report a capture time give a steadier clock than the moment
+ * the page happened to be told (on an iPhone the latter wanders by 10 ms and
+ * more), and the gyroscope has to be lined up with the picture to within a
+ * few milliseconds.
+ */
+export function frameTime(at, metadata) {
+  const captured = metadata ? metadata.captureTime : undefined;
+  // A capture time on some other clock would be worse than none.
+  return typeof captured === 'number' && captured <= at + 50 && captured >= at - 500 ? captured : at;
+}
+
+/**
+ * Give a tracker a frame together with the time it was captured, and return
+ * the pose. Use this instead of `tracker.process_frame`: without the time the
+ * engine cannot use the gyroscope.
+ */
+export function trackFrame(tracker, frame, at, metadata) {
+  return tracker.process_frame_at(frame.data, frame.width, frame.height, frameTime(at, metadata));
 }
 
 /**
@@ -335,7 +360,38 @@ export function applyPose(camera, pose) {
   camera.position.set(t[0], -t[1], -t[2]);
 }
 
-// -------------------------------------------------------------- gravity
+// -------------------------------------------------------------- sensors
+
+let sensorAccess = null;
+
+/**
+ * Ask for the motion and orientation sensors, once. iOS grants them only
+ * from inside a tap and asks the person; elsewhere there is nothing to ask.
+ * The first call must therefore come first thing in the start handler
+ * (`watchGravity` and `watchMotion` make it themselves). Resolves to whether
+ * the sensors may be used.
+ */
+export function requestSensorAccess() {
+  if (!sensorAccess) {
+    const asks = [];
+    for (const Kind of [window.DeviceMotionEvent, window.DeviceOrientationEvent]) {
+      if (Kind && typeof Kind.requestPermission === 'function') {
+        asks.push(Kind.requestPermission().catch((err) => {
+          console.warn('Motion sensors not available', err);
+          return 'denied';
+        }));
+      }
+    }
+    sensorAccess = Promise.all(asks).then((answers) => answers.every((answer) => answer === 'granted'));
+  }
+  return sensorAccess;
+}
+
+/** How far the screen is turned from the device's natural position, in degrees. */
+export function screenAngle() {
+  if (typeof screen !== 'undefined' && screen.orientation) return screen.orientation.angle;
+  return typeof window !== 'undefined' && typeof window.orientation === 'number' ? window.orientation : 0;
+}
 
 /**
  * Which way is up.
@@ -353,16 +409,7 @@ export function applyPose(camera, pose) {
  */
 export async function watchGravity() {
   const none = { up: () => null };
-  const Orientation = window.DeviceOrientationEvent;
-  if (!Orientation) return none;
-  if (typeof Orientation.requestPermission === 'function') {
-    try {
-      if ((await Orientation.requestPermission()) !== 'granted') return none;
-    } catch (err) {
-      console.warn('Orientation sensor not available', err);
-      return none;
-    }
-  }
+  if (!window.DeviceOrientationEvent || !(await requestSensorAccess())) return none;
 
   let latest = null;
   window.addEventListener('deviceorientation', (event) => {
@@ -381,11 +428,97 @@ export async function watchGravity() {
       const y = Math.sin(beta);
       const z = Math.cos(beta) * Math.cos(gamma);
       // The picture is drawn upright for however the phone is turned.
-      const turned = screen.orientation ? screen.orientation.angle : window.orientation || 0;
-      const angle = (turned * Math.PI) / 180;
+      const angle = (screenAngle() * Math.PI) / 180;
       return [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle), z];
     },
   };
+}
+
+/**
+ * What a `devicemotion` event says about turning, in the form the engine
+ * takes it (`push_rotation_rate`): the time, the three rates exactly as the
+ * browser names them, and the screen's angle. Null when the event carries no
+ * rates. Nothing is converted here on purpose: browsers disagree about which
+ * axis each rate belongs to, and the engine works that out itself.
+ */
+export function rotationReading(event, now = performance.now()) {
+  const rate = event.rotationRate;
+  if (!rate || typeof rate.alpha !== 'number' || typeof rate.beta !== 'number' || typeof rate.gamma !== 'number') return null;
+  // The event's own time, where it is on the page's clock (some browsers
+  // have stamped these events with the time of day instead).
+  const t = Math.abs(event.timeStamp - now) < 1000 ? event.timeStamp : now;
+  return { t, alpha: rate.alpha, beta: rate.beta, gamma: rate.gamma, angle: screenAngle() };
+}
+
+let motionWatcher = null;
+
+/**
+ * Hand the phone's gyroscope to the tracker.
+ *
+ * The camera alone cannot tell a sideways step past a wall from a turn; the
+ * gyroscope can, and it keeps the orientation going when the picture gives
+ * nothing to hold on to. The engine does not take it on trust: it first
+ * checks the readings against the camera's own turning, and reports the
+ * outcome as `tracker.gyro_status()`.
+ *
+ * Call this first thing in the start handler (iOS grants the sensor only
+ * from inside a tap), before creating a tracker. Every tracker made with
+ * `newTracker` afterwards receives the readings, as does anything passed to
+ * `feed` (an object with a `push_rotation_rate` method, for instance one
+ * that forwards to a worker). Frames must then be given with `trackFrame`,
+ * so that the engine knows when each was captured.
+ *
+ * Returns `{ feed(sink), onEvent(callback), readings, status(tracker) }`.
+ */
+export async function watchMotion() {
+  if (motionWatcher) return motionWatcher;
+  const sinks = new Set();
+  const listeners = [];
+  const watcher = {
+    /** Number of readings handed on so far. */
+    readings: 0,
+    feed(sink) {
+      sinks.add(sink);
+    },
+    /** Call `callback(event, reading, fed)` for every motion event, after the trackers have had it. */
+    onEvent(callback) {
+      listeners.push(callback);
+    },
+    /** 'none' | 'checking' | 'used' | 'rejected', for a tracker that is being fed. */
+    status(tracker) {
+      return watcher.readings > 0 && tracker ? tracker.gyro_status() : 'none';
+    },
+  };
+  motionWatcher = watcher;
+  if (!window.DeviceMotionEvent || !(await requestSensorAccess())) return watcher;
+
+  window.addEventListener('devicemotion', (event) => {
+    const reading = rotationReading(event);
+    let fed = false;
+    if (reading) {
+      for (const sink of sinks) {
+        try {
+          sink.push_rotation_rate(reading.t, reading.alpha, reading.beta, reading.gamma, reading.angle);
+          fed = true;
+        } catch (err) {
+          sinks.delete(sink); // a tracker that has been freed
+        }
+      }
+      if (fed) watcher.readings += 1;
+    }
+    for (const callback of listeners) callback(event, reading, fed);
+  });
+  return watcher;
+}
+
+/** Words for the gyroscope's status in a readout. */
+export function gyroLabel(status) {
+  switch (status) {
+    case 'used': return 'In use';
+    case 'checking': return 'Checking';
+    case 'rejected': return 'Left out';
+    default: return 'None';
+  }
 }
 
 // -------------------------------------------------------------- readout

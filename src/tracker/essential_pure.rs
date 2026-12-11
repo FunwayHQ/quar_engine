@@ -300,7 +300,7 @@ pub fn choose_valid_pose_with_support(
 ///
 /// Depths along both rays come from the closed-form two-ray (midpoint)
 /// solution: minimise `|d1 * R*f1 + t - d2 * f2|` over the depths `d1, d2`.
-fn pose_support(points1: &[Vec2], points2: &[Vec2], r: &Mat3, t: &Vec3) -> PoseSupport {
+pub(crate) fn pose_support(points1: &[Vec2], points2: &[Vec2], r: &Mat3, t: &Vec3) -> PoseSupport {
     let mut support = PoseSupport::default();
 
     for (p1, p2) in points1.iter().zip(points2.iter()) {
@@ -886,6 +886,261 @@ pub fn compute_parallax(p1: &Vec2, p2: &Vec2, r: &Mat3) -> f64 {
     cos_angle.acos() * 180.0 / std::f64::consts::PI
 }
 
+// ---------------------------------------------------------------------------
+// Travel when the rotation is already known (from a gyroscope)
+// ---------------------------------------------------------------------------
+
+/// Fewest matches from which a direction of travel is estimated.
+const MIN_TRAVEL_MATCHES: usize = 8;
+
+/// The direction a camera travelled between two views whose relative
+/// rotation is known, from matches that may include wrong ones.
+///
+/// With the rotation `r` (first-view coordinates to second-view coordinates)
+/// given, each match constrains the direction of travel `t` to a plane:
+/// `t . (b x a) = 0`, where `a` is the first view's ray turned into the
+/// second view and `b` the second view's ray. Two matches fix `t`. Pairs of
+/// matches are tried, the direction that agrees with the most matches
+/// (Sampson distance within `threshold`, in normalized image units) is
+/// refitted to all of them.
+///
+/// Returns the unit direction, oriented so that points lie in front of both
+/// cameras, the matches that agree with it, and how those matches support
+/// it. Its length cannot be known from two views. When the camera has not
+/// travelled, every direction fits equally well and the one returned means
+/// nothing: compare with a rotation-only fit before trusting it.
+pub fn travel_given_rotation(
+    points1: &[Vec2],
+    points2: &[Vec2],
+    r: &Mat3,
+    threshold: f64,
+    iterations: usize,
+) -> Option<(Vec3, Vec<usize>, PoseSupport)> {
+    let n = points1.len().min(points2.len());
+    if n < MIN_TRAVEL_MATCHES {
+        return None;
+    }
+    let (points1, points2) = (&points1[..n], &points2[..n]);
+    let threshold_sq = threshold * threshold;
+
+    // For each match, the normal of the plane its two rays span.
+    let normals: Vec<Vec3> = points1
+        .iter()
+        .zip(points2.iter())
+        .map(|(p1, p2)| {
+            let a = r.mul_vec(&Vec3::new(p1.x, p1.y, 1.0)).normalize();
+            let b = Vec3::new(p2.x, p2.y, 1.0).normalize();
+            b.cross(&a)
+        })
+        .collect();
+
+    let inliers_of = |t: &Vec3| -> (f64, Vec<usize>) {
+        let e = skew_matrix(t).mul(r);
+        let mut cost = 0.0;
+        let mut inliers = Vec::with_capacity(n);
+        for i in 0..n {
+            let d = sampson_distance(&points1[i], &points2[i], &e);
+            if d <= threshold_sq {
+                inliers.push(i);
+                cost += d;
+            } else {
+                cost += threshold_sq;
+            }
+        }
+        (cost, inliers)
+    };
+
+    // The direction perpendicular, as nearly as possible, to all the normals
+    // of a set of matches.
+    let fit = |indices: &[usize]| -> Option<Vec3> {
+        let mut m = [[0.0f64; 3]; 3];
+        for &i in indices {
+            let v = normals[i].to_array();
+            for row in 0..3 {
+                for col in 0..3 {
+                    m[row][col] += v[row] * v[col];
+                }
+            }
+        }
+        let (_, vectors) = linalg::jacobi_eigen_symmetric::<3>(&m);
+        let t = Vec3::new(vectors[0][0], vectors[0][1], vectors[0][2]);
+        let norm = t.norm();
+        (norm > 0.5).then(|| t.scale(1.0 / norm))
+    };
+
+    let mut seed: u64 = (n as u64).wrapping_mul(2654435761) ^ points2[0].y.to_bits();
+    let mut best: Option<(f64, Vec3, Vec<usize>)> = None;
+    let consider = |t: Vec3, best: &mut Option<(f64, Vec3, Vec<usize>)>| {
+        let (cost, inliers) = inliers_of(&t);
+        if best.as_ref().is_none_or(|(c, _, _)| cost < *c) {
+            *best = Some((cost, t, inliers));
+        }
+    };
+    let everything: Vec<usize> = (0..n).collect();
+    if let Some(t) = fit(&everything) {
+        consider(t, &mut best);
+    }
+    for _ in 0..iterations {
+        let i = next_random(&mut seed, n);
+        let mut j = next_random(&mut seed, n);
+        if j == i {
+            j = (j + 1) % n;
+        }
+        let t = normals[i].cross(&normals[j]);
+        let norm = t.norm();
+        // Two matches with (nearly) the same plane, or with no parallax at
+        // all, do not fix a direction.
+        if norm < 1e-12 {
+            continue;
+        }
+        consider(t.scale(1.0 / norm), &mut best);
+    }
+
+    let (_, mut t, mut inliers) = best?;
+    for _ in 0..2 {
+        if inliers.len() < MIN_TRAVEL_MATCHES {
+            return None;
+        }
+        let Some(refitted) = fit(&inliers) else {
+            break;
+        };
+        let (_, refitted_inliers) = inliers_of(&refitted);
+        if refitted_inliers.len() < inliers.len() {
+            break;
+        }
+        t = refitted;
+        inliers = refitted_inliers;
+    }
+    if inliers.len() < MIN_TRAVEL_MATCHES {
+        return None;
+    }
+
+    // The matches fit t and -t alike; points must lie in front of the cameras.
+    let in1: Vec<Vec2> = inliers.iter().map(|&i| points1[i]).collect();
+    let in2: Vec<Vec2> = inliers.iter().map(|&i| points2[i]).collect();
+    let forward = pose_support(&in1, &in2, r, &t);
+    let backward = pose_support(&in1, &in2, r, &t.neg());
+    let (t, support) = if backward.in_front > forward.in_front {
+        (t.neg(), backward)
+    } else {
+        (t, forward)
+    };
+    Some((t, inliers, support))
+}
+
+/// Refine a rotation and direction of travel together, holding the rotation
+/// close to a prior (the gyroscope's reading of it).
+///
+/// Minimises the Sampson distances of the matches plus the distance of the
+/// rotation from `rotation_prior`, the latter weighted as an uncertainty of
+/// `prior_sigma` radians against a match noise of `noise_sigma` (normalized
+/// image units). Where the matches say little about the rotation, which is
+/// exactly where a turn can pass for travel, the prior decides; where they
+/// say a lot, they do. Returns the input unchanged if nothing better is found.
+#[allow(clippy::needless_range_loop)]
+pub fn refine_with_rotation_prior(
+    rotation_prior: &Mat3,
+    translation: &Vec3,
+    points1: &[Vec2],
+    points2: &[Vec2],
+    prior_sigma: f64,
+    noise_sigma: f64,
+) -> (Mat3, Vec3) {
+    let n = points1.len().min(points2.len());
+    let norm = translation.norm();
+    if n < 6 || norm.is_nan() || norm <= 0.5 || prior_sigma <= 0.0 {
+        return (*rotation_prior, *translation);
+    }
+    let (points1, points2) = (&points1[..n], &points2[..n]);
+    let prior_weight = noise_sigma / prior_sigma;
+
+    const STEP: f64 = 1e-6;
+    let residuals_of = |r: &Mat3, t: &Vec3, out: &mut [f64]| -> f64 {
+        let mut cost = sampson_residuals(r, t, points1, points2, &mut out[..n]);
+        let away = super::gyro::rotation_vector(&r.mul(&rotation_prior.transpose()));
+        for (k, component) in away.to_array().iter().enumerate() {
+            out[n + k] = prior_weight * component;
+            cost += out[n + k] * out[n + k];
+        }
+        cost
+    };
+
+    let mut r = *rotation_prior;
+    let mut t = translation.scale(1.0 / norm);
+    let mut residuals = vec![0.0f64; n + 3];
+    let mut trial = vec![0.0f64; n + 3];
+    let mut jacobian = vec![[0.0f64; 5]; n + 3];
+    let mut cost = residuals_of(&r, &t, &mut residuals);
+    let initial_cost = cost;
+    let mut lambda = 1e-3;
+
+    for _iteration in 0..10 {
+        if cost <= 0.0 {
+            break;
+        }
+        let basis = tangent_basis(&t);
+        for k in 0..5 {
+            let mut delta = [0.0f64; 5];
+            delta[k] = STEP;
+            let (rk, tk) = apply_pose_update(&r, &t, &basis, &delta);
+            residuals_of(&rk, &tk, &mut trial);
+            for i in 0..n + 3 {
+                jacobian[i][k] = (trial[i] - residuals[i]) / STEP;
+            }
+        }
+
+        let mut jtj = [[0.0f64; 5]; 5];
+        let mut jtr = [0.0f64; 5];
+        for i in 0..n + 3 {
+            for a in 0..5 {
+                jtr[a] += jacobian[i][a] * residuals[i];
+                for b in a..5 {
+                    jtj[a][b] += jacobian[i][a] * jacobian[i][b];
+                }
+            }
+        }
+        for a in 0..5 {
+            for b in 0..a {
+                jtj[a][b] = jtj[b][a];
+            }
+        }
+
+        let mut accepted = false;
+        let mut converged = false;
+        for _attempt in 0..6 {
+            let mut damped = jtj;
+            for k in 0..5 {
+                damped[k][k] += lambda * (jtj[k][k] + 1e-9);
+            }
+            let rhs = [-jtr[0], -jtr[1], -jtr[2], -jtr[3], -jtr[4]];
+            if let Some(delta) = solve_5x5(&damped, &rhs) {
+                let (r_new, t_new) = apply_pose_update(&r, &t, &basis, &delta);
+                let new_cost = residuals_of(&r_new, &t_new, &mut trial);
+                if new_cost < cost {
+                    converged = (cost - new_cost) <= 1e-12 * cost;
+                    r = r_new;
+                    t = t_new;
+                    cost = new_cost;
+                    std::mem::swap(&mut residuals, &mut trial);
+                    lambda = (lambda * 0.1).max(1e-9);
+                    accepted = true;
+                    break;
+                }
+            }
+            lambda *= 10.0;
+        }
+        if !accepted || converged {
+            break;
+        }
+    }
+
+    if cost < initial_cost {
+        (r, t)
+    } else {
+        (*rotation_prior, translation.scale(1.0 / norm))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1252,5 +1507,143 @@ mod tests {
         assert!((est.x - point_3d.x).abs() < 0.1);
         assert!((est.y - point_3d.y).abs() < 0.1);
         assert!((est.z - point_3d.z).abs() < 0.1);
+    }
+
+    // ----- travel with a known rotation ------------------------------------
+
+    /// Matches for a camera that turns by `rotation_vec` and travels along
+    /// `travel` (camera 1 coordinates), looking at points 1 to 5 units away.
+    fn moved_camera_matches(
+        rotation_vec: [f64; 3],
+        travel: [f64; 3],
+        count: usize,
+        noise: f64,
+    ) -> (Vec<Vec2>, Vec<Vec2>, Mat3, Vec3) {
+        let r = rotation_from_vector(&Vec3::new(
+            rotation_vec[0],
+            rotation_vec[1],
+            rotation_vec[2],
+        ));
+        // X2 = R (X1 - C): the second camera sits at C in the first one's frame.
+        let c = Vec3::new(travel[0], travel[1], travel[2]);
+        let t = r.mul_vec(&c).neg();
+        let mut seed = 99u64;
+        let mut uniform = || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((seed >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
+        };
+        let mut points1 = Vec::new();
+        let mut points2 = Vec::new();
+        while points1.len() < count {
+            let depth = 3.0 + 2.0 * uniform();
+            let p = Vec3::new(1.5 * uniform(), 1.0 * uniform(), depth);
+            let q = r.mul_vec(&p).add(&t);
+            if q.z < 0.3 {
+                continue;
+            }
+            points1.push(Vec2::new(p.x / p.z, p.y / p.z));
+            points2.push(Vec2::new(
+                q.x / q.z + noise * uniform(),
+                q.y / q.z + noise * uniform(),
+            ));
+        }
+        (points1, points2, r, t.normalize())
+    }
+
+    fn angle_between_deg(a: &Vec3, b: &Vec3) -> f64 {
+        (a.dot(b) / (a.norm() * b.norm()))
+            .clamp(-1.0, 1.0)
+            .acos()
+            .to_degrees()
+    }
+
+    #[test]
+    fn test_travel_given_rotation_recovers_the_direction() {
+        for travel in [
+            [0.3, 0.0, 0.0],
+            [0.0, -0.2, 0.0],
+            [0.1, 0.05, 0.3],
+            [-0.2, 0.1, -0.1],
+        ] {
+            let (p1, p2, r, t_true) = moved_camera_matches([0.03, -0.08, 0.02], travel, 80, 0.0);
+            let (t, inliers, support) =
+                travel_given_rotation(&p1, &p2, &r, 0.002, 40).expect("a direction");
+            assert!(angle_between_deg(&t, &t_true) < 0.01, "travel {travel:?}");
+            assert_eq!(inliers.len(), 80);
+            assert!(support.in_front >= 78);
+        }
+    }
+
+    #[test]
+    fn test_travel_given_rotation_withstands_noise_and_wrong_matches() {
+        let (p1, mut p2, r, t_true) =
+            moved_camera_matches([0.0, 0.1, 0.0], [0.3, 0.02, 0.05], 120, 0.5 / 554.0);
+        // A quarter of the matches went astray.
+        for i in (0..120).step_by(4) {
+            p2[i].x += 0.04;
+            p2[i].y -= 0.03;
+        }
+        let (t, inliers, _) =
+            travel_given_rotation(&p1, &p2, &r, 1.5 / 554.0, 60).expect("a direction");
+        assert!(
+            angle_between_deg(&t, &t_true) < 3.0,
+            "{:.2} degrees off",
+            angle_between_deg(&t, &t_true)
+        );
+        assert!(
+            inliers.len() >= 80 && inliers.len() <= 100,
+            "{} inliers",
+            inliers.len()
+        );
+    }
+
+    #[test]
+    fn test_travel_given_rotation_needs_enough_matches() {
+        let (p1, p2, r, _) = moved_camera_matches([0.0, 0.05, 0.0], [0.2, 0.0, 0.0], 5, 0.0);
+        assert!(travel_given_rotation(&p1, &p2, &r, 0.002, 20).is_none());
+    }
+
+    #[test]
+    fn test_rotation_prior_settles_what_the_matches_leave_open() {
+        // Points far away and a short sideways step: from the matches alone, a
+        // small extra pan is nearly indistinguishable from a bit more travel.
+        let (p1, p2, r_true, t_true) =
+            moved_camera_matches([0.0, 0.05, 0.0], [0.05, 0.0, 0.0], 100, 0.4 / 554.0);
+        // The gyroscope's rotation is close to the truth (0.02 degrees off).
+        let prior = rotation_from_vector(&Vec3::new(0.0, 0.00035, 0.0)).mul(&r_true);
+        let (t0, inliers, _) =
+            travel_given_rotation(&p1, &p2, &prior, 1.5 / 554.0, 40).expect("a direction");
+        let in1: Vec<Vec2> = inliers.iter().map(|&i| p1[i]).collect();
+        let in2: Vec<Vec2> = inliers.iter().map(|&i| p2[i]).collect();
+        let (r, t) =
+            refine_with_rotation_prior(&prior, &t0, &in1, &in2, 0.3f64.to_radians(), 1.0 / 554.0);
+
+        let rotation_error = super::super::gyro::rotation_vector(&r.mul(&r_true.transpose()))
+            .norm()
+            .to_degrees();
+        assert!(
+            rotation_error < 0.15,
+            "rotation {rotation_error:.3} degrees off"
+        );
+        assert!(angle_between_deg(&t, &t_true) < 20.0);
+        assert!((t.norm() - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_rotation_prior_gives_way_to_clear_evidence() {
+        // The prior is 2 degrees off about the viewing axis, which the
+        // matches pin down well: the refinement must move most of the way.
+        let (p1, p2, r_true, t_true) =
+            moved_camera_matches([0.0, 0.0, 0.1], [0.3, 0.0, 0.0], 100, 0.2 / 554.0);
+        let prior = rotation_from_vector(&Vec3::new(0.0, 0.0, 2f64.to_radians())).mul(&r_true);
+        let (r, _) =
+            refine_with_rotation_prior(&prior, &t_true, &p1, &p2, 0.5f64.to_radians(), 1.0 / 554.0);
+        let before = 2.0;
+        let after = super::super::gyro::rotation_vector(&r.mul(&r_true.transpose()))
+            .norm()
+            .to_degrees();
+        assert!(after < 0.5 * before, "still {after:.2} degrees off");
     }
 }

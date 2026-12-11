@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Worker thread | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=17add6dfca">
+  <link rel="stylesheet" href="assets/quar.css?v=43ec3946e0">
 </head>
 <body class="demo">
   <script>
@@ -53,7 +53,7 @@
       <p class="start-lede">The same tracker, run either on the page's own thread or in a background worker. Switch between them and watch what happens to the page's frame rate.</p>
       <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
-      <p class="start-note">The camera image is processed on this device and never leaves it.</p>
+      <p class="start-note">Uses the camera and the motion sensor. Nothing leaves this device.</p>
       <a class="start-back" href="index.html">All demos</a>
     </section>
   </div>
@@ -62,9 +62,10 @@
     import {
       $, loadEngine, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       setState, setText, showRunning, wireStart, Meter, DemoError, newTracker, cameraFieldOfView,
-    } from './assets/quar-demo.js?v=17add6dfca';
+      watchMotion, trackFrame, frameTime,
+    } from './assets/quar-demo.js?v=43ec3946e0';
 
-    let engine, video, grabber, localTracker = null, worker = null;
+    let engine, video, grabber, motion, localTracker = null, worker = null;
     let mode = 'worker';
     let workerBusy = false;
     let offered = 0, tracked = 0;
@@ -72,7 +73,7 @@
 
     function startWorker() {
       return new Promise((resolve, reject) => {
-        const w = new Worker(new URL('./assets/tracker-worker.js?v=17add6dfca', import.meta.url), { type: 'module' });
+        const w = new Worker(new URL('./assets/tracker-worker.js?v=43ec3946e0', import.meta.url), { type: 'module' });
         const timeout = setTimeout(() => reject(new DemoError('The background worker did not start. This browser may not support module workers.')), 10000);
         w.onerror = (event) => {
           clearTimeout(timeout);
@@ -101,7 +102,16 @@
       localTracker = newTracker(engine, grabber.width, grabber.height);
       if (worker) worker.terminate();
       workerBusy = false;
-      worker = await startWorker();
+      const started = await startWorker();
+      worker = started;
+      // The worker's tracker gets the gyroscope's readings as messages. A
+      // worker that has been replaced refuses them, which takes it off the list.
+      motion.feed({
+        push_rotation_rate(time, alpha, beta, gamma, angle) {
+          if (worker !== started) throw new Error('This worker has been replaced.');
+          started.postMessage({ type: 'motion', time, alpha, beta, gamma, angle });
+        },
+      });
     }
 
     function report(points, ms) {
@@ -116,12 +126,12 @@
       }
     }
 
-    function processFrame() {
+    function processFrame(at, metadata) {
       offered += 1;
       if (mode === 'main') {
         const frame = grabber.grab();
         const began = performance.now();
-        localTracker.process_frame(frame.data, grabber.width, grabber.height);
+        trackFrame(localTracker, frame, at, metadata);
         report(localTracker.tracked_points(), performance.now() - began);
         return;
       }
@@ -129,7 +139,9 @@
       const frame = grabber.grab();
       workerBusy = true;
       // The pixel buffer is transferred, not copied.
-      worker.postMessage({ type: 'frame', buffer: frame.data.buffer, width: grabber.width, height: grabber.height }, [frame.data.buffer]);
+      worker.postMessage({
+        type: 'frame', buffer: frame.data.buffer, width: grabber.width, height: grabber.height, time: frameTime(at, metadata),
+      }, [frame.data.buffer]);
     }
 
     // How often the page itself gets to draw.
@@ -157,6 +169,7 @@
     }
 
     wireStart(async () => {
+      motion = await watchMotion(); // first, while the tap still counts as a gesture
       engine = await loadEngine();
       ({ video } = await startCamera());
       $('stage').prepend(video);

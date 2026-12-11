@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Record a session | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=17add6dfca">
+  <link rel="stylesheet" href="assets/quar.css?v=43ec3946e0">
 </head>
 <body class="demo">
   <script>
@@ -37,6 +37,7 @@
     <section class="details" id="details" hidden>
       <dl>
         <div><dt>Motion sensors</dt><dd id="sensors">Waiting</dd></div>
+        <div><dt>Gyroscope</dt><dd id="gyro">None</dd></div>
         <div><dt>Frames recorded</dt><dd id="frames">0</dd></div>
         <div><dt>File size</dt><dd id="size">n/a</dd></div>
       </dl>
@@ -71,14 +72,16 @@
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
-    } from './assets/quar-demo.js?v=17add6dfca';
-    import { SessionRecorder, SensorLog, requestSensorAccess } from './assets/quar-record.js?v=17add6dfca';
+      watchMotion, frameTime, gyroLabel,
+    } from './assets/quar-demo.js?v=43ec3946e0';
+    import { SessionRecorder, SensorLog } from './assets/quar-record.js?v=43ec3946e0';
 
     const RECORD_MS = 8000;
     const MAX_FRAMES = 600; // a guard, should the camera run faster than expected
 
     let THREE, engine, video, stream, grabber, tracker, renderer, scene, camera;
     let recorder = null;
+    let motion = null;
     let saveUrl = null;
     let recordingFile = null;
     const sensors = new SensorLog();
@@ -103,14 +106,15 @@
 
     function processFrame(at, metadata) {
       const frame = grabber.grab();
+      const time = frameTime(at, metadata);
       const began = performance.now();
-      const pose = tracker.process_frame(frame.data, grabber.width, grabber.height);
+      const pose = tracker.process_frame_at(frame.data, grabber.width, grabber.height, time);
       const elapsed = performance.now() - began;
       if (pose) applyPose(camera, pose);
       const points = tracker.tracked_points();
 
       if (recorder && recorder.active) {
-        recorder.addFrame(frame, { at, metadata, pose, points, ms: elapsed });
+        recorder.addFrame(frame, { at, metadata, time, pose, points, ms: elapsed, gyro: tracker.gyro_status() });
         const left = Math.max(0, Math.ceil((RECORD_MS - recorder.elapsed) / 1000));
         setState('searching', `Recording ${left}`);
         setText('frames', String(recorder.frames.length));
@@ -124,6 +128,7 @@
         setText('ms', `${meter.ms.toFixed(1)} ms`);
         const seen = sensors.motion.length > 0;
         setText('sensors', seen ? 'Recording them' : 'None on this device');
+        setText('gyro', gyroLabel(motion.status(tracker)));
       }
     }
 
@@ -136,7 +141,12 @@
         width: grabber.width,
         height: grabber.height,
         engine: engine.version(),
-        settings: { scale: tracker.get_scale(), smoothing: tracker.get_smoothing(), fieldOfView: tracker.get_field_of_view() },
+        settings: {
+          scale: tracker.get_scale(),
+          smoothing: tracker.get_smoothing(),
+          fieldOfView: tracker.get_field_of_view(),
+          gyro: true, // the tracker is handed the gyroscope's readings
+        },
         camera: {
           settings: track && track.getSettings ? track.getSettings() : null,
           videoWidth: video.videoWidth,
@@ -193,8 +203,8 @@
     }
 
     wireStart(async () => {
-      await requestSensorAccess(); // first, while the tap still counts as a gesture
-      sensors.start();
+      motion = await watchMotion(); // first, while the tap still counts as a gesture
+      sensors.start(motion);
       engine = await loadEngine();
       THREE = await loadThree();
       ({ video, stream } = await startCamera());

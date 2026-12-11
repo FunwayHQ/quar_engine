@@ -392,11 +392,13 @@ fn smoothing_keeps_up_with_a_pan() {
 }
 
 #[test]
-fn smoothing_is_on_by_default_and_can_be_switched_off() {
+fn smoothing_is_off_by_default_and_can_be_switched_on() {
+    // Off, because on recordings from a phone every strength of smoothing
+    // made virtual objects slide more against the picture, not less.
     let mut tracker = Tracker6DoF::new(WIDTH, HEIGHT);
-    assert!(tracker.get_smoothing() > 0.0);
-    tracker.set_smoothing(0.0);
     assert_eq!(tracker.get_smoothing(), 0.0);
+    tracker.set_smoothing(0.5);
+    assert_eq!(tracker.get_smoothing(), 0.5);
     tracker.set_smoothing(5.0);
     assert_eq!(tracker.get_smoothing(), 1.0);
 }
@@ -463,4 +465,406 @@ fn field_of_view_setter_validates_and_keeps_other_settings() {
     assert!(!tracker.set_intrinsics(300.0, f64::INFINITY, 160.0, 120.0));
     assert!(tracker.set_intrinsics(300.0, 300.0, 160.0, 120.0));
     assert_eq!(tracker.get_scale(), 3.0);
+}
+
+// ----- with a gyroscope ---------------------------------------------------
+
+/// Frames of a gyroscope session: two and a half seconds at 30 per second.
+const SESSION_FRAMES: usize = 75;
+const FRAME_MS: f64 = 1000.0 / 30.0;
+
+/// A phone in a hand: it turns to and fro about all three axes from the
+/// start, and from about a third of the way in it also steps to the right.
+fn path_handheld(s: f64) -> (Mat3, Vec3) {
+    let t = 2.5 * s; // seconds
+    let turn = std::f64::consts::TAU;
+    let r = rot_y((6.0 * (turn * 0.6 * t).sin()).to_radians())
+        .mul(&rot_x(
+            (3.0 * (turn * 0.45 * t + 1.0).sin() - 3.0 * 1f64.sin()).to_radians(),
+        ))
+        .mul(&rot_z((2.0 * (turn * 0.3 * t).sin()).to_radians()));
+    let u = ((t - 0.8) / 1.5).clamp(0.0, 1.0);
+    let step = u * u * (3.0 - 2.0 * u);
+    (r, Vec3::new(0.25 * step, 0.02 * step, 0.0))
+}
+
+/// The same turning with no travel at all.
+fn path_handheld_turning(s: f64) -> (Mat3, Vec3) {
+    (path_handheld(s).0, Vec3::zero())
+}
+
+struct Session {
+    run: Run,
+    tracker: Tracker6DoF,
+    /// Gyroscope status after each frame.
+    status: Vec<quar_engine::tracker::gyro::GyroStatus>,
+}
+
+impl Session {
+    /// First frame at which the gyroscope was in use.
+    fn used_from(&self) -> Option<usize> {
+        use quar_engine::tracker::gyro::GyroStatus;
+        self.status.iter().position(|s| *s == GyroStatus::Used)
+    }
+
+    /// Orientation error against the truth, in degrees, for frames `from..`:
+    /// (mean, worst).
+    fn rotation_error(&self, from: usize) -> (f64, f64) {
+        let errors: Vec<f64> = (from..self.run.poses.len())
+            .map(|i| rotation_angle_deg(&self.run.truth[i].0, &self.run.rotation(i)))
+            .collect();
+        (
+            errors.iter().sum::<f64>() / errors.len() as f64,
+            errors.iter().cloned().fold(0.0, f64::max),
+        )
+    }
+
+    /// How much the orientation error changes from one frame to the next, in
+    /// degrees (rms), for frames `from..`: what is seen as shaking.
+    fn rotation_shake(&self, from: usize) -> f64 {
+        let mut sum = 0.0;
+        let mut count = 0;
+        for i in from.max(1)..self.run.poses.len() {
+            let error_now = self.run.truth[i].0.transpose().mul(&self.run.rotation(i));
+            let error_before = self.run.truth[i - 1]
+                .0
+                .transpose()
+                .mul(&self.run.rotation(i - 1));
+            sum += rotation_angle_deg(&error_before, &error_now).powi(2);
+            count += 1;
+        }
+        (sum / count.max(1) as f64).sqrt()
+    }
+}
+
+/// What a session is given besides the frames.
+#[derive(Clone, Copy)]
+struct Feed {
+    /// The gyroscope, if the phone has one.
+    gyro: Option<GyroModel>,
+    /// Whether frames come with their capture times.
+    frame_times: bool,
+    /// Frames `blank.0..blank.1` show nothing at all (a hand over the lens).
+    blank: (usize, usize),
+}
+
+impl Feed {
+    fn camera_only() -> Self {
+        Feed {
+            gyro: None,
+            frame_times: true,
+            blank: (0, 0),
+        }
+    }
+    fn with(gyro: GyroModel) -> Self {
+        Feed {
+            gyro: Some(gyro),
+            ..Feed::camera_only()
+        }
+    }
+}
+
+fn run_session(path: Path, feed: Feed) -> Session {
+    let scene = Scene::new(7, 90);
+    let intrinsics = Intrinsics::tracker_default(WIDTH, HEIGHT);
+    let mut noise = Rng::new(1234);
+    let mut gyro_noise = Rng::new(99);
+    let mut tracker = Tracker6DoF::new(WIDTH, HEIGHT);
+    tracker.set_smoothing(0.0);
+
+    let duration_ms = (SESSION_FRAMES - 1) as f64 * FRAME_MS;
+    let orientation = |t_ms: f64| path(t_ms / duration_ms).0;
+    let mut next_reading_ms = -200.0;
+
+    let mut run = Run {
+        poses: Vec::new(),
+        truth: Vec::new(),
+        intrinsics,
+    };
+    let mut status = Vec::new();
+    for i in 0..SESSION_FRAMES {
+        let shown_ms = i as f64 * FRAME_MS;
+        let (r_wc, centre) = path(shown_ms / duration_ms);
+        let mut frame = render(
+            &scene,
+            &intrinsics,
+            WIDTH as usize,
+            HEIGHT as usize,
+            &r_wc,
+            &centre,
+            9.0,
+            1.5,
+            &mut noise,
+        );
+        if i >= feed.blank.0 && i < feed.blank.1 {
+            frame.fill(128);
+        }
+
+        // The frame reaches the page stamped a little after the moment it
+        // shows; by then the gyroscope's readings up to that time are in.
+        let delay = feed.gyro.map_or(0.0, |g| g.frame_delay_ms);
+        let stamped_ms = shown_ms + delay;
+        if let Some(model) = &feed.gyro {
+            while next_reading_ms <= stamped_ms {
+                let (alpha, beta, gamma) =
+                    gyro_reading(&orientation, next_reading_ms, model, &mut gyro_noise);
+                tracker.push_rotation_rate(next_reading_ms, alpha, beta, gamma, 0.0);
+                next_reading_ms += 10.0;
+            }
+        }
+        let pose = if feed.frame_times {
+            tracker.process_frame_at(&frame, WIDTH, HEIGHT, stamped_ms)
+        } else {
+            tracker.process_frame(&frame, WIDTH, HEIGHT)
+        }
+        .expect("the tracker returns a pose for every frame");
+        run.poses.push(pose);
+        run.truth.push((r_wc, centre));
+        status.push(tracker.gyro_status());
+    }
+    Session {
+        run,
+        tracker,
+        status,
+    }
+}
+
+/// `cargo test --release --test tracker_ground_truth -- --ignored --nocapture gyro_report`
+#[test]
+#[ignore]
+fn gyro_report() {
+    let cases: [(&str, Path, Feed); 6] = [
+        ("handheld, camera only", path_handheld, Feed::camera_only()),
+        (
+            "handheld, gyroscope",
+            path_handheld,
+            Feed::with(GyroModel::iphone()),
+        ),
+        (
+            "turning, camera only",
+            path_handheld_turning,
+            Feed::camera_only(),
+        ),
+        (
+            "turning, gyroscope",
+            path_handheld_turning,
+            Feed::with(GyroModel::iphone()),
+        ),
+        (
+            "handheld, standard order",
+            path_handheld,
+            Feed::with(GyroModel {
+                webkit_order: false,
+                frame_delay_ms: 60.0,
+                ..GyroModel::iphone()
+            }),
+        ),
+        (
+            "handheld, broken gyroscope",
+            path_handheld,
+            Feed::with(GyroModel {
+                broken: true,
+                ..GyroModel::iphone()
+            }),
+        ),
+    ];
+    for (name, path, feed) in cases {
+        let session = run_session(path, feed);
+        let from = 30;
+        let (mean, worst) = session.rotation_error(from);
+        let end = session.run.position(SESSION_FRAMES - 1);
+        let c_true = session.run.truth[SESSION_FRAMES - 1].1;
+        println!(
+            "{name:<28} gyro {:<9} from frame {:<4} reading {:?} agreement {:.2} | rotation error mean {:.3} worst {:.3} shake {:.3} | end ({:6.3},{:6.3},{:6.3}) true ({:5.2},{:5.2},{:5.2}) | anchor drift {:5.1} px",
+            session.tracker.gyro_status().name(),
+            session.used_from().map_or("-".to_string(), |f| f.to_string()),
+            session.tracker.gyro_reading().map(|(o, d)| (o.name(), d)),
+            session.tracker.gyro_agreement(),
+            mean,
+            worst,
+            session.rotation_shake(from),
+            end.x, end.y, end.z,
+            c_true.x, c_true.y, c_true.z,
+            session.run.max_anchor_drift_px(),
+        );
+    }
+}
+
+#[test]
+fn the_gyroscope_is_checked_against_the_camera_and_then_used() {
+    use quar_engine::tracker::gyro::{AxisOrder, GyroStatus};
+    // Two browsers that name the axes differently and stamp their frames
+    // with different delays: each must be worked out from the motion itself.
+    let cases = [
+        (GyroModel::iphone(), AxisOrder::WebKit),
+        (
+            GyroModel {
+                webkit_order: false,
+                frame_delay_ms: 60.0,
+                ..GyroModel::iphone()
+            },
+            AxisOrder::Standard,
+        ),
+    ];
+    for (model, order) in cases {
+        let session = run_session(path_handheld_turning, Feed::with(model));
+        assert_eq!(session.status[0], GyroStatus::Checking);
+        assert_eq!(session.tracker.gyro_status(), GyroStatus::Used);
+        let used_from = session.used_from().expect("used at some frame");
+        assert!(
+            (12..45).contains(&used_from),
+            "believed at frame {used_from}: too soon to have been checked, or too late"
+        );
+        let (found_order, found_delay) = session.tracker.gyro_reading().expect("a reading");
+        assert_eq!(found_order, order);
+        assert!(
+            (found_delay - model.frame_delay_ms).abs() < 3.0,
+            "delay found as {found_delay:.1} ms, is {} ms",
+            model.frame_delay_ms
+        );
+        assert!(session.tracker.gyro_agreement() > 0.95);
+    }
+}
+
+#[test]
+fn a_gyroscope_that_contradicts_the_camera_changes_nothing() {
+    use quar_engine::tracker::gyro::GyroStatus;
+    let camera_only = run_session(path_handheld, Feed::camera_only());
+    let broken = run_session(
+        path_handheld,
+        Feed::with(GyroModel {
+            broken: true,
+            ..GyroModel::iphone()
+        }),
+    );
+    assert!(broken.status.iter().all(|s| *s != GyroStatus::Used));
+    assert_eq!(broken.tracker.gyro_status(), GyroStatus::Rejected);
+    assert!(broken.tracker.gyro_reading().is_none());
+    for (a, b) in camera_only.run.poses.iter().zip(broken.run.poses.iter()) {
+        assert_eq!(a.rotation, b.rotation);
+        assert_eq!(a.translation, b.translation);
+    }
+}
+
+#[test]
+fn without_frame_times_the_gyroscope_is_not_used() {
+    use quar_engine::tracker::gyro::GyroStatus;
+    let camera_only = run_session(path_handheld, Feed::camera_only());
+    let untimed = run_session(
+        path_handheld,
+        Feed {
+            frame_times: false,
+            ..Feed::with(GyroModel::iphone())
+        },
+    );
+    assert_eq!(untimed.tracker.gyro_status(), GyroStatus::Checking);
+    for (a, b) in camera_only.run.poses.iter().zip(untimed.run.poses.iter()) {
+        assert_eq!(a.rotation, b.rotation);
+        assert_eq!(a.translation, b.translation);
+    }
+}
+
+#[test]
+fn with_the_gyroscope_travel_is_told_from_turning() {
+    // The phone turns to and fro while it steps sideways. From the picture
+    // alone part of the step passes for a turn; the gyroscope knows better.
+    let camera_only = run_session(path_handheld, Feed::camera_only());
+    let with_gyro = run_session(path_handheld, Feed::with(GyroModel::iphone()));
+    let from = with_gyro.used_from().expect("the gyroscope comes into use") + 4;
+
+    let (mean_before, worst_before) = camera_only.rotation_error(from);
+    let (mean_after, worst_after) = with_gyro.rotation_error(from);
+    assert!(
+        mean_after < 0.6 * mean_before,
+        "orientation error {mean_after:.3} deg with the gyroscope, {mean_before:.3} without"
+    );
+    assert!(
+        worst_after < 0.7 * worst_before,
+        "worst orientation error {worst_after:.3} deg with the gyroscope, {worst_before:.3} without"
+    );
+    assert!(
+        with_gyro.rotation_shake(from) < 0.6 * camera_only.rotation_shake(from),
+        "shake {:.3} deg with the gyroscope, {:.3} without",
+        with_gyro.rotation_shake(from),
+        camera_only.rotation_shake(from)
+    );
+
+    // And the step itself is still measured: to the right, by about as much.
+    let end = with_gyro.run.position(SESSION_FRAMES - 1);
+    let end_before = camera_only.run.position(SESSION_FRAMES - 1);
+    assert!(angle_between_deg(&end, &Vec3::new(1.0, 0.08, 0.0)) < 10.0);
+    assert!(end.norm() > 0.8 * end_before.norm());
+}
+
+#[test]
+fn the_gyroscope_carries_the_orientation_through_a_blank_picture() {
+    // A hand over the lens for 0.4 s while the phone goes on turning.
+    let blank = (40, 52);
+    let feed = |gyro| Feed {
+        gyro,
+        frame_times: true,
+        blank,
+    };
+    let camera_only = run_session(path_handheld_turning, feed(None));
+    let with_gyro = run_session(path_handheld_turning, feed(Some(GyroModel::iphone())));
+
+    let turned_meanwhile = rotation_angle_deg(
+        &camera_only.run.truth[blank.0].0,
+        &camera_only.run.truth[blank.1].0,
+    );
+    assert!(turned_meanwhile > 4.0, "the path should turn while blank");
+
+    // Without the gyroscope the turn made in the dark is lost for good.
+    let (_, worst_without) = camera_only.rotation_error(blank.0);
+    let lost = rotation_angle_deg(
+        &camera_only.run.truth[SESSION_FRAMES - 1].0,
+        &camera_only.run.rotation(SESSION_FRAMES - 1),
+    );
+    assert!(worst_without > 3.0 && lost > 3.0);
+
+    // With it, the orientation is kept throughout.
+    let (_, worst_with) = with_gyro.rotation_error(blank.0);
+    assert!(
+        worst_with < 0.5,
+        "orientation is {worst_with:.2} deg off at worst with the gyroscope"
+    );
+    let report = with_gyro.tracker.frame_report();
+    assert!(report.gyro_used);
+}
+
+#[test]
+fn the_frame_report_says_what_was_decided() {
+    let pan = run_session(path_handheld_turning, Feed::camera_only());
+    let report = pan.tracker.frame_report();
+    assert_eq!(report.mode, "turned");
+    assert!(report.matches >= 40 && report.turn_inliers >= 40);
+    assert_eq!(report.travel_share, 0.0);
+    assert!(!report.gyro_used);
+
+    let mut tracker = Tracker6DoF::new(WIDTH, HEIGHT);
+    assert_eq!(tracker.frame_report().mode, "first");
+    let scene = Scene::new(7, 90);
+    let intrinsics = Intrinsics::tracker_default(WIDTH, HEIGHT);
+    let mut noise = Rng::new(5);
+    let mut modes = Vec::new();
+    for i in 0..FRAMES {
+        let (r_wc, centre) = path_move_right(i as f64 / (FRAMES - 1) as f64);
+        let frame = render(
+            &scene,
+            &intrinsics,
+            WIDTH as usize,
+            HEIGHT as usize,
+            &r_wc,
+            &centre,
+            9.0,
+            1.5,
+            &mut noise,
+        );
+        tracker.process_frame(&frame, WIDTH, HEIGHT);
+        modes.push(tracker.frame_report().mode);
+    }
+    assert_eq!(modes[0], "first");
+    assert_eq!(*modes.last().unwrap(), "travelled");
+    let report = tracker.frame_report();
+    assert!(report.parallax_deg > 0.3 && report.travel_share == 1.0);
 }

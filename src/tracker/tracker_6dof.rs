@@ -16,15 +16,17 @@ use crate::features::{
 use super::accelerometer::AccelIntegrator;
 use super::essential_pure::{
     choose_valid_pose_with_support, compute_essential_ransac, compute_parallax,
-    decompose_essential, inverse_depths, PoseSupport,
+    decompose_essential, inverse_depths, pose_support, refine_with_rotation_prior,
+    rotation_from_vector, travel_given_rotation, PoseSupport,
 };
 use super::five_point::compute_essential_5pt_ransac;
+use super::gyro::{rotation_vector, AxisOrder, Gyro, GyroStatus};
 use super::imu_preintegration::{ImuBias, ImuBuffer, ImuMeasurement, PreintegratedImu};
 use super::kalman::MotionState;
 use super::linalg::{rotation_matrix_to_quaternion, EssentialSolution, Mat3, Vec2, Vec3};
 use super::pose_filter::PoseSmoother;
 use super::pyramid::build_pyramid;
-use super::rotation_fit::fit_rotation_ransac;
+use super::rotation_fit::{fit_rotation_ransac, RotationFit};
 use super::scale_estimator::{GravityEstimator, ScaleEstimator};
 use super::stabilization::PositionStabilizer;
 use super::triangulation::triangulate_valid_points;
@@ -93,6 +95,7 @@ impl Default for Tracker6DoFConfig {
                 // 21 px / 200 at well under half the cost.
                 window_size: 15,
                 max_features: 150,
+                min_features: 100,
                 ..TrackerConfig::default()
             },
             ransac_threshold_px: 1.0,
@@ -143,10 +146,87 @@ const TURN_SHARE_DEN: usize = 10;
 /// is dropped: it sits on something that moves, or it has slid off its point.
 const MAX_TRACK_MISSES: u8 = 3;
 
+/// How far the gyroscope's record of the turn since the keyframe may be from
+/// the truth, in radians (0.15 degrees): its drift over the second or two a
+/// keyframe lasts, plus what a millisecond or two of timing error costs
+/// during a fast turn. The picture's matches are weighed against this.
+const GYRO_ROTATION_SIGMA: f64 = 0.002618;
+
+/// Noise of a match, in pixels, in that weighing.
+const MATCH_NOISE_PX: f64 = 0.5;
+
+/// How far apart, in seconds, the gyroscope's clock and the camera's may
+/// still be once the delay between them has been found. A difference in turn
+/// rate between the keyframe and now, times this, is turning that the
+/// gyroscope may have put in the wrong frame.
+const GYRO_TIMING_SLACK_S: f64 = 0.003;
+
+/// Pairs of matches tried when solving for the direction of travel with the
+/// rotation known.
+const TRAVEL_ITERATIONS: usize = 40;
+
+/// What the tracker made of one frame, for looking inside it: which
+/// explanation of the picture it settled on, and on what evidence.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct FrameReport {
+    /// "first" (nothing to compare with yet), "turned" (the camera only
+    /// turned since the keyframe), "travelled" (it moved as well),
+    /// "unmatched" (the keyframe could not be matched: the orientation was
+    /// carried forward and the position kept) or "restarted" (too few points
+    /// were left, and new ones were detected).
+    pub mode: &'static str,
+    /// This frame became the new keyframe.
+    pub new_keyframe: bool,
+    /// Points matched with the keyframe.
+    pub matches: u32,
+    /// How many of them a turn alone explains, and how many travel as well.
+    pub turn_inliers: u32,
+    pub travel_inliers: u32,
+    /// Median parallax of the matches, in degrees (0 when only turned).
+    pub parallax_deg: f32,
+    /// How much of the measured travel was taken up: 0 to 1.
+    pub travel_share: f32,
+    /// With the gyroscope in use: how far the picture's own turn since the
+    /// keyframe is from the gyroscope's, in degrees. Otherwise 0.
+    pub gyro_gap_deg: f32,
+    /// Whether the gyroscope's turn was used for this frame.
+    pub gyro_used: bool,
+}
+
+impl Default for FrameReport {
+    fn default() -> Self {
+        Self {
+            mode: "first",
+            new_keyframe: false,
+            matches: 0,
+            turn_inliers: 0,
+            travel_inliers: 0,
+            parallax_deg: 0.0,
+            travel_share: 0.0,
+            gyro_gap_deg: 0.0,
+            gyro_used: false,
+        }
+    }
+}
+
+/// The two explanations of the matches when the gyroscope predicts the turn.
+struct GyroAided {
+    /// The camera turned and travelled: the motion, and the matches it explains.
+    full: Option<(RelativeMotion, Vec<usize>)>,
+    /// The camera only turned.
+    turn: Option<RotationFit>,
+    /// How far the picture's own turn is from the gyroscope's, in radians.
+    picture_correction: f64,
+}
+
 /// What `estimate_pose_with_keyframe` reports back to the frame loop.
 struct KeyframeUpdate {
     /// The view has changed enough that this frame should become the keyframe.
     new_keyframe: bool,
+    /// The camera's orientation in the world as the picture alone gives it
+    /// for this frame, when it gives one. This is the evidence the gyroscope
+    /// is checked against, so it must not rest on the gyroscope itself.
+    picture_orientation: Option<Mat3>,
     /// For each current track: `Some(true)` if the motion found explains it,
     /// `Some(false)` if it does not, `None` if it could not be judged.
     agrees: Vec<Option<bool>>,
@@ -167,6 +247,18 @@ struct RelativeMotion {
 
 /// Median angle (degrees) between corresponding rays once the rotation is
 /// removed: how far apart the two viewpoints are, relative to scene depth.
+/// The rotation a share of the way from `a` to `b` (0 gives `a`, 1 gives `b`).
+fn blend_rotations(a: &Mat3, b: &Mat3, share: f64) -> Mat3 {
+    if share <= 0.0 {
+        return *a;
+    }
+    if share >= 1.0 {
+        return *b;
+    }
+    let step = rotation_vector(&b.mul(&a.transpose())).scale(share);
+    rotation_from_vector(&step).mul(a)
+}
+
 fn median_parallax_deg(motion: &RelativeMotion) -> f64 {
     let mut angles: Vec<f64> = motion
         .points1
@@ -290,6 +382,27 @@ pub struct Tracker6DoF {
     fast_detector: FastDetector,
     /// Current pose estimate (rotation + translation)
     current_pose: Pose3D,
+    /// The phone's gyroscope: its readings, and whether they are believed
+    gyro: Gyro,
+    /// When the camera captured the frame being processed, if the caller
+    /// said (milliseconds on the page's clock)
+    frame_time_ms: Option<f64>,
+    /// The same for the previous frame
+    previous_frame_time_ms: Option<f64>,
+    /// How the camera has turned since the keyframe according to the
+    /// gyroscope alone (the rotation D with R_now = R_keyframe * D for
+    /// camera-to-world orientations). `None` while the gyroscope is not in
+    /// use or its record since the keyframe has a hole.
+    gyro_since_keyframe: Option<Mat3>,
+    /// How the gyroscope says the camera turned between the previous frame
+    /// and the one last processed, as a quaternion (same convention)
+    gyro_turn: Option<[f64; 4]>,
+    /// Turn rate by the gyroscope at the frame last processed, and at the
+    /// keyframe, in radians per second
+    gyro_rate: f64,
+    gyro_rate_at_keyframe: f64,
+    /// What was made of the frame last processed
+    frame_report: FrameReport,
     /// Smooths the poses handed out (the estimate itself stays unfiltered)
     smoother: PoseSmoother,
     /// The pose last handed out by `process_frame`
@@ -403,6 +516,14 @@ impl Tracker6DoF {
             ),
             fast_detector: FastDetector::new(config.base.fast_threshold),
             current_pose: Pose3D::identity(),
+            gyro: Gyro::new(),
+            frame_time_ms: None,
+            previous_frame_time_ms: None,
+            gyro_since_keyframe: None,
+            gyro_turn: None,
+            gyro_rate: 0.0,
+            gyro_rate_at_keyframe: 0.0,
+            frame_report: FrameReport::default(),
             smoother: PoseSmoother::default(),
             shown_pose: Pose3D::identity(),
             camera,
@@ -508,14 +629,104 @@ impl Tracker6DoF {
     pub fn process_frame(&mut self, rgba: &[u8], width: u32, height: u32) -> Option<Pose3D> {
         let estimate = self.estimate_frame(rgba, width, height)?;
         // Smoothing is applied to what is handed out only. Feeding smoothed
-        // poses back into the estimate would make its errors persist.
-        self.shown_pose = self.smoother.update(&estimate, self.scale);
+        // poses back into the estimate would make its errors persist. Where
+        // the gyroscope says how the camera turned into this frame, the
+        // smoother follows it and has no need to trail behind.
+        self.shown_pose = self
+            .smoother
+            .update_with(&estimate, self.scale, self.gyro_turn.as_ref());
         Some(self.shown_pose)
+    }
+
+    /// Process a frame, saying when the camera captured it: milliseconds on
+    /// the same clock as the gyroscope readings given to
+    /// `push_rotation_rate` (in a browser, the page's `performance.now()`
+    /// clock; `requestVideoFrameCallback` reports a frame's `captureTime` on
+    /// it). The time is what lets the gyroscope be lined up with the
+    /// picture; without it (plain `process_frame`) the gyroscope is not used.
+    pub fn process_frame_at(
+        &mut self,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+        time_ms: f64,
+    ) -> Option<Pose3D> {
+        self.frame_time_ms = time_ms.is_finite().then_some(time_ms);
+        self.process_frame(rgba, width, height)
+    }
+
+    /// Give the tracker a gyroscope reading exactly as a browser reports it:
+    /// the event's time in milliseconds, `rotationRate.alpha`, `.beta` and
+    /// `.gamma` in degrees per second, and the screen's angle in degrees
+    /// (`screen.orientation.angle`).
+    ///
+    /// Browsers disagree about which axis each rate belongs to, and devices
+    /// about how late a camera frame is stamped, so the readings are not
+    /// trusted on arrival: the tracker first checks them against the
+    /// camera's own turning (see `gyro_status`).
+    pub fn push_rotation_rate(
+        &mut self,
+        time_ms: f64,
+        alpha: f64,
+        beta: f64,
+        gamma: f64,
+        screen_angle_deg: f64,
+    ) {
+        self.gyro
+            .push(time_ms, alpha, beta, gamma, screen_angle_deg);
+    }
+
+    /// What the tracker made of the frame last processed.
+    pub fn frame_report(&self) -> FrameReport {
+        self.frame_report
+    }
+
+    /// Whether the gyroscope is in use: no readings yet, still being checked
+    /// against the camera, believed and used, or contradicting the camera
+    /// and left out.
+    pub fn gyro_status(&self) -> GyroStatus {
+        self.gyro.status()
+    }
+
+    /// Share of the camera's turning that the gyroscope accounts for (1 is
+    /// all of it), under the best way found of reading it.
+    pub fn gyro_agreement(&self) -> f64 {
+        self.gyro.agreement()
+    }
+
+    /// How the gyroscope is read once it is in use: the order of its axes,
+    /// and how many milliseconds after the motion it shows a frame is stamped.
+    pub fn gyro_reading(&self) -> Option<(AxisOrder, f64)> {
+        self.gyro.chosen()
     }
 
     /// The unsmoothed pose estimate for a frame; see `process_frame`.
     fn estimate_frame(&mut self, rgba: &[u8], width: u32, height: u32) -> Option<Pose3D> {
         self.frame_count += 1;
+
+        // How the camera turned since the previous frame, by the gyroscope
+        // (only once it is believed, and only if both frames came with times).
+        let frame_ms = self.frame_time_ms.take();
+        let gyro_turn = match (self.previous_frame_time_ms, frame_ms) {
+            // (A frame stamped no later than the one before it tells nothing.)
+            (Some(from), Some(to)) if to > from => self.gyro.turn_between(from, to),
+            _ => None,
+        };
+        self.gyro_since_keyframe = match (self.gyro_since_keyframe, gyro_turn) {
+            (Some(so_far), Some(turn)) => Some(so_far.mul(&turn)),
+            _ => None,
+        };
+        self.frame_report = FrameReport::default();
+        self.gyro_turn = gyro_turn.map(|turn| {
+            let q = rotation_matrix_to_quaternion(&turn);
+            [q[0] as f64, q[1] as f64, q[2] as f64, q[3] as f64]
+        });
+        if let (Some(turn), Some(from), Some(to)) =
+            (gyro_turn, self.previous_frame_time_ms, frame_ms)
+        {
+            self.gyro_rate = rotation_vector(&turn).norm() / ((to - from) / 1000.0).max(1e-3);
+        }
+        self.previous_frame_time_ms = frame_ms;
 
         // Convert to grayscale
         let gray_data = rgba_to_grayscale(rgba);
@@ -572,11 +783,40 @@ impl Tracker6DoF {
             // Estimate pose if we have enough points
             if curr_points.len() >= self.config.base.min_tracked_points {
                 let new_keyframe = if self.use_keyframe_translation {
+                    // The gyroscope's turn from the keyframe's view to this
+                    // one (first-view to second-view coordinates).
+                    let gyro_prior = self.gyro_since_keyframe.map(|turn| turn.transpose());
                     let update = self.estimate_pose_with_keyframe(
                         &prev_matched,
                         &curr_points,
                         &keyframe_matched,
+                        gyro_prior,
                     );
+
+                    // Show the gyroscope what the picture alone made of this
+                    // frame: how it is read, and whether it is believed,
+                    // rests on this.
+                    if let Some(time_ms) = frame_ms {
+                        match &update.picture_orientation {
+                            Some(orientation) => {
+                                self.gyro.compare_with_camera(time_ms, orientation, true);
+                                // The gyroscope's record of the turn since
+                                // the keyframe starts from the picture's.
+                                if self.gyro_since_keyframe.is_none()
+                                    && self.gyro.status() == GyroStatus::Used
+                                {
+                                    let r_wc_kf = quaternion_to_mat3(&self.keyframe_pose.rotation);
+                                    self.gyro_since_keyframe =
+                                        Some(r_wc_kf.transpose().mul(orientation));
+                                    self.gyro_rate_at_keyframe = self.gyro_rate;
+                                }
+                            }
+                            None => {
+                                self.gyro
+                                    .compare_with_camera(time_ms, &Mat3::identity(), false)
+                            }
+                        }
+                    }
 
                     // Drop the tracks that keep disagreeing with the camera's
                     // motion. Left in, they are followed forever and weigh on
@@ -612,17 +852,28 @@ impl Tracker6DoF {
                 self.keyframe_points = keyframe_matched;
                 self.track_misses = misses;
                 if new_keyframe {
+                    self.frame_report.new_keyframe = true;
                     self.start_keyframe();
                 }
             } else {
                 // Lost tracking - re-detect features and start a new keyframe here
+                self.turn_by_gyro(gyro_turn);
                 self.detect_features(&curr_gray);
                 self.start_keyframe();
+                self.frame_report.mode = "restarted";
+                self.frame_report.new_keyframe = true;
+                self.frame_report.gyro_used = gyro_turn.is_some();
             }
         } else {
             // No points to track - detect new features and start a new keyframe
+            self.turn_by_gyro(gyro_turn);
             self.detect_features(&curr_gray);
             self.start_keyframe();
+            if self.frame_count > 1 {
+                self.frame_report.mode = "restarted";
+                self.frame_report.gyro_used = gyro_turn.is_some();
+            }
+            self.frame_report.new_keyframe = true;
         }
 
         // Top up features when running low. Points leave the view all the
@@ -645,9 +896,23 @@ impl Tracker6DoF {
         Some(self.current_pose)
     }
 
+    /// With no picture to go by, keep the orientation going from the
+    /// gyroscope alone.
+    fn turn_by_gyro(&mut self, gyro_turn: Option<Mat3>) {
+        if let Some(turn) = gyro_turn {
+            let r_wc = quaternion_to_mat3(&self.current_pose.rotation).mul(&turn);
+            self.current_pose.rotation = rotation_matrix_to_quaternion(&r_wc);
+        }
+    }
+
     /// Make the current frame the keyframe: every currently tracked point is
     /// remembered at its present position, together with the current pose.
     fn start_keyframe(&mut self) {
+        // The gyroscope's record of the turn since the keyframe starts over.
+        self.gyro_since_keyframe = (self.gyro.status() == GyroStatus::Used
+            && self.previous_frame_time_ms.is_some())
+        .then(Mat3::identity);
+        self.gyro_rate_at_keyframe = self.gyro_rate;
         self.keyframe_points = self.prev_points.iter().map(|p| Some(*p)).collect();
         self.keyframe_point_count = self.prev_points.len();
         self.keyframe_frame = self.frame_count;
@@ -965,6 +1230,7 @@ impl Tracker6DoF {
         prev_points: &[Point2],
         curr_points: &[Point2],
         keyframe_points: &[Option<Point2>],
+        gyro_prior: Option<Mat3>,
     ) -> KeyframeUpdate {
         // 1. Correspondences between the keyframe and the current frame,
         //    remembering which track each belongs to.
@@ -997,20 +1263,31 @@ impl Tracker6DoF {
         // 2. Two explanations of how the matches moved since the keyframe:
         //    the camera turned and travelled (five unknowns), or it only
         //    turned (three).
-        let full = if enough {
-            self.estimate_relative_motion_normalized(&norm_kf, &norm_curr)
-        } else {
-            None
-        };
-        let turn = if enough {
-            fit_rotation_ransac(
-                &norm_kf,
-                &norm_curr,
-                TURN_TOLERANCE_FACTOR * self.ransac_threshold_normalized(),
-                TURN_ITERATIONS,
-            )
-        } else {
-            None
+        let threshold = self.ransac_threshold_normalized();
+        let turn_tolerance = TURN_TOLERANCE_FACTOR * threshold;
+        // With the gyroscope: how far the picture's own turn is from the one
+        // the gyroscope predicts, in radians.
+        let mut picture_correction = 0.0;
+        let (full, turn) = match gyro_prior {
+            Some(r_gyro) if enough => {
+                // The gyroscope has already said how the camera turned. What
+                // the picture adds is the direction of travel, and a small
+                // correction to the gyroscope's rotation.
+                let aided = self.motion_with_known_turn(
+                    &norm_kf,
+                    &norm_curr,
+                    &r_gyro,
+                    threshold,
+                    turn_tolerance,
+                );
+                picture_correction = aided.picture_correction;
+                (aided.full, aided.turn)
+            }
+            _ if enough => (
+                self.estimate_relative_motion_normalized(&norm_kf, &norm_curr),
+                fit_rotation_ransac(&norm_kf, &norm_curr, turn_tolerance, TURN_ITERATIONS),
+            ),
+            _ => (None, None),
         };
 
         // The turn alone is the whole story when it explains nearly all the
@@ -1019,7 +1296,7 @@ impl Tracker6DoF {
         // travel: with no real travel, a turn error can pass as a sideways
         // step at no cost, which is what makes the pose of a camera that
         // only turns wobble.
-        let turned_only = match (&turn, &full) {
+        let turn_explains = match (&turn, &full) {
             (Some(turn), Some((_, full_inliers))) => {
                 turn.inliers.len() * TURN_SHARE_DEN >= full_inliers.len() * TURN_SHARE_NUM
             }
@@ -1038,18 +1315,101 @@ impl Tracker6DoF {
         let parallax_full = self.config.min_parallax;
         let parallax_none = 0.5 * parallax_full;
 
+        // How much of the travel the full solution measures is taken up:
+        // 0 for a turn only, 1 for the travel in full. In between, the pose
+        // is a mixture of the two explanations, so that it passes from
+        // "turned" to "turned and travelled" without a step and the picture
+        // stays explained all the way.
+        //
+        // Without the gyroscope, a turn that explains the matches is the
+        // whole story; otherwise travel is taken up as its parallax grows.
+        //
+        // With the gyroscope there is a second question. A camera moving
+        // past a scene that is flat or far away looks just like a camera
+        // turning, and the picture cannot tell the two apart; the gyroscope
+        // can. Where the picture's turn is more than the gyroscope measured,
+        // the difference is travel. It is taken up between the same two
+        // levels of parallax, widened by what the gyroscope's timing may be
+        // off during a change of turn rate. And where the picture itself
+        // shows travel (no turn explains it), the gyroscope makes even a
+        // little of it measurable, so it is taken in full.
+        let gyro_slack =
+            (GYRO_TIMING_SLACK_S * (self.gyro_rate + self.gyro_rate_at_keyframe)).to_degrees();
+        let mut gyro_contradicted = false;
+        let travel_share = match (&turn, &full) {
+            (_, None) => 0.0,
+            (None, Some(_)) => 1.0,
+            // A turn that accounts for less than half of what the full
+            // solution does is no explanation to mix in.
+            (Some(turn), Some((_, full_inliers)))
+                if turn.inliers.len() * 2 < full_inliers.len() =>
+            {
+                1.0
+            }
+            (Some(turn), Some((motion, full_inliers))) => {
+                let parallax = median_parallax_deg(motion);
+                let taken_up = |slack: f64| {
+                    ((parallax - parallax_none - slack) / (parallax_full - parallax_none))
+                        .clamp(0.0, 1.0)
+                };
+                match (gyro_prior.is_some(), turn_explains) {
+                    (true, true) => {
+                        if full_inliers.len() * 10 < turn.inliers.len() * 8 {
+                            // Travel with the gyroscope's turn explains
+                            // clearly fewer matches than a turn of the
+                            // picture's own choosing: the gyroscope is
+                            // contradicted. The picture is followed, and
+                            // this frame is held against the gyroscope.
+                            gyro_contradicted =
+                                picture_correction.to_degrees() > parallax_full + gyro_slack;
+                            0.0
+                        } else {
+                            taken_up(gyro_slack)
+                        }
+                    }
+                    (true, false) => 1.0,
+                    (false, true) => 0.0,
+                    (false, false) => taken_up(0.0),
+                }
+            }
+        };
+        let turned_only = match (&turn, &full) {
+            (Some(_), Some(_)) => travel_share <= 0.0,
+            (Some(_), None) => turn_explains,
+            (None, _) => false,
+        };
+
+        self.frame_report = FrameReport {
+            mode: "unmatched",
+            new_keyframe: false,
+            matches: kf_matched.len() as u32,
+            turn_inliers: turn.as_ref().map_or(0, |t| t.inliers.len() as u32),
+            travel_inliers: full.as_ref().map_or(0, |(_, inliers)| inliers.len() as u32),
+            parallax_deg: 0.0,
+            travel_share: 0.0,
+            gyro_gap_deg: picture_correction.to_degrees() as f32,
+            gyro_used: gyro_prior.is_some() && !gyro_contradicted,
+        };
+
         let r_wc_kf = quaternion_to_mat3(&self.keyframe_pose.rotation);
         let centre_kf = pose_position(&self.keyframe_pose);
+        let picture_orientation;
 
         match (turned_only, turn, full) {
             (true, Some(turn), full) => {
                 // 3a. The camera has only turned since the keyframe: it is
                 //     where the keyframe was taken, looking another way.
                 let r_wc = r_wc_kf.mul(&turn.rotation.transpose());
+                picture_orientation = Some(r_wc);
                 self.current_pose.rotation = rotation_matrix_to_quaternion(&r_wc);
                 self.current_pose.translation = self.keyframe_pose.translation;
                 self.last_rotation = Some(turn.rotation);
                 self.last_max_parallax = 0.0;
+                self.frame_report.mode = "turned";
+                if gyro_contradicted {
+                    // Its record since the keyframe is of no use any more.
+                    self.gyro_since_keyframe = None;
+                }
                 // A match that the turn does not explain may still be a good
                 // one: a near point shows parallax long before the scene as
                 // a whole does, and it is exactly the match that will reveal
@@ -1061,54 +1421,80 @@ impl Tracker6DoF {
                 }
                 judge(&explained);
             }
-            (_, _, Some((motion, inliers))) => {
+            (_, turn, Some((motion, inliers))) => {
                 // 3b. The camera has travelled as well.
                 let parallax = median_parallax_deg(&motion);
                 self.last_max_parallax = parallax;
-                judge(&inliers);
+                let mut explained = inliers.clone();
 
-                // Orientation, relative to the keyframe.
-                let r_wc = r_wc_kf.mul(&motion.rotation.transpose());
+                // How far it travelled; if that cannot be told (too few
+                // points with depth), the travel is left out altogether.
+                let baseline = self.observable_baseline(&motion, parallax, 0.0);
+                let share = if baseline.is_some() {
+                    travel_share
+                } else {
+                    0.0
+                };
+
+                // Orientation, relative to the keyframe: the full solution's
+                // for as much of the travel as is taken up, the turn's for
+                // the rest. With the gyroscope it leans on the gyroscope,
+                // so it is no evidence about it.
+                let rotation = match &turn {
+                    Some(turn) if share < 1.0 => {
+                        explained.extend_from_slice(&turn.inliers);
+                        blend_rotations(&turn.rotation, &motion.rotation, share)
+                    }
+                    _ => motion.rotation,
+                };
+                judge(&explained);
+                let r_wc = r_wc_kf.mul(&rotation.transpose());
+                picture_orientation = gyro_prior.is_none().then_some(r_wc);
                 self.current_pose.rotation = rotation_matrix_to_quaternion(&r_wc);
-                self.last_rotation = Some(motion.rotation);
+                self.last_rotation = Some(rotation);
+                self.frame_report.mode = "travelled";
+                self.frame_report.parallax_deg = parallax as f32;
+                self.frame_report.travel_share = share as f32;
 
                 // Position.
-                if parallax <= parallax_none {
-                    // Indistinguishable from the keyframe's viewpoint.
-                    self.current_pose.translation = self.keyframe_pose.translation;
-                } else if let Some(baseline) =
-                    self.observable_baseline(&motion, parallax, parallax_none)
-                {
-                    let weight = ((parallax - parallax_none) / (parallax_full - parallax_none))
-                        .clamp(0.0, 1.0);
-                    let offset = r_wc_kf
-                        .mul_vec(
-                            &motion
-                                .rotation
-                                .transpose()
-                                .mul_vec(&motion.translation)
-                                .neg(),
-                        )
-                        .scale(baseline * weight);
-                    self.current_pose.translation = [
-                        (centre_kf.x + offset.x) as f32,
-                        (centre_kf.y + offset.y) as f32,
-                        (centre_kf.z + offset.z) as f32,
-                    ];
-                    self.last_translation = Some(motion.translation);
+                match baseline {
+                    Some(baseline) if share > 0.0 => {
+                        let offset = r_wc_kf
+                            .mul_vec(
+                                &motion
+                                    .rotation
+                                    .transpose()
+                                    .mul_vec(&motion.translation)
+                                    .neg(),
+                            )
+                            .scale(baseline * share);
+                        self.current_pose.translation = [
+                            (centre_kf.x + offset.x) as f32,
+                            (centre_kf.y + offset.y) as f32,
+                            (centre_kf.z + offset.z) as f32,
+                        ];
+                        self.last_translation = Some(motion.translation);
 
-                    // Map points need a wider baseline than the pose does.
-                    if parallax > parallax_full * 2.0 {
-                        self.add_map_points(&motion, &r_wc_kf, &centre_kf, baseline);
+                        // Map points need a wider baseline than the pose does.
+                        if parallax > parallax_full * 2.0 {
+                            self.add_map_points(&motion, &r_wc_kf, &centre_kf, baseline);
+                        }
                     }
+                    // Indistinguishable from the keyframe's viewpoint.
+                    _ => self.current_pose.translation = self.keyframe_pose.translation,
                 }
-                // Otherwise the translation is not observable for another
-                // reason (e.g. too few points with depth): keep the position.
             }
             _ => {
-                // 3c. The keyframe could not be matched. Keep the orientation
-                //     going from the previous frame; the position stays.
-                if let Some(motion) = self.estimate_relative_motion(prev_points, curr_points) {
+                // 3c. The keyframe could not be matched; the position stays.
+                picture_orientation = None;
+                if let Some(r_gyro) = gyro_prior {
+                    // The gyroscope still knows how the camera has turned.
+                    let r_wc = r_wc_kf.mul(&r_gyro.transpose());
+                    self.current_pose.rotation = rotation_matrix_to_quaternion(&r_wc);
+                    self.last_rotation = Some(r_gyro);
+                } else if let Some(motion) = self.estimate_relative_motion(prev_points, curr_points)
+                {
+                    // Keep the orientation going from the previous frame.
                     let r_wc_prev = quaternion_to_mat3(&self.current_pose.rotation);
                     let r_wc = r_wc_prev.mul(&motion.rotation.transpose());
                     self.current_pose.rotation = rotation_matrix_to_quaternion(&r_wc);
@@ -1128,7 +1514,81 @@ impl Tracker6DoF {
 
         KeyframeUpdate {
             new_keyframe: image_shift > shift_limit || lost_many || too_old,
+            picture_orientation,
             agrees,
+        }
+    }
+
+    /// The two explanations of the matches (travel as well, or a turn only)
+    /// when the gyroscope predicts the turn as `r_gyro` (first-view to
+    /// second-view coordinates), and how far the picture's own turn is from
+    /// that prediction.
+    fn motion_with_known_turn(
+        &self,
+        norm1: &[Vec2],
+        norm2: &[Vec2],
+        r_gyro: &Mat3,
+        threshold: f64,
+        turn_tolerance: f64,
+    ) -> GyroAided {
+        // A turn only: take the predicted turn out of the first view's
+        // points; what remains is the picture's correction to it.
+        let turned: Vec<Vec2> = norm1
+            .iter()
+            .map(|p| {
+                let ray = r_gyro.mul_vec(&Vec3::new(p.x, p.y, 1.0));
+                if ray.z > 0.05 {
+                    Vec2::new(ray.x / ray.z, ray.y / ray.z)
+                } else {
+                    // Turned out of view: far off to the side, where it can
+                    // match nothing.
+                    Vec2::new(1e6, 1e6)
+                }
+            })
+            .collect();
+        let fit = fit_rotation_ransac(&turned, norm2, turn_tolerance, TURN_ITERATIONS);
+        let correction = fit
+            .as_ref()
+            .map_or(0.0, |fit| rotation_vector(&fit.rotation).norm());
+        let turn = fit.map(|fit| RotationFit {
+            rotation: fit.rotation.mul(r_gyro),
+            inliers: fit.inliers,
+        });
+
+        // Travel as well: with the rotation known, two matches fix the
+        // direction; then both are refined together, the rotation held close
+        // to the gyroscope's.
+        let full = travel_given_rotation(norm1, norm2, r_gyro, threshold, TRAVEL_ITERATIONS)
+            .and_then(|(direction, inliers, _)| {
+                if inliers.len() < MIN_POSE_INLIERS || inliers.len() * 2 < norm1.len() {
+                    return None;
+                }
+                let points1: Vec<Vec2> = inliers.iter().map(|&i| norm1[i]).collect();
+                let points2: Vec<Vec2> = inliers.iter().map(|&i| norm2[i]).collect();
+                let (rotation, translation) = refine_with_rotation_prior(
+                    r_gyro,
+                    &direction,
+                    &points1,
+                    &points2,
+                    GYRO_ROTATION_SIGMA,
+                    MATCH_NOISE_PX / self.camera.fx,
+                );
+                let support = pose_support(&points1, &points2, &rotation, &translation);
+                Some((
+                    RelativeMotion {
+                        rotation,
+                        translation,
+                        points1,
+                        points2,
+                        support,
+                    },
+                    inliers,
+                ))
+            });
+        GyroAided {
+            full,
+            turn,
+            picture_correction: correction,
         }
     }
 
@@ -1199,8 +1659,18 @@ impl Tracker6DoF {
         self.keyframe_frame = 0;
         self.keyframe_pose = Pose3D::identity();
         self.current_pose = Pose3D::identity();
+        self.frame_report = FrameReport::default();
         self.smoother.reset();
         self.shown_pose = Pose3D::identity();
+        // The verdict on how to read the gyroscope is about the device, not
+        // about this run: it is kept. The frames being compared are not.
+        self.gyro.restart_comparison();
+        self.frame_time_ms = None;
+        self.previous_frame_time_ms = None;
+        self.gyro_since_keyframe = None;
+        self.gyro_turn = None;
+        self.gyro_rate = 0.0;
+        self.gyro_rate_at_keyframe = 0.0;
         self.frame_count = 0;
         self.last_rotation = None;
         self.last_translation = None;

@@ -40,10 +40,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Sprint 13: Image Target & QR Detection** - Homography DLT/RANSAC/decomposition, image target detection with ORB matching, QR finder pattern detection (1:1:3:1:1 ratio), pose estimation from planar targets (39 tests)
 
 ### Current Status
-- **6DoF tracking from the camera alone works and is verified against ground truth** (`tests/`). WASM is ~419KB uncompressed, ~175KB gzipped.
-- 569 unit tests + 29 ground-truth tests (Rust), 494 SDK tests (TypeScript)
-- **Connected to the tracker**: FAST-9 + grid NMS, pyramidal Lucas-Kanade, five-point essential matrix in MSAC with nonlinear refinement, keyframe-relative pose, triangulated map points
-- **Present as modules with unit tests but NOT connected to the tracker**: bundle adjustment, loop closure, VIO / IMU preintegration, Kalman filter, position stabilizer. The handle methods for them exist, but `process_frame` does not use them.
+- **6DoF tracking works and is verified against ground truth** (`tests/`) and on recordings from an iPhone. WASM is ~466KB uncompressed, ~196KB gzipped.
+- 587 unit tests + 35 ground-truth tests (Rust), 494 SDK tests (TypeScript)
+- **Connected to the tracker**: FAST-9 + grid NMS, pyramidal Lucas-Kanade, five-point essential matrix in MSAC with nonlinear refinement, keyframe-relative pose, triangulated map points, and the gyroscope for rotation (`src/tracker/gyro.rs`)
+- **Present as modules with unit tests but NOT connected to the tracker**: bundle adjustment, loop closure, VIO / IMU preintegration (accelerometer), Kalman filter, position stabilizer. The handle methods for them exist, but `process_frame` does not use them.
 - QR detection (finder patterns, symbol corners, distance, in-plane rotation) and image targets (ORB + homography + planar pose) work; see limits below
 - Pure-Rust linear algebra (no external math dependencies)
 - **TypeScript SDK** in `/sdk/` (builds to ES/CJS modules). `npm run typecheck`, `npm run lint` (about 35 warnings, config in `sdk/.eslintrc.cjs`) and `npm test` pass
@@ -57,17 +57,24 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **The field of view has to be about right** (`set_field_of_view(degrees)`, `set_intrinsics`; both restart tracking). Assuming a lens narrower than the real one is the costly mistake: in simulation a true 70 against an assumed 60 makes the pose about seven times shakier, while assuming 10 degrees too wide costs little. On an iPhone (recordings of 2026-12-11) the camera's turning matches the gyroscope's at about 70-72 degrees and the pose is steadiest at 67.5-72.5; with 60 assumed, the rotation error against the gyroscope was three to five times larger. The demos keep one value per device (`cameraFieldOfView()` in `quar-demo.js`, a slider in the 6DoF demo) and pass it to every tracker they create (`newTracker`).
 - **Turning without travelling** is fitted as a rotation only (`src/tracker/rotation_fit.rs`): each frame the tracker fits both a pure rotation (three unknowns) and the full essential-matrix solution (five), and takes the rotation when it explains at least 90% of the matches the full solution does. With no real travel the full solution lets a turn error pass as a sideways step, which made the pose wobble.
 - **Tracks that disagree with the motion three frames running are dropped** (`track_misses`). A match counts against its track only if it fits neither the rotation nor the full solution, so near points showing parallax are kept.
-- **Smoothing is applied to the output only** (`src/tracker/pose_filter.rs`, a "1 euro" speed-adaptive low-pass; `set_smoothing(0..1)`, default 0.5). The estimate itself stays unfiltered, and the ground-truth tests run with smoothing 0. It assumes about 30 frames per second.
-- **Translation needs parallax**: while the rotation-only fit explains the matches, and below about half of `min_parallax` otherwise, the tracker reports the keyframe's position, so pure rotation does not produce fake translation.
+- **Smoothing is off by default and applied to the output only** (`src/tracker/pose_filter.rs`, a "1 euro" speed-adaptive low-pass; `set_smoothing(0..1)`). Do not turn the default back on without measuring: on the iPhone recordings every strength made virtual objects slide more against the picture (a hand never holds still, and a smoothed pose trails it). The estimate itself stays unfiltered. With the gyroscope in use a smoothed orientation is carried forward by the gyroscope's turn. It assumes about 30 frames per second.
+- **The gyroscope is given raw and is not trusted on arrival.** `push_rotation_rate(time_ms, alpha, beta, gamma, screen_angle)` takes `devicemotion.rotationRate` exactly as the browser reports it; frames must come through `process_frame_at(rgba, w, h, time_ms)` (capture time, same clock), otherwise the gyroscope is ignored. `src/tracker/gyro.rs` scores every axis order (standard or WebKit) and frame delay (-20 to 150 ms) against the camera's own turning over 10-frame windows, and uses the gyroscope only when one accounts for at least 80% of the camera's turning and beats the other axis order by 20 points (`gyro_status()`: none / checking / used / rejected). Evidence fades, so the delay keeps settling and a gyroscope that stops agreeing is dropped. Never convert or reorder the rates in JavaScript.
+- **What the gyroscope does once used**: its turn since the keyframe is an independent witness. A turn of the picture beyond it is travel (a camera passing a flat or distant scene looks like a camera turning); the pose is a mixture of the "turned" and "turned and travelled" explanations while that travel is between half of `min_parallax` and `min_parallax` (plus a timing allowance), so there is no step. While travelling, the rotation is refined from the gyroscope's value with a prior (`refine_with_rotation_prior`), and the travel direction comes from a two-point solver with the rotation known (`travel_given_rotation`). With no usable picture the orientation follows the gyroscope. A contradicted gyroscope changes nothing: tracking is then bit-identical to camera only (tested).
+- **Orientation and position must belong to the same explanation of the picture.** Wherever travel is only partly taken up (`travel_share`), both are mixed with the same share. Scaling the position alone makes objects slide.
+- **`frame_report()`** says what was decided for the last frame (mode, inlier counts, parallax, travel share, gyroscope gap). Use it when a recording misbehaves.
+- **Translation needs parallax**: while the rotation-only fit explains the matches (and, with the gyroscope, agrees with it), and below about half of `min_parallax` otherwise, the tracker reports the keyframe's position, so pure rotation does not produce fake translation.
+- **Features are topped up below 100** (`min_features`), up to 150. Fewer and a phone tracks on 30 to 50 points, which showed as glitches while travelling.
 
 ### Recordings from a real device
-- `docs/record.html` (+ `docs/assets/quar-record.js`) saves a session as a zip: `session.json` (frame times, the engine's live answers, raw `devicemotion` / `deviceorientation` readings, settings) plus every frame as a `.pgm` grey image. The grey is computed with the engine's own formula, whose weights sum to 256, so a replayed frame is bit-identical to what the engine saw.
-- `node tools/replay.mjs recording.zip` replays it and must report "Matches the poses recorded on the device exactly" when run with the same engine build. It also compares the camera's turning with the gyroscope's (delay, axis correspondence) and `--fov-search` finds the lens. Options: `--smoothing`, `--scale`, `--fov`, `--csv`.
+- `docs/record.html` (+ `docs/assets/quar-record.js`) saves a session as a zip: `session.json` (frame times, the engine's live answers, raw `devicemotion` / `deviceorientation` readings, settings) plus every frame as a `.pgm` grey image. The grey is computed with the engine's own formula, whose weights sum to 256, so a replayed frame is bit-identical to what the engine saw. Format version 2 also says which gyroscope readings the engine had been given before each frame (`motionSeq` per frame; `seq`, `fedTime`, `screenAngle` per reading; `motionSeqAtStart`), which is what makes a session with the gyroscope replay exactly. Call `recorder.addFrame` straight after the engine has processed the frame, and `recorder.begin()` straight after creating the tracker.
+- `node tools/replay.mjs recording.zip` replays it and must report "Matches the poses recorded on the device exactly" when run with the same engine build. It also compares the camera's turning with the gyroscope's (delay, axis correspondence) and `--fov-search` finds the lens. Options: `--smoothing`, `--scale`, `--fov`, `--gyro on|off`, `--slide`, `--csv` (per frame, with the engine's `frame_report`).
+- **`--slide` is the measure that matters for what a person sees.** It follows points of the picture through the recording by appearance alone (independently of the engine), pins a virtual object to each at the distance that suits the poses best, and reports how far the objects shift together against the picture per frame and how far they end up from their points. `QUAR_SLIDE_FRAMES=12` lists the worst frames with the engine's own account of each. Judge a tracking change by this on the recordings, not by the gyroscope comparison (which is circular once the engine uses the gyroscope).
+- On the four iPhone recordings of 2026-12-11 (360x640, px per frame, as shown; before = smoothing 0.5, no gyroscope): still 0.36 -> 0.08, turning 1.81 -> 0.31, sideways 2.65 -> 0.39, floor tilt 0.71 -> 0.15. Camera only: 0.08, 0.49, 0.52, 0.19.
 - Recordings contain camera pictures: never commit them.
-- What real recordings have shown so far (iPhone, iOS 18, Safari): 360x640 processing frames at 30 per second; the engine takes about 3 ms a frame on the device; `requestVideoFrameCallback` gives a regular `captureTime` (the callback time itself wanders by 10 ms and more); frames reach the page about 30 ms after the motion they show; **WebKit names the gyroscope rates in X, Y, Z order** (`alpha` about X, `beta` about Y, `gamma` about Z) where the standard says Z, X, Y; `accelerationIncludingGravity` has the opposite sign to the standard and `interval` is in seconds.
+- What real recordings have shown so far (iPhone, iOS 18, Safari): 360x640 processing frames at 30 per second; the engine takes about 3 ms a frame on the device; `requestVideoFrameCallback` gives a regular `captureTime` (the callback time itself wanders by 10 ms and more); frames are stamped about 40 ms after the motion they show, by the gyroscope's clock (the engine finds 37 to 44 ms; `devicemotion` events are stamped when delivered, 60 a second); **WebKit names the gyroscope rates in X, Y, Z order** (`alpha` about X, `beta` about Y, `gamma` about Z) where the standard says Z, X, Y; `accelerationIncludingGravity` has the opposite sign to the standard and `interval` is in seconds.
 
 ### Tests of what is shipped
-- `node --test tests/wasm/engine.test.mjs` runs the built WASM package (`docs/pkg`, or `QUAR_PKG=dir`): loading, settings, the landing page's simulated room within drift bounds, determinism, a synthetic recording replayed exactly with a known gyroscope delay recovered.
+- `node --test tests/wasm/engine.test.mjs` runs the built WASM package (`docs/pkg`, or `QUAR_PKG=dir`): loading, settings, the landing page's simulated room within drift bounds, determinism, the gyroscope checked then used (both axis orders), a synthetic recording replayed exactly with a known gyroscope delay recovered, and one made with the gyroscope replayed exactly reading by reading.
 - `cd tests/site && npx playwright test` (Node, `@playwright/test` pinned to 1.60.0) serves `docs/` and checks the landing page and every demo with Chromium's fake camera: no errors, readings shown, version tags on every request. QR and image-target detection are tested by replacing `getUserMedia` with a canvas showing `assets/qr-landing.svg` / `assets/demo-target.jpg`. A new demo page must be added to `DEMOS` in `tests/site/site.spec.mjs` and linked from the landing page (a test compares the two).
 - Both run in CI (WASM job and "Site Tests").
 
@@ -83,7 +90,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **QR**: the fourth corner is completed as a parallelogram, so tilt is not measured and distance is a little off for tilted codes.
 - **Image targets**: a template is described at its own size and at smaller sizes (pyramid, factor 1.2), on a smoothed image. It is found from about a fifth of the frame up to filling it, but not when it appears *larger* than the registered image, so register it at about the frame's size.
 - **3DoF tracker** (`src/tracker/rotation.rs`) mixes up its axes; the demos use the 6DoF tracker instead.
-- **Real phones and Safari are untested** with the current tracker; verification so far is simulated scenes, Node, and headless desktop Chromium with a fake camera.
+- **Real-phone evidence is four recordings from one iPhone** (Safari, 2026-12-11), replayed; besides that, simulated scenes, Node, and headless desktop Chromium with a fake camera. Android is untested, including how its browsers name and time the gyroscope (the engine's own check decides per device).
+- **The gyroscope is assumed free of bias**, as iOS and Android deliver it (0.05 degrees per second measured on the iPhone). A browser handing out raw, biased rates would show as slow position drift while standing still.
 
 ### CV-to-Three.js Coordinate Conversion (Critical)
 When applying poses from WASM tracker to Three.js, coordinate conversion is required:
@@ -171,7 +179,10 @@ Based on ORB-SLAM3 (Campos et al., IEEE T-RO 2021) - see `docs/ORB-SLAM3-REFEREN
 - `src/tracker/triangulation.rs` - DLT triangulation, depth validation
 - `src/tracker/linalg.rs` - Pure-Rust linear algebra (Vec2, Vec3, Mat3, SVD, eigensolvers)
 - `src/tracker/robust.rs` - RANSAC flow filtering, feature quality, tracking confidence, grid distribution
-- `src/tracker/flow_compensation.rs` - Gyro-based rotation prediction, flow compensation, gyro buffer
+- `src/tracker/gyro.rs` - The gyroscope as the 6DoF tracker uses it: raw readings, the check against the camera (axis order, delay), integration between frame times
+- `src/tracker/rotation_fit.rs` - Rotation-only fit between two views (Kabsch on bearing vectors, RANSAC)
+- `src/tracker/pose_filter.rs` - Output smoothing (off by default)
+- `src/tracker/flow_compensation.rs` - Older gyro code used only by the 2D `Tracker` (pixel-shift heuristic); not what the 6DoF tracker uses
 - `src/tracker/kalman.rs` - Extended Kalman filter (6D state: position+velocity), Mahalanobis gating
 - `src/tracker/imu_preintegration.rs` - IMU preintegration (Forster et al.), bias correction, rotation matrices
 - `src/tracker/scale_estimator.rs` - Metric scale estimation from IMU, gravity estimation
@@ -203,7 +214,7 @@ Based on ORB-SLAM3 (Campos et al., IEEE T-RO 2021) - see `docs/ORB-SLAM3-REFEREN
 **Landing page and demos (`/docs/`, served by GitHub Pages from `main`):**
 - `docs/index.html` + `assets/quar-site.css` + `assets/quar-hero.js` - landing page; the hero runs the real tracker on a simulated room (`assets/quar-sim.js`, in `assets/hero-worker.js`)
 - `docs/assets/quar.css` - design tokens (palette from the logo), buttons, viewfinder brackets, demo chrome
-- `docs/assets/quar-demo.js` - shared demo helpers: camera start, `FrameGrabber` (frames at the camera's aspect ratio), cover-fit mapping, `applyPose`, readout, `watchGravity` (which way is up, from the orientation sensor; the tracker's world is aligned with the *screen* at start, so anything level needs it)
+- `docs/assets/quar-demo.js` - shared demo helpers: camera start, `FrameGrabber` (frames at the camera's aspect ratio), cover-fit mapping, `applyPose`, readout, `watchGravity` (which way is up, from the orientation sensor; the tracker's world is aligned with the *screen* at start, so anything level needs it), `watchMotion` (hands the gyroscope to every tracker made with `newTracker`) and `trackFrame` (a frame with its capture time). `watchMotion` / `watchGravity` must be the first awaits in the start handler: iOS grants the sensors only from a tap, and both go through one `requestSensorAccess()`
 - `docs/assets/tracker-worker.js` - tracker in a module worker (worker demo)
 - Every demo page uses the same chrome: start screen with the logo, readout bar, brackets coloured by tracking state. Copy is plain sentence case and does not claim what is not measured.
 - `examples/*.html` are copies of three demos with `../docs/assets/` paths
@@ -221,8 +232,8 @@ Based on ORB-SLAM3 (Campos et al., IEEE T-RO 2021) - see `docs/ORB-SLAM3-REFEREN
 
 ### Performance Targets
 - Tracking loop: <16ms (60 FPS) on high-end devices
-- WASM binary: <3MB gzipped (currently ~175KB with VIO, BA, loop closure, image targets)
-- Measured: `process_frame` takes about 7-16 ms on a laptop (480x360 to 640x480); phones not yet measured
+- WASM binary: <3MB gzipped (currently ~196KB with VIO, BA, loop closure, image targets)
+- Measured: `process_frame` takes about 7-16 ms on a laptop (480x360 to 640x480); 3-4 ms on an iPhone at 360x640 in recordings made before the gyroscope work (not re-measured since)
 - Motion-to-photon latency: <30ms
 
 ## API Design
@@ -236,6 +247,9 @@ let pose = tracker.process_frame(&rgba_data, width, height);
 // 6DoF Tracker (rotation + translation)
 let tracker = Tracker6DoFHandle::new(width, height);
 let pose = tracker.process_frame(&rgba_data, width, height);
+// With the gyroscope: readings as the browser gives them, frames with their capture time
+tracker.push_rotation_rate(time_ms, alpha, beta, gamma, screen_angle);
+let pose = tracker.process_frame_at(&rgba_data, width, height, time_ms);
 let scale = tracker.get_scale();
 tracker.set_scale(2.0); // assumed distance to the typical scene point (default 1.5)
 ```
@@ -249,8 +263,15 @@ console.log('QUAR Engine:', version());
 
 const tracker = new Tracker6DoFHandle(640, 480);
 
-// In render loop:
-const pose = tracker.process_frame(imageData.data, 640, 480);
+// The gyroscope, exactly as the browser reports it (the engine checks it
+// against the camera before using it):
+window.addEventListener('devicemotion', (e) => {
+  const r = e.rotationRate;
+  if (r && r.alpha !== null) tracker.push_rotation_rate(e.timeStamp, r.alpha, r.beta, r.gamma, screen.orientation.angle);
+});
+
+// Per camera frame (requestVideoFrameCallback), with its capture time:
+const pose = tracker.process_frame_at(imageData.data, 640, 480, metadata.captureTime ?? now);
 if (pose) {
   const q = pose.rotation; // [x, y, z, w] quaternion
   const t = pose.translation; // [x, y, z]

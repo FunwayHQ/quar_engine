@@ -245,12 +245,27 @@ test('record a session: the file replays to exactly the poses that were shown', 
 
   const { replay } = await import(path.join(repo, 'tools', 'replay.mjs'));
   const lines = [];
-  const result = await replay({ file, pkg: null, smoothing: null, scale: null, fov: null, fovSearch: false, csv: null }, (line) => lines.push(line));
+  const result = await replay({
+    file, pkg: null, smoothing: null, scale: null, fov: null, fovSearch: false, gyro: null, slide: false, csv: null,
+  }, (line) => lines.push(line));
   // How many frames fit in the 8 seconds depends on how busy the machine is
   // (a loaded headless browser manages fewer than ten a second); what
   // matters is that those recorded replay exactly.
   expect(result.session.frames.length).toBeGreaterThan(20);
   expect(result.session.sensors.motion.length).toBeGreaterThan(10);
+
+  // The page hands the gyroscope to the engine, and the recording says which
+  // readings the engine had been given before each frame.
+  expect(result.session.settings.gyro).toBe(true);
+  const fields = result.session.sensors.motionFields;
+  const fedTime = fields.indexOf('fedTime');
+  expect(fedTime).toBeGreaterThan(0);
+  expect(result.session.sensors.motion.filter((sample) => sample[fedTime] !== null).length).toBeGreaterThan(10);
+  expect(result.session.frames.every((frame) => typeof frame.motionSeq === 'number' && typeof frame.time === 'number')).toBe(true);
+  expect(result.shown.gyroUse.exact).toBe(true);
+  expect(['checking', 'used', 'rejected']).toContain(result.session.frames.at(-1).gyro);
+
+  expect(result.asRecorded).toBe(true);
   expect(lines.join('\n')).toContain('Matches the poses recorded on the device exactly');
   expect(problems).toEqual([]);
 });
@@ -262,6 +277,10 @@ test('6DoF demo: the field of view is adjustable and remembered', async ({ page 
   await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
   await page.click('.readout-more');
   await expect(page.locator('#fov-value')).toHaveText('70°');
+  // Smoothing is off unless asked for, and with no motion sensor here the
+  // gyroscope is reported as absent.
+  await expect(page.locator('#smoothing-value')).toHaveText('Off');
+  await expect(page.locator('#gyro')).toHaveText('None');
 
   await page.locator('#fov').fill('64');
   await page.locator('#fov').dispatchEvent('change');

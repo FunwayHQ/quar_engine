@@ -7,8 +7,8 @@
   <title>QUAR Engine: AR camera tracking in the browser</title>
   <meta name="description" content="QUAR Engine works out how a phone is moving from its camera picture alone. Rust compiled to WebAssembly, about 175 KB, running entirely on the device.">
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=17add6dfca">
-  <link rel="stylesheet" href="assets/quar-site.css?v=17add6dfca">
+  <link rel="stylesheet" href="assets/quar.css?v=43ec3946e0">
+  <link rel="stylesheet" href="assets/quar-site.css?v=43ec3946e0">
 </head>
 <body class="site">
   <a class="skip" href="#demos">Skip to the demos</a>
@@ -159,15 +159,15 @@
           </li>
           <li class="step">
             <h3 class="step-title">Solve for the motion</h3>
-            <p class="step-text">From how the corners moved, the engine works out how the camera turned and which way it travelled. Corners that disagree, such as those on a person walking past, are voted out.</p>
+            <p class="step-text">From how the corners moved, the engine works out how the camera turned and which way it travelled. Corners that disagree, such as those on a person walking past, are voted out. A phone's gyroscope settles how the camera turned, once the engine has checked it against the picture.</p>
           </li>
           <li class="step">
             <h3 class="step-title">Place the camera</h3>
-            <p class="step-text">Motion is measured against a recent reference frame and chained from one reference to the next, giving the camera's orientation and position in the room. The result is smoothed: firmly while the phone is still, lightly while it moves.</p>
+            <p class="step-text">Motion is measured against a recent reference frame and chained from one reference to the next, giving the camera's orientation and position in the room.</p>
           </li>
         </ol>
 
-        <p class="steps-terms">In the field's own terms: FAST-9 corners with non-maximum suppression, pyramidal Lucas-Kanade optical flow, the five-point algorithm inside MSAC with nonlinear refinement, and keyframe-relative pose.</p>
+        <p class="steps-terms">In the field's own terms: FAST-9 corners with non-maximum suppression, pyramidal Lucas-Kanade optical flow, the five-point algorithm inside MSAC with nonlinear refinement, keyframe-relative pose, and the gyroscope's rate integrated between frames as a prior on rotation.</p>
       </div>
     </section>
 
@@ -180,7 +180,7 @@
           <div>
             <h3 class="status-title">Works today</h3>
             <ul class="status-list">
-              <li><strong>Rotation and position from the camera alone,</strong> checked against simulated scenes with known answers by 24 automated tests.</li>
+              <li><strong>Rotation and position from the camera,</strong> with the gyroscope's help where there is one, checked against simulated scenes with known answers by 35 automated tests and on recordings from a phone.</li>
               <li><strong>QR codes,</strong> found on light or dark backgrounds and at any rotation in the picture, with their distance.</li>
               <li><strong>Known pictures,</strong> recognised and outlined, with distance and orientation.</li>
               <li><strong>The building blocks:</strong> corner detection, optical flow and lighting estimation, each with its own demo.</li>
@@ -191,9 +191,9 @@
             <ul class="status-list">
               <li><strong>True distances.</strong> One camera cannot measure scale, so positions are relative to how far away you say the scene is: 1.5 metres unless you set it.</li>
               <li><strong>Drift correction.</strong> The tracker does not recognise places it has seen before, so error builds up over a long session.</li>
-              <li><strong>Sensor fusion.</strong> Code for the gyroscope and accelerometer, bundle adjustment and loop closure is in the repository but is not yet connected to the tracker.</li>
+              <li><strong>The accelerometer, bundle adjustment and loop closure.</strong> The code is in the repository but is not yet connected to the tracker.</li>
               <li><strong>Planes and tilt.</strong> The plane detector is not connected to the demos, and the tilt of a QR code is not measured.</li>
-              <li><strong>Tuning on real phones.</strong> The current tracker has been verified on simulated scenes and in desktop Chrome. Expect rough edges on a phone, especially in iOS Safari.</li>
+              <li><strong>More phones.</strong> So far the tracker has been measured on recordings from one iPhone. Android phones are untested.</li>
             </ul>
           </div>
         </div>
@@ -238,6 +238,6 @@ if (pose) {
   </footer>
 
   <noscript><p class="wrap">The live tracker above and the camera demos need JavaScript.</p></noscript>
-  <script type="module" src="assets/quar-hero.js?v=17add6dfca"></script>
+  <script type="module" src="assets/quar-hero.js?v=43ec3946e0"></script>
 </body>
 </html>

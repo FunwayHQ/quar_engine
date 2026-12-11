@@ -26,8 +26,9 @@ so a tracking problem can be studied, and a fix checked, without the phone.
    "Motion & Orientation Access" when asked; without it the recording has no
    sensor readings.
 3. Wait for the bar at the top to show points being tracked. Tap **More** and
-   check that "Motion sensors" says "Recording them". Tap **More** again to
-   close the panel.
+   check that "Motion sensors" says "Recording them". "Gyroscope" says
+   "Checking" until you have turned the phone a little, then "In use". Tap
+   **More** again to close the panel.
 4. Get into position for the movement you want to record.
 5. Tap **Record 8 seconds**. Tracking restarts at that moment (the cube jumps
    back in front of you) and the bar counts down.
@@ -72,9 +73,25 @@ node tools/replay.mjs ~/Downloads/quar-recording-20261211-181500.zip
 ```
 
 It reports whether the replay matches the poses recorded on the phone (it
-must, with the same engine build), how steady the pose is, and how the
-camera's turning compares with the gyroscope's. To find the camera's field of
-view from a "turning in place" recording:
+must, with the same engine build), how steady the pose is, whether the engine
+used the gyroscope, and how the camera's turning compares with the
+gyroscope's.
+
+To measure what you saw on the phone, how far a virtual object slides against
+the picture:
+
+```bash
+node tools/replay.mjs recording.zip --slide
+```
+
+This follows points of the picture through the recording by their appearance
+alone, pins a virtual object to each, and reports how far the engine's poses
+let the objects shift against the picture from frame to frame and how far
+they end up from their points. Add `--gyro off` to see the same without the
+gyroscope, `--smoothing 0.3` to try smoothing, or `--csv frames.csv` for the
+engine's own account of every frame.
+
+To find the camera's field of view from a "turning in place" recording:
 
 ```bash
 node tools/replay.mjs recording.zip --fov-search

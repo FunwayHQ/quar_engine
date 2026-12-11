@@ -75,7 +75,27 @@ and rebuilds the landing page and the demos on top of it.
   running are dropped instead of being followed forever.
 - `process_frame_vio` no longer applies its "fusion" step, which pulled the
   pose toward a one-frame gyroscope turn and returned the unsmoothed pose. It
-  is plain `process_frame` until the gyroscope is fused properly.
+  is plain `process_frame`; the gyroscope goes in through
+  `push_rotation_rate` and `process_frame_at` (see Added).
+- **Virtual objects trailing behind the picture.** Replaying the iPhone
+  recordings with points of the picture followed independently of the tracker
+  showed that the output smoothing was the largest remaining cause of objects
+  sliding: a hand never holds still, and a smoothed pose trails behind it.
+  Every strength of smoothing made the objects slide more, not less (while
+  held still: 0.27 px a frame at the lightest setting against 0.08 without).
+  Smoothing is now off by default.
+- **A step sideways read as a turn.** Past a scene that is flat or far away,
+  travelling and turning look alike to a camera, and part of each step was
+  taken for a turn (and the reverse). With the gyroscope as a witness the two
+  are told apart: in simulation the orientation error while stepping sideways
+  falls from 0.31 to 0.13 degrees.
+- The pose passed from "turned" to "turned and travelled" in one step, and
+  while travel was only partly taken up the orientation and the position did
+  not belong to the same explanation of the picture. The pose is now a
+  mixture of the two explanations in between, so the picture stays explained
+  all the way.
+- Features were topped up only once fewer than 50 were left, so a phone often
+  tracked on 30 to 50 points. They are now topped up below 100.
 
 ### Changed
 
@@ -85,6 +105,13 @@ and rebuilds the landing page and the demos on top of it.
   scene point (default 1.5), because a single camera cannot measure scale.
 - **Default field of view: 70 degrees** along the longer side of the frame
   (it was 60).
+- **Smoothing is off by default** (`set_smoothing(0..1)` still switches it
+  on). Where the gyroscope is in use, a smoothed orientation is carried
+  forward by the gyroscope's turn, so it no longer trails behind a real turn.
+- **Recordings** are format version 2: each motion reading carries a number,
+  the time it was given to the engine with and the screen's angle, and each
+  frame says which readings the engine had been given before it. Version 1
+  recordings still replay.
 - **Tracker configuration.** `ransac_threshold` (normalised units, squared)
   is replaced by `ransac_threshold_px` (pixels, default 1.0). Defaults are now
   a 15 pixel flow window, 150 features and a flow error limit of 30.
@@ -103,9 +130,9 @@ and rebuilds the landing page and the demos on top of it.
 
 ### Added
 
-- **Ground-truth tests** in `tests/`: 15 for the geometry solvers and 14 that
+- **Ground-truth tests** in `tests/`: 15 for the geometry solvers and 20 that
   render a synthetic scene along a known camera path and run the whole
-  tracker on it.
+  tracker on it, six of them with a simulated gyroscope.
 - **Record and replay.** `docs/record.html` saves a few seconds of a session
   (every frame as the grey image the engine works on, the raw motion sensor
   readings, the engine's answers) as a zip. `tools/replay.mjs` replays it
@@ -122,11 +149,40 @@ and rebuilds the landing page and the demos on top of it.
   expected: a lens 10 degrees wider than assumed makes the pose about seven
   times shakier while the camera travels. The 6DoF demo has a slider for it,
   remembered per device and used by every demo.
-- **Pose smoothing.** The pose `process_frame` returns is passed through a
-  speed-adaptive low-pass filter ("1 euro"): firm while the camera is nearly
-  still, where shake shows, and light while it moves, where lag shows.
-  `set_smoothing(0..1)` sets its strength (default 0.5, 0 turns it off). The
-  6DoF and AR cube demos have a slider for it.
+- **The gyroscope, for rotation.** `push_rotation_rate(time, alpha, beta,
+  gamma, screen_angle)` takes a `devicemotion` reading exactly as the browser
+  reports it, and `process_frame_at(rgba, width, height, time)` takes a frame
+  with its capture time. The readings are not taken on trust. Browsers
+  disagree about which axis each rate belongs to (WebKit names them X, Y, Z
+  where the standard says Z, X, Y), and devices about how late a frame is
+  stamped, so the engine scores every combination against the camera's own
+  turning and uses the gyroscope only once one of them clearly agrees
+  (`gyro_status()`: none, checking, used, rejected; `gyro_axis_order()`,
+  `gyro_delay_ms()`, `gyro_agreement()`). It then tells a turn from travel,
+  holds the rotation steady while the camera travels, and keeps the
+  orientation going when the picture gives nothing to hold on to. A
+  gyroscope that contradicts the camera is left out, and tracking is exactly
+  what it would be without it. The demos feed it through `watchMotion()` and
+  `trackFrame()` in `docs/assets/quar-demo.js`.
+- **Measured on the iPhone recordings** (how far virtual objects pinned to
+  points of the picture shift against it, pixels of the 360x640 frame per
+  frame, as shown on screen): turning 1.81 before, 0.31 now; stepping
+  sideways 2.65 before, 0.39 now; tilting down to the floor 0.71 before, 0.15
+  now; holding still 0.36 before, 0.08 now. Without a gyroscope the new
+  figures are 0.49, 0.52, 0.19 and 0.08.
+- **`tools/replay.mjs --slide`** makes that measurement: it follows points of
+  the picture through a recording by their appearance alone, pins a virtual
+  object to each, and reports how far the engine's poses let the objects
+  drift and shake. `--gyro on|off` gives the engine the recorded gyroscope or
+  withholds it.
+- **`frame_report()`** on the 6DoF handle says what the tracker made of the
+  last frame: turned or travelled, how many matches each explanation
+  accounts for, the parallax, and whether the gyroscope was used.
+- **Pose smoothing**, off by default. A speed-adaptive low-pass filter
+  ("1 euro") on the pose `process_frame` returns; `set_smoothing(0..1)` sets
+  its strength. Worth switching on where the estimate really is noisy (poor
+  light, few features) or the picture is not shown behind the objects. The
+  6DoF demo has a slider for it.
 - **Landing page** with the tracker running live on a simulated room, so the
   engine can be seen working without a camera.
 - **Shared design system** for the landing page and all eleven demos
@@ -143,12 +199,16 @@ and rebuilds the landing page and the demos on top of it.
 
 ### Known issues
 
-- Bundle adjustment, loop closure and the IMU fusion code are not connected
-  to the tracker, so drift is not corrected and scale is not measured.
+- Bundle adjustment, loop closure and the accelerometer code are not
+  connected to the tracker, so drift is not corrected and scale is not
+  measured. Of the motion sensors only the gyroscope is used.
+- The gyroscope has been checked on one iPhone (recordings) and in
+  simulation; Android phones are untested. The engine's own check decides
+  per device whether to use it.
 - The tilt of a QR code is not measured.
 - The 3DoF tracker (`TrackerHandle`) mixes up its rotation axes.
 - The SDK lints with about 35 warnings (unused imports and loose types).
-- The current tracker has not been tuned on real phones.
+- Real-phone results so far come from four recordings on one iPhone.
 
 ## [0.3.0] - 2024-12-31
 

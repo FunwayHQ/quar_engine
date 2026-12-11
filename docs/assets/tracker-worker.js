@@ -3,16 +3,21 @@
  *
  * Messages in:
  *   { type: 'init', width, height, fieldOfView }  create a tracker for frames of this size
- *   { type: 'frame', buffer, width, height }  one RGBA frame; `buffer` is transferred
+ *   { type: 'frame', buffer, width, height, time }  one RGBA frame; `buffer` is
+ *       transferred. `time` is when the camera captured it (page clock, ms);
+ *       leave it out and the gyroscope is not used.
+ *   { type: 'motion', time, alpha, beta, gamma, angle }  one gyroscope reading,
+ *       exactly as `rotationReading` in quar-demo.js gives it
  * Messages out:
  *   { type: 'ready' }
- *   { type: 'result', pose, points, ms }      pose is null until tracking starts
+ *   { type: 'result', pose, points, ms, gyro }  pose is null until tracking
+ *       starts; gyro is 'none' | 'checking' | 'used' | 'rejected'
  *   { type: 'error', message }
  */
-import init, { Tracker6DoFHandle } from '../pkg/quar_engine.js?v=17add6dfca';
+import init, { Tracker6DoFHandle } from '../pkg/quar_engine.js?v=43ec3946e0';
 
 let tracker = null;
-const engineReady = init({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=17add6dfca', import.meta.url) });
+const engineReady = init({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=43ec3946e0', import.meta.url) });
 
 self.onmessage = async (event) => {
   const message = event.data;
@@ -27,14 +32,23 @@ self.onmessage = async (event) => {
       return;
     }
 
+    if (message.type === 'motion' && tracker) {
+      tracker.push_rotation_rate(message.time, message.alpha, message.beta, message.gamma, message.angle);
+      return;
+    }
+
     if (message.type === 'frame' && tracker) {
       const began = performance.now();
-      const pose = tracker.process_frame(new Uint8Array(message.buffer), message.width, message.height);
+      const pixels = new Uint8Array(message.buffer);
+      const pose = typeof message.time === 'number'
+        ? tracker.process_frame_at(pixels, message.width, message.height, message.time)
+        : tracker.process_frame(pixels, message.width, message.height);
       self.postMessage({
         type: 'result',
         pose: pose ? { rotation: Array.from(pose.rotation), translation: Array.from(pose.translation) } : null,
         points: tracker.tracked_points(),
         ms: performance.now() - began,
+        gyro: tracker.gyro_status(),
       });
     }
   } catch (err) {

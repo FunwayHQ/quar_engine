@@ -712,6 +712,22 @@ export class Tracker6DoFHandle {
    */
   get_gravity(): Float64Array;
   /**
+   * Whether the gyroscope is in use: "none" (no readings), "checking"
+   * (being compared with the camera; this takes a few degrees of
+   * turning), "used", or "rejected" (it contradicts the camera and is
+   * left out).
+   */
+  gyro_status(): string;
+  /**
+   * What the tracker made of the frame last processed, for looking inside
+   * it: `{ mode, new_keyframe, matches, turn_inliers, travel_inliers,
+   * parallax_deg, travel_share, gyro_gap_deg, gyro_used }`. `mode` is
+   * "first", "turned" (the camera only turned since the keyframe),
+   * "travelled", "unmatched" (orientation carried forward, position
+   * kept) or "restarted" (new points were detected).
+   */
+  frame_report(): any;
+  /**
    * How strongly reported poses are smoothed: 0 (off) to 1 (heaviest).
    */
   get_smoothing(): number;
@@ -719,6 +735,11 @@ export class Tracker6DoFHandle {
    * Get current VIO scale estimate.
    */
   get_vio_scale(): number;
+  /**
+   * Once the gyroscope is in use: how many milliseconds after the motion
+   * it shows a camera frame is stamped. NaN before that.
+   */
+  gyro_delay_ms(): number;
   /**
    * Check if device is stationary (from ZUPT detection).
    */
@@ -742,6 +763,11 @@ export class Tracker6DoFHandle {
    * Points are in camera frame coordinates (scaled by current scale factor).
    */
   get_map_points(): Float64Array;
+  /**
+   * Share of the camera's turning that the gyroscope accounts for, under
+   * the best way found of reading it: 1 is all of it.
+   */
+  gyro_agreement(): number;
   /**
    * Get IMU buffer length (number of IMU samples stored).
    */
@@ -770,6 +796,11 @@ export class Tracker6DoFHandle {
    */
   get_accel_speed(): number;
   /**
+   * Once the gyroscope is in use: the order in which this browser names
+   * its axes, "standard" or "webkit". Empty before that.
+   */
+  gyro_axis_order(): string;
+  /**
    * Get the number of triangulated 3D map points.
    */
   map_point_count(): number;
@@ -786,12 +817,20 @@ export class Tracker6DoFHandle {
    */
   clear_map_points(): void;
   /**
+   * Process a frame, saying when the camera captured it: milliseconds on
+   * the page's clock (`performance.now()`), which is what
+   * `requestVideoFrameCallback` reports as a frame's `captureTime`. Same
+   * result as `process_frame`, plus: the time lets gyroscope readings
+   * given to `push_rotation_rate` be lined up with the picture.
+   */
+  process_frame_at(rgba: Uint8Array, width: number, height: number, time_ms: number): any;
+  /**
    * Reset the stabilizer.
    */
   reset_stabilizer(): void;
   /**
    * Field of view the tracker assumes along the longer side of the
-   * frame, in degrees. 60 unless set.
+   * frame, in degrees. 70 unless set.
    */
   get_field_of_view(): number;
   /**
@@ -828,6 +867,20 @@ export class Tracker6DoFHandle {
    * Check if VIO is initialized (gravity estimated).
    */
   is_vio_initialized(): boolean;
+  /**
+   * Give the tracker a gyroscope reading exactly as the browser reports
+   * it in a `devicemotion` event: `event.timeStamp`, then
+   * `event.rotationRate.alpha`, `.beta`, `.gamma` (degrees per second),
+   * then `screen.orientation.angle`.
+   *
+   * Do not convert or reorder anything. Browsers disagree about which
+   * axis each rate belongs to (WebKit differs from the standard), and
+   * devices about how late a camera frame is stamped, so the tracker
+   * works both out itself by checking the readings against the camera's
+   * own turning, and uses the gyroscope only once they agree. Frames must
+   * be given with `process_frame_at` for this to work.
+   */
+  push_rotation_rate(time_ms: number, alpha: number, beta: number, gamma: number, screen_angle: number): void;
   /**
    * Apply position stabilization.
    * Call after computing translation each frame.
@@ -1263,6 +1316,7 @@ export interface InitOutput {
   readonly tracker6dofhandle_apply_stabilization: (a: number) => void;
   readonly tracker6dofhandle_clear_imu_buffer: (a: number) => void;
   readonly tracker6dofhandle_clear_map_points: (a: number) => void;
+  readonly tracker6dofhandle_frame_report: (a: number) => any;
   readonly tracker6dofhandle_get_accel_position: (a: number) => [number, number];
   readonly tracker6dofhandle_get_accel_speed: (a: number) => number;
   readonly tracker6dofhandle_get_accel_velocity: (a: number) => [number, number];
@@ -1277,6 +1331,10 @@ export interface InitOutput {
   readonly tracker6dofhandle_get_scale_confidence: (a: number) => number;
   readonly tracker6dofhandle_get_smoothing: (a: number) => number;
   readonly tracker6dofhandle_get_vio_scale: (a: number) => number;
+  readonly tracker6dofhandle_gyro_agreement: (a: number) => number;
+  readonly tracker6dofhandle_gyro_axis_order: (a: number) => [number, number];
+  readonly tracker6dofhandle_gyro_delay_ms: (a: number) => number;
+  readonly tracker6dofhandle_gyro_status: (a: number) => [number, number];
   readonly tracker6dofhandle_imu_buffer_len: (a: number) => number;
   readonly tracker6dofhandle_is_keyframe_translation_enabled: (a: number) => number;
   readonly tracker6dofhandle_is_stabilization_enabled: (a: number) => number;
@@ -1287,8 +1345,10 @@ export interface InitOutput {
   readonly tracker6dofhandle_map_point_count: (a: number) => number;
   readonly tracker6dofhandle_new: (a: number, b: number) => number;
   readonly tracker6dofhandle_process_frame: (a: number, b: number, c: number, d: number, e: number) => any;
+  readonly tracker6dofhandle_process_frame_at: (a: number, b: number, c: number, d: number, e: number, f: number) => any;
   readonly tracker6dofhandle_process_frame_vio: (a: number, b: number, c: number, d: number, e: number, f: number) => any;
   readonly tracker6dofhandle_push_imu: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+  readonly tracker6dofhandle_push_rotation_rate: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
   readonly tracker6dofhandle_reset: (a: number) => void;
   readonly tracker6dofhandle_reset_accel_position: (a: number) => void;
   readonly tracker6dofhandle_reset_stabilizer: (a: number) => void;

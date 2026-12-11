@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Basic tracking | QUAR Engine</title>
   <link rel="icon" href="../docs/assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="../docs/assets/quar.css?v=17add6dfca">
+  <link rel="stylesheet" href="../docs/assets/quar.css?v=43ec3946e0">
 </head>
 <body class="demo">
   <script>
@@ -42,7 +42,7 @@
       <p class="start-lede">The shortest complete example: one cube, held in place by the tracker. Read the page source to see how little it takes.</p>
       <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
-      <p class="start-note">The camera image is processed on this device and never leaves it.</p>
+      <p class="start-note">Uses the camera and the motion sensor. Nothing leaves this device.</p>
       <a class="start-back" href="../docs/index.html">All demos</a>
     </section>
   </div>
@@ -55,7 +55,8 @@
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
-    } from '../docs/assets/quar-demo.js?v=17add6dfca';
+      watchMotion, trackFrame,
+    } from '../docs/assets/quar-demo.js?v=43ec3946e0';
 
     let THREE, engine, video, grabber, tracker, renderer, scene, camera;
     const meter = new Meter();
@@ -79,11 +80,13 @@
       camera.updateProjectionMatrix();
     }
 
-    function processFrame() {
+    function processFrame(at, metadata) {
       const frame = grabber.grab();
       const began = performance.now();
-      // The pose is the camera's orientation and position in the world.
-      const pose = tracker.process_frame(frame.data, grabber.width, grabber.height);
+      // The pose is the camera's orientation and position in the world. The
+      // frame goes in with the time it was captured, so that the engine can
+      // line the gyroscope up with the picture.
+      const pose = trackFrame(tracker, frame, at, metadata);
       const elapsed = performance.now() - began;
       if (pose) applyPose(camera, pose);
 
@@ -100,6 +103,9 @@
     }
 
     wireStart(async () => {
+      // The gyroscope, for every tracker made from here on. First, while the
+      // tap still counts as a gesture: iOS asks the person at this point.
+      await watchMotion();
       engine = await loadEngine();
       THREE = await loadThree();
       ({ video } = await startCamera());

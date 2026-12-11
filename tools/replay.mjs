@@ -10,16 +10,27 @@
  *   --fov <degrees>     field of view to replay with (default: as recorded)
  *   --fov-search        replay with a range of fields of view and report
  *                       which one fits the recording
+ *   --gyro <on|off>     give the engine the recorded gyroscope readings, or
+ *                       withhold them (default: as on the device)
+ *   --slide             measure how far a virtual object would slide against
+ *                       the picture (takes a few seconds)
  *   --csv <file>        write per-frame results as CSV
  *
  * A recording (made with docs/record.html) holds the exact grey frames the
- * engine was given, so the replay is bit-identical to the session: with the
+ * engine was given, and which gyroscope readings it had been given before
+ * each of them, so the replay is bit-identical to the session: with the
  * recorded settings and the same engine build it must reproduce the recorded
  * poses exactly, and it says so. It then reports how steady the pose is and,
  * where the phone's gyroscope was recorded, how the camera's idea of rotation
  * compares with it: the delay between the two, in which order the device
  * names its gyroscope axes, and how far the camera's turn is from the
  * gyroscope's frame by frame. --fov-search finds the camera's field of view.
+ *
+ * --slide is the measure closest to what a person sees. Points of the
+ * picture are followed from frame to frame by their appearance alone, and a
+ * virtual object is pinned to each. The report says how far the engine's
+ * poses would let those objects drift from their points, and how much they
+ * would shake against them.
  *
  * No dependencies beyond Node itself.
  */
@@ -137,10 +148,66 @@ function correlation(a, b) {
 
 // ----------------------------------------------------------------- replay
 
+/**
+ * Which gyroscope readings the engine is to be given before each frame, and
+ * the time each frame is to be given with.
+ *
+ * A recording made with the gyroscope in use says exactly which readings the
+ * engine had received before each frame (`motionSeq`), and that is repeated.
+ * For older recordings the readings are given as they would have arrived:
+ * every reading the page had received by the time it processed the frame.
+ */
+function gyroPlan(session) {
+  const sensors = session.sensors;
+  if (!sensors || !sensors.motion || !sensors.motion.length) return null;
+  const f = Object.fromEntries(sensors.motionFields.map((name, i) => [name, i]));
+  const exact = 'seq' in f && 'fedTime' in f && session.frames.every((frame) => typeof frame.motionSeq === 'number');
+  const screen = sensors.screen || [];
+  const angleAt = (at) => {
+    let angle = screen.length ? screen[0][1] : 0;
+    for (const [time, value] of screen) if (time <= at) angle = value;
+    return angle;
+  };
+  const readings = [];
+  for (const sample of sensors.motion) {
+    const [alpha, beta, gamma] = [sample[f.rateAlpha], sample[f.rateBeta], sample[f.rateGamma]];
+    if (alpha === null || beta === null || gamma === null) continue;
+    if (exact) {
+      if (sample[f.fedTime] === null) continue;
+      readings.push({ seq: sample[f.seq], t: sample[f.fedTime], alpha, beta, gamma, angle: sample[f.screenAngle] });
+    } else {
+      // The event's own time where it is on the page's clock, as the demos decide it.
+      const t = Math.abs(sample[f.eventTime] - sample[f.receivedAt]) < 1000 ? sample[f.eventTime] : sample[f.receivedAt];
+      readings.push({ arrived: sample[f.receivedAt], t, alpha, beta, gamma, angle: angleAt(sample[f.receivedAt]) });
+    }
+  }
+  const before = [];
+  const times = [];
+  let next = 0;
+  if (exact) {
+    while (next < readings.length && readings[next].seq <= session.motionSeqAtStart) next += 1;
+  }
+  for (const frame of session.frames) {
+    const list = [];
+    const arrivedBy = exact ? frame.motionSeq : frame.calledAt;
+    while (next < readings.length && (exact ? readings[next].seq : readings[next].arrived) <= arrivedBy) {
+      list.push(readings[next]);
+      next += 1;
+    }
+    before.push(list);
+    times.push(exact ? (frame.time ?? null) : (typeof frame.captureTime === 'number' ? frame.captureTime : frame.calledAt));
+  }
+  return { before, times, exact };
+}
+
 /** Run the frames of a recording through a fresh tracker. */
-function run(engine, session, frameFiles, { smoothing, scale, fieldOfView }) {
+function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro = false }) {
   const { width, height } = session.processing;
   const tracker = new engine.Tracker6DoFHandle(width, height);
+  const plan = gyro ? gyroPlan(session) : null;
+  if (plan && typeof tracker.push_rotation_rate !== 'function') {
+    throw new Error('This engine build does not take gyroscope readings. Use --gyro off, or a newer build (--pkg).');
+  }
   // Only touch the field of view when it really differs: setting it again,
   // even to the same number, recomputes the focal length and the result can
   // differ in the last bit, which is enough to break an exact replay.
@@ -160,16 +227,33 @@ function run(engine, session, frameFiles, { smoothing, scale, fieldOfView }) {
       rgba[o + 1] = grey[i];
       rgba[o + 2] = grey[i];
     }
+    const index = results.length;
     const began = performance.now();
-    const pose = tracker.process_frame(rgba, width, height);
+    if (plan) {
+      for (const r of plan.before[index]) tracker.push_rotation_rate(r.t, r.alpha, r.beta, r.gamma, r.angle);
+    }
+    const pose = plan && plan.times[index] !== null
+      ? tracker.process_frame_at(rgba, width, height, plan.times[index])
+      : tracker.process_frame(rgba, width, height);
     total += performance.now() - began;
     results.push({
       pose: pose ? { rotation: Array.from(pose.rotation), translation: Array.from(pose.translation) } : null,
       points: tracker.tracked_points(),
+      gyro: plan ? tracker.gyro_status() : 'none',
+      report: typeof tracker.frame_report === 'function' ? tracker.frame_report() : null,
     });
   }
+  const gyroUse = plan ? {
+    status: tracker.gyro_status(),
+    order: tracker.gyro_axis_order(),
+    delay: tracker.gyro_delay_ms(),
+    agreement: tracker.gyro_agreement(),
+    usedFrom: results.findIndex((r) => r.gyro === 'used'),
+    usedFrames: results.filter((r) => r.gyro === 'used').length,
+    exact: plan.exact,
+  } : null;
   tracker.free();
-  return { results, msPerFrame: total / Math.max(1, frameFiles.length) };
+  return { results, msPerFrame: total / Math.max(1, frameFiles.length), gyroUse };
 }
 
 /** Largest difference between two pose sequences, component by component. */
@@ -562,10 +646,315 @@ function searchFieldOfView(engine, session, frameFiles, settings, log) {
   return rows;
 }
 
+// ------------------------------------------------- sliding against the picture
+
+/** Half the side of the patch a point of the picture is recognised by. */
+const PATCH = 10;
+
+/** How many frames apart new points are picked. */
+const PICK_EVERY = 20;
+
+/** Corner strength (smaller eigenvalue of the gradient matrix over a 7x7 window) at every pixel. */
+function cornerStrength(grey, width, height) {
+  const n = width * height;
+  const xx = new Float64Array(n);
+  const yy = new Float64Array(n);
+  const xy = new Float64Array(n);
+  for (let y = 1; y < height - 1; y += 1) {
+    for (let x = 1; x < width - 1; x += 1) {
+      const i = y * width + x;
+      const gx = grey[i + 1] - grey[i - 1];
+      const gy = grey[i + width] - grey[i - width];
+      xx[i] = gx * gx;
+      yy[i] = gy * gy;
+      xy[i] = gx * gy;
+    }
+  }
+  // Sums over windows, by way of running totals.
+  const windowSums = (values) => {
+    const w1 = width + 1;
+    const table = new Float64Array(w1 * (height + 1));
+    for (let y = 0; y < height; y += 1) {
+      let row = 0;
+      for (let x = 0; x < width; x += 1) {
+        row += values[y * width + x];
+        table[(y + 1) * w1 + x + 1] = table[y * w1 + x + 1] + row;
+      }
+    }
+    const out = new Float64Array(n);
+    const r = 3;
+    for (let y = r; y < height - r; y += 1) {
+      for (let x = r; x < width - r; x += 1) {
+        out[y * width + x] = table[(y + r + 1) * w1 + x + r + 1] - table[(y - r) * w1 + x + r + 1]
+          - table[(y + r + 1) * w1 + x - r] + table[(y - r) * w1 + x - r];
+      }
+    }
+    return out;
+  };
+  const a = windowSums(xx);
+  const c = windowSums(yy);
+  const b = windowSums(xy);
+  const strength = new Float64Array(n);
+  for (let i = 0; i < n; i += 1) {
+    strength[i] = 0.5 * (a[i] + c[i] - Math.sqrt((a[i] - c[i]) ** 2 + 4 * b[i] * b[i]));
+  }
+  return strength;
+}
+
+/** The strongest corner of each cell of a grid over the frame, weak cells left out. */
+function pickPoints(grey, width, height) {
+  const strength = cornerStrength(grey, width, height);
+  const margin = PATCH + 14;
+  const cell = 80;
+  const picks = [];
+  for (let top = margin; top < height - margin; top += cell) {
+    for (let left = margin; left < width - margin; left += cell) {
+      let best = null;
+      for (let y = top; y < Math.min(top + cell, height - margin); y += 1) {
+        for (let x = left; x < Math.min(left + cell, width - margin); x += 1) {
+          const value = strength[y * width + x];
+          if (!best || value > best.value) best = { x, y, value };
+        }
+      }
+      if (best) picks.push(best);
+    }
+  }
+  picks.sort((p, q) => q.value - p.value);
+  // The weaker third are too plain to be recognised reliably.
+  return picks.slice(0, Math.ceil((picks.length * 2) / 3)).filter((p) => p.value > 2000);
+}
+
+/** A patch around (x, y) with its mean taken out, and its energy. */
+function patchAt(grey, width, x, y) {
+  const side = 2 * PATCH + 1;
+  const values = new Float64Array(side * side);
+  let sum = 0;
+  for (let dy = -PATCH, k = 0; dy <= PATCH; dy += 1) {
+    for (let dx = -PATCH; dx <= PATCH; dx += 1, k += 1) {
+      values[k] = grey[(y + dy) * width + x + dx];
+      sum += values[k];
+    }
+  }
+  const mean = sum / values.length;
+  let energy = 0;
+  for (let k = 0; k < values.length; k += 1) {
+    values[k] -= mean;
+    energy += values[k] * values[k];
+  }
+  return { values, energy };
+}
+
+/** How alike a patch and the picture at (x, y) are: 1 is identical up to brightness and contrast. */
+function likeness(patch, grey, width, x, y) {
+  let sum = 0;
+  let squares = 0;
+  let cross = 0;
+  for (let dy = -PATCH, k = 0; dy <= PATCH; dy += 1) {
+    const row = (y + dy) * width + x;
+    for (let dx = -PATCH; dx <= PATCH; dx += 1, k += 1) {
+      const v = grey[row + dx];
+      sum += v;
+      squares += v * v;
+      cross += v * patch.values[k];
+    }
+  }
+  const energy = squares - (sum * sum) / patch.values.length;
+  return energy > 1e-6 && patch.energy > 1e-6 ? cross / Math.sqrt(energy * patch.energy) : 0;
+}
+
+/** Find a patch near (x, y): the best place within `reach` pixels, to a fraction of a pixel. */
+function findPatch(patch, grey, width, height, x, y, reach) {
+  const cx = Math.round(x);
+  const cy = Math.round(y);
+  const margin = PATCH + 1;
+  let best = null;
+  for (let dy = -reach; dy <= reach; dy += 1) {
+    const py = cy + dy;
+    if (py < margin || py >= height - margin) continue;
+    for (let dx = -reach; dx <= reach; dx += 1) {
+      const px = cx + dx;
+      if (px < margin || px >= width - margin) continue;
+      const value = likeness(patch, grey, width, px, py);
+      if (!best || value > best.value) best = { x: px, y: py, value };
+    }
+  }
+  if (!best) return null;
+  // Between pixels: the top of the parabola through the best place and its neighbours.
+  const refine = (before, at, after) => {
+    const bend = before - 2 * at + after;
+    return bend < -1e-9 ? Math.max(-0.5, Math.min(0.5, (0.5 * (before - after)) / bend)) : 0;
+  };
+  const inside = best.x > margin && best.x < width - margin - 1 && best.y > margin && best.y < height - margin - 1;
+  if (!inside) return best;
+  return {
+    x: best.x + refine(likeness(patch, grey, width, best.x - 1, best.y), best.value, likeness(patch, grey, width, best.x + 1, best.y)),
+    y: best.y + refine(likeness(patch, grey, width, best.x, best.y - 1), best.value, likeness(patch, grey, width, best.x, best.y + 1)),
+    value: best.value,
+  };
+}
+
+/**
+ * Follow points of the picture through the recording by their appearance
+ * alone. Every `PICK_EVERY` frames new points are picked; each is followed,
+ * always by comparison with how it looked when picked, until it is no longer
+ * recognised or leaves the frame. Returns `[{ start, places: [{x, y}, ...] }]`.
+ */
+function followPoints(greys, width, height) {
+  const tracks = [];
+  for (let start = 0; start + 15 < greys.length; start += PICK_EVERY) {
+    for (const pick of pickPoints(greys[start], width, height)) {
+      const patch = patchAt(greys[start], width, pick.x, pick.y);
+      const places = [{ x: pick.x, y: pick.y }];
+      for (let k = start + 1; k < greys.length; k += 1) {
+        const last = places[places.length - 1];
+        const before = places.length > 1 ? places[places.length - 2] : last;
+        // Where it would be if it went on moving as it did.
+        let found = findPatch(patch, greys[k], width, height, 2 * last.x - before.x, 2 * last.y - before.y, 8);
+        if (!found || found.value < 0.8) {
+          const wider = findPatch(patch, greys[k], width, height, last.x, last.y, 28);
+          if (wider && (!found || wider.value > found.value)) found = wider;
+        }
+        if (!found || found.value < 0.75) break;
+        places.push({ x: found.x, y: found.y });
+      }
+      if (places.length >= 15) tracks.push({ start, places });
+    }
+  }
+  return tracks;
+}
+
+/** Row-major 3x3 matrix times a vector, and its transpose times a vector. */
+const apply = (m, v) => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
+const applyTransposed = (m, v) => [m[0] * v[0] + m[3] * v[1] + m[6] * v[2], m[1] * v[0] + m[4] * v[1] + m[7] * v[2], m[2] * v[0] + m[5] * v[1] + m[8] * v[2]];
+
+/**
+ * How far virtual objects pinned to followed points would be from them under
+ * a sequence of poses, in pixels of the processed frame.
+ *
+ * An object is pinned where its point is seen when the point is picked, at
+ * the distance that suits the poses best (one camera cannot know distances,
+ * so every distance is tried and the kindest one is taken). `drift` is how
+ * far the object is from its point afterwards; `shake` is how much that
+ * changes from one frame to the next, which is what the eye catches.
+ */
+function slideOf(tracks, results, lens) {
+  const offsets = [];
+  const steps = [];
+  const afterOneSecond = [];
+  // For every frame, the steps of all the objects followed through it.
+  const stepsAt = results.map(() => []);
+  for (const track of tracks) {
+    const startPose = results[track.start].pose;
+    if (!startPose) continue;
+    const startRotation = quaternionToMatrix(startPose.rotation);
+    const first = track.places[0];
+    const ray = apply(startRotation, [(first.x - lens.cx) / lens.focal, (first.y - lens.cy) / lens.focal, 1]);
+    const poses = track.places.map((_, i) => results[track.start + i].pose);
+    if (poses.some((p) => !p)) continue;
+    const rotations = poses.map((p) => quaternionToMatrix(p.rotation));
+
+    const missesAt = (inverseDepth) => {
+      const misses = [];
+      let total = 0;
+      for (let i = 1; i < track.places.length; i += 1) {
+        const shift = [0, 1, 2].map((k) => inverseDepth * (startPose.translation[k] - poses[i].translation[k]));
+        const seen = applyTransposed(rotations[i], [ray[0] + shift[0], ray[1] + shift[1], ray[2] + shift[2]]);
+        if (seen[2] < 1e-6) return { total: Infinity, misses: [] };
+        const dx = lens.cx + (lens.focal * seen[0]) / seen[2] - track.places[i].x;
+        const dy = lens.cy + (lens.focal * seen[1]) / seen[2] - track.places[i].y;
+        misses.push([dx, dy]);
+        total += dx * dx + dy * dy;
+      }
+      return { total, misses };
+    };
+    // Distances from very far (0) to a fifteenth of the scene distance.
+    let best = { total: Infinity, misses: [] };
+    let bestAt = 0;
+    const limit = 10;
+    for (let i = 0; i <= 80; i += 1) {
+      const candidate = missesAt((limit * i) / 80);
+      if (candidate.total < best.total) {
+        best = candidate;
+        bestAt = (limit * i) / 80;
+      }
+    }
+    let span = limit / 80;
+    for (let round = 0; round < 12; round += 1) {
+      span /= 2;
+      for (const at of [bestAt - span, bestAt + span]) {
+        if (at < 0) continue;
+        const candidate = missesAt(at);
+        if (candidate.total < best.total) {
+          best = candidate;
+          bestAt = at;
+        }
+      }
+    }
+    if (!Number.isFinite(best.total)) continue;
+    let previous = [0, 0];
+    best.misses.forEach((miss, i) => {
+      offsets.push(Math.hypot(miss[0], miss[1]));
+      steps.push(Math.hypot(miss[0] - previous[0], miss[1] - previous[1]));
+      stepsAt[track.start + i + 1].push([miss[0] - previous[0], miss[1] - previous[1]]);
+      previous = miss;
+      if (i === 29) afterOneSecond.push(Math.hypot(miss[0], miss[1]));
+    });
+  }
+  // What the objects do together is the pose's doing; what one does alone is
+  // more likely its point being misjudged. The middle value over the objects
+  // of a frame is the shared part.
+  const shared = stepsAt.map((list) => (list.length >= 5
+    ? Math.hypot(percentile(list.map((v) => v[0]), 0.5), percentile(list.map((v) => v[1]), 0.5))
+    : null));
+  const sharedSteps = shared.filter((v) => v !== null);
+  return {
+    samples: offsets.length,
+    shared,
+    together: { typical: percentile(sharedSteps, 0.5), rms: rms(sharedSteps), most: percentile(sharedSteps, 0.95), worst: Math.max(...sharedSteps) },
+    drift: { typical: percentile(offsets, 0.5), rms: rms(offsets), most: percentile(offsets, 0.95) },
+    shake: { typical: percentile(steps, 0.5), rms: rms(steps), most: percentile(steps, 0.95) },
+    afterOneSecond: afterOneSecond.length ? percentile(afterOneSecond, 0.5) : NaN,
+  };
+}
+
+function reportSlide(frameFiles, session, settings, runs, log) {
+  const { width, height } = session.processing;
+  const greys = frameFiles.map((file) => Uint8Array.from(readPgm(file()).grey));
+  const tracks = followPoints(greys, width, height);
+  const lens = {
+    focal: Math.max(width, height) / 2 / Math.tan((settings.fieldOfView * Math.PI) / 360),
+    cx: width / 2,
+    cy: height / 2,
+  };
+  const lengths = tracks.map((t) => t.places.length);
+  log(`\nVirtual objects against the picture: ${tracks.length} points followed by their appearance, typically for ${percentile(lengths, 0.5)} frames.`);
+  if (tracks.length < 5) {
+    log('  Too few points could be followed to say anything.');
+    return null;
+  }
+  const out = {};
+  for (const [name, label] of [['shown', 'As shown'], ['unsmoothed', 'Unsmoothed']]) {
+    if (name === 'unsmoothed' && runs.unsmoothed === runs.shown) continue;
+    const m = slideOf(tracks, runs[name].results, lens);
+    out[name] = m;
+    log(`  ${label}: the objects shift together against the picture by ${m.together.typical.toFixed(2)} px per frame typically (rms ${m.together.rms.toFixed(2)}, 95% of frames under ${m.together.most.toFixed(2)}, worst ${m.together.worst.toFixed(1)});`);
+    log(`    one object is typically ${m.drift.typical.toFixed(1)} px from its point (95% under ${m.drift.most.toFixed(1)}; ${Number.isNaN(m.afterOneSecond) ? 'n/a' : m.afterOneSecond.toFixed(1)} px after one second), and moves against it by ${m.shake.typical.toFixed(2)} px per frame.`);
+    if (process.env.QUAR_SLIDE_FRAMES) {
+      const worst = m.shared.map((value, frame) => ({ value, frame })).filter((f) => f.value !== null).sort((a, b) => b.value - a.value).slice(0, Number(process.env.QUAR_SLIDE_FRAMES));
+      for (const { value, frame } of worst.sort((a, b) => a.frame - b.frame)) {
+        const r = runs[name].results[frame];
+        log(`      frame ${String(frame).padStart(3)}: ${value.toFixed(1)} px  ${r.report ? JSON.stringify(r.report) : ''} points ${r.points}`);
+      }
+    }
+  }
+  log(`  Pixels are of the ${width}x${height} frame the engine works on. Following a point is itself good to about a quarter of a pixel.`);
+  return { tracks: tracks.length, ...out };
+}
+
 // ------------------------------------------------------------------- main
 
 function parseArguments(argv) {
-  const options = { pkg: null, smoothing: null, scale: null, fov: null, fovSearch: false, csv: null, file: null };
+  const options = { pkg: null, smoothing: null, scale: null, fov: null, fovSearch: false, gyro: null, slide: false, csv: null, file: null };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--pkg') options.pkg = argv[++i];
@@ -573,11 +962,16 @@ function parseArguments(argv) {
     else if (arg === '--scale') options.scale = Number(argv[++i]);
     else if (arg === '--fov') options.fov = Number(argv[++i]);
     else if (arg === '--fov-search') options.fovSearch = true;
+    else if (arg === '--gyro') {
+      const value = argv[++i];
+      if (value !== 'on' && value !== 'off') throw new Error('--gyro takes "on" or "off".');
+      options.gyro = value === 'on';
+    } else if (arg === '--slide') options.slide = true;
     else if (arg === '--csv') options.csv = argv[++i];
     else if (!arg.startsWith('--') && !options.file) options.file = arg;
     else throw new Error(`Unknown option ${arg}`);
   }
-  if (!options.file) throw new Error('Usage: node tools/replay.mjs <recording.zip> [--pkg dir] [--smoothing 0..1] [--scale x] [--fov degrees] [--fov-search] [--csv file]');
+  if (!options.file) throw new Error('Usage: node tools/replay.mjs <recording.zip> [--pkg dir] [--smoothing 0..1] [--scale x] [--fov degrees] [--fov-search] [--gyro on|off] [--slide] [--csv file]');
   return options;
 }
 
@@ -597,7 +991,10 @@ export async function replay(options, log = console.log) {
   // milliseconds. Where the browser also says when the camera captured the
   // frame, that is the time to compare with the gyroscope.
   const captured = frames.length > 0 && frames.every((f) => typeof f.captureTime === 'number');
-  for (const f of frames) f.at = captured ? f.captureTime : f.at;
+  for (const f of frames) {
+    f.calledAt = f.at; // when the page processed the frame
+    f.at = captured ? f.captureTime : f.at;
+  }
   if (frameFiles.length !== frames.length) throw new Error(`session.json lists ${frames.length} frames, the zip holds ${frameFiles.length}.`);
 
   const { width, height } = session.processing;
@@ -616,17 +1013,23 @@ export async function replay(options, log = console.log) {
   // that setting it again gives the very same focal length. Recordings made
   // before the field of view was stored were made at the old default of 60.
   const snap = (degrees) => (Math.abs(degrees * 2 - Math.round(degrees * 2)) < 1e-6 ? Math.round(degrees * 2) / 2 : degrees);
+  // Whether the engine was given the gyroscope on the device.
+  const recordedGyro = recorded.gyro === true;
   const settings = {
     smoothing: options.smoothing ?? recorded.smoothing ?? 0.5,
     scale: options.scale ?? recorded.scale ?? 1.5,
     fieldOfView: options.fov ?? snap(recorded.fieldOfView ?? 60),
+    gyro: options.gyro ?? recordedGyro,
   };
   const asRecorded = settings.smoothing === recorded.smoothing && settings.scale === recorded.scale
-    && Math.abs(settings.fieldOfView - snap(recorded.fieldOfView ?? 60)) < 1e-6;
+    && Math.abs(settings.fieldOfView - snap(recorded.fieldOfView ?? 60)) < 1e-6
+    && settings.gyro === recordedGyro;
 
   const shown = run(engine, session, frameFiles, settings);
   const unsmoothed = settings.smoothing === 0 ? shown : run(engine, session, frameFiles, { ...settings, smoothing: 0 });
-  log(`\nReplay: smoothing ${settings.smoothing}, scene distance ${settings.scale}, field of view ${settings.fieldOfView.toFixed(1)}; ${shown.msPerFrame.toFixed(1)} ms per frame on this machine.`);
+  // The camera's own idea of its turning, for comparing with the gyroscope.
+  const cameraOnly = settings.gyro ? run(engine, session, frameFiles, { ...settings, smoothing: 0, gyro: false }) : unsmoothed;
+  log(`\nReplay: smoothing ${settings.smoothing}, scene distance ${settings.scale}, field of view ${settings.fieldOfView.toFixed(1)}, gyroscope ${settings.gyro ? 'given to the engine' : 'not given to the engine'}; ${shown.msPerFrame.toFixed(1)} ms per frame on this machine.`);
 
   const live = frames.map((f) => ({ pose: f.pose }));
   if (frames.some((f) => f.pose)) {
@@ -646,21 +1049,38 @@ export async function replay(options, log = console.log) {
     log(`  Orientation at the end is ${turned.toFixed(1)} degrees from the start; farthest reported position ${far.toFixed(3)} from the start.`);
   }
   log(`  Unsteadiness of the turn from frame to frame: ${shake(shown.results).toFixed(3)} degrees as shown, ${shake(unsmoothed.results).toFixed(3)} unsmoothed.`);
+  if (shown.gyroUse) {
+    const g = shown.gyroUse;
+    if (g.status === 'used' || g.usedFrames > 0) {
+      log(`  The engine used the gyroscope from frame ${g.usedFrom} on (${g.usedFrames} of ${frames.length} frames): axes in ${g.order || 'no'} order, frames stamped ${Number.isNaN(g.delay) ? '?' : g.delay.toFixed(0)} ms after the motion they show, ${(g.agreement * 100).toFixed(0)}% of the camera's turning accounted for.`);
+    } else if (g.status === 'rejected') {
+      log(`  The engine left the gyroscope out: it contradicts the camera (${(g.agreement * 100).toFixed(0)}% of the camera's turning accounted for).`);
+    } else {
+      log('  The engine did not use the gyroscope: the phone turned too little for it to be checked against the camera.');
+    }
+  }
 
-  const gyro = session.sensors && session.sensors.motion ? gyroscopeComparison(session, unsmoothed.results) : null;
+  const slide = options.slide ? reportSlide(frameFiles, session, settings, { shown, unsmoothed }, log) : null;
+
+  const gyro = session.sensors && session.sensors.motion ? gyroscopeComparison(session, cameraOnly.results) : null;
+  if (settings.gyro && gyro) log('\nThe comparison below is of the camera alone (a replay without the gyroscope) with the gyroscope.');
   reportGyroscope(session, gyro, settings.fieldOfView, log);
-  const search = options.fovSearch ? searchFieldOfView(engine, session, frameFiles, settings, log) : null;
+  const search = options.fovSearch ? searchFieldOfView(engine, session, frameFiles, { ...settings, gyro: false }, log) : null;
 
   if (options.csv) {
-    const rows = ['frame,at_ms,points,device_ms,qx,qy,qz,qw,x,y,z,raw_qx,raw_qy,raw_qz,raw_qw,raw_x,raw_y,raw_z'];
+    const rows = ['frame,at_ms,points,device_ms,gyro,mode,new_keyframe,matches,turn_inliers,travel_inliers,parallax_deg,travel_share,gyro_gap_deg,slide_px,qx,qy,qz,qw,x,y,z,raw_qx,raw_qy,raw_qz,raw_qw,raw_x,raw_y,raw_z'];
     const cells = (pose) => (pose ? [...pose.rotation, ...pose.translation].join(',') : ',,,,,,');
+    const told = (report) => (report
+      ? [report.mode, report.new_keyframe ? 1 : 0, report.matches, report.turn_inliers, report.travel_inliers, report.parallax_deg, report.travel_share, report.gyro_gap_deg].join(',')
+      : ',,,,,,,');
     shown.results.forEach((r, i) => {
-      rows.push(`${i},${frames[i].at},${r.points},${frames[i].ms ?? ''},${cells(r.pose)},${cells(unsmoothed.results[i].pose)}`);
+      const slid = slide && slide.shown && slide.shown.shared[i] !== null ? slide.shown.shared[i].toFixed(3) : '';
+      rows.push(`${i},${frames[i].at},${r.points},${frames[i].ms ?? ''},${r.gyro},${told(r.report)},${slid},${cells(r.pose)},${cells(unsmoothed.results[i].pose)}`);
     });
     writeFileSync(options.csv, `${rows.join('\n')}\n`);
     log(`\nWrote ${options.csv}`);
   }
-  return { session, shown, unsmoothed, gyro, search, asRecorded };
+  return { session, shown, unsmoothed, cameraOnly, gyro, slide, search, asRecorded };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

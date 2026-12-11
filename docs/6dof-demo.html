@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#130c22">
   <title>6DoF tracking | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=17add6dfca">
+  <link rel="stylesheet" href="assets/quar.css?v=43ec3946e0">
 </head>
 <body class="demo">
   <script>
@@ -40,6 +40,7 @@
         <div><dt>Position (m)</dt><dd id="position">0.00 0.00 0.00</dd></div>
         <div><dt>Yaw, pitch, roll</dt><dd id="heading">0° 0° 0°</dd></div>
         <div><dt>Parallax</dt><dd id="parallax">0.0°</dd></div>
+        <div><dt>Gyroscope</dt><dd id="gyro">None</dd></div>
         <div><dt>Map points</dt><dd id="map-points">0</dd></div>
       </dl>
       <div class="row">
@@ -54,15 +55,16 @@
       </div>
       <div class="row">
         <label for="smoothing">Smoothing</label>
-        <input type="range" id="smoothing" min="0" max="100" step="5" value="50">
-        <output id="smoothing-value" for="smoothing">50%</output>
+        <input type="range" id="smoothing" min="0" max="100" step="5" value="0">
+        <output id="smoothing-value" for="smoothing">Off</output>
       </div>
       <div class="row">
         <label for="show-map">Show map points</label>
         <input type="checkbox" id="show-map" checked>
       </div>
       <p>One camera cannot measure distance. Set how far away the scene is and positions come out in metres.</p>
-      <p>Smoothing steadies the cube while the phone is nearly still. More of it also makes the cube trail a little when you move.</p>
+      <p>Smoothing is off, because the shapes follow the picture most closely without it. If they tremble in poor light, a little smoothing calms them, and makes them trail behind when you move.</p>
+      <p>The gyroscope tells a turn from a step to the side, which the camera alone often cannot. The engine checks it against the camera before using it, so move the phone about for a second or two.</p>
       <p>Field of view is the angle your camera sees along the long side of the picture: about 70° for a phone's main camera. The engine needs it about right; a wrong value makes the cube shake and drift. It is remembered on this device for all the demos.</p>
     </section>
 
@@ -78,7 +80,7 @@
       <p class="start-lede">Walk around with the phone. The shapes stay where they are in the room.</p>
       <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
-      <p class="start-note">The camera image is processed on this device and never leaves it.</p>
+      <p class="start-note">Uses the camera and the motion sensor. Nothing leaves this device.</p>
       <a class="start-back" href="index.html">All demos</a>
     </section>
   </div>
@@ -91,11 +93,12 @@
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker, cameraFieldOfView, setCameraFieldOfView,
-    } from './assets/quar-demo.js?v=17add6dfca';
+      watchMotion, trackFrame, gyroLabel,
+    } from './assets/quar-demo.js?v=43ec3946e0';
 
     const MAX_MAP_POINTS = 500;
 
-    let THREE, engine, video, grabber, tracker;
+    let THREE, engine, video, grabber, tracker, motion;
     let renderer, scene, camera, mapCloud;
     const meter = new Meter();
 
@@ -184,10 +187,10 @@
       return count;
     }
 
-    function processFrame() {
+    function processFrame(at, metadata) {
       const frame = grabber.grab();
       const began = performance.now();
-      const pose = tracker.process_frame(frame.data, grabber.width, grabber.height);
+      const pose = trackFrame(tracker, frame, at, metadata);
       const elapsed = performance.now() - began;
 
       if (pose) applyPose(camera, pose);
@@ -204,6 +207,7 @@
       setText('ms', `${meter.ms.toFixed(1)} ms`);
       setText('fps', meter.fps.toFixed(0));
       setText('parallax', `${tracker.get_last_parallax().toFixed(1)}°`);
+      setText('gyro', gyroLabel(motion.status(tracker)));
       setText('map-points', String(updateMapCloud()));
       if (pose) {
         const t = pose.translation;
@@ -220,6 +224,7 @@
     }
 
     wireStart(async () => {
+      motion = await watchMotion(); // first, while the tap still counts as a gesture
       engine = await loadEngine();
       THREE = await loadThree();
       ({ video } = await startCamera());
