@@ -26,7 +26,8 @@ issue with what you saw. Please include:
   it saves the camera frames (black and white) and the motion sensor readings
   of a few seconds as a zip file, and `node tools/replay.mjs recording.zip`
   replays it through the engine exactly as it ran on your phone. Mind what is
-  in view before you share it: the file contains the pictures.
+  in view before you share it: the file contains the pictures. Step-by-step
+  instructions are in [docs/RECORDING.md](docs/RECORDING.md).
 
 **Report a bug.** Open an issue. For a tracking problem, say what the camera was
 doing (turning, walking sideways, standing still) and how the virtual object
