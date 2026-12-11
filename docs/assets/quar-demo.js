@@ -9,8 +9,8 @@
 
 // The `?v=` tags are written by scripts/stamp-assets.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=3ec1efdd19', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=3ec1efdd19', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=0460fd1427', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=0460fd1427', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -407,6 +407,25 @@ export function screenAngle() {
  * has when the tracker starts (X right, Y up, Z towards the viewer, all
  * relative to the screen), or `null` when there is no sensor to ask.
  */
+/**
+ * Which way is up, in the scene's axes as the screen shows them (X right, Y
+ * up, Z towards the viewer), from a `deviceorientation` reading: the tilt
+ * front-to-back (`beta`) and side-to-side (`gamma`), in degrees, and the
+ * angle the screen is turned by.
+ */
+export function upFromTilt(betaDegrees, gammaDegrees, screenDegrees) {
+  // Up in the device's own axes (X right, Y to the top edge, Z out of the
+  // screen).
+  const beta = (betaDegrees * Math.PI) / 180;
+  const gamma = (gammaDegrees * Math.PI) / 180;
+  const x = -Math.cos(beta) * Math.sin(gamma);
+  const y = Math.sin(beta);
+  const z = Math.cos(beta) * Math.cos(gamma);
+  // The picture is drawn upright for however the phone is turned.
+  const angle = (screenDegrees * Math.PI) / 180;
+  return [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle), z];
+}
+
 export async function watchGravity() {
   const none = { up: () => null };
   if (!window.DeviceOrientationEvent || !(await requestSensorAccess())) return none;
@@ -419,19 +438,190 @@ export async function watchGravity() {
 
   return {
     up() {
-      if (!latest) return null;
-      // Up in the device's own axes (X right, Y to the top edge, Z out of the
-      // screen), from the tilt angles front-to-back (beta) and side-to-side (gamma).
-      const beta = (latest.beta * Math.PI) / 180;
-      const gamma = (latest.gamma * Math.PI) / 180;
-      const x = -Math.cos(beta) * Math.sin(gamma);
-      const y = Math.sin(beta);
-      const z = Math.cos(beta) * Math.cos(gamma);
-      // The picture is drawn upright for however the phone is turned.
-      const angle = (screenAngle() * Math.PI) / 180;
-      return [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle), z];
+      return latest ? upFromTilt(latest.beta, latest.gamma, screenAngle()) : null;
     },
   };
+}
+
+/**
+ * Finds level surfaces (a floor, a table top) in the tracker's map, and says
+ * which of them a line of sight lands on.
+ *
+ * Until the map shows one, a demo has to take the floor's height on trust (a
+ * set distance below the phone). Where the map holds a level layer of
+ * points, that layer is where the engine's own world has the surface, and
+ * things stood on it stay put as the phone moves about. The map only forms
+ * once the camera has travelled a little, so this takes a step or two to the
+ * side while looking at the surface.
+ *
+ * A surface is only offered where its own points are: a table top says
+ * nothing about the floor beyond its edge.
+ */
+export class LevelFinder {
+  constructor(engine) {
+    this.detector = new engine.PlaneDetectorHandle();
+    this.detector.set_min_inliers(LevelFinder.FEWEST);
+    this.band = null;
+    this.scale = 1.5;
+    this.up = [0, 1, 0];
+    /**
+     * The surfaces found at the last look, the one with most points first:
+     * `below` is how far under the tracker's origin it lies (in the
+     * tracker's units), `count` how many mapped points lie on it, `points`
+     * where they are (scene axes: X right, Y up, Z towards the viewer).
+     */
+    this.layers = [];
+  }
+
+  /** A surface must rest on at least this many mapped points. */
+  static FEWEST = 12;
+
+  /** No more than this many surfaces are looked for. */
+  static MOST = 3;
+
+  /** A line of sight lands on a surface if this many of its points are near where it lands. */
+  static NEAR = 5;
+
+  /** "Near" is within this share of the distance along the line of sight. */
+  static REACH = 0.2;
+
+  /**
+   * Look again. `up` is the direction opposite to gravity in the tracker's
+   * world, in the scene's axes: what `watchGravity().up()` gave at the
+   * moment the tracker was created, not what it gives now (that follows the
+   * phone as it tilts). Null means the screen's own up at that moment.
+   * Returns how many surfaces are known.
+   */
+  find(tracker, up) {
+    this.scale = tracker.get_scale();
+    const length = up ? Math.hypot(up[0], up[1], up[2]) : 0;
+    this.up = length > 0 ? [up[0] / length, up[1] / length, up[2] / length] : [0, 1, 0];
+    this.layers = this.look(tracker.get_map_points(), this.up, this.scale);
+    return this.layers.length;
+  }
+
+  /** Forget what was found: the tracker has started a new world. */
+  forget() {
+    this.layers = [];
+  }
+
+  /**
+   * The surface a line of sight lands on: the nearest one that has points of
+   * its own around the place where the line meets it. `origin` and
+   * `direction` are in the scene's axes. Returns the layer, or null if the
+   * line lands on nothing that is mapped.
+   */
+  under(origin, direction) {
+    const u = this.up;
+    const height = origin[0] * u[0] + origin[1] * u[1] + origin[2] * u[2];
+    const descent = direction[0] * u[0] + direction[1] * u[1] + direction[2] * u[2];
+    if (descent >= -1e-6) return null; // not looking down
+    let best = null;
+    let nearest = Infinity;
+    for (const layer of this.layers) {
+      const along = (-layer.below - height) / descent;
+      if (along <= 0 || along >= nearest) continue;
+      const at = [origin[0] + along * direction[0], origin[1] + along * direction[1], origin[2] + along * direction[2]];
+      const reach = Math.max(LevelFinder.REACH * along, 0.08 * this.scale);
+      let near = 0;
+      for (const point of layer.points) {
+        if (Math.hypot(point[0] - at[0], point[1] - at[1], point[2] - at[2]) <= reach) near += 1;
+        if (near >= LevelFinder.NEAR) break;
+      }
+      if (near >= LevelFinder.NEAR) {
+        best = layer;
+        nearest = along;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * The level surfaces below the origin among the mapped points. `scale` is
+   * the tracker's scene distance, which sets how big its units are and with
+   * them how thick a layer of points may be.
+   */
+  look(map, up, scale = 1.5) {
+    const layers = [];
+    if (map.length < 3 * LevelFinder.FEWEST) return layers;
+    // Two directions at right angles to up and to each other.
+    const any = Math.abs(up[0]) < 0.9 ? [1, 0, 0] : [0, 0, 1];
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let side = cross(any, up);
+    const sideLength = Math.hypot(side[0], side[1], side[2]);
+    side = side.map((v) => v / sideLength);
+    const ahead = cross(side, up);
+
+    // The map is in the engine's axes (Y down, Z forward). The points go
+    // into the scene's axes; "level" is the same point turned until up is
+    // the Y axis, which is how the plane detector wants it. Only points
+    // clearly below where the camera started are of interest.
+    const band = 0.03 * scale; // half the thickness a layer of points may have
+    let below = [];
+    for (let i = 0; i + 2 < map.length; i += 3) {
+      const scene = [map[i], -map[i + 1], -map[i + 2]];
+      const height = scene[0] * up[0] + scene[1] * up[1] + scene[2] * up[2];
+      if (height > -0.1 * scale) continue;
+      below.push({
+        scene,
+        height,
+        level: [scene[0] * side[0] + scene[1] * side[1] + scene[2] * side[2], height, scene[0] * ahead[0] + scene[1] * ahead[1] + scene[2] * ahead[2]],
+      });
+    }
+    below.sort((a, b) => a.height - b.height);
+    if (this.band !== band) {
+      this.detector.set_inlier_threshold(band);
+      this.band = band;
+    }
+
+    while (layers.length < LevelFinder.MOST && below.length >= LevelFinder.FEWEST) {
+      // Points on a level surface share a height. Find the height at which
+      // most of them gather: the layer, two bands thick, holding the most.
+      let first = 0;
+      let count = 0;
+      for (let i = 0, j = 0; i < below.length; i += 1) {
+        while (j < below.length && below[j].height <= below[i].height + 2 * band) j += 1;
+        if (j - i > count) {
+          count = j - i;
+          first = i;
+        }
+      }
+      // It has to stand out. Points scattered over a wall also put some in
+      // every layer; a floor puts several times as many in one.
+      const range = below[below.length - 1].height - below[0].height;
+      const byChance = range > 2 * band ? (below.length * 2 * band) / range : 0;
+      if (count < LevelFinder.FEWEST || (range > 8 * band && count < 2.5 * byChance)) break;
+      const layer = below.slice(first, first + count);
+      below = [...below.slice(0, first), ...below.slice(first + count)];
+
+      // Whether the layer is a surface, and a level one, is for the
+      // engine's plane detector to say: points at one height along the foot
+      // of a wall are in a line, not on a floor.
+      const found = this.detector.detect_planes(new Float64Array(layer.flatMap((point) => point.level)));
+      let surface = null;
+      for (let k = 0; k < found; k += 1) {
+        const plane = this.detector.get_plane(k);
+        if (!plane) continue;
+        const isLevel = Math.abs(plane.normal_y) >= 0.96;
+        const isWide = Math.min(plane.width, plane.height) >= 0.2 * scale;
+        if (isLevel && isWide && plane.inlier_count >= LevelFinder.FEWEST && (!surface || plane.inlier_count > surface.count)) {
+          surface = { below: -plane.center_y, count: plane.inlier_count };
+        }
+        plane.free();
+      }
+      if (surface) {
+        layers.push({
+          ...surface,
+          points: layer.filter((point) => Math.abs(point.height + surface.below) <= 2 * band).map((point) => point.scene),
+        });
+      }
+    }
+    return layers.sort((a, b) => b.count - a.count);
+  }
+
+  free() {
+    this.detector.free();
+  }
 }
 
 /**

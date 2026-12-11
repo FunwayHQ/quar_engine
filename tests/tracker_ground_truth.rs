@@ -621,6 +621,19 @@ fn run_session(path: Path, feed: Feed) -> Session {
         run.poses.push(pose);
         run.truth.push((r_wc, centre));
         status.push(tracker.gyro_status());
+        // `QUAR_TRACE=1 cargo test ... -- --nocapture` lists what the tracker
+        // made of every frame.
+        if std::env::var("QUAR_TRACE").is_ok() {
+            let report = tracker.frame_report();
+            eprintln!(
+                "{i:3} {:9} map {:3} evidence {:8} status {:?} agreement {:.3}",
+                report.mode,
+                report.map_points,
+                report.gyro_evidence,
+                tracker.gyro_status(),
+                tracker.gyro_agreement()
+            );
+        }
     }
     Session {
         run,
@@ -867,4 +880,369 @@ fn the_frame_report_says_what_was_decided() {
     assert_eq!(*modes.last().unwrap(), "travelled");
     let report = tracker.frame_report();
     assert!(report.parallax_deg > 0.3 && report.travel_share == 1.0);
+}
+
+// ----- tracking against the map ---------------------------------------------
+
+/// What a long run is made of, frame by frame.
+struct Take<'a> {
+    /// The camera's true pose at each frame.
+    path: &'a dyn Fn(usize) -> (Mat3, Vec3),
+    frames: usize,
+    /// The scene to show at each frame, if not the usual still one.
+    scene: Option<&'a dyn Fn(usize) -> Scene>,
+    /// Frames `blank.0..blank.1` show nothing at all.
+    blank: (usize, usize),
+}
+
+struct LongRun {
+    run: Run,
+    tracker: Tracker6DoF,
+    /// Mapped points the pose rested on, frame by frame.
+    map_points: Vec<u32>,
+    /// What the tracker made of each frame.
+    reports: Vec<quar_engine::tracker::FrameReport>,
+}
+
+fn run_long(take: &Take) -> LongRun {
+    let still = Scene::new(7, 90);
+    let intrinsics = Intrinsics::tracker_default(WIDTH, HEIGHT);
+    let mut noise = Rng::new(1234);
+    let mut tracker = Tracker6DoF::new(WIDTH, HEIGHT);
+    let mut run = Run {
+        poses: Vec::new(),
+        truth: Vec::new(),
+        intrinsics,
+    };
+    let mut map_points = Vec::new();
+    let mut reports = Vec::new();
+    for i in 0..take.frames {
+        let (r_wc, centre) = (take.path)(i);
+        let moved;
+        let scene = match take.scene {
+            Some(scene_at) => {
+                moved = scene_at(i);
+                &moved
+            }
+            None => &still,
+        };
+        let mut frame = render(
+            scene,
+            &intrinsics,
+            WIDTH as usize,
+            HEIGHT as usize,
+            &r_wc,
+            &centre,
+            9.0,
+            1.5,
+            &mut noise,
+        );
+        if i >= take.blank.0 && i < take.blank.1 {
+            frame.fill(128);
+        }
+        let pose = tracker
+            .process_frame(&frame, WIDTH, HEIGHT)
+            .expect("the tracker returns a pose for every frame");
+        run.poses.push(pose);
+        run.truth.push((r_wc, centre));
+        map_points.push(tracker.frame_report().map_points);
+        reports.push(tracker.frame_report());
+    }
+    LongRun {
+        run,
+        tracker,
+        map_points,
+        reports,
+    }
+}
+
+// The five long takes below, as paths.
+
+/// The same two-second figure over and over: a sway to the right and back
+/// with a little rise and fall, the view turning with it.
+fn lap(i: usize) -> (Mat3, Vec3) {
+    let phase = std::f64::consts::TAU * i as f64 / 60.0;
+    (
+        rot_y((6.0 * phase.sin()).to_radians())
+            .mul(&rot_x((2.0 * (2.0 * phase).sin()).to_radians())),
+        Vec3::new(
+            0.2 * phase.sin(),
+            -0.03 * (2.0 * phase).sin(),
+            0.06 * (1.0 - phase.cos()),
+        ),
+    )
+}
+
+/// A long steady walk to the right, the view turning to keep the scene in sight.
+fn walk(i: usize) -> (Mat3, Vec3) {
+    let s = i as f64 / 89.0;
+    (rot_y((-5.0 * s).to_radians()), Vec3::new(0.6 * s, 0.0, 0.0))
+}
+
+/// Out to the right and back, a rest, then a step of one centimetre.
+fn out_back_and_a_small_step(i: usize) -> (Mat3, Vec3) {
+    let x = if i < 40 {
+        0.25 * (std::f64::consts::PI * i as f64 / 40.0).sin()
+    } else if i < 60 {
+        0.0
+    } else {
+        0.01 * ((i - 60) as f64 / 10.0).min(1.0)
+    };
+    (Mat3::identity(), Vec3::new(x, 0.0, 0.0))
+}
+
+/// A slow pan with no travel.
+fn slow_pan(i: usize) -> (Mat3, Vec3) {
+    (rot_y((3.0 * i as f64 / 59.0).to_radians()), Vec3::zero())
+}
+
+/// To the right and to the left of the start, turning with it.
+fn sway(i: usize) -> (Mat3, Vec3) {
+    let phase = std::f64::consts::PI * i as f64 / 45.0;
+    (
+        rot_y((4.0 * phase.sin()).to_radians()),
+        Vec3::new(0.25 * phase.sin(), 0.0, 0.0),
+    )
+}
+
+#[test]
+fn drift_stays_bounded_over_repeated_laps() {
+    // Four laps of the same figure. With every keyframe setting its own
+    // scale and passing its error on, each lap ended further from the first;
+    // against a map the fourth lap retraces the first.
+    let laps = run_long(&Take {
+        path: &lap,
+        frames: 241,
+        scene: None,
+        blank: (0, 0),
+    });
+    let across = (0..60)
+        .map(|i| laps.run.position(i).x)
+        .fold(f64::MIN, f64::max)
+        - (0..60)
+            .map(|i| laps.run.position(i).x)
+            .fold(f64::MAX, f64::min);
+    assert!(across > 0.05, "the first lap should register travel");
+    let mut worst_turn: f64 = 0.0;
+    let mut worst_move: f64 = 0.0;
+    for i in 20..60 {
+        let j = i + 180;
+        worst_turn = worst_turn.max(rotation_angle_deg(
+            &laps.run.rotation(i),
+            &laps.run.rotation(j),
+        ));
+        worst_move = worst_move.max(laps.run.position(i).sub(&laps.run.position(j)).norm());
+    }
+    assert!(
+        worst_turn < 0.5,
+        "the fourth lap is turned {worst_turn:.2} deg from the first"
+    );
+    assert!(
+        worst_move < 0.1 * across,
+        "the fourth lap is {:.0}% of the path's width from the first",
+        100.0 * worst_move / across
+    );
+    assert!(laps.tracker.map_point_count() > 30);
+    assert!(
+        (180..240).all(|j| laps.map_points[j] >= 8),
+        "the pose of the last lap should rest on the map throughout"
+    );
+}
+
+#[test]
+fn the_scale_holds_from_one_keyframe_to_the_next() {
+    // Reported travel against true travel is one factor (one camera cannot
+    // know which), and once the map exists it must be the same factor all
+    // along the walk, through every change of keyframe.
+    let walked = run_long(&Take {
+        path: &walk,
+        frames: 90,
+        scene: None,
+        blank: (0, 0),
+    });
+    let factors: Vec<f64> = [30, 45, 60, 75, 89]
+        .iter()
+        .map(|&i| walked.run.position(i).x / walked.run.truth[i].1.x)
+        .collect();
+    let (least, most) = factors
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(lo, hi), f| (lo.min(*f), hi.max(*f)));
+    assert!(least > 0.0, "travel to the right is reported to the right");
+    assert!(
+        most / least < 1.05,
+        "reported over true travel varies from {least:.4} to {most:.4}"
+    );
+    // (The walk does take it through a change of keyframe.)
+    assert!(walked.reports[1..].iter().any(|r| r.new_keyframe));
+}
+
+#[test]
+fn a_step_of_a_centimetre_is_measured_once_the_map_exists() {
+    // One centimetre in front of a scene five metres away is a tenth of a
+    // degree of parallax: below what two views can tell from nothing, so
+    // from the keyframe alone it is reported as no travel at all.
+    let stepped = run_long(&Take {
+        path: &out_back_and_a_small_step,
+        frames: 80,
+        scene: None,
+        blank: (0, 0),
+    });
+    // The big move says what one true metre is in reported units.
+    let per_metre = stepped.run.position(20).x / stepped.run.truth[20].1.x;
+    assert!(per_metre > 0.0);
+    let resting = stepped.run.position(59).x / per_metre;
+    let after = stepped.run.position(79).x / per_metre;
+    assert!(resting.abs() < 0.002, "at rest it reads {resting:.4} m");
+    assert!(
+        after > 0.006 && after < 0.014,
+        "a step of 0.010 m reads {after:.4} m"
+    );
+    assert!(stepped.map_points[79] >= 30);
+}
+
+#[test]
+fn something_moving_through_the_scene_does_not_move_the_camera() {
+    // A fifth of the scene slides to the right, slowly enough to pass for
+    // part of the scene from one frame to the next, while the camera only
+    // pans. Its points must neither turn the camera nor make it travel.
+    let still = Scene::new(7, 90);
+    let sliding = |i: usize| still.with_some_moved(5, &Vec3::new(0.4 * i as f64 / 59.0, 0.0, 0.0));
+    let crowded = run_long(&Take {
+        path: &slow_pan,
+        frames: 60,
+        scene: Some(&sliding),
+        blank: (0, 0),
+    });
+    let worst = (0..60)
+        .map(|i| rotation_angle_deg(&crowded.run.truth[i].0, &crowded.run.rotation(i)))
+        .fold(0.0, f64::max);
+    assert!(worst < 0.15, "orientation is {worst:.3} deg off at worst");
+    assert!(
+        crowded.run.max_displacement() < 0.005,
+        "the camera is reported {:.4} from where it stayed",
+        crowded.run.max_displacement()
+    );
+}
+
+#[test]
+fn the_map_brings_the_pose_back_after_the_picture_was_lost() {
+    // A fifth of a second of nothing while the camera goes on moving and
+    // turning. Tracking starts again from where it was when the picture
+    // went, which is no longer where the camera is; finding the mapped
+    // points again puts it right.
+    let unbroken = run_long(&Take {
+        path: &sway,
+        frames: 91,
+        scene: None,
+        blank: (0, 0),
+    });
+    let broken = run_long(&Take {
+        path: &sway,
+        frames: 91,
+        scene: None,
+        blank: (50, 56),
+    });
+    let per_metre = broken.run.position(22).x / broken.run.truth[22].1.x;
+    let reach = 0.25 * per_metre; // how far the path goes to either side
+    for i in 60..91 {
+        let turned = rotation_angle_deg(&broken.run.truth[i].0, &broken.run.rotation(i));
+        assert!(turned < 0.4, "frame {i}: orientation {turned:.2} deg off");
+        let off = (broken.run.position(i).x - broken.run.truth[i].1.x * per_metre).abs();
+        assert!(
+            off < 0.15 * reach,
+            "frame {i}: position off by {:.0}% of the path's reach",
+            100.0 * off / reach
+        );
+        // And close to what it would have been with no break at all.
+        let apart = broken.run.position(i).sub(&unbroken.run.position(i)).norm();
+        assert!(
+            apart < 0.15 * reach,
+            "frame {i}: {apart:.4} from the unbroken run"
+        );
+    }
+    assert!(broken.reports[56].mode == "restarted" || broken.reports[51].mode == "restarted");
+    assert!(broken.map_points[60] >= 8, "back on the map soon after");
+}
+
+/// `cargo test --release --test tracker_ground_truth -- --ignored --nocapture map_report`
+#[test]
+#[ignore]
+fn map_report() {
+    let laps = run_long(&Take {
+        path: &lap,
+        frames: 241,
+        scene: None,
+        blank: (0, 0),
+    });
+    for n in 1..4 {
+        let mut worst_turn: f64 = 0.0;
+        let mut worst_move: f64 = 0.0;
+        for i in 20..60 {
+            let j = i + 60 * n;
+            worst_turn = worst_turn.max(rotation_angle_deg(
+                &laps.run.rotation(i),
+                &laps.run.rotation(j),
+            ));
+            worst_move = worst_move.max(laps.run.position(i).sub(&laps.run.position(j)).norm());
+        }
+        println!(
+            "laps: lap {} against lap 1: turn {worst_turn:.3} deg, position {worst_move:.4}; map {} points; from the map in {} of 60 frames; found again {}",
+            n + 1,
+            laps.tracker.map_point_count(),
+            (60 * n..60 * n + 60).filter(|&j| laps.map_points[j] > 0).count(),
+            (60 * n..60 * n + 60).map(|j| laps.reports[j].map_refound).sum::<u32>(),
+        );
+    }
+
+    let walked = run_long(&Take {
+        path: &walk,
+        frames: 90,
+        scene: None,
+        blank: (0, 0),
+    });
+    for i in [15, 30, 45, 60, 75, 89] {
+        println!(
+            "walk: frame {i}: reported x {:.4}, true x {:.3}, factor {:.4}; mapped points in use {}",
+            walked.run.position(i).x,
+            walked.run.truth[i].1.x,
+            walked.run.position(i).x / walked.run.truth[i].1.x,
+            walked.map_points[i],
+        );
+    }
+
+    let stepped = run_long(&Take {
+        path: &out_back_and_a_small_step,
+        frames: 80,
+        scene: None,
+        blank: (0, 0),
+    });
+    let per_metre = stepped.run.position(20).x / 0.25;
+    for i in [20, 40, 59, 65, 70, 79] {
+        println!(
+            "step: frame {i}: true x {:.3}, reported in true units {:.4}; mapped points in use {}",
+            stepped.run.truth[i].1.x,
+            stepped.run.position(i).x / per_metre,
+            stepped.map_points[i],
+        );
+    }
+
+    for blank in [(0, 0), (50, 56)] {
+        let lost = run_long(&Take {
+            path: &sway,
+            frames: 91,
+            scene: None,
+            blank,
+        });
+        let per_metre = lost.run.position(22).x / lost.run.truth[22].1.x;
+        for i in [49, 57, 62, 70, 90] {
+            println!(
+                "blank {blank:?}: frame {i}: rotation error {:.3} deg, x {:.4} against {:.4}; mapped points in use {}; {}",
+                rotation_angle_deg(&lost.run.truth[i].0, &lost.run.rotation(i)),
+                lost.run.position(i).x,
+                lost.run.truth[i].1.x * per_metre,
+                lost.map_points[i],
+                lost.reports[i].mode,
+            );
+        }
+    }
 }

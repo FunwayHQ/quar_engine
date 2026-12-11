@@ -259,6 +259,7 @@ pub fn make_correspondences(
 /// Side length of a sprite's texture, in texels.
 const TEXELS: usize = 6;
 
+#[derive(Clone)]
 struct ScenePoint {
     position: Vec3,
     /// Random high-contrast texture; gives each point corners to detect and track.
@@ -311,6 +312,17 @@ impl Scene {
             add(&mut rng, x, y, z);
         }
 
+        Scene { points }
+    }
+
+    /// The same scene with every `every`-th point moved by `by`: rendered
+    /// frame after frame with a growing `by`, a fifth (say) of the scene
+    /// slides along as one rigid thing while the rest stays put.
+    pub fn with_some_moved(&self, every: usize, by: &Vec3) -> Scene {
+        let mut points = self.points.clone();
+        for point in points.iter_mut().step_by(every.max(1)) {
+            point.position = point.position.add(by);
+        }
         Scene { points }
     }
 }

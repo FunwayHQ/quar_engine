@@ -54,7 +54,7 @@ const overshoot = (u) => {
 
 // ------------------------------------------------------------------ rocket
 
-function buildRocket(THREE, scale) {
+function buildRocket(THREE) {
   const group = new THREE.Group();
   const materials = {
     hull: new THREE.MeshStandardMaterial({ color: COLOURS.hull, roughness: 0.38, metalness: 0.05 }),
@@ -153,7 +153,7 @@ function buildRocket(THREE, scale) {
   const core = cone(0.022, 0.14, COLOURS.flameCore, 0.95);
   flame.add(outer, core);
   flame.visible = false;
-  const glow = new THREE.PointLight(COLOURS.amber, 0, 1.4 * scale, 2);
+  const glow = new THREE.PointLight(COLOURS.amber, 0, 1.4, 2);
   glow.position.y = -0.05;
   flame.add(glow);
   group.add(flame);
@@ -348,13 +348,13 @@ class Smoke {
  * the floor their shadows fall on, in one group to be put on the floor
  * (the group's origin is the middle of the pad's top; the floor is the pad's
  * thickness below it). `scale` is the size of the whole: 1 makes the rocket
- * 0.46 m tall. Returns the parts the flight moves.
+ * 0.46 units tall. Returns the parts the flight moves, and `resize(size)` to
+ * change the size afterwards.
  */
 export function buildLaunchSite(THREE, { scale = 1 } = {}) {
   const site = new THREE.Group();
-  site.scale.setScalar(scale);
   const pad = buildPad(THREE);
-  const rocket = buildRocket(THREE, scale);
+  const rocket = buildRocket(THREE);
   const smoke = new Smoke(THREE);
 
   // Shows nothing but the shadows that fall on it.
@@ -372,17 +372,24 @@ export function buildLaunchSite(THREE, { scale = 1 } = {}) {
   sun.position.set(...SUN);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
-  // The shadow is worked out for a box around the site, big enough for the
-  // whole flight and the shadow it throws to the side. The box is in world
-  // units, so it grows with the site.
-  const reach = 2.1 * scale;
-  Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.5 * scale, far: 9 * scale });
-  sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.012 * scale;
+
+  /** Make the whole site `size` times its built size (1: the rocket is 0.46 tall). */
+  const resize = (size) => {
+    site.scale.setScalar(size);
+    // The shadow is worked out for a box around the site, big enough for
+    // the whole flight and the shadow it throws to the side. The box and
+    // the light's reach are in world units, so they grow with the site.
+    const reach = 2.1 * size;
+    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.5 * size, far: 9 * size });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.normalBias = 0.012 * size;
+    rocket.glow.distance = 1.4 * size;
+  };
+  resize(scale);
 
   site.add(floor, pad, rocket.group, smoke.mesh, sky, sun, sun.target);
-  return { site, pad, rocket, smoke, floor, sun };
+  return { site, pad, rocket, smoke, floor, sun, resize };
 }
 
 // ------------------------------------------------------------------ flight

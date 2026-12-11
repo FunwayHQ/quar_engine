@@ -96,6 +96,24 @@ and rebuilds the landing page and the demos on top of it.
   all the way.
 - Features were topped up only once fewer than 50 were left, so a phone often
   tracked on 30 to 50 points. They are now topped up below 100.
+- **Drift that kept growing.** Every frame was measured against one recent
+  keyframe and the result chained on to the last, so each keyframe added its
+  own error and its own guess at the scale. The tracker now keeps a map (see
+  Added) and takes the pose from it. In the simulated room, going round the
+  same path six times without a restart, the cube ended 12.4 px from where
+  it belongs and the orientation 1.7 degrees off; now they stay at 2.5 to
+  2.9 px and 0.19 to 0.24 degrees from the first round to the sixth.
+- **Something moving through the scene** could pull the rotation along with
+  it: a group of matches that move together a little, slowly, was within the
+  tolerance of the turn fit and was averaged in. The fit now judges each
+  hypothesis after refitting it on its own support and ends with a weighted
+  polish in which a match that fits less well counts for less.
+- **The gyroscope went unchecked while the camera travelled.** Once in use,
+  it was compared with the camera only in frames where the camera had turned
+  without moving, so its timing could not settle and a gyroscope gone wrong
+  was noticed late. Where there is a map, the mapped points now give their
+  own account of the orientation in every frame, with nothing held to the
+  gyroscope, and that is what it is checked against.
 
 ### Changed
 
@@ -112,6 +130,17 @@ and rebuilds the landing page and the demos on top of it.
   the time it was given to the engine with and the screen's angle, and each
   frame says which readings the engine had been given before it. Version 1
   recordings still replay.
+- **`set_scale` while tracking** rescales the world about its origin: the
+  camera's position and the map move together. (It used to change only how
+  later motion was scaled.)
+- **`get_map_points`** returns each mapped point once, in world coordinates,
+  including points not in view. It used to return the points triangulated at
+  each keyframe, again and again, so the "map" was mostly duplicates.
+- **The landing page's tracker is no longer restarted** every 15 seconds: the
+  camera goes round the same path and the map holds the cube in place.
+- The three pages under `examples/` are written out from the demos they copy
+  by `scripts/stamp-assets.py`, and its `--check` (in CI) fails when a copy
+  has fallen behind its demo.
 - **Tracker configuration.** `ransac_threshold` (normalised units, squared)
   is replaced by `ransac_threshold_px` (pixels, default 1.0). Defaults are now
   a 15 pixel flow window, 150 features and a flow error limit of 30.
@@ -130,9 +159,11 @@ and rebuilds the landing page and the demos on top of it.
 
 ### Added
 
-- **Ground-truth tests** in `tests/`: 15 for the geometry solvers and 20 that
+- **Ground-truth tests** in `tests/`: 15 for the geometry solvers and 25 that
   render a synthetic scene along a known camera path and run the whole
-  tracker on it, six of them with a simulated gyroscope.
+  tracker on it, six of them with a simulated gyroscope and five on the map
+  (repeated laps, scale from keyframe to keyframe, a one-centimetre step,
+  something moving through the scene, recovery after the picture was lost).
 - **Record and replay.** `docs/record.html` saves a few seconds of a session
   (every frame as the grey image the engine works on, the raw motion sensor
   readings, the engine's answers) as a zip. `tools/replay.mjs` replays it
@@ -164,12 +195,27 @@ and rebuilds the landing page and the demos on top of it.
   gyroscope that contradicts the camera is left out, and tracking is exactly
   what it would be without it. The demos feed it through `watchMotion()` and
   `trackFrame()` in `docs/assets/quar-demo.js`.
+- **A map, and the pose from it.** A point that has been seen from two places
+  far enough apart for its sight lines to cross at a definite spot (1.5
+  degrees) is placed in the world, and placed again, better, as the angle
+  grows. Once a dozen mapped points spread over the frame are in view, the
+  pose is whatever makes them fall where they are seen (a robust fit,
+  started from the keyframe's estimate and held to its rotation, or to the
+  gyroscope's where that is in use). Points that fit no longer are let go.
+  A mapped point that leaves the view stays in the map with a small patch of
+  the picture, and is taken up again when a tracked point turns up where it
+  should be and looks like it, which is what ties the pose to places seen
+  before. After the picture has been lost altogether (a hand over the lens),
+  the map is searched more widely and the pose comes back onto it. While
+  there is no map (at the start, or while the camera only turns), tracking
+  is by keyframe as before.
 - **Measured on the iPhone recordings** (how far virtual objects pinned to
   points of the picture shift against it, pixels of the 360x640 frame per
-  frame, as shown on screen): turning 1.81 before, 0.31 now; stepping
-  sideways 2.65 before, 0.39 now; tilting down to the floor 0.71 before, 0.15
-  now; holding still 0.36 before, 0.08 now. Without a gyroscope the new
-  figures are 0.49, 0.52, 0.19 and 0.08.
+  frame, as shown on screen): turning 1.81 before, 0.28 now; stepping
+  sideways 2.65 before, 0.26 now; tilting down to the floor 0.71 before, 0.08
+  now; holding still 0.36 before, 0.04 now. Without a gyroscope the new
+  figures are 0.42, 0.28, 0.08 and 0.04. (With the gyroscope and before the
+  map: 0.31, 0.39, 0.15 and 0.08.)
 - **`tools/replay.mjs --slide`** makes that measurement: it follows points of
   the picture through a recording by their appearance alone, pins a virtual
   object to each, and reports how far the engine's poses let the objects
@@ -177,7 +223,20 @@ and rebuilds the landing page and the demos on top of it.
   withholds it.
 - **`frame_report()`** on the 6DoF handle says what the tracker made of the
   last frame: turned or travelled, how many matches each explanation
-  accounts for, the parallax, and whether the gyroscope was used.
+  accounts for, the parallax, whether the gyroscope was used and what it was
+  checked against, how many mapped points the pose rests on, how many lost
+  ones were found again, and how many the map holds.
+- **Level surfaces in the demos.** The hit-testing and rocket demos look in
+  the tracker's map for a floor or a table top: the height at which the
+  mapped points gather, confirmed as a level plane by the engine's plane
+  detector (`LevelFinder` in `docs/assets/quar-demo.js`). Where the ring
+  lands on such a surface, at a place where the surface's own points are, it
+  rests on that instead of on a floor taken on trust, and what is put down
+  stays put as the phone moves. `tools/replay.mjs --floor` reports the same
+  for a recording. On the two iPhone recordings where a map forms, it finds
+  a desk top and the top of a cabinet; the floor in the second one is seen
+  only while the phone tilts down without travelling, which is not enough to
+  map it, so there the demos fall back on the set distance as before.
 - **Pose smoothing**, off by default. A speed-adaptive low-pass filter
   ("1 euro") on the pose `process_frame` returns; `set_smoothing(0..1)` sets
   its strength. Worth switching on where the estimate really is noisy (poor
@@ -222,8 +281,8 @@ and rebuilds the landing page and the demos on top of it.
   `reset()` keeps the scene distance, like the other settings.
 - The debugging export `Tracker6DoFHandle.test_essential()`, and the two old
   demo pages under `sdk/`.
-- The WebAssembly binary is 395 KB (168 KB gzipped), smaller than before the
-  gyroscope was added.
+- The WebAssembly binary is 445 KB (187 KB gzipped) with the map; it was
+  395 KB (168 KB) after the removals above and before the map.
 
 ### Known issues
 
@@ -231,9 +290,20 @@ and rebuilds the landing page and the demos on top of it.
   removed fusion methods, so they do not work against this engine build until
   the SDK is brought in line with it. The demos do not use the SDK.
 
-- Bundle adjustment, loop closure and the accelerometer code are not
-  connected to the tracker, so drift is not corrected and scale is not
+- The map holds drift down while the camera stays near what it has mapped.
+  It does not find its place again from scratch: after wandering far, or
+  after the picture was lost and the phone moved a long way meanwhile,
+  tracking goes on from wherever it thinks it is. Loop closure and the
+  accelerometer code are not connected to the tracker, and scale is not
   measured. Of the motion sensors only the gyroscope is used.
+- A local bundle adjustment over the last five keyframes (each point placed
+  from every keyframe that saw it, each keyframe from every point it saw)
+  was tried at each new keyframe and is not in: on the simulated room and
+  on the recordings it changed the figures above by less than they vary from
+  run to run, and left unbounded it once let the map run away.
+- A surface is mapped only while the camera travels. Tilting the phone down
+  to a floor without moving it does not map the floor, and the demos then
+  use the distance they are given.
 - The gyroscope has been checked on one iPhone (recordings) and in
   simulation; Android phones are untested. The engine's own check decides
   per device whether to use it.

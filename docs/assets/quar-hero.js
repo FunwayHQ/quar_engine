@@ -8,7 +8,7 @@
  */
 import {
   SIM, makeRoom, intrinsics, truePose, project, visibleTags, quaternionToMatrix, angleBetween, createSimulation,
-} from './quar-sim.js?v=3ec1efdd19';
+} from './quar-sim.js?v=0460fd1427';
 
 const TWO_PI = Math.PI * 2;
 const FRAME_MS = 33;            // the simulated camera delivers about 30 frames a second
@@ -201,7 +201,7 @@ function record(now, phase, result) {
 /** The simulation in a worker: `{ step(phase, restart) -> Promise<result> }`. */
 function startInWorker() {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./hero-worker.js?v=3ec1efdd19', import.meta.url), { type: 'module' });
+    const worker = new Worker(new URL('./hero-worker.js?v=0460fd1427', import.meta.url), { type: 'module' });
     let pending = null;
     const fail = (err) => {
       worker.terminate();
@@ -231,8 +231,8 @@ function startInWorker() {
 
 /** The same simulation on the page's own thread, for browsers without module workers. */
 async function startOnPage() {
-  const engine = await import('../pkg/quar_engine.js?v=3ec1efdd19');
-  await engine.default({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=3ec1efdd19', import.meta.url) });
+  const engine = await import('../pkg/quar_engine.js?v=0460fd1427');
+  await engine.default({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=0460fd1427', import.meta.url) });
   const simulation = createSimulation(engine.Tracker6DoFHandle);
   return { step: async (phase, restart) => simulation.step(phase, restart) };
 }
@@ -269,11 +269,10 @@ function tick(now) {
   // Follow the clock, but never jump more than two frames' worth of motion.
   phase += (TWO_PI * Math.min(now - last, 2 * FRAME_MS)) / SIM.period;
   last = now;
-  if (phase >= TWO_PI) {
-    // The camera is back where it started: begin a fresh run from there.
-    phase = 0;
-    restart = true;
-  }
+  // Round and round the same path. The tracker is not restarted: the map it
+  // builds on the first round is what holds the cube in place on the later
+  // ones.
+  if (phase >= TWO_PI) phase -= TWO_PI;
 
   const stepPhase = phase;
   busy = true;

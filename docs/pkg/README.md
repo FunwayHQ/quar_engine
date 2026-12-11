@@ -13,35 +13,37 @@
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![WASM](https://img.shields.io/badge/WebAssembly-Ready-blueviolet.svg)](https://webassembly.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-622%20Rust%20%7C%20494%20SDK-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/Tests-607%20Rust%20%7C%20494%20SDK-brightgreen.svg)](#testing)
 
-QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 196 KB gzipped), and runs entirely on the device.
+QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 187 KB gzipped), and runs entirely on the device.
 
 ## Features
 
 Working, and checked against simulated scenes with known answers:
 
 - **6DoF tracking** from the camera: FAST-9 corners, pyramidal Lucas-Kanade flow, five-point relative pose inside MSAC with nonlinear refinement, keyframe-relative pose
+- **A map that holds the pose in place** - points seen from two places far enough apart are placed in the world, the pose is fitted to where they appear, and points that left the view are recognised when they come back. Going round the same path six times, the simulated room's cube stays within 3 px of where it belongs (it used to end 12 px off)
 - **Gyroscope for rotation** - tells a turn from a step sideways, which a camera alone often cannot, and keeps the orientation going when the picture gives nothing to hold on to. Browsers disagree about the gyroscope's axes and timing, so the engine checks the readings against the camera's own turning before using them, and leaves them out if they do not agree
 - **Checked on recordings from a phone** - a session can be recorded on the device and replayed bit for bit on a laptop, where a tool measures how far virtual objects would slide against the picture
 - **QR detection** - finder patterns on light or dark backgrounds, distance and in-plane rotation
 - **Image targets** - ORB matching, RANSAC homography, planar pose
+- **Level surfaces for placing things** - the hit-testing and rocket demos find a floor or table top among the mapped points (the height where they gather, confirmed by the RANSAC plane detector) and use it only where its own points are
 - **Lighting estimation** - ambient and directional light, colour temperature
 - **Feature detection and ORB descriptors** - 256-bit binary descriptors with Hamming distance matching
 
 In the repository as modules with unit tests, but not yet connected to the tracker or the demos:
 
-- **Visual-inertial odometry** - IMU preintegration and scale estimation
-- **Bundle adjustment** - Levenberg-Marquardt optimization
+- **Accelerometer fusion** - IMU preintegration and scale estimation
+- **Bundle adjustment** - Levenberg-Marquardt optimization (a local adjustment was tried in the tracker and brought no measurable gain; see the changelog)
 - **Loop closure** - bag-of-words place recognition and pose graph
-- **Plane detection and hit testing** - RANSAC plane fitting, ray casting
 
 ### Limits to know about
 
 - **The field of view must be about right.** The tracker assumes 70 degrees along the longer side of the frame, which is what an iPhone's main camera measures. Assuming a lens 10 degrees too narrow makes the pose several times shakier (too wide costs little); set it with `set_field_of_view`. `tools/replay.mjs --fov-search` finds it from a recording.
 - **Scale is relative.** One camera cannot measure distance, so positions are scaled so that the typical scene point is `scale` units away (1.5 by default; `set_scale` changes it).
-- **Drift is not corrected.** The tracker chains motion from keyframe to keyframe and does not recognise places it has seen.
-- **Real phones are barely tested.** The tracker is verified on simulated scenes and in desktop Chrome. Reports from real devices are very welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Drift is held down, not removed.** The map keeps the error from growing while the camera stays near what it has mapped. The tracker does not find its place again from scratch after wandering far, or after losing the picture and moving a long way meanwhile.
+- **A surface is mapped only while the camera travels.** Turning or tilting on the spot gives no depth, so a floor seen only that way is not found, and the demos fall back on a set distance.
+- **Real-phone evidence is thin.** Four recordings from one iPhone, replayed on a laptop; besides that, simulated scenes and desktop Chrome. Android is untested. Recordings from real devices are very welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Live Demos
 
@@ -51,7 +53,8 @@ Start at the **[landing page](https://funwayhq.github.io/quar_engine/)**: it run
 |------|---------------|
 | [6DoF tracking](https://funwayhq.github.io/quar_engine/6dof-demo.html) | The full tracker: a world-locked cube, position, heading and map points |
 | [AR cube](https://funwayhq.github.io/quar_engine/ar-demo.html) | A cube on a level grid |
-| [Hit testing](https://funwayhq.github.io/quar_engine/hit-testing.html) | Place markers on an assumed floor |
+| [Hit testing](https://funwayhq.github.io/quar_engine/hit-testing.html) | Place markers on the floor: a level surface found in the tracker's map, or an assumed one until then |
+| [Toy rocket](https://funwayhq.github.io/quar_engine/rocket-demo.html) | Stand a rocket on the floor, launch it, follow it up; it lands by parachute |
 | [Basic tracking](https://funwayhq.github.io/quar_engine/basic-tracking.html) | The shortest complete example |
 | [QR detection](https://funwayhq.github.io/quar_engine/qr-target-demo.html) | Outline a QR code and estimate its distance |
 | [QR anchor](https://funwayhq.github.io/quar_engine/qr-tracking-demo.html) | A 3D object that stays on a QR code |
@@ -179,8 +182,8 @@ Based on [ORB-SLAM3](https://github.com/UZ-SLAMLab/ORB_SLAM3) (Campos et al., IE
 2. **Feature Detection** - FAST-9 corners with NMS, ORB descriptors
 3. **Optical Flow** - Pyramidal Lucas-Kanade tracking
 4. **Pose Estimation** - Essential matrix via the five-point algorithm inside MSAC, refined on the inliers
-5. **Triangulation** - 3D map points from keyframe pairs with enough parallax
-6. **Bundle Adjustment** - Joint optimization of poses and structure *(module present, not yet connected to the tracker)*
+5. **Map** - points seen from two places far enough apart are placed in the world; the pose is then fitted to where the mapped points appear, and points that left the view are found again by their appearance
+6. **Bundle Adjustment** - Joint optimization of poses and structure *(module present, not connected to the tracker)*
 7. **Loop Closure** - BoW-based place recognition for drift correction *(module present, not yet connected to the tracker)*
 
 ## Project Structure
@@ -212,8 +215,8 @@ quar_engine/
 | Metric | Target | Current |
 |--------|--------|---------|
 | Tracking loop | <16 ms (60 FPS) | 7-16 ms per frame on a laptop (480x360 to 640x480); 3-4 ms on an iPhone at 360x640, in recordings made before the gyroscope was added |
-| WASM binary | <300 KB gzipped | 466 KB / 196 KB gzipped |
-| JS bindings | - | 110 KB |
+| WASM binary | <300 KB gzipped | 445 KB / 187 KB gzipped |
+| JS bindings | - | 97 KB |
 | Feature detection | <5 ms (640x480) | 2-3 ms on a laptop |
 | Motion-to-photon | <30 ms | Not measured |
 
@@ -248,7 +251,7 @@ cargo clippy -- -D warnings
 
 The project has comprehensive test coverage:
 
-- **Rust**: 587 unit tests, plus 35 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope
+- **Rust**: 567 unit tests, plus 40 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope
 - **SDK**: 494 TypeScript tests with Jest (20 suites)
 
 ```bash

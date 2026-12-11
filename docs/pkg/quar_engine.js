@@ -2343,10 +2343,18 @@ export class Tracker6DoFHandle {
     /**
      * What the tracker made of the frame last processed, for looking inside
      * it: `{ mode, new_keyframe, matches, turn_inliers, travel_inliers,
-     * parallax_deg, travel_share, gyro_gap_deg, gyro_used }`. `mode` is
+     * parallax_deg, travel_share, gyro_gap_deg, gyro_used, gyro_evidence,
+     * map_points, map_refound, map_size }`.
+     *
+     * `mode` is how the frame was explained relative to the keyframe:
      * "first", "turned" (the camera only turned since the keyframe),
      * "travelled", "unmatched" (orientation carried forward, position
-     * kept) or "restarted" (new points were detected).
+     * kept) or "restarted" (new points were detected). `map_points` is how
+     * many mapped points the pose rests on (0: it was worked out from the
+     * keyframe alone), `map_refound` how many lost map points were found
+     * again in this frame, `map_size` how many points the map holds.
+     * `gyro_evidence` is what the gyroscope was checked against in this
+     * frame: "map", "keyframe" or "" (nothing).
      * @returns {any}
      */
     frame_report() {
@@ -2397,8 +2405,10 @@ export class Tracker6DoFHandle {
         wasm.tracker6dofhandle_set_smoothing(this.__wbg_ptr, strength);
     }
     /**
-     * Get map points as a flat array [x1, y1, z1, x2, y2, z2, ...].
-     * Points are in camera frame coordinates (scaled by current scale factor).
+     * The map's points as a flat array [x1, y1, z1, x2, y2, z2, ...], each
+     * once, in world coordinates (the frame the pose is given in: computer
+     * vision axes, origin where the camera started), including points that
+     * are not in view at the moment.
      * @returns {Float64Array}
      */
     get_map_points() {
@@ -2457,7 +2467,9 @@ export class Tracker6DoFHandle {
         }
     }
     /**
-     * Get the number of triangulated 3D map points.
+     * How many points the map holds: points that were seen from two places
+     * far enough apart to be placed in the world. The pose is taken from
+     * them once enough are in view.
      * @returns {number}
      */
     map_point_count() {
@@ -2465,7 +2477,8 @@ export class Tracker6DoFHandle {
         return ret >>> 0;
     }
     /**
-     * Clear all map points.
+     * Empty the map. The pose is then worked out from the keyframe alone
+     * until a new map has formed.
      */
     clear_map_points() {
         wasm.tracker6dofhandle_clear_map_points(this.__wbg_ptr);
@@ -2577,6 +2590,10 @@ export class Tracker6DoFHandle {
      * Set the translation scale: how far (world units, nominally metres)
      * the scene is from the camera. A single camera cannot measure absolute
      * distance; translation is reported relative to this. Default 1.5.
+     *
+     * Changing it while tracking rescales the world about its origin: the
+     * camera's position and every map point move with it, so anything
+     * placed by position has to be rescaled the same way.
      * @param {number} scale
      */
     set_scale(scale) {

@@ -7,8 +7,8 @@
   <title>QUAR Engine: AR camera tracking in the browser</title>
   <meta name="description" content="QUAR Engine works out how a phone is moving from its camera picture alone. Rust compiled to WebAssembly, about 175 KB, running entirely on the device.">
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=3ec1efdd19">
-  <link rel="stylesheet" href="assets/quar-site.css?v=3ec1efdd19">
+  <link rel="stylesheet" href="assets/quar.css?v=0460fd1427">
+  <link rel="stylesheet" href="assets/quar-site.css?v=0460fd1427">
 </head>
 <body class="site">
   <a class="skip" href="#demos">Skip to the demos</a>
@@ -54,7 +54,7 @@
           </dl>
           <button class="btn" type="button" id="live-toggle" disabled>Pause</button>
         </div>
-        <figcaption class="live-caption" id="live-caption">The engine is running in this page, on a simulated room where the right answer is known. The dashed outline is where the cube belongs; the solid cube is where the engine's pose puts it. Drift is the gap between them, in a frame 480 pixels wide. Each run lasts 15 seconds, then starts again. Poses are shown as measured, without the smoothing the camera demos apply.</figcaption>
+        <figcaption class="live-caption" id="live-caption">The engine is running in this page, on a simulated room where the right answer is known. The dashed outline is where the cube belongs; the solid cube is where the engine's pose puts it. Drift is the gap between them, in a frame 480 pixels wide. The camera goes round the same path every 15 seconds and the tracker keeps going: the map it builds on the first round holds the cube in place on the later ones.</figcaption>
       </figure>
     </section>
 
@@ -168,11 +168,11 @@
           </li>
           <li class="step">
             <h3 class="step-title">Place the camera</h3>
-            <p class="step-text">Motion is measured against a recent reference frame and chained from one reference to the next, giving the camera's orientation and position in the room.</p>
+            <p class="step-text">Points seen from two places far enough apart are placed in a map of the room, and from then on the camera is wherever makes the mapped points fall where they are seen. Where there is no map yet, motion is measured against a recent reference frame.</p>
           </li>
         </ol>
 
-        <p class="steps-terms">In the field's own terms: FAST-9 corners with non-maximum suppression, pyramidal Lucas-Kanade optical flow, the five-point algorithm inside MSAC with nonlinear refinement, keyframe-relative pose, and the gyroscope's rate integrated between frames as a prior on rotation.</p>
+        <p class="steps-terms">In the field's own terms: FAST-9 corners with non-maximum suppression, pyramidal Lucas-Kanade optical flow, the five-point algorithm inside MSAC with nonlinear refinement, triangulated map points with pose by robust reprojection (PnP), keyframe-relative pose where the map does not reach, and the gyroscope's rate integrated between frames as a prior on rotation.</p>
       </div>
     </section>
 
@@ -195,9 +195,9 @@
             <h3 class="status-title">Not yet</h3>
             <ul class="status-list">
               <li><strong>True distances.</strong> One camera cannot measure scale, so positions are relative to how far away you say the scene is: 1.5 metres unless you set it.</li>
-              <li><strong>Drift correction.</strong> The tracker does not recognise places it has seen before, so error builds up over a long session.</li>
+              <li><strong>Finding its way back from far off.</strong> The tracker keeps a map and recognises points it mapped earlier when they come back into view, which holds drift down while it stays near them. It cannot yet recognise a place from scratch after wandering far or losing its way.</li>
               <li><strong>The accelerometer, bundle adjustment and loop closure.</strong> The code is in the repository but is not yet connected to the tracker.</li>
-              <li><strong>Planes and tilt.</strong> The plane detector is not connected to the demos, and the tilt of a QR code is not measured.</li>
+              <li><strong>The tilt of a QR code</strong> is not measured.</li>
               <li><strong>More phones.</strong> So far the tracker has been measured on recordings from one iPhone. Android phones are untested.</li>
             </ul>
           </div>
@@ -243,6 +243,6 @@ if (pose) {
   </footer>
 
   <noscript><p class="wrap">The live tracker above and the camera demos need JavaScript.</p></noscript>
-  <script type="module" src="assets/quar-hero.js?v=3ec1efdd19"></script>
+  <script type="module" src="assets/quar-hero.js?v=0460fd1427"></script>
 </body>
 </html>

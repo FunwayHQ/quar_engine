@@ -218,6 +218,78 @@ test('hit testing: the floor follows gravity, not the screen', async ({ page }) 
   expect(problems).toEqual([]);
 });
 
+test('level surfaces are found in the map, and only offered where their points are', async ({ page }) => {
+  // The demos find the floor with the engine's plane detector from the
+  // tracker's map. Here the map is made up: a floor 1.1 below the camera and
+  // a table top 0.5 below it, seen by a phone tilted 30 degrees down, with a
+  // wall behind them.
+  await page.goto('/hit-testing.html');
+  const found = await page.evaluate(async () => {
+    const demo = await import('./assets/quar-demo.js');
+    const engine = await demo.loadEngine();
+    // "Up" in the scene's axes for a phone tilted down by 30 degrees.
+    const tilt = (30 * Math.PI) / 180;
+    const up = [0, Math.cos(tilt), Math.sin(tilt)];
+    const side = [1, 0, 0];
+    const back = [0, -Math.sin(tilt), Math.cos(tilt)]; // level, pointing at the viewer
+    let seed = 7;
+    const random = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    // A point `across` to the right, `height` up and `depth` ahead of the camera.
+    const scenePoint = (across, height, depth) => [0, 1, 2].map((c) => across * side[c] + height * up[c] - depth * back[c]);
+    const inEngineAxes = (points) => new Float64Array(points.flatMap((p) => [p[0], -p[1], -p[2]]));
+    const tracker = (points) => ({ get_map_points: () => inEngineAxes(points), get_scale: () => 1.5 });
+
+    const floor = Array.from({ length: 60 }, () => scenePoint(3 * random() - 1.5, -1.1 + 0.02 * (random() - 0.5), 2 + 2 * random()));
+    const table = Array.from({ length: 30 }, () => scenePoint(0.8 * random() - 1.4, -0.5 + 0.02 * (random() - 0.5), 1 + 0.6 * random()));
+    const wall = Array.from({ length: 40 }, () => scenePoint(3 * random() - 1.5, -1.1 + 2.2 * random(), 4.1 + 0.02 * random()));
+    const finder = new demo.LevelFinder(engine);
+    const count = finder.find(tracker([...floor, ...table, ...wall]), up);
+    const layers = finder.layers.map((layer) => ({ below: layer.below, count: layer.count }));
+
+    // Lines of sight from the camera: to the middle of the floor, to the
+    // table, and to a place at the table's height that is not on the table.
+    const towards = (target) => {
+      const length = Math.hypot(...target);
+      return target.map((v) => v / length);
+    };
+    const landsOn = (target) => {
+      const layer = finder.under([0, 0, 0], towards(target));
+      return layer ? layer.below : null;
+    };
+    const onFloor = landsOn(scenePoint(0, -1.1, 3));
+    const onTable = landsOn(scenePoint(-1, -0.5, 1.3));
+    // Past the table's edge the line goes on down to the floor.
+    const pastTable = landsOn(scenePoint(0.4, -0.5, 1.3));
+    // Straight down at the camera's feet nothing is mapped.
+    const atFeet = landsOn(scenePoint(0, -1.1, 0.1));
+
+    // A wall alone is not a floor, nor is a line of points at one height
+    // along its foot. An empty map (a new tracker) holds nothing.
+    const wallOnly = finder.find(tracker(wall), up);
+    const skirting = Array.from({ length: 40 }, () => scenePoint(3 * random() - 1.5, -1.1 + 0.01 * random(), 4.1 + 0.02 * random()));
+    const line = finder.find(tracker([...wall, ...skirting]), up);
+    const empty = finder.find(tracker([]), up);
+    finder.free();
+    return { count, layers, onFloor, onTable, pastTable, atFeet, wallOnly, line, empty };
+  });
+  expect(found.count).toBe(2);
+  expect(found.layers[0].below).toBeGreaterThan(1.05);
+  expect(found.layers[0].below).toBeLessThan(1.15);
+  expect(found.layers[0].count).toBeGreaterThanOrEqual(50);
+  expect(found.layers[1].below).toBeGreaterThan(0.45);
+  expect(found.layers[1].below).toBeLessThan(0.55);
+  expect(found.onFloor).toBeCloseTo(found.layers[0].below, 6);
+  expect(found.onTable).toBeCloseTo(found.layers[1].below, 6);
+  expect(found.pastTable).toBeCloseTo(found.layers[0].below, 6);
+  expect(found.atFeet).toBeNull();
+  expect(found.wallOnly).toBe(0);
+  expect(found.line).toBe(0);
+  expect(found.empty).toBe(0);
+});
+
 test('toy rocket: the pad goes down on the floor, the rocket flies and comes back', async ({ page }) => {
   test.setTimeout(120_000);
   // A phone tilted 45 degrees down sees the level floor 1.2 m below it.

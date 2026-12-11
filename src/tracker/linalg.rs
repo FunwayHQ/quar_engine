@@ -526,6 +526,53 @@ pub fn svd_ensure_proper_rotations(svd: &mut Svd3x3) {
     }
 }
 
+/// Solve `a x = b` for a small dense system, by Gaussian elimination with
+/// partial pivoting. Returns `None` if the matrix is singular (or so nearly
+/// that the answer would mean nothing).
+#[allow(clippy::needless_range_loop)]
+pub fn solve_linear<const N: usize>(a: &[[f64; N]; N], b: &[f64; N]) -> Option<[f64; N]> {
+    let mut m = *a;
+    let mut x = *b;
+    let largest = m
+        .iter()
+        .flat_map(|row| row.iter())
+        .fold(0.0f64, |acc, v| acc.max(v.abs()));
+    if largest == 0.0 || !largest.is_finite() {
+        return None;
+    }
+    for col in 0..N {
+        // The row with the largest entry in this column goes on top.
+        let mut pivot = col;
+        for row in col + 1..N {
+            if m[row][col].abs() > m[pivot][col].abs() {
+                pivot = row;
+            }
+        }
+        if m[pivot][col].abs() < 1e-13 * largest {
+            return None;
+        }
+        m.swap(col, pivot);
+        x.swap(col, pivot);
+        for row in col + 1..N {
+            let factor = m[row][col] / m[col][col];
+            if factor != 0.0 {
+                for k in col..N {
+                    m[row][k] -= factor * m[col][k];
+                }
+                x[row] -= factor * x[col];
+            }
+        }
+    }
+    for col in (0..N).rev() {
+        let mut sum = x[col];
+        for k in col + 1..N {
+            sum -= m[col][k] * x[k];
+        }
+        x[col] = sum / m[col][col];
+    }
+    x.iter().all(|v| v.is_finite()).then_some(x)
+}
+
 /// Eigen-decomposition of a real symmetric `N x N` matrix by cyclic Jacobi
 /// rotations.
 ///
@@ -1975,5 +2022,25 @@ mod tests {
             len
         );
         assert!(!q[0].is_nan() && !q[1].is_nan() && !q[2].is_nan() && !q[3].is_nan());
+    }
+
+    #[test]
+    fn test_solve_linear() {
+        let a = [[4.0, -2.0, 1.0], [3.0, 6.0, -4.0], [2.0, 1.0, 8.0]];
+        let x = [1.5, -2.0, 0.25];
+        let mut b = [0.0; 3];
+        for i in 0..3 {
+            b[i] = a[i][0] * x[0] + a[i][1] * x[1] + a[i][2] * x[2];
+        }
+        let solved = solve_linear(&a, &b).expect("a solution");
+        for i in 0..3 {
+            assert!((solved[i] - x[i]).abs() < 1e-12);
+        }
+        // A zero on the diagonal needs the rows exchanged.
+        let swapped = [[0.0, 1.0], [1.0, 0.0]];
+        assert_eq!(solve_linear(&swapped, &[2.0, 3.0]), Some([3.0, 2.0]));
+        // Two equal rows have no single answer.
+        assert!(solve_linear(&[[1.0, 2.0], [1.0, 2.0]], &[1.0, 1.0]).is_none());
+        assert!(solve_linear(&[[0.0, 0.0], [0.0, 0.0]], &[0.0, 0.0]).is_none());
     }
 }

@@ -201,7 +201,7 @@ function gyroPlan(session) {
 }
 
 /** Run the frames of a recording through a fresh tracker. */
-function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro = false }) {
+function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro = false, each = null }) {
   const { width, height } = session.processing;
   const tracker = new engine.Tracker6DoFHandle(width, height);
   const plan = gyro ? gyroPlan(session) : null;
@@ -236,6 +236,7 @@ function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro 
       ? tracker.process_frame_at(rgba, width, height, plan.times[index])
       : tracker.process_frame(rgba, width, height);
     total += performance.now() - began;
+    if (each) each(tracker, index);
     results.push({
       pose: pose ? { rotation: Array.from(pose.rotation), translation: Array.from(pose.translation) } : null,
       points: tracker.tracked_points(),
@@ -953,8 +954,84 @@ function reportSlide(frameFiles, session, settings, runs, log) {
 
 // ------------------------------------------------------------------- main
 
+/**
+ * Which way was up when the recording began, in the scene's axes (X right,
+ * Y up, Z towards the viewer): what a demo page asks the orientation sensor
+ * at the moment it creates the tracker. Null if the recording has no
+ * orientation readings.
+ */
+async function upAtStart(session) {
+  const sensors = session.sensors || {};
+  const fields = sensors.orientationFields || [];
+  const [timeAt, betaAt, gammaAt] = ['receivedAt', 'beta', 'gamma'].map((name) => fields.indexOf(name));
+  const readings = (sensors.orientation || []).filter((row) => row[betaAt] !== null && row[gammaAt] !== null);
+  if (timeAt < 0 || betaAt < 0 || gammaAt < 0 || readings.length === 0) return null;
+  // The reading in hand when the first frame was processed (else the first).
+  const start = session.frames[0].calledAt ?? session.frames[0].at;
+  const before = readings.filter((row) => row[timeAt] <= start);
+  const reading = before.length ? before[before.length - 1] : readings[0];
+  const { upFromTilt } = await import(pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'assets', 'quar-demo.js')).href);
+  return upFromTilt(reading[betaAt], reading[gammaAt], screenAngleDuring(sensors));
+}
+
+/**
+ * Look for level surfaces in the tracker's map as the demo pages do: twice
+ * a second, with the engine's plane detector, taking "up" from the
+ * orientation sensor's reading at the start; and say how often the middle
+ * of the picture (where the demos' ring is) landed on one.
+ */
+async function reportFloor(engine, session, frameFiles, settings, log) {
+  log('\nLevel surfaces below the camera, looked for in the map (as the hit-testing and rocket demos do):');
+  const up = await upAtStart(session);
+  if (!up) {
+    log('  The recording has no orientation readings, so which way is up is not known.');
+    return null;
+  }
+  const { LevelFinder } = await import(pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'assets', 'quar-demo.js')).href);
+  const finder = new LevelFinder(engine);
+  const looks = [];
+  let aimed = 0;
+  let landed = 0;
+  run(engine, session, frameFiles, {
+    ...settings,
+    each: (tracker, index) => {
+      if ((index + 1) % 15 === 0) {
+        finder.find(tracker, up);
+        looks.push({ frame: index, layers: finder.layers.map((layer) => ({ below: layer.below, count: layer.count })), map: tracker.map_point_count() });
+      }
+      // The line of sight through the middle of the picture, in the scene's
+      // axes: the camera looks along its own Z, which the scene has as -Z.
+      const pose = tracker.get_pose();
+      const m = quaternionToMatrix(pose.rotation);
+      const direction = [m[2], -m[5], -m[8]];
+      const origin = [pose.translation[0], -pose.translation[1], -pose.translation[2]];
+      if (direction[0] * up[0] + direction[1] * up[1] + direction[2] * up[2] < -0.17) {
+        aimed += 1;
+        if (finder.under(origin, direction)) landed += 1;
+      }
+    },
+  });
+  finder.free();
+  const tilt = degrees(Math.acos(Math.max(-1, Math.min(1, up[1]))));
+  log(`  At the start the phone's picture was tilted ${tilt.toFixed(0)} degrees from upright.`);
+  const found = looks.filter((look) => look.layers.length > 0);
+  if (found.length === 0) {
+    const most = Math.max(0, ...looks.map((look) => look.map));
+    log(`  None was found (the map held at most ${most} points). The camera has to travel a little, looking at a surface, for one to show.`);
+    return { up, looks, aimed, landed };
+  }
+  const first = found[0];
+  log(`  Found from frame ${first.frame} on (${(session.frames[first.frame].at - session.frames[0].at).toFixed(0)} ms in), in ${found.length} of ${looks.length} looks.`);
+  const last = found[found.length - 1];
+  for (const layer of last.layers) {
+    log(`  At the end: one ${layer.below.toFixed(2)} below where the camera started, on ${layer.count} mapped points (the tracker's units, with the scene taken to be ${settings.scale} away).`);
+  }
+  log(`  The middle of the picture pointed down in ${aimed} frames and landed on a mapped surface in ${landed} of them; in the others a demo falls back on the floor distance it is given.`);
+  return { up, looks, aimed, landed };
+}
+
 function parseArguments(argv) {
-  const options = { pkg: null, smoothing: null, scale: null, fov: null, fovSearch: false, gyro: null, slide: false, csv: null, file: null };
+  const options = { pkg: null, smoothing: null, scale: null, fov: null, fovSearch: false, gyro: null, slide: false, floor: false, csv: null, file: null };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--pkg') options.pkg = argv[++i];
@@ -967,11 +1044,12 @@ function parseArguments(argv) {
       if (value !== 'on' && value !== 'off') throw new Error('--gyro takes "on" or "off".');
       options.gyro = value === 'on';
     } else if (arg === '--slide') options.slide = true;
+    else if (arg === '--floor') options.floor = true;
     else if (arg === '--csv') options.csv = argv[++i];
     else if (!arg.startsWith('--') && !options.file) options.file = arg;
     else throw new Error(`Unknown option ${arg}`);
   }
-  if (!options.file) throw new Error('Usage: node tools/replay.mjs <recording.zip> [--pkg dir] [--smoothing 0..1] [--scale x] [--fov degrees] [--fov-search] [--gyro on|off] [--slide] [--csv file]');
+  if (!options.file) throw new Error('Usage: node tools/replay.mjs <recording.zip> [--pkg dir] [--smoothing 0..1] [--scale x] [--fov degrees] [--fov-search] [--gyro on|off] [--slide] [--floor] [--csv file]');
   return options;
 }
 
@@ -1060,7 +1138,16 @@ export async function replay(options, log = console.log) {
     }
   }
 
+  const fromMap = shown.results.filter((r) => r.report && r.report.map_points > 0);
+  if (fromMap.length) {
+    const sizes = fromMap.map((r) => r.report.map_points);
+    log(`  The pose was taken from the map in ${fromMap.length} of ${frames.length} frames (typically ${percentile(sizes, 0.5)} mapped points in view).`);
+  } else if (shown.results.some((r) => r.report && 'map_points' in r.report)) {
+    log('  The pose was never taken from the map: the camera did not travel far enough for one to form.');
+  }
+
   const slide = options.slide ? reportSlide(frameFiles, session, settings, { shown, unsmoothed }, log) : null;
+  const floor = options.floor ? await reportFloor(engine, session, frameFiles, settings, log) : null;
 
   const gyro = session.sensors && session.sensors.motion ? gyroscopeComparison(session, cameraOnly.results) : null;
   if (settings.gyro && gyro) log('\nThe comparison below is of the camera alone (a replay without the gyroscope) with the gyroscope.');
@@ -1068,11 +1155,11 @@ export async function replay(options, log = console.log) {
   const search = options.fovSearch ? searchFieldOfView(engine, session, frameFiles, { ...settings, gyro: false }, log) : null;
 
   if (options.csv) {
-    const rows = ['frame,at_ms,points,device_ms,gyro,mode,new_keyframe,matches,turn_inliers,travel_inliers,parallax_deg,travel_share,gyro_gap_deg,slide_px,qx,qy,qz,qw,x,y,z,raw_qx,raw_qy,raw_qz,raw_qw,raw_x,raw_y,raw_z'];
+    const rows = ['frame,at_ms,points,device_ms,gyro,mode,new_keyframe,matches,turn_inliers,travel_inliers,parallax_deg,travel_share,gyro_gap_deg,map_points,slide_px,qx,qy,qz,qw,x,y,z,raw_qx,raw_qy,raw_qz,raw_qw,raw_x,raw_y,raw_z'];
     const cells = (pose) => (pose ? [...pose.rotation, ...pose.translation].join(',') : ',,,,,,');
     const told = (report) => (report
-      ? [report.mode, report.new_keyframe ? 1 : 0, report.matches, report.turn_inliers, report.travel_inliers, report.parallax_deg, report.travel_share, report.gyro_gap_deg].join(',')
-      : ',,,,,,,');
+      ? [report.mode, report.new_keyframe ? 1 : 0, report.matches, report.turn_inliers, report.travel_inliers, report.parallax_deg, report.travel_share, report.gyro_gap_deg, report.map_points ?? ''].join(',')
+      : ',,,,,,,,');
     shown.results.forEach((r, i) => {
       const slid = slide && slide.shown && slide.shown.shared[i] !== null ? slide.shown.shared[i].toFixed(3) : '';
       rows.push(`${i},${frames[i].at},${r.points},${frames[i].ms ?? ''},${r.gyro},${told(r.report)},${slid},${cells(r.pose)},${cells(unsmoothed.results[i].pose)}`);
@@ -1080,7 +1167,7 @@ export async function replay(options, log = console.log) {
     writeFileSync(options.csv, `${rows.join('\n')}\n`);
     log(`\nWrote ${options.csv}`);
   }
-  return { session, shown, unsmoothed, cameraOnly, gyro, slide, search, asRecorded };
+  return { session, shown, unsmoothed, cameraOnly, gyro, slide, floor, search, asRecorded };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -226,6 +226,24 @@ impl Gyro {
         self.frames_marked = 0;
     }
 
+    /// The frames being compared have so far been described by one account
+    /// of the camera's orientation and will from now on be described by
+    /// another, which has the newest of them at `newest_as`. Two accounts of
+    /// the same camera differ by a turn of the world they are told in, which
+    /// is fixed over the few frames a comparison spans. The frames held are
+    /// moved by that turn, so that a comparison across the change is made up
+    /// of each account's own measure of its part, and nothing of the
+    /// difference between them.
+    pub fn carry_comparison_to(&mut self, newest_as: &Mat3) {
+        let Some(newest) = self.marks.back() else {
+            return;
+        };
+        let shift = newest_as.mul(&newest.orientation.transpose());
+        for mark in &mut self.marks {
+            mark.orientation = shift.mul(&mark.orientation);
+        }
+    }
+
     pub fn status(&self) -> GyroStatus {
         self.status
     }
@@ -746,6 +764,65 @@ mod tests {
         assert_eq!(gyro.marks.len(), 8);
         gyro.compare_with_camera(300.0, &Mat3::identity(), false);
         assert!(gyro.marks.is_empty());
+    }
+
+    #[test]
+    fn a_change_of_witness_does_not_break_the_comparison() {
+        // The camera's orientation is told by two witnesses in turn, each in
+        // a world of its own (turned against the other's by a third of a
+        // radian), changing every 7 frames. A comparison spans 10 frames, so
+        // if every change began the comparison again there would never be
+        // one. Carried over, the frames compare as if one witness had told
+        // it all.
+        let worlds = [
+            Mat3::identity(),
+            rotation_from_vector(&Vec3::new(0.2, -0.25, 0.1)),
+        ];
+        let mut gyro = Gyro::new();
+        let readings = readings_for(AxisOrder::WebKit, 9000.0, |t| motion(t).1);
+        let mut next_reading = 0;
+        let mut witness = 0;
+        for frame in 0..240 {
+            let shown_ms = 500.0 + frame as f64 * 1000.0 / 30.0;
+            let stamped_ms = shown_ms + 40.0;
+            while next_reading < readings.len() && readings[next_reading].0 <= stamped_ms {
+                let (t, a, b, g) = readings[next_reading];
+                gyro.push(t, a, b, g, 0.0);
+                next_reading += 1;
+            }
+            let (truth, _) = motion(shown_ms);
+            gyro.compare_with_camera(stamped_ms, &worlds[witness].mul(&truth), true);
+            if frame % 7 == 6 {
+                // Both saw this frame; the other one goes on from here.
+                witness = 1 - witness;
+                gyro.carry_comparison_to(&worlds[witness].mul(&truth));
+            }
+        }
+        assert_eq!(gyro.status(), GyroStatus::Used);
+        let (order, delay) = gyro.chosen().unwrap();
+        assert_eq!(order, AxisOrder::WebKit);
+        assert!((delay - 40.0).abs() <= 3.0, "delay found as {delay}");
+        assert!(gyro.agreement() > 0.99, "agreement {}", gyro.agreement());
+
+        // Set side by side as they are, the two accounts make no sense.
+        let mut naive = Gyro::new();
+        let mut next_reading = 0;
+        let mut witness = 0;
+        for frame in 0..240 {
+            let shown_ms = 500.0 + frame as f64 * 1000.0 / 30.0;
+            let stamped_ms = shown_ms + 40.0;
+            while next_reading < readings.len() && readings[next_reading].0 <= stamped_ms {
+                let (t, a, b, g) = readings[next_reading];
+                naive.push(t, a, b, g, 0.0);
+                next_reading += 1;
+            }
+            let (truth, _) = motion(shown_ms);
+            naive.compare_with_camera(stamped_ms, &worlds[witness].mul(&truth), true);
+            if frame % 7 == 6 {
+                witness = 1 - witness;
+            }
+        }
+        assert_ne!(naive.status(), GyroStatus::Used);
     }
 
     #[test]

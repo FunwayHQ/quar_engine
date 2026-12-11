@@ -91,6 +91,17 @@ they end up from their points. Add `--gyro off` to see the same without the
 gyroscope, `--smoothing 0.3` to try smoothing, or `--csv frames.csv` for the
 engine's own account of every frame.
 
+To see whether the engine's map shows a floor or a table top, as the
+hit-testing and rocket demos look for one:
+
+```bash
+node tools/replay.mjs recording.zip --floor
+```
+
+This reports the level surfaces found among the mapped points (how far below
+the starting position, on how many points) and how often the middle of the
+picture, where the demos draw their ring, landed on one.
+
 To find the camera's field of view from a "turning in place" recording:
 
 ```bash

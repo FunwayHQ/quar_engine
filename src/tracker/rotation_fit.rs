@@ -49,6 +49,15 @@ pub fn rotation_residual(p1: &Vec2, p2: &Vec2, rotation: &Mat3) -> f64 {
 /// of `points2`, in the least-squares sense (Kabsch). `None` for fewer than
 /// two matches or directions that do not determine a rotation.
 pub fn fit_rotation(points1: &[Vec2], points2: &[Vec2]) -> Option<Mat3> {
+    fit_rotation_weighted(points1, points2, None)
+}
+
+/// `fit_rotation` with a weight for each match (all equal if `None`).
+fn fit_rotation_weighted(
+    points1: &[Vec2],
+    points2: &[Vec2],
+    weights: Option<&[f64]>,
+) -> Option<Mat3> {
     let n = points1.len().min(points2.len());
     if n < 2 {
         return None;
@@ -57,11 +66,15 @@ pub fn fit_rotation(points1: &[Vec2], points2: &[Vec2]) -> Option<Mat3> {
     // Correlation of the two sets of directions: H = sum of b1 b2^T.
     let mut h = Mat3::zeros();
     for i in 0..n {
+        let weight = weights.map_or(1.0, |w| w[i]);
+        if weight <= 0.0 {
+            continue;
+        }
         let a = direction(&points1[i]).to_array();
         let b = direction(&points2[i]).to_array();
         for row in 0..3 {
             for col in 0..3 {
-                h.data[row][col] += a[row] * b[col];
+                h.data[row][col] += weight * a[row] * b[col];
             }
         }
     }
@@ -123,9 +136,28 @@ pub fn fit_rotation_ransac(
 
     // The fit to everything is the first hypothesis: with few wrong matches
     // it is already close, and it costs one small SVD.
+    //
+    // Each hypothesis is judged after one refit to the matches that agree
+    // with it. A rotation from two matches is rough, and judged as it stands
+    // it can lose to the fit to everything even when that fit is pulled off
+    // by a group of matches moving together (something sliding through the
+    // scene); refitted, the hypothesis that started on the still part of the
+    // scene gathers all of it and wins.
     let mut best: Option<(Mat3, Vec<usize>)> = None;
     let consider = |rotation: Mat3, best: &mut Option<(Mat3, Vec<usize>)>| {
-        let inliers = inliers_of(points1, points2, &rotation, tolerance);
+        let mut rotation = rotation;
+        let mut inliers = inliers_of(points1, points2, &rotation, tolerance);
+        if inliers.len() >= MIN_ROTATION_MATCHES {
+            let in1: Vec<Vec2> = inliers.iter().map(|&i| points1[i]).collect();
+            let in2: Vec<Vec2> = inliers.iter().map(|&i| points2[i]).collect();
+            if let Some(refitted) = fit_rotation(&in1, &in2) {
+                let refitted_inliers = inliers_of(points1, points2, &refitted, tolerance);
+                if refitted_inliers.len() >= inliers.len() {
+                    rotation = refitted;
+                    inliers = refitted_inliers;
+                }
+            }
+        }
         if best.as_ref().is_none_or(|(_, b)| inliers.len() > b.len()) {
             *best = Some((rotation, inliers));
         }
@@ -176,6 +208,46 @@ pub fn fit_rotation_ransac(
     }
     if inliers.len() < MIN_ROTATION_MATCHES {
         return None;
+    }
+
+    // Among the matches that agree, some agree better than others. A match
+    // whose point sits beside something that moves is dragged a little by
+    // it, not far enough to be thrown out but far enough, when there are
+    // many of them, to tilt the answer. So the fit is finished with each
+    // match weighed by how well it agrees, against the spread of the bulk:
+    // those out towards the tolerance count for little.
+    let in1: Vec<Vec2> = inliers.iter().map(|&i| points1[i]).collect();
+    let in2: Vec<Vec2> = inliers.iter().map(|&i| points2[i]).collect();
+    for _ in 0..4 {
+        let residuals: Vec<f64> = in1
+            .iter()
+            .zip(in2.iter())
+            .map(|(a, b)| rotation_residual(a, b, &rotation))
+            .collect();
+        let mut sorted = residuals.clone();
+        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        // The typical miss; not allowed to be so small that honest matches
+        // are thrown away over rounding.
+        let typical = sorted[sorted.len() / 2].max(0.05 * tolerance);
+        let cut = 3.0 * typical;
+        let weights: Vec<f64> = residuals
+            .iter()
+            .map(|r| {
+                let u = r / cut;
+                if u < 1.0 {
+                    (1.0 - u * u) * (1.0 - u * u)
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        if weights.iter().filter(|w| **w > 0.0).count() < MIN_ROTATION_MATCHES {
+            break;
+        }
+        match fit_rotation_weighted(&in1, &in2, Some(&weights)) {
+            Some(weighted) => rotation = weighted,
+            None => break,
+        }
     }
     Some(RotationFit { rotation, inliers })
 }
@@ -342,5 +414,62 @@ mod tests {
         // Turned to face backwards: no meaningful image position.
         let about_face = rotation_about([0.0, 1.0, 0.0], std::f64::consts::PI);
         assert!(rotation_residual(&p, &p, &about_face).is_infinite());
+    }
+
+    #[test]
+    fn a_group_moving_together_does_not_pull_the_fit() {
+        // A fifth of the matches slide sideways together by a pixel or two
+        // more than the tolerance: close enough to drag a fit to everything
+        // along, too far to belong.
+        let truth =
+            crate::tracker::essential_pure::rotation_from_vector(&Vec3::new(0.01, -0.03, 0.005));
+        let mut rng = 11u64;
+        let mut uniform = || {
+            rng = rng
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((rng >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
+        };
+        let pixel = 1.0 / 300.0;
+        let mut points1 = Vec::new();
+        let mut points2 = Vec::new();
+        for i in 0..150 {
+            let p = Vec2::new(0.6 * uniform(), 0.45 * uniform());
+            let ray = truth.mul_vec(&Vec3::new(p.x, p.y, 1.0));
+            let mut q = Vec2::new(ray.x / ray.z, ray.y / ray.z);
+            q.x += 0.3 * pixel * uniform();
+            q.y += 0.3 * pixel * uniform();
+            if i % 5 == 0 {
+                q.x += 3.0 * pixel;
+            }
+            points1.push(p);
+            points2.push(q);
+        }
+        let fit = fit_rotation_ransac(&points1, &points2, 1.5 * pixel, 30).expect("a fit");
+        let off =
+            crate::tracker::gyro::rotation_vector(&fit.rotation.mul(&truth.transpose())).norm();
+        assert!(
+            off < 0.2 * pixel,
+            "pulled {:.2} px off by the moving group",
+            off / pixel
+        );
+        assert_eq!(fit.inliers.len(), 120);
+        assert!(fit.inliers.iter().all(|i| i % 5 != 0));
+    }
+
+    #[test]
+    fn matches_dragged_a_little_count_for_little() {
+        // A third of the matches are pulled sideways by a pixel: inside the
+        // tolerance, so they stay, but they must not tilt the answer much.
+        let truth = rotation_about([0.2, 1.0, 0.1], 0.02);
+        let (points1, mut points2) = turned_points(&truth, 150, 0.2, 5);
+        let pixel = 1.0 / 554.0;
+        for i in (0..150).step_by(3) {
+            points2[i].x += 1.0 * pixel;
+        }
+        let fit = fit_rotation_ransac(&points1, &points2, 1.5 * pixel, 30).expect("a fit");
+        let off_px = angle_between_deg(&fit.rotation, &truth).to_radians() / pixel;
+        // Unweighted, the pull would be a third of a pixel.
+        assert!(off_px < 0.17, "pulled {off_px:.2} px off");
     }
 }

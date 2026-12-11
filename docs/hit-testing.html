@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Hit testing | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=3ec1efdd19">
+  <link rel="stylesheet" href="assets/quar.css?v=0460fd1427">
 </head>
 <body class="demo">
   <script>
@@ -42,8 +42,9 @@
       </div>
       <dl>
         <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Floor taken from</dt><dd id="floor-from">The distance set above</dd></div>
       </dl>
-      <p>Which way is down comes from the phone's motion sensor; how far down the floor is, you set above. The engine's plane detector is not connected to this demo yet.</p>
+      <p>Which way is down comes from the phone's motion sensor. How far down the floor is, you set above. Where the engine has mapped a level surface under the ring (a floor, a table top), the ring rests on that instead and markers stay put as you move. Mapping takes a step or two to the side while looking at the surface.</p>
     </section>
 
     <p class="hint" id="hint" hidden>Tilt the phone down until the ring appears on the floor.</p>
@@ -72,11 +73,12 @@
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber, watchGravity,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, newTracker,
-      watchMotion, trackFrame,
-    } from './assets/quar-demo.js?v=3ec1efdd19';
+      watchMotion, trackFrame, LevelFinder,
+    } from './assets/quar-demo.js?v=0460fd1427';
 
     let THREE, engine, video, grabber, tracker, gravity, renderer, scene, camera;
-    let floor, up, reticle, raycaster, markers, hit = null;
+    let floor, up, reticle, raycaster, markers, finder, hit = null;
+    let frames = 0;
 
     function createTracker() {
       grabber = new FrameGrabber(video);
@@ -95,6 +97,8 @@
       // A level plane below the start position, and a ring that lies on it.
       floor.normal.copy(up);
       floor.constant = parseFloat($('floor').value);
+      finder.forget();
+      setText('floor-from', 'The distance set above');
       reticle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
       clearMarkers(); // they belonged to the previous world
       fit();
@@ -113,14 +117,23 @@
       const pose = trackFrame(tracker, frame, at, metadata);
       if (pose) applyPose(camera, pose);
 
+      // Twice a second, look in the tracker's map for level surfaces.
+      frames += 1;
+      if (frames % 15 === 0) finder.find(tracker, [up.x, up.y, up.z]);
+
       const points = tracker.tracked_points();
       if (points >= 40) setState('tracking', 'Tracking');
       else if (points >= 8) setState('searching', 'Few features');
       else setState('lost', 'No features');
 
-      // Ray through the centre of the screen against the floor.
+      // Ray through the centre of the screen. Where it lands on a level
+      // surface that the map shows, that is the floor; anywhere else the
+      // floor is taken to be the set distance below where the phone started.
       camera.updateMatrixWorld();
       raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+      const surface = finder.under(raycaster.ray.origin.toArray(), raycaster.ray.direction.toArray());
+      floor.constant = surface ? surface.below : parseFloat($('floor').value);
+      setText('floor-from', surface ? `The map (${surface.count} points)` : 'The distance set above');
       hit = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
       if (hit && hit.distanceTo(camera.position) > 8) hit = null;
 
@@ -163,6 +176,7 @@
       renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       raycaster = new THREE.Raycaster();
+      finder = new LevelFinder(engine);
 
       up = new THREE.Vector3(0, 1, 0);
       floor = new THREE.Plane(up.clone(), parseFloat($('floor').value));
@@ -195,7 +209,6 @@
     $('floor').addEventListener('input', (event) => {
       const metres = parseFloat(event.target.value);
       $('floor-value').textContent = `${metres.toFixed(1)} m`;
-      if (floor) floor.constant = metres;
     });
   </script>
 </body>

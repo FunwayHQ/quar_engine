@@ -80,6 +80,37 @@ test('the simulated room is tracked within bounds', () => {
   assert.ok(fewestPoints >= 40, `only ${fewestPoints} tracked points at one moment`);
 });
 
+test('drift does not build up over repeated rounds of the room', () => {
+  // Three rounds of the same path without a restart, as the landing page
+  // runs it. The map made on the first round has to hold on the third.
+  const k = intrinsics();
+  const simulation = sim.createSimulation(engine.Tracker6DoFHandle);
+  const frames = 450;
+  const rounds = [];
+  for (let round = 0; round < 3; round += 1) {
+    let drift = 0;
+    let rotation = 0;
+    for (let i = 0; i < frames; i += 1) {
+      const phase = (2 * Math.PI * i) / frames;
+      const result = simulation.step(phase, round === 0 && i === 0);
+      const truth = truePose(phase);
+      const estimated = quaternionToMatrix(result.pose.rotation);
+      const a = project(k, truth.R, truth.C, CUBE);
+      const b = project(k, estimated, result.pose.translation, CUBE);
+      drift += Math.hypot(a[0] - b[0], a[1] - b[1]);
+      rotation += angleBetween(truth.R, estimated);
+    }
+    rounds.push({ drift: drift / frames, rotation: rotation / frames });
+  }
+  // Measured when written: about 2.5, 2.7 and 2.9 px, and 0.19, 0.24 and
+  // 0.22 degrees. (Before the map, the third round was at 8.0 px and 1.7
+  // degrees, and the sixth at 12.4 px.)
+  const [first, , third] = rounds;
+  assert.ok(third.drift < 4, `third round: ${third.drift.toFixed(1)} px`);
+  assert.ok(third.drift < first.drift + 1.5, `drift grew from ${first.drift.toFixed(1)} to ${third.drift.toFixed(1)} px`);
+  assert.ok(third.rotation < 0.6, `third round: ${third.rotation.toFixed(2)} degrees`);
+});
+
 test('the same frames give the same poses', () => {
   const run = () => {
     const simulation = sim.createSimulation(engine.Tracker6DoFHandle);
