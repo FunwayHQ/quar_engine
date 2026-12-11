@@ -122,6 +122,18 @@ jobs:
         working-directory: sdk
         run: npm run build
 
+  # The site in docs/ refers to its scripts and to the engine by a version tag,
+  # so that a browser never pairs a new page with stale cached files.
+  site:
+    name: Site
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check asset version tags
+        run: python3 scripts/stamp-assets.py --check
+
   # Integration test (WASM + SDK)
   integration:
     name: Integration Test

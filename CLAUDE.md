@@ -102,9 +102,11 @@ const quat = new THREE.Quaternion(q[0], -q[1], -q[2], q[3]);  // Negate Y and Z
 # Build WASM module (release)
 wasm-pack build --target web
 
-# Build the module the demos and GitHub Pages load, and its gzip copy
+# Build the module the demos and GitHub Pages load, its gzip copy, and
+# re-tag the pages that load it (all three: `make site`)
 wasm-pack build --target web --release --out-dir docs/pkg
 gzip -9 -c docs/pkg/quar_engine_bg.wasm > docs/pkg/quar_engine_bg.wasm.gz
+python3 scripts/stamp-assets.py
 
 # Build WASM module (development)
 wasm-pack build --target web --dev
@@ -191,6 +193,7 @@ Based on ORB-SLAM3 (Campos et al., IEEE T-RO 2021) - see `docs/ORB-SLAM3-REFEREN
 - `docs/assets/tracker-worker.js` - tracker in a module worker (worker demo)
 - Every demo page uses the same chrome: start screen with the logo, readout bar, brackets coloured by tracking state. Copy is plain sentence case and does not claim what is not measured.
 - `examples/*.html` are copies of three demos with `../docs/assets/` paths
+- **Version tags**: every reference to a script, stylesheet or the engine in `docs/` carries `?v=<hash>` (written by `scripts/stamp-assets.py`, checked in CI). GitHub Pages caches files for ten minutes, and an untagged page can be paired with a stale script or engine ("set_smoothing is not a function", or a start button that does nothing). Run the script after any change to `docs/pkg` or `docs/assets`; when adding a new script reference, write it with `?v=0` and let the script fill it in.
 
 **TypeScript SDK (`/sdk/src/`):**
 - `ar/Tracker6DoF.ts` - WASM tracker wrapper with VIO, applyToCamera()

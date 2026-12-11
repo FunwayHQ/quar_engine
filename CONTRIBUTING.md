@@ -66,9 +66,10 @@ cargo test
 cargo clippy -- -D warnings
 cargo fmt --check
 
-# Rebuild the module that the demos load
+# Rebuild the module that the demos load, and re-tag the pages (or: make site)
 wasm-pack build --target web --release --out-dir docs/pkg
 gzip -9 -c docs/pkg/quar_engine_bg.wasm > docs/pkg/quar_engine_bg.wasm.gz
+python3 scripts/stamp-assets.py
 
 # TypeScript SDK
 cd sdk && npm ci && npm run typecheck && npm run lint && npm test
@@ -145,6 +146,12 @@ size; say so in the pull request if your change moves it noticeably.
 If the engine changed, rebuild `docs/pkg` in the same pull request. GitHub
 Pages serves the `docs/` folder of `main`, so the demos run whatever is
 committed there.
+
+After changing anything in `docs/pkg` or `docs/assets`, run
+`python3 scripts/stamp-assets.py`. The pages refer to their scripts and to the
+engine by a version tag (`quar-demo.js?v=...`); browsers keep files from
+GitHub Pages for ten minutes, and without the tag a visitor can get a new page
+with an old script that does not fit it. CI fails if the tags are out of date.
 
 ## Pull requests
 

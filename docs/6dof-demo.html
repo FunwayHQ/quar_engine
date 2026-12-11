@@ -6,9 +6,20 @@
   <meta name="theme-color" content="#130c22">
   <title>6DoF tracking | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css">
+  <link rel="stylesheet" href="assets/quar.css?v=b1acf0eee1">
 </head>
 <body class="demo">
+  <script>
+    // If this page's code does not load completely, say so on the start
+    // screen instead of leaving a button that does nothing.
+    window.addEventListener('error', function () {
+      var start = document.getElementById('start');
+      var box = document.getElementById('start-error');
+      if (!start || start.hidden || !box || !box.hidden) return;
+      box.textContent = 'This page did not load completely. Reload it. If that does not help, wait a few minutes and try again.';
+      box.hidden = false;
+    });
+  </script>
   <div class="stage" id="stage" data-state="idle">
     <canvas class="stage-layer passive" id="scene"></canvas>
     <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -74,7 +85,7 @@
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter,
-    } from './assets/quar-demo.js';
+    } from './assets/quar-demo.js?v=b1acf0eee1';
 
     const MAX_MAP_POINTS = 500;
 

@@ -7,7 +7,10 @@
  * video, and keeping the on-screen readout in step with the tracking state.
  */
 
-const ENGINE_URL = new URL('../pkg/quar_engine.js', import.meta.url);
+// The `?v=` tags are written by scripts/stamp-assets.py. They tie this file
+// to the engine build it was published with, whatever a browser has cached.
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=b1acf0eee1', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=b1acf0eee1', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -24,7 +27,7 @@ export class DemoError extends Error {
 export async function loadEngine() {
   try {
     const engine = await import(ENGINE_URL.href);
-    await engine.default();
+    await engine.default({ module_or_path: WASM_URL });
     return engine;
   } catch (err) {
     throw new DemoError('The tracking engine did not load. Check the connection and reload the page.', err);

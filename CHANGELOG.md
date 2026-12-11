@@ -42,6 +42,11 @@ and rebuilds the landing page and the demos on top of it.
 - **Hit testing and AR cube demos** took "down" to be the bottom of the
   screen at the moment they started, so a phone that was tilted at the start
   got a tilted floor. They now ask the orientation sensor which way is up.
+- **Stale files after an update.** A browser could pair a newly published
+  page with the previous engine or helper script from its cache, which showed
+  as "set_smoothing is not a function" or a start button that did nothing.
+  Every reference now carries a version tag (`scripts/stamp-assets.py`, checked
+  in CI), and a page that fails to load its code says so.
 - **Default camera intrinsics** assumed the 60 degree field of view lay along
   the frame's width even for portrait frames; it now lies along the longer
   side.
