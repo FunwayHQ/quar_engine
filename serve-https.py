@@ -83,20 +83,15 @@ def main():
     server.socket = context.wrap_socket(server.socket, server_side=True)
 
     print(f"""
-╔══════════════════════════════════════════════════════════════╗
-║                    QUAR Engine HTTPS Server                   ║
-╠══════════════════════════════════════════════════════════════╣
-║                                                              ║
-║  Feature Demo:  https://localhost:{PORT}/sdk/index.html      ║
-║  AR Cube Demo:  https://localhost:{PORT}/sdk/ar-demo.html    ║
-║                                                              ║
-║  Network: https://{local_ip}:{PORT}/sdk/ar-demo.html         ║
-║                                                              ║
-║  ⚠️  On mobile, you'll see a certificate warning.            ║
-║      Tap "Advanced" → "Proceed" to continue.                 ║
-║                                                              ║
-╚══════════════════════════════════════════════════════════════╝
-    """)
+QUAR Engine, served over HTTPS (a phone only hands out its camera and
+motion sensors to a secure page).
+
+  On this computer:  https://localhost:{PORT}/docs/
+  On your phone:     https://{local_ip}:{PORT}/docs/
+
+The phone will warn about the certificate, which this script made itself.
+Choose "Advanced", then "Proceed".
+""")
 
     try:
         server.serve_forever()

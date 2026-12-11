@@ -197,7 +197,32 @@ and rebuilds the landing page and the demos on top of it.
   `project_to_essential` and `jacobi_eigen_symmetric` in the tracker module.
 - `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`.
 
+### Removed
+
+- **Breaking:** the parts of the 6DoF tracker and its handle that
+  `process_frame` never reached: the accelerometer and "VIO" calls
+  (`push_imu`, `process_frame_vio`, `set_vio_enabled`, `get_gravity`,
+  `get_vio_scale` and the rest), the stabilizer calls, the Kalman switch, and
+  the bundle adjustment and loop closure wiring on the Rust side. The modules
+  themselves (IMU preintegration, Kalman filter, optimisation, loop closure,
+  stabilisation) stay in the crate with their tests. The gyroscope now goes in
+  through `push_rotation_rate`.
+- **Breaking:** `TrackerHandle`, the older rotation-only tracker, which mixed
+  up its axes, together with `flow_compensation.rs` and `rotation.rs`, which
+  only it used. Use `Tracker6DoFHandle`.
+- `Tracker6DoFConfig::scale_method` (only its fixed value was ever read) is
+  now `scene_depth`, and `TrackerConfig` loses three fields nothing read.
+  `reset()` keeps the scene distance, like the other settings.
+- The debugging export `Tracker6DoFHandle.test_essential()`, and the two old
+  demo pages under `sdk/`.
+- The WebAssembly binary is 395 KB (168 KB gzipped), smaller than before the
+  gyroscope was added.
+
 ### Known issues
+
+- The TypeScript SDK's `Tracker6DoF` wrapper and `ARSession` still call the
+  removed fusion methods, so they do not work against this engine build until
+  the SDK is brought in line with it. The demos do not use the SDK.
 
 - Bundle adjustment, loop closure and the accelerometer code are not
   connected to the tracker, so drift is not corrected and scale is not
@@ -206,7 +231,6 @@ and rebuilds the landing page and the demos on top of it.
   simulation; Android phones are untested. The engine's own check decides
   per device whether to use it.
 - The tilt of a QR code is not measured.
-- The 3DoF tracker (`TrackerHandle`) mixes up its rotation axes.
 - The SDK lints with about 35 warnings (unused imports and loose types).
 - Real-phone results so far come from four recordings on one iPhone.
 

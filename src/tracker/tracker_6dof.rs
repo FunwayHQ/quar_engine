@@ -1,19 +1,20 @@
-//! 6DoF Tracker with translation estimation.
+//! The 6DoF tracker: the camera's orientation and position in the world from
+//! its picture, with the gyroscope as a witness of rotation where there is
+//! one.
 //!
-//! This module extends the basic optical flow tracker with Essential matrix
-//! estimation to recover both rotation AND translation (up to scale).
+//! Corners are followed from frame to frame by optical flow. Each frame is
+//! then explained relative to a keyframe, either as a turn alone or as a
+//! turn with travel, and the keyframe is replaced when the view has moved on.
+//! The position has no absolute scale: it is reported as if the typical
+//! scene point were `scale` units away.
 //!
 //! Uses pure-Rust linear algebra types (Vec2, Vec3, Mat3) for full WASM compatibility.
 
 use std::collections::VecDeque;
 
 use crate::camera::CameraIntrinsics;
-use crate::features::{
-    compute_descriptors_filtered, non_maximum_suppression, rgba_to_grayscale, FastDetector,
-    KeyPoint, OrbDescriptor,
-};
+use crate::features::{non_maximum_suppression, rgba_to_grayscale, FastDetector};
 
-use super::accelerometer::AccelIntegrator;
 use super::essential_pure::{
     choose_valid_pose_with_support, compute_essential_ransac, compute_parallax,
     decompose_essential, inverse_depths, pose_support, refine_with_rotation_prior,
@@ -21,21 +22,12 @@ use super::essential_pure::{
 };
 use super::five_point::compute_essential_5pt_ransac;
 use super::gyro::{rotation_vector, AxisOrder, Gyro, GyroStatus};
-use super::imu_preintegration::{ImuBias, ImuBuffer, ImuMeasurement, PreintegratedImu};
-use super::kalman::MotionState;
-use super::linalg::{rotation_matrix_to_quaternion, EssentialSolution, Mat3, Vec2, Vec3};
+use super::linalg::{rotation_matrix_to_quaternion, Mat3, Vec2, Vec3};
 use super::pose_filter::PoseSmoother;
 use super::pyramid::build_pyramid;
 use super::rotation_fit::{fit_rotation_ransac, RotationFit};
-use super::scale_estimator::{GravityEstimator, ScaleEstimator};
-use super::stabilization::PositionStabilizer;
-use super::triangulation::triangulate_valid_points;
 use super::types::{Point2, Pose3D, TrackerConfig};
 use super::{GrayImage, LucasKanadeTracker};
-
-// Bundle Adjustment and Loop Closure integration
-use crate::loop_closure::LoopCloser;
-use crate::optimization::{BAObservation, LocalBA};
 
 /// Configuration specific to 6DoF tracking.
 #[derive(Debug, Clone)]
@@ -50,10 +42,12 @@ pub struct Tracker6DoFConfig {
     pub ransac_threshold_px: f64,
     /// Maximum RANSAC iterations
     pub ransac_iterations: usize,
-    /// Minimum parallax (degrees) for reliable translation
+    /// Parallax (degrees) from which travel since the keyframe is taken at
+    /// face value; below half of it, it is not taken up at all
     pub min_parallax: f64,
-    /// Scale estimation method
-    pub scale_method: ScaleMethod,
+    /// Assumed distance to the typical scene point, in world units (see
+    /// [`Tracker6DoF::set_scale`])
+    pub scene_depth: f32,
     /// Use 5-point algorithm (more robust than 8-point)
     pub use_5point: bool,
 }
@@ -66,18 +60,6 @@ pub struct Tracker6DoFConfig {
 /// ten times larger. Translation is therefore reported under the assumption
 /// that the scene sits at this distance; see [`Tracker6DoF::set_scale`].
 pub const DEFAULT_SCENE_DEPTH: f32 = 1.5;
-
-/// Method for estimating translation scale.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum ScaleMethod {
-    /// Assume a fixed median scene depth, in world units (see
-    /// [`DEFAULT_SCENE_DEPTH`])
-    Fixed(f32),
-    /// Accumulate relative scale from triangulation
-    Triangulation,
-    /// Use IMU for metric scale (requires VIO integration)
-    Imu,
-}
 
 impl Default for Tracker6DoFConfig {
     fn default() -> Self {
@@ -100,8 +82,8 @@ impl Default for Tracker6DoFConfig {
             },
             ransac_threshold_px: 1.0,
             ransac_iterations: 100,
-            min_parallax: 0.3, // 0.3 degree minimum parallax (lowered for better translation)
-            scale_method: ScaleMethod::Fixed(DEFAULT_SCENE_DEPTH),
+            min_parallax: 0.3,
+            scene_depth: DEFAULT_SCENE_DEPTH,
             use_5point: true, // 5-point is more robust than 8-point
         }
     }
@@ -297,56 +279,6 @@ fn pose_position(pose: &Pose3D) -> Vec3 {
     )
 }
 
-/// A lightweight keyframe for BA and loop closure.
-#[derive(Debug, Clone)]
-pub struct TrackerKeyFrame {
-    /// Unique ID
-    pub id: u64,
-    /// Pose at time of capture
-    pub pose: Pose3D,
-    /// Rotation matrix (for BA)
-    pub rotation: Mat3,
-    /// Translation vector (for BA)
-    pub translation: Vec3,
-    /// 2D observations in normalized coordinates
-    pub observations: Vec<Vec2>,
-    /// Map point indices observed (-1 if not mapped)
-    pub map_point_indices: Vec<i32>,
-    /// ORB descriptors for loop closure
-    pub descriptors: Vec<OrbDescriptor>,
-    /// Frame timestamp
-    #[allow(dead_code)]
-    pub timestamp: f64,
-}
-
-impl TrackerKeyFrame {
-    pub fn new(id: u64, pose: Pose3D, rotation: Mat3, translation: Vec3, timestamp: f64) -> Self {
-        Self {
-            id,
-            pose,
-            rotation,
-            translation,
-            observations: Vec::new(),
-            map_point_indices: Vec::new(),
-            descriptors: Vec::new(),
-            timestamp,
-        }
-    }
-}
-
-/// Result of loop closure detection.
-#[derive(Debug, Clone)]
-pub struct LoopClosureResult {
-    /// Query keyframe ID
-    pub query_kf_id: u64,
-    /// Matched keyframe ID
-    pub match_kf_id: u64,
-    /// Pose correction to apply
-    pub pose_correction: Pose3D,
-    /// Confidence score
-    pub confidence: f64,
-}
-
 /// 6DoF Tracker with Essential matrix-based translation estimation.
 pub struct Tracker6DoF {
     /// Previous frame grayscale data
@@ -372,9 +304,6 @@ pub struct Tracker6DoF {
     keyframe_frame: u32,
     /// Camera pose (camera-to-world) at the keyframe
     keyframe_pose: Pose3D,
-    /// Whether to estimate the pose relative to a keyframe (more reliable
-    /// than chaining frame-to-frame estimates)
-    use_keyframe_translation: bool,
 
     /// Lucas-Kanade tracker
     lk_tracker: LucasKanadeTracker,
@@ -413,72 +342,13 @@ pub struct Tracker6DoF {
     config: Tracker6DoFConfig,
     /// Frame counter
     frame_count: u32,
-    /// Last valid rotation from Essential matrix
-    last_rotation: Option<Mat3>,
-    /// Last valid translation direction
-    last_translation: Option<Vec3>,
-    /// Accumulated scale factor
+    /// Assumed distance to the typical scene point (see `set_scale`)
     scale: f32,
-    /// Kalman filter for smooth state estimation
-    motion_state: MotionState,
-    /// Whether Kalman filtering is enabled
-    kalman_enabled: bool,
-    /// Last frame timestamp (VIO)
-    last_frame_time: f64,
-    /// Time delta between last two frames
-    frame_dt: f64,
-    /// IMU buffer for VIO
-    imu_buffer: ImuBuffer,
-    /// Scale estimator for metric scale
-    scale_estimator: ScaleEstimator,
-    /// Gravity estimator
-    gravity_estimator: GravityEstimator,
-    /// Whether VIO mode is enabled
-    vio_enabled: bool,
-    /// Last preintegrated IMU (for inter-frame motion)
-    last_preintegration: Option<PreintegratedImu>,
-    /// VIO initialization state
-    vio_initialized: bool,
-    /// Accelerometer integrator for ZUPT and velocity
-    accel_integrator: AccelIntegrator,
-    /// Position stabilizer for drift correction
-    stabilizer: PositionStabilizer,
     /// Triangulated 3D map points (in world/first-camera frame)
     map_points_3d: VecDeque<Vec3>,
     /// Maximum number of map points to store
     max_map_points: usize,
 
-    // ==================== Bundle Adjustment ====================
-    /// Local bundle adjustment optimizer
-    local_ba: LocalBA,
-    /// Whether BA is enabled
-    ba_enabled: bool,
-    /// Frames since last BA optimization
-    frames_since_ba: u32,
-    /// BA optimization interval (frames)
-    ba_interval: u32,
-    /// Minimum map points for BA
-    min_points_for_ba: usize,
-
-    // ==================== Loop Closure ====================
-    /// Loop closure detector
-    loop_closer: LoopCloser,
-    /// Whether loop closure is enabled
-    loop_closure_enabled: bool,
-    /// Keyframes for BA and loop closure
-    keyframes: Vec<TrackerKeyFrame>,
-    /// Maximum keyframes to keep
-    max_keyframes: usize,
-    /// Next keyframe ID
-    next_keyframe_id: u64,
-    /// Frames since last keyframe
-    frames_since_keyframe: u32,
-    /// Keyframe insertion interval
-    keyframe_interval: u32,
-    /// Last detected loop closure (if any)
-    last_loop_closure: Option<LoopClosureResult>,
-    /// Number of loop closures detected
-    loop_closure_count: u32,
     /// Last computed maximum parallax (for debugging)
     last_max_parallax: f64,
 }
@@ -492,10 +362,7 @@ impl Tracker6DoF {
     /// Create a new 6DoF tracker with custom configuration.
     pub fn with_config(width: u32, height: u32, config: Tracker6DoFConfig) -> Self {
         let camera = CameraIntrinsics::default_webcam(width, height);
-        let scale = match config.scale_method {
-            ScaleMethod::Fixed(s) => s,
-            _ => DEFAULT_SCENE_DEPTH,
-        };
+        let scale = config.scene_depth;
 
         Self {
             prev_gray: None,
@@ -508,7 +375,6 @@ impl Tracker6DoF {
             keyframe_point_count: 0,
             keyframe_frame: 0,
             keyframe_pose: Pose3D::identity(),
-            use_keyframe_translation: true, // Enable keyframe-based translation by default
 
             lk_tracker: LucasKanadeTracker::new(
                 config.base.window_size,
@@ -529,41 +395,10 @@ impl Tracker6DoF {
             camera,
             config,
             frame_count: 0,
-            last_rotation: None,
-            last_translation: None,
             scale,
-            motion_state: MotionState::new(),
-            kalman_enabled: true,
-            last_frame_time: 0.0,
-            frame_dt: 0.016,
-            imu_buffer: ImuBuffer::new(500),
-            scale_estimator: ScaleEstimator::new(),
-            gravity_estimator: GravityEstimator::new(),
-            vio_enabled: true, // VIO enabled by default for better translation
-            last_preintegration: None,
-            vio_initialized: false,
-            accel_integrator: AccelIntegrator::new(),
-            stabilizer: PositionStabilizer::new(),
             map_points_3d: VecDeque::new(),
             max_map_points: 500, // Keep up to 500 map points
 
-            // Bundle Adjustment
-            local_ba: LocalBA::with_defaults(),
-            ba_enabled: true,
-            frames_since_ba: 0,
-            ba_interval: 30, // Run BA every 30 frames
-            min_points_for_ba: 10,
-
-            // Loop Closure
-            loop_closer: LoopCloser::with_defaults(),
-            loop_closure_enabled: true,
-            keyframes: Vec::new(),
-            max_keyframes: 50,
-            next_keyframe_id: 0,
-            frames_since_keyframe: 0,
-            keyframe_interval: 15, // Insert keyframe every 15 frames
-            last_loop_closure: None,
-            loop_closure_count: 0,
             last_max_parallax: 0.0,
         }
     }
@@ -574,10 +409,8 @@ impl Tracker6DoF {
     /// the map points were all worked out with the old intrinsics. The scene
     /// distance and the smoothing strength are kept.
     pub fn set_camera(&mut self, camera: CameraIntrinsics) {
-        let scale = self.scale;
         self.camera = camera;
         self.reset();
-        self.scale = scale;
     }
 
     /// The camera intrinsics in use.
@@ -782,72 +615,66 @@ impl Tracker6DoF {
 
             // Estimate pose if we have enough points
             if curr_points.len() >= self.config.base.min_tracked_points {
-                let new_keyframe = if self.use_keyframe_translation {
-                    // The gyroscope's turn from the keyframe's view to this
-                    // one (first-view to second-view coordinates).
-                    let gyro_prior = self.gyro_since_keyframe.map(|turn| turn.transpose());
-                    let update = self.estimate_pose_with_keyframe(
-                        &prev_matched,
-                        &curr_points,
-                        &keyframe_matched,
-                        gyro_prior,
-                    );
+                // The gyroscope's turn from the keyframe's view to this
+                // one (first-view to second-view coordinates).
+                let gyro_prior = self.gyro_since_keyframe.map(|turn| turn.transpose());
+                let update = self.estimate_pose_with_keyframe(
+                    &prev_matched,
+                    &curr_points,
+                    &keyframe_matched,
+                    gyro_prior,
+                );
 
-                    // Show the gyroscope what the picture alone made of this
-                    // frame: how it is read, and whether it is believed,
-                    // rests on this.
-                    if let Some(time_ms) = frame_ms {
-                        match &update.picture_orientation {
-                            Some(orientation) => {
-                                self.gyro.compare_with_camera(time_ms, orientation, true);
-                                // The gyroscope's record of the turn since
-                                // the keyframe starts from the picture's.
-                                if self.gyro_since_keyframe.is_none()
-                                    && self.gyro.status() == GyroStatus::Used
-                                {
-                                    let r_wc_kf = quaternion_to_mat3(&self.keyframe_pose.rotation);
-                                    self.gyro_since_keyframe =
-                                        Some(r_wc_kf.transpose().mul(orientation));
-                                    self.gyro_rate_at_keyframe = self.gyro_rate;
-                                }
-                            }
-                            None => {
-                                self.gyro
-                                    .compare_with_camera(time_ms, &Mat3::identity(), false)
+                // Show the gyroscope what the picture alone made of this
+                // frame: how it is read, and whether it is believed,
+                // rests on this.
+                if let Some(time_ms) = frame_ms {
+                    match &update.picture_orientation {
+                        Some(orientation) => {
+                            self.gyro.compare_with_camera(time_ms, orientation, true);
+                            // The gyroscope's record of the turn since
+                            // the keyframe starts from the picture's.
+                            if self.gyro_since_keyframe.is_none()
+                                && self.gyro.status() == GyroStatus::Used
+                            {
+                                let r_wc_kf = quaternion_to_mat3(&self.keyframe_pose.rotation);
+                                self.gyro_since_keyframe =
+                                    Some(r_wc_kf.transpose().mul(orientation));
+                                self.gyro_rate_at_keyframe = self.gyro_rate;
                             }
                         }
+                        None => self
+                            .gyro
+                            .compare_with_camera(time_ms, &Mat3::identity(), false),
                     }
+                }
 
-                    // Drop the tracks that keep disagreeing with the camera's
-                    // motion. Left in, they are followed forever and weigh on
-                    // every later estimate.
-                    for (count, agrees) in misses.iter_mut().zip(update.agrees.iter()) {
-                        match agrees {
-                            Some(true) => *count = 0,
-                            Some(false) => *count = count.saturating_add(1),
-                            None => {}
+                // Drop the tracks that keep disagreeing with the camera's
+                // motion. Left in, they are followed forever and weigh on
+                // every later estimate.
+                for (count, agrees) in misses.iter_mut().zip(update.agrees.iter()) {
+                    match agrees {
+                        Some(true) => *count = 0,
+                        Some(false) => *count = count.saturating_add(1),
+                        None => {}
+                    }
+                }
+                if misses.iter().any(|&count| count >= MAX_TRACK_MISSES) {
+                    let mut kept_points = Vec::with_capacity(curr_points.len());
+                    let mut kept_keyframe = Vec::with_capacity(curr_points.len());
+                    let mut kept_misses = Vec::with_capacity(curr_points.len());
+                    for i in 0..curr_points.len() {
+                        if misses[i] < MAX_TRACK_MISSES {
+                            kept_points.push(curr_points[i]);
+                            kept_keyframe.push(keyframe_matched[i]);
+                            kept_misses.push(misses[i]);
                         }
                     }
-                    if misses.iter().any(|&count| count >= MAX_TRACK_MISSES) {
-                        let mut kept_points = Vec::with_capacity(curr_points.len());
-                        let mut kept_keyframe = Vec::with_capacity(curr_points.len());
-                        let mut kept_misses = Vec::with_capacity(curr_points.len());
-                        for i in 0..curr_points.len() {
-                            if misses[i] < MAX_TRACK_MISSES {
-                                kept_points.push(curr_points[i]);
-                                kept_keyframe.push(keyframe_matched[i]);
-                                kept_misses.push(misses[i]);
-                            }
-                        }
-                        curr_points = kept_points;
-                        keyframe_matched = kept_keyframe;
-                        misses = kept_misses;
-                    }
-                    update.new_keyframe
-                } else {
-                    self.estimate_pose(&prev_matched, &curr_points);
-                    false
-                };
+                    curr_points = kept_points;
+                    keyframe_matched = kept_keyframe;
+                    misses = kept_misses;
+                }
+                let new_keyframe = update.new_keyframe;
                 self.prev_points = curr_points;
                 self.keyframe_points = keyframe_matched;
                 self.track_misses = misses;
@@ -1077,133 +904,6 @@ impl Tracker6DoF {
         }
     }
 
-    /// Estimate pose from consecutive frames only (no keyframe).
-    ///
-    /// Each frame-to-frame motion is appended to the current pose. Errors
-    /// accumulate with every frame, so the keyframe-based path is preferred.
-    fn estimate_pose(&mut self, prev_points: &[Point2], curr_points: &[Point2]) {
-        let motion = match self.estimate_relative_motion(prev_points, curr_points) {
-            Some(m) => m,
-            None => return, // no reliable estimate: keep the pose
-        };
-
-        let parallax = median_parallax_deg(&motion);
-        self.last_max_parallax = parallax;
-
-        // Pose of the previous frame, before this update.
-        let r_wc_prev = quaternion_to_mat3(&self.current_pose.rotation);
-        let centre_prev = pose_position(&self.current_pose);
-
-        // x_curr = R x_prev + t  =>  R_wc_curr = R_wc_prev * R^T
-        let r_wc = r_wc_prev.mul(&motion.rotation.transpose());
-        self.current_pose.rotation = rotation_matrix_to_quaternion(&r_wc);
-
-        self.last_rotation = Some(motion.rotation);
-        self.last_translation = Some(motion.translation);
-
-        let baseline = self.observable_baseline(&motion, parallax, self.config.min_parallax);
-
-        if let Some(baseline) = baseline {
-            // Camera centre of the current frame, seen from the previous one,
-            // is -R^T t; rotate into the world and scale to world units.
-            let step = r_wc_prev
-                .mul_vec(
-                    &motion
-                        .rotation
-                        .transpose()
-                        .mul_vec(&motion.translation)
-                        .neg(),
-                )
-                .scale(baseline);
-            let new_position = [
-                centre_prev.x + step.x,
-                centre_prev.y + step.y,
-                centre_prev.z + step.z,
-            ];
-
-            if self.kalman_enabled {
-                // Predict with actual dt (clamped to reasonable range)
-                let dt = self.actual_dt().clamp(0.001, 0.1);
-                self.motion_state.predict(dt);
-
-                // Higher parallax = more confident measurement
-                let confidence = (parallax / 5.0).clamp(0.3, 1.0);
-                let gate_threshold = 11.34; // Chi-squared 99% for 3 DoF
-
-                // Filtered position if accepted, prediction if rejected as an outlier
-                self.motion_state
-                    .update_gated(new_position, confidence, gate_threshold);
-                self.current_pose.translation = self.motion_state.position_f32();
-            } else {
-                self.current_pose.translation = [
-                    new_position[0] as f32,
-                    new_position[1] as f32,
-                    new_position[2] as f32,
-                ];
-            }
-
-            // Triangulate map points only with good parallax for reliable depth
-            if parallax > self.config.min_parallax * 2.0 {
-                self.add_map_points(&motion, &r_wc_prev, &centre_prev, baseline);
-            }
-        } else if self.kalman_enabled {
-            // No translation update - just run prediction
-            let dt = self.actual_dt().clamp(0.001, 0.1);
-            self.motion_state.predict(dt);
-            self.current_pose.translation = self.motion_state.position_f32();
-        }
-
-        // Refine scale if using triangulation method
-        if self.config.scale_method == ScaleMethod::Triangulation {
-            let solution = EssentialSolution {
-                rotation: motion.rotation,
-                translation: motion.translation,
-            };
-            self.refine_scale(&motion.points1, &motion.points2, &solution);
-        }
-    }
-
-    /// Refine scale estimate using median triangulated depth.
-    fn refine_scale(
-        &mut self,
-        prev_points: &[Vec2],
-        curr_points: &[Vec2],
-        pose: &EssentialSolution,
-    ) {
-        let valid_points =
-            triangulate_valid_points(prev_points, curr_points, &pose.rotation, &pose.translation);
-
-        if valid_points.len() < 3 {
-            return;
-        }
-
-        // Collect positive depths
-        let mut depths: Vec<f64> = valid_points
-            .iter()
-            .map(|(_, p)| p.z)
-            .filter(|&z| z > 0.1 && z < 100.0)
-            .collect();
-
-        if depths.len() < 3 {
-            return;
-        }
-
-        // Median depth
-        depths.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        let median_depth = depths[depths.len() / 2];
-
-        // Adjust scale: if median depth is around 1.0, our scale is good.
-        // If median depth is too large/small, adjust scale to target ~1m median.
-        let target_depth = 1.0; // 1 meter
-        let scale_correction = target_depth / median_depth;
-
-        // Blend slowly toward corrected scale
-        let blend = 0.05;
-        let new_scale =
-            self.scale as f64 * (1.0 - blend) + (self.scale as f64 * scale_correction) * blend;
-        self.scale = new_scale.clamp(0.0001, 10.0) as f32;
-    }
-
     /// Estimate pose relative to the current keyframe.
     ///
     /// The pose is computed from the motion between the keyframe and the
@@ -1403,7 +1103,6 @@ impl Tracker6DoF {
                 picture_orientation = Some(r_wc);
                 self.current_pose.rotation = rotation_matrix_to_quaternion(&r_wc);
                 self.current_pose.translation = self.keyframe_pose.translation;
-                self.last_rotation = Some(turn.rotation);
                 self.last_max_parallax = 0.0;
                 self.frame_report.mode = "turned";
                 if gyro_contradicted {
@@ -1451,7 +1150,6 @@ impl Tracker6DoF {
                 let r_wc = r_wc_kf.mul(&rotation.transpose());
                 picture_orientation = gyro_prior.is_none().then_some(r_wc);
                 self.current_pose.rotation = rotation_matrix_to_quaternion(&r_wc);
-                self.last_rotation = Some(rotation);
                 self.frame_report.mode = "travelled";
                 self.frame_report.parallax_deg = parallax as f32;
                 self.frame_report.travel_share = share as f32;
@@ -1473,7 +1171,6 @@ impl Tracker6DoF {
                             (centre_kf.y + offset.y) as f32,
                             (centre_kf.z + offset.z) as f32,
                         ];
-                        self.last_translation = Some(motion.translation);
 
                         // Map points need a wider baseline than the pose does.
                         if parallax > parallax_full * 2.0 {
@@ -1491,14 +1188,12 @@ impl Tracker6DoF {
                     // The gyroscope still knows how the camera has turned.
                     let r_wc = r_wc_kf.mul(&r_gyro.transpose());
                     self.current_pose.rotation = rotation_matrix_to_quaternion(&r_wc);
-                    self.last_rotation = Some(r_gyro);
                 } else if let Some(motion) = self.estimate_relative_motion(prev_points, curr_points)
                 {
                     // Keep the orientation going from the previous frame.
                     let r_wc_prev = quaternion_to_mat3(&self.current_pose.rotation);
                     let r_wc = r_wc_prev.mul(&motion.rotation.transpose());
                     self.current_pose.rotation = rotation_matrix_to_quaternion(&r_wc);
-                    self.last_rotation = Some(motion.rotation);
                 }
             }
         }
@@ -1600,12 +1295,6 @@ impl Tracker6DoF {
         self.config.ransac_threshold_px / focal
     }
 
-    /// Get actual time delta since last frame, falling back to 60fps.
-    #[inline]
-    fn actual_dt(&self) -> f64 {
-        self.frame_dt
-    }
-
     /// Detect new features in the image.
     fn detect_features(&mut self, gray: &GrayImage) {
         let keypoints = self
@@ -1672,30 +1361,8 @@ impl Tracker6DoF {
         self.gyro_rate = 0.0;
         self.gyro_rate_at_keyframe = 0.0;
         self.frame_count = 0;
-        self.last_rotation = None;
-        self.last_translation = None;
-        self.scale = match self.config.scale_method {
-            ScaleMethod::Fixed(s) => s,
-            _ => DEFAULT_SCENE_DEPTH,
-        };
-        self.motion_state.reset();
-        self.last_frame_time = 0.0;
-        self.imu_buffer.clear();
-        self.scale_estimator.reset();
-        self.gravity_estimator.reset();
-        self.last_preintegration = None;
-        self.vio_initialized = false;
-        self.accel_integrator.reset();
         self.map_points_3d.clear();
-
-        // Reset BA and Loop Closure state
-        self.frames_since_ba = 0;
-        self.keyframes.clear();
-        self.next_keyframe_id = 0;
-        self.frames_since_keyframe = 0;
-        self.last_loop_closure = None;
-        self.loop_closure_count = 0;
-        self.loop_closer = LoopCloser::with_defaults();
+        self.last_max_parallax = 0.0;
     }
 
     /// Get the current pose.
@@ -1745,21 +1412,6 @@ impl Tracker6DoF {
         self.scale = scale;
     }
 
-    /// Enable or disable Kalman filtering.
-    pub fn set_kalman_enabled(&mut self, enabled: bool) {
-        self.kalman_enabled = enabled;
-    }
-
-    /// Check if Kalman filtering is enabled.
-    pub fn is_kalman_enabled(&self) -> bool {
-        self.kalman_enabled
-    }
-
-    /// Get the current velocity estimate from Kalman filter.
-    pub fn get_velocity(&self) -> [f32; 3] {
-        self.motion_state.velocity_f32()
-    }
-
     // ==================== Map Points Methods ====================
 
     /// Get the number of triangulated map points.
@@ -1779,38 +1431,6 @@ impl Tracker6DoF {
         result
     }
 
-    /// Get map points transformed to gravity-aligned world frame.
-    /// Returns a flat array [x1, y1, z1, x2, y2, z2, ...].
-    /// World frame has Y pointing up (opposite to gravity).
-    pub fn get_map_points_world(&self) -> Vec<f64> {
-        let gravity_rotation = self.compute_gravity_rotation();
-        let mut result = Vec::with_capacity(self.map_points_3d.len() * 3);
-        for p in &self.map_points_3d {
-            let world_p = gravity_rotation.mul_vec(p);
-            result.push(world_p.x);
-            result.push(world_p.y);
-            result.push(world_p.z);
-        }
-        result
-    }
-
-    /// Get the gravity rotation matrix as a flat array (row-major).
-    /// This transforms from camera frame to gravity-aligned world frame.
-    pub fn get_gravity_rotation(&self) -> Vec<f64> {
-        let r = self.compute_gravity_rotation();
-        vec![
-            r.data[0][0],
-            r.data[0][1],
-            r.data[0][2],
-            r.data[1][0],
-            r.data[1][1],
-            r.data[1][2],
-            r.data[2][0],
-            r.data[2][1],
-            r.data[2][2],
-        ]
-    }
-
     /// Clear all map points (e.g., when relocalization is needed).
     pub fn clear_map_points(&mut self) {
         self.map_points_3d.clear();
@@ -1818,714 +1438,15 @@ impl Tracker6DoF {
 
     // ==================== VIO Methods ====================
 
-    /// Enable or disable VIO (Visual-Inertial Odometry) mode.
-    pub fn set_vio_enabled(&mut self, enabled: bool) {
-        self.vio_enabled = enabled;
-        if enabled && self.config.scale_method == ScaleMethod::Fixed(self.scale) {
-            // Switch to IMU-based scale when VIO is enabled
-            self.config.scale_method = ScaleMethod::Imu;
-        }
-    }
-
-    /// Check if VIO mode is enabled.
-    pub fn is_vio_enabled(&self) -> bool {
-        self.vio_enabled
-    }
-
-    /// Check if VIO is initialized (gravity estimated, scale converged).
-    pub fn is_vio_initialized(&self) -> bool {
-        self.vio_initialized
-    }
-
-    /// Push an IMU measurement (accelerometer + gyroscope).
-    ///
-    /// # Arguments
-    /// * `accel` - Acceleration in m/s² [ax, ay, az]
-    /// * `gyro` - Angular velocity in rad/s [gx, gy, gz]
-    /// * `timestamp` - Timestamp in seconds
-    pub fn push_imu(&mut self, accel: [f64; 3], gyro: [f64; 3], timestamp: f64) {
-        self.imu_buffer
-            .push(ImuMeasurement::new(accel, gyro, timestamp));
-
-        // Update gravity estimation during low-motion periods
-        let gyro_mag = (gyro[0].powi(2) + gyro[1].powi(2) + gyro[2].powi(2)).sqrt();
-        if gyro_mag < 0.05 {
-            // Low rotation - good for gravity estimation
-            self.gravity_estimator.add_stationary_sample(accel);
-        }
-
-        // Integrate accelerometer for velocity/position estimation
-        self.accel_integrator.integrate(accel, gyro_mag, timestamp);
-
-        // Check for VIO initialization
-        if self.vio_enabled && !self.vio_initialized {
-            self.check_vio_initialization();
-        }
-    }
-
-    /// Push IMU from separate components (convenience for JS interop).
-    #[allow(clippy::too_many_arguments)]
-    pub fn push_imu_components(
-        &mut self,
-        ax: f64,
-        ay: f64,
-        az: f64,
-        gx: f64,
-        gy: f64,
-        gz: f64,
-        timestamp: f64,
-    ) {
-        self.push_imu([ax, ay, az], [gx, gy, gz], timestamp);
-    }
-
-    /// Check and update VIO initialization status.
-    fn check_vio_initialization(&mut self) {
-        if self.gravity_estimator.is_initialized() {
-            // Gravity is known - we can start VIO
-            let gravity = self.gravity_estimator.gravity();
-            self.scale_estimator.initialize_gravity([
-                -gravity[0], // Convert gravity to accelerometer reading
-                -gravity[1],
-                -gravity[2],
-            ]);
-            self.vio_initialized = true;
-        }
-    }
-
-    /// Get preintegrated IMU between two timestamps.
-    pub fn get_preintegration(&self, start_time: f64, end_time: f64) -> Option<PreintegratedImu> {
-        self.imu_buffer.preintegrate(start_time, end_time)
-    }
-
-    /// Get estimated gravity vector.
-    pub fn get_gravity(&self) -> [f64; 3] {
-        self.gravity_estimator.gravity()
-    }
-
-    /// Get current scale estimate from VIO.
-    pub fn get_vio_scale(&self) -> f64 {
-        self.scale_estimator.scale()
-    }
-
-    /// Get scale estimation confidence.
-    pub fn get_scale_confidence(&self) -> f64 {
-        self.scale_estimator.estimate().confidence
-    }
-
-    /// Get current IMU bias estimate.
-    pub fn get_imu_bias(&self) -> ImuBias {
-        *self.imu_buffer.bias()
-    }
-
-    /// Set IMU bias (from calibration).
-    pub fn set_imu_bias(&mut self, bias: ImuBias) {
-        self.imu_buffer.set_bias(bias);
-    }
-
-    /// Estimate bias from stationary period.
-    pub fn estimate_imu_bias(&mut self, duration_seconds: f64) -> Option<ImuBias> {
-        self.imu_buffer.estimate_bias_stationary(duration_seconds)
-    }
-
-    /// Process frame with VIO fusion.
-    ///
-    /// This is an enhanced version of process_frame that uses IMU data
-    /// for improved tracking during fast motion or low-texture scenes.
-    pub fn process_frame_vio(
-        &mut self,
-        rgba: &[u8],
-        width: u32,
-        height: u32,
-        timestamp: f64,
-    ) -> Option<Pose3D> {
-        // The old fusion step compared a one-frame gyroscope turn with the
-        // camera's whole orientation and pulled the pose toward it, and it
-        // returned the unsmoothed pose. Until the gyroscope is fused
-        // properly this is plain `process_frame`.
-        let _ = timestamp;
-        self.process_frame(rgba, width, height)
-    }
-
-    /// Get IMU buffer length.
-    pub fn imu_buffer_len(&self) -> usize {
-        self.imu_buffer.len()
-    }
-
-    /// Clear IMU buffer.
-    pub fn clear_imu_buffer(&mut self) {
-        self.imu_buffer.clear();
-    }
-
     // ==================== Accelerometer Methods ====================
-
-    /// Check if device is stationary (from ZUPT detection).
-    pub fn is_stationary(&self) -> bool {
-        self.accel_integrator.is_stationary()
-    }
-
-    /// Get accelerometer-derived velocity in m/s.
-    pub fn get_accel_velocity(&self) -> [f64; 3] {
-        self.accel_integrator.velocity()
-    }
-
-    /// Get accelerometer-derived speed (magnitude) in m/s.
-    pub fn get_accel_speed(&self) -> f64 {
-        self.accel_integrator.speed()
-    }
-
-    /// Get accelerometer-derived position in meters.
-    pub fn get_accel_position(&self) -> [f64; 3] {
-        self.accel_integrator.position()
-    }
-
-    /// Reset accelerometer position (keep velocity).
-    pub fn reset_accel_position(&mut self) {
-        self.accel_integrator.reset_position();
-    }
 
     // ==================== Stabilization Methods ====================
 
-    /// Enable or disable position stabilization.
-    pub fn set_stabilization_enabled(&mut self, enabled: bool) {
-        self.stabilizer.set_enabled(enabled);
-    }
-
-    /// Check if stabilization is enabled.
-    pub fn is_stabilization_enabled(&self) -> bool {
-        self.stabilizer.is_enabled()
-    }
-
-    /// Get stabilized stationary state (combines accel and visual).
-    pub fn is_stabilized_stationary(&self) -> bool {
-        self.stabilizer.is_stationary()
-    }
-
-    /// Get stationary duration from stabilizer (seconds).
-    pub fn stabilizer_stationary_duration(&self) -> f64 {
-        self.stabilizer.stationary_duration()
-    }
-
-    /// Update stabilizer with sensor data.
-    /// Call this each frame with optical flow magnitude.
-    pub fn update_stabilizer(&mut self, flow_magnitude: f64, time: f64) {
-        // Use accelerometer's ZUPT detector for gyro info (simplified)
-        // The ZUPT already combines gyro + accel
-        let gyro_mag = if self.accel_integrator.is_stationary() {
-            0.01
-        } else {
-            0.5
-        };
-
-        // Get accel variance (simplified)
-        let accel_variance = if self.accel_integrator.is_stationary() {
-            0.0
-        } else {
-            0.2
-        };
-
-        self.stabilizer
-            .update_sensors(gyro_mag, accel_variance, flow_magnitude, time);
-
-        // Set anchor when becoming stationary
-        if self.stabilizer.is_stationary() && !self.stabilizer.anchor.has_anchor() {
-            let pos = self.current_pose.translation;
-            self.stabilizer
-                .set_anchor([pos[0] as f64, pos[1] as f64, pos[2] as f64], time);
-        }
-    }
-
-    /// Apply stabilization to current translation.
-    /// Call after computing translation each frame.
-    pub fn apply_stabilization(&mut self) {
-        if !self.stabilizer.is_enabled() {
-            return;
-        }
-
-        let mut position = [
-            self.current_pose.translation[0] as f64,
-            self.current_pose.translation[1] as f64,
-            self.current_pose.translation[2] as f64,
-        ];
-        let mut velocity = [0.0, 0.0, 0.0]; // Could track velocity if needed
-
-        self.stabilizer
-            .stabilize(&mut position, &mut velocity, self.frame_dt);
-
-        self.current_pose.translation =
-            [position[0] as f32, position[1] as f32, position[2] as f32];
-    }
-
-    /// Reset the stabilizer.
-    pub fn reset_stabilizer(&mut self) {
-        self.stabilizer.reset();
-    }
-
     // ==================== Gravity Alignment Methods ====================
-
-    /// Compute rotation matrix from camera frame to gravity-aligned world frame.
-    ///
-    /// Camera frame: Z forward, Y down, X right
-    /// World frame: Y up (opposite gravity), Z forward, X right
-    ///
-    /// Returns identity if no valid gravity estimate is available.
-    fn compute_gravity_rotation(&self) -> Mat3 {
-        // Get gravity vector (in device frame)
-        let g_device = self.gravity_estimator.gravity();
-        let g_mag =
-            (g_device[0] * g_device[0] + g_device[1] * g_device[1] + g_device[2] * g_device[2])
-                .sqrt();
-
-        // Need valid gravity estimate
-        if g_mag < 1.0 {
-            return Mat3::identity();
-        }
-
-        // Convert from device frame to camera frame
-        // Device frame: Y points to top of phone (up when phone is level)
-        // Camera frame: Y points down in image (towards bottom of image)
-        // For rear camera: camera_y = -device_y, camera_x = device_x, camera_z = -device_z
-        let g_camera = [g_device[0], -g_device[1], -g_device[2]];
-
-        // Normalize gravity to get "down" direction in camera frame
-        let g_cam_mag =
-            (g_camera[0] * g_camera[0] + g_camera[1] * g_camera[1] + g_camera[2] * g_camera[2])
-                .sqrt();
-        let down = Vec3::new(
-            g_camera[0] / g_cam_mag,
-            g_camera[1] / g_cam_mag,
-            g_camera[2] / g_cam_mag,
-        );
-
-        // World Y-axis is "up" (opposite to gravity direction)
-        // This is expressed in camera coordinates
-        let world_y = Vec3::new(-down.x, -down.y, -down.z);
-
-        // For world Z (forward), project camera Z onto plane perpendicular to world_y
-        let camera_z = Vec3::new(0.0, 0.0, 1.0);
-        let dot_yz = world_y.x * camera_z.x + world_y.y * camera_z.y + world_y.z * camera_z.z;
-
-        let world_z_raw = Vec3::new(
-            camera_z.x - dot_yz * world_y.x,
-            camera_z.y - dot_yz * world_y.y,
-            camera_z.z - dot_yz * world_y.z,
-        );
-
-        let z_len = (world_z_raw.x * world_z_raw.x
-            + world_z_raw.y * world_z_raw.y
-            + world_z_raw.z * world_z_raw.z)
-            .sqrt();
-
-        // If camera is looking straight up/down, use camera X to define forward
-        let world_z = if z_len > 0.1 {
-            Vec3::new(
-                world_z_raw.x / z_len,
-                world_z_raw.y / z_len,
-                world_z_raw.z / z_len,
-            )
-        } else {
-            // Camera is looking up/down - use X to find Z
-            let camera_x = Vec3::new(1.0, 0.0, 0.0);
-            // world_z = camera_x cross world_y
-            Vec3::new(
-                camera_x.y * world_y.z - camera_x.z * world_y.y,
-                camera_x.z * world_y.x - camera_x.x * world_y.z,
-                camera_x.x * world_y.y - camera_x.y * world_y.x,
-            )
-        };
-
-        // world_x = world_y cross world_z (right-hand rule)
-        let world_x = Vec3::new(
-            world_y.y * world_z.z - world_y.z * world_z.y,
-            world_y.z * world_z.x - world_y.x * world_z.z,
-            world_y.x * world_z.y - world_y.y * world_z.x,
-        );
-
-        // Rotation matrix: columns are world frame axes expressed in camera frame
-        // To transform camera point to world: R * p_cam = p_world
-        Mat3::new(
-            world_x.x, world_y.x, world_z.x, world_x.y, world_y.y, world_z.y, world_x.z, world_y.z,
-            world_z.z,
-        )
-    }
 
     // ==================== Bundle Adjustment Methods ====================
 
-    /// Enable or disable bundle adjustment.
-    pub fn set_ba_enabled(&mut self, enabled: bool) {
-        self.ba_enabled = enabled;
-    }
-
-    /// Check if bundle adjustment is enabled.
-    pub fn is_ba_enabled(&self) -> bool {
-        self.ba_enabled
-    }
-
-    /// Set the BA optimization interval (in frames).
-    pub fn set_ba_interval(&mut self, interval: u32) {
-        self.ba_interval = interval.max(1);
-    }
-
-    /// Run local bundle adjustment on recent keyframes and map points.
-    ///
-    /// Returns true if BA was run and improved the estimate.
-    pub fn run_local_ba(&mut self) -> bool {
-        if !self.ba_enabled
-            || self.keyframes.len() < 2
-            || self.map_points_3d.len() < self.min_points_for_ba
-        {
-            return false;
-        }
-
-        // Gather rotations and translations from keyframes
-        let rotations: Vec<Mat3> = self.keyframes.iter().map(|kf| kf.rotation).collect();
-        let translations: Vec<Vec3> = self.keyframes.iter().map(|kf| kf.translation).collect();
-
-        // Build observations from keyframes
-        let mut observations: Vec<BAObservation> = Vec::new();
-
-        for (cam_idx, kf) in self.keyframes.iter().enumerate() {
-            for (obs_idx, obs) in kf.observations.iter().enumerate() {
-                let point_idx = kf.map_point_indices.get(obs_idx).copied().unwrap_or(-1);
-                if point_idx >= 0 && (point_idx as usize) < self.map_points_3d.len() {
-                    observations.push(BAObservation {
-                        camera_idx: cam_idx,
-                        point_idx: point_idx as usize,
-                        observation: *obs,
-                    });
-                }
-            }
-        }
-
-        if observations.len() < 10 {
-            return false; // Not enough observations
-        }
-
-        // Run BA
-        let map_points_slice = self.map_points_3d.make_contiguous();
-        let result =
-            self.local_ba
-                .optimize(&rotations, &translations, map_points_slice, &observations);
-
-        // Update map points with optimized positions
-        if result.converged && result.points.len() == self.map_points_3d.len() {
-            self.map_points_3d = VecDeque::from(result.points);
-
-            // Update keyframe poses
-            for (i, kf) in self.keyframes.iter_mut().enumerate() {
-                if i < result.rotations.len() {
-                    kf.rotation = result.rotations[i];
-                    kf.translation = result.translations[i];
-
-                    // Update pose from rotation and translation
-                    let quat = rotation_matrix_to_quaternion(&result.rotations[i]);
-                    kf.pose.rotation = quat;
-                    kf.pose.translation = [
-                        result.translations[i].x as f32,
-                        result.translations[i].y as f32,
-                        result.translations[i].z as f32,
-                    ];
-                }
-            }
-
-            // Update current pose from last keyframe if available
-            if let Some(last_kf) = self.keyframes.last() {
-                self.current_pose = last_kf.pose;
-            }
-
-            self.frames_since_ba = 0;
-            return true;
-        }
-
-        false
-    }
-
-    /// Get the mean reprojection error of current map.
-    pub fn get_reprojection_error(&self) -> f64 {
-        if self.keyframes.is_empty() || self.map_points_3d.is_empty() {
-            return 0.0;
-        }
-
-        let mut total_error = 0.0;
-        let mut count = 0;
-
-        for kf in &self.keyframes {
-            for (obs_idx, obs) in kf.observations.iter().enumerate() {
-                let point_idx = kf.map_point_indices.get(obs_idx).copied().unwrap_or(-1);
-                if point_idx >= 0 && (point_idx as usize) < self.map_points_3d.len() {
-                    let point = &self.map_points_3d[point_idx as usize];
-                    let point_cam = kf.rotation.mul_vec(point).add(&kf.translation);
-
-                    if point_cam.z > 0.0 {
-                        let proj_x = point_cam.x / point_cam.z;
-                        let proj_y = point_cam.y / point_cam.z;
-                        let err_x = obs.x - proj_x;
-                        let err_y = obs.y - proj_y;
-                        total_error += (err_x * err_x + err_y * err_y).sqrt();
-                        count += 1;
-                    }
-                }
-            }
-        }
-
-        if count > 0 {
-            total_error / count as f64
-        } else {
-            0.0
-        }
-    }
-
     // ==================== Loop Closure Methods ====================
-
-    /// Enable or disable loop closure detection.
-    pub fn set_loop_closure_enabled(&mut self, enabled: bool) {
-        self.loop_closure_enabled = enabled;
-    }
-
-    /// Check if loop closure is enabled.
-    pub fn is_loop_closure_enabled(&self) -> bool {
-        self.loop_closure_enabled
-    }
-
-    /// Set the keyframe insertion interval (in frames).
-    pub fn set_keyframe_interval(&mut self, interval: u32) {
-        self.keyframe_interval = interval.max(1);
-    }
-
-    /// Enable or disable keyframe-based translation.
-    ///
-    /// When enabled, translation is estimated from keyframes (larger baseline)
-    /// instead of consecutive frames, providing more reliable translation.
-    pub fn set_keyframe_translation_enabled(&mut self, enabled: bool) {
-        self.use_keyframe_translation = enabled;
-    }
-
-    /// Check if keyframe-based translation is enabled.
-    pub fn is_keyframe_translation_enabled(&self) -> bool {
-        self.use_keyframe_translation
-    }
-
-    /// Get the number of keyframes stored.
-    pub fn keyframe_count(&self) -> usize {
-        self.keyframes.len()
-    }
-
-    /// Get the number of loop closures detected.
-    pub fn loop_closure_count(&self) -> u32 {
-        self.loop_closure_count
-    }
-
-    /// Get the last detected loop closure.
-    pub fn get_last_loop_closure(&self) -> Option<&LoopClosureResult> {
-        self.last_loop_closure.as_ref()
-    }
-
-    /// Try to insert a keyframe from the current frame.
-    ///
-    /// # Arguments
-    /// * `gray_data` - Grayscale image data
-    /// * `width` - Image width
-    /// * `height` - Image height
-    /// * `observations` - Normalized 2D observations
-    /// * `map_point_indices` - Indices of corresponding map points
-    ///
-    /// Returns the keyframe ID if inserted.
-    pub fn try_insert_keyframe(
-        &mut self,
-        gray_data: &[u8],
-        width: usize,
-        height: usize,
-        observations: &[Vec2],
-        map_point_indices: &[i32],
-    ) -> Option<u64> {
-        self.frames_since_keyframe += 1;
-
-        if self.frames_since_keyframe < self.keyframe_interval {
-            return None;
-        }
-
-        // Detect features and compute descriptors
-        let keypoints = self
-            .fast_detector
-            .detect(gray_data, width as u32, height as u32);
-        let filtered_kps: Vec<KeyPoint> = keypoints.into_iter().take(200).collect();
-
-        let (descriptors, _valid_kps) =
-            compute_descriptors_filtered(gray_data, width, height, &filtered_kps);
-
-        if descriptors.len() < 20 {
-            return None; // Not enough features
-        }
-
-        // Create keyframe
-        let kf_id = self.next_keyframe_id;
-        self.next_keyframe_id += 1;
-
-        let rotation = self.last_rotation.unwrap_or_else(Mat3::identity);
-        let translation = self
-            .last_translation
-            .unwrap_or_else(|| Vec3::new(0.0, 0.0, 0.0));
-
-        let mut kf = TrackerKeyFrame::new(
-            kf_id,
-            self.current_pose,
-            rotation,
-            translation,
-            self.last_frame_time,
-        );
-        kf.observations = observations.to_vec();
-        kf.map_point_indices = map_point_indices.to_vec();
-        kf.descriptors = descriptors.clone();
-
-        // Add to loop closer database
-        if self.loop_closure_enabled {
-            self.loop_closer.add_keyframe(kf_id, &descriptors);
-        }
-
-        // Maintain max keyframes
-        if self.keyframes.len() >= self.max_keyframes {
-            self.keyframes.remove(0);
-        }
-        self.keyframes.push(kf);
-
-        self.frames_since_keyframe = 0;
-
-        Some(kf_id)
-    }
-
-    /// Detect loop closure for the current frame.
-    ///
-    /// Returns a loop closure result if detected.
-    pub fn detect_loop_closure(
-        &mut self,
-        descriptors: &[OrbDescriptor],
-    ) -> Option<LoopClosureResult> {
-        if !self.loop_closure_enabled || descriptors.len() < 20 {
-            return None;
-        }
-
-        // Query for loop candidates
-        let candidates = self.loop_closer.detect(descriptors);
-
-        if candidates.is_empty() {
-            return None;
-        }
-
-        // Try to verify candidates geometrically
-        // Extract current keypoint positions (pixel coords) for verification
-        let query_keypoints: Vec<(f64, f64)> = self
-            .prev_points
-            .iter()
-            .map(|p| (p.x as f64, p.y as f64))
-            .collect();
-
-        for candidate in &candidates {
-            // Get matched keyframe's keypoint positions
-            let match_kf = match self.keyframes.iter().find(|kf| kf.id == candidate.match_kf) {
-                Some(kf) => kf,
-                None => continue,
-            };
-
-            // Convert normalized coords back to pixel coords for verify()
-            let match_keypoints: Vec<(f64, f64)> = match_kf
-                .observations
-                .iter()
-                .map(|obs| {
-                    (
-                        obs.x * self.camera.fx + self.camera.cx,
-                        obs.y * self.camera.fy + self.camera.cy,
-                    )
-                })
-                .collect();
-
-            // Verify with geometric check (Essential matrix RANSAC)
-            if self
-                .loop_closer
-                .verify(candidate, &query_keypoints, &match_keypoints)
-                .is_some()
-            {
-                // Geometrically verified — use this candidate
-                let correction = Pose3D {
-                    rotation: match_kf.pose.rotation,
-                    translation: match_kf.pose.translation,
-                };
-
-                let result = LoopClosureResult {
-                    query_kf_id: self.next_keyframe_id.saturating_sub(1),
-                    match_kf_id: candidate.match_kf,
-                    pose_correction: correction,
-                    confidence: candidate.bow_score,
-                };
-
-                self.last_loop_closure = Some(result.clone());
-                self.loop_closure_count += 1;
-
-                return Some(result);
-            }
-        }
-
-        None // No candidate passed geometric verification
-    }
-
-    /// Apply loop closure correction to the current pose.
-    pub fn apply_loop_closure(&mut self, closure: &LoopClosureResult) {
-        // Blend current pose toward the correction target based on confidence
-        let alpha = (closure.confidence * 0.5).clamp(0.0, 0.5) as f32;
-        let target = &closure.pose_correction;
-
-        for i in 0..3 {
-            self.current_pose.translation[i] =
-                (1.0 - alpha) * self.current_pose.translation[i] + alpha * target.translation[i];
-        }
-
-        // Check quaternion dot product: if negative, negate target to take shortest path
-        let dot = self.current_pose.rotation[0] * target.rotation[0]
-            + self.current_pose.rotation[1] * target.rotation[1]
-            + self.current_pose.rotation[2] * target.rotation[2]
-            + self.current_pose.rotation[3] * target.rotation[3];
-        let sign = if dot < 0.0 { -1.0_f32 } else { 1.0 };
-
-        // Blend rotation quaternions (LERP with shortest-path correction)
-        for i in 0..4 {
-            self.current_pose.rotation[i] =
-                (1.0 - alpha) * self.current_pose.rotation[i] + alpha * sign * target.rotation[i];
-        }
-        // Normalize quaternion
-        let len = (self.current_pose.rotation[0] * self.current_pose.rotation[0]
-            + self.current_pose.rotation[1] * self.current_pose.rotation[1]
-            + self.current_pose.rotation[2] * self.current_pose.rotation[2]
-            + self.current_pose.rotation[3] * self.current_pose.rotation[3])
-            .sqrt();
-        if len > 1e-10 {
-            for i in 0..4 {
-                self.current_pose.rotation[i] /= len;
-            }
-        }
-    }
-
-    /// Process frame with BA and loop closure integration.
-    /// Enhanced version of process_frame that periodically runs optimization.
-    pub fn process_frame_with_optimization(
-        &mut self,
-        rgba: &[u8],
-        width: u32,
-        height: u32,
-    ) -> Option<Pose3D> {
-        // Process frame normally
-        let pose = self.process_frame(rgba, width, height)?;
-
-        self.frames_since_ba += 1;
-        self.frames_since_keyframe += 1;
-
-        // Check if we should run BA
-        if self.ba_enabled
-            && self.frames_since_ba >= self.ba_interval
-            && self.map_points_3d.len() >= self.min_points_for_ba
-        {
-            self.run_local_ba();
-        }
-
-        Some(pose)
-    }
 }
 
 /// Compute angle difference between two quaternions in radians.
@@ -2607,297 +1528,27 @@ mod tests {
     }
 
     #[test]
-    fn test_vio_enable_disable() {
+    fn test_reset_keeps_the_settings() {
         let mut tracker = Tracker6DoF::new(640, 480);
-
-        // VIO is enabled by default now
-        assert!(tracker.is_vio_enabled());
-        tracker.set_vio_enabled(false);
-        assert!(!tracker.is_vio_enabled());
-        tracker.set_vio_enabled(true);
-        assert!(tracker.is_vio_enabled());
-    }
-
-    #[test]
-    fn test_vio_imu_push() {
-        let mut tracker = Tracker6DoF::new(640, 480);
-        tracker.set_vio_enabled(true);
-
-        // Push some IMU measurements
-        for i in 0..20 {
-            let t = i as f64 * 0.01;
-            // Stationary: only gravity in -Y
-            tracker.push_imu([0.0, 9.81, 0.0], [0.0, 0.0, 0.0], t);
-        }
-
-        assert_eq!(tracker.imu_buffer_len(), 20);
-    }
-
-    #[test]
-    fn test_vio_gravity_estimation() {
-        let mut tracker = Tracker6DoF::new(640, 480);
-        tracker.set_vio_enabled(true);
-
-        // Push stationary IMU measurements (accelerometer reads +Y when gravity is -Y)
-        for i in 0..30 {
-            let t = i as f64 * 0.01;
-            // Small noise variation
-            let ax = 0.01 * (i as f64 * 0.1).sin();
-            let ay = 9.81 + 0.01 * (i as f64 * 0.2).cos();
-            let az = 0.01 * (i as f64 * 0.15).sin();
-            tracker.push_imu([ax, ay, az], [0.0, 0.0, 0.0], t);
-        }
-
-        // Check if VIO initialized
-        assert!(tracker.is_vio_initialized());
-
-        // Check gravity estimate points down (-Y)
-        let gravity = tracker.get_gravity();
-        assert!(
-            gravity[1] < -9.0,
-            "Gravity Y should be negative: {:?}",
-            gravity
-        );
-    }
-
-    // ==================== Bundle Adjustment Tests ====================
-
-    #[test]
-    fn test_ba_enable_disable() {
-        let mut tracker = Tracker6DoF::new(640, 480);
-
-        assert!(tracker.is_ba_enabled()); // Enabled by default
-        tracker.set_ba_enabled(false);
-        assert!(!tracker.is_ba_enabled());
-        tracker.set_ba_enabled(true);
-        assert!(tracker.is_ba_enabled());
-    }
-
-    #[test]
-    fn test_ba_interval() {
-        let mut tracker = Tracker6DoF::new(640, 480);
-
-        tracker.set_ba_interval(60);
-        assert_eq!(tracker.ba_interval, 60);
-
-        // Can't set to 0
-        tracker.set_ba_interval(0);
-        assert_eq!(tracker.ba_interval, 1);
-    }
-
-    #[test]
-    fn test_ba_not_run_without_keyframes() {
-        let mut tracker = Tracker6DoF::new(640, 480);
-
-        // Add some map points but no keyframes
-        tracker.map_points_3d.push_back(Vec3::new(0.0, 0.0, 5.0));
-        tracker.map_points_3d.push_back(Vec3::new(1.0, 0.0, 5.0));
-
-        // BA should not run
-        let result = tracker.run_local_ba();
-        assert!(!result);
-    }
-
-    #[test]
-    fn test_reprojection_error_empty() {
-        let tracker = Tracker6DoF::new(640, 480);
-
-        // No keyframes or map points
-        let error = tracker.get_reprojection_error();
-        assert_eq!(error, 0.0);
-    }
-
-    // ==================== Loop Closure Tests ====================
-
-    #[test]
-    fn test_loop_closure_enable_disable() {
-        let mut tracker = Tracker6DoF::new(640, 480);
-
-        assert!(tracker.is_loop_closure_enabled()); // Enabled by default
-        tracker.set_loop_closure_enabled(false);
-        assert!(!tracker.is_loop_closure_enabled());
-        tracker.set_loop_closure_enabled(true);
-        assert!(tracker.is_loop_closure_enabled());
-    }
-
-    #[test]
-    fn test_keyframe_interval() {
-        let mut tracker = Tracker6DoF::new(640, 480);
-
-        tracker.set_keyframe_interval(30);
-        assert_eq!(tracker.keyframe_interval, 30);
-
-        // Can't set to 0
-        tracker.set_keyframe_interval(0);
-        assert_eq!(tracker.keyframe_interval, 1);
-    }
-
-    #[test]
-    fn test_keyframe_translation_enabled() {
-        let mut tracker = Tracker6DoF::new(640, 480);
-
-        // Keyframe translation is enabled by default
-        assert!(tracker.is_keyframe_translation_enabled());
-        tracker.set_keyframe_translation_enabled(false);
-        assert!(!tracker.is_keyframe_translation_enabled());
-        tracker.set_keyframe_translation_enabled(true);
-        assert!(tracker.is_keyframe_translation_enabled());
-    }
-
-    #[test]
-    fn test_keyframe_count() {
-        let tracker = Tracker6DoF::new(640, 480);
-        assert_eq!(tracker.keyframe_count(), 0);
-    }
-
-    #[test]
-    fn test_loop_closure_count() {
-        let tracker = Tracker6DoF::new(640, 480);
-        assert_eq!(tracker.loop_closure_count(), 0);
-    }
-
-    #[test]
-    fn test_no_loop_closure_initially() {
-        let tracker = Tracker6DoF::new(640, 480);
-        assert!(tracker.get_last_loop_closure().is_none());
-    }
-
-    #[test]
-    fn test_tracker_keyframe_creation() {
-        let kf = TrackerKeyFrame::new(
-            1,
-            Pose3D::identity(),
-            Mat3::identity(),
-            Vec3::new(0.0, 0.0, 0.0),
-            0.0,
-        );
-
-        assert_eq!(kf.id, 1);
-        assert!(kf.observations.is_empty());
-        assert!(kf.descriptors.is_empty());
-    }
-
-    #[test]
-    fn test_reset_clears_ba_lc_state() {
-        let mut tracker = Tracker6DoF::new(640, 480);
-
-        // Modify some BA/LC state
-        tracker.frames_since_ba = 100;
-        tracker.next_keyframe_id = 50;
-        tracker.loop_closure_count = 5;
-
-        // Reset
+        tracker.set_scale(2.5);
+        tracker.set_smoothing(0.3);
+        assert!(tracker.set_field_of_view(64.0));
         tracker.reset();
-
-        // Verify state is cleared
-        assert_eq!(tracker.frames_since_ba, 0);
-        assert_eq!(tracker.next_keyframe_id, 0);
-        assert_eq!(tracker.loop_closure_count, 0);
-        assert_eq!(tracker.keyframe_count(), 0);
+        assert_eq!(tracker.get_scale(), 2.5);
+        assert_eq!(tracker.get_smoothing(), 0.3);
+        assert!((tracker.get_field_of_view() - 64.0).abs() < 1e-9);
+        assert_eq!(tracker.tracked_point_count(), 0);
+        assert_eq!(tracker.frame_report().mode, "first");
     }
 
     #[test]
-    fn test_process_frame_with_optimization() {
-        let mut tracker = Tracker6DoF::new(100, 100);
-
-        // Create test image with texture
-        let mut rgba = vec![128u8; 100 * 100 * 4];
-        for y in 0..100 {
-            for x in 0..100 {
-                let idx = (y * 100 + x) * 4;
-                let val = if (x / 10 + y / 10) % 2 == 0 { 200 } else { 50 };
-                rgba[idx] = val;
-                rgba[idx + 1] = val;
-                rgba[idx + 2] = val;
-                rgba[idx + 3] = 255;
-            }
-        }
-
-        // Process frame with optimization
-        let pose = tracker.process_frame_with_optimization(&rgba, 100, 100);
-        assert!(pose.is_some());
-
-        // Frames since BA should be incremented
-        assert!(tracker.frames_since_ba > 0);
-    }
-
-    #[test]
-    fn test_detect_loop_closure_empty() {
-        let mut tracker = Tracker6DoF::new(640, 480);
-
-        // With no descriptors, should return None
-        let result = tracker.detect_loop_closure(&[]);
-        assert!(result.is_none());
-    }
-
-    #[test]
-    fn test_loop_closure_result_struct() {
-        let result = LoopClosureResult {
-            query_kf_id: 10,
-            match_kf_id: 5,
-            pose_correction: Pose3D::identity(),
-            confidence: 0.8,
+    fn test_config_sets_the_scene_distance() {
+        let config = Tracker6DoFConfig {
+            scene_depth: 3.0,
+            ..Tracker6DoFConfig::default()
         };
-
-        assert_eq!(result.query_kf_id, 10);
-        assert_eq!(result.match_kf_id, 5);
-        assert!((result.confidence - 0.8).abs() < 1e-6);
-    }
-
-    // ==================== Gravity Alignment Tests ====================
-
-    #[test]
-    fn test_gravity_rotation_identity_when_level() {
-        let mut tracker = Tracker6DoF::new(640, 480);
-
-        // Push stationary IMU samples with gravity pointing down (-Y)
-        // Phone held level: accelerometer reads [0, 9.81, 0] (opposite to gravity)
-        for i in 0..30 {
-            let t = i as f64 * 0.01;
-            tracker.push_imu([0.0, 9.81, 0.0], [0.0, 0.0, 0.0], t);
-        }
-
-        // Get the gravity rotation
-        let r = tracker.compute_gravity_rotation();
-
-        // With gravity = [0, -9.81, 0], world_y = [0, 1, 0]
-        // This should give approximately identity (or close to it)
-        // The camera and world frames should be aligned
-
-        // Check that the matrix is orthogonal (R * R^T = I)
-        let det = r.data[0][0] * (r.data[1][1] * r.data[2][2] - r.data[1][2] * r.data[2][1])
-            - r.data[0][1] * (r.data[1][0] * r.data[2][2] - r.data[1][2] * r.data[2][0])
-            + r.data[0][2] * (r.data[1][0] * r.data[2][1] - r.data[1][1] * r.data[2][0]);
-        assert!(
-            (det - 1.0).abs() < 0.01,
-            "Rotation matrix should have determinant 1, got {}",
-            det
-        );
-    }
-
-    #[test]
-    fn test_gravity_rotation_transforms_floor_point() {
-        let mut tracker = Tracker6DoF::new(640, 480);
-
-        // Push stationary IMU samples with gravity pointing down (-Y in camera frame)
-        for i in 0..30 {
-            let t = i as f64 * 0.01;
-            tracker.push_imu([0.0, 9.81, 0.0], [0.0, 0.0, 0.0], t);
-        }
-
-        let r = tracker.compute_gravity_rotation();
-
-        // A point on the floor in camera frame (camera Y down means floor is at positive Y)
-        let floor_point_cam = Vec3::new(0.0, 1.0, 2.0); // 1m down, 2m forward in camera frame
-
-        // Transform to world frame
-        let floor_point_world = r.mul_vec(&floor_point_cam);
-
-        // In world frame with Y up, floor should have negative Y
-        assert!(
-            floor_point_world.y < 0.0,
-            "Floor point should have negative Y in world frame (Y up), got {:?}",
-            floor_point_world
-        );
+        let tracker = Tracker6DoF::with_config(640, 480, config);
+        assert_eq!(tracker.get_scale(), 3.0);
+        assert_eq!(Tracker6DoF::new(640, 480).get_scale(), DEFAULT_SCENE_DEPTH);
     }
 }

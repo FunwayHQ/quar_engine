@@ -708,10 +708,6 @@ export class Tracker6DoFHandle {
   free(): void;
   [Symbol.dispose](): void;
   /**
-   * Get estimated gravity vector as [gx, gy, gz].
-   */
-  get_gravity(): Float64Array;
-  /**
    * Whether the gyroscope is in use: "none" (no readings), "checking"
    * (being compared with the camera; this takes a few degrees of
    * turning), "used", or "rejected" (it contradicts the camera and is
@@ -732,18 +728,10 @@ export class Tracker6DoFHandle {
    */
   get_smoothing(): number;
   /**
-   * Get current VIO scale estimate.
-   */
-  get_vio_scale(): number;
-  /**
    * Once the gyroscope is in use: how many milliseconds after the motion
    * it shows a camera frame is stamped. NaN before that.
    */
   gyro_delay_ms(): number;
-  /**
-   * Check if device is stationary (from ZUPT detection).
-   */
-  is_stationary(): boolean;
   /**
    * Process a frame and return the 6DoF pose `{ rotation: [x, y, z, w],
    * translation: [x, y, z] }`: the camera's orientation and position in
@@ -769,14 +757,6 @@ export class Tracker6DoFHandle {
    */
   gyro_agreement(): number;
   /**
-   * Get IMU buffer length (number of IMU samples stored).
-   */
-  imu_buffer_len(): number;
-  /**
-   * Check if VIO mode is enabled.
-   */
-  is_vio_enabled(): boolean;
-  /**
    * Set calibrated camera intrinsics, in pixels of the frames passed to
    * `process_frame`: focal lengths and principal point. Returns false,
    * changing nothing, for values that are not finite or focal lengths
@@ -784,17 +764,9 @@ export class Tracker6DoFHandle {
    */
   set_intrinsics(fx: number, fy: number, cx: number, cy: number): boolean;
   /**
-   * Test Essential matrix computation (for WASM debugging).
-   */
-  static test_essential(): boolean;
-  /**
    * Get the number of tracked points.
    */
   tracked_points(): number;
-  /**
-   * Get accelerometer-derived speed (magnitude) in m/s.
-   */
-  get_accel_speed(): number;
   /**
    * Once the gyroscope is in use: the order in which this browser names
    * its axes, "standard" or "webkit". Empty before that.
@@ -804,14 +776,6 @@ export class Tracker6DoFHandle {
    * Get the number of triangulated 3D map points.
    */
   map_point_count(): number;
-  /**
-   * Enable or disable VIO (Visual-Inertial Odometry) mode.
-   */
-  set_vio_enabled(enabled: boolean): void;
-  /**
-   * Clear the IMU buffer.
-   */
-  clear_imu_buffer(): void;
   /**
    * Clear all map points.
    */
@@ -825,10 +789,6 @@ export class Tracker6DoFHandle {
    */
   process_frame_at(rgba: Uint8Array, width: number, height: number, time_ms: number): any;
   /**
-   * Reset the stabilizer.
-   */
-  reset_stabilizer(): void;
-  /**
    * Field of view the tracker assumes along the longer side of the
    * frame, in degrees. 70 unless set.
    */
@@ -839,34 +799,12 @@ export class Tracker6DoFHandle {
    */
   get_last_parallax(): number;
   /**
-   * Process a frame with VIO fusion.
-   * Returns the pose as JSON.
-   */
-  process_frame_vio(rgba: Uint8Array, width: number, height: number, timestamp: number): any;
-  /**
    * Tell the tracker the camera's field of view along the longer side of
    * the frame, in degrees. Returns false, changing nothing, for a value
    * outside 10..170. Worth getting right: a camera 10 degrees wider than
    * assumed makes the pose several times shakier. Tracking restarts.
    */
   set_field_of_view(degrees: number): boolean;
-  /**
-   * Update stabilizer with optical flow magnitude.
-   * Call this each frame after processing.
-   */
-  update_stabilizer(flow_magnitude: number, time: number): void;
-  /**
-   * Get accelerometer-derived position as [x, y, z] in meters.
-   */
-  get_accel_position(): Float64Array;
-  /**
-   * Get accelerometer-derived velocity as [vx, vy, vz] in m/s.
-   */
-  get_accel_velocity(): Float64Array;
-  /**
-   * Check if VIO is initialized (gravity estimated).
-   */
-  is_vio_initialized(): boolean;
   /**
    * Give the tracker a gyroscope reading exactly as the browser reports
    * it in a `devicemotion` event: `event.timeStamp`, then
@@ -882,55 +820,6 @@ export class Tracker6DoFHandle {
    */
   push_rotation_rate(time_ms: number, alpha: number, beta: number, gamma: number, screen_angle: number): void;
   /**
-   * Apply position stabilization.
-   * Call after computing translation each frame.
-   */
-  apply_stabilization(): void;
-  /**
-   * Get the gravity rotation matrix as a flat array (row-major, 9 elements).
-   * This transforms from camera frame to gravity-aligned world frame.
-   */
-  get_gravity_rotation(): Float64Array;
-  /**
-   * Get map points transformed to gravity-aligned world frame.
-   * Returns a flat array [x1, y1, z1, x2, y2, z2, ...].
-   * World frame has Y pointing up (opposite to gravity).
-   */
-  get_map_points_world(): Float64Array;
-  /**
-   * Get scale estimation confidence (0.0-1.0).
-   */
-  get_scale_confidence(): number;
-  /**
-   * Reset accelerometer position to zero.
-   */
-  reset_accel_position(): void;
-  /**
-   * Check if stabilization is enabled.
-   */
-  is_stabilization_enabled(): boolean;
-  /**
-   * Get stabilized stationary state.
-   */
-  is_stabilized_stationary(): boolean;
-  /**
-   * Enable or disable position stabilization.
-   */
-  set_stabilization_enabled(enabled: boolean): void;
-  /**
-   * Get stationary duration from stabilizer (seconds).
-   */
-  stabilizer_stationary_duration(): number;
-  /**
-   * Check if keyframe-based translation is enabled.
-   */
-  is_keyframe_translation_enabled(): boolean;
-  /**
-   * Enable or disable keyframe-based translation.
-   * When enabled, translation uses larger temporal baseline for more reliable estimation.
-   */
-  set_keyframe_translation_enabled(enabled: boolean): void;
-  /**
    * Create a new 6DoF tracker.
    */
   constructor(width: number, height: number);
@@ -943,15 +832,6 @@ export class Tracker6DoFHandle {
    */
   get_pose(): any;
   /**
-   * Push an IMU measurement (accelerometer + gyroscope).
-   *
-   * # Arguments
-   * * `ax, ay, az` - Acceleration in m/s²
-   * * `gx, gy, gz` - Angular velocity in rad/s
-   * * `timestamp` - Timestamp in seconds
-   */
-  push_imu(ax: number, ay: number, az: number, gx: number, gy: number, gz: number, timestamp: number): void;
-  /**
    * Get the translation scale: the assumed distance (world units,
    * nominally metres) from the camera to the typical tracked scene point.
    */
@@ -962,82 +842,6 @@ export class Tracker6DoFHandle {
    * distance; translation is reported relative to this. Default 1.5.
    */
   set_scale(scale: number): void;
-}
-
-export class TrackerHandle {
-  free(): void;
-  [Symbol.dispose](): void;
-  /**
-   * Create a tracker with custom configuration.
-   */
-  static with_config(window_size: number, pyramid_levels: number, fast_threshold: number, max_features: number): TrackerHandle;
-  /**
-   * Get the current velocity estimate from Kalman filter as [vx, vy, vz].
-   */
-  get_velocity(): Float32Array;
-  /**
-   * Get the number of inlier points after RANSAC filtering.
-   */
-  inlier_points(): number;
-  /**
-   * Process a frame and return the pose as JSON.
-   */
-  process_frame(rgba: Uint8Array, width: number, height: number): any;
-  /**
-   * Get the number of tracked points.
-   */
-  tracked_points(): number;
-  /**
-   * Get the current tracking confidence level (0=Lost, 1=Low, 2=Medium, 3=High).
-   */
-  confidence_level(): number;
-  /**
-   * Get the current motion model (0=Stationary, 1=Walking, 2=Running).
-   */
-  get_motion_model(): number;
-  /**
-   * Check if Kalman filtering is enabled.
-   */
-  is_kalman_enabled(): boolean;
-  /**
-   * Enable or disable Kalman filtering for translation smoothing.
-   */
-  set_kalman_enabled(enabled: boolean): void;
-  /**
-   * Get current rotation rate from gyro (rad/s).
-   */
-  current_rotation_rate(): number;
-  /**
-   * Enable or disable gyro-based flow compensation.
-   */
-  set_gyro_compensation(enabled: boolean): void;
-  /**
-   * Process a frame with timestamp for gyro compensation.
-   * timestamp_ms should be from performance.now() for best results.
-   */
-  process_frame_with_time(rgba: Uint8Array, width: number, height: number, timestamp_ms: number): any;
-  /**
-   * Check if gyro compensation is currently active.
-   */
-  is_gyro_compensation_enabled(): boolean;
-  /**
-   * Create a new tracker.
-   */
-  constructor();
-  /**
-   * Reset the tracker.
-   */
-  reset(): void;
-  /**
-   * Get the current pose as JSON.
-   */
-  get_pose(): any;
-  /**
-   * Push a gyroscope reading for flow compensation.
-   * omega_x, omega_y, omega_z are rotation rates in rad/s.
-   * timestamp_ms is the reading timestamp in milliseconds.
-   */
-  push_gyro(omega_x: number, omega_y: number, omega_z: number, timestamp_ms: number): void;
 }
 
 /**
@@ -1218,7 +1022,6 @@ export interface InitOutput {
   readonly __wbg_set_qualitysettings_window_size: (a: number, b: number) => void;
   readonly __wbg_set_timingreport_frame_count: (a: number, b: number) => void;
   readonly __wbg_tracker6dofhandle_free: (a: number, b: number) => void;
-  readonly __wbg_trackerhandle_free: (a: number, b: number) => void;
   readonly adaptiveconfig_new: () => number;
   readonly adaptiveconfig_target_30fps: () => number;
   readonly adaptivehandle_avg_frame_time_ms: (a: number) => number;
@@ -1313,73 +1116,29 @@ export interface InitOutput {
   readonly timingreport_meets_30fps: (a: number) => number;
   readonly timingreport_meets_60fps: (a: number) => number;
   readonly timingreport_to_json: (a: number) => [number, number];
-  readonly tracker6dofhandle_apply_stabilization: (a: number) => void;
-  readonly tracker6dofhandle_clear_imu_buffer: (a: number) => void;
   readonly tracker6dofhandle_clear_map_points: (a: number) => void;
   readonly tracker6dofhandle_frame_report: (a: number) => any;
-  readonly tracker6dofhandle_get_accel_position: (a: number) => [number, number];
-  readonly tracker6dofhandle_get_accel_speed: (a: number) => number;
-  readonly tracker6dofhandle_get_accel_velocity: (a: number) => [number, number];
   readonly tracker6dofhandle_get_field_of_view: (a: number) => number;
-  readonly tracker6dofhandle_get_gravity: (a: number) => [number, number];
-  readonly tracker6dofhandle_get_gravity_rotation: (a: number) => [number, number];
   readonly tracker6dofhandle_get_last_parallax: (a: number) => number;
   readonly tracker6dofhandle_get_map_points: (a: number) => [number, number];
-  readonly tracker6dofhandle_get_map_points_world: (a: number) => [number, number];
   readonly tracker6dofhandle_get_pose: (a: number) => any;
   readonly tracker6dofhandle_get_scale: (a: number) => number;
-  readonly tracker6dofhandle_get_scale_confidence: (a: number) => number;
   readonly tracker6dofhandle_get_smoothing: (a: number) => number;
-  readonly tracker6dofhandle_get_vio_scale: (a: number) => number;
   readonly tracker6dofhandle_gyro_agreement: (a: number) => number;
   readonly tracker6dofhandle_gyro_axis_order: (a: number) => [number, number];
   readonly tracker6dofhandle_gyro_delay_ms: (a: number) => number;
   readonly tracker6dofhandle_gyro_status: (a: number) => [number, number];
-  readonly tracker6dofhandle_imu_buffer_len: (a: number) => number;
-  readonly tracker6dofhandle_is_keyframe_translation_enabled: (a: number) => number;
-  readonly tracker6dofhandle_is_stabilization_enabled: (a: number) => number;
-  readonly tracker6dofhandle_is_stabilized_stationary: (a: number) => number;
-  readonly tracker6dofhandle_is_stationary: (a: number) => number;
-  readonly tracker6dofhandle_is_vio_enabled: (a: number) => number;
-  readonly tracker6dofhandle_is_vio_initialized: (a: number) => number;
   readonly tracker6dofhandle_map_point_count: (a: number) => number;
   readonly tracker6dofhandle_new: (a: number, b: number) => number;
   readonly tracker6dofhandle_process_frame: (a: number, b: number, c: number, d: number, e: number) => any;
   readonly tracker6dofhandle_process_frame_at: (a: number, b: number, c: number, d: number, e: number, f: number) => any;
-  readonly tracker6dofhandle_process_frame_vio: (a: number, b: number, c: number, d: number, e: number, f: number) => any;
-  readonly tracker6dofhandle_push_imu: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
   readonly tracker6dofhandle_push_rotation_rate: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
   readonly tracker6dofhandle_reset: (a: number) => void;
-  readonly tracker6dofhandle_reset_accel_position: (a: number) => void;
-  readonly tracker6dofhandle_reset_stabilizer: (a: number) => void;
   readonly tracker6dofhandle_set_field_of_view: (a: number, b: number) => number;
   readonly tracker6dofhandle_set_intrinsics: (a: number, b: number, c: number, d: number, e: number) => number;
-  readonly tracker6dofhandle_set_keyframe_translation_enabled: (a: number, b: number) => void;
   readonly tracker6dofhandle_set_scale: (a: number, b: number) => void;
   readonly tracker6dofhandle_set_smoothing: (a: number, b: number) => void;
-  readonly tracker6dofhandle_set_stabilization_enabled: (a: number, b: number) => void;
-  readonly tracker6dofhandle_set_vio_enabled: (a: number, b: number) => void;
-  readonly tracker6dofhandle_stabilizer_stationary_duration: (a: number) => number;
-  readonly tracker6dofhandle_test_essential: () => number;
   readonly tracker6dofhandle_tracked_points: (a: number) => number;
-  readonly tracker6dofhandle_update_stabilizer: (a: number, b: number, c: number) => void;
-  readonly trackerhandle_confidence_level: (a: number) => number;
-  readonly trackerhandle_current_rotation_rate: (a: number) => number;
-  readonly trackerhandle_get_motion_model: (a: number) => number;
-  readonly trackerhandle_get_pose: (a: number) => any;
-  readonly trackerhandle_get_velocity: (a: number) => [number, number];
-  readonly trackerhandle_inlier_points: (a: number) => number;
-  readonly trackerhandle_is_gyro_compensation_enabled: (a: number) => number;
-  readonly trackerhandle_is_kalman_enabled: (a: number) => number;
-  readonly trackerhandle_new: () => number;
-  readonly trackerhandle_process_frame: (a: number, b: number, c: number, d: number, e: number) => any;
-  readonly trackerhandle_process_frame_with_time: (a: number, b: number, c: number, d: number, e: number, f: number) => any;
-  readonly trackerhandle_push_gyro: (a: number, b: number, c: number, d: number, e: number) => void;
-  readonly trackerhandle_reset: (a: number) => void;
-  readonly trackerhandle_set_gyro_compensation: (a: number, b: number) => void;
-  readonly trackerhandle_set_kalman_enabled: (a: number, b: number) => void;
-  readonly trackerhandle_tracked_points: (a: number) => number;
-  readonly trackerhandle_with_config: (a: number, b: number, c: number, d: number) => number;
   readonly version: () => [number, number];
   readonly init: () => void;
   readonly __wbg_set_frametiming_detection_ms: (a: number, b: number) => void;

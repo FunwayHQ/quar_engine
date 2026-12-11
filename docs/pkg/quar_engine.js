@@ -276,10 +276,6 @@ const Tracker6DoFHandleFinalization = (typeof FinalizationRegistry === 'undefine
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_tracker6dofhandle_free(ptr >>> 0, 1));
 
-const TrackerHandleFinalization = (typeof FinalizationRegistry === 'undefined')
-    ? { register: () => {}, unregister: () => {} }
-    : new FinalizationRegistry(ptr => wasm.__wbg_trackerhandle_free(ptr >>> 0, 1));
-
 /**
  * Configuration for adaptive quality control.
  */
@@ -2326,16 +2322,6 @@ export class Tracker6DoFHandle {
         wasm.__wbg_tracker6dofhandle_free(ptr, 0);
     }
     /**
-     * Get estimated gravity vector as [gx, gy, gz].
-     * @returns {Float64Array}
-     */
-    get_gravity() {
-        const ret = wasm.tracker6dofhandle_get_gravity(this.__wbg_ptr);
-        var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
-        return v1;
-    }
-    /**
      * Whether the gyroscope is in use: "none" (no readings), "checking"
      * (being compared with the camera; this takes a few degrees of
      * turning), "used", or "rejected" (it contradicts the camera and is
@@ -2376,14 +2362,6 @@ export class Tracker6DoFHandle {
         return ret;
     }
     /**
-     * Get current VIO scale estimate.
-     * @returns {number}
-     */
-    get_vio_scale() {
-        const ret = wasm.tracker6dofhandle_get_vio_scale(this.__wbg_ptr);
-        return ret;
-    }
-    /**
      * Once the gyroscope is in use: how many milliseconds after the motion
      * it shows a camera frame is stamped. NaN before that.
      * @returns {number}
@@ -2391,14 +2369,6 @@ export class Tracker6DoFHandle {
     gyro_delay_ms() {
         const ret = wasm.tracker6dofhandle_gyro_delay_ms(this.__wbg_ptr);
         return ret;
-    }
-    /**
-     * Check if device is stationary (from ZUPT detection).
-     * @returns {boolean}
-     */
-    is_stationary() {
-        const ret = wasm.tracker6dofhandle_is_stationary(this.__wbg_ptr);
-        return ret !== 0;
     }
     /**
      * Process a frame and return the 6DoF pose `{ rotation: [x, y, z, w],
@@ -2447,22 +2417,6 @@ export class Tracker6DoFHandle {
         return ret;
     }
     /**
-     * Get IMU buffer length (number of IMU samples stored).
-     * @returns {number}
-     */
-    imu_buffer_len() {
-        const ret = wasm.tracker6dofhandle_imu_buffer_len(this.__wbg_ptr);
-        return ret >>> 0;
-    }
-    /**
-     * Check if VIO mode is enabled.
-     * @returns {boolean}
-     */
-    is_vio_enabled() {
-        const ret = wasm.tracker6dofhandle_is_vio_enabled(this.__wbg_ptr);
-        return ret !== 0;
-    }
-    /**
      * Set calibrated camera intrinsics, in pixels of the frames passed to
      * `process_frame`: focal lengths and principal point. Returns false,
      * changing nothing, for values that are not finite or focal lengths
@@ -2478,28 +2432,12 @@ export class Tracker6DoFHandle {
         return ret !== 0;
     }
     /**
-     * Test Essential matrix computation (for WASM debugging).
-     * @returns {boolean}
-     */
-    static test_essential() {
-        const ret = wasm.tracker6dofhandle_test_essential();
-        return ret !== 0;
-    }
-    /**
      * Get the number of tracked points.
      * @returns {number}
      */
     tracked_points() {
         const ret = wasm.tracker6dofhandle_tracked_points(this.__wbg_ptr);
         return ret >>> 0;
-    }
-    /**
-     * Get accelerometer-derived speed (magnitude) in m/s.
-     * @returns {number}
-     */
-    get_accel_speed() {
-        const ret = wasm.tracker6dofhandle_get_accel_speed(this.__wbg_ptr);
-        return ret;
     }
     /**
      * Once the gyroscope is in use: the order in which this browser names
@@ -2527,19 +2465,6 @@ export class Tracker6DoFHandle {
         return ret >>> 0;
     }
     /**
-     * Enable or disable VIO (Visual-Inertial Odometry) mode.
-     * @param {boolean} enabled
-     */
-    set_vio_enabled(enabled) {
-        wasm.tracker6dofhandle_set_vio_enabled(this.__wbg_ptr, enabled);
-    }
-    /**
-     * Clear the IMU buffer.
-     */
-    clear_imu_buffer() {
-        wasm.tracker6dofhandle_clear_imu_buffer(this.__wbg_ptr);
-    }
-    /**
      * Clear all map points.
      */
     clear_map_points() {
@@ -2564,12 +2489,6 @@ export class Tracker6DoFHandle {
         return ret;
     }
     /**
-     * Reset the stabilizer.
-     */
-    reset_stabilizer() {
-        wasm.tracker6dofhandle_reset_stabilizer(this.__wbg_ptr);
-    }
-    /**
      * Field of view the tracker assumes along the longer side of the
      * frame, in degrees. 70 unless set.
      * @returns {number}
@@ -2588,21 +2507,6 @@ export class Tracker6DoFHandle {
         return ret;
     }
     /**
-     * Process a frame with VIO fusion.
-     * Returns the pose as JSON.
-     * @param {Uint8Array} rgba
-     * @param {number} width
-     * @param {number} height
-     * @param {number} timestamp
-     * @returns {any}
-     */
-    process_frame_vio(rgba, width, height, timestamp) {
-        const ptr0 = passArray8ToWasm0(rgba, wasm.__wbindgen_malloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.tracker6dofhandle_process_frame_vio(this.__wbg_ptr, ptr0, len0, width, height, timestamp);
-        return ret;
-    }
-    /**
      * Tell the tracker the camera's field of view along the longer side of
      * the frame, in degrees. Returns false, changing nothing, for a value
      * outside 10..170. Worth getting right: a camera 10 degrees wider than
@@ -2612,43 +2516,6 @@ export class Tracker6DoFHandle {
      */
     set_field_of_view(degrees) {
         const ret = wasm.tracker6dofhandle_set_field_of_view(this.__wbg_ptr, degrees);
-        return ret !== 0;
-    }
-    /**
-     * Update stabilizer with optical flow magnitude.
-     * Call this each frame after processing.
-     * @param {number} flow_magnitude
-     * @param {number} time
-     */
-    update_stabilizer(flow_magnitude, time) {
-        wasm.tracker6dofhandle_update_stabilizer(this.__wbg_ptr, flow_magnitude, time);
-    }
-    /**
-     * Get accelerometer-derived position as [x, y, z] in meters.
-     * @returns {Float64Array}
-     */
-    get_accel_position() {
-        const ret = wasm.tracker6dofhandle_get_accel_position(this.__wbg_ptr);
-        var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
-        return v1;
-    }
-    /**
-     * Get accelerometer-derived velocity as [vx, vy, vz] in m/s.
-     * @returns {Float64Array}
-     */
-    get_accel_velocity() {
-        const ret = wasm.tracker6dofhandle_get_accel_velocity(this.__wbg_ptr);
-        var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
-        return v1;
-    }
-    /**
-     * Check if VIO is initialized (gravity estimated).
-     * @returns {boolean}
-     */
-    is_vio_initialized() {
-        const ret = wasm.tracker6dofhandle_is_vio_initialized(this.__wbg_ptr);
         return ret !== 0;
     }
     /**
@@ -2671,97 +2538,6 @@ export class Tracker6DoFHandle {
      */
     push_rotation_rate(time_ms, alpha, beta, gamma, screen_angle) {
         wasm.tracker6dofhandle_push_rotation_rate(this.__wbg_ptr, time_ms, alpha, beta, gamma, screen_angle);
-    }
-    /**
-     * Apply position stabilization.
-     * Call after computing translation each frame.
-     */
-    apply_stabilization() {
-        wasm.tracker6dofhandle_apply_stabilization(this.__wbg_ptr);
-    }
-    /**
-     * Get the gravity rotation matrix as a flat array (row-major, 9 elements).
-     * This transforms from camera frame to gravity-aligned world frame.
-     * @returns {Float64Array}
-     */
-    get_gravity_rotation() {
-        const ret = wasm.tracker6dofhandle_get_gravity_rotation(this.__wbg_ptr);
-        var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
-        return v1;
-    }
-    /**
-     * Get map points transformed to gravity-aligned world frame.
-     * Returns a flat array [x1, y1, z1, x2, y2, z2, ...].
-     * World frame has Y pointing up (opposite to gravity).
-     * @returns {Float64Array}
-     */
-    get_map_points_world() {
-        const ret = wasm.tracker6dofhandle_get_map_points_world(this.__wbg_ptr);
-        var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
-        return v1;
-    }
-    /**
-     * Get scale estimation confidence (0.0-1.0).
-     * @returns {number}
-     */
-    get_scale_confidence() {
-        const ret = wasm.tracker6dofhandle_get_scale_confidence(this.__wbg_ptr);
-        return ret;
-    }
-    /**
-     * Reset accelerometer position to zero.
-     */
-    reset_accel_position() {
-        wasm.tracker6dofhandle_reset_accel_position(this.__wbg_ptr);
-    }
-    /**
-     * Check if stabilization is enabled.
-     * @returns {boolean}
-     */
-    is_stabilization_enabled() {
-        const ret = wasm.tracker6dofhandle_is_stabilization_enabled(this.__wbg_ptr);
-        return ret !== 0;
-    }
-    /**
-     * Get stabilized stationary state.
-     * @returns {boolean}
-     */
-    is_stabilized_stationary() {
-        const ret = wasm.tracker6dofhandle_is_stabilized_stationary(this.__wbg_ptr);
-        return ret !== 0;
-    }
-    /**
-     * Enable or disable position stabilization.
-     * @param {boolean} enabled
-     */
-    set_stabilization_enabled(enabled) {
-        wasm.tracker6dofhandle_set_stabilization_enabled(this.__wbg_ptr, enabled);
-    }
-    /**
-     * Get stationary duration from stabilizer (seconds).
-     * @returns {number}
-     */
-    stabilizer_stationary_duration() {
-        const ret = wasm.tracker6dofhandle_stabilizer_stationary_duration(this.__wbg_ptr);
-        return ret;
-    }
-    /**
-     * Check if keyframe-based translation is enabled.
-     * @returns {boolean}
-     */
-    is_keyframe_translation_enabled() {
-        const ret = wasm.tracker6dofhandle_is_keyframe_translation_enabled(this.__wbg_ptr);
-        return ret !== 0;
-    }
-    /**
-     * Enable or disable keyframe-based translation.
-     * When enabled, translation uses larger temporal baseline for more reliable estimation.
-     * @param {boolean} enabled
-     */
-    set_keyframe_translation_enabled(enabled) {
-        wasm.tracker6dofhandle_set_keyframe_translation_enabled(this.__wbg_ptr, enabled);
     }
     /**
      * Create a new 6DoF tracker.
@@ -2789,24 +2565,6 @@ export class Tracker6DoFHandle {
         return ret;
     }
     /**
-     * Push an IMU measurement (accelerometer + gyroscope).
-     *
-     * # Arguments
-     * * `ax, ay, az` - Acceleration in m/s²
-     * * `gx, gy, gz` - Angular velocity in rad/s
-     * * `timestamp` - Timestamp in seconds
-     * @param {number} ax
-     * @param {number} ay
-     * @param {number} az
-     * @param {number} gx
-     * @param {number} gy
-     * @param {number} gz
-     * @param {number} timestamp
-     */
-    push_imu(ax, ay, az, gx, gy, gz, timestamp) {
-        wasm.tracker6dofhandle_push_imu(this.__wbg_ptr, ax, ay, az, gx, gy, gz, timestamp);
-    }
-    /**
      * Get the translation scale: the assumed distance (world units,
      * nominally metres) from the camera to the typical tracked scene point.
      * @returns {number}
@@ -2826,185 +2584,6 @@ export class Tracker6DoFHandle {
     }
 }
 if (Symbol.dispose) Tracker6DoFHandle.prototype[Symbol.dispose] = Tracker6DoFHandle.prototype.free;
-
-/**
- * Opaque handle to a tracker instance.
- */
-export class TrackerHandle {
-    static __wrap(ptr) {
-        ptr = ptr >>> 0;
-        const obj = Object.create(TrackerHandle.prototype);
-        obj.__wbg_ptr = ptr;
-        TrackerHandleFinalization.register(obj, obj.__wbg_ptr, obj);
-        return obj;
-    }
-    __destroy_into_raw() {
-        const ptr = this.__wbg_ptr;
-        this.__wbg_ptr = 0;
-        TrackerHandleFinalization.unregister(this);
-        return ptr;
-    }
-    free() {
-        const ptr = this.__destroy_into_raw();
-        wasm.__wbg_trackerhandle_free(ptr, 0);
-    }
-    /**
-     * Create a tracker with custom configuration.
-     * @param {number} window_size
-     * @param {number} pyramid_levels
-     * @param {number} fast_threshold
-     * @param {number} max_features
-     * @returns {TrackerHandle}
-     */
-    static with_config(window_size, pyramid_levels, fast_threshold, max_features) {
-        const ret = wasm.trackerhandle_with_config(window_size, pyramid_levels, fast_threshold, max_features);
-        return TrackerHandle.__wrap(ret);
-    }
-    /**
-     * Get the current velocity estimate from Kalman filter as [vx, vy, vz].
-     * @returns {Float32Array}
-     */
-    get_velocity() {
-        const ret = wasm.trackerhandle_get_velocity(this.__wbg_ptr);
-        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
-        return v1;
-    }
-    /**
-     * Get the number of inlier points after RANSAC filtering.
-     * @returns {number}
-     */
-    inlier_points() {
-        const ret = wasm.trackerhandle_inlier_points(this.__wbg_ptr);
-        return ret >>> 0;
-    }
-    /**
-     * Process a frame and return the pose as JSON.
-     * @param {Uint8Array} rgba
-     * @param {number} width
-     * @param {number} height
-     * @returns {any}
-     */
-    process_frame(rgba, width, height) {
-        const ptr0 = passArray8ToWasm0(rgba, wasm.__wbindgen_malloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.trackerhandle_process_frame(this.__wbg_ptr, ptr0, len0, width, height);
-        return ret;
-    }
-    /**
-     * Get the number of tracked points.
-     * @returns {number}
-     */
-    tracked_points() {
-        const ret = wasm.trackerhandle_tracked_points(this.__wbg_ptr);
-        return ret >>> 0;
-    }
-    /**
-     * Get the current tracking confidence level (0=Lost, 1=Low, 2=Medium, 3=High).
-     * @returns {number}
-     */
-    confidence_level() {
-        const ret = wasm.trackerhandle_confidence_level(this.__wbg_ptr);
-        return ret;
-    }
-    /**
-     * Get the current motion model (0=Stationary, 1=Walking, 2=Running).
-     * @returns {number}
-     */
-    get_motion_model() {
-        const ret = wasm.trackerhandle_get_motion_model(this.__wbg_ptr);
-        return ret;
-    }
-    /**
-     * Check if Kalman filtering is enabled.
-     * @returns {boolean}
-     */
-    is_kalman_enabled() {
-        const ret = wasm.trackerhandle_is_kalman_enabled(this.__wbg_ptr);
-        return ret !== 0;
-    }
-    /**
-     * Enable or disable Kalman filtering for translation smoothing.
-     * @param {boolean} enabled
-     */
-    set_kalman_enabled(enabled) {
-        wasm.trackerhandle_set_kalman_enabled(this.__wbg_ptr, enabled);
-    }
-    /**
-     * Get current rotation rate from gyro (rad/s).
-     * @returns {number}
-     */
-    current_rotation_rate() {
-        const ret = wasm.trackerhandle_current_rotation_rate(this.__wbg_ptr);
-        return ret;
-    }
-    /**
-     * Enable or disable gyro-based flow compensation.
-     * @param {boolean} enabled
-     */
-    set_gyro_compensation(enabled) {
-        wasm.trackerhandle_set_gyro_compensation(this.__wbg_ptr, enabled);
-    }
-    /**
-     * Process a frame with timestamp for gyro compensation.
-     * timestamp_ms should be from performance.now() for best results.
-     * @param {Uint8Array} rgba
-     * @param {number} width
-     * @param {number} height
-     * @param {number} timestamp_ms
-     * @returns {any}
-     */
-    process_frame_with_time(rgba, width, height, timestamp_ms) {
-        const ptr0 = passArray8ToWasm0(rgba, wasm.__wbindgen_malloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.trackerhandle_process_frame_with_time(this.__wbg_ptr, ptr0, len0, width, height, timestamp_ms);
-        return ret;
-    }
-    /**
-     * Check if gyro compensation is currently active.
-     * @returns {boolean}
-     */
-    is_gyro_compensation_enabled() {
-        const ret = wasm.trackerhandle_is_gyro_compensation_enabled(this.__wbg_ptr);
-        return ret !== 0;
-    }
-    /**
-     * Create a new tracker.
-     */
-    constructor() {
-        const ret = wasm.trackerhandle_new();
-        this.__wbg_ptr = ret >>> 0;
-        TrackerHandleFinalization.register(this, this.__wbg_ptr, this);
-        return this;
-    }
-    /**
-     * Reset the tracker.
-     */
-    reset() {
-        wasm.trackerhandle_reset(this.__wbg_ptr);
-    }
-    /**
-     * Get the current pose as JSON.
-     * @returns {any}
-     */
-    get_pose() {
-        const ret = wasm.trackerhandle_get_pose(this.__wbg_ptr);
-        return ret;
-    }
-    /**
-     * Push a gyroscope reading for flow compensation.
-     * omega_x, omega_y, omega_z are rotation rates in rad/s.
-     * timestamp_ms is the reading timestamp in milliseconds.
-     * @param {number} omega_x
-     * @param {number} omega_y
-     * @param {number} omega_z
-     * @param {number} timestamp_ms
-     */
-    push_gyro(omega_x, omega_y, omega_z, timestamp_ms) {
-        wasm.trackerhandle_push_gyro(this.__wbg_ptr, omega_x, omega_y, omega_z, timestamp_ms);
-    }
-}
-if (Symbol.dispose) TrackerHandle.prototype[Symbol.dispose] = TrackerHandle.prototype.free;
 
 /**
  * Log an error message to the browser console.

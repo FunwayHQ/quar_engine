@@ -40,10 +40,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Sprint 13: Image Target & QR Detection** - Homography DLT/RANSAC/decomposition, image target detection with ORB matching, QR finder pattern detection (1:1:3:1:1 ratio), pose estimation from planar targets (39 tests)
 
 ### Current Status
-- **6DoF tracking works and is verified against ground truth** (`tests/`) and on recordings from an iPhone. WASM is ~466KB uncompressed, ~196KB gzipped.
-- 587 unit tests + 35 ground-truth tests (Rust), 494 SDK tests (TypeScript)
+- **6DoF tracking works and is verified against ground truth** (`tests/`) and on recordings from an iPhone. WASM is ~395KB uncompressed, ~168KB gzipped.
+- 551 unit tests + 35 ground-truth tests (Rust), 494 SDK tests (TypeScript)
 - **Connected to the tracker**: FAST-9 + grid NMS, pyramidal Lucas-Kanade, five-point essential matrix in MSAC with nonlinear refinement, keyframe-relative pose, triangulated map points, and the gyroscope for rotation (`src/tracker/gyro.rs`)
-- **Present as modules with unit tests but NOT connected to the tracker**: bundle adjustment, loop closure, VIO / IMU preintegration (accelerometer), Kalman filter, position stabilizer. The handle methods for them exist, but `process_frame` does not use them.
+- **Present as modules with unit tests but NOT connected to the tracker**: bundle adjustment, loop closure, VIO / IMU preintegration (accelerometer), Kalman filter, position stabilizer, `robust.rs`. The tracker and its handle no longer carry any wiring for them (removed 2026-12-11: it was never reached by `process_frame`), and neither does the 2D tracker (`TrackerHandle`), which is gone with `flow_compensation.rs` and `rotation.rs`. The SDK's `ar/Tracker6DoF.ts` still wraps the removed calls until the SDK is brought in line with the engine.
 - QR detection (finder patterns, symbol corners, distance, in-plane rotation) and image targets (ORB + homography + planar pose) work; see limits below
 - Pure-Rust linear algebra (no external math dependencies)
 - **TypeScript SDK** in `/sdk/` (builds to ES/CJS modules). `npm run typecheck`, `npm run lint` (about 35 warnings, config in `sdk/.eslintrc.cjs`) and `npm test` pass
@@ -89,7 +89,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Planar scenes** (a floor only) have the usual two-solution ambiguity for small motions.
 - **QR**: the fourth corner is completed as a parallelogram, so tilt is not measured and distance is a little off for tilted codes.
 - **Image targets**: a template is described at its own size and at smaller sizes (pyramid, factor 1.2), on a smoothed image. It is found from about a fifth of the frame up to filling it, but not when it appears *larger* than the registered image, so register it at about the frame's size.
-- **3DoF tracker** (`src/tracker/rotation.rs`) mixes up its axes; the demos use the 6DoF tracker instead.
 - **Real-phone evidence is four recordings from one iPhone** (Safari, 2026-12-11), replayed; besides that, simulated scenes, Node, and headless desktop Chromium with a fake camera. Android is untested, including how its browsers name and time the gyroscope (the engine's own check decides per device).
 - **The gyroscope is assumed free of bias**, as iOS and Android deliver it (0.05 degrees per second measured on the iPhone). A browser handing out raw, biased rates would show as slow position drift while standing still.
 
@@ -172,17 +171,15 @@ Based on ORB-SLAM3 (Campos et al., IEEE T-RO 2021) - see `docs/ORB-SLAM3-REFEREN
 **Tracker:**
 - `src/tracker/optical_flow.rs` - Lucas-Kanade optical flow tracker
 - `src/tracker/pyramid.rs` - Image pyramids for multi-scale tracking
-- `src/tracker/rotation.rs` - 3DoF rotation estimation
 - `src/tracker/tracker_6dof.rs` - Full 6DoF tracker with Essential matrix
 - `src/tracker/essential_pure.rs` - Pure-Rust Essential matrix (8-point, MSAC, decomposition, pose selection, nonlinear refinement)
 - `src/tracker/five_point.rs` - Nister five-point solver and its MSAC wrapper (what the tracker uses)
 - `src/tracker/triangulation.rs` - DLT triangulation, depth validation
 - `src/tracker/linalg.rs` - Pure-Rust linear algebra (Vec2, Vec3, Mat3, SVD, eigensolvers)
-- `src/tracker/robust.rs` - RANSAC flow filtering, feature quality, tracking confidence, grid distribution
+- `src/tracker/robust.rs` - RANSAC flow filtering, feature quality, tracking confidence, grid distribution (library code; the tracker does not use it)
 - `src/tracker/gyro.rs` - The gyroscope as the 6DoF tracker uses it: raw readings, the check against the camera (axis order, delay), integration between frame times
 - `src/tracker/rotation_fit.rs` - Rotation-only fit between two views (Kabsch on bearing vectors, RANSAC)
 - `src/tracker/pose_filter.rs` - Output smoothing (off by default)
-- `src/tracker/flow_compensation.rs` - Older gyro code used only by the 2D `Tracker` (pixel-shift heuristic); not what the 6DoF tracker uses
 - `src/tracker/kalman.rs` - Extended Kalman filter (6D state: position+velocity), Mahalanobis gating
 - `src/tracker/imu_preintegration.rs` - IMU preintegration (Forster et al.), bias correction, rotation matrices
 - `src/tracker/scale_estimator.rs` - Metric scale estimation from IMU, gravity estimation
@@ -232,7 +229,7 @@ Based on ORB-SLAM3 (Campos et al., IEEE T-RO 2021) - see `docs/ORB-SLAM3-REFEREN
 
 ### Performance Targets
 - Tracking loop: <16ms (60 FPS) on high-end devices
-- WASM binary: <3MB gzipped (currently ~196KB with VIO, BA, loop closure, image targets)
+- WASM binary: <3MB gzipped (currently ~168KB)
 - Measured: `process_frame` takes about 7-16 ms on a laptop (480x360 to 640x480); 3-4 ms on an iPhone at 360x640 in recordings made before the gyroscope work (not re-measured since)
 - Motion-to-photon latency: <30ms
 
@@ -240,10 +237,6 @@ Based on ORB-SLAM3 (Campos et al., IEEE T-RO 2021) - see `docs/ORB-SLAM3-REFEREN
 
 ### WASM Bindings (Rust)
 ```rust
-// 3DoF Tracker (rotation only)
-let tracker = TrackerHandle::new();
-let pose = tracker.process_frame(&rgba_data, width, height);
-
 // 6DoF Tracker (rotation + translation)
 let tracker = Tracker6DoFHandle::new(width, height);
 let pose = tracker.process_frame(&rgba_data, width, height);

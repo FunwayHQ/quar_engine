@@ -40,11 +40,14 @@ does not fit the direction of the project.
 **Pick up something that is not done.** The landing page lists what does not
 work yet. The larger items:
 
-- connecting the gyroscope and accelerometer fusion to the tracker;
+- trying the tracker on more phones, Android above all, and sending
+  [recordings](docs/RECORDING.md) of what goes wrong;
+- using the accelerometer, so that distances come out in metres;
 - connecting bundle adjustment and loop closure, so that drift gets corrected;
 - measuring the tilt of a QR code (it needs the fourth corner of the symbol);
 - using the plane detector in the hit testing demo;
-- the 3DoF tracker in `src/tracker/rotation.rs`, which mixes up its axes;
+- bringing the TypeScript SDK in line with the engine (its tracker wrapper
+  still calls methods the engine no longer has);
 - the lint warnings in the TypeScript SDK (see "Known problems" below).
 
 ## Setting up
