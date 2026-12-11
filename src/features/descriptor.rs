@@ -105,11 +105,15 @@ impl OrbDescriptor {
     /// Returns the number of bits that differ (0-256).
     #[inline]
     pub fn distance(&self, other: &Self) -> u32 {
-        self.data
-            .iter()
-            .zip(other.data.iter())
-            .map(|(a, b)| (a ^ b).count_ones())
-            .sum()
+        // Four 64-bit words instead of 32 bytes: matching is dominated by
+        // this function, and WebAssembly has a 64-bit population count.
+        let mut total = 0u32;
+        for (a, b) in self.data.chunks_exact(8).zip(other.data.chunks_exact(8)) {
+            let word_a = u64::from_le_bytes([a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]]);
+            let word_b = u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
+            total += (word_a ^ word_b).count_ones();
+        }
+        total
     }
 
     /// Check if two descriptors are similar (below threshold).

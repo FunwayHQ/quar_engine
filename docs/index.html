@@ -2,928 +2,237 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>QUAR Engine - WebAR SLAM Engine</title>
-  <style>
-    :root {
-      --bg-primary: #0a0a1a;
-      --bg-secondary: #111127;
-      --accent-green: #4ade80;
-      --accent-blue: #60a5fa;
-      --accent-pink: #f472b6;
-      --accent-purple: #a78bfa;
-      --accent-yellow: #facc15;
-      --text-primary: #f0f0f5;
-      --text-secondary: rgba(240, 240, 245, 0.6);
-      --border: rgba(255, 255, 255, 0.08);
-      --card-bg: rgba(255, 255, 255, 0.03);
-      --card-hover: rgba(255, 255, 255, 0.06);
-    }
-
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
-      background: var(--bg-primary);
-      color: var(--text-primary);
-      min-height: 100vh;
-      overflow-x: hidden;
-    }
-
-    /* Hero */
-    .hero {
-      position: relative;
-      padding: 80px 24px 60px;
-      text-align: center;
-      overflow: hidden;
-    }
-
-    .hero::before {
-      content: '';
-      position: absolute;
-      top: -50%;
-      left: -50%;
-      width: 200%;
-      height: 200%;
-      background: radial-gradient(circle at 30% 50%, rgba(74, 222, 128, 0.06) 0%, transparent 50%),
-                  radial-gradient(circle at 70% 30%, rgba(96, 165, 250, 0.06) 0%, transparent 50%),
-                  radial-gradient(circle at 50% 80%, rgba(244, 114, 182, 0.04) 0%, transparent 50%);
-      animation: heroGlow 20s ease-in-out infinite alternate;
-    }
-
-    @keyframes heroGlow {
-      0% { transform: translate(0, 0) scale(1); }
-      100% { transform: translate(-5%, 3%) scale(1.1); }
-    }
-
-    .hero-content {
-      position: relative;
-      z-index: 1;
-      max-width: 720px;
-      margin: 0 auto;
-    }
-
-    .logo-mark {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 64px;
-      height: 64px;
-      border-radius: 16px;
-      background: linear-gradient(135deg, var(--accent-green), var(--accent-blue));
-      margin-bottom: 24px;
-      font-size: 28px;
-      font-weight: 800;
-      letter-spacing: -2px;
-      color: var(--bg-primary);
-    }
-
-    h1 {
-      font-size: clamp(40px, 6vw, 64px);
-      font-weight: 800;
-      letter-spacing: -1.5px;
-      line-height: 1.1;
-      margin-bottom: 16px;
-    }
-
-    h1 .gradient {
-      background: linear-gradient(135deg, var(--accent-green), var(--accent-blue), var(--accent-purple));
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
-    }
-
-    .tagline {
-      font-size: clamp(16px, 2.5vw, 20px);
-      color: var(--text-secondary);
-      line-height: 1.6;
-      margin-bottom: 32px;
-      max-width: 560px;
-      margin-left: auto;
-      margin-right: auto;
-    }
-
-    /* Stats */
-    .stats {
-      display: flex;
-      justify-content: center;
-      gap: 32px;
-      flex-wrap: wrap;
-      margin-bottom: 16px;
-    }
-
-    .stat {
-      text-align: center;
-    }
-
-    .stat-value {
-      font-size: 28px;
-      font-weight: 700;
-      background: linear-gradient(135deg, var(--accent-green), var(--accent-blue));
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
-    }
-
-    .stat-label {
-      font-size: 12px;
-      color: var(--text-secondary);
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      margin-top: 2px;
-    }
-
-    /* Badges row */
-    .badges {
-      display: flex;
-      justify-content: center;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin-top: 24px;
-    }
-
-    .badge {
-      font-size: 12px;
-      padding: 5px 12px;
-      border-radius: 100px;
-      border: 1px solid var(--border);
-      color: var(--text-secondary);
-      background: var(--card-bg);
-    }
-
-    .badge.highlight {
-      border-color: rgba(74, 222, 128, 0.3);
-      color: var(--accent-green);
-      background: rgba(74, 222, 128, 0.08);
-    }
-
-    /* Section wrapper */
-    .section {
-      max-width: 1080px;
-      margin: 0 auto;
-      padding: 0 24px;
-    }
-
-    .section-header {
-      text-align: center;
-      margin-bottom: 40px;
-    }
-
-    .section-header h2 {
-      font-size: 28px;
-      font-weight: 700;
-      margin-bottom: 8px;
-    }
-
-    .section-header p {
-      color: var(--text-secondary);
-      font-size: 15px;
-    }
-
-    /* Requirements banner */
-    .req-banner {
-      max-width: 1080px;
-      margin: 0 auto 48px;
-      padding: 0 24px;
-    }
-
-    .req-banner-inner {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      padding: 14px 20px;
-      border-radius: 12px;
-      background: rgba(250, 204, 21, 0.06);
-      border: 1px solid rgba(250, 204, 21, 0.15);
-      font-size: 13px;
-      color: var(--text-secondary);
-      flex-wrap: wrap;
-    }
-
-    .req-banner-inner strong {
-      color: var(--accent-yellow);
-      white-space: nowrap;
-    }
-
-    .req-banner-inner span {
-      opacity: 0.4;
-    }
-
-    /* Demo grid */
-    .demos {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-      gap: 16px;
-      margin-bottom: 64px;
-    }
-
-    .demo-card {
-      position: relative;
-      background: var(--card-bg);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 24px;
-      text-decoration: none;
-      color: inherit;
-      display: flex;
-      flex-direction: column;
-      transition: all 0.25s ease;
-    }
-
-    .demo-card:hover {
-      background: var(--card-hover);
-      border-color: rgba(255, 255, 255, 0.15);
-      transform: translateY(-2px);
-      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
-    }
-
-    .demo-card .card-top {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      margin-bottom: 12px;
-    }
-
-    .demo-card .card-icon {
-      width: 40px;
-      height: 40px;
-      border-radius: 10px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 18px;
-      flex-shrink: 0;
-    }
-
-    .demo-card .card-tag {
-      font-size: 10px;
-      padding: 3px 10px;
-      border-radius: 100px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-
-    .demo-card h3 {
-      font-size: 17px;
-      font-weight: 600;
-      margin-bottom: 8px;
-    }
-
-    .demo-card .card-desc {
-      font-size: 13px;
-      color: var(--text-secondary);
-      line-height: 1.6;
-      margin-bottom: 16px;
-      flex-grow: 1;
-    }
-
-    .demo-card .card-features {
-      list-style: none;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-bottom: 16px;
-    }
-
-    .demo-card .card-features li {
-      font-size: 11px;
-      padding: 3px 10px;
-      border-radius: 6px;
-      background: rgba(255, 255, 255, 0.04);
-      color: var(--text-secondary);
-    }
-
-    .demo-card .card-qr {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      padding-top: 14px;
-      border-top: 1px solid var(--border);
-    }
-
-    .demo-card .card-qr img {
-      width: 56px;
-      height: 56px;
-      border-radius: 6px;
-      background: white;
-      padding: 3px;
-    }
-
-    .demo-card .card-qr-text {
-      font-size: 11px;
-      color: var(--text-secondary);
-      line-height: 1.4;
-    }
-
-    .demo-card .card-qr-text .cta {
-      color: var(--accent-blue);
-      font-weight: 500;
-    }
-
-    /* Featured card (6DoF) */
-    .demo-card.featured {
-      grid-column: 1 / -1;
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 24px;
-      border-color: rgba(244, 114, 182, 0.2);
-      background: linear-gradient(135deg, rgba(244, 114, 182, 0.04), rgba(167, 139, 250, 0.04));
-    }
-
-    .demo-card.featured .featured-left {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .demo-card.featured .featured-right {
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      gap: 16px;
-    }
-
-    .demo-card.featured h3 {
-      font-size: 22px;
-    }
-
-    .demo-card.featured .card-desc {
-      font-size: 14px;
-    }
-
-    .demo-card.featured .feature-list {
-      list-style: none;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .demo-card.featured .feature-list li {
-      font-size: 13px;
-      color: var(--text-secondary);
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .demo-card.featured .feature-list li::before {
-      content: '';
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--accent-green);
-      flex-shrink: 0;
-    }
-
-    @media (max-width: 700px) {
-      .demo-card.featured {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    /* Architecture section */
-    .arch-section {
-      padding: 64px 0;
-    }
-
-    .arch-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 16px;
-    }
-
-    .arch-card {
-      background: var(--card-bg);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 20px;
-    }
-
-    .arch-card h4 {
-      font-size: 14px;
-      font-weight: 600;
-      margin-bottom: 8px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .arch-card .dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      flex-shrink: 0;
-    }
-
-    .arch-card p {
-      font-size: 13px;
-      color: var(--text-secondary);
-      line-height: 1.5;
-    }
-
-    .arch-card code {
-      font-family: 'SF Mono', 'Fira Code', monospace;
-      font-size: 12px;
-      background: rgba(255, 255, 255, 0.06);
-      padding: 2px 6px;
-      border-radius: 4px;
-    }
-
-    /* Performance bar */
-    .perf-section {
-      padding: 0 24px 64px;
-      max-width: 1080px;
-      margin: 0 auto;
-    }
-
-    .perf-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 16px;
-    }
-
-    .perf-card {
-      background: var(--card-bg);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 20px;
-      text-align: center;
-    }
-
-    .perf-card .perf-value {
-      font-size: 32px;
-      font-weight: 700;
-      margin-bottom: 4px;
-    }
-
-    .perf-card .perf-unit {
-      font-size: 14px;
-      font-weight: 400;
-      opacity: 0.5;
-    }
-
-    .perf-card .perf-label {
-      font-size: 12px;
-      color: var(--text-secondary);
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-
-    .perf-card .perf-bar {
-      margin-top: 12px;
-      height: 4px;
-      border-radius: 2px;
-      background: rgba(255, 255, 255, 0.06);
-      overflow: hidden;
-    }
-
-    .perf-card .perf-bar-fill {
-      height: 100%;
-      border-radius: 2px;
-      transition: width 1s ease;
-    }
-
-    /* Footer */
-    footer {
-      text-align: center;
-      padding: 40px 24px;
-      border-top: 1px solid var(--border);
-      color: var(--text-secondary);
-      font-size: 13px;
-    }
-
-    footer a {
-      color: var(--accent-blue);
-      text-decoration: none;
-    }
-
-    footer a:hover {
-      text-decoration: underline;
-    }
-
-    .footer-links {
-      display: flex;
-      justify-content: center;
-      gap: 24px;
-      margin-bottom: 12px;
-    }
-
-    /* Animations */
-    @keyframes fadeInUp {
-      from { opacity: 0; transform: translateY(20px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    .hero-content { animation: fadeInUp 0.8s ease; }
-    .demo-card { animation: fadeInUp 0.6s ease backwards; }
-    .demo-card:nth-child(1) { animation-delay: 0.1s; }
-    .demo-card:nth-child(2) { animation-delay: 0.15s; }
-    .demo-card:nth-child(3) { animation-delay: 0.2s; }
-    .demo-card:nth-child(4) { animation-delay: 0.25s; }
-    .demo-card:nth-child(5) { animation-delay: 0.3s; }
-    .demo-card:nth-child(6) { animation-delay: 0.35s; }
-    .demo-card:nth-child(7) { animation-delay: 0.4s; }
-    .demo-card:nth-child(8) { animation-delay: 0.45s; }
-
-    @media (max-width: 600px) {
-      .hero { padding: 60px 16px 40px; }
-      .stats { gap: 20px; }
-      .stat-value { font-size: 22px; }
-      .demos { grid-template-columns: 1fr; }
-      .section { padding: 0 16px; }
-    }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>QUAR Engine: AR camera tracking in the browser</title>
+  <meta name="description" content="QUAR Engine works out how a phone is moving from its camera picture alone. Rust compiled to WebAssembly, about 175 KB, running entirely on the device.">
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/quar.css">
+  <link rel="stylesheet" href="assets/quar-site.css">
 </head>
-<body>
+<body class="site">
+  <a class="skip" href="#demos">Skip to the demos</a>
 
-  <!-- Hero -->
-  <section class="hero">
-    <div class="hero-content">
-      <div class="logo-mark">Q</div>
-      <h1><span class="gradient">QUAR Engine</span></h1>
-      <p class="tagline">
-        High-performance WebAR SLAM engine built in Rust and compiled to WebAssembly.
-        Real-time 6DoF markerless tracking at 60 FPS in the browser.
-      </p>
+  <header class="wrap site-header">
+    <a class="site-logo" href="./" aria-label="QUAR Engine, home">
+      <img src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+    </a>
+    <nav class="site-nav" aria-label="Sections">
+      <a href="#demos">Demos</a>
+      <a class="nav-optional" href="#how">How it works</a>
+      <a class="nav-optional" href="#status">Status</a>
+      <a href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+    </nav>
+  </header>
 
-      <div class="stats">
-        <div class="stat">
-          <div class="stat-value">143KB</div>
-          <div class="stat-label">WASM (gzipped)</div>
+  <main>
+    <section class="wrap hero">
+      <div>
+        <h1 class="hero-title">AR camera tracking that runs in a browser tab</h1>
+        <p class="hero-lede">QUAR Engine works out how a phone is moving from its camera picture alone. It is written in Rust, compiled to WebAssembly, downloads in about 175 KB, and never sends the picture anywhere.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#demos">See the demos</a>
+          <a class="btn" href="https://github.com/FunwayHQ/quar_engine">Source on GitHub</a>
         </div>
-        <div class="stat">
-          <div class="stat-value">60fps</div>
-          <div class="stat-label">Tracking Loop</div>
-        </div>
-        <div class="stat">
-          <div class="stat-value">6DoF</div>
-          <div class="stat-label">Full Pose</div>
-        </div>
-        <div class="stat">
-          <div class="stat-value">543</div>
-          <div class="stat-label">Rust Tests</div>
+        <div class="hero-phone">
+          <img src="assets/qr-landing.svg" alt="QR code linking to this page" width="132" height="132">
+          <p>The demos use a camera, so they are best on a phone. Scan to open this page there.</p>
         </div>
       </div>
 
-      <div class="badges">
-        <span class="badge highlight">v0.1.0</span>
-        <span class="badge">Rust + WASM</span>
-        <span class="badge">Three.js</span>
-        <span class="badge">Visual-Inertial Odometry</span>
-        <span class="badge">Pure-Rust Linear Algebra</span>
-      </div>
-    </div>
-  </section>
-
-  <!-- Requirements -->
-  <div class="req-banner">
-    <div class="req-banner-inner">
-      <strong>Requirements:</strong>
-      Modern browser (Chrome 90+, Safari 14+)
-      <span>|</span>
-      Camera access
-      <span>|</span>
-      HTTPS
-      <span>|</span>
-      Device motion sensors for IMU features
-    </div>
-  </div>
-
-  <!-- Demos -->
-  <div class="section">
-    <div class="section-header">
-      <h2>Live Demos</h2>
-      <p>Open on your phone for the full AR experience. Camera and motion sensors required.</p>
-    </div>
-
-    <div class="demos">
-
-      <!-- Featured: 6DoF -->
-      <a href="6dof-demo.html" class="demo-card featured">
-        <div class="featured-left">
-          <div class="card-top">
-            <div class="card-icon" style="background: linear-gradient(135deg, rgba(244,114,182,0.2), rgba(167,139,250,0.2));">
-              <span style="font-size: 20px;">&#x2726;</span>
-            </div>
-            <span class="card-tag" style="background: rgba(244,114,182,0.15); color: var(--accent-pink);">Flagship</span>
-          </div>
-          <h3>6DoF VIO Tracking</h3>
-          <p class="card-desc">
-            Full 6 degrees of freedom tracking with rotation and translation.
-            Visual-Inertial Odometry fuses camera and IMU data for metric-scale tracking.
-            Includes plane detection, hit testing, and 3D map point visualization.
-          </p>
-          <div class="card-qr">
-            <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https://funwayhq.github.io/quar_engine/6dof-demo.html" alt="QR">
-            <div class="card-qr-text">
-              <div class="cta">Scan to try on your phone</div>
-              Requires camera + motion sensors
-            </div>
-          </div>
+      <figure class="live" id="live" data-state="idle">
+        <div class="live-view">
+          <canvas id="live-canvas" width="480" height="360" role="img" aria-label="A simulated room seen by a moving camera. A violet cube stays on the floor as the view changes."></canvas>
+          <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
         </div>
-        <div class="featured-right">
-          <ul class="feature-list">
-            <li>Essential Matrix (8-point + 5-point solver)</li>
-            <li>RANSAC outlier rejection with Sampson distance</li>
-            <li>IMU preintegration for scale estimation</li>
-            <li>Plane detection with RANSAC plane fitting</li>
-            <li>Kalman filter for pose smoothing</li>
-            <li>Real-time camera trajectory visualization</li>
-            <li>Bundle adjustment for map refinement</li>
-            <li>Loop closure with bag-of-words</li>
+        <div class="live-readout">
+          <dl class="live-values">
+            <div><dt>State</dt><dd class="state-value" id="live-state">Loading</dd></div>
+            <div><dt>Drift</dt><dd id="live-drift">0.0 px</dd></div>
+            <div><dt>Rotation error</dt><dd id="live-rotation">0.00°</dd></div>
+            <div><dt>Engine</dt><dd id="live-engine">0.0 ms</dd></div>
+          </dl>
+          <button class="btn" type="button" id="live-toggle" disabled>Pause</button>
+        </div>
+        <figcaption class="live-caption" id="live-caption">The engine is running in this page, on a simulated room where the right answer is known. The dashed outline is where the cube belongs; the solid cube is where the engine's pose puts it. Drift is the gap between them, in a frame 480 pixels wide. Each run lasts 15 seconds, then starts again.</figcaption>
+      </figure>
+    </section>
+
+    <section class="section" id="demos">
+      <div class="wrap">
+        <h2 class="section-title">Demos</h2>
+        <p class="section-intro">Each one asks for the camera, then runs on your device. Nothing is uploaded. For the image target demo, open <a href="assets/demo-target.jpg">the demo picture</a> on this screen and point your phone at it.</p>
+
+        <div class="demo-group">
+          <h3 class="demo-group-title">Follow the camera</h3>
+          <ul class="demo-list">
+            <li class="demo-item"><a class="demo-row" href="6dof-demo.html">
+              <span class="demo-name">6DoF tracking</span>
+              <span class="demo-about">The full tracker. A cube stays put while position, heading and the engine's map points are read out.</span>
+              <span class="demo-needs"></span>
+            </a></li>
+            <li class="demo-item"><a class="demo-row" href="ar-demo.html">
+              <span class="demo-name">AR cube</span>
+              <span class="demo-about">A cube on a grid, a metre and a half in front of where you start.</span>
+              <span class="demo-needs"></span>
+            </a></li>
+            <li class="demo-item"><a class="demo-row" href="hit-testing.html">
+              <span class="demo-name">Hit testing</span>
+              <span class="demo-about">Aim at the floor and place markers on it.</span>
+              <span class="demo-needs"></span>
+            </a></li>
+            <li class="demo-item"><a class="demo-row" href="basic-tracking.html">
+              <span class="demo-name">Basic tracking</span>
+              <span class="demo-about">The shortest complete example, with source written to be read.</span>
+              <span class="demo-needs"></span>
+            </a></li>
           </ul>
         </div>
-      </a>
 
-      <!-- Advanced AR -->
-      <a href="advanced-demo.html" class="demo-card">
-        <div class="card-top">
-          <div class="card-icon" style="background: rgba(74, 222, 128, 0.1);">
-            <span>&#x26A1;</span>
+        <div class="demo-group">
+          <h3 class="demo-group-title">Recognise what is in view</h3>
+          <ul class="demo-list">
+            <li class="demo-item"><a class="demo-row" href="qr-target-demo.html">
+              <span class="demo-name">QR detection</span>
+              <span class="demo-about">Outlines a QR code and estimates how far away it is.</span>
+              <span class="demo-needs">Needs a QR code</span>
+            </a></li>
+            <li class="demo-item"><a class="demo-row" href="qr-tracking-demo.html">
+              <span class="demo-name">QR anchor</span>
+              <span class="demo-about">Stands a small tower on a QR code and keeps it there.</span>
+              <span class="demo-needs">Needs a QR code</span>
+            </a></li>
+            <li class="demo-item"><a class="demo-row" href="image-target-demo.html">
+              <span class="demo-name">Image target</span>
+              <span class="demo-about">Point the camera at the demo picture, or at one of your own.</span>
+              <span class="demo-needs">Needs the demo picture</span>
+            </a></li>
+            <li class="demo-item"><a class="demo-row" href="lighting-estimation.html">
+              <span class="demo-name">Lighting estimation</span>
+              <span class="demo-about">A grey ball lit the way the camera sees the room.</span>
+              <span class="demo-needs"></span>
+            </a></li>
+          </ul>
+        </div>
+
+        <div class="demo-group">
+          <h3 class="demo-group-title">Look inside the engine</h3>
+          <ul class="demo-list">
+            <li class="demo-item"><a class="demo-row" href="feature-demo.html">
+              <span class="demo-name">Feature detection</span>
+              <span class="demo-about">The corners the tracker follows, drawn as it finds them.</span>
+              <span class="demo-needs"></span>
+            </a></li>
+            <li class="demo-item"><a class="demo-row" href="advanced-demo.html">
+              <span class="demo-name">Camera and gyroscope</span>
+              <span class="demo-about">How fast the tracker says the phone is turning, plotted against what the gyroscope measures.</span>
+              <span class="demo-needs">Uses the motion sensor</span>
+            </a></li>
+            <li class="demo-item"><a class="demo-row" href="worker-demo.html">
+              <span class="demo-name">Worker thread</span>
+              <span class="demo-about">The tracker in a background worker, compared with running on the page's own thread.</span>
+              <span class="demo-needs"></span>
+            </a></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="how">
+      <div class="wrap">
+        <h2 class="section-title">How a frame becomes a pose</h2>
+        <p class="section-intro">Four steps, repeated for every camera frame. The Engine figure under the picture above is how long they take on this device.</p>
+
+        <ol class="steps">
+          <li class="step">
+            <h3 class="step-title">Find corners</h3>
+            <p class="step-text">The frame is searched for small, high-contrast corners. Up to 150 are kept, spread across the picture so that no single object dominates.</p>
+          </li>
+          <li class="step">
+            <h3 class="step-title">Follow them</h3>
+            <p class="step-text">Each corner is found again in the next frame by matching the patch of picture around it, first in a coarse copy of the frame, then in the full one.</p>
+          </li>
+          <li class="step">
+            <h3 class="step-title">Solve for the motion</h3>
+            <p class="step-text">From how the corners moved, the engine works out how the camera turned and which way it travelled. Corners that disagree, such as those on a person walking past, are voted out.</p>
+          </li>
+          <li class="step">
+            <h3 class="step-title">Place the camera</h3>
+            <p class="step-text">Motion is measured against a recent reference frame and chained from one reference to the next, giving the camera's orientation and position in the room.</p>
+          </li>
+        </ol>
+
+        <p class="steps-terms">In the field's own terms: FAST-9 corners with non-maximum suppression, pyramidal Lucas-Kanade optical flow, the five-point algorithm inside MSAC with nonlinear refinement, and keyframe-relative pose.</p>
+      </div>
+    </section>
+
+    <section class="section" id="status">
+      <div class="wrap">
+        <h2 class="section-title">What works, and what does not yet</h2>
+        <p class="section-intro">The engine is under development. This is where it stands.</p>
+
+        <div class="status">
+          <div>
+            <h3 class="status-title">Works today</h3>
+            <ul class="status-list">
+              <li><strong>Rotation and position from the camera alone,</strong> checked against simulated scenes with known answers by 24 automated tests.</li>
+              <li><strong>QR codes,</strong> found on light or dark backgrounds and at any rotation in the picture, with their distance.</li>
+              <li><strong>Known pictures,</strong> recognised and outlined, with distance and orientation.</li>
+              <li><strong>The building blocks:</strong> corner detection, optical flow and lighting estimation, each with its own demo.</li>
+            </ul>
           </div>
-          <span class="card-tag" style="background: rgba(74,222,128,0.12); color: var(--accent-green);">Advanced</span>
-        </div>
-        <h3>Advanced AR</h3>
-        <p class="card-desc">IMU fusion, performance dashboard, and adaptive quality control with gyroscope waveform display.</p>
-        <ul class="card-features">
-          <li>IMU Fusion</li>
-          <li>FPS Monitor</li>
-          <li>Adaptive Quality</li>
-          <li>Gyro Waveform</li>
-        </ul>
-        <div class="card-qr">
-          <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https://funwayhq.github.io/quar_engine/advanced-demo.html" alt="QR">
-          <div class="card-qr-text"><span class="cta">Scan to open</span></div>
-        </div>
-      </a>
-
-      <!-- AR Cube -->
-      <a href="ar-demo.html" class="demo-card">
-        <div class="card-top">
-          <div class="card-icon" style="background: rgba(96, 165, 250, 0.1);">
-            <span>&#x25A3;</span>
+          <div>
+            <h3 class="status-title">Not yet</h3>
+            <ul class="status-list">
+              <li><strong>True distances.</strong> One camera cannot measure scale, so positions are relative to how far away you say the scene is: 1.5 metres unless you set it.</li>
+              <li><strong>Drift correction.</strong> The tracker does not recognise places it has seen before, so error builds up over a long session.</li>
+              <li><strong>Sensor fusion.</strong> Code for the gyroscope and accelerometer, bundle adjustment and loop closure is in the repository but is not yet connected to the tracker.</li>
+              <li><strong>Planes and tilt.</strong> The plane detector is not connected to the demos, and the tilt of a QR code is not measured.</li>
+              <li><strong>Tuning on real phones.</strong> The current tracker has been verified on simulated scenes and in desktop Chrome. Expect rough edges on a phone, especially in iOS Safari.</li>
+            </ul>
           </div>
-          <span class="card-tag" style="background: rgba(96,165,250,0.12); color: var(--accent-blue);">Basic</span>
         </div>
-        <h3>AR Cube</h3>
-        <p class="card-desc">Simple 3DoF rotation tracking with a Three.js cube. Good starting point for testing.</p>
-        <ul class="card-features">
-          <li>3DoF Rotation</li>
-          <li>Three.js</li>
-          <li>Quaternion Pose</li>
-        </ul>
-        <div class="card-qr">
-          <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https://funwayhq.github.io/quar_engine/ar-demo.html" alt="QR">
-          <div class="card-qr-text"><span class="cta">Scan to open</span></div>
-        </div>
-      </a>
+      </div>
+    </section>
 
-      <!-- Feature Detection -->
-      <a href="feature-demo.html" class="demo-card">
-        <div class="card-top">
-          <div class="card-icon" style="background: rgba(250, 204, 21, 0.1);">
-            <span>&#x25C9;</span>
-          </div>
-          <span class="card-tag" style="background: rgba(250,204,21,0.12); color: var(--accent-yellow);">Debug</span>
-        </div>
-        <h3>Feature Detection</h3>
-        <p class="card-desc">Interactive FAST-9 corner detection with adjustable threshold and real-time visualization.</p>
-        <ul class="card-features">
-          <li>FAST-9 Corners</li>
-          <li>Adjustable Threshold</li>
-          <li>Live Overlay</li>
-        </ul>
-        <div class="card-qr">
-          <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https://funwayhq.github.io/quar_engine/feature-demo.html" alt="QR">
-          <div class="card-qr-text"><span class="cta">Scan to open</span></div>
-        </div>
-      </a>
+    <section class="section" id="use">
+      <div class="wrap">
+        <h2 class="section-title">Use it in a page</h2>
+        <p class="section-intro">The engine is one WebAssembly module with no dependencies. Give it camera frames and it gives back the camera's pose.</p>
 
-      <!-- Image Target -->
-      <a href="image-target-demo.html" class="demo-card">
-        <div class="card-top">
-          <div class="card-icon" style="background: rgba(139, 92, 246, 0.1);">
-            <span>&#x1F5BC;</span>
-          </div>
-          <span class="card-tag" style="background: rgba(139,92,246,0.12); color: var(--accent-purple);">Target</span>
-        </div>
-        <h3>Image Target</h3>
-        <p class="card-desc">Detect and track reference images using ORB descriptors with 6DoF pose estimation.</p>
-        <ul class="card-features">
-          <li>ORB Matching</li>
-          <li>Homography RANSAC</li>
-          <li>6DoF Pose</li>
-          <li>Custom Images</li>
-        </ul>
-        <div class="card-qr">
-          <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https://funwayhq.github.io/quar_engine/image-target-demo.html" alt="QR">
-          <div class="card-qr-text"><span class="cta">Scan to open</span></div>
-        </div>
-      </a>
+<pre class="code"><code>import init, { Tracker6DoFHandle } from './pkg/quar_engine.js';
 
-      <!-- QR Detection -->
-      <a href="qr-target-demo.html" class="demo-card">
-        <div class="card-top">
-          <div class="card-icon" style="background: rgba(34, 197, 94, 0.1);">
-            <span>&#x25A6;</span>
-          </div>
-          <span class="card-tag" style="background: rgba(34,197,94,0.12); color: #22c55e;">Detect</span>
-        </div>
-        <h3>QR Detection</h3>
-        <p class="card-desc">QR finder pattern detection with corner localization and pose estimation from known size.</p>
-        <ul class="card-features">
-          <li>1:1:3:1:1 Pattern</li>
-          <li>Corner Localization</li>
-          <li>Pose Estimation</li>
-        </ul>
-        <div class="card-qr">
-          <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https://funwayhq.github.io/quar_engine/qr-target-demo.html" alt="QR">
-          <div class="card-qr-text"><span class="cta">Scan to open</span></div>
-        </div>
-      </a>
+await init();
+const tracker = new Tracker6DoFHandle(640, 480);
 
-      <!-- QR AR Tracking -->
-      <a href="qr-tracking-demo.html" class="demo-card">
-        <div class="card-top">
-          <div class="card-icon" style="background: rgba(16, 185, 129, 0.1);">
-            <span>&#x2B22;</span>
-          </div>
-          <span class="card-tag" style="background: rgba(16,185,129,0.12); color: #34d399;">AR</span>
-        </div>
-        <h3>QR AR Tracking</h3>
-        <p class="card-desc">Place 3D objects on QR codes with real-time Three.js tracking and smooth pose updates.</p>
-        <ul class="card-features">
-          <li>QR + Pose</li>
-          <li>3D Overlay</li>
-          <li>Smooth Tracking</li>
-        </ul>
-        <div class="card-qr">
-          <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https://funwayhq.github.io/quar_engine/qr-tracking-demo.html" alt="QR">
-          <div class="card-qr-text"><span class="cta">Scan to open</span></div>
-        </div>
-      </a>
+<span class="note">// For every camera frame, as RGBA pixels:</span>
+const pose = tracker.process_frame(pixels, 640, 480);
+if (pose) {
+  const [qx, qy, qz, qw] = pose.rotation;   <span class="note">// the camera's orientation in the world</span>
+  const [x, y, z] = pose.translation;       <span class="note">// the camera's position in the world</span>
 
-      <!-- Web Workers -->
-      <a href="worker-demo.html" class="demo-card">
-        <div class="card-top">
-          <div class="card-icon" style="background: rgba(96, 165, 250, 0.1);">
-            <span>&#x2699;</span>
-          </div>
-          <span class="card-tag" style="background: rgba(96,165,250,0.12); color: var(--accent-blue);">Worker</span>
-        </div>
-        <h3>Web Workers</h3>
-        <p class="card-desc">Off-main-thread processing with SharedArrayBuffer for zero-copy frame transfer.</p>
-        <ul class="card-features">
-          <li>Background WASM</li>
-          <li>SharedArrayBuffer</li>
-          <li>Non-blocking UI</li>
-        </ul>
-        <div class="card-qr">
-          <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https://funwayhq.github.io/quar_engine/worker-demo.html" alt="QR">
-          <div class="card-qr-text"><span class="cta">Scan to open</span></div>
-        </div>
-      </a>
+  <span class="note">// The engine's axes are Y down, Z forward. Three.js is Y up, Z back.</span>
+  camera.quaternion.set(qx, -qy, -qz, qw);
+  camera.position.set(x, -y, -z);
+}</code></pre>
 
-      <!-- Basic Tracking Example -->
-      <a href="basic-tracking.html" class="demo-card">
-        <div class="card-top">
-          <div class="card-icon" style="background: rgba(74, 222, 128, 0.1);">
-            <span>&#x25B6;</span>
-          </div>
-          <span class="card-tag" style="background: rgba(74,222,128,0.12); color: var(--accent-green);">Example</span>
-        </div>
-        <h3>Basic Tracking</h3>
-        <p class="card-desc">Minimal 6DoF tracking example with Three.js. Great starting template for your own AR app.</p>
-        <ul class="card-features">
-          <li>6DoF Pose</li>
-          <li>Three.js Cube</li>
-          <li>Minimal Code</li>
-        </ul>
-        <div class="card-qr">
-          <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https://funwayhq.github.io/quar_engine/basic-tracking.html" alt="QR">
-          <div class="card-qr-text"><span class="cta">Scan to open</span></div>
-        </div>
-      </a>
+        <p class="code-after">The <a href="https://github.com/FunwayHQ/quar_engine/blob/main/docs/basic-tracking.html">Basic tracking demo</a> is this, complete, in one short page. The <a href="https://github.com/FunwayHQ/quar_engine#readme">README</a> covers building the module from source.</p>
+      </div>
+    </section>
+  </main>
 
-      <!-- Hit Testing Example -->
-      <a href="hit-testing.html" class="demo-card">
-        <div class="card-top">
-          <div class="card-icon" style="background: rgba(96, 165, 250, 0.1);">
-            <span>&#x271A;</span>
-          </div>
-          <span class="card-tag" style="background: rgba(96,165,250,0.12); color: var(--accent-blue);">Example</span>
-        </div>
-        <h3>Hit Testing</h3>
-        <p class="card-desc">Place 3D objects on detected surfaces with raycasting and plane intersection.</p>
-        <ul class="card-features">
-          <li>Surface Detection</li>
-          <li>Object Placement</li>
-          <li>Raycasting</li>
-        </ul>
-        <div class="card-qr">
-          <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https://funwayhq.github.io/quar_engine/hit-testing.html" alt="QR">
-          <div class="card-qr-text"><span class="cta">Scan to open</span></div>
-        </div>
-      </a>
-
-      <!-- Lighting Estimation Example -->
-      <a href="lighting-estimation.html" class="demo-card">
-        <div class="card-top">
-          <div class="card-icon" style="background: rgba(250, 204, 21, 0.1);">
-            <span>&#x2600;</span>
-          </div>
-          <span class="card-tag" style="background: rgba(250,204,21,0.12); color: var(--accent-yellow);">Example</span>
-        </div>
-        <h3>Lighting Estimation</h3>
-        <p class="card-desc">Real-time ambient and directional light estimation from camera frames with color temperature.</p>
-        <ul class="card-features">
-          <li>Ambient Light</li>
-          <li>Directional Light</li>
-          <li>Color Temperature</li>
-        </ul>
-        <div class="card-qr">
-          <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https://funwayhq.github.io/quar_engine/lighting-estimation.html" alt="QR">
-          <div class="card-qr-text"><span class="cta">Scan to open</span></div>
-        </div>
-      </a>
-
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>QUAR Engine is open source under the MIT licence.</p>
+      <nav class="footer-links" aria-label="Project links">
+        <a href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+        <a href="https://github.com/FunwayHQ/quar_engine#readme">README</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/CHANGELOG.md">Changelog</a>
+      </nav>
     </div>
-  </div>
-
-  <!-- Architecture -->
-  <div class="section arch-section">
-    <div class="section-header">
-      <h2>Architecture</h2>
-      <p>Based on ORB-SLAM3 (Campos et al., IEEE T-RO 2021)</p>
-    </div>
-
-    <div class="arch-grid">
-      <div class="arch-card">
-        <h4><span class="dot" style="background: var(--accent-green);"></span> Feature Detection</h4>
-        <p>FAST-9 corners with NMS, ORB binary descriptors, Hamming distance matching with cross-check and ratio test.</p>
-      </div>
-      <div class="arch-card">
-        <h4><span class="dot" style="background: var(--accent-blue);"></span> Optical Flow</h4>
-        <p>Lucas-Kanade pyramid tracker with gyro-compensated flow to isolate translation from rotation.</p>
-      </div>
-      <div class="arch-card">
-        <h4><span class="dot" style="background: var(--accent-purple);"></span> Pose Estimation</h4>
-        <p>Essential matrix via 8-point + RANSAC, SVD decomposition, chirality check, and DLT triangulation.</p>
-      </div>
-      <div class="arch-card">
-        <h4><span class="dot" style="background: var(--accent-pink);"></span> Optimization</h4>
-        <p>Levenberg-Marquardt bundle adjustment with Huber robust cost. Pose graph optimization for loop closure.</p>
-      </div>
-      <div class="arch-card">
-        <h4><span class="dot" style="background: var(--accent-yellow);"></span> VIO Pipeline</h4>
-        <p>IMU preintegration (Forster et al.), automatic scale estimation, gravity alignment, and Kalman filtering.</p>
-      </div>
-      <div class="arch-card">
-        <h4><span class="dot" style="background: #22c55e;"></span> Scene Understanding</h4>
-        <p>RANSAC plane fitting, horizontal/vertical classification, ray-plane hit testing for object placement.</p>
-      </div>
-    </div>
-  </div>
-
-  <!-- Performance -->
-  <div class="perf-section">
-    <div class="section-header">
-      <h2>Performance</h2>
-      <p>Optimized for mobile browsers with pure-Rust linear algebra</p>
-    </div>
-
-    <div class="perf-grid">
-      <div class="perf-card">
-        <div class="perf-value" style="color: var(--accent-green);">~3<span class="perf-unit">ms</span></div>
-        <div class="perf-label">Feature Detection (640x480)</div>
-        <div class="perf-bar"><div class="perf-bar-fill" style="width: 19%; background: var(--accent-green);"></div></div>
-      </div>
-      <div class="perf-card">
-        <div class="perf-value" style="color: var(--accent-blue);">&lt;16<span class="perf-unit">ms</span></div>
-        <div class="perf-label">Full Tracking Loop</div>
-        <div class="perf-bar"><div class="perf-bar-fill" style="width: 60%; background: var(--accent-blue);"></div></div>
-      </div>
-      <div class="perf-card">
-        <div class="perf-value" style="color: var(--accent-pink);">143<span class="perf-unit">KB</span></div>
-        <div class="perf-label">WASM Binary (gzipped)</div>
-        <div class="perf-bar"><div class="perf-bar-fill" style="width: 47%; background: var(--accent-pink);"></div></div>
-      </div>
-      <div class="perf-card">
-        <div class="perf-value" style="color: var(--accent-purple);">&lt;25<span class="perf-unit">ms</span></div>
-        <div class="perf-label">Motion-to-Photon with IMU</div>
-        <div class="perf-bar"><div class="perf-bar-fill" style="width: 42%; background: var(--accent-purple);"></div></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Footer -->
-  <footer>
-    <div class="footer-links">
-      <a href="https://github.com/FunwayHQ/quar_engine">GitHub Repository</a>
-      <a href="https://github.com/FunwayHQ/quar_engine/blob/main/README.md">Documentation</a>
-    </div>
-    <p>Built with Rust + WebAssembly &middot; Based on ORB-SLAM3 architecture &middot; MIT License</p>
   </footer>
 
+  <noscript><p class="wrap">The live tracker above and the camera demos need JavaScript.</p></noscript>
+  <script type="module" src="assets/quar-hero.js"></script>
 </body>
 </html>

@@ -335,53 +335,172 @@ pub struct Svd3x3 {
     pub v_t: Matrix3x3,
 }
 
-/// Compute SVD of a 3x3 matrix using Jacobi eigenvalue algorithm.
-/// Returns U, S (singular values), V^T where A = U * diag(S) * V^T
+/// Compute the SVD of a 3x3 matrix: `A = U * diag(S) * V^T`.
+///
+/// Uses one-sided (Hestenes) Jacobi rotations applied directly to the columns
+/// of `A`. No `A^T A` is formed, so small singular values keep their relative
+/// accuracy. The result always satisfies:
+///
+/// - `U` and `V` are orthonormal for every finite input, including
+///   rank-deficient and zero matrices (missing directions are completed with
+///   an orthonormal basis, never left as zero or rounding-noise columns);
+/// - singular values are non-negative and sorted in descending order.
+///
+/// Rank is judged *relative* to the largest singular value. This matters for
+/// Essential matrices, which are exactly rank 2: their third singular value is
+/// pure rounding noise and must not be used to construct the third column of
+/// `U` (doing so yields a non-orthogonal `U` and a bogus decomposition).
+#[allow(clippy::needless_range_loop)]
 pub fn svd_3x3(a: &Matrix3x3) -> Svd3x3 {
-    // Compute A^T A
-    let at = a.transpose();
-    let ata = at.mul(a);
+    /// Columns are considered orthogonal below this relative threshold.
+    const ORTHO_EPS: f64 = 1e-15;
+    /// Singular values below `RANK_EPS * s_max` are treated as zero.
+    const RANK_EPS: f64 = 1e-13;
 
-    // Eigendecomposition of A^T A using Jacobi rotations
-    // V contains eigenvectors as columns, eigenvalues are sorted descending
-    let (eigenvalues, v) = jacobi_eigen_3x3(&ata);
+    // `g` starts as A; its columns are rotated until mutually orthogonal, at
+    // which point g = U * diag(S) and the accumulated rotations give V.
+    let mut g = a.data;
+    let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
-    // Singular values are sqrt of eigenvalues (sorted descending)
-    let s = [
-        eigenvalues[0].max(0.0).sqrt(),
-        eigenvalues[1].max(0.0).sqrt(),
-        eigenvalues[2].max(0.0).sqrt(),
-    ];
+    for _sweep in 0..60 {
+        let mut rotated = false;
 
-    // Compute U = A * V * S^-1
-    // For each column of V, compute u_i = A*v_i / sigma_i
-    // U should be orthogonal if V is orthogonal and A is full rank
-    let mut u = Matrix3x3::zeros();
+        for &(p, q) in &[(0usize, 1usize), (0, 2), (1, 2)] {
+            let mut alpha = 0.0;
+            let mut beta = 0.0;
+            let mut gamma = 0.0;
+            for row in &g {
+                alpha += row[p] * row[p];
+                beta += row[q] * row[q];
+                gamma += row[p] * row[q];
+            }
 
-    // Count non-zero singular values
-    let mut rank = 0;
-    #[allow(clippy::needless_range_loop)]
-    for i in 0..3 {
-        if s[i] > 1e-10 {
-            rank += 1;
-            let v_col = [v.data[0][i], v.data[1][i], v.data[2][i]];
-            let av = a.mul_vec(&v_col);
-            u.data[0][i] = av[0] / s[i];
-            u.data[1][i] = av[1] / s[i];
-            u.data[2][i] = av[2] / s[i];
+            if gamma == 0.0 || gamma.abs() <= ORTHO_EPS * (alpha * beta).sqrt() {
+                continue;
+            }
+            rotated = true;
+
+            // Rotation angle that makes columns p and q orthogonal.
+            let zeta = (beta - alpha) / (2.0 * gamma);
+            let t = zeta.signum() / (zeta.abs() + (1.0 + zeta * zeta).sqrt());
+            let c = 1.0 / (1.0 + t * t).sqrt();
+            let s = c * t;
+
+            for k in 0..3 {
+                let gp = g[k][p];
+                let gq = g[k][q];
+                g[k][p] = c * gp - s * gq;
+                g[k][q] = s * gp + c * gq;
+
+                let vp = v[k][p];
+                let vq = v[k][q];
+                v[k][p] = c * vp - s * vq;
+                v[k][q] = s * vp + c * vq;
+            }
+        }
+
+        if !rotated {
+            break;
         }
     }
 
-    // For rank-deficient matrices, fill in remaining columns of U
-    // using Gram-Schmidt to get an orthonormal basis
-    if rank < 3 {
-        u = gram_schmidt_3x3(&u);
+    let column = |m: &[[f64; 3]; 3], j: usize| [m[0][j], m[1][j], m[2][j]];
+    let norms = [
+        vec3::norm(&column(&g, 0)),
+        vec3::norm(&column(&g, 1)),
+        vec3::norm(&column(&g, 2)),
+    ];
+
+    // Order columns by descending singular value.
+    let mut order = [0usize, 1, 2];
+    if norms[order[1]] > norms[order[0]] {
+        order.swap(0, 1);
+    }
+    if norms[order[2]] > norms[order[0]] {
+        order.swap(0, 2);
+    }
+    if norms[order[2]] > norms[order[1]] {
+        order.swap(1, 2);
     }
 
-    Svd3x3 {
-        u,
-        s,
-        v_t: v.transpose(),
+    let s = [norms[order[0]], norms[order[1]], norms[order[2]]];
+    let tol = s[0] * RANK_EPS;
+
+    // First left singular vector.
+    let g0 = column(&g, order[0]);
+    let u0 = if s[0] > 0.0 && s[0].is_finite() {
+        [g0[0] / s[0], g0[1] / s[0], g0[2] / s[0]]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+
+    // Second: the Jacobi column, re-orthogonalized against u0 so that U is
+    // orthonormal to machine precision; completed arbitrarily if rank < 2.
+    let g1 = column(&g, order[1]);
+    let u1 = if s[1] > tol {
+        let d = vec3::dot(&g1, &u0);
+        let w = [g1[0] - d * u0[0], g1[1] - d * u0[1], g1[2] - d * u0[2]];
+        let n = vec3::norm(&w);
+        if n > 0.5 * s[1] {
+            [w[0] / n, w[1] / n, w[2] / n]
+        } else {
+            unit_orthogonal_to(&u0)
+        }
+    } else {
+        unit_orthogonal_to(&u0)
+    };
+
+    // Third: fixed by orthogonality up to sign. The sign follows the Jacobi
+    // column when that column is numerically meaningful (so that s[2] >= 0
+    // reproduces A); for rank-deficient input it is a free choice.
+    let mut u2 = vec3::cross(&u0, &u1);
+    if s[2] > tol {
+        let g2 = column(&g, order[2]);
+        if vec3::dot(&u2, &g2) < 0.0 {
+            u2 = [-u2[0], -u2[1], -u2[2]];
+        }
+    }
+
+    let u = Matrix3x3 {
+        data: [
+            [u0[0], u1[0], u2[0]],
+            [u0[1], u1[1], u2[1]],
+            [u0[2], u1[2], u2[2]],
+        ],
+    };
+
+    // V^T: rows are the right singular vectors in the same order.
+    let mut v_t = Matrix3x3::zeros();
+    for (i, &src) in order.iter().enumerate() {
+        for k in 0..3 {
+            v_t.data[i][k] = v[k][src];
+        }
+    }
+
+    Svd3x3 { u, s, v_t }
+}
+
+/// A unit vector orthogonal to the given unit vector.
+fn unit_orthogonal_to(u: &[f64; 3]) -> [f64; 3] {
+    // Start from the coordinate axis least aligned with `u`.
+    let mut axis = 0;
+    if u[1].abs() < u[axis].abs() {
+        axis = 1;
+    }
+    if u[2].abs() < u[axis].abs() {
+        axis = 2;
+    }
+    let mut e = [0.0; 3];
+    e[axis] = 1.0;
+
+    let d = vec3::dot(&e, u);
+    let w = [e[0] - d * u[0], e[1] - d * u[1], e[2] - d * u[2]];
+    let n = vec3::norm(&w);
+    if n > 1e-12 {
+        [w[0] / n, w[1] / n, w[2] / n]
+    } else {
+        // Only reachable if `u` is not a unit vector (e.g. zero or NaN).
+        e
     }
 }
 
@@ -410,232 +529,151 @@ pub fn svd_ensure_proper_rotations(svd: &mut Svd3x3) {
     }
 }
 
-/// Jacobi eigenvalue decomposition for 3x3 symmetric matrix.
-/// Returns (eigenvalues sorted descending, eigenvector matrix V)
-fn jacobi_eigen_3x3(a: &Matrix3x3) -> ([f64; 3], Matrix3x3) {
-    let mut work = *a;
-    let mut v = Matrix3x3::identity();
+/// Eigen-decomposition of a real symmetric `N x N` matrix by cyclic Jacobi
+/// rotations.
+///
+/// Returns `(eigenvalues, eigenvectors)` with eigenvalues in **ascending**
+/// order and `eigenvectors[k]` the unit eigenvector belonging to
+/// `eigenvalues[k]`. The eigenvectors are mutually orthonormal even when
+/// eigenvalues repeat, which makes this suitable for extracting a
+/// multi-dimensional null space (e.g. the four smallest eigenvectors of
+/// `A^T A` in the five-point algorithm).
+///
+/// Only the symmetric part of the input is used.
+#[allow(clippy::needless_range_loop)]
+pub fn jacobi_eigen_symmetric<const N: usize>(a: &[[f64; N]; N]) -> ([f64; N], [[f64; N]; N]) {
+    // Work on the symmetric part so slightly asymmetric input cannot derail
+    // the rotations.
+    let mut m = [[0.0f64; N]; N];
+    for i in 0..N {
+        for j in 0..N {
+            m[i][j] = 0.5 * (a[i][j] + a[j][i]);
+        }
+    }
 
-    for _ in 0..50 {
-        // Find largest off-diagonal element
-        let mut max_val = 0.0;
-        let mut p = 0;
-        let mut q = 1;
+    // Accumulated rotations; columns become the eigenvectors.
+    let mut v = [[0.0f64; N]; N];
+    for i in 0..N {
+        v[i][i] = 1.0;
+    }
 
-        for i in 0..3 {
-            for j in (i + 1)..3 {
-                let val = work.data[i][j].abs();
-                if val > max_val {
-                    max_val = val;
-                    p = i;
-                    q = j;
-                }
+    for _sweep in 0..100 {
+        let mut off = 0.0;
+        let mut diag = 0.0;
+        for p in 0..N {
+            diag += m[p][p] * m[p][p];
+            for q in (p + 1)..N {
+                off += m[p][q] * m[p][q];
             }
         }
-
-        if max_val < 1e-14 {
+        // Converged when the off-diagonal part is negligible (norms are
+        // squared here, so 1e-30 corresponds to ~1e-15 relative).
+        if off == 0.0 || off <= 1e-30 * diag {
             break;
         }
 
-        // Compute Jacobi rotation using stable formulas
-        let app = work.data[p][p];
-        let aqq = work.data[q][q];
-        let apq = work.data[p][q];
+        for p in 0..N {
+            for q in (p + 1)..N {
+                let apq = m[p][q];
+                if apq == 0.0 {
+                    continue;
+                }
 
-        // Use stable Jacobi rotation formula
-        let (c, s) = if apq.abs() < 1e-15 {
-            (1.0, 0.0)
-        } else if (aqq - app).abs() < 1e-15 {
-            // Elements are equal, use 45 degrees
-            let r = std::f64::consts::FRAC_1_SQRT_2;
-            (r, if apq > 0.0 { r } else { -r })
-        } else {
-            // Standard Jacobi rotation
-            let tau = (aqq - app) / (2.0 * apq);
-            let t = if tau >= 0.0 {
-                1.0 / (tau + (1.0 + tau * tau).sqrt())
-            } else {
-                -1.0 / (-tau + (1.0 + tau * tau).sqrt())
-            };
-            let c = 1.0 / (1.0 + t * t).sqrt();
-            let s = t * c;
-            (c, s)
-        };
+                let theta = (m[q][q] - m[p][p]) / (2.0 * apq);
+                let t = theta.signum() / (theta.abs() + (theta * theta + 1.0).sqrt());
+                let c = 1.0 / (t * t + 1.0).sqrt();
+                let s = t * c;
 
-        // Apply rotation to work matrix: work = G^T * work * G
-        let new_pp = c * c * app - 2.0 * c * s * apq + s * s * aqq;
-        let new_qq = s * s * app + 2.0 * c * s * apq + c * c * aqq;
+                // m <- J^T m J, with J the rotation in the (p, q) plane.
+                for k in 0..N {
+                    let mkp = m[k][p];
+                    let mkq = m[k][q];
+                    m[k][p] = c * mkp - s * mkq;
+                    m[k][q] = s * mkp + c * mkq;
+                }
+                for k in 0..N {
+                    let mpk = m[p][k];
+                    let mqk = m[q][k];
+                    m[p][k] = c * mpk - s * mqk;
+                    m[q][k] = s * mpk + c * mqk;
+                }
+                m[p][q] = 0.0;
+                m[q][p] = 0.0;
 
-        work.data[p][p] = new_pp;
-        work.data[q][q] = new_qq;
-        work.data[p][q] = 0.0;
-        work.data[q][p] = 0.0;
-
-        // Update other elements
-        for k in 0..3 {
-            if k != p && k != q {
-                let akp = work.data[k][p];
-                let akq = work.data[k][q];
-                work.data[k][p] = c * akp - s * akq;
-                work.data[p][k] = work.data[k][p];
-                work.data[k][q] = s * akp + c * akq;
-                work.data[q][k] = work.data[k][q];
+                // v <- v J
+                for k in 0..N {
+                    let vkp = v[k][p];
+                    let vkq = v[k][q];
+                    v[k][p] = c * vkp - s * vkq;
+                    v[k][q] = s * vkp + c * vkq;
+                }
             }
         }
+    }
 
-        // Accumulate eigenvectors: V = V * G
-        for k in 0..3 {
-            let vkp = v.data[k][p];
-            let vkq = v.data[k][q];
-            v.data[k][p] = c * vkp - s * vkq;
-            v.data[k][q] = s * vkp + c * vkq;
+    // Sort ascending by eigenvalue (selection sort; N is tiny).
+    let mut order = [0usize; N];
+    for (i, o) in order.iter_mut().enumerate() {
+        *o = i;
+    }
+    for i in 0..N {
+        let mut best = i;
+        for j in (i + 1)..N {
+            // NaN-safe: a NaN never compares smaller, so it sinks to the end.
+            if m[order[j]][order[j]] < m[order[best]][order[best]] {
+                best = j;
+            }
+        }
+        order.swap(i, best);
+    }
+
+    let mut values = [0.0f64; N];
+    let mut vectors = [[0.0f64; N]; N];
+    for (k, &src) in order.iter().enumerate() {
+        values[k] = m[src][src];
+        for i in 0..N {
+            vectors[k][i] = v[i][src];
         }
     }
 
-    // Extract and sort eigenvalues
-    let eigenvalues = [work.data[0][0], work.data[1][1], work.data[2][2]];
-    let mut indices = [0, 1, 2];
+    (values, vectors)
+}
 
-    // Sort descending
-    if eigenvalues[indices[1]] > eigenvalues[indices[0]] {
-        indices.swap(0, 1);
-    }
-    if eigenvalues[indices[2]] > eigenvalues[indices[0]] {
-        indices.swap(0, 2);
-    }
-    if eigenvalues[indices[2]] > eigenvalues[indices[1]] {
-        indices.swap(1, 2);
-    }
-
-    let sorted_eigenvalues = [
-        eigenvalues[indices[0]],
-        eigenvalues[indices[1]],
-        eigenvalues[indices[2]],
-    ];
-
-    let mut v_sorted = Matrix3x3::zeros();
-    for (new_col, &old_col) in indices.iter().enumerate() {
-        for row in 0..3 {
-            v_sorted.data[row][new_col] = v.data[row][old_col];
+/// Orient an eigenvector so that the sum of its components is non-negative.
+///
+/// Eigenvectors are only defined up to sign; fixing one keeps results
+/// deterministic (and matches the orientation the previous inverse-iteration
+/// implementation converged to from its all-ones start vector).
+fn orient_eigenvector<const N: usize>(mut v: [f64; N]) -> [f64; N] {
+    let sum: f64 = v.iter().sum();
+    if sum < 0.0 {
+        for x in v.iter_mut() {
+            *x = -*x;
         }
     }
-
-    (sorted_eigenvalues, v_sorted)
+    v
 }
 
-/// Gram-Schmidt orthonormalization for 3x3 matrix columns.
-fn gram_schmidt_3x3(m: &Matrix3x3) -> Matrix3x3 {
-    let mut result = Matrix3x3::zeros();
-
-    // First column - just normalize
-    let v0 = [m.data[0][0], m.data[1][0], m.data[2][0]];
-    let norm0 = (v0[0] * v0[0] + v0[1] * v0[1] + v0[2] * v0[2]).sqrt();
-    let u0 = if norm0 > 1e-10 {
-        [v0[0] / norm0, v0[1] / norm0, v0[2] / norm0]
-    } else {
-        [1.0, 0.0, 0.0]
-    };
-    result.data[0][0] = u0[0];
-    result.data[1][0] = u0[1];
-    result.data[2][0] = u0[2];
-
-    // Second column
-    let v1 = [m.data[0][1], m.data[1][1], m.data[2][1]];
-    let dot1 = u0[0] * v1[0] + u0[1] * v1[1] + u0[2] * v1[2];
-    let v1_orth = [v1[0] - dot1 * u0[0], v1[1] - dot1 * u0[1], v1[2] - dot1 * u0[2]];
-    let norm1 = (v1_orth[0] * v1_orth[0] + v1_orth[1] * v1_orth[1] + v1_orth[2] * v1_orth[2]).sqrt();
-    let u1 = if norm1 > 1e-10 {
-        [v1_orth[0] / norm1, v1_orth[1] / norm1, v1_orth[2] / norm1]
-    } else {
-        // Find orthogonal vector
-        let candidate = if u0[0].abs() < 0.9 {
-            [1.0, 0.0, 0.0]
-        } else {
-            [0.0, 1.0, 0.0]
-        };
-        let dot = u0[0] * candidate[0] + u0[1] * candidate[1] + u0[2] * candidate[2];
-        let orth = [
-            candidate[0] - dot * u0[0],
-            candidate[1] - dot * u0[1],
-            candidate[2] - dot * u0[2],
-        ];
-        let n = (orth[0] * orth[0] + orth[1] * orth[1] + orth[2] * orth[2]).sqrt();
-        [orth[0] / n, orth[1] / n, orth[2] / n]
-    };
-    result.data[0][1] = u1[0];
-    result.data[1][1] = u1[1];
-    result.data[2][1] = u1[2];
-
-    // Third column - cross product
-    let u2 = [
-        u0[1] * u1[2] - u0[2] * u1[1],
-        u0[2] * u1[0] - u0[0] * u1[2],
-        u0[0] * u1[1] - u0[1] * u1[0],
-    ];
-    result.data[0][2] = u2[0];
-    result.data[1][2] = u2[1];
-    result.data[2][2] = u2[2];
-
-    result
-}
-
-/// Find the smallest eigenvector of a 9x9 symmetric matrix using power iteration.
+/// Unit eigenvector for the smallest eigenvalue of a 9x9 symmetric matrix.
+///
+/// Returns `None` only if the matrix contains non-finite values.
 pub fn smallest_eigenvector_9x9(a: &Matrix9x9) -> Option<[f64; 9]> {
-    // Add small regularization
-    let mut a_reg = *a;
-    for i in 0..9 {
-        a_reg.data[i][i] += 1e-10;
+    let (values, vectors) = jacobi_eigen_symmetric(&a.data);
+    if !values.iter().all(|x| x.is_finite()) {
+        return None;
     }
-
-    // Invert
-    let a_inv = a_reg.try_inverse()?;
-
-    // Start with uniform vector to avoid bias for diagonal matrices
-    let inv_sqrt_9 = 1.0 / 3.0;
-    let mut v = [inv_sqrt_9; 9];
-
-    for _ in 0..100 {
-        let v_new = a_inv.mul_vec(&v);
-        let mut norm = 0.0;
-        for x in &v_new {
-            norm += x * x;
-        }
-        norm = norm.sqrt();
-        if norm < 1e-12 {
-            return None;
-        }
-        for i in 0..9 {
-            v[i] = v_new[i] / norm;
-        }
-    }
-
-    Some(v)
+    Some(orient_eigenvector(vectors[0]))
 }
 
-/// Find the smallest eigenvector of a 4x4 symmetric matrix using power iteration.
+/// Unit eigenvector for the smallest eigenvalue of a 4x4 symmetric matrix.
+///
+/// Returns `None` only if the matrix contains non-finite values.
 pub fn smallest_eigenvector_4x4(a: &Matrix4x4) -> Option<[f64; 4]> {
-    let mut a_reg = *a;
-    for i in 0..4 {
-        a_reg.data[i][i] += 1e-10;
+    let (values, vectors) = jacobi_eigen_symmetric(&a.data);
+    if !values.iter().all(|x| x.is_finite()) {
+        return None;
     }
-
-    let a_inv = a_reg.try_inverse()?;
-
-    // Start with uniform vector to avoid bias for diagonal matrices
-    let mut v = [0.5, 0.5, 0.5, 0.5];
-
-    for _ in 0..100 {
-        let v_new = a_inv.mul_vec(&v);
-        let norm: f64 = v_new.iter().map(|x| x * x).sum::<f64>().sqrt();
-        if norm < 1e-12 {
-            return None;
-        }
-        for i in 0..4 {
-            v[i] = v_new[i] / norm;
-        }
-    }
-
-    Some(v)
+    Some(orient_eigenvector(vectors[0]))
 }
 
 /// 3D vector operations (WASM-compatible replacements for nalgebra)
@@ -1533,106 +1571,234 @@ mod tests {
         assert!((norm - 1.0).abs() < 1e-10, "Eigenvector not normalized: {}", norm);
     }
 
-    // ==================== Jacobi Eigenvalue Tests ====================
+    // ==================== Symmetric Jacobi Eigen Tests ====================
 
-    #[test]
-    fn test_jacobi_eigen_3x3_identity() {
-        let m = Matrix3x3::identity();
-        let (eigenvalues, v) = jacobi_eigen_3x3(&m);
+    /// Deterministic pseudo-random values in [-1, 1) for the tests below.
+    fn test_rng(seed: &mut u64) -> f64 {
+        *seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((*seed >> 11) as f64) / ((1u64 << 52) as f64) - 1.0
+    }
 
-        // Eigenvalues should all be 1
-        for ev in &eigenvalues {
-            assert!((ev - 1.0).abs() < 1e-10);
-        }
-
-        // V should be orthogonal
-        let vt_v = v.transpose().mul(&v);
+    fn assert_orthonormal(m: &Matrix3x3, tol: f64, what: &str) {
+        let mtm = m.transpose().mul(m);
         for i in 0..3 {
             for j in 0..3 {
                 let expected = if i == j { 1.0 } else { 0.0 };
-                assert!((vt_v.data[i][j] - expected).abs() < 1e-10);
-            }
-        }
-    }
-
-    #[test]
-    fn test_jacobi_eigen_3x3_diagonal() {
-        let m = Matrix3x3::from_diagonal([3.0, 1.0, 2.0]);
-        let (eigenvalues, _) = jacobi_eigen_3x3(&m);
-
-        // Should be sorted descending
-        assert!((eigenvalues[0] - 3.0).abs() < 1e-10);
-        assert!((eigenvalues[1] - 2.0).abs() < 1e-10);
-        assert!((eigenvalues[2] - 1.0).abs() < 1e-10);
-    }
-
-    #[test]
-    fn test_jacobi_eigen_3x3_symmetric() {
-        // Symmetric matrix
-        let m = Matrix3x3::from_rows(
-            [4.0, 1.0, 0.0],
-            [1.0, 3.0, 1.0],
-            [0.0, 1.0, 2.0],
-        );
-
-        let (eigenvalues, v) = jacobi_eigen_3x3(&m);
-
-        // Eigenvalues should be sorted descending
-        assert!(eigenvalues[0] >= eigenvalues[1]);
-        assert!(eigenvalues[1] >= eigenvalues[2]);
-
-        // Check A * v_i = lambda_i * v_i for each eigenvector
-        #[allow(clippy::needless_range_loop)]
-        for i in 0..3 {
-            let eigenvector = [v.data[0][i], v.data[1][i], v.data[2][i]];
-            let av = m.mul_vec(&eigenvector);
-            for j in 0..3 {
                 assert!(
-                    (av[j] - eigenvalues[i] * eigenvector[j]).abs() < 1e-8,
-                    "Eigenvalue equation failed for eigenvector {}, component {}",
-                    i, j
+                    (mtm.data[i][j] - expected).abs() < tol,
+                    "{} is not orthonormal at ({}, {}): {}",
+                    what, i, j, mtm.data[i][j]
                 );
             }
         }
     }
 
-    // ==================== Gram-Schmidt Tests ====================
-
     #[test]
-    fn test_gram_schmidt_identity() {
-        let m = Matrix3x3::identity();
-        let result = gram_schmidt_3x3(&m);
+    fn test_jacobi_eigen_symmetric_3x3() {
+        let m = [[4.0, 1.0, 0.0], [1.0, 3.0, 1.0], [0.0, 1.0, 2.0]];
+        let (values, vectors) = jacobi_eigen_symmetric(&m);
 
-        // Should still be identity
-        for i in 0..3 {
-            for j in 0..3 {
-                let expected = if i == j { 1.0 } else { 0.0 };
-                assert!((result.data[i][j] - expected).abs() < 1e-10);
+        // Ascending order
+        assert!(values[0] <= values[1] && values[1] <= values[2]);
+
+        // A v = lambda v for every pair
+        for k in 0..3 {
+            for i in 0..3 {
+                let av: f64 = (0..3).map(|j| m[i][j] * vectors[k][j]).sum();
+                assert!(
+                    (av - values[k] * vectors[k][i]).abs() < 1e-12,
+                    "eigen equation failed for pair {}, component {}",
+                    k, i
+                );
             }
         }
     }
 
     #[test]
-    fn test_gram_schmidt_orthonormal() {
-        let m = Matrix3x3::from_rows(
-            [1.0, 1.0, 0.0],
-            [0.0, 1.0, 1.0],
-            [1.0, 0.0, 1.0],
-        );
+    fn test_jacobi_eigen_symmetric_diagonal_sorted() {
+        let m = [[3.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 2.0]];
+        let (values, _) = jacobi_eigen_symmetric(&m);
+        assert!((values[0] - 1.0).abs() < 1e-14);
+        assert!((values[1] - 2.0).abs() < 1e-14);
+        assert!((values[2] - 3.0).abs() < 1e-14);
+    }
 
-        let result = gram_schmidt_3x3(&m);
+    #[test]
+    fn test_jacobi_eigen_symmetric_null_space_is_orthonormal() {
+        // A^T A of a random 5x9 matrix has a 4-dimensional null space. The four
+        // smallest eigenvectors must span it and be mutually orthonormal — the
+        // property the five-point solver depends on.
+        let mut seed = 7u64;
+        for _ in 0..50 {
+            let mut a = [[0.0f64; 9]; 5];
+            for row in a.iter_mut() {
+                for x in row.iter_mut() {
+                    *x = test_rng(&mut seed);
+                }
+            }
+            let mut ata = [[0.0f64; 9]; 9];
+            for i in 0..9 {
+                for j in 0..9 {
+                    for row in a.iter() {
+                        ata[i][j] += row[i] * row[j];
+                    }
+                }
+            }
 
-        // Check orthonormality: Q^T Q = I
-        let qt_q = result.transpose().mul(&result);
+            let (values, vectors) = jacobi_eigen_symmetric(&ata);
+            assert!(values[4] > 1e-6, "fifth eigenvalue should be clearly non-zero");
+
+            for k in 0..4 {
+                // In the null space of A
+                for row in a.iter() {
+                    let r: f64 = (0..9).map(|j| row[j] * vectors[k][j]).sum();
+                    assert!(r.abs() < 1e-12, "vector {} not in null space: {}", k, r);
+                }
+                // Orthonormal against the others
+                for l in 0..4 {
+                    let d: f64 = (0..9).map(|j| vectors[k][j] * vectors[l][j]).sum();
+                    let expected = if k == l { 1.0 } else { 0.0 };
+                    assert!((d - expected).abs() < 1e-12, "null-space basis not orthonormal");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_smallest_eigenvector_of_singular_matrix() {
+        // Exactly singular input used to depend on a regularised inverse.
+        let mut m = Matrix4x4::zeros();
+        m.data[0][0] = 2.0;
+        m.data[1][1] = 1.0;
+        m.data[2][2] = 3.0;
+        // m[3][3] = 0 -> null vector is e3
+        let v = smallest_eigenvector_4x4(&m).unwrap();
+        assert!(v[3].abs() > 1.0 - 1e-12, "expected e3, got {:?}", v);
+    }
+
+    // ==================== SVD Robustness Tests ====================
+
+    #[test]
+    fn test_svd_3x3_random_matrices() {
+        let mut seed = 11u64;
+        for _ in 0..500 {
+            let mut m = Matrix3x3::zeros();
+            for i in 0..3 {
+                for j in 0..3 {
+                    m.data[i][j] = 5.0 * test_rng(&mut seed);
+                }
+            }
+            let svd = svd_3x3(&m);
+
+            assert!(svd.s[0] >= svd.s[1] && svd.s[1] >= svd.s[2] && svd.s[2] >= 0.0);
+            assert_orthonormal(&svd.u, 1e-12, "U");
+            assert_orthonormal(&svd.v_t, 1e-12, "V^T");
+
+            let rebuilt = svd.u.mul(&Matrix3x3::from_diagonal(svd.s)).mul(&svd.v_t);
+            for i in 0..3 {
+                for j in 0..3 {
+                    assert!(
+                        (rebuilt.data[i][j] - m.data[i][j]).abs() < 1e-11,
+                        "reconstruction error at ({}, {})",
+                        i, j
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_svd_3x3_rank2_essential_matrices() {
+        // E = [t]x R is exactly rank 2 with two equal singular values. U must
+        // still be a full orthonormal basis: this is the case that used to
+        // produce a zero/noise third column and a non-rotation after
+        // decomposition.
+        let mut seed = 2024u64;
+        for _ in 0..2000 {
+            let (ax, ay, az) = (
+                0.3 * test_rng(&mut seed),
+                0.3 * test_rng(&mut seed),
+                0.3 * test_rng(&mut seed),
+            );
+            let rx = Matrix3x3::from_rows(
+                [1.0, 0.0, 0.0],
+                [0.0, ax.cos(), -ax.sin()],
+                [0.0, ax.sin(), ax.cos()],
+            );
+            let ry = Matrix3x3::from_rows(
+                [ay.cos(), 0.0, ay.sin()],
+                [0.0, 1.0, 0.0],
+                [-ay.sin(), 0.0, ay.cos()],
+            );
+            let rz = Matrix3x3::from_rows(
+                [az.cos(), -az.sin(), 0.0],
+                [az.sin(), az.cos(), 0.0],
+                [0.0, 0.0, 1.0],
+            );
+            let r = rx.mul(&ry).mul(&rz);
+
+            let t = vec3::normalize(&[
+                test_rng(&mut seed),
+                test_rng(&mut seed),
+                test_rng(&mut seed) + 1.5,
+            ]);
+            let tx = Matrix3x3::from_rows(
+                [0.0, -t[2], t[1]],
+                [t[2], 0.0, -t[0]],
+                [-t[1], t[0], 0.0],
+            );
+            let e = tx.mul(&r);
+
+            let svd = svd_3x3(&e);
+            assert!((svd.s[0] - 1.0).abs() < 1e-12 && (svd.s[1] - 1.0).abs() < 1e-12);
+            assert!(svd.s[2] < 1e-12, "third singular value should vanish: {}", svd.s[2]);
+            assert_orthonormal(&svd.u, 1e-12, "U");
+            assert_orthonormal(&svd.v_t, 1e-12, "V^T");
+
+            // The left null vector of E is the translation direction.
+            let u2 = [svd.u.data[0][2], svd.u.data[1][2], svd.u.data[2][2]];
+            assert!(
+                vec3::dot(&u2, &t).abs() > 1.0 - 1e-10,
+                "third column of U should be +-t"
+            );
+        }
+    }
+
+    #[test]
+    fn test_svd_3x3_rank1_and_zero() {
+        // Rank 1: outer product
+        let a = [1.0, 2.0, -1.0];
+        let b = [0.5, -1.0, 2.0];
+        let mut m = Matrix3x3::zeros();
         for i in 0..3 {
             for j in 0..3 {
-                let expected = if i == j { 1.0 } else { 0.0 };
-                assert!(
-                    (qt_q.data[i][j] - expected).abs() < 1e-10,
-                    "Not orthonormal at ({}, {}): {}",
-                    i, j, qt_q.data[i][j]
-                );
+                m.data[i][j] = a[i] * b[j];
             }
+        }
+        let svd = svd_3x3(&m);
+        assert!((svd.s[0] - vec3::norm(&a) * vec3::norm(&b)).abs() < 1e-12);
+        assert!(svd.s[1] < 1e-12 && svd.s[2] < 1e-12);
+        assert_orthonormal(&svd.u, 1e-12, "U (rank 1)");
+        assert_orthonormal(&svd.v_t, 1e-12, "V^T (rank 1)");
+
+        // Zero matrix
+        let svd = svd_3x3(&Matrix3x3::zeros());
+        assert_eq!(svd.s, [0.0, 0.0, 0.0]);
+        assert_orthonormal(&svd.u, 1e-12, "U (zero)");
+        assert_orthonormal(&svd.v_t, 1e-12, "V^T (zero)");
+    }
+
+    #[test]
+    fn test_svd_3x3_scale_invariance_of_rank_decision() {
+        // The same rank-2 matrix at very different scales must decompose the
+        // same way (the old absolute 1e-10 cutoff did not).
+        let base = Matrix3x3::from_rows([0.0, -0.3, 0.2], [0.3, 0.0, -0.9], [-0.2, 0.9, 0.0]);
+        for &scale in &[1e-9, 1e-3, 1.0, 1e6] {
+            let svd = svd_3x3(&base.scale(scale));
+            assert_orthonormal(&svd.u, 1e-12, "U (scaled)");
+            assert!(svd.s[2] <= 1e-12 * svd.s[0]);
         }
     }
 

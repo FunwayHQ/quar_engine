@@ -55,7 +55,7 @@ pub use stabilization::{
 };
 pub use homography::{
     compute_homography, compute_homography_ransac, decompose_homography,
-    apply_homography, project_corners, forward_transfer_error,
+    apply_homography, project_corners, forward_transfer_error, pose_from_planar_homography,
 };
 
 use wasm_bindgen::prelude::*;
@@ -775,7 +775,10 @@ impl Tracker6DoFHandle {
         }
     }
 
-    /// Process a frame and return the 6DoF pose as JSON.
+    /// Process a frame and return the 6DoF pose `{ rotation: [x, y, z, w],
+    /// translation: [x, y, z] }`: the camera's orientation and position in
+    /// the world (camera-to-world), in the frame of the first camera with
+    /// X right, Y down, Z forward.
     #[wasm_bindgen]
     pub fn process_frame(&mut self, rgba: &[u8], width: u32, height: u32) -> JsValue {
         match self.tracker.process_frame(rgba, width, height) {
@@ -845,19 +848,23 @@ impl Tracker6DoFHandle {
         serde_wasm_bindgen::to_value(&self.tracker.get_pose()).unwrap_or(JsValue::NULL)
     }
 
-    /// Get the current scale estimate.
+    /// Get the translation scale: the assumed distance (world units,
+    /// nominally metres) from the camera to the typical tracked scene point.
     #[wasm_bindgen]
     pub fn get_scale(&self) -> f32 {
         self.tracker.get_scale()
     }
 
-    /// Set the scale manually.
+    /// Set the translation scale: how far (world units, nominally metres)
+    /// the scene is from the camera. A single camera cannot measure absolute
+    /// distance; translation is reported relative to this. Default 1.5.
     #[wasm_bindgen]
     pub fn set_scale(&mut self, scale: f32) {
         self.tracker.set_scale(scale);
     }
 
-    /// Get the last computed max parallax (for debugging translation issues).
+    /// Median parallax in degrees between the keyframe and the current view
+    /// (near zero while the camera only rotates).
     #[wasm_bindgen]
     pub fn get_last_parallax(&self) -> f64 {
         self.tracker.get_last_parallax()

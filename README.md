@@ -1,38 +1,62 @@
+<p align="center">
+  <a href="https://funwayhq.github.io/quar_engine/">
+    <img src="docs/assets/quar-logo-card.svg" alt="QUAR Engine" width="420">
+  </a>
+</p>
+
 # QUAR Engine
 
-**Rust/WASM WebAR SLAM Engine for 60FPS Markerless 6DoF Tracking**
+**Markerless AR camera tracking for the browser, in Rust and WebAssembly**
+
+**Landing page, with a live tracker and all the demos: [funwayhq.github.io/quar_engine](https://funwayhq.github.io/quar_engine/)**
 
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![WASM](https://img.shields.io/badge/WebAssembly-Ready-blueviolet.svg)](https://webassembly.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-534%20Rust%20%7C%20494%20SDK-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/Tests-574%20Rust%20%7C%20494%20SDK-brightgreen.svg)](#testing)
 
-QUAR Engine is a high-performance WebAR engine that brings native-quality SLAM tracking to the browser. Built entirely in Rust and compiled to WebAssembly, it delivers real-time 6 degrees of freedom (6DoF) tracking at 60 FPS with a ~140KB gzipped footprint.
+QUAR Engine works out how a phone is moving from its camera picture alone: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 175 KB gzipped), and runs entirely on the device.
 
 ## Features
 
-- **6DoF Tracking** - Full rotation and translation via Essential matrix decomposition
-- **Visual-Inertial Odometry** - IMU sensor fusion with automatic scale estimation
-- **Plane Detection** - RANSAC-based plane fitting with horizontal/vertical classification
-- **Hit Testing** - Screen-to-world ray casting for AR object placement
-- **Lighting Estimation** - Real-time ambient and directional light analysis
-- **ORB Descriptors** - 256-bit binary feature descriptors with Hamming distance matching
-- **Loop Closure** - Place recognition using bag-of-words for drift correction
-- **Bundle Adjustment** - Levenberg-Marquardt optimization for map refinement
+Working, and checked against simulated scenes with known answers:
+
+- **6DoF tracking** from the camera alone: FAST-9 corners, pyramidal Lucas-Kanade flow, five-point relative pose inside MSAC with nonlinear refinement, keyframe-relative pose
+- **QR detection** - finder patterns on light or dark backgrounds, distance and in-plane rotation
+- **Image targets** - ORB matching, RANSAC homography, planar pose
+- **Lighting estimation** - ambient and directional light, colour temperature
+- **Feature detection and ORB descriptors** - 256-bit binary descriptors with Hamming distance matching
+
+In the repository as modules with unit tests, but not yet connected to the tracker or the demos:
+
+- **Visual-inertial odometry** - IMU preintegration and scale estimation
+- **Bundle adjustment** - Levenberg-Marquardt optimization
+- **Loop closure** - bag-of-words place recognition and pose graph
+- **Plane detection and hit testing** - RANSAC plane fitting, ray casting
+
+### Limits to know about
+
+- **Scale is relative.** One camera cannot measure distance, so positions are scaled so that the typical scene point is `scale` units away (1.5 by default; `set_scale` changes it).
+- **Drift is not corrected.** The tracker chains motion from keyframe to keyframe and does not recognise places it has seen.
+- **Real phones are barely tested.** The tracker is verified on simulated scenes and in desktop Chrome. Reports from real devices are very welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Live Demos
 
-Try the demos on your phone (requires camera access):
+Start at the **[landing page](https://funwayhq.github.io/quar_engine/)**: it runs the tracker on a simulated room in your browser, no camera needed, and links to every demo. The demos themselves use the camera, so they are best opened on a phone:
 
-| Demo | Description |
-|------|-------------|
-| [6DoF Tracking](https://funwayhq.github.io/quar_engine/6dof-demo.html) | Full 6DoF with translation |
-| [AR Cube](https://funwayhq.github.io/quar_engine/ar-demo.html) | Basic 3DoF rotation tracking |
-| [Advanced AR](https://funwayhq.github.io/quar_engine/advanced-demo.html) | IMU fusion + performance dashboard |
-| [Feature Detection](https://funwayhq.github.io/quar_engine/feature-demo.html) | FAST corner visualization |
-| [Image Target](https://funwayhq.github.io/quar_engine/image-target-demo.html) | ORB-based image tracking |
-| [QR Detection](https://funwayhq.github.io/quar_engine/qr-target-demo.html) | QR finder pattern detection |
-| [Web Workers](https://funwayhq.github.io/quar_engine/worker-demo.html) | Off-thread processing |
+| Demo | What it shows |
+|------|---------------|
+| [6DoF tracking](https://funwayhq.github.io/quar_engine/6dof-demo.html) | The full tracker: a world-locked cube, position, heading and map points |
+| [AR cube](https://funwayhq.github.io/quar_engine/ar-demo.html) | A cube on a grid, with optional pose smoothing |
+| [Hit testing](https://funwayhq.github.io/quar_engine/hit-testing.html) | Place markers on an assumed floor |
+| [Basic tracking](https://funwayhq.github.io/quar_engine/basic-tracking.html) | The shortest complete example |
+| [QR detection](https://funwayhq.github.io/quar_engine/qr-target-demo.html) | Outline a QR code and estimate its distance |
+| [QR anchor](https://funwayhq.github.io/quar_engine/qr-tracking-demo.html) | A 3D object that stays on a QR code |
+| [Image target](https://funwayhq.github.io/quar_engine/image-target-demo.html) | Find a picture you choose in the camera view |
+| [Lighting estimation](https://funwayhq.github.io/quar_engine/lighting-estimation.html) | A sphere lit the way the camera sees the room |
+| [Feature detection](https://funwayhq.github.io/quar_engine/feature-demo.html) | FAST corners, drawn live |
+| [Camera and gyroscope](https://funwayhq.github.io/quar_engine/advanced-demo.html) | The tracker's turn rate against the gyroscope's |
+| [Worker thread](https://funwayhq.github.io/quar_engine/worker-demo.html) | The tracker in a Web Worker, compared with the main thread |
 
 ## Quick Start
 
@@ -70,11 +94,13 @@ function animate() {
   const pose = tracker.process_frame(imageData.data, 640, 480);
 
   if (pose) {
-    // Apply to Three.js camera
-    camera.quaternion.set(pose.rotation[0], pose.rotation[1],
-                          pose.rotation[2], pose.rotation[3]);
-    camera.position.set(pose.translation[0], pose.translation[1],
-                        pose.translation[2]);
+    // The pose is the camera's orientation and position in the world, in
+    // computer vision axes (Y down, Z forward). Three.js is Y up, Z back,
+    // so Y and Z are negated.
+    const q = pose.rotation;    // [x, y, z, w]
+    const t = pose.translation; // [x, y, z]
+    camera.quaternion.set(q[0], -q[1], -q[2], q[3]);
+    camera.position.set(t[0], -t[1], -t[2]);
   }
 
   requestAnimationFrame(animate);
@@ -128,11 +154,11 @@ Based on [ORB-SLAM3](https://github.com/UZ-SLAMLab/ORB_SLAM3) (Campos et al., IE
 
 1. **Frame Capture** - Camera frames via getUserMedia
 2. **Feature Detection** - FAST-9 corners with NMS, ORB descriptors
-3. **Optical Flow** - Lucas-Kanade tracking with gyro compensation
-4. **Pose Estimation** - Essential matrix via 8-point + RANSAC
-5. **Triangulation** - DLT for 3D point recovery
-6. **Bundle Adjustment** - Joint optimization of poses and structure
-7. **Loop Closure** - BoW-based place recognition for drift correction
+3. **Optical Flow** - Pyramidal Lucas-Kanade tracking
+4. **Pose Estimation** - Essential matrix via the five-point algorithm inside MSAC, refined on the inliers
+5. **Triangulation** - 3D map points from keyframe pairs with enough parallax
+6. **Bundle Adjustment** - Joint optimization of poses and structure *(module present, not yet connected to the tracker)*
+7. **Loop Closure** - BoW-based place recognition for drift correction *(module present, not yet connected to the tracker)*
 
 ## Project Structure
 
@@ -162,12 +188,13 @@ quar_engine/
 
 | Metric | Target | Current |
 |--------|--------|---------|
-| Tracking Loop | <16ms (60 FPS) | Achieved on modern devices |
-| WASM Binary | <300KB gzipped | 319 KB / 140 KB gzipped / 116 KB brotli |
-| JS Bindings | - | 101 KB (15 KB gzipped) |
-| SDK (ESM) | - | 191 KB (41 KB gzipped) |
-| Motion-to-Photon | <30ms | <25ms with IMU |
-| Feature Detection | <5ms (640x480) | ~3ms |
+| Tracking loop | <16 ms (60 FPS) | 7-16 ms per frame on a laptop (480x360 to 640x480); not yet measured on phones |
+| WASM binary | <300 KB gzipped | 417 KB / 175 KB gzipped |
+| JS bindings | - | 102 KB |
+| Feature detection | <5 ms (640x480) | 2-3 ms on a laptop |
+| Motion-to-photon | <30 ms | Not measured |
+
+The landing page shows the tracking time on your own device, live.
 
 ## Build Commands
 
@@ -177,6 +204,9 @@ wasm-pack build --target web --dev
 
 # Release build (optimized)
 wasm-pack build --target web --release
+
+# Release build into docs/pkg, which is what the demos and GitHub Pages load
+wasm-pack build --target web --release --out-dir docs/pkg
 
 # Run Rust tests
 cargo test
@@ -195,7 +225,7 @@ cargo clippy -- -D warnings
 
 The project has comprehensive test coverage:
 
-- **Rust**: 534 unit tests covering all core algorithms
+- **Rust**: 550 unit tests, plus 24 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known
 - **SDK**: 494 TypeScript tests with Jest (20 suites)
 
 ```bash
@@ -216,6 +246,10 @@ cd sdk && npm test
 - **Node.js**: 18+ (for SDK development)
 - **Browser**: Chrome 90+, Safari 14+, Firefox 90+
 - **HTTPS**: Required for camera/sensor access
+
+## Contributing
+
+Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers setting up, testing and what a change needs; everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md). The most useful help right now is trying the demos on a real phone and reporting what happens.
 
 ## License
 

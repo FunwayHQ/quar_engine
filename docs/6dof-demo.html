@@ -2,1843 +2,228 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-  <meta http-equiv="Pragma" content="no-cache">
-  <meta http-equiv="Expires" content="0">
-  <title>QUAR Engine - 6DoF VIO Demo (v23 Accel Translation)</title>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: #1a1a2e;
-      color: #eee;
-      overflow: hidden;
-    }
-
-    #container {
-      position: relative;
-      width: 100vw;
-      height: 100vh;
-    }
-    #video-canvas {
-      position: absolute;
-      top: 0; left: 0;
-      width: 100%; height: 100%;
-    }
-    #three-canvas {
-      position: absolute;
-      top: 0; left: 0;
-      width: 100%; height: 100%;
-      pointer-events: none;
-    }
-
-    /* Collapsible Panel Base */
-    .panel {
-      position: absolute;
-      background: rgba(0,0,0,0.8);
-      border-radius: 8px;
-      font-family: monospace;
-      font-size: 13px;
-      z-index: 100;
-      min-width: 180px;
-      overflow: hidden;
-    }
-    .panel-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 10px 15px;
-      cursor: pointer;
-      user-select: none;
-    }
-    .panel-header:hover {
-      background: rgba(255,255,255,0.05);
-    }
-    .panel-header h2, .panel-header h3 {
-      margin: 0;
-      font-size: 14px;
-    }
-    .panel-toggle {
-      background: none;
-      border: none;
-      color: #888;
-      font-size: 14px;
-      padding: 0;
-      cursor: pointer;
-      transition: transform 0.2s;
-    }
-    .panel-content {
-      padding: 0 15px 15px 15px;
-      max-height: 500px;
-      overflow-y: auto;
-      transition: max-height 0.3s ease, padding 0.3s ease, opacity 0.2s ease;
-    }
-    .panel-content.collapsed {
-      max-height: 0;
-      padding-top: 0;
-      padding-bottom: 0;
-      opacity: 0;
-    }
-    .panel-toggle.collapsed {
-      transform: rotate(-90deg);
-    }
-
-    /* HUD Panel - 6DoF Info */
-    #hud {
-      top: 20px; left: 20px;
-    }
-    #hud .panel-header h2 {
-      color: #f472b6;
-    }
-    .stat { margin: 5px 0; }
-    .stat-label { color: #888; }
-    .stat-value { color: #4ade80; }
-    .stat-value.warning { color: #facc15; }
-    .stat-value.error { color: #f87171; }
-
-    /* Pose Panel */
-    #pose-panel {
-      top: 20px; right: 20px;
-      font-size: 12px;
-    }
-    #pose-panel .panel-header h3 {
-      color: #4cc9f0;
-    }
-    .pose-section {
-      margin: 10px 0;
-      padding: 8px;
-      background: rgba(255,255,255,0.05);
-      border-radius: 4px;
-    }
-    .pose-section h4 {
-      color: #888;
-      font-size: 11px;
-      margin-bottom: 5px;
-    }
-    .pose-row {
-      display: flex;
-      justify-content: space-between;
-      margin: 3px 0;
-    }
-    .pose-axis { color: #888; }
-    .pose-axis.x { color: #f87171; }
-    .pose-axis.y { color: #4ade80; }
-    .pose-axis.z { color: #60a5fa; }
-
-    /* Controls */
-    #controls {
-      position: absolute;
-      bottom: 40px; left: 50%;
-      transform: translateX(-50%);
-      display: flex;
-      gap: 10px;
-      z-index: 100;
-    }
-    button {
-      padding: 12px 25px;
-      background: #f472b6;
-      color: #1a1a2e;
-      border: none;
-      border-radius: 6px;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    button:hover { background: #f9a8d4; }
-    button:disabled { background: #4b5563; cursor: not-allowed; }
-    button.secondary {
-      background: #4b5563;
-      color: #fff;
-    }
-    button.secondary:hover { background: #6b7280; }
-
-    /* Tuning panel */
-    #tuning-panel {
-      bottom: 100px; left: 10px;
-      right: 10px;
-      max-width: 400px;
-      margin: 0 auto;
-    }
-    #tuning-panel .panel-header h3 {
-      color: #f472b6;
-    }
-    .slider-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin: 8px 0;
-    }
-    .slider-row label {
-      font-size: 12px;
-      color: #888;
-      min-width: 70px;
-    }
-    .slider-row input[type="range"] {
-      flex: 1;
-      min-width: 80px;
-    }
-    .slider-row .value {
-      font-size: 12px;
-      color: #4ade80;
-      min-width: 45px;
-      text-align: right;
-    }
-    .slider-group {
-      border-top: 1px solid rgba(255,255,255,0.1);
-      padding-top: 10px;
-      margin-top: 10px;
-    }
-    .slider-group:first-child {
-      border-top: none;
-      padding-top: 0;
-      margin-top: 0;
-    }
-
-    /* Start overlay */
-    #start-overlay {
-      position: absolute;
-      top: 0; left: 0;
-      width: 100%; height: 100%;
-      background: linear-gradient(135deg, #1a1a2e 0%, #2d1f3d 100%);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      z-index: 200;
-    }
-    #start-overlay h1 {
-      font-size: 32px;
-      margin-bottom: 10px;
-      background: linear-gradient(90deg, #f472b6, #4cc9f0);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-    #start-overlay p {
-      color: #888;
-      margin-bottom: 30px;
-    }
-    #start-overlay .features {
-      margin-bottom: 30px;
-      text-align: center;
-    }
-    #start-overlay .features span {
-      display: inline-block;
-      margin: 5px;
-      padding: 5px 12px;
-      background: rgba(255,255,255,0.1);
-      border-radius: 20px;
-      font-size: 12px;
-      color: #aaa;
-    }
-    #start-overlay.hidden { display: none; }
-
-    /* Trajectory visualization */
-    #trajectory-toggle {
-      position: absolute;
-      bottom: 160px; left: 50%;
-      transform: translateX(-50%);
-      z-index: 100;
-    }
-    #trajectory-toggle label {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      background: rgba(0,0,0,0.7);
-      padding: 8px 15px;
-      border-radius: 6px;
-      font-size: 13px;
-      cursor: pointer;
-    }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>6DoF tracking | QUAR Engine</title>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/quar.css">
 </head>
-<body>
-  <div id="container">
-    <canvas id="video-canvas"></canvas>
-    <canvas id="three-canvas"></canvas>
+<body class="demo">
+  <div class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 
-    <div id="hud" class="panel">
-      <div class="panel-header" onclick="togglePanel('hud')">
-        <h2>6DoF Tracking</h2>
-        <button class="panel-toggle" id="hud-toggle">▼</button>
-      </div>
-      <div class="panel-content" id="hud-content">
-        <div class="stat">
-          <span class="stat-label">FPS: </span>
-          <span class="stat-value" id="fps">--</span>
-        </div>
-        <div class="stat">
-          <span class="stat-label">Mode: </span>
-          <span class="stat-value" style="color:#60a5fa">Main Thread</span>
-        </div>
-      <div class="stat">
-        <span class="stat-label">Features: </span>
-        <span class="stat-value" id="features">--</span>
-      </div>
-      <div class="stat">
-        <span class="stat-label">Inliers: </span>
-        <span class="stat-value" id="inliers">--</span>
-      </div>
-      <div class="stat">
-        <span class="stat-label">Confidence: </span>
-        <span class="stat-value" id="confidence">--</span>
-      </div>
-      <div class="stat">
-        <span class="stat-label">Parallax: </span>
-        <span class="stat-value" id="parallax">--</span>°
-      </div>
-      <div class="stat">
-        <span class="stat-label">State: </span>
-        <span class="stat-value" id="state">initializing</span>
-      </div>
-      <div class="stat">
-        <span class="stat-label">Scale: </span>
-        <span class="stat-value" id="scale-display">10.00</span>
-      </div>
-      <div class="stat">
-        <span class="stat-label">Gyro: </span>
-        <span class="stat-value" id="gyro-rate">0.00</span>
-        <span class="stat-label"> rad/s</span>
-      </div>
-      <div class="stat">
-        <span class="stat-label">Gyro Comp: </span>
-        <span class="stat-value" id="gyro-comp">OFF</span>
-        <input type="checkbox" id="gyro-comp-toggle" checked style="margin-left: 8px;">
-      </div>
-      <div class="stat">
-        <span class="stat-label">Flow: </span>
-        <span class="stat-value" id="flow-debug" style="font-size:10px">--</span>
-      </div>
-      <div class="stat" style="border-top: 1px solid #333; padding-top: 8px; margin-top: 8px;">
-        <span class="stat-label">VIO: </span>
-        <span class="stat-value" id="vio-status">OFF</span>
-        <input type="checkbox" id="vio-toggle" style="margin-left: 8px;" checked>
-      </div>
-      <div class="stat">
-        <span class="stat-label">KF Trans: </span>
-        <span class="stat-value" id="kf-trans-status">ON</span>
-        <input type="checkbox" id="kf-trans-toggle" style="margin-left: 8px;" checked>
-      </div>
-      <div class="stat">
-        <span class="stat-label">Gravity: </span>
-        <span class="stat-value" id="gravity-status" style="font-size:10px">--</span>
-      </div>
-      <div class="stat">
-        <span class="stat-label">VIO Scale: </span>
-        <span class="stat-value" id="vio-scale">--</span>
-      </div>
-      <div class="stat">
-        <span class="stat-label">IMU Buf: </span>
-        <span class="stat-value" id="imu-buffer">0</span>
-      </div>
-      <div class="stat">
-        <span class="stat-label">ZUPT: </span>
-        <span class="stat-value" id="zupt-status">--</span>
-      </div>
-      <div class="stat">
-        <span class="stat-label">Accel V: </span>
-        <span class="stat-value" id="accel-velocity" style="font-size:10px">--</span>
-      </div>
-      <div class="stat" style="border-top: 1px solid #333; padding-top: 8px; margin-top: 8px;">
-        <span class="stat-label">Stabilizer: </span>
-        <span class="stat-value" id="stabilizer-status">OFF</span>
-        <input type="checkbox" id="stabilizer-toggle" style="margin-left: 8px;">
-      </div>
-      <div class="stat">
-        <span class="stat-label">Anchored: </span>
-        <span class="stat-value" id="anchor-status">--</span>
-      </div>
-      <div class="stat" style="border-top: 1px solid #333; padding-top: 8px; margin-top: 8px;">
-        <span class="stat-label">Map Pts: </span>
-        <span class="stat-value" id="map-point-count">0</span>
-        <input type="checkbox" id="show-mappoints" checked style="margin-left: 8px;" title="Show map point cloud">
-      </div>
-      <div class="stat">
-        <span class="stat-label">Planes: </span>
-        <span class="stat-value" id="plane-count">0</span>
-      </div>
-      <div class="stat">
-        <span class="stat-label">Floor: </span>
-        <span class="stat-value" id="floor-status">--</span>
-      </div>
-      </div>
-    </div>
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Points</dt><dd id="points">0</dd></div>
+        <div><dt>Engine</dt><dd id="ms">0 ms</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
 
-    <div id="pose-panel" class="panel">
-      <div class="panel-header" onclick="togglePanel('pose-panel')">
-        <h3>Camera Pose</h3>
-        <button class="panel-toggle" id="pose-panel-toggle">▼</button>
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div><dt>Position (m)</dt><dd id="position">0.00 0.00 0.00</dd></div>
+        <div><dt>Yaw, pitch, roll</dt><dd id="heading">0° 0° 0°</dd></div>
+        <div><dt>Parallax</dt><dd id="parallax">0.0°</dd></div>
+        <div><dt>Map points</dt><dd id="map-points">0</dd></div>
+      </dl>
+      <div class="row">
+        <label for="depth">Scene distance</label>
+        <input type="range" id="depth" min="0.3" max="5" step="0.1" value="1.5">
+        <output id="depth-value" for="depth">1.5 m</output>
       </div>
-      <div class="panel-content" id="pose-panel-content">
-      <div class="pose-section">
-        <h4>TRANSLATION (meters)</h4>
-        <div class="pose-row">
-          <span class="pose-axis x">X:</span>
-          <span id="tx">0.000</span>
-        </div>
-        <div class="pose-row">
-          <span class="pose-axis y">Y:</span>
-          <span id="ty">0.000</span>
-        </div>
-        <div class="pose-row">
-          <span class="pose-axis z">Z:</span>
-          <span id="tz">0.000</span>
-        </div>
+      <div class="row">
+        <label for="show-map">Show map points</label>
+        <input type="checkbox" id="show-map" checked>
       </div>
-      <div class="pose-section">
-        <h4>ROTATION (degrees)</h4>
-        <div class="pose-row">
-          <span class="pose-axis x">Pitch:</span>
-          <span id="rx">0.0</span>
-        </div>
-        <div class="pose-row">
-          <span class="pose-axis y">Yaw:</span>
-          <span id="ry">0.0</span>
-        </div>
-        <div class="pose-row">
-          <span class="pose-axis z">Roll:</span>
-          <span id="rz">0.0</span>
-        </div>
-      </div>
-      <div class="pose-section">
-        <h4>DISTANCE TRAVELED</h4>
-        <div class="pose-row">
-          <span>Total:</span>
-          <span id="distance">0.000</span>
-          <span>m</span>
-        </div>
-      </div>
-      </div>
-    </div>
+      <p>One camera cannot measure distance. Set how far away the scene is and positions come out in metres.</p>
+    </section>
 
-    <div id="trajectory-toggle">
-      <label>
-        <input type="checkbox" id="show-trajectory" checked>
-        Show trajectory
-      </label>
-    </div>
+    <p class="hint" id="hint" hidden>Point the camera at something with detail, such as a desk or a bookshelf.</p>
 
-    <div id="tuning-panel" class="panel">
-      <div class="panel-header" onclick="togglePanel('tuning-panel')">
-        <h3>Translation Tuning</h3>
-        <button class="panel-toggle" id="tuning-panel-toggle">▼</button>
-      </div>
-      <div class="panel-content" id="tuning-panel-content">
-        <div class="slider-group">
-          <div class="slider-row">
-            <label>Master:</label>
-            <input type="range" id="scale-slider" min="0.1" max="20" step="0.1" value="10.0">
-            <span class="value" id="scale-val">10.00</span>
-          </div>
-        </div>
+    <footer class="actions" id="actions" hidden>
+      <button class="btn" type="button" id="reset-btn">Reset</button>
+    </footer>
 
-        <div class="slider-group">
-          <div class="slider-row">
-            <label style="color:#f87171">X (L/R):</label>
-            <input type="range" id="x-scale-slider" min="0" max="5" step="0.1" value="2.5">
-            <span class="value" id="x-scale-val">2.5</span>
-          </div>
-          <div class="slider-row">
-            <label style="color:#4ade80">Y (U/D):</label>
-            <input type="range" id="y-scale-slider" min="0" max="5" step="0.1" value="2.0">
-            <span class="value" id="y-scale-val">2.0</span>
-          </div>
-          <div class="slider-row">
-            <label style="color:#60a5fa">Z (F/B):</label>
-            <input type="range" id="z-scale-slider" min="0" max="20" step="0.1" value="10.0">
-            <span class="value" id="z-scale-val">10.0</span>
-          </div>
-        </div>
-
-        <div class="slider-group">
-          <div class="slider-row">
-            <label>Smoothing:</label>
-            <input type="range" id="smooth-slider" min="0.05" max="1" step="0.05" value="0.3">
-            <span class="value" id="smooth-val">0.30</span>
-          </div>
-          <div class="slider-row">
-            <label>Dead Zone:</label>
-            <input type="range" id="deadzone-slider" min="0" max="0.1" step="0.001" value="0.001">
-            <span class="value" id="deadzone-val">0.001</span>
-          </div>
-          <div class="slider-row">
-            <label>Rot Filter:</label>
-            <input type="range" id="rot-filter-slider" min="0" max="5" step="0.1" value="0.1">
-            <span class="value" id="rot-filter-val">0.1</span>
-          </div>
-          <div class="slider-row">
-            <label>Invert Z:</label>
-            <input type="checkbox" id="invert-z-checkbox">
-            <span class="value" id="invert-z-val">off</span>
-          </div>
-          <div class="slider-row">
-            <label>Kalman:</label>
-            <input type="checkbox" id="kalman-checkbox" checked>
-            <span class="value" id="kalman-val">on</span>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div id="controls">
-      <button id="reset-btn" disabled>Reset</button>
-      <button id="clear-trajectory-btn" class="secondary" disabled>Clear Path</button>
-    </div>
-
-    <div id="start-overlay">
-      <h1>QUAR Engine</h1>
-      <p>6DoF VIO Demo v23 (Accel Translation)</p>
-      <div class="features">
-        <span>Plane Detection</span>
-        <span>Hit Testing</span>
-        <span>Floor Finding</span>
-        <span>RANSAC Fitting</span>
-      </div>
-      <p style="font-size: 11px; color: #4ade80; margin-top: 15px; max-width: 300px;">
-        Detect floors and walls! Tap screen to place objects on detected planes.
-      </p>
-      <button id="start-btn">Start Tracking</button>
-      <p style="font-size: 11px; color: #888; margin-top: 20px;">
-        <a href="worker-demo.html" style="color: #60a5fa;">Try Web Worker Demo →</a>
-      </p>
-    </div>
+    <section class="start" id="start">
+      <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>6DoF tracking</h1>
+      <p class="start-lede">Walk around with the phone. The shapes stay where they are in the room.</p>
+      <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">The camera image is processed on this device and never leaves it.</p>
+      <a class="start-back" href="index.html">All demos</a>
+    </section>
   </div>
 
-  <script>
-    // Panel toggle function (must be in global scope for onclick handlers)
-    function togglePanel(panelId) {
-      const content = document.getElementById(panelId + '-content');
-      const toggle = document.getElementById(panelId + '-toggle');
-      if (content && toggle) {
-        content.classList.toggle('collapsed');
-        toggle.classList.toggle('collapsed');
-      }
-    }
-  </script>
-
   <script type="importmap">
-  {
-    "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
-    }
-  }
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
   </script>
 
   <script type="module">
-    console.log('6DoF Demo: Script loading...');
+    import {
+      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
+      overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter,
+    } from './assets/quar-demo.js';
 
-    import * as THREE from 'three';
-    console.log('6DoF Demo: Three.js loaded');
+    const MAX_MAP_POINTS = 500;
 
-    // Use Tracker6DoFHandle with VIO support and PlaneDetectorHandle
-    let init, Tracker6DoFHandle, PlaneDetectorHandle, version;
-    try {
-      const wasm = await import('./pkg/quar_engine.js');
-      init = wasm.default;
-      Tracker6DoFHandle = wasm.Tracker6DoFHandle;
-      PlaneDetectorHandle = wasm.PlaneDetectorHandle;
-      version = wasm.version;
-      console.log('6DoF Demo: WASM module loaded (6DoF VIO tracker)');
-    } catch (e) {
-      console.error('Failed to load WASM module:', e);
-      document.getElementById('start-btn').textContent = 'WASM Load Failed';
-      document.getElementById('start-btn').style.background = '#f87171';
-      throw e;
-    }
+    let THREE, engine, video, grabber, tracker;
+    let renderer, scene, camera, mapCloud;
+    const meter = new Meter();
 
-    // DOM elements
-    const videoCanvas = document.getElementById('video-canvas');
-    const threeCanvas = document.getElementById('three-canvas');
-    const startOverlay = document.getElementById('start-overlay');
-    const startBtn = document.getElementById('start-btn');
-    const resetBtn = document.getElementById('reset-btn');
-    const clearTrajectoryBtn = document.getElementById('clear-trajectory-btn');
-    const fpsEl = document.getElementById('fps');
-    const featuresEl = document.getElementById('features');
-    const inliersEl = document.getElementById('inliers');
-    const confidenceEl = document.getElementById('confidence');
-    const parallaxEl = document.getElementById('parallax');
-    const stateEl = document.getElementById('state');
-    const scaleDisplay = document.getElementById('scale-display');
-    const scaleSlider = document.getElementById('scale-slider');
-    const scaleVal = document.getElementById('scale-val');
-    const xScaleSlider = document.getElementById('x-scale-slider');
-    const xScaleVal = document.getElementById('x-scale-val');
-    const yScaleSlider = document.getElementById('y-scale-slider');
-    const yScaleVal = document.getElementById('y-scale-val');
-    const zScaleSlider = document.getElementById('z-scale-slider');
-    const zScaleVal = document.getElementById('z-scale-val');
-    const smoothSlider = document.getElementById('smooth-slider');
-    const smoothVal = document.getElementById('smooth-val');
-    const deadzoneSlider = document.getElementById('deadzone-slider');
-    const deadzoneVal = document.getElementById('deadzone-val');
-    const showTrajectoryCheckbox = document.getElementById('show-trajectory');
-    const gyroRateEl = document.getElementById('gyro-rate');
-    const gyroCompEl = document.getElementById('gyro-comp');
-    const gyroCompToggle = document.getElementById('gyro-comp-toggle');
-    const flowDebugEl = document.getElementById('flow-debug');
-    const vioStatusEl = document.getElementById('vio-status');
-    const vioToggle = document.getElementById('vio-toggle');
-    const kfTransStatusEl = document.getElementById('kf-trans-status');
-    const kfTransToggle = document.getElementById('kf-trans-toggle');
-    const gravityStatusEl = document.getElementById('gravity-status');
-    const vioScaleEl = document.getElementById('vio-scale');
-    const imuBufferEl = document.getElementById('imu-buffer');
-    const zuptStatusEl = document.getElementById('zupt-status');
-    const accelVelocityEl = document.getElementById('accel-velocity');
-    const stabilizerStatusEl = document.getElementById('stabilizer-status');
-    const stabilizerToggle = document.getElementById('stabilizer-toggle');
-    const anchorStatusEl = document.getElementById('anchor-status');
-    const mapPointCountEl = document.getElementById('map-point-count');
-    const showMapPointsToggle = document.getElementById('show-mappoints');
-    const planeCountEl = document.getElementById('plane-count');
-    const floorStatusEl = document.getElementById('floor-status');
-
-    // Pose display elements
-    const txEl = document.getElementById('tx');
-    const tyEl = document.getElementById('ty');
-    const tzEl = document.getElementById('tz');
-    const rxEl = document.getElementById('rx');
-    const ryEl = document.getElementById('ry');
-    const rzEl = document.getElementById('rz');
-    const distanceEl = document.getElementById('distance');
-
-    const videoCtx = videoCanvas.getContext('2d');
-
-    // Three.js
-    let scene, camera, renderer, arGroup;
-    let cube, axes, trajectoryLine, trajectoryPoints;
-    let gridHelper;
-    let animatedObjects = []; // Objects to animate
-
-    // State
-    let video = null;
-    let stream = null;
-    let animationId = null;
-    let isRunning = false;
-
-    // FPS counter
-    let frameCount = 0;
-    let lastFpsTime = 0;
-    let totalFrames = 0;  // Never resets, for debug logging
-
-    // Tracking state
-    let totalDistance = 0;
-    let lastPosition = new THREE.Vector3();
-    let currentScale = 10.0;  // Master scale
-    let xScale = 2.5;         // X axis multiplier
-    let yScale = 2.0;         // Y axis multiplier
-    let zScale = 10.0;        // Z axis multiplier
-    let smoothing = 0.3;     // Smoothing factor (0-1, lower = smoother)
-    let deadzone = 0.001;    // Dead zone threshold (was 0.05 - too high for small deltas)
-    let rotFilter = 0.1;     // Rotation suppression multiplier (reduced to allow translation during movement)
-    let invertZ = false;     // Invert Z direction
-
-    // IMU Fusion state (from advanced-demo.html)
-    let gyroOrientation = { x: 0, y: 0, z: 0 };
-    let visualOrientation = { x: 0, y: 0, z: 0 };
-    let fusedOrientation = { x: 0, y: 0, z: 0 };
-    let lastGyroTime = 0;
-    let gyroInitialized = false;
-    let gyroActive = false;
-    const GYRO_ALPHA = 0.98;  // 98% gyro, 2% visual
-    const VISUAL_SMOOTHING = 0.15;
-    let sensitivity = 1.0;
-
-    // Gyro rotation rate for translation filtering
-    // When rotation rate is high, optical flow is from rotation, not translation
-    let currentGyroRate = 0;  // Magnitude of rotation rate (rad/s)
-    const ROTATION_THRESHOLD = 0.5;  // Increased - allow more translation during slight rotation
-
-    // Translation tracking (JS-side high-pass filtered accelerometer)
-    // High-pass filter on accelerationIncludingGravity removes gravity without
-    // needing device orientation. Works on all devices (event.acceleration may be null).
-    let smoothedPosition = new THREE.Vector3(0, 0, 0);
-    let accumulatedPosition = new THREE.Vector3(0, 0, 0);
-    let jsVelocity = { x: 0, y: 0, z: 0 };
-    let jsPosition = { x: 0, y: 0, z: 0 };
-    // High-pass filter state: gravity estimate via low-pass on raw accel
-    let gravityEstimate = { x: 0, y: 0, z: 0 };
-    let gravityInitialized = false;
-    const GRAVITY_ALPHA = 0.97;     // Low-pass for gravity (higher = slower adaptation)
-    const JS_VEL_DECAY = 0.85;     // Velocity friction per IMU sample
-    const JS_POS_DECAY = 0.97;     // Position returns toward zero over ~1s
-    const JS_ACCEL_THRESHOLD = 0.15; // Noise floor (m/s²), lower than before
-    const JS_VEL_THRESHOLD = 0.005;  // Zero tiny velocities
-    const JS_MAX_OFFSET = 2.0;      // Max camera displacement from base
-
-    // ==================== Kalman Filter for Pose Smoothing ====================
-    // 6-state Kalman filter: [x, y, z, vx, vy, vz]
-    // Provides smooth position estimates and velocity prediction
-    class KalmanFilter3D {
-      constructor() {
-        // State vector: [x, y, z, vx, vy, vz]
-        this.state = [0, 0, 0, 0, 0, 0];
-
-        // State covariance matrix (6x6, stored as flat array)
-        // Start with high uncertainty
-        this.P = [
-          1, 0, 0, 0, 0, 0,
-          0, 1, 0, 0, 0, 0,
-          0, 0, 1, 0, 0, 0,
-          0, 0, 0, 1, 0, 0,
-          0, 0, 0, 0, 1, 0,
-          0, 0, 0, 0, 0, 1
-        ];
-
-        // Process noise (how much we expect state to change unexpectedly)
-        this.processNoise = 0.1;
-
-        // Measurement noise (how noisy our measurements are)
-        this.measurementNoise = 0.5;
-
-        // Last update time
-        this.lastTime = 0;
-
-        // Whether filter has been initialized with a measurement
-        this.initialized = false;
-      }
-
-      // Predict step: propagate state forward in time
-      predict(dt) {
-        if (dt <= 0 || dt > 1) return; // Sanity check
-
-        // State transition: x_new = x + vx*dt, etc.
-        this.state[0] += this.state[3] * dt;
-        this.state[1] += this.state[4] * dt;
-        this.state[2] += this.state[5] * dt;
-
-        // Update covariance: P = F*P*F' + Q
-        // Simplified: just add process noise to position and velocity variances
-        const q = this.processNoise * dt;
-        this.P[0] += q + this.P[21] * dt * dt; // xx
-        this.P[7] += q + this.P[28] * dt * dt;  // yy
-        this.P[14] += q + this.P[35] * dt * dt; // zz
-        this.P[21] += q * 0.5; // vxvx
-        this.P[28] += q * 0.5; // vyvy
-        this.P[35] += q * 0.5; // vzvz
-      }
-
-      // Update step: incorporate a new measurement
-      update(measX, measY, measZ, confidence) {
-        if (!this.initialized) {
-          // First measurement: initialize state directly
-          this.state[0] = measX;
-          this.state[1] = measY;
-          this.state[2] = measZ;
-          this.initialized = true;
-          return;
-        }
-
-        // Adaptive measurement noise based on confidence
-        // Higher confidence = lower noise = trust measurement more
-        const R = this.measurementNoise / Math.max(confidence, 0.1);
-
-        // Kalman gain for each axis (simplified diagonal)
-        const Kx = this.P[0] / (this.P[0] + R);
-        const Ky = this.P[7] / (this.P[7] + R);
-        const Kz = this.P[14] / (this.P[14] + R);
-
-        // Innovation (measurement residual)
-        const innovX = measX - this.state[0];
-        const innovY = measY - this.state[1];
-        const innovZ = measZ - this.state[2];
-
-        // Update state
-        this.state[0] += Kx * innovX;
-        this.state[1] += Ky * innovY;
-        this.state[2] += Kz * innovZ;
-
-        // Update velocity estimate from innovation
-        // This helps track moving objects
-        const dt = 1/60; // Assume 60fps for velocity update
-        this.state[3] = this.state[3] * 0.9 + (Kx * innovX / dt) * 0.1;
-        this.state[4] = this.state[4] * 0.9 + (Ky * innovY / dt) * 0.1;
-        this.state[5] = this.state[5] * 0.9 + (Kz * innovZ / dt) * 0.1;
-
-        // Update covariance: P = (I - K*H) * P
-        this.P[0] *= (1 - Kx);
-        this.P[7] *= (1 - Ky);
-        this.P[14] *= (1 - Kz);
-      }
-
-      // Get current position estimate
-      getPosition() {
-        return { x: this.state[0], y: this.state[1], z: this.state[2] };
-      }
-
-      // Get current velocity estimate
-      getVelocity() {
-        return { x: this.state[3], y: this.state[4], z: this.state[5] };
-      }
-
-      // Reset the filter
-      reset() {
-        this.state = [0, 0, 0, 0, 0, 0];
-        this.P = [
-          1, 0, 0, 0, 0, 0,
-          0, 1, 0, 0, 0, 0,
-          0, 0, 1, 0, 0, 0,
-          0, 0, 0, 1, 0, 0,
-          0, 0, 0, 0, 1, 0,
-          0, 0, 0, 0, 0, 1
-        ];
-        this.initialized = false;
-        this.lastTime = 0;
-      }
-
-      // Full predict-update cycle with timing
-      process(measX, measY, measZ, confidence, timestamp) {
-        // Predict step
-        if (this.lastTime > 0) {
-          const dt = (timestamp - this.lastTime) / 1000; // Convert to seconds
-          this.predict(dt);
-        }
-        this.lastTime = timestamp;
-
-        // Update step
-        this.update(measX, measY, measZ, confidence);
-
-        return this.getPosition();
-      }
-    }
-
-    // Create Kalman filter instance
-    const kalmanFilter = new KalmanFilter3D();
-    let useKalmanFilter = true; // Can be toggled
-    let useVIO = true; // VIO mode toggle (enabled by default)
-    let tracker6dof = null; // 6DoF tracker with VIO support
-    let planeDetector = null; // Plane detector for floor/wall detection
-    let detectedFloorMesh = null; // Three.js mesh for floor visualization
-    let placedObjects = []; // Objects placed via hit testing
-    let mapPoints3D = []; // Accumulated 3D map points for plane detection (in TRUE world frame)
-    let mapPointsCloud = null; // Three.js Points for visualizing triangulated points
-    let mapPointsPositions = null; // Float32Array for point positions
-    let lastMapPointCameraPos = new THREE.Vector3(); // Camera position when last map points were added
-    let floorLockedPosition = null; // Store floor position when locked
-
-    // Tuning sliders
-    scaleSlider.addEventListener('input', (e) => {
-      currentScale = parseFloat(e.target.value);
-      scaleVal.textContent = currentScale.toFixed(2);
-      scaleDisplay.textContent = currentScale.toFixed(2);
-    });
-    xScaleSlider.addEventListener('input', (e) => {
-      xScale = parseFloat(e.target.value);
-      xScaleVal.textContent = xScale.toFixed(1);
-    });
-    yScaleSlider.addEventListener('input', (e) => {
-      yScale = parseFloat(e.target.value);
-      yScaleVal.textContent = yScale.toFixed(1);
-    });
-    zScaleSlider.addEventListener('input', (e) => {
-      zScale = parseFloat(e.target.value);
-      zScaleVal.textContent = zScale.toFixed(1);
-    });
-    smoothSlider.addEventListener('input', (e) => {
-      smoothing = parseFloat(e.target.value);
-      smoothVal.textContent = smoothing.toFixed(2);
-    });
-    deadzoneSlider.addEventListener('input', (e) => {
-      deadzone = parseFloat(e.target.value);
-      deadzoneVal.textContent = deadzone.toFixed(3);
-    });
-    const rotFilterSlider = document.getElementById('rot-filter-slider');
-    const rotFilterVal = document.getElementById('rot-filter-val');
-    rotFilterSlider.addEventListener('input', (e) => {
-      rotFilter = parseFloat(e.target.value);
-      rotFilterVal.textContent = rotFilter.toFixed(1);
-    });
-    const invertZCheckbox = document.getElementById('invert-z-checkbox');
-    const invertZVal = document.getElementById('invert-z-val');
-    invertZCheckbox.addEventListener('change', (e) => {
-      invertZ = e.target.checked;
-      invertZVal.textContent = invertZ ? 'on' : 'off';
-    });
-    const kalmanCheckbox = document.getElementById('kalman-checkbox');
-    const kalmanVal = document.getElementById('kalman-val');
-    kalmanCheckbox.addEventListener('change', (e) => {
-      useKalmanFilter = e.target.checked;
-      kalmanVal.textContent = useKalmanFilter ? 'on' : 'off';
-      if (!useKalmanFilter) {
-        // Reset Kalman filter when disabled
-        kalmanFilter.reset();
-      }
-    });
-
-    // Gyro compensation toggle
-    let useGyroCompensation = true;
-    gyroCompToggle.addEventListener('change', (e) => {
-      useGyroCompensation = e.target.checked;
-      if (tracker6dof && tracker6dof.set_gyro_compensation) {
-        tracker6dof.set_gyro_compensation(useGyroCompensation);
-      }
-    });
-
-    // VIO toggle (VIO enabled by default now)
-    vioToggle.checked = true;
-    vioToggle.addEventListener('change', (e) => {
-      useVIO = e.target.checked;
-      if (tracker6dof) {
-        tracker6dof.set_vio_enabled(useVIO);
-      }
-      vioStatusEl.textContent = useVIO ? 'ON' : 'OFF';
-      vioStatusEl.style.color = useVIO ? '#4ade80' : '#888';
-    });
-
-    // Keyframe translation toggle (enabled by default)
-    let useKfTrans = true;
-    kfTransToggle.checked = true;
-    kfTransToggle.addEventListener('change', (e) => {
-      useKfTrans = e.target.checked;
-      if (tracker6dof) {
-        tracker6dof.set_keyframe_translation_enabled(useKfTrans);
-      }
-      kfTransStatusEl.textContent = useKfTrans ? 'ON' : 'OFF';
-      kfTransStatusEl.style.color = useKfTrans ? '#4ade80' : '#888';
-    });
-
-    // Stabilization toggle
-    let useStabilization = false;
-    stabilizerToggle.addEventListener('change', (e) => {
-      useStabilization = e.target.checked;
-      if (tracker6dof) {
-        tracker6dof.set_stabilization_enabled(useStabilization);
-      }
-      stabilizerStatusEl.textContent = useStabilization ? 'ON' : 'OFF';
-      stabilizerStatusEl.style.color = useStabilization ? '#4ade80' : '#888';
-    });
-
-    // Trajectory toggle
-    showTrajectoryCheckbox.addEventListener('change', (e) => {
-      if (trajectoryLine) {
-        trajectoryLine.visible = e.target.checked;
-      }
-    });
-
-    // Map points visibility toggle
-    showMapPointsToggle.addEventListener('change', (e) => {
-      if (mapPointsCloud) {
-        mapPointsCloud.visible = e.target.checked;
-      }
-    });
-
-    // Gyroscope handler - integrates rotation for stable AR
-    function handleGyro(event) {
-      if (!event.rotationRate) return;
-
-      const now = performance.now();
-      const timestamp = now / 1000; // Convert to seconds for VIO
-      if (!gyroInitialized) {
-        lastGyroTime = now;
-        gyroInitialized = true;
-        return;
-      }
-
-      const dt = (now - lastGyroTime) / 1000;
-      lastGyroTime = now;
-
-      const degToRad = Math.PI / 180;
-      const betaRate = (event.rotationRate.beta || 0) * degToRad;
-      const gammaRate = (event.rotationRate.gamma || 0) * degToRad;
-      const alphaRate = (event.rotationRate.alpha || 0) * degToRad;
-
-      // Track rotation rate magnitude for translation filtering
-      currentGyroRate = Math.sqrt(betaRate * betaRate + gammaRate * gammaRate + alphaRate * alphaRate);
-
-      // Push IMU data to tracker6dof for VIO and gravity estimation
-      if (tracker6dof) {
-        if (tracker6dof.push_gyro) {
-          tracker6dof.push_gyro(betaRate, gammaRate, alphaRate, now);
-        }
-        const accelX = event.accelerationIncludingGravity?.x || 0;
-        const accelY = event.accelerationIncludingGravity?.y || 0;
-        const accelZ = event.accelerationIncludingGravity?.z || 0;
-        tracker6dof.push_imu(accelX, accelY, accelZ, betaRate, gammaRate, alphaRate, timestamp);
-      }
-
-      // JS-side accelerometer integration for translation.
-      // High-pass filter on accelerationIncludingGravity:
-      //   gravity_estimate = alpha * gravity_estimate + (1-alpha) * raw
-      //   linear_accel = raw - gravity_estimate
-      // This works on ALL devices (event.acceleration may be null on many).
-      const rawAccel = event.accelerationIncludingGravity;
-      if (rawAccel && dt > 0 && dt < 0.1) {
-        const rx = rawAccel.x || 0;
-        const ry = rawAccel.y || 0;
-        const rz = rawAccel.z || 0;
-
-        // Initialize gravity estimate on first sample
-        if (!gravityInitialized) {
-          gravityEstimate.x = rx;
-          gravityEstimate.y = ry;
-          gravityEstimate.z = rz;
-          gravityInitialized = true;
-        } else {
-          // Low-pass filter → gravity estimate
-          gravityEstimate.x = GRAVITY_ALPHA * gravityEstimate.x + (1 - GRAVITY_ALPHA) * rx;
-          gravityEstimate.y = GRAVITY_ALPHA * gravityEstimate.y + (1 - GRAVITY_ALPHA) * ry;
-          gravityEstimate.z = GRAVITY_ALPHA * gravityEstimate.z + (1 - GRAVITY_ALPHA) * rz;
-        }
-
-        // High-pass: subtract gravity to get linear acceleration
-        const ax = rx - gravityEstimate.x;
-        const ay = ry - gravityEstimate.y;
-        const az = rz - gravityEstimate.z;
-
-        // Only integrate when rotation rate is low (high rotation = pure camera rotation)
-        if (currentGyroRate < 1.5) {
-          const fax = Math.abs(ax) > JS_ACCEL_THRESHOLD ? ax : 0;
-          const fay = Math.abs(ay) > JS_ACCEL_THRESHOLD ? ay : 0;
-          const faz = Math.abs(az) > JS_ACCEL_THRESHOLD ? az : 0;
-
-          jsVelocity.x += fax * dt;
-          jsVelocity.y += fay * dt;
-          jsVelocity.z += faz * dt;
-        }
-      }
-
-      // Velocity decay (always applied)
-      jsVelocity.x *= JS_VEL_DECAY;
-      jsVelocity.y *= JS_VEL_DECAY;
-      jsVelocity.z *= JS_VEL_DECAY;
-      if (Math.abs(jsVelocity.x) < JS_VEL_THRESHOLD) jsVelocity.x = 0;
-      if (Math.abs(jsVelocity.y) < JS_VEL_THRESHOLD) jsVelocity.y = 0;
-      if (Math.abs(jsVelocity.z) < JS_VEL_THRESHOLD) jsVelocity.z = 0;
-
-      // Integrate gyro
-      gyroOrientation.x += betaRate * dt;
-      gyroOrientation.y += gammaRate * dt;
-      gyroOrientation.z += alphaRate * dt;
-
-      // Complementary filter
-      fusedOrientation.x = GYRO_ALPHA * gyroOrientation.x + (1 - GYRO_ALPHA) * visualOrientation.x;
-      fusedOrientation.y = GYRO_ALPHA * gyroOrientation.y + (1 - GYRO_ALPHA) * visualOrientation.y;
-      fusedOrientation.z = GYRO_ALPHA * gyroOrientation.z + (1 - GYRO_ALPHA) * visualOrientation.z;
-
-      // Apply to camera with correct axis mapping (from working advanced-demo.html):
-      // - Alpha (z) = pitch (tilt up/down) → camera.rotation.x
-      // - Beta (x) = yaw (rotate left/right) → camera.rotation.y
-      // - Gamma (y) = roll → camera.rotation.z
-      if (isRunning && camera) {
-        camera.rotation.x = fusedOrientation.z * sensitivity;   // pitch from alpha
-        camera.rotation.y = fusedOrientation.x * sensitivity;   // yaw from beta
-        camera.rotation.z = fusedOrientation.y * sensitivity;   // roll from gamma
-      }
-
-      gyroActive = true;
-    }
-
-    async function requestIMUPermission() {
-      if (typeof DeviceMotionEvent !== 'undefined' &&
-          typeof DeviceMotionEvent.requestPermission === 'function') {
-        try {
-          const response = await DeviceMotionEvent.requestPermission();
-          return response === 'granted';
-        } catch (e) {
-          return false;
-        }
-      }
-      return true;
-    }
-
-    function setupIMU() {
-      window.addEventListener('devicemotion', handleGyro);
-    }
-
-    async function loadWasm() {
-      await init();
-      console.log('WASM loaded:', version());
-    }
-
-    function initThreeJS() {
+    function buildScene() {
       scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
 
-      // Camera setup - positioned to see the origin clearly
-      camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.01, 100);
-      camera.position.set(0, 1, 3);
-      camera.lookAt(0, 0, 0);
+      renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
-      renderer = new THREE.WebGLRenderer({
-        canvas: threeCanvas,
-        alpha: true,
-        antialias: true
-      });
-      renderer.setSize(window.innerWidth, window.innerHeight);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      renderer.setClearColor(0x000000, 0);
+      // Three shapes at different depths in front of where the camera
+      // started. They are added to the scene itself, so they are fixed in the
+      // world; only the camera moves.
+      const cube = new THREE.Mesh(
+        new THREE.BoxGeometry(0.3, 0.3, 0.3),
+        new THREE.MeshStandardMaterial({ color: 0x9a4fd8, roughness: 0.45, metalness: 0.1 }),
+      );
+      cube.position.set(0, 0, -1.5);
+      cube.add(new THREE.LineSegments(
+        new THREE.EdgesGeometry(cube.geometry),
+        new THREE.LineBasicMaterial({ color: 0xeef0ff }),
+      ));
 
-      // AR Group - world-space container
-      arGroup = new THREE.Group();
-      scene.add(arGroup);
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.18, 0.05, 20, 60),
+        new THREE.MeshStandardMaterial({ color: 0xcdb2f5, roughness: 0.3, metalness: 0.2 }),
+      );
+      ring.position.set(-0.6, 0.2, -2.2);
 
-      // Reference cube at origin (where tracking started)
-      const cubeGeo = new THREE.BoxGeometry(0.2, 0.2, 0.2);
-      const cubeMat = new THREE.MeshStandardMaterial({
-        color: 0x4cc9f0,
-        roughness: 0.4,
-        metalness: 0.3,
-        transparent: true,
-        opacity: 0.8
-      });
-      cube = new THREE.Mesh(cubeGeo, cubeMat);
-      cube.position.set(0, 0, 0);
-      arGroup.add(cube);
+      const gem = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.14),
+        new THREE.MeshStandardMaterial({ color: 0xffb84d, roughness: 0.35, metalness: 0.2, flatShading: true }),
+      );
+      gem.position.set(0.5, -0.15, -1.1);
 
-      // Cube edges
-      const edges = new THREE.EdgesGeometry(cubeGeo);
-      const edgeMat = new THREE.LineBasicMaterial({ color: 0xffffff });
-      cube.add(new THREE.LineSegments(edges, edgeMat));
-      animatedObjects.push({ mesh: cube, type: 'tumble', speed: 0.5 });
+      scene.add(cube, ring, gem);
+      scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+      const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+      sun.position.set(2, 4, 3);
+      scene.add(sun);
 
-      // === Additional 3D Objects ===
-
-      // Floating sphere (pink) - front left
-      const sphereGeo = new THREE.SphereGeometry(0.12, 32, 32);
-      const sphereMat = new THREE.MeshStandardMaterial({
-        color: 0xf472b6,
-        roughness: 0.3,
-        metalness: 0.5
-      });
-      const sphere = new THREE.Mesh(sphereGeo, sphereMat);
-      sphere.position.set(-0.5, 0.2, -0.5);
-      sphere.userData.baseY = 0.2;
-      sphere.userData.floatSpeed = 2;
-      arGroup.add(sphere);
-      animatedObjects.push({ mesh: sphere, type: 'float' });
-
-      // Torus (gold) - front right - spins
-      const torusGeo = new THREE.TorusGeometry(0.1, 0.03, 16, 48);
-      const torusMat = new THREE.MeshStandardMaterial({
-        color: 0xfacc15,
-        roughness: 0.2,
-        metalness: 0.8
-      });
-      const torus = new THREE.Mesh(torusGeo, torusMat);
-      torus.position.set(0.5, 0.15, -0.5);
-      arGroup.add(torus);
-      animatedObjects.push({ mesh: torus, type: 'spin', axis: 'y', speed: 1.5 });
-
-      // Cone (green) - back left
-      const coneGeo = new THREE.ConeGeometry(0.1, 0.25, 32);
-      const coneMat = new THREE.MeshStandardMaterial({
-        color: 0x4ade80,
-        roughness: 0.4,
-        metalness: 0.3
-      });
-      const cone = new THREE.Mesh(coneGeo, coneMat);
-      cone.position.set(-0.5, 0.125, 0.5);
-      arGroup.add(cone);
-      animatedObjects.push({ mesh: cone, type: 'spin', axis: 'y', speed: -1 });
-
-      // Octahedron (purple) - back right - tumbles
-      const octaGeo = new THREE.OctahedronGeometry(0.12);
-      const octaMat = new THREE.MeshStandardMaterial({
-        color: 0xa855f7,
-        roughness: 0.3,
-        metalness: 0.4
-      });
-      const octa = new THREE.Mesh(octaGeo, octaMat);
-      octa.position.set(0.5, 0.15, 0.5);
-      arGroup.add(octa);
-      animatedObjects.push({ mesh: octa, type: 'tumble', speed: 0.8 });
-
-      // Floating ring of small spheres - orbits around center
-      const ringGroup = new THREE.Group();
-      ringGroup.position.y = 0.4;
-      const ringRadius = 0.8;
-      const numSpheres = 8;
-      for (let i = 0; i < numSpheres; i++) {
-        const angle = (i / numSpheres) * Math.PI * 2;
-        const miniSphere = new THREE.Mesh(
-          new THREE.SphereGeometry(0.03, 16, 16),
-          new THREE.MeshStandardMaterial({
-            color: new THREE.Color().setHSL(i / numSpheres, 0.8, 0.5),
-            roughness: 0.3,
-            metalness: 0.5
-          })
-        );
-        miniSphere.position.set(
-          Math.cos(angle) * ringRadius,
-          0,
-          Math.sin(angle) * ringRadius
-        );
-        ringGroup.add(miniSphere);
-      }
-      arGroup.add(ringGroup);
-      animatedObjects.push({ mesh: ringGroup, type: 'spin', axis: 'y', speed: 0.3 });
-
-      // Tall pillar (wireframe)
-      const pillarGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.6, 8);
-      const pillarMat = new THREE.MeshBasicMaterial({
-        color: 0x60a5fa,
-        wireframe: true
-      });
-      const pillar = new THREE.Mesh(pillarGeo, pillarMat);
-      pillar.position.set(0, 0.3, -0.8);
-      arGroup.add(pillar);
-      animatedObjects.push({ mesh: pillar, type: 'spin', axis: 'y', speed: 0.5 });
-
-      // Small platform
-      const platformGeo = new THREE.BoxGeometry(0.3, 0.02, 0.3);
-      const platformMat = new THREE.MeshStandardMaterial({
-        color: 0x64748b,
-        roughness: 0.8,
-        metalness: 0.1
-      });
-      const platform = new THREE.Mesh(platformGeo, platformMat);
-      platform.position.set(0, -0.49, -0.8);
-      arGroup.add(platform);
-
-      // World axes at origin (RGB = XYZ)
-      axes = new THREE.AxesHelper(0.5);
-      arGroup.add(axes);
-
-      // Grid on ground plane
-      gridHelper = new THREE.GridHelper(2, 20, 0x444444, 0x333333);
-      gridHelper.position.y = -0.5;
-      arGroup.add(gridHelper);
-
-      // Trajectory line
-      const trajGeo = new THREE.BufferGeometry();
-      const trajMat = new THREE.LineBasicMaterial({
-        color: 0xf472b6,
-        linewidth: 2
-      });
-      trajectoryLine = new THREE.Line(trajGeo, trajMat);
-      arGroup.add(trajectoryLine);
-      trajectoryPoints = [];
-
-      // Detected floor mesh (initially invisible)
-      const floorGeo = new THREE.PlaneGeometry(4, 4, 10, 10);
-      const floorMat = new THREE.MeshBasicMaterial({
-        color: 0x4ade80,
-        transparent: true,
-        opacity: 0.3,
-        side: THREE.DoubleSide,
-        wireframe: true
-      });
-      detectedFloorMesh = new THREE.Mesh(floorGeo, floorMat);
-      detectedFloorMesh.rotation.x = -Math.PI / 2; // Face up
-      detectedFloorMesh.visible = false;
-      scene.add(detectedFloorMesh); // Add to scene directly, not arGroup, so it stays fixed in world space
-
-      // Map points visualization (triangulated 3D points)
-      const mapPointsGeo = new THREE.BufferGeometry();
-      // Preallocate for up to 500 points (x, y, z for each)
-      mapPointsPositions = new Float32Array(500 * 3);
-      mapPointsGeo.setAttribute('position', new THREE.BufferAttribute(mapPointsPositions, 3));
-      mapPointsGeo.setDrawRange(0, 0); // Start with 0 points visible
-
-      const mapPointsMat = new THREE.PointsMaterial({
-        color: 0xf472b6, // Pink color to match HUD theme
-        size: 0.015,
-        sizeAttenuation: true,
-        transparent: true,
-        opacity: 0.5  // More transparent since visualization is approximate
-      });
-      mapPointsCloud = new THREE.Points(mapPointsGeo, mapPointsMat);
-      scene.add(mapPointsCloud);
-
-      // Lights
-      scene.add(new THREE.AmbientLight(0xffffff, 0.6));
-      const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
-      dirLight.position.set(5, 10, 5);
-      scene.add(dirLight);
-
-      // Point light that follows camera
-      const pointLight = new THREE.PointLight(0xffffff, 0.5, 10);
-      camera.add(pointLight);
-      scene.add(camera);
-
-      window.addEventListener('resize', onResize);
+      // Points the tracker has triangulated so far.
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_MAP_POINTS * 3), 3));
+      geometry.setDrawRange(0, 0);
+      mapCloud = new THREE.Points(
+        geometry,
+        new THREE.PointsMaterial({ color: 0xeef0ff, size: 5, sizeAttenuation: false, transparent: true, opacity: 0.85 }),
+      );
+      mapCloud.frustumCulled = false;
+      scene.add(mapCloud);
     }
 
-    function onResize() {
-      camera.aspect = window.innerWidth / window.innerHeight;
+    // Everything that depends on the size of the camera frame or the screen.
+    function fit() {
+      const { width, height } = stageSize();
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.fov = overlayFovY(grabber.width, grabber.height);
       camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
-      videoCanvas.width = window.innerWidth;
-      videoCanvas.height = window.innerHeight;
     }
 
-    async function startCamera() {
-      video = document.createElement('video');
-      video.setAttribute('playsinline', '');
-      video.muted = true;
-      video.autoplay = true;
-
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: 'environment',
-          width: { ideal: 1280 },
-          height: { ideal: 720 }
-        },
-        audio: false
-      });
-      video.srcObject = stream;
-
-      await new Promise(r => { video.onloadedmetadata = r; });
-      await video.play();
-
-      videoCanvas.width = window.innerWidth;
-      videoCanvas.height = window.innerHeight;
+    function createTracker() {
+      grabber = new FrameGrabber(video);
+      if (tracker) tracker.free();
+      tracker = new engine.Tracker6DoFHandle(grabber.width, grabber.height);
+      tracker.set_scale(parseFloat($('depth').value));
+      camera.position.set(0, 0, 0);
+      camera.quaternion.identity();
+      mapCloud.geometry.setDrawRange(0, 0);
+      fit();
     }
 
-    function updateTrajectory(position) {
-      trajectoryPoints.push(position.clone());
-
-      // Limit trajectory length
-      if (trajectoryPoints.length > 1000) {
-        trajectoryPoints.shift();
+    function updateMapCloud() {
+      // World coordinates in the engine's axes (Y down, Z forward).
+      const points = tracker.get_map_points();
+      const count = Math.min(points.length / 3, MAX_MAP_POINTS);
+      const positions = mapCloud.geometry.attributes.position;
+      for (let i = 0; i < count; i++) {
+        positions.setXYZ(i, points[i * 3], -points[i * 3 + 1], -points[i * 3 + 2]);
       }
+      positions.needsUpdate = true;
+      mapCloud.geometry.setDrawRange(0, count);
+      mapCloud.visible = $('show-map').checked;
+      return count;
+    }
 
-      // Update line geometry
-      const positions = new Float32Array(trajectoryPoints.length * 3);
-      for (let i = 0; i < trajectoryPoints.length; i++) {
-        positions[i * 3] = trajectoryPoints[i].x;
-        positions[i * 3 + 1] = trajectoryPoints[i].y;
-        positions[i * 3 + 2] = trajectoryPoints[i].z;
+    function processFrame() {
+      const frame = grabber.grab();
+      const began = performance.now();
+      const pose = tracker.process_frame(frame.data, grabber.width, grabber.height);
+      const elapsed = performance.now() - began;
+
+      if (pose) applyPose(camera, pose);
+
+      const points = tracker.tracked_points();
+      if (points >= 40) setState('tracking', 'Tracking');
+      else if (points >= 8) setState('searching', 'Few features');
+      else setState('lost', 'No features');
+      $('hint').hidden = points >= 40;
+
+      if (!meter.tick(elapsed)) return;
+
+      setText('points', String(points));
+      setText('ms', `${meter.ms.toFixed(1)} ms`);
+      setText('fps', meter.fps.toFixed(0));
+      setText('parallax', `${tracker.get_last_parallax().toFixed(1)}°`);
+      setText('map-points', String(updateMapCloud()));
+      if (pose) {
+        const t = pose.translation;
+        setText('position', `${t[0].toFixed(2)} ${(-t[1]).toFixed(2)} ${(-t[2]).toFixed(2)}`);
+        const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
+        const deg = (r) => `${Math.round((r * 180) / Math.PI)}°`;
+        setText('heading', `${deg(e.y)} ${deg(e.x)} ${deg(e.z)}`);
       }
-      trajectoryLine.geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      trajectoryLine.geometry.attributes.position.needsUpdate = true;
     }
 
     function render() {
-      if (!isRunning) return;
-
-      frameCount++;
-      totalFrames++;
-      const now = performance.now();
-      if (now - lastFpsTime >= 1000) {
-        fpsEl.textContent = frameCount;
-        frameCount = 0;
-        lastFpsTime = now;
-      }
-
-      // Draw video background
-      if (video && video.readyState >= 2) {
-        const vAspect = video.videoWidth / video.videoHeight;
-        const cAspect = videoCanvas.width / videoCanvas.height;
-        let dw, dh, ox, oy;
-        if (vAspect > cAspect) {
-          dh = videoCanvas.height;
-          dw = dh * vAspect;
-          ox = (videoCanvas.width - dw) / 2;
-          oy = 0;
-        } else {
-          dw = videoCanvas.width;
-          dh = dw / vAspect;
-          ox = 0;
-          oy = (videoCanvas.height - dh) / 2;
-        }
-        videoCtx.drawImage(video, ox, oy, dw, dh);
-
-        // Process frame with 6DoF tracker
-        if (tracker6dof) {
-          // Downscale for processing
-          const pCanvas = document.createElement('canvas');
-          pCanvas.width = 640;
-          pCanvas.height = 480;
-          const pCtx = pCanvas.getContext('2d');
-          pCtx.drawImage(video, 0, 0, 640, 480);
-          const imgData = pCtx.getImageData(0, 0, 640, 480);
-
-          // Get 6DoF pose from tracker6dof (Essential matrix + VIO)
-          // Use timestamped version for proper IMU fusion
-          const frameTime = performance.now();
-          const pose = tracker6dof.process_frame(imgData.data, 640, 480);
-          const tracked = tracker6dof.tracked_points();
-          const inliers = tracker6dof.inlier_points ? tracker6dof.inlier_points() : tracked;
-          const confidenceLevel = tracker6dof.confidence_level ? tracker6dof.confidence_level() : 2;
-          const confidenceNames = ['LOST', 'LOW', 'MEDIUM', 'HIGH'];
-          const confidenceColors = ['#f87171', '#facc15', '#60a5fa', '#4ade80'];
-
-          // Debug: log pose every 60 frames (about 1 second)
-          if (totalFrames % 60 === 0 && pose) {
-            const t = pose.translation;
-            const para = tracker6dof.get_last_parallax ? tracker6dof.get_last_parallax() : 0;
-            console.log(`Frame ${totalFrames}: trans=[${t[0].toFixed(4)}, ${t[1].toFixed(4)}, ${t[2].toFixed(4)}] pts=${tracked} inliers=${inliers} conf=${confidenceNames[confidenceLevel]} parallax=${para.toFixed(2)}°`);
-          }
-
-          // Extra debug: log any frame where translation changed significantly
-          if (pose && pose.translation) {
-            const t = pose.translation;
-            const magnitude = Math.sqrt(t[0]*t[0] + t[1]*t[1] + t[2]*t[2]);
-            if (magnitude > 0.001 && totalFrames % 30 === 0) {
-              console.log(`>>> Frame ${totalFrames}: Non-zero trans! [${t[0].toFixed(4)}, ${t[1].toFixed(4)}, ${t[2].toFixed(4)}] mag=${magnitude.toFixed(4)}`);
-            }
-          }
-
-          featuresEl.textContent = tracked;
-          inliersEl.textContent = inliers;
-          confidenceEl.textContent = confidenceNames[confidenceLevel];
-          confidenceEl.style.color = confidenceColors[confidenceLevel];
-
-          // Show parallax - the key metric for translation detection
-          const parallax = tracker6dof.get_last_parallax ? tracker6dof.get_last_parallax() : 0;
-          parallaxEl.textContent = parallax.toFixed(2);
-          // Color code: green if above threshold (0.3°), yellow if close, red if too low
-          if (parallax >= 0.3) {
-            parallaxEl.style.color = '#4ade80'; // green - sufficient for translation
-          } else if (parallax >= 0.1) {
-            parallaxEl.style.color = '#facc15'; // yellow - borderline
-          } else {
-            parallaxEl.style.color = '#f87171'; // red - too low
-          }
-
-          if (pose && tracked >= 8) {
-            // Get rotation from optical flow and update visual orientation
-            const q = pose.rotation || [0, 0, 0, 1];
-            const trackerQuat = new THREE.Quaternion(q[0], q[1], q[2], q[3]);
-            const euler = new THREE.Euler().setFromQuaternion(trackerQuat);
-
-            // Update visual orientation with smoothing
-            visualOrientation.x += (euler.x - visualOrientation.x) * VISUAL_SMOOTHING;
-            visualOrientation.y += (euler.z - visualOrientation.y) * VISUAL_SMOOTHING;
-            visualOrientation.z += (euler.y - visualOrientation.z) * VISUAL_SMOOTHING;
-
-            // If no gyro, use visual-only for camera rotation
-            // (same axis mapping as gyro - from advanced-demo.html)
-            if (!gyroActive) {
-              camera.rotation.x = visualOrientation.z;
-              camera.rotation.y = visualOrientation.x;
-              camera.rotation.z = -visualOrientation.y;
-            }
-
-            // 6DoF Translation via JS-side accelerometer integration.
-            // Uses jsVelocity computed in gyro handler from event.acceleration
-            // (gravity-free via device sensor fusion — avoids Rust's identity-rotation issue).
-            // Velocity is integrated to position with decay to prevent drift.
-
-            // Integrate JS velocity to position
-            jsPosition.x += jsVelocity.x * 0.02;  // ~dt at 50Hz IMU rate
-            jsPosition.y += jsVelocity.y * 0.02;
-            jsPosition.z += jsVelocity.z * 0.02;
-
-            // Decay position back toward zero
-            jsPosition.x *= JS_POS_DECAY;
-            jsPosition.y *= JS_POS_DECAY;
-            jsPosition.z *= JS_POS_DECAY;
-
-            // Clamp
-            jsPosition.x = Math.max(-JS_MAX_OFFSET, Math.min(JS_MAX_OFFSET, jsPosition.x));
-            jsPosition.y = Math.max(-JS_MAX_OFFSET, Math.min(JS_MAX_OFFSET, jsPosition.y));
-            jsPosition.z = Math.max(-JS_MAX_OFFSET, Math.min(JS_MAX_OFFSET, jsPosition.z));
-
-            // Smooth
-            smoothedPosition.x += (jsPosition.x - smoothedPosition.x) * smoothing;
-            smoothedPosition.y += (jsPosition.y - smoothedPosition.y) * smoothing;
-            smoothedPosition.z += (jsPosition.z - smoothedPosition.z) * smoothing;
-
-            accumulatedPosition.set(smoothedPosition.x, smoothedPosition.y, smoothedPosition.z);
-
-            // Move CAMERA (arGroup stays at origin for world-locking)
-            const zVal = invertZ ? -smoothedPosition.z : smoothedPosition.z;
-            camera.position.set(
-              smoothedPosition.x,
-              1 + smoothedPosition.y,
-              3 + zVal
-            );
-
-            // Debug HUD
-            gyroRateEl.textContent = currentGyroRate.toFixed(2);
-            const gyroCompEnabled = tracker6dof.is_gyro_compensation_enabled ? tracker6dof.is_gyro_compensation_enabled() : false;
-            gyroCompEl.textContent = gyroCompEnabled ? 'ON' : 'OFF';
-            gyroCompEl.style.color = gyroCompEnabled ? '#4ade80' : '#888';
-            const jsSpeed = Math.sqrt(jsVelocity.x**2 + jsVelocity.y**2 + jsVelocity.z**2);
-            flowDebugEl.textContent = `v:[${jsVelocity.x.toFixed(3)},${jsVelocity.z.toFixed(3)}] spd:${jsSpeed.toFixed(3)} pos:[${jsPosition.x.toFixed(2)},${jsPosition.z.toFixed(2)}]`;
-
-            if (totalFrames % 120 === 0) {
-              console.log('=== Translation Debug (JS Accel) ===');
-              console.log(`JS velocity: [${jsVelocity.x.toFixed(4)}, ${jsVelocity.y.toFixed(4)}, ${jsVelocity.z.toFixed(4)}]`);
-              console.log(`JS position: [${jsPosition.x.toFixed(4)}, ${jsPosition.y.toFixed(4)}, ${jsPosition.z.toFixed(4)}]`);
-              console.log(`Camera: [${camera.position.x.toFixed(3)}, ${camera.position.y.toFixed(3)}, ${camera.position.z.toFixed(3)}]`);
-            }
-
-            // Update VIO status display
-            if (tracker6dof) {
-              const vioInit = tracker6dof.is_vio_initialized();
-              const vioEnabled = tracker6dof.is_vio_enabled();
-              vioStatusEl.textContent = vioEnabled ? (vioInit ? 'READY' : 'INIT') : 'OFF';
-              vioStatusEl.style.color = vioEnabled ? (vioInit ? '#4ade80' : '#facc15') : '#888';
-
-              // Update keyframe translation status
-              const kfTransEnabled = tracker6dof.is_keyframe_translation_enabled ? tracker6dof.is_keyframe_translation_enabled() : false;
-              kfTransStatusEl.textContent = kfTransEnabled ? 'ON' : 'OFF';
-              kfTransStatusEl.style.color = kfTransEnabled ? '#4ade80' : '#888';
-
-              // Show gravity vector
-              const gravity = tracker6dof.get_gravity();
-              gravityStatusEl.textContent = `[${gravity[0].toFixed(1)},${gravity[1].toFixed(1)},${gravity[2].toFixed(1)}]`;
-
-              // Show VIO scale
-              const vioScale = tracker6dof.get_vio_scale();
-              const scaleConf = tracker6dof.get_scale_confidence();
-              vioScaleEl.textContent = `${vioScale.toFixed(3)} (${(scaleConf*100).toFixed(0)}%)`;
-              vioScaleEl.style.color = scaleConf > 0.5 ? '#4ade80' : '#facc15';
-
-              // Show IMU buffer size
-              imuBufferEl.textContent = tracker6dof.imu_buffer_len();
-
-              // Show ZUPT status
-              const isStationary = tracker6dof.is_stationary();
-              zuptStatusEl.textContent = isStationary ? 'STILL' : 'MOVING';
-              zuptStatusEl.style.color = isStationary ? '#4ade80' : '#888';
-
-              // Show accelerometer velocity
-              const accelVel = tracker6dof.get_accel_velocity();
-              const accelSpeed = tracker6dof.get_accel_speed();
-              accelVelocityEl.textContent = `${accelSpeed.toFixed(2)} m/s`;
-
-              // Show stabilizer status
-              const stabEnabled = tracker6dof.is_stabilization_enabled();
-              stabilizerStatusEl.textContent = stabEnabled ? 'ON' : 'OFF';
-              stabilizerStatusEl.style.color = stabEnabled ? '#4ade80' : '#888';
-
-              // Show anchor status (stationary detection from stabilizer)
-              anchorStatusEl.textContent = isStationary ? 'LOCKED' : 'FREE';
-              anchorStatusEl.style.color = isStationary ? '#f472b6' : '#888';
-
-              // Plane detection - run every 30 frames (~0.5 sec at 60fps)
-              if (planeDetector && totalFrames % 30 === 0) {
-                // Get triangulated map points from Rust
-                // IMPORTANT: Points are in CAMERA FRAME (gravity-aligned but relative to camera)
-                // See tracker_6dof.rs line 459: "Store triangulated points in camera frame"
-                const realMapPoints = tracker6dof.get_map_points_world();
-                const mapPointCount = tracker6dof.map_point_count();
-
-                // Current camera position in scene
-                const camPosX = camera.position.x;
-                const camPosY = camera.position.y;
-                const camPosZ = camera.position.z;
-
-                // Debug: Log what we get from Rust
-                if (totalFrames % 60 === 0) {
-                  console.log(`Rust map points: ${realMapPoints ? realMapPoints.length/3 : 0} pts, mapPointCount=${mapPointCount}`);
-                }
-
-                // Use real triangulated points if we have any
-                // IMPORTANT: Use raw Rust points (camera-relative) for detection
-                // We'll transform to world coordinates ONLY when placing the floor mesh
-                if (realMapPoints && realMapPoints.length >= 30) {
-                  // Use Rust points directly (camera-relative, gravity-aligned)
-                  mapPoints3D = Array.from(realMapPoints);
-
-                  // Update point cloud visualization (in camera-relative coords)
-                  // Point cloud will follow camera - that's expected since points are camera-relative
-                  if (mapPointsCloud && mapPointsPositions) {
-                    const numPoints = Math.min(Math.floor(mapPoints3D.length / 3), 500);
-                    for (let i = 0; i < numPoints * 3 && i < mapPoints3D.length; i++) {
-                      // Transform for visualization: add camera position
-                      const idx = Math.floor(i / 3) * 3;
-                      if (i % 3 === 0) mapPointsPositions[i] = mapPoints3D[i] + camPosX;
-                      else if (i % 3 === 1) mapPointsPositions[i] = mapPoints3D[i] + camPosY;
-                      else mapPointsPositions[i] = mapPoints3D[i] + camPosZ;
-                    }
-                    mapPointsCloud.geometry.attributes.position.needsUpdate = true;
-                    mapPointsCloud.geometry.setDrawRange(0, numPoints);
-                  }
-
-                  // Update map point count display
-                  mapPointCountEl.textContent = Math.floor(mapPoints3D.length / 3).toString();
-                  mapPointCountEl.style.color = mapPoints3D.length > 150 ? '#4ade80' : (mapPoints3D.length > 60 ? '#facc15' : '#888');
-
-                  if (totalFrames % 60 === 0) {
-                    console.log(`Map points: ${Math.floor(mapPoints3D.length/3)} pts (camera-relative)`);
-                  }
-                } else {
-                  // No real map points yet - generate simulated floor points
-                  // These are in camera-relative coordinates (floor ~1m below camera)
-                  if (mapPoints3D.length < 150) {
-                    for (let i = 0; i < 20; i++) {
-                      const px = (Math.random() - 0.5) * 4.0;  // Spread on X
-                      const py = -1.0 + (Math.random() - 0.5) * 0.02;  // Floor ~1m below camera (at Y=0 in world)
-                      const pz = (Math.random() - 0.5) * 4.0;  // Spread on Z
-                      mapPoints3D.push(px, py, pz);
-                    }
-                    if (totalFrames % 60 === 0) {
-                      console.log(`Added simulated floor points, total: ${Math.floor(mapPoints3D.length/3)}`);
-                    }
-                  }
-                }
-
-                // Run plane detection if we have enough points
-                if (mapPoints3D.length >= 15) {  // Lowered threshold
-                  const numPlanes = planeDetector.detect_planes(new Float64Array(mapPoints3D));
-                  planeCountEl.textContent = `${numPlanes} (${Math.floor(mapPoints3D.length/3)} pts)`;
-
-                  // Debug: log plane detection results periodically
-                  if (totalFrames % 60 === 0) {
-                    console.log(`=== Plane Detection Debug ===`);
-                    console.log(`Points: ${Math.floor(mapPoints3D.length/3)}, Planes detected: ${numPlanes}`);
-
-                    // Show point distribution (sample first 5 points)
-                    if (mapPoints3D.length >= 15) {
-                      console.log(`Sample points (first 5):`);
-                      for (let i = 0; i < Math.min(5, Math.floor(mapPoints3D.length/3)); i++) {
-                        const px = mapPoints3D[i*3].toFixed(2);
-                        const py = mapPoints3D[i*3+1].toFixed(2);
-                        const pz = mapPoints3D[i*3+2].toFixed(2);
-                        console.log(`  Point ${i}: [${px}, ${py}, ${pz}]`);
-                      }
-                    }
-
-                    // Log each plane's info
-                    for (let i = 0; i < numPlanes; i++) {
-                      const p = planeDetector.get_plane(i);
-                      if (p) {
-                        console.log(`  Plane ${i}: type=${p.plane_type}, normal=[${p.normal_x.toFixed(2)},${p.normal_y.toFixed(2)},${p.normal_z.toFixed(2)}], center=[${p.center_x.toFixed(2)},${p.center_y.toFixed(2)},${p.center_z.toFixed(2)}], inliers=${p.inlier_count}`);
-                      }
-                    }
-                  }
-
-                  const floor = planeDetector.get_floor_plane();
-                  if (floor) {
-                    // Floor center is in CAMERA-RELATIVE coordinates
-                    // Show the camera-relative Y for debugging
-                    floorStatusEl.textContent = `y=${floor.center_y.toFixed(2)} (cam-rel)`;
-                    floorStatusEl.style.color = '#4ade80';
-
-                    // Update floor mesh position ONLY if not already placed
-                    // Transform from camera-relative to WORLD coordinates when locking
-                    if (detectedFloorMesh && !detectedFloorMesh.userData.locked) {
-                      // CRITICAL: Transform camera-relative floor position to world position
-                      // World position = camera position + camera-relative offset
-                      const worldX = camPosX + floor.center_x;
-                      const worldY = camPosY + floor.center_y;
-                      const worldZ = camPosZ + floor.center_z;
-
-                      detectedFloorMesh.position.set(worldX, worldY, worldZ);
-                      detectedFloorMesh.visible = true;
-                      detectedFloorMesh.userData.locked = true; // Lock it in place forever
-                      floorLockedPosition = new THREE.Vector3(worldX, worldY, worldZ);
-
-                      console.log(`Floor LOCKED at WORLD position: [${worldX.toFixed(2)}, ${worldY.toFixed(2)}, ${worldZ.toFixed(2)}]`);
-                      console.log(`  Camera at lock: [${camPosX.toFixed(2)}, ${camPosY.toFixed(2)}, ${camPosZ.toFixed(2)}]`);
-                      console.log(`  Floor offset (cam-rel): [${floor.center_x.toFixed(2)}, ${floor.center_y.toFixed(2)}, ${floor.center_z.toFixed(2)}]`);
-                    } else if (detectedFloorMesh && detectedFloorMesh.userData.locked && totalFrames % 120 === 0) {
-                      // Debug: verify floor stays fixed
-                      console.log(`Floor FIXED at: [${detectedFloorMesh.position.x.toFixed(2)}, ${detectedFloorMesh.position.y.toFixed(2)}, ${detectedFloorMesh.position.z.toFixed(2)}]`);
-                      console.log(`  Camera now: [${camera.position.x.toFixed(2)}, ${camera.position.y.toFixed(2)}, ${camera.position.z.toFixed(2)}]`);
-                    }
-                  } else {
-                    floorStatusEl.textContent = 'NONE';
-                    floorStatusEl.style.color = '#888';
-
-                    // Debug: why no floor?
-                    if (totalFrames % 60 === 0 && numPlanes > 0) {
-                      console.log(`No floor found, but ${numPlanes} planes detected. Checking types...`);
-                      for (let i = 0; i < numPlanes; i++) {
-                        const p = planeDetector.get_plane(i);
-                        if (p) {
-                          // plane_type: 0=HorizontalUp, 1=HorizontalDown, 2=Vertical, 3=Arbitrary
-                          const typeNames = ['HorizontalUp', 'HorizontalDown', 'Vertical', 'Arbitrary'];
-                          console.log(`  Plane ${i}: type=${p.plane_type} (${typeNames[p.plane_type] || 'unknown'}), ny=${p.normal_y.toFixed(3)}`);
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-
-            // Debug every 120 frames (~2 seconds): full chain trace
-            if (totalFrames % 120 === 0) {
-              console.log('=== JS Accel Debug (v5) ===');
-              console.log(`JS vel: [${jsVelocity.x.toFixed(4)}, ${jsVelocity.y.toFixed(4)}, ${jsVelocity.z.toFixed(4)}]`);
-              console.log(`JS pos: [${jsPosition.x.toFixed(4)}, ${jsPosition.y.toFixed(4)}, ${jsPosition.z.toFixed(4)}]`);
-              console.log(`Camera: [${camera.position.x.toFixed(4)}, ${camera.position.y.toFixed(4)}, ${camera.position.z.toFixed(4)}]`);
-              console.log(`Map Points: ${tracker6dof.map_point_count()}, Parallax: ${parallax.toFixed(2)}°`);
-            }
-
-            // Update state
-            stateEl.textContent = gyroActive ? 'tracking (IMU)' : 'tracking';
-            stateEl.style.color = '#4ade80';
-
-            // Update pose display (show camera position relative to origin)
-            txEl.textContent = smoothedPosition.x.toFixed(3);
-            tyEl.textContent = smoothedPosition.y.toFixed(3);
-            tzEl.textContent = smoothedPosition.z.toFixed(3);
-
-            const toDeg = 180 / Math.PI;
-            rxEl.textContent = (camera.rotation.x * toDeg).toFixed(1);
-            ryEl.textContent = (camera.rotation.y * toDeg).toFixed(1);
-            rzEl.textContent = (camera.rotation.z * toDeg).toFixed(1);
-
-            // Calculate distance traveled (using camera position)
-            const currentCamPos = new THREE.Vector3(smoothedPosition.x, smoothedPosition.y, smoothedPosition.z);
-            if (lastPosition.lengthSq() > 0) {
-              const delta = currentCamPos.distanceTo(lastPosition);
-              if (delta < 0.5 && delta > 0.0001) { // Ignore large jumps and noise
-                totalDistance += delta;
-              }
-            }
-            lastPosition.copy(currentCamPos);
-            distanceEl.textContent = totalDistance.toFixed(3);
-
-            // arGroup stays at world origin - camera moves through the world
-            // Objects in arGroup remain world-locked
-
-            // Add to trajectory (camera position)
-            if (showTrajectoryCheckbox.checked) {
-              if (frameCount % 5 === 0) {
-                updateTrajectory(currentCamPos.clone());
-              }
-            }
-
-          } else if (tracked > 0) {
-            stateEl.textContent = 'few features';
-            stateEl.style.color = '#facc15';
-          } else {
-            stateEl.textContent = 'no features';
-            stateEl.style.color = '#f87171';
-          }
-
-          // Update scale display
-          scaleDisplay.textContent = currentScale.toFixed(2);
-        }
-      }
-
-      // Animate objects
-      const time = performance.now() * 0.001; // seconds
-      for (const obj of animatedObjects) {
-        if (obj.type === 'spin') {
-          if (obj.axis === 'y') {
-            obj.mesh.rotation.y = time * obj.speed;
-          } else if (obj.axis === 'x') {
-            obj.mesh.rotation.x = time * obj.speed;
-          }
-        } else if (obj.type === 'float') {
-          const baseY = obj.mesh.userData.baseY || 0.2;
-          const speed = obj.mesh.userData.floatSpeed || 2;
-          obj.mesh.position.y = baseY + Math.sin(time * speed) * 0.05;
-        } else if (obj.type === 'tumble') {
-          obj.mesh.rotation.x = time * obj.speed;
-          obj.mesh.rotation.z = time * obj.speed * 0.7;
-        }
-      }
-
-      // Render Three.js scene
       renderer.render(scene, camera);
-
-      animationId = requestAnimationFrame(render);
+      requestAnimationFrame(render);
     }
 
-    function reset() {
-      if (tracker6dof) {
-        tracker6dof.reset();
-        if (tracker6dof.reset_accel_position) {
-          tracker6dof.reset_accel_position();
-        }
-      }
+    wireStart(async () => {
+      engine = await loadEngine();
+      THREE = await loadThree();
+      ({ video } = await startCamera());
+      $('stage').prepend(video);
 
-      // Reset tracking state
-      totalDistance = 0;
-      lastPosition.set(0, 0, 0);
-      smoothedPosition.set(0, 0, 0);
-      accumulatedPosition.set(0, 0, 0);
-      jsVelocity = { x: 0, y: 0, z: 0 };
-      jsPosition = { x: 0, y: 0, z: 0 };
-      gravityEstimate = { x: 0, y: 0, z: 0 };
-      gravityInitialized = false;
-      currentGyroRate = 0;
+      buildScene();
+      createTracker();
+      showRunning();
 
-      // Reset IMU fusion state
-      gyroOrientation = { x: 0, y: 0, z: 0 };
-      visualOrientation = { x: 0, y: 0, z: 0 };
-      fusedOrientation = { x: 0, y: 0, z: 0 };
-      gyroInitialized = false;
-
-      // Reset Kalman filter
-      kalmanFilter.reset();
-
-      // Reset plane detector
-      if (planeDetector) {
-        planeDetector.reset();
-      }
-      mapPoints3D = [];
-      floorLockedPosition = null;
-      if (detectedFloorMesh) {
-        detectedFloorMesh.visible = false;
-        detectedFloorMesh.userData.locked = false; // Allow re-detection after reset
-      }
-      planeCountEl.textContent = '0';
-      floorStatusEl.textContent = '--';
-      floorStatusEl.style.color = '#888';
-
-      // Reset map points visualization
-      if (mapPointsCloud && mapPointsPositions) {
-        mapPointsCloud.geometry.setDrawRange(0, 0);
-      }
-      mapPointCountEl.textContent = '0';
-
-      // Reset camera to initial position and rotation
-      camera.position.set(0, 1, 3);
-      camera.rotation.set(0, 0, 0);
-
-      // arGroup stays at origin (world-locked objects don't move)
-      // Only reset if needed for debugging
-      // arGroup.position.set(0, 0, 0);
-
-      // Reset display
-      txEl.textContent = '0.000';
-      tyEl.textContent = '0.000';
-      tzEl.textContent = '0.000';
-      rxEl.textContent = '0.0';
-      ryEl.textContent = '0.0';
-      rzEl.textContent = '0.0';
-      distanceEl.textContent = '0.000';
-    }
-
-    function clearTrajectory() {
-      trajectoryPoints = [];
-      trajectoryLine.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
-    }
-
-    // Start button
-    console.log('6DoF Demo: Attaching click handler');
-    startBtn.addEventListener('click', async () => {
-      console.log('6DoF Demo: Start button clicked');
-      try {
-        startBtn.disabled = true;
-        startBtn.textContent = 'Loading...';
-
-        // Request IMU permission first (must be in user gesture)
-        await requestIMUPermission();
-
-        await loadWasm();
-        await startCamera();
-
-        // Create 6DoF tracker with VIO support (replaces basic TrackerHandle)
-        tracker6dof = new Tracker6DoFHandle(640, 480);
-        console.log('6DoF VIO tracker created');
-
-        // Create plane detector
-        planeDetector = new PlaneDetectorHandle();
-        console.log('Plane detector created');
-
-        initThreeJS();
-        onResize();
-        setupIMU();
-
-        startOverlay.classList.add('hidden');
-        resetBtn.disabled = false;
-        clearTrajectoryBtn.disabled = false;
-        isRunning = true;
-        lastFpsTime = performance.now();
-        render();
-
-      } catch (err) {
-        console.error(err);
-        alert('Error: ' + err.message);
-        startBtn.disabled = false;
-        startBtn.textContent = 'Start Tracking';
-      }
+      onVideoResize(video, createTracker);
+      window.addEventListener('resize', fit);
+      onVideoFrame(video, processFrame);
+      render();
     });
 
-    resetBtn.addEventListener('click', reset);
-    clearTrajectoryBtn.addEventListener('click', clearTrajectory);
+    $('reset-btn').addEventListener('click', () => {
+      if (tracker) createTracker();
+    });
+
+    $('depth').addEventListener('input', (event) => {
+      const metres = parseFloat(event.target.value);
+      $('depth-value').textContent = `${metres.toFixed(1)} m`;
+      if (tracker) tracker.set_scale(metres);
+    });
+
+    $('show-map').addEventListener('change', (event) => {
+      if (mapCloud) mapCloud.visible = event.target.checked;
+    });
   </script>
 </body>
 </html>

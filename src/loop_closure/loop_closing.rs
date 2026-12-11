@@ -20,7 +20,8 @@ pub struct LoopConfig {
     pub skip_recent: usize,
     /// Minimum number of feature matches for geometric verification
     pub min_matches: usize,
-    /// RANSAC inlier threshold for geometric verification
+    /// RANSAC inlier threshold for geometric verification, in pixels
+    /// (maximum Sampson distance to the epipolar line)
     pub ransac_threshold: f64,
     /// Minimum inlier ratio for a valid loop
     pub min_inlier_ratio: f64,
@@ -222,11 +223,13 @@ impl LoopCloser {
             return None;
         }
 
-        // Run Essential matrix RANSAC
+        // Run Essential matrix RANSAC. The points are in normalized image
+        // coordinates, so the pixel threshold is divided by the focal length.
+        let threshold = self.config.ransac_threshold / (0.5 * (camera.fx + camera.fy));
         let (essential, inlier_mask) = compute_essential_ransac(
             &points1,
             &points2,
-            self.config.ransac_threshold,
+            threshold,
             200, // iterations
             0.99,
         )?;

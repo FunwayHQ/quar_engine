@@ -61,20 +61,36 @@ pub fn greet(name: &str) -> String {
     format!("Hello, {}! QUAR WebAR Engine v{} is ready.", name, version())
 }
 
+// NOTE on export names: `#[wasm_bindgen]` exports a free function under its
+// JavaScript name as a plain linker symbol. A function exported as `log`
+// therefore *replaces* the math library's `log` (natural logarithm) for the
+// whole module: every `f64::ln()` in reachable code then compiles into a call
+// to the console logger, and the build fails with a cryptic
+// "type mismatch: expected i32, found f64" from wasm-bindgen. The same would
+// happen for `exp`, `pow`, `sin`, `cos`, `fmod`, ... Never export a free
+// function under the name of a libm routine; the console helpers below are
+// exported as `console_log` / `console_warn` / `console_error` for that reason.
+
 /// Log a message to the browser console.
-#[wasm_bindgen]
+///
+/// Exported to JavaScript as `console_log`.
+#[wasm_bindgen(js_name = console_log)]
 pub fn log(message: &str) {
     web_sys::console::log_1(&message.into());
 }
 
 /// Log a warning message to the browser console.
-#[wasm_bindgen]
+///
+/// Exported to JavaScript as `console_warn`.
+#[wasm_bindgen(js_name = console_warn)]
 pub fn warn(message: &str) {
     web_sys::console::warn_1(&message.into());
 }
 
 /// Log an error message to the browser console.
-#[wasm_bindgen]
+///
+/// Exported to JavaScript as `console_error`.
+#[wasm_bindgen(js_name = console_error)]
 pub fn error(message: &str) {
     web_sys::console::error_1(&message.into());
 }

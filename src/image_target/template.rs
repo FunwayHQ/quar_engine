@@ -8,6 +8,86 @@ use crate::features::{
 };
 use crate::tracker::linalg::Vec2;
 
+/// Each pyramid level of a template is this much smaller than the previous one.
+const LEVEL_STEP: f64 = 1.2;
+
+/// Most pyramid levels a template is given.
+const MAX_LEVELS: usize = 10;
+
+/// Levels smaller than this on their shorter side are not worth describing:
+/// too few corners keep the full descriptor patch inside the image.
+const MIN_LEVEL_SIDE: usize = 72;
+
+/// Features kept at the template's own size; smaller levels keep
+/// proportionally fewer.
+const BASE_LEVEL_FEATURES: usize = 400;
+
+/// Smooths a greyscale image with a 5x5 box filter.
+///
+/// Descriptors compare the brightness of pairs of points. On the raw image
+/// each comparison rests on two single pixels, which sensor noise, slight
+/// blur or a few percent of size change will flip. Comparing small averages
+/// instead is what makes the descriptor repeatable (BRIEF and ORB do the
+/// same). Corners are still detected on the unsmoothed image.
+pub(crate) fn smooth_for_descriptors(gray: &[u8], width: usize, height: usize) -> Vec<u8> {
+    if width < 5 || height < 5 || gray.len() < width * height {
+        return gray.to_vec();
+    }
+
+    // Horizontal pass, edges clamped.
+    let mut rows = vec![0u16; width * height];
+    for y in 0..height {
+        let line = &gray[y * width..(y + 1) * width];
+        let out = &mut rows[y * width..(y + 1) * width];
+        for (x, value) in out.iter_mut().enumerate() {
+            let mut sum = 0u16;
+            for dx in 0..5 {
+                let sx = (x + dx).saturating_sub(2).min(width - 1);
+                sum += line[sx] as u16;
+            }
+            *value = sum;
+        }
+    }
+
+    // Vertical pass.
+    let mut smoothed = vec![0u8; width * height];
+    for y in 0..height {
+        for x in 0..width {
+            let mut sum = 0u32;
+            for dy in 0..5 {
+                let sy = (y + dy).saturating_sub(2).min(height - 1);
+                sum += rows[sy * width + x] as u32;
+            }
+            smoothed[y * width + x] = ((sum + 12) / 25) as u8;
+        }
+    }
+    smoothed
+}
+
+/// Shrinks a greyscale image to `new_width` x `new_height` by bilinear
+/// interpolation. Meant for small steps (a factor of about 1.2), where one
+/// output pixel covers little more than one input pixel.
+fn shrink(gray: &[u8], width: usize, height: usize, new_width: usize, new_height: usize) -> Vec<u8> {
+    let mut out = vec![0u8; new_width * new_height];
+    let step_x = width as f64 / new_width as f64;
+    let step_y = height as f64 / new_height as f64;
+    for y in 0..new_height {
+        let fy = ((y as f64 + 0.5) * step_y - 0.5).clamp(0.0, (height - 1) as f64);
+        let y0 = (fy as usize).min(height.saturating_sub(2));
+        let ay = fy - y0 as f64;
+        for x in 0..new_width {
+            let fx = ((x as f64 + 0.5) * step_x - 0.5).clamp(0.0, (width - 1) as f64);
+            let x0 = (fx as usize).min(width.saturating_sub(2));
+            let ax = fx - x0 as f64;
+            let p = |xx: usize, yy: usize| gray[yy * width + xx] as f64;
+            let value = (1.0 - ay) * ((1.0 - ax) * p(x0, y0) + ax * p(x0 + 1, y0))
+                + ay * ((1.0 - ax) * p(x0, y0 + 1) + ax * p(x0 + 1, y0 + 1));
+            out[y * new_width + x] = value.round() as u8;
+        }
+    }
+    out
+}
+
 /// A reference image template for detection.
 #[derive(Debug, Clone)]
 pub struct ImageTemplate {
@@ -20,17 +100,30 @@ pub struct ImageTemplate {
     /// Template image dimensions
     pub image_width: u32,
     pub image_height: u32,
-    /// Detected keypoints in template
+    /// Detected keypoints, from every pyramid level, in pixels of the
+    /// template image (rounded; see `positions` for the exact values)
     pub keypoints: Vec<KeyPoint>,
     /// ORB descriptors for each keypoint
     pub descriptors: Vec<OrbDescriptor>,
-    /// Template corners (normalized 0-1 coordinates)
+    /// Position of each keypoint in pixels of the template image
+    pub positions: Vec<Vec2>,
+    /// Number of features found at the template's own size (pyramid level 0)
+    pub base_feature_count: usize,
+    /// Number of pyramid levels that contributed features
+    pub levels: usize,
+    /// Template corners in pixels of the template image
     /// Order: top-left, top-right, bottom-right, bottom-left
     pub corners: [Vec2; 4],
 }
 
 impl ImageTemplate {
     /// Create a new template from an RGBA image.
+    ///
+    /// The image is described at its own size and at a series of smaller
+    /// sizes (each 1.2 times smaller than the last), so that the target is
+    /// recognised whether it fills the camera frame or only a part of it.
+    /// Give the image at least as large as the target will appear on screen;
+    /// it is not enlarged.
     ///
     /// # Arguments
     /// * `id` - Unique identifier
@@ -45,26 +138,85 @@ impl ImageTemplate {
         height: u32,
         physical_width: f32,
     ) -> Self {
-        // Convert to grayscale
-        let gray = rgba_to_grayscale(rgba);
+        // Lower threshold than for camera frames: templates are clean images.
+        Self::from_image_with_threshold(id, rgba, width, height, physical_width, 10)
+    }
 
-        // Detect FAST corners (lower threshold for preprocessed images)
-        let detector = FastDetector::new(10);
-        let keypoints = detector.detect(&gray, width, height);
+    /// Create a template with custom FAST threshold.
+    pub fn from_image_with_threshold(
+        id: &str,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+        physical_width: f32,
+        fast_threshold: u8,
+    ) -> Self {
+        let base = rgba_to_grayscale(rgba);
+        let detector = FastDetector::new(fast_threshold);
 
-        // Apply NMS
-        let filtered = non_maximum_suppression(&keypoints, 10);
+        let mut keypoints = Vec::new();
+        let mut descriptors = Vec::new();
+        let mut positions = Vec::new();
+        let mut base_feature_count = 0;
+        let mut levels = 0;
 
-        // Limit to reasonable number
-        let max_features = 500;
-        let limited: Vec<KeyPoint> = filtered.into_iter().take(max_features).collect();
+        let base_width = width as usize;
+        let base_height = height as usize;
+        let mut level_gray = base;
+        let mut level_width = base_width;
+        let mut level_height = base_height;
 
-        // Compute ORB descriptors
-        let (descriptors, valid_keypoints) =
-            compute_descriptors_filtered(&gray, width as usize, height as usize, &limited);
+        for level in 0..MAX_LEVELS {
+            if level_gray.len() < level_width * level_height
+                || level_width.min(level_height) < MIN_LEVEL_SIDE
+            {
+                break;
+            }
+
+            // Scale of this level relative to the template image.
+            let scale = level_width as f64 / base_width as f64;
+
+            let found = detector.detect(&level_gray, level_width as u32, level_height as u32);
+            let spread = non_maximum_suppression(&found, 8);
+            let budget = ((BASE_LEVEL_FEATURES as f64 * scale * scale) as usize).max(24);
+            let strongest: Vec<KeyPoint> = spread.into_iter().take(budget).collect();
+
+            let smoothed = smooth_for_descriptors(&level_gray, level_width, level_height);
+            let (level_descriptors, level_keypoints) =
+                compute_descriptors_filtered(&smoothed, level_width, level_height, &strongest);
+
+            if !level_descriptors.is_empty() {
+                levels += 1;
+            }
+            if level == 0 {
+                base_feature_count = level_descriptors.len();
+            }
+            for (descriptor, keypoint) in level_descriptors.into_iter().zip(level_keypoints) {
+                // Pixel centres map between levels; level 0 maps to itself.
+                let x = (keypoint.x as f64 + 0.5) / scale - 0.5;
+                let y = (keypoint.y as f64 + 0.5) / scale - 0.5;
+                keypoints.push(KeyPoint::new(
+                    x.round().max(0.0) as u32,
+                    y.round().max(0.0) as u32,
+                    keypoint.score,
+                ));
+                positions.push(Vec2::new(x, y));
+                descriptors.push(descriptor);
+            }
+
+            // Next, smaller level.
+            let next_width = (level_width as f64 / LEVEL_STEP).round() as usize;
+            let next_height = (level_height as f64 / LEVEL_STEP).round() as usize;
+            if next_width.min(next_height) < MIN_LEVEL_SIDE {
+                break;
+            }
+            level_gray = shrink(&level_gray, level_width, level_height, next_width, next_height);
+            level_width = next_width;
+            level_height = next_height;
+        }
 
         // Compute physical height from aspect ratio
-        let aspect = height as f32 / width as f32;
+        let aspect = height as f32 / width.max(1) as f32;
         let physical_height = physical_width * aspect;
 
         // Template corners in pixel coordinates
@@ -81,61 +233,21 @@ impl ImageTemplate {
             height_meters: physical_height,
             image_width: width,
             image_height: height,
-            keypoints: valid_keypoints,
+            keypoints,
             descriptors,
-            corners,
-        }
-    }
-
-    /// Create a template with custom FAST threshold.
-    pub fn from_image_with_threshold(
-        id: &str,
-        rgba: &[u8],
-        width: u32,
-        height: u32,
-        physical_width: f32,
-        fast_threshold: u8,
-    ) -> Self {
-        let gray = rgba_to_grayscale(rgba);
-        let detector = FastDetector::new(fast_threshold);
-        let keypoints = detector.detect(&gray, width, height);
-        let filtered = non_maximum_suppression(&keypoints, 10);
-        let max_features = 500;
-        let limited: Vec<KeyPoint> = filtered.into_iter().take(max_features).collect();
-        let (descriptors, valid_keypoints) =
-            compute_descriptors_filtered(&gray, width as usize, height as usize, &limited);
-
-        let aspect = height as f32 / width as f32;
-        let physical_height = physical_width * aspect;
-
-        let corners = [
-            Vec2::new(0.0, 0.0),
-            Vec2::new(width as f64, 0.0),
-            Vec2::new(width as f64, height as f64),
-            Vec2::new(0.0, height as f64),
-        ];
-
-        Self {
-            id: id.to_string(),
-            width_meters: physical_width,
-            height_meters: physical_height,
-            image_width: width,
-            image_height: height,
-            keypoints: valid_keypoints,
-            descriptors,
+            positions,
+            base_feature_count,
+            levels,
             corners,
         }
     }
 
     /// Get keypoint positions as Vec2 for homography computation.
     pub fn keypoint_positions(&self) -> Vec<Vec2> {
-        self.keypoints
-            .iter()
-            .map(|kp| Vec2::new(kp.x as f64, kp.y as f64))
-            .collect()
+        self.positions.clone()
     }
 
-    /// Get the number of features in this template.
+    /// Get the number of features in this template, over all pyramid levels.
     pub fn feature_count(&self) -> usize {
         self.descriptors.len()
     }
@@ -220,6 +332,52 @@ mod tests {
         assert!((template.corners[0].y - 0.0).abs() < 0.01);
         assert!((template.corners[1].x - 200.0).abs() < 0.01);
         assert!((template.corners[2].y - 100.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn test_template_has_pyramid_levels() {
+        let image = create_test_image(320, 240);
+        let template = ImageTemplate::from_image("test", &image, 320, 240, 0.1);
+
+        assert!(template.levels >= 3, "expected several levels, got {}", template.levels);
+        assert!(template.feature_count() > template.base_feature_count);
+        assert_eq!(template.positions.len(), template.descriptors.len());
+        assert_eq!(template.keypoints.len(), template.descriptors.len());
+
+        // Every position, from whatever level, lies inside the template image.
+        for p in &template.positions {
+            assert!(p.x >= 0.0 && p.x <= 320.0 && p.y >= 0.0 && p.y <= 240.0, "{:?}", p);
+        }
+    }
+
+    #[test]
+    fn test_small_template_has_single_level() {
+        let image = create_test_image(80, 80);
+        let template = ImageTemplate::from_image("test", &image, 80, 80, 0.1);
+        assert!(template.levels <= 1);
+    }
+
+    #[test]
+    fn test_smoothing_preserves_flat_image_and_averages() {
+        let flat = vec![77u8; 20 * 10];
+        assert_eq!(smooth_for_descriptors(&flat, 20, 10), flat);
+
+        // A single bright pixel is spread over a 5x5 block.
+        let mut spike = vec![0u8; 15 * 15];
+        spike[7 * 15 + 7] = 250;
+        let smoothed = smooth_for_descriptors(&spike, 15, 15);
+        assert_eq!(smoothed[7 * 15 + 7], 10);
+        assert_eq!(smoothed[5 * 15 + 5], 10);
+        assert_eq!(smoothed[4 * 15 + 7], 0);
+    }
+
+    #[test]
+    fn test_shrink_keeps_mean_brightness() {
+        let image = create_test_image(120, 120);
+        let gray = rgba_to_grayscale(&image);
+        let small = shrink(&gray, 120, 120, 100, 100);
+        let mean = |v: &[u8]| v.iter().map(|&p| p as f64).sum::<f64>() / v.len() as f64;
+        assert!((mean(&gray) - mean(&small)).abs() < 6.0);
     }
 
     #[test]

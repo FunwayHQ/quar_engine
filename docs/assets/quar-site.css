@@ -1,0 +1,453 @@
+/*
+ * QUAR Engine — the landing page. Tokens, type, buttons and the viewfinder
+ * brackets come from quar.css; this file only lays the page out.
+ *
+ * One thing on the page moves: the live tracker at the top. Everything else
+ * is plain text on the page colour, separated by space and hairlines.
+ */
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 1.5rem;
+}
+
+body.site {
+  font-size: 1.0625rem;
+  line-height: 1.55;
+}
+
+.wrap {
+  width: min(100% - 2.5rem, 70rem);
+  margin-inline: auto;
+}
+
+.skip {
+  position: absolute;
+  left: 1rem;
+  top: -4rem;
+  padding: 0.6rem 1rem;
+  border-radius: 8px;
+  background: var(--frame);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.skip:focus {
+  top: 1rem;
+  color: var(--ink);
+}
+
+/* ----------------------------------------------------------------- header */
+
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding-block: 1rem;
+}
+
+.site-logo {
+  display: block;
+  flex: none;
+}
+
+.site-logo img {
+  display: block;
+  width: auto;
+  height: 46px;
+}
+
+.site-nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.25rem 1.5rem;
+}
+
+/* Tall enough to tap: 44 px and up. */
+.site-nav a {
+  padding-block: 0.6rem;
+  color: var(--frame);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.site-nav a:hover {
+  color: var(--lilac);
+  text-decoration: underline;
+}
+
+@media (max-width: 34rem) {
+  .site-nav .nav-optional {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------- hero */
+
+.hero {
+  display: grid;
+  gap: 3rem;
+  padding-block: 2rem 4rem;
+}
+
+.hero-title {
+  max-width: 13ch;
+  font-size: clamp(2.5rem, 1.6rem + 4.4vw, 4.25rem);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+
+.hero-lede {
+  max-width: 33rem;
+  margin-top: 1.5rem;
+  font-size: 1.1875rem;
+  line-height: 1.5;
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 2rem;
+}
+
+/* Shown only where there is likely no camera to point: wide screens with a mouse. */
+.hero-phone {
+  display: none;
+}
+
+.hero-phone img {
+  flex: none;
+  width: 104px;
+  height: 104px;
+  border-radius: 8px;
+}
+
+.hero-phone p {
+  max-width: 17rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+@media (min-width: 62rem) {
+  .hero {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: 4.5rem;
+    align-items: center;
+    padding-block: 3.5rem 6rem;
+  }
+}
+
+@media (min-width: 62rem) and (hover: hover) and (pointer: fine) {
+  .hero-phone {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+    margin-top: 3rem;
+  }
+}
+
+/* The live tracker. The brackets sit outside the picture, as in the logo.
+   Never wider than reads well, and never taller than the screen: on a phone
+   held sideways the whole picture stays in view. */
+.live {
+  min-width: 0;
+  max-width: min(36rem, calc((100vh - 5rem) * 4 / 3));
+  margin: 0;
+}
+
+.live-view {
+  position: relative;
+  margin: 16px;
+}
+
+.live-view canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: var(--ink-raised);
+}
+
+.live-view .viewfinder {
+  inset: -16px;
+  --bracket-arm: 36px;
+  --bracket-weight: 5px;
+}
+
+.live-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
+  margin-top: 1.75rem;
+}
+
+.live-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.75rem;
+}
+
+.live-values dt {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.live-values dd {
+  min-width: 4.5ch;
+  font-size: 1.3125rem;
+  font-weight: 700;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-caption {
+  max-width: 38rem;
+  margin-top: 1.25rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+/* --------------------------------------------------------------- sections */
+
+.section {
+  padding-block: 4.5rem;
+  border-top: 1px solid var(--ink-line);
+}
+
+.section-title {
+  font-size: clamp(1.875rem, 1.5rem + 1.6vw, 2.5rem);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+}
+
+.section-intro {
+  max-width: 40rem;
+  margin-top: 0.9rem;
+  color: var(--muted);
+}
+
+/* ------------------------------------------------------------------ demos */
+
+.demo-group {
+  margin-top: 3rem;
+}
+
+.demo-group-title {
+  color: var(--lilac);
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.demo-list {
+  margin-top: 0.75rem;
+  padding: 0;
+  border-top: 1px solid var(--ink-line);
+  list-style: none;
+}
+
+.demo-item {
+  border-bottom: 1px solid var(--ink-line);
+}
+
+.demo-row {
+  display: grid;
+  gap: 0.2rem 2rem;
+  margin-inline: -0.75rem;
+  padding: 1.05rem 0.75rem;
+  border-radius: 8px;
+  color: var(--frame);
+  text-decoration: none;
+}
+
+.demo-row:hover {
+  background: var(--ink-raised);
+  color: var(--frame);
+}
+
+.demo-name {
+  font-size: 1.1875rem;
+  font-weight: 700;
+}
+
+.demo-row:hover .demo-name {
+  text-decoration: underline;
+  text-decoration-color: var(--violet);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.22em;
+}
+
+.demo-about {
+  color: #d9d3e8;
+}
+
+.demo-needs {
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+@media (min-width: 50rem) {
+  .demo-row {
+    grid-template-columns: 14rem minmax(0, 1fr) 13rem;
+    align-items: baseline;
+  }
+
+  .demo-needs {
+    text-align: right;
+  }
+}
+
+/* ------------------------------------------------------------------ steps */
+
+.steps {
+  display: grid;
+  gap: 2.25rem;
+  margin-top: 3rem;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.step {
+  counter-increment: step;
+}
+
+.step::before {
+  content: counter(step);
+  display: block;
+  margin-bottom: 0.6rem;
+  color: var(--violet);
+  font-size: 2.75rem;
+  font-weight: 300;
+  line-height: 1;
+}
+
+.step-title {
+  font-size: 1.1875rem;
+  font-weight: 700;
+}
+
+.step-text {
+  margin-top: 0.4rem;
+  color: #d9d3e8;
+}
+
+.steps-terms {
+  max-width: 44rem;
+  margin-top: 2.75rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+@media (min-width: 44rem) {
+  .steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2.75rem 3rem;
+  }
+}
+
+@media (min-width: 68rem) {
+  .steps {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* ----------------------------------------------------------------- status */
+
+.status {
+  display: grid;
+  gap: 3rem;
+  margin-top: 3rem;
+}
+
+.status-title {
+  font-size: 1.1875rem;
+  font-weight: 700;
+}
+
+.status-list {
+  display: grid;
+  gap: 0.9rem;
+  margin-top: 1rem;
+  padding-left: 1.1rem;
+  color: #d9d3e8;
+}
+
+.status-list ::marker {
+  color: var(--violet);
+}
+
+.status-list strong {
+  color: var(--frame);
+  font-weight: 700;
+}
+
+@media (min-width: 50rem) {
+  .status {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4rem;
+  }
+}
+
+/* ------------------------------------------------------------------- code */
+
+.code {
+  margin: 2rem 0 0;
+  padding: 1.25rem 1.5rem;
+  overflow-x: auto;
+  border: 1px solid var(--ink-line);
+  border-radius: 10px;
+  background: var(--ink-raised);
+  color: var(--frame);
+  font: 0.9375rem/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  tab-size: 2;
+}
+
+.code .note {
+  color: var(--muted);
+}
+
+.code-after {
+  max-width: 40rem;
+  margin-top: 1.25rem;
+  color: var(--muted);
+}
+
+/* ----------------------------------------------------------------- footer */
+
+.site-footer {
+  padding-block: 2.5rem 3.5rem;
+  border-top: 1px solid var(--ink-line);
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.site-footer .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+}
+
+.footer-links a {
+  padding-block: 0.65rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}

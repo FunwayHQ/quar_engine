@@ -2,6 +2,101 @@
 
 All notable changes to QUAR Engine are documented in this file.
 
+## [Unreleased]
+
+A review found that the 6DoF tracker returned the identity pose for every
+input while all 543 unit tests passed. This round repairs the tracking maths,
+checks it against simulated scenes where the camera's true motion is known,
+and rebuilds the landing page and the demos on top of it.
+
+### Fixed
+
+- **Five-point solver** returned no solution for any input: the null space of
+  the 5x9 system came out as four identical vectors. Rewritten with a
+  Householder QR null space, Hessenberg and shifted-QR eigenvalues, inverse
+  iteration and a Gauss-Newton polish. It recovers the true essential matrix
+  in more than 99.9% of exact trials, in about 43 microseconds.
+- **3x3 SVD** gave non-orthogonal factors for rank-deficient matrices, so 44%
+  of essential-matrix decompositions were not rotations. Replaced with a
+  one-sided Jacobi SVD.
+- **Eight-point solver** was biased by 0.2 to 0.8 degrees on exact data and
+  accepted degenerate point sets. It now enforces rank 2 after
+  denormalising and returns `None` for degenerate input.
+- **RANSAC thresholds** were compared with squared distances, which made the
+  effective tolerance about 17 pixels. Thresholds are now distances, scoring
+  is MSAC with adaptive termination, and the model is refined on its inliers.
+- **Tracker pose**: orientation and position are composed consistently as
+  camera-to-world from a keyframe. A 15 degree pan is now reported as 14.9
+  degrees (it was reported as no motion).
+- **Optical flow** lost every feature within 40 pixels of the frame border and
+  rejected more than half of the correct tracks; features are topped up as
+  they are lost instead of all at once.
+- **QR detection** found nothing on a light background (the scan only tested
+  runs that began with the colour of the row's first pixel), swapped the
+  top-right and bottom-left corners, and computed its pose with a two-view
+  decomposition that does not apply to a known target.
+- **Image targets** were found only when they appeared at exactly the
+  registered size, and were rejected when partly out of view. Templates now
+  carry a size pyramid, descriptors are computed on a smoothed image, and the
+  pose comes from the planar-target formula.
+- **Default camera intrinsics** assumed the 60 degree field of view lay along
+  the frame's width even for portrait frames; it now lies along the longer
+  side.
+- **Demos** stretched the camera picture to 640x480 before tracking (feeding
+  the engine non-square pixels), drew overlays that did not line up with the
+  video, and overlapped their panels on phones. The worker demo crashed when
+  shared memory was available.
+
+### Changed
+
+- **`Tracker6DoFHandle` pose contract.** `rotation` and `translation` are the
+  camera's orientation and position in the world, in computer vision axes.
+  `set_scale` and `get_scale` now mean the assumed distance to the typical
+  scene point (default 1.5), because a single camera cannot measure scale.
+- **Tracker configuration.** `ransac_threshold` (normalised units, squared)
+  is replaced by `ransac_threshold_px` (pixels, default 1.0). Defaults are now
+  a 15 pixel flow window, 150 features and a flow error limit of 30.
+- **Breaking:** the exported console helpers are now `console_log`,
+  `console_warn` and `console_error`. An export named `log` replaced the maths
+  library's `log` in the WebAssembly binary.
+- **Breaking:** a detected QR code's `corners` are the outer corners of the
+  symbol (they were the centres of the finder patterns) and `size_pixels` is
+  its side length. QR and image-target poses are in metres, to the centre of
+  the target.
+- `ImageTargetDetectorHandle::add_template` replaces a template that has the
+  same id, and `get_template_feature_count` counts features over all sizes.
+- At 640x480, `process_frame` takes 10 to 16 ms on a laptop, down from 95 to
+  140 ms. Descriptor matching compares four 64-bit words instead of 32 bytes.
+- `SPRINTS.md`, `ADDITIONAL_SPRINTS.md` and `PRD.md` moved to `docs/`.
+
+### Added
+
+- **Ground-truth tests** in `tests/`: 15 for the geometry solvers and 9 that
+  render a synthetic scene along a known camera path and run the whole
+  tracker on it.
+- **Landing page** with the tracker running live on a simulated room, so the
+  engine can be seen working without a camera.
+- **Shared design system** for the landing page and all eleven demos
+  (`docs/assets/`): the QUAR logo, a palette taken from it, one typeface
+  (Atkinson Hyperlegible Next, self-hosted under the OFL), and viewfinder
+  brackets that change colour with the tracking state.
+- All demos rewritten on the shared pieces. They pass frames at the camera's
+  own aspect ratio, report errors on screen, and describe only what they do.
+- The image target demo ships with a picture to look for
+  (`docs/assets/demo-target.jpg`), so it works without choosing one first.
+- `pose_from_planar_homography`, `refine_essential`, `inverse_depths`,
+  `project_to_essential` and `jacobi_eigen_symmetric` in the tracker module.
+- `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`.
+
+### Known issues
+
+- Bundle adjustment, loop closure and the IMU fusion code are not connected
+  to the tracker, so drift is not corrected and scale is not measured.
+- The tilt of a QR code is not measured.
+- The 3DoF tracker (`TrackerHandle`) mixes up its rotation axes.
+- The SDK's type check and lint fail in CI.
+- The current tracker has not been tuned on real phones.
+
 ## [0.3.0] - 2024-12-31
 
 ### Added

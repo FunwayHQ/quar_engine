@@ -47,6 +47,13 @@ impl FBTrackResult {
     }
 }
 
+/// Largest supported window side, in pixels.
+const MAX_WINDOW: u32 = 31;
+
+/// Convergence tolerance at coarse pyramid levels, as a multiple of the
+/// tolerance used at full resolution.
+const COARSE_LEVEL_EPSILON_FACTOR: f32 = 5.0;
+
 /// Lucas-Kanade optical flow tracker.
 pub struct LucasKanadeTracker {
     /// Window size (should be odd, e.g., 21)
@@ -63,7 +70,9 @@ impl LucasKanadeTracker {
     /// Create a new Lucas-Kanade tracker.
     pub fn new(window_size: u32, pyramid_levels: u32) -> Self {
         Self {
-            window_size: window_size | 1, // Ensure odd
+            // Odd, and within the size of the fixed stack buffers used while
+            // tracking (a larger request would otherwise overrun them).
+            window_size: (window_size | 1).clamp(3, MAX_WINDOW),
             pyramid_levels,
             max_iterations: 30,
             epsilon: 0.01,
@@ -243,17 +252,13 @@ impl LucasKanadeTracker {
             let prev_img = &prev_pyramid[level];
             let curr_img = &curr_pyramid[level];
 
-            // Refine flow at this level
-            match self.track_at_level(prev_img, curr_img, prev_pt, flow) {
+            // Refine flow at this level. Coarse levels only have to bring the
+            // estimate within reach of the next finer one, so they stop at a
+            // looser tolerance; full precision is spent on level 0 only.
+            let epsilon = if level == 0 { self.epsilon } else { self.epsilon * COARSE_LEVEL_EPSILON_FACTOR };
+            match self.track_at_level(prev_img, curr_img, prev_pt, flow, epsilon) {
                 Some((new_flow, error)) => {
                     flow = new_flow;
-
-                    // Upsample for next level
-                    if level > 0 {
-                        let (px, py) = upsample_point(prev_pt.x, prev_pt.y);
-                        prev_pt = Point2::new(px, py);
-                        flow = Point2::new(flow.x * 2.0, flow.y * 2.0);
-                    }
 
                     // On final level, return result
                     if level == 0 {
@@ -272,8 +277,27 @@ impl LucasKanadeTracker {
                     }
                 }
                 None => {
-                    return TrackResult::failure();
+                    // A coarse level can fail without the track being lost:
+                    // the window is the same size in pixels at every level, so
+                    // near the image border it leaves the (much smaller)
+                    // coarse image long before it leaves the full-resolution
+                    // one, and a patch can be textureless at low resolution
+                    // only. Keep the flow found so far and let the finer
+                    // levels decide. Only a failure at full resolution is
+                    // final. (Treating coarse failures as fatal made every
+                    // point within window/2 * 2^(levels-1) pixels of the
+                    // border, 40 px by default, untrackable.)
+                    if level == 0 {
+                        return TrackResult::failure();
+                    }
                 }
+            }
+
+            // Upsample for next level
+            if level > 0 {
+                let (px, py) = upsample_point(prev_pt.x, prev_pt.y);
+                prev_pt = Point2::new(px, py);
+                flow = Point2::new(flow.x * 2.0, flow.y * 2.0);
             }
         }
 
@@ -287,6 +311,7 @@ impl LucasKanadeTracker {
         curr: &GrayImage,
         point: Point2,
         initial_flow: Point2,
+        epsilon: f32,
     ) -> Option<(Point2, f32)> {
         let half_win = (self.window_size / 2) as i32;
         let px = point.x;
@@ -306,19 +331,34 @@ impl LucasKanadeTracker {
         let mut iyy = 0.0f32;
         let mut ixy = 0.0f32;
 
-        // Pre-compute gradients for the window using fixed-size stack array
-        // Max window: 31x31 = 961 entries (window_size is bounded at creation)
-        const MAX_GRADIENT_BUF: usize = 961;
+        // Sample the previous patch once, with a one-pixel border, and take
+        // the gradients as central differences of those samples. This gives
+        // exactly the values of `GrayImage::gradient_at`, for a quarter of
+        // the interpolation work (one bilinear sample per pixel instead of
+        // five), and the gradient pass is close to half of the tracker's cost.
+        //
+        // Fixed-size stack buffers; MAX_WINDOW bounds window_size at creation.
+        const MAX_PATCH_SIDE: usize = MAX_WINDOW as usize + 2;
+        let side = (2 * half_win + 3) as usize;
+        let mut patch = [0.0f32; MAX_PATCH_SIDE * MAX_PATCH_SIDE];
+        for j in 0..side {
+            let y = py + (j as i32 - half_win - 1) as f32;
+            for i in 0..side {
+                let x = px + (i as i32 - half_win - 1) as f32;
+                patch[j * side + i] = prev.get_pixel_bilinear(x, y);
+            }
+        }
+
+        const MAX_GRADIENT_BUF: usize = (MAX_WINDOW * MAX_WINDOW) as usize;
         let mut gradients = [(0.0f32, 0.0f32, 0.0f32); MAX_GRADIENT_BUF];
         let mut grad_count = 0usize;
 
-        for dy in -half_win..=half_win {
-            for dx in -half_win..=half_win {
-                let x = px + dx as f32;
-                let y = py + dy as f32;
-
-                let (gx, gy) = prev.gradient_at(x, y);
-                gradients[grad_count] = (gx, gy, prev.get_pixel_bilinear(x, y));
+        for j in 1..(side - 1) {
+            for i in 1..(side - 1) {
+                let centre = j * side + i;
+                let gx = (patch[centre + 1] - patch[centre - 1]) / 2.0;
+                let gy = (patch[centre + side] - patch[centre - side]) / 2.0;
+                gradients[grad_count] = (gx, gy, patch[centre]);
                 grad_count += 1;
 
                 ixx += gx * gx;
@@ -380,7 +420,7 @@ impl LucasKanadeTracker {
             }
 
             // Check convergence
-            if du * du + dv * dv < self.epsilon * self.epsilon {
+            if du * du + dv * dv < epsilon * epsilon {
                 break;
             }
         }

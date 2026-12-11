@@ -2,834 +2,179 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>QUAR Engine - QR Code AR Tracking Demo</title>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: #000;
-      color: #eee;
-      overflow: hidden;
-    }
-
-    #container {
-      position: relative;
-      width: 100vw;
-      height: 100vh;
-    }
-
-    #video-canvas {
-      position: absolute;
-      top: 0; left: 0;
-      width: 100%; height: 100%;
-      object-fit: cover;
-    }
-
-    #three-canvas {
-      position: absolute;
-      top: 0; left: 0;
-      width: 100%; height: 100%;
-      pointer-events: none;
-    }
-
-    /* Collapsible Panel Base */
-    .panel {
-      position: absolute;
-      background: rgba(0,0,0,0.85);
-      border-radius: 8px;
-      font-family: monospace;
-      font-size: 13px;
-      z-index: 100;
-      min-width: 180px;
-      overflow: hidden;
-    }
-    .panel-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 10px 15px;
-      cursor: pointer;
-      user-select: none;
-    }
-    .panel-header:hover {
-      background: rgba(255,255,255,0.05);
-    }
-    .panel-header h2, .panel-header h3 {
-      margin: 0;
-      font-size: 14px;
-    }
-    .panel-toggle {
-      background: none;
-      border: none;
-      color: #888;
-      font-size: 14px;
-      padding: 0;
-      cursor: pointer;
-      transition: transform 0.2s;
-    }
-    .panel-content {
-      padding: 0 15px 15px 15px;
-      max-height: 500px;
-      overflow-y: auto;
-      transition: max-height 0.3s ease, padding 0.3s ease, opacity 0.2s ease;
-    }
-    .panel-content.collapsed {
-      max-height: 0;
-      padding-top: 0;
-      padding-bottom: 0;
-      opacity: 0;
-    }
-    .panel-toggle.collapsed {
-      transform: rotate(-90deg);
-    }
-
-    /* HUD Panel */
-    #hud {
-      top: 20px; left: 20px;
-    }
-    #hud .panel-header h2 {
-      color: #22c55e;
-    }
-    .stat { margin: 5px 0; }
-    .stat-label { color: #888; }
-    .stat-value { color: #4ade80; }
-
-    /* Settings Panel */
-    #settings-panel {
-      top: 20px; right: 20px;
-      min-width: 200px;
-    }
-    #settings-panel .panel-header h3 {
-      color: #60a5fa;
-    }
-
-    .slider-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      margin: 10px 0;
-    }
-
-    .slider-row label {
-      font-size: 12px;
-      color: #888;
-      min-width: 80px;
-    }
-
-    .slider-row input[type="range"] {
-      flex: 1;
-    }
-
-    .slider-row .value {
-      font-size: 13px;
-      color: #4ade80;
-      min-width: 50px;
-      text-align: right;
-    }
-
-    .btn-row {
-      display: flex;
-      gap: 8px;
-      margin-top: 15px;
-    }
-
-    .btn {
-      flex: 1;
-      padding: 8px 12px;
-      border: none;
-      border-radius: 6px;
-      font-size: 12px;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-
-    .btn-primary {
-      background: #3b82f6;
-      color: white;
-    }
-
-    .btn-primary:hover {
-      background: #2563eb;
-    }
-
-    .btn-secondary {
-      background: #374151;
-      color: white;
-    }
-
-    .btn-secondary:hover {
-      background: #4b5563;
-    }
-
-    .btn.active {
-      background: #22c55e;
-    }
-
-    /* Start button */
-    #start-btn {
-      position: absolute;
-      top: 50%; left: 50%;
-      transform: translate(-50%, -50%);
-      padding: 20px 40px;
-      background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%);
-      color: white;
-      border: none;
-      border-radius: 12px;
-      font-size: 18px;
-      cursor: pointer;
-      z-index: 200;
-      box-shadow: 0 4px 15px rgba(0,0,0,0.3);
-    }
-
-    #start-btn:hover {
-      transform: translate(-50%, -50%) scale(1.05);
-    }
-
-    .hidden { display: none !important; }
-
-    /* Tracking indicator */
-    #tracking-indicator {
-      position: absolute;
-      bottom: 30px;
-      left: 50%;
-      transform: translateX(-50%);
-      padding: 12px 24px;
-      background: rgba(0,0,0,0.8);
-      border-radius: 30px;
-      font-size: 16px;
-      z-index: 100;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    #tracking-indicator .dot {
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-      background: #ef4444;
-      animation: pulse 1.5s infinite;
-    }
-
-    #tracking-indicator.tracking .dot {
-      background: #22c55e;
-      animation: none;
-    }
-
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.5; }
-    }
-
-    /* Model selector */
-    .model-options {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-top: 10px;
-    }
-
-    .model-option {
-      padding: 6px 12px;
-      background: #374151;
-      border: 2px solid transparent;
-      border-radius: 6px;
-      color: #fff;
-      font-size: 11px;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-
-    .model-option:hover {
-      background: #4b5563;
-    }
-
-    .model-option.active {
-      border-color: #22c55e;
-      background: rgba(34, 197, 94, 0.2);
-    }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>QR anchor | QUAR Engine</title>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/quar.css">
 </head>
-<body>
-  <div id="container">
-    <canvas id="video-canvas"></canvas>
-    <canvas id="three-canvas"></canvas>
+<body class="demo">
+  <div class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 
-    <button id="start-btn">Start QR AR Tracking</button>
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Distance</dt><dd id="distance">n/a</dd></div>
+        <div><dt>Engine</dt><dd id="ms">0 ms</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
 
-    <div id="hud" class="panel hidden">
-      <div class="panel-header" onclick="togglePanel('hud')">
-        <h2>QR AR Tracking</h2>
-        <button class="panel-toggle" id="hud-toggle">▼</button>
+    <section class="details" id="details" hidden>
+      <div class="row">
+        <label for="width">Printed size of the code</label>
+        <input type="range" id="width" min="1" max="30" step="1" value="5">
+        <output id="width-value" for="width">5 cm</output>
       </div>
-      <div class="panel-content" id="hud-content">
-        <div class="stat">
-          <span class="stat-label">FPS: </span>
-          <span class="stat-value" id="fps">0</span>
-          <span style="margin-left: 10px;" class="stat-label">Ptn: </span>
-          <span class="stat-value" id="patterns">0</span>
-          <span style="margin-left: 10px;" class="stat-label">Thr: </span>
-          <span class="stat-value" id="threshold">0</span>
-        </div>
-        <div class="stat">
-          <span class="stat-label">QR Detected: </span>
-          <span class="stat-value" id="qr-detected">No</span>
-        </div>
-        <div class="stat">
-          <span class="stat-label">Distance: </span>
-          <span class="stat-value" id="distance">-</span>
-        </div>
-        <div class="stat">
-          <span class="stat-label">Confidence: </span>
-          <span class="stat-value" id="confidence">-</span>
-        </div>
-      </div>
-    </div>
+      <div class="row"><label for="smooth">Smooth the motion</label><input type="checkbox" id="smooth" checked></div>
+      <p>The tower follows the code's position and its rotation in the image. Tilt is not measured yet, so it stands straight towards the camera.</p>
+    </section>
 
-    <div id="settings-panel" class="panel hidden">
-      <div class="panel-header" onclick="togglePanel('settings-panel')">
-        <h3>AR Settings</h3>
-        <button class="panel-toggle" id="settings-panel-toggle">▼</button>
-      </div>
-      <div class="panel-content" id="settings-panel-content">
-        <div class="slider-row">
-          <label>Object Scale:</label>
-          <input type="range" id="scale-slider" min="0.1" max="2" step="0.1" value="0.5">
-          <span class="value" id="scale-value">0.5</span>
-        </div>
+    <p class="hint" id="hint" hidden>Point the camera at a QR code.</p>
 
-        <div class="slider-row">
-          <label>Smoothing:</label>
-          <input type="range" id="smooth-slider" min="0" max="0.95" step="0.05" value="0.85">
-          <span class="value" id="smooth-value">0.85</span>
-        </div>
-
-        <label style="font-size: 12px; color: #888; display: block; margin-top: 15px;">3D Model:</label>
-        <div class="model-options">
-          <div class="model-option active" data-model="cube">Cube</div>
-          <div class="model-option" data-model="sphere">Sphere</div>
-          <div class="model-option" data-model="torus">Torus</div>
-          <div class="model-option" data-model="cone">Cone</div>
-          <div class="model-option" data-model="axes">Axes</div>
-        </div>
-
-        <div class="btn-row">
-          <button class="btn btn-secondary" id="toggle-wireframe">Wireframe</button>
-          <button class="btn btn-secondary" id="toggle-animation">Animate</button>
-        </div>
-      </div>
-    </div>
-
-    <div id="tracking-indicator" class="hidden">
-      <span class="dot"></span>
-      <span id="tracking-text">Scanning for QR...</span>
-    </div>
+    <section class="start" id="start">
+      <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>QR anchor</h1>
+      <p class="start-lede">Point the camera at a QR code and a small tower stands on it. Move the code or the phone: the tower stays on the code.</p>
+      <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">The camera image is processed on this device and never leaves it.</p>
+      <a class="start-back" href="index.html">All demos</a>
+    </section>
   </div>
 
-  <script>
-    // Panel toggle function (must be in global scope for onclick handlers)
-    function togglePanel(panelId) {
-      const content = document.getElementById(panelId + '-content');
-      const toggle = document.getElementById(panelId + '-toggle');
-      if (content && toggle) {
-        content.classList.toggle('collapsed');
-        toggle.classList.toggle('collapsed');
-      }
-    }
-  </script>
-
   <script type="importmap">
-    {
-      "imports": {
-        "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
-      }
-    }
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
   </script>
 
   <script type="module">
-    import * as THREE from 'three';
-    import init, { QrDetectorHandle, version } from './pkg/quar_engine.js';
+    import {
+      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber, engineFocal,
+      overlayFovY, stageSize, setState, setText, showRunning, wireStart, Meter,
+    } from './assets/quar-demo.js';
 
-    let detector = null;
-    let videoStream = null;
-    let video = null;
-    let animationId = null;
-    let lastTime = 0;
-    let frameCount = 0;
-    let fps = 0;
+    const HOLD_MS = 400; // keep showing the tower across a few missed frames
 
-    // Three.js objects
-    let scene, camera, renderer;
-    let arObject = null;
-    let currentModel = 'cube';
-    let wireframeMode = false;
-    let animationEnabled = true;
+    let THREE, engine, video, grabber, detector, renderer, scene, camera, anchor;
+    let targetPosition, targetRotation, lastSeen = -Infinity, placed = false;
+    const meter = new Meter();
 
-    // Smoothing - higher value = more stable but slower response
-    let smoothedPosition = null;
-    let smoothedQuaternion = null;
-    let smoothingFactor = 0.85;
-
-    // Detection persistence - keep object visible after losing detection
-    let lastDetectionTime = 0;
-    const detectionPersistenceMs = 1500; // Keep visible for 1.5s after losing QR
-    let consecutiveDetections = 0; // Track stable detections
-
-    // Camera intrinsics for projection
-    let focalLength = 0;
-    let principalX = 0;
-    let principalY = 0;
-
-    // Canvas refs
-    const videoCanvas = document.getElementById('video-canvas');
-    const threeCanvas = document.getElementById('three-canvas');
-    const videoCtx = videoCanvas.getContext('2d');
-
-    // UI refs
-    const startBtn = document.getElementById('start-btn');
-    const hud = document.getElementById('hud');
-    const settingsPanel = document.getElementById('settings-panel');
-    const trackingIndicator = document.getElementById('tracking-indicator');
-    const scaleSlider = document.getElementById('scale-slider');
-    const scaleValue = document.getElementById('scale-value');
-    const smoothSlider = document.getElementById('smooth-slider');
-    const smoothValue = document.getElementById('smooth-value');
-
-    // HUD elements
-    const fpsEl = document.getElementById('fps');
-    const qrDetectedEl = document.getElementById('qr-detected');
-    const distanceEl = document.getElementById('distance');
-    const confidenceEl = document.getElementById('confidence');
-    const trackingText = document.getElementById('tracking-text');
-
-    // Event listeners
-    startBtn.addEventListener('click', async () => {
-      startBtn.classList.add('hidden');
-      await startDemo();
-    });
-
-    scaleSlider.addEventListener('input', () => {
-      const scale = parseFloat(scaleSlider.value);
-      scaleValue.textContent = scale.toFixed(1);
-      if (arObject) {
-        arObject.scale.setScalar(scale);
-      }
-    });
-
-    smoothSlider.addEventListener('input', () => {
-      smoothingFactor = parseFloat(smoothSlider.value);
-      smoothValue.textContent = smoothingFactor.toFixed(2);
-    });
-
-    document.querySelectorAll('.model-option').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.model-option').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        currentModel = btn.dataset.model;
-        createARObject();
-      });
-    });
-
-    document.getElementById('toggle-wireframe').addEventListener('click', (e) => {
-      wireframeMode = !wireframeMode;
-      e.target.classList.toggle('active', wireframeMode);
-      createARObject();
-    });
-
-    document.getElementById('toggle-animation').addEventListener('click', (e) => {
-      animationEnabled = !animationEnabled;
-      e.target.classList.toggle('active', animationEnabled);
-    });
-
-    function initThreeJS(width, height) {
-      scene = new THREE.Scene();
-
-      // Use PerspectiveCamera for proper 3D AR tracking
-      // FOV derived from focal length: fov = 2 * atan(height / (2 * fy))
-      const fovY = 2 * Math.atan(height / (2 * focalLength)) * (180 / Math.PI);
-      camera = new THREE.PerspectiveCamera(fovY, width / height, 0.01, 100);
-      camera.position.set(0, 0, 0);
-
-      renderer = new THREE.WebGLRenderer({
-        canvas: threeCanvas,
-        alpha: true,
-        antialias: true
-      });
-      renderer.setSize(width, height);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      renderer.setClearColor(0x000000, 0);
-
-      // Add lights
-      const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
-      scene.add(ambientLight);
-
-      const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
-      directionalLight.position.set(1, 1, 1);
-      scene.add(directionalLight);
-
-      createARObject();
+    function codeSize() {
+      return parseInt($('width').value, 10) / 100;
     }
 
-    function createARObject() {
-      if (arObject) {
-        scene.remove(arObject);
-        arObject.traverse((child) => {
-          if (child.geometry) child.geometry.dispose();
-          if (child.material) {
-            if (Array.isArray(child.material)) {
-              child.material.forEach(m => m.dispose());
-            } else {
-              child.material.dispose();
-            }
-          }
-        });
-      }
-
-      const scale = parseFloat(scaleSlider.value);
-      // Base size in meters (3cm cube for a 5cm QR code)
-      const size = 0.03;
-
-      let geometry, material;
-
-      switch (currentModel) {
-        case 'cube':
-          geometry = new THREE.BoxGeometry(size, size, size);
-          material = new THREE.MeshPhongMaterial({
-            color: 0x22c55e,
-            wireframe: wireframeMode,
-            flatShading: true
-          });
-          arObject = new THREE.Mesh(geometry, material);
-          break;
-
-        case 'sphere':
-          geometry = new THREE.SphereGeometry(size / 2, 32, 32);
-          material = new THREE.MeshPhongMaterial({
-            color: 0x3b82f6,
-            wireframe: wireframeMode
-          });
-          arObject = new THREE.Mesh(geometry, material);
-          break;
-
-        case 'torus':
-          geometry = new THREE.TorusGeometry(size / 2, size / 6, 16, 48);
-          material = new THREE.MeshPhongMaterial({
-            color: 0xf59e0b,
-            wireframe: wireframeMode
-          });
-          arObject = new THREE.Mesh(geometry, material);
-          break;
-
-        case 'cone':
-          geometry = new THREE.ConeGeometry(size / 2, size, 32);
-          material = new THREE.MeshPhongMaterial({
-            color: 0xef4444,
-            wireframe: wireframeMode
-          });
-          arObject = new THREE.Mesh(geometry, material);
-          break;
-
-        case 'axes':
-          arObject = new THREE.Group();
-          const axisRadius = size * 0.05;
-          const axisLength = size;
-
-          // X axis (red)
-          const xGeom = new THREE.CylinderGeometry(axisRadius, axisRadius, axisLength, 8);
-          const xMat = new THREE.MeshPhongMaterial({ color: 0xef4444 });
-          const xAxis = new THREE.Mesh(xGeom, xMat);
-          xAxis.rotation.z = -Math.PI / 2;
-          xAxis.position.x = axisLength / 2;
-          arObject.add(xAxis);
-
-          // Y axis (green)
-          const yGeom = new THREE.CylinderGeometry(axisRadius, axisRadius, axisLength, 8);
-          const yMat = new THREE.MeshPhongMaterial({ color: 0x22c55e });
-          const yAxis = new THREE.Mesh(yGeom, yMat);
-          yAxis.position.y = axisLength / 2;
-          arObject.add(yAxis);
-
-          // Z axis (blue)
-          const zGeom = new THREE.CylinderGeometry(axisRadius, axisRadius, axisLength, 8);
-          const zMat = new THREE.MeshPhongMaterial({ color: 0x3b82f6 });
-          const zAxis = new THREE.Mesh(zGeom, zMat);
-          zAxis.rotation.x = Math.PI / 2;
-          zAxis.position.z = axisLength / 2;
-          arObject.add(zAxis);
-
-          // Origin sphere
-          const originGeom = new THREE.SphereGeometry(axisRadius * 2, 16, 16);
-          const originMat = new THREE.MeshPhongMaterial({ color: 0xffffff });
-          const origin = new THREE.Mesh(originGeom, originMat);
-          arObject.add(origin);
-          break;
-      }
-
-      arObject.scale.setScalar(scale);
-      arObject.visible = false;
-      scene.add(arObject);
+    function createDetector() {
+      grabber = new FrameGrabber(video, 960);
+      if (detector) detector.free();
+      detector = new engine.QrDetectorHandle();
+      const focal = engineFocal(grabber.width, grabber.height);
+      detector.set_intrinsics(focal, focal, grabber.width / 2, grabber.height / 2);
+      detector.set_qr_size(codeSize());
+      fit();
     }
 
-    async function startDemo() {
-      try {
-        // Initialize WASM
-        await init();
-        console.log('QUAR Engine:', version());
-
-        // Create QR detector
-        detector = new QrDetectorHandle();
-        detector.set_qr_size(0.05); // 5cm default
-
-        // Start camera
-        const constraints = {
-          video: {
-            facingMode: 'environment',
-            width: { ideal: 1280 },
-            height: { ideal: 720 }
-          }
-        };
-
-        videoStream = await navigator.mediaDevices.getUserMedia(constraints);
-        video = document.createElement('video');
-        video.srcObject = videoStream;
-        video.playsInline = true;
-        await video.play();
-
-        // Set canvas sizes
-        const width = video.videoWidth;
-        const height = video.videoHeight;
-        videoCanvas.width = width;
-        videoCanvas.height = height;
-        threeCanvas.width = width;
-        threeCanvas.height = height;
-
-        // Set camera intrinsics (approximate)
-        const fx = width * 0.8;
-        const fy = width * 0.8;
-        const cx = width / 2;
-        const cy = height / 2;
-        detector.set_intrinsics(fx, fy, cx, cy);
-
-        // Store intrinsics for Three.js camera
-        focalLength = fy;
-        principalX = cx;
-        principalY = cy;
-
-        // Initialize Three.js
-        initThreeJS(width, height);
-
-        // Show UI
-        hud.classList.remove('hidden');
-        settingsPanel.classList.remove('hidden');
-        trackingIndicator.classList.remove('hidden');
-
-        // Start render loop
-        requestAnimationFrame(processFrame);
-
-      } catch (err) {
-        console.error('Failed to start demo:', err);
-        alert('Failed to start: ' + err.message);
-      }
+    function fit() {
+      const { width, height } = stageSize();
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.fov = overlayFovY(grabber.width, grabber.height);
+      camera.updateProjectionMatrix();
     }
 
-    function processFrame(timestamp) {
-      animationId = requestAnimationFrame(processFrame);
+    // A tower built in units of the code's size, standing on the code and
+    // rising towards the camera (+Z once converted to Three.js axes).
+    function buildTower() {
+      const tower = new THREE.Group();
+      const violet = new THREE.MeshStandardMaterial({ color: 0x9a4fd8, roughness: 0.45 });
+      const light = new THREE.MeshStandardMaterial({ color: 0xcdb2f5, roughness: 0.4 });
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 0.12), violet);
+      base.position.z = 0.06;
+      const column = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.6), light);
+      column.position.z = 0.42;
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.36, 4).rotateX(Math.PI / 2).rotateZ(Math.PI / 4), violet);
+      cap.position.z = 0.9;
+      tower.add(base, column, cap);
+      tower.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1)), new THREE.LineBasicMaterial({ color: 0xeef0ff })));
+      return tower;
+    }
 
-      // Calculate FPS
-      frameCount++;
-      if (timestamp - lastTime >= 1000) {
-        fps = frameCount;
-        frameCount = 0;
-        lastTime = timestamp;
-        fpsEl.textContent = fps;
-      }
+    function processFrame() {
+      const frame = grabber.grab();
+      const began = performance.now();
+      const codes = detector.detect(frame.data, grabber.width, grabber.height) || [];
+      const elapsed = performance.now() - began;
+      if (meter.tick(elapsed)) setText('ms', `${meter.ms.toFixed(1)} ms`);
 
-      // Draw video frame
-      videoCtx.drawImage(video, 0, 0);
-
-      // Get frame data
-      const imageData = videoCtx.getImageData(0, 0, videoCanvas.width, videoCanvas.height);
-
-      // Debug: Get number of finder patterns detected and threshold
-      const patternCount = detector.debug_detect_patterns(imageData.data, videoCanvas.width, videoCanvas.height);
-      document.getElementById('patterns').textContent = patternCount;
-      const threshold = detector.debug_get_threshold(imageData.data, videoCanvas.width, videoCanvas.height);
-      document.getElementById('threshold').textContent = threshold;
-
-      // Log image stats every 2 seconds for debugging
-      if (Math.floor(timestamp / 2000) !== Math.floor((timestamp - 16) / 2000)) {
-        const stats = detector.debug_get_image_stats(imageData.data, videoCanvas.width, videoCanvas.height);
-        console.log('Image stats:', stats, 'Threshold:', threshold, 'Patterns:', patternCount);
-      }
-
-      // Detect QR codes
-      const detections = detector.detect(imageData.data, videoCanvas.width, videoCanvas.height);
-
-      if (detections && detections.length > 0) {
-        const qr = detections[0];
-        lastDetectionTime = timestamp;
-        consecutiveDetections++;
-
-        // Update HUD
-        qrDetectedEl.textContent = consecutiveDetections > 3 ? 'Yes' : 'Locking...';
-        qrDetectedEl.style.color = consecutiveDetections > 3 ? '#4ade80' : '#fbbf24';
-        confidenceEl.textContent = (qr.confidence * 100).toFixed(0) + '%';
-
-        if (qr.has_pose) {
-          distanceEl.textContent = qr.pose_tz.toFixed(2) + 'm';
-        } else {
-          distanceEl.textContent = '-';
+      const code = codes.find((c) => c.has_pose);
+      const now = performance.now();
+      if (code) {
+        // Pose of the code in the camera's frame; engine axes to Three.js axes.
+        targetPosition.set(code.pose_tx, -code.pose_ty, -code.pose_tz);
+        targetRotation.set(code.pose_qx, -code.pose_qy, -code.pose_qz, code.pose_qw);
+        if (!placed) {
+          anchor.position.copy(targetPosition);
+          anchor.quaternion.copy(targetRotation);
+          placed = true;
         }
-
-        // Update tracking indicator
-        trackingIndicator.classList.add('tracking');
-        trackingText.textContent = 'QR Tracking Active';
-
-        // Update AR object position
-        updateARObject(qr, timestamp);
-        arObject.visible = true;
-
-      } else {
-        // Check if we should keep showing the object (persistence)
-        const timeSinceDetection = timestamp - lastDetectionTime;
-
-        // Decay consecutive detections slowly
-        if (consecutiveDetections > 0) {
-          consecutiveDetections = Math.max(0, consecutiveDetections - 0.5);
-        }
-
-        if (timeSinceDetection < detectionPersistenceMs && smoothedPosition !== null) {
-          // Keep object visible at last known position
-          arObject.visible = true;
-          qrDetectedEl.textContent = 'Holding...';
-          qrDetectedEl.style.color = '#fbbf24';
-        } else {
-          // Really lost - hide object
-          qrDetectedEl.textContent = 'No';
-          qrDetectedEl.style.color = '#888';
-          arObject.visible = false;
-          consecutiveDetections = 0;
-
-          // Reset smoothing when truly lost
-          if (timeSinceDetection > detectionPersistenceMs * 2) {
-            smoothedPosition = null;
-            smoothedQuaternion = null;
-          }
-        }
-
-        confidenceEl.textContent = '-';
-        distanceEl.textContent = '-';
-
-        // Update tracking indicator
-        trackingIndicator.classList.remove('tracking');
-        trackingText.textContent = 'Scanning for QR...';
+        lastSeen = now;
+        setState('tracking', 'Found');
+        setText('distance', `${code.pose_tz.toFixed(2)} m`);
+      } else if (now - lastSeen > HOLD_MS) {
+        placed = false;
+        setState('searching', 'Looking');
+        setText('distance', 'n/a');
       }
+      $('hint').hidden = placed;
+    }
 
-      // Render Three.js scene
+    function render() {
+      anchor.visible = placed;
+      if (placed) {
+        const k = $('smooth').checked ? 0.4 : 1;
+        anchor.position.lerp(targetPosition, k);
+        anchor.quaternion.slerp(targetRotation, k);
+        anchor.scale.setScalar(codeSize());
+      }
       renderer.render(scene, camera);
+      requestAnimationFrame(render);
     }
 
-    function updateARObject(qr, timestamp) {
-      // Use 3D pose from homography decomposition if available
-      if (qr.has_pose) {
-        // Get 3D translation from pose (in meters)
-        // Apply CV-to-Three.js coordinate conversion:
-        // CV: X right, Y down, Z forward
-        // Three.js: X right, Y up, Z backward (toward viewer)
-        const targetX = qr.pose_tx;
-        const targetY = -qr.pose_ty;  // Flip Y
-        // Bring object closer to camera (reduce Z distance by 30%)
-        const targetZ = -qr.pose_tz * 0.7;  // Flip Z and reduce distance
+    wireStart(async () => {
+      engine = await loadEngine();
+      THREE = await loadThree();
+      ({ video } = await startCamera());
+      $('stage').prepend(video);
 
-        // Apply smoothing to 3D position
-        if (smoothedPosition === null) {
-          smoothedPosition = { x: targetX, y: targetY, z: targetZ };
-        } else {
-          const alpha = 1 - smoothingFactor;
-          smoothedPosition.x = smoothedPosition.x * smoothingFactor + targetX * alpha;
-          smoothedPosition.y = smoothedPosition.y * smoothingFactor + targetY * alpha;
-          smoothedPosition.z = smoothedPosition.z * smoothingFactor + targetZ * alpha;
-        }
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(60, 1, 0.005, 50); // stays at the origin
+      targetPosition = new THREE.Vector3();
+      targetRotation = new THREE.Quaternion();
+      renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
-        // Position the AR object using 3D pose
-        arObject.position.set(smoothedPosition.x, smoothedPosition.y, smoothedPosition.z);
+      anchor = buildTower();
+      anchor.visible = false;
+      scene.add(anchor, new THREE.AmbientLight(0xffffff, 0.9));
+      const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+      sun.position.set(1, 2, 3);
+      scene.add(sun);
 
-        // Scale object relative to detected QR size in pixels
-        // Larger QR = closer = larger apparent object
-        const baseScale = parseFloat(scaleSlider.value);
-        const sizeScale = qr.size_pixels / 100; // Normalize: 100px QR = 1x scale
-        arObject.scale.setScalar(baseScale * sizeScale);
+      createDetector();
+      showRunning();
+      onVideoResize(video, createDetector);
+      window.addEventListener('resize', fit);
+      onVideoFrame(video, processFrame);
+      render();
+    });
 
-        // Apply rotation with smoothing
-        if (animationEnabled) {
-          // Add spinning animation on top of base pose
-          arObject.rotation.y = timestamp * 0.002;
-          arObject.rotation.x = Math.sin(timestamp * 0.001) * 0.3;
-        } else {
-          // Apply CV-to-Three.js coordinate conversion for quaternion:
-          // Negate Y and Z components to convert from CV to Three.js frame
-          const quat = new THREE.Quaternion(
-            qr.pose_qx,      // X stays same
-            -qr.pose_qy,     // Y negated
-            -qr.pose_qz,     // Z negated
-            qr.pose_qw       // W stays same
-          );
-
-          // Apply pose rotation with smoothing
-          if (smoothedQuaternion === null) {
-            smoothedQuaternion = quat.clone();
-          } else {
-            smoothedQuaternion.slerp(quat, 1 - smoothingFactor);
-          }
-          arObject.quaternion.copy(smoothedQuaternion);
-        }
-      } else {
-        // Fallback: use 2D pixel position if no 3D pose available
-        const targetX = qr.center_x;
-        const targetY = qr.center_y;
-        const qrSizePixels = qr.size_pixels;
-
-        // Estimate depth from QR size (larger = closer)
-        // Assume default QR size of 5cm (0.05m)
-        const qrSizeMeters = 0.05;
-        // Reduce depth by 30% to bring object closer to camera
-        const estimatedZ = -(focalLength * qrSizeMeters) / qrSizePixels * 0.7;
-
-        // Convert 2D pixel position to 3D using pinhole camera model
-        const x3d = (targetX - principalX) * (-estimatedZ) / focalLength;
-        const y3d = -(targetY - principalY) * (-estimatedZ) / focalLength;
-
-        if (smoothedPosition === null) {
-          smoothedPosition = { x: x3d, y: y3d, z: estimatedZ };
-        } else {
-          const alpha = 1 - smoothingFactor;
-          smoothedPosition.x = smoothedPosition.x * smoothingFactor + x3d * alpha;
-          smoothedPosition.y = smoothedPosition.y * smoothingFactor + y3d * alpha;
-          smoothedPosition.z = smoothedPosition.z * smoothingFactor + estimatedZ * alpha;
-        }
-
-        arObject.position.set(smoothedPosition.x, smoothedPosition.y, smoothedPosition.z);
-
-        // Scale object relative to detected QR size in pixels
-        // Larger QR = closer = larger scale
-        const baseScale = parseFloat(scaleSlider.value);
-        const sizeScale = qrSizePixels / 100; // Normalize: 100px QR = 1x scale
-        arObject.scale.setScalar(baseScale * sizeScale);
-
-        // Calculate 2D rotation from QR corners
-        const dx = qr.corner_tr_x - qr.corner_tl_x;
-        const dy = qr.corner_tr_y - qr.corner_tl_y;
-        const angle = Math.atan2(dy, dx);
-
-        if (animationEnabled) {
-          arObject.rotation.y = timestamp * 0.002;
-          arObject.rotation.x = Math.sin(timestamp * 0.001) * 0.3;
-        } else {
-          arObject.rotation.set(0, 0, -angle);
-        }
-      }
-    }
+    $('width').addEventListener('input', (event) => {
+      const cm = parseInt(event.target.value, 10);
+      $('width-value').textContent = `${cm} cm`;
+      if (detector) detector.set_qr_size(cm / 100);
+    });
   </script>
 </body>
 </html>

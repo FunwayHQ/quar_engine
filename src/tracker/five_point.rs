@@ -7,6 +7,9 @@
 //! Reference: Nistér, "An Efficient Solution to the Five-Point Relative Pose Problem"
 //! IEEE TPAMI 2004.
 
+use super::essential_pure::{
+    msac_cost, polish_on_inliers, required_iterations, sampson_distance, MIN_RANSAC_ITERATIONS,
+};
 use super::linalg::{Mat3, Vec2};
 
 /// Result from 5-point algorithm - can return multiple solutions
@@ -89,145 +92,99 @@ pub fn compute_essential_5pt(points1: &[Vec2], points2: &[Vec2]) -> Option<FiveP
     }
 }
 
-/// Compute 4-dimensional nullspace of 5x9 matrix using SVD
+/// Orthonormal basis of the 4-dimensional null space of the 5x9 constraint
+/// matrix `A`.
+///
+/// Computed from a Householder QR factorisation of `A^T` (9x5): with
+/// `A^T = Q [R; 0]`, the last four columns of the orthogonal matrix `Q` span
+/// the null space of `A` and are orthonormal by construction.
+///
+/// The null space is a 4-dimensional subspace, so it must be extracted as a
+/// whole. Finding "the smallest eigenvector" four times in a row does not work
+/// unless each result is explicitly removed from the search space: the four
+/// eigenvalues are all zero, and every search converges to the same vector.
+///
+/// Returns `None` for degenerate samples (rank of `A` below 5).
 #[allow(clippy::needless_range_loop)]
 fn compute_nullspace_5x9(a: &[[f64; 9]; 5]) -> Option<[[f64; 9]; 4]> {
-    // Compute A^T * A (9x9 matrix)
-    let mut ata = [[0.0f64; 9]; 9];
-    for i in 0..9 {
-        for j in 0..9 {
-            for a_row in a.iter() {
-                ata[i][j] += a_row[i] * a_row[j];
-            }
-        }
-    }
-
-    // Find eigenvectors corresponding to 4 smallest eigenvalues
-    // Using power iteration to find smallest eigenvectors
-    let nullspace = find_smallest_eigenvectors_9x9(&ata, 4)?;
-
-    Some([
-        nullspace[0],
-        nullspace[1],
-        nullspace[2],
-        nullspace[3],
-    ])
-}
-
-/// Find k smallest eigenvectors of a 9x9 symmetric matrix
-fn find_smallest_eigenvectors_9x9(m: &[[f64; 9]; 9], k: usize) -> Option<Vec<[f64; 9]>> {
-    // Use inverse power iteration with deflation
-    let mut result = Vec::new();
-    let mut deflated = *m;
-
-    for _ in 0..k {
-        // Find smallest eigenvector of current matrix
-        let (eigvec, eigval) = inverse_power_iteration_9x9(&deflated, 100)?;
-        result.push(eigvec);
-
-        // Deflate: M = M - λ * v * v^T
+    // b = A^T, stored as 9 rows x 5 columns.
+    let mut b = [[0.0f64; 5]; 9];
+    let mut frob = 0.0;
+    for k in 0..5 {
         for i in 0..9 {
-            for j in 0..9 {
-                deflated[i][j] -= eigval * eigvec[i] * eigvec[j];
-            }
+            b[i][k] = a[k][i];
+            frob += a[k][i] * a[k][i];
         }
     }
-
-    Some(result)
-}
-
-/// Inverse power iteration to find smallest eigenvector
-fn inverse_power_iteration_9x9(m: &[[f64; 9]; 9], max_iter: usize) -> Option<([f64; 9], f64)> {
-    // Add small regularization for invertibility
-    let mut m_reg = *m;
-    for (i, row) in m_reg.iter_mut().enumerate() {
-        row[i] += 1e-10;
+    let frob = frob.sqrt();
+    if !frob.is_finite() || frob <= 0.0 {
+        return None;
     }
 
-    // Initial vector
-    let mut v = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-    let mut eigenvalue = 0.0;
+    // Householder vectors; reflection k acts on rows k..9.
+    let mut reflectors = [[0.0f64; 9]; 5];
 
-    for _ in 0..max_iter {
-        // Solve M * w = v
-        let w = solve_9x9(&m_reg, &v)?;
-
-        // Normalize
-        let norm: f64 = w.iter().map(|x| x * x).sum::<f64>().sqrt();
-        if norm < 1e-15 {
+    for k in 0..5 {
+        let mut norm = 0.0;
+        for i in k..9 {
+            norm += b[i][k] * b[i][k];
+        }
+        let norm = norm.sqrt();
+        // Column k adds (almost) nothing new: the sample is rank deficient.
+        if norm <= 1e-9 * frob {
             return None;
         }
 
-        // Compute Rayleigh quotient for eigenvalue
-        let mut mv = [0.0f64; 9];
-        for i in 0..9 {
-            for j in 0..9 {
-                mv[i] += m[i][j] * w[j] / norm;
+        // v = x - alpha * e_k, with the sign of alpha chosen to avoid cancellation.
+        let alpha = if b[k][k] >= 0.0 { -norm } else { norm };
+        let mut v = [0.0f64; 9];
+        for i in k..9 {
+            v[i] = b[i][k];
+        }
+        v[k] -= alpha;
+
+        let mut v_norm = 0.0;
+        for i in k..9 {
+            v_norm += v[i] * v[i];
+        }
+        let v_norm = v_norm.sqrt();
+        for i in k..9 {
+            v[i] /= v_norm;
+        }
+
+        // Apply H = I - 2 v v^T to the remaining columns.
+        for j in k..5 {
+            let mut d = 0.0;
+            for i in k..9 {
+                d += v[i] * b[i][j];
             }
-        }
-        eigenvalue = w.iter().zip(mv.iter()).map(|(a, b)| a * b / norm).sum();
-
-        // Update v
-        for i in 0..9 {
-            v[i] = w[i] / norm;
-        }
-    }
-
-    Some((v, eigenvalue))
-}
-
-/// Solve 9x9 linear system using Gaussian elimination
-#[allow(clippy::needless_range_loop)]
-fn solve_9x9(a: &[[f64; 9]; 9], b: &[f64; 9]) -> Option<[f64; 9]> {
-    let mut aug = [[0.0f64; 10]; 9];
-    for i in 0..9 {
-        for j in 0..9 {
-            aug[i][j] = a[i][j];
-        }
-        aug[i][9] = b[i];
-    }
-
-    // Forward elimination with partial pivoting
-    for col in 0..9 {
-        // Find pivot
-        let mut max_row = col;
-        let mut max_val = aug[col][col].abs();
-        for row in (col + 1)..9 {
-            if aug[row][col].abs() > max_val {
-                max_val = aug[row][col].abs();
-                max_row = row;
+            for i in k..9 {
+                b[i][j] -= 2.0 * d * v[i];
             }
         }
 
-        if max_val < 1e-12 {
-            return None; // Singular matrix
-        }
+        reflectors[k] = v;
+    }
 
-        // Swap rows
-        if max_row != col {
-            aug.swap(col, max_row);
-        }
-
-        // Eliminate
-        for row in (col + 1)..9 {
-            let factor = aug[row][col] / aug[col][col];
-            for j in col..10 {
-                aug[row][j] -= factor * aug[col][j];
+    // Null-space vectors: columns 5..9 of Q = H_0 H_1 ... H_4.
+    let mut basis = [[0.0f64; 9]; 4];
+    for (n, out) in basis.iter_mut().enumerate() {
+        let mut q = [0.0f64; 9];
+        q[5 + n] = 1.0;
+        for k in (0..5).rev() {
+            let v = &reflectors[k];
+            let mut d = 0.0;
+            for i in k..9 {
+                d += v[i] * q[i];
+            }
+            for i in k..9 {
+                q[i] -= 2.0 * d * v[i];
             }
         }
+        *out = q;
     }
 
-    // Back substitution
-    let mut x = [0.0f64; 9];
-    for i in (0..9).rev() {
-        x[i] = aug[i][9];
-        for j in (i + 1)..9 {
-            x[i] -= aug[i][j] * x[j];
-        }
-        x[i] /= aug[i][i];
-    }
-
-    Some(x)
+    Some(basis)
 }
 
 /// Reshape a 9-element vector to a 3x3 matrix (row-major)
@@ -258,7 +215,7 @@ fn combine_essential(
 }
 
 /// Solve the cubic polynomial constraints from Essential matrix properties
-/// using Nister's (2004) action matrix method.
+/// using the action-matrix method (Nistér 2004; Stewénius et al. 2006).
 ///
 /// Essential matrix constraints:
 /// 1. 2*E*E^T*E - trace(E*E^T)*E = 0 (trace constraint, 9 equations)
@@ -285,34 +242,44 @@ fn solve_cubic_constraints(
     // Extract 10x10 action matrix for multiplication by z
     let action = extract_action_matrix(&eliminated);
 
-    // Find real eigenvalues of action matrix → z values
+    // Real eigenvalues of the action matrix are the z values of the solutions;
+    // the eigenvectors hold the monomial basis evaluated at each solution.
     let eigen_results = real_eigenvalues_10x10(&action);
 
-    if eigen_results.is_empty() {
-        return None;
-    }
-
-    // For each real eigenvalue z, recover x and y from the eigenvector
-    let mut solutions = Vec::new();
+    let mut solutions: Vec<(f64, f64, f64)> = Vec::new();
     for (z_val, eigvec) in &eigen_results {
-        // Eigenvector has basis [x², xy, xz, y², yz, z², x, y, z, 1]
-        // Index 9 = constant, index 6 = x, index 7 = y, index 8 = z
-        let w = eigvec[9]; // constant term
-        if w.abs() < 1e-12 {
+        // Eigenvector basis: [x², xy, xz, y², yz, z², x, y, z, 1]
+        let w = eigvec[9];
+        // Unit-norm eigenvector with a vanishing constant term means the
+        // solution lies at infinity for this choice of basis: skip it.
+        if w.abs() < 1e-10 {
             continue;
         }
         let x_val = eigvec[6] / w;
         let y_val = eigvec[7] / w;
+        let z_from_vec = eigvec[8] / w;
 
-        // Validate: eigvec[8]/w should ≈ z_val
-        if x_val.is_finite() && y_val.is_finite() && z_val.is_finite() {
-            // Check uniqueness
-            let is_unique = solutions.iter().all(|(sx, sy, sz): &(f64, f64, f64)| {
-                (x_val - sx).powi(2) + (y_val - sy).powi(2) + (z_val - sz).powi(2) > 1e-6
-            });
-            if is_unique {
-                solutions.push((x_val, y_val, *z_val));
-            }
+        if !(x_val.is_finite() && y_val.is_finite() && z_val.is_finite()) {
+            continue;
+        }
+        // The eigenvector must roughly agree with its eigenvalue; if it does
+        // not, the inverse iteration landed on a neighbouring eigenvector.
+        // The tolerance is loose on purpose: the action matrix can be far
+        // from normal, which limits eigenvector accuracy to ~1e-5 for some
+        // samples. The polishing step below removes that error.
+        if (z_from_vec - z_val).abs() > 1e-3 * (1.0 + z_val.abs()) {
+            continue;
+        }
+
+        // Refine the root on the original (unreduced) constraint equations.
+        let (x_val, y_val, z_val) = polish_solution(&constraint_matrix, x_val, y_val, *z_val);
+
+        let scale = 1.0 + x_val.abs() + y_val.abs() + z_val.abs();
+        let is_unique = solutions.iter().all(|&(sx, sy, sz)| {
+            (x_val - sx).abs() + (y_val - sy).abs() + (z_val - sz).abs() > 1e-7 * scale
+        });
+        if is_unique {
+            solutions.push((x_val, y_val, z_val));
         }
     }
 
@@ -321,6 +288,115 @@ fn solve_cubic_constraints(
     } else {
         Some(solutions)
     }
+}
+
+/// The 20 cubic monomials at (x, y, z) and their partial derivatives.
+///
+/// Order: [x³, x²y, x²z, xy², xyz, xz², y³, y²z, yz², z³,
+///         x², xy, xz, y², yz, z², x, y, z, 1]
+fn monomials_with_gradient(x: f64, y: f64, z: f64) -> ([f64; 20], [[f64; 20]; 3]) {
+    let m = [
+        x * x * x, x * x * y, x * x * z, x * y * y, x * y * z, x * z * z,
+        y * y * y, y * y * z, y * z * z, z * z * z,
+        x * x, x * y, x * z, y * y, y * z, z * z,
+        x, y, z, 1.0,
+    ];
+    let dx = [
+        3.0 * x * x, 2.0 * x * y, 2.0 * x * z, y * y, y * z, z * z,
+        0.0, 0.0, 0.0, 0.0,
+        2.0 * x, y, z, 0.0, 0.0, 0.0,
+        1.0, 0.0, 0.0, 0.0,
+    ];
+    let dy = [
+        0.0, x * x, 0.0, 2.0 * x * y, x * z, 0.0,
+        3.0 * y * y, 2.0 * y * z, z * z, 0.0,
+        0.0, x, 0.0, 2.0 * y, z, 0.0,
+        0.0, 1.0, 0.0, 0.0,
+    ];
+    let dz = [
+        0.0, 0.0, x * x, 0.0, x * y, 2.0 * x * z,
+        0.0, y * y, 2.0 * y * z, 3.0 * z * z,
+        0.0, 0.0, x, 0.0, y, 2.0 * z,
+        0.0, 0.0, 1.0, 0.0,
+    ];
+    (m, [dx, dy, dz])
+}
+
+/// Refine a root (x, y, z) of the ten cubic constraints with Gauss-Newton.
+///
+/// The eigen-decomposition gives roots to between ~1e-12 and ~1e-5 depending
+/// on how well conditioned the action matrix is; a few steps on the unreduced
+/// equations bring them to machine precision. A step is only accepted if it
+/// lowers the residual, so a good root can never get worse.
+#[allow(clippy::needless_range_loop)]
+fn polish_solution(c: &[[f64; 20]; 10], x: f64, y: f64, z: f64) -> (f64, f64, f64) {
+    let residual_and_normal_eq = |x: f64, y: f64, z: f64| {
+        let (m, grad) = monomials_with_gradient(x, y, z);
+        let mut cost = 0.0;
+        let mut jtj = [[0.0f64; 3]; 3];
+        let mut jtr = [0.0f64; 3];
+        for row in c.iter() {
+            let mut r = 0.0;
+            let mut j = [0.0f64; 3];
+            for k in 0..20 {
+                r += row[k] * m[k];
+                j[0] += row[k] * grad[0][k];
+                j[1] += row[k] * grad[1][k];
+                j[2] += row[k] * grad[2][k];
+            }
+            cost += r * r;
+            for a in 0..3 {
+                jtr[a] += j[a] * r;
+                for b in 0..3 {
+                    jtj[a][b] += j[a] * j[b];
+                }
+            }
+        }
+        (cost, jtj, jtr)
+    };
+
+    let mut best = (x, y, z);
+    let (mut best_cost, mut jtj, mut jtr) = residual_and_normal_eq(x, y, z);
+
+    for _ in 0..5 {
+        // Solve the 3x3 normal equations J^T J d = -J^T r by Cramer's rule.
+        let m = &jtj;
+        let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+        if !det.is_finite() || det.abs() < 1e-300 {
+            break;
+        }
+        let b = [-jtr[0], -jtr[1], -jtr[2]];
+        let dx = (b[0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+            - m[0][1] * (b[1] * m[2][2] - m[1][2] * b[2])
+            + m[0][2] * (b[1] * m[2][1] - m[1][1] * b[2]))
+            / det;
+        let dy = (m[0][0] * (b[1] * m[2][2] - m[1][2] * b[2])
+            - b[0] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+            + m[0][2] * (m[1][0] * b[2] - b[1] * m[2][0]))
+            / det;
+        let dz = (m[0][0] * (m[1][1] * b[2] - b[1] * m[2][1])
+            - m[0][1] * (m[1][0] * b[2] - b[1] * m[2][0])
+            + b[0] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]))
+            / det;
+
+        let candidate = (best.0 + dx, best.1 + dy, best.2 + dz);
+        if !(candidate.0.is_finite() && candidate.1.is_finite() && candidate.2.is_finite()) {
+            break;
+        }
+        let (cost, new_jtj, new_jtr) = residual_and_normal_eq(candidate.0, candidate.1, candidate.2);
+        if cost < best_cost {
+            best = candidate;
+            best_cost = cost;
+            jtj = new_jtj;
+            jtr = new_jtr;
+        } else {
+            break;
+        }
+    }
+
+    best
 }
 
 // ==================== Polynomial Arithmetic ====================
@@ -591,101 +667,45 @@ fn extract_action_matrix(eliminated: &[[f64; 20]; 10]) -> [[f64; 10]; 10] {
     action
 }
 
-// ==================== 10x10 Eigenvalue Solver (QR Iteration) ====================
+// ==================== 10x10 Eigenvalue Solver ====================
 
-/// Find real eigenvalues and eigenvectors of a 10x10 non-symmetric matrix
-/// using QR iteration with Hessenberg reduction.
-#[allow(clippy::needless_range_loop)]
+/// Real eigenvalues of a 10x10 non-symmetric matrix with their eigenvectors.
+///
+/// Eigenvalues come from a Hessenberg reduction followed by the Francis
+/// double-shift QR algorithm, which converges for complex-conjugate pairs as
+/// well as real eigenvalues (a single real shift does not, and the action
+/// matrix of the five-point problem usually has several complex pairs).
+/// Eigenvectors of the real eigenvalues are then obtained by inverse
+/// iteration on the original matrix.
 fn real_eigenvalues_10x10(a: &[[f64; 10]; 10]) -> Vec<(f64, [f64; 10])> {
-    let n = 10;
+    let mut h = hessenberg_reduce_10(a);
 
-    // Step 1: Reduce to upper Hessenberg form H = Q^T A Q
-    let (mut h, q_total) = hessenberg_reduce_10(a);
+    let (re, im) = match hessenberg_eigenvalues_10(&mut h) {
+        Some(eigenvalues) => eigenvalues,
+        None => return Vec::new(),
+    };
 
-    // Step 2: QR iteration with shifts
-    let mut eigenvalues = Vec::new();
-    let mut active_n = n;
-
-    for _iter in 0..500 {
-        if active_n <= 1 {
-            if active_n == 1 {
-                eigenvalues.push(h[0][0]);
-            }
-            break;
+    let mut results = Vec::with_capacity(10);
+    for k in 0..10 {
+        if im[k] != 0.0 || !re[k].is_finite() {
+            continue; // complex pair or failure: not a real solution
         }
-
-        // Check for convergence: h[active_n-1][active_n-2] ≈ 0
-        let sub = h[active_n - 1][active_n - 2].abs();
-        let diag_sum = h[active_n - 1][active_n - 1].abs() + h[active_n - 2][active_n - 2].abs();
-        if sub < 1e-14 * diag_sum.max(1e-15) {
-            eigenvalues.push(h[active_n - 1][active_n - 1]);
-            active_n -= 1;
-            continue;
-        }
-
-        // Check for 2x2 block convergence
-        if active_n >= 3 {
-            let sub2 = h[active_n - 2][active_n - 3].abs();
-            let diag_sum2 = h[active_n - 2][active_n - 2].abs() + h[active_n - 3][active_n - 3].abs();
-            if sub2 < 1e-14 * diag_sum2.max(1e-15) {
-                // 2x2 block at bottom
-                let a11 = h[active_n - 2][active_n - 2];
-                let a12 = h[active_n - 2][active_n - 1];
-                let a21 = h[active_n - 1][active_n - 2];
-                let a22 = h[active_n - 1][active_n - 1];
-                let disc = (a11 - a22) * (a11 - a22) + 4.0 * a12 * a21;
-                if disc >= 0.0 {
-                    eigenvalues.push((a11 + a22 + disc.sqrt()) / 2.0);
-                    eigenvalues.push((a11 + a22 - disc.sqrt()) / 2.0);
-                }
-                // Complex pair: skip (no real eigenvalues)
-                active_n -= 2;
-                continue;
-            }
-        }
-
-        // Wilkinson shift: eigenvalue of bottom 2x2 closest to h[n-1][n-1]
-        let a11 = h[active_n - 2][active_n - 2];
-        let a12 = h[active_n - 2][active_n - 1];
-        let a21 = h[active_n - 1][active_n - 2];
-        let a22 = h[active_n - 1][active_n - 1];
-        let tr = a11 + a22;
-        let det = a11 * a22 - a12 * a21;
-        let disc = tr * tr - 4.0 * det;
-        let mu = if disc >= 0.0 {
-            let e1 = (tr + disc.sqrt()) / 2.0;
-            let e2 = (tr - disc.sqrt()) / 2.0;
-            if (e1 - a22).abs() < (e2 - a22).abs() { e1 } else { e2 }
-        } else {
-            a22 // Use real part as shift
-        };
-
-        // QR step: H - mu*I = Q*R, then H = R*Q + mu*I
-        qr_step_10(&mut h, active_n, mu);
-    }
-
-    // Step 3: For each real eigenvalue, compute eigenvector of original matrix
-    let mut results = Vec::new();
-    for &eigval in &eigenvalues {
-        if let Some(eigvec) = compute_eigenvector_10(a, eigval, &q_total) {
-            results.push((eigval, eigvec));
+        if let Some(eigvec) = eigenvector_by_inverse_iteration_10(a, re[k]) {
+            results.push((re[k], eigvec));
         }
     }
-
     results
 }
 
-/// Reduce a 10x10 matrix to upper Hessenberg form using Householder reflections.
-/// Returns (H, Q) where H = Q^T * A * Q.
+/// Reduce a 10x10 matrix to upper Hessenberg form with Householder
+/// reflections (a similarity transform, so eigenvalues are preserved).
 #[allow(clippy::needless_range_loop)]
-fn hessenberg_reduce_10(a: &[[f64; 10]; 10]) -> ([[f64; 10]; 10], [[f64; 10]; 10]) {
+fn hessenberg_reduce_10(a: &[[f64; 10]; 10]) -> [[f64; 10]; 10] {
     let n = 10;
     let mut h = *a;
-    let mut q = [[0.0f64; 10]; 10];
-    for i in 0..n { q[i][i] = 1.0; }
 
     for k in 0..(n - 2) {
-        // Compute Householder vector for column k, rows k+1..n
+        // Householder vector for column k, rows k+1..n
         let mut x = [0.0f64; 10];
         let mut norm_sq = 0.0;
         for i in (k + 1)..n {
@@ -693,7 +713,7 @@ fn hessenberg_reduce_10(a: &[[f64; 10]; 10]) -> ([[f64; 10]; 10], [[f64; 10]; 10
             norm_sq += x[i] * x[i];
         }
 
-        if norm_sq < 1e-30 {
+        if norm_sq < 1e-300 {
             continue;
         }
 
@@ -701,12 +721,11 @@ fn hessenberg_reduce_10(a: &[[f64; 10]; 10]) -> ([[f64; 10]; 10], [[f64; 10]; 10
         let sign = if x[k + 1] >= 0.0 { 1.0 } else { -1.0 };
         x[k + 1] += sign * norm;
 
-        // Recompute norm of v
         let mut v_norm_sq = 0.0;
         for i in (k + 1)..n {
             v_norm_sq += x[i] * x[i];
         }
-        if v_norm_sq < 1e-30 {
+        if v_norm_sq < 1e-300 {
             continue;
         }
         let v_norm = v_norm_sq.sqrt();
@@ -714,9 +733,8 @@ fn hessenberg_reduce_10(a: &[[f64; 10]; 10]) -> ([[f64; 10]; 10], [[f64; 10]; 10
             x[i] /= v_norm;
         }
 
-        // Apply H = (I - 2*v*v^T) * H * (I - 2*v*v^T)
         // Left multiplication: H = H - 2*v*(v^T*H)
-        let mut vth = [0.0f64; 10]; // v^T * H (row vector)
+        let mut vth = [0.0f64; 10];
         for j in 0..n {
             for i in (k + 1)..n {
                 vth[j] += x[i] * h[i][j];
@@ -729,7 +747,7 @@ fn hessenberg_reduce_10(a: &[[f64; 10]; 10]) -> ([[f64; 10]; 10], [[f64; 10]; 10
         }
 
         // Right multiplication: H = H - 2*(H*v)*v^T
-        let mut hv = [0.0f64; 10]; // H * v (column vector)
+        let mut hv = [0.0f64; 10];
         for i in 0..n {
             for j in (k + 1)..n {
                 hv[i] += h[i][j] * x[j];
@@ -740,168 +758,307 @@ fn hessenberg_reduce_10(a: &[[f64; 10]; 10]) -> ([[f64; 10]; 10], [[f64; 10]; 10
                 h[i][j] -= 2.0 * hv[i] * x[j];
             }
         }
+    }
 
-        // Accumulate Q: Q = Q * (I - 2*v*v^T)
-        let mut qv = [0.0f64; 10]; // Q * v
-        for i in 0..n {
-            for j in (k + 1)..n {
-                qv[i] += q[i][j] * x[j];
-            }
-        }
-        for i in 0..n {
-            for j in (k + 1)..n {
-                q[i][j] -= 2.0 * qv[i] * x[j];
-            }
+    // Entries below the first sub-diagonal are zero up to rounding; make that exact.
+    for i in 2..n {
+        for j in 0..(i - 1) {
+            h[i][j] = 0.0;
         }
     }
 
-    (h, q)
+    h
 }
 
-/// Perform one implicit QR step with shift on the active submatrix h[0..n][0..n].
-#[allow(clippy::needless_range_loop)]
-fn qr_step_10(h: &mut [[f64; 10]; 10], n: usize, mu: f64) {
-    // Shift
-    for i in 0..n {
-        h[i][i] -= mu;
-    }
-
-    // QR factorize using Givens rotations
-    let mut cs = [0.0f64; 10];
-    let mut sn = [0.0f64; 10];
-
-    for i in 0..(n - 1) {
-        let a = h[i][i];
-        let b = h[i + 1][i];
-        let r = (a * a + b * b).sqrt();
-        if r < 1e-30 {
-            cs[i] = 1.0;
-            sn[i] = 0.0;
-            continue;
-        }
-        cs[i] = a / r;
-        sn[i] = b / r;
-
-        // Apply Givens rotation to rows i and i+1
-        for j in 0..n {
-            let t1 = cs[i] * h[i][j] + sn[i] * h[i + 1][j];
-            let t2 = -sn[i] * h[i][j] + cs[i] * h[i + 1][j];
-            h[i][j] = t1;
-            h[i + 1][j] = t2;
-        }
-    }
-
-    // Now H = R (upper triangular). Apply Q^T from right: H = R * Q
-    for i in 0..(n - 1) {
-        for j in 0..n {
-            let t1 = h[j][i] * cs[i] + h[j][i + 1] * sn[i];
-            let t2 = -h[j][i] * sn[i] + h[j][i + 1] * cs[i];
-            h[j][i] = t1;
-            h[j][i + 1] = t2;
-        }
-    }
-
-    // Unshift
-    for i in 0..n {
-        h[i][i] += mu;
+/// `|a|` with the sign of `b` (Fortran `SIGN`).
+#[inline]
+fn sign_of(a: f64, b: f64) -> f64 {
+    if b >= 0.0 {
+        a.abs()
+    } else {
+        -a.abs()
     }
 }
 
-/// Compute eigenvector for a given eigenvalue of the original 10x10 matrix.
-/// Uses inverse iteration: solve (A - lambda*I) * x = b repeatedly.
-#[allow(clippy::needless_range_loop)]
-fn compute_eigenvector_10(
-    a: &[[f64; 10]; 10],
-    eigenvalue: f64,
-    _q: &[[f64; 10]; 10],
-) -> Option<[f64; 10]> {
-    let n = 10;
+/// All eigenvalues of a 10x10 upper Hessenberg matrix by the Francis
+/// double-shift QR algorithm (the classic EISPACK `hqr` scheme).
+///
+/// Returns `(real parts, imaginary parts)`, or `None` if an eigenvalue fails
+/// to converge. The matrix is destroyed.
+///
+/// Indices in this routine are 1-based (through the `a!` accessor) to keep it
+/// line-for-line comparable with the published algorithm.
+fn hessenberg_eigenvalues_10(h: &mut [[f64; 10]; 10]) -> Option<([f64; 10], [f64; 10])> {
+    const N: usize = 10;
+    const MAX_ITERATIONS: usize = 60;
 
-    // Build (A - lambda*I) with small perturbation for invertibility
-    let mut m = *a;
-    for i in 0..n {
-        m[i][i] -= eigenvalue;
+    macro_rules! a {
+        ($i:expr, $j:expr) => {
+            h[($i) - 1][($j) - 1]
+        };
     }
 
-    // Inverse iteration: start with random vector, iterate (A-λI)^{-1} * v
-    let mut v = [0.0f64; 10];
-    v[0] = 1.0; v[1] = 0.5; v[2] = 0.3; v[3] = 0.7; v[4] = 0.1;
-    v[5] = 0.9; v[6] = 0.4; v[7] = 0.6; v[8] = 0.2; v[9] = 0.8;
+    let mut wr = [0.0f64; N];
+    let mut wi = [0.0f64; N];
 
-    for _ in 0..20 {
-        // Solve m * w = v using Gaussian elimination with partial pivoting
-        let w = solve_nxn_10(&m, &v)?;
+    // Norm used to recognise negligible sub-diagonal elements.
+    let mut anorm = 0.0;
+    for i in 1..=N {
+        let first = if i > 1 { i - 1 } else { 1 };
+        for j in first..=N {
+            anorm += a!(i, j).abs();
+        }
+    }
 
-        // Normalize
+    let mut nn = N; // order of the active (not yet deflated) leading block
+    let mut t = 0.0; // accumulated exceptional shifts
+
+    while nn >= 1 {
+        let mut its = 0;
+
+        loop {
+            // Look for a single negligible sub-diagonal element.
+            let mut l = nn;
+            while l >= 2 {
+                let mut s = a!(l - 1, l - 1).abs() + a!(l, l).abs();
+                if s == 0.0 {
+                    s = anorm;
+                }
+                if a!(l, l - 1).abs() + s == s {
+                    a!(l, l - 1) = 0.0;
+                    break;
+                }
+                l -= 1;
+            }
+
+            let mut x = a!(nn, nn);
+
+            if l == nn {
+                // One real root found.
+                wr[nn - 1] = x + t;
+                wi[nn - 1] = 0.0;
+                nn -= 1;
+                break;
+            }
+
+            let mut y = a!(nn - 1, nn - 1);
+            let mut w = a!(nn, nn - 1) * a!(nn - 1, nn);
+
+            if l == nn - 1 {
+                // Two roots found: a real pair or a complex-conjugate pair.
+                let p = 0.5 * (y - x);
+                let q = p * p + w;
+                let z = q.abs().sqrt();
+                x += t;
+                if q >= 0.0 {
+                    let z = p + sign_of(z, p);
+                    wr[nn - 2] = x + z;
+                    wr[nn - 1] = if z != 0.0 { x - w / z } else { x + z };
+                    wi[nn - 2] = 0.0;
+                    wi[nn - 1] = 0.0;
+                } else {
+                    wr[nn - 2] = x + p;
+                    wr[nn - 1] = x + p;
+                    wi[nn - 2] = -z;
+                    wi[nn - 1] = z;
+                }
+                nn -= 2;
+                break;
+            }
+
+            // No root yet: perform another double-shift QR step.
+            if its >= MAX_ITERATIONS {
+                return None;
+            }
+            if its > 0 && its % 10 == 0 {
+                // Exceptional shift to break (rare) convergence stalls.
+                t += x;
+                for i in 1..=nn {
+                    a!(i, i) -= x;
+                }
+                let s = a!(nn, nn - 1).abs() + a!(nn - 1, nn - 2).abs();
+                x = 0.75 * s;
+                y = x;
+                w = -0.4375 * s * s;
+            }
+            its += 1;
+
+            // Form the shift and look for two consecutive small
+            // sub-diagonal elements.
+            let mut m = nn - 2;
+            let (mut p, mut q, mut r);
+            loop {
+                let z = a!(m, m);
+                let r0 = x - z;
+                let s0 = y - z;
+                p = (r0 * s0 - w) / a!(m + 1, m) + a!(m, m + 1);
+                q = a!(m + 1, m + 1) - z - r0 - s0;
+                r = a!(m + 2, m + 1);
+                let s = p.abs() + q.abs() + r.abs();
+                p /= s;
+                q /= s;
+                r /= s;
+                if m == l {
+                    break;
+                }
+                let u = a!(m, m - 1).abs() * (q.abs() + r.abs());
+                let v = p.abs() * (a!(m - 1, m - 1).abs() + z.abs() + a!(m + 1, m + 1).abs());
+                if u + v == v {
+                    break;
+                }
+                m -= 1;
+            }
+
+            for i in (m + 2)..=nn {
+                a!(i, i - 2) = 0.0;
+                if i != m + 2 {
+                    a!(i, i - 3) = 0.0;
+                }
+            }
+
+            // Double QR step on rows l..nn and columns m..nn.
+            for k in m..nn {
+                if k != m {
+                    p = a!(k, k - 1);
+                    q = a!(k + 1, k - 1);
+                    r = if k != nn - 1 { a!(k + 2, k - 1) } else { 0.0 };
+                    x = p.abs() + q.abs() + r.abs();
+                    if x != 0.0 {
+                        p /= x;
+                        q /= x;
+                        r /= x;
+                    }
+                }
+
+                let s = sign_of((p * p + q * q + r * r).sqrt(), p);
+                if s != 0.0 {
+                    if k == m {
+                        if l != m {
+                            a!(k, k - 1) = -a!(k, k - 1);
+                        }
+                    } else {
+                        a!(k, k - 1) = -s * x;
+                    }
+                    p += s;
+                    x = p / s;
+                    y = q / s;
+                    let z = r / s;
+                    q /= p;
+                    r /= p;
+
+                    // Row modification
+                    for j in k..=nn {
+                        let mut pp = a!(k, j) + q * a!(k + 1, j);
+                        if k != nn - 1 {
+                            pp += r * a!(k + 2, j);
+                            a!(k + 2, j) -= pp * z;
+                        }
+                        a!(k + 1, j) -= pp * y;
+                        a!(k, j) -= pp * x;
+                    }
+
+                    // Column modification
+                    let mmin = if nn < k + 3 { nn } else { k + 3 };
+                    for i in l..=mmin {
+                        let mut pp = x * a!(i, k) + y * a!(i, k + 1);
+                        if k != nn - 1 {
+                            pp += z * a!(i, k + 2);
+                            a!(i, k + 2) -= pp * r;
+                        }
+                        a!(i, k + 1) -= pp * q;
+                        a!(i, k) -= pp;
+                    }
+                }
+            }
+        }
+    }
+
+    Some((wr, wi))
+}
+
+/// Unit eigenvector of a 10x10 matrix for a known (real) eigenvalue.
+///
+/// Inverse iteration: `(A - lambda I)` is factorised once (LU with partial
+/// pivoting) and a few solves amplify the eigenvector component. The matrix
+/// is singular by construction, so vanishing pivots are replaced by a tiny
+/// value rather than treated as an error.
+#[allow(clippy::needless_range_loop)]
+fn eigenvector_by_inverse_iteration_10(a: &[[f64; 10]; 10], eigenvalue: f64) -> Option<[f64; 10]> {
+    const N: usize = 10;
+
+    let mut lu = *a;
+    let mut scale = eigenvalue.abs();
+    for i in 0..N {
+        for j in 0..N {
+            scale = scale.max(a[i][j].abs());
+        }
+        lu[i][i] -= eigenvalue;
+    }
+    let tiny = (scale * 1e-14).max(1e-300);
+
+    // LU factorisation with partial pivoting; `perm[i]` is the original row
+    // now stored in row i.
+    let mut perm = [0usize; N];
+    for (i, p) in perm.iter_mut().enumerate() {
+        *p = i;
+    }
+    for col in 0..N {
+        let mut pivot_row = col;
+        let mut pivot_val = lu[col][col].abs();
+        for row in (col + 1)..N {
+            if lu[row][col].abs() > pivot_val {
+                pivot_val = lu[row][col].abs();
+                pivot_row = row;
+            }
+        }
+        if pivot_row != col {
+            lu.swap(col, pivot_row);
+            perm.swap(col, pivot_row);
+        }
+        if lu[col][col].abs() < tiny {
+            lu[col][col] = tiny;
+        }
+        for row in (col + 1)..N {
+            let factor = lu[row][col] / lu[col][col];
+            lu[row][col] = factor;
+            for j in (col + 1)..N {
+                lu[row][j] -= factor * lu[col][j];
+            }
+        }
+    }
+
+    // Any start vector with a component along the eigenvector works; fixed
+    // values keep the solver deterministic.
+    let mut v = [1.0, 0.5, 0.3, 0.7, 0.1, 0.9, 0.4, 0.6, 0.2, 0.8];
+
+    for _ in 0..3 {
+        // Solve L U w = P v
+        let mut w = [0.0f64; N];
+        for i in 0..N {
+            w[i] = v[perm[i]];
+        }
+        for i in 0..N {
+            for j in 0..i {
+                w[i] -= lu[i][j] * w[j];
+            }
+        }
+        for i in (0..N).rev() {
+            for j in (i + 1)..N {
+                w[i] -= lu[i][j] * w[j];
+            }
+            w[i] /= lu[i][i];
+        }
+
         let norm: f64 = w.iter().map(|x| x * x).sum::<f64>().sqrt();
-        if norm < 1e-30 {
+        if !norm.is_finite() || norm < 1e-300 {
             return None;
         }
-        for i in 0..n {
+        for i in 0..N {
             v[i] = w[i] / norm;
         }
     }
 
     Some(v)
-}
-
-/// Solve 10x10 linear system using Gaussian elimination with partial pivoting.
-#[allow(clippy::needless_range_loop)]
-fn solve_nxn_10(a: &[[f64; 10]; 10], b: &[f64; 10]) -> Option<[f64; 10]> {
-    let n = 10;
-    let mut aug = [[0.0f64; 11]; 10];
-    for i in 0..n {
-        for j in 0..n {
-            aug[i][j] = a[i][j];
-        }
-        aug[i][n] = b[i];
-    }
-
-    // Forward elimination with partial pivoting
-    for col in 0..n {
-        let mut max_row = col;
-        let mut max_val = aug[col][col].abs();
-        for row in (col + 1)..n {
-            if aug[row][col].abs() > max_val {
-                max_val = aug[row][col].abs();
-                max_row = row;
-            }
-        }
-
-        if max_val < 1e-30 {
-            // Nearly singular: add small perturbation
-            aug[col][col] += 1e-10;
-        } else if max_row != col {
-            aug.swap(col, max_row);
-        }
-
-        let pivot = aug[col][col];
-        if pivot.abs() < 1e-30 {
-            return None;
-        }
-
-        for row in (col + 1)..n {
-            let factor = aug[row][col] / pivot;
-            for j in col..=n {
-                aug[row][j] -= factor * aug[col][j];
-            }
-        }
-    }
-
-    // Back substitution
-    let mut x = [0.0f64; 10];
-    for i in (0..n).rev() {
-        x[i] = aug[i][n];
-        for j in (i + 1)..n {
-            x[i] -= aug[i][j] * x[j];
-        }
-        if aug[i][i].abs() < 1e-30 {
-            return None;
-        }
-        x[i] /= aug[i][i];
-    }
-
-    Some(x)
 }
 
 /// Compute residual of Essential matrix constraints (used for validation in tests)
@@ -983,6 +1140,25 @@ fn enforce_rank2(e: &[[f64; 3]; 3]) -> Option<Mat3> {
 /// Compute Essential matrix using 5-point algorithm with RANSAC.
 ///
 /// This is the main entry point for robust 5-point estimation.
+///
+/// # Arguments
+/// * `points1`, `points2` - Corresponding points in normalized camera coordinates
+/// * `iterations` - Upper bound on the number of hypotheses. Sampling stops
+///   earlier once an all-inlier sample has been drawn with 99% probability.
+/// * `threshold` - Inlier threshold: maximum Sampson distance, in the same
+///   (normalized) units as the points. For a threshold in pixels divide by the
+///   focal length, e.g. `1.0 / fx`.
+///
+/// # Returns
+/// The Essential matrix, refined on its inliers, and the inlier indices.
+///
+/// Hypotheses are ranked by MSAC cost (truncated squared Sampson distance)
+/// rather than by inlier count alone, so among models that explain the same
+/// points the best-fitting one wins.
+///
+/// Returns `None` if no hypothesis could be formed. This includes exactly
+/// degenerate motion: with zero translation every `[t]x R` satisfies the
+/// constraints and the minimal problem has no isolated solutions.
 pub fn compute_essential_5pt_ransac(
     points1: &[Vec2],
     points2: &[Vec2],
@@ -994,8 +1170,10 @@ pub fn compute_essential_5pt_ransac(
     }
 
     let n = points1.len();
+    let threshold_sq = threshold * threshold;
+
     let mut best_e: Option<Mat3> = None;
-    let mut best_inliers: Vec<usize> = Vec::new();
+    let mut best_cost = f64::INFINITY;
 
     // Simple deterministic RNG for RANSAC
     let mut rng_state: u64 = 12345;
@@ -1004,9 +1182,18 @@ pub fn compute_essential_5pt_ransac(
         ((*state >> 33) as usize) % n
     };
 
-    for _ in 0..iterations {
-        // Select 5 random points
-        let mut indices = Vec::with_capacity(5);
+    let mut indices = Vec::with_capacity(5);
+    let mut sample1 = Vec::with_capacity(5);
+    let mut sample2 = Vec::with_capacity(5);
+
+    // With exactly five points there is only one sample to draw.
+    let mut iteration_limit = if n == 5 { iterations.min(1) } else { iterations };
+    let mut iteration = 0;
+    while iteration < iteration_limit {
+        iteration += 1;
+
+        // Select 5 distinct random points
+        indices.clear();
         while indices.len() < 5 {
             let idx = next_rand(&mut rng_state);
             if !indices.contains(&idx) {
@@ -1014,62 +1201,38 @@ pub fn compute_essential_5pt_ransac(
             }
         }
 
-        let sample1: Vec<Vec2> = indices.iter().map(|&i| points1[i]).collect();
-        let sample2: Vec<Vec2> = indices.iter().map(|&i| points2[i]).collect();
+        sample1.clear();
+        sample2.clear();
+        for &i in &indices {
+            sample1.push(points1[i]);
+            sample2.push(points2[i]);
+        }
 
-        // Compute Essential matrix candidates
+        // Up to 10 Essential matrix candidates per sample
         if let Some(result) = compute_essential_5pt(&sample1, &sample2) {
             for e in &result.solutions {
-                // Count inliers using Sampson distance
-                let inliers: Vec<usize> = (0..n)
-                    .filter(|&i| {
-                        let d = sampson_distance(e, &points1[i], &points2[i]);
-                        d < threshold
-                    })
-                    .collect();
+                if let Some((cost, inliers)) = msac_cost(e, points1, points2, threshold_sq, best_cost) {
+                    if cost < best_cost {
+                        best_cost = cost;
+                        best_e = Some(*e);
 
-                if inliers.len() > best_inliers.len() {
-                    best_inliers = inliers;
-                    best_e = Some(*e);
+                        let needed = required_iterations(inliers as f64 / n as f64, 5, 0.99);
+                        iteration_limit = iteration_limit.min(needed.max(MIN_RANSAC_ITERATIONS));
+                    }
                 }
             }
         }
     }
 
-    best_e.map(|e| (e, best_inliers))
-}
+    // Refine on all inliers. No linear (8-point) refit here: it is degenerate
+    // for planar scenes, which this solver is meant to handle.
+    let e = polish_on_inliers(best_e?, points1, points2, threshold_sq, false);
 
-/// Compute Sampson distance (first-order geometric error)
-fn sampson_distance(e: &Mat3, p1: &Vec2, p2: &Vec2) -> f64 {
-    // x2^T * E * x1
-    let x1 = [p1.x, p1.y, 1.0];
-    let x2 = [p2.x, p2.y, 1.0];
+    let inliers: Vec<usize> = (0..n)
+        .filter(|&i| sampson_distance(&points1[i], &points2[i], &e) < threshold_sq)
+        .collect();
 
-    // E * x1
-    let ex1 = [
-        e.data[0][0] * x1[0] + e.data[0][1] * x1[1] + e.data[0][2],
-        e.data[1][0] * x1[0] + e.data[1][1] * x1[1] + e.data[1][2],
-        e.data[2][0] * x1[0] + e.data[2][1] * x1[1] + e.data[2][2],
-    ];
-
-    // E^T * x2
-    let etx2 = [
-        e.data[0][0] * x2[0] + e.data[1][0] * x2[1] + e.data[2][0],
-        e.data[0][1] * x2[0] + e.data[1][1] * x2[1] + e.data[2][1],
-        e.data[0][2] * x2[0] + e.data[1][2] * x2[1] + e.data[2][2],
-    ];
-
-    // Epipolar constraint: x2^T * E * x1
-    let xex = x2[0] * ex1[0] + x2[1] * ex1[1] + x2[2] * ex1[2];
-
-    // Sampson distance denominator
-    let denom = ex1[0] * ex1[0] + ex1[1] * ex1[1] + etx2[0] * etx2[0] + etx2[1] * etx2[1];
-
-    if denom > 1e-10 {
-        (xex * xex / denom).abs()
-    } else {
-        f64::MAX
-    }
+    Some((e, inliers))
 }
 
 #[cfg(test)]
@@ -1117,35 +1280,13 @@ mod tests {
     }
 
     #[test]
-    fn test_solve_9x9_simple() {
-        // Identity matrix
-        let a = [
-            [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-            [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-            [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
-            [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-        ];
-        let b = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0];
-
-        let x = solve_9x9(&a, &b).unwrap();
-        for i in 0..9 {
-            assert!((x[i] - b[i]).abs() < 1e-10);
-        }
-    }
-
-    #[test]
     fn test_sampson_distance_zero() {
         // For points exactly on the epipolar line, distance should be small
         let e = Mat3::new(0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0);
         let p1 = Vec2::new(0.0, 0.0);
         let p2 = Vec2::new(0.0, 0.0);
 
-        let d = sampson_distance(&e, &p1, &p2);
+        let d = sampson_distance(&p1, &p2, &e);
         assert!(d < 0.01, "Distance should be small for point at origin");
     }
 

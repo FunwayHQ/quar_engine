@@ -40,33 +40,35 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Sprint 13: Image Target & QR Detection** - Homography DLT/RANSAC/decomposition, image target detection with ORB matching, QR finder pattern detection (1:1:3:1:1 ratio), pose estimation from planar targets (39 tests)
 
 ### Current Status
-- **Full 6DoF tracking with VIO, mapping, BA, loop closure, plane detection, image targets, and QR detection in WASM** (~378KB uncompressed, ~161KB gzipped)
-- **TypeScript SDK** with Web Worker support in `/sdk/` (builds to ES/CJS modules)
-- 543 unit tests passing (Rust) + 494 SDK tests (TypeScript)
-- Bundle Adjustment integrated into tracker (39 BA tests)
-- Loop Closure integrated into tracker (38 LC tests)
+- **6DoF tracking from the camera alone works and is verified against ground truth** (`tests/`). WASM is ~417KB uncompressed, ~175KB gzipped.
+- 550 unit tests + 24 ground-truth tests (Rust), 494 SDK tests (TypeScript)
+- **Connected to the tracker**: FAST-9 + grid NMS, pyramidal Lucas-Kanade, five-point essential matrix in MSAC with nonlinear refinement, keyframe-relative pose, triangulated map points
+- **Present as modules with unit tests but NOT connected to the tracker**: bundle adjustment, loop closure, VIO / IMU preintegration, Kalman filter, position stabilizer. The handle methods for them exist, but `process_frame` does not use them.
+- QR detection (finder patterns, symbol corners, distance, in-plane rotation) and image targets (ORB + homography + planar pose) work; see limits below
 - Pure-Rust linear algebra (no external math dependencies)
-- RANSAC-based outlier rejection for stable tracking
-- Tracking confidence levels (Lost/Low/Medium/High)
-- Gyro-compensated optical flow for rotation/translation separation
-- Visual-Inertial Odometry (VIO) with IMU preintegration
-- Automatic metric scale estimation from accelerometer
-- Position stabilization with drift correction
-- ORB descriptors for feature matching
-- Keyframe management and covisibility graph
-- Plane detection with hit testing (world-space locked planes)
-- Gravity-aligned world frame for proper floor detection
+- **TypeScript SDK** in `/sdk/` (builds to ES/CJS modules). Its CI checks currently fail: `npm run typecheck` (IMUManager.ts), `npm run lint` (no ESLint config)
 
-### Known Issues / Debug Notes
-- **World-locked planes (v20)**: Map points are in camera frame, transformed to scene coordinates by adding current camera position before plane detection. Floor mesh locks in place once detected (`userData.locked = true`).
-- **Normal direction fix**: RANSAC plane fitting now ensures normals point up (+Y) for horizontal planes, so floors are classified as `HorizontalUp` instead of `HorizontalDown`.
-- **Map point visualization**: Point cloud is approximate since Rust accumulates points in camera frame across multiple frames. Floor detection uses transformed points but visualization may drift.
-- **Real Map Points**: Plane detection uses real triangulated 3D points from Essential matrix decomposition. Points triangulated when parallax >2° and stored with FIFO management (max 500 points).
-- **PlaneType thresholds**: Relaxed for noisy reconstruction: HorizontalUp/Down requires |ny| > 0.7 (was 0.9), Vertical requires |ny| < 0.3 (was 0.1).
-- **Translation tuning**: Per-frame translation deltas are very small (~0.003 units). Default deadzone (0.05) was too aggressive. Fixed to 0.001.
-- **Rotation vs Translation**: Camera rotation (tilting) works via gyro fusion. Translation (panning) works via optical flow deltas accumulated over time.
-- **Debug output in demo**: HUD shows `d:[x,y,z]` (deltas) and `cam:[x,y,z]` (camera position). Console logs plane detection debug every ~1 second.
-- **Tunable parameters**: Master scale, per-axis scales (X/Y/Z), smoothing, deadzone, rotation filter - all adjustable via sliders in demo.
+### Tracker Contract (do not break)
+- **Pose** returned by `Tracker6DoFHandle::process_frame` is the camera's orientation and position **in the world** (camera-to-world), CV axes. The world frame is the first frame's camera frame.
+- **Composition** from a keyframe: `R_wc = R_wc_kf * R^T`, `C = C_kf + R_wc_kf * (-R^T t) * baseline`, where `(R, t)` maps keyframe-camera coordinates to current-camera coordinates.
+- **Scale**: one camera cannot measure distance. Positions are scaled so that the median scene point is `scale` units away (`DEFAULT_SCENE_DEPTH = 1.5`). `set_scale` / `get_scale` mean this assumed scene distance, not "meters per unit".
+- **Thresholds** in config are pixels (`ransac_threshold_px`), converted to normalized units with the focal length. `sampson_distance` returns the *squared* distance.
+- **Default intrinsics**: 60 degree field of view along the *longer* side of the frame, square pixels. Feed frames at the camera's own aspect ratio (never stretch to 640x480).
+- **Translation needs parallax**: below about half of `min_parallax` the tracker reports the keyframe's position (soft dead zone), so pure rotation does not produce fake translation.
+
+### Ground-Truth Tests (the tests that matter)
+- `tests/solver_ground_truth.rs` - solvers on exact and noisy correspondences
+- `tests/tracker_ground_truth.rs` - renders a synthetic scene along a known camera path and runs the whole tracker (`cargo test --test tracker_ground_truth -- --ignored --nocapture report` prints a diagnostic table)
+- `tests/common/mod.rs` - scene, renderer, helpers
+- Unit tests alone are not evidence that tracking works: the project once had 543 passing tests while the tracker returned the identity pose for every input. A change to tracking math needs a ground-truth test.
+
+### Known Limits
+- **Drift**: no relocalization or loop closure in the loop; error accumulates over long sessions, fastest with combined rotation and translation.
+- **Planar scenes** (a floor only) have the usual two-solution ambiguity for small motions.
+- **QR**: the fourth corner is completed as a parallelogram, so tilt is not measured and distance is a little off for tilted codes.
+- **Image targets**: a template is described at its own size and at smaller sizes (pyramid, factor 1.2), on a smoothed image. It is found from about a fifth of the frame up to filling it, but not when it appears *larger* than the registered image, so register it at about the frame's size.
+- **3DoF tracker** (`src/tracker/rotation.rs`) mixes up its axes; the demos use the 6DoF tracker instead.
+- **Real phones and Safari are untested** with the current tracker; verification so far is simulated scenes, Node, and headless desktop Chromium with a fake camera.
 
 ### CV-to-Three.js Coordinate Conversion (Critical)
 When applying poses from WASM tracker to Three.js, coordinate conversion is required:
@@ -99,10 +101,14 @@ const quat = new THREE.Quaternion(q[0], -q[1], -q[2], q[3]);  // Negate Y and Z
 # Build WASM module (release)
 wasm-pack build --target web
 
+# Build the module the demos and GitHub Pages load, and its gzip copy
+wasm-pack build --target web --release --out-dir docs/pkg
+gzip -9 -c docs/pkg/quar_engine_bg.wasm > docs/pkg/quar_engine_bg.wasm.gz
+
 # Build WASM module (development)
 wasm-pack build --target web --dev
 
-# Run Rust tests
+# Run Rust tests (unit tests + ground-truth tests in tests/)
 cargo test
 
 # Check formatting
@@ -143,7 +149,8 @@ Based on ORB-SLAM3 (Campos et al., IEEE T-RO 2021) - see `docs/ORB-SLAM3-REFEREN
 - `src/tracker/pyramid.rs` - Image pyramids for multi-scale tracking
 - `src/tracker/rotation.rs` - 3DoF rotation estimation
 - `src/tracker/tracker_6dof.rs` - Full 6DoF tracker with Essential matrix
-- `src/tracker/essential_pure.rs` - Pure-Rust Essential matrix (8-point, RANSAC, decomposition)
+- `src/tracker/essential_pure.rs` - Pure-Rust Essential matrix (8-point, MSAC, decomposition, pose selection, nonlinear refinement)
+- `src/tracker/five_point.rs` - Nister five-point solver and its MSAC wrapper (what the tracker uses)
 - `src/tracker/triangulation.rs` - DLT triangulation, depth validation
 - `src/tracker/linalg.rs` - Pure-Rust linear algebra (Vec2, Vec3, Mat3, SVD, eigensolvers)
 - `src/tracker/robust.rs` - RANSAC flow filtering, feature quality, tracking confidence, grid distribution
@@ -168,13 +175,21 @@ Based on ORB-SLAM3 (Campos et al., IEEE T-RO 2021) - see `docs/ORB-SLAM3-REFEREN
 - `src/qr_target/finder.rs` - QR finder pattern detection (1:1:3:1:1 ratio), triplet validation
 
 **Homography:**
-- `src/tracker/homography.rs` - DLT algorithm, RANSAC, decomposition to R/t
+- `src/tracker/homography.rs` - DLT algorithm, RANSAC, decomposition to R/t, `pose_from_planar_homography` (pose of a known planar target; use this, not the two-view decomposition, for QR codes and image targets)
 
 **Memory & Performance:**
 - `src/memory/arena.rs` - Arena allocator, FixedVec
 - `src/memory/frame_pool.rs` - Frame buffer pool
 - `src/adaptive/mod.rs` - Adaptive quality controller
 - `src/profiling/mod.rs` - Performance timing
+
+**Landing page and demos (`/docs/`, served by GitHub Pages from `main`):**
+- `docs/index.html` + `assets/quar-site.css` + `assets/quar-hero.js` - landing page; the hero runs the real tracker on a simulated room (`assets/quar-sim.js`, in `assets/hero-worker.js`)
+- `docs/assets/quar.css` - design tokens (palette from the logo), buttons, viewfinder brackets, demo chrome
+- `docs/assets/quar-demo.js` - shared demo helpers: camera start, `FrameGrabber` (frames at the camera's aspect ratio), cover-fit mapping, `applyPose`, readout
+- `docs/assets/tracker-worker.js` - tracker in a module worker (worker demo)
+- Every demo page uses the same chrome: start screen with the logo, readout bar, brackets coloured by tracking state. Copy is plain sentence case and does not claim what is not measured.
+- `examples/*.html` are copies of three demos with `../docs/assets/` paths
 
 **TypeScript SDK (`/sdk/src/`):**
 - `ar/Tracker6DoF.ts` - WASM tracker wrapper with VIO, applyToCamera()
@@ -188,7 +203,8 @@ Based on ORB-SLAM3 (Campos et al., IEEE T-RO 2021) - see `docs/ORB-SLAM3-REFEREN
 
 ### Performance Targets
 - Tracking loop: <16ms (60 FPS) on high-end devices
-- WASM binary: <3MB gzipped (currently ~161KB with VIO, BA, loop closure, image targets)
+- WASM binary: <3MB gzipped (currently ~175KB with VIO, BA, loop closure, image targets)
+- Measured: `process_frame` takes about 7-16 ms on a laptop (480x360 to 640x480); phones not yet measured
 - Motion-to-photon latency: <30ms
 
 ## API Design
@@ -203,7 +219,7 @@ let pose = tracker.process_frame(&rgba_data, width, height);
 let tracker = Tracker6DoFHandle::new(width, height);
 let pose = tracker.process_frame(&rgba_data, width, height);
 let scale = tracker.get_scale();
-tracker.set_scale(0.01); // meters per unit
+tracker.set_scale(2.0); // assumed distance to the typical scene point (default 1.5)
 ```
 
 ### JavaScript Usage
@@ -237,7 +253,7 @@ if (pose) {
 ### WASM Compatibility
 - Avoid nalgebra and other libraries with complex generics
 - Use pure-Rust implementations for linear algebra
-- Avoid closures in hot paths (can cause WASM type mismatches)
+- **Never export a `#[wasm_bindgen]` free function under a libm name** (`log`, `exp`, `pow`, `sin`, ...). The export replaces the math library's symbol in the binary, and as soon as any reachable code calls `f64::ln()` etc. the module fails validation with "type mismatch: expected i32, found f64". Use `#[wasm_bindgen(js_name = ...)]` (see the console helpers in `src/lib.rs`). This, not closures, was the cause of the "WASM type mismatch" errors seen earlier in the project.
 - Use deterministic RNG instead of thread_rng for RANSAC
 
 ### iOS Safari Considerations

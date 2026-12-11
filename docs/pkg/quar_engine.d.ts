@@ -720,7 +720,10 @@ export class Tracker6DoFHandle {
    */
   is_stationary(): boolean;
   /**
-   * Process a frame and return the 6DoF pose as JSON.
+   * Process a frame and return the 6DoF pose `{ rotation: [x, y, z, w],
+   * translation: [x, y, z] }`: the camera's orientation and position in
+   * the world (camera-to-world), in the frame of the first camera with
+   * X right, Y down, Z forward.
    */
   process_frame(rgba: Uint8Array, width: number, height: number): any;
   /**
@@ -769,7 +772,8 @@ export class Tracker6DoFHandle {
    */
   reset_stabilizer(): void;
   /**
-   * Get the last computed max parallax (for debugging translation issues).
+   * Median parallax in degrees between the keyframe and the current view
+   * (near zero while the camera only rotates).
    */
   get_last_parallax(): number;
   /**
@@ -865,11 +869,14 @@ export class Tracker6DoFHandle {
    */
   push_imu(ax: number, ay: number, az: number, gx: number, gy: number, gz: number, timestamp: number): void;
   /**
-   * Get the current scale estimate.
+   * Get the translation scale: the assumed distance (world units,
+   * nominally metres) from the camera to the typical tracked scene point.
    */
   get_scale(): number;
   /**
-   * Set the scale manually.
+   * Set the translation scale: how far (world units, nominally metres)
+   * the scene is from the camera. A single camera cannot measure absolute
+   * distance; translation is reported relative to this. Default 1.5.
    */
   set_scale(scale: number): void;
 }
@@ -951,6 +958,27 @@ export class TrackerHandle {
 }
 
 /**
+ * Log an error message to the browser console.
+ *
+ * Exported to JavaScript as `console_error`.
+ */
+export function console_error(message: string): void;
+
+/**
+ * Log a message to the browser console.
+ *
+ * Exported to JavaScript as `console_log`.
+ */
+export function console_log(message: string): void;
+
+/**
+ * Log a warning message to the browser console.
+ *
+ * Exported to JavaScript as `console_warn`.
+ */
+export function console_warn(message: string): void;
+
+/**
  * Count the number of features detected (without returning full keypoint data).
  * Useful for quick feature density checks.
  */
@@ -986,11 +1014,6 @@ export function detect_features(rgba_data: Uint8Array, width: number, height: nu
 export function detect_features_advanced(rgba_data: Uint8Array, width: number, height: number, threshold: number, nms_radius: number): any;
 
 /**
- * Log an error message to the browser console.
- */
-export function error(message: string): void;
-
-/**
  * Extract features with ORB descriptors (WASM binding).
  *
  * Returns a JsValue containing an array of features with keypoints and descriptors.
@@ -1023,11 +1046,6 @@ export function greet(name: string): string;
 export function init(): void;
 
 /**
- * Log a message to the browser console.
- */
-export function log(message: string): void;
-
-/**
  * Match features between two frames (WASM binding).
  *
  * Returns matched feature pairs as indices.
@@ -1035,20 +1053,14 @@ export function log(message: string): void;
 export function match_features(features1_js: any, features2_js: any, max_distance: number): any;
 
 /**
- * Returns the version of the Aether engine.
+ * Returns the version of the QUAR engine.
  */
 export function version(): string;
-
-/**
- * Log a warning message to the browser console.
- */
-export function warn(message: string): void;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
   readonly memory: WebAssembly.Memory;
-  readonly log: (a: number, b: number) => void;
   readonly __wbg_adaptiveconfig_free: (a: number, b: number) => void;
   readonly __wbg_adaptivehandle_free: (a: number, b: number) => void;
   readonly __wbg_breakdownreport_free: (a: number, b: number) => void;
@@ -1139,6 +1151,9 @@ export interface InitOutput {
   readonly adaptivehandle_reset_stats: (a: number) => void;
   readonly adaptivehandle_set_quality_level: (a: number, b: number) => void;
   readonly adaptivehandle_window_size: (a: number) => number;
+  readonly console_error: (a: number, b: number) => void;
+  readonly console_log: (a: number, b: number) => void;
+  readonly console_warn: (a: number, b: number) => void;
   readonly count_features: (a: number, b: number, c: number, d: number, e: number) => number;
   readonly detect_features: (a: number, b: number, c: number, d: number, e: number) => any;
   readonly detect_features_advanced: (a: number, b: number, c: number, d: number, e: number, f: number) => any;
@@ -1149,7 +1164,6 @@ export interface InitOutput {
   readonly engineconfig_set_debug: (a: number, b: number) => void;
   readonly engineconfig_set_target_fps: (a: number, b: number) => void;
   readonly engineconfig_target_fps: (a: number) => number;
-  readonly error: (a: number, b: number) => void;
   readonly extract_features_with_descriptors: (a: number, b: number, c: number, d: number, e: number, f: number) => any;
   readonly frametiming_new: () => number;
   readonly get_grayscale: (a: number, b: number) => [number, number];
@@ -1163,7 +1177,6 @@ export interface InitOutput {
   readonly imagetargetdetectorhandle_set_intrinsics: (a: number, b: number, c: number, d: number, e: number) => void;
   readonly imagetargetdetectorhandle_template_count: (a: number) => number;
   readonly imagetargetdetectorhandle_with_config: (a: number, b: number, c: number) => number;
-  readonly init: () => void;
   readonly jshitresult_normal: (a: number) => [number, number];
   readonly jshitresult_position: (a: number) => [number, number];
   readonly jsplaneinfo_center: (a: number) => [number, number];
@@ -1273,7 +1286,7 @@ export interface InitOutput {
   readonly trackerhandle_tracked_points: (a: number) => number;
   readonly trackerhandle_with_config: (a: number, b: number, c: number, d: number) => number;
   readonly version: () => [number, number];
-  readonly warn: (a: number, b: number) => void;
+  readonly init: () => void;
   readonly __wbg_set_frametiming_detection_ms: (a: number, b: number) => void;
   readonly __wbg_set_frametiming_grayscale_ms: (a: number, b: number) => void;
   readonly __wbg_set_frametiming_pose_ms: (a: number, b: number) => void;
@@ -1301,9 +1314,6 @@ export interface InitOutput {
   readonly __wbg_set_timingreport_avg_tracking_ms: (a: number, b: number) => void;
   readonly __wbg_set_timingreport_max_total_ms: (a: number, b: number) => void;
   readonly __wbg_set_timingreport_min_total_ms: (a: number, b: number) => void;
-  readonly __wbg_get_qualitysettings_frame_skip: (a: number) => number;
-  readonly __wbg_get_qualitysettings_max_features: (a: number) => number;
-  readonly __wbg_get_qualitysettings_pyramid_levels: (a: number) => number;
   readonly __wbg_get_frametiming_detection_ms: (a: number) => number;
   readonly __wbg_get_frametiming_grayscale_ms: (a: number) => number;
   readonly __wbg_get_frametiming_pose_ms: (a: number) => number;
@@ -1321,6 +1331,9 @@ export interface InitOutput {
   readonly __wbg_get_jsplaneinfo_normal_y: (a: number) => number;
   readonly __wbg_get_jsplaneinfo_normal_z: (a: number) => number;
   readonly __wbg_get_pose3d_z: (a: number) => number;
+  readonly __wbg_get_qualitysettings_frame_skip: (a: number) => number;
+  readonly __wbg_get_qualitysettings_max_features: (a: number) => number;
+  readonly __wbg_get_qualitysettings_pyramid_levels: (a: number) => number;
   readonly __wbg_get_timingreport_avg_detection_ms: (a: number) => number;
   readonly __wbg_get_timingreport_avg_grayscale_ms: (a: number) => number;
   readonly __wbg_get_timingreport_avg_pose_ms: (a: number) => number;
@@ -1328,9 +1341,9 @@ export interface InitOutput {
   readonly __wbg_get_timingreport_avg_tracking_ms: (a: number) => number;
   readonly __wbg_get_timingreport_max_total_ms: (a: number) => number;
   readonly __wbg_get_timingreport_min_total_ms: (a: number) => number;
-  readonly __wbg_timingreport_free: (a: number, b: number) => void;
-  readonly __wbg_qualitysettings_free: (a: number, b: number) => void;
   readonly __wbg_qrdetectorhandle_free: (a: number, b: number) => void;
+  readonly __wbg_qualitysettings_free: (a: number, b: number) => void;
+  readonly __wbg_timingreport_free: (a: number, b: number) => void;
   readonly __wbindgen_malloc: (a: number, b: number) => number;
   readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
   readonly __wbindgen_exn_store: (a: number) => void;

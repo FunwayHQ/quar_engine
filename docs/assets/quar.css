@@ -1,0 +1,566 @@
+/*
+ * QUAR Engine — shared styles for the landing page and the demos.
+ *
+ * Identity in one paragraph: everything on a demo screen is either the camera
+ * view or a reading about it. The viewfinder brackets from the logo frame the
+ * view and change colour with the tracking state; they are the only ornament.
+ * Type is Atkinson Hyperlegible Next, chosen because these screens are read on
+ * a phone held at arm's length, often outdoors and while moving.
+ */
+
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("fonts/AtkinsonHyperlegibleNext-latin.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Palette: taken from the logo. */
+  --ink: #130c22;          /* night violet, the page */
+  --ink-raised: #1d1433;   /* surfaces on the page */
+  --ink-line: #35285a;     /* hairlines */
+  --violet: #9a4fd8;       /* the logo's letters */
+  --violet-hi: #a855e0;    /* the logo's tile, top */
+  --violet-lo: #7b3fe4;    /* the logo's tile, bottom */
+  --lilac: #cdb2f5;        /* links and overlay graphics */
+  --frame: #eef0ff;        /* the logo's brackets; text */
+  --muted: #a99fbe;        /* secondary text */
+  --amber: #ffb84d;        /* searching */
+  --coral: #ff7a7a;        /* lost, errors */
+
+  --font: "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--ink);
+  color: var(--frame);
+  font-family: var(--font);
+  font-size: 1rem;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+p,
+dl,
+dd,
+ul,
+ol {
+  margin: 0;
+}
+
+a {
+  color: var(--lilac);
+  text-underline-offset: 0.18em;
+}
+
+a:hover {
+  color: var(--frame);
+}
+
+:focus-visible {
+  outline: 3px solid var(--frame);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ---------------------------------------------------------------- buttons */
+
+.btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  min-height: 48px;
+  padding: 0 1.25rem;
+  border: 1.5px solid var(--ink-line);
+  border-radius: 10px;
+  background: rgba(19, 12, 34, 0.78);
+  color: var(--frame);
+  font: 600 1rem/1 var(--font);
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn:hover {
+  border-color: var(--lilac);
+  color: var(--frame);
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.btn[aria-pressed="true"] {
+  border-color: var(--lilac);
+  background: rgba(154, 79, 216, 0.3);
+}
+
+/* The one gradient in the system, shared with the logo's tile. */
+.btn-primary {
+  border-color: transparent;
+  background: linear-gradient(200deg, var(--violet-hi), var(--violet-lo));
+  color: #fff;
+  font-weight: 700;
+}
+
+.btn-primary:hover {
+  border-color: var(--frame);
+  color: #fff;
+}
+
+/* ------------------------------------------------------ viewfinder brackets */
+
+/* Four corner marks, as in the logo. `--bracket` carries the state colour. */
+.viewfinder {
+  position: absolute;
+  pointer-events: none;
+}
+
+.viewfinder > i {
+  position: absolute;
+  width: var(--bracket-arm, 30px);
+  height: var(--bracket-arm, 30px);
+  border: var(--bracket-weight, 4px) solid var(--bracket, var(--frame));
+  transition: border-color 0.25s ease;
+}
+
+.viewfinder > i:nth-child(1) {
+  top: 0;
+  left: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-top-left-radius: 3px;
+}
+
+.viewfinder > i:nth-child(2) {
+  top: 0;
+  right: 0;
+  border-left: 0;
+  border-bottom: 0;
+  border-top-right-radius: 3px;
+}
+
+.viewfinder > i:nth-child(3) {
+  bottom: 0;
+  right: 0;
+  border-left: 0;
+  border-top: 0;
+  border-bottom-right-radius: 3px;
+}
+
+.viewfinder > i:nth-child(4) {
+  bottom: 0;
+  left: 0;
+  border-right: 0;
+  border-top: 0;
+  border-bottom-left-radius: 3px;
+}
+
+[data-state="tracking"] {
+  --bracket: var(--frame);
+}
+
+[data-state="searching"] {
+  --bracket: var(--amber);
+}
+
+[data-state="lost"] {
+  --bracket: var(--coral);
+}
+
+/* ================================================================== demos */
+
+body.demo {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.stage {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  overflow: hidden;
+}
+
+/* Camera image and anything drawn over it fill the screen. Canvases size
+   their drawing buffers in script; CSS only stretches them to the stage. */
+.stage-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.stage-layer.passive {
+  pointer-events: none;
+}
+
+/* The camera video itself is the backdrop: scaled to cover, never stretched. */
+.stage-layer.backdrop {
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.stage .viewfinder {
+  top: calc(var(--safe-top) + 74px);
+  right: calc(var(--safe-right) + 14px);
+  bottom: calc(var(--safe-bottom) + 92px);
+  left: calc(var(--safe-left) + 14px);
+}
+
+.stage[data-state="idle"] .viewfinder {
+  display: none;
+}
+
+/* ----------------------------------------------------------- the readout */
+
+/* One strip along the top edge: home, three or four live values, "more". */
+.readout {
+  position: absolute;
+  top: calc(var(--safe-top) + 10px);
+  left: calc(var(--safe-left) + 10px);
+  right: calc(var(--safe-right) + 10px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 8px 6px 6px;
+  border-radius: 14px;
+  background: rgba(19, 12, 34, 0.82);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  z-index: 20;
+}
+
+.readout .home {
+  flex: none;
+  display: block;
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+}
+
+.readout .home img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 9px;
+}
+
+.readout-values {
+  flex: 1;
+  display: flex;
+  gap: 16px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.readout-values > div {
+  min-width: 0;
+}
+
+.readout-values dt,
+.details dt {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.readout-values dd {
+  font-size: 1.0625rem;
+  font-weight: 650;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The state word takes the state colour, like the brackets. */
+[data-state="searching"] .state-value {
+  color: var(--amber);
+}
+
+[data-state="lost"] .state-value {
+  color: var(--coral);
+}
+
+.readout-more {
+  flex: none;
+  appearance: none;
+  min-width: 44px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1.5px solid var(--ink-line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--frame);
+  font: 600 0.875rem/1 var(--font);
+  cursor: pointer;
+}
+
+.readout-more[aria-expanded="true"] {
+  border-color: var(--lilac);
+  background: rgba(154, 79, 216, 0.3);
+}
+
+/* Secondary values and settings, opened from the readout. */
+.details {
+  position: absolute;
+  top: calc(var(--safe-top) + 70px);
+  left: calc(var(--safe-left) + 10px);
+  right: calc(var(--safe-right) + 10px);
+  max-width: 420px;
+  max-height: calc(100% - var(--safe-top) - var(--safe-bottom) - 180px);
+  overflow-y: auto;
+  padding: 6px 16px 10px;
+  border-radius: 14px;
+  background: rgba(19, 12, 34, 0.9);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  z-index: 19;
+}
+
+.details > dl > div,
+.details .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 40px;
+  border-bottom: 1px solid var(--ink-line);
+}
+
+.details > dl > div:last-child,
+.details .row:last-child {
+  border-bottom: 0;
+}
+
+.details dt {
+  font-size: 0.9375rem;
+}
+
+.details dd {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.details label {
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.details output {
+  min-width: 3ch;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.details input[type="range"] {
+  flex: 1;
+  min-width: 80px;
+  accent-color: var(--violet);
+}
+
+.details input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--violet);
+}
+
+.details p {
+  padding: 10px 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+/* --------------------------------------------------------------- actions */
+
+.actions {
+  position: absolute;
+  left: calc(var(--safe-left) + 10px);
+  right: calc(var(--safe-right) + 10px);
+  bottom: calc(var(--safe-bottom) + 14px);
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  z-index: 20;
+}
+
+.actions .btn {
+  flex: 0 1 auto;
+}
+
+/* A sentence of guidance, between the top brackets and under the readout it
+   explains. Hidden while the details panel is open. */
+.hint {
+  position: absolute;
+  top: calc(var(--safe-top) + 86px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(calc(100% - 108px), 30rem);
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(19, 12, 34, 0.82);
+  color: var(--frame);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+  text-align: center;
+  z-index: 18;
+}
+
+.details:not([hidden]) ~ .hint {
+  display: none;
+}
+
+/* ---------------------------------------------------------- start screen */
+
+.start {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  padding: calc(var(--safe-top) + 24px) calc(var(--safe-right) + 28px) calc(var(--safe-bottom) + 24px)
+    calc(var(--safe-left) + 28px);
+  background: var(--ink);
+  overflow-y: auto;
+}
+
+.start > * {
+  flex: none;
+  max-width: 30rem;
+}
+
+/* Centred while it fits; when it does not (a short screen, large text), the
+   auto margins collapse and the screen scrolls from its top. */
+.start > :first-child {
+  margin-top: auto;
+}
+
+.start > :last-child {
+  margin-bottom: auto;
+}
+
+.start-logo {
+  display: block;
+  width: min(62vw, 240px);
+  height: auto;
+  margin: 0 0 12px -6px; /* optical: the bracket hangs left of the text edge */
+}
+
+.start h1 {
+  font-size: clamp(1.9rem, 7vw, 2.6rem);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+}
+
+.start-lede {
+  color: var(--frame);
+  font-size: 1.125rem;
+  line-height: 1.45;
+}
+
+.start-note {
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+/* A picture shown on the start screen: the image target demo's target. */
+.start-target {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 1rem;
+}
+
+.start-target img {
+  display: block;
+  width: 112px;
+  height: 112px;
+  border: 1.5px solid var(--ink-line);
+  border-radius: 10px;
+  object-fit: cover;
+}
+
+.start .btn-primary {
+  min-height: 56px;
+  padding: 0 1.75rem;
+  margin-top: 8px;
+  font-size: 1.125rem;
+}
+
+.start-error {
+  padding: 12px 14px;
+  border: 1.5px solid var(--coral);
+  border-radius: 10px;
+  color: var(--frame);
+  font-size: 1rem;
+}
+
+.start-back {
+  font-size: 1rem;
+}
+
+@media (min-width: 720px) {
+  .start {
+    padding-left: max(8vw, 48px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

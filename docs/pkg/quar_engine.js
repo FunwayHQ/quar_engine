@@ -2352,7 +2352,10 @@ export class Tracker6DoFHandle {
         return ret !== 0;
     }
     /**
-     * Process a frame and return the 6DoF pose as JSON.
+     * Process a frame and return the 6DoF pose `{ rotation: [x, y, z, w],
+     * translation: [x, y, z] }`: the camera's orientation and position in
+     * the world (camera-to-world), in the frame of the first camera with
+     * X right, Y down, Z forward.
      * @param {Uint8Array} rgba
      * @param {number} width
      * @param {number} height
@@ -2449,7 +2452,8 @@ export class Tracker6DoFHandle {
         wasm.tracker6dofhandle_reset_stabilizer(this.__wbg_ptr);
     }
     /**
-     * Get the last computed max parallax (for debugging translation issues).
+     * Median parallax in degrees between the keyframe and the current view
+     * (near zero while the camera only rotates).
      * @returns {number}
      */
     get_last_parallax() {
@@ -2643,7 +2647,8 @@ export class Tracker6DoFHandle {
         wasm.tracker6dofhandle_push_imu(this.__wbg_ptr, ax, ay, az, gx, gy, gz, timestamp);
     }
     /**
-     * Get the current scale estimate.
+     * Get the translation scale: the assumed distance (world units,
+     * nominally metres) from the camera to the typical tracked scene point.
      * @returns {number}
      */
     get_scale() {
@@ -2651,7 +2656,9 @@ export class Tracker6DoFHandle {
         return ret;
     }
     /**
-     * Set the scale manually.
+     * Set the translation scale: how far (world units, nominally metres)
+     * the scene is from the camera. A single camera cannot measure absolute
+     * distance; translation is reported relative to this. Default 1.5.
      * @param {number} scale
      */
     set_scale(scale) {
@@ -2840,6 +2847,42 @@ export class TrackerHandle {
 if (Symbol.dispose) TrackerHandle.prototype[Symbol.dispose] = TrackerHandle.prototype.free;
 
 /**
+ * Log an error message to the browser console.
+ *
+ * Exported to JavaScript as `console_error`.
+ * @param {string} message
+ */
+export function console_error(message) {
+    const ptr0 = passStringToWasm0(message, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    wasm.console_error(ptr0, len0);
+}
+
+/**
+ * Log a message to the browser console.
+ *
+ * Exported to JavaScript as `console_log`.
+ * @param {string} message
+ */
+export function console_log(message) {
+    const ptr0 = passStringToWasm0(message, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    wasm.console_log(ptr0, len0);
+}
+
+/**
+ * Log a warning message to the browser console.
+ *
+ * Exported to JavaScript as `console_warn`.
+ * @param {string} message
+ */
+export function console_warn(message) {
+    const ptr0 = passStringToWasm0(message, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    wasm.console_warn(ptr0, len0);
+}
+
+/**
  * Count the number of features detected (without returning full keypoint data).
  * Useful for quick feature density checks.
  * @param {Uint8Array} rgba_data
@@ -2903,16 +2946,6 @@ export function detect_features_advanced(rgba_data, width, height, threshold, nm
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.detect_features_advanced(ptr0, len0, width, height, threshold, nms_radius);
     return ret;
-}
-
-/**
- * Log an error message to the browser console.
- * @param {string} message
- */
-export function error(message) {
-    const ptr0 = passStringToWasm0(message, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-    const len0 = WASM_VECTOR_LEN;
-    wasm.error(ptr0, len0);
 }
 
 /**
@@ -2989,16 +3022,6 @@ export function init() {
 }
 
 /**
- * Log a message to the browser console.
- * @param {string} message
- */
-export function log(message) {
-    const ptr0 = passStringToWasm0(message, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-    const len0 = WASM_VECTOR_LEN;
-    wasm.log(ptr0, len0);
-}
-
-/**
  * Match features between two frames (WASM binding).
  *
  * Returns matched feature pairs as indices.
@@ -3013,7 +3036,7 @@ export function match_features(features1_js, features2_js, max_distance) {
 }
 
 /**
- * Returns the version of the Aether engine.
+ * Returns the version of the QUAR engine.
  * @returns {string}
  */
 export function version() {
@@ -3027,16 +3050,6 @@ export function version() {
     } finally {
         wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
     }
-}
-
-/**
- * Log a warning message to the browser console.
- * @param {string} message
- */
-export function warn(message) {
-    const ptr0 = passStringToWasm0(message, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-    const len0 = WASM_VECTOR_LEN;
-    wasm.warn(ptr0, len0);
 }
 
 const EXPECTED_RESPONSE_TYPES = new Set(['basic', 'cors', 'default']);

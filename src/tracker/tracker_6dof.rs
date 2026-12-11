@@ -11,7 +11,8 @@ use crate::camera::CameraIntrinsics;
 use crate::features::{non_maximum_suppression, rgba_to_grayscale, FastDetector, KeyPoint, OrbDescriptor, compute_descriptors_filtered};
 
 use super::essential_pure::{
-    choose_valid_pose, compute_essential_ransac, decompose_essential,
+    choose_valid_pose_with_support, compute_essential_ransac, compute_parallax, decompose_essential,
+    inverse_depths, PoseSupport,
 };
 use super::five_point::compute_essential_5pt_ransac;
 use super::imu_preintegration::{ImuBuffer, ImuMeasurement, PreintegratedImu, ImuBias};
@@ -34,8 +35,12 @@ use crate::loop_closure::LoopCloser;
 pub struct Tracker6DoFConfig {
     /// Base tracker config
     pub base: TrackerConfig,
-    /// RANSAC inlier threshold for Essential matrix
-    pub ransac_threshold: f64,
+    /// RANSAC inlier threshold for the Essential matrix, in **pixels**
+    /// (maximum Sampson distance of a correspondence to its epipolar line).
+    ///
+    /// Converted to normalized image units with the camera's focal length
+    /// before it is handed to the solvers.
+    pub ransac_threshold_px: f64,
     /// Maximum RANSAC iterations
     pub ransac_iterations: usize,
     /// Minimum parallax (degrees) for reliable translation
@@ -46,10 +51,20 @@ pub struct Tracker6DoFConfig {
     pub use_5point: bool,
 }
 
+/// Assumed median distance (in world units, nominally metres) between the
+/// camera and the tracked scene points.
+///
+/// A single camera cannot observe absolute scale: moving 10 cm in front of a
+/// scene 1 m away looks exactly like moving 1 m in front of the same scene
+/// ten times larger. Translation is therefore reported under the assumption
+/// that the scene sits at this distance; see [`Tracker6DoF::set_scale`].
+pub const DEFAULT_SCENE_DEPTH: f32 = 1.5;
+
 /// Method for estimating translation scale.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ScaleMethod {
-    /// Use fixed assumed scale (e.g., 1 meter per unit)
+    /// Assume a fixed median scene depth, in world units (see
+    /// [`DEFAULT_SCENE_DEPTH`])
     Fixed(f32),
     /// Accumulate relative scale from triangulation
     Triangulation,
@@ -60,14 +75,96 @@ pub enum ScaleMethod {
 impl Default for Tracker6DoFConfig {
     fn default() -> Self {
         Self {
-            base: TrackerConfig::default(),
-            ransac_threshold: 0.001,
+            base: TrackerConfig {
+                // Residual intensity error (grey levels, RMS over the window)
+                // up to which a track is kept. Correct tracks on sharp
+                // texture routinely reach 10-15, so the generic default of 10
+                // discards more than half of them; wrong tracks are removed
+                // by the geometric (RANSAC) check instead.
+                max_error: 30.0,
+                // Optical flow dominates the frame time and its cost grows
+                // with window area times feature count. Measured on the
+                // ground-truth paths, 15 px / 150 features is as accurate as
+                // 21 px / 200 at well under half the cost.
+                window_size: 15,
+                max_features: 150,
+                ..TrackerConfig::default()
+            },
+            ransac_threshold_px: 1.0,
             ransac_iterations: 100,
             min_parallax: 0.3, // 0.3 degree minimum parallax (lowered for better translation)
-            scale_method: ScaleMethod::Fixed(0.1), // 10cm per unit by default (increased for better translation)
+            scale_method: ScaleMethod::Fixed(DEFAULT_SCENE_DEPTH),
             use_5point: true, // 5-point is more robust than 8-point
         }
     }
+}
+
+/// Fewest inlier matches for a relative-pose estimate to be trusted.
+const MIN_POSE_INLIERS: usize = 8;
+
+/// A keyframe is replaced once its points have moved by this fraction of the
+/// image width (median), whether through rotation or translation.
+const KEYFRAME_SHIFT_FRACTION: f32 = 0.12;
+
+/// A keyframe is replaced after this many frames regardless of motion.
+const KEYFRAME_MAX_AGE: u32 = 45;
+
+/// While short of features, new ones are detected at most this often (frames).
+const FEATURE_TOP_UP_INTERVAL: u32 = 5;
+
+/// Map points are kept if their depth lies within these multiples of the
+/// assumed scene depth.
+const MAP_POINT_MIN_DEPTH: f64 = 0.05;
+const MAP_POINT_MAX_DEPTH: f64 = 15.0;
+
+/// Motion between two views estimated from matched points: `x2 = R x1 + t`.
+struct RelativeMotion {
+    /// Rotation taking first-view coordinates to second-view coordinates.
+    rotation: Mat3,
+    /// Translation of the same transform, as a unit vector (its length is
+    /// not observable from two views).
+    translation: Vec3,
+    /// Inlier matches in normalized image coordinates.
+    points1: Vec<Vec2>,
+    points2: Vec<Vec2>,
+    /// How the inliers support the chosen pose.
+    support: PoseSupport,
+}
+
+/// Median angle (degrees) between corresponding rays once the rotation is
+/// removed: how far apart the two viewpoints are, relative to scene depth.
+fn median_parallax_deg(motion: &RelativeMotion) -> f64 {
+    let mut angles: Vec<f64> = motion
+        .points1
+        .iter()
+        .zip(motion.points2.iter())
+        .map(|(p1, p2)| compute_parallax(p1, p2, &motion.rotation))
+        .filter(|a| a.is_finite())
+        .collect();
+    if angles.is_empty() {
+        return 0.0;
+    }
+    angles.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    angles[angles.len() / 2]
+}
+
+/// Median distance (pixels) between matched positions.
+fn median_displacement(from: &[Point2], to: &[Point2]) -> f32 {
+    let mut distances: Vec<f32> = from.iter().zip(to.iter()).map(|(a, b)| a.distance(b)).collect();
+    if distances.is_empty() {
+        return 0.0;
+    }
+    distances.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    distances[distances.len() / 2]
+}
+
+/// Position of a pose as a vector.
+fn pose_position(pose: &Pose3D) -> Vec3 {
+    Vec3::new(
+        pose.translation[0] as f64,
+        pose.translation[1] as f64,
+        pose.translation[2] as f64,
+    )
 }
 
 /// A lightweight keyframe for BA and loop closure.
@@ -129,16 +226,21 @@ pub struct Tracker6DoF {
     /// Previously tracked points
     prev_points: Vec<Point2>,
 
-    // ==================== Keyframe-Based Translation ====================
-    /// Last keyframe's grayscale data (for translation with larger baseline)
-    keyframe_gray: Option<GrayImage>,
-    /// Last keyframe's feature points
-    keyframe_points: Vec<Point2>,
+    // ==================== Keyframe-Based Pose ====================
+    /// Position of each tracked point in the keyframe image, aligned with
+    /// `prev_points`. `None` for points detected after the keyframe was taken.
+    ///
+    /// The correspondences are carried along the frame-to-frame tracks, so
+    /// matching against the keyframe needs no optical-flow pass of its own.
+    keyframe_points: Vec<Option<Point2>>,
+    /// Number of points the keyframe started with
+    keyframe_point_count: usize,
     /// Frame count when keyframe was captured
     keyframe_frame: u32,
-    /// Accumulated pose from keyframe to current
+    /// Camera pose (camera-to-world) at the keyframe
     keyframe_pose: Pose3D,
-    /// Whether to use keyframe-based translation (more reliable)
+    /// Whether to estimate the pose relative to a keyframe (more reliable
+    /// than chaining frame-to-frame estimates)
     use_keyframe_translation: bool,
 
     /// Lucas-Kanade tracker
@@ -234,7 +336,7 @@ impl Tracker6DoF {
         let camera = CameraIntrinsics::default_webcam(width, height);
         let scale = match config.scale_method {
             ScaleMethod::Fixed(s) => s,
-            _ => 0.1, // Default scale (10cm per unit)
+            _ => DEFAULT_SCENE_DEPTH,
         };
 
         Self {
@@ -242,9 +344,9 @@ impl Tracker6DoF {
             prev_pyramid: None,
             prev_points: Vec::new(),
 
-            // Keyframe-based translation
-            keyframe_gray: None,
+            // Keyframe-based pose
             keyframe_points: Vec::new(),
+            keyframe_point_count: 0,
             keyframe_frame: 0,
             keyframe_pose: Pose3D::identity(),
             use_keyframe_translation: true, // Enable keyframe-based translation by default
@@ -303,6 +405,10 @@ impl Tracker6DoF {
     }
 
     /// Process a new frame and return the estimated 6DoF pose.
+    ///
+    /// The returned pose is the camera's orientation and position in the
+    /// world (camera-to-world), expressed in the frame of the first camera:
+    /// X right, Y down, Z forward.
     pub fn process_frame(&mut self, rgba: &[u8], width: u32, height: u32) -> Option<Pose3D> {
         self.frame_count += 1;
 
@@ -310,16 +416,10 @@ impl Tracker6DoF {
         let gray_data = rgba_to_grayscale(rgba);
         let curr_gray = GrayImage::new(gray_data, width, height);
 
-        // First frame - initialize keyframe and detect features
+        // First frame - detect features; it becomes the first keyframe
         if self.prev_gray.is_none() {
             self.detect_features(&curr_gray);
-            // Initialize keyframe with first frame
-            if self.use_keyframe_translation {
-                self.keyframe_gray = Some(curr_gray.clone());
-                self.keyframe_points = self.prev_points.clone();
-                self.keyframe_frame = self.frame_count;
-                self.keyframe_pose = Pose3D::identity();
-            }
+            self.start_keyframe();
             // Build and cache pyramid for first frame too
             let first_pyramid = build_pyramid(&curr_gray, self.config.base.pyramid_levels);
             self.prev_pyramid = Some(first_pyramid);
@@ -327,7 +427,7 @@ impl Tracker6DoF {
             return Some(self.current_pose);
         }
 
-        // Build current frame pyramid once — reused by both prev→curr and keyframe→curr tracking
+        // Build current frame pyramid once
         let curr_pyramid = build_pyramid(&curr_gray, self.config.base.pyramid_levels);
 
         // Use cached prev pyramid if available, otherwise build it
@@ -340,53 +440,56 @@ impl Tracker6DoF {
             prev_pyramid_built.as_slice()
         };
 
-        // Track points from previous frame (for rotation estimation)
+        // Track points from previous frame
         if !self.prev_points.is_empty() {
             let track_results = self.lk_tracker.track_with_pyramids(prev_pyramid_ref, &curr_pyramid, &self.prev_points);
 
-            // Filter successfully tracked points
+            // Keep the successfully tracked points, together with where each
+            // of them was in the keyframe.
             let mut curr_points = Vec::new();
             let mut prev_matched = Vec::new();
+            let mut keyframe_matched = Vec::new();
 
             for (i, result) in track_results.iter().enumerate() {
                 if result.status && result.error < self.config.base.max_error {
                     prev_matched.push(self.prev_points[i]);
                     curr_points.push(result.point);
+                    keyframe_matched.push(self.keyframe_points.get(i).copied().flatten());
                 }
             }
 
             // Estimate pose if we have enough points
             if curr_points.len() >= self.config.base.min_tracked_points {
-                // Use keyframe-based translation if enabled
-                if self.use_keyframe_translation && self.keyframe_gray.is_some() {
-                    self.estimate_pose_with_keyframe(&prev_matched, &curr_points, &curr_pyramid);
+                let new_keyframe = if self.use_keyframe_translation {
+                    self.estimate_pose_with_keyframe(&prev_matched, &curr_points, &keyframe_matched)
                 } else {
                     self.estimate_pose(&prev_matched, &curr_points);
-                }
+                    false
+                };
                 self.prev_points = curr_points;
-            } else {
-                // Lost tracking - re-detect features and reset keyframe
-                self.detect_features(&curr_gray);
-                if self.use_keyframe_translation {
-                    self.keyframe_gray = Some(curr_gray.clone());
-                    self.keyframe_points = self.prev_points.clone();
-                    self.keyframe_frame = self.frame_count;
-                    self.keyframe_pose = self.current_pose;
+                self.keyframe_points = keyframe_matched;
+                if new_keyframe {
+                    self.start_keyframe();
                 }
+            } else {
+                // Lost tracking - re-detect features and start a new keyframe here
+                self.detect_features(&curr_gray);
+                self.start_keyframe();
             }
         } else {
-            // No points to track - detect new features and initialize keyframe
+            // No points to track - detect new features and start a new keyframe
             self.detect_features(&curr_gray);
-            if self.use_keyframe_translation {
-                self.keyframe_gray = Some(curr_gray.clone());
-                self.keyframe_points = self.prev_points.clone();
-                self.keyframe_frame = self.frame_count;
-                self.keyframe_pose = self.current_pose;
-            }
+            self.start_keyframe();
         }
 
-        // Periodically refresh features
-        if self.frame_count.is_multiple_of(self.config.base.redetect_interval) {
+        // Top up features when running low. Points leave the view all the
+        // time while the camera moves, so waiting for the periodic refresh
+        // alone starves the pose estimate; but detection is not free, so it
+        // is limited to every few frames unless the situation is critical.
+        let low = self.prev_points.len() < self.config.base.min_features;
+        let critical = self.prev_points.len() < self.config.base.min_tracked_points * 3;
+        let periodic = self.frame_count.is_multiple_of(self.config.base.redetect_interval);
+        if low && (critical || periodic || self.frame_count.is_multiple_of(FEATURE_TOP_UP_INTERVAL)) {
             self.refresh_features(&curr_gray);
         }
 
@@ -396,190 +499,204 @@ impl Tracker6DoF {
         Some(self.current_pose)
     }
 
-    /// Estimate pose from point correspondences using Essential matrix.
-    fn estimate_pose(&mut self, prev_points: &[Point2], curr_points: &[Point2]) {
-        let prev_norm: Vec<Vec2> = prev_points
+    /// Make the current frame the keyframe: every currently tracked point is
+    /// remembered at its present position, together with the current pose.
+    fn start_keyframe(&mut self) {
+        self.keyframe_points = self.prev_points.iter().map(|p| Some(*p)).collect();
+        self.keyframe_point_count = self.prev_points.len();
+        self.keyframe_frame = self.frame_count;
+        self.keyframe_pose = self.current_pose;
+    }
+
+    /// Estimate the motion between two sets of matched pixel positions.
+    ///
+    /// Runs the configured Essential-matrix RANSAC, decomposes the result and
+    /// selects the physically valid pose. Returns `None` when the matches do
+    /// not support a reliable estimate (too few inliers, or a configuration
+    /// the solver cannot handle such as an exactly static camera).
+    fn estimate_relative_motion(&self, points1: &[Point2], points2: &[Point2]) -> Option<RelativeMotion> {
+        let norm1: Vec<Vec2> = points1
+            .iter()
+            .map(|p| self.camera.normalize_point(p.x as f64, p.y as f64))
+            .collect();
+        let norm2: Vec<Vec2> = points2
             .iter()
             .map(|p| self.camera.normalize_point(p.x as f64, p.y as f64))
             .collect();
 
-        let curr_norm: Vec<Vec2> = curr_points
-            .iter()
-            .map(|p| self.camera.normalize_point(p.x as f64, p.y as f64))
-            .collect();
-
-        // Try RANSAC for robust Essential matrix estimation
-        // Use 5-point algorithm if configured (more robust, works with fewer points)
-        let result: Option<(Mat3, Vec<usize>)> = if self.config.use_5point {
-            compute_essential_5pt_ransac(
-                &prev_norm,
-                &curr_norm,
-                self.config.ransac_iterations,
-                self.config.ransac_threshold,
-            )
+        let threshold = self.ransac_threshold_normalized();
+        let (e, inlier_indices): (Mat3, Vec<usize>) = if self.config.use_5point {
+            // 5-point: also valid for planar scenes
+            compute_essential_5pt_ransac(&norm1, &norm2, self.config.ransac_iterations, threshold)?
         } else {
-            // 8-point algorithm
-            compute_essential_ransac(
-                &prev_norm,
-                &curr_norm,
-                self.config.ransac_threshold,
-                self.config.ransac_iterations,
-                0.99,
-            ).map(|(e, inliers)| {
-                // Convert bool vec to index vec for consistency
-                let indices: Vec<usize> = inliers.iter()
-                    .enumerate()
-                    .filter_map(|(i, &is_inlier)| if is_inlier { Some(i) } else { None })
-                    .collect();
-                (e, indices)
-            })
+            let (e, mask) =
+                compute_essential_ransac(&norm1, &norm2, threshold, self.config.ransac_iterations, 0.99)?;
+            let indices = mask
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &is_inlier)| if is_inlier { Some(i) } else { None })
+                .collect();
+            (e, indices)
         };
 
-        if let Some((e, inlier_indices)) = result {
-            // Filter to only use inliers for decomposition
-            let inlier_prev: Vec<Vec2> = inlier_indices.iter()
-                .filter_map(|&i| prev_norm.get(i).copied())
-                .collect();
-            let inlier_curr: Vec<Vec2> = inlier_indices.iter()
-                .filter_map(|&i| curr_norm.get(i).copied())
-                .collect();
+        // The camera's own motion moves every static point in view. A model
+        // explained by only a handful of matches, or by fewer than half of
+        // them, is more likely something moving through the scene.
+        if inlier_indices.len() < MIN_POSE_INLIERS || inlier_indices.len() * 2 < norm1.len() {
+            return None;
+        }
 
-            // 5-point needs at least 5 inliers, 8-point needs 8
-            let min_inliers = if self.config.use_5point { 5 } else { 8 };
-            if inlier_prev.len() < min_inliers {
-                return; // Not enough inliers
+        let inliers1: Vec<Vec2> = inlier_indices.iter().map(|&i| norm1[i]).collect();
+        let inliers2: Vec<Vec2> = inlier_indices.iter().map(|&i| norm2[i]).collect();
+
+        let (solution, support) =
+            choose_valid_pose_with_support(&decompose_essential(&e), &inliers1, &inliers2)?;
+
+        Some(RelativeMotion {
+            rotation: solution.rotation,
+            translation: solution.translation,
+            points1: inliers1,
+            points2: inliers2,
+            support,
+        })
+    }
+
+    /// Length of the baseline of `motion` in world units, or `None` if the
+    /// translation is not observable in this pair of views.
+    ///
+    /// The baseline is fixed by the scale convention: the median tracked
+    /// point is assumed to lie `self.scale` world units from the first view.
+    /// `min_parallax_deg` is the smallest median parallax for which the
+    /// translation direction is considered meaningful.
+    fn observable_baseline(&self, motion: &RelativeMotion, parallax_deg: f64, min_parallax_deg: f64) -> Option<f64> {
+        if parallax_deg <= min_parallax_deg {
+            return None;
+        }
+        // Most of the consistent points must actually triangulate. During a
+        // pure rotation they do not: their rays stay parallel.
+        if motion.support.in_front * 2 < motion.support.total() {
+            return None;
+        }
+
+        let mut rho: Vec<f64> = inverse_depths(&motion.points1, &motion.points2, &motion.rotation, &motion.translation)
+            .into_iter()
+            .map(|(_, r)| r)
+            .collect();
+        if rho.len() < MIN_POSE_INLIERS {
+            return None;
+        }
+        rho.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let median_inverse_depth = rho[rho.len() / 2];
+        if median_inverse_depth <= 0.0 {
+            return None;
+        }
+
+        // median depth = 1 / median_inverse_depth baselines = self.scale units
+        Some(self.scale as f64 * median_inverse_depth)
+    }
+
+    /// Add the points triangulated from `motion` to the map.
+    ///
+    /// `r_wc_first` / `centre_first` are the world pose of the first view of
+    /// the pair and `baseline` its distance to the second view in world units.
+    fn add_map_points(&mut self, motion: &RelativeMotion, r_wc_first: &Mat3, centre_first: &Vec3, baseline: f64) {
+        let scale = self.scale as f64;
+        for (i, rho) in inverse_depths(&motion.points1, &motion.points2, &motion.rotation, &motion.translation) {
+            if rho <= 0.0 {
+                continue;
             }
-
-            // Decompose Essential matrix into 4 possible (R, t) solutions
-            let solutions = decompose_essential(&e);
-
-            // Choose the solution with positive depth for most points
-            let best = match choose_valid_pose(&solutions, &inlier_prev, &inlier_curr) {
-                Some(b) => b,
-                None => return, // Degenerate/pure-rotation — skip pose update
-            };
-
-            // Check minimum parallax for reliable translation
-            let mut max_parallax: f64 = 0.0;
-            for (p1, p2) in inlier_prev.iter().zip(inlier_curr.iter()).take(10) {
-                let parallax = super::essential_pure::compute_parallax(p1, p2, &best.rotation);
-                if parallax > max_parallax {
-                    max_parallax = parallax;
-                }
+            // Depth along the first view's optical axis, in world units.
+            let depth = baseline / rho;
+            if depth < MAP_POINT_MIN_DEPTH * scale || depth > MAP_POINT_MAX_DEPTH * scale {
+                continue;
             }
+            let p = motion.points1[i];
+            let in_first_view = Vec3::new(p.x * depth, p.y * depth, depth);
+            let world_point = centre_first.add(&r_wc_first.mul_vec(&in_first_view));
 
-            // Store for debugging
-            self.last_max_parallax = max_parallax;
+            if self.map_points_3d.len() >= self.max_map_points {
+                self.map_points_3d.pop_front();
+            }
+            self.map_points_3d.push_back(world_point);
+        }
+    }
 
-            // Only use translation if parallax is sufficient
-            let use_translation = max_parallax > self.config.min_parallax;
+    /// Estimate pose from consecutive frames only (no keyframe).
+    ///
+    /// Each frame-to-frame motion is appended to the current pose. Errors
+    /// accumulate with every frame, so the keyframe-based path is preferred.
+    fn estimate_pose(&mut self, prev_points: &[Point2], curr_points: &[Point2]) {
+        let motion = match self.estimate_relative_motion(prev_points, curr_points) {
+            Some(m) => m,
+            None => return, // no reliable estimate: keep the pose
+        };
 
-            // Convert rotation matrix to quaternion and apply
-            let rotation_quat = rotation_matrix_to_quaternion(&best.rotation);
-            self.current_pose.apply_rotation(&rotation_quat);
+        let parallax = median_parallax_deg(&motion);
+        self.last_max_parallax = parallax;
 
-            // Apply translation (scaled) with optional Kalman filtering
-            if use_translation {
-                let t = &best.translation;
-                let scaled_t = [
-                    (t.x * self.scale as f64) as f32,
-                    (t.y * self.scale as f64) as f32,
-                    (t.z * self.scale as f64) as f32,
-                ];
+        // Pose of the previous frame, before this update.
+        let r_wc_prev = quaternion_to_mat3(&self.current_pose.rotation);
+        let centre_prev = pose_position(&self.current_pose);
 
-                if self.kalman_enabled {
-                    // Compute new position
-                    let new_position = [
-                        self.current_pose.translation[0] as f64 + scaled_t[0] as f64,
-                        self.current_pose.translation[1] as f64 + scaled_t[1] as f64,
-                        self.current_pose.translation[2] as f64 + scaled_t[2] as f64,
-                    ];
+        // x_curr = R x_prev + t  =>  R_wc_curr = R_wc_prev * R^T
+        let r_wc = r_wc_prev.mul(&motion.rotation.transpose());
+        self.current_pose.rotation = rotation_matrix_to_quaternion(&r_wc);
 
-                    // Predict with actual dt (clamped to reasonable range)
-                    let dt = self.actual_dt().clamp(0.001, 0.1);
-                    self.motion_state.predict(dt);
+        self.last_rotation = Some(motion.rotation);
+        self.last_translation = Some(motion.translation);
 
-                    // Higher parallax = more confident measurement
-                    let confidence = (max_parallax / 5.0).clamp(0.3, 1.0);
-                    let gate_threshold = 11.34; // Chi-squared 99% for 3 DoF
+        let baseline = self.observable_baseline(&motion, parallax, self.config.min_parallax);
 
-                    if self.motion_state.update_gated(new_position, confidence, gate_threshold) {
-                        // Use Kalman-filtered position
-                        let filtered = self.motion_state.position_f32();
-                        self.current_pose.translation = filtered;
-                    } else {
-                        // Measurement rejected as outlier
-                        let predicted = self.motion_state.position_f32();
-                        self.current_pose.translation = predicted;
-                    }
-                } else {
-                    // Direct translation without Kalman filtering
-                    self.current_pose.apply_translation_local(&scaled_t);
-                }
-            } else if self.kalman_enabled {
-                // No translation update - just run prediction
+        if let Some(baseline) = baseline {
+            // Camera centre of the current frame, seen from the previous one,
+            // is -R^T t; rotate into the world and scale to world units.
+            let step = r_wc_prev
+                .mul_vec(&motion.rotation.transpose().mul_vec(&motion.translation).neg())
+                .scale(baseline);
+            let new_position = [
+                centre_prev.x + step.x,
+                centre_prev.y + step.y,
+                centre_prev.z + step.z,
+            ];
+
+            if self.kalman_enabled {
+                // Predict with actual dt (clamped to reasonable range)
                 let dt = self.actual_dt().clamp(0.001, 0.1);
                 self.motion_state.predict(dt);
-                let predicted = self.motion_state.position_f32();
-                self.current_pose.translation = predicted;
+
+                // Higher parallax = more confident measurement
+                let confidence = (parallax / 5.0).clamp(0.3, 1.0);
+                let gate_threshold = 11.34; // Chi-squared 99% for 3 DoF
+
+                // Filtered position if accepted, prediction if rejected as an outlier
+                self.motion_state.update_gated(new_position, confidence, gate_threshold);
+                self.current_pose.translation = self.motion_state.position_f32();
+            } else {
+                self.current_pose.translation = [
+                    new_position[0] as f32,
+                    new_position[1] as f32,
+                    new_position[2] as f32,
+                ];
             }
 
-            // Store for potential scale refinement
-            self.last_rotation = Some(best.rotation);
-            self.last_translation = Some(best.translation);
-
-            // Triangulate 3D points and store as map points
-            // Only triangulate when we have good parallax for reliable depth
-            if max_parallax > self.config.min_parallax * 2.0 {
-                let valid_points = triangulate_valid_points(
-                    &inlier_prev,
-                    &inlier_curr,
-                    &best.rotation,
-                    &best.translation,
-                );
-
-                // Transform triangulated points from camera frame to world frame
-                // Camera pose: cam = R * world + t → world = R^T * (cam - t)
-                let r_cam = quaternion_to_mat3(&self.current_pose.rotation);
-                let r_cam_t = r_cam.transpose();
-                let t_cam = Vec3::new(
-                    self.current_pose.translation[0] as f64,
-                    self.current_pose.translation[1] as f64,
-                    self.current_pose.translation[2] as f64,
-                );
-
-                for (_idx, point_cam) in valid_points.iter() {
-                    // Scale the point by our scale factor
-                    let scaled = Vec3::new(
-                        point_cam.x * self.scale as f64,
-                        point_cam.y * self.scale as f64,
-                        point_cam.z * self.scale as f64,
-                    );
-
-                    // Only add if point is in reasonable depth range (0.1m to 20m)
-                    let depth = scaled.z;
-                    if depth > 0.1 && depth < 20.0 {
-                        // Transform to world frame: world_point = R^T * (cam_point - t)
-                        let p_minus_t = Vec3::new(
-                            scaled.x - t_cam.x,
-                            scaled.y - t_cam.y,
-                            scaled.z - t_cam.z,
-                        );
-                        let world_point = r_cam_t.mul_vec(&p_minus_t);
-
-                        // Add to map points, maintaining max size
-                        if self.map_points_3d.len() >= self.max_map_points {
-                            self.map_points_3d.pop_front();
-                        }
-                        self.map_points_3d.push_back(world_point);
-                    }
-                }
+            // Triangulate map points only with good parallax for reliable depth
+            if parallax > self.config.min_parallax * 2.0 {
+                self.add_map_points(&motion, &r_wc_prev, &centre_prev, baseline);
             }
+        } else if self.kalman_enabled {
+            // No translation update - just run prediction
+            let dt = self.actual_dt().clamp(0.001, 0.1);
+            self.motion_state.predict(dt);
+            self.current_pose.translation = self.motion_state.position_f32();
+        }
 
-            // Refine scale if using triangulation method
-            if self.config.scale_method == ScaleMethod::Triangulation {
-                self.refine_scale(&inlier_prev, &inlier_curr, &best);
-            }
+        // Refine scale if using triangulation method
+        if self.config.scale_method == ScaleMethod::Triangulation {
+            let solution = EssentialSolution {
+                rotation: motion.rotation,
+                translation: motion.translation,
+            };
+            self.refine_scale(&motion.points1, &motion.points2, &solution);
         }
     }
 
@@ -627,239 +744,126 @@ impl Tracker6DoF {
         self.scale = new_scale.clamp(0.0001, 10.0) as f32;
     }
 
-    /// Estimate pose using keyframe-based translation.
+    /// Estimate pose relative to the current keyframe.
     ///
-    /// Uses prev-to-current for rotation (responsive) and
-    /// keyframe-to-current for translation (more parallax).
+    /// The pose is computed from the motion between the keyframe and the
+    /// current frame and *set* relative to the keyframe's stored pose, rather
+    /// than accumulated frame by frame:
+    ///
+    /// ```text
+    /// x_curr = R x_kf + t                    (estimated)
+    /// R_wc_curr = R_wc_kf * R^T
+    /// C_curr    = C_kf + R_wc_kf * (-R^T t) * baseline
+    /// ```
+    ///
+    /// so noise does not build up while the keyframe stays the same, and a
+    /// frame for which the estimate fails costs nothing once the next one
+    /// succeeds. Frame-to-frame motion is only used as a fallback to keep the
+    /// orientation going when the keyframe cannot be matched.
+    ///
+    /// `keyframe_points[i]` is where `curr_points[i]` was in the keyframe
+    /// (`None` for points that did not exist yet).
+    ///
+    /// Returns `true` if the current frame should become the new keyframe.
     fn estimate_pose_with_keyframe(
         &mut self,
         prev_points: &[Point2],
         curr_points: &[Point2],
-        curr_pyramid: &[GrayImage],
-    ) {
-        // 1. Estimate rotation from previous frame (responsive)
-        let prev_norm: Vec<Vec2> = prev_points
-            .iter()
-            .map(|p| self.camera.normalize_point(p.x as f64, p.y as f64))
-            .collect();
+        keyframe_points: &[Option<Point2>],
+    ) -> bool {
+        // 1. Correspondences between the keyframe and the current frame.
+        let mut kf_matched = Vec::with_capacity(curr_points.len());
+        let mut curr_kf_points = Vec::with_capacity(curr_points.len());
+        for (kf, curr) in keyframe_points.iter().zip(curr_points.iter()) {
+            if let Some(kf) = kf {
+                kf_matched.push(*kf);
+                curr_kf_points.push(*curr);
+            }
+        }
 
-        let curr_norm: Vec<Vec2> = curr_points
-            .iter()
-            .map(|p| self.camera.normalize_point(p.x as f64, p.y as f64))
-            .collect();
-
-        // Try RANSAC for rotation from prev->curr
-        let rotation_result: Option<(Mat3, Vec<usize>)> = if self.config.use_5point {
-            compute_essential_5pt_ransac(
-                &prev_norm,
-                &curr_norm,
-                self.config.ransac_iterations,
-                self.config.ransac_threshold,
-            )
+        let min_kf_points = if self.config.use_5point { 8 } else { 12 };
+        let keyframe_motion = if kf_matched.len() >= min_kf_points {
+            self.estimate_relative_motion(&kf_matched, &curr_kf_points)
         } else {
-            compute_essential_ransac(
-                &prev_norm,
-                &curr_norm,
-                self.config.ransac_threshold,
-                self.config.ransac_iterations,
-                0.99,
-            ).map(|(e, inliers)| {
-                let indices: Vec<usize> = inliers.iter()
-                    .enumerate()
-                    .filter_map(|(i, &is_inlier)| if is_inlier { Some(i) } else { None })
-                    .collect();
-                (e, indices)
-            })
+            None
         };
 
-        if let Some((e, inlier_indices)) = rotation_result {
-            let inlier_prev: Vec<Vec2> = inlier_indices.iter()
-                .filter_map(|&i| prev_norm.get(i).copied())
-                .collect();
-            let inlier_curr: Vec<Vec2> = inlier_indices.iter()
-                .filter_map(|&i| curr_norm.get(i).copied())
-                .collect();
+        // Parallax (keyframe to current view) at which the position is taken
+        // at face value, and below which it is not trusted at all. In
+        // between, the offset from the keyframe is faded in, so the position
+        // neither jumps when the threshold is crossed nor picks up noise
+        // while the camera only rotates.
+        let parallax_full = self.config.min_parallax;
+        let parallax_none = 0.5 * parallax_full;
 
-            let min_inliers = if self.config.use_5point { 5 } else { 8 };
-            if inlier_prev.len() >= min_inliers {
-                let solutions = decompose_essential(&e);
-                if let Some(best) = choose_valid_pose(&solutions, &inlier_prev, &inlier_curr) {
-                    // Apply rotation from consecutive frames (responsive)
-                    let rotation_quat = rotation_matrix_to_quaternion(&best.rotation);
-                    self.current_pose.apply_rotation(&rotation_quat);
-                    self.last_rotation = Some(best.rotation);
+        match keyframe_motion {
+            Some(motion) => {
+                let parallax = median_parallax_deg(&motion);
+                self.last_max_parallax = parallax;
+
+                let r_wc_kf = quaternion_to_mat3(&self.keyframe_pose.rotation);
+                let centre_kf = pose_position(&self.keyframe_pose);
+
+                // 2. Orientation, relative to the keyframe.
+                let r_wc = r_wc_kf.mul(&motion.rotation.transpose());
+                self.current_pose.rotation = rotation_matrix_to_quaternion(&r_wc);
+                self.last_rotation = Some(motion.rotation);
+
+                // 3. Position.
+                if parallax <= parallax_none {
+                    // Indistinguishable from the keyframe's viewpoint: the
+                    // camera is (back) where the keyframe was taken.
+                    self.current_pose.translation = self.keyframe_pose.translation;
+                } else if let Some(baseline) = self.observable_baseline(&motion, parallax, parallax_none) {
+                    let weight = ((parallax - parallax_none) / (parallax_full - parallax_none)).clamp(0.0, 1.0);
+                    let offset = r_wc_kf
+                        .mul_vec(&motion.rotation.transpose().mul_vec(&motion.translation).neg())
+                        .scale(baseline * weight);
+                    self.current_pose.translation = [
+                        (centre_kf.x + offset.x) as f32,
+                        (centre_kf.y + offset.y) as f32,
+                        (centre_kf.z + offset.z) as f32,
+                    ];
+                    self.last_translation = Some(motion.translation);
+
+                    // Map points need a wider baseline than the pose does.
+                    if parallax > parallax_full * 2.0 {
+                        self.add_map_points(&motion, &r_wc_kf, &centre_kf, baseline);
+                    }
+                }
+                // Otherwise the translation is not observable for another
+                // reason (e.g. too few points with depth): keep the position.
+            }
+            None => {
+                // Keyframe could not be matched (or the motion since it is
+                // degenerate). Keep the orientation going from the previous
+                // frame; the position stays where it was.
+                if let Some(motion) = self.estimate_relative_motion(prev_points, curr_points) {
+                    let r_wc_prev = quaternion_to_mat3(&self.current_pose.rotation);
+                    let r_wc = r_wc_prev.mul(&motion.rotation.transpose());
+                    self.current_pose.rotation = rotation_matrix_to_quaternion(&r_wc);
+                    self.last_rotation = Some(motion.rotation);
                 }
             }
         }
 
-        // 2. Track keyframe points to current frame for translation
-        if let Some(ref kf_gray) = self.keyframe_gray {
-            if !self.keyframe_points.is_empty() {
-                let kf_track_results = self.lk_tracker.track_with_curr_pyramid(kf_gray, curr_pyramid, &self.keyframe_points);
+        // 4. Replace the keyframe when the view has changed enough that few
+        //    of its points remain, or it is old.
+        let image_shift = median_displacement(&kf_matched, &curr_kf_points);
+        let shift_limit = KEYFRAME_SHIFT_FRACTION * self.camera.width.max(self.camera.height) as f32;
+        let lost_many = kf_matched.len() < min_kf_points * 2
+            || kf_matched.len() * 2 < self.keyframe_point_count;
+        let too_old = self.frame_count.saturating_sub(self.keyframe_frame) > KEYFRAME_MAX_AGE;
 
-                // Filter successfully tracked points
-                let mut kf_matched = Vec::new();
-                let mut curr_kf_points = Vec::new();
+        image_shift > shift_limit || lost_many || too_old
+    }
 
-                for (i, result) in kf_track_results.iter().enumerate() {
-                    if result.status && result.error < self.config.base.max_error * 2.0 {
-                        // Allow higher error for longer baseline
-                        kf_matched.push(self.keyframe_points[i]);
-                        curr_kf_points.push(result.point);
-                    }
-                }
-
-                // Need enough points for translation estimation
-                let min_kf_points = if self.config.use_5point { 8 } else { 12 };
-                if kf_matched.len() >= min_kf_points {
-                    // Normalize keyframe and current points
-                    let kf_norm: Vec<Vec2> = kf_matched
-                        .iter()
-                        .map(|p| self.camera.normalize_point(p.x as f64, p.y as f64))
-                        .collect();
-                    let curr_kf_norm: Vec<Vec2> = curr_kf_points
-                        .iter()
-                        .map(|p| self.camera.normalize_point(p.x as f64, p.y as f64))
-                        .collect();
-
-                    // Compute Essential matrix from keyframe to current
-                    let trans_result: Option<(Mat3, Vec<usize>)> = if self.config.use_5point {
-                        compute_essential_5pt_ransac(
-                            &kf_norm,
-                            &curr_kf_norm,
-                            self.config.ransac_iterations,
-                            self.config.ransac_threshold,
-                        )
-                    } else {
-                        compute_essential_ransac(
-                            &kf_norm,
-                            &curr_kf_norm,
-                            self.config.ransac_threshold,
-                            self.config.ransac_iterations,
-                            0.99,
-                        ).map(|(e, inliers)| {
-                            let indices: Vec<usize> = inliers.iter()
-                                .enumerate()
-                                .filter_map(|(i, &is_inlier)| if is_inlier { Some(i) } else { None })
-                                .collect();
-                            (e, indices)
-                        })
-                    };
-
-                    if let Some((e_kf, kf_inlier_indices)) = trans_result {
-                        let inlier_kf: Vec<Vec2> = kf_inlier_indices.iter()
-                            .filter_map(|&i| kf_norm.get(i).copied())
-                            .collect();
-                        let inlier_curr_kf: Vec<Vec2> = kf_inlier_indices.iter()
-                            .filter_map(|&i| curr_kf_norm.get(i).copied())
-                            .collect();
-
-                        let min_inliers = if self.config.use_5point { 5 } else { 8 };
-                        if inlier_kf.len() >= min_inliers {
-                            let solutions = decompose_essential(&e_kf);
-                            if let Some(best) = choose_valid_pose(&solutions, &inlier_kf, &inlier_curr_kf) {
-
-                            // Compute parallax from keyframe to current
-                            let mut max_parallax: f64 = 0.0;
-                            for (p1, p2) in inlier_kf.iter().zip(inlier_curr_kf.iter()).take(10) {
-                                let parallax = super::essential_pure::compute_parallax(p1, p2, &best.rotation);
-                                if parallax > max_parallax {
-                                    max_parallax = parallax;
-                                }
-                            }
-
-                            // Store for debugging
-                            self.last_max_parallax = max_parallax;
-
-                            // Apply translation if parallax is sufficient
-                            // Lower threshold since we have larger baseline
-                            let kf_min_parallax = self.config.min_parallax * 0.5;
-                            if max_parallax > kf_min_parallax {
-                                let t = &best.translation;
-                                // Translation magnitude scales with parallax (proxy for movement)
-                                // More parallax = more movement since keyframe
-                                // Use parallax-based scaling: parallax in degrees * scale factor
-                                let parallax_scale = (max_parallax as f32 / 10.0).clamp(0.01, 1.0);
-                                let scale_factor = self.scale * parallax_scale;
-                                let scaled_t = [
-                                    (t.x * scale_factor as f64) as f32,
-                                    (t.y * scale_factor as f64) as f32,
-                                    (t.z * scale_factor as f64) as f32,
-                                ];
-
-                                // Apply translation
-                                self.current_pose.apply_translation_local(&scaled_t);
-                                self.last_translation = Some(best.translation);
-
-                                // Triangulate map points with the larger baseline
-                                if max_parallax > kf_min_parallax * 2.0 {
-                                    let valid_points = triangulate_valid_points(
-                                        &inlier_kf,
-                                        &inlier_curr_kf,
-                                        &best.rotation,
-                                        &best.translation,
-                                    );
-
-                                    // Transform to world frame
-                                    let r_cam = quaternion_to_mat3(&self.current_pose.rotation);
-                                    let r_cam_t = r_cam.transpose();
-                                    let t_cam = Vec3::new(
-                                        self.current_pose.translation[0] as f64,
-                                        self.current_pose.translation[1] as f64,
-                                        self.current_pose.translation[2] as f64,
-                                    );
-
-                                    for (_idx, point_cam) in valid_points.iter() {
-                                        let scaled = Vec3::new(
-                                            point_cam.x * self.scale as f64,
-                                            point_cam.y * self.scale as f64,
-                                            point_cam.z * self.scale as f64,
-                                        );
-
-                                        let depth = scaled.z;
-                                        if depth > 0.1 && depth < 20.0 {
-                                            let p_minus_t = Vec3::new(
-                                                scaled.x - t_cam.x,
-                                                scaled.y - t_cam.y,
-                                                scaled.z - t_cam.z,
-                                            );
-                                            let world_point = r_cam_t.mul_vec(&p_minus_t);
-
-                                            if self.map_points_3d.len() >= self.max_map_points {
-                                                self.map_points_3d.pop_front();
-                                            }
-                                            self.map_points_3d.push_back(world_point);
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Update keyframe if:
-                            // 1. We have good parallax (translation detected)
-                            // 2. Too many frames since last keyframe (30 frames)
-                            // 3. Too few tracked points remain
-                            let should_update_keyframe = max_parallax > kf_min_parallax * 3.0
-                                || (self.frame_count - self.keyframe_frame) > 30
-                                || kf_matched.len() < min_kf_points * 2;
-
-                            if should_update_keyframe {
-                                self.keyframe_gray = Some(curr_pyramid[0].clone());
-                                self.keyframe_points = curr_points.to_vec();
-                                self.keyframe_frame = self.frame_count;
-                                self.keyframe_pose = self.current_pose;
-                            }
-                            } // end if let Some(best)
-                        }
-                    }
-                } else {
-                    // Lost keyframe tracking - reset keyframe
-                    self.keyframe_gray = Some(curr_pyramid[0].clone());
-                    self.keyframe_points = curr_points.to_vec();
-                    self.keyframe_frame = self.frame_count;
-                    self.keyframe_pose = self.current_pose;
-                }
-            }
-        }
+    /// RANSAC inlier threshold in normalized image units (the units of the
+    /// points passed to the Essential-matrix solvers).
+    #[inline]
+    fn ransac_threshold_normalized(&self) -> f64 {
+        let focal = 0.5 * (self.camera.fx + self.camera.fy);
+        self.config.ransac_threshold_px / focal
     }
 
     /// Get actual time delta since last frame, falling back to 60fps.
@@ -901,6 +905,8 @@ impl Tracker6DoF {
 
                 if is_far && self.prev_points.len() < self.config.base.max_features {
                     self.prev_points.push(new_point);
+                    // Not part of the current keyframe.
+                    self.keyframe_points.push(None);
                 }
             }
         }
@@ -911,8 +917,8 @@ impl Tracker6DoF {
         self.prev_gray = None;
         self.prev_pyramid = None;
         self.prev_points.clear();
-        self.keyframe_gray = None;
         self.keyframe_points.clear();
+        self.keyframe_point_count = 0;
         self.keyframe_frame = 0;
         self.keyframe_pose = Pose3D::identity();
         self.current_pose = Pose3D::identity();
@@ -921,7 +927,7 @@ impl Tracker6DoF {
         self.last_translation = None;
         self.scale = match self.config.scale_method {
             ScaleMethod::Fixed(s) => s,
-            _ => 0.1,
+            _ => DEFAULT_SCENE_DEPTH,
         };
         self.motion_state.reset();
         self.last_frame_time = 0.0;
@@ -953,17 +959,26 @@ impl Tracker6DoF {
         self.prev_points.len()
     }
 
-    /// Get the current scale estimate.
+    /// Get the translation scale: the distance, in world units, at which the
+    /// median tracked scene point is assumed to lie (see [`Self::set_scale`]).
     pub fn get_scale(&self) -> f32 {
         self.scale
     }
 
-    /// Get the last computed max parallax (for debugging translation issues).
+    /// Median parallax (degrees) between the keyframe and the current view,
+    /// after removing the rotation: how far the camera has moved relative to
+    /// the scene depth. Near zero while the camera only rotates.
     pub fn get_last_parallax(&self) -> f64 {
         self.last_max_parallax
     }
 
-    /// Set the scale manually (useful for known scene dimensions).
+    /// Set the translation scale: the distance, in world units (nominally
+    /// metres), from the camera to the typical tracked scene point.
+    ///
+    /// A single camera cannot measure absolute distances, so translation is
+    /// reported relative to this assumed scene depth: if the scene really is
+    /// `scale` metres away, positions come out in metres. Rotation does not
+    /// depend on it. Default: [`DEFAULT_SCENE_DEPTH`].
     pub fn set_scale(&mut self, scale: f32) {
         self.scale = scale;
     }

@@ -264,6 +264,71 @@ pub fn decompose_homography(h: &Mat3, k: &Mat3) -> Vec<(Mat3, Vec3, Vec3)> {
     vec![(r_ortho, t, n)]
 }
 
+/// Pose of a planar target from the homography that maps the target's own
+/// plane coordinates to image pixels.
+///
+/// The plane coordinates may be in any unit (the translation comes out in
+/// the same unit) with the origin wherever the pose should be anchored, X to
+/// the right and Y down as seen from the front of the target.
+///
+/// A point `(X, Y, 0)` on the target projects as
+/// `s * [u, v, 1]^T = K * [r1 r2 t] * [X, Y, 1]^T`, so `K^-1 H` equals
+/// `[r1 r2 t]` up to a scale that follows from `|r1| = |r2| = 1`. This is the
+/// right model whenever the target's geometry is known; the two-view
+/// decomposition in [`decompose_homography_full`] is for a homography between
+/// two *camera views* of an unknown plane and gives wrong rotations here.
+///
+/// Returns `(R, t)` with `X_camera = R * X_target + t`, or `None` if the
+/// homography is degenerate.
+pub fn pose_from_planar_homography(h: &Mat3, k: &Mat3) -> Option<(Mat3, Vec3)> {
+    let m = invert_3x3(k)?.mul(h);
+
+    let h1 = Vec3::new(m.get(0, 0), m.get(1, 0), m.get(2, 0));
+    let h2 = Vec3::new(m.get(0, 1), m.get(1, 1), m.get(2, 1));
+    let h3 = Vec3::new(m.get(0, 2), m.get(1, 2), m.get(2, 2));
+
+    let (n1, n2) = (h1.norm(), h2.norm());
+    if !n1.is_finite() || !n2.is_finite() || n1 < 1e-12 || n2 < 1e-12 {
+        return None;
+    }
+
+    // r1 and r2 are unit vectors: average the two estimates of the scale.
+    let mut lambda = 2.0 / (n1 + n2);
+    // A homography is only defined up to sign; the target is in front of the
+    // camera, so its depth must come out positive.
+    if h3.z * lambda < 0.0 {
+        lambda = -lambda;
+    }
+
+    let r1 = h1.scale(lambda);
+    let r2 = h2.scale(lambda);
+    let r3 = r1.cross(&r2);
+    let t = h3.scale(lambda);
+
+    // With noise [r1 r2 r3] is only approximately a rotation: take the
+    // nearest one (U * V^T of its SVD).
+    let approx = Mat3::new(
+        r1.x, r2.x, r3.x,
+        r1.y, r2.y, r3.y,
+        r1.z, r2.z, r3.z,
+    );
+    let svd = svd_3x3(&approx.to_matrix3x3());
+    let mut u = svd.u;
+    let mut r = Mat3::from_matrix3x3(&u.mul(&svd.v_t));
+    if r.determinant() < 0.0 {
+        for row in 0..3 {
+            u.data[row][2] = -u.data[row][2];
+        }
+        r = Mat3::from_matrix3x3(&u.mul(&svd.v_t));
+    }
+
+    if t.z.is_finite() && t.z > 0.0 {
+        Some((r, t))
+    } else {
+        None
+    }
+}
+
 /// Decompose homography with full 4-solution disambiguation.
 ///
 /// Based on Faugeras & Lustman's method.

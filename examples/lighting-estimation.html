@@ -1,328 +1,132 @@
 <!DOCTYPE html>
 <html lang="en">
+<!-- Same page as docs/lighting-estimation.html, with paths that work from the examples folder. Serve the repository root and open /examples/lighting-estimation.html -->
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>QUAR Engine - Lighting Estimation Example</title>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: #1a1a2e;
-      color: #eee;
-      overflow: hidden;
-    }
-    #container {
-      position: relative;
-      width: 100vw;
-      height: 100vh;
-    }
-    #video-canvas, #three-canvas {
-      position: absolute;
-      top: 0; left: 0;
-      width: 100%; height: 100%;
-    }
-    #three-canvas { pointer-events: none; }
-    #hud {
-      position: absolute;
-      top: 20px; left: 20px;
-      background: rgba(0,0,0,0.85);
-      padding: 15px 20px;
-      border-radius: 8px;
-      font-family: monospace;
-      font-size: 13px;
-      z-index: 100;
-      min-width: 240px;
-    }
-    #hud h3 { color: #fbbf24; margin-bottom: 10px; }
-    .section { margin-top: 12px; padding-top: 8px; border-top: 1px solid #333; }
-    .section-title { color: #888; font-size: 11px; margin-bottom: 6px; }
-    .stat { margin: 3px 0; display: flex; justify-content: space-between; }
-    .label { color: #888; }
-    .value { color: #4ade80; }
-    #color-preview {
-      width: 100%;
-      height: 24px;
-      border-radius: 4px;
-      margin-top: 6px;
-      border: 1px solid #333;
-    }
-    #status {
-      position: absolute;
-      top: 50%; left: 50%;
-      transform: translate(-50%, -50%);
-      background: rgba(0,0,0,0.9);
-      padding: 30px;
-      border-radius: 12px;
-      text-align: center;
-      z-index: 100;
-    }
-    #status.hidden { display: none; }
-    button {
-      margin-top: 15px;
-      padding: 12px 30px;
-      background: #fbbf24;
-      color: #1a1a2e;
-      border: none;
-      border-radius: 6px;
-      font-size: 16px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    button:hover { background: #f59e0b; }
-    .direction-indicator {
-      width: 80px;
-      height: 80px;
-      border: 2px solid #333;
-      border-radius: 50%;
-      margin: 10px auto;
-      position: relative;
-    }
-    .direction-arrow {
-      position: absolute;
-      width: 4px;
-      height: 30px;
-      background: #fbbf24;
-      left: 50%;
-      top: 50%;
-      transform-origin: bottom center;
-      border-radius: 2px;
-    }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Lighting estimation | QUAR Engine</title>
+  <link rel="icon" href="../docs/assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../docs/assets/quar.css">
 </head>
-<body>
-  <div id="container">
-    <canvas id="video-canvas"></canvas>
-    <canvas id="three-canvas"></canvas>
+<body class="demo">
+  <div class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 
-    <div id="hud">
-      <h3>Lighting Estimation</h3>
-      <div class="stat"><span class="label">Confidence:</span><span id="confidence" class="value">--</span></div>
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="../docs/index.html" aria-label="All demos"><img src="../docs/assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>Ambient</dt><dd id="ambient">0%</dd></div>
+        <div><dt>Direct</dt><dd id="direct">0%</dd></div>
+        <div><dt>Colour</dt><dd id="kelvin">0 K</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
 
-      <div class="section">
-        <div class="section-title">AMBIENT LIGHT</div>
-        <div class="stat"><span class="label">Intensity:</span><span id="ambient-int" class="value">--</span></div>
-        <div id="color-preview"></div>
-      </div>
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Confidence</dt><dd id="confidence">0%</dd></div>
+        <div><dt>Ambient colour</dt><dd><span id="swatch" style="display:inline-block;width:56px;height:22px;border-radius:6px;border:1.5px solid var(--ink-line);vertical-align:middle"></span></dd></div>
+      </dl>
+      <p>Estimated ten times a second from brightness, its gradient across the frame, and colour balance.</p>
+    </section>
 
-      <div class="section">
-        <div class="section-title">DIRECTIONAL LIGHT</div>
-        <div class="stat"><span class="label">Intensity:</span><span id="dir-int" class="value">--</span></div>
-        <div class="direction-indicator">
-          <div id="direction-arrow" class="direction-arrow"></div>
-        </div>
-      </div>
-
-      <div class="section">
-        <div class="section-title">COLOR TEMPERATURE</div>
-        <div class="stat"><span class="label">Kelvin:</span><span id="color-temp" class="value">--</span></div>
-      </div>
-    </div>
-
-    <div id="status">
-      <p>Lighting Estimation Example</p>
-      <p style="color: #888; margin-top: 10px;">Estimates ambient and directional light from camera</p>
-      <button id="start-btn">Start Demo</button>
-    </div>
+    <section class="start" id="start">
+      <img class="start-logo" src="../docs/assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>Lighting estimation</h1>
+      <p class="start-lede">A grey ball lit the way the camera sees the room. Point the phone at a lamp or a window and watch it change.</p>
+      <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">The camera image is processed on this device and never leaves it.</p>
+      <a class="start-back" href="../docs/index.html">All demos</a>
+    </section>
   </div>
 
   <script type="importmap">
-  {
-    "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
-    }
-  }
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
   </script>
 
   <script type="module">
-    import * as THREE from 'three';
+    import {
+      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
+      stageSize, setState, setText, showRunning, wireStart,
+    } from '../docs/assets/quar-demo.js';
 
-    // DOM elements
-    const videoCanvas = document.getElementById('video-canvas');
-    const threeCanvas = document.getElementById('three-canvas');
-    const statusEl = document.getElementById('status');
-    const startBtn = document.getElementById('start-btn');
-    const confidenceEl = document.getElementById('confidence');
-    const ambientIntEl = document.getElementById('ambient-int');
-    const colorPreview = document.getElementById('color-preview');
-    const dirIntEl = document.getElementById('dir-int');
-    const directionArrow = document.getElementById('direction-arrow');
-    const colorTempEl = document.getElementById('color-temp');
+    let THREE, video, grabber, estimator, renderer, scene, camera, ambient, sun;
+    let lastEstimate = 0;
 
-    // State
-    let LightingEstimatorHandle = null;
-    let estimator = null;
-    let video = null;
-    let videoCtx = null;
-    let scene, camera, renderer;
-    let ambientLight, directionalLight;
-    let sphere;
-    let lastUpdateTime = 0;
-    let isRunning = false;
-
-    // Attach button handler immediately (don't wait for WASM)
-    startBtn.addEventListener('click', startDemo);
-
-    function setupThreeJS() {
-      scene = new THREE.Scene();
-      camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.01, 100);
-      camera.position.set(0, 0, 0.8);
-
-      renderer = new THREE.WebGLRenderer({
-        canvas: threeCanvas,
-        alpha: true,
-        antialias: true
-      });
-      renderer.setSize(window.innerWidth, window.innerHeight);
-      renderer.setPixelRatio(window.devicePixelRatio);
-
-      // Add a sphere to show lighting
-      const geometry = new THREE.SphereGeometry(0.15, 32, 32);
-      const material = new THREE.MeshStandardMaterial({
-        color: 0xcccccc,
-        roughness: 0.3,
-        metalness: 0.1
-      });
-      sphere = new THREE.Mesh(geometry, material);
-      scene.add(sphere);
-
-      // Add a floor plane
-      const floorGeom = new THREE.PlaneGeometry(2, 2);
-      const floorMat = new THREE.MeshStandardMaterial({ color: 0x888888, roughness: 0.8 });
-      const floor = new THREE.Mesh(floorGeom, floorMat);
-      floor.rotation.x = -Math.PI / 2;
-      floor.position.y = -0.2;
-      scene.add(floor);
-
-      // Lighting (will be updated by estimator)
-      ambientLight = new THREE.AmbientLight(0xffffff, 0.3);
-      scene.add(ambientLight);
-
-      directionalLight = new THREE.DirectionalLight(0xffffff, 0.7);
-      directionalLight.position.set(1, 1, 1);
-      scene.add(directionalLight);
-
-      window.addEventListener('resize', () => {
-        camera.aspect = window.innerWidth / window.innerHeight;
-        camera.updateProjectionMatrix();
-        renderer.setSize(window.innerWidth, window.innerHeight);
-      });
+    function fit() {
+      const { width, height } = stageSize();
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
     }
 
-    async function startDemo() {
-      try {
-        startBtn.disabled = true;
-        startBtn.textContent = 'Loading...';
-
-        // Load WASM dynamically
-        const wasm = await import('../docs/pkg/quar_engine.js');
-        await wasm.default();
-        LightingEstimatorHandle = wasm.LightingEstimatorHandle;
-        console.log('QUAR Engine:', wasm.version());
-
-        // Setup Three.js
-        setupThreeJS();
-
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 } }
-        });
-
-        video = document.createElement('video');
-        video.srcObject = stream;
-        video.setAttribute('playsinline', '');
-        await video.play();
-
-        videoCanvas.width = video.videoWidth;
-        videoCanvas.height = video.videoHeight;
-        videoCtx = videoCanvas.getContext('2d');
-
-        // Create lighting estimator with smoothing
-        estimator = LightingEstimatorHandle.with_smoothing(0.85);
-
-        statusEl.classList.add('hidden');
-        isRunning = true;
-
-        requestAnimationFrame(updateLoop);
-      } catch (err) {
-        console.error('Failed to start:', err);
-        startBtn.disabled = false;
-        startBtn.textContent = 'Start Demo';
-        alert('Failed to start: ' + err.message);
-      }
-    }
-
-    function updateLoop() {
-      if (!isRunning) return;
-
-      // Draw video
-      videoCtx.drawImage(video, 0, 0);
-
-      // Rate limit estimation (every 100ms)
+    function processFrame() {
       const now = performance.now();
-      if (now - lastUpdateTime >= 100) {
-        lastUpdateTime = now;
+      if (now - lastEstimate < 100) return;
+      lastEstimate = now;
 
-        const imageData = videoCtx.getImageData(0, 0, videoCanvas.width, videoCanvas.height);
-        const estimate = estimator.analyze_frame(imageData.data, videoCanvas.width, videoCanvas.height);
+      const frame = grabber.grab();
+      const light = estimator.analyze_frame(frame.data, grabber.width, grabber.height);
+      if (!light) return;
 
-        if (estimate && estimate.confidence > 0.2) {
-          updateLighting(estimate);
-          updateHUD(estimate);
-        }
-      }
+      const trusted = light.confidence > 0.2;
+      setState(trusted ? 'tracking' : 'searching');
+      setText('confidence', `${Math.round(light.confidence * 100)}%`);
+      if (!trusted) return;
 
-      // Animate sphere
-      sphere.rotation.y += 0.005;
+      const [r, g, b] = light.ambient_color;
+      ambient.color.setRGB(r, g, b);
+      ambient.intensity = 0.4 + light.ambient_intensity * 1.6;
+      sun.color.setRGB(r, g, b);
+      sun.intensity = light.directional_intensity * 3;
+      // The estimate is the direction the light travels; the lamp sits the other way.
+      const [dx, dy, dz] = light.directional_direction;
+      sun.position.set(-dx * 5, -dy * 5, -dz * 5);
 
-      renderer.render(scene, camera);
-      requestAnimationFrame(updateLoop);
+      setText('ambient', `${Math.round(light.ambient_intensity * 100)}%`);
+      setText('direct', `${Math.round(light.directional_intensity * 100)}%`);
+      setText('kelvin', `${Math.round(light.color_temperature / 50) * 50} K`);
+      const to255 = (v) => Math.round(Math.max(0, Math.min(1, v)) * 255);
+      $('swatch').style.background = `rgb(${to255(r)}, ${to255(g)}, ${to255(b)})`;
     }
 
-    function updateLighting(estimate) {
-      // Update ambient light
-      const ambientColor = rgbToHex(estimate.ambient_color);
-      ambientLight.color.setHex(ambientColor);
-      ambientLight.intensity = estimate.ambient_intensity * 0.5;
+    wireStart(async () => {
+      const engine = await loadEngine();
+      THREE = await loadThree();
+      ({ video } = await startCamera());
+      $('stage').prepend(video);
+      // Lighting needs colour and brightness, not detail: a small frame is plenty.
+      grabber = new FrameGrabber(video, 320);
+      estimator = engine.LightingEstimatorHandle.with_smoothing(0.85);
 
-      // Update directional light
-      directionalLight.color.setHex(ambientColor);
-      directionalLight.intensity = estimate.directional_intensity * 0.8;
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(40, 1, 0.01, 100);
+      camera.position.set(0, 0, 1.1);
+      renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
-      // Update directional light position (opposite of direction = where light comes from)
-      const [dx, dy, dz] = estimate.directional_direction;
-      directionalLight.position.set(-dx * 5, -dy * 5, -dz * 5);
-    }
+      const ball = new THREE.Mesh(
+        new THREE.SphereGeometry(0.2, 48, 48),
+        new THREE.MeshStandardMaterial({ color: 0xd0d0d0, roughness: 0.35, metalness: 0.05 }),
+      );
+      ambient = new THREE.AmbientLight(0xffffff, 0.6);
+      sun = new THREE.DirectionalLight(0xffffff, 1);
+      sun.position.set(1, 1, 1);
+      scene.add(ball, ambient, sun);
 
-    function updateHUD(estimate) {
-      // Confidence
-      confidenceEl.textContent = (estimate.confidence * 100).toFixed(0) + '%';
-      confidenceEl.style.color = estimate.confidence > 0.5 ? '#4ade80' : '#fbbf24';
-
-      // Ambient
-      ambientIntEl.textContent = (estimate.ambient_intensity * 100).toFixed(0) + '%';
-      const [r, g, b] = estimate.ambient_color;
-      colorPreview.style.background = `rgb(${Math.round(r*255)}, ${Math.round(g*255)}, ${Math.round(b*255)})`;
-
-      // Directional
-      dirIntEl.textContent = (estimate.directional_intensity * 100).toFixed(0) + '%';
-
-      // Direction arrow (rotate based on XY direction)
-      const [dx, dy] = estimate.directional_direction;
-      const angle = Math.atan2(dx, -dy) * (180 / Math.PI);
-      directionArrow.style.transform = `translateX(-50%) rotate(${angle}deg)`;
-
-      // Color temperature
-      colorTempEl.textContent = Math.round(estimate.color_temperature) + 'K';
-    }
-
-    function rgbToHex(rgb) {
-      const [r, g, b] = rgb;
-      const ri = Math.round(Math.max(0, Math.min(1, r)) * 255);
-      const gi = Math.round(Math.max(0, Math.min(1, g)) * 255);
-      const bi = Math.round(Math.max(0, Math.min(1, b)) * 255);
-      return (ri << 16) | (gi << 8) | bi;
-    }
-
+      fit();
+      showRunning();
+      onVideoResize(video, () => { grabber = new FrameGrabber(video, 320); });
+      window.addEventListener('resize', fit);
+      onVideoFrame(video, processFrame);
+      (function render() {
+        renderer.render(scene, camera);
+        requestAnimationFrame(render);
+      })();
+    });
   </script>
 </body>
 </html>

@@ -3,7 +3,7 @@
 //! This module provides Essential matrix computation using only pure-Rust types
 //! (Vec2, Vec3, Mat3 from linalg) to avoid nalgebra's WASM type mismatch issues.
 
-use super::linalg::{self, EssentialSolution, Mat3, Matrix4x4, Vec2, Vec3};
+use super::linalg::{self, EssentialSolution, Mat3, Vec2, Vec3};
 
 /// Compute Hartley normalization transform for a set of 2D points.
 ///
@@ -64,7 +64,9 @@ fn hartley_normalize(points: &[Vec2]) -> (Vec<Vec2>, Mat3) {
 /// * `points2` - Corresponding points in second image (normalized camera coordinates)
 ///
 /// # Returns
-/// The Essential matrix E such that x2ᵀ E x1 = 0, or None if computation fails.
+/// The Essential matrix E such that x2ᵀ E x1 = 0 (unit Frobenius norm), or
+/// `None` if the points do not determine it uniquely (fewer than 8 points, or
+/// a degenerate configuration such as coplanar points or zero camera motion).
 pub fn compute_essential_matrix(points1: &[Vec2], points2: &[Vec2]) -> Option<Mat3> {
     if points1.len() < 8 || points1.len() != points2.len() {
         return None;
@@ -107,9 +109,22 @@ pub fn compute_essential_matrix(points1: &[Vec2], points2: &[Vec2]) -> Option<Ma
         }
     }
 
-    // Find the smallest eigenvector of A^T A (null space of A)
-    let ata = linalg::Matrix9x9 { data: ata_data };
-    let f = linalg::smallest_eigenvector_9x9(&ata)?;
+    // The solution is the null vector of A: the eigenvector of A^T A with the
+    // smallest eigenvalue.
+    let (eigenvalues, eigenvectors) = linalg::jacobi_eigen_symmetric(&ata_data);
+    let largest = eigenvalues[8];
+    if !largest.is_finite() || largest <= 0.0 {
+        return None;
+    }
+    // If a second eigenvalue also vanishes, A has a null space of dimension
+    // two or more and the linear solution is not unique: the configuration is
+    // degenerate for the 8-point algorithm (all points on a plane, a critical
+    // surface, or no camera motion at all). Any vector of that null space
+    // would "fit", so report failure instead of returning an arbitrary one.
+    if eigenvalues[1] <= 1e-10 * largest {
+        return None;
+    }
+    let f = eigenvectors[0];
 
     // Reshape to 3x3 matrix (row-major order)
     let e_raw = Mat3::new(
@@ -118,66 +133,40 @@ pub fn compute_essential_matrix(points1: &[Vec2], points2: &[Vec2]) -> Option<Ma
         f[6], f[7], f[8],
     );
 
-    // Enforce rank-2 constraint via SVD
-    // E should have singular values [σ, σ, 0]
-    let svd_result = linalg::svd_3x3(&e_raw.to_matrix3x3());
-    let u = svd_result.u;
-    let v_t = svd_result.v_t;
-    let s = svd_result.s;
+    // Undo the Hartley normalisation first: E = T2^T * E_hat * T1.
+    //
+    // The Essential-matrix constraints (two equal singular values, one zero)
+    // only hold in calibrated coordinates. In Hartley-normalised coordinates
+    // the matrix is a general fundamental matrix whose two non-zero singular
+    // values differ, so equalising them there (as an earlier version did)
+    // moves the estimate away from the true solution even on perfect data.
+    let e_denorm = t2.transpose().mul(&e_raw).mul(&t1);
 
-    // Set smallest singular value to 0, average the other two
-    let avg = (s[0] + s[1]) / 2.0;
+    project_to_essential(&e_denorm)
+}
 
-    // Reconstruct E = U * diag(avg, avg, 0) * V^T
-    #[allow(clippy::needless_range_loop)]
-    let e_data = {
-        let mut e_data = [[0.0f64; 3]; 3];
-        for i in 0..3 {
-            for j in 0..3 {
-                e_data[i][j] = u.data[i][0] * avg * v_t.data[0][j] + u.data[i][1] * avg * v_t.data[1][j];
-            }
-        }
-        e_data
-    };
-
-    let e_norm = Mat3::new(
-        e_data[0][0], e_data[0][1], e_data[0][2],
-        e_data[1][0], e_data[1][1], e_data[1][2],
-        e_data[2][0], e_data[2][1], e_data[2][2],
-    );
-
-    // Denormalize: E = T2^T * E_normalized * T1
-    let e_denorm = t2.transpose().mul(&e_norm).mul(&t1);
-
-    // Re-enforce rank-2 constraint after denormalization (floating point can break it)
-    let svd2 = linalg::svd_3x3(&e_denorm.to_matrix3x3());
-    let u2 = svd2.u;
-    let v_t2 = svd2.v_t;
-    let s2 = svd2.s;
-    let avg2 = (s2[0] + s2[1]) / 2.0;
-
-    #[allow(clippy::needless_range_loop)]
-    let e_final = {
-        let mut ef = [[0.0f64; 3]; 3];
-        for i in 0..3 {
-            for j in 0..3 {
-                ef[i][j] = u2.data[i][0] * avg2 * v_t2.data[0][j] + u2.data[i][1] * avg2 * v_t2.data[1][j];
-            }
-        }
-        ef
-    };
-
-    // Normalize E for consistent scale
-    let norm = linalg::mat3::norm(&e_final);
-    if norm > 1e-10 {
-        Some(Mat3::new(
-            e_final[0][0] / norm, e_final[0][1] / norm, e_final[0][2] / norm,
-            e_final[1][0] / norm, e_final[1][1] / norm, e_final[1][2] / norm,
-            e_final[2][0] / norm, e_final[2][1] / norm, e_final[2][2] / norm,
-        ))
-    } else {
-        None
+/// Project a 3x3 matrix onto the set of Essential matrices.
+///
+/// Returns the closest matrix (in Frobenius norm) whose singular values are
+/// `(s, s, 0)`, scaled to unit Frobenius norm. Returns `None` if the input has
+/// rank below 2, for which the projection is not defined.
+pub fn project_to_essential(m: &Mat3) -> Option<Mat3> {
+    let svd = linalg::svd_3x3(&m.to_matrix3x3());
+    let (s0, s1) = (svd.s[0], svd.s[1]);
+    if !s0.is_finite() || s0 <= 0.0 || s1 <= 1e-12 * s0 {
+        return None;
     }
+
+    // U * diag(s, s, 0) * V^T with s chosen so that ||E||_F = 1.
+    let s = std::f64::consts::FRAC_1_SQRT_2;
+    let (u, v_t) = (&svd.u.data, &svd.v_t.data);
+    let mut e = [[0.0f64; 3]; 3];
+    for (i, row) in e.iter_mut().enumerate() {
+        for (j, value) in row.iter_mut().enumerate() {
+            *value = s * (u[i][0] * v_t[0][j] + u[i][1] * v_t[1][j]);
+        }
+    }
+    Some(Mat3 { data: e })
 }
 
 /// Decompose Essential matrix into 4 possible (R, t) solutions.
@@ -226,107 +215,165 @@ pub fn decompose_essential(e: &Mat3) -> [EssentialSolution; 4] {
     ]
 }
 
-/// Choose the correct (R, t) solution by checking which gives positive depth.
+/// Rays closer to parallel than this (sine of the angle between them) carry
+/// no usable depth information: with image noise, the sign of the
+/// triangulated depth is random. Roughly half a pixel at a 60° field of view.
+const MIN_TRIANGULATION_SIN: f64 = 1e-3;
+
+/// How a set of correspondences supports one `(R, t)` candidate.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PoseSupport {
+    /// Points that triangulate in front of both cameras.
+    pub in_front: usize,
+    /// Points whose two rays are (nearly) parallel and point the same way.
+    ///
+    /// They are consistent with the candidate's rotation but say nothing
+    /// about its translation. A pose supported only by such points has an
+    /// unobservable translation (pure rotation, or no motion at all).
+    pub at_infinity: usize,
+}
+
+impl PoseSupport {
+    /// Number of points consistent with the candidate.
+    pub fn total(&self) -> usize {
+        self.in_front + self.at_infinity
+    }
+}
+
+/// Choose the correct (R, t) solution by checking which one puts the points
+/// in front of both cameras.
 ///
-/// Returns `None` when all four solutions have fewer than `min_positive` points
-/// with positive depth (degenerate/pure-rotation case).
+/// Returns `None` when no solution is supported by a minimum number of
+/// points (inconsistent input).
+///
+/// Note that when the camera has not translated, `(R, t)` and `(R, -t)` are
+/// equally supported; the rotation of the returned solution is still correct
+/// but its translation direction is meaningless. Use
+/// [`choose_valid_pose_with_support`] to tell these cases apart.
 pub fn choose_valid_pose(
     solutions: &[EssentialSolution; 4],
     points1: &[Vec2],
     points2: &[Vec2],
 ) -> Option<EssentialSolution> {
-    let mut best_solution = 0;
-    let mut best_count = 0;
-
-    for (idx, sol) in solutions.iter().enumerate() {
-        let count = count_positive_depth(points1, points2, &sol.rotation, &sol.translation);
-        if count > best_count {
-            best_count = count;
-            best_solution = idx;
-        }
-    }
-
-    // Require a minimum number of points with positive depth
-    let min_positive = 8.min(points1.len() / 4).max(1);
-    if best_count < min_positive {
-        return None;
-    }
-
-    Some(solutions[best_solution].clone())
+    choose_valid_pose_with_support(solutions, points1, points2).map(|(solution, _)| solution)
 }
 
-/// Count points with positive depth in both cameras.
-fn count_positive_depth(
+/// Like [`choose_valid_pose`], additionally reporting how the points support
+/// the chosen solution.
+///
+/// `support.in_front` counts the points that actually constrain the
+/// translation direction. If it is (close to) zero, only the rotation of the
+/// result should be trusted.
+pub fn choose_valid_pose_with_support(
+    solutions: &[EssentialSolution; 4],
     points1: &[Vec2],
     points2: &[Vec2],
-    r: &Mat3,
-    t: &Vec3,
-) -> usize {
-    let mut count = 0;
+) -> Option<(EssentialSolution, PoseSupport)> {
+    let mut best: Option<(usize, PoseSupport)> = None;
 
-    for i in 0..points1.len().min(points2.len()) {
-        if let Some(point_3d) = triangulate_point_simple(&points1[i], &points2[i], r, t) {
-            // Check depth in camera 1 (Z > 0)
-            if point_3d.z > 0.0 {
-                // Check depth in camera 2: Z of (R * point + t)
-                let point_cam2_z = r.data[2][0] * point_3d.x
-                    + r.data[2][1] * point_3d.y
-                    + r.data[2][2] * point_3d.z
-                    + t.z;
-                if point_cam2_z > 0.0 {
-                    count += 1;
-                }
+    for (idx, sol) in solutions.iter().enumerate() {
+        let support = pose_support(points1, points2, &sol.rotation, &sol.translation);
+        let better = match &best {
+            None => true,
+            Some((_, current)) => {
+                support.total() > current.total()
+                    || (support.total() == current.total() && support.in_front > current.in_front)
             }
+        };
+        if better {
+            best = Some((idx, support));
         }
     }
 
-    count
-}
+    let (idx, support) = best?;
 
-/// Simple triangulation for pose validation.
-#[allow(clippy::needless_range_loop)]
-fn triangulate_point_simple(p1: &Vec2, p2: &Vec2, r: &Mat3, t: &Vec3) -> Option<Vec3> {
-    // Build 4x4 matrix A
-    let mut a_data = [[0.0f64; 4]; 4];
-
-    // Camera 1: P1 = [I | 0]
-    a_data[0][0] = -1.0;
-    a_data[0][2] = p1.x;
-    a_data[1][1] = -1.0;
-    a_data[1][2] = p1.y;
-
-    // Camera 2: P2 = [R | t]
-    for j in 0..3 {
-        a_data[2][j] = p2.x * r.data[2][j] - r.data[0][j];
-        a_data[3][j] = p2.y * r.data[2][j] - r.data[1][j];
-    }
-    a_data[2][3] = p2.x * t.z - t.x;
-    a_data[3][3] = p2.y * t.z - t.y;
-
-    // Compute A^T * A
-    let mut ata_data = [[0.0f64; 4]; 4];
-    for i in 0..4 {
-        for j in 0..4 {
-            let mut sum = 0.0;
-            for k in 0..4 {
-                sum += a_data[k][i] * a_data[k][j];
-            }
-            ata_data[i][j] = sum;
-        }
-    }
-
-    let ata = Matrix4x4 { data: ata_data };
-    let v = linalg::smallest_eigenvector_4x4(&ata)?;
-
-    let w = v[3];
-    if w.abs() < 1e-10 {
+    // Require a minimum number of consistent points
+    let min_positive = 8.min(points1.len() / 4).max(1);
+    if support.total() < min_positive {
         return None;
     }
 
-    Some(Vec3::new(v[0] / w, v[1] / w, v[2] / w))
+    Some((solutions[idx].clone(), support))
 }
 
-/// Compute the Sampson distance for a point correspondence.
+/// Count the points consistent with a pose candidate (`x2 ~ R * x1 + t`).
+///
+/// Depths along both rays come from the closed-form two-ray (midpoint)
+/// solution: minimise `|d1 * R*f1 + t - d2 * f2|` over the depths `d1, d2`.
+fn pose_support(points1: &[Vec2], points2: &[Vec2], r: &Mat3, t: &Vec3) -> PoseSupport {
+    let mut support = PoseSupport::default();
+
+    for (p1, p2) in points1.iter().zip(points2.iter()) {
+        // Ray of the first camera, rotated into the second camera's frame.
+        let a = r.mul_vec(&Vec3::new(p1.x, p1.y, 1.0));
+        let b = Vec3::new(p2.x, p2.y, 1.0);
+
+        let aa = a.dot(&a);
+        let bb = b.dot(&b);
+        let ab = a.dot(&b);
+
+        // det / (aa * bb) is sin^2 of the angle between the rays.
+        let det = aa * bb - ab * ab;
+        if det <= MIN_TRIANGULATION_SIN * MIN_TRIANGULATION_SIN * aa * bb {
+            if ab > 0.0 {
+                support.at_infinity += 1;
+            }
+            continue;
+        }
+
+        let at = a.dot(t);
+        let bt = b.dot(t);
+        let depth1 = (ab * bt - bb * at) / det;
+        let depth2 = (aa * bt - ab * at) / det;
+
+        if depth1 > 0.0 && depth2 > 0.0 {
+            support.in_front += 1;
+        }
+    }
+
+    support
+}
+
+/// Inverse depth of each correspondence in the first camera, in units of
+/// `1 / |t|`, for the relative pose `x2 = R * x1 + t`.
+///
+/// Returns `(index, inverse_depth)` for every point whose depth is observable
+/// (points in the direction of the translation itself are skipped).
+///
+/// Inverse depth is used rather than depth because it stays well-behaved for
+/// distant points: a point at infinity has inverse depth 0, and image noise
+/// perturbs it symmetrically around the true value, so statistics such as the
+/// median are not biased towards the near points that happen to show
+/// parallax. Small negative values are therefore expected for far points and
+/// are deliberately not filtered out.
+pub fn inverse_depths(points1: &[Vec2], points2: &[Vec2], r: &Mat3, t: &Vec3) -> Vec<(usize, f64)> {
+    let mut out = Vec::with_capacity(points1.len());
+    let t_norm_sq = t.dot(t);
+
+    for (i, (p1, p2)) in points1.iter().zip(points2.iter()).enumerate() {
+        let a = r.mul_vec(&Vec3::new(p1.x, p1.y, 1.0));
+        let b = Vec3::new(p2.x, p2.y, 1.0);
+
+        // From d2 * b = d1 * a + t:  b x a + rho * (b x t) = 0, rho = 1 / d1.
+        let b_cross_t = b.cross(t);
+        let denom = b_cross_t.dot(&b_cross_t);
+        if denom <= 1e-8 * b.dot(&b) * t_norm_sq {
+            continue; // ray points along the translation: depth unobservable
+        }
+        let rho = -b.cross(&a).dot(&b_cross_t) / denom;
+        if rho.is_finite() {
+            out.push((i, rho));
+        }
+    }
+
+    out
+}
+
+/// **Squared** Sampson distance of a correspondence to the epipolar geometry
+/// described by `e` (first-order approximation of the squared geometric
+/// error, in squared units of the point coordinates).
+///
+/// Compare against the square of a distance threshold.
 pub fn sampson_distance(p1: &Vec2, p2: &Vec2, e: &Mat3) -> f64 {
     let x1 = [p1.x, p1.y, 1.0];
     let x2 = [p2.x, p2.y, 1.0];
@@ -366,34 +413,169 @@ fn next_random(seed: &mut u64, n: usize) -> usize {
     ((*seed >> 33) as usize) % n
 }
 
-/// RANSAC for robust Essential matrix estimation.
+/// RANSAC never stops before this many hypotheses, however good the first
+/// ones look: a minimal sample of noisy points gives a noisy model, and a
+/// handful of extra tries makes the starting point for refinement reliable.
+pub(crate) const MIN_RANSAC_ITERATIONS: usize = 8;
+
+/// MSAC cost of a model: squared Sampson distances summed over all
+/// correspondences, each truncated at `threshold_sq`.
+///
+/// Unlike a bare inlier count, this ranks models that have the same inliers
+/// by how well they fit them. Returns `(cost, inlier_count)`, or `None` as
+/// soon as the running cost reaches `abort_above` (the model cannot beat the
+/// current best, so the rest of the evaluation is skipped).
+pub(crate) fn msac_cost(
+    e: &Mat3,
+    points1: &[Vec2],
+    points2: &[Vec2],
+    threshold_sq: f64,
+    abort_above: f64,
+) -> Option<(f64, usize)> {
+    let mut cost = 0.0;
+    let mut inliers = 0;
+
+    for (p1, p2) in points1.iter().zip(points2.iter()) {
+        let d2 = sampson_distance(p1, p2, e);
+        if d2 < threshold_sq {
+            cost += d2;
+            inliers += 1;
+        } else {
+            cost += threshold_sq;
+        }
+        if cost >= abort_above {
+            return None;
+        }
+    }
+
+    Some((cost, inliers))
+}
+
+/// Number of random samples needed to draw at least one all-inlier sample
+/// with the given confidence.
+pub(crate) fn required_iterations(inlier_ratio: f64, sample_size: i32, confidence: f64) -> usize {
+    let all_inliers = inlier_ratio.clamp(0.0, 1.0).powi(sample_size);
+    if all_inliers >= 1.0 - 1e-12 {
+        return 1;
+    }
+    if all_inliers <= 1e-12 {
+        return usize::MAX;
+    }
+    let confidence = confidence.clamp(0.5, 0.999_999);
+    let n = (1.0 - confidence).ln() / (1.0 - all_inliers).ln();
+    // `as` saturates for huge values.
+    n.ceil().max(1.0) as usize
+}
+
+/// Improve a RANSAC result using all of its inliers.
+///
+/// Each candidate replaces the current model only if it lowers the MSAC cost
+/// over *all* correspondences, so the result is never worse than the input.
+///
+/// `linear_refit` additionally tries the 8-point least-squares solution on
+/// the inliers. That is appropriate after 8-point RANSAC, but must stay off
+/// for the 5-point path: the linear solution is degenerate for planar scenes
+/// (floors, walls), which the 5-point solver handles correctly.
+pub(crate) fn polish_on_inliers(
+    e: Mat3,
+    points1: &[Vec2],
+    points2: &[Vec2],
+    threshold_sq: f64,
+    linear_refit: bool,
+) -> Mat3 {
+    let mut best = e;
+    let mut best_cost = match msac_cost(&best, points1, points2, threshold_sq, f64::INFINITY) {
+        Some((cost, _)) => cost,
+        None => return e,
+    };
+
+    // A second round lets points that became inliers after the first
+    // refinement take part.
+    for _round in 0..2 {
+        let mut in1 = Vec::with_capacity(points1.len());
+        let mut in2 = Vec::with_capacity(points1.len());
+        for (p1, p2) in points1.iter().zip(points2.iter()) {
+            if sampson_distance(p1, p2, &best) < threshold_sq {
+                in1.push(*p1);
+                in2.push(*p2);
+            }
+        }
+        if in1.len() < 6 {
+            break;
+        }
+
+        let mut candidates = [None, None];
+        candidates[0] = Some(refine_essential(&best, &in1, &in2));
+        if linear_refit && in1.len() >= 8 {
+            candidates[1] =
+                compute_essential_matrix(&in1, &in2).map(|linear| refine_essential(&linear, &in1, &in2));
+        }
+
+        let mut improved = false;
+        for candidate in candidates.iter().flatten() {
+            if let Some((cost, _)) = msac_cost(candidate, points1, points2, threshold_sq, best_cost) {
+                if cost < best_cost {
+                    best = *candidate;
+                    best_cost = cost;
+                    improved = true;
+                }
+            }
+        }
+        if !improved {
+            break;
+        }
+    }
+
+    best
+}
+
+/// RANSAC for robust Essential matrix estimation with the 8-point algorithm.
+///
+/// # Arguments
+/// * `points1`, `points2` - Corresponding points in normalized camera coordinates
+/// * `threshold` - Inlier threshold: maximum Sampson distance, in the same
+///   (normalized) units as the points. For a threshold in pixels divide by the
+///   focal length, e.g. `1.0 / fx`.
+/// * `max_iterations` - Upper bound on the number of hypotheses
+/// * `confidence` - Sampling stops early once an all-inlier sample has been
+///   drawn with this probability (e.g. 0.99)
+///
+/// # Returns
+/// The Essential matrix, refined on its inliers, and the inlier mask.
+///
+/// The 8-point algorithm is degenerate when all points lie on a plane; prefer
+/// [`super::five_point::compute_essential_5pt_ransac`] for general scenes.
 pub fn compute_essential_ransac(
     points1: &[Vec2],
     points2: &[Vec2],
     threshold: f64,
     max_iterations: usize,
-    _confidence: f64, // Unused - fixed iteration count for WASM simplicity
+    confidence: f64,
 ) -> Option<(Mat3, Vec<bool>)> {
     if points1.len() < 8 || points1.len() != points2.len() {
         return None;
     }
 
     let n = points1.len();
+    let threshold_sq = threshold * threshold;
+
     let mut best_e: Option<Mat3> = None;
-    let mut best_inliers: Vec<bool> = vec![false; n];
-    let mut best_inlier_count: usize = 0;
+    let mut best_cost = f64::INFINITY;
 
     // Pre-allocate reusable buffers
     let mut sample_indices = Vec::with_capacity(8);
     let mut sample1 = Vec::with_capacity(8);
     let mut sample2 = Vec::with_capacity(8);
-    let mut inliers = vec![false; n];
 
     // Derive seed from input data for varied RANSAC sampling across different inputs
     let mut seed: u64 = (n as u64).wrapping_mul(2654435761) ^ points1[0].x.to_bits();
 
-    for _iter in 0..max_iterations {
-        // Sample 8 random points
+    let mut iteration_limit = max_iterations;
+    let mut iteration = 0;
+    while iteration < iteration_limit {
+        iteration += 1;
+
+        // Sample 8 distinct random points
         sample_indices.clear();
         while sample_indices.len() < 8 {
             let idx = next_random(&mut seed, n);
@@ -410,29 +592,266 @@ pub fn compute_essential_ransac(
         }
 
         if let Some(e) = compute_essential_matrix(&sample1, &sample2) {
-            // Count inliers
-            for v in inliers.iter_mut() {
-                *v = false;
-            }
-            let mut inlier_count: usize = 0;
+            if let Some((cost, inliers)) = msac_cost(&e, points1, points2, threshold_sq, best_cost) {
+                if cost < best_cost {
+                    best_cost = cost;
+                    best_e = Some(e);
 
-            for i in 0..n {
-                let dist = sampson_distance(&points1[i], &points2[i], &e);
-                if dist < threshold {
-                    inliers[i] = true;
-                    inlier_count += 1;
+                    let needed = required_iterations(inliers as f64 / n as f64, 8, confidence);
+                    iteration_limit = max_iterations.min(needed.max(MIN_RANSAC_ITERATIONS));
                 }
-            }
-
-            if inlier_count > best_inlier_count {
-                best_inlier_count = inlier_count;
-                best_inliers.copy_from_slice(&inliers);
-                best_e = Some(e);
             }
         }
     }
 
-    best_e.map(|e| (e, best_inliers))
+    let e = polish_on_inliers(best_e?, points1, points2, threshold_sq, true);
+
+    let inliers = points1
+        .iter()
+        .zip(points2.iter())
+        .map(|(p1, p2)| sampson_distance(p1, p2, &e) < threshold_sq)
+        .collect();
+
+    Some((e, inliers))
+}
+
+// ==================== Nonlinear refinement ====================
+
+/// Cross-product matrix `[v]x`.
+fn skew_matrix(v: &Vec3) -> Mat3 {
+    Mat3::new(
+        0.0, -v.z, v.y,
+        v.z, 0.0, -v.x,
+        -v.y, v.x, 0.0,
+    )
+}
+
+/// Rotation matrix for a rotation vector (axis * angle), by Rodrigues' formula.
+pub fn rotation_from_vector(w: &Vec3) -> Mat3 {
+    let theta = w.norm();
+    let k = skew_matrix(w);
+    let k2 = k.mul(&k);
+
+    // sin(θ)/θ and (1 - cos θ)/θ², with series near zero.
+    let (a, b) = if theta < 1e-6 {
+        (1.0 - theta * theta / 6.0, 0.5 - theta * theta / 24.0)
+    } else {
+        (theta.sin() / theta, (1.0 - theta.cos()) / (theta * theta))
+    };
+
+    let mut r = Mat3::identity();
+    for i in 0..3 {
+        for j in 0..3 {
+            r.data[i][j] += a * k.data[i][j] + b * k2.data[i][j];
+        }
+    }
+    r
+}
+
+/// Two unit vectors spanning the plane orthogonal to the unit vector `t`.
+fn tangent_basis(t: &Vec3) -> (Vec3, Vec3) {
+    // Start from the coordinate axis least aligned with t.
+    let axis = if t.x.abs() <= t.y.abs() && t.x.abs() <= t.z.abs() {
+        Vec3::new(1.0, 0.0, 0.0)
+    } else if t.y.abs() <= t.z.abs() {
+        Vec3::new(0.0, 1.0, 0.0)
+    } else {
+        Vec3::new(0.0, 0.0, 1.0)
+    };
+    let b1 = axis.sub(&t.scale(axis.dot(t))).normalize();
+    let b2 = t.cross(&b1);
+    (b1, b2)
+}
+
+/// Apply a 5-parameter update to a relative pose: a rotation vector for `R`
+/// and a step in the tangent plane of the unit sphere for `t`.
+fn apply_pose_update(r: &Mat3, t: &Vec3, basis: &(Vec3, Vec3), delta: &[f64; 5]) -> (Mat3, Vec3) {
+    let r_new = rotation_from_vector(&Vec3::new(delta[0], delta[1], delta[2])).mul(r);
+    let t_new = t
+        .add(&basis.0.scale(delta[3]))
+        .add(&basis.1.scale(delta[4]))
+        .normalize();
+    (r_new, t_new)
+}
+
+/// Signed Sampson distances of all correspondences for the pose `(R, t)`;
+/// returns their sum of squares.
+fn sampson_residuals(r: &Mat3, t: &Vec3, points1: &[Vec2], points2: &[Vec2], out: &mut [f64]) -> f64 {
+    let e = skew_matrix(t).mul(r);
+    let mut cost = 0.0;
+
+    for (i, (p1, p2)) in points1.iter().zip(points2.iter()).enumerate() {
+        let ex1 = e.mul_vec(&Vec3::new(p1.x, p1.y, 1.0));
+        let x2 = Vec3::new(p2.x, p2.y, 1.0);
+        // E^T * x2
+        let etx2_x = e.data[0][0] * x2.x + e.data[1][0] * x2.y + e.data[2][0] * x2.z;
+        let etx2_y = e.data[0][1] * x2.x + e.data[1][1] * x2.y + e.data[2][1] * x2.z;
+
+        let denom = ex1.x * ex1.x + ex1.y * ex1.y + etx2_x * etx2_x + etx2_y * etx2_y;
+        let residual = if denom > 1e-300 { x2.dot(&ex1) / denom.sqrt() } else { 0.0 };
+
+        out[i] = residual;
+        cost += residual * residual;
+    }
+
+    cost
+}
+
+/// Solve a 5x5 linear system by Gaussian elimination with partial pivoting.
+#[allow(clippy::needless_range_loop)]
+fn solve_5x5(a: &[[f64; 5]; 5], b: &[f64; 5]) -> Option<[f64; 5]> {
+    let mut m = *a;
+    let mut rhs = *b;
+
+    for col in 0..5 {
+        let mut pivot_row = col;
+        for row in (col + 1)..5 {
+            if m[row][col].abs() > m[pivot_row][col].abs() {
+                pivot_row = row;
+            }
+        }
+        let pivot = m[pivot_row][col].abs();
+        if pivot.is_nan() || pivot <= 1e-300 {
+            return None;
+        }
+        m.swap(col, pivot_row);
+        rhs.swap(col, pivot_row);
+
+        for row in (col + 1)..5 {
+            let factor = m[row][col] / m[col][col];
+            for k in col..5 {
+                m[row][k] -= factor * m[col][k];
+            }
+            rhs[row] -= factor * rhs[col];
+        }
+    }
+
+    let mut x = [0.0f64; 5];
+    for i in (0..5).rev() {
+        let mut sum = rhs[i];
+        for k in (i + 1)..5 {
+            sum -= m[i][k] * x[k];
+        }
+        x[i] = sum / m[i][i];
+    }
+    if x.iter().all(|v| v.is_finite()) {
+        Some(x)
+    } else {
+        None
+    }
+}
+
+/// Refine an Essential matrix by minimising the Sampson error over the given
+/// correspondences (pass the inliers only).
+///
+/// The optimisation runs directly on the relative pose `(R, t)` — three
+/// rotation parameters plus two for the direction of `t` — so the result is
+/// always a valid Essential matrix. It uses Levenberg-Marquardt, and never
+/// returns a matrix with a higher error than the input.
+///
+/// Unlike a linear 8-point refit, this stays well-behaved for planar scenes.
+/// With fewer than six points the input is returned unchanged.
+#[allow(clippy::needless_range_loop)]
+pub fn refine_essential(e: &Mat3, points1: &[Vec2], points2: &[Vec2]) -> Mat3 {
+    let n = points1.len().min(points2.len());
+    if n < 6 {
+        return *e;
+    }
+    let (points1, points2) = (&points1[..n], &points2[..n]);
+
+    // All four (R, t) decompositions describe the same E; any of them is a
+    // valid starting point for refining E itself.
+    let start = &decompose_essential(e)[0];
+    let mut r = start.rotation;
+    let mut t = start.translation;
+    let t_norm = t.norm();
+    if t_norm.is_nan() || t_norm <= 0.5 {
+        return *e;
+    }
+
+    const STEP: f64 = 1e-6; // forward-difference step for the Jacobian
+
+    let mut residuals = vec![0.0f64; n];
+    let mut trial = vec![0.0f64; n];
+    let mut jacobian = vec![[0.0f64; 5]; n];
+
+    let mut cost = sampson_residuals(&r, &t, points1, points2, &mut residuals);
+    let initial_cost = cost;
+    let mut lambda = 1e-3;
+
+    for _iteration in 0..10 {
+        if cost <= 0.0 {
+            break;
+        }
+        let basis = tangent_basis(&t);
+
+        // Numerical Jacobian of the residuals w.r.t. the 5 pose parameters.
+        for k in 0..5 {
+            let mut delta = [0.0f64; 5];
+            delta[k] = STEP;
+            let (rk, tk) = apply_pose_update(&r, &t, &basis, &delta);
+            sampson_residuals(&rk, &tk, points1, points2, &mut trial);
+            for i in 0..n {
+                jacobian[i][k] = (trial[i] - residuals[i]) / STEP;
+            }
+        }
+
+        let mut jtj = [[0.0f64; 5]; 5];
+        let mut jtr = [0.0f64; 5];
+        for i in 0..n {
+            for a in 0..5 {
+                jtr[a] += jacobian[i][a] * residuals[i];
+                for b in a..5 {
+                    jtj[a][b] += jacobian[i][a] * jacobian[i][b];
+                }
+            }
+        }
+        for a in 0..5 {
+            for b in 0..a {
+                jtj[a][b] = jtj[b][a];
+            }
+        }
+
+        // Levenberg-Marquardt: raise the damping until a step lowers the cost.
+        let mut accepted = false;
+        let mut converged = false;
+        for _attempt in 0..6 {
+            let mut damped = jtj;
+            for k in 0..5 {
+                // The absolute term keeps the system solvable when the
+                // translation is unobservable (pure rotation).
+                damped[k][k] += lambda * (jtj[k][k] + 1e-9);
+            }
+            let rhs = [-jtr[0], -jtr[1], -jtr[2], -jtr[3], -jtr[4]];
+
+            if let Some(delta) = solve_5x5(&damped, &rhs) {
+                let (r_new, t_new) = apply_pose_update(&r, &t, &basis, &delta);
+                let new_cost = sampson_residuals(&r_new, &t_new, points1, points2, &mut trial);
+                if new_cost < cost {
+                    converged = (cost - new_cost) <= 1e-12 * cost;
+                    r = r_new;
+                    t = t_new;
+                    cost = new_cost;
+                    std::mem::swap(&mut residuals, &mut trial);
+                    lambda = (lambda * 0.1).max(1e-9);
+                    accepted = true;
+                    break;
+                }
+            }
+            lambda *= 10.0;
+        }
+
+        if !accepted || converged {
+            break;
+        }
+    }
+
+    if cost < initial_cost {
+        // [t]x R with unit t has Frobenius norm sqrt(2); keep the unit-norm convention.
+        skew_matrix(&t).mul(&r).scale(std::f64::consts::FRAC_1_SQRT_2)
+    } else {
+        *e
+    }
 }
 
 // Re-export triangulation functions from the canonical module
@@ -690,16 +1109,20 @@ mod tests {
         let r = Mat3::identity();
         let t = Vec3::new(1.0, 0.0, 0.0).normalize();
 
-        // Points at moderate depths, spread across field of view
+        // Points at moderate depths, spread across field of view, in general
+        // position. (An earlier version of this test used eight points whose
+        // constraint matrix had a two-dimensional null space, i.e. a
+        // configuration that does not determine E; see
+        // test_essential_degenerate_configuration_returns_none.)
         let points_3d = [
             Vec3::new(-2.0, -2.0, 8.0),
-            Vec3::new(2.0, -2.0, 7.0),
-            Vec3::new(-2.0, 2.0, 9.0),
+            Vec3::new(2.0, -1.5, 7.0),
+            Vec3::new(-1.5, 2.0, 9.0),
             Vec3::new(2.0, 2.0, 8.0),
-            Vec3::new(0.0, 0.0, 6.0),
-            Vec3::new(-1.0, 1.0, 7.5),
-            Vec3::new(1.0, -1.0, 6.5),
-            Vec3::new(-0.5, 0.5, 8.5),
+            Vec3::new(0.3, -0.2, 6.0),
+            Vec3::new(-1.0, 1.4, 7.5),
+            Vec3::new(1.2, -1.0, 6.5),
+            Vec3::new(-0.5, 0.9, 8.5),
         ];
 
         let points1: Vec<Vec2> = points_3d.iter()
@@ -725,9 +1148,38 @@ mod tests {
             let error = x2.dot(&ex1).abs();
             if error > max_error { max_error = error; }
         }
-        // Tolerance is higher than close-up points since spread-out points have
-        // larger numerical range, but Hartley normalization keeps this manageable
-        assert!(max_error < 0.1, "Max epipolar error too large: {}", max_error);
+        // The data is exact, so the constraint must hold to rounding error.
+        assert!(max_error < 1e-9, "Max epipolar error too large: {}", max_error);
+    }
+
+    #[test]
+    fn test_essential_degenerate_configuration_returns_none() {
+        // Eight points whose 8x9 constraint matrix has rank 7: E is not
+        // determined, and the linear solver must say so rather than return an
+        // arbitrary member of the null space.
+        let t = Vec3::new(1.0, 0.0, 0.0);
+        let points_3d = [
+            Vec3::new(-2.0, -2.0, 8.0),
+            Vec3::new(2.0, -2.0, 7.0),
+            Vec3::new(-2.0, 2.0, 9.0),
+            Vec3::new(2.0, 2.0, 8.0),
+            Vec3::new(0.0, 0.0, 6.0),
+            Vec3::new(-1.0, 1.0, 7.5),
+            Vec3::new(1.0, -1.0, 6.5),
+            Vec3::new(-0.5, 0.5, 8.5),
+        ];
+        let points1: Vec<Vec2> = points_3d.iter().map(|p| Vec2::new(p.x / p.z, p.y / p.z)).collect();
+        let points2: Vec<Vec2> = points_3d
+            .iter()
+            .map(|p| {
+                let q = p.add(&t);
+                Vec2::new(q.x / q.z, q.y / q.z)
+            })
+            .collect();
+        assert!(compute_essential_matrix(&points1, &points2).is_none());
+
+        // No camera motion at all is degenerate as well.
+        assert!(compute_essential_matrix(&points1, &points1).is_none());
     }
 
     #[test]

@@ -1,262 +1,127 @@
 <!DOCTYPE html>
 <html lang="en">
+<!-- Same page as docs/basic-tracking.html, with paths that work from the examples folder. Serve the repository root and open /examples/basic-tracking.html -->
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>QUAR Engine - Basic 6DoF Tracking Example</title>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: #1a1a2e;
-      color: #eee;
-      overflow: hidden;
-    }
-    #container {
-      position: relative;
-      width: 100vw;
-      height: 100vh;
-    }
-    #video-canvas, #three-canvas {
-      position: absolute;
-      top: 0; left: 0;
-      width: 100%; height: 100%;
-    }
-    #three-canvas { pointer-events: none; }
-    #hud {
-      position: absolute;
-      top: 20px; left: 20px;
-      background: rgba(0,0,0,0.8);
-      padding: 15px 20px;
-      border-radius: 8px;
-      font-family: monospace;
-      font-size: 13px;
-      z-index: 100;
-      min-width: 200px;
-    }
-    #hud h3 { color: #4ade80; margin-bottom: 10px; }
-    .stat { margin: 4px 0; }
-    .label { color: #888; }
-    .value { color: #4ade80; }
-    #status {
-      position: absolute;
-      top: 50%; left: 50%;
-      transform: translate(-50%, -50%);
-      background: rgba(0,0,0,0.9);
-      padding: 30px;
-      border-radius: 12px;
-      text-align: center;
-      z-index: 100;
-    }
-    #status.hidden { display: none; }
-    button {
-      margin-top: 15px;
-      padding: 12px 30px;
-      background: #4ade80;
-      color: #1a1a2e;
-      border: none;
-      border-radius: 6px;
-      font-size: 16px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    button:hover { background: #22c55e; }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Basic tracking | QUAR Engine</title>
+  <link rel="icon" href="../docs/assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../docs/assets/quar.css">
 </head>
-<body>
-  <div id="container">
-    <canvas id="video-canvas"></canvas>
-    <canvas id="three-canvas"></canvas>
+<body class="demo">
+  <div class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 
-    <div id="hud">
-      <h3>6DoF Tracking</h3>
-      <div class="stat"><span class="label">FPS: </span><span id="fps" class="value">--</span></div>
-      <div class="stat"><span class="label">Features: </span><span id="features" class="value">--</span></div>
-      <div class="stat"><span class="label">State: </span><span id="state" class="value">--</span></div>
-      <hr style="margin: 10px 0; border-color: #333;">
-      <div class="stat"><span class="label">X: </span><span id="tx" class="value">0.00</span></div>
-      <div class="stat"><span class="label">Y: </span><span id="ty" class="value">0.00</span></div>
-      <div class="stat"><span class="label">Z: </span><span id="tz" class="value">0.00</span></div>
-    </div>
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="../docs/index.html" aria-label="All demos"><img src="../docs/assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Points</dt><dd id="points">0</dd></div>
+        <div><dt>Engine</dt><dd id="ms">0 ms</dd></div>
+      </dl>
+    </header>
 
-    <div id="status">
-      <p>Basic 6DoF Tracking Example</p>
-      <p style="color: #888; margin-top: 10px;">Camera and motion sensors required</p>
-      <button id="start-btn">Start AR</button>
-    </div>
+    <p class="hint" id="hint" hidden>Point the camera at something with detail, such as a desk or a bookshelf.</p>
+
+    <section class="start" id="start">
+      <img class="start-logo" src="../docs/assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>Basic tracking</h1>
+      <p class="start-lede">The shortest complete example: one cube, held in place by the tracker. Read the page source to see how little it takes.</p>
+      <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">The camera image is processed on this device and never leaves it.</p>
+      <a class="start-back" href="../docs/index.html">All demos</a>
+    </section>
   </div>
 
   <script type="importmap">
-  {
-    "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
-    }
-  }
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
   </script>
 
   <script type="module">
-    import * as THREE from 'three';
+    import {
+      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
+      overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter,
+    } from '../docs/assets/quar-demo.js';
 
-    // DOM elements
-    const videoCanvas = document.getElementById('video-canvas');
-    const threeCanvas = document.getElementById('three-canvas');
-    const statusEl = document.getElementById('status');
-    const startBtn = document.getElementById('start-btn');
-    const fpsEl = document.getElementById('fps');
-    const featuresEl = document.getElementById('features');
-    const stateEl = document.getElementById('state');
-    const txEl = document.getElementById('tx');
-    const tyEl = document.getElementById('ty');
-    const tzEl = document.getElementById('tz');
+    let THREE, engine, video, grabber, tracker, renderer, scene, camera;
+    const meter = new Meter();
 
-    // State
-    let Tracker6DoFHandle = null;
-    let tracker = null;
-    let video = null;
-    let videoCtx = null;
-    let scene, camera, renderer, cube;
-    let frameCount = 0;
-    let lastFpsTime = 0;
-    let isRunning = false;
-
-    // Attach button handler immediately
-    startBtn.addEventListener('click', startAR);
-
-    function setupThreeJS() {
-      scene = new THREE.Scene();
-      camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.01, 100);
+    function createTracker() {
+      // Frames go to the engine at the video's own aspect ratio, 640 px on the long side.
+      grabber = new FrameGrabber(video);
+      if (tracker) tracker.free();
+      tracker = new engine.Tracker6DoFHandle(grabber.width, grabber.height);
       camera.position.set(0, 0, 0);
-
-      renderer = new THREE.WebGLRenderer({
-        canvas: threeCanvas,
-        alpha: true,
-        antialias: true
-      });
-      renderer.setSize(window.innerWidth, window.innerHeight);
-      renderer.setPixelRatio(window.devicePixelRatio);
-
-      // Add a simple cube
-      const geometry = new THREE.BoxGeometry(0.1, 0.1, 0.1);
-      const material = new THREE.MeshStandardMaterial({ color: 0xff4444 });
-      cube = new THREE.Mesh(geometry, material);
-      cube.position.set(0, 0, -0.5); // 50cm in front
-      scene.add(cube);
-
-      // Lighting
-      const ambient = new THREE.AmbientLight(0xffffff, 0.5);
-      scene.add(ambient);
-      const directional = new THREE.DirectionalLight(0xffffff, 0.8);
-      directional.position.set(1, 1, 1);
-      scene.add(directional);
-
-      // Handle resize
-      window.addEventListener('resize', () => {
-        camera.aspect = window.innerWidth / window.innerHeight;
-        camera.updateProjectionMatrix();
-        renderer.setSize(window.innerWidth, window.innerHeight);
-      });
+      camera.quaternion.identity();
+      fit();
     }
 
-    async function startAR() {
-      try {
-        startBtn.disabled = true;
-        startBtn.textContent = 'Loading...';
+    function fit() {
+      const { width, height } = stageSize();
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      // Match the virtual camera to the focal length the engine assumes.
+      camera.fov = overlayFovY(grabber.width, grabber.height);
+      camera.updateProjectionMatrix();
+    }
 
-        // Load WASM dynamically (static import would kill the module if it fails)
-        const wasm = await import('../docs/pkg/quar_engine.js');
-        await wasm.default();
-        Tracker6DoFHandle = wasm.Tracker6DoFHandle;
-        console.log('QUAR Engine:', wasm.version());
+    function processFrame() {
+      const frame = grabber.grab();
+      const began = performance.now();
+      // The pose is the camera's orientation and position in the world.
+      const pose = tracker.process_frame(frame.data, grabber.width, grabber.height);
+      const elapsed = performance.now() - began;
+      if (pose) applyPose(camera, pose);
 
-        // Setup Three.js
-        setupThreeJS();
+      const points = tracker.tracked_points();
+      if (points >= 40) setState('tracking', 'Tracking');
+      else if (points >= 8) setState('searching', 'Few features');
+      else setState('lost', 'No features');
+      $('hint').hidden = points >= 40;
 
-        // Request camera
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: 'environment',
-            width: { ideal: 1280 },
-            height: { ideal: 720 }
-          }
-        });
-
-        // Setup video
-        video = document.createElement('video');
-        video.srcObject = stream;
-        video.setAttribute('playsinline', '');
-        await video.play();
-
-        // Setup video canvas
-        videoCanvas.width = video.videoWidth;
-        videoCanvas.height = video.videoHeight;
-        videoCtx = videoCanvas.getContext('2d');
-
-        // Create tracker
-        tracker = new Tracker6DoFHandle(video.videoWidth, video.videoHeight);
-
-        // Hide status, start loop
-        statusEl.classList.add('hidden');
-        isRunning = true;
-        stateEl.textContent = 'Initializing...';
-
-        requestAnimationFrame(trackingLoop);
-      } catch (err) {
-        console.error('Failed to start AR:', err);
-        startBtn.disabled = false;
-        startBtn.textContent = 'Start AR';
-        alert('Failed to start: ' + err.message);
+      if (meter.tick(elapsed)) {
+        setText('points', String(points));
+        setText('ms', `${meter.ms.toFixed(1)} ms`);
       }
     }
 
-    function trackingLoop() {
-      if (!isRunning) return;
+    wireStart(async () => {
+      engine = await loadEngine();
+      THREE = await loadThree();
+      ({ video } = await startCamera());
+      $('stage').prepend(video);
 
-      // Draw video to canvas
-      videoCtx.drawImage(video, 0, 0);
-      const imageData = videoCtx.getImageData(0, 0, videoCanvas.width, videoCanvas.height);
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+      renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
-      // Process frame
-      const pose = tracker.process_frame(imageData.data, videoCanvas.width, videoCanvas.height);
+      // Added to the scene, not to the camera: the cube is fixed in the world.
+      const cube = new THREE.Mesh(
+        new THREE.BoxGeometry(0.25, 0.25, 0.25),
+        new THREE.MeshStandardMaterial({ color: 0x9a4fd8, roughness: 0.45 }),
+      );
+      cube.position.set(0, 0, -1.5);
+      cube.add(new THREE.LineSegments(new THREE.EdgesGeometry(cube.geometry), new THREE.LineBasicMaterial({ color: 0xeef0ff })));
+      scene.add(cube, new THREE.AmbientLight(0xffffff, 0.9));
+      const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+      sun.position.set(2, 4, 3);
+      scene.add(sun);
 
-      // Update FPS
-      frameCount++;
-      const now = performance.now();
-      if (now - lastFpsTime >= 1000) {
-        fpsEl.textContent = frameCount;
-        frameCount = 0;
-        lastFpsTime = now;
-      }
+      createTracker();
+      showRunning();
 
-      // Update feature count
-      const features = tracker.tracked_points();
-      featuresEl.textContent = features;
-
-      if (pose) {
-        stateEl.textContent = 'Tracking';
-        stateEl.style.color = '#4ade80';
-
-        // Apply pose to camera
-        const [qx, qy, qz, qw] = pose.rotation;
-        const [tx, ty, tz] = pose.translation;
-
-        camera.quaternion.set(qx, -qy, -qz, qw);
-        camera.position.set(tx, -ty, -tz);
-
-        // Update HUD
-        txEl.textContent = tx.toFixed(3);
-        tyEl.textContent = ty.toFixed(3);
-        tzEl.textContent = tz.toFixed(3);
-      } else {
-        stateEl.textContent = features > 10 ? 'Initializing' : 'Lost';
-        stateEl.style.color = features > 10 ? '#fbbf24' : '#ef4444';
-      }
-
-      // Render
-      renderer.render(scene, camera);
-
-      requestAnimationFrame(trackingLoop);
-    }
-
+      onVideoResize(video, createTracker);
+      window.addEventListener('resize', fit);
+      onVideoFrame(video, processFrame);
+      (function render() {
+        renderer.render(scene, camera);
+        requestAnimationFrame(render);
+      })();
+    });
   </script>
 </body>
 </html>

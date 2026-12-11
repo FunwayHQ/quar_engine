@@ -3,16 +3,22 @@
 //! Detects registered image targets in camera frames using feature matching
 //! and RANSAC-based homography estimation.
 
-use super::template::ImageTemplate;
+use super::template::{smooth_for_descriptors, ImageTemplate};
 use crate::camera::CameraIntrinsics;
 use crate::features::{
-    compute_descriptors_filtered, non_maximum_suppression, rgba_to_grayscale,
+    compute_descriptors_filtered, non_maximum_suppression_grid, rgba_to_grayscale,
     FastDetector, KeyPoint, OrbDescriptor, DEFAULT_RATIO,
 };
 use crate::tracker::homography::{
-    compute_homography_ransac, decompose_homography_full, project_corners,
+    compute_homography_ransac, pose_from_planar_homography, project_corners,
 };
 use crate::tracker::linalg::{Mat3, Vec2, rotation_matrix_to_quaternion};
+
+/// Side of the grid cells, in pixels, that each keep one corner of the frame.
+const FRAME_CELL_SIZE: u32 = 10;
+
+/// Most features described per camera frame.
+const MAX_FRAME_FEATURES: usize = 400;
 
 /// Configuration for image target detection.
 #[derive(Debug, Clone)]
@@ -40,7 +46,7 @@ impl Default for DetectorConfig {
             ransac_threshold: 3.0,
             ransac_iterations: 200,
             min_inliers: 8,
-            fast_threshold: 20,
+            fast_threshold: 12,
             max_descriptor_distance: 64,
             ratio_threshold: DEFAULT_RATIO,
         }
@@ -127,10 +133,13 @@ impl ImageTargetDetector {
     }
 
     /// Add a template to the detector.
+    ///
+    /// A template with the same id as an existing one replaces it.
     pub fn add_template(&mut self, template: ImageTemplate) -> bool {
         if !template.is_valid() {
             return false;
         }
+        self.templates.retain(|existing| existing.id != template.id);
         self.templates.push(template);
         true
     }
@@ -185,21 +194,24 @@ impl ImageTargetDetector {
         // Convert frame to grayscale
         let gray = rgba_to_grayscale(rgba);
 
-        // Detect features in frame
+        // Detect features in frame: the strongest corner of each small cell,
+        // then the strongest of those. The grid keeps the cost linear in the
+        // number of corners, which a detailed frame has thousands of.
         let keypoints = self.fast_detector.detect(&gray, width, height);
-        let filtered = non_maximum_suppression(&keypoints, 8);
+        let mut filtered = non_maximum_suppression_grid(&keypoints, width, height, FRAME_CELL_SIZE);
+        filtered.sort();
 
         // Limit features for performance
-        let max_features = 300;
-        let limited: Vec<KeyPoint> = filtered.into_iter().take(max_features).collect();
+        let limited: Vec<KeyPoint> = filtered.into_iter().take(MAX_FRAME_FEATURES).collect();
 
         if limited.len() < self.config.min_matches {
             return Vec::new();
         }
 
-        // Compute descriptors
+        // Compute descriptors on a smoothed copy, as the templates do.
+        let smoothed = smooth_for_descriptors(&gray, width as usize, height as usize);
         let (frame_descriptors, frame_keypoints) =
-            compute_descriptors_filtered(&gray, width as usize, height as usize, &limited);
+            compute_descriptors_filtered(&smoothed, width as usize, height as usize, &limited);
 
         if frame_descriptors.len() < self.config.min_matches {
             return Vec::new();
@@ -290,8 +302,10 @@ impl ImageTargetDetector {
         );
 
         // Compute confidence based on inlier ratio and match quality
+        // Matches are counted against the features of one pyramid level: the
+        // target is seen at one size, so only about one level can match.
         let inlier_ratio = num_inliers as f32 / matches.len() as f32;
-        let match_ratio = matches.len() as f32 / template.feature_count() as f32;
+        let match_ratio = matches.len() as f32 / template.base_feature_count.max(1) as f32;
         let confidence = (inlier_ratio * 0.6 + match_ratio.min(1.0) * 0.4).min(1.0);
 
         // Compute pose if intrinsics available
@@ -319,35 +333,23 @@ impl ImageTargetDetector {
             0.0, 0.0, 1.0,
         );
 
-        // Decompose homography into up to 4 (R, t, n) solutions
-        let solutions = decompose_homography_full(homography, &k);
-        if solutions.is_empty() {
-            return None;
-        }
+        // The homography maps template pixels to frame pixels. Prepend the
+        // map from metric coordinates on the target (origin at its centre,
+        // X right, Y down) to template pixels, so that the pose comes out in
+        // metres and is anchored at the centre of the target.
+        let pixels_per_metre = template.image_width as f64 / template.width_meters as f64;
+        let metric_to_template = Mat3::new(
+            pixels_per_metre, 0.0, template.image_width as f64 / 2.0,
+            0.0, pixels_per_metre, template.image_height as f64 / 2.0,
+            0.0, 0.0, 1.0,
+        );
+        let metric_to_frame = homography.mul(&metric_to_template);
 
-        // Choose the physically valid solution via chirality check:
-        // - Normal should face the camera (n.z > 0)
-        // - Target should be in front of camera (t.z > 0)
-        let (r, t, _n) = solutions.iter()
-            .find(|(_, t, n)| n.z > 0.0 && t.z > 0.0)
-            .or_else(|| solutions.iter().find(|(_, t, _)| t.z > 0.0))
-            .unwrap_or(&solutions[0]);
-
-        // Convert rotation matrix to quaternion
-        let quat = rotation_matrix_to_quaternion(r);
-
-        // Scale translation by physical size
-        // The homography gives translation relative to template pixels
-        // We need to convert to meters
-        let scale = template.width_meters / template.image_width as f32;
+        let (r, t) = pose_from_planar_homography(&metric_to_frame, &k)?;
 
         Some(TargetPose {
-            rotation: quat,
-            translation: [
-                (t.x * scale as f64) as f32,
-                (t.y * scale as f64) as f32,
-                (t.z * scale as f64) as f32,
-            ],
+            rotation: rotation_matrix_to_quaternion(&r),
+            translation: [t.x as f32, t.y as f32, t.z as f32],
         })
     }
 }
@@ -364,8 +366,10 @@ impl Default for ImageTargetDetector {
 
 /// Check if corners form a valid, visible quadrilateral.
 fn is_valid_quadrilateral(corners: &[Vec2; 4], frame_width: u32, frame_height: u32) -> bool {
-    // Check all corners are within frame (with some margin)
-    let margin = 10.0;
+    // A target is often only partly in view, so its corners may lie well
+    // outside the frame. Allow up to one frame size beyond each edge; a
+    // homography that throws corners further than that is not a detection.
+    let margin = frame_width.max(frame_height) as f64;
     let max_x = frame_width as f64 + margin;
     let max_y = frame_height as f64 + margin;
 
@@ -512,6 +516,24 @@ mod tests {
             Vec2::new(100.0, 101.0),
         ];
         assert!(!is_valid_quadrilateral(&small, 640, 480));
+
+        // Partly out of view: still a detection
+        let partly_outside = [
+            Vec2::new(-150.0, 60.0),
+            Vec2::new(400.0, 60.0),
+            Vec2::new(400.0, 520.0),
+            Vec2::new(-150.0, 520.0),
+        ];
+        assert!(is_valid_quadrilateral(&partly_outside, 640, 480));
+
+        // A corner thrown far away: a degenerate homography, not a detection
+        let far_away = [
+            Vec2::new(100.0, 100.0),
+            Vec2::new(5000.0, 120.0),
+            Vec2::new(200.0, 200.0),
+            Vec2::new(100.0, 200.0),
+        ];
+        assert!(!is_valid_quadrilateral(&far_away, 640, 480));
     }
 
     #[test]

@@ -74,9 +74,26 @@ impl CameraIntrinsics {
         }
     }
 
-    /// Create with default webcam parameters (60 degree FOV).
+    /// Default intrinsics for an uncalibrated phone camera or webcam: a
+    /// 60 degree field of view along the *longer* side of the image.
+    ///
+    /// Tying the field of view to the longer side gives a portrait frame the
+    /// same focal length as the landscape frame of the same camera, which is
+    /// what physically happens when a phone is turned. (Applying 60 degrees
+    /// to the width of a portrait frame would make the assumed focal length
+    /// about 1.3-1.8 times too short.)
     pub fn default_webcam(width: u32, height: u32) -> Self {
-        Self::from_fov(width, height, 60.0)
+        let long_side = width.max(height) as f64;
+        let focal = (long_side / 2.0) / (30.0_f64.to_radians()).tan();
+
+        Self {
+            fx: focal,
+            fy: focal,
+            cx: width as f64 / 2.0,
+            cy: height as f64 / 2.0,
+            width,
+            height,
+        }
     }
 
     /// Normalize a pixel coordinate to camera coordinates.

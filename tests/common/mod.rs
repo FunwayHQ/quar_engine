@@ -1,0 +1,398 @@
+//! Shared support for the ground-truth integration tests.
+//!
+//! Everything here is deterministic: the same seed always produces the same
+//! correspondences and the same rendered frames, so a failing test fails the
+//! same way on every machine.
+//!
+//! Conventions (computer-vision frame): X right, Y down, Z forward.
+//! A relative pose `(R, t)` maps camera-1 coordinates to camera-2 coordinates:
+//! `x2 = R * x1 + t`. A camera pose in the world is `(R_wc, C)`: the camera's
+//! orientation and centre, so `x_cam = R_wc^T * (x_world - C)`.
+
+#![allow(dead_code)]
+
+use quar_engine::tracker::linalg::{Mat3, Vec2, Vec3};
+
+// ---------------------------------------------------------------------------
+// Deterministic random numbers
+// ---------------------------------------------------------------------------
+
+/// Small deterministic generator (64-bit LCG); good enough for test data.
+pub struct Rng(u64);
+
+impl Rng {
+    pub fn new(seed: u64) -> Self {
+        Rng(seed)
+    }
+
+    /// Uniform in [0, 1).
+    pub fn uniform(&mut self) -> f64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((self.0 >> 11) as f64) / ((1u64 << 53) as f64)
+    }
+
+    /// Uniform in [-half_range, half_range).
+    pub fn symmetric(&mut self, half_range: f64) -> f64 {
+        (self.uniform() - 0.5) * 2.0 * half_range
+    }
+
+    /// Standard normal (Box-Muller).
+    pub fn gauss(&mut self) -> f64 {
+        let u1 = self.uniform().max(1e-12);
+        let u2 = self.uniform();
+        (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Rotations and error measures
+// ---------------------------------------------------------------------------
+
+pub fn rot_x(a: f64) -> Mat3 {
+    let (s, c) = a.sin_cos();
+    Mat3::new(1.0, 0.0, 0.0, 0.0, c, -s, 0.0, s, c)
+}
+
+pub fn rot_y(a: f64) -> Mat3 {
+    let (s, c) = a.sin_cos();
+    Mat3::new(c, 0.0, s, 0.0, 1.0, 0.0, -s, 0.0, c)
+}
+
+pub fn rot_z(a: f64) -> Mat3 {
+    let (s, c) = a.sin_cos();
+    Mat3::new(c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0)
+}
+
+/// Random rotation with each Euler angle within `max_angle_deg`.
+pub fn random_rotation(rng: &mut Rng, max_angle_deg: f64) -> Mat3 {
+    let m = max_angle_deg.to_radians();
+    rot_x(rng.symmetric(m))
+        .mul(&rot_y(rng.symmetric(m)))
+        .mul(&rot_z(rng.symmetric(m)))
+}
+
+/// Random unit vector.
+pub fn random_direction(rng: &mut Rng) -> Vec3 {
+    loop {
+        let v = Vec3::new(rng.symmetric(1.0), rng.symmetric(1.0), rng.symmetric(1.0));
+        let n = v.norm();
+        if n > 0.1 && n <= 1.0 {
+            return v.scale(1.0 / n);
+        }
+    }
+}
+
+/// Cross-product matrix `[v]x`.
+pub fn skew(v: &Vec3) -> Mat3 {
+    Mat3::new(0.0, -v.z, v.y, v.z, 0.0, -v.x, -v.y, v.x, 0.0)
+}
+
+/// Angle in degrees of the rotation taking `a` to `b` (0 when equal).
+pub fn rotation_angle_deg(a: &Mat3, b: &Mat3) -> f64 {
+    let m = a.transpose().mul(b);
+    let trace = m.data[0][0] + m.data[1][1] + m.data[2][2];
+    ((trace - 1.0) / 2.0).clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+/// Angle in degrees between two directions.
+pub fn angle_between_deg(a: &Vec3, b: &Vec3) -> f64 {
+    a.normalize()
+        .dot(&b.normalize())
+        .clamp(-1.0, 1.0)
+        .acos()
+        .to_degrees()
+}
+
+/// Largest deviation of `R^T R` from the identity (0 for a rotation).
+pub fn orthonormality_error(r: &Mat3) -> f64 {
+    let m = r.transpose().mul(r);
+    let mut worst: f64 = 0.0;
+    for i in 0..3 {
+        for j in 0..3 {
+            let expected = if i == j { 1.0 } else { 0.0 };
+            worst = worst.max((m.data[i][j] - expected).abs());
+        }
+    }
+    worst
+}
+
+/// Distance between two matrices that are only defined up to scale and sign
+/// (0 when they describe the same Essential matrix).
+pub fn essential_distance(a: &Mat3, b: &Mat3) -> f64 {
+    let (na, nb) = (a.norm(), b.norm());
+    let (mut plus, mut minus) = (0.0, 0.0);
+    for i in 0..3 {
+        for j in 0..3 {
+            plus += (a.data[i][j] / na - b.data[i][j] / nb).powi(2);
+            minus += (a.data[i][j] / na + b.data[i][j] / nb).powi(2);
+        }
+    }
+    plus.min(minus).sqrt()
+}
+
+/// Rotation matrix of a unit quaternion `[x, y, z, w]`.
+pub fn quaternion_to_matrix(q: &[f32; 4]) -> Mat3 {
+    let (x, y, z, w) = (q[0] as f64, q[1] as f64, q[2] as f64, q[3] as f64);
+    Mat3::new(
+        1.0 - 2.0 * (y * y + z * z),
+        2.0 * (x * y - w * z),
+        2.0 * (x * z + w * y),
+        2.0 * (x * y + w * z),
+        1.0 - 2.0 * (x * x + z * z),
+        2.0 * (y * z - w * x),
+        2.0 * (x * z - w * y),
+        2.0 * (y * z + w * x),
+        1.0 - 2.0 * (x * x + y * y),
+    )
+}
+
+/// `p`-th quantile (0..=1) of the values; sorts the slice.
+pub fn percentile(values: &mut [f64], p: f64) -> f64 {
+    assert!(!values.is_empty(), "percentile of an empty set");
+    values.sort_by(|a, b| a.partial_cmp(b).expect("no NaN expected"));
+    values[((values.len() - 1) as f64 * p).round() as usize]
+}
+
+// ---------------------------------------------------------------------------
+// Synthetic point correspondences
+// ---------------------------------------------------------------------------
+
+/// Focal length (pixels) of the reference camera: 640 px wide, 60° horizontal
+/// field of view. Used to express pixel noise in normalized image units.
+pub const REFERENCE_FOCAL_PX: f64 = 554.256;
+
+/// Half extents of the reference image in normalized units (640x480, 60°).
+const HALF_WIDTH: f64 = 0.577;
+const HALF_HEIGHT: f64 = 0.433;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SceneKind {
+    /// Points scattered through a volume 1.5–7 m in front of the camera.
+    General,
+    /// All points on one plane (a floor 1.2 m below the camera): the
+    /// configuration where the linear 8-point algorithm is degenerate.
+    Floor,
+}
+
+pub struct Correspondences {
+    /// Points in the first image (normalized coordinates).
+    pub points1: Vec<Vec2>,
+    /// Points in the second image (normalized coordinates).
+    pub points2: Vec<Vec2>,
+    /// Whether each pair is a true correspondence (false: random mismatch).
+    pub is_inlier: Vec<bool>,
+}
+
+/// Project random 3D points into two views related by `x2 = R * x1 + t`.
+///
+/// `noise_px` is the standard deviation of the image noise in pixels of the
+/// reference camera; `outlier_fraction` of the pairs are replaced by random
+/// mismatches. Only points visible in both (640x480) images are kept.
+pub fn make_correspondences(
+    rng: &mut Rng,
+    count: usize,
+    r: &Mat3,
+    t: &Vec3,
+    noise_px: f64,
+    outlier_fraction: f64,
+    scene: SceneKind,
+) -> Correspondences {
+    let sigma = noise_px / REFERENCE_FOCAL_PX;
+    let mut out = Correspondences {
+        points1: Vec::with_capacity(count),
+        points2: Vec::with_capacity(count),
+        is_inlier: Vec::with_capacity(count),
+    };
+
+    while out.points1.len() < count {
+        let x = match scene {
+            SceneKind::General => Vec3::new(
+                rng.symmetric(2.5),
+                rng.symmetric(2.0),
+                1.5 + rng.uniform() * 5.5,
+            ),
+            SceneKind::Floor => Vec3::new(rng.symmetric(2.5), 1.2, 1.5 + rng.uniform() * 6.5),
+        };
+        let y = r.mul_vec(&x).add(t);
+        if y.z < 0.3 {
+            continue;
+        }
+        let (u1, v1, u2, v2) = (x.x / x.z, x.y / x.z, y.x / y.z, y.y / y.z);
+        if u1.abs() > HALF_WIDTH || v1.abs() > HALF_HEIGHT || u2.abs() > HALF_WIDTH || v2.abs() > HALF_HEIGHT {
+            continue;
+        }
+
+        if rng.uniform() < outlier_fraction {
+            out.points1.push(Vec2::new(u1, v1));
+            out.points2.push(Vec2::new(rng.symmetric(HALF_WIDTH), rng.symmetric(HALF_HEIGHT)));
+            out.is_inlier.push(false);
+        } else {
+            out.points1.push(Vec2::new(u1 + rng.gauss() * sigma, v1 + rng.gauss() * sigma));
+            out.points2.push(Vec2::new(u2 + rng.gauss() * sigma, v2 + rng.gauss() * sigma));
+            out.is_inlier.push(true);
+        }
+    }
+
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Synthetic scene renderer (for end-to-end tracker tests)
+// ---------------------------------------------------------------------------
+
+/// Side length of a sprite's texture, in texels.
+const TEXELS: usize = 6;
+
+struct ScenePoint {
+    position: Vec3,
+    /// Random high-contrast texture; gives each point corners to detect and track.
+    texture: [f32; TEXELS * TEXELS],
+}
+
+/// A static 3D scene: textured points on a floor, on a back wall and
+/// scattered in between, so every view contains a range of depths.
+pub struct Scene {
+    points: Vec<ScenePoint>,
+}
+
+impl Scene {
+    pub fn new(seed: u64, points_per_group: usize) -> Self {
+        let mut rng = Rng::new(seed);
+        let mut points = Vec::with_capacity(points_per_group * 3);
+
+        let mut add = |rng: &mut Rng, x: f64, y: f64, z: f64| {
+            let mut texture = [0.0f32; TEXELS * TEXELS];
+            for texel in texture.iter_mut() {
+                *texel = if rng.uniform() < 0.5 {
+                    (40.0 + rng.uniform() * 40.0) as f32
+                } else {
+                    (170.0 + rng.uniform() * 80.0) as f32
+                };
+            }
+            points.push(ScenePoint { position: Vec3::new(x, y, z), texture });
+        };
+
+        for _ in 0..points_per_group {
+            // Floor 1.2 m below the camera (Y points down).
+            let (x, z) = (rng.symmetric(3.5), 1.5 + rng.uniform() * 6.5);
+            add(&mut rng, x, 1.2, z);
+        }
+        for _ in 0..points_per_group {
+            // Back wall 7 m away.
+            let (x, y) = (rng.symmetric(4.5), -2.0 + rng.uniform() * 3.2);
+            add(&mut rng, x, y, 7.0);
+        }
+        for _ in 0..points_per_group {
+            // Clutter at mixed depths.
+            let (x, y, z) = (rng.symmetric(3.0), -1.5 + rng.uniform() * 2.5, 1.5 + rng.uniform() * 5.0);
+            add(&mut rng, x, y, z);
+        }
+
+        Scene { points }
+    }
+}
+
+/// Pinhole intrinsics used for rendering.
+#[derive(Clone, Copy)]
+pub struct Intrinsics {
+    pub fx: f64,
+    pub fy: f64,
+    pub cx: f64,
+    pub cy: f64,
+}
+
+impl Intrinsics {
+    /// Exactly the intrinsics `Tracker6DoF::new(width, height)` assumes
+    /// (60° horizontal field of view, square pixels, centred principal
+    /// point), so tests measure the tracker rather than a calibration error.
+    pub fn tracker_default(width: u32, height: u32) -> Self {
+        let cam = quar_engine::camera::CameraIntrinsics::default_webcam(width, height);
+        Intrinsics { fx: cam.fx, fy: cam.fy, cx: cam.cx, cy: cam.cy }
+    }
+}
+
+/// Render the scene as seen from the camera pose `(r_wc, centre)` into an
+/// RGBA frame.
+///
+/// Each scene point is drawn as a small textured square, placed with
+/// sub-pixel accuracy (bilinear sampling), nearest points last. `noise` is the
+/// amplitude of uniform intensity noise added to every pixel.
+#[allow(clippy::too_many_arguments)]
+pub fn render(
+    scene: &Scene,
+    k: &Intrinsics,
+    width: usize,
+    height: usize,
+    r_wc: &Mat3,
+    centre: &Vec3,
+    sprite_px: f64,
+    noise: f64,
+    rng: &mut Rng,
+) -> Vec<u8> {
+    let mut gray = vec![100.0f32; width * height];
+    let r_cw = r_wc.transpose();
+
+    // Project, keep what is in front of the camera and near the image.
+    let mut visible: Vec<(f64, f64, f64, &ScenePoint)> = Vec::new();
+    for point in &scene.points {
+        let pc = r_cw.mul_vec(&point.position.sub(centre));
+        if pc.z < 0.3 {
+            continue;
+        }
+        let u = k.fx * pc.x / pc.z + k.cx;
+        let v = k.fy * pc.y / pc.z + k.cy;
+        if u < -sprite_px || v < -sprite_px || u > width as f64 + sprite_px || v > height as f64 + sprite_px {
+            continue;
+        }
+        visible.push((u, v, pc.z, point));
+    }
+    // Far to near, so near points occlude far ones.
+    visible.sort_by(|a, b| b.2.partial_cmp(&a.2).expect("finite depth"));
+
+    let cell = sprite_px / TEXELS as f64;
+    for (u, v, _, point) in visible {
+        let (left, top) = (u - sprite_px / 2.0, v - sprite_px / 2.0);
+        let x0 = left.ceil().max(0.0) as usize;
+        let y0 = top.ceil().max(0.0) as usize;
+        let x1 = ((left + sprite_px).floor() as isize).min(width as isize - 1);
+        let y1 = ((top + sprite_px).floor() as isize).min(height as isize - 1);
+        if x1 < 0 || y1 < 0 {
+            continue;
+        }
+
+        for y in y0..=(y1 as usize) {
+            let ty = ((y as f64 - top) / cell - 0.5).clamp(0.0, (TEXELS - 1) as f64);
+            let iy = (ty.floor() as usize).min(TEXELS - 2);
+            let ay = (ty - iy as f64) as f32;
+            for x in x0..=(x1 as usize) {
+                let tx = ((x as f64 - left) / cell - 0.5).clamp(0.0, (TEXELS - 1) as f64);
+                let ix = (tx.floor() as usize).min(TEXELS - 2);
+                let ax = (tx - ix as f64) as f32;
+
+                let t = &point.texture;
+                let top_row = (1.0 - ax) * t[iy * TEXELS + ix] + ax * t[iy * TEXELS + ix + 1];
+                let bottom_row = (1.0 - ax) * t[(iy + 1) * TEXELS + ix] + ax * t[(iy + 1) * TEXELS + ix + 1];
+                gray[y * width + x] = (1.0 - ay) * top_row + ay * bottom_row;
+            }
+        }
+    }
+
+    let mut rgba = vec![255u8; width * height * 4];
+    for (i, value) in gray.iter().enumerate() {
+        let noisy = *value as f64 + rng.symmetric(noise);
+        let byte = noisy.round().clamp(0.0, 255.0) as u8;
+        rgba[i * 4] = byte;
+        rgba[i * 4 + 1] = byte;
+        rgba[i * 4 + 2] = byte;
+    }
+    rgba
+}
+
+/// Pixel position of a world point seen from the camera pose `(r_wc, centre)`.
+pub fn project(k: &Intrinsics, r_wc: &Mat3, centre: &Vec3, world_point: &Vec3) -> (f64, f64) {
+    let pc = r_wc.transpose().mul_vec(&world_point.sub(centre));
+    (k.fx * pc.x / pc.z + k.cx, k.fy * pc.y / pc.z + k.cy)
+}

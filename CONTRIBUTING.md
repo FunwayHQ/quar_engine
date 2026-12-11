@@ -1,0 +1,186 @@
+# Contributing to QUAR Engine
+
+Thank you for considering a contribution. QUAR Engine is a camera tracking
+engine for the browser, written in Rust and compiled to WebAssembly. This guide
+covers how to report problems, how to build and test the project, and what a
+change needs before it can be merged.
+
+Everyone taking part is expected to follow the
+[Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Ways to help
+
+**Try the demos on a real phone.** This is the most useful thing you can do
+right now. The tracker is verified against simulated scenes and in desktop
+Chrome, and has had little testing on real devices. Open the
+[landing page](https://funwayhq.github.io/quar_engine/), run a demo, and open an
+issue with what you saw. Please include:
+
+- the phone model, operating system version and browser;
+- which demo, and what you pointed the camera at (a desk, a floor, a blank wall);
+- what happened and what you expected;
+- the readings in the bar at the top of the demo (state, points, engine time);
+- a screen recording if you can make one.
+
+**Report a bug.** Open an issue. For a tracking problem, say what the camera was
+doing (turning, walking sideways, standing still) and how the virtual object
+misbehaved (drifted, jumped, followed the camera).
+
+**Propose a change.** For anything larger than a small fix, open an issue first
+and describe what you would like to do. It saves you from writing code that
+does not fit the direction of the project.
+
+**Pick up something that is not done.** The landing page lists what does not
+work yet. The larger items:
+
+- connecting the gyroscope and accelerometer fusion to the tracker;
+- connecting bundle adjustment and loop closure, so that drift gets corrected;
+- measuring the tilt of a QR code (it needs the fourth corner of the symbol);
+- using the plane detector in the hit testing demo;
+- the 3DoF tracker in `src/tracker/rotation.rs`, which mixes up its axes;
+- the TypeScript SDK's failing checks (see "Known problems" below).
+
+## Setting up
+
+You need:
+
+- Rust (stable) with the `wasm32-unknown-unknown` target;
+- [wasm-pack](https://rustwasm.github.io/wasm-pack/);
+- Python 3, to serve the demos locally;
+- Node.js 18 or newer, only if you work on the TypeScript SDK.
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install wasm-pack
+```
+
+`make setup` does the same and also installs the SDK's dependencies.
+
+## Building and testing
+
+```bash
+# Rust: unit tests and the ground-truth tests in tests/
+cargo test
+
+# The lint and formatting checks that CI runs
+cargo clippy -- -D warnings
+cargo fmt --check
+
+# Rebuild the module that the demos load
+wasm-pack build --target web --release --out-dir docs/pkg
+gzip -9 -c docs/pkg/quar_engine_bg.wasm > docs/pkg/quar_engine_bg.wasm.gz
+
+# TypeScript SDK
+cd sdk && npm ci && npm run typecheck && npm run lint && npm test
+```
+
+### Running the demos
+
+The demos are static pages in `docs/`. They need a web server, because
+browsers do not load WebAssembly from `file://`.
+
+```bash
+python3 -m http.server 8080 --directory docs
+# then open http://localhost:8080/
+```
+
+A phone only gives camera access to a secure page. To test on a phone on the
+same network, use the bundled HTTPS server, which creates a self-signed
+certificate (the phone will warn about it once):
+
+```bash
+python3 serve-https.py
+# then open https://<your computer's address>:8443/docs/ on the phone
+```
+
+## What a change to the engine needs
+
+**A test that knows the right answer.** The tests in `tests/` build scenes with
+known geometry, move a camera along a known path, and compare what the engine
+reports with the truth:
+
+- `tests/solver_ground_truth.rs` checks the geometry solvers on exact and noisy
+  point correspondences;
+- `tests/tracker_ground_truth.rs` renders frames and runs the whole tracker on
+  them;
+- `tests/common/mod.rs` holds the scene, the renderer and the helpers.
+
+A change to the tracking maths should come with a test that fails before the
+change and passes after it. Tests that only check that a function returns
+something are how this project once reached 543 passing tests with a tracker
+that reported no motion at all.
+
+**The same conventions as the rest of the engine.**
+
+- A pose is the camera's orientation and position in the world
+  (camera-to-world), in computer vision axes: X right, Y down, Z forward.
+- Thresholds in the public configuration are in pixels. Convert to normalised
+  image coordinates inside the engine, using the focal length.
+- Positions from a single camera have no absolute scale. The tracker scales
+  them so that the typical scene point is `scale` units away (1.5 by default).
+- Linear algebra is pure Rust in `src/tracker/linalg.rs`. Do not add nalgebra
+  or a similar dependency; they cost binary size and compile badly to WASM.
+- Random sampling (RANSAC) uses a seeded generator, so that runs repeat.
+
+**No exported function named after a maths function.** A `#[wasm_bindgen]`
+free function called `log`, `exp`, `pow`, `sin` and so on replaces the
+maths library's function of that name in the WebAssembly binary, and the build
+fails with a type mismatch as soon as any code calls `f64::ln()` or its like.
+Give such an export another name with `#[wasm_bindgen(js_name = ...)]`, as
+`src/lib.rs` does for its console helpers.
+
+**An eye on the size.** The module is about 175 KB compressed. CI prints the
+size; say so in the pull request if your change moves it noticeably.
+
+## What a change to the demos needs
+
+- Build on the shared pieces in `docs/assets/`: `quar.css` for the look,
+  `quar-demo.js` for the camera, frame grabbing and the readout.
+- Hand frames to the engine at the camera's own aspect ratio. `FrameGrabber`
+  does this; stretching a frame to a fixed size breaks the geometry.
+- Write what the page does in plain words, and do not claim more than it does.
+  If a value is assumed rather than measured, say so on the page.
+- Check the page on a narrow phone screen and with a keyboard.
+
+If the engine changed, rebuild `docs/pkg` in the same pull request. GitHub
+Pages serves the `docs/` folder of `main`, so the demos run whatever is
+committed there.
+
+## Pull requests
+
+1. Fork the repository and branch from `main`.
+2. Keep one concern per pull request. A fix and an unrelated refactor are two
+   pull requests.
+3. Run the checks listed under "Building and testing".
+4. Describe what the change does and how you verified it. For anything visual,
+   add a screenshot or a short recording.
+5. Commit messages follow the pattern already in the history: a type, a colon
+   and a summary in the imperative, for example
+   `fix: Reject essential matrices from degenerate point sets`. The types in
+   use are `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test` and
+   `chore`.
+
+A maintainer will review the pull request. Expect questions; they are about the
+change, not about you.
+
+## Known problems
+
+These are open at the time of writing. Fixes are welcome.
+
+- The SDK's `npm run typecheck` fails on `sdk/src/imu/IMUManager.ts`, and
+  `npm run lint` has no ESLint configuration to run with, so the SDK job in CI
+  does not pass.
+- `cargo clippy --all-targets` reports lints in older test code. CI runs
+  `cargo clippy -- -D warnings`, which covers the library and passes.
+
+## Security
+
+If you find a security problem, do not open a public issue with the details.
+Use "Report a vulnerability" on the repository's Security tab if it is
+available; otherwise follow the private route described in the
+[Code of Conduct](CODE_OF_CONDUCT.md#enforcement).
+
+## Licence
+
+QUAR Engine is released under the [MIT licence](LICENSE). By contributing, you
+agree that your contribution is released under the same licence.

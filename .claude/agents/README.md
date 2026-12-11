@@ -57,6 +57,6 @@ When project patterns or technologies change, update the relevant agent files to
 
 ## Related Documentation
 
-- `/SPRINTS.md` - Sprint plan with detailed LLM prompts for each sprint
-- `/PRD.md` - Product requirements and technical architecture
+- `/docs/SPRINTS.md` - Sprint plan with detailed LLM prompts for each sprint
+- `/docs/PRD.md` - Product requirements and technical architecture
 - `/CLAUDE.md` - General project guidance for Claude Code
