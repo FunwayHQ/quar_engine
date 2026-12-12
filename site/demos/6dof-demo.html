@@ -51,7 +51,7 @@ three: yes
       <p>One camera cannot measure distance. Set how far away the scene is and positions come out in metres.</p>
       <p>Smoothing is off, because the shapes follow the picture most closely without it. If they tremble in poor light, a little smoothing calms them, and makes them trail behind when you move.</p>
       <p>The gyroscope tells a turn from a step to the side, which the camera alone often cannot. The first time on a phone, the engine checks it against the picture before using it, so move the phone about for a second; after that it remembers. While it is checking, the line above says what it is waiting for.</p>
-      <p>On a slow phone the three figures at the top say where the time goes: how many frames the camera delivers, how many of them get tracked, and how long reading each picture out of the camera takes, besides the engine's own time.</p>
+      <p>On a slow phone the three figures at the top say where the time goes: how many frames the camera delivers, how many of them get tracked, and how long reading each picture out of the camera takes, besides the engine's own time. The picture can be read two ways; the page tries both on the first frames and keeps the faster.</p>
       <p>Field of view is the angle your camera sees along the long side of the picture: about 70° for a phone's main camera. The engine needs it about right; a wrong value makes the cube shake and drift. It is remembered on this device for all the demos.</p>
     </section>
 
@@ -183,7 +183,7 @@ three: yes
       // Where a frame's time goes besides the engine, and what the sensors
       // deliver: on a slow phone these say why.
       setText('camera-fps', meter.camera === null ? 'Not told' : meter.camera.toFixed(0));
-      setText('grab', `${meter.grab.toFixed(1)} ms`);
+      setText('grab', `${meter.grab.toFixed(1)} ms${grabber.trial ? '' : grabber.way === 'webgl' ? ', through WebGL' : ', through a canvas'}`);
       const readings = motion.rate();
       setText('gyro-readings', readings ? `${readings.perSecond.toFixed(0)} a second, up to ${readings.longestGap.toFixed(0)} ms apart` : 'None');
       setText('parallax', `${tracker.get_last_parallax().toFixed(1)}°`);

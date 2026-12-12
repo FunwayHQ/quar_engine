@@ -617,7 +617,7 @@ test('6DoF demo: the readout says where the time of a frame goes and what the gy
   expect(Number(told[2])).toBeGreaterThanOrEqual(150);
   // How long reading the picture out of the camera takes, how many frames
   // are tracked, and how many the camera delivered (where the browser says).
-  await expect(page.locator('#grab')).toHaveText(/^\d+\.\d ms$/);
+  await expect(page.locator('#grab')).toHaveText(/^\d+\.\d ms(, through (WebGL|a canvas))?$/);
   await expect(page.locator('#fps')).toHaveText(/^\d+$/);
   await expect(page.locator('#camera-fps')).toHaveText(/^(\d+|Not told)$/);
   expect(problems).toEqual([]);
@@ -635,4 +635,71 @@ test('the words for the gyroscope check', async ({ page }) => {
     'Checking', 'Checking: turn the phone a little', 'Checking: its readings come too far apart',
     'Checking: too few points in view', 'Checking: frames come without their times', 'Checking',
   ]);
+});
+
+test('camera frames are read the faster of two ways, and both give the same picture', async ({ page }) => {
+  await cameraShowing(page, 'assets/demo-target.jpg', { width: 520, degrees: 0 });
+  const { problems } = watch(page);
+  await page.goto('/basic-tracking.html');
+  const result = await page.evaluate(async () => {
+    const demo = await import('./assets/quar-demo.js');
+    const { video } = await demo.startCamera();
+    document.body.append(video);
+    await new Promise((resolve) => setTimeout(resolve, 600)); // let a picture arrive
+    const grabber = new demo.FrameGrabber(video);
+    const hadWebgl = Boolean(grabber.gl);
+
+    // The same frame read both ways, one straight after the other.
+    const canvas = grabber.throughCanvas();
+    const webgl = grabber.gl ? grabber.gl.read() : null;
+    let total = 0;
+    let brightest = 0;
+    let darkest = 255;
+    if (webgl) {
+      for (let i = 0; i < canvas.data.length; i += 4) {
+        total += Math.abs(canvas.data[i + 1] - webgl.data[i + 1]);
+        brightest = Math.max(brightest, webgl.data[i + 1]);
+        darkest = Math.min(darkest, webgl.data[i + 1]);
+      }
+    }
+    // Upside down, the two would differ by a great deal more than this:
+    // compare the top half of one with the bottom half of the other.
+    let flipped = 0;
+    if (webgl) {
+      const rowBytes = grabber.width * 4;
+      for (let row = 0; row < grabber.height; row += 1) {
+        const other = grabber.height - 1 - row;
+        for (let x = 0; x < rowBytes; x += 4) flipped += Math.abs(canvas.data[row * rowBytes + x + 1] - webgl.data[other * rowBytes + x + 1]);
+      }
+    }
+    const pixels = canvas.data.length / 4;
+
+    // Then frames as a page takes them: by turns for the trial, after
+    // which one way is kept.
+    const ways = [];
+    const sizes = new Set();
+    for (let i = 0; i < 16; i += 1) {
+      const frame = grabber.grab();
+      sizes.add(`${frame.width}x${frame.height}x${frame.data.length}`);
+      ways.push(grabber.trial ? 'trial' : grabber.way);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return {
+      hadWebgl, size: `${grabber.width}x${grabber.height}`, sizes: [...sizes],
+      apart: webgl ? total / pixels : null, flippedApart: webgl ? flipped / pixels : null, contrast: brightest - darkest, ways,
+    };
+  });
+  expect(result.hadWebgl).toBe(true);
+  expect(result.size).toBe('640x360');
+  expect(result.sizes).toEqual([`640x360x${640 * 360 * 4}`]);
+  // The picture has something in it, and the two readings agree to within
+  // what scaling leaves open (a couple of grey levels on average).
+  expect(result.contrast).toBeGreaterThan(100);
+  expect(result.apart).toBeLessThan(3);
+  expect(result.flippedApart).toBeGreaterThan(5 * result.apart + 5);
+  // On trial for the first twelve frames, then settled on one way.
+  expect(result.ways.slice(0, 11)).toEqual(Array(11).fill('trial'));
+  expect(['canvas', 'webgl']).toContain(result.ways[11]);
+  expect(new Set(result.ways.slice(11)).size).toBe(1);
+  expect(problems).toEqual([]);
 });

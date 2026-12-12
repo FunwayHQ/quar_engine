@@ -29,6 +29,22 @@ say:
   each picture out of the camera, and how many gyroscope readings arrive
   per second with the longest gap between them.
 
+That readout, on the A51: 8 frames tracked a second of the 12 the camera
+delivers, 77.5 ms to read each picture, 38.8 ms in the engine, and
+gyroscope readings 4 a second with gaps up to 396 ms. So the page is busy
+for nearly the whole of every frame, the browser hands it no sensor readings
+meanwhile, and that is what keeps the gyroscope at "Checking". Most of the
+time goes on fetching the picture: the camera's frame lives on the graphics
+chip there, and drawing it into a canvas kept in memory fetches all of it,
+at full size, before it is scaled.
+
+- **Camera frames are read the faster of two ways** (`FrameGrabber` in the
+  demos): through a canvas as before, or through WebGL, where the frame is
+  scaled on the graphics chip and only the small picture is fetched. The
+  first twelve frames are read by turns one way and the other and the
+  faster is kept, so a phone on which the canvas is quicker keeps it. The
+  6DoF demo says which way won. Not yet measured on the A51.
+
 Three more recordings from the iPhone (2026-12-12, made with 0.4.0: looking
 straight down at a floor while stepping sideways, walking round a shelf
 unit, sliding past a desk with hardly any turning) showed that the gyroscope
