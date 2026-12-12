@@ -3,6 +3,12 @@
  *
  * Handles sensor access, iOS permission flow, and data preprocessing.
  *
+ * Two kinds of consumer are served. The engine's tracker wants the
+ * gyroscope exactly as the browser reports it (`feedTracker`): it works out
+ * for itself which axis each rate is about and how late the camera's frames
+ * are stamped. Everything else gets readings in the device's axes, in SI
+ * units, filtered and with the bias taken off (`onReading`).
+ *
  * @module imu/IMUManager
  */
 
@@ -15,6 +21,8 @@ import {
   PermissionState,
   Vector3,
   Orientation,
+  GyroAxisOrder,
+  RawRotationRate,
   isDeviceMotionSupported,
   requiresPermission,
   zeroVector3,
@@ -36,7 +44,27 @@ const DEFAULT_CONFIG: Required<IMUConfig> = {
   filterCutoff: 20,
   autoCalibrate: true,
   calibrationDuration: 2000,
+  axisOrder: 'standard',
 };
+
+/** What takes raw gyroscope readings: `Tracker6DoF` does. */
+export interface RotationRateSink {
+  pushRotationRate(
+    timeMs: number,
+    alpha: number,
+    beta: number,
+    gamma: number,
+    screenAngle?: number
+  ): void;
+}
+
+/** The screen's angle, where the browser says. */
+function currentScreenAngle(): number {
+  const orientation = typeof screen !== 'undefined' ? screen.orientation : undefined;
+  if (orientation && typeof orientation.angle === 'number') return orientation.angle;
+  const legacy = (globalThis as { orientation?: unknown }).orientation;
+  return typeof legacy === 'number' ? legacy : 0;
+}
 
 /**
  * IMU Manager class.
@@ -72,6 +100,7 @@ export class IMUManager {
   private onStateChangeCallbacks: ((state: IMUState) => void)[] = [];
   private onCalibrationCallbacks: ((state: CalibrationState, bias?: IMUBias) => void)[] = [];
   private onErrorCallbacks: ((error: Error) => void)[] = [];
+  private onRawRotationCallbacks: ((raw: RawRotationRate) => void)[] = [];
 
   constructor(config: IMUConfig = {}) {
     this.config = { ...DEFAULT_CONFIG, ...config };
@@ -329,6 +358,53 @@ export class IMUManager {
   }
 
   /**
+   * Register callback for gyroscope readings as the browser reports them
+   * (degrees per second, unfiltered, with the event's own time stamp).
+   * @returns Unsubscribe function
+   */
+  onRawRotationRate(callback: (raw: RawRotationRate) => void): () => void {
+    this.onRawRotationCallbacks.push(callback);
+    return () => {
+      this.onRawRotationCallbacks = this.onRawRotationCallbacks.filter(cb => cb !== callback);
+    };
+  }
+
+  /**
+   * Hand every gyroscope reading to a tracker, raw. Frames must then go to
+   * the tracker with their capture time, on the same clock.
+   * @returns A function that stops the feed
+   */
+  feedTracker(tracker: RotationRateSink): () => void {
+    return this.onRawRotationRate((raw) => {
+      tracker.pushRotationRate(raw.timeMs, raw.alpha, raw.beta, raw.gamma, raw.screenAngle);
+    });
+  }
+
+  /**
+   * Which axis each rotation rate is taken to be about.
+   */
+  getAxisOrder(): GyroAxisOrder {
+    return this.config.axisOrder;
+  }
+
+  /**
+   * Say which axis each rotation rate is about, as the tracker found it.
+   * Readings from here on follow it. The gyroscope's bias, if it was
+   * calibrated under the other order, is carried over.
+   */
+  setAxisOrder(order: GyroAxisOrder): void {
+    if (order === this.config.axisOrder) return;
+    const was = this.config.axisOrder;
+    this.config.axisOrder = order;
+    // The bias is stored in device axes; put it back the way it was read,
+    // and read it again under the new order.
+    const b = this.bias.gyroscope;
+    const reported = was === 'standard' ? { alpha: b.z, beta: b.x, gamma: b.y } : { alpha: b.x, beta: b.y, gamma: b.z };
+    this.bias = { ...this.bias, gyroscope: this.toDeviceAxes(reported.alpha, reported.beta, reported.gamma) };
+    this.filter.reset();
+  }
+
+  /**
    * Clear all callbacks.
    */
   clearCallbacks(): void {
@@ -336,6 +412,7 @@ export class IMUManager {
     this.onStateChangeCallbacks = [];
     this.onCalibrationCallbacks = [];
     this.onErrorCallbacks = [];
+    this.onRawRotationCallbacks = [];
   }
 
   /**
@@ -360,13 +437,30 @@ export class IMUManager {
 
   // Private methods
 
+  /**
+   * Rates named alpha, beta, gamma (any unit) as rates about the device's
+   * X, Y and Z axes, under the axis order in force.
+   */
+  private toDeviceAxes(alpha: number, beta: number, gamma: number): Vector3 {
+    return this.config.axisOrder === 'webkit'
+      ? { x: alpha, y: beta, z: gamma }
+      : { x: beta, y: gamma, z: alpha };
+  }
+
   private handleDeviceMotion(event: DeviceMotionEvent): void {
-    const timestamp = performance.now();
+    // One clock for everything: the event's own time stamp, which is on the
+    // clock of performance.now() in current browsers. (An old one that
+    // stamps events with the time of day gets the time of arrival instead.)
+    const arrived = performance.now();
+    const stamped = event.timeStamp;
+    const timestamp =
+      typeof stamped === 'number' && Math.abs(stamped - arrived) < 1000 ? stamped : arrived;
 
     // Extract raw sensor data
     let acceleration: Vector3 = zeroVector3();
     let accelerationIncludingGravity: Vector3 = zeroVector3();
     let rotationRate: Vector3 = zeroVector3();
+    let rawRotationRate: RawRotationRate | null = null;
     const orientation: Orientation | null = null;
 
     if (event.acceleration) {
@@ -378,21 +472,33 @@ export class IMUManager {
     }
 
     if (event.accelerationIncludingGravity) {
+      // WebKit reports this with the opposite sign to the standard's.
+      const sign = this.config.axisOrder === 'webkit' ? -1 : 1;
       accelerationIncludingGravity = {
-        x: event.accelerationIncludingGravity.x ?? 0,
-        y: event.accelerationIncludingGravity.y ?? 0,
-        z: event.accelerationIncludingGravity.z ?? 0,
+        x: sign * (event.accelerationIncludingGravity.x ?? 0),
+        y: sign * (event.accelerationIncludingGravity.y ?? 0),
+        z: sign * (event.accelerationIncludingGravity.z ?? 0),
       };
     }
 
-    if (event.rotationRate) {
-      // Convert from deg/s to rad/s
-      const degToRad = Math.PI / 180;
-      rotationRate = {
-        x: (event.rotationRate.alpha ?? 0) * degToRad,
-        y: (event.rotationRate.beta ?? 0) * degToRad,
-        z: (event.rotationRate.gamma ?? 0) * degToRad,
+    const rates = event.rotationRate;
+    if (rates && rates.alpha !== null && rates.beta !== null && rates.gamma !== null) {
+      rawRotationRate = {
+        timeMs: timestamp,
+        alpha: rates.alpha,
+        beta: rates.beta,
+        gamma: rates.gamma,
+        screenAngle: currentScreenAngle(),
       };
+      // To the device's axes, and from deg/s to rad/s.
+      rotationRate = scale(this.toDeviceAxes(rates.alpha, rates.beta, rates.gamma), Math.PI / 180);
+    }
+
+    // The tracker's feed first, untouched by bias and filtering.
+    if (rawRotationRate) {
+      for (const callback of this.onRawRotationCallbacks) {
+        callback(rawRotationRate);
+      }
     }
 
     // Apply bias correction
@@ -411,14 +517,17 @@ export class IMUManager {
       rotationRate = this.filter.filterRotationRate(rotationRate);
     }
 
-    // Create reading
+    // Create reading. (WebKit gives the interval in seconds; nothing
+    // samples slower than once a second, so a value under 1 is seconds.)
+    const interval = event.interval ?? 16.67;
     const reading: IMUReading = {
       timestamp,
       acceleration,
       accelerationIncludingGravity,
       rotationRate,
+      rawRotationRate,
       orientation,
-      interval: event.interval ?? 16.67,
+      interval: interval > 0 && interval < 1 ? interval * 1000 : interval,
     };
 
     // Store reading
@@ -447,12 +556,10 @@ export class IMUManager {
     }
 
     if (event.rotationRate) {
-      const degToRad = Math.PI / 180;
-      this.calibrationGyroSamples.push({
-        x: (event.rotationRate.alpha ?? 0) * degToRad,
-        y: (event.rotationRate.beta ?? 0) * degToRad,
-        z: (event.rotationRate.gamma ?? 0) * degToRad,
-      });
+      const rates = event.rotationRate;
+      this.calibrationGyroSamples.push(
+        scale(this.toDeviceAxes(rates.alpha ?? 0, rates.beta ?? 0, rates.gamma ?? 0), Math.PI / 180)
+      );
     }
 
     // Check if calibration duration has elapsed

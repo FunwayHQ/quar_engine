@@ -325,6 +325,108 @@ describe('HitTester', () => {
   });
 });
 
+describe('HitTester against the engine\'s own objects', () => {
+  // What the engine hands back lives in its memory: 64-bit ids arrive as
+  // BigInt, absent results as undefined, and each object has to be freed.
+  const createEngineLikeDetector = () => {
+    const freed = { planes: 0, hits: 0 };
+    const plane = (id: bigint) => ({
+      id,
+      center_x: 0,
+      center_y: -1,
+      center_z: -2,
+      normal_x: 0,
+      normal_y: 1,
+      normal_z: 0,
+      width: 2,
+      height: 3,
+      inlier_count: 40,
+      confidence: 0.9,
+      plane_type: 0,
+      is_floor: () => true,
+      is_horizontal: () => true,
+      is_vertical: () => false,
+      free: () => {
+        freed.planes += 1;
+      },
+    });
+    return {
+      freed,
+      detect_planes: jest.fn().mockReturnValue(2),
+      num_planes: jest.fn().mockReturnValue(2),
+      get_plane: jest.fn().mockImplementation((index: number) => (index < 2 ? plane(BigInt(7 + index)) : undefined)),
+      get_floor_plane: jest.fn().mockImplementation(() => plane(BigInt(7))),
+      hit_test: jest.fn().mockImplementation(() => ({
+        x: 0.5,
+        y: -1,
+        z: -2,
+        normal_x: 0,
+        normal_y: 1,
+        normal_z: 0,
+        distance: 2.3,
+        plane_id: BigInt(8),
+        free: () => {
+          freed.hits += 1;
+        },
+      })),
+      hit_test_horizontal: jest.fn().mockReturnValue(undefined),
+      hit_test_vertical: jest.fn().mockReturnValue(undefined),
+      clear: jest.fn(),
+      reset: jest.fn(),
+    };
+  };
+
+  const camera = {
+    position: { x: 0, y: 0, z: 0 },
+    quaternion: { x: 0, y: 0, z: 0, w: 1 },
+    matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] },
+    projectionMatrixInverse: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] },
+    fov: 60,
+    aspect: 1,
+    near: 0.1,
+    far: 100,
+    getWorldDirection: jest.fn().mockImplementation((v: { set: (x: number, y: number, z: number) => void }) => v),
+  };
+
+  it('gives plane ids as plain numbers and frees every object it read', () => {
+    const detector = createEngineLikeDetector();
+    const hitTester = new HitTester(detector as any);
+
+    const planes = hitTester.getDetectedPlanes();
+
+    expect(planes.map((p) => p.id)).toEqual([7, 8]);
+    expect(typeof planes[0].id).toBe('number');
+    expect(detector.freed.planes).toBe(2);
+
+    const floor = hitTester.getFloorPlane();
+    expect(floor!.id).toBe(7);
+    expect(detector.freed.planes).toBe(3);
+  });
+
+  it('reads a hit, frees it, and finds its plane by number', () => {
+    const detector = createEngineLikeDetector();
+    const hitTester = new HitTester(detector as any);
+
+    const hit = hitTester.hitTest(0.5, 0.5, camera as any);
+
+    expect(hit).not.toBeNull();
+    expect(hit!.planeId).toBe(8);
+    expect(typeof hit!.planeId).toBe('number');
+    expect(hit!.distance).toBeCloseTo(2.3);
+    expect(hit!.planeType).toBe('floor');
+    expect(detector.freed.hits).toBe(1);
+    // The planes looked through to find the hit's plane were freed too.
+    expect(detector.freed.planes).toBe(2);
+  });
+
+  it('takes undefined for no hit', () => {
+    const detector = createEngineLikeDetector();
+    const hitTester = new HitTester(detector as any);
+
+    expect(hitTester.hitTest(0.5, 0.5, camera as any, { planeType: 'vertical' })).toBeNull();
+  });
+});
+
 describe('createPlacementReticle', () => {
   it('calls onHit when hit test succeeds', () => {
     const mockDetector = createMockPlaneDetector();

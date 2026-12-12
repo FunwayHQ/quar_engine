@@ -10,6 +10,7 @@ import {
   threeToCvQuaternion,
   deviceToCameraAccel,
   deviceToCameraGyro,
+  coverFieldOfViewY,
 
   // Screen coordinates
   screenToNDC,
@@ -134,13 +135,19 @@ describe('Coordinate Conversions', () => {
       expect(camera.z).toBeCloseTo(0); // Avoid -0 vs 0 issue
     });
 
-    it('converts landscape-left orientation', () => {
+    it('converts a screen turned to 90 degrees (top edge to the left)', () => {
       const device: Vec3 = { x: 1, y: 2, z: 3 };
       const camera = deviceToCameraAccel(device, 90);
 
-      expect(camera.x).toBe(2);
-      expect(camera.y).toBe(1);
+      expect(camera.x).toBe(-2);
+      expect(camera.y).toBe(-1);
       expect(camera.z).toBe(-3);
+
+      // Held that way, the device's X axis (to its right edge) points up,
+      // and up is the camera's -Y.
+      expect(deviceToCameraAccel({ x: 1, y: 0, z: 0 }, 90)).toEqual({ x: 0, y: -1, z: 0 });
+      // Its Y axis (to its top edge) points to the picture's left.
+      expect(deviceToCameraAccel({ x: 0, y: 1, z: 0 }, 90)).toEqual({ x: -1, y: 0, z: 0 });
     });
 
     it('converts portrait upside-down orientation', () => {
@@ -152,22 +159,68 @@ describe('Coordinate Conversions', () => {
       expect(camera.z).toBe(-3);
     });
 
-    it('converts landscape-right orientation', () => {
+    it('converts a screen turned to 270 degrees (top edge to the right)', () => {
       const device: Vec3 = { x: 1, y: 2, z: 3 };
       const camera = deviceToCameraAccel(device, 270);
 
-      expect(camera.x).toBe(-2);
-      expect(camera.y).toBe(-1);
+      expect(camera.x).toBe(2);
+      expect(camera.y).toBe(1);
       expect(camera.z).toBe(-3);
     });
 
-    it('handles negative orientations', () => {
+    it('takes -90 for 270', () => {
       const device: Vec3 = { x: 1, y: 2, z: 3 };
-      const camera = deviceToCameraAccel(device, -90);
 
-      expect(camera.x).toBe(-2);
-      expect(camera.y).toBe(-1);
-      expect(camera.z).toBe(-3);
+      expect(deviceToCameraAccel(device, -90)).toEqual(deviceToCameraAccel(device, 270));
+      expect(deviceToCameraAccel(device, 450)).toEqual(deviceToCameraAccel(device, 90));
+    });
+
+    it('is a rotation: lengths and handedness are kept', () => {
+      for (const angle of [0, 90, 180, 270]) {
+        const x = deviceToCameraAccel({ x: 1, y: 0, z: 0 }, angle);
+        const y = deviceToCameraAccel({ x: 0, y: 1, z: 0 }, angle);
+        const z = deviceToCameraAccel({ x: 0, y: 0, z: 1 }, angle);
+        // x cross y = z, as for the device's own axes.
+        const c = cross(x, y);
+        expect(c.x).toBeCloseTo(z.x);
+        expect(c.y).toBeCloseTo(z.y);
+        expect(c.z).toBeCloseTo(z.z);
+        expect(length(x)).toBeCloseTo(1);
+      }
+    });
+  });
+
+  describe('coverFieldOfViewY', () => {
+    it('is the lens\'s own angle when the view has the frame\'s shape', () => {
+      // A portrait frame: the long side is the vertical one.
+      expect(coverFieldOfViewY(360, 640, 360, 640, 70)).toBeCloseTo(70, 6);
+      expect(coverFieldOfViewY(360, 640, 720, 1280, 70)).toBeCloseTo(70, 6);
+    });
+
+    it('is the angle of the short side for a landscape frame', () => {
+      // 640x480 at 70 degrees across: focal 457 px, 480 px high.
+      const expected = (2 * Math.atan(240 / (320 / Math.tan((35 * Math.PI) / 180))) * 180) / Math.PI;
+      expect(coverFieldOfViewY(640, 480, 640, 480, 70)).toBeCloseTo(expected, 6);
+    });
+
+    it('narrows when the view crops the frame\'s height', () => {
+      // A portrait frame in a square view: only the middle 360 rows show.
+      const cropped = coverFieldOfViewY(360, 640, 500, 500, 70);
+      const focal = 320 / Math.tan((35 * Math.PI) / 180);
+      expect(cropped).toBeCloseTo((2 * Math.atan(180 / focal) * 180) / Math.PI, 6);
+      expect(cropped).toBeLessThan(70);
+    });
+
+    it('stays the same when only the frame\'s width is cropped', () => {
+      // A landscape frame in a portrait view: all 480 rows show.
+      expect(coverFieldOfViewY(640, 480, 390, 844, 70)).toBeCloseTo(
+        coverFieldOfViewY(640, 480, 640, 480, 70),
+        6
+      );
+    });
+
+    it('assumes 70 degrees unless told', () => {
+      expect(coverFieldOfViewY(360, 640, 360, 640)).toBeCloseTo(70, 6);
     });
   });
 

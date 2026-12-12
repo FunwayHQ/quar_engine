@@ -20,17 +20,20 @@ describe('FrameTimer', () => {
     });
 
     it('should calculate total frame time', () => {
-      timer.startFrame();
-      // Simulate some work
-      const start = performance.now();
-      while (performance.now() - start < 5) {
-        // Wait 5ms
-      }
-      const timing = timer.endFrame();
+      // A clock of our own: how long a busy machine takes to run this test
+      // must not decide whether it passes.
+      const clock = jest.spyOn(performance, 'now');
+      try {
+        clock.mockReturnValue(100);
+        timer.startFrame();
+        clock.mockReturnValue(105.5);
+        const timing = timer.endFrame();
 
-      expect(timing).not.toBeNull();
-      expect(timing!.totalMs).toBeGreaterThanOrEqual(4);
-      expect(timing!.totalMs).toBeLessThan(20);
+        expect(timing).not.toBeNull();
+        expect(timing!.totalMs).toBeCloseTo(5.5);
+      } finally {
+        clock.mockRestore();
+      }
     });
 
     it('should return null if endFrame called without startFrame', () => {

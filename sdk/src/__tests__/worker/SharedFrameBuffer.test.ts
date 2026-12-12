@@ -256,8 +256,6 @@ describe('SharedFrameBuffer', () => {
       });
 
       it('should return data starting at correct offset', () => {
-        const sharedBuffer = buffer.getBuffers()[0];
-
         // Write some data
         const data = new Uint8ClampedArray(WIDTH * HEIGHT * 4);
         data[0] = 42;

@@ -8,7 +8,7 @@
  * - Anchor persistence for session continuity
  */
 
-import type { Object3D, Vector3, Quaternion, Matrix4 } from 'three';
+import type { Object3D } from 'three';
 
 /**
  * Unique anchor identifier.
@@ -94,7 +94,7 @@ export class Anchor {
   private _state: AnchorState = 'tracking';
   private _object3D: Object3D | null = null;
   private _children: Object3D[] = [];
-  private _eventHandlers: Map<keyof AnchorEvents, Set<Function>> = new Map();
+  private _eventHandlers: Map<keyof AnchorEvents, Set<(...args: never[]) => void>> = new Map();
 
   constructor(options: AnchorOptions) {
     this.id = options.id ?? this.generateId();
@@ -298,7 +298,7 @@ export class Anchor {
     if (handlers) {
       for (const handler of handlers) {
         try {
-          (handler as Function)(...args);
+          (handler as unknown as (...a: Parameters<AnchorEvents[E]>) => void)(...args);
         } catch (e) {
           console.error(`Error in anchor event handler for ${event}:`, e);
         }

@@ -68,28 +68,14 @@ describe('Worker Types', () => {
 
   describe('DEFAULT_WORKER_CONFIG', () => {
     it('should have sensible default values', () => {
-      expect(DEFAULT_WORKER_CONFIG.fastThreshold).toBeGreaterThan(0);
-      expect(DEFAULT_WORKER_CONFIG.fastThreshold).toBeLessThan(100);
-
-      expect(DEFAULT_WORKER_CONFIG.maxFeatures).toBeGreaterThan(0);
-      expect(DEFAULT_WORKER_CONFIG.maxFeatures).toBeLessThanOrEqual(1000);
-
-      expect(DEFAULT_WORKER_CONFIG.windowSize).toBeGreaterThan(0);
-      expect(DEFAULT_WORKER_CONFIG.windowSize % 2).toBe(1); // Should be odd
-
-      expect(DEFAULT_WORKER_CONFIG.pyramidLevels).toBeGreaterThan(0);
-      expect(DEFAULT_WORKER_CONFIG.pyramidLevels).toBeLessThanOrEqual(5);
-
       expect(typeof DEFAULT_WORKER_CONFIG.enableMetrics).toBe('boolean');
       expect(DEFAULT_WORKER_CONFIG.metricsInterval).toBeGreaterThan(0);
     });
 
-    it('should have expected default values', () => {
+    it('leaves the tracker\'s settings to the engine unless they are given', () => {
+      // No field of view, scene distance or smoothing: the engine's own
+      // defaults (70 degrees, 1.5, off) stand.
       expect(DEFAULT_WORKER_CONFIG).toEqual({
-        fastThreshold: 25,
-        maxFeatures: 200,
-        windowSize: 21,
-        pyramidLevels: 3,
         enableMetrics: true,
         metricsInterval: 1000,
       });

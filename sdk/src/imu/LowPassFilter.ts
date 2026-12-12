@@ -6,7 +6,7 @@
  * @module imu/LowPassFilter
  */
 
-import { Vector3, zeroVector3 } from './types';
+import { Vector3 } from './types';
 
 /**
  * First-order low-pass filter for a single value.

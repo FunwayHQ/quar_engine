@@ -4,8 +4,6 @@
 
 import {
   DebugOverlay,
-  DebugOverlayConfig,
-  DebugStats,
   FPSCounter,
   FrameTimeTracker,
 } from '../../debug/DebugOverlay';
@@ -15,10 +13,10 @@ const createMockTracker = () => ({
   getStats: jest.fn().mockReturnValue({
     trackedPoints: 150,
     mapPointCount: 500,
-    vioInitialized: true,
-    scale: 1.0,
-    scaleConfidence: 0.95,
-    imuBufferSize: 20,
+    mapPointsInUse: 80,
+    mode: 'travelled',
+    sceneDistance: 1.5,
+    gyroStatus: 'used',
   }),
   confidence: 'high' as const,
 });
@@ -169,9 +167,10 @@ describe('DebugOverlay', () => {
       overlay.setTracker(tracker as any);
       overlay.update();
 
-      expect(overlay.stats.vioInitialized).toBe(true);
-      expect(overlay.stats.scale).toBe(1.0);
-      expect(overlay.stats.scaleConfidence).toBe(0.95);
+      expect(overlay.stats.mapPointsInUse).toBe(80);
+      expect(overlay.stats.mode).toBe('travelled');
+      expect(overlay.stats.sceneDistance).toBe(1.5);
+      expect(overlay.stats.gyroStatus).toBe('used');
       expect(overlay.stats.confidence).toBe('high');
     });
   });
@@ -285,9 +284,11 @@ describe('DebugOverlay', () => {
 
       expect(statsString).toContain('FPS:');
       expect(statsString).toContain('Points: 150');
-      expect(statsString).toContain('Map: 500');
+      expect(statsString).toContain('Map: 80 of 500');
       expect(statsString).toContain('Confidence: high');
-      expect(statsString).toContain('VIO: Ready');
+      expect(statsString).toContain('Frame: travelled');
+      expect(statsString).toContain('Gyroscope: used');
+      expect(statsString).toContain('Scene distance: 1.50');
       expect(statsString).toContain('Planes: 2');
     });
 

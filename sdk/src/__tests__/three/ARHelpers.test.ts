@@ -6,7 +6,6 @@ import {
   ARSession,
   PlacementReticle,
   createARSceneFactory,
-  ARSessionState,
 } from '../../three/ARHelpers';
 
 // Mock Tracker6DoF
@@ -15,16 +14,28 @@ const createMockTracker = () => ({
     rotation: [0, 0, 0, 1],
     translation: [0, 0, 0],
   }),
-  processFrameVIO: jest.fn().mockReturnValue({
-    rotation: [0, 0, 0, 1],
-    translation: [0, 0, 0],
-  }),
   applyToCamera: jest.fn().mockReturnValue(true),
   confidence: 'high' as const,
-  setVIOEnabled: jest.fn(),
-  setStabilizationEnabled: jest.fn(),
-  getMapPointsWorld: jest.fn().mockReturnValue(new Float64Array([0, 0, 1, 1, 0, 2, 0, 1, 3])),
+  pushRotationRate: jest.fn(),
+  gyroAxisOrder: null as 'standard' | 'webkit' | null,
+  getMapPointsForThreeJS: jest.fn().mockReturnValue(new Float64Array([0, 0, -1, 1, 0, -2, 0, -1, -3])),
+  destroy: jest.fn(),
 });
+
+// Stand-in for the IMU manager, as far as the session uses it
+const createMockIMU = () => {
+  const feeds: Array<{ pushRotationRate: (...args: number[]) => void }> = [];
+  const stop = jest.fn();
+  return {
+    feeds,
+    stop,
+    feedTracker: jest.fn().mockImplementation((tracker) => {
+      feeds.push(tracker);
+      return stop;
+    }),
+    setAxisOrder: jest.fn(),
+  };
+};
 
 // Mock HitTester
 const createMockHitTester = () => ({
@@ -84,14 +95,71 @@ describe('ARSession', () => {
   });
 
   describe('setTracker', () => {
-    it('sets tracker and applies config', () => {
-      const session = new ARSession({ enableVIO: true, enableStabilization: true });
+    it('destroys the tracker it replaces', () => {
+      const session = new ARSession();
+      const first = createMockTracker();
+      const second = createMockTracker();
+
+      session.setTracker(first as any);
+      session.setTracker(second as any);
+
+      expect(first.destroy).toHaveBeenCalled();
+      expect(second.destroy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('setIMU', () => {
+    it('feeds the gyroscope to the tracker, whichever is set first', () => {
+      const session = new ARSession();
       const tracker = createMockTracker();
+      const imu = createMockIMU();
+
+      session.setIMU(imu as any);
+      expect(imu.feedTracker).not.toHaveBeenCalled(); // no tracker yet
 
       session.setTracker(tracker as any);
+      expect(imu.feedTracker).toHaveBeenCalledWith(tracker);
+    });
 
-      expect(tracker.setVIOEnabled).toHaveBeenCalledWith(true);
-      expect(tracker.setStabilizationEnabled).toHaveBeenCalledWith(true);
+    it('moves the feed to a new tracker and stops the old one', () => {
+      const session = new ARSession();
+      const imu = createMockIMU();
+      const first = createMockTracker();
+      const second = createMockTracker();
+
+      session.setTracker(first as any);
+      session.setIMU(imu as any);
+      session.setTracker(second as any);
+
+      expect(imu.stop).toHaveBeenCalledTimes(1);
+      expect(imu.feeds).toEqual([first, second]);
+    });
+
+    it('tells the IMU manager the axis order once the tracker has found it', () => {
+      const session = new ARSession();
+      const tracker = createMockTracker();
+      const imu = createMockIMU();
+      session.setTracker(tracker as any);
+      session.setIMU(imu as any);
+      session.start();
+
+      session.update(createMockImageData(), 100);
+      expect(imu.setAxisOrder).not.toHaveBeenCalled();
+
+      tracker.gyroAxisOrder = 'webkit';
+      session.update(createMockImageData(), 133);
+      expect(imu.setAxisOrder).toHaveBeenCalledWith('webkit');
+    });
+
+    it('stops the feed when destroyed', () => {
+      const session = new ARSession();
+      const imu = createMockIMU();
+      session.setTracker(createMockTracker() as any);
+      session.setIMU(imu as any);
+
+      session.destroy();
+
+      expect(imu.stop).toHaveBeenCalled();
     });
   });
 
@@ -163,7 +231,7 @@ describe('ARSession', () => {
       expect(tracker.applyToCamera).toHaveBeenCalled();
     });
 
-    it('uses VIO when timestamp provided', () => {
+    it('passes the frame\'s capture time on to the tracker', () => {
       const session = new ARSession();
       const tracker = createMockTracker();
       const imageData = createMockImageData();
@@ -171,9 +239,11 @@ describe('ARSession', () => {
       session.setTracker(tracker as any);
       session.start();
 
-      session.update(imageData, 1.5);
+      session.update(imageData, 1500.5);
+      expect(tracker.processFrame).toHaveBeenLastCalledWith(imageData, 1500.5);
 
-      expect(tracker.processFrameVIO).toHaveBeenCalledWith(imageData, 1.5);
+      session.update(imageData);
+      expect(tracker.processFrame).toHaveBeenLastCalledWith(imageData, undefined);
     });
 
     it('updates state based on tracking', () => {
@@ -226,7 +296,9 @@ describe('ARSession', () => {
 
       session.update(imageData);
 
-      expect(hitTester.updatePlanes).toHaveBeenCalled();
+      // The map goes over in Three.js axes.
+      expect(tracker.getMapPointsForThreeJS).toHaveBeenCalled();
+      expect(hitTester.updatePlanes).toHaveBeenCalledWith(tracker.getMapPointsForThreeJS());
     });
   });
 

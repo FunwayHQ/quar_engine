@@ -1,9 +1,6 @@
 /*
- * ESLint for the SDK: TypeScript's recommended rules.
- *
- * A few rules report as warnings rather than errors because the existing
- * code trips them (mostly unused imports). They are worth cleaning up; until
- * then the lint run stays useful for catching new problems.
+ * ESLint for the SDK: TypeScript's recommended rules, all of them errors.
+ * (`npm run lint` runs with --max-warnings 0, so a warning fails it too.)
  */
 module.exports = {
   root: true,
@@ -14,10 +11,10 @@ module.exports = {
   env: { browser: true, es2022: true, worker: true },
   ignorePatterns: ['dist/', 'node_modules/', '*.cjs', '*.js'],
   rules: {
-    '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
-    '@typescript-eslint/ban-types': 'warn',
-    '@typescript-eslint/no-explicit-any': 'warn',
-    '@typescript-eslint/no-misused-new': 'warn',
+    '@typescript-eslint/no-unused-vars': [
+      'error',
+      { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' },
+    ],
   },
   overrides: [
     {

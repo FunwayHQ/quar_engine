@@ -24,10 +24,18 @@ import { SharedFrameBuffer, TransferableFrameBuffer } from './SharedFrameBuffer'
  * Pose result from worker processing.
  */
 export interface PoseResult {
+  /**
+   * The camera's pose in the engine's axes (X right, Y down, Z forward), or
+   * null. For Three.js, Y and Z change sign: `CoordinateUtils.cvToThreePosition`
+   * and `cvToThreeQuaternion`.
+   */
   pose: TrackerPose | null;
   trackedPoints: number;
+  /** The capture time the frame was submitted with */
   timestamp: number;
   processingTime: number;
+  /** Whether the gyroscope is in use: none, checking, used or rejected */
+  gyroStatus?: string;
 }
 
 /**
@@ -170,15 +178,19 @@ export class WorkerBridge {
 
   /**
    * Submit a frame for processing.
-   * @param imageData - The frame data to process
+   * @param imageData - The frame data to process, at the camera's own
+   *   aspect ratio and the size the bridge was configured with
+   * @param timeMs - When the frame was captured, on the clock of
+   *   `performance.now()` (`requestVideoFrameCallback` gives a
+   *   `captureTime`). Now, if left out.
    * @returns true if frame was submitted, false if skipped (worker busy)
    */
-  submitFrame(imageData: ImageData | Uint8ClampedArray): boolean {
+  submitFrame(imageData: ImageData | Uint8ClampedArray, timeMs?: number): boolean {
     if (!this.worker || this.status !== 'ready') {
       return false;
     }
 
-    const timestamp = performance.now();
+    const timestamp = timeMs ?? performance.now();
 
     if (this.useSharedBuffer && this.sharedBuffer) {
       // Zero-copy mode using SharedArrayBuffer
@@ -223,7 +235,25 @@ export class WorkerBridge {
   }
 
   /**
-   * Update worker configuration.
+   * Hand the tracker a gyroscope reading exactly as the browser reports it
+   * (see `Tracker6DoF.pushRotationRate`). With this method the bridge can
+   * stand in for a tracker: `imu.feedTracker(bridge)`.
+   */
+  pushRotationRate(
+    timeMs: number,
+    alpha: number,
+    beta: number,
+    gamma: number,
+    screenAngle = 0
+  ): void {
+    if (!this.worker || this.status !== 'ready') return;
+    const message: MainToWorkerMessage = { type: 'motion', timeMs, alpha, beta, gamma, screenAngle };
+    this.worker.postMessage(message);
+  }
+
+  /**
+   * Change the tracker's settings (field of view, scene distance,
+   * smoothing) or the worker's own while it runs.
    */
   updateConfig(config: Partial<WorkerConfig>): void {
     if (!this.worker) return;
@@ -360,6 +390,7 @@ export class WorkerBridge {
           trackedPoints: message.trackedPoints,
           timestamp: message.timestamp,
           processingTime: message.processingTime,
+          gyroStatus: message.gyroStatus,
         });
         break;
 
@@ -407,12 +438,20 @@ export class WorkerBridge {
       let sharedBuffers = [];
       let isProcessing = false;
 
-      async function initWasm(wasmPath, width, height) {
+      function applySettings(settings) {
+        if (!trackerHandle || !settings) return;
+        if (settings.fieldOfView !== undefined) trackerHandle.set_field_of_view(settings.fieldOfView);
+        if (settings.sceneDistance !== undefined) trackerHandle.set_scale(settings.sceneDistance);
+        if (settings.smoothing !== undefined) trackerHandle.set_smoothing(settings.smoothing);
+      }
+
+      async function initWasm(wasmPath, width, height, settings) {
         try {
           const module = await import(wasmPath);
           await module.default();
           wasmModule = module;
           trackerHandle = new module.Tracker6DoFHandle(width || 640, height || 480);
+          applySettings(settings);
           return true;
         } catch (error) {
           self.postMessage({ type: 'error', code: 'WASM_LOAD_FAILED', message: String(error) });
@@ -426,10 +465,10 @@ export class WorkerBridge {
         const startTime = performance.now();
         try {
           const frameData = new Uint8ClampedArray(data);
-          const pose = trackerHandle.process_frame(frameData, width, height);
+          const pose = trackerHandle.process_frame_at(frameData, width, height, timestamp);
           const trackedPoints = trackerHandle.tracked_points();
           const processingTime = performance.now() - startTime;
-          self.postMessage({ type: 'pose', pose, trackedPoints, timestamp, processingTime });
+          self.postMessage({ type: 'pose', pose, trackedPoints, timestamp, processingTime, gyroStatus: trackerHandle.gyro_status() });
         } catch (error) {
           self.postMessage({ type: 'error', code: 'PROCESSING_ERROR', message: String(error) });
         } finally {
@@ -446,11 +485,11 @@ export class WorkerBridge {
           const controlView = new Int32Array(buffer, 0, 1);
           Atomics.store(controlView, 0, 2); // PROCESSING
           const frameData = new Uint8ClampedArray(buffer, 4, width * height * 4);
-          const pose = trackerHandle.process_frame(frameData, width, height);
+          const pose = trackerHandle.process_frame_at(frameData, width, height, timestamp);
           const trackedPoints = trackerHandle.tracked_points();
           Atomics.store(controlView, 0, 0); // EMPTY
           const processingTime = performance.now() - startTime;
-          self.postMessage({ type: 'pose', pose, trackedPoints, timestamp, processingTime });
+          self.postMessage({ type: 'pose', pose, trackedPoints, timestamp, processingTime, gyroStatus: trackerHandle.gyro_status() });
         } catch (error) {
           self.postMessage({ type: 'error', code: 'PROCESSING_ERROR', message: String(error) });
         } finally {
@@ -465,7 +504,7 @@ export class WorkerBridge {
         switch (msg.type) {
           case 'init':
             self.postMessage({ type: 'status', status: 'initializing' });
-            const success = await initWasm(msg.wasmPath, msg.width, msg.height);
+            const success = await initWasm(msg.wasmPath, msg.width, msg.height, msg.config);
             if (success) {
               self.postMessage({ type: 'ready', version: wasmModule.version() });
             }
@@ -476,6 +515,12 @@ export class WorkerBridge {
             } else {
               processSharedFrame(msg.bufferIndex, msg.width, msg.height, msg.timestamp);
             }
+            break;
+          case 'motion':
+            if (trackerHandle) trackerHandle.push_rotation_rate(msg.timeMs, msg.alpha, msg.beta, msg.gamma, msg.screenAngle);
+            break;
+          case 'config':
+            applySettings(msg.config);
             break;
           case 'reset':
             if (trackerHandle) trackerHandle.reset();

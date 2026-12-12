@@ -5,7 +5,6 @@
 import {
   AdaptiveQuality,
   QualityLevel,
-  QualitySettings,
   getQualitySettings,
 } from '../../performance/AdaptiveQuality';
 

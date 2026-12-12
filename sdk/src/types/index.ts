@@ -5,14 +5,17 @@
 import type { Vector3 as ThreeVector3 } from 'three';
 
 /**
- * 3D pose representing position and rotation.
+ * 3D pose: the camera's position and orientation in the world, in the
+ * engine's axes (X right, Y down, Z forward; the world is the first
+ * frame's camera). Positions are in units of the scene distance, not
+ * metres: one camera cannot measure distance.
  */
 export interface Pose3D {
-  /** X position in meters */
+  /** X position */
   x: number;
-  /** Y position in meters */
+  /** Y position */
   y: number;
-  /** Z position in meters */
+  /** Z position */
   z: number;
   /** Quaternion X component */
   qx: number;
@@ -71,10 +74,31 @@ export interface CameraConfig {
  * Tracking configuration options.
  */
 export interface TrackingConfig {
-  /** Enable IMU sensor fusion */
+  /**
+   * Give the tracker the phone's gyroscope (default true). On an iPhone the
+   * sensor is only granted from inside a tap, so `QuarEngine.init` has to
+   * be called from one; where it is refused, tracking is by camera alone.
+   */
   enableIMU?: boolean;
-  /** Pose smoothing factor (0-1, default 0.8) */
+  /**
+   * Smoothing of the pose, 0 to 1 (default 0: off). A smoothed pose trails
+   * behind a hand that is never quite still, which makes virtual objects
+   * slide against the picture; switch it on only where the picture is not
+   * shown behind them.
+   */
   smoothing?: number;
+  /**
+   * Field of view along the longer side of the camera frame, in degrees
+   * (default 70, a phone's main camera). It has to be about right.
+   */
+  fieldOfView?: number;
+  /**
+   * Assumed distance to the typical scene point (default 1.5). Positions
+   * are reported in this unit: one camera cannot measure distance.
+   */
+  sceneDistance?: number;
+  /** Longer side of the frames given to the tracker, in pixels (default 640). */
+  processingSize?: number;
 }
 
 /**
@@ -113,6 +137,26 @@ export interface QuarConfig {
   performance?: PerformanceConfig;
   /** Debug configuration */
   debug?: DebugConfig;
+  /**
+   * Where the engine's JavaScript module is: `quar_engine.js` as
+   * `wasm-pack build --target web` writes it, with `quar_engine_bg.wasm`
+   * beside it. This package does not contain the engine.
+   */
+  wasmUrl?: string | URL;
+  /**
+   * The engine's module, already imported and initialised (its default
+   * export awaited), instead of `wasmUrl`: for bundlers that import it
+   * themselves.
+   */
+  engineModule?: EngineModule;
+}
+
+/**
+ * What this SDK uses of the engine's module.
+ */
+export interface EngineModule {
+  Tracker6DoFHandle: new (width: number, height: number) => import('../ar/Tracker6DoF').WasmTracker6DoF;
+  version(): string;
 }
 
 /**
@@ -169,7 +213,7 @@ export interface CompatibilityResult {
   wasm: boolean;
   /** Web Workers available */
   worker: boolean;
-  /** All required features supported */
+  /** What the engine cannot do without is there: the camera and WebAssembly */
   supported: boolean;
 }
 

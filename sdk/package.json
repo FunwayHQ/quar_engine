@@ -1,21 +1,34 @@
 {
   "name": "@quar/sdk",
   "version": "0.1.0",
-  "description": "TypeScript SDK for QUAR WebAR SLAM Engine",
+  "description": "TypeScript wrappers and Three.js helpers for the QUAR WebAR engine",
   "type": "module",
-  "main": "dist/quar-sdk.cjs.js",
+  "main": "dist/quar-sdk.cjs",
   "module": "dist/quar-sdk.esm.js",
-  "types": "dist/types/index.d.ts",
+  "types": "dist/quar-sdk.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/quar-sdk.d.ts",
+      "import": "./dist/quar-sdk.esm.js",
+      "require": "./dist/quar-sdk.cjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
   "files": [
-    "dist/",
-    "wasm/"
+    "dist/quar-sdk.cjs",
+    "dist/quar-sdk.cjs.map",
+    "dist/quar-sdk.esm.js",
+    "dist/quar-sdk.esm.js.map",
+    "dist/quar-sdk.d.ts",
+    "README.md"
   ],
   "scripts": {
     "build": "rollup -c",
     "dev": "rollup -c -w",
     "test": "jest",
     "test:watch": "jest --watch",
-    "lint": "eslint src/ --ext .ts,.tsx",
+    "lint": "eslint src/ --ext .ts,.tsx --max-warnings 0",
     "typecheck": "tsc --noEmit",
     "clean": "rm -rf dist",
     "prepublishOnly": "npm run build"

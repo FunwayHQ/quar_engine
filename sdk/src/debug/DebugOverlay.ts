@@ -8,8 +8,8 @@
  * - Plane detection visualization
  */
 
-import { Tracker6DoF, TrackerStats } from '../ar/Tracker6DoF';
-import { HitTester, DetectedPlane } from '../ar/HitTesting';
+import { Tracker6DoF } from '../ar/Tracker6DoF';
+import { HitTester } from '../ar/HitTesting';
 
 /**
  * Debug overlay configuration.
@@ -47,16 +47,16 @@ export interface DebugStats {
   mapPointCount: number;
   /** Number of detected planes */
   planeCount: number;
-  /** VIO initialized */
-  vioInitialized: boolean;
-  /** Current scale */
-  scale: number;
-  /** Scale confidence */
-  scaleConfidence: number;
+  /** How many mapped points the last pose rests on (0: keyframe alone) */
+  mapPointsInUse: number;
+  /** How the last frame was explained: turned, travelled, ... */
+  mode: string;
+  /** Assumed distance to the typical scene point */
+  sceneDistance: number;
   /** Tracking confidence */
   confidence: string;
-  /** IMU buffer size */
-  imuBufferSize: number;
+  /** Whether the gyroscope is in use: none, checking, used, rejected */
+  gyroStatus: string;
 }
 
 /**
@@ -160,10 +160,10 @@ export class DebugOverlay {
       const trackerStats = this.tracker.getStats();
       this._stats.trackedPoints = trackerStats.trackedPoints;
       this._stats.mapPointCount = trackerStats.mapPointCount;
-      this._stats.vioInitialized = trackerStats.vioInitialized;
-      this._stats.scale = trackerStats.scale;
-      this._stats.scaleConfidence = trackerStats.scaleConfidence;
-      this._stats.imuBufferSize = trackerStats.imuBufferSize;
+      this._stats.mapPointsInUse = trackerStats.mapPointsInUse;
+      this._stats.mode = trackerStats.mode;
+      this._stats.sceneDistance = trackerStats.sceneDistance;
+      this._stats.gyroStatus = trackerStats.gyroStatus;
       this._stats.confidence = this.tracker.confidence;
     }
 
@@ -255,10 +255,11 @@ export class DebugOverlay {
 
     if (this.config.showStats) {
       lines.push(`Points: ${this._stats.trackedPoints}`);
-      lines.push(`Map: ${this._stats.mapPointCount}`);
+      lines.push(`Map: ${this._stats.mapPointsInUse} of ${this._stats.mapPointCount}`);
       lines.push(`Confidence: ${this._stats.confidence}`);
-      lines.push(`VIO: ${this._stats.vioInitialized ? 'Ready' : 'Initializing'}`);
-      lines.push(`Scale: ${this._stats.scale.toFixed(4)} (${(this._stats.scaleConfidence * 100).toFixed(0)}%)`);
+      lines.push(`Frame: ${this._stats.mode}`);
+      lines.push(`Gyroscope: ${this._stats.gyroStatus}`);
+      lines.push(`Scene distance: ${this._stats.sceneDistance.toFixed(2)}`);
     }
 
     if (this.config.showPlanes) {
@@ -277,11 +278,11 @@ export class DebugOverlay {
       trackedPoints: 0,
       mapPointCount: 0,
       planeCount: 0,
-      vioInitialized: false,
-      scale: 0,
-      scaleConfidence: 0,
+      mapPointsInUse: 0,
+      mode: 'first',
+      sceneDistance: 0,
       confidence: 'lost',
-      imuBufferSize: 0,
+      gyroStatus: 'none',
     };
   }
 
@@ -336,11 +337,12 @@ export class DebugOverlay {
     if (this.config.showStats) {
       const confColor = this.getConfidenceColor();
       lines.push(`<span style="color: #888">Points:</span> ${this._stats.trackedPoints}`);
-      lines.push(`<span style="color: #888">Map:</span> ${this._stats.mapPointCount}`);
+      lines.push(`<span style="color: #888">Map:</span> ${this._stats.mapPointsInUse} <span style="color: #888">of ${this._stats.mapPointCount}</span>`);
       lines.push(`<span style="color: #888">Confidence:</span> <span style="color: ${confColor}">${this._stats.confidence}</span>`);
-      lines.push(`<span style="color: #888">VIO:</span> ${this._stats.vioInitialized ? '<span style="color: #00ff00">Ready</span>' : '<span style="color: #ffff00">Init...</span>'}`);
-      lines.push(`<span style="color: #888">Scale:</span> ${this._stats.scale.toFixed(4)} <span style="color: #888">(${(this._stats.scaleConfidence * 100).toFixed(0)}%)</span>`);
-      lines.push(`<span style="color: #888">IMU:</span> ${this._stats.imuBufferSize}`);
+      lines.push(`<span style="color: #888">Frame:</span> ${this._stats.mode}`);
+      const gyroColor = this._stats.gyroStatus === 'used' ? '#00ff00' : this._stats.gyroStatus === 'rejected' ? '#ff0000' : '#ffff00';
+      lines.push(`<span style="color: #888">Gyroscope:</span> <span style="color: ${gyroColor}">${this._stats.gyroStatus}</span>`);
+      lines.push(`<span style="color: #888">Scene distance:</span> ${this._stats.sceneDistance.toFixed(2)}`);
     }
 
     if (this.config.showPlanes) {

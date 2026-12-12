@@ -10,6 +10,7 @@ import type { TrackerPose } from '../types';
 export type MainToWorkerMessage =
   | InitMessage
   | FrameMessage
+  | MotionMessage
   | ConfigMessage
   | ResetMessage
   | TerminateMessage;
@@ -32,8 +33,27 @@ export interface FrameMessage {
   width: number;
   /** Frame height */
   height: number;
-  /** Timestamp when frame was captured */
+  /**
+   * When the frame was captured, in milliseconds on the clock of
+   * `performance.now()` (the clock motion events are stamped with)
+   */
   timestamp: number;
+}
+
+/**
+ * A gyroscope reading, exactly as the browser reported it. The engine
+ * works out the axes and the timing for itself.
+ */
+export interface MotionMessage {
+  type: 'motion';
+  /** The event's time stamp in milliseconds */
+  timeMs: number;
+  /** Degrees per second, as reported */
+  alpha: number;
+  beta: number;
+  gamma: number;
+  /** The screen's angle when the event arrived */
+  screenAngle: number;
 }
 
 export interface ConfigMessage {
@@ -66,10 +86,18 @@ export interface ReadyMessage {
 
 export interface PoseMessage {
   type: 'pose';
+  /**
+   * The camera's pose in the engine's axes (X right, Y down, Z forward), or
+   * null. For Three.js, Y and Z change sign (`CoordinateUtils.cvToThreePosition`
+   * and `cvToThreeQuaternion`).
+   */
   pose: TrackerPose | null;
   trackedPoints: number;
+  /** The frame's capture time, as it was submitted */
   timestamp: number;
   processingTime: number;
+  /** Whether the gyroscope is in use: none, checking, used or rejected */
+  gyroStatus?: string;
 }
 
 export interface StatusMessage {
@@ -89,17 +117,18 @@ export interface MetricsMessage {
 }
 
 /**
- * Worker configuration.
+ * Worker configuration: the tracker's settings, and the worker's own.
  */
 export interface WorkerConfig {
-  /** FAST threshold for feature detection */
-  fastThreshold: number;
-  /** Maximum features to track */
-  maxFeatures: number;
-  /** Lucas-Kanade window size */
-  windowSize: number;
-  /** Number of pyramid levels */
-  pyramidLevels: number;
+  /**
+   * Field of view along the longer side of the frame, in degrees. Left
+   * out, the engine's default (70) stands. Changing it restarts tracking.
+   */
+  fieldOfView?: number;
+  /** Assumed distance to the typical scene point. Left out: 1.5. */
+  sceneDistance?: number;
+  /** Smoothing of the pose, 0 (off) to 1. Left out: off. */
+  smoothing?: number;
   /** Enable performance metrics reporting */
   enableMetrics: boolean;
   /** Metrics reporting interval in ms */
@@ -107,10 +136,6 @@ export interface WorkerConfig {
 }
 
 export const DEFAULT_WORKER_CONFIG: WorkerConfig = {
-  fastThreshold: 25,
-  maxFeatures: 200,
-  windowSize: 21,
-  pyramidLevels: 3,
   enableMetrics: true,
   metricsInterval: 1000,
 };

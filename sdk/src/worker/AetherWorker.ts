@@ -12,11 +12,7 @@ import type {
   WorkerConfig,
   WorkerMetrics,
 } from './types';
-import {
-  DEFAULT_WORKER_CONFIG,
-  WorkerErrorCode,
-  BUFFER_DATA_OFFSET,
-} from './types';
+import { DEFAULT_WORKER_CONFIG, WorkerErrorCode } from './types';
 import { SharedFrameBuffer } from './SharedFrameBuffer';
 
 // Worker-scoped state
@@ -28,7 +24,6 @@ let isProcessing = false;
 
 // Metrics tracking
 let metricsIntervalId: ReturnType<typeof setInterval> | null = null;
-let metricsStartTime = 0;
 let totalProcessingTime = 0;
 let maxProcessingTime = 0;
 let framesProcessed = 0;
@@ -43,9 +38,25 @@ interface WasmModule {
 }
 
 interface Tracker6DoFHandle {
-  process_frame(data: Uint8ClampedArray, width: number, height: number): TrackerPose | null;
+  process_frame_at(data: Uint8ClampedArray, width: number, height: number, timeMs: number): TrackerPose | null;
+  push_rotation_rate(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void;
+  gyro_status(): string;
+  set_field_of_view(degrees: number): boolean;
+  set_scale(scale: number): void;
+  set_smoothing(strength: number): void;
   reset(): void;
   tracked_points(): number;
+}
+
+/**
+ * Apply the tracker's settings that a configuration names. (The field of
+ * view first: setting it restarts tracking.)
+ */
+function applyTrackerSettings(settings: Partial<WorkerConfig>): void {
+  if (!trackerHandle) return;
+  if (settings.fieldOfView !== undefined) trackerHandle.set_field_of_view(settings.fieldOfView);
+  if (settings.sceneDistance !== undefined) trackerHandle.set_scale(settings.sceneDistance);
+  if (settings.smoothing !== undefined) trackerHandle.set_smoothing(settings.smoothing);
 }
 
 interface TrackerPose {
@@ -98,6 +109,7 @@ async function handleInit(wasmPath: string, initConfig: WorkerConfig, width?: nu
   const success = await initWasm(wasmPath, width, height);
 
   if (success && wasmModule) {
+    applyTrackerSettings(config);
     postToMain({
       type: 'ready',
       version: wasmModule.version(),
@@ -147,8 +159,8 @@ function processSharedFrame(
     // Get frame data
     const frameData = SharedFrameBuffer.getFrameData(buffer, width, height);
 
-    // Process frame
-    const pose = trackerHandle.process_frame(frameData, width, height);
+    // Process frame, with the time it was captured
+    const pose = trackerHandle.process_frame_at(frameData, width, height, timestamp);
     const trackedPoints = trackerHandle.tracked_points();
     lastTrackedPoints = trackedPoints;
 
@@ -169,6 +181,7 @@ function processSharedFrame(
       trackedPoints,
       timestamp,
       processingTime,
+      gyroStatus: trackerHandle.gyro_status(),
     });
   } catch (error) {
     reportError(
@@ -208,8 +221,8 @@ function processTransferableFrame(
   try {
     const frameData = new Uint8ClampedArray(data);
 
-    // Process frame
-    const pose = trackerHandle.process_frame(frameData, width, height);
+    // Process frame, with the time it was captured
+    const pose = trackerHandle.process_frame_at(frameData, width, height, timestamp);
     const trackedPoints = trackerHandle.tracked_points();
     lastTrackedPoints = trackedPoints;
 
@@ -227,6 +240,7 @@ function processTransferableFrame(
       trackedPoints,
       timestamp,
       processingTime,
+      gyroStatus: trackerHandle.gyro_status(),
     });
   } catch (error) {
     reportError(
@@ -243,6 +257,7 @@ function processTransferableFrame(
  */
 function handleConfig(newConfig: Partial<WorkerConfig>): void {
   config = { ...config, ...newConfig };
+  applyTrackerSettings(newConfig);
 }
 
 /**
@@ -282,8 +297,6 @@ function handleTerminate(): void {
  * Start periodic metrics reporting.
  */
 function startMetricsReporting(): void {
-  metricsStartTime = performance.now();
-
   metricsIntervalId = setInterval(() => {
     if (!config.enableMetrics) return;
 
@@ -311,7 +324,6 @@ function resetMetrics(): void {
   maxProcessingTime = 0;
   framesProcessed = 0;
   framesDropped = 0;
-  metricsStartTime = performance.now();
 }
 
 /**
@@ -367,6 +379,17 @@ self.onmessage = async (event: MessageEvent<MainToWorkerMessage & { buffers?: Sh
           message.timestamp
         );
       }
+      break;
+
+    case 'motion':
+      // The gyroscope, as the browser reported it.
+      trackerHandle?.push_rotation_rate(
+        message.timeMs,
+        message.alpha,
+        message.beta,
+        message.gamma,
+        message.screenAngle
+      );
       break;
 
     case 'config':

@@ -7,7 +7,6 @@ import {
   IMUState,
   CalibrationState,
   PermissionState,
-  IMUReading,
 } from '../../imu/types';
 
 // Mock DeviceMotionEvent
@@ -240,7 +239,7 @@ describe('IMUManager', () => {
       await manager.start();
 
       // This will time out in test, but we can verify state change
-      const calibrationPromise = manager.calibrate();
+      void manager.calibrate();
 
       expect(manager.getCalibrationState()).toBe(CalibrationState.Calibrating);
 
@@ -253,6 +252,140 @@ describe('IMUManager', () => {
     it('should return 0 initially', () => {
       expect(manager.getSampleRate()).toBe(0);
     });
+  });
+});
+
+describe('IMUManager readings', () => {
+  let manager: IMUManager;
+  let handler: (event: DeviceMotionEvent) => void;
+
+  /** A devicemotion event as a browser would deliver it. */
+  const motion = (
+    rates: { alpha: number | null; beta: number | null; gamma: number | null } | null,
+    more: Partial<{ timeStamp: number; interval: number; gravity: { x: number; y: number; z: number } }> = {}
+  ) =>
+    ({
+      acceleration: { x: 0, y: 0, z: 0 },
+      accelerationIncludingGravity: more.gravity ?? { x: 0, y: 0, z: 9.81 },
+      rotationRate: rates,
+      interval: more.interval ?? 16,
+      timeStamp: more.timeStamp ?? performance.now(),
+    }) as unknown as DeviceMotionEvent;
+
+  beforeEach(async () => {
+    (global as unknown as { DeviceMotionEvent: typeof DeviceMotionEvent }).DeviceMotionEvent =
+      class MockDeviceMotionEvent {} as unknown as typeof DeviceMotionEvent;
+    const add = jest.spyOn(window, 'addEventListener');
+    manager = new IMUManager({ autoCalibrate: false, enableFiltering: false });
+    await manager.start();
+    handler = add.mock.calls.find((call) => call[0] === 'devicemotion')![1] as typeof handler;
+  });
+
+  afterEach(() => {
+    manager.destroy();
+    jest.restoreAllMocks();
+  });
+
+  it('maps the rates to the device\'s axes as the standard names them', () => {
+    // alpha is about Z, beta about X, gamma about Y; 180 degrees a second.
+    handler(motion({ alpha: 180, beta: 0, gamma: 0 }));
+    expect(manager.getLatestReading()!.rotationRate.z).toBeCloseTo(Math.PI);
+    expect(manager.getLatestReading()!.rotationRate.x).toBeCloseTo(0);
+
+    handler(motion({ alpha: 0, beta: 180, gamma: 0 }));
+    expect(manager.getLatestReading()!.rotationRate.x).toBeCloseTo(Math.PI);
+
+    handler(motion({ alpha: 0, beta: 0, gamma: 180 }));
+    expect(manager.getLatestReading()!.rotationRate.y).toBeCloseTo(Math.PI);
+    expect(manager.getAxisOrder()).toBe('standard');
+  });
+
+  it('maps them as WebKit names them once told', () => {
+    manager.setAxisOrder('webkit');
+
+    // alpha, beta, gamma are about X, Y, Z.
+    handler(motion({ alpha: 180, beta: 90, gamma: -90 }));
+    const rate = manager.getLatestReading()!.rotationRate;
+    expect(rate.x).toBeCloseTo(Math.PI);
+    expect(rate.y).toBeCloseTo(Math.PI / 2);
+    expect(rate.z).toBeCloseTo(-Math.PI / 2);
+  });
+
+  it('gives gravity the standard\'s sign under either convention', () => {
+    // A phone lying on its back: the standard reports +9.81 along Z.
+    handler(motion(null, { gravity: { x: 0, y: 0, z: 9.81 } }));
+    expect(manager.getLatestReading()!.accelerationIncludingGravity.z).toBeCloseTo(9.81);
+
+    // WebKit reports the opposite sign for the same pose.
+    manager.setAxisOrder('webkit');
+    handler(motion(null, { gravity: { x: 0, y: 0, z: -9.81 } }));
+    expect(manager.getLatestReading()!.accelerationIncludingGravity.z).toBeCloseTo(9.81);
+  });
+
+  it('keeps the reading as the browser reported it, for the tracker', () => {
+    const stamp = performance.now() - 5;
+    handler(motion({ alpha: 1.5, beta: -2.5, gamma: 3.5 }, { timeStamp: stamp }));
+
+    const raw = manager.getLatestReading()!.rawRotationRate;
+    expect(raw).toEqual({ timeMs: stamp, alpha: 1.5, beta: -2.5, gamma: 3.5, screenAngle: 0 });
+    // The reading itself is on the same clock.
+    expect(manager.getLatestReading()!.timestamp).toBe(stamp);
+  });
+
+  it('has no raw reading when the event has no rates', () => {
+    handler(motion(null));
+    expect(manager.getLatestReading()!.rawRotationRate).toBeNull();
+
+    handler(motion({ alpha: null, beta: 1, gamma: 2 }));
+    expect(manager.getLatestReading()!.rawRotationRate).toBeNull();
+    expect(manager.getLatestReading()!.rotationRate).toEqual({ x: 0, y: 0, z: 0 });
+  });
+
+  it('uses the time of arrival when the event is stamped on another clock', () => {
+    // Stamped with the time of day, as old browsers did.
+    handler(motion({ alpha: 1, beta: 2, gamma: 3 }, { timeStamp: Date.now() }));
+
+    const reading = manager.getLatestReading()!;
+    expect(Math.abs(reading.timestamp - performance.now())).toBeLessThan(1000);
+    expect(reading.rawRotationRate!.timeMs).toBe(reading.timestamp);
+  });
+
+  it('reads an interval in seconds as seconds', () => {
+    handler(motion(null, { interval: 0.0167 })); // WebKit
+    expect(manager.getLatestReading()!.interval).toBeCloseTo(16.7);
+
+    handler(motion(null, { interval: 16 })); // the standard
+    expect(manager.getLatestReading()!.interval).toBe(16);
+  });
+
+  it('feeds a tracker every reading, raw, until stopped', () => {
+    const tracker = { pushRotationRate: jest.fn() };
+    const stop = manager.feedTracker(tracker);
+    // Filtering, bias and axis order must not touch what the tracker gets.
+    manager.setAxisOrder('webkit');
+
+    const stamp = performance.now();
+    handler(motion({ alpha: 10, beta: 20, gamma: 30 }, { timeStamp: stamp }));
+    handler(motion(null)); // nothing to hand over
+    expect(tracker.pushRotationRate).toHaveBeenCalledTimes(1);
+    expect(tracker.pushRotationRate).toHaveBeenCalledWith(stamp, 10, 20, 30, 0);
+
+    stop();
+    handler(motion({ alpha: 1, beta: 2, gamma: 3 }));
+    expect(tracker.pushRotationRate).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes the screen\'s angle on', () => {
+    const tracker = { pushRotationRate: jest.fn() };
+    manager.feedTracker(tracker);
+    Object.defineProperty(window.screen, 'orientation', { value: { angle: 90 }, configurable: true });
+
+    try {
+      handler(motion({ alpha: 1, beta: 2, gamma: 3 }));
+      expect(tracker.pushRotationRate.mock.calls[0][4]).toBe(90);
+    } finally {
+      Object.defineProperty(window.screen, 'orientation', { value: undefined, configurable: true });
+    }
   });
 });
 

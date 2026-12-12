@@ -13,10 +13,13 @@ import type {
   QuarEvents,
   CompatibilityResult,
   LightEstimate,
-  TrackerPose,
+  EngineModule,
 } from './types';
 import { QuarError, QuarErrorCode, trackerPoseToPose3D } from './types';
 import { CameraManager, ResolutionPresets, FrameCapture } from './camera';
+import { Tracker6DoF, createTracker6DoF } from './ar/Tracker6DoF';
+import { IMUManager } from './imu/IMUManager';
+import { coverFieldOfViewY } from './utils/CoordinateSystem';
 
 // Re-export all types
 export * from './types';
@@ -48,26 +51,14 @@ export * from './lighting';
 // Re-export utilities module (as namespace to avoid conflicts with imu)
 export * as CoordinateUtils from './utils';
 
-// WASM module type definitions
-interface WasmModule {
-  default: () => Promise<void>;
-  Tracker6DoFHandle: new (width: number, height: number) => Tracker6DoFHandle;
-  detect_features: (data: Uint8ClampedArray, width: number, height: number, threshold: number) => KeyPoint[];
-  version: () => string;
+/** The engine's module as a dynamic import gives it: it has to be initialised first. */
+interface LoadedEngineModule extends EngineModule {
+  default: () => Promise<unknown>;
 }
 
-interface Tracker6DoFHandle {
-  process_frame(data: Uint8ClampedArray, width: number, height: number): TrackerPose | null;
-  reset(): void;
-  tracked_points(): number;
-  get_pose(): TrackerPose | null;
-}
-
-interface KeyPoint {
-  x: number;
-  y: number;
-  score: number;
-}
+/** The configuration with every default filled in. */
+type FullConfig = Required<Omit<QuarConfig, 'wasmUrl' | 'engineModule'>> &
+  Pick<QuarConfig, 'wasmUrl' | 'engineModule'>;
 
 /**
  * Check browser compatibility for QUAR Engine.
@@ -86,7 +77,9 @@ export function checkCompatibility(): CompatibilityResult {
     sharedBuffer,
     wasm,
     worker,
-    supported: camera && wasm && worker,
+    // Workers and the motion sensor are used where they are there (the
+    // worker pipeline, the gyroscope) but the engine runs without either.
+    supported: camera && wasm,
   };
 }
 
@@ -97,26 +90,38 @@ export function checkCompatibility(): CompatibilityResult {
  * ```typescript
  * import { QuarEngine } from '@quar/sdk';
  *
+ * // From a tap, so that an iPhone grants the motion sensor.
  * const engine = await QuarEngine.init({
  *   canvas: document.getElementById('ar-canvas'),
- *   camera: { facing: 'environment' }
+ *   camera: { facing: 'environment' },
+ *   // The engine is built separately (wasm-pack build --target web).
+ *   wasmUrl: new URL('./pkg/quar_engine.js', location.href),
  * });
  *
- * engine.connectCamera(threeCamera);
+ * engine.connectCamera(threeCamera); // pose and field of view are applied to it
  * engine.start();
  * ```
  */
 export class QuarEngine {
-  private config: Required<QuarConfig>;
+  private config: FullConfig;
   private canvas: HTMLCanvasElement;
   private state: TrackingState = 'initializing';
   private currentPose: Pose3D | null = null;
   private connectedCamera: PerspectiveCamera | null = null;
   private eventHandlers: Map<keyof QuarEvents, Set<(...args: unknown[]) => void>> = new Map();
   private animationFrameId: number | null = null;
-  private wasmModule: WasmModule | null = null;
-  private trackerHandle: Tracker6DoFHandle | null = null;
+  private engineModule: EngineModule | null = null;
+  private tracker: Tracker6DoF | null = null;
+  private imu: IMUManager | null = null;
+  private stopGyroFeed: (() => void) | null = null;
+  private loadError: QuarError | null = null;
   private isRunning = false;
+
+  // The frame as the tracker gets it: the whole camera picture at its own
+  // aspect ratio, scaled down. (The canvas the page gave shows the picture
+  // cropped to its own shape; the tracker must not be given that.)
+  private processingCanvas: HTMLCanvasElement | null = null;
+  private processingCtx: CanvasRenderingContext2D | null = null;
 
   // Camera and frame capture
   private cameraManager: CameraManager;
@@ -128,7 +133,7 @@ export class QuarEngine {
   // Canvas rendering
   private canvasCtx: CanvasRenderingContext2D | null = null;
 
-  private constructor(config: Required<QuarConfig>) {
+  private constructor(config: FullConfig) {
     this.config = config;
     this.canvas = config.canvas;
     this.cameraManager = new CameraManager();
@@ -161,7 +166,6 @@ export class QuarEngine {
       const missing: string[] = [];
       if (!compat.camera) missing.push('Camera API');
       if (!compat.wasm) missing.push('WebAssembly');
-      if (!compat.worker) missing.push('Web Workers');
 
       throw new QuarError(
         QuarErrorCode.INITIALIZATION_FAILED,
@@ -172,17 +176,22 @@ export class QuarEngine {
     }
 
     // Apply defaults
-    const fullConfig: Required<QuarConfig> = {
+    const fullConfig: FullConfig = {
       canvas: config.canvas,
+      wasmUrl: config.wasmUrl,
+      engineModule: config.engineModule,
       camera: {
         facing: 'environment',
         resolution: 'hd',
         frameRate: 30,
         ...config.camera,
       },
+      // The field of view and the scene distance are left to the engine
+      // unless they are given.
       tracking: {
         enableIMU: true,
-        smoothing: 0.8,
+        smoothing: 0,
+        processingSize: 640,
         ...config.tracking,
       },
       performance: {
@@ -199,6 +208,12 @@ export class QuarEngine {
     };
 
     const engine = new QuarEngine(fullConfig);
+
+    // The motion sensor is asked for first: an iPhone grants it only while
+    // the tap that started all this still counts as a gesture.
+    if (fullConfig.tracking.enableIMU) {
+      await engine.startGyroscope();
+    }
 
     // Initialize camera
     try {
@@ -232,12 +247,33 @@ export class QuarEngine {
   }
 
   /**
-   * Connect a Three.js camera to receive pose updates.
+   * Connect a Three.js camera. It receives the pose on every frame, and
+   * its field of view and aspect ratio are set to match the picture as the
+   * canvas shows it, so that virtual objects sit on the picture.
    * @param camera - Three.js PerspectiveCamera
    */
   connectCamera(camera: PerspectiveCamera): void {
     this.connectedCamera = camera;
+    this.fitConnectedCamera();
     this.log('info', 'Camera connected');
+  }
+
+  /**
+   * The tracker, for its settings and readings (`gyroStatus`,
+   * `frameReport()`, the map). Null until the first camera frame has been
+   * processed, and for good if the engine did not load.
+   */
+  getTracker(): Tracker6DoF | null {
+    return this.tracker;
+  }
+
+  /**
+   * Why the engine did not load, if it did not: the camera picture is then
+   * shown on the canvas, but nothing is tracked and the state stays
+   * 'initializing'. Null if the engine is there.
+   */
+  getLoadError(): QuarError | null {
+    return this.loadError;
   }
 
   /**
@@ -289,13 +325,25 @@ export class QuarEngine {
     this.pause();
     this.cameraManager.destroy();
     this.frameCapture.destroy();
-    // Free WASM tracker handle to prevent memory leak
-    if (this.trackerHandle) {
-      try { (this.trackerHandle as any).free?.(); } catch (_) { /* WASM may already be cleaned up */ }
-      this.trackerHandle = null;
+    this.stopGyroFeed?.();
+    this.stopGyroFeed = null;
+    if (this.imu) {
+      this.imu.destroy();
+      this.imu = null;
     }
+    // Free the WASM tracker to prevent a memory leak
+    if (this.tracker) {
+      try {
+        this.tracker.destroy();
+      } catch (_) {
+        /* WASM may already be cleaned up */
+      }
+      this.tracker = null;
+    }
+    this.processingCanvas = null;
+    this.processingCtx = null;
     this.connectedCamera = null;
-    this.wasmModule = null;
+    this.engineModule = null;
     this.eventHandlers.clear();
     this.log('info', 'Engine destroyed');
   }
@@ -335,7 +383,7 @@ export class QuarEngine {
     return {
       fps: this.currentFps,
       processingTime: this.frameCapture.getFrameDelta(),
-      featureCount: this.trackerHandle?.tracked_points() ?? 0,
+      featureCount: this.tracker?.getTrackedPointCount() ?? 0,
       confidence: this.state === 'tracking' ? 1.0 : 0.0,
       memoryUsage: 0,
     };
@@ -345,7 +393,7 @@ export class QuarEngine {
    * Get the number of currently tracked feature points.
    */
   getTrackedPointCount(): number {
-    return this.trackerHandle?.tracked_points() ?? 0;
+    return this.tracker?.getTrackedPointCount() ?? 0;
   }
 
   /**
@@ -353,7 +401,7 @@ export class QuarEngine {
    * Call this to re-initialize tracking from scratch.
    */
   resetTracker(): void {
-    this.trackerHandle?.reset();
+    this.tracker?.reset();
     this.currentPose = null;
     this.state = 'initializing';
     this.emit('tracking', this.state);
@@ -411,32 +459,128 @@ export class QuarEngine {
 
   // Private methods
 
+  /**
+   * Ask for the motion sensor and start listening. Refusal, or a device
+   * without one, is not an error: tracking is then by camera alone.
+   */
+  private async startGyroscope(): Promise<void> {
+    if (!IMUManager.isSupported()) return;
+    // Raw readings are all the tracker wants: no filtering, no calibration.
+    const imu = new IMUManager({ enableFiltering: false, autoCalibrate: false });
+    try {
+      if (await imu.requestPermission()) {
+        await imu.start();
+        this.imu = imu;
+        this.log('info', 'Gyroscope available');
+        return;
+      }
+      this.log('warn', 'The motion sensor was refused; tracking by camera alone.');
+    } catch (error) {
+      this.log('warn', `The motion sensor is not available (${error}); tracking by camera alone.`);
+    }
+    imu.destroy();
+  }
+
   private async loadWasm(): Promise<void> {
     try {
-      // Dynamic import of WASM module
-      const wasmPath = '../pkg/quar_engine.js';
-
-      const module = await import(/* webpackIgnore: true */ wasmPath) as WasmModule;
-      await module.default();
-
-      this.wasmModule = module;
-      const { width, height } = this.cameraManager.isReady()
-        ? this.cameraManager.getResolution()
-        : { width: this.canvas.width || 640, height: this.canvas.height || 480 };
-      this.trackerHandle = new module.Tracker6DoFHandle(width, height);
-
+      let module = this.config.engineModule ?? null;
+      if (!module) {
+        if (!this.config.wasmUrl) {
+          throw new Error(
+            'no engine given: pass wasmUrl (where quar_engine.js is) or engineModule in the config'
+          );
+        }
+        const loaded = (await import(
+          /* webpackIgnore: true */ /* @vite-ignore */ String(this.config.wasmUrl)
+        )) as LoadedEngineModule;
+        await loaded.default();
+        module = loaded;
+      }
+      this.engineModule = module;
       this.log('info', `WASM loaded (v${module.version()})`);
     } catch (error) {
       // Emit error event so users know WASM failed, then continue in camera-only mode
       this.log('warn', `WASM not available: ${error}. Running in camera-only mode.`);
-      this.wasmModule = null;
-      this.trackerHandle = null;
-      this.emit('error', new QuarError(
+      this.engineModule = null;
+      this.tracker = null;
+      this.loadError = new QuarError(
         QuarErrorCode.WASM_LOAD_FAILED,
         `WASM module failed to load: ${error}`,
-        true // recoverable - camera-only mode still works
-      ));
+        true, // recoverable - camera-only mode still works
+        'Build the engine (wasm-pack build --target web) and pass the URL of its quar_engine.js as wasmUrl'
+      );
+      this.emit('error', this.loadError);
     }
+  }
+
+  /**
+   * Size of the frames the tracker is given: the camera's own aspect ratio,
+   * with the longer side `processingSize` pixels.
+   */
+  private processingSizeFor(videoWidth: number, videoHeight: number): { width: number; height: number } {
+    const longest = Math.max(videoWidth, videoHeight);
+    const k = Math.min(1, (this.config.tracking.processingSize ?? 640) / longest);
+    return {
+      width: Math.max(2, Math.round(videoWidth * k)),
+      height: Math.max(2, Math.round(videoHeight * k)),
+    };
+  }
+
+  /**
+   * Make (or remake, if the camera's picture has changed shape) the
+   * tracker and the canvas its frames are drawn on.
+   */
+  private ensureTracker(videoWidth: number, videoHeight: number): boolean {
+    if (!this.engineModule || videoWidth <= 0 || videoHeight <= 0) return false;
+    const { width, height } = this.processingSizeFor(videoWidth, videoHeight);
+    if (
+      this.tracker &&
+      this.processingCanvas &&
+      this.processingCanvas.width === width &&
+      this.processingCanvas.height === height
+    ) {
+      return true;
+    }
+
+    this.tracker?.destroy();
+    this.tracker = createTracker6DoF(this.engineModule, {
+      width,
+      height,
+      fieldOfView: this.config.tracking.fieldOfView,
+      sceneDistance: this.config.tracking.sceneDistance,
+      smoothing: this.config.tracking.smoothing,
+    });
+    // The gyroscope goes to every tracker made here. (The feed of a tracker
+    // that has been destroyed must be cut first, or it would be written to.)
+    this.stopGyroFeed?.();
+    this.stopGyroFeed = this.imu ? this.imu.feedTracker(this.tracker) : null;
+
+    this.processingCanvas = document.createElement('canvas');
+    this.processingCanvas.width = width;
+    this.processingCanvas.height = height;
+    this.processingCtx = this.processingCanvas.getContext('2d', { willReadFrequently: true });
+    this.fitConnectedCamera();
+    return this.processingCtx !== null;
+  }
+
+  /**
+   * Set the connected camera's field of view and aspect ratio to what the
+   * canvas shows of the camera picture.
+   */
+  private fitConnectedCamera(): void {
+    const camera = this.connectedCamera;
+    if (!camera || !this.processingCanvas) return;
+    const { width, height } = this.canvas;
+    if (width <= 0 || height <= 0) return;
+    camera.aspect = width / height;
+    camera.fov = coverFieldOfViewY(
+      this.processingCanvas.width,
+      this.processingCanvas.height,
+      width,
+      height,
+      this.tracker?.fieldOfView ?? this.config.tracking.fieldOfView ?? 70
+    );
+    camera.updateProjectionMatrix();
   }
 
   private startTrackingLoop(): void {
@@ -470,12 +614,18 @@ export class QuarEngine {
       this.renderCameraFeed();
 
       // Process frame through WASM tracker if available
-      if (this.trackerHandle && this.canvasCtx) {
-        const { width, height } = this.canvas;
-        const imageData = this.canvasCtx.getImageData(0, 0, width, height);
+      const video = this.cameraManager.getVideoElement();
+      const { width: videoWidth, height: videoHeight } = this.cameraManager.getResolution();
+      if (video && this.ensureTracker(videoWidth, videoHeight) && this.tracker && this.processingCanvas && this.processingCtx) {
+        // The whole picture at its own shape, with the time it was taken
+        // (the clock the motion sensor's events are stamped with).
+        const { width, height } = this.processingCanvas;
+        const takenAt = performance.now();
+        this.processingCtx.drawImage(video, 0, 0, width, height);
+        const imageData = this.processingCtx.getImageData(0, 0, width, height);
 
         // Run tracker
-        const trackerPose = this.trackerHandle.process_frame(imageData.data, width, height);
+        const trackerPose = this.tracker.processFrame(imageData, takenAt);
 
         if (trackerPose) {
           // Convert tracker pose to Pose3D
@@ -499,13 +649,9 @@ export class QuarEngine {
           this.emit('tracking', this.state);
           this.emit('lost');
         }
-      } else {
-        // No tracker - just show camera feed
-        if (this.state === 'initializing') {
-          this.state = 'tracking';
-          this.emit('tracking', this.state);
-        }
       }
+      // Without the engine the camera picture is still shown, and the state
+      // stays 'initializing': nothing is being tracked.
     } catch (error) {
       this.log('error', `Frame processing error: ${error}`);
       if (this.state === 'tracking') {

@@ -1,407 +1,360 @@
 # QUAR SDK
 
-TypeScript SDK for the QUAR WebAR SLAM Engine with Three.js integration.
+TypeScript wrappers around the [QUAR Engine](../README.md), with helpers for
+Three.js: the camera, the 6DoF tracker with the phone's gyroscope, hit
+testing, anchors, lighting, and a worker pipeline.
 
-## Installation
+The package is **not published on npm**. It is built from this repository,
+and it does not contain the engine itself: the engine is a WebAssembly module
+built separately, and the SDK is told where it is.
+
+The demos on the [project site](https://funwayhq.github.io/quar_engine/) do
+not use this SDK; they call the engine directly through a small helper
+script. The SDK is for applications written in TypeScript.
+
+## Building
 
 ```bash
-npm install @quar/sdk
+# The engine: writes quar_engine.js and quar_engine_bg.wasm
+wasm-pack build --target web --release --out-dir pkg
+
+# The SDK: writes dist/quar-sdk.esm.js, dist/quar-sdk.cjs and dist/quar-sdk.d.ts
+cd sdk
+npm install
+npm run build
 ```
 
-Or include directly in your project:
+Checks: `npm test` (Jest), `npm run typecheck`, `npm run lint`. The type
+check includes `src/contract/`, which holds the SDK's idea of the engine's
+interface against the declarations the engine build writes
+(`docs/pkg/quar_engine.d.ts`), and compiles the examples in this file.
 
-```html
-<script type="module">
-  import { QuarEngine, ARSession } from './sdk/dist/index.js';
-</script>
-```
+## Three things to know first
 
-## Quick Start
+- **Axes.** The engine speaks computer vision axes: X right, Y down, Z
+  forward. Three.js has Y up and Z towards the viewer, so Y and Z change sign
+  on the way. `Tracker6DoF.applyToCamera`, `getPoseForThreeJS` and
+  `CoordinateUtils.cvToThree*` do it.
+- **Scale.** One camera cannot measure distance. Positions are in units in
+  which the typical scene point is `sceneDistance` away (1.5 unless set), not
+  in metres.
+- **The gyroscope** is given to the engine exactly as the browser reports it,
+  and frames then have to come with their capture time. The engine checks
+  the readings against the camera's own turning (browsers disagree about the
+  axes and the timing) and uses them only once they agree:
+  `tracker.gyroStatus` is `none`, `checking`, `used` or `rejected`.
 
-### Basic Usage with QuarEngine
+## Quick start
+
+### The whole thing: `QuarEngine`
+
+Opens the camera, loads the engine, feeds it frames and the gyroscope, and
+keeps a Three.js camera in step.
 
 ```typescript
 import { QuarEngine } from '@quar/sdk';
 
-// Initialize engine
+// From a tap: an iPhone only grants the motion sensor inside one.
 const engine = await QuarEngine.init({
-  canvas: document.getElementById('ar-canvas') as HTMLCanvasElement,
+  canvas, // the camera picture is drawn here
+  wasmUrl: new URL('./pkg/quar_engine.js', location.href),
   camera: { facing: 'environment', resolution: 'hd' },
-  tracking: { enableIMU: true, smoothing: 0.8 },
-  debug: { showFPS: true }
+  // All optional. Smoothing is off unless asked for.
+  tracking: { enableIMU: true, fieldOfView: 70, sceneDistance: 1.5 },
 });
 
-// Connect to Three.js camera
+if (engine.getLoadError()) {
+  // The engine did not load: the camera shows, nothing is tracked.
+  console.warn(engine.getLoadError()!.message);
+}
+
+// Pose, field of view and aspect ratio are applied to this camera.
 engine.connectCamera(threeCamera);
 
-// Listen for pose updates
 engine.on('pose', (pose) => {
-  console.log('Position:', pose.x, pose.y, pose.z);
-  console.log('Rotation:', pose.qx, pose.qy, pose.qz, pose.qw);
+  // In the engine's axes; the connected camera already has it converted.
+  console.log(pose.x, pose.y, pose.z, pose.qx, pose.qy, pose.qz, pose.qw);
 });
-
-// Start tracking
 engine.start();
+
+// The tracker itself, once the first frame is in.
+console.log(engine.getTracker()?.gyroStatus);
 ```
 
-### Three.js Integration with ARSession
+Frames go to the tracker at the camera's own aspect ratio, scaled to 640
+pixels on the longer side (`tracking.processingSize`), whatever shape the
+canvas has.
+
+### The tracker by itself: `Tracker6DoF`
+
+```typescript
+import init, * as wasm from './pkg/quar_engine.js';
+import { createTracker6DoF } from '@quar/sdk';
+
+await init();
+const tracker = createTracker6DoF(wasm, { width: 640, height: 360 });
+
+// The gyroscope, raw. Do not convert or reorder the rates.
+window.addEventListener('devicemotion', (event) => {
+  const r = event.rotationRate;
+  if (r && r.alpha !== null && r.beta !== null && r.gamma !== null) {
+    tracker.pushRotationRate(event.timeStamp, r.alpha, r.beta, r.gamma, screen.orientation.angle);
+  }
+});
+
+// Per camera frame, with the time it was captured (same clock).
+video.requestVideoFrameCallback((now, metadata) => {
+  context.drawImage(video, 0, 0, 640, 360);
+  const frame = context.getImageData(0, 0, 640, 360);
+  const pose = tracker.processFrame(frame, metadata.captureTime ?? now);
+  if (pose) tracker.applyToCamera(threeCamera, pose); // flips Y and Z
+});
+```
+
+| Member | What it is |
+|---|---|
+| `processFrame(frame, timeMs?)` | The camera's pose in the world, or null. Without a time the gyroscope is not used. |
+| `pushRotationRate(timeMs, alpha, beta, gamma, screenAngle)` | A `devicemotion` reading, as reported. |
+| `gyroStatus`, `gyroAgreement`, `gyroDelayMs`, `gyroAxisOrder` | Where the check of the gyroscope stands and what it found. |
+| `frameReport()` | What the tracker made of the last frame: turned or travelled, inlier counts, parallax, mapped points in use. |
+| `sceneDistance`, `smoothing`, `fieldOfView` / `setFieldOfView()`, `setIntrinsics()` | Settings. Changing the lens restarts tracking; changing the scene distance rescales the world. |
+| `getMapPoints()`, `getMapPointsForThreeJS()`, `getMapPointCount()`, `clearMapPoints()` | The map: points placed in the world, each once. |
+| `getStats()`, `confidence`, `getTrackedPointCount()` | Readings for a status display. |
+| `applyToCamera(camera, pose?)`, `getPoseForThreeJS(pose?)` | The pose in Three.js axes. |
+| `reset()`, `destroy()` | Start afresh (settings kept); free the engine's memory. |
+
+The field of view has to be about right: 70 degrees along the longer side
+suits a phone's main camera. Assuming a lens ten degrees too narrow makes
+the pose several times shakier.
+
+### With Three.js: `ARSession`
+
+Puts a tracker, the motion sensors, a hit tester and anchors together.
 
 ```typescript
 import * as THREE from 'three';
-import { ARSession, createARScene } from '@quar/sdk';
+import {
+  ARSession, IMUManager, HitTester, createTracker6DoF, createARSceneFactory,
+} from '@quar/sdk';
 
-// Create AR scene (camera, renderer, lights)
-const { scene, camera, renderer } = createARScene(container);
+const { scene, camera, renderer, arContent } = createARSceneFactory(THREE)({ canvas });
 
-// Create AR session
-const session = new ARSession(renderer, scene, camera);
+const session = new ARSession();
+session.setCamera(camera);
+session.setTracker(createTracker6DoF(wasm, { width: 640, height: 360 }));
+session.setHitTester(new HitTester(new wasm.PlaneDetectorHandle()));
 
-// Add content
-const cube = new THREE.Mesh(
-  new THREE.BoxGeometry(0.1, 0.1, 0.1),
-  new THREE.MeshStandardMaterial({ color: 0xff0000 })
-);
-session.addToScene(cube);
+// From a tap, on an iPhone.
+const imu = new IMUManager({ autoCalibrate: false });
+if (await imu.requestPermission()) {
+  await imu.start();
+  session.setIMU(imu); // every gyroscope reading now goes to the tracker
+}
 
-// Start AR
-await session.start();
+session.on('trackingLost', () => console.log('lost'));
+session.start();
+
+// Per camera frame:
+const pose = session.update(frame, captureTime); // also moves the camera
+const hit = session.hitTestCenter();
+if (hit) session.createAnchor(hit).attach(new THREE.Mesh(geometry, material));
+renderer.render(scene, camera);
 ```
+
+Planes are looked for among the tracker's map points, in Three.js axes as
+the tracker's world has them. That world is aligned with the screen at the
+first frame, so "up" is the screen's up at that moment, not gravity's.
 
 ## Modules
 
 ### Camera (`camera/`)
 
-Camera access and frame capture.
-
 ```typescript
 import { CameraManager, FrameCapture, ResolutionPresets } from '@quar/sdk';
 
-const camera = new CameraManager();
-await camera.init({
+const cameraManager = new CameraManager();
+await cameraManager.init({
   facingMode: 'environment',
-  resolution: ResolutionPresets.hd,  // 1280x720
-  frameRate: 30
+  resolution: ResolutionPresets.hd, // 1280x720
+  frameRate: 30,
 });
 
-// Get video element for display
-const video = camera.getVideoElement();
-
-// Capture frames
-const capture = new FrameCapture();
-const imageData = capture.captureFrame(video);
+const video = cameraManager.getVideoElement();
+const frame = cameraManager.getFrame(); // ImageData at the camera's resolution
+const grey = new FrameCapture().toGrayscale(frame);
 ```
 
-**Classes:**
-- `CameraManager` - Camera stream management
-- `FrameCapture` - Frame extraction from video
-- `ResolutionPresets` - Standard resolutions (vga, hd, fhd, uhd)
+- `CameraManager` - the camera stream: `init`, `getFrame`, `getFrameData`,
+  `getResolution`, `switchCamera`, `pause`, `resume`, `destroy`
+- `FrameCapture` - `toGrayscale`, `buildPyramid`, frame timing
+- `ResolutionPresets` - `vga`, `hd`, `fhd`
 
 ### AR (`ar/`)
 
-Core AR functionality: 6DoF tracking, hit testing, anchors.
-
 ```typescript
-import { Tracker6DoF, HitTester, AnchorManager } from '@quar/sdk';
+import { HitTester, AnchorManager } from '@quar/sdk';
 
-// 6DoF Tracker
-const tracker = new Tracker6DoF();
-await tracker.init(wasmModule);
-const pose = tracker.processFrame(imageData, gyroData);
-tracker.applyToCamera(threeCamera);
+const hitTester = new HitTester(new wasm.PlaneDetectorHandle());
+hitTester.updatePlanes(tracker.getMapPointsForThreeJS());
 
-// Hit Testing
-const hitTester = new HitTester(camera);
-hitTester.setPlanes(detectedPlanes);
-const hit = hitTester.test(screenX, screenY);
+// Screen coordinates run 0 to 1, from the top left.
+const hit = hitTester.hitTest(0.5, 0.5, threeCamera, { planeType: 'horizontal' });
 
-// Anchors
 const anchors = new AnchorManager();
-const anchor = anchors.create(hit.position, hit.normal);
-anchor.attach(myObject3D);
-```
-
-**Classes:**
-- `Tracker6DoF` - 6DoF pose estimation with IMU fusion
-- `HitTester` - Ray-plane intersection for object placement
-- `AnchorManager` - World-locked anchor management
-- `Anchor` - Individual anchor with attached objects
-
-### Lighting (`lighting/`)
-
-Real-time lighting estimation from camera frames.
-
-```typescript
-import { LightingManager, createThreeLightingCallbacks } from '@quar/sdk';
-
-// Create manager with Three.js callbacks
-const callbacks = createThreeLightingCallbacks(THREE);
-const lighting = new LightingManager(callbacks, {
-  enableEstimation: true,
-  updateFrequency: 100,  // ms between updates
-  smoothing: 0.8,
-  minConfidence: 0.3
-});
-
-// Add lights to scene
-scene.add(lighting.ambientLight);
-scene.add(lighting.directionalLight);
-
-// Initialize with WASM module
-lighting.init(wasmModule);
-
-// Update in render loop
-function animate() {
-  const estimate = lighting.update(imageData);
-  if (estimate) {
-    console.log('Ambient:', estimate.ambient_intensity);
-    console.log('Color temp:', estimate.color_temperature, 'K');
-  }
+if (hit) {
+  const anchor = anchors.createFromHitTest(hit);
+  anchor.attach(object3D);
 }
-
-// Events
-lighting.on('lightingUpdated', (estimate) => { ... });
-lighting.on('confidenceChanged', (estimate) => { ... });
 ```
 
-**Classes:**
-- `LightingEstimator` - WASM wrapper for lighting analysis
-- `LightingManager` - Three.js light management with auto-updates
-- `createThreeLightingCallbacks` - Helper for Three.js integration
-
-**Utilities:**
-- `colorTemperatureToRgb(kelvin)` - Convert Kelvin to RGB array
-- `rgbToHex([r, g, b])` - Convert RGB array to hex color
+- `Tracker6DoF`, `createTracker6DoF` - see above
+- `HitTester` - `hitTest`, `hitTestCenter`, `getDetectedPlanes`,
+  `getFloorPlane`, `updatePlanes`, `clearPlanes`, `destroy`
+- `AnchorManager` - `createAnchor`, `createFromHitTest`, `getAnchor`,
+  `getAllAnchors`, `removeAnchor`, `clearAnchors`, and persistence in local
+  storage (`savePersistentAnchors`, `loadPersistentAnchors`)
+- `Anchor` - `pose`, `state`, `attach`, `detach`, `updatePose`, `serialize`
 
 ### IMU (`imu/`)
 
-Device motion sensor management.
-
 ```typescript
-import { IMUManager, LowPassFilter, RingBuffer } from '@quar/sdk';
+import { IMUManager } from '@quar/sdk';
 
-const imu = new IMUManager();
-await imu.requestPermission();  // Required on iOS
-imu.start();
+const imu = new IMUManager({ sampleRate: 60, enableFiltering: true });
 
-imu.onData((data) => {
-  // Gyroscope (rad/s)
-  console.log('Gyro:', data.gyro.x, data.gyro.y, data.gyro.z);
-  // Accelerometer (m/s^2)
-  console.log('Accel:', data.accel.x, data.accel.y, data.accel.z);
+// On iOS 13+, from a user gesture.
+if (await imu.requestPermission()) {
+  await imu.start();
+}
+
+// For the tracker: the gyroscope as the browser reports it.
+const stopFeed = imu.feedTracker(tracker);
+
+// For anything else: device axes, SI units, filtered, bias taken off.
+imu.onReading((reading) => {
+  console.log(reading.rotationRate, reading.accelerationIncludingGravity);
 });
-
-// Get latest sample
-const sample = imu.getLatestSample();
-
-// Cleanup
-imu.stop();
 ```
 
-**Classes:**
-- `IMUManager` - Sensor fusion and data buffering
-- `LowPassFilter` - Noise reduction for sensor data
-- `RingBuffer` - Fixed-size circular buffer
+Browsers disagree about which axis each rotation rate is about. The standard
+has `alpha` about Z, `beta` about X and `gamma` about Y; WebKit (every
+browser on an iPhone) reports them about X, Y and Z, and gives
+`accelerationIncludingGravity` the opposite sign. `IMUManager` reads them as
+the standard has them until it is told otherwise: `imu.setAxisOrder(order)`,
+with what the tracker found (`tracker.gyroAxisOrder`). `ARSession.setIMU`
+does that by itself.
+
+- `IMUManager` - `requestPermission`, `start`, `stop`, `calibrate`,
+  `onReading`, `onRawRotationRate`, `feedTracker`, `setAxisOrder`,
+  `getLatestReading`, `getBuffer`, `destroy`
+- `LowPassFilter`, `Vector3Filter`, `IMUFilter`, `ComplementaryFilter`,
+  `RingBuffer`, `IMURingBuffer`
+
+### Lighting (`lighting/`)
+
+```typescript
+import * as THREE from 'three';
+import { LightingManager, createThreeLightingCallbacks } from '@quar/sdk';
+
+const lighting = new LightingManager(createThreeLightingCallbacks(THREE), {
+  smoothing: 0.8,
+  minConfidence: 0.3,
+});
+lighting.init(wasm);
+// The manager makes an ambient and a directional light; they go in the scene.
+scene.add(lighting.ambientLight as THREE.Light, lighting.directionalLight as THREE.Light);
+
+// Per camera frame: both lights follow the picture.
+lighting.update(frame);
+```
+
+- `LightingManager` - lights in a scene that follow the estimate
+- `LightingEstimator` - the estimate alone: `analyzeFrame`, `getEstimate`
+- `colorTemperatureToRgb`, `rgbToHex`
+
+### Worker (`worker/`)
+
+The tracker in a Web Worker, with frames passed through a
+`SharedArrayBuffer` where the page is cross-origin isolated and as
+transferred buffers otherwise.
+
+```typescript
+import { WorkerBridge } from '@quar/sdk';
+
+const bridge = new WorkerBridge({
+  wasmPath: new URL('./pkg/quar_engine.js', location.href).href,
+  width: 640,
+  height: 360,
+  workerConfig: { fieldOfView: 70, smoothing: 0 }, // the tracker's settings
+});
+bridge.onPose(({ pose, trackedPoints, gyroStatus }) => {
+  // pose is in the engine's axes: CoordinateUtils.cvToThreePosition / Quaternion
+});
+await bridge.init();
+
+const stopFeed = imu.feedTracker(bridge); // the bridge takes gyroscope readings too
+bridge.submitFrame(frame, captureTime);   // false if the worker is still busy
+bridge.updateConfig({ sceneDistance: 2 }); // settings can change while it runs
+```
+
+- `WorkerBridge` - `init`, `submitFrame`, `pushRotationRate`, `updateConfig`,
+  `reset`, `terminate`, `onPose`, `onError`, `onMetrics`
+- `SharedFrameBuffer`, `TransferableFrameBuffer`, `isWorkerPipelineAvailable`
 
 ### Performance (`performance/`)
 
-Performance monitoring and adaptive quality.
-
-```typescript
-import { FrameTimer, AdaptiveQuality, PerformanceDashboard } from '@quar/sdk';
-
-// Frame timing
-const timer = new FrameTimer();
-timer.beginFrame();
-// ... processing ...
-timer.endFrame();
-console.log('Frame time:', timer.getAverageFrameTime());
-
-// Adaptive quality
-const quality = new AdaptiveQuality({
-  targetFPS: 60,
-  minQuality: 0.5,
-  maxQuality: 1.0
-});
-const currentQuality = quality.update(timer.getFPS());
-
-// Performance dashboard (debug overlay)
-const dashboard = new PerformanceDashboard();
-dashboard.attach(document.body);
-dashboard.update({ fps: 60, features: 150, confidence: 0.95 });
-```
-
-**Classes:**
-- `FrameTimer` - High-precision frame timing
-- `AdaptiveQuality` - Dynamic quality adjustment
-- `PerformanceDashboard` - Visual debug overlay
-
-### Three.js Integration (`three/`)
-
-Helpers for Three.js AR scenes.
-
-```typescript
-import { ARSession, createARScene, PlacementReticle } from '@quar/sdk';
-
-// Create complete AR scene
-const { scene, camera, renderer, arGroup } = createARScene(container);
-
-// ARSession manages the full AR loop
-const session = new ARSession(renderer, scene, camera, {
-  enableHitTesting: true,
-  enableLighting: true,
-  showDebug: true
-});
-
-// Placement reticle for object placement
-const reticle = new PlacementReticle();
-session.addToScene(reticle);
-
-session.on('hitTest', (hit) => {
-  reticle.setPosition(hit.position);
-  reticle.setVisible(true);
-});
-
-await session.start();
-```
-
-**Classes:**
-- `ARSession` - Complete AR session management
-- `PlacementReticle` - Visual indicator for placement
-- `createARScene` - Factory for AR-ready Three.js scene
+- `FrameTimer` - per-stage timing of a frame, with statistics
+- `AdaptiveQuality` - steps a quality level down and up with the frame time
+- `PerformanceDashboard` - an on-page panel fed by the two
 
 ### Debug (`debug/`)
-
-Debug visualization tools.
 
 ```typescript
 import { DebugOverlay } from '@quar/sdk';
 
-const overlay = new DebugOverlay({
-  showFPS: true,
-  showFeatures: true,
-  showConfidence: true,
-  position: 'top-left'
-});
-
-overlay.attach(document.body);
-overlay.update({
-  fps: 60,
-  featureCount: 150,
-  confidence: 0.95,
-  trackingState: 'tracking'
-});
-
-overlay.destroy();
+const overlay = new DebugOverlay({ showFPS: true, showStats: true, showPlanes: true });
+overlay.setTracker(tracker);
+overlay.setHitTester(hitTester);
+document.body.appendChild(overlay.element);
+overlay.startAutoUpdate();
 ```
 
-**Classes:**
-- `DebugOverlay` - Configurable debug HUD
+Shows the frame rate, tracked points, mapped points in use, how the last
+frame was explained, the gyroscope's status and the scene distance.
 
-### Utilities (`utils/`)
-
-Coordinate system conversions.
+### Utilities (`utils/`, exported as `CoordinateUtils`)
 
 ```typescript
 import { CoordinateUtils } from '@quar/sdk';
 
-// CV to Three.js coordinate conversion
-const threePos = CoordinateUtils.cvToThree(cvPosition);
-const threeQuat = CoordinateUtils.cvQuaternionToThree(cvQuaternion);
+const position = CoordinateUtils.cvToThreePosition({ x: 1, y: 2, z: 3 }); // { x: 1, y: -2, z: -3 }
 
-// Matrix utilities
-const mat4 = CoordinateUtils.quaternionToMatrix4(quaternion);
-const euler = CoordinateUtils.quaternionToEuler(quaternion);
+// Vertical field of view for a Three.js camera over a camera frame that
+// fills a view the way CSS `object-fit: cover` does.
+const fovY = CoordinateUtils.coverFieldOfViewY(640, 360, viewWidth, viewHeight, 70);
 ```
 
-### Worker (`worker/`)
-
-Off-thread processing with Web Workers.
-
-```typescript
-import { WorkerBridge, SharedFrameBuffer } from '@quar/sdk';
-
-// Create shared buffer for zero-copy transfer
-const buffer = new SharedFrameBuffer(1280, 720);
-
-// Create worker bridge
-const bridge = new WorkerBridge('./worker.js');
-await bridge.init();
-
-// Send frame for processing
-bridge.processFrame(buffer);
-bridge.onResult((pose) => {
-  console.log('Pose from worker:', pose);
-});
-```
-
-**Classes:**
-- `WorkerBridge` - Main thread communication
-- `SharedFrameBuffer` - SharedArrayBuffer-based frame buffer
-- `AetherWorker` - Worker-side processing
-
-## Types
-
-Key TypeScript types exported from the SDK:
-
-```typescript
-interface Pose3D {
-  x: number; y: number; z: number;        // Position
-  qx: number; qy: number; qz: number; qw: number;  // Quaternion
-}
-
-interface TrackerPose {
-  rotation: [number, number, number, number];  // [x, y, z, w]
-  translation: [number, number, number];       // [x, y, z]
-}
-
-interface LightingEstimate {
-  ambient_intensity: number;      // 0.0-1.0
-  ambient_color: [number, number, number];  // RGB
-  directional_intensity: number;  // 0.0-1.0
-  directional_direction: [number, number, number];
-  color_temperature: number;      // Kelvin
-  confidence: number;             // 0.0-1.0
-}
-
-type TrackingState = 'initializing' | 'tracking' | 'lost';
-
-interface HitResult {
-  position: { x: number; y: number; z: number };
-  normal: { x: number; y: number; z: number };
-  distance: number;
-  planeId?: string;
-}
-
-interface CompatibilityResult {
-  camera: boolean;
-  imu: boolean;
-  sharedBuffer: boolean;
-  wasm: boolean;
-  worker: boolean;
-  supported: boolean;
-}
-```
+Also `threeToCv*`, `deviceToCameraAccel` / `deviceToCameraGyro` (device axes
+to camera axes for a given screen angle), and small vector, quaternion and
+4x4 matrix helpers.
 
 ## Compatibility
-
-Check browser support before starting:
 
 ```typescript
 import { checkCompatibility } from '@quar/sdk';
 
-const compat = checkCompatibility();
-if (!compat.supported) {
-  if (!compat.camera) console.error('No camera API');
-  if (!compat.wasm) console.error('No WebAssembly');
-  if (!compat.worker) console.error('No Web Workers');
-}
+const { supported, camera, wasm, imu, worker, sharedBuffer } = checkCompatibility();
 ```
+
+`supported` means the camera and WebAssembly are there. The motion sensor,
+Web Workers and `SharedArrayBuffer` are used where available. The camera and
+the motion sensor need HTTPS (or localhost).
 
 ## Requirements
 
-- **Browser**: Chrome 90+, Safari 14+, Firefox 90+
-- **HTTPS**: Required for camera and sensor access
-- **Three.js**: r150+ recommended (peer dependency)
+- Node.js 18 or newer to build and test
+- Three.js 0.150 or newer (a peer dependency; only its types are used at
+  build time)
 
 ## License
 

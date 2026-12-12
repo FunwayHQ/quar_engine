@@ -4,7 +4,7 @@
 
 import { PerformanceDashboard } from '../../performance/PerformanceDashboard';
 import { FrameTimer } from '../../performance/FrameTimer';
-import { AdaptiveQuality, QualityLevel } from '../../performance/AdaptiveQuality';
+import { AdaptiveQuality } from '../../performance/AdaptiveQuality';
 
 // Mock canvas context
 const mockContext = {

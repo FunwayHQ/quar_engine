@@ -106,59 +106,39 @@ export function threeToCvQuaternion(quaternion: Quaternion): Quaternion {
 }
 
 /**
- * Convert device accelerometer data to camera frame.
+ * Convert a vector from the device's axes to the rear camera's.
  *
- * Device accelerometer axes vary by device orientation:
- * - Portrait: X right, Y up, Z out of screen
- * - Landscape-left: X up, Y left, Z out
+ * Device axes (as `devicemotion` uses them): X to the right edge, Y to the
+ * top edge, Z out of the screen, whichever way the device is held.
+ * Camera axes (computer vision): X right, Y down, Z forward, for the
+ * picture as it is shown upright on the screen.
  *
- * Camera frame: X right, Y down, Z forward
+ * The picture is upright for however the device is turned, so the vector is
+ * first turned by the screen's angle (`screen.orientation.angle`: 90 when
+ * the device's top edge points left) and then Y and Z change sign, the
+ * camera being on the back and its Y running down. This is the conversion
+ * the engine itself applies to the gyroscope.
  *
- * @param deviceAccel - Device accelerometer reading
- * @param orientation - Device orientation angle (0, 90, -90, 180)
- * @returns Acceleration in camera frame
+ * @param deviceAccel - Vector in device axes
+ * @param orientation - The screen's angle in degrees (0, 90, 180, 270 or -90)
+ * @returns The vector in camera axes
  */
 export function deviceToCameraAccel(
   deviceAccel: Vec3,
   orientation: number = 0
 ): Vec3 {
-  // Normalize orientation to 0, 90, 180, 270
-  const normalizedOrientation = ((orientation % 360) + 360) % 360;
-
-  switch (normalizedOrientation) {
-    case 0: // Portrait
-      return {
-        x: deviceAccel.x,
-        y: -deviceAccel.y,
-        z: -deviceAccel.z,
-      };
-    case 90: // Landscape-left (home button on left)
-      return {
-        x: deviceAccel.y,
-        y: deviceAccel.x,
-        z: -deviceAccel.z,
-      };
-    case 180: // Portrait upside-down
-      return {
-        x: -deviceAccel.x,
-        y: deviceAccel.y,
-        z: -deviceAccel.z,
-      };
-    case 270: // Landscape-right (home button on right)
-    case -90:
-      return {
-        x: -deviceAccel.y,
-        y: -deviceAccel.x,
-        z: -deviceAccel.z,
-      };
-    default:
-      // Fallback to portrait
-      return {
-        x: deviceAccel.x,
-        y: -deviceAccel.y,
-        z: -deviceAccel.z,
-      };
-  }
+  // Screens turn in quarter turns; exact values avoid rounding dust.
+  const quarter = (((Math.round(orientation / 90) % 4) + 4) % 4);
+  const cos = [1, 0, -1, 0][quarter];
+  const sin = [0, 1, 0, -1][quarter];
+  const screenX = deviceAccel.x * cos - deviceAccel.y * sin;
+  const screenY = deviceAccel.x * sin + deviceAccel.y * cos;
+  // (Adding zero turns a negative zero into a plain one.)
+  return {
+    x: screenX + 0,
+    y: -screenY + 0,
+    z: -deviceAccel.z + 0,
+  };
 }
 
 /**
@@ -174,6 +154,38 @@ export function deviceToCameraGyro(
 ): Vec3 {
   // Same transformation as accelerometer
   return deviceToCameraAccel(deviceGyro, orientation);
+}
+
+/**
+ * Vertical field of view, in degrees, for a virtual camera whose picture is
+ * laid over a camera frame that fills a view the way CSS `object-fit: cover`
+ * does (scaled until it covers the view, the overflow cropped).
+ *
+ * The engine assumes a field of view along the *longer* side of the frame.
+ * A virtual camera has to see exactly what the visible part of the frame
+ * shows, or virtual objects will not sit on the picture.
+ *
+ * @param frameWidth - Camera frame width in pixels
+ * @param frameHeight - Camera frame height in pixels
+ * @param viewWidth - Width of the view (canvas) the frame is shown in
+ * @param viewHeight - Height of the view
+ * @param fieldOfViewLongSide - The engine's field of view along the
+ *   frame's longer side, in degrees (`Tracker6DoF.fieldOfView`, 70 by default)
+ */
+export function coverFieldOfViewY(
+  frameWidth: number,
+  frameHeight: number,
+  viewWidth: number,
+  viewHeight: number,
+  fieldOfViewLongSide: number = 70
+): number {
+  // Focal length in frame pixels.
+  const focal =
+    Math.max(frameWidth, frameHeight) / 2 / Math.tan((fieldOfViewLongSide * Math.PI) / 360);
+  // How many frame pixels the view's height shows once the frame covers it.
+  const zoom = Math.max(viewWidth / frameWidth, viewHeight / frameHeight);
+  const visibleHeight = viewHeight / zoom;
+  return (2 * Math.atan(visibleHeight / 2 / focal) * 180) / Math.PI;
 }
 
 /**

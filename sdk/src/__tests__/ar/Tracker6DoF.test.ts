@@ -1,61 +1,74 @@
 /**
  * Tests for Tracker6DoF module
+ *
+ * The handle here is a stand-in with the engine's real interface (the one
+ * `docs/pkg/quar_engine.d.ts` declares; `src/contract/engine.ts` holds the
+ * wrapper to it at compile time).
  */
 
-import { Tracker6DoF, Pose6DoF, createTracker6DoF } from '../../ar/Tracker6DoF';
+import {
+  Tracker6DoF,
+  Pose6DoF,
+  FrameReport,
+  WasmTracker6DoF,
+  createTracker6DoF,
+} from '../../ar/Tracker6DoF';
 
-// Mock WASM Tracker6DoFHandle
-const createMockWasmTracker = () => ({
-  process_frame: jest.fn().mockReturnValue({
-    rotation: [0, 0, 0, 1],
-    translation: [1, 2, 3],
-  }),
-  process_frame_vio: jest.fn().mockReturnValue({
-    rotation: [0, 0, 0, 1],
-    translation: [1, 2, 3],
-  }),
-  reset: jest.fn(),
-  tracked_points: jest.fn().mockReturnValue(50),
-  get_pose: jest.fn().mockReturnValue({
-    rotation: [0, 0, 0, 1],
-    translation: [1, 2, 3],
-  }),
-  get_scale: jest.fn().mockReturnValue(0.01),
-  set_scale: jest.fn(),
-  set_vio_enabled: jest.fn(),
-  is_vio_enabled: jest.fn().mockReturnValue(true),
-  is_vio_initialized: jest.fn().mockReturnValue(true),
-  push_imu: jest.fn(),
-  get_gravity: jest.fn().mockReturnValue([0, -9.81, 0]),
-  get_vio_scale: jest.fn().mockReturnValue(0.01),
-  get_scale_confidence: jest.fn().mockReturnValue(0.8),
-  imu_buffer_len: jest.fn().mockReturnValue(100),
-  clear_imu_buffer: jest.fn(),
-  is_stationary: jest.fn().mockReturnValue(false),
-  get_accel_velocity: jest.fn().mockReturnValue([0.1, 0.2, 0.3]),
-  get_accel_speed: jest.fn().mockReturnValue(0.374),
-  get_accel_position: jest.fn().mockReturnValue([0, 0, 0]),
-  reset_accel_position: jest.fn(),
-  set_stabilization_enabled: jest.fn(),
-  is_stabilization_enabled: jest.fn().mockReturnValue(true),
-  is_stabilized_stationary: jest.fn().mockReturnValue(false),
-  stabilizer_stationary_duration: jest.fn().mockReturnValue(0),
-  update_stabilizer: jest.fn(),
-  apply_stabilization: jest.fn(),
-  reset_stabilizer: jest.fn(),
-  map_point_count: jest.fn().mockReturnValue(200),
-  get_map_points: jest.fn().mockReturnValue([0, 0, 1, 1, 0, 2, 0, 1, 3]),
-  get_map_points_world: jest.fn().mockReturnValue([0, 0, 1, 1, 0, 2, 0, 1, 3]),
-  get_gravity_rotation: jest.fn().mockReturnValue([1, 0, 0, 0, 1, 0, 0, 0, 1]),
-  clear_map_points: jest.fn(),
-});
+const POSE: Pose6DoF = { rotation: [0, 0, 0, 1], translation: [1, 2, 3] };
 
-// Mock ImageData
-const createMockImageData = (width = 640, height = 480): ImageData => ({
+const REPORT: FrameReport = {
+  mode: 'travelled',
+  new_keyframe: false,
+  matches: 120,
+  turn_inliers: 40,
+  travel_inliers: 110,
+  parallax_deg: 1.2,
+  travel_share: 1,
+  gyro_gap_deg: 0.05,
+  gyro_used: true,
+  gyro_evidence: 'map',
+  map_points: 80,
+  map_refound: 3,
+  map_size: 200,
+};
+
+// Stand-in for the engine's Tracker6DoFHandle
+const createMockWasmTracker = () => {
+  const handle = {
+    process_frame: jest.fn().mockReturnValue(POSE),
+    process_frame_at: jest.fn().mockReturnValue(POSE),
+    push_rotation_rate: jest.fn(),
+    frame_report: jest.fn().mockReturnValue(REPORT),
+    gyro_status: jest.fn().mockReturnValue('checking'),
+    gyro_agreement: jest.fn().mockReturnValue(0.93),
+    gyro_delay_ms: jest.fn().mockReturnValue(NaN),
+    gyro_axis_order: jest.fn().mockReturnValue(''),
+    reset: jest.fn(),
+    tracked_points: jest.fn().mockReturnValue(50),
+    get_pose: jest.fn().mockReturnValue(POSE),
+    get_field_of_view: jest.fn().mockReturnValue(70),
+    set_field_of_view: jest.fn().mockImplementation((degrees: number) => degrees >= 20 && degrees <= 150),
+    set_intrinsics: jest.fn().mockImplementation((fx: number, fy: number) => fx > 0 && fy > 0),
+    get_smoothing: jest.fn().mockReturnValue(0),
+    set_smoothing: jest.fn(),
+    get_scale: jest.fn().mockReturnValue(1.5),
+    set_scale: jest.fn(),
+    get_last_parallax: jest.fn().mockReturnValue(1.2),
+    map_point_count: jest.fn().mockReturnValue(200),
+    get_map_points: jest.fn().mockReturnValue(new Float64Array([0, 0, 1, 1, 0.5, 2, 0, -1, 3])),
+    clear_map_points: jest.fn(),
+    free: jest.fn(),
+  };
+  // If the wrapper's interface grows, this line stops compiling.
+  const typed: WasmTracker6DoF = handle;
+  void typed;
+  return handle;
+};
+
+const createFrame = (width = 640, height = 480) => ({
   data: new Uint8ClampedArray(width * height * 4),
   width,
   height,
-  colorSpace: 'srgb',
 });
 
 // Mock Three.js Camera
@@ -67,336 +80,349 @@ const createMockCamera = () => ({
 describe('Tracker6DoF', () => {
   describe('constructor', () => {
     it('creates tracker with WASM handle', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
+      const tracker = new Tracker6DoF(createMockWasmTracker());
 
       expect(tracker).toBeInstanceOf(Tracker6DoF);
       expect(tracker.confidence).toBe('lost'); // Initial state
+      expect(tracker.lastPose).toBeNull();
     });
 
-    it('applies options', () => {
-      const mockHandle = createMockWasmTracker();
-      new Tracker6DoF(mockHandle as any, {
-        width: 1280,
-        height: 720,
-        vioEnabled: true,
-        stabilizationEnabled: true,
-        initialScale: 0.02,
-      });
+    it('leaves the engine at its defaults when given no options', () => {
+      const handle = createMockWasmTracker();
+      new Tracker6DoF(handle);
 
-      expect(mockHandle.set_vio_enabled).toHaveBeenCalledWith(true);
-      expect(mockHandle.set_stabilization_enabled).toHaveBeenCalledWith(true);
-      expect(mockHandle.set_scale).toHaveBeenCalledWith(0.02);
+      expect(handle.set_field_of_view).not.toHaveBeenCalled();
+      expect(handle.set_scale).not.toHaveBeenCalled();
+      expect(handle.set_smoothing).not.toHaveBeenCalled();
+    });
+
+    it('applies the options it is given, the field of view first', () => {
+      const handle = createMockWasmTracker();
+      new Tracker6DoF(handle, { fieldOfView: 65, sceneDistance: 2, smoothing: 0.3 });
+
+      expect(handle.set_field_of_view).toHaveBeenCalledWith(65);
+      expect(handle.set_scale).toHaveBeenCalledWith(2);
+      expect(handle.set_smoothing).toHaveBeenCalledWith(0.3);
+      // Setting the field of view restarts tracking, so it must come first.
+      expect(handle.set_field_of_view.mock.invocationCallOrder[0]).toBeLessThan(
+        handle.set_scale.mock.invocationCallOrder[0]
+      );
     });
   });
 
   describe('processFrame', () => {
-    it('processes frame and returns pose', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
-      const imageData = createMockImageData();
+    it('processes a frame without a time', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+      const frame = createFrame();
 
-      const pose = tracker.processFrame(imageData);
+      const pose = tracker.processFrame(frame);
 
-      expect(pose).not.toBeNull();
-      expect(pose!.rotation).toEqual([0, 0, 0, 1]);
-      expect(pose!.translation).toEqual([1, 2, 3]);
-      expect(mockHandle.process_frame).toHaveBeenCalledWith(
-        imageData.data,
-        imageData.width,
-        imageData.height
-      );
+      expect(handle.process_frame).toHaveBeenCalledWith(frame.data, 640, 480);
+      expect(handle.process_frame_at).not.toHaveBeenCalled();
+      expect(pose).toEqual(POSE);
+      expect(tracker.lastPose).toEqual(POSE);
     });
 
-    it('updates confidence based on tracked points', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
-      const imageData = createMockImageData();
+    it('passes the capture time on when there is one, in milliseconds', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+      const frame = createFrame(360, 640);
 
-      mockHandle.tracked_points.mockReturnValue(100);
-      tracker.processFrame(imageData);
-      expect(tracker.confidence).toBe('high');
+      tracker.processFrame(frame, 12345.5);
 
-      mockHandle.tracked_points.mockReturnValue(30);
-      tracker.processFrame(imageData);
-      expect(tracker.confidence).toBe('medium');
-
-      mockHandle.tracked_points.mockReturnValue(10);
-      tracker.processFrame(imageData);
-      expect(tracker.confidence).toBe('low');
-
-      mockHandle.tracked_points.mockReturnValue(0);
-      tracker.processFrame(imageData);
-      expect(tracker.confidence).toBe('lost');
+      expect(handle.process_frame_at).toHaveBeenCalledWith(frame.data, 360, 640, 12345.5);
+      expect(handle.process_frame).not.toHaveBeenCalled();
     });
 
-    it('stores last pose', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
-      const imageData = createMockImageData();
+    it('a time of zero is still a time', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
 
-      tracker.processFrame(imageData);
+      tracker.processFrame(createFrame(), 0);
 
-      expect(tracker.lastPose).not.toBeNull();
-      expect(tracker.lastPose!.translation).toEqual([1, 2, 3]);
+      expect(handle.process_frame_at).toHaveBeenCalled();
     });
-  });
 
-  describe('processFrameVIO', () => {
-    it('processes frame with VIO and timestamp', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
-      const imageData = createMockImageData();
+    it('returns null when the engine gives no pose', () => {
+      const handle = createMockWasmTracker();
+      handle.process_frame.mockReturnValue(undefined);
+      const tracker = new Tracker6DoF(handle);
 
-      const pose = tracker.processFrameVIO(imageData, 1.5);
+      expect(tracker.processFrame(createFrame())).toBeNull();
+      expect(tracker.lastPose).toBeNull();
+    });
 
-      expect(pose).not.toBeNull();
-      expect(mockHandle.process_frame_vio).toHaveBeenCalledWith(
-        imageData.data,
-        imageData.width,
-        imageData.height,
-        1.5
-      );
+    it('updates confidence from the number of tracked points', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+
+      for (const [points, confidence] of [
+        [0, 'lost'],
+        [10, 'low'],
+        [30, 'medium'],
+        [100, 'high'],
+      ] as const) {
+        handle.tracked_points.mockReturnValue(points);
+        tracker.processFrame(createFrame());
+        expect(tracker.confidence).toBe(confidence);
+      }
     });
   });
 
-  describe('pushIMU', () => {
-    it('pushes IMU data to WASM', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
+  describe('the gyroscope', () => {
+    it('hands readings over exactly as given', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
 
-      tracker.pushIMU([0.1, 9.8, 0.2], [0.01, 0.02, 0.03], 1.0);
+      tracker.pushRotationRate(1000.25, 1.5, -2.5, 3.5, 90);
 
-      expect(mockHandle.push_imu).toHaveBeenCalledWith(
-        0.1, 9.8, 0.2,
-        0.01, 0.02, 0.03,
-        1.0
-      );
+      expect(handle.push_rotation_rate).toHaveBeenCalledWith(1000.25, 1.5, -2.5, 3.5, 90);
+    });
+
+    it('takes the screen to be upright unless told', () => {
+      const handle = createMockWasmTracker();
+      new Tracker6DoF(handle).pushRotationRate(1, 2, 3, 4);
+
+      expect(handle.push_rotation_rate).toHaveBeenCalledWith(1, 2, 3, 4, 0);
+    });
+
+    it('reports where the check stands', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+
+      expect(tracker.gyroStatus).toBe('checking');
+      expect(tracker.gyroAgreement).toBeCloseTo(0.93);
+      // Not in use yet: no delay, no axis order.
+      expect(tracker.gyroDelayMs).toBeNull();
+      expect(tracker.gyroAxisOrder).toBeNull();
+
+      handle.gyro_status.mockReturnValue('used');
+      handle.gyro_delay_ms.mockReturnValue(41.5);
+      handle.gyro_axis_order.mockReturnValue('webkit');
+      expect(tracker.gyroStatus).toBe('used');
+      expect(tracker.gyroDelayMs).toBe(41.5);
+      expect(tracker.gyroAxisOrder).toBe('webkit');
+    });
+
+    it('reads an unknown status as none', () => {
+      const handle = createMockWasmTracker();
+      handle.gyro_status.mockReturnValue('something new');
+
+      expect(new Tracker6DoF(handle).gyroStatus).toBe('none');
+    });
+  });
+
+  describe('frameReport', () => {
+    it('returns what the engine made of the last frame', () => {
+      const tracker = new Tracker6DoF(createMockWasmTracker());
+
+      const report = tracker.frameReport();
+
+      expect(report.mode).toBe('travelled');
+      expect(report.map_points).toBe(80);
+      expect(report.gyro_evidence).toBe('map');
+    });
+  });
+
+  describe('getPose', () => {
+    it('gets current pose from WASM', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+
+      expect(tracker.getPose()).toEqual(POSE);
+      expect(handle.get_pose).toHaveBeenCalled();
     });
   });
 
   describe('reset', () => {
-    it('resets tracker and clears state', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
-      const imageData = createMockImageData();
-
-      tracker.processFrame(imageData);
-      expect(tracker.lastPose).not.toBeNull();
+    it('resets tracker state', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+      tracker.processFrame(createFrame());
 
       tracker.reset();
 
-      expect(mockHandle.reset).toHaveBeenCalled();
+      expect(handle.reset).toHaveBeenCalled();
       expect(tracker.lastPose).toBeNull();
       expect(tracker.confidence).toBe('lost');
     });
   });
 
-  describe('VIO methods', () => {
-    it('enables and checks VIO', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
+  describe('settings', () => {
+    it('gets and sets the scene distance', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
 
-      tracker.setVIOEnabled(true);
-      expect(mockHandle.set_vio_enabled).toHaveBeenCalledWith(true);
-
-      expect(tracker.isVIOEnabled()).toBe(true);
-      expect(tracker.isVIOInitialized()).toBe(true);
+      expect(tracker.sceneDistance).toBe(1.5);
+      tracker.sceneDistance = 2.5;
+      expect(handle.set_scale).toHaveBeenCalledWith(2.5);
     });
 
-    it('gets gravity vector', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
+    it('gets and sets smoothing', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
 
-      const gravity = tracker.getGravity();
-      expect(gravity).toEqual([0, -9.81, 0]);
+      expect(tracker.smoothing).toBe(0);
+      tracker.smoothing = 0.4;
+      expect(handle.set_smoothing).toHaveBeenCalledWith(0.4);
     });
 
-    it('manages IMU buffer', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
+    it('sets the field of view and says whether it was taken', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+      tracker.processFrame(createFrame());
 
-      expect(tracker.getIMUBufferLength()).toBe(100);
+      expect(tracker.fieldOfView).toBe(70);
+      expect(tracker.setFieldOfView(500)).toBe(false);
+      // Refused: nothing restarts.
+      expect(tracker.lastPose).toEqual(POSE);
 
-      tracker.clearIMUBuffer();
-      expect(mockHandle.clear_imu_buffer).toHaveBeenCalled();
-    });
-  });
-
-  describe('scale methods', () => {
-    it('gets and sets scale', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
-
-      expect(tracker.getScale()).toBe(0.01);
-
-      tracker.setScale(0.02);
-      expect(mockHandle.set_scale).toHaveBeenCalledWith(0.02);
+      expect(tracker.setFieldOfView(60)).toBe(true);
+      // Taken: tracking starts afresh.
+      expect(tracker.lastPose).toBeNull();
+      expect(tracker.confidence).toBe('lost');
     });
 
-    it('gets VIO scale and confidence', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
+    it('sets the intrinsics', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
 
-      expect(tracker.getVIOScale()).toBe(0.01);
-      expect(tracker.getScaleConfidence()).toBe(0.8);
+      expect(tracker.setIntrinsics(500, 500, 320, 240)).toBe(true);
+      expect(handle.set_intrinsics).toHaveBeenCalledWith(500, 500, 320, 240);
+      expect(tracker.setIntrinsics(-1, 500, 320, 240)).toBe(false);
     });
   });
 
-  describe('stabilization methods', () => {
-    it('enables and checks stabilization', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
-
-      tracker.setStabilizationEnabled(true);
-      expect(mockHandle.set_stabilization_enabled).toHaveBeenCalledWith(true);
-
-      expect(tracker.isStabilizationEnabled()).toBe(true);
-    });
-
-    it('checks stationary state', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
-
-      expect(tracker.isStationary()).toBe(false);
-      expect(tracker.isStabilizedStationary()).toBe(false);
-    });
-
-    it('gets accelerometer velocity', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
-
-      const velocity = tracker.getAccelVelocity();
-      expect(velocity).toEqual([0.1, 0.2, 0.3]);
-
-      expect(tracker.getAccelSpeed()).toBeCloseTo(0.374);
-    });
-  });
-
-  describe('map points methods', () => {
+  describe('the map', () => {
     it('gets map point count', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
-
-      expect(tracker.getMapPointCount()).toBe(200);
+      expect(new Tracker6DoF(createMockWasmTracker()).getMapPointCount()).toBe(200);
     });
 
-    it('gets map points as Float64Array', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
+    it('gets the points in the engine\'s axes', () => {
+      const points = new Tracker6DoF(createMockWasmTracker()).getMapPoints();
 
-      const points = tracker.getMapPoints();
       expect(points).toBeInstanceOf(Float64Array);
-      expect(points.length).toBe(9);
+      expect(Array.from(points)).toEqual([0, 0, 1, 1, 0.5, 2, 0, -1, 3]);
     });
 
-    it('gets world-frame map points', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
+    it('gets the points in Three.js axes: Y and Z change sign', () => {
+      const handle = createMockWasmTracker();
+      const points = new Tracker6DoF(handle).getMapPointsForThreeJS();
 
-      const points = tracker.getMapPointsWorld();
-      expect(points).toBeInstanceOf(Float64Array);
+      expect(Array.from(points).map((v) => v + 0)).toEqual([0, 0, -1, 1, -0.5, -2, 0, 1, -3]);
+      // The engine's own array is left as it was.
+      expect(Array.from(handle.get_map_points())).toEqual([0, 0, 1, 1, 0.5, 2, 0, -1, 3]);
     });
 
-    it('gets gravity rotation matrix', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
+    it('accepts a plain array from the engine', () => {
+      const handle = createMockWasmTracker();
+      handle.get_map_points.mockReturnValue([1, 2, 3] as unknown as Float64Array);
 
-      const rotation = tracker.getGravityRotation();
-      expect(rotation).toBeInstanceOf(Float64Array);
-      expect(rotation.length).toBe(9);
+      expect(Array.from(new Tracker6DoF(handle).getMapPoints())).toEqual([1, 2, 3]);
     });
 
     it('clears map points', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
+      const handle = createMockWasmTracker();
+      new Tracker6DoF(handle).clearMapPoints();
 
-      tracker.clearMapPoints();
-      expect(mockHandle.clear_map_points).toHaveBeenCalled();
+      expect(handle.clear_map_points).toHaveBeenCalled();
     });
   });
 
   describe('getStats', () => {
     it('returns comprehensive stats', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
+      const stats = new Tracker6DoF(createMockWasmTracker()).getStats();
 
-      const stats = tracker.getStats();
+      expect(stats).toEqual({
+        trackedPoints: 50,
+        mapPointCount: 200,
+        mapPointsInUse: 80,
+        mode: 'travelled',
+        sceneDistance: 1.5,
+        gyroStatus: 'checking',
+      });
+    });
 
-      expect(stats.trackedPoints).toBe(50);
-      expect(stats.mapPointCount).toBe(200);
-      expect(stats.vioInitialized).toBe(true);
-      expect(stats.stabilized).toBe(false);
-      expect(stats.imuBufferSize).toBe(100);
-      expect(stats.scale).toBe(0.01);
-      expect(stats.scaleConfidence).toBe(0.8);
+    it('reports the parallax', () => {
+      expect(new Tracker6DoF(createMockWasmTracker()).getLastParallax()).toBe(1.2);
     });
   });
 
-  describe('Three.js integration', () => {
+  describe('applyToCamera', () => {
     it('applies pose to camera with coordinate conversion', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
+      const tracker = new Tracker6DoF(createMockWasmTracker());
       const camera = createMockCamera();
-      const imageData = createMockImageData();
+      const pose: Pose6DoF = { rotation: [0.1, 0.2, 0.3, 0.9], translation: [1, 2, 3] };
 
-      tracker.processFrame(imageData);
-      const success = tracker.applyToCamera(camera as any);
-
-      expect(success).toBe(true);
-      // CV to Three.js: Y and Z are negated
+      expect(tracker.applyToCamera(camera as any, pose)).toBe(true);
+      // Y and Z are negated for CV to Three.js conversion
       expect(camera.position.set).toHaveBeenCalledWith(1, -2, -3);
-      // Note: -0 and 0 are treated differently by jest, use array comparison
-      const quatCall = camera.quaternion.set.mock.calls[0];
-      expect(quatCall[0]).toBeCloseTo(0);
-      expect(quatCall[1]).toBeCloseTo(0);
-      expect(quatCall[2]).toBeCloseTo(0);
-      expect(quatCall[3]).toBeCloseTo(1);
+      expect(camera.quaternion.set).toHaveBeenCalledWith(0.1, -0.2, -0.3, 0.9);
     });
 
-    it('returns false when no pose', () => {
-      const mockHandle = createMockWasmTracker();
-      mockHandle.process_frame.mockReturnValue(null);
-      const tracker = new Tracker6DoF(mockHandle as any);
+    it('uses last pose if not provided', () => {
+      const tracker = new Tracker6DoF(createMockWasmTracker());
       const camera = createMockCamera();
+      tracker.processFrame(createFrame());
 
-      const success = tracker.applyToCamera(camera as any);
-
-      expect(success).toBe(false);
+      expect(tracker.applyToCamera(camera as any)).toBe(true);
+      expect(camera.position.set).toHaveBeenCalledWith(1, -2, -3);
     });
 
-    it('gets pose for Three.js', () => {
-      const mockHandle = createMockWasmTracker();
-      const tracker = new Tracker6DoF(mockHandle as any);
-      const imageData = createMockImageData();
+    it('returns false when no pose available', () => {
+      const tracker = new Tracker6DoF(createMockWasmTracker());
 
-      tracker.processFrame(imageData);
-      const pose = tracker.getPoseForThreeJS();
+      expect(tracker.applyToCamera(createMockCamera() as any)).toBe(false);
+    });
+  });
 
-      expect(pose).not.toBeNull();
-      expect(pose!.position).toEqual({ x: 1, y: -2, z: -3 });
-      // Use toBeCloseTo for floating point comparison (-0 vs 0)
-      expect(pose!.quaternion.x).toBeCloseTo(0);
-      expect(pose!.quaternion.y).toBeCloseTo(0);
-      expect(pose!.quaternion.z).toBeCloseTo(0);
-      expect(pose!.quaternion.w).toBeCloseTo(1);
+  describe('getPoseForThreeJS', () => {
+    it('returns Three.js compatible pose', () => {
+      const tracker = new Tracker6DoF(createMockWasmTracker());
+      const pose: Pose6DoF = { rotation: [0.1, 0.2, 0.3, 0.9], translation: [1, 2, 3] };
+
+      expect(tracker.getPoseForThreeJS(pose)).toEqual({
+        position: { x: 1, y: -2, z: -3 },
+        quaternion: { x: 0.1, y: -0.2, z: -0.3, w: 0.9 },
+      });
+    });
+
+    it('returns null when no pose available', () => {
+      expect(new Tracker6DoF(createMockWasmTracker()).getPoseForThreeJS()).toBeNull();
+    });
+  });
+
+  describe('destroy', () => {
+    it('frees the handle once and refuses further use', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+
+      tracker.destroy();
+      tracker.destroy();
+
+      expect(handle.free).toHaveBeenCalledTimes(1);
+      expect(tracker.isDisposed).toBe(true);
+      expect(() => tracker.processFrame(createFrame())).toThrow('destroyed');
+      expect(() => tracker.gyroStatus).toThrow('destroyed');
     });
   });
 });
 
 describe('createTracker6DoF', () => {
-  it('creates tracker from WASM module', async () => {
-    const mockHandle = createMockWasmTracker();
-    const mockModule = {
-      Tracker6DoFHandle: jest.fn().mockReturnValue(mockHandle),
-    };
+  it('creates the handle at the frame size and applies the options', () => {
+    const handle = createMockWasmTracker();
+    const Tracker6DoFHandle = jest.fn().mockImplementation(() => handle);
 
-    const tracker = await createTracker6DoF(mockModule as any, {
-      width: 640,
-      height: 480,
-    });
+    const tracker = createTracker6DoF(
+      { Tracker6DoFHandle: Tracker6DoFHandle as unknown as new (w: number, h: number) => WasmTracker6DoF },
+      { width: 360, height: 640, fieldOfView: 72, sceneDistance: 2 }
+    );
 
+    expect(Tracker6DoFHandle).toHaveBeenCalledWith(360, 640);
     expect(tracker).toBeInstanceOf(Tracker6DoF);
-    expect(mockModule.Tracker6DoFHandle).toHaveBeenCalledWith(640, 480);
+    expect(handle.set_field_of_view).toHaveBeenCalledWith(72);
+    expect(handle.set_scale).toHaveBeenCalledWith(2);
+    expect(handle.set_smoothing).not.toHaveBeenCalled();
   });
 });

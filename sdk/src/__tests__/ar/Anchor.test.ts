@@ -2,7 +2,7 @@
  * Tests for Anchor module
  */
 
-import { Anchor, AnchorManager, AnchorPose, AnchorId, SerializedAnchor } from '../../ar/Anchor';
+import { Anchor, AnchorManager, AnchorPose, SerializedAnchor } from '../../ar/Anchor';
 
 // Mock Three.js Object3D
 const createMockObject3D = () => ({
@@ -327,7 +327,7 @@ describe('AnchorManager', () => {
       const manager = new AnchorManager();
       const anchor1 = manager.createAnchor({ pose: defaultPose });
       const anchor2 = manager.createAnchor({ pose: defaultPose });
-      const anchor3 = manager.createAnchor({ pose: defaultPose });
+      manager.createAnchor({ pose: defaultPose }); // a third, left tracking
 
       anchor1.updateState('lost');
       anchor2.updateState('paused');

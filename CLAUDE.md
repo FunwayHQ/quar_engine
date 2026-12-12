@@ -41,12 +41,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ### Current Status
 - **6DoF tracking works and is verified against ground truth** (`tests/`) and on recordings from an iPhone. WASM is ~489KB uncompressed, ~205KB gzipped.
-- 578 unit tests + 49 ground-truth tests (Rust), 494 SDK tests (TypeScript)
+- 578 unit tests + 49 ground-truth tests (Rust), 540 SDK tests (TypeScript)
 - **Connected to the tracker**: FAST-9 + grid NMS, pyramidal Lucas-Kanade, five-point essential matrix in MSAC with nonlinear refinement, keyframe-relative pose, a map of triangulated points with the pose fitted to it (`map.rs`, `map_pose.rs`, `tracker_6dof/mapping.rs`), and the gyroscope for rotation (`src/tracker/gyro.rs`)
-- **Present as modules with unit tests but NOT connected to the tracker**: bundle adjustment, loop closure, VIO / IMU preintegration (accelerometer), Kalman filter, position stabilizer, `robust.rs`. (The plane detector is not in the tracker either, but the hit-testing and rocket demos use it on the tracker's map: `LevelFinder` in `docs/assets/quar-demo.js`.) A local bundle adjustment over the last five keyframes was tried at each new keyframe on 2026-12-12 and left out: no measurable gain on the simulated room or the recordings, and unbounded it once let the map run away. The tracker and its handle no longer carry any wiring for them (removed 2026-12-11: it was never reached by `process_frame`), and neither does the 2D tracker (`TrackerHandle`), which is gone with `flow_compensation.rs` and `rotation.rs`. The SDK's `ar/Tracker6DoF.ts` still wraps the removed calls until the SDK is brought in line with the engine.
+- **Present as modules with unit tests but NOT connected to the tracker**: bundle adjustment, loop closure, VIO / IMU preintegration (accelerometer), Kalman filter, position stabilizer, `robust.rs`. (The plane detector is not in the tracker either, but the hit-testing and rocket demos use it on the tracker's map: `LevelFinder` in `docs/assets/quar-demo.js`.) A local bundle adjustment over the last five keyframes was tried at each new keyframe on 2026-12-12 and left out: no measurable gain on the simulated room or the recordings, and unbounded it once let the map run away. The tracker and its handle no longer carry any wiring for them (removed 2026-12-11: it was never reached by `process_frame`), and neither does the 2D tracker (`TrackerHandle`), which is gone with `flow_compensation.rs` and `rotation.rs`.
 - QR codes are found, read (versions 1 to 6) and located with their tilt; image targets (ORB + homography + planar pose) work; see limits below
 - Pure-Rust linear algebra (no external math dependencies)
-- **TypeScript SDK** in `/sdk/` (builds to ES/CJS modules). `npm run typecheck`, `npm run lint` (about 35 warnings, config in `sdk/.eslintrc.cjs`) and `npm test` pass
+- **TypeScript SDK** in `/sdk/` (builds to ES/CJS modules; not on npm; does not contain the engine, which it is given by `wasmUrl` or `engineModule`). `npm run typecheck`, `npm run lint` (no warnings allowed) and `npm test` pass. It wraps the engine's real interface as of 2026-12-12. **`sdk/src/contract/` keeps it that way**: `engine.ts` fails the type check if a wrapper's idea of an engine handle no longer fits `docs/pkg/quar_engine.d.ts` (rebuild `docs/pkg` first when the engine's interface changes), and `readme.ts` compiles every example of `sdk/README.md` (change both together). Jest does not type-check the tests (`isolatedModules`), so hand-written stand-ins prove nothing about the engine's interface; the contract does
 
 ### Tracker Contract (do not break)
 - **Pose** returned by `Tracker6DoFHandle::process_frame` is the camera's orientation and position **in the world** (camera-to-world), CV axes. The world frame is the first frame's camera frame.
@@ -233,14 +233,18 @@ Based on ORB-SLAM3 (Campos et al., IEEE T-RO 2021) - see `docs/ORB-SLAM3-REFEREN
 - **Version tags**: every reference to a script, stylesheet or the engine in `docs/` carries `?v=<hash>` (written by `scripts/stamp-assets.py`, checked in CI). GitHub Pages caches files for ten minutes, and an untagged page can be paired with a stale script or engine ("set_smoothing is not a function", or a start button that does nothing). Run the script after any change to `docs/pkg` or `docs/assets`; when adding a new script reference, write it with `?v=0` and let the script fill it in.
 
 **TypeScript SDK (`/sdk/src/`):**
-- `ar/Tracker6DoF.ts` - WASM tracker wrapper with VIO, applyToCamera()
-- `ar/HitTesting.ts` - Hit test API, screen-to-ray conversion, plane intersection
+- `index.ts` - `QuarEngine`: camera, engine, gyroscope and a Three.js camera put together. Frames go to the tracker at the camera's own aspect ratio (a canvas of its own, not the page's), with `performance.now()` as their time; the connected camera gets the pose and a field of view that matches the picture as the canvas shows it (`coverFieldOfViewY`)
+- `ar/Tracker6DoF.ts` - the tracker wrapper: `processFrame(frame, timeMs?)`, `pushRotationRate`, gyroscope status, `frameReport()`, `sceneDistance` / `smoothing` / `fieldOfView`, the map, `applyToCamera()`
+- `ar/HitTesting.ts` - Hit test API, screen-to-ray conversion, plane intersection. The engine's result objects are freed after reading; 64-bit plane ids (BigInt) become numbers
 - `ar/Anchor.ts` - World-locked anchors, Object3D integration, persistence
-- `three/ARHelpers.ts` - ARSession, PlacementReticle, createARSceneFactory
+- `imu/IMUManager.ts` - DeviceMotion access. `feedTracker(tracker)` hands the gyroscope over raw; its own readings are in device axes under an axis order (`standard` or `webkit`) that `ARSession.setIMU` sets from what the tracker found
+- `three/ARHelpers.ts` - ARSession (tracker + IMU + hit tester + anchors), PlacementReticle, createARSceneFactory
+- `worker/` - `WorkerBridge` (frames with capture times, gyroscope readings and tracker settings to the worker), `AetherWorker`, frame buffers
 - `lighting/LightingEstimator.ts` - WASM wrapper, temporal smoothing
 - `lighting/LightingManager.ts` - Three.js light integration, auto-updates
 - `debug/DebugOverlay.ts` - FPS counter, tracking stats, plane visualization
-- `utils/CoordinateSystem.ts` - CV-to-Three.js conversions, matrix/quaternion ops
+- `utils/CoordinateSystem.ts` - CV-to-Three.js conversions, `deviceToCameraAccel` (the engine's own conversion for a screen angle), `coverFieldOfViewY`, matrix/quaternion ops
+- `contract/` - compile-time checks only (see Current Status)
 
 ### Performance Targets
 - Tracking loop: <16ms (60 FPS) on high-end devices

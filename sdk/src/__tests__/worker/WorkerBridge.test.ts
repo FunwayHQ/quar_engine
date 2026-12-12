@@ -220,14 +220,115 @@ describe('WorkerBridge', () => {
   describe('updateConfig', () => {
     it('should not throw before initialization', () => {
       const bridge = new WorkerBridge(defaultConfig);
-      expect(() => bridge.updateConfig({ fastThreshold: 30 })).not.toThrow();
+      expect(() => bridge.updateConfig({ smoothing: 0.3 })).not.toThrow();
     });
 
-    it('should accept config updates after initialization', async () => {
+    it('sends the tracker\'s settings to the worker', async () => {
       const bridge = new WorkerBridge(defaultConfig);
       await bridge.init();
+      const posted = jest.spyOn(MockWorker.prototype, 'postMessage');
 
-      expect(() => bridge.updateConfig({ fastThreshold: 30 })).not.toThrow();
+      bridge.updateConfig({ fieldOfView: 65, sceneDistance: 2 });
+
+      expect(posted).toHaveBeenCalledWith({
+        type: 'config',
+        config: { fieldOfView: 65, sceneDistance: 2 },
+      });
+      posted.mockRestore();
+    });
+  });
+
+  describe('what the worker is told', () => {
+    it('starts the tracker with the settings it was configured with', async () => {
+      const posted = jest.spyOn(MockWorker.prototype, 'postMessage');
+      const bridge = new WorkerBridge({
+        ...defaultConfig,
+        width: 360,
+        height: 640,
+        useSharedBuffer: false,
+        workerConfig: { fieldOfView: 72, smoothing: 0.2 },
+      });
+      await bridge.init();
+
+      const init = posted.mock.calls.map((call) => call[0] as any).find((m) => m.type === 'init');
+      expect(init.width).toBe(360);
+      expect(init.height).toBe(640);
+      expect(init.config).toMatchObject({ fieldOfView: 72, smoothing: 0.2, enableMetrics: true });
+      // Not given, so left to the engine.
+      expect(init.config.sceneDistance).toBeUndefined();
+      posted.mockRestore();
+    });
+
+    it('sends a frame with the capture time it was given', async () => {
+      const bridge = new WorkerBridge({ ...defaultConfig, useSharedBuffer: false });
+      await bridge.init();
+      const posted = jest.spyOn(MockWorker.prototype, 'postMessage');
+
+      bridge.submitFrame(new Uint8ClampedArray(640 * 480 * 4), 4321.5);
+
+      const frame = posted.mock.calls.map((call) => call[0] as any).find((m) => m.type === 'frame');
+      expect(frame.timestamp).toBe(4321.5);
+      expect(frame.width).toBe(640);
+      posted.mockRestore();
+    });
+
+    it('stamps a frame with the present when no time is given', async () => {
+      const bridge = new WorkerBridge({ ...defaultConfig, useSharedBuffer: false });
+      await bridge.init();
+      const posted = jest.spyOn(MockWorker.prototype, 'postMessage');
+      const before = performance.now();
+
+      bridge.submitFrame(new Uint8ClampedArray(640 * 480 * 4));
+
+      const frame = posted.mock.calls.map((call) => call[0] as any).find((m) => m.type === 'frame');
+      expect(frame.timestamp).toBeGreaterThanOrEqual(before);
+      expect(frame.timestamp).toBeLessThanOrEqual(performance.now());
+      posted.mockRestore();
+    });
+
+    it('passes gyroscope readings on as they are', async () => {
+      const bridge = new WorkerBridge(defaultConfig);
+      await bridge.init();
+      const posted = jest.spyOn(MockWorker.prototype, 'postMessage');
+
+      bridge.pushRotationRate(1000.5, 1.5, -2.5, 3.5, 90);
+      bridge.pushRotationRate(1010.5, 0, 0, 0);
+
+      expect(posted).toHaveBeenNthCalledWith(1, {
+        type: 'motion',
+        timeMs: 1000.5,
+        alpha: 1.5,
+        beta: -2.5,
+        gamma: 3.5,
+        screenAngle: 90,
+      });
+      expect((posted.mock.calls[1][0] as any).screenAngle).toBe(0);
+      posted.mockRestore();
+    });
+
+    it('drops gyroscope readings until the worker is ready', () => {
+      const bridge = new WorkerBridge(defaultConfig);
+      expect(() => bridge.pushRotationRate(1, 2, 3, 4, 0)).not.toThrow();
+    });
+
+    it('hands on whether the gyroscope is in use', async () => {
+      const bridge = new WorkerBridge({ ...defaultConfig, useSharedBuffer: false });
+      await bridge.init();
+      const poses: any[] = [];
+      bridge.onPose((result) => poses.push(result));
+      const worker = (bridge as any).worker as MockWorker;
+
+      worker.simulateMessage({
+        type: 'pose',
+        pose: { rotation: [0, 0, 0, 1], translation: [0, 0, 0] },
+        trackedPoints: 80,
+        timestamp: 100,
+        processingTime: 4,
+        gyroStatus: 'used',
+      });
+
+      expect(poses[0].gyroStatus).toBe('used');
+      expect(poses[0].timestamp).toBe(100);
     });
   });
 

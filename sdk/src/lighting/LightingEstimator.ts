@@ -34,14 +34,16 @@ export interface LightingEstimatorConfig {
 }
 
 /**
- * WASM handle type for the lighting estimator.
+ * The engine's `LightingEstimatorHandle`, as far as this wrapper uses it.
  */
-interface WasmLightingEstimatorHandle {
-  new (): WasmLightingEstimatorHandle;
-  with_smoothing(smoothing: number): WasmLightingEstimatorHandle;
+export interface WasmLightingEstimatorHandle {
   set_analysis_interval(interval: number): void;
   reset(): void;
-  analyze_frame(rgba: Uint8ClampedArray, width: number, height: number): LightingEstimate;
+  analyze_frame(
+    rgba: Uint8ClampedArray | Uint8Array,
+    width: number,
+    height: number
+  ): LightingEstimate;
   get_estimate(): LightingEstimate;
   ambient_intensity(): number;
   ambient_color(): Float32Array;
@@ -49,6 +51,15 @@ interface WasmLightingEstimatorHandle {
   directional_direction(): Float32Array;
   color_temperature(): number;
   confidence(): number;
+  free?(): void;
+}
+
+/**
+ * The class the engine's module offers for it.
+ */
+export interface WasmLightingEstimatorClass {
+  new (): WasmLightingEstimatorHandle;
+  with_smoothing?(smoothing: number): WasmLightingEstimatorHandle;
 }
 
 /** Default lighting estimate when WASM is not available */
@@ -83,7 +94,7 @@ export class LightingEstimator {
   private handle: WasmLightingEstimatorHandle | null = null;
   private config: Required<LightingEstimatorConfig>;
   private lastEstimate: LightingEstimate = { ...DEFAULT_ESTIMATE };
-  private wasmModule: { LightingEstimatorHandle: new () => WasmLightingEstimatorHandle } | null =
+  private wasmModule: { LightingEstimatorHandle: WasmLightingEstimatorClass } | null =
     null;
 
   constructor(config: LightingEstimatorConfig = {}) {
@@ -98,15 +109,12 @@ export class LightingEstimator {
    *
    * @param wasmModule - The loaded WASM module containing LightingEstimatorHandle
    */
-  init(wasmModule: { LightingEstimatorHandle: new () => WasmLightingEstimatorHandle }): void {
+  init(wasmModule: { LightingEstimatorHandle: WasmLightingEstimatorClass }): void {
     this.wasmModule = wasmModule;
 
     try {
       // Create handle with configured smoothing
-      const HandleClass = wasmModule.LightingEstimatorHandle as unknown as {
-        new (): WasmLightingEstimatorHandle;
-        with_smoothing: (smoothing: number) => WasmLightingEstimatorHandle;
-      };
+      const HandleClass = wasmModule.LightingEstimatorHandle;
 
       if (this.config.smoothing !== 0.8 && typeof HandleClass.with_smoothing === 'function') {
         this.handle = HandleClass.with_smoothing(this.config.smoothing);
@@ -254,7 +262,11 @@ export class LightingEstimator {
    */
   destroy(): void {
     if (this.handle) {
-      try { (this.handle as any).free?.(); } catch (_) { /* WASM may already be cleaned up */ }
+      try {
+        this.handle.free?.();
+      } catch (_) {
+        /* WASM may already be cleaned up */
+      }
     }
     this.handle = null;
     this.wasmModule = null;

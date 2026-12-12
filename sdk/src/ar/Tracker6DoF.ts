@@ -1,29 +1,88 @@
 /**
- * 6DoF Tracker Wrapper for QUAR SDK
+ * The 6DoF tracker, as the engine's `Tracker6DoFHandle` offers it.
  *
- * Provides a TypeScript interface for the WASM Tracker6DoFHandle:
- * - Full 6DoF pose estimation (rotation + translation)
- * - Visual-Inertial Odometry (VIO) with IMU fusion
- * - Map point management
- * - Position stabilization
+ * The engine works out the camera's orientation and position from its
+ * picture, with the phone's gyroscope as a witness of rotation where there
+ * is one. This wrapper adds types, a tracking-confidence reading and the
+ * conversion from the engine's axes to Three.js.
+ *
+ * Three things to know:
+ *
+ * - **Axes.** The engine speaks computer vision axes (X right, Y down, Z
+ *   forward). Three.js has Y up and Z towards the viewer, so Y and Z change
+ *   sign on the way: use `applyToCamera` or `getPoseForThreeJS`.
+ * - **Scale.** One camera cannot measure distance. Positions are scaled so
+ *   that the typical scene point is `sceneDistance` units away (1.5 unless
+ *   set). Something of known size (a QR code, an image target) seen from two
+ *   places says how many of those units make a metre.
+ * - **The gyroscope** is given raw, as the browser reports it
+ *   (`pushRotationRate`), and frames must then come with their capture time
+ *   (`processFrame(image, timeMs)`). The engine checks the readings against
+ *   the camera's own turning before it uses them; `gyroStatus` says where
+ *   that stands.
  */
 
-import type { Camera, Quaternion, Vector3 } from 'three';
+import type { Camera } from 'three';
 
 /**
- * 6DoF pose with position and rotation.
+ * 6DoF pose: the camera's orientation and position in the world, in the
+ * engine's axes (X right, Y down, Z forward). The world is the first
+ * frame's camera.
  */
 export interface Pose6DoF {
   /** Rotation as quaternion [x, y, z, w] */
   rotation: [number, number, number, number];
-  /** Translation [x, y, z] in meters */
+  /** Position [x, y, z], in units of the scene distance */
   translation: [number, number, number];
 }
 
 /**
- * Tracking confidence level.
+ * Tracking confidence level, from the number of points being followed.
  */
 export type TrackingConfidence = 'lost' | 'low' | 'medium' | 'high';
+
+/**
+ * Whether the gyroscope is in use: "none" (no readings), "checking" (being
+ * compared with the camera; this takes a few degrees of turning), "used",
+ * or "rejected" (it contradicts the camera and is left out).
+ */
+export type GyroStatus = 'none' | 'checking' | 'used' | 'rejected';
+
+/**
+ * What the tracker made of the last frame.
+ */
+export interface FrameReport {
+  /**
+   * How the frame was explained relative to the keyframe: "first", "turned"
+   * (the camera only turned), "travelled", "unmatched" (orientation carried
+   * forward, position kept) or "restarted" (new points were detected).
+   */
+  mode: 'first' | 'turned' | 'travelled' | 'unmatched' | 'restarted';
+  /** This frame became the new keyframe. */
+  new_keyframe: boolean;
+  /** Points matched with the keyframe. */
+  matches: number;
+  /** How many of them a turn alone explains. */
+  turn_inliers: number;
+  /** How many of them a turn with travel explains. */
+  travel_inliers: number;
+  /** Median parallax of the matches, in degrees (0 when only turned). */
+  parallax_deg: number;
+  /** How much of the measured travel was taken up: 0 to 1. */
+  travel_share: number;
+  /** How far the picture's own turn is from the gyroscope's, in degrees. */
+  gyro_gap_deg: number;
+  /** Whether the gyroscope's turn was used for this frame. */
+  gyro_used: boolean;
+  /** What the gyroscope was checked against: "map", "keyframe" or "". */
+  gyro_evidence: 'map' | 'keyframe' | '';
+  /** How many mapped points the pose rests on (0: keyframe alone). */
+  map_points: number;
+  /** How many lost map points were found again in this frame. */
+  map_refound: number;
+  /** How many points the map holds. */
+  map_size: number;
+}
 
 /**
  * Tracker statistics.
@@ -31,66 +90,60 @@ export type TrackingConfidence = 'lost' | 'low' | 'medium' | 'high';
 export interface TrackerStats {
   /** Number of tracked feature points */
   trackedPoints: number;
-  /** Number of 3D map points */
+  /** Number of points in the map */
   mapPointCount: number;
-  /** VIO initialization state */
-  vioInitialized: boolean;
-  /** Stabilization active */
-  stabilized: boolean;
-  /** IMU buffer size */
-  imuBufferSize: number;
-  /** Current scale estimate */
-  scale: number;
-  /** Scale confidence (0-1) */
-  scaleConfidence: number;
+  /** How many mapped points the last pose rests on */
+  mapPointsInUse: number;
+  /** How the last frame was explained */
+  mode: FrameReport['mode'];
+  /** Assumed distance to the typical scene point */
+  sceneDistance: number;
+  /** Whether the gyroscope is in use */
+  gyroStatus: GyroStatus;
 }
 
 /**
- * WASM Tracker6DoFHandle interface.
+ * The engine's `Tracker6DoFHandle`, as far as this wrapper uses it.
  */
-interface WasmTracker6DoF {
-  process_frame(rgba: Uint8ClampedArray, width: number, height: number): Pose6DoF | null;
-  process_frame_vio(rgba: Uint8ClampedArray, width: number, height: number, timestamp: number): Pose6DoF | null;
+export interface WasmTracker6DoF {
+  process_frame(
+    rgba: Uint8ClampedArray | Uint8Array,
+    width: number,
+    height: number
+  ): Pose6DoF | null | undefined;
+  process_frame_at(
+    rgba: Uint8ClampedArray | Uint8Array,
+    width: number,
+    height: number,
+    timeMs: number
+  ): Pose6DoF | null | undefined;
+  push_rotation_rate(
+    timeMs: number,
+    alpha: number,
+    beta: number,
+    gamma: number,
+    screenAngle: number
+  ): void;
+  frame_report(): FrameReport;
+  gyro_status(): string;
+  gyro_agreement(): number;
+  gyro_delay_ms(): number;
+  gyro_axis_order(): string;
   reset(): void;
   tracked_points(): number;
-  get_pose(): Pose6DoF | null;
+  get_pose(): Pose6DoF | null | undefined;
+  get_field_of_view(): number;
+  set_field_of_view(degrees: number): boolean;
+  set_intrinsics(fx: number, fy: number, cx: number, cy: number): boolean;
+  get_smoothing(): number;
+  set_smoothing(strength: number): void;
   get_scale(): number;
   set_scale(scale: number): void;
-  free?(): void;
-
-  // VIO
-  set_vio_enabled(enabled: boolean): void;
-  is_vio_enabled(): boolean;
-  is_vio_initialized(): boolean;
-  push_imu(ax: number, ay: number, az: number, gx: number, gy: number, gz: number, timestamp: number): void;
-  get_gravity(): number[];
-  get_vio_scale(): number;
-  get_scale_confidence(): number;
-  imu_buffer_len(): number;
-  clear_imu_buffer(): void;
-
-  // Accelerometer
-  is_stationary(): boolean;
-  get_accel_velocity(): number[];
-  get_accel_speed(): number;
-  get_accel_position(): number[];
-  reset_accel_position(): void;
-
-  // Stabilization
-  set_stabilization_enabled(enabled: boolean): void;
-  is_stabilization_enabled(): boolean;
-  is_stabilized_stationary(): boolean;
-  stabilizer_stationary_duration(): number;
-  update_stabilizer(flowMagnitude: number, time: number): void;
-  apply_stabilization(): void;
-  reset_stabilizer(): void;
-
-  // Map points
+  get_last_parallax(): number;
   map_point_count(): number;
-  get_map_points(): number[];
-  get_map_points_world(): number[];
-  get_gravity_rotation(): number[];
+  get_map_points(): Float64Array | number[];
   clear_map_points(): void;
+  free?(): void;
 }
 
 /**
@@ -101,12 +154,28 @@ export interface Tracker6DoFOptions {
   width: number;
   /** Frame height */
   height: number;
-  /** Enable VIO mode */
-  vioEnabled?: boolean;
-  /** Enable position stabilization */
-  stabilizationEnabled?: boolean;
-  /** Initial scale (meters per unit) */
-  initialScale?: number;
+  /**
+   * Field of view along the longer side of the frame, in degrees. 70 unless
+   * set, which is what a phone's main camera measures. It has to be about
+   * right: assuming a lens ten degrees too narrow makes the pose several
+   * times shakier.
+   */
+  fieldOfView?: number;
+  /** Assumed distance to the typical scene point (default 1.5). */
+  sceneDistance?: number;
+  /**
+   * Smoothing of the pose that is returned, 0 to 1. Off (0) unless set: a
+   * smoothed pose trails behind a hand that is never quite still, and
+   * virtual objects then slide against the picture.
+   */
+  smoothing?: number;
+}
+
+/** A frame as the tracker takes it: RGBA pixels, as `ImageData` has them. */
+export interface TrackerFrame {
+  data: Uint8ClampedArray | Uint8Array;
+  width: number;
+  height: number;
 }
 
 /**
@@ -114,14 +183,19 @@ export interface Tracker6DoFOptions {
  *
  * @example
  * ```typescript
- * const tracker = new Tracker6DoF(wasmHandle, { width: 640, height: 480 });
+ * const tracker = createTracker6DoF(engine, { width: 640, height: 480 });
  *
- * // Process frame
- * const pose = tracker.processFrame(imageData);
- * if (pose) {
- *   camera.quaternion.set(...pose.rotation);
- *   camera.position.set(...pose.translation);
- * }
+ * // The gyroscope, exactly as the browser reports it.
+ * window.addEventListener('devicemotion', (event) => {
+ *   const r = event.rotationRate;
+ *   if (r && r.alpha !== null && r.beta !== null && r.gamma !== null) {
+ *     tracker.pushRotationRate(event.timeStamp, r.alpha, r.beta, r.gamma, screen.orientation.angle);
+ *   }
+ * });
+ *
+ * // Per camera frame, with the time it was captured (same clock).
+ * const pose = tracker.processFrame(imageData, captureTime);
+ * if (pose) tracker.applyToCamera(camera, pose); // flips Y and Z for Three.js
  * ```
  */
 export class Tracker6DoF {
@@ -133,15 +207,15 @@ export class Tracker6DoF {
   constructor(wasmHandle: WasmTracker6DoF, options?: Partial<Tracker6DoFOptions>) {
     this.handle = wasmHandle;
 
-    // Apply options
-    if (options?.vioEnabled !== undefined) {
-      this.handle.set_vio_enabled(options.vioEnabled);
+    // The field of view first: setting it restarts tracking.
+    if (options?.fieldOfView !== undefined) {
+      this.setFieldOfView(options.fieldOfView);
     }
-    if (options?.stabilizationEnabled !== undefined) {
-      this.handle.set_stabilization_enabled(options.stabilizationEnabled);
+    if (options?.sceneDistance !== undefined) {
+      this.handle.set_scale(options.sceneDistance);
     }
-    if (options?.initialScale !== undefined) {
-      this.handle.set_scale(options.initialScale);
+    if (options?.smoothing !== undefined) {
+      this.handle.set_smoothing(options.smoothing);
     }
   }
 
@@ -173,60 +247,92 @@ export class Tracker6DoF {
   }
 
   /**
-   * Process a video frame and return the 6DoF pose.
-   * @param imageData - RGBA image data
-   * @returns Pose or null if tracking lost
+   * Process a camera frame and return the camera's pose.
+   *
+   * @param frame - RGBA pixels at the camera's own aspect ratio (do not
+   *   stretch or crop them to another shape)
+   * @param timeMs - When the frame was captured, on the clock the motion
+   *   events are stamped with (`requestVideoFrameCallback`'s `captureTime`,
+   *   or `performance.now()` when the frame is taken). Without it the
+   *   gyroscope cannot be lined up with the picture and is not used.
+   * @returns The pose, or null if there is none yet
    */
-  processFrame(imageData: ImageData): Pose6DoF | null {
+  processFrame(frame: TrackerFrame, timeMs?: number): Pose6DoF | null {
     const handle = this.ensureNotDisposed();
-    const pose = handle.process_frame(imageData.data, imageData.width, imageData.height);
-    this._lastPose = pose;
+    const pose =
+      timeMs === undefined
+        ? handle.process_frame(frame.data, frame.width, frame.height)
+        : handle.process_frame_at(frame.data, frame.width, frame.height, timeMs);
+    this._lastPose = pose ?? null;
     this.updateConfidence();
-    return pose;
+    return this._lastPose;
   }
 
   /**
-   * Process a frame with VIO fusion.
-   * @param imageData - RGBA image data
-   * @param timestamp - Timestamp in seconds
-   * @returns Pose or null if tracking lost
+   * Hand over a gyroscope reading exactly as the browser reports it: the
+   * event's `timeStamp`, `rotationRate.alpha`, `.beta` and `.gamma` in
+   * degrees per second, and the screen's angle. Do not convert or reorder
+   * them: browsers disagree about which axis each rate belongs to, and the
+   * engine finds out for itself by comparing with the camera.
    */
-  processFrameVIO(imageData: ImageData, timestamp: number): Pose6DoF | null {
-    const handle = this.ensureNotDisposed();
-    const pose = handle.process_frame_vio(
-      imageData.data,
-      imageData.width,
-      imageData.height,
-      timestamp
-    );
-    this._lastPose = pose;
-    this.updateConfidence();
-    return pose;
-  }
-
-  /**
-   * Push IMU measurement (accelerometer + gyroscope).
-   * @param accel - Acceleration [x, y, z] in m/s²
-   * @param gyro - Angular velocity [x, y, z] in rad/s
-   * @param timestamp - Timestamp in seconds
-   */
-  pushIMU(
-    accel: [number, number, number],
-    gyro: [number, number, number],
-    timestamp: number
+  pushRotationRate(
+    timeMs: number,
+    alpha: number,
+    beta: number,
+    gamma: number,
+    screenAngle = 0
   ): void {
-    this.ensureNotDisposed().push_imu(
-      accel[0], accel[1], accel[2],
-      gyro[0], gyro[1], gyro[2],
-      timestamp
-    );
+    this.ensureNotDisposed().push_rotation_rate(timeMs, alpha, beta, gamma, screenAngle);
+  }
+
+  /**
+   * Whether the gyroscope is in use.
+   */
+  get gyroStatus(): GyroStatus {
+    const status = this.ensureNotDisposed().gyro_status();
+    return status === 'checking' || status === 'used' || status === 'rejected' ? status : 'none';
+  }
+
+  /**
+   * Share of the camera's turning that the gyroscope accounts for under the
+   * best way found of reading it (1 is all of it).
+   */
+  get gyroAgreement(): number {
+    return this.ensureNotDisposed().gyro_agreement();
+  }
+
+  /**
+   * Once the gyroscope is in use: how many milliseconds after the motion it
+   * shows a camera frame is stamped. Null before that.
+   */
+  get gyroDelayMs(): number | null {
+    const delay = this.ensureNotDisposed().gyro_delay_ms();
+    return Number.isNaN(delay) ? null : delay;
+  }
+
+  /**
+   * Once the gyroscope is in use: the order in which this browser names its
+   * axes, "standard" (alpha about Z, beta about X, gamma about Y) or
+   * "webkit" (X, Y, Z). Null before that.
+   */
+  get gyroAxisOrder(): 'standard' | 'webkit' | null {
+    const order = this.ensureNotDisposed().gyro_axis_order();
+    return order === 'standard' || order === 'webkit' ? order : null;
+  }
+
+  /**
+   * What the tracker made of the last frame: which explanation of the
+   * picture it settled on, and on what evidence.
+   */
+  frameReport(): FrameReport {
+    return this.ensureNotDisposed().frame_report();
   }
 
   /**
    * Get the current pose.
    */
   getPose(): Pose6DoF | null {
-    return this.ensureNotDisposed().get_pose();
+    return this.ensureNotDisposed().get_pose() ?? null;
   }
 
   /**
@@ -244,7 +350,7 @@ export class Tracker6DoF {
   }
 
   /**
-   * Reset the tracker.
+   * Start tracking afresh from the next frame. The settings are kept.
    */
   reset(): void {
     this.ensureNotDisposed().reset();
@@ -252,161 +358,107 @@ export class Tracker6DoF {
     this._confidence = 'lost';
   }
 
-  // ==================== VIO Methods ====================
+  // ==================== Settings ====================
 
   /**
-   * Enable or disable VIO mode.
+   * Assumed distance to the typical scene point: the unit positions are
+   * reported in.
    */
-  setVIOEnabled(enabled: boolean): void {
-    this.ensureNotDisposed().set_vio_enabled(enabled);
-  }
-
-  /**
-   * Check if VIO is enabled.
-   */
-  isVIOEnabled(): boolean {
-    return this.ensureNotDisposed().is_vio_enabled();
-  }
-
-  /**
-   * Check if VIO is initialized (gravity estimated).
-   */
-  isVIOInitialized(): boolean {
-    return this.ensureNotDisposed().is_vio_initialized();
-  }
-
-  /**
-   * Get estimated gravity vector.
-   */
-  getGravity(): [number, number, number] {
-    const g = this.ensureNotDisposed().get_gravity();
-    return [g[0], g[1], g[2]];
-  }
-
-  /**
-   * Get IMU buffer length.
-   */
-  getIMUBufferLength(): number {
-    return this.ensureNotDisposed().imu_buffer_len();
-  }
-
-  /**
-   * Clear IMU buffer.
-   */
-  clearIMUBuffer(): void {
-    this.ensureNotDisposed().clear_imu_buffer();
-  }
-
-  // ==================== Scale Methods ====================
-
-  /**
-   * Get current scale estimate.
-   */
-  getScale(): number {
+  get sceneDistance(): number {
     return this.ensureNotDisposed().get_scale();
   }
 
   /**
-   * Set scale manually.
+   * Changing it while tracking rescales the world about its origin: the
+   * camera's position and the map move together, so anything placed by
+   * position has to be rescaled the same way.
    */
-  setScale(scale: number): void {
-    this.ensureNotDisposed().set_scale(scale);
+  set sceneDistance(distance: number) {
+    this.ensureNotDisposed().set_scale(distance);
   }
 
   /**
-   * Get VIO scale estimate.
+   * Smoothing of the returned pose, 0 (off) to 1.
    */
-  getVIOScale(): number {
-    return this.ensureNotDisposed().get_vio_scale();
+  get smoothing(): number {
+    return this.ensureNotDisposed().get_smoothing();
+  }
+
+  set smoothing(strength: number) {
+    this.ensureNotDisposed().set_smoothing(strength);
   }
 
   /**
-   * Get scale estimation confidence (0-1).
+   * Field of view the tracker assumes along the longer side of the frame,
+   * in degrees.
    */
-  getScaleConfidence(): number {
-    return this.ensureNotDisposed().get_scale_confidence();
-  }
-
-  // ==================== Stabilization Methods ====================
-
-  /**
-   * Enable or disable position stabilization.
-   */
-  setStabilizationEnabled(enabled: boolean): void {
-    this.ensureNotDisposed().set_stabilization_enabled(enabled);
+  get fieldOfView(): number {
+    return this.ensureNotDisposed().get_field_of_view();
   }
 
   /**
-   * Check if stabilization is enabled.
+   * Set the field of view (20 to 150 degrees). Tracking starts afresh.
+   * @returns false if the value is out of range (nothing changes)
    */
-  isStabilizationEnabled(): boolean {
-    return this.ensureNotDisposed().is_stabilization_enabled();
+  setFieldOfView(degrees: number): boolean {
+    const accepted = this.ensureNotDisposed().set_field_of_view(degrees);
+    if (accepted) {
+      this._lastPose = null;
+      this._confidence = 'lost';
+    }
+    return accepted;
   }
 
   /**
-   * Check if device is stationary.
+   * Set the camera's intrinsics in pixels, where they are known. Tracking
+   * starts afresh.
+   * @returns false if they are not usable (nothing changes)
    */
-  isStationary(): boolean {
-    return this.ensureNotDisposed().is_stationary();
+  setIntrinsics(fx: number, fy: number, cx: number, cy: number): boolean {
+    const accepted = this.ensureNotDisposed().set_intrinsics(fx, fy, cx, cy);
+    if (accepted) {
+      this._lastPose = null;
+      this._confidence = 'lost';
+    }
+    return accepted;
   }
 
-  /**
-   * Check if stabilized to stationary state.
-   */
-  isStabilizedStationary(): boolean {
-    return this.ensureNotDisposed().is_stabilized_stationary();
-  }
+  // ==================== The map ====================
 
   /**
-   * Get accelerometer-derived velocity.
-   */
-  getAccelVelocity(): [number, number, number] {
-    const v = this.ensureNotDisposed().get_accel_velocity();
-    return [v[0], v[1], v[2]];
-  }
-
-  /**
-   * Get accelerometer-derived speed (m/s).
-   */
-  getAccelSpeed(): number {
-    return this.ensureNotDisposed().get_accel_speed();
-  }
-
-  // ==================== Map Points Methods ====================
-
-  /**
-   * Get number of 3D map points.
+   * How many points the map holds: points seen from two places far enough
+   * apart to be placed in the world.
    */
   getMapPointCount(): number {
     return this.ensureNotDisposed().map_point_count();
   }
 
   /**
-   * Get map points in camera frame.
+   * The map's points, each once, in world coordinates and the engine's axes
+   * (the frame the pose is given in), including points not in view.
    * @returns Flat array [x1, y1, z1, x2, y2, z2, ...]
    */
   getMapPoints(): Float64Array {
-    return new Float64Array(this.ensureNotDisposed().get_map_points());
+    return Float64Array.from(this.ensureNotDisposed().get_map_points());
   }
 
   /**
-   * Get map points in gravity-aligned world frame.
+   * The map's points in Three.js axes (Y and Z change sign), ready for a
+   * `BufferGeometry` or a plane detector that takes Y as up.
    * @returns Flat array [x1, y1, z1, x2, y2, z2, ...]
    */
-  getMapPointsWorld(): Float64Array {
-    return new Float64Array(this.ensureNotDisposed().get_map_points_world());
+  getMapPointsForThreeJS(): Float64Array {
+    const points = this.getMapPoints();
+    for (let i = 0; i + 2 < points.length; i += 3) {
+      points[i + 1] = -points[i + 1];
+      points[i + 2] = -points[i + 2];
+    }
+    return points;
   }
 
   /**
-   * Get gravity rotation matrix (camera to world).
-   * @returns Flat array [m00, m01, m02, m10, ...] (row-major)
-   */
-  getGravityRotation(): Float64Array {
-    return new Float64Array(this.ensureNotDisposed().get_gravity_rotation());
-  }
-
-  /**
-   * Clear all map points.
+   * Empty the map. The pose is then worked out from the keyframe alone
+   * until a new map has formed.
    */
   clearMapPoints(): void {
     this.ensureNotDisposed().clear_map_points();
@@ -422,18 +474,26 @@ export class Tracker6DoF {
   }
 
   /**
+   * Median parallax in degrees between the keyframe and the current view
+   * (near zero while the camera only turns).
+   */
+  getLastParallax(): number {
+    return this.ensureNotDisposed().get_last_parallax();
+  }
+
+  /**
    * Get comprehensive tracker statistics.
    */
   getStats(): TrackerStats {
     const h = this.ensureNotDisposed();
+    const report = h.frame_report();
     return {
       trackedPoints: h.tracked_points(),
       mapPointCount: h.map_point_count(),
-      vioInitialized: h.is_vio_initialized(),
-      stabilized: h.is_stabilized_stationary(),
-      imuBufferSize: h.imu_buffer_len(),
-      scale: h.get_scale(),
-      scaleConfidence: h.get_scale_confidence(),
+      mapPointsInUse: report.map_points,
+      mode: report.mode,
+      sceneDistance: h.get_scale(),
+      gyroStatus: this.gyroStatus,
     };
   }
 
@@ -448,18 +508,8 @@ export class Tracker6DoF {
     if (!p) return false;
 
     // Convert from CV coordinates (Y down, Z forward) to Three.js (Y up, Z backward)
-    camera.position.set(
-      p.translation[0],
-      -p.translation[1],
-      -p.translation[2]
-    );
-
-    camera.quaternion.set(
-      p.rotation[0],
-      -p.rotation[1],
-      -p.rotation[2],
-      p.rotation[3]
-    );
+    camera.position.set(p.translation[0], -p.translation[1], -p.translation[2]);
+    camera.quaternion.set(p.rotation[0], -p.rotation[1], -p.rotation[2], p.rotation[3]);
 
     return true;
   }
@@ -506,12 +556,13 @@ export class Tracker6DoF {
 }
 
 /**
- * Create a Tracker6DoF instance from WASM module.
+ * Create a Tracker6DoF from the engine's module (what `import('.../quar_engine.js')`
+ * gives after its default export has been awaited).
  */
-export async function createTracker6DoF(
-  wasmModule: { Tracker6DoFHandle: new (w: number, h: number) => WasmTracker6DoF },
+export function createTracker6DoF(
+  wasmModule: { Tracker6DoFHandle: new (width: number, height: number) => WasmTracker6DoF },
   options: Tracker6DoFOptions
-): Promise<Tracker6DoF> {
+): Tracker6DoF {
   const handle = new wasmModule.Tracker6DoFHandle(options.width, options.height);
   return new Tracker6DoF(handle, options);
 }

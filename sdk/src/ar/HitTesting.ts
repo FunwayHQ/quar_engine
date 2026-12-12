@@ -7,7 +7,7 @@
  * - Horizontal/vertical plane filtering
  */
 
-import type { Camera, Vector2, Vector3 } from 'three';
+import type { Camera } from 'three';
 
 /**
  * Result of a hit test operation.
@@ -60,31 +60,36 @@ export interface HitTestOptions {
 /**
  * WASM PlaneDetectorHandle interface
  */
-interface WasmPlaneDetector {
+/**
+ * The engine's `PlaneDetectorHandle`, as far as the hit tester uses it.
+ * What it returns are objects that live in the engine's memory: each has to
+ * be freed once it has been read.
+ */
+export interface WasmPlaneDetector {
   detect_planes(points: Float64Array): number;
   num_planes(): number;
-  get_plane(index: number): WasmPlaneInfo | null;
-  get_floor_plane(): WasmPlaneInfo | null;
+  get_plane(index: number): WasmPlaneInfo | null | undefined;
+  get_floor_plane(): WasmPlaneInfo | null | undefined;
   hit_test(
     ox: number, oy: number, oz: number,
     dx: number, dy: number, dz: number,
     maxDist: number
-  ): WasmHitResult | null;
+  ): WasmHitResult | null | undefined;
   hit_test_horizontal(
     ox: number, oy: number, oz: number,
     dx: number, dy: number, dz: number,
     maxDist: number
-  ): WasmHitResult | null;
+  ): WasmHitResult | null | undefined;
   hit_test_vertical(
     ox: number, oy: number, oz: number,
     dx: number, dy: number, dz: number,
     maxDist: number
-  ): WasmHitResult | null;
+  ): WasmHitResult | null | undefined;
   clear(): void;
   reset(): void;
 }
 
-interface WasmHitResult {
+export interface WasmHitResult {
   x: number;
   y: number;
   z: number;
@@ -92,11 +97,14 @@ interface WasmHitResult {
   normal_y: number;
   normal_z: number;
   distance: number;
-  plane_id: number;
+  /** A 64-bit number in the engine, which JavaScript gets as a BigInt */
+  plane_id: bigint | number;
+  free?(): void;
 }
 
-interface WasmPlaneInfo {
-  id: number;
+export interface WasmPlaneInfo {
+  /** A 64-bit number in the engine, which JavaScript gets as a BigInt */
+  id: bigint | number;
   center_x: number;
   center_y: number;
   center_z: number;
@@ -111,6 +119,7 @@ interface WasmPlaneInfo {
   is_floor(): boolean;
   is_horizontal(): boolean;
   is_vertical(): boolean;
+  free?(): void;
 }
 
 /**
@@ -190,7 +199,7 @@ export class HitTester {
     const { origin, direction } = this.screenToRay(ndcX, ndcY, camera);
 
     // Perform hit test based on plane type filter
-    let wasmHit: WasmHitResult | null = null;
+    let wasmHit: WasmHitResult | null | undefined = null;
 
     switch (planeType) {
       case 'horizontal':
@@ -219,17 +228,19 @@ export class HitTester {
       return null;
     }
 
-    // Get plane type from plane info
-    const planeInfo = this.getPlaneById(wasmHit.plane_id);
-    const type = planeInfo?.type ?? 'other';
-
-    return {
+    // Read the hit, then give its memory back to the engine.
+    const planeId = Number(wasmHit.plane_id);
+    const result = {
       position: { x: wasmHit.x, y: wasmHit.y, z: wasmHit.z },
       normal: { x: wasmHit.normal_x, y: wasmHit.normal_y, z: wasmHit.normal_z },
       distance: wasmHit.distance,
-      planeId: wasmHit.plane_id,
-      planeType: type,
+      planeId,
     };
+    wasmHit.free?.();
+
+    // Get plane type from plane info
+    const planeInfo = this.getPlaneById(planeId);
+    return { ...result, planeType: planeInfo?.type ?? 'other' };
   }
 
   /**
@@ -283,7 +294,7 @@ export class HitTester {
     for (let i = 0; i < count; i++) {
       const info = this.planeDetector.get_plane(i);
       if (info) {
-        planes.push(this.convertPlaneInfo(info));
+        planes.push(this.takePlaneInfo(info));
       }
     }
 
@@ -299,7 +310,7 @@ export class HitTester {
     }
 
     const info = this.planeDetector.get_floor_plane();
-    return info ? this.convertPlaneInfo(info) : null;
+    return info ? this.takePlaneInfo(info) : null;
   }
 
   /**
@@ -393,11 +404,25 @@ export class HitTester {
     const count = this.planeDetector.num_planes();
     for (let i = 0; i < count; i++) {
       const info = this.planeDetector.get_plane(i);
-      if (info && info.id === id) {
-        return this.convertPlaneInfo(info);
+      if (!info) continue;
+      const plane = this.takePlaneInfo(info);
+      if (plane.id === id) {
+        return plane;
       }
     }
     return null;
+  }
+
+  /**
+   * Read a plane out of the engine's object and give the object's memory
+   * back to the engine.
+   */
+  private takePlaneInfo(info: WasmPlaneInfo): DetectedPlane {
+    try {
+      return this.convertPlaneInfo(info);
+    } finally {
+      info.free?.();
+    }
   }
 
   private convertPlaneInfo(info: WasmPlaneInfo): DetectedPlane {
@@ -416,7 +441,7 @@ export class HitTester {
     }
 
     return {
-      id: info.id,
+      id: Number(info.id),
       center: { x: info.center_x, y: info.center_y, z: info.center_z },
       normal: { x: info.normal_x, y: info.normal_y, z: info.normal_z },
       extents: { width: info.width, height: info.height },

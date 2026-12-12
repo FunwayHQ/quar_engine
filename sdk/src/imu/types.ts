@@ -26,20 +26,60 @@ export interface Orientation {
 }
 
 /**
+ * Which axis each of a `devicemotion` event's rotation rates is about.
+ *
+ * The standard has `alpha` about the device's Z axis (out of the screen),
+ * `beta` about X (to the right) and `gamma` about Y (to the top edge).
+ * WebKit (every browser on an iPhone) reports them about X, Y and Z in that
+ * order, and gives `accelerationIncludingGravity` the opposite sign. A page
+ * cannot tell which it has from the readings alone; the engine's tracker
+ * finds out by comparing the gyroscope with the camera
+ * (`Tracker6DoF.gyroAxisOrder`).
+ */
+export type GyroAxisOrder = 'standard' | 'webkit';
+
+/**
+ * A gyroscope reading exactly as the browser reported it, which is the
+ * form the tracker wants (`Tracker6DoF.pushRotationRate`).
+ */
+export interface RawRotationRate {
+  /** The event's own time stamp in milliseconds (the clock of `performance.now()`) */
+  timeMs: number;
+  /** Degrees per second, as reported */
+  alpha: number;
+  /** Degrees per second, as reported */
+  beta: number;
+  /** Degrees per second, as reported */
+  gamma: number;
+  /** The screen's angle (0, 90, 180 or 270) when the event arrived */
+  screenAngle: number;
+}
+
+/**
  * Single IMU sensor reading.
  */
 export interface IMUReading {
-  /** High-resolution timestamp (performance.now()) */
+  /**
+   * When the reading was taken, in milliseconds on the clock of
+   * `performance.now()`: the event's own time stamp where it is one.
+   */
   timestamp: number;
 
-  /** Linear acceleration in m/s² (excluding gravity) */
+  /** Linear acceleration in m/s² (excluding gravity), device axes */
   acceleration: Vector3;
 
-  /** Linear acceleration including gravity in m/s² */
+  /** Linear acceleration including gravity in m/s², device axes, in the standard's sign */
   accelerationIncludingGravity: Vector3;
 
-  /** Angular velocity in rad/s */
+  /**
+   * Angular velocity in rad/s about the device's X (right), Y (top edge)
+   * and Z (out of the screen) axes, under the axis order the manager was
+   * told (`IMUConfig.axisOrder`, `IMUManager.setAxisOrder`).
+   */
   rotationRate: Vector3;
+
+  /** The gyroscope as the browser reported it; null if the event had none */
+  rawRotationRate: RawRotationRate | null;
 
   /** Device orientation in degrees (if available) */
   orientation: Orientation | null;
@@ -90,6 +130,12 @@ export interface IMUConfig {
   autoCalibrate?: boolean;
   /** Calibration duration in ms (default: 2000) */
   calibrationDuration?: number;
+  /**
+   * Which axis each rotation rate is about (default: 'standard'). Set it to
+   * what the tracker found (`Tracker6DoF.gyroAxisOrder`); `ARSession.setIMU`
+   * does that by itself.
+   */
+  axisOrder?: GyroAxisOrder;
 }
 
 /**

@@ -13,15 +13,13 @@ import type {
   PerspectiveCamera,
   WebGLRenderer,
   Object3D,
-  Mesh,
-  RingGeometry,
-  MeshBasicMaterial,
   Group,
 } from 'three';
 
-import { Tracker6DoF, Pose6DoF } from '../ar/Tracker6DoF';
+import { Tracker6DoF, Pose6DoF, TrackerFrame } from '../ar/Tracker6DoF';
 import { HitTester, HitTestResult } from '../ar/HitTesting';
-import { AnchorManager, Anchor, AnchorPose } from '../ar/Anchor';
+import { AnchorManager, Anchor } from '../ar/Anchor';
+import type { IMUManager } from '../imu/IMUManager';
 
 /**
  * AR session state.
@@ -56,12 +54,13 @@ export interface ARSessionEvents {
  * AR session configuration.
  */
 export interface ARSessionConfig {
-  /** Enable VIO (Visual-Inertial Odometry) */
-  enableVIO?: boolean;
-  /** Enable plane detection */
+  /**
+   * Look for planes among the tracker's map points on every update
+   * (default true). The points are handed over in Three.js axes as the
+   * tracker's world has them, which is aligned with the screen at the first
+   * frame: "up" is the screen's up at that moment, not gravity's.
+   */
   enablePlaneDetection?: boolean;
-  /** Enable position stabilization */
-  enableStabilization?: boolean;
   /** Target frame rate */
   targetFrameRate?: 30 | 60;
   /** Auto-start tracking */
@@ -95,15 +94,15 @@ export class ARSession {
   private _anchorManager: AnchorManager;
   private _camera: PerspectiveCamera | null = null;
   private _config: Required<ARSessionConfig>;
-  private _eventHandlers: Map<keyof ARSessionEvents, Set<Function>> = new Map();
+  private _eventHandlers: Map<keyof ARSessionEvents, Set<(...args: never[]) => void>> = new Map();
   private _animationFrameId: number | null = null;
   private _lastTrackingState: boolean = false;
+  private _imu: IMUManager | null = null;
+  private _stopGyroFeed: (() => void) | null = null;
 
   constructor(config?: ARSessionConfig) {
     this._config = {
-      enableVIO: true,
       enablePlaneDetection: true,
-      enableStabilization: true,
       targetFrameRate: 60,
       autoStart: false,
       ...config,
@@ -142,12 +141,28 @@ export class ARSession {
       this._tracker.destroy();
     }
     this._tracker = tracker;
+    this.connectGyroscope();
+  }
 
-    if (this._config.enableVIO) {
-      tracker.setVIOEnabled(true);
+  /**
+   * Give the session the motion sensors. Every gyroscope reading then goes
+   * to the tracker as the browser reports it, and once the tracker has
+   * worked out how this browser names its axes, the IMU manager is told.
+   * For the gyroscope to be used, `update` must be given each frame's
+   * capture time.
+   */
+  setIMU(imu: IMUManager | null): void {
+    this._imu = imu;
+    this.connectGyroscope();
+  }
+
+  private connectGyroscope(): void {
+    if (this._stopGyroFeed) {
+      this._stopGyroFeed();
+      this._stopGyroFeed = null;
     }
-    if (this._config.enableStabilization) {
-      tracker.setStabilizationEnabled(true);
+    if (this._imu && this._tracker) {
+      this._stopGyroFeed = this._imu.feedTracker(this._tracker);
     }
   }
 
@@ -213,6 +228,11 @@ export class ARSession {
    */
   destroy(): void {
     this.stop();
+    if (this._stopGyroFeed) {
+      this._stopGyroFeed();
+      this._stopGyroFeed = null;
+    }
+    this._imu = null;
     if (this._tracker) {
       this._tracker.destroy();
       this._tracker = null;
@@ -223,17 +243,24 @@ export class ARSession {
   }
 
   /**
-   * Process a frame. Call this in your render loop.
-   * @param imageData - Camera frame data
-   * @param timestamp - Frame timestamp in seconds
+   * Process a frame. Call this for every camera frame.
+   * @param frame - Camera frame (RGBA, at the camera's own aspect ratio)
+   * @param timeMs - When the frame was captured, in milliseconds on the
+   *   clock of `performance.now()` (`requestVideoFrameCallback` gives a
+   *   `captureTime`). Needed for the gyroscope to be used.
    */
-  update(imageData: ImageData, timestamp?: number): Pose6DoF | null {
+  update(frame: TrackerFrame, timeMs?: number): Pose6DoF | null {
     if (!this._tracker) return null;
 
     // Process frame
-    const pose = timestamp !== undefined
-      ? this._tracker.processFrameVIO(imageData, timestamp)
-      : this._tracker.processFrame(imageData);
+    const pose = this._tracker.processFrame(frame, timeMs);
+
+    // Once the tracker knows how this browser names the gyroscope's axes,
+    // the IMU manager's own readings follow it.
+    if (this._imu) {
+      const order = this._tracker.gyroAxisOrder;
+      if (order) this._imu.setAxisOrder(order);
+    }
 
     // Update state based on tracking
     const isTracking = pose !== null && this._tracker.confidence !== 'lost';
@@ -261,7 +288,7 @@ export class ARSession {
 
     // Update plane detection if enabled
     if (this._config.enablePlaneDetection && this._hitTester && this._tracker) {
-      const mapPoints = this._tracker.getMapPointsWorld();
+      const mapPoints = this._tracker.getMapPointsForThreeJS();
       if (mapPoints.length >= 9) {
         this._hitTester.updatePlanes(mapPoints);
       }
@@ -299,14 +326,14 @@ export class ARSession {
     if (!this._eventHandlers.has(event)) {
       this._eventHandlers.set(event, new Set());
     }
-    this._eventHandlers.get(event)!.add(handler);
+    this._eventHandlers.get(event)!.add(handler as (...args: never[]) => void);
   }
 
   /**
    * Unsubscribe from session events.
    */
   off<E extends keyof ARSessionEvents>(event: E, handler: ARSessionEvents[E]): void {
-    this._eventHandlers.get(event)?.delete(handler);
+    this._eventHandlers.get(event)?.delete(handler as (...args: never[]) => void);
   }
 
   // Private methods
@@ -326,7 +353,7 @@ export class ARSession {
     if (handlers) {
       for (const handler of handlers) {
         try {
-          (handler as Function)(...args);
+          (handler as (...a: Parameters<ARSessionEvents[E]>) => void)(...args);
         } catch (e) {
           console.error(`Error in ARSession event handler for ${event}:`, e);
         }

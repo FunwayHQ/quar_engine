@@ -55,6 +55,18 @@ and rebuilds the landing page and the demos on top of it.
   video, and overlapped their panels on phones. The worker demo crashed when
   shared memory was available.
 
+- **SDK: gyroscope axes.** `IMUManager` took `alpha`, `beta` and `gamma` for
+  rates about X, Y and Z. The standard has them about Z, X and Y (WebKit
+  does report X, Y, Z). Readings are now in device axes under an axis order
+  that follows what the tracker found, the interval is in milliseconds on
+  WebKit too, and `accelerationIncludingGravity` has the standard's sign
+  under either convention.
+- **SDK: sideways screens.** `deviceToCameraAccel` / `deviceToCameraGyro` had
+  the conversions for screen angles 90 and 270 the wrong way round.
+- **SDK: hit tests leaked and returned BigInt ids.** The engine's plane and
+  hit objects were never freed, and their 64-bit ids reached the caller as
+  BigInt where the types said number. They are read, freed, and the ids
+  converted.
 - **SDK**: an IMU calibration that timed out set its state to an enum member
   that does not exist (`CalibrationState.Idle`), which also failed the type
   check; it now becomes `Failed`. The SDK had no ESLint configuration, so its
@@ -173,6 +185,40 @@ and rebuilds the landing page and the demos on top of it.
   140 ms. Descriptor matching compares four 64-bit words instead of 32 bytes.
 - `SPRINTS.md`, `ADDITIONAL_SPRINTS.md` and `PRD.md` moved to `docs/`.
 
+- **Breaking (SDK): the SDK wraps the engine as it is.** It had fallen far
+  behind: about twenty of the tracker wrapper's methods called engine
+  functions that no longer existed, with every test passing against
+  hand-written stand-ins.
+  - `Tracker6DoF`: `processFrame(frame, timeMs?)`, `pushRotationRate(...)`,
+    `gyroStatus` / `gyroAgreement` / `gyroDelayMs` / `gyroAxisOrder`,
+    `frameReport()`, `sceneDistance`, `smoothing`, `fieldOfView`,
+    `setFieldOfView()`, `setIntrinsics()`, `getMapPoints()` and
+    `getMapPointsForThreeJS()`. Options are `sceneDistance`, `smoothing`
+    and `fieldOfView`. The VIO, accelerometer and stabilisation methods are
+    gone, with `processFrameVIO` and `pushIMU`. `createTracker6DoF` no
+    longer returns a promise.
+  - `ARSession`: `enableVIO` and `enableStabilization` are gone; `setIMU(imu)`
+    feeds the gyroscope to the tracker; `update(frame, timeMs?)` takes the
+    frame's capture time in milliseconds.
+  - `QuarEngine`: the engine's location is passed in (`wasmUrl`, or an
+    already loaded `engineModule`); frames go to the tracker at the camera's
+    own aspect ratio instead of cropped to the canvas; `tracking.smoothing`
+    (now off by default), `fieldOfView`, `sceneDistance` and `enableIMU` are
+    applied; a connected Three.js camera also gets the field of view that
+    matches the picture. Without the engine the state stays `initializing`
+    (it used to say `tracking`) and `getLoadError()` says why.
+  - Worker: `WorkerConfig` carries the tracker's real settings (`fieldOfView`,
+    `sceneDistance`, `smoothing`) in place of four that nothing read;
+    frames are processed with their capture time; `WorkerBridge` passes
+    gyroscope readings on (`pushRotationRate`) and reports `gyroStatus`.
+  - `IMUManager` readings carry the raw gyroscope reading and are on the
+    events' own clock; `DebugOverlay` shows the frame's mode, mapped points
+    in use and the gyroscope's status.
+  - The package has an `exports` map, its CommonJS build is
+    `dist/quar-sdk.cjs` (a `.js` file is an ES module under
+    `"type": "module"`), and it no longer lists a `wasm/` folder it never
+    had. `checkCompatibility().supported` no longer requires Web Workers.
+
 ### Added
 
 - **Ground-truth tests** in `tests/`: 15 for the geometry solvers and 25 that
@@ -266,6 +312,15 @@ and rebuilds the landing page and the demos on top of it.
   The QR anchor demo uses it: the tower stands on the code, tilted as the
   code is, and stays where the code was after the code has left the view.
   The QR detection demo shows what the code says.
+- **SDK: a check that cannot drift.** `sdk/src/contract/engine.ts` fails
+  the SDK's type check when a wrapper's idea of an engine handle no longer
+  fits the declarations the engine build writes (`docs/pkg/quar_engine.d.ts`),
+  and `readme.ts` compiles every example of the SDK's README. Writing the
+  first found the BigInt ids; the second caught two mistakes in the
+  rewritten README before it was committed.
+  Also new: tests of `QuarEngine` (there were none), and
+  `CoordinateUtils.coverFieldOfViewY` for laying a Three.js camera over a
+  camera picture that fills its view.
 - **`frame_report()`** on the 6DoF handle says what the tracker made of the
   last frame: turned or travelled, how many matches each explanation
   accounts for, the parallax, whether the gyroscope was used and what it was
@@ -331,16 +386,13 @@ and rebuilds the landing page and the demos on top of it.
 
 ### Known issues
 
-- The TypeScript SDK's `Tracker6DoF` wrapper and `ARSession` still call the
-  removed fusion methods, so they do not work against this engine build until
-  the SDK is brought in line with it. The demos do not use the SDK.
-
 - The map holds drift down while the camera stays near what it has mapped.
   It does not find its place again from scratch: after wandering far, or
   after the picture was lost and the phone moved a long way meanwhile,
   tracking goes on from wherever it thinks it is. Loop closure and the
-  accelerometer code are not connected to the tracker, and scale is not
-  measured. Of the motion sensors only the gyroscope is used.
+  accelerometer code are not connected to the tracker, and the tracker does
+  not measure scale by itself (a target of known size gives it: see
+  Added). Of the motion sensors only the gyroscope is used.
 - A local bundle adjustment over the last five keyframes (each point placed
   from every keyframe that saw it, each keyframe from every point it saw)
   was tried at each new keyframe and is not in: on the simulated room and
@@ -357,7 +409,9 @@ and rebuilds the landing page and the demos on top of it.
   completed as a parallelogram, so its pose is that of a code facing the
   camera. Reading has only been tried on drawn pictures and on the landing
   page's own code through a canvas, not yet on a phone.
-- The SDK lints with about 35 warnings (unused imports and loose types).
+- The SDK has been checked against the engine's declarations and with
+  stand-ins in Jest, not in a browser against the real engine: no page in
+  this repository uses it.
 - Real-phone results so far come from four recordings on one iPhone.
 
 ## [0.3.0] - 2024-12-31

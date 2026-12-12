@@ -31,6 +31,8 @@ export type {
   IMUBias,
   IMUConfig,
   IMUEvents,
+  GyroAxisOrder,
+  RawRotationRate,
 } from './types';
 
 // Value exports (enums, functions)
