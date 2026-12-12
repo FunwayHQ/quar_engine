@@ -12,8 +12,17 @@
  *                       which one fits the recording
  *   --gyro <on|off>     give the engine the recorded gyroscope readings, or
  *                       withhold them (default: as on the device)
+ *   --gyro-reading <none|order:ms>
+ *                       how the engine is told to read the gyroscope from the
+ *                       start: "none" has it work that out from the picture,
+ *                       "webkit:38" gives it an axis order and a delay
+ *                       (default: as the page did, which gives it what it
+ *                       remembered from an earlier session, if anything)
  *   --slide             measure how far a virtual object would slide against
  *                       the picture (takes a few seconds)
+ *   --floor             look for level surfaces in the map as the demos do,
+ *                       and say how often the middle of the picture lands on
+ *                       one
  *   --csv <file>        write per-frame results as CSV
  *
  * A recording (made with docs/record.html) holds the exact grey frames the
@@ -72,7 +81,7 @@ export function readZip(buffer) {
 }
 
 /** Pixels of a binary PGM file. */
-function readPgm(file) {
+export function readPgm(file) {
   // "P5\n<width> <height>\n255\n" then the pixels.
   let at = 0;
   const token = () => {
@@ -201,12 +210,19 @@ function gyroPlan(session) {
 }
 
 /** Run the frames of a recording through a fresh tracker. */
-function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro = false, each = null }) {
+function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro = false, gyroReading = null, each = null }) {
   const { width, height } = session.processing;
   const tracker = new engine.Tracker6DoFHandle(width, height);
   const plan = gyro ? gyroPlan(session) : null;
   if (plan && typeof tracker.push_rotation_rate !== 'function') {
     throw new Error('This engine build does not take gyroscope readings. Use --gyro off, or a newer build (--pkg).');
+  }
+  // A reading of the gyroscope remembered from an earlier session, as the
+  // page gave it to the tracker it made.
+  if (plan && gyroReading) {
+    if (typeof tracker.set_gyro_reading !== 'function' || !tracker.set_gyro_reading(gyroReading.order, gyroReading.delay)) {
+      throw new Error('This engine build does not take a remembered gyroscope reading (or not this one). Use --gyro-reading none, or a newer build (--pkg).');
+    }
   }
   // Only touch the field of view when it really differs: setting it again,
   // even to the same number, recomputes the focal length and the result can
@@ -800,7 +816,7 @@ function findPatch(patch, grey, width, height, x, y, reach) {
  * always by comparison with how it looked when picked, until it is no longer
  * recognised or leaves the frame. Returns `[{ start, places: [{x, y}, ...] }]`.
  */
-function followPoints(greys, width, height) {
+export function followPoints(greys, width, height) {
   const tracks = [];
   for (let start = 0; start + 15 < greys.length; start += PICK_EVERY) {
     for (const pick of pickPoints(greys[start], width, height)) {
@@ -838,12 +854,10 @@ const applyTransposed = (m, v) => [m[0] * v[0] + m[3] * v[1] + m[6] * v[2], m[1]
  * far the object is from its point afterwards; `shake` is how much that
  * changes from one frame to the next, which is what the eye catches.
  */
-function slideOf(tracks, results, lens) {
-  const offsets = [];
-  const steps = [];
-  const afterOneSecond = [];
-  // For every frame, the steps of all the objects followed through it.
-  const stepsAt = results.map(() => []);
+export function slideOf(tracks, results, lens) {
+  // An object for every followed point that can have one, and how far it is
+  // from its point frame by frame.
+  const objects = [];
   for (const track of tracks) {
     const startPose = results[track.start].pose;
     if (!startPose) continue;
@@ -891,25 +905,77 @@ function slideOf(tracks, results, lens) {
         }
       }
     }
-    if (!Number.isFinite(best.total)) continue;
+    if (!Number.isFinite(best.total) || best.misses.length === 0) continue;
+    objects.push({ start: track.start, misses: best.misses, adrift: false });
+  }
+
+  // How each object moves against its point from one frame to the next.
+  for (const object of objects) {
     let previous = [0, 0];
-    best.misses.forEach((miss, i) => {
-      offsets.push(Math.hypot(miss[0], miss[1]));
-      steps.push(Math.hypot(miss[0] - previous[0], miss[1] - previous[1]));
-      stepsAt[track.start + i + 1].push([miss[0] - previous[0], miss[1] - previous[1]]);
+    object.steps = object.misses.map((miss) => {
+      const step = [miss[0] - previous[0], miss[1] - previous[1]];
       previous = miss;
+      return step;
+    });
+  }
+  const stepsAmong = (chosen) => {
+    const at = results.map(() => []);
+    for (const object of chosen) object.steps.forEach((step, i) => at[object.start + i + 1].push(step));
+    return at;
+  };
+  const middleOf = (list) => [percentile(list.map((v) => v[0]), 0.5), percentile(list.map((v) => v[1]), 0.5)];
+
+  // Not everything in a picture belongs to the scene. The feet of whoever
+  // holds the phone, a curtain that sways: a point on one of those goes its
+  // own way, and no pose could keep an object on it. Such a point shows as
+  // one whose object keeps stepping differently from the others followed at
+  // the same time, frame after frame. (Where the poses themselves are at
+  // fault, all the objects step together, and none is left out for that.)
+  for (let round = 0; round < 2; round += 1) {
+    const among = stepsAmong(objects.filter((o) => !o.adrift));
+    const consensus = among.map((list) => (list.length >= 5 ? middleOf(list) : null));
+    for (const object of objects) {
+      let judged = 0;
+      let apart = 0;
+      object.steps.forEach((step, i) => {
+        const common = consensus[object.start + i + 1];
+        if (!common) return;
+        judged += 1;
+        if (Math.hypot(step[0] - common[0], step[1] - common[1]) > 2) apart += 1;
+      });
+      object.adrift = judged >= 10 && apart >= 0.3 * judged;
+    }
+  }
+
+  const offsets = [];
+  const steps = [];
+  const afterOneSecond = [];
+  const kept = objects.filter((o) => !o.adrift);
+  // For every frame, the steps of all the objects followed through it.
+  const stepsAt = stepsAmong(kept);
+  for (const object of kept) {
+    object.misses.forEach((miss, i) => {
+      offsets.push(Math.hypot(miss[0], miss[1]));
+      steps.push(Math.hypot(object.steps[i][0], object.steps[i][1]));
       if (i === 29) afterOneSecond.push(Math.hypot(miss[0], miss[1]));
     });
   }
   // What the objects do together is the pose's doing; what one does alone is
   // more likely its point being misjudged. The middle value over the objects
-  // of a frame is the shared part.
-  const shared = stepsAt.map((list) => (list.length >= 5
-    ? Math.hypot(percentile(list.map((v) => v[0]), 0.5), percentile(list.map((v) => v[1]), 0.5))
-    : null));
+  // of a frame is the shared part. (A frame is never let off for want of
+  // objects that were left out: with fewer than five kept, all of them
+  // count.)
+  const everyStepAt = stepsAmong(objects);
+  const shared = stepsAt.map((list, frame) => {
+    const judged = list.length >= 5 ? list : everyStepAt[frame];
+    if (judged.length < 5) return null;
+    const middle = middleOf(judged);
+    return Math.hypot(middle[0], middle[1]);
+  });
   const sharedSteps = shared.filter((v) => v !== null);
   return {
     samples: offsets.length,
+    adrift: objects.filter((o) => o.adrift).length,
     shared,
     together: { typical: percentile(sharedSteps, 0.5), rms: rms(sharedSteps), most: percentile(sharedSteps, 0.95), worst: Math.max(...sharedSteps) },
     drift: { typical: percentile(offsets, 0.5), rms: rms(offsets), most: percentile(offsets, 0.95) },
@@ -940,6 +1006,7 @@ function reportSlide(frameFiles, session, settings, runs, log) {
     out[name] = m;
     log(`  ${label}: the objects shift together against the picture by ${m.together.typical.toFixed(2)} px per frame typically (rms ${m.together.rms.toFixed(2)}, 95% of frames under ${m.together.most.toFixed(2)}, worst ${m.together.worst.toFixed(1)});`);
     log(`    one object is typically ${m.drift.typical.toFixed(1)} px from its point (95% under ${m.drift.most.toFixed(1)}; ${Number.isNaN(m.afterOneSecond) ? 'n/a' : m.afterOneSecond.toFixed(1)} px after one second), and moves against it by ${m.shake.typical.toFixed(2)} px per frame.`);
+    if (m.adrift) log(`    (${m.adrift} of the points were left out: frame after frame their objects stepped differently from the others, as they do on things that move by themselves.)`);
     if (process.env.QUAR_SLIDE_FRAMES) {
       const worst = m.shared.map((value, frame) => ({ value, frame })).filter((f) => f.value !== null).sort((a, b) => b.value - a.value).slice(0, Number(process.env.QUAR_SLIDE_FRAMES));
       for (const { value, frame } of worst.sort((a, b) => a.frame - b.frame)) {
@@ -990,6 +1057,7 @@ async function reportFloor(engine, session, frameFiles, settings, log) {
   const { LevelFinder } = await import(pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'assets', 'quar-demo.js')).href);
   const finder = new LevelFinder(engine);
   const looks = [];
+  const landings = [];
   let aimed = 0;
   let landed = 0;
   run(engine, session, frameFiles, {
@@ -998,6 +1066,8 @@ async function reportFloor(engine, session, frameFiles, settings, log) {
       if ((index + 1) % 15 === 0) {
         finder.find(tracker, up);
         looks.push({ frame: index, layers: finder.layers.map((layer) => ({ below: layer.below, count: layer.count })), map: tracker.map_point_count() });
+      } else if (index % 3 === 0) {
+        finder.watch(tracker);
       }
       // The line of sight through the middle of the picture, in the scene's
       // axes: the camera looks along its own Z, which the scene has as -Z.
@@ -1007,7 +1077,11 @@ async function reportFloor(engine, session, frameFiles, settings, log) {
       const origin = [pose.translation[0], -pose.translation[1], -pose.translation[2]];
       if (direction[0] * up[0] + direction[1] * up[1] + direction[2] * up[2] < -0.17) {
         aimed += 1;
-        if (finder.under(origin, direction)) landed += 1;
+        const surface = finder.under(origin, direction);
+        if (surface) {
+          landed += 1;
+          landings.push({ frame: index, ...surface });
+        }
       }
     },
   });
@@ -1018,7 +1092,7 @@ async function reportFloor(engine, session, frameFiles, settings, log) {
   if (found.length === 0) {
     const most = Math.max(0, ...looks.map((look) => look.map));
     log(`  None was found (the map held at most ${most} points). The camera has to travel a little, looking at a surface, for one to show.`);
-    return { up, looks, aimed, landed };
+    return { up, looks, aimed, landed, landings };
   }
   const first = found[0];
   log(`  Found from frame ${first.frame} on (${(session.frames[first.frame].at - session.frames[0].at).toFixed(0)} ms in), in ${found.length} of ${looks.length} looks.`);
@@ -1027,7 +1101,14 @@ async function reportFloor(engine, session, frameFiles, settings, log) {
     log(`  At the end: one ${layer.below.toFixed(2)} below where the camera started, on ${layer.count} mapped points (the tracker's units, with the scene taken to be ${settings.scale} away).`);
   }
   log(`  The middle of the picture pointed down in ${aimed} frames and landed on a mapped surface in ${landed} of them; in the others a demo falls back on the floor distance it is given.`);
-  return { up, looks, aimed, landed };
+  const roughly = landings.filter((landing) => landing.rough).length;
+  if (roughly > 0) log(`  In ${roughly} of those ${landed} the surface showed only with roughly placed points counted (points seen from two places close together).`);
+  if (process.env.QUAR_FLOOR_FRAMES) {
+    for (const landing of landings) {
+      log(`      frame ${String(landing.frame).padStart(3)}: ${landing.below.toFixed(3)} below the start, on ${landing.count} points${landing.rough ? ' (roughly placed ones counted)' : ''}`);
+    }
+  }
+  return { up, looks, aimed, landed, landings };
 }
 
 function parseArguments(argv) {
@@ -1043,13 +1124,19 @@ function parseArguments(argv) {
       const value = argv[++i];
       if (value !== 'on' && value !== 'off') throw new Error('--gyro takes "on" or "off".');
       options.gyro = value === 'on';
+    } else if (arg === '--gyro-reading') {
+      const value = argv[++i] || '';
+      const [order, delay] = value.split(':');
+      if (value === 'none') options.gyroReading = null;
+      else if ((order === 'webkit' || order === 'standard') && Number.isFinite(Number(delay)) && delay !== '') options.gyroReading = { order, delay: Number(delay) };
+      else throw new Error('--gyro-reading takes "none", or an axis order and a delay such as "webkit:38".');
     } else if (arg === '--slide') options.slide = true;
     else if (arg === '--floor') options.floor = true;
     else if (arg === '--csv') options.csv = argv[++i];
     else if (!arg.startsWith('--') && !options.file) options.file = arg;
     else throw new Error(`Unknown option ${arg}`);
   }
-  if (!options.file) throw new Error('Usage: node tools/replay.mjs <recording.zip> [--pkg dir] [--smoothing 0..1] [--scale x] [--fov degrees] [--fov-search] [--gyro on|off] [--slide] [--floor] [--csv file]');
+  if (!options.file) throw new Error('Usage: node tools/replay.mjs <recording.zip> [--pkg dir] [--smoothing 0..1] [--scale x] [--fov degrees] [--fov-search] [--gyro on|off] [--gyro-reading none|order:ms] [--slide] [--floor] [--csv file]');
   return options;
 }
 
@@ -1098,16 +1185,22 @@ export async function replay(options, log = console.log) {
     scale: options.scale ?? recorded.scale ?? 1.5,
     fieldOfView: options.fov ?? snap(recorded.fieldOfView ?? 60),
     gyro: options.gyro ?? recordedGyro,
+    // How the tracker was told to read the gyroscope from the start, if the
+    // page remembered that from an earlier session.
+    gyroReading: options.gyroReading === undefined ? (recorded.gyroReading ?? null) : options.gyroReading,
   };
+  if (!settings.gyro) settings.gyroReading = null;
+  const sameReading = (a, b) => (a === null || b === null ? a === b : a.order === b.order && a.delay === b.delay);
   const asRecorded = settings.smoothing === recorded.smoothing && settings.scale === recorded.scale
     && Math.abs(settings.fieldOfView - snap(recorded.fieldOfView ?? 60)) < 1e-6
-    && settings.gyro === recordedGyro;
+    && settings.gyro === recordedGyro
+    && sameReading(settings.gyroReading, recordedGyro ? (recorded.gyroReading ?? null) : null);
 
   const shown = run(engine, session, frameFiles, settings);
   const unsmoothed = settings.smoothing === 0 ? shown : run(engine, session, frameFiles, { ...settings, smoothing: 0 });
   // The camera's own idea of its turning, for comparing with the gyroscope.
   const cameraOnly = settings.gyro ? run(engine, session, frameFiles, { ...settings, smoothing: 0, gyro: false }) : unsmoothed;
-  log(`\nReplay: smoothing ${settings.smoothing}, scene distance ${settings.scale}, field of view ${settings.fieldOfView.toFixed(1)}, gyroscope ${settings.gyro ? 'given to the engine' : 'not given to the engine'}; ${shown.msPerFrame.toFixed(1)} ms per frame on this machine.`);
+  log(`\nReplay: smoothing ${settings.smoothing}, scene distance ${settings.scale}, field of view ${settings.fieldOfView.toFixed(1)}, gyroscope ${settings.gyro ? 'given to the engine' : 'not given to the engine'}${settings.gyroReading ? ` (read from the start as remembered: ${settings.gyroReading.order} order, ${settings.gyroReading.delay} ms)` : ''}; ${shown.msPerFrame.toFixed(1)} ms per frame on this machine.`);
 
   const live = frames.map((f) => ({ pose: f.pose }));
   if (frames.some((f) => f.pose)) {
@@ -1130,11 +1223,11 @@ export async function replay(options, log = console.log) {
   if (shown.gyroUse) {
     const g = shown.gyroUse;
     if (g.status === 'used' || g.usedFrames > 0) {
-      log(`  The engine used the gyroscope from frame ${g.usedFrom} on (${g.usedFrames} of ${frames.length} frames): axes in ${g.order || 'no'} order, frames stamped ${Number.isNaN(g.delay) ? '?' : g.delay.toFixed(0)} ms after the motion they show, ${(g.agreement * 100).toFixed(0)}% of the camera's turning accounted for.`);
+      log(`  The engine used the gyroscope from frame ${g.usedFrom} on (${g.usedFrames} of ${frames.length} frames): axes in ${g.order || 'no'} order, frames stamped ${Number.isNaN(g.delay) ? '?' : g.delay.toFixed(0)} ms after the motion they show, ${(g.agreement * 100).toFixed(0)}% of the picture's matches explained by its turn.`);
     } else if (g.status === 'rejected') {
-      log(`  The engine left the gyroscope out: it contradicts the camera (${(g.agreement * 100).toFixed(0)}% of the camera's turning accounted for).`);
+      log(`  The engine left the gyroscope out: no way of reading it explains the picture (the best explains ${(g.agreement * 100).toFixed(0)}% of the matches).`);
     } else {
-      log('  The engine did not use the gyroscope: the phone turned too little for it to be checked against the camera.');
+      log('  The engine did not use the gyroscope: the phone turned too little for its readings to be told apart by the picture.');
     }
   }
 
@@ -1155,11 +1248,11 @@ export async function replay(options, log = console.log) {
   const search = options.fovSearch ? searchFieldOfView(engine, session, frameFiles, { ...settings, gyro: false }, log) : null;
 
   if (options.csv) {
-    const rows = ['frame,at_ms,points,device_ms,gyro,mode,new_keyframe,matches,turn_inliers,travel_inliers,parallax_deg,travel_share,gyro_gap_deg,map_points,slide_px,qx,qy,qz,qw,x,y,z,raw_qx,raw_qy,raw_qz,raw_qw,raw_x,raw_y,raw_z'];
+    const rows = ['frame,at_ms,points,device_ms,gyro,mode,new_keyframe,matches,turn_inliers,travel_inliers,parallax_deg,travel_share,gyro_gap_deg,map_points,map_refound,map_size,gyro_evidence,slide_px,qx,qy,qz,qw,x,y,z,raw_qx,raw_qy,raw_qz,raw_qw,raw_x,raw_y,raw_z'];
     const cells = (pose) => (pose ? [...pose.rotation, ...pose.translation].join(',') : ',,,,,,');
     const told = (report) => (report
-      ? [report.mode, report.new_keyframe ? 1 : 0, report.matches, report.turn_inliers, report.travel_inliers, report.parallax_deg, report.travel_share, report.gyro_gap_deg, report.map_points ?? ''].join(',')
-      : ',,,,,,,,');
+      ? [report.mode, report.new_keyframe ? 1 : 0, report.matches, report.turn_inliers, report.travel_inliers, report.parallax_deg, report.travel_share, report.gyro_gap_deg, report.map_points ?? '', report.map_refound ?? '', report.map_size ?? '', report.gyro_evidence ?? ''].join(',')
+      : ',,,,,,,,,,,');
     shown.results.forEach((r, i) => {
       const slid = slide && slide.shown && slide.shown.shared[i] !== null ? slide.shown.shared[i].toFixed(3) : '';
       rows.push(`${i},${frames[i].at},${r.points},${frames[i].ms ?? ''},${r.gyro},${told(r.report)},${slid},${cells(r.pose)},${cells(unsmoothed.results[i].pose)}`);

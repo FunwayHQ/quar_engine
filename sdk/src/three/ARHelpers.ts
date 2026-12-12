@@ -286,9 +286,11 @@ export class ARSession {
       this.emit('poseUpdate', pose);
     }
 
-    // Update plane detection if enabled
+    // Update plane detection if enabled: from the mapped points whose place
+    // is known well. A freshly mapped point's distance is a rough guess, and
+    // planes fitted through such points come out rough too.
     if (this._config.enablePlaneDetection && this._hitTester && this._tracker) {
-      const mapPoints = this._tracker.getMapPointsForThreeJS();
+      const mapPoints = this._tracker.getSettledMapPointsForThreeJS();
       if (mapPoints.length >= 9) {
         this._hitTester.updatePlanes(mapPoints);
       }

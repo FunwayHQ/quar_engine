@@ -176,6 +176,7 @@ export const tracker6dofhandle_get_last_parallax: (a: number) => number;
 export const tracker6dofhandle_get_map_points: (a: number) => [number, number];
 export const tracker6dofhandle_get_pose: (a: number) => any;
 export const tracker6dofhandle_get_scale: (a: number) => number;
+export const tracker6dofhandle_get_settled_map_points: (a: number) => [number, number];
 export const tracker6dofhandle_get_smoothing: (a: number) => number;
 export const tracker6dofhandle_gyro_agreement: (a: number) => number;
 export const tracker6dofhandle_gyro_axis_order: (a: number) => [number, number];
@@ -188,6 +189,7 @@ export const tracker6dofhandle_process_frame_at: (a: number, b: number, c: numbe
 export const tracker6dofhandle_push_rotation_rate: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const tracker6dofhandle_reset: (a: number) => void;
 export const tracker6dofhandle_set_field_of_view: (a: number, b: number) => number;
+export const tracker6dofhandle_set_gyro_reading: (a: number, b: number, c: number, d: number) => number;
 export const tracker6dofhandle_set_intrinsics: (a: number, b: number, c: number, d: number, e: number) => number;
 export const tracker6dofhandle_set_scale: (a: number, b: number) => void;
 export const tracker6dofhandle_set_smoothing: (a: number, b: number) => void;

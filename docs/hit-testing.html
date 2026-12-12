@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Hit testing | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=11cfb2e3e7">
+  <link rel="stylesheet" href="assets/quar.css?v=ee6e47e483">
 </head>
 <body class="demo">
   <script>
@@ -67,7 +67,7 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=11cfb2e3e7" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ee6e47e483" } }
   </script>
 
   <script type="module">
@@ -75,7 +75,7 @@
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber, watchGravity,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, newTracker,
       watchMotion, trackFrame, LevelFinder,
-    } from './assets/quar-demo.js?v=11cfb2e3e7';
+    } from './assets/quar-demo.js?v=ee6e47e483';
 
     let THREE, engine, video, grabber, tracker, gravity, renderer, scene, camera;
     let floor, up, reticle, raycaster, markers, finder, hit = null;
@@ -118,9 +118,12 @@
       const pose = trackFrame(tracker, frame, at, metadata);
       if (pose) applyPose(camera, pose);
 
-      // Twice a second, look in the tracker's map for level surfaces.
+      // Twice a second, look in the tracker's map for level surfaces; and
+      // every few frames take in what has been mapped since, because while
+      // the phone travels the points under the ring are new ones.
       frames += 1;
       if (frames % 15 === 0) finder.find(tracker, [up.x, up.y, up.z]);
+      else if (frames % 3 === 0) finder.watch(tracker);
 
       const points = tracker.tracked_points();
       if (points >= 40) setState('tracking', 'Tracking');

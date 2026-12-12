@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Worker thread | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=11cfb2e3e7">
+  <link rel="stylesheet" href="assets/quar.css?v=ee6e47e483">
 </head>
 <body class="demo">
   <script>
@@ -63,8 +63,8 @@
     import {
       $, loadEngine, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       setState, setText, showRunning, wireStart, Meter, DemoError, newTracker, cameraFieldOfView,
-      watchMotion, trackFrame, frameTime,
-    } from './assets/quar-demo.js?v=11cfb2e3e7';
+      watchMotion, trackFrame, frameTime, rememberedGyroReading,
+    } from './assets/quar-demo.js?v=ee6e47e483';
 
     let engine, video, grabber, motion, localTracker = null, worker = null;
     let mode = 'worker';
@@ -74,7 +74,7 @@
 
     function startWorker() {
       return new Promise((resolve, reject) => {
-        const w = new Worker(new URL('./assets/tracker-worker.js?v=11cfb2e3e7', import.meta.url), { type: 'module' });
+        const w = new Worker(new URL('./assets/tracker-worker.js?v=ee6e47e483', import.meta.url), { type: 'module' });
         const timeout = setTimeout(() => reject(new DemoError('The background worker did not start. This browser may not support module workers.')), 10000);
         w.onerror = (event) => {
           clearTimeout(timeout);
@@ -93,7 +93,9 @@
             console.error('Worker:', message.message);
           }
         };
-        w.postMessage({ type: 'init', width: grabber.width, height: grabber.height, fieldOfView: cameraFieldOfView() });
+        w.postMessage({
+          type: 'init', width: grabber.width, height: grabber.height, fieldOfView: cameraFieldOfView(), gyroReading: rememberedGyroReading(),
+        });
       });
     }
 

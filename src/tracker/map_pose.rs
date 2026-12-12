@@ -46,14 +46,18 @@ pub(crate) struct MapFit {
     pub fits: Vec<bool>,
     /// How many do.
     pub fitting: usize,
+    /// How badly the pose fits: the robust cost of every point, and of the
+    /// distance from the prior, in units of the noise. Two fits of the same
+    /// points under the same prior compare by this.
+    pub misfit: f64,
 }
 
-/// Sum of the robust costs of the points in `use_point` for a pose, in units
-/// of the noise.
+/// Sum of the robust costs of the points for a pose, in units of the noise,
+/// each counted by its `weight` (a point of weight 0 is left out).
 fn cost_of(
     world: &[Vec3],
     seen: &[Vec2],
-    use_point: &[bool],
+    weight: &[f64],
     rotation: &Mat3,
     centre: &Vec3,
     prior: Option<&RotationPrior>,
@@ -61,27 +65,28 @@ fn cost_of(
 ) -> f64 {
     let to_camera = rotation.transpose();
     let mut cost = 0.0;
-    for ((point, at), _) in world
+    for ((point, at), &trust) in world
         .iter()
         .zip(seen.iter())
-        .zip(use_point.iter())
-        .filter(|(_, &used)| used)
+        .zip(weight.iter())
+        .filter(|(_, &trust)| trust > 0.0)
     {
         let p = to_camera.mul_vec(&point.sub(centre));
         if p.z < NEAREST {
             // Behind the camera or on top of it: as bad as a point can be,
             // but a finite amount, so that the sum stays comparable.
-            cost += ROBUST_AT * ROBUST_AT * 4.0;
+            cost += trust * ROBUST_AT * ROBUST_AT * 4.0;
             continue;
         }
         let dx = (p.x / p.z - at.x) / noise;
         let dy = (p.y / p.z - at.y) / noise;
         let r = (dx * dx + dy * dy).sqrt();
-        cost += if r <= ROBUST_AT {
-            r * r
-        } else {
-            ROBUST_AT * (2.0 * r - ROBUST_AT)
-        };
+        cost += trust
+            * if r <= ROBUST_AT {
+                r * r
+            } else {
+                ROBUST_AT * (2.0 * r - ROBUST_AT)
+            };
     }
     if let Some(prior) = prior {
         let away = rotation_vector(&prior.rotation.transpose().mul(rotation));
@@ -97,11 +102,16 @@ fn cost_of(
 /// be close. `noise` is the standard deviation of an observation and
 /// `fits_within` the distance up to which a point counts as fitting, both in
 /// normalized image units. With a `prior`, the rotation is also held to it.
+/// With `trust`, each point pulls on the pose in proportion to its value
+/// there (between 0 and 1): a point whose place in the world is only roughly
+/// known should not weigh like one that is well placed.
 ///
 /// Returns `None` if there are too few usable points or the search fails.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn pose_from_map(
     world: &[Vec3],
     seen: &[Vec2],
+    trust: Option<&[f64]>,
     start_rotation: &Mat3,
     start_centre: &Vec3,
     prior: Option<&RotationPrior>,
@@ -109,7 +119,7 @@ pub(crate) fn pose_from_map(
     fits_within: f64,
 ) -> Option<MapFit> {
     let n = world.len().min(seen.len());
-    if n < 6 || noise <= 0.0 {
+    if n < 6 || noise <= 0.0 || trust.is_some_and(|trust| trust.len() < n) {
         return None;
     }
     let (world, seen) = (&world[..n], &seen[..n]);
@@ -131,7 +141,10 @@ pub(crate) fn pose_from_map(
     // agree with one another (points on something that moves) still pulls a
     // little. So the points that do not fit are then left out altogether and
     // the pose is settled on the rest.
-    let everything = vec![true; n];
+    let everything: Vec<f64> = match trust {
+        Some(trust) => trust[..n].iter().map(|t| t.clamp(0.0, 1.0)).collect(),
+        None => vec![1.0; n],
+    };
     let (rotation, centre) = improve(
         world,
         seen,
@@ -144,34 +157,41 @@ pub(crate) fn pose_from_map(
     if first.iter().filter(|&&f| f).count() < 6 {
         return None;
     }
-    let (rotation, centre) = improve(world, seen, &first, (rotation, centre), prior, noise);
+    let fitting_only: Vec<f64> = first
+        .iter()
+        .zip(everything.iter())
+        .map(|(&fits, &trust)| if fits { trust } else { 0.0 })
+        .collect();
+    let (rotation, centre) = improve(world, seen, &fitting_only, (rotation, centre), prior, noise);
 
     let fits = fits_at(&rotation, &centre);
     let fitting = fits.iter().filter(|&&f| f).count();
     if fitting < 6 || !centre.x.is_finite() || !centre.y.is_finite() || !centre.z.is_finite() {
         return None;
     }
+    let misfit = cost_of(world, seen, &everything, &rotation, &centre, prior, noise);
     Some(MapFit {
         rotation,
         centre,
         fits,
         fitting,
+        misfit,
     })
 }
 
-/// Improve a pose on the points marked in `use_point`, by damped
+/// Improve a pose on the points of weight above 0 in `trust`, by damped
 /// Gauss-Newton steps on the robust cost.
 #[allow(clippy::needless_range_loop)]
 fn improve(
     world: &[Vec3],
     seen: &[Vec2],
-    use_point: &[bool],
+    trust: &[f64],
     start: (Mat3, Vec3),
     prior: Option<&RotationPrior>,
     noise: f64,
 ) -> (Mat3, Vec3) {
     let (mut rotation, mut centre) = start;
-    let mut cost = cost_of(world, seen, use_point, &rotation, &centre, prior, noise);
+    let mut cost = cost_of(world, seen, trust, &rotation, &centre, prior, noise);
     let mut damping = 1e-3;
 
     for _ in 0..ROUNDS {
@@ -180,11 +200,11 @@ fn improve(
         let mut h = [[0.0f64; 6]; 6];
         let mut g = [0.0f64; 6];
         let to_camera = rotation.transpose();
-        for ((point, at), _) in world
+        for ((point, at), &trust) in world
             .iter()
             .zip(seen.iter())
-            .zip(use_point.iter())
-            .filter(|(_, &used)| used)
+            .zip(trust.iter())
+            .filter(|(_, &trust)| trust > 0.0)
         {
             let p = to_camera.mul_vec(&point.sub(&centre));
             if p.z < NEAREST {
@@ -194,11 +214,12 @@ fn improve(
             let (u, v) = (p.x * inv_z, p.y * inv_z);
             let r = [(u - at.x) / noise, (v - at.y) / noise];
             let size = (r[0] * r[0] + r[1] * r[1]).sqrt();
-            let weight = if size <= ROBUST_AT {
-                1.0
-            } else {
-                ROBUST_AT / size
-            };
+            let weight = trust
+                * if size <= ROBUST_AT {
+                    1.0
+                } else {
+                    ROBUST_AT / size
+                };
 
             // How the projection moves with the point in camera axes...
             let du = [inv_z / noise, 0.0, -u * inv_z / noise];
@@ -254,7 +275,7 @@ fn improve(
                 let turned =
                     rotation.mul(&rotation_from_vector(&Vec3::new(step[0], step[1], step[2])));
                 let moved = centre.add(&Vec3::new(step[3], step[4], step[5]));
-                let new_cost = cost_of(world, seen, use_point, &turned, &moved, prior, noise);
+                let new_cost = cost_of(world, seen, trust, &turned, &moved, prior, noise);
                 if new_cost.is_finite() && new_cost < cost {
                     settled = cost - new_cost <= 1e-9 * cost.max(1e-12);
                     rotation = turned;
@@ -341,6 +362,7 @@ mod tests {
         let fit = pose_from_map(
             &world,
             &seen,
+            None,
             &start,
             &Vec3::new(0.12, 0.0, 0.05),
             None,
@@ -361,6 +383,7 @@ mod tests {
         let fit = pose_from_map(
             &world,
             &seen,
+            None,
             &rotation,
             &Vec3::new(-0.25, 0.1, 0.15),
             None,
@@ -386,6 +409,7 @@ mod tests {
         let fit = pose_from_map(
             &world,
             &seen,
+            None,
             &turn(0.0, 0.08, 0.0),
             &Vec3::new(0.05, 0.0, 0.0),
             None,
@@ -402,6 +426,64 @@ mod tests {
     }
 
     #[test]
+    fn a_roughly_placed_point_pulls_less() {
+        // A third of the points are mapped a little off their true places,
+        // all the same way and by too little to be told apart as wrong: the
+        // sort of error a point has that was placed from two views close
+        // together. Counted like the rest, they drag the pose with them;
+        // counted for a fifth, they drag it much less.
+        let rotation = turn(0.02, -0.05, 0.01);
+        let centre = Vec3::new(0.2, -0.1, 0.0);
+        let (mut world, seen) = scene(60, &rotation, &centre, 0.2 * PIXEL, false);
+        let mut trust = vec![1.0; 60];
+        for i in (0..60).step_by(3) {
+            world[i] = world[i].add(&Vec3::new(0.012, 0.0, 0.0));
+            trust[i] = 0.2;
+        }
+        let fit_with = |trust: Option<&[f64]>| {
+            pose_from_map(
+                &world,
+                &seen,
+                trust,
+                &rotation,
+                &Vec3::new(0.19, -0.1, 0.01),
+                Some(&RotationPrior {
+                    rotation,
+                    sigma: 0.0005,
+                }),
+                0.5 * PIXEL,
+                3.0 * PIXEL,
+            )
+            .expect("a pose")
+        };
+        let alike = fit_with(None);
+        let weighed = fit_with(Some(&trust));
+        // None of them is thrown out either way.
+        assert_eq!(alike.fitting, 60);
+        assert_eq!(weighed.fitting, 60);
+        let (off_alike, off_weighed) = (
+            alike.centre.sub(&centre).norm(),
+            weighed.centre.sub(&centre).norm(),
+        );
+        assert!(
+            off_weighed < 0.5 * off_alike,
+            "off by {off_weighed:.5} weighed, {off_alike:.5} counted alike"
+        );
+        // Trust must come with every point.
+        assert!(pose_from_map(
+            &world,
+            &seen,
+            Some(&trust[..10]),
+            &rotation,
+            &centre,
+            None,
+            0.5 * PIXEL,
+            3.0 * PIXEL
+        )
+        .is_none());
+    }
+
+    #[test]
     fn a_prior_settles_what_a_flat_scene_leaves_open() {
         // A wall seen head on: sliding along it and turning look alike, and
         // noise decides between them unless something else does.
@@ -415,6 +497,7 @@ mod tests {
         let free = pose_from_map(
             &world,
             &seen,
+            None,
             &Mat3::identity(),
             &Vec3::zero(),
             None,
@@ -425,6 +508,7 @@ mod tests {
         let held = pose_from_map(
             &world,
             &seen,
+            None,
             &Mat3::identity(),
             &Vec3::zero(),
             Some(&prior),
@@ -446,6 +530,7 @@ mod tests {
         assert!(pose_from_map(
             &world,
             &seen,
+            None,
             &Mat3::identity(),
             &Vec3::zero(),
             None,
@@ -467,6 +552,7 @@ mod tests {
         let fit = pose_from_map(
             &world,
             &seen,
+            None,
             &turn(0.01, 0.0, 0.0),
             &Vec3::new(0.02, 0.0, 0.0),
             None,

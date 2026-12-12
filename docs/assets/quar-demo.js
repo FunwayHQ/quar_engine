@@ -9,8 +9,8 @@
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=11cfb2e3e7', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=11cfb2e3e7', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=ee6e47e483', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=ee6e47e483', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -290,14 +290,81 @@ export function setCameraFieldOfView(degrees) {
   }
 }
 
+const GYRO_READING_KEY = 'quar-gyro-reading';
+
+/**
+ * How the engine read this device's gyroscope the last time it worked that
+ * out (`{ order, delay }`: which axis each rate belongs to, and how many
+ * milliseconds after the motion it shows a frame is stamped), or null.
+ */
+export function rememberedGyroReading() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(GYRO_READING_KEY));
+    const known = stored && (stored.order === 'standard' || stored.order === 'webkit');
+    if (known && Number.isFinite(stored.delay) && stored.delay >= -20 && stored.delay <= 150) {
+      return { order: stored.order, delay: stored.delay };
+    }
+  } catch (err) {
+    // No storage, or nothing sensible in it: the engine works it out afresh.
+  }
+  return null;
+}
+
+/** What each tracker was told about the gyroscope when it was made, and what it has said since. */
+const gyroReadingsGiven = new WeakMap();
+const gyroNotes = new WeakMap();
+
+/** The reading a tracker made by `newTracker` was given to begin with, or null. */
+export function gyroReadingGiven(tracker) {
+  return gyroReadingsGiven.get(tracker) || null;
+}
+
+/**
+ * Keep up with how a tracker reads the gyroscope, so that the next tracker
+ * (on this page or on the next visit) can begin where this one got to. Call
+ * it after a frame; `trackFrame` does. Working out how to read the gyroscope
+ * takes the engine the first second or so of a session, and until it has, a
+ * camera carried past a floor takes its own travel for turning.
+ *
+ * A reading the engine has dropped again is forgotten here too.
+ */
+export function noteGyroReading(tracker) {
+  const note = gyroNotes.get(tracker) || { frames: 0, status: 'none', kept: null };
+  gyroNotes.set(tracker, note);
+  note.frames += 1;
+  if (note.frames % 30 !== 0) return;
+  const status = tracker.gyro_status();
+  try {
+    if (status === 'used') {
+      const reading = { order: tracker.gyro_axis_order(), delay: Math.round(tracker.gyro_delay_ms() * 10) / 10 };
+      const changed = !note.kept || note.kept.order !== reading.order || Math.abs(note.kept.delay - reading.delay) >= 1;
+      if (changed && Number.isFinite(reading.delay)) {
+        localStorage.setItem(GYRO_READING_KEY, JSON.stringify(reading));
+        note.kept = reading;
+      }
+    } else if (note.status === 'used') {
+      localStorage.removeItem(GYRO_READING_KEY);
+      note.kept = null;
+    }
+  } catch (err) {
+    // No storage: every session then works the reading out for itself.
+  }
+  note.status = status;
+}
+
 /**
  * A 6DoF tracker for frames of this size, told the field of view of this
- * device's camera. The lens angle matters: assume it ten degrees too narrow
- * and the pose is several times shakier.
+ * device's camera and, if the engine has worked it out on this device
+ * before, how to read its gyroscope. The lens angle matters: assume it ten
+ * degrees too narrow and the pose is several times shakier.
  */
 export function newTracker(engine, width, height) {
   const tracker = new engine.Tracker6DoFHandle(width, height);
   tracker.set_field_of_view(cameraFieldOfView());
+  const reading = rememberedGyroReading();
+  if (reading && typeof tracker.set_gyro_reading === 'function' && tracker.set_gyro_reading(reading.order, reading.delay)) {
+    gyroReadingsGiven.set(tracker, reading);
+  }
   // Where the page watches the gyroscope, the new tracker gets its readings.
   if (motionWatcher) motionWatcher.feed(tracker);
   return tracker;
@@ -323,7 +390,9 @@ export function frameTime(at, metadata) {
  * engine cannot use the gyroscope.
  */
 export function trackFrame(tracker, frame, at, metadata) {
-  return tracker.process_frame_at(frame.data, frame.width, frame.height, frameTime(at, metadata));
+  const pose = tracker.process_frame_at(frame.data, frame.width, frame.height, frameTime(at, metadata));
+  noteGyroReading(tracker);
+  return pose;
 }
 
 /**
@@ -446,17 +515,21 @@ export async function watchGravity() {
 
 /**
  * Finds level surfaces (a floor, a table top) in the tracker's map, and says
- * which of them a line of sight lands on.
+ * what a line of sight lands on.
  *
- * Until the map shows one, a demo has to take the floor's height on trust (a
- * set distance below the phone). Where the map holds a level layer of
- * points, that layer is where the engine's own world has the surface, and
+ * Until the map shows a surface, a demo has to take the floor's height on
+ * trust (a set distance below the phone). Where the map holds a level patch
+ * of points, that patch is where the engine's own world has the surface, and
  * things stood on it stay put as the phone moves about. The map only forms
  * once the camera has travelled a little, so this takes a step or two to the
  * side while looking at the surface.
  *
- * A surface is only offered where its own points are: a table top says
- * nothing about the floor beyond its edge.
+ * `find` gives the overview: the heights at which mapped points gather
+ * across the whole map (`layers`). `under` answers for one line of sight,
+ * and goes by the mapped points around the place where that line comes
+ * down, not by the overview: a map made by a phone in a hand is never quite
+ * true, and a floor that it has a few hundredths higher at one end of a room
+ * than at the other is still, under the ring, the floor.
  */
 export class LevelFinder {
   constructor(engine) {
@@ -465,6 +538,12 @@ export class LevelFinder {
     this.band = null;
     this.scale = 1.5;
     this.up = [0, 1, 0];
+    /** Two level directions at right angles to each other, and the mapped points below the origin. */
+    this.side = [1, 0, 0];
+    this.ahead = [0, 0, 1];
+    this.points = [];
+    this.rough = [];
+    this.toldUp = false;
     /**
      * The surfaces found at the last look, the one with most points first:
      * `below` is how far under the tracker's origin it lies (in the
@@ -480,11 +559,22 @@ export class LevelFinder {
   /** No more than this many surfaces are looked for. */
   static MOST = 3;
 
-  /** A line of sight lands on a surface if this many of its points are near where it lands. */
+  /** A line of sight lands on a surface if this many mapped points at one height are near where it lands. */
   static NEAR = 5;
+
+  /**
+   * ... and how many when roughly placed points have to be counted to see
+   * it. Their distances are uncertain enough for a few of them on a cabinet
+   * front to pass for a ledge half way up it (seen on a recording, on five
+   * to nine points; the floor behind showed on twelve and more).
+   */
+  static NEAR_ROUGHLY = 10;
 
   /** "Near" is within this share of the distance along the line of sight. */
   static REACH = 0.2;
+
+  /** "At one height" is within this many bands (a band is 3% of the scene distance). */
+  static LEVEL = 3;
 
   /**
    * Look again. `up` is the direction opposite to gravity in the tracker's
@@ -497,54 +587,50 @@ export class LevelFinder {
     this.scale = tracker.get_scale();
     const length = up ? Math.hypot(up[0], up[1], up[2]) : 0;
     this.up = length > 0 ? [up[0] / length, up[1] / length, up[2] / length] : [0, 1, 0];
-    this.layers = this.look(tracker.get_map_points(), this.up, this.scale);
+    this.toldUp = true;
+    this.take(tracker);
+    // The overview goes by the well-placed points if they are enough to show
+    // a surface at all, otherwise by every point.
+    const enough = this.points.length >= 3 * LevelFinder.FEWEST;
+    this.layers = this.layersOf(enough ? this.points : this.rough, this.scale);
     return this.layers.length;
   }
 
-  /** Forget what was found: the tracker has started a new world. */
-  forget() {
-    this.layers = [];
+  /**
+   * Take in the map as it is now, for `under` to go by. Cheap enough for
+   * every few frames, and worth it: while the phone travels, the points
+   * under the ring are the ones mapped a moment ago. (`find` does this too,
+   * and looks for surfaces across the whole map besides, which costs more.)
+   */
+  watch(tracker) {
+    if (!this.toldUp) return; // `find` says which way is up
+    this.scale = tracker.get_scale();
+    this.take(tracker);
   }
 
   /**
-   * The surface a line of sight lands on: the nearest one that has points of
-   * its own around the place where the line meets it. `origin` and
-   * `direction` are in the scene's axes. Returns the layer, or null if the
-   * line lands on nothing that is mapped.
+   * Take in the tracker's map: the points whose place is known well
+   * (`points`), where the engine says which those are, and all of them
+   * (`rough`). A point is first mapped from two views close together, which
+   * places it only roughly; surfaces are measured by the well-placed ones
+   * wherever there are enough of them, and by all of them where there are
+   * not (a scene far away, of which the camera has seen little from the
+   * side).
    */
-  under(origin, direction) {
-    const u = this.up;
-    const height = origin[0] * u[0] + origin[1] * u[1] + origin[2] * u[2];
-    const descent = direction[0] * u[0] + direction[1] * u[1] + direction[2] * u[2];
-    if (descent >= -1e-6) return null; // not looking down
-    let best = null;
-    let nearest = Infinity;
-    for (const layer of this.layers) {
-      const along = (-layer.below - height) / descent;
-      if (along <= 0 || along >= nearest) continue;
-      const at = [origin[0] + along * direction[0], origin[1] + along * direction[1], origin[2] + along * direction[2]];
-      const reach = Math.max(LevelFinder.REACH * along, 0.08 * this.scale);
-      let near = 0;
-      for (const point of layer.points) {
-        if (Math.hypot(point[0] - at[0], point[1] - at[1], point[2] - at[2]) <= reach) near += 1;
-        if (near >= LevelFinder.NEAR) break;
-      }
-      if (near >= LevelFinder.NEAR) {
-        best = layer;
-        nearest = along;
-      }
-    }
-    return best;
+  take(tracker) {
+    const all = tracker.get_map_points();
+    const settled = typeof tracker.get_settled_map_points === 'function' ? tracker.get_settled_map_points() : all;
+    this.rough = this.below(all, this.up, this.scale);
+    this.points = settled.length === all.length ? this.rough : this.below(settled, this.up, this.scale);
   }
 
   /**
-   * The level surfaces below the origin among the mapped points. `scale` is
-   * the tracker's scene distance, which sets how big its units are and with
-   * them how thick a layer of points may be.
+   * The mapped points clearly below where the camera started, lowest first,
+   * each as `{ scene, height, level }`: in the scene's axes, how high along
+   * `up`, and turned until up is the Y axis (which is how the plane detector
+   * wants it). The map is in the engine's axes (Y down, Z forward).
    */
-  look(map, up, scale = 1.5) {
-    const layers = [];
-    if (map.length < 3 * LevelFinder.FEWEST) return layers;
+  below(map, up, scale) {
     // Two directions at right angles to up and to each other.
     const any = Math.abs(up[0]) < 0.9 ? [1, 0, 0] : [0, 0, 1];
     const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -552,13 +638,9 @@ export class LevelFinder {
     const sideLength = Math.hypot(side[0], side[1], side[2]);
     side = side.map((v) => v / sideLength);
     const ahead = cross(side, up);
-
-    // The map is in the engine's axes (Y down, Z forward). The points go
-    // into the scene's axes; "level" is the same point turned until up is
-    // the Y axis, which is how the plane detector wants it. Only points
-    // clearly below where the camera started are of interest.
-    const band = 0.03 * scale; // half the thickness a layer of points may have
-    let below = [];
+    this.side = side;
+    this.ahead = ahead;
+    const below = [];
     for (let i = 0; i + 2 < map.length; i += 3) {
       const scene = [map[i], -map[i + 1], -map[i + 2]];
       const height = scene[0] * up[0] + scene[1] * up[1] + scene[2] * up[2];
@@ -569,7 +651,101 @@ export class LevelFinder {
         level: [scene[0] * side[0] + scene[1] * side[1] + scene[2] * side[2], height, scene[0] * ahead[0] + scene[1] * ahead[1] + scene[2] * ahead[2]],
       });
     }
-    below.sort((a, b) => a.height - b.height);
+    return below.sort((a, b) => a.height - b.height);
+  }
+
+  /** Forget what was found: the tracker has started a new world. */
+  forget() {
+    this.layers = [];
+    this.points = [];
+    this.rough = [];
+    this.toldUp = false;
+  }
+
+  /**
+   * The level surface a line of sight lands on, going by the mapped points
+   * around the place where it comes down: `{ below, count, rough }`, how far
+   * under the tracker's origin the surface is there (in the tracker's
+   * units), how many mapped points say so, and whether roughly placed
+   * points had to be counted to find it. `origin` and `direction` are in
+   * the scene's axes. Null if the line lands on nothing that is mapped.
+   *
+   * A mapped point bears on the line if the line, at that point's own
+   * height, passes close to it. Points on a level surface that bear on it
+   * share a height and lie about the place where the line meets them; where
+   * two heights qualify (a table top, and the floor beyond its edge), the
+   * line has met the nearer first. Points up a wall bear on it at every
+   * height and gather at none, and those along its foot lie in a row: a
+   * surface has to spread both ways.
+   */
+  under(origin, direction) {
+    // By the well-placed points if they show a surface there; if not, by all.
+    const surface = this.surfaceAmong(this.points, origin, direction, LevelFinder.NEAR);
+    if (surface || this.rough === this.points) return surface && { ...surface, rough: false };
+    const roughly = this.surfaceAmong(this.rough, origin, direction, LevelFinder.NEAR_ROUGHLY);
+    return roughly && { ...roughly, rough: true };
+  }
+
+  /**
+   * `under`, going by the given mapped points (as `below` prepares them);
+   * a surface has to show on at least `fewest` of them.
+   */
+  surfaceAmong(points, origin, direction, fewest) {
+    const u = this.up;
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const descent = dot(direction, u);
+    if (descent >= -1e-6) return null; // not looking down
+    const height = dot(origin, u);
+    const near = [];
+    for (const point of points) {
+      const along = (point.height - height) / descent;
+      if (along <= 0) continue;
+      const reach = Math.max(LevelFinder.REACH * along, 0.08 * this.scale);
+      const off = [0, 1, 2].map((k) => point.scene[k] - origin[k] - along * direction[k]);
+      if (Math.hypot(off[0], off[1], off[2]) <= reach) {
+        near.push({ height: point.height, reach, across: dot(off, this.side), away: dot(off, this.ahead) });
+      }
+    }
+    if (near.length < fewest) return null;
+    near.sort((a, b) => b.height - a.height); // the highest is the first the line passes
+
+    // Every run of points within one level's thickness of each other that is
+    // a surface: enough of them, spread both ways about the line.
+    const thick = LevelFinder.LEVEL * 0.03 * this.scale;
+    const patches = [];
+    for (let i = 0, j = 0; i < near.length; i += 1) {
+      while (j < near.length && near[i].height - near[j].height <= thick) j += 1;
+      const count = j - i;
+      if (count < fewest) continue;
+      const run = near.slice(i, j);
+      const mean = (pick) => run.reduce((sum, p) => sum + pick(p), 0) / count;
+      const [ma, mw] = [mean((p) => p.across), mean((p) => p.away)];
+      const [saa, sww, saw] = [
+        mean((p) => (p.across - ma) ** 2), mean((p) => (p.away - mw) ** 2), mean((p) => (p.across - ma) * (p.away - mw)),
+      ];
+      // The narrower of the two widths of the patch (the smaller root of its spread).
+      const narrow = Math.sqrt(Math.max(0, (saa + sww) / 2 - Math.hypot((saa - sww) / 2, saw)));
+      if (narrow < 0.15 * mean((p) => p.reach)) continue;
+      patches.push({ top: near[i].height, bottom: near[j - 1].height, count, middle: run[Math.floor(count / 2)].height });
+    }
+    if (patches.length === 0) return null;
+    // The fullest patch is a surface. One that lies clear above it is another, nearer one.
+    const fullest = patches.reduce((best, patch) => (patch.count > best.count ? patch : best));
+    const nearer = patches.filter((patch) => patch.bottom > fullest.top + thick);
+    const chosen = nearer.length ? nearer.reduce((best, patch) => (patch.count > best.count ? patch : best)) : fullest;
+    return { below: -chosen.middle, count: chosen.count };
+  }
+
+  /**
+   * The level surfaces among mapped points below the origin (as `below`
+   * prepares them). `scale` is the tracker's scene distance, which sets how
+   * big its units are and with them how thick a layer of points may be.
+   */
+  layersOf(points, scale = 1.5) {
+    const layers = [];
+    const band = 0.03 * scale; // half the thickness a layer of points may have
+    let below = points;
+    if (below.length < LevelFinder.FEWEST) return layers;
     if (this.band !== band) {
       this.detector.set_inlier_threshold(band);
       this.band = band;

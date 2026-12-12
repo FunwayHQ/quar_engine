@@ -9,6 +9,19 @@ use super::*;
 pub(super) const MAP_POINT_MIN_DEPTH: f64 = 0.05;
 pub(super) const MAP_POINT_MAX_DEPTH: f64 = 15.0;
 
+/// A mapped point's place counts as well known once its sight lines stood
+/// this far apart when it was placed, in radians (3 degrees, twice what it
+/// takes to place one at all).
+pub(super) const SETTLED_PARALLAX: f64 = 0.05236;
+
+/// A mapped point pulls on the pose in full once its sight lines stood this
+/// far apart when it was placed, in radians (5 degrees), in proportion below
+/// that, and never by less than `LEAST_TRUST` of the full pull. On
+/// recordings, points placed at under 3 degrees lay two to four times
+/// further from the surface they belong to than points placed at over 5.
+pub(super) const WELL_PLACED_PARALLAX: f64 = 0.0873;
+pub(super) const LEAST_TRUST: f64 = 0.2;
+
 /// A track is placed in the map once its two sight lines (from where it was
 /// first seen, and from here) are at least this far apart in direction, in
 /// radians (1.5 degrees). Less than that and the place where they cross is
@@ -30,6 +43,11 @@ pub(super) const REPLACING_GAIN: f64 = 1.6;
 /// flit between its two ways of working.)
 pub(super) const MAP_POINTS_TO_START: usize = 12;
 pub(super) const MAP_POINTS_TO_KEEP: usize = 8;
+
+/// With the gyroscope in use, this many mapped points fitting one pose are
+/// taken at their word even when more of the mapped points in view do not
+/// fit it.
+pub(super) const MAP_POINTS_THAT_SUFFICE: usize = 20;
 
 /// A mapped point counts as fitting the pose if it falls within this many
 /// pixels of where it is seen.
@@ -74,25 +92,19 @@ pub(super) const REFIND_MARGIN: f64 = 0.08;
 /// recently seen first.
 pub(super) const REFIND_MOST: usize = 400;
 
-/// Mapped points needed, fitting and spread over this share of the frame
-/// each way, for their own account of the camera's orientation to be shown
-/// to the gyroscope as evidence. Fewer can place the camera while the
-/// orientation is held, but say too little about the orientation themselves.
-pub(super) const MAP_POINTS_FOR_EVIDENCE: usize = 30;
-pub(super) const MAP_SPREAD_FOR_EVIDENCE: f64 = 0.5;
-
 /// The mapped points must cover this share of the frame each way for a pose
 /// to be taken from them at all.
 pub(super) const MAP_SPREAD_FOR_POSE: f64 = 0.25;
 
-/// What taking the pose from the map gave besides the pose.
-pub(super) struct MapPose {
-    /// The camera's orientation as the mapped points alone have it, held to
-    /// nothing else: evidence about the camera's turning that owes nothing
-    /// to the gyroscope. `None` if it was not asked for or the points are
-    /// too few, or too close together, to say.
-    pub(super) own_orientation: Option<Mat3>,
-}
+/// With this many mapped points in view, covering this share of the frame
+/// each way, the points know the camera's orientation better than two views
+/// of unplaced points do: without a gyroscope the orientation is then held
+/// to the keyframe's estimate only loosely (`PICTURE_ROTATION_SIGMA`, in
+/// radians: a degree and a half). Fewer points, or points in a clump, would
+/// trade a turn for a step if left to, and are held to it firmly.
+pub(super) const MAP_POINTS_THAT_KNOW: usize = 30;
+pub(super) const MAP_SPREAD_THAT_KNOWS: f64 = 0.5;
+pub(super) const PICTURE_ROTATION_SIGMA: f64 = 0.026;
 
 impl Tracker6DoF {
     /// A track is being given up: its place in the map, if it has one,
@@ -106,21 +118,33 @@ impl Tracker6DoF {
 
     /// Work out the pose from where the mapped points among `tracks` are
     /// seen, starting from the pose already estimated for this frame, and
-    /// take it if enough of them agree. Returns `None` if it was not taken.
-    /// With `wants_evidence`, the mapped points are also asked for their own
-    /// account of the orientation, to show to the gyroscope.
+    /// take it if enough of them agree. Returns whether it was taken.
+    ///
+    /// `last` is the pose of the frame before, and `was_on_the_map` whether
+    /// that was taken from the map. If it was, and there is no gyroscope,
+    /// the search is made from there as well: two views of a flat or distant
+    /// scene can be read in more than one way, and the estimate from the
+    /// keyframe is sometimes the wrong reading, a long way from where the
+    /// camera is. And a pose that would have the camera leap from where it
+    /// was a frame ago is not taken (unless the picture had been lost, when
+    /// finding the map again is exactly such a leap).
     pub(super) fn take_pose_from_map(
         &mut self,
         tracks: &mut [Track],
-        wants_evidence: bool,
-    ) -> Option<MapPose> {
+        last: &Pose3D,
+        was_on_the_map: bool,
+    ) -> bool {
         let mut which = Vec::new();
         let mut world = Vec::new();
         let mut seen = Vec::new();
+        let mut trust = Vec::new();
         for (index, track) in tracks.iter().enumerate() {
             if let Some(point) = track.map_point.and_then(|id| self.map.get(id)) {
                 which.push(index);
                 world.push(point.position);
+                // A point placed from two views close together is only
+                // roughly placed, and pulls on the pose that much less.
+                trust.push((point.opened / WELL_PLACED_PARALLAX).clamp(LEAST_TRUST, 1.0));
                 seen.push(
                     self.camera
                         .normalize_point(track.point.x as f64, track.point.y as f64),
@@ -133,7 +157,7 @@ impl Tracker6DoF {
             MAP_POINTS_TO_START
         };
         if which.len() < needed || !self.spread_over_the_frame(&seen, MAP_SPREAD_FOR_POSE) {
-            return None;
+            return false;
         }
 
         let start_rotation = quaternion_to_mat3(&self.current_pose.rotation);
@@ -144,71 +168,93 @@ impl Tracker6DoF {
         // ones. A handful of mapped points, perhaps all on one side of the
         // frame or all at one distance, can say where the camera is but
         // would trade a turn for a sideways move if left to.
+        let by_gyro = self.gyro_since_keyframe.is_some();
+        let points_know = which.len() >= MAP_POINTS_THAT_KNOW
+            && self.spread_over_the_frame(&seen, MAP_SPREAD_THAT_KNOWS);
         let prior = RotationPrior {
             rotation: match self.gyro_since_keyframe {
                 Some(turn) => quaternion_to_mat3(&self.keyframe_pose.rotation).mul(&turn),
                 None => start_rotation,
             },
-            // After a loss the orientation is itself in doubt.
-            sigma: if self.finding_the_map {
-                20.0 * GYRO_ROTATION_SIGMA
-            } else {
+            sigma: if by_gyro {
+                // (The gyroscope keeps the orientation through a loss too.)
                 GYRO_ROTATION_SIGMA
+            } else if self.finding_the_map {
+                // After a loss the orientation is itself in doubt.
+                ROTATION_SIGMA_AFTER_LOSS
+            } else if points_know {
+                PICTURE_ROTATION_SIGMA
+            } else {
+                KEYFRAME_ROTATION_SIGMA
             },
         };
         let noise = MATCH_NOISE_PX / self.camera.fx;
         let fits_within = MAP_FIT_PX / self.camera.fx;
-        let fit = pose_from_map(
+        let mut fit = pose_from_map(
             &world,
             &seen,
+            Some(&trust),
             &start_rotation,
             &start_centre,
             Some(&prior),
             noise,
             fits_within,
-        )?;
+        );
+        // Where the search began, for judging how far the answer is from it.
+        let mut began = (start_rotation, start_centre);
+        if let (false, true) = (by_gyro, was_on_the_map) {
+            let previous = last;
+            let from = (
+                quaternion_to_mat3(&previous.rotation),
+                pose_position(previous),
+            );
+            let other = pose_from_map(
+                &world,
+                &seen,
+                Some(&trust),
+                &from.0,
+                &from.1,
+                Some(&prior),
+                noise,
+                fits_within,
+            );
+            // The same points under the same prior: the search that ends
+            // lower has found the better pose.
+            let better = match (&fit, &other) {
+                (Some(fit), Some(other)) => other.misfit < fit.misfit,
+                (None, Some(_)) => true,
+                _ => false,
+            };
+            if better {
+                fit = other;
+                began = from;
+            }
+        }
+        let Some(fit) = fit else {
+            return false;
+        };
         // Most of the mapped points must agree, and the answer must be near
-        // where the search started: a pose far from the keyframe's estimate
-        // is more likely a map gone wrong than a camera that jumped.
-        let moved = fit.centre.sub(&start_centre).norm();
-        let turned = rotation_vector(&start_rotation.transpose().mul(&fit.rotation)).norm();
+        // where the search started: a pose far from the estimate it began
+        // with is more likely a map gone wrong than a camera that jumped.
+        let moved = fit.centre.sub(&began.1).norm();
+        let turned = rotation_vector(&began.0.transpose().mul(&fit.rotation)).norm();
+        let leapt = !self.finding_the_map
+            && fit.centre.sub(&pose_position(last)).norm() > self.farthest_step();
+        // (Half of them, or with the gyroscope holding the orientation a
+        // good number of them: in a picture smeared by fast travel many
+        // followed points slip along the smear, each by its own amount, and
+        // the ones that stay true are then a minority that still agree on
+        // one place for the camera, which no other set of them does.)
+        let enough_agree =
+            fit.fitting * 2 >= which.len() || (by_gyro && fit.fitting >= MAP_POINTS_THAT_SUFFICE);
         if fit.fitting < needed
-            || fit.fitting * 2 < which.len()
+            || !enough_agree
             || moved > 0.5 * self.scale as f64
             || turned > 0.14
+            || leapt
         {
-            return None;
+            return false;
         }
-
-        // The same points once more with the orientation held to nothing:
-        // what they say of it by themselves. Not for the pose (a few points
-        // would trade a turn for a step), but as a witness of the camera's
-        // turning that the gyroscope has had no hand in.
-        let own_orientation =
-            if wants_evidence && !self.finding_the_map && fit.fitting >= MAP_POINTS_FOR_EVIDENCE {
-                pose_from_map(
-                    &world,
-                    &seen,
-                    &fit.rotation,
-                    &fit.centre,
-                    None,
-                    noise,
-                    fits_within,
-                )
-                .filter(|own| {
-                    let fitting: Vec<Vec2> = seen
-                        .iter()
-                        .zip(own.fits.iter())
-                        .filter(|(_, &fits)| fits)
-                        .map(|(at, _)| *at)
-                        .collect();
-                    fitting.len() >= MAP_POINTS_FOR_EVIDENCE
-                        && self.spread_over_the_frame(&fitting, MAP_SPREAD_FOR_EVIDENCE)
-                })
-                .map(|own| own.rotation)
-            } else {
-                None
-            };
 
         self.current_pose.rotation = rotation_matrix_to_quaternion(&fit.rotation);
         self.current_pose.translation = [
@@ -242,7 +288,7 @@ impl Tracker6DoF {
                 }
             }
         }
-        Some(MapPose { own_orientation })
+        true
     }
 
     /// Let tracks that are not in the map take over mapped points that are
@@ -424,6 +470,7 @@ impl Tracker6DoF {
                 Some(point) => {
                     if believable {
                         point.position = place;
+                        point.opened = opened;
                         track.placed_at = opened;
                     }
                 }
@@ -440,6 +487,7 @@ impl Tracker6DoF {
                         looks,
                         tracked: true,
                         last_seen: self.frame_count,
+                        opened,
                     }));
                     track.map_misses = 0;
                     track.placed_at = opened;

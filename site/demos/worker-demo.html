@@ -34,7 +34,7 @@ note: Uses the camera and the motion sensor. Nothing leaves this device.
     import {
       $, loadEngine, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       setState, setText, showRunning, wireStart, Meter, DemoError, newTracker, cameraFieldOfView,
-      watchMotion, trackFrame, frameTime,
+      watchMotion, trackFrame, frameTime, rememberedGyroReading,
     } from './assets/quar-demo.js?v=0';
 
     let engine, video, grabber, motion, localTracker = null, worker = null;
@@ -64,7 +64,9 @@ note: Uses the camera and the motion sensor. Nothing leaves this device.
             console.error('Worker:', message.message);
           }
         };
-        w.postMessage({ type: 'init', width: grabber.width, height: grabber.height, fieldOfView: cameraFieldOfView() });
+        w.postMessage({
+          type: 'init', width: grabber.width, height: grabber.height, fieldOfView: cameraFieldOfView(), gyroReading: rememberedGyroReading(),
+        });
       });
     }
 

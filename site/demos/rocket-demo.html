@@ -152,9 +152,12 @@ three: yes
       else if (points >= 8) setState('searching', 'Few features');
       else setState('lost', 'No features');
 
-      // Twice a second, look in the tracker's map for level surfaces.
+      // Twice a second, look in the tracker's map for level surfaces; and
+      // every few frames take in what has been mapped since, because while
+      // the phone travels the points under the ring are new ones.
       frames += 1;
       if (frames % 15 === 0 && !placed) finder.find(tracker, [up.x, up.y, up.z]);
+      else if (frames % 3 === 0 && !placed) finder.watch(tracker);
 
       let hint = '';
       if (!placed) {

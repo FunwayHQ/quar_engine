@@ -315,6 +315,31 @@ impl Scene {
         Scene { points }
     }
 
+    /// Nothing but a floor: `count` textured points on a plane `below` in
+    /// front of a camera that looks straight at it from the origin (the
+    /// plane z = `below`, reaching well beyond what such a camera sees). A
+    /// scene with no depth to it at all, which is what a phone held over a
+    /// floor has before it.
+    pub fn floor(seed: u64, count: usize, below: f64) -> Self {
+        let mut rng = Rng::new(seed);
+        let mut points = Vec::with_capacity(count);
+        for _ in 0..count {
+            let mut texture = [0.0f32; TEXELS * TEXELS];
+            for texel in texture.iter_mut() {
+                *texel = if rng.uniform() < 0.5 {
+                    (40.0 + rng.uniform() * 40.0) as f32
+                } else {
+                    (170.0 + rng.uniform() * 80.0) as f32
+                };
+            }
+            points.push(ScenePoint {
+                position: Vec3::new(rng.symmetric(2.4), rng.symmetric(2.0), below),
+                texture,
+            });
+        }
+        Scene { points }
+    }
+
     /// The same scene with every `every`-th point moved by `by`: rendered
     /// frame after frame with a growing `by`, a fifth (say) of the scene
     /// slides along as one rigid thing while the rest stays put.

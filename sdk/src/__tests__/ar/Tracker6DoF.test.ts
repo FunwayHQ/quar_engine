@@ -26,7 +26,7 @@ const REPORT: FrameReport = {
   travel_share: 1,
   gyro_gap_deg: 0.05,
   gyro_used: true,
-  gyro_evidence: 'map',
+  gyro_evidence: 'matches',
   map_points: 80,
   map_refound: 3,
   map_size: 200,
@@ -43,6 +43,9 @@ const createMockWasmTracker = () => {
     gyro_agreement: jest.fn().mockReturnValue(0.93),
     gyro_delay_ms: jest.fn().mockReturnValue(NaN),
     gyro_axis_order: jest.fn().mockReturnValue(''),
+    set_gyro_reading: jest
+      .fn()
+      .mockImplementation((order: string, delay: number) => (order === 'standard' || order === 'webkit') && delay >= -20 && delay <= 150),
     reset: jest.fn(),
     tracked_points: jest.fn().mockReturnValue(50),
     get_pose: jest.fn().mockReturnValue(POSE),
@@ -56,6 +59,7 @@ const createMockWasmTracker = () => {
     get_last_parallax: jest.fn().mockReturnValue(1.2),
     map_point_count: jest.fn().mockReturnValue(200),
     get_map_points: jest.fn().mockReturnValue(new Float64Array([0, 0, 1, 1, 0.5, 2, 0, -1, 3])),
+    get_settled_map_points: jest.fn().mockReturnValue(new Float64Array([1, 0.5, 2, 0, -1, 3])),
     clear_map_points: jest.fn(),
     free: jest.fn(),
   };
@@ -205,6 +209,38 @@ describe('Tracker6DoF', () => {
       expect(tracker.gyroAxisOrder).toBe('webkit');
     });
 
+    it('gives the reading as one thing to keep, once there is one', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+
+      expect(tracker.gyroReading).toBeNull();
+
+      handle.gyro_delay_ms.mockReturnValue(38.2);
+      handle.gyro_axis_order.mockReturnValue('webkit');
+      expect(tracker.gyroReading).toEqual({ axisOrder: 'webkit', delayMs: 38.2 });
+    });
+
+    it('hands a remembered reading to the engine, from the options or later', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle, { gyroReading: { axisOrder: 'webkit', delayMs: 38 } });
+
+      expect(handle.set_gyro_reading).toHaveBeenCalledWith('webkit', 38);
+
+      expect(tracker.setGyroReading({ axisOrder: 'standard', delayMs: 60 })).toBe(true);
+      expect(handle.set_gyro_reading).toHaveBeenLastCalledWith('standard', 60);
+      // The engine refuses a delay it would never find itself.
+      expect(tracker.setGyroReading({ axisOrder: 'standard', delayMs: 900 })).toBe(false);
+    });
+
+    it('gives the remembered reading after the field of view, which restarts tracking', () => {
+      const handle = createMockWasmTracker();
+      new Tracker6DoF(handle, { fieldOfView: 64, gyroReading: { axisOrder: 'webkit', delayMs: 38 } });
+
+      const fov = handle.set_field_of_view.mock.invocationCallOrder[0];
+      const reading = handle.set_gyro_reading.mock.invocationCallOrder[0];
+      expect(fov).toBeLessThan(reading);
+    });
+
     it('reads an unknown status as none', () => {
       const handle = createMockWasmTracker();
       handle.gyro_status.mockReturnValue('something new');
@@ -221,7 +257,7 @@ describe('Tracker6DoF', () => {
 
       expect(report.mode).toBe('travelled');
       expect(report.map_points).toBe(80);
-      expect(report.gyro_evidence).toBe('map');
+      expect(report.gyro_evidence).toBe('matches');
     });
   });
 
@@ -320,6 +356,16 @@ describe('Tracker6DoF', () => {
       handle.get_map_points.mockReturnValue([1, 2, 3] as unknown as Float64Array);
 
       expect(Array.from(new Tracker6DoF(handle).getMapPoints())).toEqual([1, 2, 3]);
+    });
+
+    it('gets the points whose place is known well, in either set of axes', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+
+      expect(Array.from(tracker.getSettledMapPoints())).toEqual([1, 0.5, 2, 0, -1, 3]);
+      expect(Array.from(tracker.getSettledMapPointsForThreeJS()).map((v) => v + 0)).toEqual([1, -0.5, -2, 0, 1, -3]);
+      // The engine's own array is left as it was.
+      expect(Array.from(handle.get_settled_map_points())).toEqual([1, 0.5, 2, 0, -1, 3]);
     });
 
     it('clears map points', () => {

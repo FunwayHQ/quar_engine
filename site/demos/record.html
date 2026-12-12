@@ -41,6 +41,7 @@ three: yes
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
+      noteGyroReading, gyroReadingGiven,
       watchMotion, frameTime, gyroLabel,
     } from './assets/quar-demo.js?v=0';
     import { SessionRecorder, SensorLog } from './assets/quar-record.js?v=0';
@@ -79,6 +80,7 @@ three: yes
       const began = performance.now();
       const pose = tracker.process_frame_at(frame.data, grabber.width, grabber.height, time);
       const elapsed = performance.now() - began;
+      noteGyroReading(tracker);
       if (pose) applyPose(camera, pose);
       const points = tracker.tracked_points();
 
@@ -115,6 +117,9 @@ three: yes
           smoothing: tracker.get_smoothing(),
           fieldOfView: tracker.get_field_of_view(),
           gyro: true, // the tracker is handed the gyroscope's readings
+          // How it was told to read them from the start, if this device's
+          // reading was remembered from an earlier session.
+          gyroReading: gyroReadingGiven(tracker),
         },
         camera: {
           settings: track && track.getSettings ? track.getSettings() : null,

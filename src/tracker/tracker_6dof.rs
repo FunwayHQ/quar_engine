@@ -109,24 +109,65 @@ const FEATURE_TOP_UP_INTERVAL: u32 = 5;
 /// is dropped: it sits on something that moves, or it has slid off its point.
 const MAX_TRACK_MISSES: u8 = 3;
 
-/// How far the gyroscope's record of the turn since the keyframe may be from
-/// the truth, in radians (0.15 degrees): its drift over the second or two a
-/// keyframe lasts, plus what a millisecond or two of timing error costs
-/// during a fast turn. The picture's matches are weighed against this.
-const GYRO_ROTATION_SIGMA: f64 = 0.002618;
+/// How firmly the orientation is held to the gyroscope's record of the turn
+/// since the keyframe, in radians (0.03 degrees). The picture's matches are
+/// weighed against this.
+///
+/// This is firmer than the gyroscope is accurate (its drift over the second
+/// or so a keyframe lasts, and what a millisecond or two of timing error
+/// costs during a fast turn, come to more like a tenth of a degree). It has
+/// to be, because of what it is weighed against. Where a turn and a sideways
+/// step look alike, the picture has almost nothing to say about which it
+/// was, and the little it does say is mostly the camera's own faults (lines
+/// of the picture read out one after another, a lens that is not quite the
+/// one assumed). Held more loosely (0.15 degrees was tried first), the
+/// orientation followed those faults keyframe after keyframe: on recordings
+/// of a phone carried past a floor it ended up four degrees from the
+/// gyroscope's own record within seconds, and the map's floor tilted with
+/// it. The keyframe still takes the orientation as fitted, so what the
+/// picture insists on for long is followed, a few hundredths of a degree at
+/// a time.
+const GYRO_ROTATION_SIGMA: f64 = 0.0005236;
+
+/// How firmly the orientation is held to the keyframe's estimate where there
+/// is no gyroscope and the mapped points in view are too few, or too close
+/// together, to know better (0.15 degrees), and how loosely to anything once
+/// the picture was lost and tracking has begun again (3 degrees).
+const KEYFRAME_ROTATION_SIGMA: f64 = 0.002618;
+const ROTATION_SIGMA_AFTER_LOSS: f64 = 0.05236;
+
+/// When the gyroscope comes into use, the orientation is put right from its
+/// record since the first frame if the camera's own account is further than
+/// this from it, in radians (half a degree); but only within this many
+/// frames of the first (ten seconds), which is as long as that record can
+/// be vouched for to a fraction of a degree. Later than that the picture's
+/// account, which by then rests on a map, is left to stand.
+const ORIENTATION_PUT_RIGHT_FROM: f64 = 0.008727;
+const FRAMES_THE_GYROSCOPE_VOUCHES_FOR: u32 = 300;
 
 /// Noise of a match, in pixels, in that weighing.
 const MATCH_NOISE_PX: f64 = 0.5;
+
+/// How much less exactly a point is placed in a picture that moved while it
+/// was taken: this share of how far the picture moved since the frame
+/// before. (At eight pixels a frame, a brisk step past a floor, matches may
+/// be off by 1.4 pixels instead of 1. Held to 1, nearly half of them counted
+/// as disagreeing with the motion there and were dropped within a few
+/// frames, and with them the mapped points they held. Twice this share was
+/// tried too and let more wrong matches through than it saved right ones.)
+const BLUR_SHARE: f64 = 0.05;
 
 /// What the tracker made of one frame, for looking inside it: which
 /// explanation of the picture it settled on, and on what evidence.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct FrameReport {
     /// "first" (nothing to compare with yet), "turned" (the camera only
-    /// turned since the keyframe), "travelled" (it moved as well),
-    /// "unmatched" (the keyframe could not be matched: the orientation was
-    /// carried forward and the position kept) or "restarted" (too few points
-    /// were left, and new ones were detected).
+    /// turned since the keyframe), "travelled" (it moved as well), "held"
+    /// (the estimate put the camera further from where it was a frame ago
+    /// than a hand can move it: the position was kept), "unmatched" (the
+    /// keyframe could not be matched: the orientation was carried forward
+    /// and the position kept) or "restarted" (too few points were left, and
+    /// new ones were detected).
     pub mode: &'static str,
     /// This frame became the new keyframe.
     pub new_keyframe: bool,
@@ -144,10 +185,10 @@ pub struct FrameReport {
     pub gyro_gap_deg: f32,
     /// Whether the gyroscope's turn was used for this frame.
     pub gyro_used: bool,
-    /// What the gyroscope was checked against in this frame: "map" (the
-    /// orientation the mapped points give by themselves), "keyframe" (the
-    /// turn since the keyframe, from the matches) or "" (nothing: the
-    /// frame's orientation leaned on the gyroscope, or there was none).
+    /// What the gyroscope was weighed against in this frame: "matches" (the
+    /// matches with the keyframe, which every way of reading the gyroscope
+    /// had to explain) or "" (nothing: the phone had hardly turned since the
+    /// keyframe, the frame came without a time, or there is no gyroscope).
     pub gyro_evidence: &'static str,
     /// How many mapped points the pose rests on (0 when it was worked out
     /// from the keyframe alone).
@@ -178,27 +219,6 @@ impl Default for FrameReport {
     }
 }
 
-/// Which account of the camera's turning the gyroscope is being checked
-/// against. The two are not interchangeable from one frame to the next (they
-/// differ by a little, steadily), so a change of witness starts the
-/// comparison afresh.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TurnWitness {
-    /// The turn since the keyframe, from the matches with it.
-    Keyframe,
-    /// The orientation that the mapped points give by themselves.
-    Map,
-}
-
-impl TurnWitness {
-    fn name(self) -> &'static str {
-        match self {
-            TurnWitness::Keyframe => "keyframe",
-            TurnWitness::Map => "map",
-        }
-    }
-}
-
 /// Position of a pose as a vector.
 fn pose_position(pose: &Pose3D) -> Vec3 {
     Vec3::new(
@@ -225,16 +245,6 @@ pub struct Tracker6DoF {
     /// Tracking was lost and has begun again somewhere not yet tied to the
     /// map: the map is being searched for more widely
     finding_the_map: bool,
-    /// The keyframe's orientation as the chain of matches from keyframe to
-    /// keyframe has it, uncorrected by the map or the gyroscope. It drifts,
-    /// which does not matter for what it is used for: showing the gyroscope
-    /// how the picture alone says the camera turned over a few frames.
-    picture_keyframe_orientation: Mat3,
-    /// What the gyroscope was last checked against
-    turn_witness: Option<TurnWitness>,
-    /// The previous frame's orientation by the chain of matches, if it had
-    /// one: what a change of witness back to the chain goes through
-    previous_chain_orientation: Option<Mat3>,
 
     // ==================== Keyframe-Based Pose ====================
     /// Number of points the keyframe started with
@@ -243,6 +253,8 @@ pub struct Tracker6DoF {
     keyframe_frame: u32,
     /// Camera pose (camera-to-world) at the keyframe
     keyframe_pose: Pose3D,
+    /// When the keyframe was captured, if its frame came with a time
+    keyframe_time_ms: Option<f64>,
 
     /// Lucas-Kanade tracker
     lk_tracker: LucasKanadeTracker,
@@ -266,9 +278,23 @@ pub struct Tracker6DoF {
     /// and the one last processed, as a quaternion (same convention)
     gyro_turn: Option<[f64; 4]>,
     /// Turn rate by the gyroscope at the frame last processed, and at the
-    /// keyframe, in radians per second
-    gyro_rate: f64,
-    gyro_rate_at_keyframe: f64,
+    /// keyframe, in radians per second about the camera's own axes
+    gyro_rate: Vec3,
+    gyro_rate_at_keyframe: Vec3,
+    /// Whether the gyroscope was in use in the frame last processed
+    gyro_in_use: bool,
+    /// How far the camera has been moving from one frame to the next of
+    /// late, in world units (a running average)
+    recent_step: f64,
+    /// How far away the typical point in view has been of late, by the map,
+    /// in world units
+    scene_depth_lately: f64,
+    /// How far a match may be off in this frame besides the usual, in
+    /// pixels, for the blur of the picture's own motion
+    blur_px: f64,
+    /// An estimate that leapt and was held back: where it put the camera,
+    /// and how many frames running an estimate has landed there
+    leap_seen: Option<(Vec3, u8)>,
     /// What was made of the frame last processed
     frame_report: FrameReport,
     /// Smooths the poses handed out (the estimate itself stays unfiltered)
@@ -306,14 +332,12 @@ impl Tracker6DoF {
             map: Map::new(),
             map_tracking: false,
             finding_the_map: false,
-            picture_keyframe_orientation: Mat3::identity(),
-            turn_witness: None,
-            previous_chain_orientation: None,
 
             // Keyframe-based pose
             keyframe_point_count: 0,
             keyframe_frame: 0,
             keyframe_pose: Pose3D::identity(),
+            keyframe_time_ms: None,
 
             lk_tracker: LucasKanadeTracker::new(
                 config.base.window_size,
@@ -326,8 +350,13 @@ impl Tracker6DoF {
             previous_frame_time_ms: None,
             gyro_since_keyframe: None,
             gyro_turn: None,
-            gyro_rate: 0.0,
-            gyro_rate_at_keyframe: 0.0,
+            gyro_rate: Vec3::zero(),
+            gyro_rate_at_keyframe: Vec3::zero(),
+            gyro_in_use: false,
+            recent_step: 0.0,
+            scene_depth_lately: scale as f64,
+            blur_px: 0.0,
+            leap_seen: None,
             frame_report: FrameReport::default(),
             smoother: PoseSmoother::default(),
             shown_pose: Pose3D::identity(),
@@ -432,8 +461,8 @@ impl Tracker6DoF {
     ///
     /// Browsers disagree about which axis each rate belongs to, and devices
     /// about how late a camera frame is stamped, so the readings are not
-    /// trusted on arrival: the tracker first checks them against the
-    /// camera's own turning (see `gyro_status`).
+    /// trusted on arrival: the tracker first weighs every way of reading
+    /// them against the picture (see `gyro_status`).
     pub fn push_rotation_rate(
         &mut self,
         time_ms: f64,
@@ -451,15 +480,15 @@ impl Tracker6DoF {
         self.frame_report
     }
 
-    /// Whether the gyroscope is in use: no readings yet, still being checked
-    /// against the camera, believed and used, or contradicting the camera
+    /// Whether the gyroscope is in use: no readings yet, still being weighed
+    /// against the picture, believed and used, or contradicting the picture
     /// and left out.
     pub fn gyro_status(&self) -> GyroStatus {
         self.gyro.status()
     }
 
-    /// Share of the camera's turning that the gyroscope accounts for (1 is
-    /// all of it), under the best way found of reading it.
+    /// Share of the picture's matches that the gyroscope has explained of
+    /// late (1 is all of them), under the best way found of reading it.
     pub fn gyro_agreement(&self) -> f64 {
         self.gyro.agreement()
     }
@@ -468,6 +497,15 @@ impl Tracker6DoF {
     /// and how many milliseconds after the motion it shows a frame is stamped.
     pub fn gyro_reading(&self) -> Option<(AxisOrder, f64)> {
         self.gyro.chosen()
+    }
+
+    /// Take a way of reading the gyroscope on trust: what `gyro_reading`
+    /// gave in an earlier session on the same device. The gyroscope is then
+    /// in use from its first reading, and stays on trial: a reading that the
+    /// picture contradicts is dropped. Returns false, changing nothing, for
+    /// a delay outside what the tracker tries (-20 to 150 ms).
+    pub fn believe_gyro_reading(&mut self, order: AxisOrder, delay_ms: f64) -> bool {
+        self.gyro.believe(order, delay_ms)
     }
 
     /// The unsmoothed pose estimate for a frame; see `process_frame`.
@@ -494,7 +532,7 @@ impl Tracker6DoF {
         if let (Some(turn), Some(from), Some(to)) =
             (gyro_turn, self.previous_frame_time_ms, frame_ms)
         {
-            self.gyro_rate = rotation_vector(&turn).norm() / ((to - from) / 1000.0).max(1e-3);
+            self.gyro_rate = rotation_vector(&turn).scale(1.0 / ((to - from) / 1000.0).max(1e-3));
         }
         self.previous_frame_time_ms = frame_ms;
 
@@ -504,6 +542,8 @@ impl Tracker6DoF {
 
         // First frame - detect features; it becomes the first keyframe
         if self.prev_gray.is_none() {
+            self.gyro.mark_start(frame_ms);
+            self.gyro_in_use = self.gyro.status() == GyroStatus::Used && frame_ms.is_some();
             self.detect_features(&curr_gray);
             self.start_keyframe();
             // Build and cache pyramid for first frame too
@@ -567,6 +607,12 @@ impl Tracker6DoF {
                 // The gyroscope's turn from the keyframe's view to this
                 // one (first-view to second-view coordinates).
                 let gyro_prior = self.gyro_since_keyframe.map(|turn| turn.transpose());
+                let last_pose = self.current_pose;
+                // A picture that moves while it is being taken is smeared
+                // along its motion, and points in it are placed that much
+                // less exactly.
+                self.blur_px =
+                    BLUR_SHARE * keyframe::median_displacement(&prev_matched, &curr_points) as f64;
                 let update = self.estimate_pose_with_keyframe(
                     &prev_matched,
                     &curr_points,
@@ -574,6 +620,24 @@ impl Tracker6DoF {
                     &mapped,
                     gyro_prior,
                 );
+                // Two views of a flat or distant scene can be read in more
+                // than one way, and a wrong reading puts the camera far from
+                // where it was a frame ago. That is held back.
+                self.hold_back_a_leap(&last_pose, &prev_matched, &curr_points);
+
+                // Every way of reading the gyroscope has to explain this
+                // frame's matches: how it is read, and whether it is
+                // believed, rests on this.
+                if let Some(time_ms) = frame_ms {
+                    if self.weigh_the_gyroscope(
+                        time_ms,
+                        &keyframe_matched,
+                        &curr_points,
+                        &update.agrees,
+                    ) {
+                        self.frame_report.gyro_evidence = "matches";
+                    }
+                }
 
                 // Drop the tracks that keep disagreeing with the camera's
                 // motion. Left in, they are followed forever and weigh on
@@ -606,38 +670,78 @@ impl Tracker6DoF {
                 // more firmly than the keyframe alone can. Then the map
                 // grows by the tracks that can now be placed.
                 let before = self.current_pose;
-                let leaned_on_gyro = self.gyro_since_keyframe.is_some();
-                let wants_evidence = frame_ms.is_some() && self.gyro.status() != GyroStatus::None;
-                let map_pose = self.take_pose_from_map(&mut tracks, wants_evidence);
-                self.map_tracking = map_pose.is_some();
+                let was_on_the_map = self.map_tracking;
+                self.map_tracking =
+                    self.take_pose_from_map(&mut tracks, &last_pose, was_on_the_map);
 
-                // Show the gyroscope what the picture alone made of this
-                // frame: how it is read, and whether it is believed, rests
-                // on this.
-                match frame_ms {
-                    Some(time_ms) => self.show_the_gyroscope(
-                        time_ms,
-                        map_pose.as_ref().and_then(|pose| pose.own_orientation),
-                        update.picture_orientation,
-                    ),
-                    None => self.lose_the_turn_witness(),
+                // The gyroscope comes into use, for the first time or again.
+                let mut gyro_begins = false;
+                // What the position is given when the orientation is put
+                // right: not a step the camera took in this frame.
+                let mut given = Vec3::zero();
+                let in_use = self.gyro.status() == GyroStatus::Used && frame_ms.is_some();
+                if in_use && !self.gyro_in_use {
+                    // Tracking goes on from a keyframe of its own.
+                    gyro_begins = true;
+                    if self.frame_count <= FRAMES_THE_GYROSCOPE_VOUCHES_FOR {
+                        // Until now the orientation was the camera's own
+                        // guess (or rested on a reading of the gyroscope
+                        // that has since been dropped), and a camera sliding
+                        // past a flat scene takes that for turning: by now
+                        // the guess may be degrees out, and the world tilted
+                        // with it. The gyroscope's readings go back to the
+                        // first frame, so where the guess is clearly out the
+                        // orientation is put right from them. (Where it is
+                        // not, it is left: the two differ by less than the
+                        // gyroscope's own record can be vouched for while
+                        // its timing is still settling.) And the map begins
+                        // again, since what was mapped until now rests on
+                        // the guess.
+                        //
+                        // The turn that is taken back was travel past the
+                        // scene (or, after a wrong reading of the
+                        // gyroscope, the travel was a turn), and the
+                        // orientation and the position have to tell the
+                        // same story of the picture. So the camera goes to
+                        // where the typical point of the scene, straight
+                        // ahead of it, is seen where it was. Putting the
+                        // orientation right alone would make everything
+                        // placed so far step across the picture by the
+                        // whole of the difference.
+                        if let Some(turn) = frame_ms.and_then(|t| self.gyro.turn_since_start(t)) {
+                            let guessed = quaternion_to_mat3(&self.current_pose.rotation);
+                            let out = rotation_vector(&guessed.transpose().mul(&turn)).norm();
+                            if out > ORIENTATION_PUT_RIGHT_FROM {
+                                let ahead = Vec3::new(0.0, 0.0, self.assumed_scene_depth());
+                                given = guessed.mul_vec(&ahead).sub(&turn.mul_vec(&ahead));
+                                let position = pose_position(&self.current_pose).add(&given);
+                                self.current_pose.rotation = rotation_matrix_to_quaternion(&turn);
+                                self.current_pose.translation =
+                                    [position.x as f32, position.y as f32, position.z as f32];
+                            }
+                        }
+                        if self.map.len() > 0 {
+                            self.map.clear();
+                            self.scene_depth_lately = self.scale as f64;
+                            self.map_tracking = false;
+                            for track in tracks.iter_mut() {
+                                track.map_point = None;
+                                track.map_misses = 0;
+                                track.first_seen = None;
+                                track.placed_at = 0.0;
+                            }
+                            self.frame_report.map_points = 0;
+                        }
+                    }
+                } else if in_use && self.gyro_since_keyframe.is_none() {
+                    // After a hole in its readings: its record of the turn
+                    // since the keyframe is taken up from the readings
+                    // themselves.
+                    if let (Some(keyframe_ms), Some(time_ms)) = (self.keyframe_time_ms, frame_ms) {
+                        self.gyro_since_keyframe = self.gyro.turn_between(keyframe_ms, time_ms);
+                    }
                 }
-                // The gyroscope's record of the turn since the keyframe
-                // starts from where the picture has the camera now, in a
-                // frame that owed the gyroscope nothing.
-                if frame_ms.is_some()
-                    && !leaned_on_gyro
-                    && self.gyro.status() == GyroStatus::Used
-                    && (update.picture_orientation.is_some() || map_pose.is_some())
-                {
-                    let r_wc_kf = quaternion_to_mat3(&self.keyframe_pose.rotation);
-                    self.gyro_since_keyframe = Some(
-                        r_wc_kf
-                            .transpose()
-                            .mul(&quaternion_to_mat3(&self.current_pose.rotation)),
-                    );
-                    self.gyro_rate_at_keyframe = self.gyro_rate;
-                }
+                self.gyro_in_use = in_use;
 
                 let mut found_again = false;
                 if self.map_tracking {
@@ -650,9 +754,14 @@ impl Tracker6DoF {
                             .mul(&quaternion_to_mat3(&self.current_pose.rotation)),
                     )
                     .norm();
+                    // Only a pose that comes onto the map from off it can
+                    // have been found again. While the pose is taken from
+                    // the map frame after frame, a keyframe estimate that
+                    // differs from it is just the less informed of the two.
                     found_again = self.finding_the_map
-                        || moved > FOUND_AGAIN_MOVE * self.scale as f64
-                        || turned > FOUND_AGAIN_TURN;
+                        || (!was_on_the_map
+                            && (moved > FOUND_AGAIN_MOVE * self.scale as f64
+                                || turned > FOUND_AGAIN_TURN));
                     self.finding_the_map = false;
                 }
                 if found_again {
@@ -670,15 +779,17 @@ impl Tracker6DoF {
                 self.grow_map(&curr_gray, &mut tracks, position_known);
                 self.frame_report.map_size = self.map.len() as u32;
 
+                self.recent_step = 0.7 * self.recent_step
+                    + 0.3
+                        * pose_position(&self.current_pose)
+                            .sub(&given)
+                            .sub(&pose_position(&last_pose))
+                            .norm();
+
                 self.tracks = tracks;
-                if update.new_keyframe || found_again {
+                if update.new_keyframe || found_again || gyro_begins {
                     self.frame_report.new_keyframe = true;
                     self.start_keyframe();
-                    // The chain of matches goes on from its own account of
-                    // this frame, not from the pose the map corrected.
-                    if let Some(orientation) = update.picture_orientation {
-                        self.picture_keyframe_orientation = orientation;
-                    }
                 }
             } else {
                 // Lost tracking - re-detect features and start a new keyframe here
@@ -687,7 +798,6 @@ impl Tracker6DoF {
                 }
                 self.map_tracking = false;
                 self.finding_the_map = self.map.len() > 0;
-                self.lose_the_turn_witness();
                 self.turn_by_gyro(gyro_turn);
                 self.detect_features(&curr_gray);
                 self.start_keyframe();
@@ -699,7 +809,6 @@ impl Tracker6DoF {
             // No points to track - detect new features and start a new keyframe
             self.map_tracking = false;
             self.finding_the_map = self.map.len() > 0;
-            self.lose_the_turn_witness();
             self.turn_by_gyro(gyro_turn);
             self.detect_features(&curr_gray);
             self.start_keyframe();
@@ -730,74 +839,6 @@ impl Tracker6DoF {
         Some(self.current_pose)
     }
 
-    /// The picture gave no account of this frame: what the gyroscope was
-    /// being checked against has a gap, and the check starts over.
-    fn lose_the_turn_witness(&mut self) {
-        self.turn_witness = None;
-        self.previous_chain_orientation = None;
-        self.gyro.restart_comparison();
-    }
-
-    /// Show the gyroscope how the picture alone has the camera oriented in
-    /// this frame, by whichever witness there is.
-    ///
-    /// `by_map` is the mapped points' own account of the orientation. It is
-    /// the better witness where there is one: it is there whether the camera
-    /// turns or travels, and it does not take a sideways step for a turn.
-    /// `by_keyframe` is the orientation by the chain of matches from keyframe
-    /// to keyframe, there only where that did not itself lean on the
-    /// gyroscope. The two tell of the same turning in slightly different
-    /// worlds, so when the witness changes, the frames already noted are
-    /// carried over into the new one's world (through a frame both saw)
-    /// rather than set beside it as they are.
-    fn show_the_gyroscope(
-        &mut self,
-        time_ms: f64,
-        by_map: Option<Mat3>,
-        by_keyframe: Option<Mat3>,
-    ) {
-        let was = self.turn_witness;
-        match (by_map, by_keyframe) {
-            (Some(own), chain) => {
-                match (was, chain) {
-                    (Some(TurnWitness::Map), _) => {
-                        self.gyro.compare_with_camera(time_ms, &own, true);
-                    }
-                    (Some(TurnWitness::Keyframe), Some(chain)) => {
-                        // Both saw this frame: the chain has its say on it,
-                        // and the map takes over from there.
-                        self.gyro.compare_with_camera(time_ms, &chain, true);
-                        self.gyro.carry_comparison_to(&own);
-                    }
-                    _ => {
-                        self.gyro.restart_comparison();
-                        self.gyro.compare_with_camera(time_ms, &own, true);
-                    }
-                }
-                self.turn_witness = Some(TurnWitness::Map);
-            }
-            (None, Some(chain)) => {
-                match (was, self.previous_chain_orientation) {
-                    (Some(TurnWitness::Keyframe), _) => {}
-                    // Both saw the frame before this one.
-                    (Some(TurnWitness::Map), Some(before)) => {
-                        self.gyro.carry_comparison_to(&before);
-                    }
-                    _ => self.gyro.restart_comparison(),
-                }
-                self.gyro.compare_with_camera(time_ms, &chain, true);
-                self.turn_witness = Some(TurnWitness::Keyframe);
-            }
-            (None, None) => {
-                self.gyro
-                    .compare_with_camera(time_ms, &Mat3::identity(), false);
-                self.turn_witness = None;
-            }
-        }
-        self.frame_report.gyro_evidence = self.turn_witness.map_or("", TurnWitness::name);
-        self.previous_chain_orientation = by_keyframe;
-    }
-
     /// With no picture to go by, keep the orientation going from the
     /// gyroscope alone.
     fn turn_by_gyro(&mut self, gyro_turn: Option<Mat3>) {
@@ -815,10 +856,11 @@ impl Tracker6DoF {
             && self.previous_frame_time_ms.is_some())
         .then(Mat3::identity);
         self.gyro_rate_at_keyframe = self.gyro_rate;
+        self.keyframe_time_ms = self.previous_frame_time_ms;
+        self.gyro.mark_keyframe(self.keyframe_time_ms);
         self.keyframe_point_count = self.tracks.len();
         self.keyframe_frame = self.frame_count;
         self.keyframe_pose = self.current_pose;
-        self.picture_keyframe_orientation = quaternion_to_mat3(&self.current_pose.rotation);
 
         // Tracks not yet in the map are placed from where they were first
         // seen. While the pose comes from the map, every pose is in the
@@ -866,7 +908,14 @@ impl Tracker6DoF {
                 .detect(&gray.data, gray.width, gray.height);
             let filtered = non_maximum_suppression(&keypoints, 8);
 
-            for kp in filtered.iter().take(self.config.base.max_features) {
+            // Strongest first, and all of them if need be: the strongest
+            // corners tend to sit together on whatever is most sharply
+            // patterned, where points are being followed already, and the
+            // room for new ones is among the weaker corners elsewhere.
+            for kp in filtered.iter() {
+                if self.tracks.len() >= self.config.base.max_features {
+                    break;
+                }
                 let new_point = Point2::new(kp.x as f32, kp.y as f32);
 
                 let is_far = self.tracks.iter().all(|track| {
@@ -892,8 +941,6 @@ impl Tracker6DoF {
         self.map.clear();
         self.map_tracking = false;
         self.finding_the_map = false;
-        self.turn_witness = None;
-        self.previous_chain_orientation = None;
         self.keyframe_point_count = 0;
         self.keyframe_frame = 0;
         self.keyframe_pose = Pose3D::identity();
@@ -902,14 +949,21 @@ impl Tracker6DoF {
         self.smoother.reset();
         self.shown_pose = Pose3D::identity();
         // The verdict on how to read the gyroscope is about the device, not
-        // about this run: it is kept. The frames being compared are not.
-        self.gyro.restart_comparison();
+        // about this run: it is kept. The keyframe it was counting from is not.
+        self.keyframe_time_ms = None;
+        self.gyro.mark_keyframe(None);
+        self.gyro.mark_start(None);
         self.frame_time_ms = None;
         self.previous_frame_time_ms = None;
         self.gyro_since_keyframe = None;
         self.gyro_turn = None;
-        self.gyro_rate = 0.0;
-        self.gyro_rate_at_keyframe = 0.0;
+        self.gyro_rate = Vec3::zero();
+        self.gyro_rate_at_keyframe = Vec3::zero();
+        self.gyro_in_use = false;
+        self.recent_step = 0.0;
+        self.scene_depth_lately = self.scale as f64;
+        self.blur_px = 0.0;
+        self.leap_seen = None;
         self.frame_count = 0;
         self.last_max_parallax = 0.0;
     }
@@ -932,7 +986,9 @@ impl Tracker6DoF {
     /// Set how strongly reported poses are smoothed: 0 turns smoothing off,
     /// 1 is the heaviest. Smoothing is heavy while the camera is nearly
     /// still and light while it moves, so that virtual objects stop shaking
-    /// without trailing behind the picture. Default 0.5.
+    /// without trailing behind the picture. Off (0) by default: on recordings
+    /// from a phone every strength made virtual objects slide more against
+    /// the picture.
     pub fn set_smoothing(&mut self, strength: f32) {
         self.smoother.set_strength(strength);
     }
@@ -972,6 +1028,8 @@ impl Tracker6DoF {
             return;
         }
         self.map.rescale(factor);
+        self.scene_depth_lately *= factor;
+        self.recent_step *= factor;
         for pose in [
             &mut self.current_pose,
             &mut self.keyframe_pose,
@@ -1010,10 +1068,26 @@ impl Tracker6DoF {
         result
     }
 
+    /// The mapped points whose place is known well, as `get_map_points`
+    /// gives them: those whose two sight lines stood at least
+    /// `SETTLED_PARALLAX` apart when they were placed.
+    pub fn get_settled_map_points(&self) -> Vec<f64> {
+        let mut result = Vec::new();
+        for (_, point) in self.map.iter() {
+            if point.opened >= mapping::SETTLED_PARALLAX {
+                result.push(point.position.x);
+                result.push(point.position.y);
+                result.push(point.position.z);
+            }
+        }
+        result
+    }
+
     /// Forget the map. Tracking carries on from the keyframe and begins a
     /// new map as the camera moves.
     pub fn clear_map_points(&mut self) {
         self.map.clear();
+        self.scene_depth_lately = self.scale as f64;
         self.map_tracking = false;
         for track in &mut self.tracks {
             track.map_point = None;
@@ -1111,6 +1185,45 @@ mod tests {
 
         let pose = tracker.process_frame(&rgba, 100, 100);
         assert!(pose.is_some());
+    }
+
+    #[test]
+    fn an_estimate_that_leaps_is_held_back_unless_it_keeps_landing_there() {
+        let mut tracker = Tracker6DoF::new(640, 480);
+        let last = Pose3D::identity();
+        let estimate = |tracker: &mut Tracker6DoF, x: f32| {
+            tracker.current_pose = Pose3D::identity();
+            tracker.current_pose.translation = [x, 0.0, 0.0];
+            tracker.frame_report.mode = "travelled";
+            tracker.hold_back_a_leap(&last, &[], &[])
+        };
+
+        // A step a hand can make passes.
+        assert!(!estimate(&mut tracker, 0.03));
+        assert_eq!(tracker.current_pose.translation, [0.03, 0.0, 0.0]);
+
+        // A third of the scene's distance in one frame does not: the
+        // position stays where it was, and the report says so.
+        assert!(estimate(&mut tracker, 0.5));
+        assert_eq!(tracker.current_pose.translation, [0.0, 0.0, 0.0]);
+        assert_eq!(tracker.frame_report().mode, "held");
+        assert_eq!(tracker.frame_report().travel_share, 0.0);
+        // Nor the second time. The third time it lands in the same place it
+        // is where the camera is.
+        assert!(estimate(&mut tracker, 0.5));
+        assert!(!estimate(&mut tracker, 0.5));
+        assert_eq!(tracker.current_pose.translation, [0.5, 0.0, 0.0]);
+
+        // Leaps that land somewhere else every time are never taken: that
+        // is two views being read now one way, now the other.
+        for x in [0.5, -0.4, 0.6, -0.5, 0.45, -0.6] {
+            assert!(estimate(&mut tracker, x), "{x} was taken");
+        }
+
+        // A frame that was not explained by the keyframe is not judged.
+        tracker.current_pose.translation = [0.5, 0.0, 0.0];
+        tracker.frame_report.mode = "unmatched";
+        assert!(!tracker.hold_back_a_leap(&last, &[], &[]));
     }
 
     #[test]

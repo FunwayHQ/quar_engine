@@ -546,6 +546,10 @@ struct Feed {
     frame_times: bool,
     /// Frames `blank.0..blank.1` show nothing at all (a hand over the lens).
     blank: (usize, usize),
+    /// How the tracker is told to read the gyroscope before the session
+    /// begins, as a page that remembers it from an earlier visit would:
+    /// whether the axes are in WebKit's order, and the delay in milliseconds.
+    remembered: Option<(bool, f64)>,
 }
 
 impl Feed {
@@ -554,6 +558,7 @@ impl Feed {
             gyro: None,
             frame_times: true,
             blank: (0, 0),
+            remembered: None,
         }
     }
     fn with(gyro: GyroModel) -> Self {
@@ -565,12 +570,25 @@ impl Feed {
 }
 
 fn run_session(path: Path, feed: Feed) -> Session {
-    let scene = Scene::new(7, 90);
+    run_session_in(&Scene::new(7, 90), path, feed)
+}
+
+/// `run_session` in a scene of the caller's choosing.
+fn run_session_in(scene: &Scene, path: Path, feed: Feed) -> Session {
     let intrinsics = Intrinsics::tracker_default(WIDTH, HEIGHT);
     let mut noise = Rng::new(1234);
     let mut gyro_noise = Rng::new(99);
     let mut tracker = Tracker6DoF::new(WIDTH, HEIGHT);
     tracker.set_smoothing(0.0);
+    if let Some((webkit, delay_ms)) = feed.remembered {
+        use quar_engine::tracker::gyro::AxisOrder;
+        let order = if webkit {
+            AxisOrder::WebKit
+        } else {
+            AxisOrder::Standard
+        };
+        assert!(tracker.believe_gyro_reading(order, delay_ms));
+    }
 
     let duration_ms = (SESSION_FRAMES - 1) as f64 * FRAME_MS;
     let orientation = |t_ms: f64| path(t_ms / duration_ms).0;
@@ -586,7 +604,7 @@ fn run_session(path: Path, feed: Feed) -> Session {
         let shown_ms = i as f64 * FRAME_MS;
         let (r_wc, centre) = path(shown_ms / duration_ms);
         let mut frame = render(
-            &scene,
+            scene,
             &intrinsics,
             WIDTH as usize,
             HEIGHT as usize,
@@ -626,12 +644,13 @@ fn run_session(path: Path, feed: Feed) -> Session {
         if std::env::var("QUAR_TRACE").is_ok() {
             let report = tracker.frame_report();
             eprintln!(
-                "{i:3} {:9} map {:3} evidence {:8} status {:?} agreement {:.3}",
+                "{i:3} {:9} map {:3} evidence {:8} status {:?} agreement {:.3} orientation off by {:.3} deg",
                 report.mode,
                 report.map_points,
                 report.gyro_evidence,
                 tracker.gyro_status(),
-                tracker.gyro_agreement()
+                tracker.gyro_agreement(),
+                rotation_angle_deg(&r_wc, &run.rotation(i))
             );
         }
     }
@@ -724,8 +743,9 @@ fn the_gyroscope_is_checked_against_the_camera_and_then_used() {
         assert_eq!(session.status[0], GyroStatus::Checking);
         assert_eq!(session.tracker.gyro_status(), GyroStatus::Used);
         let used_from = session.used_from().expect("used at some frame");
+        // (A verdict takes ten frames' worth of turning at the very least.)
         assert!(
-            (12..45).contains(&used_from),
+            (10..45).contains(&used_from),
             "believed at frame {used_from}: too soon to have been checked, or too late"
         );
         let (found_order, found_delay) = session.tracker.gyro_reading().expect("a reading");
@@ -815,8 +835,8 @@ fn the_gyroscope_carries_the_orientation_through_a_blank_picture() {
     let blank = (40, 52);
     let feed = |gyro| Feed {
         gyro,
-        frame_times: true,
         blank,
+        ..Feed::camera_only()
     };
     let camera_only = run_session(path_handheld_turning, feed(None));
     let with_gyro = run_session(path_handheld_turning, feed(Some(GyroModel::iphone())));
@@ -880,6 +900,339 @@ fn the_frame_report_says_what_was_decided() {
     assert_eq!(*modes.last().unwrap(), "travelled");
     let report = tracker.frame_report();
     assert!(report.parallax_deg > 0.3 && report.travel_share == 1.0);
+}
+
+// ----- over a floor ----------------------------------------------------------
+
+/// A phone held over a floor, looking straight down: the hand turns it a
+/// little all the time, and from 0.6 s in it slides half the floor's
+/// distance to the right (and a little forward) in a second and a half.
+fn path_over_a_floor(s: f64) -> (Mat3, Vec3) {
+    let t = 2.5 * s; // seconds
+    let turn = std::f64::consts::TAU;
+    let r = rot_y((2.5 * (turn * 0.7 * t).sin()).to_radians())
+        .mul(&rot_x(
+            (2.0 * (turn * 0.5 * t + 0.7).sin() - 2.0 * 0.7f64.sin()).to_radians(),
+        ))
+        .mul(&rot_z((1.5 * (turn * 0.4 * t).sin()).to_radians()));
+    let u = ((t - 0.6) / 1.5).clamp(0.0, 1.0);
+    let step = u * u * (3.0 - 2.0 * u);
+    (r, Vec3::new(0.75 * step, 0.08 * step, 0.0))
+}
+
+/// The floor those sessions look at: as far below the camera as the tracker
+/// takes a scene to be, so that its positions are in the scene's own units.
+fn floor_scene() -> Scene {
+    Scene::floor(11, 900, Tracker6DoF::new(WIDTH, HEIGHT).get_scale() as f64)
+}
+
+/// `cargo test --release --test tracker_ground_truth -- --ignored --nocapture floor_report`
+#[test]
+#[ignore]
+fn floor_report() {
+    let scene = floor_scene();
+    let cases: [(&str, Feed); 4] = [
+        ("camera only", Feed::camera_only()),
+        ("gyroscope", Feed::with(GyroModel::iphone())),
+        (
+            "gyroscope, remembered",
+            Feed {
+                remembered: Some((true, 30.0)),
+                ..Feed::with(GyroModel::iphone())
+            },
+        ),
+        (
+            "gyroscope, remembered wrongly",
+            Feed {
+                remembered: Some((false, 30.0)),
+                ..Feed::with(GyroModel::iphone())
+            },
+        ),
+    ];
+    for (name, feed) in cases {
+        let session = run_session_in(&scene, path_over_a_floor, feed);
+        let errors: Vec<f64> = (0..SESSION_FRAMES)
+            .map(|i| rotation_angle_deg(&session.run.truth[i].0, &session.run.rotation(i)))
+            .collect();
+        let end = session.run.position(SESSION_FRAMES - 1);
+        let c_true = session.run.truth[SESSION_FRAMES - 1].1;
+        let settled = session.tracker.get_settled_map_points();
+        let mut depths: Vec<f64> = settled.chunks(3).map(|p| p[2]).collect();
+        depths.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        println!(
+            "{name:<30} gyro {:<8} from {:<4} reading {:?} | orientation off: worst {:.2}, at the end {:.2} | end ({:.3},{:.3},{:.3}) true ({:.2},{:.2},{:.2}) | settled points {} depth 10% {:.3} median {:.3} 90% {:.3}",
+            session.tracker.gyro_status().name(),
+            session.used_from().map_or("-".to_string(), |f| f.to_string()),
+            session.tracker.gyro_reading().map(|(o, d)| (o.name(), d.round())),
+            errors.iter().cloned().fold(0.0, f64::max),
+            errors[SESSION_FRAMES - 1],
+            end.x, end.y, end.z,
+            c_true.x, c_true.y, c_true.z,
+            depths.len(),
+            depths.get(depths.len() / 10).copied().unwrap_or(f64::NAN),
+            depths.get(depths.len() / 2).copied().unwrap_or(f64::NAN),
+            depths.get(depths.len() * 9 / 10).copied().unwrap_or(f64::NAN),
+        );
+        println!(
+            "    orientation off by frame: {}",
+            errors
+                .iter()
+                .step_by(4)
+                .map(|e| format!("{e:.2}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+    }
+}
+
+/// Worst orientation error against the truth from frame `from` on, in degrees.
+fn worst_orientation_error(session: &Session, from: usize) -> f64 {
+    (from..SESSION_FRAMES)
+        .map(|i| rotation_angle_deg(&session.run.truth[i].0, &session.run.rotation(i)))
+        .fold(0.0, f64::max)
+}
+
+/// How far the last reported position is from the true one.
+fn end_position_error(session: &Session) -> f64 {
+    let last = SESSION_FRAMES - 1;
+    session
+        .run
+        .position(last)
+        .sub(&session.run.truth[last].1)
+        .norm()
+}
+
+#[test]
+fn a_floor_is_tracked_with_the_gyroscope() {
+    // The hardest scene there is for one camera: nothing but a plane. The
+    // phone slides half the floor's distance sideways while the hand turns
+    // it a little. The gyroscope is worked out from the picture within the
+    // first half second (the phone is turning from the start), and from
+    // then on the travel is travel.
+    let session = run_session_in(
+        &floor_scene(),
+        path_over_a_floor,
+        Feed::with(GyroModel::iphone()),
+    );
+    let used_from = session.used_from().expect("the gyroscope comes into use");
+    assert!(used_from <= 20, "believed only at frame {used_from}");
+    let (order, delay) = session.tracker.gyro_reading().expect("a reading");
+    assert_eq!(order, quar_engine::tracker::gyro::AxisOrder::WebKit);
+    assert!((delay - 30.0).abs() < 4.0, "delay found as {delay:.1} ms");
+
+    let worst = worst_orientation_error(&session, 0);
+    assert!(
+        worst < 0.3,
+        "orientation off by {worst:.2} degrees at worst"
+    );
+    // The floor is as far away as the tracker takes a scene to be, so its
+    // positions are in the scene's own units: 0.75 to the right.
+    let off = end_position_error(&session);
+    assert!(off < 0.04, "the end position is off by {off:.3}");
+}
+
+#[test]
+fn the_map_of_a_floor_is_flat() {
+    let session = run_session_in(
+        &floor_scene(),
+        path_over_a_floor,
+        Feed::with(GyroModel::iphone()),
+    );
+    let floor = session.tracker.get_scale() as f64;
+    let all = session.tracker.get_map_points();
+    let settled = session.tracker.get_settled_map_points();
+    assert!(
+        settled.len() >= 3 * 60 && settled.len() <= all.len(),
+        "{} points well placed, of {}",
+        settled.len() / 3,
+        all.len() / 3
+    );
+    // Every well-placed point is one of the map's.
+    for point in settled.chunks(3) {
+        assert!(all.chunks(3).any(|other| other == point));
+    }
+    // The world is the first frame's camera, which looked straight at the
+    // floor: the floor is where z is its distance.
+    let mut depths: Vec<f64> = settled.chunks(3).map(|p| p[2]).collect();
+    depths.sort_by(|a, b| a.partial_cmp(b).expect("finite"));
+    let (low, middle, high) = (
+        depths[depths.len() / 10],
+        depths[depths.len() / 2],
+        depths[depths.len() * 9 / 10],
+    );
+    assert!(
+        (middle - floor).abs() < 0.02 * floor,
+        "the floor is mapped at {middle:.3}, is at {floor}"
+    );
+    assert!(
+        high - low < 0.03 * floor,
+        "the mapped floor is {:.3} thick",
+        high - low
+    );
+}
+
+#[test]
+fn without_the_gyroscope_a_floor_is_read_as_turning() {
+    // This is a limit, not a wish: it is here so that what the documents say
+    // of it stays true. A camera sliding past a flat scene sees what it
+    // would see if it turned, and by itself cannot tell which. Should the
+    // tracker learn to, this test goes and the documents change.
+    let session = run_session_in(&floor_scene(), path_over_a_floor, Feed::camera_only());
+    let worst = worst_orientation_error(&session, 0);
+    assert!(
+        worst > 5.0,
+        "the camera alone kept the orientation to {worst:.2} degrees over a floor"
+    );
+    assert!(end_position_error(&session) > 0.3);
+}
+
+#[test]
+fn a_remembered_reading_puts_the_gyroscope_to_use_from_the_first_frame() {
+    // What the engine worked out on this device in an earlier session is
+    // handed to the new tracker, which then never tracks by camera alone.
+    let session = run_session_in(
+        &floor_scene(),
+        path_over_a_floor,
+        Feed {
+            remembered: Some((true, 30.0)),
+            ..Feed::with(GyroModel::iphone())
+        },
+    );
+    assert_eq!(session.used_from(), Some(0));
+    let worst = worst_orientation_error(&session, 0);
+    assert!(
+        worst < 0.3,
+        "orientation off by {worst:.2} degrees at worst"
+    );
+    let off = end_position_error(&session);
+    assert!(off < 0.04, "the end position is off by {off:.3}");
+}
+
+#[test]
+fn a_remembered_reading_that_is_wrong_is_dropped_and_its_harm_undone() {
+    use quar_engine::tracker::gyro::{AxisOrder, GyroStatus};
+    // Remembered as the standard's axis order; this phone keeps WebKit's.
+    let session = run_session_in(
+        &floor_scene(),
+        path_over_a_floor,
+        Feed {
+            remembered: Some((false, 30.0)),
+            ..Feed::with(GyroModel::iphone())
+        },
+    );
+    // Believed at first, dropped within half a second, and the right
+    // reading found in its place.
+    assert_eq!(session.status[0], GyroStatus::Used);
+    let dropped = session
+        .status
+        .iter()
+        .position(|s| *s != GyroStatus::Used)
+        .expect("the wrong reading is dropped");
+    assert!(dropped <= 15, "dropped only at frame {dropped}");
+    assert_eq!(session.tracker.gyro_status(), GyroStatus::Used);
+    assert_eq!(
+        session.tracker.gyro_reading().map(|(order, _)| order),
+        Some(AxisOrder::WebKit)
+    );
+    // While it was believed the orientation went wrong by degrees. The
+    // right reading's own record goes back to the first frame, and the
+    // orientation is put right from it.
+    let early = worst_orientation_error(&session, 0);
+    let later = worst_orientation_error(&session, 30);
+    assert!(
+        early > 1.0,
+        "the wrong reading did no harm ({early:.2} degrees)?"
+    );
+    assert!(later < 0.3, "orientation still off by {later:.2} degrees");
+    let off = end_position_error(&session);
+    assert!(off < 0.06, "the end position is off by {off:.3}");
+}
+
+/// The floor again, with the phone sliding from the very first frame: by the
+/// time the gyroscope has been worked out, the camera alone has taken part
+/// of the slide for a turn.
+fn path_sliding_from_the_start(s: f64) -> (Mat3, Vec3) {
+    let t = 2.5 * s; // seconds
+    let u = (t / 1.5).clamp(0.0, 1.0);
+    let step = u * u * (3.0 - 2.0 * u);
+    (
+        path_over_a_floor(s).0,
+        Vec3::new(0.75 * step, 0.08 * step, 0.0),
+    )
+}
+
+/// How far a virtual object stood on the floor straight ahead of the first
+/// camera is from its spot in the picture, frame by frame, in pixels: what a
+/// viewer sees of it sliding over the floor.
+fn object_on_the_floor(session: &Session) -> Vec<(f64, f64)> {
+    let spot = Vec3::new(0.0, 0.0, session.tracker.get_scale() as f64);
+    (0..SESSION_FRAMES)
+        .map(|i| {
+            let (r_true, c_true) = &session.run.truth[i];
+            let (u0, v0) = project(&session.run.intrinsics, r_true, c_true, &spot);
+            let (u1, v1) = project(
+                &session.run.intrinsics,
+                &session.run.rotation(i),
+                &session.run.position(i),
+                &spot,
+            );
+            (u1 - u0, v1 - v0)
+        })
+        .collect()
+}
+
+#[test]
+fn what_was_placed_stays_put_when_the_gyroscope_comes_into_use() {
+    let session = run_session_in(
+        &floor_scene(),
+        path_sliding_from_the_start,
+        Feed::with(GyroModel::iphone()),
+    );
+    let used_from = session.used_from().expect("the gyroscope comes into use");
+    assert!(used_from >= 5, "believed at frame {used_from} already");
+    let off = |frame: usize| {
+        rotation_angle_deg(&session.run.truth[frame].0, &session.run.rotation(frame))
+    };
+    // By then the camera alone has taken part of the slide for a turn, and
+    // in that one frame the orientation is put right from the gyroscope's
+    // record.
+    assert!(
+        off(used_from - 1) > 1.0,
+        "the camera alone was only {:.2} degrees out",
+        off(used_from - 1)
+    );
+    assert!(
+        off(used_from) < 0.3,
+        "orientation still off by {:.2} degrees",
+        off(used_from)
+    );
+    // The turn that is taken back was travel, and the position is given it
+    // in the same frame: an object stood on the floor at the start does not
+    // step across the picture, then or later.
+    let misses = object_on_the_floor(&session);
+    let step = ((misses[used_from].0 - misses[used_from - 1].0).powi(2)
+        + (misses[used_from].1 - misses[used_from - 1].1).powi(2))
+    .sqrt();
+    assert!(
+        step < 1.5,
+        "the object steps {step:.1} px as the gyroscope comes into use"
+    );
+    let worst = misses
+        .iter()
+        .map(|(x, y)| (x * x + y * y).sqrt())
+        .fold(0.0, f64::max);
+    assert!(
+        worst < 4.0,
+        "the object is {worst:.1} px off its spot at worst"
+    );
+    if std::env::var("QUAR_TRACE").is_ok() {
+        for (i, (x, y)) in misses.iter().enumerate() {
+            eprintln!(
+                "{i:3} object off by ({x:6.2}, {y:6.2}) px, orientation off by {:.2}",
+                off(i)
+            );
+        }
+    }
 }
 
 // ----- tracking against the map ---------------------------------------------

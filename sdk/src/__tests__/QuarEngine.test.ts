@@ -3,7 +3,7 @@
  * sensor put together.
  */
 
-import { QuarEngine } from '../index';
+import { QuarEngine, GYRO_READING_KEY, loadGyroReading, saveGyroReading, forgetGyroReading } from '../index';
 import { QuarErrorCode } from '../types';
 import type { WasmTracker6DoF } from '../ar/Tracker6DoF';
 import { createMockGetUserMedia, setupMediaDevicesMock } from './setup';
@@ -21,6 +21,7 @@ function createEngineModule() {
     gyro_agreement: jest.fn().mockReturnValue(0),
     gyro_delay_ms: jest.fn().mockReturnValue(NaN),
     gyro_axis_order: jest.fn().mockReturnValue(''),
+    set_gyro_reading: jest.fn().mockReturnValue(true),
     reset: jest.fn(),
     tracked_points: jest.fn().mockReturnValue(120),
     get_pose: jest.fn().mockReturnValue(POSE),
@@ -34,6 +35,7 @@ function createEngineModule() {
     get_last_parallax: jest.fn().mockReturnValue(0),
     map_point_count: jest.fn().mockReturnValue(0),
     get_map_points: jest.fn().mockReturnValue(new Float64Array(0)),
+    get_settled_map_points: jest.fn().mockReturnValue(new Float64Array(0)),
     clear_map_points: jest.fn(),
     free: jest.fn(),
   };
@@ -89,6 +91,8 @@ describe('QuarEngine', () => {
     canvas.height = 844;
     // No motion sensor unless a test adds one.
     delete (window as { DeviceMotionEvent?: unknown }).DeviceMotionEvent;
+    // Nothing remembered from an earlier visit unless a test puts it there.
+    window.localStorage.clear();
   });
 
   afterEach(() => {
@@ -234,6 +238,72 @@ describe('QuarEngine', () => {
 
     expect(handle.push_rotation_rate).toHaveBeenCalledWith(stamp, 1.5, -2.5, 3.5, 0);
     engine.destroy();
+  });
+
+  it('keeps how the gyroscope is read for the next visit, and forgets it if the engine drops it', async () => {
+    const { module, handle } = createEngineModule();
+    const engine = await QuarEngine.init({ canvas, engineModule: module, debug: { logLevel: 'none' } });
+    engine.start();
+
+    // Still being checked: nothing to keep.
+    for (let i = 0; i < 30; i += 1) step();
+    expect(loadGyroReading()).toBeNull();
+
+    // In use: kept within a second.
+    handle.gyro_status.mockReturnValue('used');
+    handle.gyro_axis_order.mockReturnValue('webkit');
+    handle.gyro_delay_ms.mockReturnValue(38.24);
+    for (let i = 0; i < 30; i += 1) step();
+    expect(loadGyroReading()).toEqual({ axisOrder: 'webkit', delayMs: 38.2 });
+    expect(JSON.parse(window.localStorage.getItem(GYRO_READING_KEY)!)).toEqual({ order: 'webkit', delay: 38.2 });
+
+    // Dropped by the engine: no longer worth handing to the next tracker.
+    handle.gyro_status.mockReturnValue('checking');
+    handle.gyro_axis_order.mockReturnValue('');
+    handle.gyro_delay_ms.mockReturnValue(NaN);
+    for (let i = 0; i < 30; i += 1) step();
+    expect(loadGyroReading()).toBeNull();
+    engine.destroy();
+  });
+
+  it('gives a new tracker the reading kept from an earlier visit', async () => {
+    expect(saveGyroReading({ axisOrder: 'webkit', delayMs: 41 })).toBe(true);
+    const { module, handle } = createEngineModule();
+    const engine = await QuarEngine.init({ canvas, engineModule: module, debug: { logLevel: 'none' } });
+    engine.start();
+    step();
+
+    expect(handle.set_gyro_reading).toHaveBeenCalledWith('webkit', 41);
+    engine.destroy();
+  });
+
+  it('neither keeps nor gives a reading when told not to remember', async () => {
+    saveGyroReading({ axisOrder: 'webkit', delayMs: 41 });
+    const { module, handle } = createEngineModule();
+    const engine = await QuarEngine.init({
+      canvas,
+      engineModule: module,
+      tracking: { rememberGyroscope: false },
+      debug: { logLevel: 'none' },
+    });
+    engine.start();
+    handle.gyro_status.mockReturnValue('used');
+    handle.gyro_axis_order.mockReturnValue('standard');
+    handle.gyro_delay_ms.mockReturnValue(60);
+    for (let i = 0; i < 31; i += 1) step();
+
+    expect(handle.set_gyro_reading).not.toHaveBeenCalled();
+    expect(loadGyroReading()).toEqual({ axisOrder: 'webkit', delayMs: 41 });
+    engine.destroy();
+  });
+
+  it('reads nothing sensible from storage as nothing', () => {
+    for (const text of ['not json', '{"order":"sideways","delay":40}', '{"order":"webkit","delay":900}', '{"order":"webkit"}', 'null']) {
+      window.localStorage.setItem(GYRO_READING_KEY, text);
+      expect(loadGyroReading()).toBeNull();
+    }
+    forgetGyroReading();
+    expect(window.localStorage.getItem(GYRO_READING_KEY)).toBeNull();
   });
 
   it('does not listen to the motion sensor when told not to', async () => {

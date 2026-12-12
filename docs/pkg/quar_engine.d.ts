@@ -709,8 +709,9 @@ export class Tracker6DoFHandle {
   [Symbol.dispose](): void;
   /**
    * Whether the gyroscope is in use: "none" (no readings), "checking"
-   * (being compared with the camera; this takes a few degrees of
-   * turning), "used", or "rejected" (it contradicts the camera and is
+   * (being weighed against the picture; this takes a third of a second
+   * or so of the phone turning by a degree or more), "used", or
+   * "rejected" (no way of reading it explains the picture, and it is
    * left out).
    */
   gyro_status(): string;
@@ -722,13 +723,16 @@ export class Tracker6DoFHandle {
    *
    * `mode` is how the frame was explained relative to the keyframe:
    * "first", "turned" (the camera only turned since the keyframe),
-   * "travelled", "unmatched" (orientation carried forward, position
-   * kept) or "restarted" (new points were detected). `map_points` is how
-   * many mapped points the pose rests on (0: it was worked out from the
-   * keyframe alone), `map_refound` how many lost map points were found
-   * again in this frame, `map_size` how many points the map holds.
-   * `gyro_evidence` is what the gyroscope was checked against in this
-   * frame: "map", "keyframe" or "" (nothing).
+   * "travelled", "held" (the estimate had the camera leap further than a
+   * hand can move it in one frame: the position was kept), "unmatched"
+   * (orientation carried forward, position kept) or "restarted" (new
+   * points were detected). `map_points` is how many mapped points the
+   * pose rests on (0: it was worked out from the keyframe alone),
+   * `map_refound` how many lost map points were found again in this
+   * frame, `map_size` how many points the map holds. `gyro_evidence` is
+   * "matches" if the gyroscope was weighed against this frame's matches
+   * with the keyframe, "" if not (the phone had hardly turned since the
+   * keyframe, or the frame came without a time).
    */
   frame_report(): any;
   /**
@@ -751,7 +755,9 @@ export class Tracker6DoFHandle {
    * Set how strongly reported poses are smoothed: 0 turns smoothing off,
    * 1 is the heaviest. The filter smooths hard while the camera is nearly
    * still and lightly while it moves, so that virtual objects stop
-   * shaking without trailing behind the picture. Default 0.5.
+   * shaking without trailing behind the picture. Off (0) by default: on
+   * recordings from a phone every strength made virtual objects slide
+   * more against the picture.
    */
   set_smoothing(strength: number): void;
   /**
@@ -762,8 +768,8 @@ export class Tracker6DoFHandle {
    */
   get_map_points(): Float64Array;
   /**
-   * Share of the camera's turning that the gyroscope accounts for, under
-   * the best way found of reading it: 1 is all of it.
+   * Share of the picture's matches that the gyroscope has explained of
+   * late, under the best way found of reading it: 1 is all of them.
    */
   gyro_agreement(): number;
   /**
@@ -802,6 +808,22 @@ export class Tracker6DoFHandle {
    */
   process_frame_at(rgba: Uint8Array, width: number, height: number, time_ms: number): any;
   /**
+   * Tell the tracker how this device's gyroscope was read the last time:
+   * what `gyro_axis_order()` ("standard" or "webkit") and
+   * `gyro_delay_ms()` gave once it was in use, kept by the page from an
+   * earlier session on the same device and browser.
+   *
+   * The gyroscope is then used from the first frame instead of after the
+   * second or so the check takes, and that second is when it matters
+   * most: until the gyroscope is in use, a camera carried past a floor
+   * takes its own travel for turning. The reading stays on trial like any
+   * other, and is dropped if the picture comes to contradict it. Call it
+   * before the first reading is given. Returns false, changing nothing,
+   * for an axis order that is neither of the two or a delay outside
+   * -20..150.
+   */
+  set_gyro_reading(axis_order: string, delay_ms: number): boolean;
+  /**
    * Field of view the tracker assumes along the longer side of the
    * frame, in degrees. 70 unless set.
    */
@@ -827,11 +849,22 @@ export class Tracker6DoFHandle {
    * Do not convert or reorder anything. Browsers disagree about which
    * axis each rate belongs to (WebKit differs from the standard), and
    * devices about how late a camera frame is stamped, so the tracker
-   * works both out itself by checking the readings against the camera's
-   * own turning, and uses the gyroscope only once they agree. Frames must
-   * be given with `process_frame_at` for this to work.
+   * works both out itself by weighing every way of reading the gyroscope
+   * against the picture, and uses it only once one of them clearly
+   * explains how the picture's points have moved. Frames must be given
+   * with `process_frame_at` for this to work.
    */
   push_rotation_rate(time_ms: number, alpha: number, beta: number, gamma: number, screen_angle: number): void;
+  /**
+   * The same for the points whose place is known well: those seen from
+   * two places far enough apart (their sight lines three degrees apart or
+   * more) that their distance is not a rough guess. A point is first
+   * placed at half that, to have something to steer by, and placed again
+   * as the camera travels on; on recordings, points placed at under three
+   * degrees lay two to four times further from the surface they belong to
+   * than the rest. This is the array to measure surfaces by.
+   */
+  get_settled_map_points(): Float64Array;
   /**
    * Create a new 6DoF tracker.
    */
@@ -1140,6 +1173,7 @@ export interface InitOutput {
   readonly tracker6dofhandle_get_map_points: (a: number) => [number, number];
   readonly tracker6dofhandle_get_pose: (a: number) => any;
   readonly tracker6dofhandle_get_scale: (a: number) => number;
+  readonly tracker6dofhandle_get_settled_map_points: (a: number) => [number, number];
   readonly tracker6dofhandle_get_smoothing: (a: number) => number;
   readonly tracker6dofhandle_gyro_agreement: (a: number) => number;
   readonly tracker6dofhandle_gyro_axis_order: (a: number) => [number, number];
@@ -1152,6 +1186,7 @@ export interface InitOutput {
   readonly tracker6dofhandle_push_rotation_rate: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
   readonly tracker6dofhandle_reset: (a: number) => void;
   readonly tracker6dofhandle_set_field_of_view: (a: number, b: number) => number;
+  readonly tracker6dofhandle_set_gyro_reading: (a: number, b: number, c: number, d: number) => number;
   readonly tracker6dofhandle_set_intrinsics: (a: number, b: number, c: number, d: number, e: number) => number;
   readonly tracker6dofhandle_set_scale: (a: number, b: number) => void;
   readonly tracker6dofhandle_set_smoothing: (a: number, b: number) => void;

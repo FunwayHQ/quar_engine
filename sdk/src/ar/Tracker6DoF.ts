@@ -17,9 +17,13 @@
  *   places says how many of those units make a metre.
  * - **The gyroscope** is given raw, as the browser reports it
  *   (`pushRotationRate`), and frames must then come with their capture time
- *   (`processFrame(image, timeMs)`). The engine checks the readings against
- *   the camera's own turning before it uses them; `gyroStatus` says where
- *   that stands.
+ *   (`processFrame(image, timeMs)`). The engine weighs every way of reading
+ *   the gyroscope against the picture before it uses it; `gyroStatus` says
+ *   where that stands. What it finds is about the device, so it is worth
+ *   keeping from one visit to the next (`gyroReading`, and the `gyroReading`
+ *   option): the check takes the first second or so of a session, and until
+ *   it is done a camera carried past a floor takes its own travel for
+ *   turning.
  */
 
 import type { Camera } from 'three';
@@ -43,10 +47,22 @@ export type TrackingConfidence = 'lost' | 'low' | 'medium' | 'high';
 
 /**
  * Whether the gyroscope is in use: "none" (no readings), "checking" (being
- * compared with the camera; this takes a few degrees of turning), "used",
- * or "rejected" (it contradicts the camera and is left out).
+ * weighed against the picture; this takes a third of a second or so of the
+ * phone turning by a degree or more), "used", or "rejected" (no way of
+ * reading it explains the picture, and it is left out).
  */
 export type GyroStatus = 'none' | 'checking' | 'used' | 'rejected';
+
+/**
+ * How a device's gyroscope is read: which axis each of the browser's three
+ * rates belongs to ("standard": alpha about Z, beta about X, gamma about Y;
+ * "webkit": X, Y, Z), and how many milliseconds after the motion it shows a
+ * camera frame is stamped.
+ */
+export interface GyroReading {
+  axisOrder: 'standard' | 'webkit';
+  delayMs: number;
+}
 
 /**
  * What the tracker made of the last frame.
@@ -54,10 +70,12 @@ export type GyroStatus = 'none' | 'checking' | 'used' | 'rejected';
 export interface FrameReport {
   /**
    * How the frame was explained relative to the keyframe: "first", "turned"
-   * (the camera only turned), "travelled", "unmatched" (orientation carried
-   * forward, position kept) or "restarted" (new points were detected).
+   * (the camera only turned), "travelled", "held" (the estimate had the
+   * camera leap further than a hand can move it in one frame: the position
+   * was kept), "unmatched" (orientation carried forward, position kept) or
+   * "restarted" (new points were detected).
    */
-  mode: 'first' | 'turned' | 'travelled' | 'unmatched' | 'restarted';
+  mode: 'first' | 'turned' | 'travelled' | 'held' | 'unmatched' | 'restarted';
   /** This frame became the new keyframe. */
   new_keyframe: boolean;
   /** Points matched with the keyframe. */
@@ -74,8 +92,12 @@ export interface FrameReport {
   gyro_gap_deg: number;
   /** Whether the gyroscope's turn was used for this frame. */
   gyro_used: boolean;
-  /** What the gyroscope was checked against: "map", "keyframe" or "". */
-  gyro_evidence: 'map' | 'keyframe' | '';
+  /**
+   * "matches" if the gyroscope was weighed against this frame's matches
+   * with the keyframe, "" if not (the phone had hardly turned since the
+   * keyframe, or the frame came without a time).
+   */
+  gyro_evidence: 'matches' | '';
   /** How many mapped points the pose rests on (0: keyframe alone). */
   map_points: number;
   /** How many lost map points were found again in this frame. */
@@ -129,6 +151,7 @@ export interface WasmTracker6DoF {
   gyro_agreement(): number;
   gyro_delay_ms(): number;
   gyro_axis_order(): string;
+  set_gyro_reading(axisOrder: string, delayMs: number): boolean;
   reset(): void;
   tracked_points(): number;
   get_pose(): Pose6DoF | null | undefined;
@@ -142,6 +165,7 @@ export interface WasmTracker6DoF {
   get_last_parallax(): number;
   map_point_count(): number;
   get_map_points(): Float64Array | number[];
+  get_settled_map_points(): Float64Array | number[];
   clear_map_points(): void;
   free?(): void;
 }
@@ -169,6 +193,14 @@ export interface Tracker6DoFOptions {
    * virtual objects then slide against the picture.
    */
   smoothing?: number;
+  /**
+   * How this device's gyroscope was read in an earlier session
+   * (`Tracker6DoF.gyroReading`, kept by the page, in `localStorage` for
+   * example). The gyroscope is then in use from the first frame. It stays
+   * on trial: a reading that the picture contradicts is dropped, and the
+   * engine works it out afresh.
+   */
+  gyroReading?: GyroReading;
 }
 
 /** A frame as the tracker takes it: RGBA pixels, as `ImageData` has them. */
@@ -216,6 +248,9 @@ export class Tracker6DoF {
     }
     if (options?.smoothing !== undefined) {
       this.handle.set_smoothing(options.smoothing);
+    }
+    if (options?.gyroReading !== undefined) {
+      this.setGyroReading(options.gyroReading);
     }
   }
 
@@ -294,8 +329,8 @@ export class Tracker6DoF {
   }
 
   /**
-   * Share of the camera's turning that the gyroscope accounts for under the
-   * best way found of reading it (1 is all of it).
+   * Share of the picture's matches that the gyroscope has explained of late
+   * under the best way found of reading it (1 is all of them).
    */
   get gyroAgreement(): number {
     return this.ensureNotDisposed().gyro_agreement();
@@ -318,6 +353,27 @@ export class Tracker6DoF {
   get gyroAxisOrder(): 'standard' | 'webkit' | null {
     const order = this.ensureNotDisposed().gyro_axis_order();
     return order === 'standard' || order === 'webkit' ? order : null;
+  }
+
+  /**
+   * Once the gyroscope is in use: how it is read. Worth keeping for the next
+   * session on the same device (see the `gyroReading` option). Null before
+   * that.
+   */
+  get gyroReading(): GyroReading | null {
+    const axisOrder = this.gyroAxisOrder;
+    const delayMs = this.gyroDelayMs;
+    return axisOrder !== null && delayMs !== null ? { axisOrder, delayMs } : null;
+  }
+
+  /**
+   * Tell the tracker how this device's gyroscope was read in an earlier
+   * session, before the first reading is handed over. See the `gyroReading`
+   * option.
+   * @returns false if the reading makes no sense (nothing changes)
+   */
+  setGyroReading(reading: GyroReading): boolean {
+    return this.ensureNotDisposed().set_gyro_reading(reading.axisOrder, reading.delayMs);
   }
 
   /**
@@ -444,11 +500,35 @@ export class Tracker6DoF {
 
   /**
    * The map's points in Three.js axes (Y and Z change sign), ready for a
-   * `BufferGeometry` or a plane detector that takes Y as up.
+   * `BufferGeometry`.
    * @returns Flat array [x1, y1, z1, x2, y2, z2, ...]
    */
   getMapPointsForThreeJS(): Float64Array {
     const points = this.getMapPoints();
+    for (let i = 0; i + 2 < points.length; i += 3) {
+      points[i + 1] = -points[i + 1];
+      points[i + 2] = -points[i + 2];
+    }
+    return points;
+  }
+
+  /**
+   * The mapped points whose place is known well: those seen from two places
+   * far enough apart that their distance is not a rough guess. (A point is
+   * first placed early, to have something to steer by, and placed again as
+   * the camera travels on.) These are the ones to measure surfaces by.
+   * @returns Flat array [x1, y1, z1, x2, y2, z2, ...] in the engine's axes
+   */
+  getSettledMapPoints(): Float64Array {
+    return Float64Array.from(this.ensureNotDisposed().get_settled_map_points());
+  }
+
+  /**
+   * The same in Three.js axes (Y and Z change sign): what to hand a plane
+   * detector that takes Y as up.
+   */
+  getSettledMapPointsForThreeJS(): Float64Array {
+    const points = this.getSettledMapPoints();
     for (let i = 0; i + 2 < points.length; i += 3) {
       points[i + 1] = -points[i + 1];
       points[i + 2] = -points[i + 2];

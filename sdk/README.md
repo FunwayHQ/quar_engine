@@ -39,10 +39,18 @@ interface against the declarations the engine build writes
   which the typical scene point is `sceneDistance` away (1.5 unless set), not
   in metres.
 - **The gyroscope** is given to the engine exactly as the browser reports it,
-  and frames then have to come with their capture time. The engine checks
-  the readings against the camera's own turning (browsers disagree about the
-  axes and the timing) and uses them only once they agree:
-  `tracker.gyroStatus` is `none`, `checking`, `used` or `rejected`.
+  and frames then have to come with their capture time. Browsers disagree
+  about the axes and devices about the timing, so the engine weighs every
+  way of reading the gyroscope against the picture and uses it only once one
+  of them clearly explains how the picture's points have moved:
+  `tracker.gyroStatus` is `none`, `checking`, `used` or `rejected`. That
+  takes the first second or so of a session. What it finds is about the
+  device, so it is worth keeping: `tracker.gyroReading` gives it, the
+  `gyroReading` option hands it to the next tracker, and `QuarEngine` does
+  both by itself (in `localStorage`, unless `tracking.rememberGyroscope` is
+  false). The gyroscope is then in use from the first frame, which matters
+  most over a floor: until it is, a camera carried past a flat scene takes
+  its own travel for turning.
 
 ## Quick start
 
@@ -116,9 +124,11 @@ video.requestVideoFrameCallback((now, metadata) => {
 | `processFrame(frame, timeMs?)` | The camera's pose in the world, or null. Without a time the gyroscope is not used. |
 | `pushRotationRate(timeMs, alpha, beta, gamma, screenAngle)` | A `devicemotion` reading, as reported. |
 | `gyroStatus`, `gyroAgreement`, `gyroDelayMs`, `gyroAxisOrder` | Where the check of the gyroscope stands and what it found. |
-| `frameReport()` | What the tracker made of the last frame: turned or travelled, inlier counts, parallax, mapped points in use. |
+| `gyroReading`, `setGyroReading(reading)` | How the gyroscope is read once it is in use (`{ axisOrder, delayMs }`), and handing a reading kept from an earlier session to a new tracker. |
+| `frameReport()` | What the tracker made of the last frame: turned, travelled or held, inlier counts, parallax, mapped points in use. |
 | `sceneDistance`, `smoothing`, `fieldOfView` / `setFieldOfView()`, `setIntrinsics()` | Settings. Changing the lens restarts tracking; changing the scene distance rescales the world. |
 | `getMapPoints()`, `getMapPointsForThreeJS()`, `getMapPointCount()`, `clearMapPoints()` | The map: points placed in the world, each once. |
+| `getSettledMapPoints()`, `getSettledMapPointsForThreeJS()` | The mapped points whose place is known well (seen from far enough apart): the ones to fit surfaces through. |
 | `getStats()`, `confidence`, `getTrackedPointCount()` | Readings for a status display. |
 | `applyToCamera(camera, pose?)`, `getPoseForThreeJS(pose?)` | The pose in Three.js axes. |
 | `reset()`, `destroy()` | Start afresh (settings kept); free the engine's memory. |
@@ -195,7 +205,8 @@ const grey = new FrameCapture().toGrayscale(frame);
 import { HitTester, AnchorManager } from '@quar/sdk';
 
 const hitTester = new HitTester(new wasm.PlaneDetectorHandle());
-hitTester.updatePlanes(tracker.getMapPointsForThreeJS());
+// The well-placed points: a freshly mapped point's distance is a rough guess.
+hitTester.updatePlanes(tracker.getSettledMapPointsForThreeJS());
 
 // Screen coordinates run 0 to 1, from the top left.
 const hit = hitTester.hitTest(0.5, 0.5, threeCamera, { planeType: 'horizontal' });

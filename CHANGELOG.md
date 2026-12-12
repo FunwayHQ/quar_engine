@@ -4,6 +4,157 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+Three more recordings from the iPhone (2026-12-12, made with 0.4.0: looking
+straight down at a floor while stepping sideways, walking round a shelf
+unit, sliding past a desk with hardly any turning) showed that the gyroscope
+was being checked against the wrong witness. This round changes what it is
+checked against and what follows from that. The engine's interface changes
+by addition only.
+
+### Fixed
+
+- **The gyroscope was turned away exactly where it is needed.** It was held
+  to the camera's own account of its turning. A camera sliding past a flat
+  or distant scene takes its travel for a turn, so a gyroscope that rightly
+  reported no turn "accounted for 1% of the camera's turning" and was
+  rejected (the desk recording); tracking by camera alone then leapt 20 to
+  73 px for eight frames. Now every way of reading the gyroscope (two axis
+  orders, fourteen delays) is weighed each frame against the matches
+  themselves: does its turn since the keyframe explain how the tracked
+  points moved, by itself or with a direction of travel fitted to it? One is
+  used once it has explained 90% of the matches over ten frames' worth of
+  turning and failed in at most 15% of the frames, with the other axis order
+  clearly worse. On the seven recordings it comes into use at frames 14 to
+  30 (half a second to a second in); with 0.4.0 it was 32 to 68, and never
+  past the desk (rejected) or while holding still (too little turning to
+  tell by).
+- **A new keyframe on every frame.** While the pose was taken from the map,
+  a keyframe estimate that differed from it counted as "the map found
+  again", which started a new keyframe, threw away first sightings and kept
+  the map from growing. Only a pose that comes onto the map from off it
+  counts now.
+- **The orientation wandered from the gyroscope.** With the gyroscope in use
+  the orientation could still follow the picture by 0.15 degrees, and over a
+  recording it wandered up to 4.6 degrees from the gyroscope's own record,
+  which tilted mapped floors by 3.6 to 5.7 degrees against "up". It is now
+  held to 0.03 degrees: under 0.2 degrees of wander, floors within 1 to 2
+  degrees of level.
+- **The beginning of a step was read as a turn.** With the gyroscope, travel
+  is taken up from a sixth of `min_parallax` (it was a half) and in full
+  from a half (it was the whole), and the allowance for timing follows the
+  change in turn rate since the keyframe, not the rate itself.
+- **Leaps.** Two views of a flat or distant scene can be read in more than
+  one way, and the wrong one puts the camera far from where it was a frame
+  ago. An estimate further from the last pose than the recent step plus 3%
+  of the scene distance is held back (`held` in the frame report) unless it
+  lands in the same place three frames running; a map fit that leaps is
+  refused.
+- **Parts of the picture left without points.** Topping up considered only
+  the 150 strongest corners of the frame; it now considers every corner.
+
+### Added
+
+- **A remembered gyroscope reading.** `set_gyro_reading(axis_order,
+  delay_ms)`, given before the first reading, puts the gyroscope to use from
+  the first frame, so a second visit never tracks by camera alone. The
+  reading stays on trial: a wrong one is dropped within half a second, the
+  right one found, and the harm undone. The demos keep what the engine found
+  in `localStorage`; in the SDK `QuarEngine` does (`tracking.rememberGyroscope`,
+  on by default), with `Tracker6DoF.gyroReading` / `setGyroReading` and
+  `loadGyroReading` / `saveGyroReading` / `forgetGyroReading` for pages that
+  manage it themselves. A recording notes what its tracker was given
+  (`settings.gyroReading`) and replays exactly with it.
+- **Orientation and position put right together** when the gyroscope comes
+  into use (within the first ten seconds). Until then the orientation is the
+  camera's own guess; where that is more than half a degree from the
+  gyroscope's record since the first frame it is replaced, and the position
+  moves to where the scene's typical point straight ahead is seen where it
+  was, since the turn that is taken back was travel. Replacing the
+  orientation alone made everything placed so far step across the picture:
+  19.8 px in the simulated floor session and 7.7 px on the desk recording,
+  now 0.4 px and nothing beyond the frame's own motion.
+- **Which map points are well placed.** A point remembers how far its two
+  sight lines had opened when it was placed. `get_settled_map_points()`
+  gives those placed at 3 degrees or more (`getSettledMapPoints` in the
+  SDK), and the fit of the pose to the map counts each point for as much as
+  it is well placed.
+- **Level surfaces where the line of sight lands** (hit-testing and rocket
+  demos). The finder goes by the mapped points around the place where the
+  line comes down, not by layers across the whole map, so a floor that the
+  map has on a slight slope is still found; between full looks it takes in
+  what was mapped since. It counts well-placed points first and roughly
+  placed ones only ten at a time (five to nine of them on a cabinet front
+  passed for a ledge that is not there).
+- **Replay**: `--gyro-reading none|order:ms`; `QUAR_FLOOR_FRAMES=1` lists the
+  frames in which the ring landed on a surface; the CSV gains the map's size,
+  points found again and whether the gyroscope was weighed that frame.
+- **Tests**: over a bare floor with the gyroscope (orientation within 0.3
+  degrees, the mapped floor flat within 3%), what a remembered reading does
+  right and wrong, an object placed at the start staying put as the
+  gyroscope comes into use, a gyroscope kept while sliding past a wall; in
+  the built package, the remembered reading and a recording made with one;
+  on the site, the level finder on made-up maps and the reading remembered
+  between trackers.
+
+### Changed
+
+- **The slide measure** (`tools/replay.mjs --slide`) leaves out points on
+  things that move by themselves (the feet of whoever holds the phone, a
+  curtain): a point whose object keeps stepping differently from the others
+  followed at the same time. Figures from before this change are not
+  comparable with those below.
+- Where no mapped point is in view, the scene is taken to be as far away as
+  the map's typical point has been lately, not the nominal scene distance.
+- A picture smeared by motion places points less exactly: 5% of the median
+  flow since the last frame is added to the match threshold.
+- Camera only and already on the map, the fit to the map is also started
+  from the last pose, and the better of the two is taken.
+
+### Measured
+
+How far virtual objects shift against the picture, in px per frame of the
+360x640 frame the engine works on (rms over the recording, worst frame in
+brackets), by `tools/replay.mjs --slide` as it is now, on the seven
+recordings from the iPhone:
+
+| Recording | 0.4.0 | Now |
+|---|---|---|
+| Holding still | 0.04 (0.1) | 0.04 (0.1) |
+| Turning in place | 0.29 (1.4) | 0.26 (1.2) |
+| Stepping sideways | 0.23 (1.5) | 0.21 (1.1) |
+| Tilting down to the floor | 0.08 (0.3) | 0.07 (0.3) |
+| Over a floor, stepping sideways | 0.80 (6.3) | 0.58 (5.7) |
+| Round a shelf unit | 0.46 (3.2) | 0.38 (1.7) |
+| Past a desk | 3.27 (34.5) | 0.43 (4.8) |
+
+The gain is where the failure was (the desk). These figures swing with the
+frame a session starts at. Leaving out the first 3 to 12 frames, the floor
+recording gave 0.63 typically for 0.4.0 and 0.86 now, each up to about 1, so
+this measure shows no gain over the floor (its worst frames there are those
+in which the holder's feet and a curtain fill most of the picture); past the
+desk it was 1.23 against 0.15. What the floor recording gains is a level map
+and a floor that is found. The ring of the hit-testing demo lands on a
+mapped surface in 123 of 241 frames over the floor (0.4.0: 11), 203 of 240
+round the shelf (180), 163 of 241 past the desk (53), 115 of 241 stepping
+sideways (75) and 86 of 242 tilting down to the floor (none).
+
+The engine takes typically 3 to 5 ms a frame on the iPhone (360x640, 0.4.0
+with the gyroscope and the map in use). Weighing the gyroscope against the
+matches costs nothing measurable.
+
+### Known limits
+
+- **Camera only, a flat scene is read wrongly.** A camera passing over a
+  floor that fills the picture cannot tell travel from turning by the picture
+  alone: in the simulated floor session the orientation ends up to 22
+  degrees off, and on the three new recordings the camera alone ends 5 to 21
+  degrees from the gyroscope. A page that is refused the motion sensors
+  tracks rooms with depth in them, not bare floors. A test holds this, so
+  that the documents stay true.
+- The three new recordings say nothing about the QR demos: the record page
+  does not look for codes, and at its 360x640 the code in view is about 65 px
+  wide.
+
 ## [0.4.0] - 2026-12-12
 
 A review found that the 6DoF tracker returned the identity pose for every

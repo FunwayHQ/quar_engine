@@ -99,6 +99,14 @@ export interface TrackingConfig {
   sceneDistance?: number;
   /** Longer side of the frames given to the tracker, in pixels (default 640). */
   processingSize?: number;
+  /**
+   * Keep how the engine reads this device's gyroscope from one visit to the
+   * next (default true), in `localStorage` under `quar-gyro-reading`. The
+   * engine has to work that out from the picture, which takes the first
+   * second or so of a session; remembered, the gyroscope is in use from the
+   * first frame. Nothing else is stored.
+   */
+  rememberGyroscope?: boolean;
 }
 
 /**

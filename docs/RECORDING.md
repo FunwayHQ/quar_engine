@@ -27,7 +27,9 @@ so a tracking problem can be studied, and a fix checked, without the phone.
    sensor readings.
 3. Wait for the bar at the top to show points being tracked. Tap **More** and
    check that "Motion sensors" says "Recording them". "Gyroscope" says
-   "Checking" until you have turned the phone a little, then "In use". Tap
+   "Checking" until you have moved the phone a little, then "In use". (On
+   later visits it says "In use" at once: the page remembers how this
+   phone's gyroscope is read, and the recording notes that it did.) Tap
    **More** again to close the panel.
 4. Get into position for the movement you want to record.
 5. Tap **Record 8 seconds**. Tracking restarts at that moment (the cube jumps
@@ -87,9 +89,13 @@ node tools/replay.mjs recording.zip --slide
 This follows points of the picture through the recording by their appearance
 alone, pins a virtual object to each, and reports how far the engine's poses
 let the objects shift against the picture from frame to frame and how far
-they end up from their points. Add `--gyro off` to see the same without the
-gyroscope, `--smoothing 0.3` to try smoothing, or `--csv frames.csv` for the
-engine's own account of every frame.
+they end up from their points. Points on things that move by themselves (the
+feet of whoever holds the phone, a curtain) are left out, and the report says
+how many. Add `--gyro off` to see the same without the gyroscope,
+`--gyro-reading none` to have the engine work out how the gyroscope is read
+from scratch where the page had remembered it (or `--gyro-reading webkit:38`
+to start from a reading of your choice), `--smoothing 0.3` to try smoothing,
+or `--csv frames.csv` for the engine's own account of every frame.
 
 To see whether the engine's map shows a floor or a table top, as the
 hit-testing and rocket demos look for one:
@@ -100,7 +106,8 @@ node tools/replay.mjs recording.zip --floor
 
 This reports the level surfaces found among the mapped points (how far below
 the starting position, on how many points) and how often the middle of the
-picture, where the demos draw their ring, landed on one.
+picture, where the demos draw their ring, landed on one. With
+`QUAR_FLOOR_FRAMES=1` in front of the command it lists those frames.
 
 To find the camera's field of view from a "turning in place" recording:
 

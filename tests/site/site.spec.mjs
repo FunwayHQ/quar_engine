@@ -345,14 +345,54 @@ test('level surfaces are found in the map, and only offered where their points a
     // Straight down at the camera's feet nothing is mapped.
     const atFeet = landsOn(scenePoint(0, -1.1, 0.1));
 
+    // The map of a phone in a hand is never quite true: the same floor,
+    // mapped a few hundredths higher at its far end than at its near end.
+    // Across the whole map that is no longer one layer of points; under the
+    // line of sight it is still a floor, at the height it has there.
+    const slope = (depth) => -1.1 + 0.05 * (depth - 2);
+    const sloping = Array.from({ length: 160 }, () => {
+      const depth = 2 + 3 * random();
+      return scenePoint(3 * random() - 1.5, slope(depth) + 0.02 * (random() - 0.5), depth);
+    });
+    finder.find(tracker(sloping), up);
+    const near = finder.under([0, 0, 0], towards(scenePoint(0, slope(2.3), 2.3)));
+    const far = finder.under([0, 0, 0], towards(scenePoint(0, slope(4.6), 4.6)));
+    const onSlope = { near: near && near.below, far: far && far.below, nearIs: -slope(2.3), farIs: -slope(4.6) };
+
+    // Between the full looks the finder takes in what has been mapped
+    // since: a floor that was not there at the last look is found after
+    // `watch`, not before.
+    finder.find(tracker(wall), up);
+    const beforeWatch = landsOn(scenePoint(0, -1.1, 3));
+    finder.watch(tracker([...wall, ...floor]));
+    const afterWatch = landsOn(scenePoint(0, -1.1, 3));
+
+    // Where the engine says which points are well placed, those are gone
+    // by; a floor that only roughly placed points show is still found.
+    const sorted = (points, settled) => ({
+      get_map_points: () => inEngineAxes(points),
+      get_settled_map_points: () => inEngineAxes(settled),
+      get_scale: () => 1.5,
+    });
+    const roughFloor = floor.map((p) => [0, 1, 2].map((c) => p[c] + 0.2 * up[c])); // the same floor, mapped 0.2 too high
+    finder.find(sorted([...floor, ...roughFloor.slice(0, 20)], floor), up);
+    const byTheWellPlaced = landsOn(scenePoint(0, -1.1, 3));
+    finder.find(sorted([...table, ...floor], table), up);
+    const byAllWhereNeeded = landsOn(scenePoint(0, -1.1, 3));
+
     // A wall alone is not a floor, nor is a line of points at one height
     // along its foot. An empty map (a new tracker) holds nothing.
     const wallOnly = finder.find(tracker(wall), up);
+    const atTheWall = landsOn(scenePoint(0, -0.4, 4.1));
     const skirting = Array.from({ length: 40 }, () => scenePoint(3 * random() - 1.5, -1.1 + 0.01 * random(), 4.1 + 0.02 * random()));
     const line = finder.find(tracker([...wall, ...skirting]), up);
+    const atItsFoot = landsOn(scenePoint(0, -1.1, 4.1));
     const empty = finder.find(tracker([]), up);
     finder.free();
-    return { count, layers, onFloor, onTable, pastTable, atFeet, wallOnly, line, empty };
+    return {
+      count, layers, onFloor, onTable, pastTable, atFeet, onSlope, beforeWatch, afterWatch,
+      byTheWellPlaced, byAllWhereNeeded, wallOnly, atTheWall, line, atItsFoot, empty,
+    };
   });
   expect(found.count).toBe(2);
   expect(found.layers[0].below).toBeGreaterThan(1.05);
@@ -360,13 +400,79 @@ test('level surfaces are found in the map, and only offered where their points a
   expect(found.layers[0].count).toBeGreaterThanOrEqual(50);
   expect(found.layers[1].below).toBeGreaterThan(0.45);
   expect(found.layers[1].below).toBeLessThan(0.55);
-  expect(found.onFloor).toBeCloseTo(found.layers[0].below, 6);
-  expect(found.onTable).toBeCloseTo(found.layers[1].below, 6);
-  expect(found.pastTable).toBeCloseTo(found.layers[0].below, 6);
+  // What a line of sight lands on goes by the points about the place itself.
+  expect(Math.abs(found.onFloor - 1.1)).toBeLessThan(0.02);
+  expect(Math.abs(found.onTable - 0.5)).toBeLessThan(0.02);
+  expect(Math.abs(found.pastTable - 1.1)).toBeLessThan(0.02);
   expect(found.atFeet).toBeNull();
+  expect(Math.abs(found.onSlope.near - found.onSlope.nearIs)).toBeLessThan(0.03);
+  expect(Math.abs(found.onSlope.far - found.onSlope.farIs)).toBeLessThan(0.04);
+  expect(found.onSlope.near - found.onSlope.far).toBeGreaterThan(0.06);
+  expect(found.beforeWatch).toBeNull();
+  expect(Math.abs(found.afterWatch - 1.1)).toBeLessThan(0.02);
+  expect(Math.abs(found.byTheWellPlaced - 1.1)).toBeLessThan(0.02);
+  expect(Math.abs(found.byAllWhereNeeded - 1.1)).toBeLessThan(0.02);
   expect(found.wallOnly).toBe(0);
+  expect(found.atTheWall).toBeNull();
   expect(found.line).toBe(0);
+  expect(found.atItsFoot).toBeNull();
   expect(found.empty).toBe(0);
+});
+
+test('how the gyroscope is read is remembered for the next tracker, and forgotten if the engine drops it', async ({ page }) => {
+  await page.goto('/basic-tracking.html');
+  const result = await page.evaluate(async () => {
+    const demo = await import('./assets/quar-demo.js');
+    const engine = await demo.loadEngine();
+    localStorage.removeItem('quar-gyro-reading');
+
+    // Nothing remembered: a new tracker is told nothing.
+    const first = demo.newTracker(engine, 360, 640);
+    const toldAtFirst = demo.gyroReadingGiven(first);
+    first.free();
+
+    // A tracker that has the gyroscope in use: what it found is kept once a
+    // second (every 30 frames).
+    const state = { status: 'used', order: 'webkit', delay: 38.24 };
+    const running = {
+      gyro_status: () => state.status,
+      gyro_axis_order: () => state.order,
+      gyro_delay_ms: () => state.delay,
+    };
+    for (let i = 0; i < 29; i += 1) demo.noteGyroReading(running);
+    const tooSoon = localStorage.getItem('quar-gyro-reading');
+    demo.noteGyroReading(running);
+    const kept = JSON.parse(localStorage.getItem('quar-gyro-reading'));
+    const remembered = demo.rememberedGyroReading();
+
+    // The next tracker is given it, and has the gyroscope from its first reading.
+    const second = demo.newTracker(engine, 360, 640);
+    const toldNext = demo.gyroReadingGiven(second);
+    second.push_rotation_rate(1000, 1, 2, 3, 0);
+    const statusNext = second.gyro_status();
+    const orderNext = second.gyro_axis_order();
+    second.free();
+
+    // The engine drops the reading: it is not worth handing on.
+    state.status = 'checking';
+    for (let i = 0; i < 30; i += 1) demo.noteGyroReading(running);
+    const afterDrop = localStorage.getItem('quar-gyro-reading');
+
+    // Nonsense in storage is nothing remembered.
+    localStorage.setItem('quar-gyro-reading', '{"order":"sideways","delay":40}');
+    const nonsense = demo.rememberedGyroReading();
+    localStorage.removeItem('quar-gyro-reading');
+    return { toldAtFirst, tooSoon, kept, remembered, toldNext, statusNext, orderNext, afterDrop, nonsense };
+  });
+  expect(result.toldAtFirst).toBeNull();
+  expect(result.tooSoon).toBeNull();
+  expect(result.kept).toEqual({ order: 'webkit', delay: 38.2 });
+  expect(result.remembered).toEqual({ order: 'webkit', delay: 38.2 });
+  expect(result.toldNext).toEqual({ order: 'webkit', delay: 38.2 });
+  expect(result.statusNext).toBe('used');
+  expect(result.orderNext).toBe('webkit');
+  expect(result.afterDrop).toBeNull();
+  expect(result.nonsense).toBeNull();
 });
 
 test('toy rocket: the pad goes down on the floor, the rocket flies and comes back', async ({ page }) => {

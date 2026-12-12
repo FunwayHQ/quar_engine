@@ -18,6 +18,8 @@ import type {
 import { QuarError, QuarErrorCode, trackerPoseToPose3D } from './types';
 import { CameraManager, ResolutionPresets, FrameCapture } from './camera';
 import { Tracker6DoF, createTracker6DoF } from './ar/Tracker6DoF';
+import type { GyroReading } from './ar/Tracker6DoF';
+import { loadGyroReading, saveGyroReading, forgetGyroReading } from './utils/GyroMemory';
 import { IMUManager } from './imu/IMUManager';
 import { coverFieldOfViewY } from './utils/CoordinateSystem';
 
@@ -50,6 +52,9 @@ export * from './lighting';
 
 // Re-export utilities module (as namespace to avoid conflicts with imu)
 export * as CoordinateUtils from './utils';
+
+// Keeping the gyroscope's reading from one visit to the next
+export { GYRO_READING_KEY, loadGyroReading, saveGyroReading, forgetGyroReading } from './utils/GyroMemory';
 
 /** The engine's module as a dynamic import gives it: it has to be initialised first. */
 interface LoadedEngineModule extends EngineModule {
@@ -114,6 +119,10 @@ export class QuarEngine {
   private tracker: Tracker6DoF | null = null;
   private imu: IMUManager | null = null;
   private stopGyroFeed: (() => void) | null = null;
+  // Keeping the gyroscope's reading from visit to visit.
+  private gyroFramesSeen = 0;
+  private gyroWasUsed = false;
+  private gyroKept: GyroReading | null = null;
   private loadError: QuarError | null = null;
   private isRunning = false;
 
@@ -192,6 +201,7 @@ export class QuarEngine {
         enableIMU: true,
         smoothing: 0,
         processingSize: 640,
+        rememberGyroscope: true,
         ...config.tracking,
       },
       performance: {
@@ -549,7 +559,12 @@ export class QuarEngine {
       fieldOfView: this.config.tracking.fieldOfView,
       sceneDistance: this.config.tracking.sceneDistance,
       smoothing: this.config.tracking.smoothing,
+      // How this device's gyroscope was read the last time, if that was kept.
+      gyroReading: (this.config.tracking.rememberGyroscope && loadGyroReading()) || undefined,
     });
+    this.gyroFramesSeen = 0;
+    this.gyroWasUsed = false;
+    this.gyroKept = null;
     // The gyroscope goes to every tracker made here. (The feed of a tracker
     // that has been destroyed must be cut first, or it would be written to.)
     this.stopGyroFeed?.();
@@ -581,6 +596,27 @@ export class QuarEngine {
       this.tracker?.fieldOfView ?? this.config.tracking.fieldOfView ?? 70
     );
     camera.updateProjectionMatrix();
+  }
+
+  /**
+   * Once a second, keep how the tracker has come to read the gyroscope for
+   * the next visit; and forget what was kept if the tracker has dropped it.
+   */
+  private rememberGyroscope(): void {
+    if (!this.tracker || !this.config.tracking.rememberGyroscope) return;
+    this.gyroFramesSeen += 1;
+    if (this.gyroFramesSeen % 30 !== 0) return;
+    const reading = this.tracker.gyroReading;
+    if (reading) {
+      const kept = this.gyroKept;
+      const changed = !kept || kept.axisOrder !== reading.axisOrder || Math.abs(kept.delayMs - reading.delayMs) >= 1;
+      if (changed && saveGyroReading(reading)) this.gyroKept = reading;
+      this.gyroWasUsed = true;
+    } else if (this.gyroWasUsed) {
+      forgetGyroReading();
+      this.gyroKept = null;
+      this.gyroWasUsed = false;
+    }
   }
 
   private startTrackingLoop(): void {
@@ -626,6 +662,7 @@ export class QuarEngine {
 
         // Run tracker
         const trackerPose = this.tracker.processFrame(imageData, takenAt);
+        this.rememberGyroscope();
 
         if (trackerPose) {
           // Convert tracker pose to Pose3D

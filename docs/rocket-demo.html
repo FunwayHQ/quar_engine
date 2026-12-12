@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Toy rocket | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=11cfb2e3e7">
+  <link rel="stylesheet" href="assets/quar.css?v=ee6e47e483">
   <style>
     /* Three readings share the bar. If they do not all fit, it is the state
        word that gives way: the brackets say the same thing in colour. */
@@ -77,7 +77,7 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=11cfb2e3e7" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ee6e47e483" } }
   </script>
 
   <script type="module">
@@ -85,8 +85,8 @@
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber, watchGravity,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
       watchMotion, trackFrame, gyroLabel, LevelFinder,
-    } from './assets/quar-demo.js?v=11cfb2e3e7';
-    import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=11cfb2e3e7';
+    } from './assets/quar-demo.js?v=ee6e47e483';
+    import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=ee6e47e483';
 
     // The site is built 0.46 units tall; at this size the rocket stands
     // 55 cm high on a pad 54 cm across, and climbs to about 1.7 m: a toy for
@@ -183,9 +183,12 @@
       else if (points >= 8) setState('searching', 'Few features');
       else setState('lost', 'No features');
 
-      // Twice a second, look in the tracker's map for level surfaces.
+      // Twice a second, look in the tracker's map for level surfaces; and
+      // every few frames take in what has been mapped since, because while
+      // the phone travels the points under the ring are new ones.
       frames += 1;
       if (frames % 15 === 0 && !placed) finder.find(tracker, [up.x, up.y, up.z]);
+      else if (frames % 3 === 0 && !placed) finder.watch(tracker);
 
       let hint = '';
       if (!placed) {

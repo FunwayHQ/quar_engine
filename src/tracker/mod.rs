@@ -134,9 +134,10 @@ impl Tracker6DoFHandle {
     /// Do not convert or reorder anything. Browsers disagree about which
     /// axis each rate belongs to (WebKit differs from the standard), and
     /// devices about how late a camera frame is stamped, so the tracker
-    /// works both out itself by checking the readings against the camera's
-    /// own turning, and uses the gyroscope only once they agree. Frames must
-    /// be given with `process_frame_at` for this to work.
+    /// works both out itself by weighing every way of reading the gyroscope
+    /// against the picture, and uses it only once one of them clearly
+    /// explains how the picture's points have moved. Frames must be given
+    /// with `process_frame_at` for this to work.
     #[wasm_bindgen]
     pub fn push_rotation_rate(
         &mut self,
@@ -157,29 +158,33 @@ impl Tracker6DoFHandle {
     ///
     /// `mode` is how the frame was explained relative to the keyframe:
     /// "first", "turned" (the camera only turned since the keyframe),
-    /// "travelled", "unmatched" (orientation carried forward, position
-    /// kept) or "restarted" (new points were detected). `map_points` is how
-    /// many mapped points the pose rests on (0: it was worked out from the
-    /// keyframe alone), `map_refound` how many lost map points were found
-    /// again in this frame, `map_size` how many points the map holds.
-    /// `gyro_evidence` is what the gyroscope was checked against in this
-    /// frame: "map", "keyframe" or "" (nothing).
+    /// "travelled", "held" (the estimate had the camera leap further than a
+    /// hand can move it in one frame: the position was kept), "unmatched"
+    /// (orientation carried forward, position kept) or "restarted" (new
+    /// points were detected). `map_points` is how many mapped points the
+    /// pose rests on (0: it was worked out from the keyframe alone),
+    /// `map_refound` how many lost map points were found again in this
+    /// frame, `map_size` how many points the map holds. `gyro_evidence` is
+    /// "matches" if the gyroscope was weighed against this frame's matches
+    /// with the keyframe, "" if not (the phone had hardly turned since the
+    /// keyframe, or the frame came without a time).
     #[wasm_bindgen]
     pub fn frame_report(&self) -> JsValue {
         serde_wasm_bindgen::to_value(&self.tracker.frame_report()).unwrap_or(JsValue::NULL)
     }
 
     /// Whether the gyroscope is in use: "none" (no readings), "checking"
-    /// (being compared with the camera; this takes a few degrees of
-    /// turning), "used", or "rejected" (it contradicts the camera and is
+    /// (being weighed against the picture; this takes a third of a second
+    /// or so of the phone turning by a degree or more), "used", or
+    /// "rejected" (no way of reading it explains the picture, and it is
     /// left out).
     #[wasm_bindgen]
     pub fn gyro_status(&self) -> String {
         self.tracker.gyro_status().name().to_string()
     }
 
-    /// Share of the camera's turning that the gyroscope accounts for, under
-    /// the best way found of reading it: 1 is all of it.
+    /// Share of the picture's matches that the gyroscope has explained of
+    /// late, under the best way found of reading it: 1 is all of them.
     #[wasm_bindgen]
     pub fn gyro_agreement(&self) -> f64 {
         self.tracker.gyro_agreement()
@@ -203,6 +208,29 @@ impl Tracker6DoFHandle {
             .gyro_reading()
             .map(|(order, _)| order.name().to_string())
             .unwrap_or_default()
+    }
+
+    /// Tell the tracker how this device's gyroscope was read the last time:
+    /// what `gyro_axis_order()` ("standard" or "webkit") and
+    /// `gyro_delay_ms()` gave once it was in use, kept by the page from an
+    /// earlier session on the same device and browser.
+    ///
+    /// The gyroscope is then used from the first frame instead of after the
+    /// second or so the check takes, and that second is when it matters
+    /// most: until the gyroscope is in use, a camera carried past a floor
+    /// takes its own travel for turning. The reading stays on trial like any
+    /// other, and is dropped if the picture comes to contradict it. Call it
+    /// before the first reading is given. Returns false, changing nothing,
+    /// for an axis order that is neither of the two or a delay outside
+    /// -20..150.
+    #[wasm_bindgen]
+    pub fn set_gyro_reading(&mut self, axis_order: &str, delay_ms: f64) -> bool {
+        let order = match axis_order {
+            "standard" => gyro::AxisOrder::Standard,
+            "webkit" => gyro::AxisOrder::WebKit,
+            _ => return false,
+        };
+        self.tracker.believe_gyro_reading(order, delay_ms)
     }
 
     /// Field of view the tracker assumes along the longer side of the
@@ -239,7 +267,9 @@ impl Tracker6DoFHandle {
     /// Set how strongly reported poses are smoothed: 0 turns smoothing off,
     /// 1 is the heaviest. The filter smooths hard while the camera is nearly
     /// still and lightly while it moves, so that virtual objects stop
-    /// shaking without trailing behind the picture. Default 0.5.
+    /// shaking without trailing behind the picture. Off (0) by default: on
+    /// recordings from a phone every strength made virtual objects slide
+    /// more against the picture.
     #[wasm_bindgen]
     pub fn set_smoothing(&mut self, strength: f32) {
         self.tracker.set_smoothing(strength);
@@ -288,6 +318,18 @@ impl Tracker6DoFHandle {
     #[wasm_bindgen]
     pub fn get_map_points(&self) -> Vec<f64> {
         self.tracker.get_map_points()
+    }
+
+    /// The same for the points whose place is known well: those seen from
+    /// two places far enough apart (their sight lines three degrees apart or
+    /// more) that their distance is not a rough guess. A point is first
+    /// placed at half that, to have something to steer by, and placed again
+    /// as the camera travels on; on recordings, points placed at under three
+    /// degrees lay two to four times further from the surface they belong to
+    /// than the rest. This is the array to measure surfaces by.
+    #[wasm_bindgen]
+    pub fn get_settled_map_points(&self) -> Vec<f64> {
+        self.tracker.get_settled_map_points()
     }
 
     /// Empty the map. The pose is then worked out from the keyframe alone

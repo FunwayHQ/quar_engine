@@ -92,6 +92,9 @@ pub(crate) struct MapPoint {
     pub tracked: bool,
     /// The frame in which it was last followed.
     pub last_seen: u32,
+    /// How far apart in direction its two sight lines were when it was
+    /// placed, in radians: the wider, the surer its distance.
+    pub opened: f64,
 }
 
 /// The points mapped so far. A point keeps its number for as long as it is
@@ -222,6 +225,7 @@ mod tests {
             looks: None,
             tracked,
             last_seen,
+            opened: 0.05,
         }
     }
 

@@ -15,7 +15,7 @@
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Tests](https://img.shields.io/badge/Tests-627%20Rust%20%7C%20540%20SDK-brightgreen.svg)](#testing)
 
-QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 205 KB gzipped), and runs entirely on the device.
+QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 211 KB gzipped), and runs entirely on the device.
 
 ## Features
 
@@ -23,12 +23,12 @@ Working, and checked against simulated scenes with known answers:
 
 - **6DoF tracking** from the camera: FAST-9 corners, pyramidal Lucas-Kanade flow, five-point relative pose inside MSAC with nonlinear refinement, keyframe-relative pose
 - **A map that holds the pose in place** - points seen from two places far enough apart are placed in the world, the pose is fitted to where they appear, and points that left the view are recognised when they come back. Going round the same path six times, the simulated room's cube stays within 3 px of where it belongs (it used to end 12 px off)
-- **Gyroscope for rotation** - tells a turn from a step sideways, which a camera alone often cannot, and keeps the orientation going when the picture gives nothing to hold on to. Browsers disagree about the gyroscope's axes and timing, so the engine checks the readings against the camera's own turning before using them, and leaves them out if they do not agree
+- **Gyroscope for rotation** - tells a turn from a step sideways, which a camera alone often cannot, and keeps the orientation going when the picture gives nothing to hold on to. Browsers disagree about the gyroscope's axes and timing, so the engine weighs every way of reading it against the picture (which of them explains how the tracked points moved, as a turn or as a turn and a step) before using one, and leaves the gyroscope out if none does. A page can hand back what was found last time (`set_gyro_reading`), and the gyroscope is then in use from the first frame
 - **Checked on recordings from a phone** - a session can be recorded on the device and replayed bit for bit on a laptop, where a tool measures how far virtual objects would slide against the picture
 - **QR codes** - found on light or dark backgrounds, turned or tilted; read up to version 6 (41 modules a side: digits, capitals, bytes, with error correction); located with their distance and tilt. Checked against codes written by an independent encoder
 - **Scale from a known target** - a QR code or image target of known size, seen from two places, tells the tracker how many of its units make a metre
 - **Image targets** - ORB matching, RANSAC homography, planar pose
-- **Level surfaces for placing things** - the hit-testing and rocket demos find a floor or table top among the mapped points (the height where they gather, confirmed by the RANSAC plane detector) and use it only where its own points are
+- **Level surfaces for placing things** - the hit-testing and rocket demos find a floor or table top among the mapped points around the place where the line of sight comes down (enough of them at one height, spread both ways), so a surface is used only where its own points are
 - **Lighting estimation** - ambient and directional light, colour temperature
 - **Feature detection and ORB descriptors** - 256-bit binary descriptors with Hamming distance matching
 
@@ -44,7 +44,8 @@ In the repository as modules with unit tests, but not yet connected to the track
 - **Scale is relative.** One camera cannot measure distance, so positions are scaled so that the typical scene point is `scale` units away (1.5 by default; `set_scale` changes it).
 - **Drift is held down, not removed.** The map keeps the error from growing while the camera stays near what it has mapped. The tracker does not find its place again from scratch after wandering far, or after losing the picture and moving a long way meanwhile.
 - **A surface is mapped only while the camera travels.** Turning or tilting on the spot gives no depth, so a floor seen only that way is not found, and the demos fall back on a set distance.
-- **Real-phone evidence is thin.** Four recordings from one iPhone, replayed on a laptop; besides that, simulated scenes and desktop Chrome. Android is untested. Recordings from real devices are very welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Without a gyroscope, a flat scene is read wrongly.** A camera passing over a floor that fills the picture cannot tell travelling from turning by the picture alone; in simulation the orientation ends up to 22 degrees off. With the gyroscope the same path is tracked to within 0.1 degrees. A page that is refused the motion sensors tracks rooms with depth in them, not bare floors.
+- **Real-phone evidence is thin.** Seven recordings from one iPhone, replayed on a laptop; besides that, simulated scenes and desktop Chrome. Android is untested. Recordings from real devices are very welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Live Demos
 
@@ -100,7 +101,8 @@ tracker.set_field_of_view(70);   // the camera's field of view along the frame's
 
 // The gyroscope, exactly as the browser reports it. Nothing is converted:
 // the engine works out the axes and the timing itself, and uses the
-// readings only once they agree with the camera (tracker.gyro_status()).
+// readings only once one way of reading them explains how the picture
+// moved (tracker.gyro_status()).
 // On iOS, call DeviceMotionEvent.requestPermission() from a tap first.
 window.addEventListener('devicemotion', (event) => {
   const r = event.rotationRate;
@@ -194,7 +196,11 @@ quar_engine/
 +-- src/                    # Rust source
 |   +-- lib.rs              # WASM entry point
 |   +-- features/           # FAST, NMS, ORB, grayscale
-|   +-- tracker/            # Optical flow, Essential, BA, Loop Closure
+|   +-- tracker/            # The 6DoF tracker: optical flow, two-view geometry, map, gyroscope
+|   +-- qr_target/          # QR codes: finding, reading, pose
+|   +-- image_target/       # Image targets
+|   +-- plane/              # Plane detection, hit testing
+|   +-- optimization/       # Bundle adjustment (not connected to the tracker)
 |   +-- lighting/           # Luminance analysis, color temperature
 |   +-- memory/             # Arena allocator, frame pool
 |   +-- adaptive/           # Quality controller
@@ -219,9 +225,9 @@ quar_engine/
 
 | Metric | Target | Current |
 |--------|--------|---------|
-| Tracking loop | <16 ms (60 FPS) | 7-16 ms per frame on a laptop (480x360 to 640x480); 3-4 ms on an iPhone at 360x640, in recordings made before the gyroscope was added |
-| WASM binary | <300 KB gzipped | 489 KB / 205 KB gzipped |
-| JS bindings | - | 97 KB |
+| Tracking loop | <16 ms (60 FPS) | 7-16 ms per frame on a laptop (480x360 to 640x480); typically 3-5 ms on an iPhone at 360x640 (three recordings made with version 0.4.0, gyroscope and map in use) |
+| WASM binary | <300 KB gzipped | 502 KB / 211 KB gzipped |
+| JS bindings | - | 100 KB |
 | Feature detection | <5 ms (640x480) | 2-3 ms on a laptop |
 | Motion-to-photon | <30 ms | Not measured |
 
@@ -256,8 +262,8 @@ cargo clippy -- -D warnings
 
 The project has comprehensive test coverage:
 
-- **Rust**: 578 unit tests, plus 49 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, and read QR codes written by an independent encoder
-- **SDK**: 540 TypeScript tests with Jest (21 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
+- **Rust**: 583 unit tests, plus 55 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, and read QR codes written by an independent encoder
+- **SDK**: 548 TypeScript tests with Jest (21 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
 
 ```bash
 # Run all Rust tests

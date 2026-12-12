@@ -147,7 +147,7 @@ fails with a type mismatch as soon as any code calls `f64::ln()` or its like.
 Give such an export another name with `#[wasm_bindgen(js_name = ...)]`, as
 `src/lib.rs` does for its console helpers.
 
-**An eye on the size.** The module is about 205 KB compressed. CI prints the
+**An eye on the size.** The module is about 211 KB compressed. CI prints the
 size; say so in the pull request if your change moves it noticeably.
 
 ## What a change to the demos needs

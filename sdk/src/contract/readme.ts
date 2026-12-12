@@ -85,6 +85,8 @@ export function theTrackerByItself(): void {
     tracker.gyroAgreement,
     tracker.gyroDelayMs,
     tracker.gyroAxisOrder,
+    tracker.gyroReading,
+    tracker.setGyroReading({ axisOrder: 'webkit', delayMs: 38 }),
     tracker.frameReport(),
     tracker.sceneDistance,
     tracker.smoothing,
@@ -93,6 +95,8 @@ export function theTrackerByItself(): void {
     tracker.setIntrinsics(457, 457, 320, 180),
     tracker.getMapPoints(),
     tracker.getMapPointsForThreeJS(),
+    tracker.getSettledMapPoints(),
+    tracker.getSettledMapPointsForThreeJS(),
     tracker.getMapPointCount(),
     tracker.clearMapPoints(),
     tracker.getStats(),
@@ -147,7 +151,7 @@ export async function theCamera(): Promise<void> {
 export function hitTestingAndAnchors(): void {
   const tracker = createTracker6DoF(wasm, { width: 640, height: 360 });
   const hitTester = new HitTester(new wasm.PlaneDetectorHandle());
-  hitTester.updatePlanes(tracker.getMapPointsForThreeJS());
+  hitTester.updatePlanes(tracker.getSettledMapPointsForThreeJS());
 
   const hit = hitTester.hitTest(0.5, 0.5, threeCamera, { planeType: 'horizontal' });
 

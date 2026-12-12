@@ -11,21 +11,32 @@
 //!   motion it shows, by an amount that differs between devices.
 //!
 //! So nothing is assumed. Readings are kept as the browser reported them,
-//! and each combination of axis order and delay is treated as a hypothesis.
-//! Every hypothesis is scored against the turning the picture alone shows,
-//! over windows of ten frames. Only when one of them clearly explains that
-//! turning is the gyroscope believed; from then on the tracker asks it how
-//! the camera turned between any two frames. The scoring goes on while it is
-//! in use (on frames whose orientation rests on the picture and not on the
-//! gyroscope itself), with old evidence fading: the delay keeps settling,
-//! and a gyroscope that stops agreeing is dropped again. If no hypothesis
-//! ever agrees, the gyroscope is left out and the tracker carries on with
-//! the camera alone.
+//! and each combination of axis order and delay is treated as a way of
+//! reading them. Every such reading says how the camera turned since the
+//! keyframe, and is weighed against the one thing in a frame that owes
+//! nothing to any estimate: the matches themselves. Either the turn alone
+//! puts the keyframe's points where they are now seen, or it does so
+//! together with some direction of travel, or the reading is wrong.
+//!
+//! The camera's own account of its turning is deliberately not what the
+//! gyroscope is held to. A camera sliding past a flat or distant scene sees
+//! what it would see if it turned, and takes the one for the other; held to
+//! that, a gyroscope that rightly reports no turn would be thrown out
+//! exactly where it is needed most.
+//!
+//! Only when one axis order clearly explains the matches, and the other does
+//! not do as well, is the gyroscope believed; from then on the tracker asks
+//! it how the camera turned between any two frames. The weighing goes on
+//! while it is in use, with old evidence fading: the delay keeps settling,
+//! and a gyroscope that stops agreeing is dropped again. If no reading ever
+//! agrees, the gyroscope is left out and the tracker carries on with the
+//! camera alone.
 
 use std::collections::VecDeque;
 
-use super::essential_pure::rotation_from_vector;
-use super::linalg::{Mat3, Vec3};
+use super::essential_pure::{rotation_from_vector, sampson_distance};
+use super::linalg::{jacobi_eigen_symmetric, Mat3, Vec2, Vec3};
+use super::rotation_fit::rotation_residual;
 
 /// How the browser names the gyroscope's axes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,12 +62,12 @@ impl AxisOrder {
 pub enum GyroStatus {
     /// No readings have arrived.
     None,
-    /// Readings are arriving and being compared with the camera.
+    /// Readings are arriving and being weighed against the picture.
     Checking,
-    /// One reading of the gyroscope agrees with the camera: it is in use.
+    /// One way of reading the gyroscope explains the picture: it is in use.
     Used,
-    /// The phone has turned plenty and no reading of the gyroscope agrees
-    /// with the camera. It is left out, and stays on trial.
+    /// The phone has turned plenty and no way of reading the gyroscope
+    /// explains the picture. It is left out, and stays on trial.
     Rejected,
 }
 
@@ -93,38 +104,97 @@ const DELAYS_MS: [f64; 14] = [
     -20.0, -10.0, 0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 100.0, 120.0, 150.0,
 ];
 
-/// Readings older than this are dropped.
+/// The delay to expect when nothing says otherwise (an iPhone's), and what
+/// each millisecond away from it costs a reading at the outset, as a share
+/// of the matches. The cost fades as frames are weighed (as the square of
+/// `DELAY_SETTLES_OVER` against that many frames more than were weighed), so
+/// that it decides while the picture has said little about the delay, which
+/// it does only where the turn rate changes, and is all but gone once the
+/// picture has had its say: by then the cost of a reading rises by a
+/// hundredth or more within ten milliseconds of the true delay, and this by
+/// a twentieth of that.
+const USUAL_DELAY_MS: f64 = 40.0;
+const COST_OF_AN_UNUSUAL_DELAY: f64 = 0.004;
+const DELAY_SETTLES_OVER: f64 = 10.0;
+
+/// Readings older than this are dropped. (A keyframe lasts a second and a
+/// half at most, and the turn since it began must stay within reach.)
 const KEEP_MS: f64 = 3000.0;
 
-/// Frames over which the camera's turn is compared with the gyroscope's.
-/// Long enough for a real turn to stand well clear of the camera's
-/// frame-to-frame noise.
-const COMPARE_FRAMES: usize = 10;
-
-/// How much of the evidence is kept from one comparison to the next. With a
-/// comparison every other frame, what happened ten seconds ago counts for
-/// about a fifth of what happens now.
+/// How much of the evidence is kept from one weighed frame to the next: what
+/// happened three seconds ago counts for about a third of what happens now.
 const FORGET: f64 = 0.99;
 
-/// Turning, in radians and summed over the comparisons made, before a
-/// verdict is given. The windows compared overlap five-fold, so this is
-/// about 5 degrees of actual turning: a moment of ordinary hand movement.
-const TURNING_FOR_VERDICT: f64 = 0.45;
+/// A frame tells the readings of the gyroscope apart once the phone has
+/// turned this far since the keyframe, in radians (one degree): by then a
+/// turn about the wrong axis puts points a few pixels from where they are.
+/// A frame with less turning counts in proportion, and below a tenth of it
+/// not at all.
+const TURN_THAT_TELLS: f64 = 0.01745;
+const LEAST_WEIGHT: f64 = 0.1;
 
-/// Share of the camera's turning a hypothesis must account for to be believed.
-const AGREEMENT_TO_USE: f64 = 0.8;
+/// Frames' worth of such turning (older ones fading) before a verdict is
+/// given: a third of a second of ordinary hand movement.
+const TURNING_FOR_VERDICT: f64 = 10.0;
 
-/// And by how much it must beat the best hypothesis with the other axis order.
-const MARGIN_OVER_OTHER_ORDER: f64 = 0.2;
-
-/// A gyroscope in use is dropped again when it accounts for less than this
-/// share of the camera's recent turning.
-const AGREEMENT_TO_KEEP: f64 = 0.5;
-
-/// With this much turning seen (summed the same way: about 25 degrees of
-/// actual turning) and no hypothesis accounting for even half of it, the
+/// With this much turning seen and no reading explaining the picture, the
 /// gyroscope is reported as rejected.
-const TURNING_TO_REJECT: f64 = 2.1;
+const TURNING_TO_REJECT: f64 = 25.0;
+
+/// Share of the matches a reading must explain to be believed, and the
+/// share of the frames it may have failed (explaining less than
+/// `EXPLAINED_IN_A_FRAME` of a frame's matches).
+///
+/// The second is the sharper test. A gyroscope with one axis reading
+/// backwards explains most matches in most frames, because a phone in a
+/// hand turns about its other two axes most of the time, and comes to 85% or
+/// so over all; what gives it away is that it fails outright in the frames
+/// where that axis turns, a quarter of them or more. The right reading, on
+/// the recordings made so far, explains 92% and more while it is being
+/// weighed against a camera tracking by itself (whose own account of a
+/// frame decides which matches count, and is not always a good one), and
+/// fails a frame in ten at most, at the jolt with which a step begins.
+const EXPLAINED_TO_USE: f64 = 0.9;
+const FAILED_TO_USE: f64 = 0.15;
+
+/// A gyroscope in use is dropped again when it explains less than this
+/// share of the matches of late, or has failed more than this share of the
+/// frames. (Once it is in use it does better than it had to do to be
+/// believed: on the same recordings it explains 98% and more and fails no
+/// frame at all. So one that was believed by mistake does not last.)
+const EXPLAINED_TO_KEEP: f64 = 0.85;
+const FAILED_TO_KEEP: f64 = 0.15;
+
+/// A gyroscope not in use is reported as rejected when, with plenty of
+/// turning seen, its best reading explains less than this share of the
+/// matches or has failed more than this share of the frames: a reading that
+/// was right would have done better by then. (It is taken back on trial
+/// once one does well enough to be believed, which is better than this, so
+/// that a gyroscope hovering about one level is not reported now one way,
+/// now the other. The report changes nothing else: a gyroscope reported as
+/// rejected is weighed like any other, and believed as soon as it earns it.)
+const EXPLAINED_TO_STAY_ON_TRIAL: f64 = 0.85;
+const FAILED_TO_STAY_ON_TRIAL: f64 = 0.2;
+
+/// And by how much the other axis order must do worse, in the cost below.
+const MARGIN_OVER_OTHER_ORDER: f64 = 0.08;
+
+/// A reading has failed a frame if it explains less than this share of the
+/// frame's matches.
+const EXPLAINED_IN_A_FRAME: f64 = 0.7;
+
+/// What it costs a reading to need travel as well as its turn to explain a
+/// frame, as a share of the matches. A reading whose turn alone puts the
+/// points where they are seen has explained more than one that must call on
+/// a direction of travel chosen to suit: between two readings that both
+/// account for a frame, this is what tells them apart while the phone has
+/// turned too little for the wrong one to fail outright.
+const TRAVEL_HANDICAP: f64 = 0.1;
+
+/// At most this many matches are weighed in a frame (evenly picked), and at
+/// least this many are needed.
+const MOST_MATCHES_WEIGHED: usize = 80;
+const FEWEST_MATCHES_WEIGHED: usize = 20;
 
 /// The newest reading is taken to hold for this long, in milliseconds, when
 /// a frame needs the gyroscope a little past it.
@@ -134,35 +204,58 @@ const STRETCH_MS: f64 = 25.0;
 /// device turned in it is unknown.
 const HOLE_MS: f64 = 100.0;
 
-/// A hypothesis about how to read the gyroscope, and how well it has done.
+/// Tracking begins with the first frame, which shows a moment a little
+/// before the first reading can have arrived (by the delay between the two
+/// clocks, which is what has yet to be found). So the oldest reading is
+/// taken to hold for up to this long before it, in milliseconds. Without
+/// this, no reading with a delay longer than a few milliseconds could say
+/// how the camera turned since the first keyframe, and the right one would
+/// go unweighed until the second.
+const BEFORE_THE_FIRST_MS: f64 = 200.0;
+
+/// A way of reading the gyroscope, and how well it has done.
 #[derive(Debug, Clone, Copy)]
 struct Hypothesis {
     order: AxisOrder,
     delay_ms: f64,
-    /// Squared differences between its turn and the camera's, summed over
-    /// the comparisons it took part in (older ones fading).
-    error: f64,
-    /// The camera's squared turns over the same comparisons.
-    energy: f64,
+    /// How the camera has turned since the keyframe by this reading (the
+    /// rotation D with R_now = R_keyframe * D for camera-to-world
+    /// orientations), as far as `until_ms` on the gyroscope's clock. `None`
+    /// where the readings left a hole, or there is no keyframe with a time.
+    since_keyframe: Option<Mat3>,
+    until_ms: f64,
+    /// The same since tracking began, as far as `start_until_ms`.
+    since_start: Option<Mat3>,
+    start_until_ms: f64,
+    /// The frames it was weighed in, each counted by how much it could tell
+    /// (older ones fading).
+    weight: f64,
+    /// Share of the matches it explained, summed over those frames.
+    explained: f64,
+    /// Share of the matches it left unexplained, counted softly (a match
+    /// just inside the tolerance is nearly unexplained) and with the
+    /// handicap for needing travel, summed the same way.
+    cost: f64,
+    /// The frames among them in which it explained fewer than
+    /// `EXPLAINED_IN_A_FRAME` of the matches, counted the same way.
+    failed: f64,
 }
 
 impl Hypothesis {
-    /// Share of the camera's turning it accounts for: 1 is all of it.
-    fn agreement(&self) -> f64 {
-        if self.energy > 0.0 {
-            1.0 - self.error / self.energy
-        } else {
-            f64::NEG_INFINITY
+    fn new(order: AxisOrder, delay_ms: f64) -> Self {
+        Self {
+            order,
+            delay_ms,
+            since_keyframe: None,
+            until_ms: 0.0,
+            since_start: None,
+            start_until_ms: 0.0,
+            weight: 0.0,
+            explained: 0.0,
+            cost: 0.0,
+            failed: 0.0,
         }
     }
-}
-
-/// A frame's time and the camera's orientation at it, for comparisons.
-#[derive(Debug, Clone, Copy)]
-struct FrameMark {
-    t_ms: f64,
-    /// Camera-to-world rotation as the picture alone gave it.
-    orientation: Mat3,
 }
 
 /// The gyroscope's readings, and the verdict on how to read them.
@@ -170,17 +263,16 @@ struct FrameMark {
 pub struct Gyro {
     readings: VecDeque<Reading>,
     hypotheses: Vec<Hypothesis>,
-    /// Recent frames, for comparing turns over `COMPARE_FRAMES`.
-    marks: VecDeque<FrameMark>,
-    /// Frames seen since the comparison (re)started, to compare every other one.
-    frames_marked: usize,
-    /// The camera's turns compared so far, summed (older ones fading), radians.
-    turning: f64,
     status: GyroStatus,
     /// The axis order and delay in use, while the status is `Used`.
     chosen: Option<(AxisOrder, f64)>,
-    /// Share of the camera's turning the best hypothesis accounts for.
+    /// Share of the matches the best reading explains.
     agreement: f64,
+    /// A reading found on this device before, to be believed as soon as
+    /// readings arrive.
+    remembered: Option<(AxisOrder, f64)>,
+    /// When the first frame was captured, if it came with a time.
+    start_ms: Option<f64>,
 }
 
 impl Default for Gyro {
@@ -194,54 +286,23 @@ impl Gyro {
         let mut hypotheses = Vec::with_capacity(2 * DELAYS_MS.len());
         for order in [AxisOrder::Standard, AxisOrder::WebKit] {
             for delay_ms in DELAYS_MS {
-                hypotheses.push(Hypothesis {
-                    order,
-                    delay_ms,
-                    error: 0.0,
-                    energy: 0.0,
-                });
+                hypotheses.push(Hypothesis::new(order, delay_ms));
             }
         }
         Self {
             readings: VecDeque::new(),
             hypotheses,
-            marks: VecDeque::new(),
-            frames_marked: 0,
-            turning: 0.0,
             status: GyroStatus::None,
             chosen: None,
             agreement: 0.0,
+            remembered: None,
+            start_ms: None,
         }
     }
 
     /// Forget everything, including the verdict.
     pub fn reset(&mut self) {
         *self = Self::new();
-    }
-
-    /// Forget the frames being compared (the camera's world has restarted),
-    /// keeping the readings and the verdict.
-    pub fn restart_comparison(&mut self) {
-        self.marks.clear();
-        self.frames_marked = 0;
-    }
-
-    /// The frames being compared have so far been described by one account
-    /// of the camera's orientation and will from now on be described by
-    /// another, which has the newest of them at `newest_as`. Two accounts of
-    /// the same camera differ by a turn of the world they are told in, which
-    /// is fixed over the few frames a comparison spans. The frames held are
-    /// moved by that turn, so that a comparison across the change is made up
-    /// of each account's own measure of its part, and nothing of the
-    /// difference between them.
-    pub fn carry_comparison_to(&mut self, newest_as: &Mat3) {
-        let Some(newest) = self.marks.back() else {
-            return;
-        };
-        let shift = newest_as.mul(&newest.orientation.transpose());
-        for mark in &mut self.marks {
-            mark.orientation = shift.mul(&mark.orientation);
-        }
     }
 
     pub fn status(&self) -> GyroStatus {
@@ -254,11 +315,34 @@ impl Gyro {
         self.chosen
     }
 
-    /// Share of the camera's recent turning that the best reading of the
-    /// gyroscope accounts for (1 is all of it). Meaningful once some turning
-    /// was seen.
+    /// Share of the matches that the best reading of the gyroscope has
+    /// explained of late (1 is all of them), in frames where the phone had
+    /// turned. Meaningful once some turning was seen.
     pub fn agreement(&self) -> f64 {
         self.agreement
+    }
+
+    /// Take a reading of the gyroscope on trust: the axis order and delay
+    /// (milliseconds) that were found on this device before. It is used from
+    /// the first readings on instead of after the second or so a fresh check
+    /// takes, and it stays on trial like any other: if the picture comes to
+    /// contradict it, it is dropped and the check starts from nothing.
+    /// Returns false, changing nothing, for a delay that is not a number or
+    /// lies outside what is tried.
+    pub fn believe(&mut self, order: AxisOrder, delay_ms: f64) -> bool {
+        let (earliest, latest) = (DELAYS_MS[0], DELAYS_MS[DELAYS_MS.len() - 1]);
+        if !delay_ms.is_finite() || delay_ms < earliest || delay_ms > latest {
+            return false;
+        }
+        match self.status {
+            GyroStatus::None => self.remembered = Some((order, delay_ms)),
+            GyroStatus::Used => {}
+            GyroStatus::Checking | GyroStatus::Rejected => {
+                self.chosen = Some((order, delay_ms));
+                self.status = GyroStatus::Used;
+            }
+        }
+        true
     }
 
     /// Add a reading as the browser reported it: `rotationRate.alpha`,
@@ -288,7 +372,13 @@ impl Gyro {
             self.readings.pop_front();
         }
         if self.status == GyroStatus::None {
-            self.status = GyroStatus::Checking;
+            match self.remembered.take() {
+                Some(reading) => {
+                    self.chosen = Some(reading);
+                    self.status = GyroStatus::Used;
+                }
+                None => self.status = GyroStatus::Checking,
+            }
         }
     }
 
@@ -326,13 +416,23 @@ impl Gyro {
         }
         let first = readings.front()?;
         let last = readings.back()?;
-        if first.t_ms > from_ms || last.t_ms + STRETCH_MS < to_ms {
+        if first.t_ms > from_ms + BEFORE_THE_FIRST_MS || last.t_ms + STRETCH_MS < to_ms {
             return None;
         }
-        // The last reading at or before the start.
-        let mut index = readings.partition_point(|r| r.t_ms <= from_ms) - 1;
         let mut turn = Mat3::identity();
         let mut t = from_ms;
+        if first.t_ms > from_ms {
+            // Before the oldest reading: it is taken to hold.
+            let until = first.t_ms.min(to_ms);
+            let rate = Self::camera_rate(first, order);
+            turn = rotation_from_vector(&rate.scale((until - t) / 1000.0));
+            t = until;
+            if t >= to_ms {
+                return Some(turn);
+            }
+        }
+        // The last reading at or before the start.
+        let mut index = readings.partition_point(|r| r.t_ms <= t) - 1;
         while t < to_ms {
             let reading = &readings[index];
             let (rate, until) = match readings.get(index + 1) {
@@ -370,160 +470,416 @@ impl Gyro {
         Self::turn_as(&self.readings, from_ms - delay_ms, to_ms - delay_ms, order)
     }
 
-    /// Show the gyroscope how the picture alone has the camera oriented at a
-    /// frame, so that each way of reading it can be scored. `orientation` is
-    /// the camera-to-world rotation. `from_picture` says whether it really
-    /// rests on the picture: an orientation that was itself taken from the
-    /// gyroscope, or guessed, is no evidence and must be passed as `false`.
-    pub fn compare_with_camera(&mut self, t_ms: f64, orientation: &Mat3, from_picture: bool) {
-        if self.status == GyroStatus::None {
-            return;
-        }
-        if !from_picture {
-            // A gap in the evidence: do not compare across it.
-            self.restart_comparison();
-            return;
-        }
-        self.marks.push_back(FrameMark {
-            t_ms,
-            orientation: *orientation,
-        });
-        self.frames_marked += 1;
-        if self.marks.len() <= COMPARE_FRAMES {
-            return;
-        }
-        let Some(then) = self.marks.pop_front() else {
-            return;
-        };
-        // Compare every other frame: neighbouring windows overlap almost
-        // entirely and say nearly the same thing.
-        if self.frames_marked % 2 == 1 {
-            return;
-        }
-
-        // How the picture says the camera turned over the window, in the
-        // camera's own axes.
-        let camera_turn = rotation_vector(&then.orientation.transpose().mul(orientation));
-        let camera_energy = camera_turn.norm_squared();
-        let mut scored = false;
+    /// Tracking begins (again) with the frame captured at `time_ms`, or with
+    /// a frame that came without a time: every reading's record of the turn
+    /// since then starts over.
+    pub fn mark_start(&mut self, time_ms: Option<f64>) {
+        self.start_ms = time_ms;
         for hypothesis in &mut self.hypotheses {
-            hypothesis.error *= FORGET;
-            hypothesis.energy *= FORGET;
-            let from = then.t_ms - hypothesis.delay_ms;
-            let to = t_ms - hypothesis.delay_ms;
-            let Some(turn) = Self::turn_as(&self.readings, from, to, hypothesis.order) else {
-                continue;
-            };
-            hypothesis.error += rotation_vector(&turn).sub(&camera_turn).norm_squared();
-            hypothesis.energy += camera_energy;
-            scored = true;
+            match time_ms {
+                Some(time_ms) => {
+                    hypothesis.since_start = Some(Mat3::identity());
+                    hypothesis.start_until_ms = time_ms - hypothesis.delay_ms;
+                }
+                None => hypothesis.since_start = None,
+            }
         }
-        self.turning *= FORGET;
-        if !scored {
-            return;
-        }
-        self.turning += camera_energy.sqrt();
-        self.judge();
     }
 
-    /// Whether a hypothesis took part in enough of the comparisons for its
-    /// score to be set beside the others'.
-    fn has_enough_evidence(&self, hypothesis: &Hypothesis) -> bool {
-        let most = self.hypotheses.iter().map(|h| h.energy).fold(0.0, f64::max);
-        hypothesis.energy > 0.0 && hypothesis.energy >= 0.8 * most
-    }
-
-    /// The delay that fits best for one axis order: the best of the values
-    /// tried, moved towards whichever neighbour did nearly as well.
-    fn best_delay(&self, order: AxisOrder) -> Option<f64> {
-        let scored: Vec<(f64, f64)> = self
+    /// How the camera has turned since tracking began, as far as the frame
+    /// captured at `time_ms`, by the reading in use: the rotation D with
+    /// R_now = R_start * D for camera-to-world orientations. `None` while
+    /// the gyroscope is not in use, or if its readings since then had a hole
+    /// (or began long after the first frame).
+    pub fn turn_since_start(&mut self, time_ms: f64) -> Option<Mat3> {
+        let (order, delay_ms) = self.chosen?;
+        // Straight from the readings, under the very delay in use, while
+        // they still reach back that far.
+        if let Some(start_ms) = self.start_ms {
+            let exact = Self::turn_as(
+                &self.readings,
+                start_ms - delay_ms,
+                time_ms - delay_ms,
+                order,
+            );
+            if exact.is_some() {
+                return exact;
+            }
+        }
+        // Otherwise the record kept under the delay nearest the one in use.
+        // (The delay in use lies between the values records are kept for;
+        // the turn made in the few milliseconds between them is small beside
+        // what this is wanted for, which is undoing a turn of degrees.)
+        self.advance(time_ms);
+        let nearest = self
             .hypotheses
             .iter()
-            .filter(|h| h.order == order && self.has_enough_evidence(h))
-            .map(|h| (h.delay_ms, h.error / h.energy))
+            .filter(|h| h.order == order)
+            .min_by(|a, b| {
+                (a.delay_ms - delay_ms)
+                    .abs()
+                    .partial_cmp(&(b.delay_ms - delay_ms).abs())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })?;
+        let up_to_date = (nearest.start_until_ms - (time_ms - nearest.delay_ms)).abs() < 1e-6;
+        nearest.since_start.filter(|_| up_to_date)
+    }
+
+    /// Bring every reading's records of the turn (since the keyframe, and
+    /// since tracking began) up to the frame captured at `time_ms`. One that
+    /// cannot be brought up yet (the readings it needs have not arrived)
+    /// stays where it is and catches up later.
+    fn advance(&mut self, time_ms: f64) {
+        let readings = &self.readings;
+        for hypothesis in &mut self.hypotheses {
+            let target = time_ms - hypothesis.delay_ms;
+            if let Some(so_far) = hypothesis.since_keyframe {
+                if target > hypothesis.until_ms {
+                    if let Some(turn) =
+                        Self::turn_as(readings, hypothesis.until_ms, target, hypothesis.order)
+                    {
+                        hypothesis.since_keyframe = Some(so_far.mul(&turn));
+                        hypothesis.until_ms = target;
+                    }
+                }
+            }
+            if let Some(so_far) = hypothesis.since_start {
+                if target > hypothesis.start_until_ms {
+                    if let Some(turn) = Self::turn_as(
+                        readings,
+                        hypothesis.start_until_ms,
+                        target,
+                        hypothesis.order,
+                    ) {
+                        hypothesis.since_start = Some(so_far.mul(&turn));
+                        hypothesis.start_until_ms = target;
+                    }
+                }
+            }
+        }
+    }
+
+    /// A keyframe begins at the frame captured at `time_ms` (or at a frame
+    /// that came without a time): every reading's record of the turn since
+    /// the keyframe starts over.
+    pub fn mark_keyframe(&mut self, time_ms: Option<f64>) {
+        for hypothesis in &mut self.hypotheses {
+            match time_ms {
+                Some(time_ms) => {
+                    hypothesis.since_keyframe = Some(Mat3::identity());
+                    hypothesis.until_ms = time_ms - hypothesis.delay_ms;
+                }
+                None => hypothesis.since_keyframe = None,
+            }
+        }
+    }
+
+    /// Weigh every way of reading the gyroscope against the picture: the
+    /// matches between the keyframe (`first`) and the frame captured at
+    /// `time_ms` (`second`), in normalized image coordinates.
+    ///
+    /// The matches must be ones the picture itself can account for (points
+    /// of the still scene, rightly followed), chosen without the
+    /// gyroscope's help. `turn_tolerance` is how far from where a turn puts
+    /// it a match may be, `threshold` how far from its epipolar line, both
+    /// in normalized image units, as the tracker itself judges them.
+    ///
+    /// Returns whether the frame told anything (it does not while the phone
+    /// has hardly turned since the keyframe).
+    pub fn weigh_matches(
+        &mut self,
+        time_ms: f64,
+        first: &[Vec2],
+        second: &[Vec2],
+        turn_tolerance: f64,
+        threshold: f64,
+    ) -> bool {
+        if self.status == GyroStatus::None || !time_ms.is_finite() {
+            return false;
+        }
+        // A reading whose record of the turn cannot be brought up to this
+        // frame yet sits the frame out.
+        self.advance(time_ms);
+        let mut most_turned: f64 = 0.0;
+        for hypothesis in &self.hypotheses {
+            let up_to_date = (hypothesis.until_ms - (time_ms - hypothesis.delay_ms)).abs() < 1e-6;
+            if let Some(turn) = hypothesis.since_keyframe.filter(|_| up_to_date) {
+                most_turned = most_turned.max(rotation_vector(&turn).norm());
+            }
+        }
+
+        let available = first.len().min(second.len());
+        let weight = (most_turned / TURN_THAT_TELLS).min(1.0);
+        if available < FEWEST_MATCHES_WEIGHED
+            || weight < LEAST_WEIGHT
+            || turn_tolerance <= 0.0
+            || threshold <= 0.0
+        {
+            return false;
+        }
+        let step = (available as f64 / MOST_MATCHES_WEIGHED as f64).max(1.0);
+        let picked: Vec<usize> = (0..MOST_MATCHES_WEIGHED)
+            .map(|k| (k as f64 * step) as usize)
+            .take_while(|&i| i < available)
             .collect();
+        let first: Vec<Vec2> = picked.iter().map(|&i| first[i]).collect();
+        let second: Vec<Vec2> = picked.iter().map(|&i| second[i]).collect();
+
+        let mut weighed = false;
+        for hypothesis in &mut self.hypotheses {
+            hypothesis.weight *= FORGET;
+            hypothesis.explained *= FORGET;
+            hypothesis.cost *= FORGET;
+            hypothesis.failed *= FORGET;
+            let up_to_date = (hypothesis.until_ms - (time_ms - hypothesis.delay_ms)).abs() < 1e-6;
+            let Some(turn) = hypothesis.since_keyframe.filter(|_| up_to_date) else {
+                continue;
+            };
+            let (explained, cost) = explained_by(
+                &turn.transpose(),
+                &first,
+                &second,
+                turn_tolerance,
+                threshold,
+            );
+            hypothesis.weight += weight;
+            hypothesis.explained += weight * explained;
+            hypothesis.cost += weight * cost;
+            if explained < EXPLAINED_IN_A_FRAME {
+                hypothesis.failed += weight;
+            }
+            weighed = true;
+        }
+        if weighed {
+            self.judge();
+        }
+        weighed
+    }
+
+    /// The readings of one axis order that have been weighed in enough of
+    /// the frames for their scores to be set beside the others': delay,
+    /// cost per frame, share explained, share of the frames failed.
+    fn scored(&self, order: AxisOrder) -> Vec<Score> {
+        let most = self.hypotheses.iter().map(|h| h.weight).fold(0.0, f64::max);
+        self.hypotheses
+            .iter()
+            .filter(|h| h.order == order && h.weight > 0.0 && h.weight >= 0.8 * most)
+            .map(|h| {
+                let fading = DELAY_SETTLES_OVER / (DELAY_SETTLES_OVER + most);
+                let unusual = COST_OF_AN_UNUSUAL_DELAY
+                    * fading
+                    * fading
+                    * (h.delay_ms - USUAL_DELAY_MS).abs();
+                Score {
+                    delay_ms: h.delay_ms,
+                    cost: h.cost / h.weight + unusual,
+                    explained: h.explained / h.weight,
+                    failed: h.failed / h.weight,
+                }
+            })
+            .collect()
+    }
+
+    /// The best that one axis order does: its delay (the best of the values
+    /// tried, moved towards whichever neighbour did nearly as well), and how
+    /// the reading at the best of the values tried has done.
+    fn best_of(&self, order: AxisOrder) -> Option<Score> {
+        let scored = self.scored(order);
         let best = (0..scored.len()).min_by(|&a, &b| {
             scored[a]
-                .1
-                .partial_cmp(&scored[b].1)
+                .cost
+                .partial_cmp(&scored[b].cost)
                 .unwrap_or(std::cmp::Ordering::Equal)
         })?;
-        let (d1, e1) = scored[best];
+        let at_best = scored[best];
         if best == 0 || best + 1 == scored.len() {
-            return Some(d1);
+            return Some(at_best);
         }
         // The lowest point of the parabola through the best value and its
         // two neighbours.
-        let (d0, e0) = scored[best - 1];
-        let (d2, e2) = scored[best + 1];
-        let slope_before = (e1 - e0) / (d1 - d0);
-        let slope_after = (e2 - e1) / (d2 - d1);
+        let (d0, c0) = (scored[best - 1].delay_ms, scored[best - 1].cost);
+        let (d1, c1) = (at_best.delay_ms, at_best.cost);
+        let (d2, c2) = (scored[best + 1].delay_ms, scored[best + 1].cost);
+        let slope_before = (c1 - c0) / (d1 - d0);
+        let slope_after = (c2 - c1) / (d2 - d1);
         let curvature = (slope_after - slope_before) / (d2 - d0);
         if curvature.is_nan() || curvature <= 0.0 {
-            return Some(d1);
+            return Some(at_best);
         }
         let lowest = 0.5 * (d0 + d1) - slope_before / (2.0 * curvature);
-        Some(lowest.clamp(d0, d2))
-    }
-
-    /// How well the best hypothesis with this axis order does.
-    fn best_agreement(&self, order: AxisOrder) -> f64 {
-        self.hypotheses
-            .iter()
-            .filter(|h| h.order == order && self.has_enough_evidence(h))
-            .map(|h| h.agreement())
-            .fold(f64::NEG_INFINITY, f64::max)
+        Some(Score {
+            delay_ms: lowest.clamp(d0, d2),
+            ..at_best
+        })
     }
 
     /// Decide whether the evidence is enough to believe a way of reading the
     /// gyroscope, to go on believing it, or to report it as contradicting
-    /// the camera.
+    /// the picture.
     fn judge(&mut self) {
-        let standard = self.best_agreement(AxisOrder::Standard);
-        let webkit = self.best_agreement(AxisOrder::WebKit);
-        if standard == f64::NEG_INFINITY && webkit == f64::NEG_INFINITY {
-            return;
-        }
-        let enough_turning = self.turning >= TURNING_FOR_VERDICT;
-
-        if let Some((order, _)) = self.chosen {
-            // In use: keep to the axis order that was believed for as long
-            // as it goes on explaining the camera's turning, and let the
-            // delay settle as the evidence grows.
-            self.agreement = match order {
-                AxisOrder::Standard => standard,
-                AxisOrder::WebKit => webkit,
+        let turning = self.hypotheses.iter().map(|h| h.weight).fold(0.0, f64::max);
+        let standard = self.best_of(AxisOrder::Standard);
+        let webkit = self.best_of(AxisOrder::WebKit);
+        let of = |order: AxisOrder| match order {
+            AxisOrder::Standard => standard,
+            AxisOrder::WebKit => webkit,
+        };
+        let other = |order: AxisOrder| match order {
+            AxisOrder::Standard => AxisOrder::WebKit,
+            AxisOrder::WebKit => AxisOrder::Standard,
+        };
+        // One order clearly does better than the other: it explains the
+        // matches, frame after frame, and the other either explains fewer or
+        // needs travel to explain what this one explains as a turn.
+        let clearly = |order: AxisOrder| -> bool {
+            let Some(score) = of(order) else {
+                return false;
             };
-            if enough_turning && self.agreement < AGREEMENT_TO_KEEP {
+            let other_cost = of(other(order)).map_or(f64::INFINITY, |other| other.cost);
+            score.explained >= EXPLAINED_TO_USE
+                && score.failed <= FAILED_TO_USE
+                && other_cost - score.cost >= MARGIN_OVER_OTHER_ORDER
+        };
+        let enough_turning = turning >= TURNING_FOR_VERDICT;
+
+        if let Some((order, delay_ms)) = self.chosen {
+            // In use: keep to the axis order that was believed for as long
+            // as it goes on explaining the picture, and let the delay settle
+            // as the evidence grows.
+            let Some(score) = of(order) else {
+                return;
+            };
+            self.agreement = score.explained;
+            let failing = score.explained < EXPLAINED_TO_KEEP || score.failed > FAILED_TO_KEEP;
+            if enough_turning && (failing || clearly(other(order))) {
                 self.chosen = None;
                 self.status = GyroStatus::Checking;
-            } else if let Some(delay_ms) = self.best_delay(order) {
+            } else if enough_turning {
+                self.chosen = Some((order, score.delay_ms));
+            } else {
+                // Too little seen yet to move a delay taken on trust.
                 self.chosen = Some((order, delay_ms));
             }
             return;
         }
 
-        let (order, agreement, other) = if webkit >= standard {
-            (AxisOrder::WebKit, webkit, standard)
-        } else {
-            (AxisOrder::Standard, standard, webkit)
+        let (order, best) = match (standard, webkit) {
+            (Some(s), Some(w)) if w.cost <= s.cost => (AxisOrder::WebKit, w),
+            (Some(s), _) => (AxisOrder::Standard, s),
+            (None, Some(w)) => (AxisOrder::WebKit, w),
+            (None, None) => return,
         };
-        self.agreement = agreement;
-        if enough_turning
-            && agreement >= AGREEMENT_TO_USE
-            && agreement - other >= MARGIN_OVER_OTHER_ORDER
-        {
-            if let Some(delay_ms) = self.best_delay(order) {
-                self.status = GyroStatus::Used;
-                self.chosen = Some((order, delay_ms));
-            }
-        } else if self.turning >= TURNING_TO_REJECT && agreement < AGREEMENT_TO_KEEP {
+        self.agreement = best.explained;
+        let believable = best.explained >= EXPLAINED_TO_USE && best.failed <= FAILED_TO_USE;
+        let hopeless =
+            best.explained < EXPLAINED_TO_STAY_ON_TRIAL || best.failed > FAILED_TO_STAY_ON_TRIAL;
+        if enough_turning && clearly(order) {
+            self.status = GyroStatus::Used;
+            self.chosen = Some((order, best.delay_ms));
+        } else if turning >= TURNING_TO_REJECT && hopeless {
             self.status = GyroStatus::Rejected;
-        } else if self.status == GyroStatus::Rejected && agreement >= AGREEMENT_TO_KEEP {
+        } else if self.status == GyroStatus::Rejected && believable {
             // It has started to agree again: back on trial.
             self.status = GyroStatus::Checking;
         }
     }
+}
+
+/// How one way of reading the gyroscope has done.
+#[derive(Debug, Clone, Copy)]
+struct Score {
+    /// The delay it assumes (or, for the best of an axis order, the delay
+    /// between the values tried at which that order does best).
+    delay_ms: f64,
+    /// Share of the matches left unexplained, counted softly, with what a
+    /// reading pays for needing travel and for an unusual delay.
+    cost: f64,
+    /// Share of the matches explained.
+    explained: f64,
+    /// Share of the frames in which it explained too few.
+    failed: f64,
+}
+
+/// How well a turn `rotation` (first-view to second-view coordinates)
+/// accounts for matches, by itself or with some direction of travel:
+/// the share of the matches explained (the better of the two), and the share
+/// left unexplained counted softly, with the handicap for needing travel.
+///
+/// The two figures are not counted alike. A match is explained if it lies
+/// within `turn_tolerance` of where the turn puts it, or within the same
+/// distance of its epipolar line: the wider of the tracker's two tolerances,
+/// since that is what let the match in to begin with, and a reading that is
+/// right should not be marked down for matches that are merely not placed
+/// finely. The cost, which is what readings are told apart by, holds travel
+/// to the narrower `threshold`: the finer measure tells more.
+#[allow(clippy::needless_range_loop)]
+fn explained_by(
+    rotation: &Mat3,
+    first: &[Vec2],
+    second: &[Vec2],
+    turn_tolerance: f64,
+    threshold: f64,
+) -> (f64, f64) {
+    let n = first.len() as f64;
+
+    // As a turn alone: each point where the turn puts it.
+    let (mut fits_turn, mut soft_turn) = (0.0f64, 0.0f64);
+    // With travel as well: each match's two sight lines then lie in a plane
+    // that holds the direction of travel, so that direction is the one most
+    // nearly square to all the planes' normals.
+    let mut normals = Vec::with_capacity(first.len());
+    for (p1, p2) in first.iter().zip(second.iter()) {
+        let off = rotation_residual(p1, p2, rotation) / turn_tolerance;
+        if off <= 1.0 {
+            fits_turn += 1.0;
+        }
+        soft_turn += (off * off).min(1.0);
+        let a = rotation.mul_vec(&Vec3::new(p1.x, p1.y, 1.0)).normalize();
+        let b = Vec3::new(p2.x, p2.y, 1.0).normalize();
+        normals.push(b.cross(&a).to_array());
+    }
+    let threshold_sq = threshold * threshold;
+    let wide_sq = turn_tolerance * turn_tolerance;
+    let with_travel = |which: &dyn Fn(usize) -> bool| -> (f64, f64, Vec<bool>) {
+        let mut scatter = [[0.0f64; 3]; 3];
+        for (i, v) in normals.iter().enumerate() {
+            if which(i) {
+                for row in 0..3 {
+                    for col in 0..3 {
+                        scatter[row][col] += v[row] * v[col];
+                    }
+                }
+            }
+        }
+        let (_, vectors) = jacobi_eigen_symmetric::<3>(&scatter);
+        let t = Vec3::new(vectors[0][0], vectors[0][1], vectors[0][2]);
+        let e = Mat3::new(0.0, -t.z, t.y, t.z, 0.0, -t.x, -t.y, t.x, 0.0).mul(rotation);
+        let (mut fits, mut soft) = (0.0f64, 0.0f64);
+        let mut which_fit = Vec::with_capacity(first.len());
+        for (p1, p2) in first.iter().zip(second.iter()) {
+            let off = sampson_distance(p1, p2, &e);
+            which_fit.push(off <= threshold_sq);
+            if off <= wide_sq {
+                fits += 1.0;
+            }
+            soft += (off / threshold_sq).min(1.0);
+        }
+        (fits, soft, which_fit)
+    };
+    let (mut fits_travel, mut soft_travel, which_fit) = with_travel(&|_| true);
+    if fits_travel < n && fits_travel >= 8.0 {
+        // Once more on the matches that fit, so that a few which do not
+        // (they pull hardest) cannot hide a direction that suits the rest.
+        let (fits, soft, _) = with_travel(&|i| which_fit[i]);
+        if soft < soft_travel {
+            fits_travel = fits;
+            soft_travel = soft;
+        }
+    }
+
+    let explained = fits_turn.max(fits_travel) / n;
+    let cost = soft_turn.min(soft_travel + TRAVEL_HANDICAP * n) / n;
+    (explained, cost)
 }
 
 /// Rotation vector (axis times angle, radians) of a rotation matrix.
@@ -634,7 +990,12 @@ mod tests {
         for i in 0..=20 {
             gyro.push(1000.0 + i as f64 * 10.0, 1.0, 2.0, 3.0, 0.0);
         }
-        assert!(Gyro::turn_as(&gyro.readings, 900.0, 1100.0, AxisOrder::WebKit).is_none()); // starts before the readings
+        assert!(Gyro::turn_as(&gyro.readings, 700.0, 1100.0, AxisOrder::WebKit).is_none()); // starts long before the readings
+                                                                                            // A little before the oldest reading is covered: it is taken to
+                                                                                            // have held, and at its rate the turn is that much the greater.
+        let reaching = Gyro::turn_as(&gyro.readings, 900.0, 1100.0, AxisOrder::WebKit).unwrap();
+        let within = Gyro::turn_as(&gyro.readings, 1000.0, 1100.0, AxisOrder::WebKit).unwrap();
+        assert!((angle_deg(&reaching) - 2.0 * angle_deg(&within)).abs() < 1e-9);
         assert!(Gyro::turn_as(&gyro.readings, 1100.0, 1400.0, AxisOrder::WebKit).is_none()); // ends after them
         assert!(Gyro::turn_as(&gyro.readings, 1050.0, 1150.0, AxisOrder::WebKit).is_some());
         // A hole in the middle.
@@ -670,67 +1031,169 @@ mod tests {
         (ry.mul(&rx), body)
     }
 
-    /// Run a pan-and-tilt session: a gyroscope with the given order, frames
-    /// stamped `delay_ms` after the motion they show, and a camera whose own
-    /// estimate is off by `camera_noise` radians per frame.
-    fn session(order: AxisOrder, delay_ms: f64, camera_noise: f64, flip_an_axis: bool) -> Gyro {
-        let mut gyro = Gyro::new();
-        let readings = readings_for(order, 9000.0, |t| motion(t).1);
-        let mut next_reading = 0;
-        let mut seed = 12345u64;
-        let mut noise = || {
-            seed = seed
+    /// The same motion a tenth as large: a phone held as still as a hand
+    /// holds it.
+    fn slight_motion(t_ms: f64) -> (Mat3, (f64, f64, f64)) {
+        let t = t_ms / 1000.0;
+        let pan = 0.04 * (1.3 * t).sin();
+        let tilt = 0.02 * (0.9 * t).sin();
+        let pan_rate = 0.04 * 1.3 * (1.3 * t).cos();
+        let tilt_rate = 0.02 * 0.9 * (0.9 * t).cos();
+        let ry = rotation_from_vector(&Vec3::new(0.0, pan, 0.0));
+        let rx = rotation_from_vector(&Vec3::new(tilt, 0.0, 0.0));
+        let body = (tilt_rate, pan_rate * tilt.cos(), -pan_rate * tilt.sin());
+        (ry.mul(&rx), body)
+    }
+
+    struct Lcg(u64);
+    impl Lcg {
+        /// Evenly between -1 and 1.
+        fn next(&mut self) -> f64 {
+            self.0 = self
+                .0
                 .wrapping_mul(6364136223846793005)
                 .wrapping_add(1442695040888963407);
-            ((seed >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
+            ((self.0 >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
+        }
+    }
+
+    /// What a session is made of.
+    struct Take {
+        /// How the browser names the axes, and how late it stamps a frame.
+        order: AxisOrder,
+        delay_ms: f64,
+        /// The camera's orientation and body rates at a time.
+        motion: fn(f64) -> (Mat3, (f64, f64, f64)),
+        /// The camera's position at a time.
+        travel: fn(f64) -> Vec3,
+        /// The scene is a wall facing the camera rather than points at all
+        /// distances.
+        flat: bool,
+        /// One axis of the gyroscope reads backwards.
+        flip_an_axis: bool,
+        frames: usize,
+    }
+
+    impl Take {
+        fn turning(order: AxisOrder, delay_ms: f64) -> Self {
+            Take {
+                order,
+                delay_ms,
+                motion,
+                travel: |_| Vec3::zero(),
+                flat: false,
+                flip_an_axis: false,
+                frames: 240,
+            }
+        }
+    }
+
+    /// Half a pixel of a phone's picture, and its tolerances, in normalized
+    /// image units (a focal length of 450 pixels).
+    const PIXEL: f64 = 1.0 / 450.0;
+
+    /// Run a session into `gyro`: a gyroscope reporting the motion's rates,
+    /// and a picture of scattered points seen from the moving camera, a
+    /// keyframe every 20 frames, matches good to half a pixel.
+    fn run_into(gyro: &mut Gyro, take: &Take) {
+        let mut random = Lcg(12345);
+        let points: Vec<Vec3> = (0..90)
+            .map(|_| {
+                let depth = if take.flat {
+                    2.0
+                } else {
+                    2.5 + 1.5 * random.next()
+                };
+                Vec3::new(
+                    1.6 * depth * random.next(),
+                    1.2 * depth * random.next(),
+                    depth,
+                )
+            })
+            .collect();
+        let readings = readings_for(take.order, 9000.0, |t| (take.motion)(t).1);
+        let mut next_reading = 0;
+        let seen_from = |t_ms: f64, random: &mut Lcg| -> Vec<Option<Vec2>> {
+            let (orientation, _) = (take.motion)(t_ms);
+            let centre = (take.travel)(t_ms);
+            points
+                .iter()
+                .map(|point| {
+                    let p = orientation.transpose().mul_vec(&point.sub(&centre));
+                    (p.z > 0.3 && (p.x / p.z).abs() < 0.8 && (p.y / p.z).abs() < 0.8).then(|| {
+                        Vec2::new(
+                            p.x / p.z + 0.5 * PIXEL * random.next(),
+                            p.y / p.z + 0.5 * PIXEL * random.next(),
+                        )
+                    })
+                })
+                .collect()
         };
-        for frame in 0..240 {
+        let mut keyframe: Vec<Option<Vec2>> = Vec::new();
+        for frame in 0..take.frames {
             let shown_ms = 500.0 + frame as f64 * 1000.0 / 30.0; // the moment the frame shows
-            let stamped_ms = shown_ms + delay_ms;
+            let stamped_ms = shown_ms + take.delay_ms;
             while next_reading < readings.len() && readings[next_reading].0 <= stamped_ms {
                 let (t, a, b, g) = readings[next_reading];
-                let b = if flip_an_axis { -b } else { b };
+                let b = if take.flip_an_axis { -b } else { b };
                 gyro.push(t, a, b, g, 0.0);
                 next_reading += 1;
             }
-            let (truth, _) = motion(shown_ms);
-            let wobble = rotation_from_vector(&Vec3::new(
-                camera_noise * noise(),
-                camera_noise * noise(),
-                camera_noise * noise(),
-            ));
-            gyro.compare_with_camera(stamped_ms, &truth.mul(&wobble), true);
+            let now = seen_from(shown_ms, &mut random);
+            if frame % 20 == 0 {
+                keyframe = now;
+                gyro.mark_keyframe(Some(stamped_ms));
+                continue;
+            }
+            let (mut first, mut second) = (Vec::new(), Vec::new());
+            for (before, now) in keyframe.iter().zip(now.iter()) {
+                if let (Some(before), Some(now)) = (before, now) {
+                    first.push(*before);
+                    second.push(*now);
+                }
+            }
+            gyro.weigh_matches(stamped_ms, &first, &second, 1.5 * PIXEL, PIXEL);
         }
+    }
+
+    fn session(take: &Take) -> Gyro {
+        let mut gyro = Gyro::new();
+        run_into(&mut gyro, take);
         gyro
     }
 
     #[test]
     fn the_right_reading_is_found_and_believed() {
         for order in [AxisOrder::WebKit, AxisOrder::Standard] {
-            let gyro = session(order, 30.0, 0.004, false);
-            assert_eq!(gyro.status(), GyroStatus::Used, "{order:?}");
-            let (found_order, found_delay) = gyro.chosen().unwrap();
-            assert_eq!(found_order, order);
-            assert!(
-                (found_delay - 30.0).abs() <= 10.0,
-                "delay found as {found_delay}"
-            );
-            assert!(gyro.agreement() > 0.9);
+            for delay in [30.0, 65.0] {
+                let gyro = session(&Take::turning(order, delay));
+                assert_eq!(gyro.status(), GyroStatus::Used, "{order:?}");
+                let (found_order, found_delay) = gyro.chosen().unwrap();
+                assert_eq!(found_order, order);
+                assert!(
+                    (found_delay - delay).abs() <= 4.0,
+                    "delay found as {found_delay}, is {delay}"
+                );
+                assert!(gyro.agreement() > 0.95, "explains {}", gyro.agreement());
+            }
         }
     }
 
     #[test]
-    fn a_gyroscope_that_contradicts_the_camera_is_left_out() {
+    fn a_gyroscope_that_contradicts_the_picture_is_left_out() {
         // One axis reversed: no axis order makes it agree.
-        let gyro = session(AxisOrder::WebKit, 30.0, 0.004, true);
-        assert_ne!(gyro.status(), GyroStatus::Used);
+        let gyro = session(&Take {
+            flip_an_axis: true,
+            ..Take::turning(AxisOrder::WebKit, 30.0)
+        });
+        assert_eq!(gyro.status(), GyroStatus::Rejected);
         assert!(gyro.chosen().is_none());
         assert!(gyro.turn_between(1000.0, 1100.0).is_none());
     }
 
     #[test]
     fn once_believed_it_reports_the_true_turn() {
-        let gyro = session(AxisOrder::WebKit, 40.0, 0.004, false);
+        let gyro = session(&Take::turning(AxisOrder::WebKit, 40.0));
         assert_eq!(gyro.status(), GyroStatus::Used);
         // Between two moments near the end of the session (only the last few
         // seconds of readings are kept), for frames stamped 40 ms after what
@@ -744,85 +1207,117 @@ mod tests {
 
     #[test]
     fn a_still_phone_gives_no_verdict() {
+        // Readings arrive, but the phone turns too little for any of them to
+        // be told apart: nothing is believed and nothing is rejected.
         let mut gyro = Gyro::new();
         for i in 0..400 {
             gyro.push(i as f64 * 10.0, 0.01, -0.02, 0.0, 0.0);
         }
-        for frame in 0..100 {
-            gyro.compare_with_camera(200.0 + frame as f64 * 33.3, &Mat3::identity(), true);
+        let points: Vec<Vec2> = (0..40)
+            .map(|i| Vec2::new(0.02 * i as f64 - 0.4, 0.3 - 0.015 * i as f64))
+            .collect();
+        gyro.mark_keyframe(Some(200.0));
+        for frame in 1..100 {
+            let told = gyro.weigh_matches(
+                200.0 + frame as f64 * 33.3,
+                &points,
+                &points,
+                1.5 * PIXEL,
+                PIXEL,
+            );
+            assert!(!told);
         }
         assert_eq!(gyro.status(), GyroStatus::Checking);
     }
 
     #[test]
-    fn unreliable_frames_break_the_comparison() {
-        let mut gyro = Gyro::new();
-        gyro.push(0.0, 0.0, 0.0, 0.0, 0.0);
-        for frame in 0..8 {
-            gyro.compare_with_camera(frame as f64 * 33.0, &Mat3::identity(), true);
-        }
-        assert_eq!(gyro.marks.len(), 8);
-        gyro.compare_with_camera(300.0, &Mat3::identity(), false);
-        assert!(gyro.marks.is_empty());
-    }
-
-    #[test]
-    fn a_change_of_witness_does_not_break_the_comparison() {
-        // The camera's orientation is told by two witnesses in turn, each in
-        // a world of its own (turned against the other's by a third of a
-        // radian), changing every 7 frames. A comparison spans 10 frames, so
-        // if every change began the comparison again there would never be
-        // one. Carried over, the frames compare as if one witness had told
-        // it all.
-        let worlds = [
-            Mat3::identity(),
-            rotation_from_vector(&Vec3::new(0.2, -0.25, 0.1)),
-        ];
-        let mut gyro = Gyro::new();
-        let readings = readings_for(AxisOrder::WebKit, 9000.0, |t| motion(t).1);
-        let mut next_reading = 0;
-        let mut witness = 0;
-        for frame in 0..240 {
-            let shown_ms = 500.0 + frame as f64 * 1000.0 / 30.0;
-            let stamped_ms = shown_ms + 40.0;
-            while next_reading < readings.len() && readings[next_reading].0 <= stamped_ms {
-                let (t, a, b, g) = readings[next_reading];
-                gyro.push(t, a, b, g, 0.0);
-                next_reading += 1;
-            }
-            let (truth, _) = motion(shown_ms);
-            gyro.compare_with_camera(stamped_ms, &worlds[witness].mul(&truth), true);
-            if frame % 7 == 6 {
-                // Both saw this frame; the other one goes on from here.
-                witness = 1 - witness;
-                gyro.carry_comparison_to(&worlds[witness].mul(&truth));
-            }
-        }
+    fn sliding_past_a_wall_does_not_turn_the_gyroscope_away() {
+        // The phone slides sideways past a flat scene and hardly turns. To a
+        // camera that looks like turning, and a gyroscope held to the
+        // camera's account of its turning would be thrown out for rightly
+        // reporting none. Held to the matches it is believed: with the turn
+        // it reports and a sideways move, they are fully explained.
+        let gyro = session(&Take {
+            motion: slight_motion,
+            travel: |t_ms| Vec3::new(0.25 * (t_ms / 900.0).sin(), 0.0, 0.0),
+            flat: true,
+            ..Take::turning(AxisOrder::WebKit, 40.0)
+        });
         assert_eq!(gyro.status(), GyroStatus::Used);
         let (order, delay) = gyro.chosen().unwrap();
         assert_eq!(order, AxisOrder::WebKit);
-        assert!((delay - 40.0).abs() <= 3.0, "delay found as {delay}");
-        assert!(gyro.agreement() > 0.99, "agreement {}", gyro.agreement());
+        assert!((delay - 40.0).abs() <= 25.0, "delay found as {delay}");
+        assert!(gyro.agreement() > 0.95, "explains {}", gyro.agreement());
+    }
 
-        // Set side by side as they are, the two accounts make no sense.
-        let mut naive = Gyro::new();
-        let mut next_reading = 0;
-        let mut witness = 0;
-        for frame in 0..240 {
-            let shown_ms = 500.0 + frame as f64 * 1000.0 / 30.0;
-            let stamped_ms = shown_ms + 40.0;
-            while next_reading < readings.len() && readings[next_reading].0 <= stamped_ms {
-                let (t, a, b, g) = readings[next_reading];
-                naive.push(t, a, b, g, 0.0);
-                next_reading += 1;
-            }
-            let (truth, _) = motion(shown_ms);
-            naive.compare_with_camera(stamped_ms, &worlds[witness].mul(&truth), true);
-            if frame % 7 == 6 {
-                witness = 1 - witness;
-            }
+    #[test]
+    fn a_remembered_reading_is_used_from_the_first_reading() {
+        let mut gyro = Gyro::new();
+        assert!(gyro.believe(AxisOrder::WebKit, 42.0));
+        assert_eq!(gyro.status(), GyroStatus::None);
+        gyro.push(0.0, 1.0, 2.0, 3.0, 0.0);
+        assert_eq!(gyro.status(), GyroStatus::Used);
+        assert_eq!(gyro.chosen(), Some((AxisOrder::WebKit, 42.0)));
+        // And once the phone has turned, the delay settles on the evidence.
+        let mut gyro = Gyro::new();
+        gyro.believe(AxisOrder::WebKit, 60.0);
+        run_into(&mut gyro, &Take::turning(AxisOrder::WebKit, 30.0));
+        assert_eq!(gyro.status(), GyroStatus::Used);
+        let (_, delay) = gyro.chosen().unwrap();
+        assert!((delay - 30.0).abs() <= 4.0, "delay settled at {delay}");
+    }
+
+    #[test]
+    fn a_remembered_reading_that_is_wrong_is_dropped() {
+        // Remembered as WebKit's order, but this browser keeps the standard.
+        let mut gyro = Gyro::new();
+        gyro.believe(AxisOrder::WebKit, 40.0);
+        let take = Take::turning(AxisOrder::Standard, 40.0);
+        run_into(
+            &mut gyro,
+            &Take {
+                frames: 30,
+                ..Take::turning(AxisOrder::Standard, 40.0)
+            },
+        );
+        assert_ne!(
+            gyro.chosen().map(|(order, _)| order),
+            Some(AxisOrder::WebKit),
+            "still believed after a second of turning"
+        );
+        let mut gyro = Gyro::new();
+        gyro.believe(AxisOrder::WebKit, 40.0);
+        run_into(&mut gyro, &take);
+        assert_eq!(gyro.status(), GyroStatus::Used);
+        assert_eq!(gyro.chosen().unwrap().0, AxisOrder::Standard);
+    }
+
+    #[test]
+    fn a_remembered_reading_must_make_sense() {
+        let mut gyro = Gyro::new();
+        assert!(!gyro.believe(AxisOrder::WebKit, f64::NAN));
+        assert!(!gyro.believe(AxisOrder::WebKit, 900.0));
+        gyro.push(0.0, 1.0, 2.0, 3.0, 0.0);
+        assert_eq!(gyro.status(), GyroStatus::Checking);
+    }
+
+    #[test]
+    fn a_frame_without_a_time_breaks_the_record_of_the_turn() {
+        let mut gyro = Gyro::new();
+        for i in 0..200 {
+            gyro.push(i as f64 * 10.0, 20.0, 10.0, 5.0, 0.0);
         }
-        assert_ne!(naive.status(), GyroStatus::Used);
+        let points: Vec<Vec2> = (0..40)
+            .map(|i| Vec2::new(0.02 * i as f64 - 0.4, 0.3 - 0.015 * i as f64))
+            .collect();
+        gyro.mark_keyframe(Some(500.0));
+        assert!(gyro.weigh_matches(900.0, &points, &points, 1.5 * PIXEL, PIXEL));
+        // A keyframe at a frame that came without a time: nothing can be
+        // said until the next keyframe that has one.
+        gyro.mark_keyframe(None);
+        assert!(!gyro.weigh_matches(1300.0, &points, &points, 1.5 * PIXEL, PIXEL));
+        gyro.mark_keyframe(Some(1300.0));
+        assert!(gyro.weigh_matches(1700.0, &points, &points, 1.5 * PIXEL, PIXEL));
     }
 
     #[test]

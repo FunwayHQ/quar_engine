@@ -18,7 +18,7 @@ const createMockTracker = () => ({
   confidence: 'high' as const,
   pushRotationRate: jest.fn(),
   gyroAxisOrder: null as 'standard' | 'webkit' | null,
-  getMapPointsForThreeJS: jest.fn().mockReturnValue(new Float64Array([0, 0, -1, 1, 0, -2, 0, -1, -3])),
+  getSettledMapPointsForThreeJS: jest.fn().mockReturnValue(new Float64Array([0, 0, -1, 1, 0, -2, 0, -1, -3])),
   destroy: jest.fn(),
 });
 
@@ -296,9 +296,9 @@ describe('ARSession', () => {
 
       session.update(imageData);
 
-      // The map goes over in Three.js axes.
-      expect(tracker.getMapPointsForThreeJS).toHaveBeenCalled();
-      expect(hitTester.updatePlanes).toHaveBeenCalledWith(tracker.getMapPointsForThreeJS());
+      // The well-placed points of the map go over, in Three.js axes.
+      expect(tracker.getSettledMapPointsForThreeJS).toHaveBeenCalled();
+      expect(hitTester.updatePlanes).toHaveBeenCalledWith(tracker.getSettledMapPointsForThreeJS());
     });
   });
 
