@@ -76,10 +76,10 @@ cargo test
 cargo clippy -- -D warnings
 cargo fmt --check
 
-# Rebuild the module that the demos load, and re-tag the pages (or: make site)
+# Rebuild the module that the demos load, then the pages (or: make site)
 wasm-pack build --target web --release --out-dir docs/pkg
 gzip -9 -c docs/pkg/quar_engine_bg.wasm > docs/pkg/quar_engine_bg.wasm.gz
-python3 scripts/stamp-assets.py
+python3 scripts/build-site.py
 
 # The built WASM package under Node: the simulated room, a session replayed
 node --test tests/wasm/engine.test.mjs
@@ -147,11 +147,23 @@ fails with a type mismatch as soon as any code calls `f64::ln()` or its like.
 Give such an export another name with `#[wasm_bindgen(js_name = ...)]`, as
 `src/lib.rs` does for its console helpers.
 
-**An eye on the size.** The module is about 175 KB compressed. CI prints the
+**An eye on the size.** The module is about 205 KB compressed. CI prints the
 size; say so in the pull request if your change moves it noticeably.
 
 ## What a change to the demos needs
 
+- **Edit the source, not the page.** A demo page in `docs/` is built from
+  two files: `site/layout.html`, the shell every demo shares (head, start
+  screen, how Three.js is brought in), and `site/demos/<name>.html`, the
+  demo's own part. A source opens with a few `name: value` lines (`title`,
+  `lede`, `note`, and `three: yes` if it draws with Three.js), then has a
+  `<stage>` block (canvas, readout, panels) and a `<script>` block (the
+  page's module); `<style>` and `<start>` blocks are optional. Then run
+  `python3 scripts/build-site.py`. The landing page, `docs/index.html`, is
+  written by hand.
+- A new demo is a new file in `site/demos/`. Link it from the landing page
+  and add it to `DEMOS` in `tests/site/site.spec.mjs` (a test compares the
+  two).
 - Build on the shared pieces in `docs/assets/`: `quar.css` for the look,
   `quar-demo.js` for the camera, frame grabbing and the readout.
 - Hand frames to the engine at the camera's own aspect ratio. `FrameGrabber`
@@ -164,11 +176,13 @@ If the engine changed, rebuild `docs/pkg` in the same pull request. GitHub
 Pages serves the `docs/` folder of `main`, so the demos run whatever is
 committed there.
 
-After changing anything in `docs/pkg` or `docs/assets`, run
-`python3 scripts/stamp-assets.py`. The pages refer to their scripts and to the
-engine by a version tag (`quar-demo.js?v=...`); browsers keep files from
-GitHub Pages for ten minutes, and without the tag a visitor can get a new page
-with an old script that does not fit it. CI fails if the tags are out of date.
+After changing anything in `docs/pkg`, `docs/assets` or `site/`, run
+`python3 scripts/build-site.py`. Besides building the demo pages it writes
+the version tags: the pages refer to their scripts and to the engine by a
+tag (`quar-demo.js?v=...`), because browsers keep files from GitHub Pages
+for ten minutes, and without the tag a visitor can get a new page with an
+old script that does not fit it. In a source, write a new reference with
+`?v=0`. CI fails if a page or a tag is out of date.
 
 ## Pull requests
 

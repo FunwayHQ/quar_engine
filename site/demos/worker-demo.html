@@ -1,0 +1,157 @@
+title: Worker thread
+lede: The same tracker, run either on the page's own thread or in a background worker. Switch between them and watch what happens to the page's frame rate.
+note: Uses the camera and the motion sensor. Nothing leaves this device.
+
+<stage>
+
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>Runs on</dt><dd id="mode">Worker</dd></div>
+        <div><dt>Engine</dt><dd id="ms">0 ms</dd></div>
+        <div><dt>Page</dt><dd id="page-fps">0 fps</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Tracked points</dt><dd id="points">0</dd></div>
+        <div><dt>Camera frames tracked</dt><dd id="tracked">0%</dd></div>
+      </dl>
+      <p>On the page's thread, every millisecond the engine works is a millisecond the page cannot draw. In a worker the page stays smooth, and frames that arrive while the worker is busy are skipped.</p>
+    </section>
+
+    <footer class="actions" id="actions" hidden>
+      <button class="btn" type="button" id="worker-btn" aria-pressed="true">Worker</button>
+      <button class="btn" type="button" id="main-btn" aria-pressed="false">Page thread</button>
+    </footer>
+</stage>
+
+<script>
+    import {
+      $, loadEngine, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
+      setState, setText, showRunning, wireStart, Meter, DemoError, newTracker, cameraFieldOfView,
+      watchMotion, trackFrame, frameTime,
+    } from './assets/quar-demo.js?v=0';
+
+    let engine, video, grabber, motion, localTracker = null, worker = null;
+    let mode = 'worker';
+    let workerBusy = false;
+    let offered = 0, tracked = 0;
+    const meter = new Meter();
+
+    function startWorker() {
+      return new Promise((resolve, reject) => {
+        const w = new Worker(new URL('./assets/tracker-worker.js?v=0', import.meta.url), { type: 'module' });
+        const timeout = setTimeout(() => reject(new DemoError('The background worker did not start. This browser may not support module workers.')), 10000);
+        w.onerror = (event) => {
+          clearTimeout(timeout);
+          reject(new DemoError('The background worker failed to load.', event));
+        };
+        w.onmessage = (event) => {
+          const message = event.data;
+          if (message.type === 'ready') {
+            clearTimeout(timeout);
+            resolve(w);
+          } else if (message.type === 'result') {
+            workerBusy = false;
+            report(message.points, message.ms);
+          } else if (message.type === 'error') {
+            workerBusy = false;
+            console.error('Worker:', message.message);
+          }
+        };
+        w.postMessage({ type: 'init', width: grabber.width, height: grabber.height, fieldOfView: cameraFieldOfView() });
+      });
+    }
+
+    async function createTrackers() {
+      grabber = new FrameGrabber(video);
+      if (localTracker) localTracker.free();
+      localTracker = newTracker(engine, grabber.width, grabber.height);
+      if (worker) worker.terminate();
+      workerBusy = false;
+      const started = await startWorker();
+      worker = started;
+      // The worker's tracker gets the gyroscope's readings as messages. A
+      // worker that has been replaced refuses them, which takes it off the list.
+      motion.feed({
+        push_rotation_rate(time, alpha, beta, gamma, angle) {
+          if (worker !== started) throw new Error('This worker has been replaced.');
+          started.postMessage({ type: 'motion', time, alpha, beta, gamma, angle });
+        },
+      });
+    }
+
+    function report(points, ms) {
+      tracked += 1;
+      setState(points >= 40 ? 'tracking' : points >= 8 ? 'searching' : 'lost');
+      if (meter.tick(ms)) {
+        setText('ms', `${meter.ms.toFixed(1)} ms`);
+        setText('points', String(points));
+        setText('tracked', `${Math.round((100 * tracked) / Math.max(1, offered))}%`);
+        offered = 0;
+        tracked = 0;
+      }
+    }
+
+    function processFrame(at, metadata) {
+      offered += 1;
+      if (mode === 'main') {
+        const frame = grabber.grab();
+        const began = performance.now();
+        trackFrame(localTracker, frame, at, metadata);
+        report(localTracker.tracked_points(), performance.now() - began);
+        return;
+      }
+      if (!worker || workerBusy) return; // worker still on the previous frame: skip this one
+      const frame = grabber.grab();
+      workerBusy = true;
+      // The pixel buffer is transferred, not copied.
+      worker.postMessage({
+        type: 'frame', buffer: frame.data.buffer, width: grabber.width, height: grabber.height, time: frameTime(at, metadata),
+      }, [frame.data.buffer]);
+    }
+
+    // How often the page itself gets to draw.
+    function watchPageRate() {
+      let frames = 0;
+      let since = performance.now();
+      (function tick(now) {
+        frames += 1;
+        if (now - since >= 500) {
+          setText('page-fps', `${Math.round((frames * 1000) / (now - since))} fps`);
+          frames = 0;
+          since = now;
+        }
+        requestAnimationFrame(tick);
+      })(performance.now());
+    }
+
+    function setMode(next) {
+      mode = next;
+      setText('mode', next === 'worker' ? 'Worker' : 'Page thread');
+      $('worker-btn').setAttribute('aria-pressed', String(next === 'worker'));
+      $('main-btn').setAttribute('aria-pressed', String(next === 'main'));
+      offered = 0;
+      tracked = 0;
+    }
+
+    wireStart(async () => {
+      motion = await watchMotion(); // first, while the tap still counts as a gesture
+      engine = await loadEngine();
+      ({ video } = await startCamera());
+      $('stage').prepend(video);
+      await createTrackers();
+      showRunning();
+      onVideoResize(video, () => { createTrackers().catch(console.error); });
+      onVideoFrame(video, processFrame);
+      watchPageRate();
+    });
+
+    $('worker-btn').addEventListener('click', () => setMode('worker'));
+    $('main-btn').addEventListener('click', () => setMode('main'));
+</script>

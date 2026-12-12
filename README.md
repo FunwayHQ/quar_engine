@@ -194,7 +194,11 @@ quar_engine/
 +-- src/                    # Rust source
 |   +-- lib.rs              # WASM entry point
 |   +-- features/           # FAST, NMS, ORB, grayscale
-|   +-- tracker/            # Optical flow, Essential, BA, Loop Closure
+|   +-- tracker/            # The 6DoF tracker: optical flow, two-view geometry, map, gyroscope
+|   +-- qr_target/          # QR codes: finding, reading, pose
+|   +-- image_target/       # Image targets
+|   +-- plane/              # Plane detection, hit testing
+|   +-- optimization/       # Bundle adjustment (not connected to the tracker)
 |   +-- lighting/           # Luminance analysis, color temperature
 |   +-- memory/             # Arena allocator, frame pool
 |   +-- adaptive/           # Quality controller
@@ -206,8 +210,12 @@ quar_engine/
 |       +-- lighting/       # LightingManager
 |       +-- imu/            # IMUManager, filters
 |       +-- debug/          # DebugOverlay
-+-- docs/                   # GitHub Pages demos
-+-- examples/               # Standalone examples
++-- docs/                   # The site GitHub Pages serves: landing page, demos, the built engine
++-- site/                   # Sources of the demo pages (a shared layout and one file per demo)
++-- scripts/build-site.py   # Builds docs/ from site/, the example copies and the version tags
++-- examples/               # Three of the demos, with paths that work from this folder
++-- tests/                  # Ground-truth tests (Rust), tests of the built engine (Node) and of the site (Playwright)
++-- tools/replay.mjs        # Replays a session recorded on a phone
 +-- benches/                # Performance benchmarks
 ```
 

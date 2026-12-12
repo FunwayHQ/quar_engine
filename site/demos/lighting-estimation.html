@@ -1,0 +1,109 @@
+title: Lighting estimation
+lede: A grey ball lit the way the camera sees the room. Point the phone at a lamp or a window and watch it change.
+note: The camera image is processed on this device and never leaves it.
+three: yes
+
+<stage>
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>Ambient</dt><dd id="ambient">0%</dd></div>
+        <div><dt>Direct</dt><dd id="direct">0%</dd></div>
+        <div><dt>Colour</dt><dd id="kelvin">0 K</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Confidence</dt><dd id="confidence">0%</dd></div>
+        <div><dt>Ambient colour</dt><dd><span id="swatch" style="display:inline-block;width:56px;height:22px;border-radius:6px;border:1.5px solid var(--ink-line);vertical-align:middle"></span></dd></div>
+      </dl>
+      <p>Estimated ten times a second from brightness, its gradient across the frame, and colour balance.</p>
+    </section>
+</stage>
+
+<script>
+    import {
+      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
+      stageSize, setState, setText, showRunning, wireStart,
+    } from './assets/quar-demo.js?v=0';
+
+    let THREE, video, grabber, estimator, renderer, scene, camera, ambient, sun;
+    let lastEstimate = 0;
+
+    function fit() {
+      const { width, height } = stageSize();
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+    }
+
+    function processFrame() {
+      const now = performance.now();
+      if (now - lastEstimate < 100) return;
+      lastEstimate = now;
+
+      const frame = grabber.grab();
+      const light = estimator.analyze_frame(frame.data, grabber.width, grabber.height);
+      if (!light) return;
+
+      const trusted = light.confidence > 0.2;
+      setState(trusted ? 'tracking' : 'searching');
+      setText('confidence', `${Math.round(light.confidence * 100)}%`);
+      if (!trusted) return;
+
+      const [r, g, b] = light.ambient_color;
+      ambient.color.setRGB(r, g, b);
+      ambient.intensity = 0.4 + light.ambient_intensity * 1.6;
+      sun.color.setRGB(r, g, b);
+      sun.intensity = light.directional_intensity * 3;
+      // The estimate is the direction the light travels; the lamp sits the other way.
+      const [dx, dy, dz] = light.directional_direction;
+      sun.position.set(-dx * 5, -dy * 5, -dz * 5);
+
+      setText('ambient', `${Math.round(light.ambient_intensity * 100)}%`);
+      setText('direct', `${Math.round(light.directional_intensity * 100)}%`);
+      setText('kelvin', `${Math.round(light.color_temperature / 50) * 50} K`);
+      const to255 = (v) => Math.round(Math.max(0, Math.min(1, v)) * 255);
+      $('swatch').style.background = `rgb(${to255(r)}, ${to255(g)}, ${to255(b)})`;
+    }
+
+    wireStart(async () => {
+      const engine = await loadEngine();
+      THREE = await loadThree();
+      ({ video } = await startCamera());
+      $('stage').prepend(video);
+      // Lighting needs colour and brightness, not detail: a small frame is plenty.
+      grabber = new FrameGrabber(video, 320);
+      estimator = engine.LightingEstimatorHandle.with_smoothing(0.85);
+
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(40, 1, 0.01, 100);
+      camera.position.set(0, 0, 1.1);
+      renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+      const ball = new THREE.Mesh(
+        new THREE.SphereGeometry(0.2, 48, 48),
+        new THREE.MeshStandardMaterial({ color: 0xd0d0d0, roughness: 0.35, metalness: 0.05 }),
+      );
+      ambient = new THREE.AmbientLight(0xffffff, 0.6);
+      sun = new THREE.DirectionalLight(0xffffff, 1);
+      sun.position.set(1, 1, 1);
+      scene.add(ball, ambient, sun);
+
+      fit();
+      showRunning();
+      onVideoResize(video, () => { grabber = new FrameGrabber(video, 320); });
+      window.addEventListener('resize', fit);
+      onVideoFrame(video, processFrame);
+      (function render() {
+        renderer.render(scene, camera);
+        requestAnimationFrame(render);
+      })();
+    });
+</script>

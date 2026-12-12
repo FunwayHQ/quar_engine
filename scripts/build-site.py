@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Build the site's pages: the demos from their sources, the example copies, the version tags.
+
+    python3 scripts/build-site.py           # write whatever is out of date
+    python3 scripts/build-site.py --check   # exit 1 if anything is out of date (CI)
+
+Three things are kept in step here, in this order.
+
+1. The demo pages. Every demo in docs/ has the same shell: the head, the
+   message for a page that did not load completely, the start screen, the
+   way Three.js is brought in. The shell is site/layout.html; what is a
+   demo's own (its readout, its settings panel, its script) is one file in
+   site/demos/. docs/<name>.html is written from the two. Edit the source,
+   not the page in docs/. (The landing page, docs/index.html, is written by
+   hand.)
+
+2. The pages under examples/: copies of three of the demos with paths that
+   work from that folder.
+
+3. Version tags. GitHub Pages lets browsers reuse a file for ten minutes
+   without asking again. After an update, a visitor can therefore get a new
+   page together with the old copy of a script or of the engine that it
+   loads, and the two do not fit: a button that does nothing, or
+   "set_smoothing is not a function". To rule that out, every reference
+   carries a tag (`quar-demo.js?v=1a2b3c4d`). The tag is a hash of the files
+   that are referenced, so it changes exactly when one of them does, and a
+   page can only ever be paired with the files it was published with. In the
+   sources a reference is written with `?v=0`.
+
+Run this after rebuilding docs/pkg or changing anything in docs/ or site/
+(`make site` does both).
+"""
+import hashlib
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+DOCS = ROOT / "docs"
+SITE = ROOT / "site"
+
+# A reference to a script, a stylesheet or the engine, with its tag.
+TAGGED = re.compile(r"(\.(?:js|css|wasm))\?v=[0-9a-f]*")
+
+# The demos that are also kept under examples/.
+EXAMPLES = ["basic-tracking.html", "hit-testing.html", "lighting-estimation.html"]
+
+# How a demo that draws with Three.js brings it in: a copy hosted with the site.
+IMPORT_MAP = (
+    '  <script type="importmap">\n'
+    '  { "imports": { "three": "./assets/vendor/three.module.min.js?v=0" } }\n'
+    "  </script>\n"
+    "\n"
+)
+
+# The parts of a demo's source, in the order they are written.
+BLOCKS = ["style", "stage", "start", "script"]
+
+
+class SourceError(Exception):
+    pass
+
+
+def read_demo(path):
+    """A demo's source: its fields, and its blocks of markup as they stand.
+
+    The file opens with `name: value` lines (title, lede, note; optionally
+    heading, button, three), then has blocks, each between a line `<name>`
+    and a line `</name>` at the left margin: `stage` (what is on the stage:
+    canvas, viewfinder, readout, panels), `script` (the page's module),
+    and optionally `style` and `start` (something more on the start screen).
+    """
+    fields = {}
+    blocks = {}
+    block = None
+    for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
+        if block is not None:
+            if line == f"</{block}>":
+                block = None
+            else:
+                blocks[block].append(line)
+            continue
+        opening = re.fullmatch(r"<(\w+)>", line)
+        if opening and opening.group(1) in BLOCKS:
+            block = opening.group(1)
+            if block in blocks:
+                raise SourceError(f"{path.name}:{number}: a second <{block}> block")
+            blocks[block] = []
+            continue
+        if not line.strip():
+            continue
+        field = re.fullmatch(r"(\w+): (.*)", line)
+        if not field or blocks:
+            raise SourceError(f"{path.name}:{number}: expected a `name: value` line or a block, got {line!r}")
+        fields[field.group(1)] = field.group(2)
+    if block is not None:
+        raise SourceError(f"{path.name}: <{block}> is not closed")
+    for name in ("title", "lede", "note"):
+        if name not in fields:
+            raise SourceError(f"{path.name}: no `{name}:` line")
+    for name in ("stage", "script"):
+        if name not in blocks:
+            raise SourceError(f"{path.name}: no <{name}> block")
+    unknown = set(fields) - {"title", "heading", "lede", "note", "button", "three"}
+    if unknown:
+        raise SourceError(f"{path.name}: unknown field(s) {', '.join(sorted(unknown))}")
+    return fields, {name: "".join(line + "\n" for line in lines) for name, lines in blocks.items()}
+
+
+def demo_page(layout, name, fields, blocks):
+    """The demo page `name`: the layout with the demo's own parts put in."""
+    parts = {
+        "file": name,
+        "title": fields["title"],
+        "heading": fields.get("heading", fields["title"]),
+        "lede": fields["lede"],
+        "note": fields["note"],
+        "button": fields.get("button", "Start camera"),
+        "style": "  <style>\n" + blocks["style"] + "  </style>\n" if "style" in blocks else "",
+        "stage": blocks["stage"],
+        "start": blocks.get("start", ""),
+        "importmap": IMPORT_MAP if fields.get("three", "no") == "yes" else "",
+        "script": blocks["script"],
+    }
+    page = re.sub(r"\{\{(\w+)\}\}", lambda m: parts[m.group(1)], layout)
+    return page
+
+
+def demo_pages():
+    """Every demo page as its source says it should be, by path."""
+    layout = (SITE / "layout.html").read_text(encoding="utf-8")
+    return {
+        DOCS / source.name: demo_page(layout, source.name, *read_demo(source))
+        for source in sorted((SITE / "demos").glob("*.html"))
+    }
+
+
+def example_copy(text, name):
+    """The demo `name` (its page being `text`) as it reads from the examples folder."""
+    note = (
+        f"<!-- Same page as docs/{name}, with paths that work from the examples folder. "
+        f"Serve the repository root and open /examples/{name} -->"
+    )
+    if '<html lang="en">\n' not in text:
+        raise SourceError(f"{name}: no <html lang=\"en\"> line to put the examples note after")
+    text = text.replace('<html lang="en">\n', f'<html lang="en">\n{note}\n', 1)
+    # Files of the site, and the way back to the list of demos.
+    text = re.sub(r"""(["'])(?:\./)?assets/""", r"\1../docs/assets/", text)
+    text = text.replace('href="index.html"', 'href="../docs/index.html"')
+    return text
+
+
+def hashed_files():
+    """The files whose content the tag stands for."""
+    files = [DOCS / "pkg" / "quar_engine.js", DOCS / "pkg" / "quar_engine_bg.wasm"]
+    files += sorted((DOCS / "assets").glob("*.js"))
+    files += sorted((DOCS / "assets").glob("*.css"))
+    # Libraries hosted with the site (Three.js).
+    files += sorted((DOCS / "assets" / "vendor").glob("*.js"))
+    return files
+
+
+def current_tag():
+    digest = hashlib.sha256()
+    for path in hashed_files():
+        data = path.read_bytes()
+        if path.suffix in (".js", ".css"):
+            # The scripts carry tags themselves; leave those out of the hash,
+            # or stamping would change what is being hashed.
+            data = TAGGED.sub(lambda m: m.group(1) + "?v=", data.decode("utf-8")).encode("utf-8")
+        digest.update(path.name.encode("utf-8"))
+        digest.update(data)
+    return digest.hexdigest()[:10]
+
+
+def main():
+    check_only = "--check" in sys.argv[1:]
+    try:
+        generated = demo_pages()
+    except SourceError as error:
+        print(f"site/demos: {error}")
+        return 1
+    if not generated:
+        print("No demo sources found in site/demos.")
+        return 1
+
+    # A page in docs/ with the demos' shell but no source would quietly stay
+    # as it is for ever.
+    for path in sorted(DOCS.glob("*.html")):
+        if path.name != "index.html" and path not in generated:
+            print(f"docs/{path.name} has no source in site/demos. Add one, or remove the page.")
+            return 1
+
+    # What each file should hold before its tags are stamped: a demo is what
+    # its source says, an example what its demo says, anything else what it
+    # holds now.
+    wanted = dict(generated)
+    for name in EXAMPLES:
+        wanted[ROOT / "examples" / name] = example_copy(generated[DOCS / name], name)
+    for path in [DOCS / "index.html", *sorted((DOCS / "assets").glob("*.js"))]:
+        wanted[path] = path.read_text(encoding="utf-8")
+
+    tag = current_tag()
+    stale = []
+    references = 0
+    for path, text in wanted.items():
+        stamped, count = TAGGED.subn(lambda m: f"{m.group(1)}?v={tag}", text)
+        references += count
+        if not path.exists() or path.read_text(encoding="utf-8") != stamped:
+            stale.append(path.relative_to(ROOT))
+            if not check_only:
+                path.write_text(stamped, encoding="utf-8")
+
+    if check_only:
+        if stale:
+            print(f"Out of date (the tag should be {tag}):")
+            for path in stale:
+                print(f"  {path}")
+            print("Run: python3 scripts/build-site.py")
+            return 1
+        print(f"The site is up to date: {len(generated)} demos, tag {tag} ({references} references)")
+        return 0
+
+    print(f"{len(generated)} demos, tag {tag}: {references} references, {len(stale)} files written")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

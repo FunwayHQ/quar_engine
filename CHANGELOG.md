@@ -4,10 +4,18 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
 A review found that the 6DoF tracker returned the identity pose for every
-input while all 543 unit tests passed. This round repairs the tracking maths,
-checks it against simulated scenes where the camera's true motion is known,
-and rebuilds the landing page and the demos on top of it.
+input while all 543 unit tests passed. This release repairs the tracking
+maths and checks it against simulated scenes where the camera's true motion
+is known and against recordings from a phone; adds the gyroscope, a map that
+keeps drift from building up, and QR codes that are read; rebuilds the
+landing page and the demos; and brings the SDK back in line with the engine.
+
+The version number jumps from 0.1.0 (crate and SDK) to 0.4.0 to rejoin this
+changelog, whose earlier entries were numbered ahead of the packages.
+Nothing is published on crates.io or npm.
 
 ### Fixed
 
@@ -45,7 +53,7 @@ and rebuilds the landing page and the demos on top of it.
 - **Stale files after an update.** A browser could pair a newly published
   page with the previous engine or helper script from its cache, which showed
   as "set_smoothing is not a function" or a start button that did nothing.
-  Every reference now carries a version tag (`scripts/stamp-assets.py`, checked
+  Every reference now carries a version tag (`scripts/build-site.py`, checked
   in CI), and a page that fails to load its code says so.
 - **Default camera intrinsics** assumed the 60 degree field of view lay along
   the frame's width even for portrait frames; it now lies along the longer
@@ -166,9 +174,20 @@ and rebuilds the landing page and the demos on top of it.
   each keyframe, again and again, so the "map" was mostly duplicates.
 - **The landing page's tracker is no longer restarted** every 15 seconds: the
   camera goes round the same path and the map holds the cube in place.
-- The three pages under `examples/` are written out from the demos they copy
-  by `scripts/stamp-assets.py`, and its `--check` (in CI) fails when a copy
-  has fallen behind its demo.
+- **The demo pages are built from sources.** Every demo shared forty lines
+  of shell (the head, the message for a page that did not load, the start
+  screen, the import map), copied thirteen times. The shell is now
+  `site/layout.html`, each demo's own part is `site/demos/<name>.html`, and
+  `scripts/build-site.py` writes the pages in `docs/` from the two, then the
+  three copies under `examples/`, then the version tags (it replaces
+  `scripts/stamp-assets.py`). The published pages are the same static HTML
+  as before, byte for byte apart from a note saying where they come from.
+  `--check` (in CI) fails on a page, a copy or a tag that is out of date,
+  and on a page without a source. `make site` rebuilds the engine and the
+  pages; `make pages` the pages alone.
+- **Three.js is hosted with the site** (`docs/assets/vendor/`, release 160,
+  with its licence) instead of being loaded from a CDN. No page depends on
+  another server any more, and the site tests no longer need the network.
 - **Tracker configuration.** `ransac_threshold` (normalised units, squared)
   is replaced by `ransac_threshold_px` (pixels, default 1.0). Defaults are now
   a 15 pixel flow window, 150 features and a flow error limit of 30.
@@ -376,6 +395,7 @@ and rebuilds the landing page and the demos on top of it.
 - **Breaking:** `TrackerHandle`, the older rotation-only tracker, which mixed
   up its axes, together with `flow_compensation.rs` and `rotation.rs`, which
   only it used. Use `Tracker6DoFHandle`.
+- The `wasm-bindgen-futures` dependency, which nothing used.
 - `Tracker6DoFConfig::scale_method` (only its fixed value was ever read) is
   now `scene_depth`, and `TrackerConfig` loses three fields nothing read.
   `reset()` keeps the scene distance, like the other settings.
@@ -560,6 +580,7 @@ and rebuilds the landing page and the demos on top of it.
 
 | Version | WASM Size (gzip) | Tests | Features |
 |---------|------------------|-------|----------|
+| 0.4.0   | ~205KB           | 627 Rust, 540 SDK | Tracking that is checked against ground truth, gyroscope, map, QR reading |
 | 0.3.0   | ~51KB            | 493 Rust, 440+ SDK | Lighting |
 | 0.2.0   | ~48KB            | 426 Rust, 440 SDK | BA, LC, Planes |
 | 0.1.0   | ~35KB            | 300+ Rust | 6DoF, VIO |

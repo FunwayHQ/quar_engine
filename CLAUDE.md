@@ -40,6 +40,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Sprint 13: Image Target & QR Detection** - Homography DLT/RANSAC/decomposition, image target detection with ORB matching, QR finder pattern detection (1:1:3:1:1 ratio), pose estimation from planar targets (39 tests)
 
 ### Current Status
+- **Version 0.4.0** (crate and SDK; git tag `v0.4.0`, 2026-12-12). Nothing is published on crates.io or npm. Changes since go under `[Unreleased]` in CHANGELOG.md.
 - **6DoF tracking works and is verified against ground truth** (`tests/`) and on recordings from an iPhone. WASM is ~489KB uncompressed, ~205KB gzipped.
 - 578 unit tests + 49 ground-truth tests (Rust), 540 SDK tests (TypeScript)
 - **Connected to the tracker**: FAST-9 + grid NMS, pyramidal Lucas-Kanade, five-point essential matrix in MSAC with nonlinear refinement, keyframe-relative pose, a map of triangulated points with the pose fitted to it (`map.rs`, `map_pose.rs`, `tracker_6dof/mapping.rs`), and the gyroscope for rotation (`src/tracker/gyro.rs`)
@@ -132,10 +133,10 @@ const quat = new THREE.Quaternion(q[0], -q[1], -q[2], q[3]);  // Negate Y and Z
 wasm-pack build --target web
 
 # Build the module the demos and GitHub Pages load, its gzip copy, and
-# re-tag the pages that load it (all three: `make site`)
+# the pages that load it (all three: `make site`; the pages alone: `make pages`)
 wasm-pack build --target web --release --out-dir docs/pkg
 gzip -9 -c docs/pkg/quar_engine_bg.wasm > docs/pkg/quar_engine_bg.wasm.gz
-python3 scripts/stamp-assets.py
+python3 scripts/build-site.py
 
 # Build WASM module (development)
 wasm-pack build --target web --dev
@@ -229,8 +230,10 @@ Based on ORB-SLAM3 (Campos et al., IEEE T-RO 2021) - see `docs/ORB-SLAM3-REFEREN
 - `docs/assets/tracker-worker.js` - tracker in a module worker (worker demo)
 - `docs/rocket-demo.html` + `docs/assets/quar-rocket.js` - the toy rocket: floor hit test to place the pad (as in `hit-testing.html`: on a mapped level surface where the ring lands on one, otherwise a set distance below the phone; the site is sized by that distance, never by `set_scale`, which would rescale the tracker's world), then a flight (`Flight`: countdown, climb, parachute, landing) of a rocket built from Three.js shapes (`buildLaunchSite`). The site brings its own light and casts shadows on the real floor through a `ShadowMaterial` plane; the page must switch the renderer's shadow map on. `Flight.update(dt)` walks long gaps between drawn frames in short steps, so the flight keeps real time on a slow device. `tests/site` runs the whole flow.
 - Every demo page uses the same chrome: start screen with the logo, readout bar, brackets coloured by tracking state. Copy is plain sentence case and does not claim what is not measured.
-- `examples/*.html` are copies of three demos with `../docs/assets/` paths, written out by `scripts/stamp-assets.py` from the demos (edit the demo, not the copy; `--check` fails on a copy that has fallen behind)
-- **Version tags**: every reference to a script, stylesheet or the engine in `docs/` carries `?v=<hash>` (written by `scripts/stamp-assets.py`, checked in CI). GitHub Pages caches files for ten minutes, and an untagged page can be paired with a stale script or engine ("set_smoothing is not a function", or a start button that does nothing). Run the script after any change to `docs/pkg` or `docs/assets`; when adding a new script reference, write it with `?v=0` and let the script fill it in.
+- **The demo pages in `docs/` are built, not written**: `scripts/build-site.py` puts `site/layout.html` (the shell every demo shares) together with `site/demos/<name>.html` (fields `title`, `lede`, `note`, optional `heading`, `button`, `three: yes`; blocks `<stage>`, `<script>`, optional `<style>`, `<start>`). Edit the source and run the script; a hand edit of a built page is overwritten, and `--check` (in CI) fails on it. `docs/index.html` is hand-written. A page in `docs/` without a source is an error.
+- `examples/*.html` are copies of three demos with `../docs/assets/` paths, written by the same script
+- **Three.js is hosted with the site** (`docs/assets/vendor/three.module.min.js`, release 160, with its licence); the import map of every page that uses it points there. No page loads anything from another server.
+- **Version tags**: every reference to a script, stylesheet or the engine in `docs/` carries `?v=<hash>` (written by `scripts/build-site.py`, checked in CI). GitHub Pages caches files for ten minutes, and an untagged page can be paired with a stale script or engine ("set_smoothing is not a function", or a start button that does nothing). Run the script after any change to `docs/pkg`, `docs/assets` or `site/`; in a source, write a new reference with `?v=0`.
 
 **TypeScript SDK (`/sdk/src/`):**
 - `index.ts` - `QuarEngine`: camera, engine, gyroscope and a Three.js camera put together. Frames go to the tracker at the camera's own aspect ratio (a canvas of its own, not the page's), with `performance.now()` as their time; the connected camera gets the pose and a field of view that matches the picture as the canvas shows it (`coverFieldOfViewY`)

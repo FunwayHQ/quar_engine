@@ -13,7 +13,7 @@
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![WASM](https://img.shields.io/badge/WebAssembly-Ready-blueviolet.svg)](https://webassembly.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-627%20Rust%20%7C%20494%20SDK-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/Tests-627%20Rust%20%7C%20540%20SDK-brightgreen.svg)](#testing)
 
 QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 205 KB gzipped), and runs entirely on the device.
 
@@ -136,7 +136,7 @@ page is [`docs/basic-tracking.html`](docs/basic-tracking.html).
 
 ### TypeScript SDK
 
-See [sdk/README.md](sdk/README.md) for the full TypeScript SDK with Three.js integration.
+[sdk/README.md](sdk/README.md) describes the TypeScript SDK: typed wrappers around the engine (the tracker with its gyroscope feed, hit testing, anchors, lighting, a worker pipeline) and helpers for Three.js. It is built from this repository and is not on npm. Its idea of the engine's interface is held to the engine's own declarations at compile time.
 
 ```typescript
 import { ARSession, createThreeLightingCallbacks, LightingManager } from '@quar/sdk';
@@ -206,8 +206,12 @@ quar_engine/
 |       +-- lighting/       # LightingManager
 |       +-- imu/            # IMUManager, filters
 |       +-- debug/          # DebugOverlay
-+-- docs/                   # GitHub Pages demos
-+-- examples/               # Standalone examples
++-- docs/                   # The site GitHub Pages serves: landing page, demos, the built engine
++-- site/                   # Sources of the demo pages (a shared layout and one file per demo)
++-- scripts/build-site.py   # Builds docs/ from site/, the example copies and the version tags
++-- examples/               # Three of the demos, with paths that work from this folder
++-- tests/                  # Ground-truth tests (Rust), tests of the built engine (Node) and of the site (Playwright)
++-- tools/replay.mjs        # Replays a session recorded on a phone
 +-- benches/                # Performance benchmarks
 ```
 
@@ -216,7 +220,7 @@ quar_engine/
 | Metric | Target | Current |
 |--------|--------|---------|
 | Tracking loop | <16 ms (60 FPS) | 7-16 ms per frame on a laptop (480x360 to 640x480); 3-4 ms on an iPhone at 360x640, in recordings made before the gyroscope was added |
-| WASM binary | <300 KB gzipped | 488 KB / 205 KB gzipped |
+| WASM binary | <300 KB gzipped | 489 KB / 205 KB gzipped |
 | JS bindings | - | 97 KB |
 | Feature detection | <5 ms (640x480) | 2-3 ms on a laptop |
 | Motion-to-photon | <30 ms | Not measured |
@@ -253,7 +257,7 @@ cargo clippy -- -D warnings
 The project has comprehensive test coverage:
 
 - **Rust**: 578 unit tests, plus 49 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, and read QR codes written by an independent encoder
-- **SDK**: 494 TypeScript tests with Jest (20 suites)
+- **SDK**: 540 TypeScript tests with Jest (21 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
 
 ```bash
 # Run all Rust tests

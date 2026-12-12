@@ -7,10 +7,10 @@
  * video, and keeping the on-screen readout in step with the tracking state.
  */
 
-// The `?v=` tags are written by scripts/stamp-assets.py. They tie this file
+// The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=6b41712da2', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=6b41712da2', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=11cfb2e3e7', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=11cfb2e3e7', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -35,9 +35,10 @@ export async function loadEngine() {
 }
 
 /**
- * Load Three.js through the page's import map. Loaded on demand so that a
- * blocked or slow CDN produces a message on the start screen instead of a
- * page whose button silently does nothing.
+ * Load Three.js through the page's import map: a copy hosted with the site
+ * (`assets/vendor/`, release 160, MIT), so the demos depend on no one
+ * else's server. Loaded on demand so that a failure produces a message on
+ * the start screen instead of a page whose button silently does nothing.
  */
 export async function loadThree() {
   try {

@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Built by scripts/build-site.py from site/layout.html and site/demos/rocket-demo.html: edit those, not this file. -->
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -6,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Toy rocket | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=6b41712da2">
+  <link rel="stylesheet" href="assets/quar.css?v=11cfb2e3e7">
   <style>
     /* Three readings share the bar. If they do not all fit, it is the state
        word that gives way: the brackets say the same thing in colour. */
@@ -76,7 +77,7 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=11cfb2e3e7" } }
   </script>
 
   <script type="module">
@@ -84,8 +85,8 @@
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber, watchGravity,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
       watchMotion, trackFrame, gyroLabel, LevelFinder,
-    } from './assets/quar-demo.js?v=6b41712da2';
-    import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=6b41712da2';
+    } from './assets/quar-demo.js?v=11cfb2e3e7';
+    import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=11cfb2e3e7';
 
     // The site is built 0.46 units tall; at this size the rocket stands
     // 55 cm high on a pad 54 cm across, and climbs to about 1.7 m: a toy for

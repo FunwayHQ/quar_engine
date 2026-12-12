@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Built by scripts/build-site.py from site/layout.html and site/demos/advanced-demo.html: edit those, not this file. -->
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -6,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Camera and gyroscope | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=6b41712da2">
+  <link rel="stylesheet" href="assets/quar.css?v=11cfb2e3e7">
   <style>
     .chart {
       position: absolute;
@@ -62,14 +63,14 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=11cfb2e3e7" } }
   </script>
 
   <script type="module">
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, newTracker,
-    } from './assets/quar-demo.js?v=6b41712da2';
+    } from './assets/quar-demo.js?v=11cfb2e3e7';
 
     const HISTORY_SECONDS = 8;
 

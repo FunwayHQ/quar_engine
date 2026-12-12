@@ -1,0 +1,182 @@
+title: Image target
+lede: Point the camera at this picture and the engine outlines it and estimates how far away it is. Open the picture on another screen, or print it.
+note: The camera image is processed on this device and never leaves it.
+
+<stage>
+    <canvas class="stage-layer passive" id="overlay"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Matches</dt><dd id="matches">0</dd></div>
+        <div><dt>Distance</dt><dd id="distance">n/a</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <div class="row">
+        <label for="width">Real width of the picture</label>
+        <input type="range" id="width" min="3" max="100" step="1" value="15">
+        <output id="width-value" for="width">15 cm</output>
+      </div>
+      <dl>
+        <div><dt>Looking for</dt><dd id="which">The demo picture</dd></div>
+        <div><dt>Features in the picture</dt><dd id="features">n/a</dd></div>
+        <div><dt>Detect time</dt><dd id="ms">0 ms</dd></div>
+      </dl>
+      <p>Distance is only right if the real width is: measure the picture as it is shown or printed. <a href="assets/demo-target.jpg" target="_blank" rel="noopener">Open the demo picture</a>.</p>
+      <p>With a picture of your own, plenty of detail works best. A plain logo or a blurry photo gives the engine little to hold on to.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at the demo picture.</p>
+
+    <footer class="actions" id="actions" hidden>
+      <label class="btn" for="file">Use your own picture</label>
+      <input type="file" id="file" accept="image/*" hidden>
+    </footer>
+</stage>
+
+<start>
+      <a class="start-target" href="assets/demo-target.jpg" target="_blank" rel="noopener">
+        <img src="assets/demo-target.jpg" alt="The demo picture: a glowing creature floating among sky islands" width="148" height="148">
+        <span>Open the picture</span>
+      </a>
+</start>
+
+<script>
+    import {
+      $, loadEngine, startCamera, onVideoFrame, onVideoResize, FrameGrabber, engineFocal,
+      stageMapper, fitOverlay, setState, setText, showRunning, wireStart, Meter, DemoError,
+    } from './assets/quar-demo.js?v=0';
+
+    // Longest side of the picture as registered. The engine also describes it
+    // at smaller sizes, so give it about as large as it can appear on screen.
+    const TEMPLATE_SIDE = 640;
+    const DEMO_PICTURE = new URL('./assets/demo-target.jpg', import.meta.url);
+
+    let engine, video, grabber, detector;
+    let picture = null;       // the picture to look for: an <img> or an ImageBitmap
+    let lookingFor = 'the demo picture';
+    const meter = new Meter();
+
+    async function loadDemoPicture() {
+      const image = new Image();
+      image.src = DEMO_PICTURE.href;
+      try {
+        await image.decode();
+      } catch (err) {
+        throw new DemoError('The demo picture did not load. Check the connection and reload the page.', err);
+      }
+      return image;
+    }
+
+    function createDetector() {
+      grabber = new FrameGrabber(video);
+      if (detector) detector.free();
+      detector = new engine.ImageTargetDetectorHandle();
+      const focal = engineFocal(grabber.width, grabber.height);
+      detector.set_intrinsics(focal, focal, grabber.width / 2, grabber.height / 2);
+      registerPicture();
+    }
+
+    function registerPicture() {
+      if (!detector || !picture) return;
+      const metres = parseInt($('width').value, 10) / 100;
+      const pictureWidth = picture.naturalWidth || picture.width;
+      const pictureHeight = picture.naturalHeight || picture.height;
+      const k = Math.min(1, TEMPLATE_SIDE / Math.max(pictureWidth, pictureHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(8, Math.round(pictureWidth * k));
+      canvas.height = Math.max(8, Math.round(pictureHeight * k));
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(picture, 0, 0, canvas.width, canvas.height);
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+
+      // Registering under the same id replaces the previous picture.
+      const accepted = detector.add_template('picture', pixels.data, canvas.width, canvas.height, metres);
+      if (!accepted) detector.remove_template('picture');
+      setText('features', accepted ? String(detector.get_template_feature_count('picture')) : 'Too few');
+      $('hint').hidden = false;
+      $('hint').textContent = accepted
+        ? `Point the camera at ${lookingFor}.`
+        : 'That picture has too little detail to recognise. Try one with more texture.';
+    }
+
+    function processFrame() {
+      const ctx = fitOverlay($('overlay'));
+      const frame = grabber.grab();
+      const began = performance.now();
+      const found = detector.detect(frame.data, grabber.width, grabber.height) || [];
+      if (meter.tick(performance.now() - began)) setText('ms', `${meter.ms.toFixed(0)} ms`);
+      const best = found[0] || null;
+
+      if (!best) {
+        setState('searching', 'Looking');
+        setText('matches', '0');
+        setText('distance', 'n/a');
+        return;
+      }
+
+      setState('tracking', 'Found');
+      $('hint').hidden = true;
+      setText('matches', String(best.num_inliers));
+      setText('distance', best.has_pose ? `${best.pose_tz.toFixed(2)} m` : 'n/a');
+
+      const toStage = stageMapper(grabber.width, grabber.height);
+      const corners = [
+        toStage(best.corner_tl_x, best.corner_tl_y),
+        toStage(best.corner_tr_x, best.corner_tr_y),
+        toStage(best.corner_br_x, best.corner_br_y),
+        toStage(best.corner_bl_x, best.corner_bl_y),
+      ];
+      ctx.beginPath();
+      corners.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(154, 79, 216, 0.25)';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#eef0ff';
+      ctx.stroke();
+
+      // Mark the picture's top left corner, so its rotation shows.
+      ctx.beginPath();
+      ctx.arc(corners[0][0], corners[0][1], 8, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffb84d';
+      ctx.fill();
+    }
+
+    wireStart(async () => {
+      engine = await loadEngine();
+      picture = await loadDemoPicture();
+      ({ video } = await startCamera());
+      $('stage').prepend(video);
+      createDetector();
+      showRunning();
+      onVideoResize(video, createDetector);
+      onVideoFrame(video, processFrame);
+    });
+
+    $('file').addEventListener('change', async (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
+      try {
+        picture = await createImageBitmap(file);
+      } catch (err) {
+        $('hint').hidden = false;
+        $('hint').textContent = 'That file could not be read as a picture.';
+        return;
+      }
+      lookingFor = 'your picture';
+      setText('which', 'Your picture');
+      registerPicture();
+    });
+
+    $('width').addEventListener('input', (event) => {
+      $('width-value').textContent = `${event.target.value} cm`;
+    });
+    $('width').addEventListener('change', registerPicture);
+</script>

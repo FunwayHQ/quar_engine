@@ -1,0 +1,111 @@
+title: Feature detection
+lede: Every dot is a corner the engine can follow from frame to frame. Brighter dots are stronger corners.
+note: The camera image is processed on this device and never leaves it.
+
+<stage>
+    <canvas class="stage-layer passive" id="overlay"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>Corners</dt><dd id="corners">0</dd></div>
+        <div><dt>Detect</dt><dd id="ms">0 ms</dd></div>
+        <div><dt>Rate</dt><dd id="fps">0 fps</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <div class="row"><label for="threshold">Contrast needed</label><input type="range" id="threshold" min="5" max="100" value="25"><output id="threshold-value" for="threshold">25</output></div>
+      <div class="row"><label for="spacing">Minimum spacing</label><input type="range" id="spacing" min="0" max="24" value="8"><output id="spacing-value" for="spacing">8 px</output></div>
+      <div class="row"><label for="limit">Corners shown</label><input type="range" id="limit" min="50" max="800" step="50" value="300"><output id="limit-value" for="limit">300</output></div>
+      <p>FAST-9 corners with non-maximum suppression, at the size the tracker works at.</p>
+    </section>
+
+    <footer class="actions" id="actions" hidden>
+      <button class="btn" type="button" id="switch-btn">Switch camera</button>
+    </footer>
+</stage>
+
+<script>
+    import {
+      $, loadEngine, startCamera, stopCamera, onVideoFrame, onVideoResize, FrameGrabber,
+      stageMapper, fitOverlay, setState, setText, showRunning, wireStart, Meter,
+    } from './assets/quar-demo.js?v=0';
+
+    let engine, video, stream, grabber, stopLoop;
+    let facing = 'environment';
+    const meter = new Meter();
+
+    function processFrame() {
+      const frame = grabber.grab();
+      const threshold = parseInt($('threshold').value, 10);
+      const spacing = parseInt($('spacing').value, 10);
+      const limit = parseInt($('limit').value, 10);
+
+      const began = performance.now();
+      const corners = engine.detect_features_advanced(frame.data, grabber.width, grabber.height, threshold, spacing) || [];
+      const elapsed = performance.now() - began;
+
+      // Strongest first, so the limit keeps the best ones.
+      corners.sort((a, b) => b.score - a.score);
+      const shown = corners.slice(0, limit);
+      const strongest = shown.length ? shown[0].score : 1;
+
+      const ctx = fitOverlay($('overlay'));
+      const toStage = stageMapper(grabber.width, grabber.height);
+      for (const corner of shown) {
+        const [x, y] = toStage(corner.x, corner.y);
+        ctx.globalAlpha = 0.45 + 0.55 * (corner.score / strongest);
+        ctx.fillStyle = '#eef0ff';
+        ctx.beginPath();
+        ctx.arc(x, y, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#7b3fe4';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+
+      setState(corners.length >= 40 ? 'tracking' : 'searching');
+      if (meter.tick(elapsed)) {
+        setText('corners', corners.length > shown.length ? `${shown.length} of ${corners.length}` : String(corners.length));
+        setText('ms', `${meter.ms.toFixed(1)} ms`);
+        setText('fps', `${meter.fps.toFixed(0)} fps`);
+      }
+    }
+
+    async function openCamera() {
+      if (stopLoop) stopLoop();
+      stopCamera(stream);
+      if (video) video.remove();
+      ({ video, stream } = await startCamera({ facingMode: facing }));
+      $('stage').prepend(video);
+      grabber = new FrameGrabber(video);
+      onVideoResize(video, () => { grabber = new FrameGrabber(video); });
+      stopLoop = onVideoFrame(video, processFrame);
+    }
+
+    wireStart(async () => {
+      engine = await loadEngine();
+      await openCamera();
+      showRunning();
+    });
+
+    $('switch-btn').addEventListener('click', async () => {
+      facing = facing === 'environment' ? 'user' : 'environment';
+      try {
+        await openCamera();
+      } catch (err) {
+        console.error(err);
+        facing = facing === 'environment' ? 'user' : 'environment';
+      }
+    });
+
+    for (const [id, unit] of [['threshold', ''], ['spacing', ' px'], ['limit', '']]) {
+      $(id).addEventListener('input', (event) => {
+        $(`${id}-value`).textContent = `${event.target.value}${unit}`;
+      });
+    }
+</script>

@@ -1,0 +1,155 @@
+title: AR cube
+lede: A cube on a level grid, 1.5 m in front of where you start. Turn away and come back: it should still be there.
+note: Uses the camera and the motion sensor. Nothing leaves this device.
+three: yes
+
+<stage>
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Points</dt><dd id="points">0</dd></div>
+        <div><dt>Engine</dt><dd id="ms">0 ms</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div><dt>Yaw, pitch, roll</dt><dd id="heading">0° 0° 0°</dd></div>
+        <div><dt>Position (m)</dt><dd id="position">0.00 0.00 0.00</dd></div>
+        <div><dt>Gyroscope</dt><dd id="gyro">None</dd></div>
+      </dl>
+      <p>The grid is level because the motion sensor says which way is down. The gyroscope tells a turn from a step to the side; the engine checks it against the camera before using it, so move the phone about for a second or two.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at something with detail, such as a desk or a bookshelf.</p>
+
+    <footer class="actions" id="actions" hidden>
+      <button class="btn" type="button" id="reset-btn">Reset</button>
+    </footer>
+</stage>
+
+<script>
+    import {
+      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber, watchGravity,
+      overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
+      watchMotion, trackFrame, gyroLabel,
+    } from './assets/quar-demo.js?v=0';
+
+    let THREE, engine, video, grabber, tracker, gravity, motion, renderer, scene, camera, level;
+    const meter = new Meter();
+
+    function createTracker() {
+      grabber = new FrameGrabber(video);
+      if (tracker) tracker.free();
+      tracker = newTracker(engine, grabber.width, grabber.height);
+      camera.position.set(0, 0, 0);
+      camera.quaternion.identity();
+      levelTheScene();
+      fit();
+    }
+
+    // The tracker's world starts out aligned with the screen, however the
+    // phone is held. Turn the grid and the cube so that they are level and
+    // straight ahead, using the motion sensor's idea of up.
+    function levelTheScene() {
+      const sensed = gravity.up();
+      const up = new THREE.Vector3(0, 1, 0);
+      if (sensed) up.set(sensed[0], sensed[1], sensed[2]).normalize();
+
+      // "Ahead" is where the camera looks, flattened onto the level plane.
+      // If the phone points straight up or down, use the top of the screen.
+      const ahead = new THREE.Vector3(0, 0, -1).projectOnPlane(up);
+      if (ahead.length() < 0.2) ahead.set(0, 1, 0).projectOnPlane(up);
+      ahead.normalize();
+      const right = new THREE.Vector3().crossVectors(ahead, up);
+      level.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, ahead.clone().negate()));
+    }
+
+    function fit() {
+      const { width, height } = stageSize();
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.fov = overlayFovY(grabber.width, grabber.height);
+      camera.updateProjectionMatrix();
+    }
+
+    function processFrame(at, metadata) {
+      const frame = grabber.grab();
+      const began = performance.now();
+      const pose = trackFrame(tracker, frame, at, metadata);
+      const elapsed = performance.now() - began;
+      if (pose) applyPose(camera, pose);
+
+      const points = tracker.tracked_points();
+      if (points >= 40) setState('tracking', 'Tracking');
+      else if (points >= 8) setState('searching', 'Few features');
+      else setState('lost', 'No features');
+      $('hint').hidden = points >= 40;
+
+      if (!meter.tick(elapsed)) return;
+      setText('points', String(points));
+      setText('ms', `${meter.ms.toFixed(1)} ms`);
+      setText('fps', meter.fps.toFixed(0));
+      setText('gyro', gyroLabel(motion.status(tracker)));
+      const p = camera.position;
+      setText('position', `${p.x.toFixed(2)} ${p.y.toFixed(2)} ${p.z.toFixed(2)}`);
+      const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
+      const deg = (r) => `${Math.round((r * 180) / Math.PI)}°`;
+      setText('heading', `${deg(e.y)} ${deg(e.x)} ${deg(e.z)}`);
+    }
+
+    wireStart(async () => {
+      // Both first, while the tap still counts as a gesture.
+      motion = await watchMotion();
+      gravity = await watchGravity();
+      engine = await loadEngine();
+      THREE = await loadThree();
+      ({ video } = await startCamera());
+      $('stage').prepend(video);
+
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+      renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+      const cube = new THREE.Mesh(
+        new THREE.BoxGeometry(0.3, 0.3, 0.3),
+        new THREE.MeshStandardMaterial({ color: 0x9a4fd8, roughness: 0.45 }),
+      );
+      cube.position.set(0, -0.45, -1.5);
+      cube.add(new THREE.LineSegments(new THREE.EdgesGeometry(cube.geometry), new THREE.LineBasicMaterial({ color: 0xeef0ff })));
+
+      // A grid 0.6 m below the start height, under the cube.
+      const grid = new THREE.GridHelper(4, 16, 0xcdb2f5, 0x7b3fe4);
+      grid.position.set(0, -0.6, -1.5);
+      grid.material.transparent = true;
+      grid.material.opacity = 0.55;
+
+      // Everything that should be level lives in this group.
+      level = new THREE.Group();
+      level.add(cube, grid, new THREE.HemisphereLight(0xffffff, 0x6a5a8a, 1.8));
+      scene.add(level);
+
+      createTracker();
+      showRunning();
+
+      onVideoResize(video, createTracker);
+      window.addEventListener('resize', fit);
+      onVideoFrame(video, processFrame);
+      (function render() {
+        renderer.render(scene, camera);
+        requestAnimationFrame(render);
+      })();
+    });
+
+    $('reset-btn').addEventListener('click', () => {
+      if (tracker) createTracker();
+    });
+
+</script>

@@ -1,0 +1,144 @@
+title: QR detection
+lede: Point the camera at any QR code. The engine finds its three corner squares, outlines the code, reads what it says and estimates its distance.
+note: The camera image is processed on this device and never leaves it.
+
+<stage>
+    <canvas class="stage-layer passive" id="overlay"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Size</dt><dd id="size">n/a</dd></div>
+        <div><dt>Distance</dt><dd id="distance">n/a</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <div class="row">
+        <label for="width">Printed size of the code</label>
+        <input type="range" id="width" min="1" max="30" step="1" value="5">
+        <output id="width-value" for="width">5 cm</output>
+      </div>
+      <dl>
+        <div><dt>Modules across</dt><dd id="modules">n/a</dd></div>
+        <div><dt>Error correction</dt><dd id="level">n/a</dd></div>
+        <div><dt>Detect time</dt><dd id="ms">0 ms</dd></div>
+      </dl>
+      <p>Distance is only right if the printed size is. Codes of up to 41 modules a side are read (versions 1 to 6, enough for a web address); a larger one is outlined but not read, and is taken to face the camera.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at a QR code.</p>
+
+    <footer class="actions" id="actions" hidden>
+      <p class="reading" id="reading" hidden><span id="says"></span> <a id="open" target="_blank" rel="noopener noreferrer" hidden>Open</a></p>
+    </footer>
+</stage>
+
+<script>
+    import {
+      $, loadEngine, startCamera, onVideoFrame, onVideoResize, FrameGrabber, engineFocal,
+      stageMapper, fitOverlay, setState, setText, showRunning, wireStart, Meter,
+    } from './assets/quar-demo.js?v=0';
+
+    let engine, video, grabber, detector;
+    const meter = new Meter();
+
+    function createDetector() {
+      // QR modules are small: give the detector more pixels than the tracker needs.
+      grabber = new FrameGrabber(video, 960);
+      if (detector) detector.free();
+      detector = new engine.QrDetectorHandle();
+      const focal = engineFocal(grabber.width, grabber.height);
+      detector.set_intrinsics(focal, focal, grabber.width / 2, grabber.height / 2);
+      detector.set_qr_size(parseInt($('width').value, 10) / 100);
+    }
+
+    function processFrame() {
+      const frame = grabber.grab();
+      const began = performance.now();
+      const codes = detector.detect(frame.data, grabber.width, grabber.height) || [];
+      const elapsed = performance.now() - began;
+      if (meter.tick(elapsed)) setText('ms', `${meter.ms.toFixed(1)} ms`);
+
+      const ctx = fitOverlay($('overlay'));
+      // A code that was read before one that was only outlined.
+      const code = codes.find((c) => c.decoded) || codes[0];
+      if (!code) {
+        setState('searching', 'Looking');
+        $('hint').hidden = false;
+        setText('size', 'n/a');
+        setText('distance', 'n/a');
+        return;
+      }
+
+      setState('tracking', code.decoded ? 'Read' : 'Found');
+      $('hint').hidden = true;
+      setText('size', `${Math.round(code.size_pixels)} px`);
+      setText('distance', code.has_pose ? `${code.pose_tz.toFixed(2)} m` : 'n/a');
+      setText('modules', String(17 + 4 * code.estimated_version));
+      setText('level', code.decoded ? code.level : 'Not read');
+      if (code.decoded) say(code.text);
+
+      const toStage = stageMapper(grabber.width, grabber.height);
+      const corners = [
+        toStage(code.corner_tl_x, code.corner_tl_y),
+        toStage(code.corner_tr_x, code.corner_tr_y),
+        toStage(code.corner_br_x, code.corner_br_y),
+        toStage(code.corner_bl_x, code.corner_bl_y),
+      ];
+      ctx.beginPath();
+      corners.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(154, 79, 216, 0.25)';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#eef0ff';
+      ctx.stroke();
+
+      // Mark the corner that is the code's top left, so its rotation shows.
+      ctx.beginPath();
+      ctx.arc(corners[0][0], corners[0][1], 8, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffb84d';
+      ctx.fill();
+    }
+
+    // What the last code read says stays on screen until another is read.
+    let said = null;
+    function say(text) {
+      if (text === said) return;
+      said = text;
+      setText('says', text === '' ? 'An empty code' : text);
+      // A web address gets a link; anything else is only shown.
+      let address = null;
+      try {
+        const url = new URL(text);
+        if (url.protocol === 'https:' || url.protocol === 'http:') address = url.href;
+      } catch (err) {
+        address = null;
+      }
+      $('open').hidden = !address;
+      if (address) $('open').href = address;
+      else $('open').removeAttribute('href');
+      $('reading').hidden = false;
+    }
+
+    wireStart(async () => {
+      engine = await loadEngine();
+      ({ video } = await startCamera());
+      $('stage').prepend(video);
+      createDetector();
+      showRunning();
+      onVideoResize(video, createDetector);
+      onVideoFrame(video, processFrame);
+    });
+
+    $('width').addEventListener('input', (event) => {
+      const cm = parseInt(event.target.value, 10);
+      $('width-value').textContent = `${cm} cm`;
+      if (detector) detector.set_qr_size(cm / 100);
+    });
+</script>

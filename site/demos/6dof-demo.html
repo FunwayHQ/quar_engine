@@ -1,0 +1,242 @@
+title: 6DoF tracking
+lede: Walk around with the phone. The shapes stay where they are in the room.
+note: Uses the camera and the motion sensor. Nothing leaves this device.
+three: yes
+
+<stage>
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Points</dt><dd id="points">0</dd></div>
+        <div><dt>Engine</dt><dd id="ms">0 ms</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div><dt>Position (m)</dt><dd id="position">0.00 0.00 0.00</dd></div>
+        <div><dt>Yaw, pitch, roll</dt><dd id="heading">0° 0° 0°</dd></div>
+        <div><dt>Parallax</dt><dd id="parallax">0.0°</dd></div>
+        <div><dt>Gyroscope</dt><dd id="gyro">None</dd></div>
+        <div><dt>Map points</dt><dd id="map-points">0</dd></div>
+      </dl>
+      <div class="row">
+        <label for="depth">Scene distance</label>
+        <input type="range" id="depth" min="0.3" max="5" step="0.1" value="1.5">
+        <output id="depth-value" for="depth">1.5 m</output>
+      </div>
+      <div class="row">
+        <label for="fov">Field of view</label>
+        <input type="range" id="fov" min="50" max="90" step="1" value="70">
+        <output id="fov-value" for="fov">70°</output>
+      </div>
+      <div class="row">
+        <label for="smoothing">Smoothing</label>
+        <input type="range" id="smoothing" min="0" max="100" step="5" value="0">
+        <output id="smoothing-value" for="smoothing">Off</output>
+      </div>
+      <div class="row">
+        <label for="show-map">Show map points</label>
+        <input type="checkbox" id="show-map" checked>
+      </div>
+      <p>One camera cannot measure distance. Set how far away the scene is and positions come out in metres.</p>
+      <p>Smoothing is off, because the shapes follow the picture most closely without it. If they tremble in poor light, a little smoothing calms them, and makes them trail behind when you move.</p>
+      <p>The gyroscope tells a turn from a step to the side, which the camera alone often cannot. The engine checks it against the camera before using it, so move the phone about for a second or two.</p>
+      <p>Field of view is the angle your camera sees along the long side of the picture: about 70° for a phone's main camera. The engine needs it about right; a wrong value makes the cube shake and drift. It is remembered on this device for all the demos.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at something with detail, such as a desk or a bookshelf.</p>
+
+    <footer class="actions" id="actions" hidden>
+      <button class="btn" type="button" id="reset-btn">Reset</button>
+    </footer>
+</stage>
+
+<script>
+    import {
+      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
+      overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker, cameraFieldOfView, setCameraFieldOfView,
+      watchMotion, trackFrame, gyroLabel,
+    } from './assets/quar-demo.js?v=0';
+
+    const MAX_MAP_POINTS = 500;
+
+    let THREE, engine, video, grabber, tracker, motion;
+    let renderer, scene, camera, mapCloud;
+    const meter = new Meter();
+
+    function buildScene() {
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+
+      renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+      // Three shapes at different depths in front of where the camera
+      // started. They are added to the scene itself, so they are fixed in the
+      // world; only the camera moves.
+      const cube = new THREE.Mesh(
+        new THREE.BoxGeometry(0.3, 0.3, 0.3),
+        new THREE.MeshStandardMaterial({ color: 0x9a4fd8, roughness: 0.45, metalness: 0.1 }),
+      );
+      cube.position.set(0, 0, -1.5);
+      cube.add(new THREE.LineSegments(
+        new THREE.EdgesGeometry(cube.geometry),
+        new THREE.LineBasicMaterial({ color: 0xeef0ff }),
+      ));
+
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.18, 0.05, 20, 60),
+        new THREE.MeshStandardMaterial({ color: 0xcdb2f5, roughness: 0.3, metalness: 0.2 }),
+      );
+      ring.position.set(-0.6, 0.2, -2.2);
+
+      const gem = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.14),
+        new THREE.MeshStandardMaterial({ color: 0xffb84d, roughness: 0.35, metalness: 0.2, flatShading: true }),
+      );
+      gem.position.set(0.5, -0.15, -1.1);
+
+      scene.add(cube, ring, gem);
+      scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+      const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+      sun.position.set(2, 4, 3);
+      scene.add(sun);
+
+      // Points the tracker has triangulated so far.
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_MAP_POINTS * 3), 3));
+      geometry.setDrawRange(0, 0);
+      mapCloud = new THREE.Points(
+        geometry,
+        new THREE.PointsMaterial({ color: 0xeef0ff, size: 5, sizeAttenuation: false, transparent: true, opacity: 0.85 }),
+      );
+      mapCloud.frustumCulled = false;
+      scene.add(mapCloud);
+    }
+
+    // Everything that depends on the size of the camera frame or the screen.
+    function fit() {
+      const { width, height } = stageSize();
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.fov = overlayFovY(grabber.width, grabber.height);
+      camera.updateProjectionMatrix();
+    }
+
+    function createTracker() {
+      grabber = new FrameGrabber(video);
+      if (tracker) tracker.free();
+      tracker = newTracker(engine, grabber.width, grabber.height);
+      tracker.set_scale(parseFloat($('depth').value));
+      tracker.set_smoothing(parseInt($('smoothing').value, 10) / 100);
+      camera.position.set(0, 0, 0);
+      camera.quaternion.identity();
+      mapCloud.geometry.setDrawRange(0, 0);
+      fit();
+    }
+
+    function updateMapCloud() {
+      // World coordinates in the engine's axes (Y down, Z forward).
+      const points = tracker.get_map_points();
+      const count = Math.min(points.length / 3, MAX_MAP_POINTS);
+      const positions = mapCloud.geometry.attributes.position;
+      for (let i = 0; i < count; i++) {
+        positions.setXYZ(i, points[i * 3], -points[i * 3 + 1], -points[i * 3 + 2]);
+      }
+      positions.needsUpdate = true;
+      mapCloud.geometry.setDrawRange(0, count);
+      mapCloud.visible = $('show-map').checked;
+      return count;
+    }
+
+    function processFrame(at, metadata) {
+      const frame = grabber.grab();
+      const began = performance.now();
+      const pose = trackFrame(tracker, frame, at, metadata);
+      const elapsed = performance.now() - began;
+
+      if (pose) applyPose(camera, pose);
+
+      const points = tracker.tracked_points();
+      if (points >= 40) setState('tracking', 'Tracking');
+      else if (points >= 8) setState('searching', 'Few features');
+      else setState('lost', 'No features');
+      $('hint').hidden = points >= 40;
+
+      if (!meter.tick(elapsed)) return;
+
+      setText('points', String(points));
+      setText('ms', `${meter.ms.toFixed(1)} ms`);
+      setText('fps', meter.fps.toFixed(0));
+      setText('parallax', `${tracker.get_last_parallax().toFixed(1)}°`);
+      setText('gyro', gyroLabel(motion.status(tracker)));
+      setText('map-points', String(updateMapCloud()));
+      if (pose) {
+        const t = pose.translation;
+        setText('position', `${t[0].toFixed(2)} ${(-t[1]).toFixed(2)} ${(-t[2]).toFixed(2)}`);
+        const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
+        const deg = (r) => `${Math.round((r * 180) / Math.PI)}°`;
+        setText('heading', `${deg(e.y)} ${deg(e.x)} ${deg(e.z)}`);
+      }
+    }
+
+    function render() {
+      renderer.render(scene, camera);
+      requestAnimationFrame(render);
+    }
+
+    wireStart(async () => {
+      motion = await watchMotion(); // first, while the tap still counts as a gesture
+      engine = await loadEngine();
+      THREE = await loadThree();
+      ({ video } = await startCamera());
+      $('stage').prepend(video);
+
+      buildScene();
+      createTracker();
+      showRunning();
+
+      onVideoResize(video, createTracker);
+      window.addEventListener('resize', fit);
+      onVideoFrame(video, processFrame);
+      render();
+    });
+
+    $('reset-btn').addEventListener('click', () => {
+      if (tracker) createTracker();
+    });
+
+    $('depth').addEventListener('input', (event) => {
+      const metres = parseFloat(event.target.value);
+      $('depth-value').textContent = `${metres.toFixed(1)} m`;
+      if (tracker) tracker.set_scale(metres);
+    });
+
+    // The slider shows what is remembered for this device's camera.
+    $('fov').value = String(cameraFieldOfView());
+    $('fov-value').textContent = `${cameraFieldOfView()}°`;
+    $('fov').addEventListener('input', (event) => {
+      $('fov-value').textContent = `${event.target.value}°`;
+    });
+    $('fov').addEventListener('change', (event) => {
+      setCameraFieldOfView(parseInt(event.target.value, 10));
+      if (tracker) createTracker(); // tracking restarts with the new lens
+    });
+
+    $('smoothing').addEventListener('input', (event) => {
+      const percent = parseInt(event.target.value, 10);
+      $('smoothing-value').textContent = percent === 0 ? 'Off' : `${percent}%`;
+      if (tracker) tracker.set_smoothing(percent / 100);
+    });
+
+    $('show-map').addEventListener('change', (event) => {
+      if (mapCloud) mapCloud.visible = event.target.checked;
+    });
+</script>

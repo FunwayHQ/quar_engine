@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Built by scripts/build-site.py from site/layout.html and site/demos/hit-testing.html: edit those, not this file. -->
 <html lang="en">
 <!-- Same page as docs/hit-testing.html, with paths that work from the examples folder. Serve the repository root and open /examples/hit-testing.html -->
 <head>
@@ -7,7 +8,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Hit testing | QUAR Engine</title>
   <link rel="icon" href="../docs/assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="../docs/assets/quar.css?v=6b41712da2">
+  <link rel="stylesheet" href="../docs/assets/quar.css?v=11cfb2e3e7">
 </head>
 <body class="demo">
   <script>
@@ -67,7 +68,7 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+  { "imports": { "three": "../docs/assets/vendor/three.module.min.js?v=11cfb2e3e7" } }
   </script>
 
   <script type="module">
@@ -75,7 +76,7 @@
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber, watchGravity,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, newTracker,
       watchMotion, trackFrame, LevelFinder,
-    } from '../docs/assets/quar-demo.js?v=6b41712da2';
+    } from '../docs/assets/quar-demo.js?v=11cfb2e3e7';
 
     let THREE, engine, video, grabber, tracker, gravity, renderer, scene, camera;
     let floor, up, reticle, raycaster, markers, finder, hit = null;

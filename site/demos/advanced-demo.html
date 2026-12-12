@@ -1,0 +1,212 @@
+title: Camera and gyroscope
+lede: Turn the phone. One line is how fast the camera tracker says it is turning, the other is what the gyroscope measures. They should move together.
+note: Uses the camera and the motion sensor. Nothing leaves this device.
+three: yes
+
+<style>
+    .chart {
+      position: absolute;
+      left: calc(var(--safe-left) + 10px);
+      right: calc(var(--safe-right) + 10px);
+      bottom: calc(var(--safe-bottom) + 14px);
+      width: calc(100% - var(--safe-left) - var(--safe-right) - 20px);
+      height: 132px;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.82);
+      z-index: 20;
+    }
+    .stage .viewfinder { bottom: calc(var(--safe-bottom) + 160px); }
+</style>
+
+<stage>
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <canvas class="chart" id="chart" hidden></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Camera</dt><dd id="camera-rate">0 °/s</dd></div>
+        <div><dt>Gyroscope</dt><dd id="gyro-rate">Waiting</dd></div>
+      </dl>
+    </header>
+
+    <p class="hint" id="hint" hidden>Point the camera at something with detail, then turn the phone.</p>
+</stage>
+
+<script>
+    import {
+      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
+      overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, newTracker,
+    } from './assets/quar-demo.js?v=0';
+
+    const HISTORY_SECONDS = 8;
+
+    let THREE, engine, video, grabber, tracker, renderer, scene, camera;
+    let previousRotation = null;
+    let previousTime = 0;
+    let cameraRate = 0;        // degrees per second, from consecutive tracker poses
+    let gyroRate = null;       // degrees per second, from the motion sensor
+    let gyroSeenAt = 0;
+    const history = [];        // { t, camera, gyro }
+
+    // iOS only hands out motion data after a request made from a tap.
+    async function requestMotion() {
+      if (typeof DeviceMotionEvent === 'undefined') return;
+      if (typeof DeviceMotionEvent.requestPermission === 'function') {
+        try {
+          await DeviceMotionEvent.requestPermission();
+        } catch (err) {
+          console.warn('Motion permission was not granted', err);
+        }
+      }
+      window.addEventListener('devicemotion', (event) => {
+        const r = event.rotationRate;
+        if (!r || r.alpha === null) return;
+        // The three components are rates about the device axes in degrees per
+        // second; their magnitude does not depend on how those axes are named.
+        const magnitude = Math.hypot(r.alpha || 0, r.beta || 0, r.gamma || 0);
+        gyroRate = gyroRate === null ? magnitude : gyroRate + 0.3 * (magnitude - gyroRate);
+        gyroSeenAt = performance.now();
+      });
+    }
+
+    function createTracker() {
+      grabber = new FrameGrabber(video);
+      if (tracker) tracker.free();
+      tracker = newTracker(engine, grabber.width, grabber.height);
+      // Compare the gyroscope with what the camera measures, not with a
+      // smoothed version of it (the plot does its own averaging).
+      tracker.set_smoothing(0);
+      previousRotation = null;
+      camera.position.set(0, 0, 0);
+      camera.quaternion.identity();
+      fit();
+    }
+
+    function fit() {
+      const { width, height } = stageSize();
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.fov = overlayFovY(grabber.width, grabber.height);
+      camera.updateProjectionMatrix();
+    }
+
+    function processFrame() {
+      const frame = grabber.grab();
+      const pose = tracker.process_frame(frame.data, grabber.width, grabber.height);
+      const now = performance.now();
+
+      if (pose) {
+        applyPose(camera, pose);
+        if (previousRotation && now > previousTime) {
+          // Angle between this orientation and the previous one, per second.
+          const angle = (previousRotation.angleTo(camera.quaternion) * 180) / Math.PI;
+          const rate = angle / ((now - previousTime) / 1000);
+          cameraRate += 0.3 * (rate - cameraRate);
+        }
+        previousRotation = camera.quaternion.clone();
+        previousTime = now;
+      }
+
+      const points = tracker.tracked_points();
+      if (points >= 40) setState('tracking', 'Tracking');
+      else if (points >= 8) setState('searching', 'Few features');
+      else setState('lost', 'No features');
+      $('hint').hidden = points >= 40;
+
+      const gyroLive = gyroRate !== null && now - gyroSeenAt < 1000;
+      setText('camera-rate', `${cameraRate.toFixed(0)} °/s`);
+      setText('gyro-rate', gyroLive ? `${gyroRate.toFixed(0)} °/s` : (now > 3000 && gyroRate === null ? 'No sensor' : 'Waiting'));
+
+      history.push({ t: now, camera: cameraRate, gyro: gyroLive ? gyroRate : null });
+      while (history.length && now - history[0].t > HISTORY_SECONDS * 1000) history.shift();
+    }
+
+    function drawChart() {
+      const canvas = $('chart');
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (canvas.width !== Math.round(rect.width * dpr)) {
+        canvas.width = Math.round(rect.width * dpr);
+        canvas.height = Math.round(rect.height * dpr);
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, rect.width, rect.height);
+
+      const pad = { left: 14, right: 14, top: 34, bottom: 12 };
+      const w = rect.width - pad.left - pad.right;
+      const h = rect.height - pad.top - pad.bottom;
+      const now = performance.now();
+      const peak = Math.max(30, ...history.map((p) => Math.max(p.camera, p.gyro || 0)));
+
+      const line = (key, colour) => {
+        ctx.beginPath();
+        let drawing = false;
+        for (const p of history) {
+          if (p[key] === null) { drawing = false; continue; }
+          const x = pad.left + w * (1 - (now - p.t) / (HISTORY_SECONDS * 1000));
+          const y = pad.top + h * (1 - p[key] / peak);
+          if (drawing) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+          drawing = true;
+        }
+        ctx.strokeStyle = colour;
+        ctx.lineWidth = 2.5;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+      };
+      line('gyro', '#ffb84d');
+      line('camera', '#eef0ff');
+
+      // Legend, in words and colour.
+      ctx.font = '600 14px "Atkinson Hyperlegible Next", system-ui, sans-serif';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#eef0ff';
+      ctx.fillText('Camera', pad.left, 18);
+      ctx.fillStyle = '#ffb84d';
+      ctx.fillText('Gyroscope', pad.left + 74, 18);
+      ctx.fillStyle = '#a99fbe';
+      ctx.textAlign = 'right';
+      ctx.fillText(`turn rate, peak ${peak.toFixed(0)} °/s`, rect.width - pad.right, 18);
+      ctx.textAlign = 'left';
+    }
+
+    wireStart(async () => {
+      await requestMotion(); // first, while the tap still counts as a gesture
+      engine = await loadEngine();
+      THREE = await loadThree();
+      ({ video } = await startCamera());
+      $('stage').prepend(video);
+
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+      renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+      const cube = new THREE.Mesh(
+        new THREE.BoxGeometry(0.25, 0.25, 0.25),
+        new THREE.MeshStandardMaterial({ color: 0x9a4fd8, roughness: 0.45 }),
+      );
+      cube.position.set(0, 0, -1.5);
+      cube.add(new THREE.LineSegments(new THREE.EdgesGeometry(cube.geometry), new THREE.LineBasicMaterial({ color: 0xeef0ff })));
+      scene.add(cube, new THREE.AmbientLight(0xffffff, 0.9));
+      const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+      sun.position.set(2, 4, 3);
+      scene.add(sun);
+
+      createTracker();
+      showRunning();
+      $('chart').hidden = false;
+
+      onVideoResize(video, createTracker);
+      window.addEventListener('resize', fit);
+      onVideoFrame(video, processFrame);
+      (function render() {
+        renderer.render(scene, camera);
+        drawChart();
+        requestAnimationFrame(render);
+      })();
+    });
+</script>

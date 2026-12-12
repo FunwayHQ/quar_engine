@@ -1,7 +1,7 @@
 # QUAR Engine - Makefile
 # Build automation for Rust/WASM and TypeScript SDK
 
-.PHONY: all build build-dev build-release test test-pkg test-site lint clean setup serve help site
+.PHONY: all build build-dev build-release test test-pkg test-site lint clean setup serve help site pages
 
 # Default target
 all: build
@@ -34,13 +34,18 @@ build-profile:
 	@echo "Building WASM with profiling..."
 	wasm-pack build --target web --release --out-dir pkg -- --features profiling
 
-# Rebuild what the demos and GitHub Pages load: the engine in docs/pkg, its
-# gzip copy, and the version tags that tie the pages to it
+# Rebuild what GitHub Pages serves: the engine in docs/pkg and its gzip
+# copy, the demo pages from their sources in site/, the example copies, and
+# the version tags that tie the pages to the files they load
 site:
 	@echo "Building the engine into docs/pkg..."
 	wasm-pack build --target web --release --out-dir docs/pkg
 	gzip -9 -c docs/pkg/quar_engine_bg.wasm > docs/pkg/quar_engine_bg.wasm.gz
-	python3 scripts/stamp-assets.py
+	python3 scripts/build-site.py
+
+# The pages alone, when only docs/ or site/ changed
+pages:
+	python3 scripts/build-site.py
 
 # Build TypeScript SDK
 build-sdk:
