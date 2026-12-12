@@ -66,6 +66,10 @@ pub struct QrCandidate {
     /// How well the three finder patterns agree with a square symbol
     /// (0..1). Candidates are returned best first.
     pub quality: f32,
+    /// Whether the three patterns sit as those of a symbol facing the
+    /// camera would, near enough. A symbol seen at a steep angle does not
+    /// pass this; it is then only believed if it can be read.
+    pub facing: bool,
 }
 
 /// Configuration for QR detection.
@@ -148,18 +152,10 @@ impl QrFinderDetector {
         patterns
     }
 
-    /// Find valid QR code candidates from detected finder patterns.
-    ///
-    /// A valid QR code has three finder patterns forming a right angle:
-    /// - Top-left (origin)
-    /// - Top-right
-    /// - Bottom-left
-    pub fn find_qr_candidates(&self, patterns: &[FinderPattern]) -> Vec<QrCandidate> {
-        if patterns.len() < 3 {
-            return Vec::new();
-        }
-
-        // Try all combinations of 3 patterns
+    /// Every way of putting three of the patterns together into a symbol
+    /// that passes for one, best first, each with the patterns it uses (by
+    /// their index in `patterns`). A pattern may appear in several.
+    pub fn all_qr_candidates(&self, patterns: &[FinderPattern]) -> Vec<([usize; 3], QrCandidate)> {
         let mut scored: Vec<([usize; 3], QrCandidate)> = Vec::new();
         for i in 0..patterns.len() {
             for j in (i + 1)..patterns.len() {
@@ -172,17 +168,28 @@ impl QrFinderDetector {
                 }
             }
         }
-
-        // Best first. A finder pattern belongs to one code only, so a weaker
-        // candidate that reuses a pattern of a better one is dropped.
         scored.sort_by(|a, b| {
             b.1.quality
                 .partial_cmp(&a.1.quality)
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
+        scored
+    }
+
+    /// Find valid QR code candidates from detected finder patterns.
+    ///
+    /// A valid QR code has three finder patterns forming a right angle:
+    /// - Top-left (origin)
+    /// - Top-right
+    /// - Bottom-left
+    ///
+    /// A finder pattern belongs to one code only, so a weaker candidate
+    /// that reuses a pattern of a better one is dropped. (Judged by shape
+    /// alone; `QrDetector::detect` lets reading the symbols decide.)
+    pub fn find_qr_candidates(&self, patterns: &[FinderPattern]) -> Vec<QrCandidate> {
         let mut used = vec![false; patterns.len()];
         let mut candidates = Vec::new();
-        for (indices, candidate) in scored {
+        for (indices, candidate) in self.all_qr_candidates(patterns) {
             if indices.iter().any(|&i| used[i]) {
                 continue;
             }
@@ -191,7 +198,6 @@ impl QrFinderDetector {
             }
             candidates.push(candidate);
         }
-
         candidates
     }
 
@@ -397,72 +403,82 @@ impl QrFinderDetector {
     }
 
     /// Cluster nearby pattern detections into single patterns.
+    ///
+    /// Every scan line through a finder pattern's dark core reports it, so
+    /// one pattern gives a column of detections about three modules tall
+    /// (and slanted, if the symbol is turned or tilted). A detection joins
+    /// the cluster whose centre so far is within three modules of it; two
+    /// finder patterns are never closer than fourteen.
     fn cluster_patterns(&self, patterns: &[(f64, f64, f32)]) -> Vec<FinderPattern> {
-        if patterns.is_empty() {
-            return Vec::new();
-        }
-
-        let mut used = vec![false; patterns.len()];
-        let mut result = Vec::new();
-
-        for i in 0..patterns.len() {
-            if used[i] {
-                continue;
-            }
-
-            let (mut sum_x, mut sum_y, mut sum_module) =
-                (patterns[i].0, patterns[i].1, patterns[i].2);
-            let mut count = 1;
-            used[i] = true;
-
-            // Find nearby patterns
-            for j in (i + 1)..patterns.len() {
-                if used[j] {
-                    continue;
+        // (sum of x, sum of y, sum of module sizes, count)
+        let mut clusters: Vec<(f64, f64, f32, u32)> = Vec::new();
+        for &(x, y, module) in patterns {
+            let near = clusters.iter_mut().find(|cluster| {
+                let count = cluster.3 as f64;
+                let reach = 3.0 * (cluster.2 / cluster.3 as f32).max(module) as f64;
+                (cluster.0 / count - x).hypot(cluster.1 / count - y) <= reach
+            });
+            match near {
+                Some(cluster) => {
+                    cluster.0 += x;
+                    cluster.1 += y;
+                    cluster.2 += module;
+                    cluster.3 += 1;
                 }
-
-                let dx = patterns[i].0 - patterns[j].0;
-                let dy = patterns[i].1 - patterns[j].1;
-                let dist = (dx * dx + dy * dy).sqrt();
-
-                // Cluster if within 2 module sizes
-                if dist < (patterns[i].2 * 2.0) as f64 {
-                    sum_x += patterns[j].0;
-                    sum_y += patterns[j].1;
-                    sum_module += patterns[j].2;
-                    count += 1;
-                    used[j] = true;
-                }
+                None => clusters.push((x, y, module, 1)),
             }
-
-            // Average the cluster
-            let center = Vec2::new(sum_x / count as f64, sum_y / count as f64);
-            let module_size = sum_module / count as f32;
-
-            let mut pattern = FinderPattern::new(center, module_size);
-            pattern.hits = count as u32;
-            result.push(pattern);
         }
-
-        result
+        clusters
+            .into_iter()
+            .map(|(sum_x, sum_y, sum_module, count)| {
+                let center = Vec2::new(sum_x / count as f64, sum_y / count as f64);
+                let mut pattern = FinderPattern::new(center, sum_module / count as f32);
+                pattern.hits = count;
+                pattern
+            })
+            .collect()
     }
 
     /// Try to form a valid QR code from three finder patterns.
+    ///
+    /// The pattern at the symbol's top-left corner is the one at which the
+    /// other two are seen most nearly at a right angle. The limits are wide
+    /// enough for a symbol tilted by up to about 50 degrees (its right angle
+    /// then shows as anything from 63 to 117 degrees and one side as little
+    /// as 0.6 of the other); `facing` records whether the much narrower
+    /// limits of a symbol seen square on are met as well.
     fn try_form_qr(
         &self,
         p1: &FinderPattern,
         p2: &FinderPattern,
         p3: &FinderPattern,
     ) -> Option<QrCandidate> {
-        // Find which pattern is at the right angle (top-left corner)
+        const WIDEST_COS: f64 = 0.45;
+        const FACING_COS: f64 = 0.25;
+        const WIDEST_RATIO: f64 = 1.67;
+        const FACING_RATIO: (f64, f64) = (0.75, 1.35);
+        const WIDEST_DEVIATION: f32 = 0.5;
+        const FACING_DEVIATION: f32 = 0.35;
+
         let patterns = [p1, p2, p3];
 
-        for i in 0..3 {
-            let origin = &patterns[i];
-            let other1 = &patterns[(i + 1) % 3];
-            let other2 = &patterns[(i + 2) % 3];
+        // Module sizes must agree across all three patterns.
+        let avg_m = (p1.module_size + p2.module_size + p3.module_size) / 3.0;
+        let max_deviation = patterns
+            .iter()
+            .map(|p| (p.module_size - avg_m).abs())
+            .fold(0.0, f32::max)
+            / avg_m;
+        if max_deviation > WIDEST_DEVIATION {
+            return None;
+        }
 
-            // Check if origin forms approximately 90 degree angle
+        // The corner with the squarest angle.
+        let mut best: Option<(usize, f64, f64, f64)> = None;
+        for i in 0..3 {
+            let origin = patterns[i];
+            let other1 = patterns[(i + 1) % 3];
+            let other2 = patterns[(i + 2) % 3];
             let v1 = Vec2::new(
                 other1.center.x - origin.center.x,
                 other1.center.y - origin.center.y,
@@ -471,127 +487,121 @@ impl QrFinderDetector {
                 other2.center.x - origin.center.x,
                 other2.center.y - origin.center.y,
             );
-
-            // Dot product should be close to 0 for perpendicular
-            let dot = v1.x * v2.x + v1.y * v2.y;
-            let mag1 = (v1.x * v1.x + v1.y * v1.y).sqrt();
-            let mag2 = (v2.x * v2.x + v2.y * v2.y).sqrt();
-
-            // Normalize
+            let mag1 = v1.x.hypot(v1.y);
+            let mag2 = v2.x.hypot(v2.y);
             if mag1 < 1.0 || mag2 < 1.0 {
                 continue;
             }
-
-            let cos_angle = dot / (mag1 * mag2);
-
-            // Should be close to 0 (perpendicular) with reasonable tolerance
-            if cos_angle.abs() < 0.25 {
-                // Check that distances are similar (square QR code)
-                let ratio = mag1 / mag2;
-                if ratio > 0.75 && ratio < 1.35 {
-                    // Check module size consistency across all 3 patterns
-                    let m1 = origin.module_size;
-                    let m2 = other1.module_size;
-                    let m3 = other2.module_size;
-                    let avg_m = (m1 + m2 + m3) / 3.0;
-                    let max_deviation = ((m1 - avg_m)
-                        .abs()
-                        .max((m2 - avg_m).abs())
-                        .max((m3 - avg_m).abs()))
-                        / avg_m;
-                    if max_deviation > 0.35 {
-                        continue; // Module sizes too different
-                    }
-                    // Valid configuration found.
-                    // Tell top-right from bottom-left by orientation. In image
-                    // coordinates (Y down) the turn from the top edge to the
-                    // left edge of an unmirrored code has a positive cross
-                    // product: (1, 0) x (0, 1) = +1.
-                    let cross = v1.x * v2.y - v1.y * v2.x;
-
-                    let (top_right, bottom_left) = if cross > 0.0 {
-                        (other1, other2)
-                    } else {
-                        (other2, other1)
-                    };
-
-                    // Finder centres sit 3.5 modules inside the symbol. Count
-                    // the modules between them to get the symbol size, snapped
-                    // to a valid QR size (21, 25, 29, ...).
-                    let avg_side = (mag1 + mag2) / 2.0;
-                    let avg_module =
-                        (origin.module_size + top_right.module_size + bottom_left.module_size)
-                            / 3.0;
-                    let between = avg_side / avg_module as f64;
-                    let version = (((between + 7.0) - 17.0) / 4.0).round().clamp(1.0, 40.0);
-                    let modules = 17.0 + 4.0 * version;
-
-                    // One module along the top edge and along the left edge.
-                    let along_top = Vec2::new(
-                        (top_right.center.x - origin.center.x) / (modules - 7.0),
-                        (top_right.center.y - origin.center.y) / (modules - 7.0),
-                    );
-                    let along_left = Vec2::new(
-                        (bottom_left.center.x - origin.center.x) / (modules - 7.0),
-                        (bottom_left.center.y - origin.center.y) / (modules - 7.0),
-                    );
-
-                    // Outer corners of the symbol: 3.5 modules out from each
-                    // finder centre. The fourth corner has no finder pattern
-                    // and is completed as a parallelogram.
-                    let tl = Vec2::new(
-                        origin.center.x - 3.5 * (along_top.x + along_left.x),
-                        origin.center.y - 3.5 * (along_top.y + along_left.y),
-                    );
-                    let tr = Vec2::new(
-                        top_right.center.x + 3.5 * (along_top.x - along_left.x),
-                        top_right.center.y + 3.5 * (along_top.y - along_left.y),
-                    );
-                    let bl = Vec2::new(
-                        bottom_left.center.x - 3.5 * (along_top.x - along_left.x),
-                        bottom_left.center.y - 3.5 * (along_top.y - along_left.y),
-                    );
-                    let br = Vec2::new(tr.x + bl.x - tl.x, tr.y + bl.y - tl.y);
-
-                    let corners = [tl, tr, br, bl];
-
-                    // Compute center
-                    let center = Vec2::new(
-                        (corners[0].x + corners[1].x + corners[2].x + corners[3].x) / 4.0,
-                        (corners[0].y + corners[1].y + corners[2].y + corners[3].y) / 4.0,
-                    );
-
-                    let version = version as u8;
-
-                    // Side length of the symbol in pixels (mean of top and left edge)
-                    let top_len = ((tr.x - tl.x).powi(2) + (tr.y - tl.y).powi(2)).sqrt();
-                    let left_len = ((bl.x - tl.x).powi(2) + (bl.y - tl.y).powi(2)).sqrt();
-                    let size_pixels = ((top_len + left_len) / 2.0) as f32;
-
-                    // 1 for a perfect square with identical module sizes,
-                    // falling to 0 at the acceptance limits used above.
-                    let quality = ((1.0 - cos_angle.abs() / 0.25)
-                        * (1.0 - (ratio - 1.0).abs() / 0.35)
-                        * (1.0 - max_deviation as f64 / 0.35))
-                        .clamp(0.0, 1.0) as f32;
-
-                    return Some(QrCandidate {
-                        finder_patterns: [
-                            (*origin).clone(),
-                            (*top_right).clone(),
-                            (*bottom_left).clone(),
-                        ],
-                        corners,
-                        estimated_version: version,
-                        center,
-                        size_pixels,
-                        quality,
-                    });
-                }
+            let cos_angle = (v1.x * v2.x + v1.y * v2.y) / (mag1 * mag2);
+            if best.is_none_or(|(_, least, _, _)| cos_angle.abs() < least) {
+                best = Some((i, cos_angle.abs(), mag1, mag2));
             }
         }
+        let (i, cos_angle, mag1, mag2) = best?;
+        let ratio = mag1 / mag2;
+        if cos_angle >= WIDEST_COS || !(1.0 / WIDEST_RATIO..=WIDEST_RATIO).contains(&ratio) {
+            return None;
+        }
+        let facing = cos_angle < FACING_COS
+            && ratio > FACING_RATIO.0
+            && ratio < FACING_RATIO.1
+            && max_deviation <= FACING_DEVIATION;
 
-        None
+        let origin = patterns[i];
+        let other1 = patterns[(i + 1) % 3];
+        let other2 = patterns[(i + 2) % 3];
+        let v1 = Vec2::new(
+            other1.center.x - origin.center.x,
+            other1.center.y - origin.center.y,
+        );
+        let v2 = Vec2::new(
+            other2.center.x - origin.center.x,
+            other2.center.y - origin.center.y,
+        );
+
+        // Tell top-right from bottom-left by orientation. In image
+        // coordinates (Y down) the turn from the top edge to the left edge
+        // of an unmirrored code has a positive cross product:
+        // (1, 0) x (0, 1) = +1.
+        let cross = v1.x * v2.y - v1.y * v2.x;
+        let (top_right, bottom_left) = if cross > 0.0 {
+            (other1, other2)
+        } else {
+            (other2, other1)
+        };
+        let top = Vec2::new(
+            top_right.center.x - origin.center.x,
+            top_right.center.y - origin.center.y,
+        );
+
+        // Finder centres sit 3.5 modules inside the symbol. Count the
+        // modules between them to get the symbol size, snapped to a valid
+        // QR size (21, 25, 29, ...). The module size was measured along
+        // scan lines, which cross a turned symbol's modules at a slant and
+        // so find them longer than they are, by the turn's secant.
+        let avg_side = (mag1 + mag2) / 2.0;
+        let top_len = top.x.hypot(top.y);
+        let slant = (top.x.abs().max(top.y.abs()) / top_len).max(0.7);
+        let between = avg_side / (avg_m as f64 * slant);
+        let version = (((between + 7.0) - 17.0) / 4.0).round().clamp(1.0, 40.0);
+        let modules = 17.0 + 4.0 * version;
+
+        // One module along the top edge and along the left edge.
+        let along_top = Vec2::new(top.x / (modules - 7.0), top.y / (modules - 7.0));
+        let along_left = Vec2::new(
+            (bottom_left.center.x - origin.center.x) / (modules - 7.0),
+            (bottom_left.center.y - origin.center.y) / (modules - 7.0),
+        );
+
+        // Outer corners of the symbol: 3.5 modules out from each finder
+        // centre. The fourth corner has no finder pattern and is completed
+        // as a parallelogram here; reading the symbol measures it.
+        let tl = Vec2::new(
+            origin.center.x - 3.5 * (along_top.x + along_left.x),
+            origin.center.y - 3.5 * (along_top.y + along_left.y),
+        );
+        let tr = Vec2::new(
+            top_right.center.x + 3.5 * (along_top.x - along_left.x),
+            top_right.center.y + 3.5 * (along_top.y - along_left.y),
+        );
+        let bl = Vec2::new(
+            bottom_left.center.x - 3.5 * (along_top.x - along_left.x),
+            bottom_left.center.y - 3.5 * (along_top.y - along_left.y),
+        );
+        let br = Vec2::new(tr.x + bl.x - tl.x, tr.y + bl.y - tl.y);
+        let corners = [tl, tr, br, bl];
+
+        let center = Vec2::new(
+            (corners[0].x + corners[1].x + corners[2].x + corners[3].x) / 4.0,
+            (corners[0].y + corners[1].y + corners[2].y + corners[3].y) / 4.0,
+        );
+
+        // Side length of the symbol in pixels (mean of top and left edge)
+        let top_edge = (tr.x - tl.x).hypot(tr.y - tl.y);
+        let left_edge = (bl.x - tl.x).hypot(bl.y - tl.y);
+        let size_pixels = ((top_edge + left_edge) / 2.0) as f32;
+
+        // 1 for a perfect square with identical module sizes, falling to 0
+        // at the widest limits.
+        let off_square = if ratio > 1.0 { ratio } else { 1.0 / ratio } - 1.0;
+        let quality = ((1.0 - cos_angle / WIDEST_COS)
+            * (1.0 - off_square / (WIDEST_RATIO - 1.0))
+            * (1.0 - (max_deviation / WIDEST_DEVIATION) as f64))
+            .clamp(0.0, 1.0) as f32;
+
+        Some(QrCandidate {
+            finder_patterns: [
+                (*origin).clone(),
+                (*top_right).clone(),
+                (*bottom_left).clone(),
+            ],
+            corners,
+            estimated_version: version as u8,
+            center,
+            size_pixels,
+            quality,
+            facing,
+        })
     }
 
     /// Compute an adaptive threshold for the image (public for debugging).

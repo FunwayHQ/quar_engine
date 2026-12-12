@@ -13,9 +13,9 @@
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![WASM](https://img.shields.io/badge/WebAssembly-Ready-blueviolet.svg)](https://webassembly.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-607%20Rust%20%7C%20494%20SDK-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/Tests-627%20Rust%20%7C%20494%20SDK-brightgreen.svg)](#testing)
 
-QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 187 KB gzipped), and runs entirely on the device.
+QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 205 KB gzipped), and runs entirely on the device.
 
 ## Features
 
@@ -25,7 +25,8 @@ Working, and checked against simulated scenes with known answers:
 - **A map that holds the pose in place** - points seen from two places far enough apart are placed in the world, the pose is fitted to where they appear, and points that left the view are recognised when they come back. Going round the same path six times, the simulated room's cube stays within 3 px of where it belongs (it used to end 12 px off)
 - **Gyroscope for rotation** - tells a turn from a step sideways, which a camera alone often cannot, and keeps the orientation going when the picture gives nothing to hold on to. Browsers disagree about the gyroscope's axes and timing, so the engine checks the readings against the camera's own turning before using them, and leaves them out if they do not agree
 - **Checked on recordings from a phone** - a session can be recorded on the device and replayed bit for bit on a laptop, where a tool measures how far virtual objects would slide against the picture
-- **QR detection** - finder patterns on light or dark backgrounds, distance and in-plane rotation
+- **QR codes** - found on light or dark backgrounds, turned or tilted; read up to version 6 (41 modules a side: digits, capitals, bytes, with error correction); located with their distance and tilt. Checked against codes written by an independent encoder
+- **Scale from a known target** - a QR code or image target of known size, seen from two places, tells the tracker how many of its units make a metre
 - **Image targets** - ORB matching, RANSAC homography, planar pose
 - **Level surfaces for placing things** - the hit-testing and rocket demos find a floor or table top among the mapped points (the height where they gather, confirmed by the RANSAC plane detector) and use it only where its own points are
 - **Lighting estimation** - ambient and directional light, colour temperature
@@ -56,8 +57,8 @@ Start at the **[landing page](https://funwayhq.github.io/quar_engine/)**: it run
 | [Hit testing](https://funwayhq.github.io/quar_engine/hit-testing.html) | Place markers on the floor: a level surface found in the tracker's map, or an assumed one until then |
 | [Toy rocket](https://funwayhq.github.io/quar_engine/rocket-demo.html) | Stand a rocket on the floor, launch it, follow it up; it lands by parachute |
 | [Basic tracking](https://funwayhq.github.io/quar_engine/basic-tracking.html) | The shortest complete example |
-| [QR detection](https://funwayhq.github.io/quar_engine/qr-target-demo.html) | Outline a QR code and estimate its distance |
-| [QR anchor](https://funwayhq.github.io/quar_engine/qr-tracking-demo.html) | A 3D object that stays on a QR code |
+| [QR detection](https://funwayhq.github.io/quar_engine/qr-target-demo.html) | Outline a QR code, read what it says and estimate its distance |
+| [QR anchor](https://funwayhq.github.io/quar_engine/qr-tracking-demo.html) | A 3D object that stands on a QR code, tilts with it, and stays in place when the code leaves the view |
 | [Image target](https://funwayhq.github.io/quar_engine/image-target-demo.html) | Find a picture you choose in the camera view |
 | [Lighting estimation](https://funwayhq.github.io/quar_engine/lighting-estimation.html) | A sphere lit the way the camera sees the room |
 | [Feature detection](https://funwayhq.github.io/quar_engine/feature-demo.html) | FAST corners, drawn live |
@@ -215,7 +216,7 @@ quar_engine/
 | Metric | Target | Current |
 |--------|--------|---------|
 | Tracking loop | <16 ms (60 FPS) | 7-16 ms per frame on a laptop (480x360 to 640x480); 3-4 ms on an iPhone at 360x640, in recordings made before the gyroscope was added |
-| WASM binary | <300 KB gzipped | 445 KB / 187 KB gzipped |
+| WASM binary | <300 KB gzipped | 488 KB / 205 KB gzipped |
 | JS bindings | - | 97 KB |
 | Feature detection | <5 ms (640x480) | 2-3 ms on a laptop |
 | Motion-to-photon | <30 ms | Not measured |
@@ -251,7 +252,7 @@ cargo clippy -- -D warnings
 
 The project has comprehensive test coverage:
 
-- **Rust**: 567 unit tests, plus 40 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope
+- **Rust**: 578 unit tests, plus 49 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, and read QR codes written by an independent encoder
 - **SDK**: 494 TypeScript tests with Jest (20 suites)
 
 ```bash

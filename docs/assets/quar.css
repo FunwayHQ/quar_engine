@@ -387,6 +387,9 @@ body.demo {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-align: right;
+  /* A long value (a web address) wraps inside the panel. */
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .details label {
@@ -435,6 +438,26 @@ body.demo {
 
 .actions .btn {
   flex: 0 1 auto;
+}
+
+/* What was read off something in view (a QR code's text): a panel in the
+   footer, wide enough for a web address and wrapping where it must. */
+.reading {
+  margin: 0;
+  max-width: min(100%, 34rem);
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(19, 12, 34, 0.86);
+  color: var(--frame);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.reading a {
+  margin-left: 6px;
+  color: var(--frame);
+  font-weight: 600;
 }
 
 /* A sentence of guidance, between the top brackets and under the readout it

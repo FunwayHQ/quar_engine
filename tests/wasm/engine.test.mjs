@@ -121,6 +121,60 @@ test('the same frames give the same poses', () => {
   assert.deepEqual(run(), run());
 });
 
+test('a QR code is found, read and located', () => {
+  // Codes written by an independent encoder (see tests/qr_ground_truth.rs),
+  // drawn here facing the camera, 8 pixels to a module, on a grey wall.
+  const lines = readFileSync(path.join(repo, 'tests', 'data', 'qr_codes.txt'), 'utf8').split('\n');
+  const codes = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    if (!lines[i].startsWith('code ')) continue;
+    const rows = [];
+    for (let k = i + 2; lines[k] !== 'end'; k += 1) rows.push(lines[k]);
+    codes.push({ header: lines[i], text: lines[i + 1].slice('text '.length), rows });
+  }
+  assert.ok(codes.length >= 40);
+
+  const [width, height, module] = [640, 480, 8];
+  const detector = new engine.QrDetectorHandle();
+  detector.set_intrinsics(600, 600, width / 2, height / 2);
+  detector.set_qr_size(0.1);
+  let beyondAscii = 0;
+  for (const code of codes.filter((c, index) => index % 5 === 0)) {
+    const n = code.rows.length;
+    const rgba = new Uint8ClampedArray(width * height * 4).fill(255);
+    const [left, top] = [Math.round((width - n * module) / 2), Math.round((height - n * module) / 2)];
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const [u, v] = [Math.floor((x - left) / module), Math.floor((y - top) / module)];
+        const inside = u >= 0 && v >= 0 && u < n && v < n;
+        const margin = u >= -4 && v >= -4 && u < n + 4 && v < n + 4;
+        const grey = inside ? (code.rows[v][u] === '1' ? 20 : 240) : (margin ? 240 : 128);
+        rgba.fill(grey, (y * width + x) * 4, (y * width + x) * 4 + 3);
+      }
+    }
+    const found = detector.detect(rgba, width, height);
+    assert.equal(found.length, 1, code.header);
+    const qr = found[0];
+    assert.equal(qr.decoded, true, code.header);
+    assert.equal(qr.text, code.text);
+    assert.match(code.header, new RegExp(`level=${qr.level} `));
+    assert.equal(17 + 4 * qr.estimated_version, n);
+    assert.equal(qr.tilt_measured, true);
+    // Facing the camera, in the middle of the picture, n * 8 pixels across:
+    // a 10 cm code seen through a 600 pixel focal length.
+    assert.ok(Math.abs(qr.size_pixels - n * module) < 1, `${qr.size_pixels} px across`);
+    assert.ok(Math.abs(qr.pose_tz - (0.1 * 600) / (n * module)) < 0.005, `${qr.pose_tz} m away`);
+    assert.ok(Math.abs(qr.pose_qw) > 0.999, 'not turned');
+    if (/[^\x00-\x7f]/.test(qr.text)) beyondAscii += 1;
+  }
+  assert.ok(beyondAscii > 0, 'no text beyond ASCII among the codes tried');
+
+  // Nothing but the wall.
+  const wall = new Uint8ClampedArray(width * height * 4).fill(128);
+  assert.equal(detector.detect(wall, width, height).length, 0);
+  detector.free();
+});
+
 /** Rotation vector (axis times angle) of a row-major rotation matrix. */
 function rotationVector(m) {
   const angle = Math.acos(Math.max(-1, Math.min(1, (m[0] + m[4] + m[8] - 1) / 2)));

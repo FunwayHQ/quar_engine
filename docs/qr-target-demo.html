@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#130c22">
   <title>QR detection | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=0460fd1427">
+  <link rel="stylesheet" href="assets/quar.css?v=6b41712da2">
 </head>
 <body class="demo">
   <script>
@@ -42,17 +42,22 @@
       </div>
       <dl>
         <div><dt>Modules across</dt><dd id="modules">n/a</dd></div>
+        <div><dt>Error correction</dt><dd id="level">n/a</dd></div>
         <div><dt>Detect time</dt><dd id="ms">0 ms</dd></div>
       </dl>
-      <p>Distance is only right if the printed size is. Works best with the code facing the camera; a strongly tilted code is found but its tilt is not measured.</p>
+      <p>Distance is only right if the printed size is. Codes of up to 41 modules a side are read (versions 1 to 6, enough for a web address); a larger one is outlined but not read, and is taken to face the camera.</p>
     </section>
 
     <p class="hint" id="hint" hidden>Point the camera at a QR code.</p>
 
+    <footer class="actions" id="actions" hidden>
+      <p class="reading" id="reading" hidden><span id="says"></span> <a id="open" target="_blank" rel="noopener noreferrer" hidden>Open</a></p>
+    </footer>
+
     <section class="start" id="start">
       <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
       <h1>QR detection</h1>
-      <p class="start-lede">Point the camera at any QR code. The engine finds its three corner squares, outlines the code and estimates its distance. It does not read what the code says.</p>
+      <p class="start-lede">Point the camera at any QR code. The engine finds its three corner squares, outlines the code, reads what it says and estimates its distance.</p>
       <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
       <p class="start-note">The camera image is processed on this device and never leaves it.</p>
@@ -64,7 +69,7 @@
     import {
       $, loadEngine, startCamera, onVideoFrame, onVideoResize, FrameGrabber, engineFocal,
       stageMapper, fitOverlay, setState, setText, showRunning, wireStart, Meter,
-    } from './assets/quar-demo.js?v=0460fd1427';
+    } from './assets/quar-demo.js?v=6b41712da2';
 
     let engine, video, grabber, detector;
     const meter = new Meter();
@@ -87,7 +92,8 @@
       if (meter.tick(elapsed)) setText('ms', `${meter.ms.toFixed(1)} ms`);
 
       const ctx = fitOverlay($('overlay'));
-      const code = codes[0];
+      // A code that was read before one that was only outlined.
+      const code = codes.find((c) => c.decoded) || codes[0];
       if (!code) {
         setState('searching', 'Looking');
         $('hint').hidden = false;
@@ -96,11 +102,13 @@
         return;
       }
 
-      setState('tracking', 'Found');
+      setState('tracking', code.decoded ? 'Read' : 'Found');
       $('hint').hidden = true;
       setText('size', `${Math.round(code.size_pixels)} px`);
       setText('distance', code.has_pose ? `${code.pose_tz.toFixed(2)} m` : 'n/a');
       setText('modules', String(17 + 4 * code.estimated_version));
+      setText('level', code.decoded ? code.level : 'Not read');
+      if (code.decoded) say(code.text);
 
       const toStage = stageMapper(grabber.width, grabber.height);
       const corners = [
@@ -124,6 +132,26 @@
       ctx.arc(corners[0][0], corners[0][1], 8, 0, Math.PI * 2);
       ctx.fillStyle = '#ffb84d';
       ctx.fill();
+    }
+
+    // What the last code read says stays on screen until another is read.
+    let said = null;
+    function say(text) {
+      if (text === said) return;
+      said = text;
+      setText('says', text === '' ? 'An empty code' : text);
+      // A web address gets a link; anything else is only shown.
+      let address = null;
+      try {
+        const url = new URL(text);
+        if (url.protocol === 'https:' || url.protocol === 'http:') address = url.href;
+      } catch (err) {
+        address = null;
+      }
+      $('open').hidden = !address;
+      if (address) $('open').href = address;
+      else $('open').removeAttribute('href');
+      $('reading').hidden = false;
     }
 
     wireStart(async () => {

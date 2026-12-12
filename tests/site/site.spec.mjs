@@ -19,6 +19,9 @@ const DEMOS = [
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'record.html',
 ];
 
+/** What the QR code on the landing page says: where the site lives. */
+const LANDING_QR_SAYS = 'https://funwayhq.github.io/quar_engine/';
+
 /** Collect what must not happen on a healthy page. */
 function watch(page) {
   const problems = [];
@@ -144,9 +147,13 @@ test('QR detection: finds a real code, its size and its distance', async ({ page
   const { problems } = watch(page);
   await page.goto('/qr-target-demo.html');
   await page.click('#start-btn');
-  await expect(page.locator('#state')).toHaveText('Found', { timeout: 30_000 });
+  // Not only found: read. The code is turned 12 degrees in the picture.
+  await expect(page.locator('#state')).toHaveText('Read', { timeout: 30_000 });
+  await expect(page.locator('#says')).toHaveText(LANDING_QR_SAYS);
+  await expect(page.locator('#open')).toHaveAttribute('href', LANDING_QR_SAYS);
   await page.click('.readout-more');
   await expect(page.locator('#modules')).toHaveText('29');
+  await expect(page.locator('#level')).toHaveText(/^[LMQH]$/);
 
   // A 5 cm code seen through the 70 degree lens the demos assume:
   // distance = size x focal / side, with the frame processed 960 px wide
@@ -164,8 +171,80 @@ test('QR anchor: an object is placed on the code', async ({ page }) => {
   await page.goto('/qr-tracking-demo.html');
   await page.click('#start-btn');
   await expect(page.locator('#state')).toHaveText('Found', { timeout: 30_000 });
-  await expect(page.locator('#hint')).toBeHidden();
+  // The camera here does not travel, so the tracker's scale cannot be
+  // found, and the page goes on asking for a step to the side.
+  await expect(page.locator('#scale')).toHaveText('Not yet');
+  await expect(page.locator('#hint')).toContainText('to one side');
+  await page.click('.readout-more');
+  await expect(page.locator('#says')).toHaveText(LANDING_QR_SAYS);
   expect(problems).toEqual([]);
+});
+
+test('a target of known size gives the tracker its scale, and keeps its place out of view', async ({ page }) => {
+  // The helper behind the QR anchor demo, on a made-up session: a tracker
+  // whose world has 2.5 units to the metre, a target lying on a desk, and a
+  // camera that moves about while the detector reports the target with 1%
+  // of noise. (An image target's pose has the same form as a QR code's.)
+  await page.goto('/qr-tracking-demo.html');
+  const result = await page.evaluate(async () => {
+    const { TargetAnchor } = await import('./assets/quar-demo.js');
+    const rotate = (q, v) => {
+      const [x, y, z, w] = q;
+      const t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])];
+      return [v[0] + w * t[0] + (y * t[2] - z * t[1]), v[1] + w * t[1] + (z * t[0] - x * t[2]), v[2] + w * t[2] + (x * t[1] - y * t[0])];
+    };
+    const multiply = (a, b) => [
+      a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+      a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+      a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+      a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+    ];
+    const conjugate = (q) => [-q[0], -q[1], -q[2], q[3]];
+    const about = (axis, angle) => {
+      const s = Math.sin(angle / 2) / Math.hypot(...axis);
+      return [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(angle / 2)];
+    };
+    const unitsPerMetre = 2.5;
+    const target = [0.3, -0.5, -1.2]; // in the tracker's world
+    const targetTurn = about([1, 0.2, 0], -1.1);
+    let seed = 3;
+    const noise = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648 - 0.5;
+    };
+    const anchor = new TargetAnchor();
+    const sighting = (k) => {
+      const camera = [0.25 * Math.sin(k / 15), 0.05 * Math.sin(k / 9), 0.1 * (1 - Math.cos(k / 20))];
+      const turn = about([0.3, 1, 0.1], 0.15 * Math.sin(k / 12));
+      const seen = rotate(conjugate(turn), target.map((v, i) => (v - camera[i]) / unitsPerMetre));
+      return [camera, turn, seen.map((v) => v * (1 + 0.01 * noise())), multiply(conjugate(turn), targetTurn)];
+    };
+    // One sighting says nothing about scale, nor do several from one place.
+    const first = anchor.see(...sighting(0));
+    for (let k = 0; k < 5; k += 1) anchor.see(...sighting(0));
+    const still = anchor.unitsPerMetre;
+    let knownFrom = -1;
+    for (let k = 1; k < 90; k += 1) {
+      if (anchor.see(...sighting(k)) && knownFrom < 0) knownFrom = k;
+    }
+    const off = Math.hypot(...anchor.position.map((v, i) => v - target[i]));
+    const turned = 2 * Math.acos(Math.min(1, Math.abs(multiply(conjugate(anchor.rotation), targetTurn)[3])));
+    const units = anchor.unitsPerMetre;
+    // A new tracker is a new world: everything learned about the old one goes.
+    anchor.forget();
+    return { first, still, knownFrom, units, off, turned, afterForgetting: [anchor.position, anchor.unitsPerMetre] };
+  });
+  expect(result.first).toBe(false);
+  expect(result.still).toBeNull();
+  // Known within the first second of moving, and right to 3%.
+  expect(result.knownFrom).toBeGreaterThan(0);
+  expect(result.knownFrom).toBeLessThan(30);
+  expect(result.units).toBeGreaterThan(2.5 * 0.97);
+  expect(result.units).toBeLessThan(2.5 * 1.03);
+  // The target is where it is, to 2 cm of the tracker's units, and turned as it is.
+  expect(result.off).toBeLessThan(0.02);
+  expect(result.turned).toBeLessThan(0.01);
+  expect(result.afterForgetting).toEqual([null, null]);
 });
 
 test('image target: finds the demo picture and not something else', async ({ page }) => {

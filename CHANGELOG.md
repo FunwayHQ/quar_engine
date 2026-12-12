@@ -96,6 +96,22 @@ and rebuilds the landing page and the demos on top of it.
   all the way.
 - Features were topped up only once fewer than 50 were left, so a phone often
   tracked on 30 to 50 points. They are now topped up below 100.
+- **A tilted QR code** had its fourth corner completed as a parallelogram
+  from the other three, which put it 26 to 35 px off in a 640x480 picture of
+  a code tilted 35 degrees and gave the pose of a code facing the camera.
+  The corner is now measured (see Added): within 1.1 px and 1.3 degrees for
+  versions 2 to 6 at tilts of up to 41 degrees, 1.9 px and 2.1 degrees for
+  version 1.
+- **QR codes at an angle were often not found at all.** One finder pattern
+  could be reported twice (its detections were gathered around the first of
+  them, not around their middle), the three patterns had to sit nearly as
+  those of a code facing the camera, and a turned code was taken for a
+  smaller version than it is (its modules were measured along scan lines
+  that cross them at a slant). Detections are now gathered around their
+  running middle; a triple that only fits a tilted code is accepted if the
+  code then reads; the version comes from measuring each finder pattern for
+  itself; and where a false fourth pattern allows several triples, reading
+  decides between them.
 - **Drift that kept growing.** Every frame was measured against one recent
   keyframe and the result chained on to the last, so each keyframe added its
   own error and its own guess at the scale. The tracker now keeps a map (see
@@ -221,6 +237,35 @@ and rebuilds the landing page and the demos on top of it.
   object to each, and reports how far the engine's poses let the objects
   drift and shake. `--gyro on|off` gives the engine the recorded gyroscope or
   withholds it.
+- **QR codes are read.** `detect` now returns what a code says (`text`,
+  with `decoded`, `level` and `tilt_measured`) for versions 1 to 6, which is
+  up to 41 modules a side and as much as a web address needs: digits,
+  capitals and bytes (UTF-8, or Latin-1 where it is not valid UTF-8), with
+  Reed-Solomon correction of damaged codewords. Kanji segments and larger
+  versions are not read; such a code is still found and outlined.
+  - `src/qr_target/grid.rs` lays the grid of modules over the picture. Each
+    finder pattern is measured for itself (centre, and the size of a module
+    across and down at that place), which gives the version and a first
+    perspective. Versions 2 and up carry an alignment pattern near the
+    fourth corner; with it the grid is exact. Version 1 has none, so its
+    grid is focused instead: the fourth corner is moved about until the
+    grid sits most squarely on the modules.
+  - `src/qr_target/decode.rs` reads format information, unmasks, undoes the
+    interleaving and parses the segments; `reed_solomon.rs` corrects.
+  - Checked against codes written by an encoder that shares no code with
+    the engine (`tests/data/qr_codes.txt`, 41 codes made with segno: every
+    version, level and mask), as grids and drawn into pictures as a camera
+    would see them: facing, turned, tilted up to 41 degrees, blurred, noisy
+    and unevenly lit (`tests/qr_ground_truth.rs`, 9 tests). All 328 pictures
+    in its report are read.
+- **A target of known size gives the tracker its scale.** `TargetAnchor` in
+  `docs/assets/quar-demo.js` takes the tracker's pose and a QR code's or an
+  image target's pose from the camera, frame by frame. From two sightings a
+  few centimetres apart it works out how many of the tracker's units make a
+  metre, and from then on the target has a place in the tracker's world.
+  The QR anchor demo uses it: the tower stands on the code, tilted as the
+  code is, and stays where the code was after the code has left the view.
+  The QR detection demo shows what the code says.
 - **`frame_report()`** on the 6DoF handle says what the tracker made of the
   last frame: turned or travelled, how many matches each explanation
   accounts for, the parallax, whether the gyroscope was used and what it was
@@ -281,8 +326,8 @@ and rebuilds the landing page and the demos on top of it.
   `reset()` keeps the scene distance, like the other settings.
 - The debugging export `Tracker6DoFHandle.test_essential()`, and the two old
   demo pages under `sdk/`.
-- The WebAssembly binary is 445 KB (187 KB gzipped) with the map; it was
-  395 KB (168 KB) after the removals above and before the map.
+- The WebAssembly binary is 489 KB (205 KB gzipped) with the map and the QR
+  reader; it was 395 KB (168 KB) after the removals above and before either.
 
 ### Known issues
 
@@ -307,7 +352,11 @@ and rebuilds the landing page and the demos on top of it.
 - The gyroscope has been checked on one iPhone (recordings) and in
   simulation; Android phones are untested. The engine's own check decides
   per device whether to use it.
-- The tilt of a QR code is not measured.
+- QR codes above version 6 (more than 41 modules a side) and kanji segments
+  are not read. A code that is not read is outlined with its fourth corner
+  completed as a parallelogram, so its pose is that of a code facing the
+  camera. Reading has only been tried on drawn pictures and on the landing
+  page's own code through a canvas, not yet on a phone.
 - The SDK lints with about 35 warnings (unused imports and loose types).
 - Real-phone results so far come from four recordings on one iPhone.
 

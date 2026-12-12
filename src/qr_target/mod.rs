@@ -1,13 +1,18 @@
-//! QR Code Detection Module
+//! QR codes: finding them, reading them, and working out where they are.
 //!
-//! Provides detection and pose estimation for QR codes.
-//! This is detection-only - it finds QR code locations and corners,
-//! but does not decode the content.
+//! - `finder.rs` finds the three finder patterns (the 1:1:3:1:1 squares)
+//!   and puts them together into candidate symbols.
+//! - `grid.rs` lays the symbol's grid of modules over the picture, through
+//!   the alignment pattern where there is one, so that a tilted symbol is
+//!   read in true perspective and its fourth corner is measured.
+//! - `decode.rs` turns the modules into text (versions 1 to 6; digits,
+//!   capitals and bytes), with `reed_solomon.rs` repairing what is damaged.
+//! - This file ties them together and works out the symbol's pose from its
+//!   corners when its printed size and the camera are known.
 //!
-//! ## Features
-//! - Finder pattern detection (1:1:3:1:1 ratio)
-//! - QR code corner localization
-//! - Pose estimation from known QR size
+//! A symbol that cannot be read (too large a version, too damaged, too
+//! small in the picture) is still found and outlined, with its fourth
+//! corner completed as a parallelogram, which hides any tilt.
 //!
 //! ## Usage (JavaScript)
 //! ```javascript
@@ -17,11 +22,15 @@
 //!
 //! const qrs = detector.detect(frameRgba, 640, 480);
 //! for (const qr of qrs) {
-//!   console.log(qr.corners, qr.pose);
+//!   if (qr.decoded) console.log(qr.text);
+//!   console.log(qr.corner_tl_x, qr.has_pose, qr.tilt_measured);
 //! }
 //! ```
 
+pub mod decode;
 pub mod finder;
+pub mod grid;
+pub mod reed_solomon;
 
 pub use finder::{FinderPattern, QrCandidate, QrFinderConfig, QrFinderDetector};
 
@@ -43,13 +52,23 @@ pub struct DetectedQr {
     pub corners: [Vec2; 4],
     /// Size in pixels (approximate diagonal)
     pub size_pixels: f32,
-    /// Estimated QR version (1-40)
+    /// The symbol's version (1-40): the one it was read as, or an estimate
+    /// from its size where it could not be read
     pub estimated_version: u8,
     /// 6DoF pose (if intrinsics and physical size set)
     pub pose: Option<TargetPose>,
     /// Detection confidence (0-1)
     pub confidence: f32,
+    /// What the symbol says, with its level and mask, if it could be read
+    pub decoded: Option<decode::Decoded>,
+    /// Whether the fourth corner was measured, so that the pose shows the
+    /// symbol's tilt. Otherwise it was completed as a parallelogram and the
+    /// pose is that of a symbol facing the camera.
+    pub tilt_measured: bool,
 }
+
+/// At most this many candidate symbols are read in a frame.
+const MAX_CANDIDATES_READ: usize = 12;
 
 /// QR code detector.
 pub struct QrDetector {
@@ -103,21 +122,56 @@ impl QrDetector {
             return Vec::new();
         }
 
-        // Find valid QR candidates
-        let candidates = self.finder_detector.find_qr_candidates(&patterns);
-
-        // Convert to DetectedQr with pose estimation
-        // Filter by minimum confidence threshold
-        candidates
-            .into_iter()
-            .map(|candidate| self.candidate_to_detected(&candidate))
-            .filter(|qr| qr.confidence >= 0.5) // Reject very low-confidence detections
-            .collect()
+        // Three patterns may pass for a symbol in more than one way when a
+        // fourth, false one is about. Reading decides: the candidates are
+        // tried best-looking first, and one that reads is a symbol, whose
+        // patterns no other candidate may then use.
+        let scored = self.finder_detector.all_qr_candidates(&patterns);
+        let mut used = vec![false; patterns.len()];
+        let mut found = Vec::new();
+        let mut unread = Vec::new();
+        for (indices, candidate) in scored.into_iter().take(MAX_CANDIDATES_READ) {
+            if indices.iter().any(|&i| used[i]) {
+                continue;
+            }
+            let qr = self.candidate_to_detected(&gray, width, height, &candidate);
+            if qr.decoded.is_some() {
+                for &i in &indices {
+                    used[i] = true;
+                }
+                found.push(qr);
+            } else {
+                unread.push((indices, candidate.facing, qr));
+            }
+        }
+        // Of the rest, those whose patterns sit as a symbol facing the
+        // camera would have them are reported unread (a symbol too large
+        // or too small in the picture to be read). Three patterns that only
+        // look like a symbol at a steep angle are not believed.
+        for (indices, facing, qr) in unread {
+            if !facing || qr.confidence < 0.5 || indices.iter().any(|&i| used[i]) {
+                continue;
+            }
+            for &i in &indices {
+                used[i] = true;
+            }
+            found.push(qr);
+        }
+        found
     }
 
-    /// Convert a QR candidate to a DetectedQr with pose.
-    fn candidate_to_detected(&self, candidate: &QrCandidate) -> DetectedQr {
-        let pose = self.estimate_pose(&candidate.corners);
+    /// Convert a QR candidate to a DetectedQr: read it if it can be read,
+    /// and work out its pose from the corners that gives.
+    fn candidate_to_detected(
+        &self,
+        gray: &[u8],
+        width: u32,
+        height: u32,
+        candidate: &QrCandidate,
+    ) -> DetectedQr {
+        let reading = grid::read_symbol(gray, width, height, candidate);
+        let corners = reading.corners;
+        let pose = self.estimate_pose(&corners);
 
         // Confidence based on module size consistency
         let module_sizes: Vec<f32> = candidate
@@ -132,15 +186,32 @@ impl QrDetector {
             .sum::<f32>()
             / 3.0;
         let std_dev = variance.sqrt();
-        let confidence = (1.0 - std_dev / avg_module).clamp(0.0, 1.0);
+        // A symbol that reads is a symbol, whatever its finder patterns'
+        // sizes say (they differ a good deal when it is tilted).
+        let confidence = if reading.decoded.is_some() {
+            1.0
+        } else {
+            (1.0 - std_dev / avg_module).clamp(0.0, 1.0)
+        };
 
+        let center = Vec2::new(
+            corners.iter().map(|c| c.x).sum::<f64>() / 4.0,
+            corners.iter().map(|c| c.y).sum::<f64>() / 4.0,
+        );
+        let side =
+            |a: usize, b: usize| (corners[a].x - corners[b].x).hypot(corners[a].y - corners[b].y);
         DetectedQr {
-            center: candidate.center,
-            corners: candidate.corners,
-            size_pixels: candidate.size_pixels,
-            estimated_version: candidate.estimated_version,
+            center,
+            corners,
+            size_pixels: (0.5 * (side(0, 1) + side(0, 3))) as f32,
+            estimated_version: reading
+                .decoded
+                .as_ref()
+                .map_or(candidate.estimated_version, |decoded| decoded.version),
             pose,
             confidence,
+            decoded: reading.decoded,
+            tilt_measured: reading.tilt_measured,
         }
     }
 
@@ -219,6 +290,15 @@ pub struct JsDetectedQr {
     pub pose_ty: f32,
     pub pose_tz: f32,
     pub confidence: f32,
+    /// Whether the symbol was read.
+    pub decoded: bool,
+    /// What it says (empty if it was not read).
+    pub text: String,
+    /// Its error correction level, "L", "M", "Q" or "H" (empty if not read).
+    pub level: String,
+    /// Whether the pose shows the symbol's tilt (its fourth corner was
+    /// measured) or is that of a symbol facing the camera.
+    pub tilt_measured: bool,
 }
 
 impl From<&DetectedQr> for JsDetectedQr {
@@ -260,6 +340,16 @@ impl From<&DetectedQr> for JsDetectedQr {
             pose_ty: ty,
             pose_tz: tz,
             confidence: qr.confidence,
+            decoded: qr.decoded.is_some(),
+            text: qr
+                .decoded
+                .as_ref()
+                .map_or_else(String::new, |decoded| decoded.text.clone()),
+            level: qr
+                .decoded
+                .as_ref()
+                .map_or_else(String::new, |decoded| decoded.level.name().to_string()),
+            tilt_measured: qr.tilt_measured,
         }
     }
 }
@@ -442,11 +532,32 @@ mod tests {
                 translation: [0.0, 0.0, 0.5],
             }),
             confidence: 0.9,
+            decoded: Some(decode::Decoded {
+                version: 1,
+                level: decode::Level::Q,
+                mask: 2,
+                text: "hello".to_string(),
+                corrected: 0,
+            }),
+            tilt_measured: false,
         };
 
         let js_qr = JsDetectedQr::from(&qr);
         assert!(js_qr.has_pose);
         assert!((js_qr.center_x - 100.0).abs() < 0.01);
         assert!((js_qr.confidence - 0.9).abs() < 0.01);
+        assert!(js_qr.decoded);
+        assert_eq!(js_qr.text, "hello");
+        assert_eq!(js_qr.level, "Q");
+        assert!(!js_qr.tilt_measured);
+
+        let unread = DetectedQr {
+            decoded: None,
+            ..qr
+        };
+        let js_qr = JsDetectedQr::from(&unread);
+        assert!(!js_qr.decoded);
+        assert_eq!(js_qr.text, "");
+        assert_eq!(js_qr.level, "");
     }
 }

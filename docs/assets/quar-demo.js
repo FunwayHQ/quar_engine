@@ -9,8 +9,8 @@
 
 // The `?v=` tags are written by scripts/stamp-assets.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=0460fd1427', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=0460fd1427', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=6b41712da2', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=6b41712da2', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -621,6 +621,118 @@ export class LevelFinder {
 
   free() {
     this.detector.free();
+  }
+}
+
+// ------------------------------------------------- a target in the world
+
+const rotate = (q, v) => {
+  // v turned by the quaternion q = [x, y, z, w].
+  const [x, y, z, w] = q;
+  const tx = 2 * (y * v[2] - z * v[1]);
+  const ty = 2 * (z * v[0] - x * v[2]);
+  const tz = 2 * (x * v[1] - y * v[0]);
+  return [
+    v[0] + w * tx + (y * tz - z * ty),
+    v[1] + w * ty + (z * tx - x * tz),
+    v[2] + w * tz + (x * ty - y * tx),
+  ];
+};
+const multiply = (a, b) => [
+  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+];
+const conjugate = (q) => [-q[0], -q[1], -q[2], q[3]];
+const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+/**
+ * Keeps a target of known size (a QR code, a registered picture) in the
+ * tracker's world, and works out how many of the tracker's units make a
+ * metre.
+ *
+ * The target's detector says where the target is from the camera, in metres
+ * (its printed size is known). The tracker says where the camera is in a
+ * world of its own, in units of its own: one camera cannot measure distance.
+ * One sighting ties the two together in direction but not in size. Two
+ * sightings from different places do both: the camera moved so many metres
+ * by the target's account and so many units by the tracker's. With that
+ * known, the target has a place in the tracker's world, and what stands on
+ * it can stay there after the target has left the view.
+ *
+ * Everything here is in the scene's axes (X right, Y up, Z towards the
+ * viewer), as `applyPose` gives the camera and as a target's pose reads once
+ * its Y and Z are negated.
+ */
+export class TargetAnchor {
+  constructor() {
+    this.forget();
+  }
+
+  /** Start over: the tracker has begun a new world. */
+  forget() {
+    this.sightings = [];
+    /** How many of the tracker's units make a metre; null until two sightings far enough apart agree. */
+    this.unitsPerMetre = null;
+    /** Where the target is in the tracker's world (null until first seen), and how it is turned. */
+    this.position = null;
+    this.rotation = null;
+  }
+
+  /**
+   * A frame in which the target was seen. `cameraPosition` and
+   * `cameraRotation` (a quaternion [x, y, z, w]) are the tracker's pose;
+   * `targetPosition` (metres) and `targetRotation` are the target as seen
+   * from the camera. Returns whether the scale is known.
+   */
+  see(cameraPosition, cameraRotation, targetPosition, targetRotation) {
+    // Where the camera is as the target has it: in the target's own axes,
+    // in metres.
+    const fromTarget = rotate(conjugate(targetRotation), targetPosition.map((v) => -v));
+    const away = Math.hypot(...targetPosition);
+    const last = this.sightings[this.sightings.length - 1];
+    // Sightings are kept a couple of centimetres apart, forty at most.
+    if (!last || distance(last.fromTarget, fromTarget) >= 0.02) {
+      this.sightings.push({ camera: [...cameraPosition], fromTarget, away });
+      if (this.sightings.length > 40) this.sightings.shift();
+      this.measure();
+    }
+
+    // The target's place in the tracker's world, by this sighting. Before
+    // the scale is known any scale puts it in the right place on screen for
+    // this very frame, which is all that can be asked.
+    const scale = this.unitsPerMetre ?? 1;
+    const offset = rotate(cameraRotation, targetPosition.map((v) => v * scale));
+    this.position = cameraPosition.map((v, i) => v + offset[i]);
+    this.rotation = multiply(cameraRotation, targetRotation);
+    return this.unitsPerMetre !== null;
+  }
+
+  /**
+   * How many of the tracker's units the camera travelled for each metre the
+   * target saw it travel, over every pair of sightings far enough apart for
+   * the difference to stand clear of the noise in either. The middle value
+   * is taken, once there are a few and they agree.
+   */
+  measure() {
+    const ratios = [];
+    for (let i = 0; i < this.sightings.length; i += 1) {
+      for (let j = i + 1; j < this.sightings.length; j += 1) {
+        const a = this.sightings[i];
+        const b = this.sightings[j];
+        const metres = distance(a.fromTarget, b.fromTarget);
+        if (metres < Math.max(0.04, 0.08 * Math.min(a.away, b.away))) continue;
+        const units = distance(a.camera, b.camera);
+        if (units > 0) ratios.push(units / metres);
+      }
+    }
+    if (ratios.length < 3) return;
+    ratios.sort((a, b) => a - b);
+    const at = (share) => ratios[Math.min(ratios.length - 1, Math.floor(share * ratios.length))];
+    const middle = at(0.5);
+    // The middle half of them within a third of the middle value: they agree.
+    if (at(0.75) - at(0.25) <= 0.33 * middle) this.unitsPerMetre = middle;
   }
 }
 

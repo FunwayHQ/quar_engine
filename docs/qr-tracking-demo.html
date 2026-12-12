@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#130c22">
   <title>QR anchor | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=0460fd1427">
+  <link rel="stylesheet" href="assets/quar.css?v=6b41712da2">
 </head>
 <body class="demo">
   <script>
@@ -29,7 +29,7 @@
       <dl class="readout-values">
         <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
         <div><dt>Distance</dt><dd id="distance">n/a</dd></div>
-        <div><dt>Engine</dt><dd id="ms">0 ms</dd></div>
+        <div><dt>Scale</dt><dd id="scale">n/a</dd></div>
       </dl>
       <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
     </header>
@@ -41,7 +41,12 @@
         <output id="width-value" for="width">5 cm</output>
       </div>
       <div class="row"><label for="smooth">Smooth the motion</label><input type="checkbox" id="smooth" checked></div>
-      <p>The tower follows the code's position and its rotation in the image. Tilt is not measured yet, so it stands straight towards the camera.</p>
+      <dl>
+        <div><dt>The code says</dt><dd id="says">n/a</dd></div>
+        <div><dt>Engine</dt><dd id="ms">0 ms</dd></div>
+      </dl>
+      <p>The tower stands on the code and tilts with it. (A code that cannot be read, one too small in the picture or with too many modules, is taken to face the camera.)</p>
+      <p>The 6DoF tracker runs alongside. One camera cannot tell how big its world is, but the code's printed size is known: seen from two places a few centimetres apart, the code says how many of the tracker's units make a metre. From then on the tower is held in the tracker's world, and stays where the code was after the code has left the view.</p>
     </section>
 
     <p class="hint" id="hint" hidden>Point the camera at a QR code.</p>
@@ -49,10 +54,10 @@
     <section class="start" id="start">
       <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
       <h1>QR anchor</h1>
-      <p class="start-lede">Point the camera at a QR code and a small tower stands on it. Move the code or the phone: the tower stays on the code.</p>
+      <p class="start-lede">Point the camera at a QR code and a small tower stands on it, tilted as the code is. Move the phone a little to one side, then look away: the tower stays where the code was.</p>
       <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
-      <p class="start-note">The camera image is processed on this device and never leaves it.</p>
+      <p class="start-note">Uses the camera and the motion sensor. Nothing leaves this device.</p>
       <a class="start-back" href="index.html">All demos</a>
     </section>
   </div>
@@ -64,26 +69,38 @@
   <script type="module">
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber, engineFocal,
-      overlayFovY, stageSize, setState, setText, showRunning, wireStart, Meter,
-    } from './assets/quar-demo.js?v=0460fd1427';
+      overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter,
+      newTracker, watchMotion, trackFrame, TargetAnchor,
+    } from './assets/quar-demo.js?v=6b41712da2';
 
     const HOLD_MS = 400; // keep showing the tower across a few missed frames
 
-    let THREE, engine, video, grabber, detector, renderer, scene, camera, anchor;
+    let THREE, engine, video, grabber, trackGrabber, detector, tracker, renderer, scene, camera, tower;
     let targetPosition, targetRotation, lastSeen = -Infinity, placed = false;
+    const anchor = new TargetAnchor();
     const meter = new Meter();
 
     function codeSize() {
       return parseInt($('width').value, 10) / 100;
     }
 
-    function createDetector() {
+    function createEngines() {
+      // QR modules are small: the detector gets more pixels than the tracker needs.
       grabber = new FrameGrabber(video, 960);
+      trackGrabber = new FrameGrabber(video);
       if (detector) detector.free();
       detector = new engine.QrDetectorHandle();
       const focal = engineFocal(grabber.width, grabber.height);
       detector.set_intrinsics(focal, focal, grabber.width / 2, grabber.height / 2);
       detector.set_qr_size(codeSize());
+
+      // A new tracker is a new world: what was learned about the old one goes.
+      if (tracker) tracker.free();
+      tracker = newTracker(engine, trackGrabber.width, trackGrabber.height);
+      camera.position.set(0, 0, 0);
+      camera.quaternion.identity();
+      anchor.forget();
+      placed = false;
       fit();
     }
 
@@ -98,7 +115,7 @@
     // A tower built in units of the code's size, standing on the code and
     // rising towards the camera (+Z once converted to Three.js axes).
     function buildTower() {
-      const tower = new THREE.Group();
+      const group = new THREE.Group();
       const violet = new THREE.MeshStandardMaterial({ color: 0x9a4fd8, roughness: 0.45 });
       const light = new THREE.MeshStandardMaterial({ color: 0xcdb2f5, roughness: 0.4 });
       const base = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 0.12), violet);
@@ -107,75 +124,107 @@
       column.position.z = 0.42;
       const cap = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.36, 4).rotateX(Math.PI / 2).rotateZ(Math.PI / 4), violet);
       cap.position.z = 0.9;
-      tower.add(base, column, cap);
-      tower.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1)), new THREE.LineBasicMaterial({ color: 0xeef0ff })));
-      return tower;
+      group.add(base, column, cap);
+      group.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1)), new THREE.LineBasicMaterial({ color: 0xeef0ff })));
+      return group;
     }
 
-    function processFrame() {
-      const frame = grabber.grab();
+    function processFrame(at, metadata) {
       const began = performance.now();
+      // Where the camera is in the tracker's world.
+      const pose = trackFrame(tracker, trackGrabber.grab(), at, metadata);
+      if (pose) applyPose(camera, pose);
+      // Where the code is from the camera.
+      const frame = grabber.grab();
       const codes = detector.detect(frame.data, grabber.width, grabber.height) || [];
       const elapsed = performance.now() - began;
       if (meter.tick(elapsed)) setText('ms', `${meter.ms.toFixed(1)} ms`);
 
-      const code = codes.find((c) => c.has_pose);
+      const code = pose ? codes.find((c) => c.has_pose) : null;
       const now = performance.now();
+      const scaleWasKnown = anchor.unitsPerMetre !== null;
       if (code) {
-        // Pose of the code in the camera's frame; engine axes to Three.js axes.
-        targetPosition.set(code.pose_tx, -code.pose_ty, -code.pose_tz);
-        targetRotation.set(code.pose_qx, -code.pose_qy, -code.pose_qz, code.pose_qw);
-        if (!placed) {
-          anchor.position.copy(targetPosition);
-          anchor.quaternion.copy(targetRotation);
+        // The code as seen from the camera, engine axes to Three.js axes,
+        // goes to the anchor together with the camera's place in the world.
+        anchor.see(
+          camera.position.toArray(),
+          camera.quaternion.toArray(),
+          [code.pose_tx, -code.pose_ty, -code.pose_tz],
+          [code.pose_qx, -code.pose_qy, -code.pose_qz, code.pose_qw],
+        );
+        targetPosition.fromArray(anchor.position);
+        targetRotation.fromArray(anchor.rotation);
+        // Not glided to at first sight, nor when the scale has just been
+        // found (the tower's size changes with it in the same instant).
+        if (!placed || scaleWasKnown !== (anchor.unitsPerMetre !== null)) {
+          tower.position.copy(targetPosition);
+          tower.quaternion.copy(targetRotation);
           placed = true;
         }
         lastSeen = now;
         setState('tracking', 'Found');
         setText('distance', `${code.pose_tz.toFixed(2)} m`);
+        if (code.decoded) setText('says', code.text);
+      } else if (placed && scaleWasKnown) {
+        // Out of view, but its place in the tracker's world is known.
+        setState('searching', 'Held');
+        setText('distance', `${(camera.position.distanceTo(targetPosition) / anchor.unitsPerMetre).toFixed(2)} m`);
       } else if (now - lastSeen > HOLD_MS) {
         placed = false;
         setState('searching', 'Looking');
         setText('distance', 'n/a');
       }
-      $('hint').hidden = placed;
+      // What to do next, until the scale is known.
+      const scaleKnown = anchor.unitsPerMetre !== null;
+      $('hint').hidden = scaleKnown;
+      if (!scaleKnown) {
+        setText('hint', placed ? 'Now move the phone a little to one side, with the code in view.' : 'Point the camera at a QR code.');
+      }
+      setText('scale', scaleKnown ? 'Measured' : (placed ? 'Not yet' : 'n/a'));
     }
 
     function render() {
-      anchor.visible = placed;
+      tower.visible = placed;
       if (placed) {
         const k = $('smooth').checked ? 0.4 : 1;
-        anchor.position.lerp(targetPosition, k);
-        anchor.quaternion.slerp(targetRotation, k);
-        anchor.scale.setScalar(codeSize());
+        tower.position.lerp(targetPosition, k);
+        tower.quaternion.slerp(targetRotation, k);
+        // The code's size in the tracker's units; before those are known,
+        // the tower is drawn for this frame only, where any unit will do.
+        tower.scale.setScalar(codeSize() * (anchor.unitsPerMetre ?? 1));
       }
       renderer.render(scene, camera);
       requestAnimationFrame(render);
     }
 
     wireStart(async () => {
+      // The gyroscope, for the tracker. First, while the tap still counts as
+      // a gesture: iOS asks the person at this point.
+      await watchMotion();
       engine = await loadEngine();
       THREE = await loadThree();
       ({ video } = await startCamera());
       $('stage').prepend(video);
 
       scene = new THREE.Scene();
-      camera = new THREE.PerspectiveCamera(60, 1, 0.005, 50); // stays at the origin
+      camera = new THREE.PerspectiveCamera(60, 1, 0.005, 100); // follows the tracker
       targetPosition = new THREE.Vector3();
       targetRotation = new THREE.Quaternion();
       renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
-      anchor = buildTower();
-      anchor.visible = false;
-      scene.add(anchor, new THREE.AmbientLight(0xffffff, 0.9));
+      tower = buildTower();
+      tower.visible = false;
+      // In the scene, not on the camera: the tower has a place in the world.
+      scene.add(tower, new THREE.AmbientLight(0xffffff, 0.9));
       const sun = new THREE.DirectionalLight(0xffffff, 1.4);
       sun.position.set(1, 2, 3);
-      scene.add(sun);
+      camera.add(sun); // lit from the viewer's side, wherever the viewer goes
+      scene.add(camera);
 
-      createDetector();
+      createEngines();
       showRunning();
-      onVideoResize(video, createDetector);
+      onVideoResize(video, createEngines);
       window.addEventListener('resize', fit);
       onVideoFrame(video, processFrame);
       render();

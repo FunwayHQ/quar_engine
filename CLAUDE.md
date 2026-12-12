@@ -40,11 +40,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Sprint 13: Image Target & QR Detection** - Homography DLT/RANSAC/decomposition, image target detection with ORB matching, QR finder pattern detection (1:1:3:1:1 ratio), pose estimation from planar targets (39 tests)
 
 ### Current Status
-- **6DoF tracking works and is verified against ground truth** (`tests/`) and on recordings from an iPhone. WASM is ~445KB uncompressed, ~187KB gzipped.
-- 567 unit tests + 40 ground-truth tests (Rust), 494 SDK tests (TypeScript)
+- **6DoF tracking works and is verified against ground truth** (`tests/`) and on recordings from an iPhone. WASM is ~489KB uncompressed, ~205KB gzipped.
+- 578 unit tests + 49 ground-truth tests (Rust), 494 SDK tests (TypeScript)
 - **Connected to the tracker**: FAST-9 + grid NMS, pyramidal Lucas-Kanade, five-point essential matrix in MSAC with nonlinear refinement, keyframe-relative pose, a map of triangulated points with the pose fitted to it (`map.rs`, `map_pose.rs`, `tracker_6dof/mapping.rs`), and the gyroscope for rotation (`src/tracker/gyro.rs`)
 - **Present as modules with unit tests but NOT connected to the tracker**: bundle adjustment, loop closure, VIO / IMU preintegration (accelerometer), Kalman filter, position stabilizer, `robust.rs`. (The plane detector is not in the tracker either, but the hit-testing and rocket demos use it on the tracker's map: `LevelFinder` in `docs/assets/quar-demo.js`.) A local bundle adjustment over the last five keyframes was tried at each new keyframe on 2026-12-12 and left out: no measurable gain on the simulated room or the recordings, and unbounded it once let the map run away. The tracker and its handle no longer carry any wiring for them (removed 2026-12-11: it was never reached by `process_frame`), and neither does the 2D tracker (`TrackerHandle`), which is gone with `flow_compensation.rs` and `rotation.rs`. The SDK's `ar/Tracker6DoF.ts` still wraps the removed calls until the SDK is brought in line with the engine.
-- QR detection (finder patterns, symbol corners, distance, in-plane rotation) and image targets (ORB + homography + planar pose) work; see limits below
+- QR codes are found, read (versions 1 to 6) and located with their tilt; image targets (ORB + homography + planar pose) work; see limits below
 - Pure-Rust linear algebra (no external math dependencies)
 - **TypeScript SDK** in `/sdk/` (builds to ES/CJS modules). `npm run typecheck`, `npm run lint` (about 35 warnings, config in `sdk/.eslintrc.cjs`) and `npm test` pass
 
@@ -79,7 +79,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - What real recordings have shown so far (iPhone, iOS 18, Safari): 360x640 processing frames at 30 per second; the engine takes about 3 ms a frame on the device; `requestVideoFrameCallback` gives a regular `captureTime` (the callback time itself wanders by 10 ms and more); frames are stamped about 40 ms after the motion they show, by the gyroscope's clock (the engine finds 37 to 44 ms; `devicemotion` events are stamped when delivered, 60 a second); **WebKit names the gyroscope rates in X, Y, Z order** (`alpha` about X, `beta` about Y, `gamma` about Z) where the standard says Z, X, Y; `accelerationIncludingGravity` has the opposite sign to the standard and `interval` is in seconds.
 
 ### Tests of what is shipped
-- `node --test tests/wasm/engine.test.mjs` runs the built WASM package (`docs/pkg`, or `QUAR_PKG=dir`): loading, settings, the landing page's simulated room within drift bounds, three rounds of it without a restart (drift must not build up), determinism, the gyroscope checked then used (both axis orders), a synthetic recording replayed exactly with a known gyroscope delay recovered, and one made with the gyroscope replayed exactly reading by reading.
+- `node --test tests/wasm/engine.test.mjs` runs the built WASM package (`docs/pkg`, or `QUAR_PKG=dir`): loading, settings, the landing page's simulated room within drift bounds, three rounds of it without a restart (drift must not build up), determinism, QR codes found, read and located, the gyroscope checked then used (both axis orders), a synthetic recording replayed exactly with a known gyroscope delay recovered, and one made with the gyroscope replayed exactly reading by reading.
 - `cd tests/site && npx playwright test` (Node, `@playwright/test` pinned to 1.60.0) serves `docs/` and checks the landing page and every demo with Chromium's fake camera: no errors, readings shown, version tags on every request. QR and image-target detection are tested by replacing `getUserMedia` with a canvas showing `assets/qr-landing.svg` / `assets/demo-target.jpg`. A new demo page must be added to `DEMOS` in `tests/site/site.spec.mjs` and linked from the landing page (a test compares the two).
 - Both run in CI (WASM job and "Site Tests").
 
@@ -87,6 +87,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `tests/solver_ground_truth.rs` - solvers on exact and noisy correspondences
 - `tests/tracker_ground_truth.rs` - renders a synthetic scene along a known camera path and runs the whole tracker (`cargo test --test tracker_ground_truth -- --ignored --nocapture report` prints a diagnostic table)
 - `tests/common/mod.rs` - scene, renderer, helpers
+- `tests/qr_ground_truth.rs` - QR codes written by segno, an encoder that shares no code with the engine (`tests/data/qr_codes.txt`, made by `tests/data/make_qr_codes.py`; needs `pip install segno` in a scratch environment to regenerate): read as grids, with damage, and drawn into pictures as a camera at a known pose would see them. `-- --ignored --nocapture qr_report` lists how every code fares in every view; `qr_one` (with `QUAR_CODE`, `QUAR_VIEW`) looks at one; `qr_timing` times it
 - Unit tests alone are not evidence that tracking works: the project once had 543 passing tests while the tracker returned the identity pose for every input. A change to tracking math needs a ground-truth test.
 
 ### Known Limits
@@ -94,7 +95,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **The map's scale is whatever the first keyframes gave it.** In the simulated room reported travel is 6 to 12% long against the room's own convention for the scene distance; this is not an error a camera could see, but it shows as about 1.5 px of the landing page's drift reading.
 - **A surface is mapped only while the camera travels.** Tilting down to a floor on the spot does not map it.
 - **Planar scenes** (a floor only) have the usual two-solution ambiguity for small motions.
-- **QR**: the fourth corner is completed as a parallelogram, so tilt is not measured and distance is a little off for tilted codes.
+- **QR**: read up to version 6 (41 modules a side), digits / capitals / bytes; no kanji, no larger versions. A code that is not read is outlined with its fourth corner completed as a parallelogram (pose of a code facing the camera; `tilt_measured` false), and only if its finder patterns sit as those of a code facing the camera. Reading has been checked on drawn pictures and the landing page's code through a canvas, not on a phone. A version 1 code costs about 3 ms more per frame than others (its grid is focused, having no alignment pattern).
 - **Image targets**: a template is described at its own size and at smaller sizes (pyramid, factor 1.2), on a smoothed image. It is found from about a fifth of the frame up to filling it, but not when it appears *larger* than the registered image, so register it at about the frame's size.
 - **Real-phone evidence is four recordings from one iPhone** (Safari, 2026-12-11), replayed; besides that, simulated scenes, Node, and headless desktop Chromium with a fake camera. Android is untested, including how its browsers name and time the gyroscope (the engine's own check decides per device).
 - **The gyroscope is assumed free of bias**, as iOS and Android deliver it (0.05 degrees per second measured on the iPhone). A browser handing out raw, biased rates would show as slow position drift while standing still.
@@ -206,8 +207,11 @@ Based on ORB-SLAM3 (Campos et al., IEEE T-RO 2021) - see `docs/ORB-SLAM3-REFEREN
 - `src/image_target/detector.rs` - Detection pipeline, descriptor matching, pose estimation
 
 **QR Target:**
-- `src/qr_target/mod.rs` - QrDetectorHandle WASM bindings, pose from corners
-- `src/qr_target/finder.rs` - QR finder pattern detection (1:1:3:1:1 ratio), triplet validation
+- `src/qr_target/mod.rs` - QrDetectorHandle WASM bindings; candidates are tried best-looking first and reading decides; pose from corners
+- `src/qr_target/finder.rs` - QR finder pattern detection (1:1:3:1:1 ratio), clustering, triples that pass for a symbol (`facing` marks those that would pass for one seen square on)
+- `src/qr_target/grid.rs` - from the picture to the grid of modules: each finder pattern measured for itself (`measure_finder`), the grid through all measured points (`grid_through`), the alignment pattern for versions 2 and up, focusing (`focus_grid`) for version 1
+- `src/qr_target/decode.rs` - from the grid to text: format information, masks, codeword order, blocks, segments (versions 1 to 6)
+- `src/qr_target/reed_solomon.rs` - GF(256) Reed-Solomon correction (and the check codewords, for tests)
 
 **Homography:**
 - `src/tracker/homography.rs` - DLT algorithm, RANSAC, decomposition to R/t, `pose_from_planar_homography` (pose of a known planar target; use this, not the two-view decomposition, for QR codes and image targets)
@@ -221,7 +225,7 @@ Based on ORB-SLAM3 (Campos et al., IEEE T-RO 2021) - see `docs/ORB-SLAM3-REFEREN
 **Landing page and demos (`/docs/`, served by GitHub Pages from `main`):**
 - `docs/index.html` + `assets/quar-site.css` + `assets/quar-hero.js` - landing page; the hero runs the real tracker on a simulated room (`assets/quar-sim.js`, in `assets/hero-worker.js`), round and round the same path without restarting it
 - `docs/assets/quar.css` - design tokens (palette from the logo), buttons, viewfinder brackets, demo chrome
-- `docs/assets/quar-demo.js` - shared demo helpers: camera start, `FrameGrabber` (frames at the camera's aspect ratio), cover-fit mapping, `applyPose`, readout, `watchGravity` (which way is up, from the orientation sensor; the tracker's world is aligned with the *screen* at start, so anything level needs it), `watchMotion` (hands the gyroscope to every tracker made with `newTracker`), `trackFrame` (a frame with its capture time) and `LevelFinder` (level surfaces in the tracker's map: the heights at which mapped points gather, each confirmed by the engine's plane detector; `under(origin, direction)` gives the surface a line of sight lands on, only where that surface's own points are; it needs "up" as it was when the tracker was created, not the live reading). `watchMotion` / `watchGravity` must be the first awaits in the start handler: iOS grants the sensors only from a tap, and both go through one `requestSensorAccess()`
+- `docs/assets/quar-demo.js` - shared demo helpers: camera start, `FrameGrabber` (frames at the camera's aspect ratio), cover-fit mapping, `applyPose`, readout, `watchGravity` (which way is up, from the orientation sensor; the tracker's world is aligned with the *screen* at start, so anything level needs it), `watchMotion` (hands the gyroscope to every tracker made with `newTracker`), `trackFrame` (a frame with its capture time), `TargetAnchor` (a QR code or image target of known size, seen from two places a few centimetres apart, gives the tracker's units per metre and the target a place in the tracker's world; scene axes throughout; `forget()` it with every new tracker) and `LevelFinder` (level surfaces in the tracker's map: the heights at which mapped points gather, each confirmed by the engine's plane detector; `under(origin, direction)` gives the surface a line of sight lands on, only where that surface's own points are; it needs "up" as it was when the tracker was created, not the live reading). `watchMotion` / `watchGravity` must be the first awaits in the start handler: iOS grants the sensors only from a tap, and both go through one `requestSensorAccess()`
 - `docs/assets/tracker-worker.js` - tracker in a module worker (worker demo)
 - `docs/rocket-demo.html` + `docs/assets/quar-rocket.js` - the toy rocket: floor hit test to place the pad (as in `hit-testing.html`: on a mapped level surface where the ring lands on one, otherwise a set distance below the phone; the site is sized by that distance, never by `set_scale`, which would rescale the tracker's world), then a flight (`Flight`: countdown, climb, parachute, landing) of a rocket built from Three.js shapes (`buildLaunchSite`). The site brings its own light and casts shadows on the real floor through a `ShadowMaterial` plane; the page must switch the renderer's shadow map on. `Flight.update(dt)` walks long gaps between drawn frames in short steps, so the flight keeps real time on a slow device. `tests/site` runs the whole flow.
 - Every demo page uses the same chrome: start screen with the logo, readout bar, brackets coloured by tracking state. Copy is plain sentence case and does not claim what is not measured.
@@ -240,7 +244,7 @@ Based on ORB-SLAM3 (Campos et al., IEEE T-RO 2021) - see `docs/ORB-SLAM3-REFEREN
 
 ### Performance Targets
 - Tracking loop: <16ms (60 FPS) on high-end devices
-- WASM binary: <3MB gzipped (currently ~168KB)
+- WASM binary: <3MB gzipped (currently ~205KB)
 - Measured: `process_frame` takes about 7-16 ms on a laptop (480x360 to 640x480); 3-4 ms on an iPhone at 360x640 in recordings made before the gyroscope work (not re-measured since)
 - Motion-to-photon latency: <30ms
 
