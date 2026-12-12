@@ -678,9 +678,9 @@ impl Tracker6DoF {
         keyframe_points: &[Option<Point2>],
         points: &[Point2],
         agrees: &[Option<bool>],
-    ) -> bool {
+    ) -> Weighing {
         if self.gyro.status() == GyroStatus::None {
-            return false;
+            return Weighing::NoTime;
         }
         let threshold = self.ransac_threshold_normalized();
         let turn_tolerance = TURN_TOLERANCE_FACTOR * threshold;

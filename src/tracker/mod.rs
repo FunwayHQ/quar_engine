@@ -183,6 +183,21 @@ impl Tracker6DoFHandle {
         self.tracker.gyro_status().name().to_string()
     }
 
+    /// While the gyroscope is being checked (or has been left out): what
+    /// the check has mostly been waiting for in the last ten frames or so.
+    /// "turning" (the phone has to turn by a degree or more: that is what
+    /// tells one way of reading the gyroscope from another), "readings"
+    /// (the gyroscope's readings reach the engine too far apart, more than
+    /// a tenth of a second, for the turn between two frames to be followed;
+    /// a page too busy to be handed them shows this), "matches" (too few
+    /// points in view), "times" (frames are given without their capture
+    /// time: use `process_frame_at`). Empty when frames are being weighed,
+    /// and when the gyroscope is in use or absent.
+    #[wasm_bindgen]
+    pub fn gyro_waiting_for(&self) -> String {
+        self.tracker.gyro_waiting_for().to_string()
+    }
+
     /// Share of the picture's matches that the gyroscope has explained of
     /// late, under the best way found of reading it: 1 is all of them.
     #[wasm_bindgen]

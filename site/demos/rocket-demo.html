@@ -189,7 +189,7 @@ three: yes
       if (meter.tick(elapsed)) {
         setText('points', String(points));
         setText('ms', `${meter.ms.toFixed(1)} ms`);
-        setText('gyro', gyroLabel(motion.status(tracker)));
+        setText('gyro', motion.label(tracker));
       }
     }
 

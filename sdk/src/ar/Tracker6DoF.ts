@@ -53,6 +53,9 @@ export type TrackingConfidence = 'lost' | 'low' | 'medium' | 'high';
  */
 export type GyroStatus = 'none' | 'checking' | 'used' | 'rejected';
 
+/** What the check of the gyroscope is waiting for (`Tracker6DoF.gyroWaitingFor`). */
+export type GyroWaitingFor = 'turning' | 'readings' | 'matches' | 'times';
+
 /**
  * How a device's gyroscope is read: which axis each of the browser's three
  * rates belongs to ("standard": alpha about Z, beta about X, gamma about Y;
@@ -148,6 +151,7 @@ export interface WasmTracker6DoF {
   ): void;
   frame_report(): FrameReport;
   gyro_status(): string;
+  gyro_waiting_for(): string;
   gyro_agreement(): number;
   gyro_delay_ms(): number;
   gyro_axis_order(): string;
@@ -326,6 +330,26 @@ export class Tracker6DoF {
   get gyroStatus(): GyroStatus {
     const status = this.ensureNotDisposed().gyro_status();
     return status === 'checking' || status === 'used' || status === 'rejected' ? status : 'none';
+  }
+
+  /**
+   * While the gyroscope is being checked: what the check has mostly been
+   * waiting for in the last ten frames or so, or null when frames are being
+   * weighed (and when the gyroscope is in use or absent).
+   *
+   * - `turning`: the phone has to turn by a degree or more; that is what
+   *   tells one way of reading the gyroscope from another.
+   * - `readings`: the readings reach the engine more than a tenth of a
+   *   second apart, so the turn between two frames cannot be followed. A
+   *   page too busy with each frame to be handed them shows this.
+   * - `matches`: too few points in view.
+   * - `times`: frames are given without their capture time.
+   */
+  get gyroWaitingFor(): GyroWaitingFor | null {
+    const waiting = this.ensureNotDisposed().gyro_waiting_for();
+    return waiting === 'turning' || waiting === 'readings' || waiting === 'matches' || waiting === 'times'
+      ? waiting
+      : null;
   }
 
   /**

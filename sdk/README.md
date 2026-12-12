@@ -124,6 +124,7 @@ video.requestVideoFrameCallback((now, metadata) => {
 | `processFrame(frame, timeMs?)` | The camera's pose in the world, or null. Without a time the gyroscope is not used. |
 | `pushRotationRate(timeMs, alpha, beta, gamma, screenAngle)` | A `devicemotion` reading, as reported. |
 | `gyroStatus`, `gyroAgreement`, `gyroDelayMs`, `gyroAxisOrder` | Where the check of the gyroscope stands and what it found. |
+| `gyroWaitingFor` | While it is being checked, what the check is waiting for: `turning` (the phone has to turn a little), `readings` (they reach the engine more than a tenth of a second apart, as on a page too busy with each frame), `matches` (too few points in view), `times` (frames come without their capture time); null otherwise. |
 | `gyroReading`, `setGyroReading(reading)` | How the gyroscope is read once it is in use (`{ axisOrder, delayMs }`), and handing a reading kept from an earlier session to a new tracker. |
 | `frameReport()` | What the tracker made of the last frame: turned, travelled or held, inlier counts, parallax, mapped points in use. |
 | `sceneDistance`, `smoothing`, `fieldOfView` / `setFieldOfView()`, `setIntrinsics()` | Settings. Changing the lens restarts tracking; changing the scene distance rescales the world. |

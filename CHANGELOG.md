@@ -4,6 +4,31 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### First run on Android (2026-12-12)
+
+The demos were tried on a Samsung Galaxy A51 in Samsung's browser. The
+engine runs and tracks there. It takes about 28 ms a frame (3 to 5 on the
+iPhone), only about 9 frames a second get through, and the gyroscope stayed
+at "Checking". Replaying an iPhone recording as such a phone would see it
+showed one way that happens: when the gyroscope's readings reach the engine
+fewer than about ten times a second, as on a page too busy with every frame
+to be handed them, the turn between two frames cannot be followed and the
+check never gets to weigh anything. (A camera that hands frames over late
+is not it: up to 170 ms late the gyroscope is still taken up, and beyond
+that it is reported as left out, not as being checked.) Whether that is
+what happens on the A51 is not known yet, so the engine and the demos now
+say:
+
+- **What the gyroscope check is waiting for**: `gyro_waiting_for()` gives
+  "turning" (the phone has to turn a little), "readings" (they come more
+  than a tenth of a second apart), "matches" (too few points in view) or
+  "times" (frames without their capture time), and the demos show it in
+  words next to "Checking". `gyroWaitingFor` in the SDK.
+- **Where a frame's time goes** (6DoF demo, under "More"): frames the camera
+  delivers per second, frames tracked per second, the time spent reading
+  each picture out of the camera, and how many gyroscope readings arrive
+  per second with the longest gap between them.
+
 Three more recordings from the iPhone (2026-12-12, made with 0.4.0: looking
 straight down at a floor while stepping sideways, walking round a shelf
 unit, sliding past a desk with hardly any turning) showed that the gyroscope

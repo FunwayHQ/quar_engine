@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>6DoF tracking | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=ee6e47e483">
+  <link rel="stylesheet" href="assets/quar.css?v=a4aad12663">
 </head>
 <body class="demo">
   <script>
@@ -37,11 +37,14 @@
 
     <section class="details" id="details" hidden>
       <dl>
-        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div><dt>Frames tracked per second</dt><dd id="fps">0</dd></div>
+        <div><dt>Frames from the camera per second</dt><dd id="camera-fps">Not told</dd></div>
+        <div><dt>Reading the picture</dt><dd id="grab">0 ms</dd></div>
         <div><dt>Position (m)</dt><dd id="position">0.00 0.00 0.00</dd></div>
         <div><dt>Yaw, pitch, roll</dt><dd id="heading">0° 0° 0°</dd></div>
         <div><dt>Parallax</dt><dd id="parallax">0.0°</dd></div>
         <div><dt>Gyroscope</dt><dd id="gyro">None</dd></div>
+        <div><dt>Gyroscope readings</dt><dd id="gyro-readings">None</dd></div>
         <div><dt>Map points</dt><dd id="map-points">0</dd></div>
       </dl>
       <div class="row">
@@ -65,7 +68,8 @@
       </div>
       <p>One camera cannot measure distance. Set how far away the scene is and positions come out in metres.</p>
       <p>Smoothing is off, because the shapes follow the picture most closely without it. If they tremble in poor light, a little smoothing calms them, and makes them trail behind when you move.</p>
-      <p>The gyroscope tells a turn from a step to the side, which the camera alone often cannot. The first time on a phone, the engine checks it against the picture before using it, so move the phone about for a second; after that it remembers.</p>
+      <p>The gyroscope tells a turn from a step to the side, which the camera alone often cannot. The first time on a phone, the engine checks it against the picture before using it, so move the phone about for a second; after that it remembers. While it is checking, the line above says what it is waiting for.</p>
+      <p>On a slow phone the three figures at the top say where the time goes: how many frames the camera delivers, how many of them get tracked, and how long reading each picture out of the camera takes, besides the engine's own time.</p>
       <p>Field of view is the angle your camera sees along the long side of the picture: about 70° for a phone's main camera. The engine needs it about right; a wrong value makes the cube shake and drift. It is remembered on this device for all the demos.</p>
     </section>
 
@@ -87,7 +91,7 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ee6e47e483" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=a4aad12663" } }
   </script>
 
   <script type="module">
@@ -95,7 +99,7 @@
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker, cameraFieldOfView, setCameraFieldOfView,
       watchMotion, trackFrame, gyroLabel,
-    } from './assets/quar-demo.js?v=ee6e47e483';
+    } from './assets/quar-demo.js?v=a4aad12663';
 
     const MAX_MAP_POINTS = 500;
 
@@ -189,6 +193,7 @@
     }
 
     function processFrame(at, metadata) {
+      const grabbing = performance.now();
       const frame = grabber.grab();
       const began = performance.now();
       const pose = trackFrame(tracker, frame, at, metadata);
@@ -202,13 +207,19 @@
       else setState('lost', 'No features');
       $('hint').hidden = points >= 40;
 
-      if (!meter.tick(elapsed)) return;
+      if (!meter.tick(elapsed, { grabMs: began - grabbing, metadata })) return;
 
       setText('points', String(points));
       setText('ms', `${meter.ms.toFixed(1)} ms`);
       setText('fps', meter.fps.toFixed(0));
+      // Where a frame's time goes besides the engine, and what the sensors
+      // deliver: on a slow phone these say why.
+      setText('camera-fps', meter.camera === null ? 'Not told' : meter.camera.toFixed(0));
+      setText('grab', `${meter.grab.toFixed(1)} ms`);
+      const readings = motion.rate();
+      setText('gyro-readings', readings ? `${readings.perSecond.toFixed(0)} a second, up to ${readings.longestGap.toFixed(0)} ms apart` : 'None');
       setText('parallax', `${tracker.get_last_parallax().toFixed(1)}°`);
-      setText('gyro', gyroLabel(motion.status(tracker)));
+      setText('gyro', motion.label(tracker));
       setText('map-points', String(updateMapCloud()));
       if (pose) {
         const t = pose.translation;

@@ -96,7 +96,7 @@ three: yes
       setText('points', String(points));
       setText('ms', `${meter.ms.toFixed(1)} ms`);
       setText('fps', meter.fps.toFixed(0));
-      setText('gyro', gyroLabel(motion.status(tracker)));
+      setText('gyro', motion.label(tracker));
       const p = camera.position;
       setText('position', `${p.x.toFixed(2)} ${p.y.toFixed(2)} ${p.z.toFixed(2)}`);
       const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');

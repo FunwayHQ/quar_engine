@@ -40,6 +40,7 @@ const createMockWasmTracker = () => {
     push_rotation_rate: jest.fn(),
     frame_report: jest.fn().mockReturnValue(REPORT),
     gyro_status: jest.fn().mockReturnValue('checking'),
+    gyro_waiting_for: jest.fn().mockReturnValue(''),
     gyro_agreement: jest.fn().mockReturnValue(0.93),
     gyro_delay_ms: jest.fn().mockReturnValue(NaN),
     gyro_axis_order: jest.fn().mockReturnValue(''),
@@ -207,6 +208,19 @@ describe('Tracker6DoF', () => {
       expect(tracker.gyroStatus).toBe('used');
       expect(tracker.gyroDelayMs).toBe(41.5);
       expect(tracker.gyroAxisOrder).toBe('webkit');
+    });
+
+    it('says what the check is waiting for', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+      // Frames are being weighed: nothing is waited for.
+      expect(tracker.gyroWaitingFor).toBeNull();
+      for (const waiting of ['turning', 'readings', 'matches', 'times'] as const) {
+        handle.gyro_waiting_for.mockReturnValue(waiting);
+        expect(tracker.gyroWaitingFor).toBe(waiting);
+      }
+      handle.gyro_waiting_for.mockReturnValue('something new');
+      expect(tracker.gyroWaitingFor).toBeNull();
     });
 
     it('gives the reading as one thing to keep, once there is one', () => {

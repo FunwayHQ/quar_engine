@@ -213,6 +213,44 @@ const HOLE_MS: f64 = 100.0;
 /// go unweighed until the second.
 const BEFORE_THE_FIRST_MS: f64 = 200.0;
 
+/// What became of weighing the gyroscope against a frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Weighing {
+    /// The readings were weighed against the frame's matches.
+    Done,
+    /// There is no gyroscope to weigh, or the frame came without the time
+    /// it was captured at.
+    NoTime,
+    /// No way of reading the gyroscope has a record of the turn that
+    /// reaches from the keyframe to this frame: its readings come too far
+    /// apart (`HOLE_MS`), or stop short of the frame.
+    NoRecord,
+    /// Too few matches with the keyframe to weigh anything against.
+    FewMatches,
+    /// The phone has hardly turned since the keyframe: every reading of the
+    /// gyroscope says much the same, and the frame tells nothing.
+    HardlyTurned,
+}
+
+impl Weighing {
+    /// What the check is waiting for when a frame went by unweighed, in a
+    /// word: "" (nothing: it was weighed), "times", "readings", "matches"
+    /// or "turning".
+    pub fn waits_for(&self) -> &'static str {
+        match self {
+            Weighing::Done => "",
+            Weighing::NoTime => "times",
+            Weighing::NoRecord => "readings",
+            Weighing::FewMatches => "matches",
+            Weighing::HardlyTurned => "turning",
+        }
+    }
+}
+
+/// How much of the tally of what became of the frames is kept from one
+/// frame to the next: the last ten or so decide.
+const TALLY_KEPT: f64 = 0.9;
+
 /// A way of reading the gyroscope, and how well it has done.
 #[derive(Debug, Clone, Copy)]
 struct Hypothesis {
@@ -273,6 +311,9 @@ pub struct Gyro {
     remembered: Option<(AxisOrder, f64)>,
     /// When the first frame was captured, if it came with a time.
     start_ms: Option<f64>,
+    /// What became of weighing the last frames, each outcome counted (older
+    /// frames fading), in the order of `Weighing`.
+    tally: [f64; 5],
 }
 
 impl Default for Gyro {
@@ -297,7 +338,43 @@ impl Gyro {
             agreement: 0.0,
             remembered: None,
             start_ms: None,
+            tally: [0.0; 5],
         }
+    }
+
+    /// Note what became of weighing a frame.
+    pub fn note(&mut self, weighing: Weighing) -> Weighing {
+        for count in &mut self.tally {
+            *count *= TALLY_KEPT;
+        }
+        self.tally[weighing as usize] += 1.0;
+        weighing
+    }
+
+    /// What the check has mostly been waiting for of late, while the
+    /// gyroscope is not in use: "times" (frames given with the time they
+    /// were captured at), "readings" (readings close enough together to
+    /// follow the turn from the keyframe to each frame), "matches" (enough
+    /// points in view) or "turning" (the phone to turn, which is what tells
+    /// one way of reading the gyroscope from another). "" when frames are
+    /// being weighed, when the gyroscope is in use, or when there is none.
+    pub fn waiting_for(&self) -> &'static str {
+        if matches!(self.status, GyroStatus::None | GyroStatus::Used) {
+            return "";
+        }
+        let kinds = [
+            Weighing::NoTime,
+            Weighing::NoRecord,
+            Weighing::FewMatches,
+            Weighing::HardlyTurned,
+        ];
+        let mut most = Weighing::Done;
+        for kind in kinds {
+            if self.tally[kind as usize] > self.tally[most as usize] {
+                most = kind;
+            }
+        }
+        most.waits_for()
     }
 
     /// Forget everything, including the verdict.
@@ -593,29 +670,33 @@ impl Gyro {
         second: &[Vec2],
         turn_tolerance: f64,
         threshold: f64,
-    ) -> bool {
+    ) -> Weighing {
         if self.status == GyroStatus::None || !time_ms.is_finite() {
-            return false;
+            return self.note(Weighing::NoTime);
         }
         // A reading whose record of the turn cannot be brought up to this
         // frame yet sits the frame out.
         self.advance(time_ms);
         let mut most_turned: f64 = 0.0;
+        let mut reached = false;
         for hypothesis in &self.hypotheses {
             let up_to_date = (hypothesis.until_ms - (time_ms - hypothesis.delay_ms)).abs() < 1e-6;
             if let Some(turn) = hypothesis.since_keyframe.filter(|_| up_to_date) {
                 most_turned = most_turned.max(rotation_vector(&turn).norm());
+                reached = true;
             }
+        }
+        if !reached {
+            return self.note(Weighing::NoRecord);
         }
 
         let available = first.len().min(second.len());
         let weight = (most_turned / TURN_THAT_TELLS).min(1.0);
-        if available < FEWEST_MATCHES_WEIGHED
-            || weight < LEAST_WEIGHT
-            || turn_tolerance <= 0.0
-            || threshold <= 0.0
-        {
-            return false;
+        if available < FEWEST_MATCHES_WEIGHED || turn_tolerance <= 0.0 || threshold <= 0.0 {
+            return self.note(Weighing::FewMatches);
+        }
+        if weight < LEAST_WEIGHT {
+            return self.note(Weighing::HardlyTurned);
         }
         let step = (available as f64 / MOST_MATCHES_WEIGHED as f64).max(1.0);
         let picked: Vec<usize> = (0..MOST_MATCHES_WEIGHED)
@@ -653,7 +734,7 @@ impl Gyro {
         if weighed {
             self.judge();
         }
-        weighed
+        self.note(Weighing::Done)
     }
 
     /// The readings of one axis order that have been weighed in enough of
@@ -1225,7 +1306,7 @@ mod tests {
                 1.5 * PIXEL,
                 PIXEL,
             );
-            assert!(!told);
+            assert_ne!(told, Weighing::Done);
         }
         assert_eq!(gyro.status(), GyroStatus::Checking);
     }
@@ -1311,13 +1392,83 @@ mod tests {
             .map(|i| Vec2::new(0.02 * i as f64 - 0.4, 0.3 - 0.015 * i as f64))
             .collect();
         gyro.mark_keyframe(Some(500.0));
-        assert!(gyro.weigh_matches(900.0, &points, &points, 1.5 * PIXEL, PIXEL));
+        let weigh =
+            |gyro: &mut Gyro, at: f64| gyro.weigh_matches(at, &points, &points, 1.5 * PIXEL, PIXEL);
+        assert_eq!(weigh(&mut gyro, 900.0), Weighing::Done);
         // A keyframe at a frame that came without a time: nothing can be
         // said until the next keyframe that has one.
         gyro.mark_keyframe(None);
-        assert!(!gyro.weigh_matches(1300.0, &points, &points, 1.5 * PIXEL, PIXEL));
+        assert_eq!(weigh(&mut gyro, 1300.0), Weighing::NoRecord);
         gyro.mark_keyframe(Some(1300.0));
-        assert!(gyro.weigh_matches(1700.0, &points, &points, 1.5 * PIXEL, PIXEL));
+        assert_eq!(weigh(&mut gyro, 1700.0), Weighing::Done);
+    }
+
+    #[test]
+    fn the_check_says_what_it_is_waiting_for() {
+        // Points spread over the picture (not in a row, which a turn and a
+        // step chosen to suit could account for between them).
+        let points: Vec<Vec2> = (0..42)
+            .map(|i| Vec2::new(0.12 * (i % 7) as f64 - 0.36, 0.1 * (i / 7) as f64 - 0.25))
+            .collect();
+        let weigh = |gyro: &mut Gyro, at: f64, matches: &[Vec2]| {
+            gyro.weigh_matches(at, matches, matches, 1.5 * PIXEL, PIXEL)
+        };
+
+        // No gyroscope at all: nothing is waited for.
+        let mut gyro = Gyro::new();
+        assert_eq!(weigh(&mut gyro, 100.0, &points), Weighing::NoTime);
+        assert_eq!(gyro.waiting_for(), "");
+
+        // Readings every 10 ms from a phone that turns: frames are weighed.
+        let mut turning = Gyro::new();
+        for i in 0..300 {
+            turning.push(i as f64 * 10.0, 20.0, 10.0, 5.0, 0.0);
+        }
+        turning.mark_keyframe(Some(500.0));
+        for frame in 0..12 {
+            let at = 600.0 + 33.0 * frame as f64;
+            assert_eq!(weigh(&mut turning, at, &points), Weighing::Done);
+        }
+        assert_eq!(turning.waiting_for(), "");
+        // Too few points in view to weigh anything against.
+        for frame in 12..24 {
+            let at = 600.0 + 33.0 * frame as f64;
+            assert_eq!(weigh(&mut turning, at, &points[..10]), Weighing::FewMatches);
+        }
+        assert_eq!(turning.waiting_for(), "matches");
+        // Frames that come without a time.
+        for _ in 0..12 {
+            assert_eq!(weigh(&mut turning, f64::NAN, &points), Weighing::NoTime);
+        }
+        assert_eq!(turning.waiting_for(), "times");
+
+        // A phone lying still: every reading says the same, nothing to tell
+        // them apart by.
+        let mut still = Gyro::new();
+        for i in 0..300 {
+            still.push(i as f64 * 10.0, 0.0, 0.0, 0.0, 0.0);
+        }
+        still.mark_keyframe(Some(500.0));
+        for frame in 0..12 {
+            let at = 600.0 + 33.0 * frame as f64;
+            assert_eq!(weigh(&mut still, at, &points), Weighing::HardlyTurned);
+        }
+        assert_eq!(still.waiting_for(), "turning");
+
+        // Readings six times a second, as a page too busy to be handed them
+        // gets: the turn between two of them is anyone's guess, so no record
+        // of it reaches a frame.
+        let mut sparse = Gyro::new();
+        for i in 0..20 {
+            sparse.push(i as f64 * 160.0, 20.0, 10.0, 5.0, 0.0);
+        }
+        sparse.mark_keyframe(Some(500.0));
+        for frame in 0..12 {
+            let at = 600.0 + 110.0 * frame as f64;
+            assert_eq!(weigh(&mut sparse, at, &points), Weighing::NoRecord);
+        }
+        assert_eq!(sparse.status(), GyroStatus::Checking);
+        assert_eq!(sparse.waiting_for(), "readings");
     }
 
     #[test]

@@ -9,8 +9,8 @@
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=ee6e47e483', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=ee6e47e483', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=a4aad12663', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=a4aad12663', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -947,12 +947,14 @@ let motionWatcher = null;
  * that forwards to a worker). Frames must then be given with `trackFrame`,
  * so that the engine knows when each was captured.
  *
- * Returns `{ feed(sink), onEvent(callback), readings, status(tracker) }`.
+ * Returns `{ feed(sink), onEvent(callback), readings, status(tracker),
+ * label(tracker), rate() }`.
  */
 export async function watchMotion() {
   if (motionWatcher) return motionWatcher;
   const sinks = new Set();
   const listeners = [];
+  const arrivals = []; // when the last readings were handed on, on the page's clock
   const watcher = {
     /** Number of readings handed on so far. */
     readings: 0,
@@ -966,6 +968,30 @@ export async function watchMotion() {
     /** 'none' | 'checking' | 'used' | 'rejected', for a tracker that is being fed. */
     status(tracker) {
       return watcher.readings > 0 && tracker ? tracker.gyro_status() : 'none';
+    },
+    /**
+     * The same in words for a readout. While the engine is still checking
+     * the gyroscope, it says what the check is waiting for.
+     */
+    label(tracker) {
+      const status = watcher.status(tracker);
+      const waiting = status === 'checking' && typeof tracker.gyro_waiting_for === 'function' ? tracker.gyro_waiting_for() : '';
+      return gyroLabel(status, waiting);
+    },
+    /**
+     * How the readings have been coming in over the last two seconds:
+     * `{ perSecond, longestGap }` (the gap in milliseconds, counting the
+     * time since the latest one), or null if none came. A page that is
+     * busy with a frame is not handed readings meanwhile, and the engine
+     * cannot follow a turn across gaps of more than a tenth of a second.
+     */
+    rate(now = performance.now()) {
+      while (arrivals.length && arrivals[0] < now - 2000) arrivals.shift();
+      if (arrivals.length === 0) return null;
+      let longestGap = now - arrivals[arrivals.length - 1];
+      for (let i = 1; i < arrivals.length; i += 1) longestGap = Math.max(longestGap, arrivals[i] - arrivals[i - 1]);
+      const span = Math.max(250, Math.min(2000, now - arrivals[0]));
+      return { perSecond: (arrivals.length * 1000) / span, longestGap };
     },
   };
   motionWatcher = watcher;
@@ -983,18 +1009,32 @@ export async function watchMotion() {
           sinks.delete(sink); // a tracker that has been freed
         }
       }
-      if (fed) watcher.readings += 1;
+      if (fed) {
+        watcher.readings += 1;
+        arrivals.push(performance.now());
+        if (arrivals.length > 400) arrivals.shift();
+      }
     }
     for (const callback of listeners) callback(event, reading, fed);
   });
   return watcher;
 }
 
-/** Words for the gyroscope's status in a readout. */
-export function gyroLabel(status) {
+/**
+ * Words for the gyroscope's status in a readout. `waiting` is what the
+ * engine's check is waiting for (`tracker.gyro_waiting_for()`), if anything.
+ */
+export function gyroLabel(status, waiting = '') {
   switch (status) {
     case 'used': return 'In use';
-    case 'checking': return 'Checking';
+    case 'checking':
+      switch (waiting) {
+        case 'turning': return 'Checking: turn the phone a little';
+        case 'readings': return 'Checking: its readings come too far apart';
+        case 'matches': return 'Checking: too few points in view';
+        case 'times': return 'Checking: frames come without their times';
+        default: return 'Checking';
+      }
     case 'rejected': return 'Left out';
     default: return 'None';
   }
@@ -1072,22 +1112,41 @@ export class Meter {
   constructor() {
     this.fps = 0;
     this.ms = 0;
+    /** Milliseconds per frame spent reading the picture out of the camera, where the page says. */
+    this.grab = 0;
+    /** Frames the camera handed the browser per second, where the browser says; else null. */
+    this.camera = null;
     this.frames = 0;
     this.total = 0;
+    this.grabbing = 0;
+    this.presented = null;
     this.since = performance.now();
   }
 
-  /** Record one processed frame; returns true when `fps` / `ms` were refreshed. */
-  tick(processMs) {
+  /**
+   * Record one processed frame; returns true when the figures were
+   * refreshed. `processMs` is the engine's time for it. `more` may say how
+   * long reading the picture took (`grabMs`) and pass on what the browser
+   * told about the frame (`metadata`, as `onVideoFrame` hands it over),
+   * which is where the camera's own frame rate comes from.
+   */
+  tick(processMs, more = {}) {
     this.frames += 1;
     this.total += processMs;
+    this.grabbing += more.grabMs || 0;
+    const count = more.metadata ? more.metadata.presentedFrames : undefined;
+    if (typeof count === 'number' && this.presented === null) this.presented = count;
     const now = performance.now();
     const elapsed = now - this.since;
     if (elapsed < 500) return false;
     this.fps = (this.frames * 1000) / elapsed;
     this.ms = this.total / this.frames;
+    this.grab = this.grabbing / this.frames;
+    this.camera = typeof count === 'number' && this.presented !== null ? ((count - this.presented) * 1000) / elapsed : null;
     this.frames = 0;
     this.total = 0;
+    this.grabbing = 0;
+    this.presented = typeof count === 'number' ? count : null;
     this.since = now;
     return true;
   }

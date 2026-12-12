@@ -26,7 +26,7 @@ use super::essential_pure::{
     rotation_from_vector, travel_given_rotation, PoseSupport,
 };
 use super::five_point::compute_essential_5pt_ransac;
-use super::gyro::{rotation_vector, AxisOrder, Gyro, GyroStatus};
+use super::gyro::{rotation_vector, AxisOrder, Gyro, GyroStatus, Weighing};
 use super::linalg::{rotation_matrix_to_quaternion, Mat3, Vec2, Vec3};
 use super::map::{meeting_point, Map, MapPoint, Patch};
 use super::map_pose::{pose_from_map, RotationPrior};
@@ -499,6 +499,13 @@ impl Tracker6DoF {
         self.gyro.chosen()
     }
 
+    /// What the check of the gyroscope has mostly been waiting for of late,
+    /// while it is neither in use nor absent: "times", "readings",
+    /// "matches" or "turning" (see `Gyro::waiting_for`), or "".
+    pub fn gyro_waiting_for(&self) -> &'static str {
+        self.gyro.waiting_for()
+    }
+
     /// Take a way of reading the gyroscope on trust: what `gyro_reading`
     /// gave in an earlier session on the same device. The gyroscope is then
     /// in use from its first reading, and stays on trial: a reading that the
@@ -628,14 +635,22 @@ impl Tracker6DoF {
                 // Every way of reading the gyroscope has to explain this
                 // frame's matches: how it is read, and whether it is
                 // believed, rests on this.
-                if let Some(time_ms) = frame_ms {
-                    if self.weigh_the_gyroscope(
-                        time_ms,
-                        &keyframe_matched,
-                        &curr_points,
-                        &update.agrees,
-                    ) {
-                        self.frame_report.gyro_evidence = "matches";
+                match frame_ms {
+                    Some(time_ms) => {
+                        let weighing = self.weigh_the_gyroscope(
+                            time_ms,
+                            &keyframe_matched,
+                            &curr_points,
+                            &update.agrees,
+                        );
+                        if weighing == Weighing::Done {
+                            self.frame_report.gyro_evidence = "matches";
+                        }
+                    }
+                    // A frame without its time says nothing about the
+                    // gyroscope, and the check notes that it is waiting.
+                    None => {
+                        self.gyro.note(Weighing::NoTime);
                     }
                 }
 

@@ -2490,6 +2490,31 @@ export class Tracker6DoFHandle {
         wasm.tracker6dofhandle_clear_map_points(this.__wbg_ptr);
     }
     /**
+     * While the gyroscope is being checked (or has been left out): what
+     * the check has mostly been waiting for in the last ten frames or so.
+     * "turning" (the phone has to turn by a degree or more: that is what
+     * tells one way of reading the gyroscope from another), "readings"
+     * (the gyroscope's readings reach the engine too far apart, more than
+     * a tenth of a second, for the turn between two frames to be followed;
+     * a page too busy to be handed them shows this), "matches" (too few
+     * points in view), "times" (frames are given without their capture
+     * time: use `process_frame_at`). Empty when frames are being weighed,
+     * and when the gyroscope is in use or absent.
+     * @returns {string}
+     */
+    gyro_waiting_for() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.tracker6dofhandle_gyro_waiting_for(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
      * Process a frame, saying when the camera captured it: milliseconds on
      * the page's clock (`performance.now()`), which is what
      * `requestVideoFrameCallback` reports as a frame's `captureTime`. Same

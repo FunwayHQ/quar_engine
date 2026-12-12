@@ -262,8 +262,8 @@ cargo clippy -- -D warnings
 
 The project has comprehensive test coverage:
 
-- **Rust**: 583 unit tests, plus 55 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, and read QR codes written by an independent encoder
-- **SDK**: 548 TypeScript tests with Jest (21 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
+- **Rust**: 584 unit tests, plus 55 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, and read QR codes written by an independent encoder
+- **SDK**: 549 TypeScript tests with Jest (21 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
 
 ```bash
 # Run all Rust tests

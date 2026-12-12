@@ -214,7 +214,7 @@ function gyroscopeAt(t, order) {
  * after the motion they show. `remembered` is what the page hands the
  * tracker before the first reading, if it remembers anything.
  */
-function gyroscopeSession({ order, delay, frames, remembered = null }) {
+function gyroscopeSession({ order, delay, frames, remembered = null, every = 10 }) {
   const renderer = new sim.FrameRenderer(sim.makeRoom(), intrinsics());
   const tracker = new engine.Tracker6DoFHandle(SIM.width, SIM.height);
   tracker.set_field_of_view(sim.SIM_FIELD_OF_VIEW);
@@ -225,7 +225,7 @@ function gyroscopeSession({ order, delay, frames, remembered = null }) {
   for (let i = 0; i < frames; i += 1) {
     const shown = (i * 1000) / 30; // the moment the frame shows
     const stamped = shown + delay; // the time it is stamped with
-    for (; nextReading <= stamped; nextReading += 10) {
+    for (; nextReading <= stamped; nextReading += every) {
       const [alpha, beta, gamma] = gyroscopeAt(nextReading, order);
       tracker.push_rotation_rate(nextReading, alpha, beta, gamma, 0);
     }
@@ -257,6 +257,27 @@ test('the gyroscope is checked against the picture, then used', () => {
     assert.equal(report.gyro_used, true);
     tracker.free();
   }
+});
+
+test('the gyroscope check says what it is waiting for', () => {
+  // Readings a hundred times a second: frames are weighed, the gyroscope
+  // comes into use, and nothing is waited for.
+  const fine = gyroscopeSession({ order: 'standard', delay: 40, frames: 60 });
+  assert.equal(fine.tracker.gyro_status(), 'used');
+  assert.equal(fine.tracker.gyro_waiting_for(), '');
+  fine.tracker.free();
+
+  // Readings six times a second, as a page too busy with every frame to be
+  // handed them gets: no verdict, and the engine says what is missing.
+  const sparse = gyroscopeSession({ order: 'standard', delay: 40, frames: 60, every: 160 });
+  assert.ok(sparse.statuses.every((status) => status === 'checking'), 'a verdict on readings 160 ms apart');
+  assert.equal(sparse.tracker.gyro_waiting_for(), 'readings');
+  sparse.tracker.free();
+
+  // No gyroscope, and frames without their times: nothing to wait for.
+  const tracker = new engine.Tracker6DoFHandle(SIM.width, SIM.height);
+  assert.equal(tracker.gyro_waiting_for(), '');
+  tracker.free();
 });
 
 test('a remembered gyroscope reading is used from the first frame, and a wrong one is dropped', () => {

@@ -99,7 +99,7 @@ three: yes
         setText('ms', `${meter.ms.toFixed(1)} ms`);
         const seen = sensors.motion.length > 0;
         setText('sensors', seen ? 'Recording them' : 'None on this device');
-        setText('gyro', gyroLabel(motion.status(tracker)));
+        setText('gyro', motion.label(tracker));
       }
     }
 

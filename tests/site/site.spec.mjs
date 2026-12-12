@@ -589,3 +589,50 @@ test('6DoF demo: the field of view is adjustable and remembered', async ({ page 
   await expect(page.locator('#fov-value')).toHaveText('64°');
   expect(problems).toEqual([]);
 });
+
+test('6DoF demo: the readout says where the time of a frame goes and what the gyroscope check is waiting for', async ({ page }) => {
+  // A phone whose page is handed the gyroscope's readings five times a
+  // second (a slow phone, busy with every frame): the engine cannot follow
+  // the turn between two of them, and the page says so in words.
+  await page.addInitScript(() => {
+    setInterval(() => {
+      window.dispatchEvent(new DeviceMotionEvent('devicemotion', {
+        rotationRate: { alpha: 20 * Math.sin(performance.now() / 300), beta: 10, gamma: 5 },
+        interval: 16,
+      }));
+    }, 200);
+  });
+  await cameraShowing(page, 'assets/demo-target.jpg', { width: 520, degrees: 0 });
+  const { problems } = watch(page);
+  await page.goto('/6dof-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await page.click('.readout-more');
+
+  await expect(page.locator('#gyro')).toHaveText('Checking: its readings come too far apart', { timeout: 20_000 });
+  const readings = await page.locator('#gyro-readings').innerText();
+  const told = readings.match(/^(\d+) a second, up to (\d+) ms apart$/);
+  expect(told, readings).not.toBeNull();
+  expect(Number(told[1])).toBeLessThanOrEqual(7);
+  expect(Number(told[2])).toBeGreaterThanOrEqual(150);
+  // How long reading the picture out of the camera takes, how many frames
+  // are tracked, and how many the camera delivered (where the browser says).
+  await expect(page.locator('#grab')).toHaveText(/^\d+\.\d ms$/);
+  await expect(page.locator('#fps')).toHaveText(/^\d+$/);
+  await expect(page.locator('#camera-fps')).toHaveText(/^(\d+|Not told)$/);
+  expect(problems).toEqual([]);
+});
+
+test('the words for the gyroscope check', async ({ page }) => {
+  await page.goto('/basic-tracking.html');
+  const words = await page.evaluate(async () => {
+    const { gyroLabel } = await import('./assets/quar-demo.js');
+    return ['none', 'used', 'rejected'].map((status) => gyroLabel(status))
+      .concat(['', 'turning', 'readings', 'matches', 'times', 'something new'].map((waiting) => gyroLabel('checking', waiting)));
+  });
+  expect(words).toEqual([
+    'None', 'In use', 'Left out',
+    'Checking', 'Checking: turn the phone a little', 'Checking: its readings come too far apart',
+    'Checking: too few points in view', 'Checking: frames come without their times', 'Checking',
+  ]);
+});

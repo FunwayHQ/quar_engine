@@ -182,6 +182,7 @@ export const tracker6dofhandle_gyro_agreement: (a: number) => number;
 export const tracker6dofhandle_gyro_axis_order: (a: number) => [number, number];
 export const tracker6dofhandle_gyro_delay_ms: (a: number) => number;
 export const tracker6dofhandle_gyro_status: (a: number) => [number, number];
+export const tracker6dofhandle_gyro_waiting_for: (a: number) => [number, number];
 export const tracker6dofhandle_map_point_count: (a: number) => number;
 export const tracker6dofhandle_new: (a: number, b: number) => number;
 export const tracker6dofhandle_process_frame: (a: number, b: number, c: number, d: number, e: number) => any;

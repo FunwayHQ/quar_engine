@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>AR cube | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=ee6e47e483">
+  <link rel="stylesheet" href="assets/quar.css?v=a4aad12663">
 </head>
 <body class="demo">
   <script>
@@ -63,7 +63,7 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ee6e47e483" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=a4aad12663" } }
   </script>
 
   <script type="module">
@@ -71,7 +71,7 @@
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber, watchGravity,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
       watchMotion, trackFrame, gyroLabel,
-    } from './assets/quar-demo.js?v=ee6e47e483';
+    } from './assets/quar-demo.js?v=a4aad12663';
 
     let THREE, engine, video, grabber, tracker, gravity, motion, renderer, scene, camera, level;
     const meter = new Meter();
@@ -128,7 +128,7 @@
       setText('points', String(points));
       setText('ms', `${meter.ms.toFixed(1)} ms`);
       setText('fps', meter.fps.toFixed(0));
-      setText('gyro', gyroLabel(motion.status(tracker)));
+      setText('gyro', motion.label(tracker));
       const p = camera.position;
       setText('position', `${p.x.toFixed(2)} ${p.y.toFixed(2)} ${p.z.toFixed(2)}`);
       const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');

@@ -800,6 +800,19 @@ export class Tracker6DoFHandle {
    */
   clear_map_points(): void;
   /**
+   * While the gyroscope is being checked (or has been left out): what
+   * the check has mostly been waiting for in the last ten frames or so.
+   * "turning" (the phone has to turn by a degree or more: that is what
+   * tells one way of reading the gyroscope from another), "readings"
+   * (the gyroscope's readings reach the engine too far apart, more than
+   * a tenth of a second, for the turn between two frames to be followed;
+   * a page too busy to be handed them shows this), "matches" (too few
+   * points in view), "times" (frames are given without their capture
+   * time: use `process_frame_at`). Empty when frames are being weighed,
+   * and when the gyroscope is in use or absent.
+   */
+  gyro_waiting_for(): string;
+  /**
    * Process a frame, saying when the camera captured it: milliseconds on
    * the page's clock (`performance.now()`), which is what
    * `requestVideoFrameCallback` reports as a frame's `captureTime`. Same
@@ -1179,6 +1192,7 @@ export interface InitOutput {
   readonly tracker6dofhandle_gyro_axis_order: (a: number) => [number, number];
   readonly tracker6dofhandle_gyro_delay_ms: (a: number) => number;
   readonly tracker6dofhandle_gyro_status: (a: number) => [number, number];
+  readonly tracker6dofhandle_gyro_waiting_for: (a: number) => [number, number];
   readonly tracker6dofhandle_map_point_count: (a: number) => number;
   readonly tracker6dofhandle_new: (a: number, b: number) => number;
   readonly tracker6dofhandle_process_frame: (a: number, b: number, c: number, d: number, e: number) => any;
