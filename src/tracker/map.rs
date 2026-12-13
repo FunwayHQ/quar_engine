@@ -15,6 +15,7 @@
 //! compared by, with how far away and which way up it was seen, and is drawn
 //! again as it should look from where the camera is now (`Looks::as_seen`).
 
+use super::describe::Described;
 use super::linalg::{Mat3, Vec3};
 
 /// Half the side of the square of picture a map point is recognised by.
@@ -317,6 +318,10 @@ pub(crate) struct MapPoint {
     /// The point as it was last drawn for the view of the moment, with the
     /// size and the turn it was drawn for (`MapPoint::as_seen`).
     pub drawn: Option<(f64, f64, Patch)>,
+    /// What it looks like written down at a few sizes, for recognising it
+    /// when the tracker has lost its place and knows neither the distance
+    /// nor where in the picture to look (`describe`).
+    pub described: Option<Box<Described>>,
 }
 
 impl MapPoint {
@@ -507,6 +512,7 @@ mod tests {
             island: 0,
             born: 0,
             drawn: None,
+            described: None,
         }
     }
 

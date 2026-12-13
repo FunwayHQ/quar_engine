@@ -378,7 +378,7 @@ asking and the feeding, and so does the session.
 | `gyroStatus`, `gyroAgreement`, `gyroDelayMs`, `gyroAxisOrder` | Where the check of the gyroscope stands and what it found. |
 | `gyroWaitingFor` | While it is being checked, what the check is waiting for: `turning` (the phone has to turn a little), `readings` (they reach the engine more than a tenth of a second apart, as on a page too busy with each frame), `matches` (too few points in view), `times` (frames come without their capture time); null otherwise. |
 | `gyroReading`, `setGyroReading(reading)` | How the gyroscope is read once it is in use (`{ axisOrder, delayMs }`), and handing a reading kept from an earlier session to a new tracker. |
-| `frameReport()` | What the tracker made of the last frame: turned, travelled or held, inlier counts, parallax, mapped points in use. |
+| `frameReport()` | What the tracker made of the last frame: turned, travelled or held, inlier counts, parallax, mapped points in use, whether it found its place in its map again (`relocalized`). |
 | `sceneDistance`, `smoothing`, `fieldOfView` / `setFieldOfView()`, `setIntrinsics()` | Settings. Changing the lens restarts tracking; changing the scene distance rescales the world. |
 | `getMapPoints()`, `getMapPointsForThreeJS()`, `getMapPointCount()`, `clearMapPoints()` | The map: points placed in the world, each once. |
 | `getSettledMapPoints()`, `getSettledMapPointsForThreeJS()` | The mapped points whose place is known well (seen from far enough apart): the ones to fit surfaces through. |

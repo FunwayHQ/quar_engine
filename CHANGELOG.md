@@ -4,6 +4,67 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Finding its place again (2026-12-13)
+
+- **After the picture is lost, the tracker finds where it is in its map
+  from the picture alone.** A hand over the lens, or a phone put down and
+  picked up a step away: tracking used to go on from wherever the picture
+  was lost, and what was placed stayed displaced until the camera came back
+  near where the pose expected it. Now the map is recognised wherever the
+  camera is, and what was placed goes back to its place.
+- **How a point is recognised.** Every mapped point keeps a description of
+  how it looks, made when it is placed (ORB's 256 comparisons, made
+  between small box averages, at four sizes). The pattern is turned
+  upright by gravity, not by the patch's own brightness. A comparison counts
+  only where the two boxes clearly differ. In simulation these two choices
+  raised the share of true matches told apart from wrong ones from about a
+  fifth to 83%.
+- **How the place is found.** While the pose is adrift, the strongest
+  corners of the picture are described and compared with the lost points of
+  the map. A pose with no starting guess comes from three points at a time
+  (P3P in a robust search, `src/tracker/pnp.rs`), checked against the
+  gyroscope where that is in use and fitted again with the orientation held
+  to it. It is then tried out on every lost point of that part of the map.
+  Only a pose most of them confirm is taken.
+- **Measured in simulation**, six rooms. A hand covers the lens for three
+  seconds while the holder walks a metre back and most of one aside. The
+  place is found in the first frame that can be compared, and what was hung
+  is within 0.2 px of its place, with the camera alone as well. A thing on
+  an anchor is located again. In another room made the same way the place is
+  never found.
+- **In the built package**, the landing page's room: the camera alone, the
+  lens covered for 7.5 seconds while the camera turns 22 degrees and steps
+  half a metre aside. The place is found in the first frame back (the cube
+  was 219 px out until then), and the cube is 2.9 px from its place
+  typically afterwards, against 3.3 in the round before the cover.
+- **The other sessions of the placed-things test**, six rooms each, compared
+  with the tracker before this change. Glances aside, walks away and back
+  and walks backwards with heavy footfalls now find their place this way
+  too. The heavy footfalls end closer (13.7 to 7.6 px, 4.8 to 1.0, 4.9 to
+  2.4), and the rest end as before, within a tenth of a pixel or so; one
+  room's second swing ends at 2.9 px against 2.5.
+- **What it costs**: on a laptop, natively, a try that finds nothing takes
+  7 to 8 ms and one that finds the place 10 to 12 ms. In WebAssembly under
+  Node, the frame in which the place was found took 32 ms against 14 to 18
+  for the frames about it; tries that find nothing are lost in the noise of
+  the frame times. Tries come every third frame while the pose is adrift,
+  and half as often after each try that finds nothing, down to one in 24
+  frames. Describing each point as it is placed, and the tries, cost 0 to
+  0.5 ms a frame on replays of the iPhone recordings (2 to 3%). The engine
+  is 663 KB, 273 KB gzipped (was 618 and 255).
+- **The recordings from phones are unchanged.** All seven iPhone recordings
+  replay to the same poses as before, digit for digit, from each of five
+  starts: the place was never found again on them, and nothing else moved.
+  The two from the Android phone still replay exactly as they were recorded,
+  "up" and surfaces included. Finding the place again has not been tried on
+  a phone.
+- **A fit from recognised points holds the orientation to the gyroscope**,
+  as every fit from the map does. Without that, on a wall seen from one
+  side the fit traded a turn for a step: what was hung there looked right,
+  and a thing on the next wall came out 22 px off.
+- `frame_report()` says `relocalized` when it happens, and so do the SDK's
+  `FrameReport` and the replay tool's CSV.
+
 ### Fixed (2026-12-13)
 
 - **The gyroscope's readings per second** under "More" are counted over

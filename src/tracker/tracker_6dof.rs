@@ -43,11 +43,13 @@ use super::{GrayImage, LucasKanadeTracker};
 
 mod keyframe;
 mod mapping;
+mod relocalize;
 
 use mapping::{
     ELSEWHERE_INTERVAL, ELSEWHERE_LONGEST, FOUND_AGAIN_MOVE, FOUND_AGAIN_TURN, MAX_MAP_POINTS,
     REFIND_INTERVAL,
 };
+use relocalize::{RELOCALIZE_INTERVAL, RELOCALIZE_LONGEST};
 
 /// Configuration specific to 6DoF tracking.
 #[derive(Debug, Clone)]
@@ -232,6 +234,11 @@ pub struct FrameReport {
     /// frame, and how many were parted from them instead.
     pub map_reseated: u32,
     pub map_parted: u32,
+    /// The tracker found its place in the map again from the picture
+    /// alone, after the pose had come away from it (the picture was lost,
+    /// or the pose rested on nothing mapped for a while): the pose was set
+    /// to where the map says the camera is.
+    pub relocalized: bool,
 }
 
 impl Default for FrameReport {
@@ -252,6 +259,7 @@ impl Default for FrameReport {
             map_size: 0,
             map_reseated: 0,
             map_parted: 0,
+            relocalized: false,
         }
     }
 }
@@ -296,6 +304,14 @@ pub struct Tracker6DoF {
     /// The pose of this frame was taken from an older part of the map than
     /// the one the tracker had been building: it has found its way back
     rejoined: bool,
+    /// The tracker found its place in the map again from the picture alone
+    /// in this frame (`find_its_place_again`), and the frame in which it
+    /// next tries while the pose is adrift
+    relocalized: bool,
+    relocalize_next: u32,
+    relocalize_wait: u32,
+    /// Where in the less recently seen lost points the next try begins
+    relocalize_turn: usize,
     /// What the page has asked to have kept in place, by number (a removed
     /// one leaves its number unused)
     anchors: Vec<Option<Anchor>>,
@@ -407,6 +423,10 @@ impl Tracker6DoF {
             next_island: 1,
             was_adrift: false,
             rejoined: false,
+            relocalized: false,
+            relocalize_next: 0,
+            relocalize_wait: RELOCALIZE_INTERVAL,
+            relocalize_turn: 0,
             anchors: Vec::new(),
 
             // Keyframe-based pose
@@ -590,6 +610,24 @@ impl Tracker6DoF {
         self.up.get().0
     }
 
+    /// Which way is up in the camera's own axes, for laying descriptions of
+    /// points upright: by the tracker's orientation and the world's up, or,
+    /// while the gyroscope is not keeping the orientation and the
+    /// orientation sensor has spoken lately, by the sensor's word, which
+    /// does not rest on the orientation (that may be the one the picture
+    /// was lost with).
+    pub(super) fn up_in_the_camera(&self) -> Vec3 {
+        let (up, source) = self.up.get();
+        if self.gyro_since_keyframe.is_none() && source == UpSource::Sensor {
+            if let Some(seen) = self.up.latest() {
+                return seen;
+            }
+        }
+        quaternion_to_mat3(&self.current_pose.rotation)
+            .transpose()
+            .mul_vec(&up)
+    }
+
     /// On whose word [`Self::up`] rests.
     pub fn up_source(&self) -> UpSource {
         self.up.get().1
@@ -763,11 +801,16 @@ impl Tracker6DoF {
     /// the part the tracker stands on is still empty.
     fn begin_a_part(&mut self) {
         // Whatever was mapped up to here may now be anywhere in the
-        // picture: it is looked for there again soon.
+        // picture: it is looked for there again soon, and recognised in it
+        // wherever the camera now is.
         self.elsewhere_wait = ELSEWHERE_INTERVAL;
         self.elsewhere_next = self
             .elsewhere_next
             .min(self.frame_count + ELSEWHERE_INTERVAL);
+        self.relocalize_wait = RELOCALIZE_INTERVAL;
+        self.relocalize_next = self
+            .relocalize_next
+            .min(self.frame_count + RELOCALIZE_INTERVAL);
         if self
             .map
             .iter()
@@ -1008,16 +1051,23 @@ impl Tracker6DoF {
                 let adrift = self.adrift();
                 if adrift && !self.was_adrift {
                     self.begin_a_part();
+                    // The map is looked for in the whole picture at once.
+                    self.relocalize_next = self.frame_count;
                 }
                 self.was_adrift = adrift;
                 self.rejoined = false;
+                self.relocalized = false;
                 if adrift || self.frame_count.is_multiple_of(REFIND_INTERVAL) {
                     self.find_lost_map_points(&curr_gray, &mut tracks);
                 }
                 // And now and then anywhere in the picture: the map may be
                 // far from where the pose has it.
+                // (The picture's corners are found once, for whichever of
+                // the searches below wants them.)
+                let mut corners = None;
                 if self.frame_count >= self.elsewhere_next {
-                    let found = self.look_for_the_map_elsewhere(&curr_gray, &mut tracks);
+                    let found =
+                        self.look_for_the_map_elsewhere(&curr_gray, &mut corners, &mut tracks);
                     if found != Some(false) {
                         self.elsewhere_wait = ELSEWHERE_INTERVAL;
                     }
@@ -1027,6 +1077,21 @@ impl Tracker6DoF {
                         // can wait longer.
                         self.elsewhere_wait = (2 * self.elsewhere_wait).min(ELSEWHERE_LONGEST);
                     }
+                }
+                // And while the pose may be anywhere, the whole picture is
+                // compared with the whole map: the camera may have been
+                // carried far while the picture was lost.
+                if adrift && self.frame_count >= self.relocalize_next {
+                    match self.find_its_place_again(&curr_gray, &mut corners, &mut tracks) {
+                        // Looked, and nothing came of it: the next try can
+                        // wait longer.
+                        Some(false) => {
+                            self.relocalize_wait =
+                                (2 * self.relocalize_wait).min(RELOCALIZE_LONGEST);
+                        }
+                        _ => self.relocalize_wait = RELOCALIZE_INTERVAL,
+                    }
+                    self.relocalize_next = self.frame_count + self.relocalize_wait;
                 }
 
                 // Where the mapped points appear says where the camera is,
@@ -1137,7 +1202,7 @@ impl Tracker6DoF {
                 self.gyro_in_use = in_use;
 
                 let mut found_again = false;
-                if self.map_tracking {
+                if self.map_tracking || self.relocalized {
                     let moved = pose_position(&self.current_pose)
                         .sub(&pose_position(&before))
                         .norm();
@@ -1153,6 +1218,7 @@ impl Tracker6DoF {
                     // differs from it is just the less informed of the two.
                     found_again = self.finding_the_map
                         || self.rejoined
+                        || self.relocalized
                         || (!was_on_the_map
                             && (moved > FOUND_AGAIN_MOVE * self.scale as f64
                                 || turned > FOUND_AGAIN_TURN));
@@ -1173,12 +1239,16 @@ impl Tracker6DoF {
                 self.grow_map(&curr_gray, &mut tracks, position_known);
                 self.frame_report.map_size = self.map.len() as u32;
 
-                self.recent_step = 0.7 * self.recent_step
-                    + 0.3
-                        * pose_position(&self.current_pose)
-                            .sub(&given)
-                            .sub(&pose_position(&last_pose))
-                            .norm();
+                // (Where the tracker found its place again, the pose moved
+                // from one reckoning to another, not by a step.)
+                if !self.relocalized {
+                    self.recent_step = 0.7 * self.recent_step
+                        + 0.3
+                            * pose_position(&self.current_pose)
+                                .sub(&given)
+                                .sub(&pose_position(&last_pose))
+                                .norm();
+                }
 
                 self.tracks = tracks;
                 if update.new_keyframe || found_again || gyro_begins {
@@ -1355,6 +1425,10 @@ impl Tracker6DoF {
         self.next_island = 1;
         self.was_adrift = false;
         self.rejoined = false;
+        self.relocalized = false;
+        self.relocalize_next = 0;
+        self.relocalize_wait = RELOCALIZE_INTERVAL;
+        self.relocalize_turn = 0;
         // The world begins again: nothing placed in the old one is in it.
         // (The numbers are not given out again, so that a page still
         // holding one of them is not handed somebody else's anchor.)

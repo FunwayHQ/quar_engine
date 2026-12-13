@@ -35,6 +35,7 @@ const REPORT: FrameReport = {
   map_size: 200,
   map_reseated: 0,
   map_parted: 0,
+  relocalized: false,
 };
 
 // A floor 1.2 below the camera and a wall 3 ahead, as the engine gives them

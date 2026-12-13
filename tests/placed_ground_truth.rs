@@ -8,7 +8,9 @@
 //! of the picture lands; and then what a person does next. They walk
 //! backwards, away from the wall; or they turn away to another wall, walk
 //! on, and turn back; or they look down at a floor, stand something on it,
-//! and swing the phone to a wall and back fast enough to smear the picture.
+//! and swing the phone to a wall and back fast enough to smear the picture;
+//! or a hand covers the lens while they walk a metre back and most of one
+//! aside, and the picture comes back in the same room or in another one.
 //! In some sessions a second thing is hung on the way, on one of the
 //! tracker's anchors, and looked at again later. The things in the room
 //! have sizes of their own, so the picture's detail shrinks as the camera
@@ -19,6 +21,7 @@
 //!
 //! `cargo test --release --test placed_ground_truth -- --ignored --nocapture report`
 //! prints a line per session (`QUAR_FRAMES=1`: every fifth frame as well;
+//! `QUAR_DETAIL=1`: every frame with the tracker's own account of it;
 //! `QUAR_SEEDS=11,12,13`: in other rooms; `QUAR_ONLY="two swings"`: only the
 //! sessions whose names hold that).
 
@@ -192,6 +195,36 @@ fn two_swings(t: f64, jolt: f64) -> (Mat3, Vec3) {
     (orientation, centre)
 }
 
+/// A step to the side, a pause; then the lens is covered (a hand over it,
+/// the phone in a pocket) while the holder walks a metre back and most of a
+/// metre to the left, turning to the right and back on the way, and it is
+/// uncovered facing the wall ahead from there, a little turned towards the
+/// place where the thing was hung. Nothing in the picture says where the
+/// camera went.
+fn covered_walk(t: f64, jolt: f64) -> (Mat3, Vec3) {
+    let turn = std::f64::consts::TAU;
+    let (from, to) = (COVERED.0 + 0.1, COVERED.1 - 0.2);
+    let walking = (t > from && t < to).then_some(t - from);
+    let (yaw, pitch, roll) = hand(t, walking, jolt);
+    let along = smooth((t - from) / (to - from));
+    // Turned away by up to 40 degrees on the way, and 15 degrees towards
+    // the wall's middle at the end.
+    let facing = (40f64.to_radians() * (std::f64::consts::PI * along).sin()
+        + 15f64.to_radians() * along)
+        * if t > from { 1.0 } else { 0.0 };
+    let orientation = rot_y(facing + yaw).mul(&rot_x(pitch)).mul(&rot_z(roll));
+    let pace = if walking.is_some() { 1.0 } else { 0.0 };
+    let centre = Vec3::new(
+        0.35 * smooth(t / STEPPED) - 0.8 * along + pace * 0.02 * (turn * 0.9 * t).sin(),
+        0.01 * (turn * 0.5 * t).sin() + pace * 0.015 * (turn * 1.8 * t).sin(),
+        -along,
+    );
+    (orientation, centre)
+}
+
+/// When the lens of `covered_walk` is covered, in seconds.
+const COVERED: (f64, f64) = (2.8, 5.8);
+
 /// The room's things: three walls with small and large things on them, and
 /// a floor. `(place, width)`.
 fn room(seed: u64) -> Vec<(Vec3, f64)> {
@@ -270,6 +303,16 @@ struct Take {
     /// When a second thing is hung, if one is: on an anchor this time,
     /// where the middle of the picture lands then.
     second_at: Option<f64>,
+    /// While the lens is covered, if it is (seconds from, to): the picture
+    /// is dark and shows nothing.
+    covered: Option<(f64, f64)>,
+    /// Another room, if the camera is in one when the lens is uncovered: a
+    /// room made the same way (the same kinds of things, as many, as large,
+    /// on walls as far off), with the things in other places.
+    room_after: Option<u64>,
+    /// Whether the tracker is given the gyroscope's and the orientation
+    /// sensor's readings (a page refused the motion sensors gets neither).
+    sensors: bool,
 }
 
 /// What a frame of a session showed.
@@ -280,6 +323,8 @@ struct Shot {
     /// is out of the picture.
     off: Option<f64>,
     mode: &'static str,
+    /// The tracker found its place in the map again from the picture alone.
+    relocalized: bool,
     /// Mapped points the pose rests on, and lost ones found again.
     map_points: u32,
     refound: u32,
@@ -329,6 +374,13 @@ fn run(take: &Take) -> Session {
         .map(|(place, width)| (to_world(place), *width))
         .collect();
     let scene = Scene::of_things(take.seed, &things);
+    let scene_after = take.room_after.map(|seed| {
+        let things: Vec<(Vec3, f64)> = room(seed)
+            .iter()
+            .map(|(place, width)| (to_world(place), *width))
+            .collect();
+        Scene::of_things(seed, &things)
+    });
     let pose = |t: f64| {
         let (orientation, centre) = (take.path)(t, take.jolt);
         (r0.transpose().mul(&orientation), to_world(&centre))
@@ -341,7 +393,9 @@ fn run(take: &Take) -> Session {
     let mut tracker = Tracker6DoF::new(WIDTH, HEIGHT);
     // The phone has been here before: how its gyroscope reads is known.
     let gyro = GyroModel::iphone();
-    assert!(tracker.believe_gyro_reading(AxisOrder::WebKit, gyro.frame_delay_ms));
+    if take.sensors {
+        assert!(tracker.believe_gyro_reading(AxisOrder::WebKit, gyro.frame_delay_ms));
+    }
 
     let orientation = |t_ms: f64| pose(t_ms / 1000.0).0;
     let mut next_rate_ms = -200.0;
@@ -350,8 +404,12 @@ fn run(take: &Take) -> Session {
     let hang_at = (HUNG * 1000.0 / FRAME_MS) as usize;
     let draw = |at_ms: f64, noise: &mut Rng| {
         let (r, c) = pose(at_ms / 1000.0);
+        let uncovered = take.covered.is_some_and(|(_, to)| at_ms / 1000.0 >= to);
         render(
-            &scene,
+            match (&scene_after, uncovered) {
+                (Some(after), true) => after,
+                _ => &scene,
+            },
             &intrinsics,
             WIDTH as usize,
             HEIGHT as usize,
@@ -389,7 +447,18 @@ fn run(take: &Take) -> Session {
             let (after, _) = pose(shown_ms / 1000.0 + open);
             rotation_angle_deg(&before, &after)
         };
-        let frame = if take.shutter_ms > 0.0 && turns > 0.15 {
+        let covered = take
+            .covered
+            .is_some_and(|(from, to)| shown_ms / 1000.0 >= from && shown_ms / 1000.0 < to);
+        let frame = if covered {
+            // A hand over the lens: a dark picture with the sensor's noise.
+            let mut dark = vec![255u8; (WIDTH * HEIGHT * 4) as usize];
+            for pixel in dark.chunks_mut(4) {
+                let value = (14.0 + noise.symmetric(1.5)).round() as u8;
+                pixel[..3].fill(value);
+            }
+            dark
+        } else if take.shutter_ms > 0.0 && turns > 0.15 {
             let takes = 4;
             let mut sum = vec![0u32; (WIDTH * HEIGHT * 4) as usize];
             for k in 0..takes {
@@ -405,13 +474,13 @@ fn run(take: &Take) -> Session {
             draw(shown_ms, &mut noise)
         };
         let stamped_ms = shown_ms + gyro.frame_delay_ms;
-        while next_rate_ms <= stamped_ms {
+        while take.sensors && next_rate_ms <= stamped_ms {
             let (alpha, beta, gamma) =
                 gyro_reading(&orientation, next_rate_ms, &gyro, &mut sensor_noise);
             tracker.push_rotation_rate(next_rate_ms, alpha, beta, gamma, 0.0);
             next_rate_ms += 10.0;
         }
-        while next_tilt_ms <= stamped_ms {
+        while take.sensors && next_tilt_ms <= stamped_ms {
             let (beta, gamma) = orientation_reading(
                 &orientation(next_tilt_ms.max(0.0)),
                 &up,
@@ -498,10 +567,15 @@ fn run(take: &Take) -> Session {
             units = said.norm() / centre.norm();
         }
         let off = hung.and_then(|(by_tracker, truly)| off_by(&by_tracker, &truly));
+        let astray = if i >= hang_at {
+            said.scale(1.0 / units).sub(&centre).norm() / WALL
+        } else {
+            f64::NAN
+        };
         let report = tracker.frame_report();
         if std::env::var("QUAR_DETAIL").is_ok() {
             eprintln!(
-                "    frame {i:3} {:5.2} s {:9} matches {:3} turn {:3} travel {:3} parallax {:5.2} share {:.2} gap {:6.2} gyro {} {:?} keyframe {} map {:3} refound {:2} size {:4}",
+                "    frame {i:3} {:5.2} s {:9} matches {:3} turn {:3} travel {:3} parallax {:5.2} share {:.2} gap {:6.2} gyro {} {:?} keyframe {} map {:3} refound {:2} size {:4}{}{}{}",
                 shown_ms / 1000.0,
                 report.mode,
                 report.matches,
@@ -516,20 +590,34 @@ fn run(take: &Take) -> Session {
                 report.map_points,
                 report.map_refound,
                 report.map_size,
+                if report.relocalized { " relocalized" } else { "" },
+                match (&second_thing, second.last()) {
+                    (Some((anchor, ..)), Some((at, anchored, _))) if *at == shown_ms / 1000.0 => format!(
+                        "; the second thing {anchored:.1} px off{}",
+                        if tracker.anchor_is_located(*anchor) { "" } else { " (not located)" }
+                    ),
+                    _ => String::new(),
+                },
+                if i >= hang_at {
+                    format!(
+                        "; the thing hung {} px off, the camera {:.1}% astray",
+                        off.map_or("-".to_string(), |off| format!("{off:.1}")),
+                        100.0 * astray
+                    )
+                } else {
+                    String::new()
+                },
             );
         }
         shots.push(Shot {
             seconds: shown_ms / 1000.0,
             off,
             mode: report.mode,
+            relocalized: report.relocalized,
             map_points: report.map_points,
             refound: report.map_refound,
             tracked: tracker.tracked_point_count(),
-            astray: if i >= hang_at {
-                said.scale(1.0 / units).sub(&centre).norm() / WALL
-            } else {
-                f64::NAN
-            },
+            astray,
         });
     }
     Session {
@@ -548,6 +636,9 @@ fn walk_away(seed: u64, jolt: f64, shutter_ms: f64) -> Take {
         shutter_ms,
         seed,
         second_at: None,
+        covered: None,
+        room_after: None,
+        sensors: true,
     }
 }
 
@@ -559,6 +650,9 @@ fn glance(seed: u64, shutter_ms: f64) -> Take {
         shutter_ms,
         seed,
         second_at: None,
+        covered: None,
+        room_after: None,
+        sensors: true,
     }
 }
 
@@ -570,6 +664,9 @@ fn swing_twice(seed: u64) -> Take {
         shutter_ms: 16.0,
         seed,
         second_at: Some(5.2),
+        covered: None,
+        room_after: None,
+        sensors: true,
     }
 }
 
@@ -581,6 +678,9 @@ fn two_walls(seed: u64) -> Take {
         shutter_ms: 0.0,
         seed,
         second_at: Some(6.0),
+        covered: None,
+        room_after: None,
+        sensors: true,
     }
 }
 
@@ -594,6 +694,41 @@ fn two_walls_roughly(seed: u64) -> Take {
         shutter_ms: 16.0,
         seed,
         second_at: Some(6.0),
+        covered: None,
+        room_after: None,
+        sensors: true,
+    }
+}
+
+/// The lens covered on a walk to another spot, with a second thing hung on
+/// an anchor just before.
+fn walk_covered(seed: u64) -> Take {
+    Take {
+        path: covered_walk,
+        seconds: 9.0,
+        jolt: 0.0,
+        shutter_ms: 0.0,
+        seed,
+        second_at: Some(2.5),
+        covered: Some(COVERED),
+        room_after: None,
+        sensors: true,
+    }
+}
+
+/// As `walk_covered`, but the lens is uncovered in another room.
+fn walk_covered_into(seed: u64, other: u64) -> Take {
+    Take {
+        room_after: Some(other),
+        ..walk_covered(seed)
+    }
+}
+
+/// As `walk_covered`, for a page that was refused the motion sensors.
+fn walk_covered_camera_only(seed: u64) -> Take {
+    Take {
+        sensors: false,
+        ..walk_covered(seed)
     }
 }
 
@@ -605,6 +740,9 @@ fn look_away(seed: u64, jolt: f64, shutter_ms: f64) -> Take {
         shutter_ms,
         seed,
         second_at: None,
+        covered: None,
+        room_after: None,
+        sensors: true,
     }
 }
 
@@ -816,6 +954,98 @@ fn what_is_hung_on_the_way_moves_with_the_wall_it_hangs_on() {
     );
 }
 
+/// When the session's tracker found its place in its map again from the
+/// picture alone, in seconds.
+fn found_again(session: &Session) -> Vec<f64> {
+    session
+        .shots
+        .iter()
+        .filter(|shot| shot.relocalized)
+        .map(|shot| shot.seconds)
+        .collect()
+}
+
+#[test]
+fn after_the_lens_is_covered_on_a_walk_the_tracker_finds_its_place_again() {
+    // A thing is hung on the wall, and a second one beside it on an anchor.
+    // Then a hand covers the lens for three seconds while its holder walks
+    // a metre back and most of one to the side, turning away and back:
+    // nothing in the picture says where the camera went, and when the hand
+    // comes away the tracker begins again from where it lost the picture.
+    // The map is recognised in the first picture that can be compared with
+    // it, and the pose put where the map says.
+    let session = run(&walk_covered(12));
+    assert_eq!(session.landed_on, "surface");
+    let found = found_again(&session);
+    assert!(
+        found.first().is_some_and(|at| *at < COVERED.1 + 0.3),
+        "found its place again at {found:?} s (the lens was uncovered at {} s)",
+        COVERED.1
+    );
+    let (worst, last) = session.off_from(COVERED.1 + 0.5);
+    assert!(
+        worst < 1.0 && last < 0.5,
+        "after the walk the thing is up to {worst:.2} px from its place, {last:.2} at the end"
+    );
+    let astray = session.shots.last().expect("frames").astray;
+    assert!(
+        astray < 0.02,
+        "the camera ends {:.1}% of the wall's distance from where it is",
+        100.0 * astray
+    );
+    // The thing on the anchor: not located while the tracker stood on what
+    // it mapped after the loss, located again once it was back on its map,
+    // and in its place.
+    let while_covered = |at: f64| at > COVERED.0 + 0.5 && at < COVERED.1;
+    assert!(session
+        .located
+        .iter()
+        .filter(|(at, _)| while_covered(*at))
+        .all(|(_, located)| !located));
+    assert!(session.located.last().is_some_and(|(_, located)| *located));
+    let anchored = session
+        .second
+        .iter()
+        .filter(|(at, ..)| *at >= COVERED.1 + 0.5)
+        .map(|(_, anchored, _)| *anchored)
+        .fold(0.0, f64::max);
+    assert!(
+        anchored < 1.0,
+        "the anchored thing is up to {anchored:.2} px from its place"
+    );
+}
+
+#[test]
+fn with_the_camera_alone_the_tracker_finds_its_place_again_too() {
+    // The same walk under a covered lens, for a page that was refused the
+    // motion sensors: the orientation is lost with the picture as well,
+    // and which way is up is the top of the first picture. Three points
+    // recognised say where the camera stands and which way it faces.
+    let session = run(&walk_covered_camera_only(13));
+    let found = found_again(&session);
+    assert!(
+        found.first().is_some_and(|at| *at < COVERED.1 + 0.3),
+        "found its place again at {found:?} s"
+    );
+    let (worst, last) = session.off_from(COVERED.1 + 0.5);
+    assert!(
+        worst < 1.0 && last < 0.5,
+        "after the walk the thing is up to {worst:.2} px from its place, {last:.2} at the end"
+    );
+}
+
+#[test]
+fn a_room_like_the_mapped_one_is_not_taken_for_it() {
+    // The lens is uncovered in another room, made the same way: the same
+    // kinds of things, as many and as large, on walls as far off, in other
+    // places. Corners there look like corners of the map often enough; no
+    // pose that they agree on stands up to the map's own points.
+    let session = run(&walk_covered_into(12, 112));
+    let found = found_again(&session);
+    assert!(found.is_empty(), "taken for the mapped room at {found:?} s");
+    assert!(session.located.last().is_some_and(|(_, located)| !located));
+}
+
 /// `cargo test --release --test placed_ground_truth -- --ignored --nocapture report`
 /// (`QUAR_SEEDS=11,12,13` for other rooms; `QUAR_ONLY="footfalls of 3"` for
 /// the sessions whose names hold that.)
@@ -840,7 +1070,22 @@ fn report() {
             .is_none_or(|only| name.contains(only.as_str()))
     };
     for seed in seeds {
-        let sessions: [(&str, f64, Take); 8] = [
+        let sessions: [(&str, f64, Take); 11] = [
+            (
+                "the lens covered on a walk to another spot",
+                COVERED.1 + 1.0,
+                walk_covered(seed),
+            ),
+            (
+                "the lens covered on a walk to another spot, camera only",
+                COVERED.1 + 1.0,
+                walk_covered_camera_only(seed),
+            ),
+            (
+                "the lens covered on a walk into another room",
+                COVERED.1 + 1.0,
+                walk_covered_into(seed, seed + 100),
+            ),
             (
                 "a glance aside and back, frozen pictures",
                 5.0,
@@ -911,11 +1156,31 @@ fn report() {
             let session = run(&take);
             let (worst, last) = session.off_from(from);
             let astray = session.shots.last().map_or(f64::NAN, |shot| shot.astray);
+            let found: Vec<String> = session
+                .shots
+                .iter()
+                .filter(|shot| shot.relocalized)
+                .map(|shot| format!("{:.2} s", shot.seconds))
+                .collect();
             eprintln!(
-                "room {seed}, {name}: on {}; from {from} s on, off by at most {worst:.1} px, {last:.1} px at the end; the camera {:.1}% of the wall's distance astray at the end",
+                "room {seed}, {name}: on {}; from {from} s on, off by at most {worst:.1} px, {last:.1} px at the end; the camera {:.1}% of the wall's distance astray at the end{}",
                 session.landed_on,
-                100.0 * astray
+                100.0 * astray,
+                if found.is_empty() {
+                    String::new()
+                } else {
+                    format!("; found its place again at {}", found.join(", "))
+                }
             );
+            if take.second_at.is_some() {
+                let after = |t: f64| session.second.iter().filter(move |(at, ..)| *at >= t);
+                eprintln!(
+                    "    the thing on an anchor: from {from} s on at most {:.1} px off ({} frames in view), located at the end: {}",
+                    after(from).map(|(_, anchored, _)| *anchored).fold(0.0, f64::max),
+                    after(from).count(),
+                    session.located.last().is_some_and(|(_, located)| *located)
+                );
+            }
             if std::env::var("QUAR_FRAMES").is_ok() {
                 for shot in session.shots.iter().step_by(every) {
                     eprintln!(

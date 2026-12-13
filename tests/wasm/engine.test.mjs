@@ -118,6 +118,48 @@ test('drift does not build up over repeated rounds of the room', () => {
   assert.ok(third.rotation < 0.6, `third round: ${third.rotation.toFixed(2)} degrees`);
 });
 
+test('after the lens is covered, the tracker finds its place again', () => {
+  // The landing page's room, the camera alone. Once round the path; then a
+  // hand covers the lens while the camera turns from looking 11 degrees to
+  // one side to 11 degrees to the other and steps half a metre aside. When
+  // the picture comes back nothing says where the camera went, and the
+  // tracker begins again from where it lost the picture. The map is
+  // recognised in the picture, and the pose is taken from it.
+  const k = intrinsics();
+  const room = sim.makeRoom();
+  const renderer = new sim.FrameRenderer(room, k);
+  const tracker = new engine.Tracker6DoFHandle(SIM.width, SIM.height);
+  tracker.set_field_of_view(sim.SIM_FIELD_OF_VIEW);
+  tracker.set_scale(sim.typicalDistance(room, k));
+  tracker.set_smoothing(0);
+  const dark = new Uint8ClampedArray(SIM.width * SIM.height * 4).fill(12);
+  const frames = 450;
+  const [covered, uncovered] = [frames + 112, frames + 337];
+  const cube = []; // how far from its place the cube is drawn, per frame
+  let found = -1;
+  for (let i = 0; i < 2 * frames; i += 1) {
+    const truth = truePose((2 * Math.PI * i) / frames);
+    const dim = i >= covered && i < uncovered;
+    const pose = tracker.process_frame(dim ? dark : renderer.render(truth.R, truth.C), SIM.width, SIM.height);
+    if (found < 0 && i >= uncovered && tracker.frame_report().relocalized) found = i;
+    const a = project(k, truth.R, truth.C, CUBE);
+    const b = project(k, quaternionToMatrix(pose.rotation), pose.translation, CUBE);
+    cube.push(Math.hypot(a[0] - b[0], a[1] - b[1]));
+  }
+  tracker.free();
+  const mean = (list) => list.reduce((sum, value) => sum + value, 0) / list.length;
+  // Without the map the cube would stay where the tracker lost the picture.
+  assert.ok(cube[uncovered] > 100, `the cube was only ${cube[uncovered].toFixed(1)} px out when the picture came back`);
+  assert.ok(found >= uncovered && found < uncovered + 6, `found its place again at frame ${found} (the picture came back at ${uncovered})`);
+  const before = cube.slice(frames, covered);
+  const since = cube.slice(found);
+  // Measured when written: found again in the first frame tracked after the
+  // picture came back (219 px out until then); the cube 3.3 px from its
+  // place typically in the round before the cover, 2.9 after (worst 4.8).
+  assert.ok(mean(since) < 4, `the cube is drawn ${mean(since).toFixed(1)} px from its place typically after the picture came back (before the cover ${mean(before).toFixed(1)})`);
+  assert.ok(Math.max(...since) < 10, `and up to ${Math.max(...since).toFixed(1)} px`);
+});
+
 test('the same frames give the same poses', () => {
   const run = () => {
     const simulation = sim.createSimulation(engine.Tracker6DoFHandle);

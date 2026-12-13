@@ -1,7 +1,8 @@
-//! Ground-truth tests for the relative-pose solvers.
+//! Ground-truth tests for the pose solvers: the relative pose of two views,
+//! and the pose of a camera from points whose place in the world is known.
 //!
-//! Every test builds point correspondences from a *known* camera motion and
-//! checks that the solvers give that motion back. The unit tests inside the
+//! Every test builds point correspondences from a *known* camera motion (or
+//! pose) and checks that the solvers give that motion back. The unit tests inside the
 //! crate check that functions run and return plausible shapes; these check
 //! that the answers are right.
 //!
@@ -18,6 +19,7 @@ use quar_engine::tracker::essential_pure::{
 };
 use quar_engine::tracker::five_point::{compute_essential_5pt, compute_essential_5pt_ransac};
 use quar_engine::tracker::linalg::{svd_3x3, Mat3, Vec2, Vec3};
+use quar_engine::tracker::pnp::{pose_from_points, pose_from_three, CameraPose};
 
 /// One pixel of the reference camera, in normalized image units.
 const ONE_PIXEL: f64 = 1.0 / REFERENCE_FOCAL_PX;
@@ -565,4 +567,252 @@ fn ransac_threshold_is_a_distance_in_image_units() {
 
     // The threshold used to be compared against the *squared* distance, which
     // turned "0.001" into roughly 17 px and made everything an inlier.
+}
+
+// ---------------------------------------------------------------------------
+// The pose from known points (P3P, and RANSAC over many matches)
+// ---------------------------------------------------------------------------
+
+/// A camera somewhere, turned any way at all, and `count` points that it
+/// sees: in front of it, within a field of view `fov_deg` wide each way, at
+/// distances from `near` to `far`. Returns the pose and the points' places
+/// in the world with where they are seen (normalized image coordinates).
+fn camera_and_points(
+    rng: &mut Rng,
+    count: usize,
+    fov_deg: f64,
+    near: f64,
+    far: f64,
+) -> (Mat3, Vec3, Vec<Vec3>, Vec<Vec2>) {
+    let rotation = random_rotation(rng, 180.0);
+    let centre = Vec3::new(rng.symmetric(3.0), rng.symmetric(3.0), rng.symmetric(3.0));
+    let half = (fov_deg / 2.0).to_radians().tan();
+    let mut world = Vec::with_capacity(count);
+    let mut seen = Vec::with_capacity(count);
+    for _ in 0..count {
+        let at = Vec2::new(rng.symmetric(half), rng.symmetric(half));
+        let depth = near + (far - near) * rng.uniform();
+        let in_camera = Vec3::new(at.x * depth, at.y * depth, depth);
+        world.push(rotation.mul_vec(&in_camera).add(&centre));
+        seen.push(at);
+    }
+    (rotation, centre, world, seen)
+}
+
+/// How far a pose is from the truth: the angle between the rotations (in
+/// degrees) and the distance between the centres.
+fn pose_error(pose: &CameraPose, rotation: &Mat3, centre: &Vec3) -> (f64, f64) {
+    (
+        rotation_angle_deg(&pose.rotation, rotation),
+        pose.centre.sub(centre).norm(),
+    )
+}
+
+fn p3p_recovery_rate(seed: u64, trials: usize, fov_deg: f64, near: f64, far: f64) -> f64 {
+    let mut rng = Rng::new(seed);
+    let mut recovered = 0;
+    for _ in 0..trials {
+        let (rotation, centre, world, seen) = camera_and_points(&mut rng, 3, fov_deg, near, far);
+        let towards = [0, 1, 2].map(|i| Vec3::new(seen[i].x, seen[i].y, 1.0));
+        let poses = pose_from_three(&towards, &[world[0], world[1], world[2]]);
+        assert!(poses.len() <= 4, "more than four poses: {}", poses.len());
+        for pose in &poses {
+            // Every pose returned puts each point on its own sight line, in
+            // front of the camera.
+            for (point, at) in world.iter().zip(&seen) {
+                let p = pose.rotation.transpose().mul_vec(&point.sub(&pose.centre));
+                assert!(p.z > 0.0, "a point behind the camera");
+                let off = (p.x / p.z - at.x).hypot(p.y / p.z - at.y);
+                assert!(off < 1e-6, "a pose that misses its own points by {off}");
+            }
+        }
+        // (An angle between two rotations is measured through its cosine,
+        // which cannot tell apart angles under 1.2e-6 degrees.)
+        if poses.iter().any(|pose| {
+            let (turn, step) = pose_error(pose, &rotation, &centre);
+            turn < 1e-5 && step < 1e-6 * far
+        }) {
+            recovered += 1;
+        }
+    }
+    recovered as f64 / trials as f64
+}
+
+#[test]
+fn three_points_give_the_pose_they_were_seen_from() {
+    // A phone's view: 60 degrees, the room between half a metre and 8 m.
+    let rate = p3p_recovery_rate(2024, 2000, 60.0, 0.5, 8.0);
+    assert!(
+        rate >= 0.99,
+        "the true pose was among those found in only {:.1}% of triples",
+        rate * 100.0
+    );
+}
+
+#[test]
+fn three_points_close_together_and_far_off_still_give_the_pose() {
+    // A narrow view of something far: the triangle the points make is
+    // small against their distance, which is where P3P loses accuracy.
+    let mut rng = Rng::new(99);
+    let mut recovered = 0;
+    let trials = 1000;
+    for _ in 0..trials {
+        let (rotation, centre, world, seen) = camera_and_points(&mut rng, 3, 10.0, 5.0, 15.0);
+        let towards = [0, 1, 2].map(|i| Vec3::new(seen[i].x, seen[i].y, 1.0));
+        let poses = pose_from_three(&towards, &[world[0], world[1], world[2]]);
+        if poses.iter().any(|pose| {
+            let (turn, step) = pose_error(pose, &rotation, &centre);
+            turn < 1e-3 && step < 1e-3
+        }) {
+            recovered += 1;
+        }
+    }
+    let rate = recovered as f64 / trials as f64;
+    assert!(rate >= 0.97, "recovered in only {:.1}%", rate * 100.0);
+}
+
+/// Matches of known points to where they are seen, with `noise_px` of
+/// noise, and a share `wrong` of them wrong (seen anywhere in the picture);
+/// on a wall (all the points in one plane) or through a room.
+fn points_matches(
+    rng: &mut Rng,
+    count: usize,
+    noise_px: f64,
+    wrong: f64,
+    on_a_wall: bool,
+) -> (Mat3, Vec3, Vec<Vec3>, Vec<Vec2>, Vec<bool>) {
+    let (rotation, centre, mut world, mut seen) = camera_and_points(rng, count, 60.0, 1.0, 6.0);
+    if on_a_wall {
+        // The points of a wall 3 m ahead, square on to the camera but for a
+        // turn of up to 30 degrees about the vertical.
+        let lean = rng.symmetric(30f64.to_radians());
+        let normal = Vec3::new(lean.sin(), 0.0, lean.cos());
+        for (point, at) in world.iter_mut().zip(&seen) {
+            let along = Vec3::new(at.x, at.y, 1.0);
+            let depth = 3.0 / along.dot(&normal);
+            *point = rotation.mul_vec(&along.scale(depth)).add(&centre);
+        }
+    }
+    let half = 30f64.to_radians().tan();
+    let sigma = noise_px / REFERENCE_FOCAL_PX;
+    let mut right = Vec::with_capacity(count);
+    for at in seen.iter_mut() {
+        if rng.uniform() < wrong {
+            *at = Vec2::new(rng.symmetric(half), rng.symmetric(half));
+            right.push(false);
+        } else {
+            at.x += sigma * rng.gauss();
+            at.y += sigma * rng.gauss();
+            right.push(true);
+        }
+    }
+    (rotation, centre, world, seen, right)
+}
+
+struct PointsStats {
+    turn_deg: Vec<f64>,
+    step: Vec<f64>,
+    recall: Vec<f64>,
+    accepted_wrong: Vec<f64>,
+    failures: usize,
+}
+
+fn points_ransac_trials(seed: u64, trials: usize, wrong: f64, on_a_wall: bool) -> PointsStats {
+    let mut rng = Rng::new(seed);
+    let mut stats = PointsStats {
+        turn_deg: Vec::new(),
+        step: Vec::new(),
+        recall: Vec::new(),
+        accepted_wrong: Vec::new(),
+        failures: 0,
+    };
+    for trial in 0..trials {
+        let (rotation, centre, world, seen, right) =
+            points_matches(&mut rng, 120, 0.7, wrong, on_a_wall);
+        let Some(fit) = pose_from_points(&seen, &world, 3.0 * ONE_PIXEL, 0.999, 2000, trial as u64)
+        else {
+            stats.failures += 1;
+            continue;
+        };
+        let pose = CameraPose {
+            rotation: fit.rotation,
+            centre: fit.centre,
+        };
+        let (turn, step) = pose_error(&pose, &rotation, &centre);
+        stats.turn_deg.push(turn);
+        stats.step.push(step);
+        let rights = right.iter().filter(|r| **r).count() as f64;
+        let wrongs = right.len() as f64 - rights;
+        let kept_right = fit
+            .inliers
+            .iter()
+            .zip(&right)
+            .filter(|(kept, r)| **kept && **r)
+            .count() as f64;
+        let kept_wrong = fit
+            .inliers
+            .iter()
+            .zip(&right)
+            .filter(|(kept, r)| **kept && !**r)
+            .count() as f64;
+        stats.recall.push(kept_right / rights);
+        if wrongs > 0.0 {
+            stats.accepted_wrong.push(kept_wrong / wrongs);
+        }
+    }
+    stats
+}
+
+#[test]
+fn the_pose_from_many_matches_is_found_with_half_of_them_wrong() {
+    for (wrong, on_a_wall) in [(0.3, false), (0.5, false), (0.3, true), (0.5, true)] {
+        let mut s = points_ransac_trials(31, 80, wrong, on_a_wall);
+        let what = format!(
+            "{}% wrong, {}",
+            wrong * 100.0,
+            if on_a_wall {
+                "on a wall"
+            } else {
+                "through a room"
+            }
+        );
+        assert_eq!(s.failures, 0, "{what}: no pose found");
+        let turn = percentile(&mut s.turn_deg, 0.5);
+        let turn_90 = percentile(&mut s.turn_deg, 0.9);
+        let step = percentile(&mut s.step, 0.5);
+        let step_90 = percentile(&mut s.step, 0.9);
+        // The points are 1 to 6 m off: a centimetre is well within what
+        // 0.7 px of noise allows.
+        assert!(turn < 0.1, "{what}: median turn error {turn:.3} degrees");
+        assert!(
+            turn_90 < 0.25,
+            "{what}: 90th percentile turn error {turn_90:.3}"
+        );
+        assert!(step < 0.015, "{what}: median position error {step:.4}");
+        assert!(
+            step_90 < 0.04,
+            "{what}: 90th percentile position error {step_90:.4}"
+        );
+        assert!(
+            percentile(&mut s.recall, 0.5) > 0.95,
+            "{what}: right matches left out"
+        );
+        assert!(
+            percentile(&mut s.accepted_wrong, 0.9) < 0.03,
+            "{what}: wrong matches taken in"
+        );
+    }
+}
+
+#[test]
+fn matches_that_are_all_wrong_give_no_pose_that_many_agree_with() {
+    let mut rng = Rng::new(5);
+    for trial in 0..40 {
+        let (_, _, world, seen, _) = points_matches(&mut rng, 120, 0.7, 1.0, false);
+        let agreeing = pose_from_points(&seen, &world, 3.0 * ONE_PIXEL, 0.999, 2000, trial)
+            .map_or(0, |fit| fit.count);
+        // Three of them always agree with the pose they gave; a chance
+        // fourth or fifth is possible, a dozen is not.
+        assert!(agreeing < 8, "{agreeing} wrong matches agreed on one pose");
+    }
 }

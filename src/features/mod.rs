@@ -15,6 +15,7 @@ mod matcher;
 mod nms;
 mod orientation;
 
+pub(crate) use descriptor::ORB_PATTERN;
 pub use descriptor::{
     compute_descriptors, compute_descriptors_filtered, OrbDescriptor, DESCRIPTOR_BORDER,
 };

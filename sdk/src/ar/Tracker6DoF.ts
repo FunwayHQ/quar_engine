@@ -221,6 +221,12 @@ export interface FrameReport {
   map_reseated: number;
   /** How many were parted from their map points instead. */
   map_parted: number;
+  /**
+   * The tracker recognised its map in this picture and took its place from
+   * it, after the picture was lost or the pose came adrift. What was
+   * anchored on that part of the map is located again.
+   */
+  relocalized: boolean;
 }
 
 /**

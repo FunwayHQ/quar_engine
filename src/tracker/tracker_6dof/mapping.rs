@@ -3,6 +3,8 @@
 
 use super::keyframe::RelativeMotion;
 use super::*;
+use crate::features::KeyPoint;
+use crate::tracker::describe::{upright_turn, Describer};
 
 /// Map points are kept if their depth lies within these multiples of the
 /// assumed scene depth.
@@ -207,6 +209,47 @@ pub(super) const MAP_SPREAD_FOR_POSE: f64 = 0.25;
 pub(super) const MAP_POINTS_THAT_KNOW: usize = 30;
 pub(super) const MAP_SPREAD_THAT_KNOWS: f64 = 0.5;
 pub(super) const PICTURE_ROTATION_SIGMA: f64 = 0.026;
+
+/// The corners of a picture sorted into squares, for finding those near a
+/// spot without going through all of them.
+pub(super) struct CornerSquares {
+    side: usize,
+    across: usize,
+    down: usize,
+    squares: Vec<Vec<(i64, i64)>>,
+}
+
+impl CornerSquares {
+    pub(super) fn new(corners: &[KeyPoint], width: usize, height: usize) -> Self {
+        let side = 2 * ELSEWHERE_WINDOW_PX as usize;
+        let (across, down) = (width.div_ceil(side).max(1), height.div_ceil(side).max(1));
+        let mut squares: Vec<Vec<(i64, i64)>> = vec![Vec::new(); across * down];
+        for corner in corners {
+            let cell = (corner.y as usize / side).min(down - 1) * across
+                + (corner.x as usize / side).min(across - 1);
+            squares[cell].push((corner.x as i64, corner.y as i64));
+        }
+        Self {
+            side,
+            across,
+            down,
+            squares,
+        }
+    }
+
+    /// The corners within `reach` pixels each way of (`x`, `y`).
+    pub(super) fn near(&self, x: i64, y: i64, reach: i64) -> impl Iterator<Item = (i64, i64)> + '_ {
+        let cells = |from: i64, most: usize| {
+            let first = ((from - reach).max(0) as usize / self.side).min(most - 1);
+            let last = ((from + reach).max(0) as usize / self.side).min(most - 1);
+            first..=last
+        };
+        let (rows, cols) = (cells(y, self.down), cells(x, self.across));
+        rows.flat_map(move |row| cols.clone().map(move |col| row * self.across + col))
+            .flat_map(move |cell| self.squares[cell].iter().copied())
+            .filter(move |&(cx, cy)| (cx - x).abs() <= reach && (cy - y).abs() <= reach)
+    }
+}
 
 impl Tracker6DoF {
     /// A track is being given up: its place in the map, if it has one,
@@ -937,6 +980,7 @@ impl Tracker6DoF {
     pub(super) fn look_for_the_map_elsewhere(
         &mut self,
         gray: &GrayImage,
+        corners: &mut Option<Vec<KeyPoint>>,
         tracks: &mut Vec<Track>,
     ) -> Option<bool> {
         let rotation = quaternion_to_mat3(&self.current_pose.rotation);
@@ -1026,14 +1070,12 @@ impl Tracker6DoF {
         lost.truncate(ELSEWHERE_MOST);
 
         // The corners of the picture as it is now.
-        let corners = self
-            .fast_detector
-            .detect(&gray.data, gray.width, gray.height);
+        let corners = self.corners_of(gray, corners);
         if corners.len() < ELSEWHERE_VOTES {
             return Some(false);
         }
         let mut strongest =
-            non_maximum_suppression_grid(&corners, gray.width, gray.height, ELSEWHERE_CORNER_CELL);
+            non_maximum_suppression_grid(corners, gray.width, gray.height, ELSEWHERE_CORNER_CELL);
         strongest.sort();
         strongest.truncate(ELSEWHERE_CORNERS);
 
@@ -1188,28 +1230,73 @@ impl Tracker6DoF {
         .filter(|fit| fit.fitting >= ELSEWHERE_VOTES) else {
             return Some(false);
         };
-        let (rotation, centre) = (fit.rotation, fit.centre);
+        // Try it out: each lost point is looked for among the corners
+        // (every one of them now) about where it would be seen from there,
+        // drawn as it would look from there.
+        let squares = CornerSquares::new(corners, w, h);
+        let (found, in_view) = self.try_out(
+            gray,
+            &squares,
+            lost.iter()
+                .filter(|entry| entry.island == part)
+                .map(|entry| entry.id),
+            &fit.rotation,
+            &fit.centre,
+        );
+        // Enough of them for a pose, and a fair share of those that should
+        // be in view.
+        if found.len() < MAP_POINTS_TO_START || found.len() * ELSEWHERE_SHARE < in_view {
+            return Some(false);
+        }
+        // The step stands.
+        self.take_up(found, tracks);
+        Some(true)
+    }
+
+    /// The corners of the picture, found the first time a search of this
+    /// frame wants them (`cache`).
+    pub(super) fn corners_of<'a>(
+        &self,
+        gray: &GrayImage,
+        cache: &'a mut Option<Vec<KeyPoint>>,
+    ) -> &'a [KeyPoint] {
+        cache.get_or_insert_with(|| {
+            self.fast_detector
+                .detect(&gray.data, gray.width, gray.height)
+        })
+    }
+
+    /// Try a pose out on a part of the map: each of the lost points `ids`
+    /// that would be in view from there is drawn as it would look from
+    /// there and looked for among the corners of the picture about where
+    /// it would be seen (within `ELSEWHERE_WINDOW_PX`). Returns the points
+    /// found, each with the corner it was found at, and how many were in
+    /// view.
+    pub(super) fn try_out(
+        &self,
+        gray: &GrayImage,
+        squares: &CornerSquares,
+        ids: impl Iterator<Item = u32>,
+        rotation: &Mat3,
+        centre: &Vec3,
+    ) -> (Vec<(u32, i64, i64)>, usize) {
         let to_camera = rotation.transpose();
         let right = rotation.mul_vec(&Vec3::new(1.0, 0.0, 0.0));
-
-        // Try it out: each lost point is looked for among the corners
-        // (every one of them now, in squares to find them by) about where
-        // it would be seen from there, drawn as it would look from there.
-        let square = 2 * ELSEWHERE_WINDOW_PX as usize;
-        let (across, down) = (w.div_ceil(square), h.div_ceil(square));
-        let mut squares: Vec<Vec<(i64, i64)>> = vec![Vec::new(); across * down];
-        for corner in &corners {
-            let cell = (corner.y as usize / square).min(down - 1) * across
-                + (corner.x as usize / square).min(across - 1);
-            squares[cell].push((corner.x as i64, corner.y as i64));
-        }
+        let nearest = MAP_POINT_MIN_DEPTH * self.scale as f64;
+        let (w, h) = (gray.width as usize, gray.height as usize);
+        let (fx, fy, cx, cy) = (
+            self.camera.fx,
+            self.camera.fy,
+            self.camera.cx,
+            self.camera.cy,
+        );
         let mut found: Vec<(u32, i64, i64)> = Vec::new();
         let mut in_view = 0;
-        for entry in lost.iter().filter(|entry| entry.island == part) {
-            let Some(point) = self.map.get(entry.id) else {
+        for id in ids {
+            let Some(point) = self.map.get(id).filter(|point| !point.tracked) else {
                 continue;
             };
-            let towards = point.position.sub(&centre);
+            let towards = point.position.sub(centre);
             let p = to_camera.mul_vec(&towards);
             if p.z < nearest {
                 continue;
@@ -1232,40 +1319,24 @@ impl Tracker6DoF {
                 continue;
             };
             let mut best = (f64::MIN, 0, 0);
-            let cells = |from: i64, most: usize| {
-                let first = ((from - ELSEWHERE_WINDOW_PX).max(0) as usize / square).min(most - 1);
-                let last = ((from + ELSEWHERE_WINDOW_PX).max(0) as usize / square).min(most - 1);
-                first..=last
-            };
-            for row in cells(ey, down) {
-                for col in cells(ex, across) {
-                    for &(x, y) in &squares[row * across + col] {
-                        if (x - ex).abs() > ELSEWHERE_WINDOW_PX
-                            || (y - ey).abs() > ELSEWHERE_WINDOW_PX
-                        {
-                            continue;
-                        }
-                        if let Some(alike) = looks.likeness(&gray.data, w, h, x, y) {
-                            if alike > best.0 {
-                                best = (alike, x, y);
-                            }
-                        }
+            for (x, y) in squares.near(ex, ey, ELSEWHERE_WINDOW_PX) {
+                if let Some(alike) = looks.likeness(&gray.data, w, h, x, y) {
+                    if alike > best.0 {
+                        best = (alike, x, y);
                     }
                 }
             }
             if best.0 >= REFIND_LIKENESS {
-                found.push((entry.id, best.1, best.2));
+                found.push((id, best.1, best.2));
             }
         }
-        // Enough of them for a pose, and a fair share of those that should
-        // be in view.
-        if found.len() < MAP_POINTS_TO_START || found.len() * ELSEWHERE_SHARE < in_view {
-            return Some(false);
-        }
+        (found, in_view)
+    }
 
-        // The step stands. Each point found is followed from where it was
-        // found: by the followed point that sits there, if one does, and
-        // otherwise by a new one, as far as new ones go.
+    /// Follow each lost point found from where it was found: by the
+    /// followed point that sits there, if one does, and otherwise by a new
+    /// one, as far as new ones go (`ELSEWHERE_NEW`).
+    pub(super) fn take_up(&mut self, found: Vec<(u32, i64, i64)>, tracks: &mut Vec<Track>) {
         let mut new = 0;
         for (id, x, y) in found {
             let Some(point) = self.map.get_mut(id).filter(|point| !point.tracked) else {
@@ -1297,7 +1368,6 @@ impl Tracker6DoF {
             track.returned = (self.frame_count.saturating_sub(unseen_since) >= LONG_UNSEEN)
                 .then_some((id, unseen_since, self.frame_count));
         }
-        Some(true)
     }
 
     /// Let tracks that are not in the map take over mapped points that are
@@ -1467,6 +1537,10 @@ impl Tracker6DoF {
         let centre = pose_position(&self.current_pose);
         let scale = self.scale as f64;
         let pixel = 1.0 / self.camera.fx;
+        // For describing the points placed in this picture (made when the
+        // first one is), and which way is up in it.
+        let mut describer: Option<Describer> = None;
+        let up = self.up_in_the_camera();
         for track in tracks.iter_mut() {
             let at = self
                 .camera
@@ -1554,6 +1628,18 @@ impl Tracker6DoF {
                         far_now,
                         rotation.mul_vec(&Vec3::new(1.0, 0.0, 0.0)),
                     );
+                    // And written down at a few sizes, for when the tracker
+                    // has lost its place.
+                    let described = describer
+                        .get_or_insert_with(|| {
+                            Describer::new(&gray.data, gray.width as usize, gray.height as usize)
+                        })
+                        .describe(
+                            track.point.x as f64,
+                            track.point.y as f64,
+                            upright_turn(&up, &at),
+                        )
+                        .map(Box::new);
                     track.map_point = Some(self.map.add(MapPoint {
                         position: place,
                         looks,
@@ -1563,6 +1649,7 @@ impl Tracker6DoF {
                         island: self.island,
                         born: self.frame_count,
                         drawn: None,
+                        described,
                     }));
                     track.map_misses = 0;
                     track.placed_at = opened;
@@ -1649,6 +1736,7 @@ mod tests {
             island: 0,
             born: 0,
             drawn: None,
+            described: None,
         });
         let mut track = Track::new(Point2::new(80.0, 60.0));
         track.map_point = Some(id);
@@ -1751,6 +1839,7 @@ mod tests {
                 island: 0,
                 born: 0,
                 drawn: None,
+                described: None,
             });
             let mut track = Track::new(Point2::new(x as f32, y as f32));
             track.map_point = Some(id);

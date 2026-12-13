@@ -26,6 +26,10 @@ const STEADY_RATE: f64 = 0.5;
 /// tracker's world should that drift.
 const HORIZON: f64 = 300.0;
 
+/// A reading counts as the latest word on which way up the camera is held
+/// for this many frames after it came.
+const LATEST_FOR: u32 = 10;
+
 /// Where the direction comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpSource {
@@ -52,6 +56,9 @@ impl UpSource {
 pub(crate) struct Up {
     /// The latest reading not yet taken in: up as the camera saw it.
     pending: Option<Vec3>,
+    /// The latest reading of all, and how many frames have been taken in
+    /// since it came.
+    latest: Option<(Vec3, u32)>,
     /// The readings taken in so far, each carried into the world and
     /// weighted, added up; and the sum of the weights.
     sum: Vec3,
@@ -64,6 +71,7 @@ impl Default for Up {
     fn default() -> Self {
         Self {
             pending: None,
+            latest: None,
             sum: Vec3::zero(),
             weight: 0.0,
             told: None,
@@ -85,13 +93,26 @@ impl Up {
         } else {
             0.0
         };
-        self.pending = Some(up_as_the_camera_sees_it(beta_deg, gamma_deg, screen));
+        let seen = up_as_the_camera_sees_it(beta_deg, gamma_deg, screen);
+        self.pending = Some(seen);
+        self.latest = Some((seen, 0));
+    }
+
+    /// Up as the camera saw it at the latest reading, if one came within
+    /// the last few frames.
+    pub fn latest(&self) -> Option<Vec3> {
+        self.latest
+            .filter(|(_, frames)| *frames <= LATEST_FOR)
+            .map(|(seen, _)| seen)
     }
 
     /// Take the latest reading in, now that a frame has been processed:
     /// `orientation` is the camera's in the world for that frame, and
     /// `turn_rate` how fast it is turning, in radians per second.
     pub fn take_in(&mut self, orientation: &Mat3, turn_rate: f64) {
+        if let Some((_, frames)) = self.latest.as_mut() {
+            *frames = frames.saturating_add(1);
+        }
         let Some(seen) = self.pending.take() else {
             return;
         };

@@ -1783,7 +1783,8 @@ export class Tracker6DoFHandle {
      * What the tracker made of the frame last processed, for looking inside
      * it: `{ mode, new_keyframe, matches, turn_inliers, travel_inliers,
      * parallax_deg, travel_share, gyro_gap_deg, gyro_used, gyro_evidence,
-     * map_points, map_refound, map_size, map_reseated, map_parted }`.
+     * map_points, map_refound, map_size, map_reseated, map_parted,
+     * relocalized }`.
      *
      * `mode` is how the frame was explained relative to the keyframe:
      * "first", "turned" (the camera only turned since the keyframe),
@@ -1799,7 +1800,9 @@ export class Tracker6DoFHandle {
      * `map_parted` how many were parted from them instead. `gyro_evidence` is
      * "matches" if the gyroscope was weighed against this frame's matches
      * with the keyframe, "" if not (the phone had hardly turned since the
-     * keyframe, or the frame came without a time).
+     * keyframe, or the frame came without a time). `relocalized` is true
+     * when the tracker recognised its map in this picture and took its
+     * place from it, after the picture was lost or the pose came adrift.
      * @returns {any}
      */
     frame_report() {

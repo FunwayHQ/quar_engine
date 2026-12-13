@@ -172,7 +172,7 @@ pub fn compute_descriptors_filtered(
 /// Standard ORB sampling pattern (256 point pairs).
 /// Each tuple is (x1, y1, x2, y2) relative to keypoint center.
 /// This pattern is based on learned patterns from the ORB paper.
-const ORB_PATTERN: [(i8, i8, i8, i8); 256] = [
+pub(crate) const ORB_PATTERN: [(i8, i8, i8, i8); 256] = [
     (8, -3, 9, 5),
     (4, 2, 7, -12),
     (-11, 9, -8, 2),
