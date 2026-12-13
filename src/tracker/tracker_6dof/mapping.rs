@@ -85,7 +85,9 @@ pub(super) const ADRIFT_AFTER: u32 = 10;
 /// it may be far from where the pose has it: after a swing of the arm that
 /// smeared the picture nothing says how far the camera travelled, and what
 /// it had mapped can be a third of the picture away from where it is
-/// expected. A look that finds nothing costs as much as one that does (the
+/// expected; and after a long walk the pose may have drifted from what was
+/// mapped before it (a walk round a room, back to where it began). A look
+/// that finds nothing costs as much as one that does (the
 /// picture is searched for its corners: three or four milliseconds), so
 /// after each such look the next is put off twice as long, up to
 /// `ELSEWHERE_LONGEST`; when a part of the map begins (a swing, a pose
@@ -99,14 +101,19 @@ pub(super) const ELSEWHERE_LONGEST: u32 = 24;
 /// `ELSEWHERE_VOTERS` (taken evenly from all) are compared with the
 /// `ELSEWHERE_CORNERS` strongest corners of the picture, one to a square of
 /// `ELSEWHERE_CORNER_CELL` pixels. Each find says what step of the camera
-/// would account for it; if at least `ELSEWHERE_VOTES` say the same step
-/// (to within `ELSEWHERE_TOGETHER` of the scene distance), the camera's
-/// place is fitted to them and tried out: every one of the lost points is
-/// looked for among the corners within `ELSEWHERE_WINDOW_PX` of where it
-/// would be seen from there, and the place stands if at least as many are
-/// found as a pose can be taken from, and at least one in `ELSEWHERE_SHARE`
-/// of those that should be in view. Of the points found, at most `ELSEWHERE_NEW` that no followed
-/// point sits on are given one.
+/// to the side would account for it; if at least `ELSEWHERE_VOTES` say the
+/// same step (to within `ELSEWHERE_TOGETHER` of the scene distance), a step
+/// that may also go forward or back is fitted to them, every find it
+/// explains as well is taken in, and it is fitted again, up to
+/// `ELSEWHERE_STEP_ROUNDS` times (`ELSEWHERE_STEP_STEADY` keeps the step
+/// forward near none while the finds are close together in the picture).
+/// The camera's place is then fitted to the finds and tried out: every one
+/// of the lost points is looked for among the corners within
+/// `ELSEWHERE_WINDOW_PX` of where it would be seen from there, and the place
+/// stands if at least as many are found as a pose can be taken from, and at
+/// least one in `ELSEWHERE_SHARE` of those that should be in view. Of the
+/// points found, at most `ELSEWHERE_NEW` that no followed point sits on are
+/// given one.
 pub(super) const ELSEWHERE_MOST: usize = 200;
 pub(super) const ELSEWHERE_MARGIN: f64 = 0.6;
 pub(super) const ELSEWHERE_VOTERS: usize = 60;
@@ -117,6 +124,24 @@ pub(super) const ELSEWHERE_TOGETHER: f64 = 0.05;
 pub(super) const ELSEWHERE_WINDOW_PX: i64 = 6;
 pub(super) const ELSEWHERE_SHARE: usize = 4;
 pub(super) const ELSEWHERE_NEW: usize = 60;
+pub(super) const ELSEWHERE_STEP_ROUNDS: usize = 4;
+pub(super) const ELSEWHERE_STEP_STEADY: f64 = 0.002;
+
+/// When a part of the map is carried over into another, how many times
+/// larger the one has the scene than the other is told by pairs of followed
+/// points, one of each part, within `SIZE_PAIR_PX` of each other in the
+/// picture (`Tracker6DoF::size_of_another_part`). It takes `SIZE_PAIRS`
+/// pairs; the middle of their ratios is taken if it stands clear of 1 by
+/// `SIZE_SURE` times how far the middle of so many could be out, and lies
+/// between `SIZE_LEAST` and its inverse. Otherwise the part is carried over
+/// at its own scale. (In the walks round a simulated room the middle half of
+/// the ratios lay within 1.5% of their middle, on 18 to 48 pairs; on a rough
+/// walk with jolts of 3 degrees, a middle of 1.055 on 15 pairs was 1.6 times
+/// that from 1, and was not taken.)
+pub(super) const SIZE_PAIR_PX: f32 = 48.0;
+pub(super) const SIZE_PAIRS: usize = 12;
+pub(super) const SIZE_SURE: f64 = 3.0;
+pub(super) const SIZE_LEAST: f64 = 0.5;
 
 /// A map point that had not been seen for this many frames when a followed
 /// point took it up again has come back from out of view. For as long
@@ -642,15 +667,29 @@ impl Tracker6DoF {
         for (&index, &fits) in which.iter().zip(fit.fits.iter()) {
             tracks[index].map_misses = if fits { 0 } else { 1 };
         }
+        // How many times larger the other part has the scene.
+        let size = self.size_of_another_part(
+            tracks,
+            which
+                .iter()
+                .zip(fit.fits.iter())
+                .filter(|(_, fits)| **fits)
+                .map(|(index, _)| *index),
+            &here,
+            &(fit.rotation, fit.centre),
+        );
         if other < self.island {
             // The camera is where the older part says. A point that the
             // pose so far had at `p` was seen from `here`; seen the same
-            // from the pose just found, it lies at
-            // `fit.centre + fit.rotation here.rotation^T (p - here.centre)`.
+            // from the pose just found, and at the older part's scale, it
+            // lies at `fit.centre + size fit.rotation here.rotation^T
+            // (p - here.centre)`.
             let turn = fit.rotation.mul(&here.0.transpose());
-            let shift = fit.centre.sub(&turn.mul_vec(&here.1));
-            self.map.carry_over(self.island, other, &turn, &shift);
-            self.carry_anchors(Some(self.island), other, &turn, &shift);
+            let shift = fit.centre.sub(&turn.mul_vec(&here.1).scale(size));
+            self.map.carry_over(self.island, other, &turn, size, &shift);
+            self.carry_anchors(Some(self.island), other, &turn, size, &shift);
+            self.scene_depth_lately *= size;
+            self.recent_step *= size;
             self.island = other;
             self.current_pose.rotation = rotation_matrix_to_quaternion(&fit.rotation);
             self.current_pose.translation = [
@@ -669,10 +708,81 @@ impl Tracker6DoF {
             // The other part is the younger: it comes over, by the move
             // from the pose it gives to the pose that stands.
             let turn = here.0.mul(&fit.rotation.transpose());
-            let shift = here.1.sub(&turn.mul_vec(&fit.centre));
-            self.map.carry_over(other, self.island, &turn, &shift);
-            self.carry_anchors(Some(other), self.island, &turn, &shift);
+            let shift = here.1.sub(&turn.mul_vec(&fit.centre).scale(1.0 / size));
+            self.map
+                .carry_over(other, self.island, &turn, 1.0 / size, &shift);
+            self.carry_anchors(Some(other), self.island, &turn, 1.0 / size, &shift);
             false
+        }
+    }
+
+    /// How many times larger the part of the map that the followed points
+    /// `theirs` sit on has the scene than the tracker's own part has it.
+    /// One camera cannot measure distance, and what it maps on a long walk
+    /// can come to be at a scale of its own: on a walk round a simulated
+    /// room with footfalls, 12% smaller by the time it came back to where
+    /// it began. Carried over at its own scale, such a part puts what is
+    /// near the camera in its place, and the pose then makes every step
+    /// that much too short. A followed point of either part lies on
+    /// whatever the picture shows there, so two that sit close together in
+    /// the picture are about as far off: each is measured from the pose of
+    /// the camera its own part gives (`own`, `found`), and the ratio of the
+    /// pairs' distances is taken. 1 where too few pairs say.
+    fn size_of_another_part(
+        &self,
+        tracks: &[Track],
+        theirs: impl Iterator<Item = usize>,
+        own: &(Mat3, Vec3),
+        found: &(Mat3, Vec3),
+    ) -> f64 {
+        let ahead = |pose: &(Mat3, Vec3), position: &Vec3| {
+            pose.0.transpose().mul_vec(&position.sub(&pose.1)).z
+        };
+        let theirs: Vec<(f32, f32, f64)> = theirs
+            .filter_map(|index| {
+                let track = &tracks[index];
+                let point = self.map.get(track.map_point?)?;
+                let far = ahead(found, &point.position);
+                (far > 0.0).then_some((track.point.x, track.point.y, far))
+            })
+            .collect();
+        let mut ratios: Vec<f64> = Vec::new();
+        for track in tracks {
+            let Some(point) = track
+                .map_point
+                .and_then(|id| self.map.get(id))
+                .filter(|point| point.island == self.island)
+            else {
+                continue;
+            };
+            let far = ahead(own, &point.position);
+            if far <= 0.0 {
+                continue;
+            }
+            let nearest = theirs
+                .iter()
+                .map(|(x, y, theirs)| ((x - track.point.x).hypot(y - track.point.y), *theirs))
+                .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+            if let Some((_, theirs)) = nearest.filter(|(apart, _)| *apart <= SIZE_PAIR_PX) {
+                ratios.push(theirs / far);
+            }
+        }
+        if ratios.len() < SIZE_PAIRS {
+            return 1.0;
+        }
+        ratios.sort_unstable_by(f64::total_cmp);
+        let size = ratios[ratios.len() / 2];
+        // The pairs' ratios scatter (two points side by side are only about
+        // as far off, and a point just placed is roughly placed): the middle
+        // one is taken only where it stands clear of 1 by several times how
+        // far the middle of so many could be out (the spread of the middle
+        // half of them, over the root of how many there are).
+        let spread = ratios[3 * ratios.len() / 4] - ratios[ratios.len() / 4];
+        let uncertain = SIZE_SURE * 0.93 * spread / (ratios.len() as f64).sqrt();
+        if (size - 1.0).abs() > uncertain && (SIZE_LEAST..=1.0 / SIZE_LEAST).contains(&size) {
+            size
+        } else {
+            1.0
         }
     }
 
@@ -956,7 +1066,16 @@ impl Tracker6DoF {
     /// smeared the picture nothing says how far the camera travelled, and a
     /// part of the map that was left behind such a swing can be a third of
     /// the picture from where it is expected, well outside the reach of
-    /// `find_lost_map_points`.
+    /// `find_lost_map_points`. And the tracker's own part: drift that builds
+    /// up on a long walk is built into everything mapped on the way, and
+    /// when the walk comes back to what was mapped before it (round a room,
+    /// to the wall it began at), the pose that drifted expects that wall
+    /// where it is not (in a simulated room with footfalls, up to 17% of
+    /// the distance astray, almost all of it along the line of sight). Of
+    /// the tracker's own part, the points out of view for a while
+    /// (`LONG_UNSEEN`) are looked for, and are taken up here only if they
+    /// are found beyond the reach of `find_lost_map_points`; what came back
+    /// is then heeded (`heed_what_came_back`).
     ///
     /// Each lost point that may be in view is drawn as it should look now
     /// and compared with the corners of the picture. (Not with the followed
@@ -966,11 +1085,14 @@ impl Tracker6DoF {
     /// to see, and a followed point sat on three of them.) A lost point
     /// taken singly would often be found in the wrong place. But the true
     /// finds have one thing in common: the camera turned as the pose has it
-    /// (the gyroscope sees to that) and stands a step to the side of where
-    /// the pose has it, and a step to the side shifts every point in the
-    /// picture by that step over the point's distance. So each find says
-    /// what step would account for it, and the false ones say every which
-    /// step. Where a few agree, that step is tried out: every lost point is
+    /// (the gyroscope sees to that) and stands a step from where the pose
+    /// has it, and a step to the side shifts every point in the picture by
+    /// that step over the point's distance. So each find says what step to
+    /// the side would account for it, and the false ones say every which
+    /// step. Where a few agree, a step that may go forward or back as well
+    /// is fitted to them (a step forward spreads the points out from the
+    /// middle of the picture), and to every find it explains. That step is
+    /// tried out: every lost point is
     /// looked for among the corners about where it would then be, and if
     /// enough are found, they are taken up. The pose then follows from them
     /// (`meet_another_part`, or the fit to the tracker's own part).
@@ -998,7 +1120,8 @@ impl Tracker6DoF {
         );
 
         // The lost points that may be in view: those of other parts of the
-        // map, and of the tracker's own while it is adrift. Of each: its
+        // map, and of the tracker's own while it is adrift or that have been
+        // out of view for a while. Of each: its
         // number, where it is expected, how far off, and how it should
         // look (how many times larger than when it was mapped, and turned
         // by how much).
@@ -1016,7 +1139,10 @@ impl Tracker6DoF {
             let Some(looks) = point.looks.as_ref().filter(|_| !point.tracked) else {
                 continue;
             };
-            if point.island == self.island && !adrift {
+            if point.island == self.island
+                && !adrift
+                && self.frame_count.saturating_sub(point.last_seen) < LONG_UNSEEN
+            {
                 continue;
             }
             let towards = point.position.sub(&centre);
@@ -1173,7 +1299,7 @@ impl Tracker6DoF {
         else {
             return Some(false);
         };
-        let agreed: Vec<&(usize, f64, f64, (f64, f64))> =
+        let mut agreed: Vec<&(usize, f64, f64, (f64, f64))> =
             finds.iter().filter(|find| with(middle, find)).collect();
         if agreed.len() < ELSEWHERE_VOTES {
             return Some(false);
@@ -1183,16 +1309,82 @@ impl Tracker6DoF {
             values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
             values[values.len() / 2]
         };
-        let step = Vec3::new(
+        let mut step = Vec3::new(
             middle_of(agreed.iter().map(|find| find.3 .0).collect()),
             middle_of(agreed.iter().map(|find| find.3 .1).collect()),
             0.0,
         );
+        // The camera may stand ahead of or behind where the pose has it as
+        // well (a pose that drifted on a long walk is out mostly along the
+        // line of sight). A step forward by `sz` moves a point found at
+        // `(u, v)` (normalised) as a step to the side of `(-u sz, -v sz)`
+        // would, so a find that speaks for the sideways step `(bx, by)`
+        // speaks for every step with `sx - u sz = bx` and `sy - v sz = by`.
+        // The step is fitted to the finds that agree, every find of the part
+        // that the step explains is taken in, and it is fitted again.
+        let of_part: Vec<&(usize, f64, f64, (f64, f64))> = finds
+            .iter()
+            .filter(|find| lost[find.0].island == part)
+            .collect();
+        let normalised =
+            |find: &(usize, f64, f64, (f64, f64))| ((find.1 - cx) / fx, (find.2 - cy) / fy);
+        for _ in 0..ELSEWHERE_STEP_ROUNDS {
+            let n = agreed.len() as f64;
+            let (mut su, mut sv, mut sbx, mut sby) = (0.0, 0.0, 0.0, 0.0);
+            let (mut suu, mut sub) = (0.0, 0.0);
+            for find in &agreed {
+                let (u, v) = normalised(find);
+                let (bx, by) = find.3;
+                su += u;
+                sv += v;
+                sbx += bx;
+                sby += by;
+                suu += u * u + v * v;
+                sub += u * bx + v * by;
+            }
+            // How far the finds are spread over the picture says how well
+            // they tell a step forward from one to the side; a few close
+            // together say nothing of it, and it stays near none.
+            let spread = suu - (su * su + sv * sv) / n + ELSEWHERE_STEP_STEADY * n;
+            let sz = -(sub - (su * sbx + sv * sby) / n) / spread;
+            let fitted = Vec3::new((sbx + su * sz) / n, (sby + sv * sz) / n, sz);
+            let explained: Vec<&(usize, f64, f64, (f64, f64))> = of_part
+                .iter()
+                .copied()
+                .filter(|find| {
+                    let (u, v) = normalised(find);
+                    (fitted.x - u * fitted.z - find.3 .0).hypot(fitted.y - v * fitted.z - find.3 .1)
+                        <= together
+                })
+                .collect();
+            if explained.len() < agreed.len() {
+                break;
+            }
+            let grew = explained.len() > agreed.len();
+            step = fitted;
+            agreed = explained;
+            if !grew {
+                break;
+            }
+        }
 
-        // A step to the side was near enough for the finds to agree by. The
-        // camera may have gone forward or back as well, which shifts the
-        // points near the edge of the picture more than those in its
-        // middle: where it stands is fitted to the finds that agree.
+        // The tracker's own part is looked for here only for what the usual
+        // search cannot find: points the pose has drifted from by more than
+        // that search reaches. Found about where they are expected, they are
+        // left to it (it takes a point up on stricter terms).
+        if part == self.island && !adrift {
+            let mut shifts: Vec<f64> = agreed
+                .iter()
+                .map(|find| (find.1 - lost[find.0].x).hypot(find.2 - lost[find.0].y))
+                .collect();
+            shifts.sort_unstable_by(f64::total_cmp);
+            if shifts[shifts.len() / 2] < width.max(height) * REFIND_REACH {
+                return Some(false);
+            }
+        }
+
+        // The step was near enough for the finds to agree by: where the
+        // camera stands is fitted to the finds that agree.
         let stepped = centre.add(&rotation.mul_vec(&step));
         let world: Vec<Vec3> = agreed
             .iter()

@@ -42,6 +42,8 @@ const WALL: f64 = 2.0;
 const RIGHT_WALL: f64 = 2.4;
 const LEFT_WALL: f64 = 2.0;
 const FLOOR: f64 = 1.3;
+/// The wall behind, in the room all round (`room_all_round`).
+const BACK_WALL: f64 = 4.2;
 
 /// Seconds: the step to the side ends, the thing is hung.
 const STEPPED: f64 = 1.6;
@@ -53,6 +55,10 @@ const ROUGH_WALK_LAST: f64 = 4.0;
 const TWO_WALLS_ROOM: u64 = 16;
 const TWO_WALLS_ANCHORED: f64 = 2.5;
 const TWO_WALLS_LEFT: f64 = 3.0;
+const ROUND_ROOM: u64 = 13;
+const ROUND_FIRST: f64 = 3.0;
+const ROUND_SECOND: f64 = 3.0;
+const ROUND_LEFT: f64 = 10.0;
 
 fn smooth(s: f64) -> f64 {
     let u = s.clamp(0.0, 1.0);
@@ -222,6 +228,54 @@ fn covered_walk(t: f64, jolt: f64) -> (Mat3, Vec3) {
     (orientation, centre)
 }
 
+/// Round the room (`room_all_round`, which has a wall behind as well): a
+/// step to the side, a pause; then four times a quarter turn to the right,
+/// each followed by a walk of a metre or so sideways along the wall then
+/// ahead. The holder comes back to where the thing was hung, facing it, having
+/// seen every wall of the room on the way.
+fn round_the_room(t: f64, jolt: f64) -> (Mat3, Vec3) {
+    let turn = std::f64::consts::TAU;
+    let arm = 0.35;
+    let quarter = 90f64.to_radians();
+    let turns = ROUND_TURNS.map(|at| smooth((t - at) / 1.8));
+    // And on round once more to the wall on the right, without walking.
+    let facing = quarter * (turns.iter().sum::<f64>() + smooth((t - ROUND_ONCE_MORE) / 1.8));
+    // A walk in the 2.2 seconds after each turn.
+    let walking = ROUND_TURNS
+        .iter()
+        .map(|at| at + 1.8)
+        .find(|from| t > *from && t < from + 2.2)
+        .map(|from| t - from);
+    let (yaw, pitch, roll) = hand(t, walking, jolt);
+    let orientation = rot_y(facing + yaw).mul(&rot_x(pitch)).mul(&rot_z(roll));
+    let pace = if walking.is_some() { 1.0 } else { 0.0 };
+    // Each walk goes to the holder's right: along the right wall towards
+    // the back, along the back wall to the left, along the left wall to the
+    // front, and along the wall ahead to where it began.
+    let legs = [
+        Vec3::new(0.0, 0.0, -1.5),
+        Vec3::new(-0.9, 0.0, 0.0),
+        Vec3::new(0.0, 0.0, 1.5),
+        Vec3::new(0.9, 0.0, 0.0),
+    ];
+    let mut holder = Vec3::new(
+        0.35 * smooth(t / STEPPED),
+        0.01 * (turn * 0.5 * t).sin() + pace * 0.015 * (turn * 1.8 * t).sin(),
+        -arm,
+    );
+    for (at, leg) in ROUND_TURNS.iter().zip(&legs) {
+        holder = holder.add(&leg.scale(smooth((t - at - 1.8) / 2.2)));
+    }
+    let centre = holder.add(&rot_y(facing).mul_vec(&Vec3::new(0.0, 0.0, arm)));
+    (orientation, centre)
+}
+
+/// When the quarter turns of `round_the_room` begin, in seconds. The wall
+/// ahead is back in view during the last. A fifth turn to the wall on the
+/// right, standing where the walk began, begins at `ROUND_ONCE_MORE`.
+const ROUND_TURNS: [f64; 4] = [2.6, 6.6, 10.6, 14.6];
+const ROUND_ONCE_MORE: f64 = 20.6;
+
 /// When the lens of `covered_walk` is covered, in seconds.
 const COVERED: (f64, f64) = (2.8, 5.8);
 
@@ -289,6 +343,28 @@ fn room(seed: u64) -> Vec<(Vec3, f64)> {
     things
 }
 
+/// The room of `room` with a wall behind as well, 300 things on it.
+fn room_all_round(seed: u64) -> Vec<(Vec3, f64)> {
+    let mut things = room(seed);
+    let mut rng = Rng::new(seed.wrapping_mul(31).wrapping_add(7));
+    for i in 0..300 {
+        let wide = match i % 10 {
+            0 => 0.25 + 0.2 * rng.uniform(),
+            1..=3 => 0.1 + 0.1 * rng.uniform(),
+            _ => 0.04 + 0.04 * rng.uniform(),
+        };
+        things.push((
+            Vec3::new(
+                -LEFT_WALL + (LEFT_WALL + RIGHT_WALL) * rng.uniform(),
+                -1.7 + 3.0 * rng.uniform(),
+                -BACK_WALL,
+            ),
+            wide,
+        ));
+    }
+    things
+}
+
 /// One session.
 #[derive(Clone, Copy)]
 struct Take {
@@ -313,6 +389,8 @@ struct Take {
     /// Whether the tracker is given the gyroscope's and the orientation
     /// sensor's readings (a page refused the motion sensors gets neither).
     sensors: bool,
+    /// The room has a wall behind as well (`room_all_round`).
+    all_round: bool,
 }
 
 /// What a frame of a session showed.
@@ -369,7 +447,8 @@ fn run(take: &Take) -> Session {
     let (r0, c0) = (take.path)(0.0, take.jolt);
     // The tracker's world is the first camera's frame.
     let to_world = |room: &Vec3| r0.transpose().mul_vec(&room.sub(&c0));
-    let things: Vec<(Vec3, f64)> = room(take.seed)
+    let room_of = if take.all_round { room_all_round } else { room };
+    let things: Vec<(Vec3, f64)> = room_of(take.seed)
         .iter()
         .map(|(place, width)| (to_world(place), *width))
         .collect();
@@ -509,6 +588,7 @@ fn run(take: &Take) -> Session {
                 (Vec3::new(RIGHT_WALL, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0)),
                 (Vec3::new(-LEFT_WALL, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0)),
                 (Vec3::new(0.0, FLOOR, 0.0), Vec3::new(0.0, 1.0, 0.0)),
+                (Vec3::new(0.0, 0.0, -BACK_WALL), Vec3::new(0.0, 0.0, 1.0)),
             ];
             let along = faces
                 .iter()
@@ -639,6 +719,7 @@ fn walk_away(seed: u64, jolt: f64, shutter_ms: f64) -> Take {
         covered: None,
         room_after: None,
         sensors: true,
+        all_round: false,
     }
 }
 
@@ -653,6 +734,7 @@ fn glance(seed: u64, shutter_ms: f64) -> Take {
         covered: None,
         room_after: None,
         sensors: true,
+        all_round: false,
     }
 }
 
@@ -667,6 +749,7 @@ fn swing_twice(seed: u64) -> Take {
         covered: None,
         room_after: None,
         sensors: true,
+        all_round: false,
     }
 }
 
@@ -681,6 +764,7 @@ fn two_walls(seed: u64) -> Take {
         covered: None,
         room_after: None,
         sensors: true,
+        all_round: false,
     }
 }
 
@@ -697,6 +781,7 @@ fn two_walls_roughly(seed: u64) -> Take {
         covered: None,
         room_after: None,
         sensors: true,
+        all_round: false,
     }
 }
 
@@ -713,6 +798,7 @@ fn walk_covered(seed: u64) -> Take {
         covered: Some(COVERED),
         room_after: None,
         sensors: true,
+        all_round: false,
     }
 }
 
@@ -732,6 +818,22 @@ fn walk_covered_camera_only(seed: u64) -> Take {
     }
 }
 
+/// Round the room and back to the thing hung at the start.
+fn walk_round(seed: u64, jolt: f64, shutter_ms: f64) -> Take {
+    Take {
+        path: round_the_room,
+        seconds: ROUND_ONCE_MORE,
+        jolt,
+        shutter_ms,
+        seed,
+        second_at: None,
+        covered: None,
+        room_after: None,
+        sensors: true,
+        all_round: true,
+    }
+}
+
 fn look_away(seed: u64, jolt: f64, shutter_ms: f64) -> Take {
     Take {
         path: away_and_back,
@@ -743,6 +845,7 @@ fn look_away(seed: u64, jolt: f64, shutter_ms: f64) -> Take {
         covered: None,
         room_after: None,
         sensors: true,
+        all_round: false,
     }
 }
 
@@ -954,6 +1057,56 @@ fn what_is_hung_on_the_way_moves_with_the_wall_it_hangs_on() {
     );
 }
 
+#[test]
+fn after_a_walk_round_the_room_what_was_hung_is_in_its_place() {
+    // A thing is hung on the wall ahead; the holder turns to the wall on
+    // the right and hangs a second thing there on an anchor, then walks
+    // round the room along every wall, each footfall a jolt, back to where
+    // the walk began, facing the first wall; then turns to the right wall
+    // again. What the footfalls cost is built into everything mapped on the
+    // way, and the tracker looked for what it had mapped at the start only
+    // about where the drifted pose expected it: both things stayed beside
+    // their places for good (in this room 29 px and 66 px). The first wall's
+    // points are now looked for anywhere in the picture once they have
+    // been out of view a while, and what was mapped on the way is moved
+    // onto them, rescaled where its scale has drifted.
+    let session = run(&Take {
+        seconds: ROUND_ONCE_MORE + 3.0,
+        second_at: Some(5.0),
+        ..walk_round(ROUND_ROOM, 1.5, 16.0)
+    });
+    assert_eq!(session.landed_on, "surface");
+    let first = session
+        .shots
+        .iter()
+        .filter(|shot| shot.seconds >= ROUND_ONCE_MORE - 1.6 && shot.seconds < ROUND_ONCE_MORE)
+        .filter_map(|shot| shot.off)
+        .fold(0.0, f64::max);
+    assert!(
+        first < ROUND_FIRST,
+        "back where the walk began the first thing is up to {first:.2} px from its place"
+    );
+    let seen_again: Vec<&(f64, f64, f64)> = session
+        .second
+        .iter()
+        .filter(|(at, ..)| *at >= ROUND_ONCE_MORE + 1.8)
+        .collect();
+    assert!(
+        seen_again.len() >= 10,
+        "the second thing is hardly seen again"
+    );
+    let anchored = seen_again.iter().map(|shot| shot.1).fold(0.0, f64::max);
+    let left = seen_again.iter().map(|shot| shot.2).fold(0.0, f64::max);
+    assert!(
+        anchored < ROUND_SECOND,
+        "on its anchor the second thing is up to {anchored:.2} px off"
+    );
+    assert!(
+        left > ROUND_LEFT,
+        "left where it was put it would be only {left:.2} px off: nothing was moved"
+    );
+}
+
 /// When the session's tracker found its place in its map again from the
 /// picture alone, in seconds.
 fn found_again(session: &Session) -> Vec<f64> {
@@ -1070,7 +1223,17 @@ fn report() {
             .is_none_or(|only| name.contains(only.as_str()))
     };
     for seed in seeds {
-        let sessions: [(&str, f64, Take); 11] = [
+        let sessions: [(&str, f64, Take); 13] = [
+            (
+                "round the room, a smooth walk",
+                ROUND_TURNS[3],
+                walk_round(seed, 0.0, 0.0),
+            ),
+            (
+                "round the room, footfalls of 1.5 degrees",
+                ROUND_TURNS[3],
+                walk_round(seed, 1.5, 16.0),
+            ),
             (
                 "the lens covered on a walk to another spot",
                 COVERED.1 + 1.0,
@@ -1148,6 +1311,37 @@ fn report() {
         }
         if wanted("two swings") {
             two_swings_report(seed, every);
+        }
+        for (name, jolt, shutter_ms) in [
+            (
+                "round the room and on to the second wall, a smooth walk",
+                0.0,
+                0.0,
+            ),
+            (
+                "round the room and on to the second wall, footfalls of 1.5 degrees",
+                1.5,
+                16.0,
+            ),
+        ] {
+            if !wanted(name) {
+                continue;
+            }
+            let round = run(&Take {
+                seconds: ROUND_ONCE_MORE + 3.0,
+                second_at: Some(5.0),
+                ..walk_round(seed, jolt, shutter_ms)
+            });
+            let (first, first_last) = round.off_from(ROUND_TURNS[3]);
+            let after = |t: f64| round.second.iter().filter(move |(at, ..)| *at >= t);
+            let last = round.second.last();
+            eprintln!(
+                "room {seed}, {name}: the first thing at most {first:.1} px off once back, {first_last:.1} at the end; the second, hung at 5 s, seen again: on its anchor at most {:.1} px off, {:.1} at the end (left where it was first put {:.1}); located at the end: {}",
+                after(ROUND_ONCE_MORE + 1.8).map(|(_, anchored, _)| *anchored).fold(0.0, f64::max),
+                last.map_or(f64::NAN, |(_, anchored, _)| *anchored),
+                last.map_or(f64::NAN, |(_, _, left)| *left),
+                round.located.last().is_some_and(|(_, located)| *located)
+            );
         }
         for (name, from, take) in sessions {
             if !wanted(name) {

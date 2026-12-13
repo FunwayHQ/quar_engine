@@ -4,6 +4,88 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Coming back round a room (2026-12-14)
+
+- **After a walk round a room, what was hung at the start is back in its
+  place.** Drift that builds up on a long walk is built into everything
+  mapped on the way, and the tracker looked for what it had mapped earlier
+  only about where the drifted pose expected it. Back at the wall it began
+  at, the pose stayed out by its drift, and so did what was placed there.
+  Measured in six simulated rooms, walked round with footfalls of 1.5
+  degrees: four quarter turns, a metre and a half along each wall. What was
+  hung at the start now ends 0.1 to 2.0 px from its place. It used to end
+  1.8 to 29.4 px off, the camera up to 17% of the distance astray; now 0.7
+  to 1.0%.
+- **How.** The search for the map anywhere in the picture
+  (`look_for_the_map_elsewhere`) now looks for the tracker's own points too,
+  once they have been out of view for a second and a half (`LONG_UNSEEN`).
+  Most of the drift was along the line of sight (up to 15% of the
+  distance), so the step it fits to the finds may now go forward or back as
+  well as to the side. Finds that lie within reach of the usual search are
+  left to it.
+- **A part carried over takes the scale of the part it joins.** A map from
+  one camera drifts in scale too. What was mapped on the way round came out
+  at 0.76 to 0.9 of the scale of what was mapped at the start. A pose put
+  right without a change of scale crept away again, falling about 12% short
+  of the travel after it.
+  - When two parts are put together, the ratio of their scales is measured
+    on pairs of followed points that sit next to each other in the picture,
+    one from each part.
+  - The younger part is scaled into the older if that is clear: 12 pairs or
+    more, with the middle ratio clear of 1 by three times its uncertainty.
+  - Anchors are moved and scaled with their part.
+- **With a second thing hung on the next wall** and that wall looked at
+  again after the walk:
+  - Both things end 0.2 to 2.3 px from their places. They used to end up to
+    40 and 84 px off.
+  - On a smooth walk the figures are as before (0.5 px at most), except one
+    room: there the second thing now ends 0.4 px off, where it stayed 92 px
+    off.
+- **What is not better.**
+  - While the camera comes back, before the correction, the first thing is
+    as far off as it was in four rooms of six (22 to 36 px in three of
+    them).
+  - A correction moves everything mapped on the way by the same amount, so
+    what was mapped early in the walk, with little drift, is put out of
+    place by the drift at its end.
+  - In three of the twelve walks round, the second thing came back into
+    view 52 to 95 px off. It was put right while in view, as the tracker
+    found its wall again. In the one case looked into, the camera was then
+    13% astray from where it truly is: the pose followed that wall.
+- **Walking backwards with heavy footfalls** (jolts of 3 degrees, the
+  shutter open 33 ms), the figures at the end moved both ways: 7.6, 1.0,
+  2.4, 5.1, 4.7 and 5.2 px became 7.1, 0.6, 2.4, 7.9, 5.9 and 7.3. The worst
+  figures did not change (14 to 22 px). In the smeared footfalls the new
+  search takes up points a few frames earlier or later than the usual one
+  did, and small differences grow from there. The other sessions of the
+  placed-things test end as before, within about half a pixel either way.
+- **On the recordings from phones:**
+  - The past-a-desk recording changed, from two of five starts. There the
+    camera comes back past what it mapped at the start. The points are
+    found 18 to 35 px from where the old pose expected them, and the pose
+    steps 31 to 37 px in that frame. The slide measure counts that step:
+    rms 0.43 to 2.47 and 0.72 to 2.19 px.
+  - The step was checked against the pictures alone. Points of the later
+    frames were found again in earlier ones by their appearance, by code
+    that shares nothing with the engine. The new poses put them within 0.3
+    to 1.2 px of where the relative pose says they belong; the old ones put
+    them 5 to 52 px off (mostly 18 to 35). The step takes out drift.
+  - At the other three starts that drift was 4 to 10 px and is left as it
+    was.
+  - The other six recordings are unchanged; poses differ in two starts,
+    and the slide by less than 0.1 px.
+  - Both Android recordings still replay exactly.
+  - Not yet tried on a phone.
+- **Cost**: 0 to 0.3 ms a frame on the replays (2 to 3%), for the looks for
+  points that have been out of view. The engine is 674 KB, 276 KB gzipped
+  (was 664 and 273).
+- New ground-truth test: a walk round a room with footfalls, and on to the
+  second wall (`after_a_walk_round_the_room_what_was_hung_is_in_its_place`).
+  The placed-things report has the walk round, smooth and with footfalls,
+  and with a second thing on the way.
+- The README and CONTRIBUTING no longer describe the old loop-closure
+  module, which was removed on 2026-12-13.
+
 ### Finding its place again (2026-12-13)
 
 - **After the picture is lost, the tracker finds where it is in its map

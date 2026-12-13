@@ -346,8 +346,8 @@ impl Tracker6DoF {
         let turn = rotation.mul(&here.0.transpose());
         let shift = centre.sub(&turn.mul_vec(&here.1));
         if part < self.island {
-            self.map.carry_over(self.island, part, &turn, &shift);
-            self.carry_anchors(Some(self.island), part, &turn, &shift);
+            self.map.carry_over(self.island, part, &turn, 1.0, &shift);
+            self.carry_anchors(Some(self.island), part, &turn, 1.0, &shift);
         }
         self.island = part;
 

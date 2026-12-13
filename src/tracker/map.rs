@@ -436,19 +436,22 @@ impl Map {
     }
 
     /// Carry every point of the part `from` over into the part `into`: each
-    /// is turned by `turn` and moved by `shift`, which puts it where the
-    /// other part's own reckoning has it, and belongs to `into` from then
-    /// on.
-    pub fn carry_over(&mut self, from: u32, into: u32, turn: &Mat3, shift: &Vec3) {
+    /// is turned by `turn`, made `size` times as far from the world's
+    /// origin, and moved by `shift`, which puts it where the other part's
+    /// own reckoning has it (`size` is how many times larger that part has
+    /// the scene), and belongs to `into` from then on.
+    pub fn carry_over(&mut self, from: u32, into: u32, turn: &Mat3, size: f64, shift: &Vec3) {
         for point in self
             .slots
             .iter_mut()
             .flatten()
             .filter(|point| point.island == from)
         {
-            point.position = turn.mul_vec(&point.position).add(shift);
+            point.position = turn.mul_vec(&point.position).scale(size).add(shift);
             if let Some(looks) = point.looks.as_mut() {
                 looks.right = turn.mul_vec(&looks.right);
+                // How far off it was seen from is a length too.
+                looks.from *= size;
             }
             point.island = into;
         }
@@ -545,7 +548,7 @@ mod tests {
         let there = map.add(apart);
         // A quarter turn about the vertical, then a step: X goes to -Z.
         let turn = Mat3::new(0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0);
-        map.carry_over(3, 0, &turn, &Vec3::new(0.5, 0.0, 0.0));
+        map.carry_over(3, 0, &turn, 1.0, &Vec3::new(0.5, 0.0, 0.0));
         let moved = map.get(there).unwrap();
         assert_eq!(moved.island, 0);
         // (2, 0, 1) turned is (1, 0, -2); with the step, (1.5, 0, -2).

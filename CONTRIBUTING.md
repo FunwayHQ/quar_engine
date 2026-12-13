@@ -46,11 +46,14 @@ work yet. The larger items:
   ARCore, where they run on the browser's own AR (WebXR), and saying what
   works and what does not;
 - using the accelerometer, so that distances come out in metres;
-- finding the map again from nothing after the picture was lost, and
-  connecting loop closure, so that drift gets corrected after wandering far;
-- running the tracker off the page's main thread on slow phones;
-- reading QR codes and image targets inside the browser's own AR, where the
-  browser grants the camera picture.
+- recognising what was mapped when it is seen from the other side, or from
+  much further off than it was mapped from, so that drift is taken out
+  however the camera comes back to it;
+- trying the tracker in a worker on a slow Android phone, where it should
+  leave the page free to be handed the gyroscope's readings (so far measured
+  only in desktop Chrome with a slowed processor);
+- trying the image target demo in the browser's own AR on a phone (so far
+  tried only on an emulated one).
 
 ## Setting up
 

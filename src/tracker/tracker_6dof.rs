@@ -732,6 +732,7 @@ impl Tracker6DoF {
         from: Option<u32>,
         into: u32,
         turn: &Mat3,
+        size: f64,
         shift: &Vec3,
     ) {
         for anchor in self
@@ -740,7 +741,7 @@ impl Tracker6DoF {
             .flatten()
             .filter(|anchor| from.is_none_or(|from| anchor.island == from))
         {
-            anchor.position = turn.mul_vec(&anchor.position).add(shift);
+            anchor.position = turn.mul_vec(&anchor.position).scale(size).add(shift);
             anchor.turned = turn.mul(&anchor.turned);
             anchor.island = into;
         }
@@ -1162,7 +1163,7 @@ impl Tracker6DoF {
                                 // lies to the camera now.
                                 let world_turn = turn.mul(&guessed.transpose());
                                 let world_shift = position.sub(&world_turn.mul_vec(&was_at));
-                                self.carry_anchors(None, 0, &world_turn, &world_shift);
+                                self.carry_anchors(None, 0, &world_turn, 1.0, &world_shift);
                                 // What the orientation sensor said so far was
                                 // carried into a world that stood askew.
                                 self.up.begin_again();
@@ -1762,7 +1763,7 @@ mod tests {
         // That part is carried over into the first: a quarter turn about
         // the vertical (X goes to -Z) and a step of half a unit.
         let turn = Mat3::new(0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0);
-        tracker.carry_anchors(Some(4), 0, &turn, &Vec3::new(0.5, 0.0, 0.0));
+        tracker.carry_anchors(Some(4), 0, &turn, 1.0, &Vec3::new(0.5, 0.0, 0.0));
         tracker.island = 0;
         let (stayed, unturned) = tracker.anchor(first).unwrap();
         assert!(stayed.sub(&Vec3::new(0.2, 0.1, 1.5)).norm() < 1e-12);

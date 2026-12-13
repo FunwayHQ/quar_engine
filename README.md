@@ -15,7 +15,7 @@
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Tests](https://img.shields.io/badge/Tests-659%20Rust%20%7C%20474%20SDK-brightgreen.svg)](#testing)
 
-QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 273 KB gzipped), and runs entirely on the device.
+QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 276 KB gzipped), and runs entirely on the device.
 
 Its TypeScript SDK puts the engine and the browser's own AR (WebXR) behind one AR session. A page written on it runs on the engine on an iPhone, and on the browser's AR on an Android phone that has Google's ARCore.
 
@@ -46,9 +46,9 @@ In the repository as modules with unit tests, but not yet connected to the track
 
 - **The field of view must be about right.** The tracker assumes 70 degrees along the longer side of the frame, which is what an iPhone's main camera measures. Assuming a lens 10 degrees too narrow makes the pose several times shakier (too wide costs little); set it with `set_field_of_view`. `tools/replay.mjs --fov-search` finds it from a recording.
 - **Scale is relative.** One camera cannot measure distance, so positions are scaled so that the typical scene point is `scale` units away (1.5 by default; `set_scale` changes it).
-- **Drift is held down, not removed.** The map keeps the error from growing while the camera stays near what it has mapped, and when the camera comes back to a part of the map it had looked away from, the drift picked up meanwhile is taken out again, wherever in the picture that part appears, provided it is seen from about the side and from a distance not too unlike the one it was mapped from. After the picture is lost, or while the pose rests on nothing it mapped, the map is recognised anywhere in the picture (see above), if it is seen from about the side and from between half and twice the distance it was mapped from. While the tracker stands on a part of the map made since, it looks for older parts only about where it expects them: after wandering far, or coming back from the other side, tracking goes on from wherever it thinks it is. A rough walk, with footfalls that smear the picture, costs a few pixels while it lasts.
+- **Drift is held down, not removed.** The map keeps the error from growing while the camera stays near what it has mapped, and when the camera comes back to a part of the map it had looked away from, the drift picked up meanwhile is taken out again, wherever in the picture that part appears, provided it is seen from about the side and from a distance not too unlike the one it was mapped from. After the picture is lost, or while the pose rests on nothing it mapped, the map is recognised anywhere in the picture (see above), if it is seen from about the side and from between half and twice the distance it was mapped from. After a walk round a room, what was mapped at the start is found again wherever it appears in the picture, and the drift gathered on the way is taken out (its scale too, where that has drifted). Coming back from the other side, the map is not recognised, and tracking goes on from wherever it thinks it is. A rough walk, with footfalls that smear the picture, costs a few pixels while it lasts.
 - **What is placed has to be put on an anchor.** A thing left at a fixed position stays there while the map around it is corrected, and ends up beside its place. Parts of the map that were never seen together (the floor before a fast swing of the arm, the wall after it) stay apart, and a thing anchored on one is drawn at a best guess while the tracker is in the other.
-- **Anchors and the newest repairs of the map have been tried on a phone only by eye** (finding a part of the map again anywhere in the picture, putting slipped points back): on an iPhone the wall and rocket demos, which keep what they place on anchors, work. They are measured in simulated rooms and on replays of the recordings.
+- **Anchors and the newest repairs of the map have been tried on a phone only by eye** (finding a part of the map again anywhere in the picture, putting slipped points back): on an iPhone the wall and rocket demos, which keep what they place on anchors, work. Taking out the drift of a walk round a room has not been tried on a phone at all. They are measured in simulated rooms and on replays of the recordings.
 - **A surface is mapped only while the camera travels,** and only where it has something on it to see. Turning or tilting on the spot gives no depth, so a floor seen only that way is not found, and the demos fall back on a set distance; a bare white wall gives the tracker nothing to hold on to. The lowest level surface found is taken for the floor, so a table top carries that mark until the real floor has been mapped.
 - **Surfaces have been tried on a phone only by eye.** On an iPhone, hit testing, walls and the rocket work. They are measured in simulated rooms and on replays of the recordings.
 - **Without a gyroscope, a flat scene is read wrongly.** A camera passing over a floor that fills the picture cannot tell travelling from turning by the picture alone; in simulation the orientation ends up to 22 degrees off. With the gyroscope the same path is tracked to within 0.1 degrees. A page that is refused the motion sensors tracks rooms with depth in them, not bare floors.
@@ -231,12 +231,13 @@ Based on [ORB-SLAM3](https://github.com/UZ-SLAMLab/ORB_SLAM3) (Campos et al., IE
 +-------------------------------------------------------------+
 |                          Rust Core                          |
 +-----------+-----------+-----------+-----------+-------------+
-|  Feature  |  Optical  | Essential |  Bundle   |    Loop     |
-| Detection |   Flow    |  Matrix   | Adjustment|   Closure   |
+|  Corners  |  Optical  |   Motion  |    Map    |   Finding   |
+|           |    flow   |           |           |  its place  |
 +-----------+-----------+-----------+-----------+-------------+
-|   FAST-9  |Lucas-Kanade|  5-point  |    L-M    |   BoW/DBoW  |
-|    NMS    |  Pyramid  |  8-point  |  Huber    |   TF-IDF    |
-|    ORB    |   Gyro    |  RANSAC   |           |  Pose Graph |
+|   FAST-9  |   Lucas-  |  5-point  |  points,  |   patches,  |
+|  grid NMS |  Kanade,  |   MSAC,   | pose from |  ORB, P3P,  |
+|           |  pyramids | turn only,|   them,   |  parts put  |
+|           |           | gyroscope |  surfaces |   together  |
 +-----------+-----------+-----------+-----------+-------------+
 ```
 
@@ -246,9 +247,9 @@ Based on [ORB-SLAM3](https://github.com/UZ-SLAMLab/ORB_SLAM3) (Campos et al., IE
 2. **Feature Detection** - FAST-9 corners with NMS, ORB descriptors
 3. **Optical Flow** - Pyramidal Lucas-Kanade tracking
 4. **Pose Estimation** - Essential matrix via the five-point algorithm inside MSAC, refined on the inliers
-5. **Map** - points seen from two places far enough apart are placed in the world; the pose is then fitted to where the mapped points appear, and points that left the view are found again by their appearance
-6. **Bundle Adjustment** - Joint optimization of poses and structure *(module present, not connected to the tracker)*
-7. **Loop Closure** - BoW-based place recognition for drift correction *(module present, not yet connected to the tracker)*
+5. **Map** - points seen from two places far enough apart are placed in the world; the pose is then fitted to where the mapped points appear, and floors, table tops and walls are found among them
+6. **Finding its place again** - points that left the view are looked for anywhere in the picture by their appearance, and while the pose is adrift they are recognised by ORB descriptions and the camera is placed among them with P3P; what was mapped meanwhile is moved onto the older map (and rescaled, where its scale has drifted), which takes out the drift gathered on the way
+7. **Bundle Adjustment** - Joint optimization of poses and structure *(module present, not connected to the tracker)*
 
 ## Project Structure
 
@@ -286,7 +287,7 @@ quar_engine/
 | Metric | Target | Current |
 |--------|--------|---------|
 | Tracking loop | <16 ms (60 FPS) | 7-16 ms per frame on a laptop (480x360 to 640x480); typically 3-5 ms on an iPhone at 360x640 (three recordings made with version 0.4.0, gyroscope and map in use) |
-| WASM binary | <300 KB gzipped | 663 KB / 273 KB gzipped |
+| WASM binary | <300 KB gzipped | 674 KB / 276 KB gzipped |
 | JS bindings | - | 91 KB |
 | Feature detection | <5 ms (640x480) | 2-3 ms on a laptop |
 | Motion-to-photon | <30 ms | Not measured |
