@@ -9,7 +9,9 @@ export default defineConfig({
   testDir: '.',
   timeout: 90_000,
   workers: 2,
-  reporter: 'list',
+  // On CI, failures are also written as annotations of the run, which can
+  // be read without signing in (the run's logs cannot).
+  reporter: process.env.CI ? [['list'], ['github']] : 'list',
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
     viewport: { width: 390, height: 844 },
