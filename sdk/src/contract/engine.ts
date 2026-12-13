@@ -11,13 +11,8 @@
  * Nothing in this file exists at run time, and nothing imports it.
  */
 
-import type {
-  Tracker6DoFHandle,
-  PlaneDetectorHandle,
-  LightingEstimatorHandle,
-} from '../../../docs/pkg/quar_engine';
+import type { Tracker6DoFHandle, LightingEstimatorHandle } from '../../../docs/pkg/quar_engine';
 import type { WasmTracker6DoF } from '../ar/Tracker6DoF';
-import type { WasmPlaneDetector } from '../ar/HitTesting';
 import type {
   WasmLightingEstimatorHandle,
   WasmLightingEstimatorClass,
@@ -29,11 +24,11 @@ type Satisfies<Real, Wanted> = Real extends Wanted ? true : false;
 /** Compiles only for `true`. */
 type Assert<T extends true> = T;
 
-/** The engine's tracker handle has everything `Tracker6DoF` calls on it. */
+/**
+ * The engine's tracker handle has everything `Tracker6DoF` and the AR
+ * session's engine back end call on it (both go by `WasmTracker6DoF`).
+ */
 export type TrackerHandleMatches = Assert<Satisfies<Tracker6DoFHandle, WasmTracker6DoF>>;
-
-/** The engine's plane detector has everything `HitTester` calls on it. */
-export type PlaneDetectorMatches = Assert<Satisfies<PlaneDetectorHandle, WasmPlaneDetector>>;
 
 /** The engine's lighting estimator has everything `LightingEstimator` calls on it. */
 export type LightingHandleMatches = Assert<

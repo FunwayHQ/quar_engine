@@ -9,23 +9,20 @@
 import * as THREE from 'three';
 import type * as Engine from '../../../docs/pkg/quar_engine';
 import {
-  QuarEngine,
-  createTracker6DoF,
   ARSession,
+  SurfaceOutlines,
+  preferenceFromAddress,
+  createTracker6DoF,
   IMUManager,
-  HitTester,
-  AnchorManager,
-  createARSceneFactory,
-  CameraManager,
-  FrameCapture,
-  ResolutionPresets,
   LightingManager,
   createThreeLightingCallbacks,
   WorkerBridge,
   DebugOverlay,
   CoordinateUtils,
   checkCompatibility,
+  setCameraFieldOfView,
 } from '../index';
+import type { ARHit, ARSurface, ARFrame, ARCapabilities, ARLight, EngineDetails } from '../index';
 
 declare const wasm: typeof Engine;
 declare const canvas: HTMLCanvasElement;
@@ -36,30 +33,104 @@ declare const frame: ImageData;
 declare const captureTime: number;
 declare const geometry: THREE.BufferGeometry;
 declare const material: THREE.Material;
+declare const startButton: HTMLButtonElement;
+declare const placeButton: HTMLButtonElement;
 declare const object3D: THREE.Object3D;
 declare const viewWidth: number;
 declare const viewHeight: number;
 
-export async function theWholeThing(): Promise<void> {
-  const engine = await QuarEngine.init({
-    canvas,
-    wasmUrl: new URL('./pkg/quar_engine.js', location.href),
-    camera: { facing: 'environment', resolution: 'hd' },
-    tracking: { enableIMU: true, fieldOfView: 70, sceneDistance: 1.5 },
+export async function theSession(): Promise<void> {
+  const stage = document.getElementById('stage')!;
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+
+  const session = await ARSession.create({
+    renderer, scene, camera, stage,
+    engine: async () => {
+      const engine = await import('../../../docs/pkg/quar_engine');
+      await engine.default();
+      return engine;
+    },
+    prefer: preferenceFromAddress(),
   });
 
-  if (engine.getLoadError()) {
-    console.warn(engine.getLoadError()!.message);
+  const outlines = new SurfaceOutlines(THREE);
+  scene.add(outlines.group);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.08, 0.1, 32), new THREE.MeshBasicMaterial());
+  scene.add(ring);
+
+  session.onFrame(({ tracked }) => {
+    if (!tracked) return;
+    outlines.update(session.surfaces);
+    const hit = session.hitTest();
+    ring.visible = hit !== null;
+    if (hit) {
+      ring.position.fromArray(hit.position);
+      ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3().fromArray(hit.normal));
+    }
+  });
+
+  startButton.onclick = () => session.start();
+
+  placeButton.onclick = () => {
+    const marker = new THREE.Mesh(geometry, material);
+    marker.position.copy(ring.position);
+    scene.add(marker);
+    session.hold(marker);
+  };
+
+  session.onEnd(() => {
+    // The person left the browser's AR view, or the page called session.end().
+  });
+
+  // What the table says of the session.
+  const options = {
+    renderer, scene, camera, stage, prefer: 'engine' as const, fieldOfView: 70, processingSize: 640,
+    engine: await import('../../../docs/pkg/quar_engine'),
+  };
+  const another = await ARSession.create(options);
+  const webxr: boolean = await ARSession.supportsWebXR();
+  const backend: 'engine' | 'webxr' = another.backend;
+  const units: 'metres' | 'assumed' = another.units;
+  const can: ARCapabilities = another.can;
+  const { surfaces, anchors, light, cameraPicture, overlay } = can;
+  const tracking: 'starting' | 'tracking' | 'limited' | 'lost' = another.tracking;
+  const up: [number, number, number] = another.up;
+  const hit: ARHit | null = another.hitTest(0.25, 0.75);
+  if (hit) {
+    const kind: 'surface' | 'points' | 'beyond' = hit.kind;
+    void [kind, hit.position, hit.normal, hit.upright, hit.distance, hit.surface, hit.points];
   }
-
-  engine.connectCamera(threeCamera);
-
-  engine.on('pose', (pose) => {
-    console.log(pose.x, pose.y, pose.z, pose.qx, pose.qy, pose.qz, pose.qw);
-  });
-  engine.start();
-
-  console.log(engine.getTracker()?.gyroStatus);
+  const found: ARSurface[] = another.surfaces;
+  const floor: ARSurface | null = another.floor;
+  for (const surface of found) {
+    const label: string | null = surface.label;
+    void [surface.id, surface.upright, surface.floor, surface.centre, surface.normal, surface.outline, surface.area, surface.changed, label];
+  }
+  const held: boolean = another.hold(ring);
+  another.release(ring);
+  another.releaseAll();
+  const holds: boolean = another.holds(ring);
+  const located: boolean = another.located(ring);
+  const lit: ARLight | null = another.light;
+  if (lit) void [lit.direction, lit.intensity, lit.harmonics];
+  const details: EngineDetails | null = another.details;
+  if (details) void [details.points, details.engineMs, details.fps, details.gyro, details.mapPoints, details.tracker];
+  const stops = [
+    another.onFrame((frame: ARFrame) => void [frame.time, frame.delta, frame.tracked]),
+    another.onEnd(() => undefined),
+    another.onReset(() => undefined),
+    another.onSelect(() => undefined),
+    another.onError((err: unknown) => console.error(err)),
+  ];
+  stops.forEach((stop) => stop());
+  const running: boolean = another.running;
+  const levelled: boolean = another.levelled;
+  await another.start();
+  await another.end();
+  setCameraFieldOfView(70);
+  void [webxr, backend, units, surfaces, anchors, light, cameraPicture, overlay, tracking, up, floor, held, holds, located, running, levelled];
 }
 
 export function theTrackerByItself(): void {
@@ -174,59 +245,6 @@ export function theTrackerByItself(): void {
   void members;
 }
 
-export async function withThreeJs(): Promise<void> {
-  const { scene, camera, renderer, arContent } = createARSceneFactory(THREE)({ canvas });
-  void arContent;
-
-  const session = new ARSession();
-  session.setCamera(camera);
-  session.setTracker(createTracker6DoF(wasm, { width: 640, height: 360 }));
-  session.setHitTester(new HitTester(new wasm.PlaneDetectorHandle()));
-
-  const imu = new IMUManager({ autoCalibrate: false });
-  if (await imu.requestPermission()) {
-    await imu.start();
-    session.setIMU(imu);
-  }
-
-  session.on('trackingLost', () => console.log('lost'));
-  session.start();
-
-  const pose = session.update(frame, captureTime);
-  void pose;
-  const hit = session.hitTestCenter();
-  if (hit) session.createAnchor(hit).attach(new THREE.Mesh(geometry, material));
-  renderer.render(scene, camera);
-}
-
-export async function theCamera(): Promise<void> {
-  const cameraManager = new CameraManager();
-  await cameraManager.init({
-    facingMode: 'environment',
-    resolution: ResolutionPresets.hd,
-    frameRate: 30,
-  });
-
-  const element = cameraManager.getVideoElement();
-  const picture = cameraManager.getFrame();
-  const grey = new FrameCapture().toGrayscale(picture);
-  void [element, grey, ResolutionPresets.vga, ResolutionPresets.fhd];
-}
-
-export function hitTestingAndAnchors(): void {
-  const tracker = createTracker6DoF(wasm, { width: 640, height: 360 });
-  const hitTester = new HitTester(new wasm.PlaneDetectorHandle());
-  hitTester.updatePlanes(tracker.getSettledMapPointsForThreeJS());
-
-  const hit = hitTester.hitTest(0.5, 0.5, threeCamera, { planeType: 'horizontal' });
-
-  const anchors = new AnchorManager();
-  if (hit) {
-    const anchor = anchors.createFromHitTest(hit);
-    anchor.attach(object3D);
-  }
-}
-
 export async function theMotionSensors(): Promise<void> {
   const tracker = createTracker6DoF(wasm, { width: 640, height: 360 });
   const imu = new IMUManager({ sampleRate: 60, enableFiltering: true });
@@ -280,10 +298,10 @@ export async function theWorker(imu: IMUManager): Promise<void> {
   stopFeed();
 }
 
-export function debugging(tracker: ReturnType<typeof createTracker6DoF>, hitTester: HitTester): void {
-  const overlay = new DebugOverlay({ showFPS: true, showStats: true, showPlanes: true });
+export function debugging(tracker: ReturnType<typeof createTracker6DoF>): void {
+  const overlay = new DebugOverlay({ showFPS: true, showStats: true, showSurfaces: true });
   overlay.setTracker(tracker);
-  overlay.setHitTester(hitTester);
+  overlay.setSurfaceCount(() => tracker.getSurfaceCount());
   document.body.appendChild(overlay.element);
   overlay.startAutoUpdate();
 }

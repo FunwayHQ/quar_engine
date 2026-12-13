@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>AR cube | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=85b78ae736">
+  <link rel="stylesheet" href="assets/quar.css?v=e27ebe52ca">
 </head>
 <body class="demo">
   <script>
@@ -29,26 +29,29 @@
       <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
       <dl class="readout-values">
         <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
-        <div><dt>Points</dt><dd id="points">0</dd></div>
-        <div><dt>Engine</dt><dd id="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Points</dt><dd id="points">0</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd id="ms">0 ms</dd></div>
+        <div data-backend="webxr" hidden><dt>Cube</dt><dd id="away">0.0 m away</dd></div>
       </dl>
       <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
     </header>
 
     <section class="details" id="details" hidden>
       <dl>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
         <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
         <div><dt>Yaw, pitch, roll</dt><dd id="heading">0° 0° 0°</dd></div>
         <div><dt>Position (m)</dt><dd id="position">0.00 0.00 0.00</dd></div>
-        <div><dt>Gyroscope</dt><dd id="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd id="gyro">None</dd></div>
       </dl>
-      <p>The grid is level because the motion sensor says which way is down. The gyroscope tells a turn from a step to the side; the engine checks it against the picture before using it, so move the phone about for a second or two.</p>
+      <p data-backend="engine">The grid is level because the motion sensor says which way is down. The gyroscope tells a turn from a step to the side; the engine checks it against the picture before using it, so move the phone about for a second or two.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
     </section>
 
     <p class="hint" id="hint" hidden>Point the camera at something with detail, such as a desk or a bookshelf.</p>
 
     <footer class="actions" id="actions" hidden>
-      <button class="btn" type="button" id="reset-btn">Reset</button>
+      <button class="btn" type="button" id="ahead-btn">Place it ahead</button>
     </footer>
 
     <section class="start" id="start">
@@ -63,114 +66,93 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=85b78ae736" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=e27ebe52ca" } }
   </script>
 
   <script type="module">
     import {
-      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
-      overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
-      watchMotion, watchOrientation, trackFrame, sceneUp, Anchors,
-    } from './assets/quar-demo.js?v=85b78ae736';
+      $, setText, prepareSession, wireSessionStart, showTracking,
+    } from './assets/quar-demo.js?v=e27ebe52ca';
 
-    let THREE, engine, video, grabber, tracker, motion, renderer, scene, camera, level;
-    let levelled = false; // the grid and the cube have been levelled by the motion sensor's word
-    const meter = new Meter();
-    // The cube and the grid are kept on one of the engine's anchors, which
-    // moves with the tracker's world when the tracker puts itself right.
-    const anchors = new Anchors();
+    let THREE, session, camera, level, cube;
+    let levelled = false; // the grid and the cube stand level by the world's "up"
+    // Frames drawn, counted over half a second.
+    let drawn = 0;
+    let since = performance.now();
 
-    function createTracker() {
-      grabber = new FrameGrabber(video);
-      if (tracker) tracker.free();
-      tracker = newTracker(engine, grabber.width, grabber.height);
-      anchors.use(tracker);
-      camera.position.set(0, 0, 0);
-      camera.quaternion.identity();
+    /**
+     * Put the grid and the cube level and straight ahead: from where the
+     * phone started (the session's origin, facing the way it faced then), or
+     * from where it is now.
+     */
+    function placeAhead(fromHere) {
+      session.release(level);
+      const up = new THREE.Vector3().fromArray(session.up);
+      if (fromHere) {
+        // "Ahead" is where the camera looks, flattened onto the level plane.
+        // If the phone points straight up or down, the top of the screen.
+        const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).projectOnPlane(up);
+        if (ahead.length() < 0.2) ahead.set(0, 1, 0).applyQuaternion(camera.quaternion).projectOnPlane(up);
+        ahead.normalize();
+        const right = new THREE.Vector3().crossVectors(ahead, up);
+        level.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, ahead.negate()));
+        level.position.copy(camera.position);
+      } else {
+        // The session's world is level, with -Z straight ahead from the start.
+        level.quaternion.identity();
+      }
+      // Kept in place against the world as the tracking puts itself right.
+      session.hold(level);
+    }
+
+    function start() {
       level.position.set(0, 0, 0);
-      levelTheScene(new THREE.Vector3(0, 1, 0));
-      anchors.hold(level);
-      levelled = false; // to be put right by the first frame's "up"
-      fit();
+      placeAhead(false);
+      levelled = session.levelled;
+      drawn = 0;
+      since = performance.now();
     }
 
-    // The tracker's world starts out aligned with the screen, however the
-    // phone is held. Turn the grid and the cube so that they are level and
-    // straight ahead, by the engine's idea of up, which it has from the
-    // motion sensor.
-    function levelTheScene(up) {
-
-      // "Ahead" is where the camera looks, flattened onto the level plane.
-      // If the phone points straight up or down, use the top of the screen.
-      const ahead = new THREE.Vector3(0, 0, -1).projectOnPlane(up);
-      if (ahead.length() < 0.2) ahead.set(0, 1, 0).projectOnPlane(up);
-      ahead.normalize();
-      const right = new THREE.Vector3().crossVectors(ahead, up);
-      level.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, ahead.clone().negate()));
-    }
-
-    function fit() {
-      const { width, height } = stageSize();
-      renderer.setSize(width, height, false);
-      camera.aspect = width / height;
-      camera.fov = overlayFovY(grabber.width, grabber.height);
-      camera.updateProjectionMatrix();
-    }
-
-    function processFrame(at, metadata) {
-      const frame = grabber.grab();
-      const began = performance.now();
-      const pose = trackFrame(tracker, frame, at, metadata);
-      const elapsed = performance.now() - began;
-      if (pose) applyPose(camera, pose);
-      anchors.update();
-
-      // Level the scene once, as soon as the engine has heard from the
-      // motion sensor (with the first frame, as a rule). It goes on
-      // refining which way is up after that, by fractions of a degree; the
-      // cube is not moved for it, because a cube that is locked to the
-      // world should stay where it is.
-      if (!levelled && tracker.up_source() !== 'assumed') {
-        // Turned about where it stands now, and held again as it is then.
-        anchors.release(level);
-        levelTheScene(new THREE.Vector3().fromArray(sceneUp(tracker)));
-        anchors.hold(level);
+    function onFrame({ tracked }) {
+      drawn += 1;
+      if (!tracked) return;
+      // On the engine the world is aligned with the screen until the motion
+      // sensor has been heard from (with the first frame, as a rule). Then
+      // the grid and the cube are levelled once, about where they stand. The
+      // engine goes on refining which way is up after that, by fractions of
+      // a degree; the cube is not moved for it, because a cube that is
+      // locked to the world should stay where it is.
+      if (!levelled && session.levelled) {
+        placeAhead(false);
         levelled = true;
       }
 
-      const points = tracker.tracked_points();
-      if (points >= 40) setState('tracking', 'Tracking');
-      else if (points >= 8) setState('searching', 'Few features');
-      else setState('lost', 'No features');
-      $('hint').hidden = points >= 40;
+      showTracking(session);
+      $('hint').hidden = session.tracking === 'tracking';
 
-      if (!meter.tick(elapsed)) return;
-      setText('points', String(points));
-      setText('ms', `${meter.ms.toFixed(1)} ms`);
-      setText('fps', meter.fps.toFixed(0));
-      setText('gyro', motion.label(tracker));
+      const now = performance.now();
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      drawn = 0;
+      since = now;
+      const details = session.details;
+      if (details) {
+        setText('points', String(details.points));
+        setText('ms', `${details.engineMs.toFixed(1)} ms`);
+        setText('fps', details.fps.toFixed(0));
+        setText('gyro', details.gyro);
+      }
       const p = camera.position;
       setText('position', `${p.x.toFixed(2)} ${p.y.toFixed(2)} ${p.z.toFixed(2)}`);
+      setText('away', `${cube.getWorldPosition(new THREE.Vector3()).distanceTo(p).toFixed(1)} m away`);
       const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
       const deg = (r) => `${Math.round((r * 180) / Math.PI)}°`;
       setText('heading', `${deg(e.y)} ${deg(e.x)} ${deg(e.z)}`);
     }
 
-    wireStart(async () => {
-      // Both first, while the tap still counts as a gesture.
-      motion = await watchMotion();
-      await watchOrientation();
-      engine = await loadEngine();
-      THREE = await loadThree();
-      ({ video } = await startCamera());
-      $('stage').prepend(video);
-
-      scene = new THREE.Scene();
-      camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
-      renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-
-      const cube = new THREE.Mesh(
+    const ready = prepareSession().then((prepared) => {
+      ({ THREE, session, camera } = prepared);
+      cube = new THREE.Mesh(
         new THREE.BoxGeometry(0.3, 0.3, 0.3),
         new THREE.MeshStandardMaterial({ color: 0x9a4fd8, roughness: 0.45 }),
       );
@@ -186,24 +168,23 @@
       // Everything that should be level lives in this group.
       level = new THREE.Group();
       level.add(cube, grid, new THREE.HemisphereLight(0xffffff, 0x6a5a8a, 1.8));
-      scene.add(level);
+      prepared.scene.add(level);
 
-      createTracker();
-      showRunning();
-
-      onVideoResize(video, createTracker);
-      window.addEventListener('resize', fit);
-      onVideoFrame(video, processFrame);
-      (function render() {
-        renderer.render(scene, camera);
-        requestAnimationFrame(render);
-      })();
+      session.onFrame(onFrame);
+      // A new world (the engine, when the phone is turned between portrait
+      // and landscape): the cube goes back in front.
+      session.onReset(start);
+      session.onSelect(() => {
+        if (!session.can.overlay) placeAhead(true);
+      });
+      return prepared;
     });
 
-    $('reset-btn').addEventListener('click', () => {
-      if (tracker) createTracker();
-    });
+    wireSessionStart(ready, { started: start });
 
+    $('ahead-btn').addEventListener('click', () => {
+      if (session && session.running) placeAhead(true);
+    });
   </script>
 </body>
 </html>

@@ -21,13 +21,8 @@ const createMockTracker = () => ({
   confidence: 'high' as const,
 });
 
-// Mock HitTester
-const createMockHitTester = () => ({
-  getDetectedPlanes: jest.fn().mockReturnValue([
-    { id: 1, type: 'floor' },
-    { id: 2, type: 'wall' },
-  ]),
-});
+// Two surfaces found: a floor and a wall.
+const surfaceCount = jest.fn().mockReturnValue(2);
 
 // Mock document for DOM tests
 const mockElement = {
@@ -110,15 +105,14 @@ describe('DebugOverlay', () => {
     });
   });
 
-  describe('setHitTester', () => {
-    it('sets hit tester for plane monitoring', () => {
-      const overlay = new DebugOverlay({ showPlanes: true });
-      const hitTester = createMockHitTester();
+  describe('setSurfaceCount', () => {
+    it('counts the surfaces found', () => {
+      const overlay = new DebugOverlay({ showSurfaces: true });
 
-      overlay.setHitTester(hitTester as any);
+      overlay.setSurfaceCount(surfaceCount);
       overlay.update();
 
-      expect(overlay.stats.planeCount).toBe(2);
+      expect(overlay.stats.surfaceCount).toBe(2);
     });
   });
 
@@ -271,13 +265,12 @@ describe('DebugOverlay', () => {
       const overlay = new DebugOverlay({
         showFPS: true,
         showStats: true,
-        showPlanes: true,
+        showSurfaces: true,
       });
       const tracker = createMockTracker();
-      const hitTester = createMockHitTester();
 
       overlay.setTracker(tracker as any);
-      overlay.setHitTester(hitTester as any);
+      overlay.setSurfaceCount(surfaceCount);
       overlay.update();
 
       const statsString = overlay.getStatsString();
@@ -289,14 +282,14 @@ describe('DebugOverlay', () => {
       expect(statsString).toContain('Frame: travelled');
       expect(statsString).toContain('Gyroscope: used');
       expect(statsString).toContain('Scene distance: 1.50');
-      expect(statsString).toContain('Planes: 2');
+      expect(statsString).toContain('Surfaces: 2');
     });
 
     it('respects config options', () => {
       const overlay = new DebugOverlay({
         showFPS: false,
         showStats: false,
-        showPlanes: false,
+        showSurfaces: false,
       });
 
       const statsString = overlay.getStatsString();

@@ -14,7 +14,7 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "lib": ["ES2020", "DOM", "DOM.Iterable", "WebWorker"],
-    "types": ["jest", "node"],
+    "types": ["jest", "node", "webxr"],
     "sourceMap": true,
     "noImplicitAny": true,
     "noImplicitReturns": true,

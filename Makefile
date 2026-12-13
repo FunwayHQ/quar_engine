@@ -35,16 +35,19 @@ build-profile:
 	wasm-pack build --target web --release --out-dir pkg -- --features profiling
 
 # Rebuild what GitHub Pages serves: the engine in docs/pkg and its gzip
-# copy, the demo pages from their sources in site/, the example copies, and
-# the version tags that tie the pages to the files they load
+# copy, the SDK's session as the demos load it (docs/assets/quar-sdk.js),
+# the demo pages from their sources in site/, the example copies, and the
+# version tags that tie the pages to the files they load
 site:
 	@echo "Building the engine into docs/pkg..."
 	wasm-pack build --target web --release --out-dir docs/pkg
 	gzip -9 -c docs/pkg/quar_engine_bg.wasm > docs/pkg/quar_engine_bg.wasm.gz
+	cd sdk && npm run build:site
 	python3 scripts/build-site.py
 
-# The pages alone, when only docs/ or site/ changed
+# The pages alone, when only docs/, site/ or the SDK's session changed
 pages:
+	cd sdk && npm run build:site
 	python3 scripts/build-site.py
 
 # Build TypeScript SDK

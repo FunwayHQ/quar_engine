@@ -1,0 +1,24 @@
+// The session as the site's demos load it: docs/assets/quar-sdk.js, one ES
+// module with nothing outside it (the page hands it Three.js and the
+// engine). `npm run build:site`, which `make site` and `make pages` run;
+// CI checks that the copy in docs/ is what the sources build.
+import resolve from '@rollup/plugin-node-resolve';
+import typescript from '@rollup/plugin-typescript';
+
+export default {
+  input: 'src/session/index.ts',
+  output: {
+    file: '../docs/assets/quar-sdk.js',
+    format: 'es',
+    banner: '// Built from sdk/src/session by `npm run build:site` (in sdk/). Do not edit by hand.',
+  },
+  plugins: [
+    resolve(),
+    typescript({
+      tsconfig: './tsconfig.json',
+      compilerOptions: { declaration: false, declarationDir: undefined, sourceMap: false, outDir: '../docs/assets' },
+    }),
+  ],
+  // Three.js is only ever named for its types.
+  external: ['three'],
+};

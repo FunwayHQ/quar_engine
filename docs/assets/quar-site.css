@@ -233,6 +233,11 @@ body.site {
   color: var(--muted);
 }
 
+.section-intro code {
+  color: var(--frame);
+  font: 0.875em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
 /* ------------------------------------------------------------------ demos */
 
 .demo-group {

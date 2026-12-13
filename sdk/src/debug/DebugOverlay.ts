@@ -5,11 +5,10 @@
  * - FPS counter
  * - Tracking statistics
  * - Feature point visualization
- * - Plane detection visualization
+ * - How many surfaces have been found
  */
 
 import { Tracker6DoF } from '../ar/Tracker6DoF';
-import { HitTester } from '../ar/HitTesting';
 
 /**
  * Debug overlay configuration.
@@ -21,8 +20,8 @@ export interface DebugOverlayConfig {
   showStats?: boolean;
   /** Show feature points */
   showFeatures?: boolean;
-  /** Show detected planes */
-  showPlanes?: boolean;
+  /** Show how many surfaces (floors, table tops, walls) have been found */
+  showSurfaces?: boolean;
   /** Show map points */
   showMapPoints?: boolean;
   /** Update interval in ms */
@@ -45,8 +44,8 @@ export interface DebugStats {
   trackedPoints: number;
   /** Number of 3D map points */
   mapPointCount: number;
-  /** Number of detected planes */
-  planeCount: number;
+  /** Number of surfaces found */
+  surfaceCount: number;
   /** How many mapped points the last pose rests on (0: keyframe alone) */
   mapPointsInUse: number;
   /** How the last frame was explained: turned, travelled, ... */
@@ -67,7 +66,7 @@ export interface DebugStats {
  * const debug = new DebugOverlay({
  *   showFPS: true,
  *   showStats: true,
- *   showPlanes: true,
+ *   showSurfaces: true,
  * });
  *
  * debug.setTracker(tracker);
@@ -80,7 +79,7 @@ export interface DebugStats {
 export class DebugOverlay {
   private config: Required<DebugOverlayConfig>;
   private tracker: Tracker6DoF | null = null;
-  private hitTester: HitTester | null = null;
+  private surfaceCount: (() => number) | null = null;
   private _element: HTMLDivElement | null = null;
   private _stats: DebugStats;
   private frameCount = 0;
@@ -93,7 +92,7 @@ export class DebugOverlay {
       showFPS: true,
       showStats: true,
       showFeatures: false,
-      showPlanes: false,
+      showSurfaces: false,
       showMapPoints: false,
       updateInterval: 100,
       position: 'top-left',
@@ -129,10 +128,12 @@ export class DebugOverlay {
   }
 
   /**
-   * Set the hit tester to monitor.
+   * Say where the number of surfaces found comes from: for an AR session,
+   * `() => session.surfaces.length`; for a tracker,
+   * `() => tracker.getSurfaces().length`.
    */
-  setHitTester(hitTester: HitTester): void {
-    this.hitTester = hitTester;
+  setSurfaceCount(count: () => number): void {
+    this.surfaceCount = count;
   }
 
   /**
@@ -167,9 +168,9 @@ export class DebugOverlay {
       this._stats.confidence = this.tracker.confidence;
     }
 
-    // Update plane stats
-    if (this.hitTester) {
-      this._stats.planeCount = this.hitTester.getDetectedPlanes().length;
+    // Surfaces found
+    if (this.surfaceCount) {
+      this._stats.surfaceCount = this.surfaceCount();
     }
   }
 
@@ -262,8 +263,8 @@ export class DebugOverlay {
       lines.push(`Scene distance: ${this._stats.sceneDistance.toFixed(2)}`);
     }
 
-    if (this.config.showPlanes) {
-      lines.push(`Planes: ${this._stats.planeCount}`);
+    if (this.config.showSurfaces) {
+      lines.push(`Surfaces: ${this._stats.surfaceCount}`);
     }
 
     return lines.join('\n');
@@ -277,7 +278,7 @@ export class DebugOverlay {
       frameTime: 0,
       trackedPoints: 0,
       mapPointCount: 0,
-      planeCount: 0,
+      surfaceCount: 0,
       mapPointsInUse: 0,
       mode: 'first',
       sceneDistance: 0,
@@ -345,8 +346,8 @@ export class DebugOverlay {
       lines.push(`<span style="color: #888">Scene distance:</span> ${this._stats.sceneDistance.toFixed(2)}`);
     }
 
-    if (this.config.showPlanes) {
-      lines.push(`<span style="color: #888">Planes:</span> ${this._stats.planeCount}`);
+    if (this.config.showSurfaces) {
+      lines.push(`<span style="color: #888">Surfaces:</span> ${this._stats.surfaceCount}`);
     }
 
     return lines.join('<br>');

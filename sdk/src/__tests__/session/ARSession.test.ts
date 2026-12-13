@@ -1,0 +1,218 @@
+/**
+ * The session's choice of back end, what it says before it starts, and
+ * what happens when the browser's AR does not start.
+ *
+ * The browser and the renderer here are stand-ins. The session's work on a
+ * real one is tested in the site's tests: on the engine with a camera in a
+ * made-up room, on WebXR with IWER (an emulator of the WebXR interface that
+ * others wrote).
+ */
+
+import * as THREE from 'three';
+import { ARSession, preferenceFromAddress } from '../../session/ARSession';
+import { ARSessionError } from '../../session/errors';
+import { SurfaceOutlines } from '../../session/SurfaceOutlines';
+import { webxrSupported } from '../../session/webxr/WebXRBackend';
+import type { ARSessionOptions, ARSurface } from '../../session/types';
+
+type XRStandIn = {
+  isSessionSupported: jest.Mock;
+  requestSession: jest.Mock;
+};
+
+function browserWithAR(supported: boolean | Error, requestSession: () => Promise<unknown> = () => Promise.reject(new DOMException('No', 'NotAllowedError'))): XRStandIn {
+  const xr: XRStandIn = {
+    isSessionSupported: jest.fn(() => (supported instanceof Error ? Promise.reject(supported) : Promise.resolve(supported))),
+    requestSession: jest.fn(requestSession),
+  };
+  Object.defineProperty(navigator, 'xr', { value: xr, configurable: true });
+  return xr;
+}
+
+function browserWithoutAR(): void {
+  Object.defineProperty(navigator, 'xr', { value: undefined, configurable: true });
+}
+
+function options(extra: Partial<ARSessionOptions> = {}) {
+  const renderer = {
+    setAnimationLoop: jest.fn(),
+    render: jest.fn(),
+    setSize: jest.fn(),
+    setPixelRatio: jest.fn(),
+    xr: { enabled: false, setReferenceSpaceType: jest.fn(), setSession: jest.fn(), getReferenceSpace: jest.fn() },
+  };
+  return {
+    renderer,
+    options: {
+      renderer: renderer as unknown as THREE.WebGLRenderer,
+      scene: new THREE.Scene(),
+      camera: new THREE.PerspectiveCamera(),
+      stage: document.createElement('div'),
+      ...extra,
+    } as ARSessionOptions,
+  };
+}
+
+afterEach(() => {
+  browserWithoutAR();
+  jest.restoreAllMocks();
+});
+
+describe('preferenceFromAddress', () => {
+  it('reads ?tracking=engine and ?tracking=webxr, and nothing else', () => {
+    expect(preferenceFromAddress('?tracking=engine')).toBe('engine');
+    expect(preferenceFromAddress('?a=1&tracking=webxr')).toBe('webxr');
+    expect(preferenceFromAddress('?tracking=other')).toBe('auto');
+    expect(preferenceFromAddress('')).toBe('auto');
+  });
+});
+
+describe('webxrSupported', () => {
+  it('asks the browser for immersive AR', async () => {
+    const xr = browserWithAR(true);
+    await expect(webxrSupported()).resolves.toBe(true);
+    expect(xr.isSessionSupported).toHaveBeenCalledWith('immersive-ar');
+  });
+
+  it('says no where the browser has no AR, or cannot say', async () => {
+    browserWithoutAR();
+    await expect(webxrSupported()).resolves.toBe(false);
+    browserWithAR(false);
+    await expect(webxrSupported()).resolves.toBe(false);
+    browserWithAR(new Error('SecurityError'));
+    await expect(webxrSupported()).resolves.toBe(false);
+  });
+});
+
+describe('ARSession.create', () => {
+  it('runs on the browser\'s own AR where there is one, in metres and level', async () => {
+    browserWithAR(true);
+    const session = await ARSession.create(options().options);
+    expect(session.backend).toBe('webxr');
+    expect(session.units).toBe('metres');
+    expect(session.levelled).toBe(true);
+  });
+
+  it('runs on the engine where there is none, in its own units', async () => {
+    browserWithoutAR();
+    const session = await ARSession.create(options().options);
+    expect(session.backend).toBe('engine');
+    expect(session.units).toBe('assumed');
+    expect(session.levelled).toBe(false);
+  });
+
+  it('runs on the engine when asked to, without asking the browser', async () => {
+    const xr = browserWithAR(true);
+    const session = await ARSession.create(options({ prefer: 'engine' }).options);
+    expect(session.backend).toBe('engine');
+    expect(xr.isSessionSupported).not.toHaveBeenCalled();
+  });
+
+  it('says so when WebXR is asked for and there is none', async () => {
+    browserWithoutAR();
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const session = await ARSession.create(options({ prefer: 'webxr' }).options);
+    expect(session.backend).toBe('engine');
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it('reports nothing before it starts', async () => {
+    browserWithoutAR();
+    const session = await ARSession.create(options().options);
+    expect(session.running).toBe(false);
+    expect(session.tracking).toBe('starting');
+    expect(session.hitTest()).toBeNull();
+    expect(session.surfaces).toEqual([]);
+    expect(session.floor).toBeNull();
+    expect(session.light).toBeNull();
+    expect(session.details).toBeNull();
+    expect(session.hold(new THREE.Object3D())).toBe(false);
+  });
+});
+
+describe('ARSession.start', () => {
+  it('runs the engine instead when the browser\'s AR does not start', async () => {
+    const xr = browserWithAR(true);
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    // An engine that does not load, so that the engine back end stops early
+    // and says why: the point is which back end was tried.
+    const { renderer, options: given } = options({ engine: () => Promise.reject(new Error('offline')) });
+    const session = await ARSession.create(given);
+    expect(session.backend).toBe('webxr');
+
+    const started = session.start();
+    await expect(started).rejects.toThrow(ARSessionError);
+    await expect(started).rejects.toThrow('The tracking engine did not load');
+    expect(xr.requestSession).toHaveBeenCalledWith('immersive-ar', expect.objectContaining({ requiredFeatures: ['hit-test'] }));
+    expect(session.backend).toBe('engine');
+    expect(warn).toHaveBeenCalled();
+    expect(session.running).toBe(false);
+    // The loop was set before the AR began, and taken away again.
+    expect(typeof renderer.setAnimationLoop.mock.calls[0][0]).toBe('function');
+    expect(renderer.setAnimationLoop).toHaveBeenLastCalledWith(null);
+  });
+
+  it('does not run the engine instead when the browser\'s AR was asked for', async () => {
+    browserWithAR(true);
+    const { renderer, options: given } = options({ prefer: 'webxr' });
+    const session = await ARSession.create(given);
+    await expect(session.start()).rejects.toThrow('The browser did not start its AR view.');
+    expect(session.backend).toBe('webxr');
+    expect(renderer.setAnimationLoop).toHaveBeenLastCalledWith(null);
+  });
+
+  it('says plainly when there is no engine to run', async () => {
+    browserWithoutAR();
+    const session = await ARSession.create(options().options);
+    await expect(session.start()).rejects.toThrow('This page has no tracking engine to run.');
+  });
+});
+
+describe('SurfaceOutlines', () => {
+  const floor: ARSurface = {
+    id: 1, upright: false, floor: true, centre: [0, -1.5, -1], normal: [0, 1, 0],
+    outline: [-1, -1.5, 0, 1, -1.5, 0, 1, -1.5, -2, -1, -1.5, -2], area: 4, changed: 10, label: 'floor',
+  };
+  const wall: ARSurface = {
+    id: 2, upright: true, floor: false, centre: [0, 0, -3], normal: [0, 0, 1],
+    outline: [-1, -1, -3, 1, -1, -3, 1, 1, -3, -1, 1, -3, -1.2, 0, -3], area: 4.4, changed: 12, label: null,
+  };
+
+  it('draws each surface as an outline with a fill, and counts them', () => {
+    const outlines = new SurfaceOutlines(THREE);
+    outlines.update([floor, wall]);
+    expect(outlines.group.children).toHaveLength(4);
+    expect(outlines.count).toEqual({ level: 1, upright: 1 });
+    expect(outlines.floor).toEqual({ id: 1, centre: [0, -1.5, -1], normal: [0, 1, 0] });
+    const shape = outlines.shapes.get(2)!;
+    expect(shape.line.geometry.getAttribute('position').count).toBe(5);
+    // A fan of triangles from the first corner: three of them for five corners.
+    expect(Array.from(shape.face.geometry.getIndex()!.array)).toEqual([0, 1, 2, 0, 2, 3, 0, 3, 4]);
+    expect(shape.line.material.color.getHex()).toBe(outlines.colours.upright);
+    expect(outlines.shapes.get(1)!.line.material.color.getHex()).toBe(outlines.colours.floor);
+  });
+
+  it('draws a surface again only when it has changed, and lets go of one that is gone', () => {
+    const outlines = new SurfaceOutlines(THREE);
+    outlines.update([floor, wall]);
+    const drawn = outlines.shapes.get(1)!.line.geometry.getAttribute('position');
+    outlines.update([floor, wall]);
+    expect(outlines.shapes.get(1)!.line.geometry.getAttribute('position')).toBe(drawn);
+    outlines.update([{ ...floor, changed: 11, outline: [...floor.outline, -1.2, -1.5, -1] }, wall]);
+    expect(outlines.shapes.get(1)!.line.geometry.getAttribute('position').count).toBe(5);
+    outlines.update([wall]);
+    expect(outlines.shapes.has(1)).toBe(false);
+    expect(outlines.group.children).toHaveLength(2);
+    expect(outlines.floor).toBeNull();
+    outlines.clear();
+    expect(outlines.group.children).toHaveLength(0);
+  });
+
+  it('recolours a table top that turns out to be the floor', () => {
+    const outlines = new SurfaceOutlines(THREE);
+    outlines.update([{ ...floor, floor: false }]);
+    expect(outlines.shapes.get(1)!.line.material.color.getHex()).toBe(outlines.colours.level);
+    outlines.update([floor]);
+    expect(outlines.shapes.get(1)!.line.material.color.getHex()).toBe(outlines.colours.floor);
+  });
+});

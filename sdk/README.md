@@ -1,16 +1,31 @@
 # QUAR SDK
 
-TypeScript wrappers around the [QUAR Engine](../README.md), with helpers for
-Three.js: the camera, the 6DoF tracker with the phone's gyroscope, hit
-testing, anchors, lighting, and a worker pipeline.
+TypeScript for AR on the web with the [QUAR Engine](../README.md). At the
+top is one AR session, written once and run by whichever back end the phone
+has:
+
+- **The engine**: this project's Rust core, compiled to WebAssembly and
+  given the camera and the phone's motion sensors. It runs on an iPhone, and
+  anywhere the browser has no AR of its own.
+- **WebXR**: the browser's own AR (`immersive-ar`). Chrome and Samsung
+  Internet offer it on Android phones with Google's ARCore, and headset
+  browsers do too.
+
+Both back ends report one world (Y up along gravity, the origin where the
+phone was at the start). They give the same kinds of floors, table tops and
+walls and the same hit tests, and both keep what is placed where it was put.
+Below the session are the engine's own wrappers: the 6DoF tracker, the
+motion sensors, light estimation and the worker.
 
 The package is **not published on npm**. It is built from this repository,
 and it does not contain the engine itself: the engine is a WebAssembly module
-built separately, and the SDK is told where it is.
+built separately, and the SDK is handed it.
 
-The demos on the [project site](https://funwayhq.github.io/quar_engine/) do
-not use this SDK; they call the engine directly through a small helper
-script. The SDK is for applications written in TypeScript.
+On the [project site](https://funwayhq.github.io/quar_engine/), the demos
+that place things (the AR cube, hit testing, the wall and the toy rocket)
+run on this session, through a bundle of it (`docs/assets/quar-sdk.js`).
+The demos that show the engine's insides take their camera, frame and sensor
+code from the same bundle.
 
 ## Building
 
@@ -22,19 +37,166 @@ wasm-pack build --target web --release --out-dir pkg
 cd sdk
 npm install
 npm run build
+
+# The session alone, as the site loads it: writes docs/assets/quar-sdk.js
+npm run build:site
 ```
 
-Checks: `npm test` (Jest), `npm run typecheck`, `npm run lint`. The type
-check includes `src/contract/`, which holds the SDK's idea of the engine's
-interface against the declarations the engine build writes
-(`docs/pkg/quar_engine.d.ts`), and compiles the examples in this file.
+Checks: `npm test` (Jest), `npm run typecheck`, `npm run lint`.
 
-## Four things to know first
+- The type check includes `src/contract/`. It holds the SDK's idea of the
+  engine's interface against the declarations that the engine build writes
+  (`docs/pkg/quar_engine.d.ts`), and it compiles the examples in this file.
+- The WebXR back end is type-checked against the standard's own declarations
+  (`@types/webxr`).
+- The session runs in the site's tests (`tests/site`) on both back ends. The
+  engine back end gets a camera in a made-up room. The WebXR back end gets
+  IWER, Meta's emulator of the WebXR interface, as a phone standing in a
+  furnished office.
+
+## The AR session
+
+```typescript
+import * as THREE from 'three';
+import { ARSession, SurfaceOutlines, preferenceFromAddress } from '@quar/sdk';
+
+// The AR view: the renderer's canvas and the page's own buttons are in it.
+const stage = document.getElementById('stage')!;
+const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+
+// Before the tap: everything that does not need one.
+const session = await ARSession.create({
+  renderer, scene, camera, stage,
+  // Loaded only if the engine runs: the browser's own AR does not need it.
+  engine: async () => {
+    const engine = await import('./pkg/quar_engine.js');
+    await engine.default();
+    return engine;
+  },
+  prefer: preferenceFromAddress(), // ?tracking=engine runs the engine on any phone
+});
+
+const outlines = new SurfaceOutlines(THREE); // floors and table tops green, walls amber
+scene.add(outlines.group);
+const ring = new THREE.Mesh(new THREE.RingGeometry(0.08, 0.1, 32), new THREE.MeshBasicMaterial());
+scene.add(ring);
+
+session.onFrame(({ tracked }) => {
+  if (!tracked) return; // nothing new since the last frame drawn
+  outlines.update(session.surfaces);
+  const hit = session.hitTest(); // the middle of the screen
+  ring.visible = hit !== null;
+  if (hit) {
+    ring.position.fromArray(hit.position);
+    ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3().fromArray(hit.normal));
+  }
+});
+
+// From a tap: the browser grants AR, the camera and the motion sensors only inside one.
+startButton.onclick = () => session.start();
+
+// To leave a thing where the ring is: put it there, then hold it.
+placeButton.onclick = () => {
+  const marker = new THREE.Mesh(geometry, material);
+  marker.position.copy(ring.position);
+  scene.add(marker);
+  session.hold(marker); // kept in place while the back end puts its world right
+};
+
+session.onEnd(() => {
+  // The person left the browser's AR view, or the page called session.end().
+});
+```
+
+The session runs the frame loop and draws the scene itself
+(`renderer.setAnimationLoop`, `renderer.render`), because WebXR insists on
+running the loop. A page does its per-frame work in `onFrame`.
+
+| Member | What it is |
+|---|---|
+| `ARSession.create(options)` | A session on the back end the phone offers; nothing starts until `start()`. `renderer` has to be made with `alpha: true` and its canvas put in `stage`. `stage` is the element the AR view fills: on the engine the camera picture goes in it behind everything else, and on WebXR it is shown over the browser's AR view where the browser can do that. `engine` is the engine's module, or a function that loads it (called only if the engine runs). `prefer` is `auto` (the default), `engine` or `webxr`. For the engine there are also `fieldOfView` (the lens, in degrees along the longer side: the one set on this device with `setCameraFieldOfView`, or 70) and `processingSize` (640). |
+| `ARSession.supportsWebXR()`, `preferenceFromAddress()` | Whether the browser has AR of its own (ask before the tap, to say what will run); the back end a page's address asks for (`?tracking=engine` or `?tracking=webxr`). |
+| `start()`, `end()`, `running` | Start, from a tap; stop. On `auto`, if the browser's AR does not start (refused, or not there after all), the engine runs instead. |
+| `backend`, `units`, `can` | `engine` or `webxr`; `metres` (WebXR) or `assumed` (the engine's own units, below); what this back end offers: `{ surfaces, anchors, light, cameraPicture, overlay }`. |
+| `tracking`, `levelled`, `up` | `starting`, `tracking`, `limited` or `lost`; whether the world's up is gravity's yet; up in the session's world. |
+| `onFrame(callback)` | Called once per frame drawn, before it is drawn, with `{ time, delta, tracked }`. `tracked` is false for a frame with nothing new: the engine tracks the camera's frames (30 a second, as a rule) while the page draws at the screen's rate. |
+| `hitTest(x?, y?)` | What the line of sight through a point of the stage (0 to 1 across it; the middle unless given) lands on: `{ position, normal, upright, distance, kind, surface, points }`, or null. `kind` is `surface` (a surface found), or on the engine `points` (mapped points that lie level together but are no surface yet) or `beyond` (a floor or a wall continued past what is mapped of it). |
+| `surfaces`, `floor` | The floors, table tops and walls found: `{ id, upright, floor, centre, normal, outline, area, changed, label }`. `outline` is the corners in order, flat. `changed` is another number whenever the outline is: redraw by it. `label` is what the browser takes the surface for (`floor`, `wall`, `table`, ...), where it says. |
+| `hold(object)`, `release(object)`, `releaseAll()`, `holds(object)` | Keep an object of the scene where it is now, while the back end puts its world right (on the engine's anchors, or the browser's). The object's own position and turn are taken for its place, so it has to sit in the scene itself. |
+| `located(object)` | Whether the back end knows where a held object is against what the camera sees now. On the engine it does not while the tracker stands on a part of its map that it has not tied to the object's (after a swing that smeared the picture): the object is drawn at a best guess until its surroundings are seen again. |
+| `light` | The light in the room, where the browser estimates it: `{ direction, intensity, harmonics }`. Null on the engine. |
+| `details` | The engine's readings for a readout: points followed, milliseconds per frame, frames per second, the gyroscope's status in words, mapped points, and the tracker itself. Null on WebXR. |
+| `onEnd`, `onReset`, `onSelect`, `onError` | The session ended; the world started afresh (engine: the phone was turned between portrait and landscape, and nothing is held any more); the person tapped the AR view where the page is not shown over it; an error stopped the session. Each returns a function that removes the callback. |
+
+### What runs where
+
+- **An iPhone**: the engine (Safari offers no `immersive-ar`).
+- **An Android phone with ARCore, in Chrome or Samsung Internet**: WebXR.
+  The engine runs instead if the page's address asks for it
+  (`?tracking=engine`), or if the person declines the browser's AR.
+- **Anything else with a camera**, a laptop for one: the engine.
+
+What still differs between the two, by design or by what the browser gives:
+
+- **Units.** WebXR's are metres. The engine's are its own (`units` is
+  `assumed`): one camera cannot measure distance, so the typical point of
+  the scene is taken to be 1.5 units away, which makes them roughly metres.
+  A known length says how many make a metre: the floor's height below the
+  phone, or a QR code of known size.
+- **Level.** WebXR's world is level from the start. The engine's is
+  levelled once the orientation sensor has been heard from (`levelled`).
+  Before that, up is the screen's up as it was at the start.
+- **Surfaces.** On the engine they are found in the tracker's map, once the
+  phone has travelled a little while looking at them, and only where there
+  is something on them to see. On WebXR they come from the browser's plane
+  detection, where it offers that (`can.surfaces`). Hit tests work on both
+  without it.
+- **The page's controls.** On the engine the page is the AR view. On WebXR
+  the stage is shown over the browser's AR view where the browser can do
+  that (`can.overlay`). Where it cannot, a tap on the view arrives as
+  `onSelect`, and the page should act on it.
+- **The camera picture** is the engine's to read (QR codes, image targets).
+  A WebXR session does not hand it to the page (`can.cameraPicture` is
+  false), so on Android the QR and image-target demos run on the engine.
+- **Light** is estimated on WebXR where the browser does that. The engine
+  back end does not estimate it yet.
+
+### The engine's path, piece by piece
+
+The engine back end is built from parts a page can use by itself, as the
+site's demos of the engine's insides do:
+
+- `startCamera`, `stopCamera`, `onVideoFrame` (each camera frame with its
+  capture time), `onVideoResize`, `frameTime`, `cameraErrorMessage`.
+- `FrameGrabber`, which gives frames at the camera's own aspect ratio, read
+  through a canvas or through WebGL, whichever proves faster. Also
+  `processingSize` and `coverRect`.
+- `requestSensorAccess`, `watchMotion` and `watchOrientation`, which hand
+  the gyroscope and the orientation sensor, raw, to every tracker made with
+  `newTracker`. Also `gyroLabel`.
+- `newTracker`, which tells the tracker the lens and the gyroscope reading
+  remembered on this device. `trackFrame` gives it a frame with its time and
+  keeps that memory up to date. Also `cameraFieldOfView`,
+  `setCameraFieldOfView` and `engineFocal`.
+- `Levelling`, `surfacesInWorld` and `landingInWorld`: from the engine's
+  axes to the session's world. Also `wallAxes`, which says how a thing
+  hangs on a wall.
+- `EngineAnchors`: Three.js objects kept on the engine's anchors.
+
+## The tracker by itself: `Tracker6DoF`
+
+Where a page drives the engine's tracker itself, without the session.
+
+### Five things to know first
 
 - **Axes.** The engine speaks computer vision axes: X right, Y down, Z
-  forward. Three.js has Y up and Z towards the viewer, so Y and Z change sign
-  on the way. `Tracker6DoF.applyToCamera`, `getPoseForThreeJS` and
-  `CoordinateUtils.cvToThree*` do it.
+  forward, in a world that is the first frame's camera. Three.js has Y up
+  and Z towards the viewer, so Y and Z change sign on the way.
+  `Tracker6DoF.applyToCamera`, `getPoseForThreeJS` and
+  `CoordinateUtils.cvToThree*` do that. (The session goes further: its
+  world is also levelled by the engine's up.)
 - **Scale.** One camera cannot measure distance. Positions are in units in
   which the typical scene point is `sceneDistance` away (1.5 unless set), not
   in metres.
@@ -45,12 +207,12 @@ interface against the declarations the engine build writes
   of them clearly explains how the picture's points have moved:
   `tracker.gyroStatus` is `none`, `checking`, `used` or `rejected`. That
   takes the first second or so of a session. What it finds is about the
-  device, so it is worth keeping: `tracker.gyroReading` gives it, the
-  `gyroReading` option hands it to the next tracker, and `QuarEngine` does
-  both by itself (in `localStorage`, unless `tracking.rememberGyroscope` is
-  false). The gyroscope is then in use from the first frame, which matters
-  most over a floor: until it is, a camera carried past a flat scene takes
-  its own travel for turning.
+  device, so it is worth keeping: `tracker.gyroReading` gives it, and the
+  `gyroReading` option hands it to the next tracker. The session does both
+  by itself (in `localStorage`, under `quar-gyro-reading`). The gyroscope is
+  then in use from the first frame, which matters most over a floor: until
+  it is, a camera carried past a flat scene takes its own travel for
+  turning.
 - **Which way is up, and surfaces.** The tracker's world starts out aligned
   with the screen, however the phone is held. Given the orientation sensor's
   readings, raw like the gyroscope's (`tracker.pushOrientation`), the engine
@@ -68,50 +230,10 @@ interface against the declarations the engine build writes
   out, and a thing placed in between has to move with it, or it ends up
   beside the wall it was hung on. So a place that something is put on is
   given to the engine (`tracker.placeAnchor`) and read again with every
-  frame (`tracker.getAnchor`): the engine carries its anchors along.
+  frame (`tracker.getAnchor`): the engine carries its anchors along. The
+  session's `hold` does this.
 
-## Quick start
-
-### The whole thing: `QuarEngine`
-
-Opens the camera, loads the engine, feeds it frames and the gyroscope, and
-keeps a Three.js camera in step.
-
-```typescript
-import { QuarEngine } from '@quar/sdk';
-
-// From a tap: an iPhone only grants the motion sensor inside one.
-const engine = await QuarEngine.init({
-  canvas, // the camera picture is drawn here
-  wasmUrl: new URL('./pkg/quar_engine.js', location.href),
-  camera: { facing: 'environment', resolution: 'hd' },
-  // All optional. Smoothing is off unless asked for.
-  tracking: { enableIMU: true, fieldOfView: 70, sceneDistance: 1.5 },
-});
-
-if (engine.getLoadError()) {
-  // The engine did not load: the camera shows, nothing is tracked.
-  console.warn(engine.getLoadError()!.message);
-}
-
-// Pose, field of view and aspect ratio are applied to this camera.
-engine.connectCamera(threeCamera);
-
-engine.on('pose', (pose) => {
-  // In the engine's axes; the connected camera already has it converted.
-  console.log(pose.x, pose.y, pose.z, pose.qx, pose.qy, pose.qz, pose.qw);
-});
-engine.start();
-
-// The tracker itself, once the first frame is in.
-console.log(engine.getTracker()?.gyroStatus);
-```
-
-Frames go to the tracker at the camera's own aspect ratio, scaled to 640
-pixels on the longer side (`tracking.processingSize`), whatever shape the
-canvas has.
-
-### The tracker by itself: `Tracker6DoF`
+### In a page
 
 ```typescript
 import init, * as wasm from './pkg/quar_engine.js';
@@ -172,8 +294,8 @@ if (kept) {
 
 An iPhone hands a page its motion and orientation sensors only if the page
 asks from inside a tap (`DeviceMotionEvent.requestPermission()` and
-`DeviceOrientationEvent.requestPermission()`); `IMUManager` below does the
-asking and the feeding.
+`DeviceOrientationEvent.requestPermission()`). `IMUManager` below does the
+asking and the feeding, and so does the session.
 
 | Member | What it is |
 |---|---|
@@ -201,103 +323,7 @@ The field of view has to be about right: 70 degrees along the longer side
 suits a phone's main camera. Assuming a lens ten degrees too narrow makes
 the pose several times shakier.
 
-### With Three.js: `ARSession`
-
-Puts a tracker, the motion sensors, a hit tester and anchors together.
-
-```typescript
-import * as THREE from 'three';
-import {
-  ARSession, IMUManager, HitTester, createTracker6DoF, createARSceneFactory,
-} from '@quar/sdk';
-
-const { scene, camera, renderer, arContent } = createARSceneFactory(THREE)({ canvas });
-
-const session = new ARSession();
-session.setCamera(camera);
-session.setTracker(createTracker6DoF(wasm, { width: 640, height: 360 }));
-session.setHitTester(new HitTester(new wasm.PlaneDetectorHandle()));
-
-// From a tap, on an iPhone.
-const imu = new IMUManager({ autoCalibrate: false });
-if (await imu.requestPermission()) {
-  await imu.start();
-  session.setIMU(imu); // every gyroscope reading now goes to the tracker
-}
-
-session.on('trackingLost', () => console.log('lost'));
-session.start();
-
-// Per camera frame:
-const pose = session.update(frame, captureTime); // also moves the camera
-const hit = session.hitTestCenter();
-if (hit) session.createAnchor(hit).attach(new THREE.Mesh(geometry, material));
-renderer.render(scene, camera);
-```
-
-Planes are looked for among the tracker's map points, in Three.js axes as
-the tracker's world has them. That world is aligned with the screen at the
-first frame, so "up" is the screen's up at that moment, not gravity's.
-
 ## Modules
-
-### Camera (`camera/`)
-
-```typescript
-import { CameraManager, FrameCapture, ResolutionPresets } from '@quar/sdk';
-
-const cameraManager = new CameraManager();
-await cameraManager.init({
-  facingMode: 'environment',
-  resolution: ResolutionPresets.hd, // 1280x720
-  frameRate: 30,
-});
-
-const video = cameraManager.getVideoElement();
-const frame = cameraManager.getFrame(); // ImageData at the camera's resolution
-const grey = new FrameCapture().toGrayscale(frame);
-```
-
-- `CameraManager` - the camera stream: `init`, `getFrame`, `getFrameData`,
-  `getResolution`, `switchCamera`, `pause`, `resume`, `destroy`
-- `FrameCapture` - `toGrayscale`, `buildPyramid`, frame timing
-- `ResolutionPresets` - `vga`, `hd`, `fhd`
-
-### AR (`ar/`)
-
-```typescript
-import { HitTester, AnchorManager } from '@quar/sdk';
-
-const hitTester = new HitTester(new wasm.PlaneDetectorHandle());
-// The well-placed points: a freshly mapped point's distance is a rough guess.
-hitTester.updatePlanes(tracker.getSettledMapPointsForThreeJS());
-
-// Screen coordinates run 0 to 1, from the top left.
-const hit = hitTester.hitTest(0.5, 0.5, threeCamera, { planeType: 'horizontal' });
-
-const anchors = new AnchorManager();
-if (hit) {
-  const anchor = anchors.createFromHitTest(hit);
-  anchor.attach(object3D);
-}
-```
-
-`HitTester` wraps the engine's earlier plane detector, which looks for
-planes in whatever points it is handed and takes +Y for up. It knows nothing
-of the surfaces the tracker finds for itself; for those, with which way is
-up taken from the phone, use `tracker.getSurfaces()` and `tracker.hitTest()`
-above. Likewise `AnchorManager` keeps the poses it is given and knows
-nothing of the engine's anchors, which move with the map when the tracker
-puts itself right: for a thing that has to stay where it was put, use
-`tracker.placeAnchor()` and `tracker.getAnchor()` above.
-
-- `Tracker6DoF`, `createTracker6DoF` - see above
-- `HitTester` - `hitTest`, `hitTestCenter`, `getDetectedPlanes`,
-  `getFloorPlane`, `updatePlanes`, `clearPlanes`, `destroy`
-- `AnchorManager` - `createAnchor`, `createFromHitTest`, `getAnchor`,
-  `getAllAnchors`, `removeAnchor`, `clearAnchors`, and persistence in local
-  storage (`savePersistentAnchors`, `loadPersistentAnchors`)
-- `Anchor` - `pose`, `state`, `attach`, `detach`, `updatePose`, `serialize`
 
 ### IMU (`imu/`)
 
@@ -326,8 +352,7 @@ has `alpha` about Z, `beta` about X and `gamma` about Y; WebKit (every
 browser on an iPhone) reports them about X, Y and Z, and gives
 `accelerationIncludingGravity` the opposite sign. `IMUManager` reads them as
 the standard has them until it is told otherwise: `imu.setAxisOrder(order)`,
-with what the tracker found (`tracker.gyroAxisOrder`). `ARSession.setIMU`
-does that by itself.
+with what the tracker found (`tracker.gyroAxisOrder`).
 
 `requestPermission` asks for the motion sensor and, in the same tap, for
 the orientation sensor; what it returns is about the motion sensor.
@@ -400,15 +425,16 @@ bridge.updateConfig({ sceneDistance: 2 }); // settings can change while it runs
 ```typescript
 import { DebugOverlay } from '@quar/sdk';
 
-const overlay = new DebugOverlay({ showFPS: true, showStats: true, showPlanes: true });
+const overlay = new DebugOverlay({ showFPS: true, showStats: true, showSurfaces: true });
 overlay.setTracker(tracker);
-overlay.setHitTester(hitTester);
+overlay.setSurfaceCount(() => tracker.getSurfaceCount());
 document.body.appendChild(overlay.element);
 overlay.startAutoUpdate();
 ```
 
 Shows the frame rate, tracked points, mapped points in use, how the last
-frame was explained, the gyroscope's status and the scene distance.
+frame was explained, the gyroscope's status, the scene distance and how many
+surfaces have been found.
 
 ### Utilities (`utils/`, exported as `CoordinateUtils`)
 
@@ -434,15 +460,18 @@ import { checkCompatibility } from '@quar/sdk';
 const { supported, camera, wasm, imu, worker, sharedBuffer } = checkCompatibility();
 ```
 
-`supported` means the camera and WebAssembly are there. The motion sensor,
-Web Workers and `SharedArrayBuffer` are used where available. The camera and
-the motion sensor need HTTPS (or localhost).
+`supported` means the camera and WebAssembly are there, which is what the
+engine cannot do without. The motion sensor, Web Workers and
+`SharedArrayBuffer` are used where available. Whether the browser has AR of
+its own is a separate question, `ARSession.supportsWebXR()`, because the
+browser has to be asked and answers later. The camera, the motion sensor
+and WebXR need HTTPS (or localhost).
 
 ## Requirements
 
 - Node.js 18 or newer to build and test
 - Three.js 0.150 or newer (a peer dependency; only its types are used at
-  build time)
+  build time). The site runs release 160.
 
 ## License
 

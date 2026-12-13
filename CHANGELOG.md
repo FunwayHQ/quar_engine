@@ -4,6 +4,135 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### One AR session, on the engine or on the browser's own AR (2026-12-13)
+
+Android phones with Google's ARCore have AR in the browser itself (WebXR):
+the phone's pose in metres, hit tests, anchors and, in newer Chrome, the
+planes it finds. The demos that place things now use it there, and this
+engine everywhere else, through one session in the SDK. A page is written
+once. Tracking is untouched: the engine's changes are a module taken out.
+
+- **`ARSession` in the SDK** (`sdk/src/session/`). `ARSession.create({
+  renderer, scene, camera, stage, engine })` chooses the back end: the
+  browser's own AR where it offers `immersive-ar`, the engine elsewhere.
+  `?tracking=engine` in a page's address (`preferenceFromAddress`) runs the
+  engine on any phone, and if the person declines the browser's AR the
+  engine runs instead. Both back ends report one world: Y up along gravity,
+  the origin where the phone was at the start, and the way it faced then,
+  levelled, straight ahead. The session has `start()` (from a tap),
+  `onFrame`, `hitTest(x, y)`, `surfaces` and `floor`, `up`, `hold(object)`,
+  `release` and `located`, `light`, `details`, `onEnd`, `onReset`,
+  `onSelect` and `onError`. It says which back end runs (`backend`), in
+  what units (`units`: `metres` or `assumed`), what that back end offers
+  (`can`), and how tracking stands (`tracking`, `levelled`). It runs the
+  frame loop and draws the scene itself, because WebXR insists on running
+  the loop.
+- **The engine back end** is the path the demos proved on the iPhone,
+  moved into the SDK in TypeScript. It keeps each frame's capture time and
+  the camera's own aspect ratio, reads frames through a canvas or through
+  WebGL, and hands the gyroscope and the orientation sensor over raw. It
+  remembers the gyroscope's reading and the field of view on the device, and
+  keeps what is placed on the engine's anchors. What is new is the world:
+  it is levelled by the engine's own idea of up (`Levelling`). Before,
+  the demos placed and drew things in the tracker's world, which is aligned
+  with the screen at the start. Everything the session reports goes through
+  the same turn in the same frame, so a better idea of up moves nothing
+  against the picture.
+- **The WebXR back end** asks for `immersive-ar` with hit tests. Where the
+  browser has them, it also asks for anchors, plane detection, light
+  estimation and the page shown over the AR view (DOM overlay). Three.js's
+  own WebXR manager draws. It gives:
+  - hit tests through the middle of the screen, or through any other point;
+  - the browser's planes as surfaces, with numbers that stay, outlines, and
+    what the browser takes each for (`label`);
+  - things held on the browser's anchors;
+  - its light probe as `light`.
+
+  Where the page is not shown over the AR view, taps on the view arrive as
+  `onSelect`. Taps on the page's own buttons do not count as taps on the
+  view.
+- **The demos that place things are written once, on the session**: the AR
+  cube, hit testing, walls and the toy rocket. Under "More", each says what
+  it runs on. On the browser's AR:
+  - hit testing gives distances in metres;
+  - the picture on the wall is 40 cm wide;
+  - the rocket stands at its real size, about 55 cm.
+
+  The floor-distance slider and the engine's own readings (points,
+  milliseconds, the gyroscope) are shown only where the engine runs.
+- **The site loads the session as one file**, `docs/assets/quar-sdk.js`.
+  It is built from `sdk/src/session` by `npm run build:site`, and
+  `make site` and `make pages` run that. CI's SDK job builds it again and
+  fails if the two differ. `quar-demo.js` takes its camera, frame, sensor
+  and tracker code from that file, so the demos that show the engine's
+  insides run the same code as the session.
+  - New in `quar-demo.js`: `prepareSession`, `wireSessionStart`,
+    `showTracking`, `backendLabel` and `levelLabel`.
+  - Moved to the SDK: its `SurfaceOutlines`, `Anchors`, `landingAt`,
+    `sceneUp`, `upLabel` and `toScene` are now `SurfaceOutlines`,
+    `EngineAnchors`, `landingInWorld`, `surfacesInWorld` and `Levelling`.
+- **Removed from the SDK**, what the session replaces:
+  - `QuarEngine`;
+  - the earlier `ARSession`, `PlacementReticle` and `createARSceneFactory`;
+  - `HitTester`;
+  - `AnchorManager` and `Anchor`, which kept poses in JavaScript and knew
+    nothing of the engine's anchors;
+  - `CameraManager`, `FrameCapture` and `ResolutionPresets`.
+
+  Their tests went with them, and so did the types only they used:
+  `QuarConfig` and its parts, `QuarEvents`, `HitResult`, `LightEstimate`,
+  `DebugInfo`, `QuarError` and `TrackingState`. `DebugOverlay` now counts
+  surfaces (`showSurfaces`, `setSurfaceCount`) instead of the plane
+  detector's planes.
+- **Removed from the engine**: the earlier plane detector (`src/plane/`,
+  `PlaneDetectorHandle`), which nothing used any more, since the tracker
+  finds surfaces itself. The module is 618 KB instead of 652 (255 KB
+  gzipped instead of 267).
+- **Tests.**
+  - The site tests run the placing demos on the browser's own AR, with
+    IWER as a phone standing in a furnished office. IWER is Meta's
+    emulator of the WebXR interface (MIT; `iwer` and `@iwer/sem` 2.9.2).
+    The tests cover:
+    - hit tests in metres (the floor 1.55 m below);
+    - surfaces with the browser's labels;
+    - a marker that stays put while the phone walks half a metre;
+    - the session ended by the browser, and started again;
+    - a picture 40 cm wide, hung plumb on the wall ahead;
+    - the rocket at its real size, flying and landing;
+    - `?tracking=engine`;
+    - the engine when the browser's AR is refused.
+
+    There are 40 site tests in all.
+  - 38 SDK tests for the session: the levelling, the engine's surfaces and
+    landings in the session's world, things held on anchors (with a
+    stand-in tracker), the outlines, and the choice of back end with its
+    fallback. The SDK has 468 tests now.
+  - The WebXR back end is type-checked against the standard's own
+    declarations (`@types/webxr`, now a dependency in its own right).
+- **Not yet tried on a phone.** IWER emulates the WebXR interface, not
+  ARCore. It leaves out:
+  - the page shown over the AR view;
+  - taps on the AR view;
+  - light estimation;
+  - camera access.
+
+  On Chrome 147 and later, Three.js r160 draws through WebXR layers, which
+  IWER does not exercise either. A phone has to show whether all of that
+  works.
+- **QR codes and image targets stay on the engine.** A WebXR session hands
+  the page the camera picture only with "camera access". IWER cannot
+  emulate that, and asking for it crashed the tab in Chrome 147 and 148
+  with this release of Three.js (three.js issue 33404). On Android those
+  demos run on the engine.
+- **The engine back end still runs on the page's main thread.** On a slow
+  phone (the A51) that leaves the page few sensor readings. With the
+  browser's own AR used there by default, it matters where the engine
+  runs.
+- **The engine back end gives no light estimate** (`light` is null). Where
+  the browser has no plane detection (Chrome for Android has it from
+  version 147), the WebXR back end reports no surfaces (`can.surfaces` is
+  false). Its hit tests work all the same.
+
 ### What is placed stays where it was put: anchors, swings, a rough walk (2026-12-13)
 
 The round before this one left three things open, each written down under

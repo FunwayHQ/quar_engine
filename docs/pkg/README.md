@@ -13,9 +13,11 @@
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![WASM](https://img.shields.io/badge/WebAssembly-Ready-blueviolet.svg)](https://webassembly.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-694%20Rust%20%7C%20572%20SDK-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/Tests-659%20Rust%20%7C%20468%20SDK-brightgreen.svg)](#testing)
 
-QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 267 KB gzipped), and runs entirely on the device.
+QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 255 KB gzipped), and runs entirely on the device.
+
+Its TypeScript SDK puts the engine and the browser's own AR (WebXR) behind one AR session. A page written on it runs on the engine on an iPhone, and on the browser's AR on an Android phone that has Google's ARCore.
 
 ## Features
 
@@ -30,6 +32,7 @@ Working, and checked against simulated scenes with known answers:
 - **Image targets** - ORB matching, RANSAC homography, planar pose
 - **Floors, table tops and walls** - the engine finds the flat parts of the scene in its map, level ones and upright ones, each with an outline and a number that it keeps, and says what a line of sight lands on (`surfaces()`, `hit_test(x, y)`). Which way is up it learns from the phone's orientation sensor, given raw like the gyroscope. In a simulated room the floor, a table and two walls come out within 2 degrees of how they lie and 2% of where they are; on the recordings from a phone it finds the floors, a desk top, a shelf front and a monitor
 - **What is placed stays where it was put** - a place handed to the engine as an anchor (`place_anchor`) is carried along whenever the tracker corrects its map. In simulated rooms a thing hung on a wall is within a pixel of its place after the phone has turned to another wall, been walked along it with footfalls that jolt it, and turned back; and after two swings of the arm fast enough to smear the picture, a thing stood on the floor and one hung on a wall are both within 2.5 px of theirs
+- **One AR session for iPhone and Android** - the SDK's `ARSession` runs on this engine, or on the browser's own AR (WebXR) where the phone has it, and reports the same thing on both: a level world with its origin where the phone started, floors, table tops and walls, what the middle of the screen lands on, and objects held in place. On WebXR the units are metres. The demos that place things are built on it. Checked with an emulated WebXR phone (IWER, Meta's emulator, standing in a furnished office)
 - **Lighting estimation** - ambient and directional light, colour temperature
 - **Feature detection and ORB descriptors** - 256-bit binary descriptors with Hamming distance matching
 
@@ -50,6 +53,7 @@ In the repository as modules with unit tests, but not yet connected to the track
 - **Surfaces have not been tried on a phone yet.** They are checked in simulated rooms and on replays of the recordings.
 - **Without a gyroscope, a flat scene is read wrongly.** A camera passing over a floor that fills the picture cannot tell travelling from turning by the picture alone; in simulation the orientation ends up to 22 degrees off. With the gyroscope the same path is tracked to within 0.1 degrees. A page that is refused the motion sensors tracks rooms with depth in them, not bare floors.
 - **Real-phone evidence is thin.** Seven recordings from one iPhone, replayed on a laptop; besides that, simulated scenes and desktop Chrome. On Android there has been one try (a Samsung Galaxy A51): the engine runs and tracks, at about 10 frames a second, and the gyroscope stays unchecked there because the busy page is handed too few of its readings. Recordings from real devices are very welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+- **The browser's own AR has not been tried on a phone yet.** The WebXR back end is tested against an emulator, which does not cover the page shown over the AR view, taps on the view, light estimation, or how well ARCore itself tracks. A WebXR session does not show the page the camera picture, so QR codes and image targets stay on the engine there.
 
 ## Live Demos
 
@@ -71,6 +75,8 @@ Start at the **[landing page](https://funwayhq.github.io/quar_engine/)**: it run
 | [Camera and gyroscope](https://funwayhq.github.io/quar_engine/advanced-demo.html) | The tracker's turn rate against the gyroscope's |
 | [Worker thread](https://funwayhq.github.io/quar_engine/worker-demo.html) | The tracker in a Web Worker, compared with the main thread |
 | [Record a session](https://funwayhq.github.io/quar_engine/record.html) | Save a few seconds of frames and sensor readings to a file that `tools/replay.mjs` replays exactly |
+
+On an Android phone whose browser has AR of its own (Chrome or Samsung Internet, with Google's ARCore), the AR cube, hit testing, walls and toy rocket run on that, in metres; each says under "More" what it runs on. Add `?tracking=engine` to the address to run this engine there instead. The other demos show the engine's insides and run on it everywhere.
 
 ## Quick Start
 
@@ -183,20 +189,26 @@ page is [`docs/basic-tracking.html`](docs/basic-tracking.html).
 
 ### TypeScript SDK
 
-[sdk/README.md](sdk/README.md) describes the TypeScript SDK: typed wrappers around the engine (the tracker with its gyroscope feed, hit testing, anchors, lighting, a worker pipeline) and helpers for Three.js. It is built from this repository and is not on npm. Its idea of the engine's interface is held to the engine's own declarations at compile time.
+[sdk/README.md](sdk/README.md) describes the TypeScript SDK. At its top is one AR session with two back ends, the engine and the browser's own AR (WebXR). Below that are typed wrappers around the engine: the tracker with its gyroscope feed, surfaces, hit tests and anchors, the motion sensors, lighting, and a worker pipeline. It is built from this repository and is not on npm. Its idea of the engine's interface is held to the engine's own declarations at compile time, and its WebXR back end to the standard's.
 
 ```typescript
-import { ARSession, createThreeLightingCallbacks, LightingManager } from '@quar/sdk';
+import * as THREE from 'three';
+import { ARSession } from '@quar/sdk';
 
-// Create AR session with automatic camera and tracking
-const session = new ARSession(renderer, scene, camera);
-await session.start();
+// The browser's own AR where the phone has it, the engine everywhere else.
+const session = await ARSession.create({ renderer, scene, camera, stage, engine: loadEngine });
 
-// Add lighting estimation
-const lighting = new LightingManager(createThreeLightingCallbacks(THREE));
-scene.add(lighting.ambientLight);
-scene.add(lighting.directionalLight);
+session.onFrame(() => {
+  const hit = session.hitTest(); // what the middle of the screen lands on
+  reticle.visible = hit !== null;
+  if (hit) reticle.position.fromArray(hit.position);
+});
+
+startButton.onclick = () => session.start(); // from a tap: AR, the camera and the sensors are granted only inside one
+placeButton.onclick = () => session.hold(marker); // kept in place while the world is put right
 ```
+
+The site's placing demos load the session as one file, `docs/assets/quar-sdk.js` (`npm run build:site` in `sdk/`).
 
 ## Architecture
 
@@ -204,16 +216,18 @@ Based on [ORB-SLAM3](https://github.com/UZ-SLAMLab/ORB_SLAM3) (Campos et al., IE
 
 ```
 +-------------------------------------------------------------+
-|                      Browser (JavaScript)                    |
-+-------------+-------------+-------------+-------------------+
-|   Camera    |     IMU     |   Worker    |     Three.js      |
-|   Manager   |   Manager   |   Bridge    |     Adapter       |
-+-------------+-------------+-------------+-------------------+
-|                    TypeScript SDK                            |
+|                Browser (JavaScript, Three.js)               |
 +-------------------------------------------------------------+
-|                    WASM Bindings                             |
+|                TypeScript SDK: one AR session               |
++------------------------------+------------------------------+
+| Engine back end              | WebXR back end               |
+| (iPhone, and anywhere the    | (Android with ARCore: the    |
+| browser has no AR): camera,  | browser's own AR, hit tests, |
+| motion sensors, the engine   | anchors, planes)             |
++------------------------------+------------------------------+
+|               WASM Bindings (engine back end)               |
 +-------------------------------------------------------------+
-|                       Rust Core                              |
+|                          Rust Core                          |
 +-----------+-----------+-----------+-----------+-------------+
 |  Feature  |  Optical  | Essential |  Bundle   |    Loop     |
 | Detection |   Flow    |  Matrix   | Adjustment|   Closure   |
@@ -244,18 +258,17 @@ quar_engine/
 |   +-- tracker/            # The 6DoF tracker: optical flow, two-view geometry, map, gyroscope, which way is up, surfaces
 |   +-- qr_target/          # QR codes: finding, reading, pose
 |   +-- image_target/       # Image targets
-|   +-- plane/              # An earlier plane detector (the tracker finds surfaces itself, in tracker/surfaces.rs)
 |   +-- optimization/       # Bundle adjustment (not connected to the tracker)
 |   +-- lighting/           # Luminance analysis, color temperature
 |   +-- memory/             # Arena allocator, frame pool
 |   +-- adaptive/           # Quality controller
 +-- sdk/                    # TypeScript SDK
 |   +-- src/
-|       +-- camera/         # CameraManager, FrameCapture
-|       +-- ar/             # Tracker6DoF, HitTesting, Anchor
-|       +-- three/          # ARSession, ARHelpers
+|       +-- session/        # ARSession: the engine back end and the WebXR back end, one world
+|       +-- ar/             # Tracker6DoF: the engine's tracker wrapped
 |       +-- lighting/       # LightingManager
 |       +-- imu/            # IMUManager, filters
+|       +-- worker/         # The tracker in a Web Worker
 |       +-- debug/          # DebugOverlay
 +-- docs/                   # The site GitHub Pages serves: landing page, demos, the built engine
 +-- site/                   # Sources of the demo pages (a shared layout and one file per demo)
@@ -271,8 +284,8 @@ quar_engine/
 | Metric | Target | Current |
 |--------|--------|---------|
 | Tracking loop | <16 ms (60 FPS) | 7-16 ms per frame on a laptop (480x360 to 640x480); typically 3-5 ms on an iPhone at 360x640 (three recordings made with version 0.4.0, gyroscope and map in use) |
-| WASM binary | <300 KB gzipped | 651 KB / 267 KB gzipped |
-| JS bindings | - | 107 KB |
+| WASM binary | <300 KB gzipped | 618 KB / 255 KB gzipped |
+| JS bindings | - | 91 KB |
 | Feature detection | <5 ms (640x480) | 2-3 ms on a laptop |
 | Motion-to-photon | <30 ms | Not measured |
 
@@ -287,8 +300,11 @@ wasm-pack build --target web --dev
 # Release build (optimized)
 wasm-pack build --target web --release
 
-# Release build into docs/pkg, which is what the demos and GitHub Pages load
+# Release build into docs/pkg, which is what the demos and GitHub Pages load,
+# then the SDK's session bundle and the pages (all of it: make site)
 wasm-pack build --target web --release --out-dir docs/pkg
+cd sdk && npm run build:site && cd ..
+python3 scripts/build-site.py
 
 # Run Rust tests
 cargo test
@@ -307,8 +323,9 @@ cargo clippy -- -D warnings
 
 The project has comprehensive test coverage:
 
-- **Rust**: 624 unit tests, plus 70 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, look for the floor, table and walls of a simulated room, check that things hung on a wall or stood on a floor are in their places again after the camera has looked away, been swung about or been carried on a rough walk, and read QR codes written by an independent encoder
-- **SDK**: 572 TypeScript tests with Jest (21 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
+- **Rust**: 589 unit tests, plus 70 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, look for the floor, table and walls of a simulated room, check that things hung on a wall or stood on a floor are in their places again after the camera has looked away, been swung about or been carried on a rough walk, and read QR codes written by an independent encoder
+- **SDK**: 468 TypeScript tests with Jest (18 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
+- **Built engine and site**: the WebAssembly package itself in Node (`tests/wasm`), and the landing page and every demo in headless Chromium with a fake camera (`tests/site`, Playwright). The demos that place things run there on both of the AR session's back ends: on the engine with a camera in a made-up room, and on the browser's own AR with IWER as the phone
 
 ```bash
 # Run all Rust tests
@@ -326,7 +343,7 @@ cd sdk && npm test
 - **Rust**: stable, 1.87 or later
 - **wasm-pack**: For WASM compilation
 - **Node.js**: 18+ (for SDK development)
-- **Browser**: Chrome 90+, Safari 14+, Firefox 90+
+- **Browser**: Chrome 90+, Safari 14+, Firefox 90+; for the browser's own AR, Chrome or Samsung Internet on an Android phone with Google Play Services for AR
 - **HTTPS**: Required for camera/sensor access
 
 ## Contributing

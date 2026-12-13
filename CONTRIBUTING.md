@@ -42,13 +42,15 @@ work yet. The larger items:
 
 - trying the tracker on more phones, Android above all, and sending
   [recordings](docs/RECORDING.md) of what goes wrong;
+- trying the demos that place things on an Android phone with Google's
+  ARCore, where they run on the browser's own AR (WebXR), and saying what
+  works and what does not;
 - using the accelerometer, so that distances come out in metres;
-- connecting bundle adjustment and loop closure, so that drift gets corrected;
-- measuring the tilt of a QR code (it needs the fourth corner of the symbol);
-- using the plane detector in the hit testing demo;
-- bringing the TypeScript SDK in line with the engine (its tracker wrapper
-  still calls methods the engine no longer has);
-- the lint warnings in the TypeScript SDK (see "Known problems" below).
+- finding the map again from nothing after the picture was lost, and
+  connecting loop closure, so that drift gets corrected after wandering far;
+- running the tracker off the page's main thread on slow phones;
+- reading QR codes and image targets inside the browser's own AR, where the
+  browser grants the camera picture.
 
 ## Setting up
 
@@ -76,16 +78,19 @@ cargo test
 cargo clippy -- -D warnings
 cargo fmt --check
 
-# Rebuild the module that the demos load, then the pages (or: make site)
+# Rebuild the module that the demos load, the SDK's AR session as the demos
+# load it (docs/assets/quar-sdk.js), then the pages (or: make site)
 wasm-pack build --target web --release --out-dir docs/pkg
 gzip -9 -c docs/pkg/quar_engine_bg.wasm > docs/pkg/quar_engine_bg.wasm.gz
+(cd sdk && npm run build:site)
 python3 scripts/build-site.py
 
 # The built WASM package under Node: the simulated room, a session replayed
 node --test tests/wasm/engine.test.mjs
 
 # The site in a headless browser: every page with a fake camera, QR and
-# picture detection, recording (first time: npm ci && npx playwright install chromium)
+# picture detection, recording, and the placing demos on the browser's own AR
+# with an emulated phone (first time: npm ci && npx playwright install chromium)
 cd tests/site && npx playwright test
 
 # TypeScript SDK
@@ -147,7 +152,7 @@ fails with a type mismatch as soon as any code calls `f64::ln()` or its like.
 Give such an export another name with `#[wasm_bindgen(js_name = ...)]`, as
 `src/lib.rs` does for its console helpers.
 
-**An eye on the size.** The module is about 267 KB compressed. CI prints the
+**An eye on the size.** The module is about 255 KB compressed. CI prints the
 size; say so in the pull request if your change moves it noticeably.
 
 ## What a change to the demos needs
@@ -165,7 +170,13 @@ size; say so in the pull request if your change moves it noticeably.
   and add it to `DEMOS` in `tests/site/site.spec.mjs` (a test compares the
   two).
 - Build on the shared pieces in `docs/assets/`: `quar.css` for the look,
-  `quar-demo.js` for the camera, frame grabbing and the readout.
+  `quar-demo.js` for the camera, frame grabbing and the readout. A demo that
+  places things is built on the SDK's AR session (`prepareSession` and
+  `wireSessionStart` in `quar-demo.js`), so that it runs on the browser's own
+  AR on Android as well as on the engine.
+- `docs/assets/quar-sdk.js` is built from `sdk/src/session` by
+  `npm run build:site` in `sdk/`. Do not edit it by hand: CI builds it again
+  and fails if the two differ.
 - Hand frames to the engine at the camera's own aspect ratio. `FrameGrabber`
   does this; stretching a frame to a fixed size breaks the geometry.
 - Write what the page does in plain words, and do not claim more than it does.
@@ -205,9 +216,6 @@ change, not about you.
 
 These are open at the time of writing. Fixes are welcome.
 
-- `npm run lint` in `sdk/` passes with about 35 warnings, mostly unused
-  imports. `sdk/.eslintrc.cjs` reports those rules as warnings until they are
-  cleaned up.
 - `cargo clippy --all-targets` reports lints in older test code. CI runs
   `cargo clippy -- -D warnings`, which covers the library and passes.
 

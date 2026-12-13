@@ -1,0 +1,172 @@
+/**
+ * What an AR session reports, the same on both back ends.
+ *
+ * Everything is in the session's world (see `world.ts`): Y up, the origin
+ * where the phone was when the session started, -Z the way it faced then.
+ * On WebXR the units are metres. On the engine they are the tracker's own:
+ * one camera cannot measure distance, so the typical point of the scene is
+ * taken to be 1.5 units away, which makes them roughly metres, and a known
+ * length (the floor's distance below the phone, a QR code of known size)
+ * says how many make a metre.
+ */
+
+import type { Object3D, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
+import type { Quat, Vec3 } from './world';
+import type { EngineModule } from './engine/tracker';
+import type { WasmTracker6DoF } from '../ar/Tracker6DoF';
+
+export type { Quat, Vec3 };
+
+/** Which back end runs the session. */
+export type ARBackendName = 'engine' | 'webxr';
+
+/** Which back end to prefer: the browser's own AR where it has it ('auto'), or one in particular. */
+export type ARPreference = 'auto' | 'engine' | 'webxr';
+
+/** The engine's module, or a function that loads it (called only if the engine back end runs). */
+export type EngineSource = EngineModule | (() => Promise<EngineModule>);
+
+export interface ARSessionOptions {
+  /** The renderer that draws the scene: made with `alpha: true`, its canvas in `stage`. */
+  renderer: WebGLRenderer;
+  scene: Scene;
+  /** The camera the session moves: the phone's camera, in the session's world. */
+  camera: PerspectiveCamera;
+  /**
+   * The element the AR view fills. On the engine the camera picture is put
+   * in it, behind everything else; on WebXR it is shown over the browser's
+   * AR view (its "DOM overlay"), so a page's readout and buttons stay in
+   * sight. The renderer's canvas should fill it.
+   */
+  stage: HTMLElement;
+  /** The engine, for the engine back end (a module as wasm-bindgen gives it, initialised, or a function that loads it). */
+  engine?: EngineSource;
+  /** 'auto' (the default): WebXR where the browser offers AR, the engine elsewhere. */
+  prefer?: ARPreference;
+  /**
+   * Engine: the camera's field of view along the longer side of the picture,
+   * in degrees. Unless given, the one remembered on this device
+   * (`setCameraFieldOfView`), or 70.
+   */
+  fieldOfView?: number;
+  /** Engine: the longer side of the frames given to the tracker, in pixels (640). */
+  processingSize?: number;
+}
+
+/** What the session's back end can do. */
+export interface ARCapabilities {
+  /** Floors, table tops and walls are reported (`surfaces`). */
+  surfaces: boolean;
+  /** Things held in place (`hold`) are kept on anchors that follow the world as it is put right. */
+  anchors: boolean;
+  /** The light in the room is estimated (`light`). */
+  light: boolean;
+  /** The camera's picture can be read by the page. */
+  cameraPicture: boolean;
+  /** The page's own elements (`stage`) are shown over the AR view, so its buttons work. */
+  overlay: boolean;
+}
+
+/**
+ * How tracking stands: 'tracking'; 'limited' (it goes on, less surely: few
+ * points in view, or only the orientation known); 'lost'; 'starting'
+ * (nothing yet).
+ */
+export type ARTrackingState = 'starting' | 'tracking' | 'limited' | 'lost';
+
+/** What a line of sight lands on. */
+export interface ARHit {
+  /** Where, in the session's world. */
+  position: Vec3;
+  /** The way the surface faces there: a unit vector. */
+  normal: Vec3;
+  /** Upright (a wall, a door) rather than level (a floor, a table top). */
+  upright: boolean;
+  /** How far from the camera, in the session's units. */
+  distance: number;
+  /**
+   * 'surface': a surface the back end has found. 'points' (engine): mapped
+   * points that lie level together but are not a surface yet. 'beyond'
+   * (engine): a floor or wall continued past what is mapped of it.
+   */
+  kind: 'surface' | 'points' | 'beyond';
+  /** The surface's number, where the back end says which surface it is. */
+  surface: number | null;
+  /** How many mapped points bear the landing out (engine); null where the back end does not say. */
+  points: number | null;
+}
+
+/** A floor, a table top or a wall the back end has found. */
+export interface ARSurface {
+  /** Its number, which it keeps for as long as it is found. */
+  id: number;
+  /** Upright (a wall) or level (a floor, a table top). */
+  upright: boolean;
+  /** The floor: the lowest level surface found below the phone (or the one the browser calls the floor). */
+  floor: boolean;
+  /** Its middle. */
+  centre: Vec3;
+  /** The way it faces: a unit vector (up, for a floor). */
+  normal: Vec3;
+  /** Its outline: corners in order, flat `[x1, y1, z1, x2, ...]`. */
+  outline: number[];
+  /** The area inside the outline, in square units. */
+  area: number;
+  /** Changes whenever the surface changes in outline: redraw it when this is another number. */
+  changed: number;
+  /** What the browser takes it for ('floor', 'wall', 'table', ...), where it says. */
+  label: string | null;
+}
+
+/** The light in the room, as the browser's AR estimates it. */
+export interface ARLight {
+  /** Towards the strongest light, a unit vector; null if none stands out. */
+  direction: Vec3 | null;
+  /** Its colour and strength (linear RGB). */
+  intensity: Vec3;
+  /** The light from everywhere else, as nine spherical harmonics coefficients of RGB (27 numbers), as Three.js's `LightProbe` takes them. */
+  harmonics: number[] | null;
+}
+
+/** Passed to `onFrame` callbacks, once per frame that is drawn. */
+export interface ARFrame {
+  /** The time, in milliseconds on the page's clock. */
+  time: number;
+  /** Seconds since the last frame drawn (0 for the first). */
+  delta: number;
+  /**
+   * Whether there is news since the last frame drawn: on WebXR every frame
+   * is; on the engine, which tracks the camera's frames (30 a second, as a
+   * rule) while the page draws at the screen's rate, only one after a camera
+   * frame was tracked. Work that follows the tracker can skip the others.
+   */
+  tracked: boolean;
+}
+
+/** What the engine reports about itself, for a readout (engine back end only). */
+export interface EngineDetails {
+  /** Points followed in the last frame. */
+  points: number;
+  /** Milliseconds the engine took per frame, lately. */
+  engineMs: number;
+  /** Milliseconds reading a frame out of the camera took, lately, and how it is read. */
+  grabMs: number;
+  frameWay: 'canvas' | 'webgl';
+  /** Frames tracked per second, lately. */
+  fps: number;
+  /** Frames the camera delivered per second, where the browser says; else null. */
+  cameraFps: number | null;
+  /** The gyroscope's status in words ('In use', 'Checking: ...', 'Left out', 'None'). */
+  gyro: string;
+  /** Where up comes from: 'sensor', 'told' or 'assumed' (the top of the first picture). */
+  up: string;
+  /** Points in the map. */
+  mapPoints: number;
+  /** The tracker itself, for anything more. */
+  tracker: WasmTracker6DoF;
+}
+
+/** Anything that can be held in place: a Three.js object in the scene. */
+export type Holdable = Object3D;
+
+export type { EngineModule };

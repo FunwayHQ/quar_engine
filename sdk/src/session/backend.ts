@@ -1,0 +1,55 @@
+/**
+ * What the session asks of a back end, and what a back end tells the
+ * session. Internal: apps use `ARSession`.
+ */
+
+import type { Object3D } from 'three';
+import type { ARBackendName, ARCapabilities, ARHit, ARLight, ARSurface, ARTrackingState, EngineDetails } from './types';
+import type { Vec3 } from './world';
+
+/** What a back end tells the session. */
+export interface BackendHost {
+  /** The world has started afresh: what was placed means nothing in it now. */
+  reset(): void;
+  /** The session has ended by itself (the person left the browser's AR view). */
+  ended(): void;
+  /** A tap on the AR view where the page has no control (WebXR's "select"). */
+  select(): void;
+  /** Something went wrong that stops the session. */
+  error(err: unknown): void;
+}
+
+export interface Backend {
+  readonly name: ARBackendName;
+  readonly units: 'metres' | 'assumed';
+  /** What it can do; known for certain only once started. */
+  readonly can: ARCapabilities;
+  readonly tracking: ARTrackingState;
+  /** Whether the world's up is known from gravity (always on WebXR; on the engine once the orientation sensor has spoken). */
+  readonly levelled: boolean;
+  /** Whether a frame can be drawn: started, and with a pose to draw it from. */
+  readonly ready: boolean;
+
+  start(): Promise<void>;
+  /** Stop, and let go of the camera and everything else held. */
+  end(): Promise<void>;
+  /**
+   * Called once per frame drawn, before the page's callbacks. On WebXR
+   * `xrFrame` is the browser's frame. Returns whether the pose is new
+   * since the last call.
+   */
+  update(time: number, xrFrame: XRFrame | null): boolean;
+  /** Called once the frame has been drawn. */
+  afterFrame(): void;
+
+  hitTest(x: number, y: number): ARHit | null;
+  surfaces(): ARSurface[];
+  up(): Vec3;
+  hold(object: Object3D): boolean;
+  release(object: Object3D): void;
+  releaseAll(): void;
+  holds(object: Object3D): boolean;
+  located(object: Object3D): boolean;
+  light(): ARLight | null;
+  details(): EngineDetails | null;
+}

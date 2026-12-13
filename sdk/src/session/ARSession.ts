@@ -1,0 +1,328 @@
+/**
+ * One AR session, written once, run by whichever back end the phone has.
+ *
+ * - **The engine** (this project's Rust core): the camera through
+ *   `getUserMedia`, the picture behind the page's canvas, the phone's pose
+ *   worked out from the picture and the motion sensors. Runs on an iPhone,
+ *   and anywhere else with a camera.
+ * - **WebXR** (the browser's own AR, `immersive-ar`): Chrome and Samsung
+ *   Internet on an Android phone with Google's ARCore, and headset browsers.
+ *   The browser shows the picture and knows where the phone is, in metres.
+ *
+ * Both describe one world (Y up, the origin where the phone was when the
+ * session started, -Z the way it faced then), and the session owns the
+ * frame loop and the drawing, because the browser's AR insists on that.
+ *
+ * @example
+ * ```typescript
+ * const session = await ARSession.create({ renderer, scene, camera, stage, engine: loadEngine });
+ * session.onFrame(() => {
+ *   const hit = session.hitTest(); // the middle of the screen
+ *   reticle.visible = Boolean(hit);
+ *   if (hit) reticle.position.fromArray(hit.position);
+ * });
+ * button.onclick = () => session.start(); // from a tap
+ * ```
+ */
+
+import type { Object3D } from 'three';
+import type { Backend, BackendHost } from './backend';
+import type {
+  ARBackendName,
+  ARCapabilities,
+  ARFrame,
+  ARHit,
+  ARLight,
+  ARPreference,
+  ARSessionOptions,
+  ARSurface,
+  ARTrackingState,
+  EngineDetails,
+} from './types';
+import type { Vec3 } from './world';
+import { EngineBackend } from './engine/EngineBackend';
+import { WebXRBackend, webxrSupported } from './webxr/WebXRBackend';
+
+type Listener<T extends unknown[]> = (...args: T) => void;
+
+/** A set of callbacks; `add` returns the function that removes one again. */
+class Callbacks<T extends unknown[]> {
+  private readonly list = new Set<Listener<T>>();
+
+  add(callback: Listener<T>): () => void {
+    this.list.add(callback);
+    return () => {
+      this.list.delete(callback);
+    };
+  }
+
+  call(...args: T): void {
+    for (const callback of [...this.list]) callback(...args);
+  }
+
+  get size(): number {
+    return this.list.size;
+  }
+}
+
+/** The back end to prefer, from a page's address: `?tracking=engine` or `?tracking=webxr`. */
+export function preferenceFromAddress(search = typeof location !== 'undefined' ? location.search : ''): ARPreference {
+  const asked = new URLSearchParams(search).get('tracking');
+  return asked === 'engine' || asked === 'webxr' ? asked : 'auto';
+}
+
+export class ARSession {
+  private backendInUse: Backend;
+  private readonly host: BackendHost;
+  private readonly frames = new Callbacks<[ARFrame]>();
+  private readonly ends = new Callbacks<[]>();
+  private readonly resets = new Callbacks<[]>();
+  private readonly selects = new Callbacks<[]>();
+  private readonly errors = new Callbacks<[unknown]>();
+  private isRunning = false;
+  private starting = false;
+  private lastTime: number | null = null;
+
+  /**
+   * Whether this browser has AR of its own (`immersive-ar`). Ask before the
+   * tap, to say on the start button what will run.
+   */
+  static supportsWebXR(): Promise<boolean> {
+    return webxrSupported();
+  }
+
+  /**
+   * A session on the back end the phone offers (`prefer`, 'auto' unless
+   * given: WebXR where the browser has AR of its own, the engine
+   * elsewhere). Nothing starts until `start()`.
+   */
+  static async create(options: ARSessionOptions): Promise<ARSession> {
+    const prefer = options.prefer ?? 'auto';
+    let backend: ARBackendName = 'engine';
+    if (prefer !== 'engine' && (await webxrSupported())) backend = 'webxr';
+    if (prefer === 'webxr' && backend !== 'webxr') {
+      console.warn('[QUAR] WebXR was asked for, but this browser has no AR of its own: the engine runs instead.');
+    }
+    return new ARSession(options, backend);
+  }
+
+  private constructor(private readonly options: ARSessionOptions, backend: ARBackendName) {
+    this.host = {
+      reset: () => this.resets.call(),
+      ended: () => this.stopLoop(true),
+      select: () => this.selects.call(),
+      error: (err) => this.fail(err),
+    };
+    this.backendInUse = this.makeBackend(backend);
+  }
+
+  private makeBackend(name: ARBackendName): Backend {
+    return name === 'webxr' ? new WebXRBackend(this.options, this.host) : new EngineBackend(this.options, this.host);
+  }
+
+  /** Which back end runs the session: 'engine' or 'webxr'. */
+  get backend(): ARBackendName {
+    return this.backendInUse.name;
+  }
+
+  /** 'metres' (WebXR), or 'assumed' (the engine: the tracker's own units, roughly metres). */
+  get units(): 'metres' | 'assumed' {
+    return this.backendInUse.units;
+  }
+
+  /** What the back end can do. Known for certain once the session has started. */
+  get can(): ARCapabilities {
+    return this.backendInUse.can;
+  }
+
+  get running(): boolean {
+    return this.isRunning;
+  }
+
+  /** How tracking stands. */
+  get tracking(): ARTrackingState {
+    return this.isRunning ? this.backendInUse.tracking : 'starting';
+  }
+
+  /**
+   * Whether the world's up is gravity's: always on WebXR; on the engine once
+   * the orientation sensor has been heard from. Until then the world is
+   * aligned with the screen as it was at the start.
+   */
+  get levelled(): boolean {
+    return this.backendInUse.levelled;
+  }
+
+  /**
+   * Start, from a tap: the browser grants AR, the camera and (on an iPhone)
+   * the motion sensors only from inside one. On 'auto', if the browser's
+   * AR does not start (refused, or not there after all), the engine runs
+   * instead: read `backend` afterwards.
+   */
+  async start(): Promise<void> {
+    if (this.isRunning || this.starting) return;
+    this.starting = true;
+    this.lastTime = null;
+    const { renderer } = this.options;
+    // The loop is set before the browser's AR begins: Three.js then runs it
+    // from the browser's own frames.
+    renderer.setAnimationLoop((time: number, frame?: XRFrame) => this.loop(time, frame ?? null));
+    try {
+      try {
+        await this.backendInUse.start();
+      } catch (err) {
+        if (this.backendInUse.name !== 'webxr' || (this.options.prefer ?? 'auto') !== 'auto') throw err;
+        console.warn('[QUAR] The browser\'s AR did not start; the engine runs instead.', err);
+        this.backendInUse = this.makeBackend('engine');
+        await this.backendInUse.start();
+      }
+      this.isRunning = true;
+    } catch (err) {
+      renderer.setAnimationLoop(null);
+      throw err;
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  /** Stop: the camera and the browser's AR are let go. `onEnd` callbacks are called. */
+  async end(): Promise<void> {
+    if (!this.isRunning) return;
+    await this.backendInUse.end();
+    this.stopLoop(true);
+  }
+
+  private stopLoop(tell: boolean): void {
+    const wasRunning = this.isRunning;
+    this.isRunning = false;
+    this.options.renderer.setAnimationLoop(null);
+    if (tell && wasRunning) this.ends.call();
+  }
+
+  private fail(err: unknown): void {
+    this.backendInUse.end().catch(() => undefined);
+    this.stopLoop(false);
+    if (this.errors.size) this.errors.call(err);
+    else console.error(err);
+  }
+
+  private loop(time: number, xrFrame: XRFrame | null): void {
+    const backend = this.backendInUse;
+    try {
+      const tracked = backend.update(time, xrFrame);
+      if (!backend.ready) return;
+      const delta = this.lastTime === null ? 0 : Math.max(0, (time - this.lastTime) / 1000);
+      this.lastTime = time;
+      this.frames.call({ time, delta, tracked });
+      this.options.renderer.render(this.options.scene, this.options.camera);
+    } catch (err) {
+      this.fail(err);
+    } finally {
+      backend.afterFrame();
+    }
+  }
+
+  /** Call `callback` once per frame drawn, before it is drawn. Returns a function that stops the calls. */
+  onFrame(callback: (frame: ARFrame) => void): () => void {
+    return this.frames.add(callback);
+  }
+
+  /** Call `callback` when the session ends (by `end()`, or the person leaving the browser's AR view). */
+  onEnd(callback: () => void): () => void {
+    return this.ends.add(callback);
+  }
+
+  /**
+   * Call `callback` when the world starts afresh (engine: the phone was
+   * turned between portrait and landscape). What was placed means nothing
+   * in the new world, and nothing is held any more.
+   */
+  onReset(callback: () => void): () => void {
+    return this.resets.add(callback);
+  }
+
+  /**
+   * Call `callback` for a tap on the AR view where the page has no control
+   * (WebXR). Where the browser does not show the page over its AR view
+   * (`can.overlay` false), this is the only way a person can act.
+   */
+  onSelect(callback: () => void): () => void {
+    return this.selects.add(callback);
+  }
+
+  /** Call `callback` with what went wrong when an error stops the session. */
+  onError(callback: (err: unknown) => void): () => void {
+    return this.errors.add(callback);
+  }
+
+  /**
+   * What the line of sight through a point of the screen lands on, or null.
+   * `x` and `y` run from 0 to 1 across the stage (the middle, 0.5 and 0.5,
+   * unless given). On WebXR a point other than the middle is answered from
+   * the next frame on.
+   */
+  hitTest(x = 0.5, y = 0.5): ARHit | null {
+    return this.isRunning ? this.backendInUse.hitTest(x, y) : null;
+  }
+
+  /** The floors, table tops and walls found so far. */
+  get surfaces(): ARSurface[] {
+    return this.isRunning ? this.backendInUse.surfaces() : [];
+  }
+
+  /** The surface taken for the floor, if one has been found. */
+  get floor(): ARSurface | null {
+    return this.surfaces.find((surface) => surface.floor) ?? null;
+  }
+
+  /** Up, in the session's world: [0, 1, 0] once levelled, as near as the sensor says. */
+  get up(): Vec3 {
+    return this.backendInUse.up();
+  }
+
+  /**
+   * Keep `object` where it is now, against the world as the back end puts
+   * it right (on the engine's anchors, or the browser's). Its position and
+   * turn are taken for its place in the world, so it has to be in the scene
+   * itself (or in a group that is at the origin, unturned). Returns whether
+   * it is held.
+   */
+  hold(object: Object3D): boolean {
+    return this.isRunning ? this.backendInUse.hold(object) : false;
+  }
+
+  /** Stop keeping `object` in place; it stays where it is. */
+  release(object: Object3D): void {
+    this.backendInUse.release(object);
+  }
+
+  /** Stop keeping anything in place. */
+  releaseAll(): void {
+    this.backendInUse.releaseAll();
+  }
+
+  holds(object: Object3D): boolean {
+    return this.backendInUse.holds(object);
+  }
+
+  /**
+   * Whether the back end knows where `object` is against what the camera
+   * sees now. On the engine it does not while it stands on a part of its map
+   * that it has not tied to the part the object was placed on (after a fast
+   * swing that smeared the picture): the object is drawn at a best guess and
+   * put right when its surroundings are seen again.
+   */
+  located(object: Object3D): boolean {
+    return this.backendInUse.located(object);
+  }
+
+  /** The light in the room, where the back end estimates it (WebXR, where the browser does); else null. */
+  get light(): ARLight | null {
+    return this.isRunning ? this.backendInUse.light() : null;
+  }
+
+  /** What the engine reports about itself, for a readout; null on WebXR. */
+  get details(): EngineDetails | null {
+    return this.isRunning ? this.backendInUse.details() : null;
+  }
+}

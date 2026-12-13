@@ -1,0 +1,131 @@
+/**
+ * The session's world: the engine's axes flipped to a scene's, then turned
+ * so that up is +Y and the start's heading, levelled, is -Z.
+ */
+
+import { Levelling, angleOf, conjugate, flipYZ, flipYZQuat, multiply, rotate, wallAxes } from '../../session/world';
+import type { Quat, Vec3 } from '../../session/world';
+
+const close = (a: ArrayLike<number>, b: ArrayLike<number>, digits = 9) => {
+  expect(a.length).toBe(b.length);
+  for (let i = 0; i < a.length; i += 1) expect(a[i]).toBeCloseTo(b[i], digits);
+};
+
+/** Up in scene axes for a phone pitched `down` radians below level at the start. */
+const upPitchedDown = (down: number): Vec3 => [0, Math.cos(down), Math.sin(down)];
+
+/** Same turn, whichever sign the quaternion has. */
+const sameTurn = (a: Quat, b: Quat) => expect(angleOf(multiply(conjugate(a), b))).toBeLessThan(1e-6);
+
+describe('flipYZ', () => {
+  it('changes the sign of Y and Z, both ways', () => {
+    expect(flipYZ([1, 2, 3])).toEqual([1, -2, -3]);
+    expect(flipYZ(flipYZ([1, 2, 3]))).toEqual([1, 2, 3]);
+    expect(flipYZQuat([0.1, 0.2, 0.3, 0.9])).toEqual([0.1, -0.2, -0.3, 0.9]);
+  });
+
+  it('turns a vector the same way in either axes', () => {
+    // A quarter turn about the engine's Y (down), flipped, is a quarter
+    // turn about the scene's Y (up) the other way about.
+    const s = Math.SQRT1_2;
+    const engineTurn: Quat = [0, s, 0, s];
+    const v: Vec3 = [1, 0.5, 2];
+    close(flipYZ(rotate(engineTurn, v)), rotate(flipYZQuat(engineTurn), flipYZ(v)));
+  });
+});
+
+describe('Levelling', () => {
+  it('only flips the axes until it is told which way is up', () => {
+    const levelling = new Levelling();
+    close(levelling.fromEngine([1, 2, 3]), [1, -2, -3]);
+    close(levelling.toEngine([1, -2, -3]), [1, 2, 3]);
+  });
+
+  it('makes up +Y, and keeps the heading at the start ahead', () => {
+    const down = 0.4;
+    const levelling = new Levelling();
+    expect(levelling.levelBy(upPitchedDown(down))).toBe(true);
+    // Up, as the scene had it, is the world's up.
+    close(rotate(levelling.turn, upPitchedDown(down)), [0, 1, 0]);
+    // The camera at the start looked ahead (-Z) and down.
+    close(levelling.fromEngine([0, 0, 1]), [0, -Math.sin(down), -Math.cos(down)]);
+    // Its right stays right.
+    close(levelling.fromEngine([1, 0, 0]), [1, 0, 0]);
+  });
+
+  it('goes there and back', () => {
+    const levelling = new Levelling();
+    levelling.levelBy([0.2, 0.9, 0.3]);
+    const p: Vec3 = [0.3, -1.2, 2.5];
+    close(levelling.toEngine(levelling.fromEngine(p)), p);
+    const q: Quat = [0.1, 0.7, -0.2, 0.68];
+    sameTurn(levelling.fromScene(levelling.toScene(q)), q.map((c) => c / Math.hypot(...q)) as Quat);
+  });
+
+  it('turns a pose the way it turns points', () => {
+    const levelling = new Levelling();
+    levelling.levelBy([0.1, 0.95, 0.25]);
+    const pose: Quat = [0.05, 0.3, 0.02, 0.95].map((c, _, all) => c / Math.hypot(...all)) as Quat;
+    const v: Vec3 = [0.2, -0.4, 1];
+    // A direction of the camera, turned by the pose in the engine's world and
+    // then levelled, is the same as the levelled pose turning it in scene axes.
+    close(levelling.fromEngine(rotate(pose, v)), rotate(levelling.fromEngineQuat(pose), flipYZ(v)));
+  });
+
+  it('chooses the heading once: a better idea of up does not swing it round', () => {
+    const levelling = new Levelling();
+    levelling.levelBy(upPitchedDown(0.4));
+    // Up refined a little, sideways as well.
+    expect(levelling.levelBy([0.03, Math.cos(0.42), Math.sin(0.42)])).toBe(true);
+    const ahead = levelling.fromEngine([0, 0, 1]);
+    // Still mostly ahead, and no more than the refinement off it.
+    expect(-ahead[2]).toBeGreaterThan(0.9);
+    expect(Math.abs(Math.atan2(ahead[0], -ahead[2]))).toBeLessThan(0.05);
+  });
+
+  it('ignores an up that has not changed', () => {
+    const levelling = new Levelling();
+    levelling.levelBy(upPitchedDown(0.4));
+    expect(levelling.levelBy(upPitchedDown(0.4))).toBe(false);
+    expect(levelling.levelBy([0, 0, 0])).toBe(false);
+  });
+
+  it('takes the top of the first picture for ahead when the phone started looking straight down', () => {
+    const levelling = new Levelling();
+    levelling.levelBy([0, 0, 1]);
+    close(levelling.fromEngine([0, -1, 0]), [0, 0, -1]);
+    close(levelling.fromEngine([0, 0, 1]), [0, -1, 0]);
+  });
+
+  it('starts again at reset', () => {
+    const levelling = new Levelling();
+    levelling.levelBy(upPitchedDown(0.4));
+    levelling.reset();
+    close(levelling.fromEngine([1, 2, 3]), [1, -2, -3]);
+  });
+});
+
+describe('wallAxes', () => {
+  it('hangs things plumb on a wall, facing out', () => {
+    const axes = wallAxes([0, 0, 1], [0, 1, 0])!;
+    close(axes.across, [1, 0, 0]);
+    close(axes.plumb, [0, 1, 0]);
+    close(axes.out, [0, 0, 1]);
+  });
+
+  it('keeps plumb on a wall that leans a little', () => {
+    const axes = wallAxes([0, 0.2, 1], [0, 1, 0])!;
+    expect(axes.plumb[1]).toBeGreaterThan(0.97);
+    expect(Math.abs(axes.plumb[0])).toBeLessThan(1e-9);
+  });
+
+  it('on a floor, has the far side stand in for up', () => {
+    const axes = wallAxes([0, 1, 0], [0, 1, 0])!;
+    close(axes.plumb, [0, 0, -1]);
+    close(axes.out, [0, 1, 0]);
+  });
+
+  it('gives nothing for a normal that is none', () => {
+    expect(wallAxes([0, 0, 0], [0, 1, 0])).toBeNull();
+  });
+});

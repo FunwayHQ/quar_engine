@@ -1,0 +1,2301 @@
+// Built from sdk/src/session by `npm run build:site` (in sdk/). Do not edit by hand.
+/**
+ * An error whose message is written for the person holding the phone: it
+ * says what happened and what to do, and can be shown as it is.
+ */
+class ARSessionError extends Error {
+    constructor(message, cause) {
+        super(message);
+        this.name = 'ARSessionError';
+        this.cause = cause;
+    }
+}
+
+/**
+ * Coordinate System Utilities for QUAR SDK
+ *
+ * Handles conversions between different coordinate systems:
+ * - CV (Computer Vision): Y down, Z forward, right-handed
+ * - Three.js / WebGL: Y up, Z backward, right-handed
+ * - Device sensors: Various orientations based on device
+ *
+ * Reference frames:
+ * - World frame: Gravity-aligned, Y up (Three.js convention)
+ * - Camera frame: Camera-relative, used during tracking
+ * - Screen frame: 2D pixel coordinates
+ */
+/**
+ * Convert a position from CV coordinates to Three.js coordinates.
+ *
+ * CV: Y down, Z forward (into scene)
+ * Three.js: Y up, Z backward (toward viewer)
+ *
+ * @param position - Position in CV coordinates
+ * @returns Position in Three.js coordinates
+ */
+/**
+ * Vertical field of view, in degrees, for a virtual camera whose picture is
+ * laid over a camera frame that fills a view the way CSS `object-fit: cover`
+ * does (scaled until it covers the view, the overflow cropped).
+ *
+ * The engine assumes a field of view along the *longer* side of the frame.
+ * A virtual camera has to see exactly what the visible part of the frame
+ * shows, or virtual objects will not sit on the picture.
+ *
+ * @param frameWidth - Camera frame width in pixels
+ * @param frameHeight - Camera frame height in pixels
+ * @param viewWidth - Width of the view (canvas) the frame is shown in
+ * @param viewHeight - Height of the view
+ * @param fieldOfViewLongSide - The engine's field of view along the
+ *   frame's longer side, in degrees (`Tracker6DoF.fieldOfView`, 70 by default)
+ */
+function coverFieldOfViewY(frameWidth, frameHeight, viewWidth, viewHeight, fieldOfViewLongSide = 70) {
+    // Focal length in frame pixels.
+    const focal = Math.max(frameWidth, frameHeight) / 2 / Math.tan((fieldOfViewLongSide * Math.PI) / 360);
+    // How many frame pixels the view's height shows once the frame covers it.
+    const zoom = Math.max(viewWidth / frameWidth, viewHeight / frameHeight);
+    const visibleHeight = viewHeight / zoom;
+    return (2 * Math.atan(visibleHeight / 2 / focal) * 180) / Math.PI;
+}
+
+/**
+ * The session's world, and the arithmetic that puts things into it.
+ *
+ * Both back ends describe one world: Y points up (against gravity), the
+ * origin is where the phone was when the session started, and -Z is the way
+ * it faced then, levelled. On the browser's own AR (WebXR) that is the
+ * "local" reference space as the browser gives it. On the engine it has to
+ * be made: the engine's world is the first camera frame in computer-vision
+ * axes (X right, Y down, Z forward), aligned with the screen however the
+ * phone was held, and the engine learns from the orientation sensor which
+ * way is really up in it. `Levelling` turns the one into the other.
+ *
+ * Vectors are `[x, y, z]`, quaternions `[x, y, z, w]`, as the engine and
+ * WebXR both hand them out. Nothing here needs Three.js.
+ */
+/** The rotation that turns by `b` first and then by `a`. */
+function multiply(a, b) {
+    return [
+        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+    ];
+}
+/** The opposite turn. */
+function conjugate(q) {
+    return [-q[0], -q[1], -q[2], q[3]];
+}
+/** `v` turned by `q`. */
+function rotate(q, v) {
+    const [x, y, z, w] = q;
+    const tx = 2 * (y * v[2] - z * v[1]);
+    const ty = 2 * (z * v[0] - x * v[2]);
+    const tz = 2 * (x * v[1] - y * v[0]);
+    return [
+        v[0] + w * tx + (y * tz - z * ty),
+        v[1] + w * ty + (z * tx - x * tz),
+        v[2] + w * tz + (x * ty - y * tx),
+    ];
+}
+function dot(a, b) {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+function cross(a, b) {
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+function length(v) {
+    return Math.hypot(v[0], v[1], v[2]);
+}
+/** `v` made one long, or null if it is (nearly) nothing. */
+function unit(v) {
+    const l = length(v);
+    return l > 1e-9 ? [v[0] / l, v[1] / l, v[2] / l] : null;
+}
+/** The quaternion made one long; the identity if it is nothing. */
+function normalizeQuat(q) {
+    const l = Math.hypot(q[0], q[1], q[2], q[3]);
+    return l > 1e-12 ? [q[0] / l, q[1] / l, q[2] / l, q[3] / l] : [0, 0, 0, 1];
+}
+/**
+ * The rotation that takes the axes X, Y and Z to `x`, `y` and `z` (unit
+ * vectors at right angles, `x` = `y` x `z`).
+ */
+function fromBasis(x, y, z) {
+    // The matrix with x, y, z as its columns, to a quaternion (Shepperd).
+    const m00 = x[0], m01 = y[0], m02 = z[0];
+    const m10 = x[1], m11 = y[1], m12 = z[1];
+    const m20 = x[2], m21 = y[2], m22 = z[2];
+    const trace = m00 + m11 + m22;
+    let q;
+    if (trace > 0) {
+        const s = 0.5 / Math.sqrt(trace + 1);
+        q = [(m21 - m12) * s, (m02 - m20) * s, (m10 - m01) * s, 0.25 / s];
+    }
+    else if (m00 > m11 && m00 > m22) {
+        const s = 2 * Math.sqrt(1 + m00 - m11 - m22);
+        q = [0.25 * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s];
+    }
+    else if (m11 > m22) {
+        const s = 2 * Math.sqrt(1 + m11 - m00 - m22);
+        q = [(m01 + m10) / s, 0.25 * s, (m12 + m21) / s, (m02 - m20) / s];
+    }
+    else {
+        const s = 2 * Math.sqrt(1 + m22 - m00 - m11);
+        q = [(m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s];
+    }
+    return normalizeQuat(q);
+}
+/**
+ * From the engine's axes (X right, Y down, Z forward) to a scene's (X
+ * right, Y up, Z towards the viewer): Y and Z change sign. The same rule
+ * takes a scene's axes back to the engine's.
+ */
+function flipYZ(v) {
+    return [v[0], -v[1], -v[2]];
+}
+/** A turn in the engine's axes as the same turn in a scene's, and back. */
+function flipYZQuat(q) {
+    return [q[0], -q[1], -q[2], q[3]];
+}
+/**
+ * How the engine's world is turned to make the session's.
+ *
+ * The engine's world, with Y and Z flipped (`flipYZ`), is a scene aligned
+ * with the screen at the first frame. Turned by `turn`, it is levelled:
+ * the engine's latest idea of up is +Y, and the way the camera faced at the
+ * first frame, taken level, is -Z. Nothing is scaled and the origin stays
+ * where the phone started.
+ *
+ * Up is the engine's to refine (it puts the orientation sensor's readings
+ * of about ten seconds together), so the turn is worked out again whenever
+ * up changes. Everything the session reports goes through the same turn in
+ * the same frame, so what is held in place keeps its place against the
+ * picture; only a thing left at fixed world coordinates turns about the
+ * origin by the (small) change.
+ */
+class Levelling {
+    constructor() {
+        /** Scene axes to the session's world. */
+        this.turn = [0, 0, 0, 1];
+        /** The session's world to scene axes. */
+        this.back = [0, 0, 0, 1];
+        /** Up, in scene axes, that the turn was made for. */
+        this.up = [0, 1, 0];
+        /**
+         * The way taken as straight ahead at the start, in scene axes: where the
+         * first frame's camera looked, or, if that was straight up or down, the
+         * top of its picture. Chosen once, so that the heading cannot jump.
+         */
+        this.ahead = null;
+    }
+    /** Start again: a new tracker is a new world. */
+    reset() {
+        this.turn = [0, 0, 0, 1];
+        this.back = [0, 0, 0, 1];
+        this.up = [0, 1, 0];
+        this.ahead = null;
+    }
+    /**
+     * Level by `upScene` (up in scene axes, as `flipYZ(tracker.get_up())`
+     * gives it). Returns whether the turn changed.
+     */
+    levelBy(upScene) {
+        const up = unit([upScene[0], upScene[1], upScene[2]]);
+        if (!up)
+            return false;
+        if (this.ahead && dot(up, this.up) > Math.cos(1e-5))
+            return false;
+        if (!this.ahead) {
+            // Straight ahead is the camera's view at the start, unless that is
+            // nearly along up; then it is the top of the first picture.
+            const view = [0, 0, -1];
+            const flat = length(subtractAlong(view, up));
+            this.ahead = flat > 0.2 ? view : [0, 1, 0];
+        }
+        const ahead = unit(subtractAlong(this.ahead, up));
+        if (!ahead)
+            return false;
+        const back = [-ahead[0], -ahead[1], -ahead[2]];
+        const right = cross(up, back);
+        // The rotation with right, up and back as its axes takes the session's
+        // world to the scene; the levelling is the other way about.
+        this.back = fromBasis(right, up, back);
+        this.turn = conjugate(this.back);
+        this.up = up;
+        return true;
+    }
+    /** A point or direction of the engine's world, in the session's world. */
+    fromEngine(v) {
+        return rotate(this.turn, flipYZ(v));
+    }
+    /** A turn of the engine's world (a pose's rotation), in the session's world. */
+    fromEngineQuat(q) {
+        return normalizeQuat(multiply(this.turn, flipYZQuat(q)));
+    }
+    /** A point or direction of the session's world, in the engine's. */
+    toEngine(v) {
+        return flipYZ(rotate(this.back, v));
+    }
+    /** A turn in the session's world as the same turn in scene axes. */
+    toScene(q) {
+        return normalizeQuat(multiply(this.back, q));
+    }
+    /** A turn in scene axes, in the session's world. */
+    fromScene(q) {
+        return normalizeQuat(multiply(this.turn, q));
+    }
+}
+/** `v` without its part along the unit vector `u`. */
+function subtractAlong(v, u) {
+    const along = dot(v, u);
+    return [v[0] - along * u[0], v[1] - along * u[1], v[2] - along * u[2]];
+}
+/**
+ * How something hangs on a wall: `{ across, plumb, out }`, unit vectors at
+ * right angles to one another. `out` is the way the wall faces (`normal`),
+ * `plumb` is `up` taken along the wall, and `across` runs level along it, to
+ * the right for someone facing the wall. They are the X, Y and Z of whatever
+ * is hung. For a surface that faces straight up or down there is no "up"
+ * along it; the far side of the scene stands in. Null for a normal that is
+ * none.
+ */
+function wallAxes(normal, up) {
+    const out = unit([normal[0], normal[1], normal[2]]);
+    if (!out)
+        return null;
+    const along = (v) => {
+        const off = dot(v, out);
+        const flat = [v[0] - off * out[0], v[1] - off * out[1], v[2] - off * out[2]];
+        return length(flat) > 1e-3 ? unit(flat) : null;
+    };
+    const plumb = along([up[0], up[1], up[2]]) || along([0, 0, -1]) || along([1, 0, 0]);
+    if (!plumb)
+        return null;
+    return { across: cross(plumb, out), plumb, out };
+}
+
+/**
+ * Things kept on the engine's anchors, in the session's world.
+ *
+ * The tracker revises its own past. When it finds its way back to a part of
+ * its map that it had drifted away from, what it mapped in between is moved
+ * by the drift that is taken out; a thing placed in between has to move with
+ * it, or it ends up beside the wall it was hung on. The engine does that for
+ * anything placed on an anchor (`place_anchor`) and says where each anchor is
+ * now (`anchor_pose`). This keeps Three.js objects on them.
+ */
+class EngineAnchors {
+    /** `levelling` turns the engine's world into the session's; the same one the session uses. */
+    constructor(levelling) {
+        this.levelling = levelling;
+        this.tracker = null;
+        /** What is held: its anchor, and how it was turned (in scene axes) when it was put there. */
+        this.held = new Map();
+    }
+    /** Work with this tracker from here on. A new tracker is a new world: nothing held is in it. */
+    use(tracker) {
+        this.tracker = tracker;
+        this.held.clear();
+    }
+    /**
+     * Keep `object` where it is now. Its own position and turn are taken for
+     * its place in the session's world. Returns whether the engine took it.
+     */
+    hold(object) {
+        const tracker = this.tracker;
+        if (!tracker)
+            return false;
+        this.release(object);
+        const p = object.position;
+        const e = this.levelling.toEngine([p.x, p.y, p.z]);
+        const id = tracker.place_anchor(e[0], e[1], e[2]);
+        if (id === undefined || id === null)
+            return false;
+        const q = object.quaternion;
+        this.held.set(object, { id, turned: this.levelling.toScene([q.x, q.y, q.z, q.w]) });
+        return true;
+    }
+    /** Stop keeping `object` in place; it stays where it is. */
+    release(object) {
+        const entry = this.held.get(object);
+        if (!entry)
+            return;
+        this.tracker?.remove_anchor(entry.id);
+        this.held.delete(object);
+    }
+    /** Stop keeping anything in place. */
+    releaseAll() {
+        for (const entry of this.held.values())
+            this.tracker?.remove_anchor(entry.id);
+        this.held.clear();
+    }
+    holds(object) {
+        return this.held.has(object);
+    }
+    /**
+     * Whether the tracker knows where `object` is against what it sees now. It
+     * does not while it stands on a part of its map that it has not yet tied
+     * to the part the object was placed on (after a swing of the arm that
+     * smeared the picture, say): the object is then drawn at its best guess,
+     * and put right when its own surroundings are seen again.
+     */
+    located(object) {
+        const entry = this.held.get(object);
+        const pose = entry && this.tracker ? this.tracker.anchor_pose(entry.id) : null;
+        return Boolean(pose && pose.located);
+    }
+    /** Put every held object where its anchor is now. Once a frame, after the tracker has had the frame. */
+    update() {
+        const tracker = this.tracker;
+        if (!tracker)
+            return;
+        for (const [object, entry] of this.held) {
+            const pose = tracker.anchor_pose(entry.id);
+            if (!pose)
+                continue;
+            const p = this.levelling.fromEngine(pose.position);
+            object.position.set(p[0], p[1], p[2]);
+            // How the world has been turned under the anchor since (none, as a
+            // rule), and then the object's own turn.
+            const q = this.levelling.fromScene(multiply(flipYZQuat(pose.rotation), entry.turned));
+            object.quaternion.set(q[0], q[1], q[2], q[3]);
+        }
+    }
+}
+
+/**
+ * The camera, as the engine back end uses it: a visible video behind a
+ * transparent canvas, and a callback for every new frame with the time the
+ * frame was captured.
+ *
+ * This is the path the site's demos proved on an iPhone: a visible, muted,
+ * inline video keeps delivering frames on iOS, letting the browser composite
+ * it costs nothing next to redrawing it on a canvas every frame, and
+ * `requestVideoFrameCallback` gives a steadier capture time than the moment
+ * the page happens to be told.
+ */
+/** A message for the person holding the phone, from what `getUserMedia` threw. */
+function cameraErrorMessage(err) {
+    const name = err && typeof err === 'object' && 'name' in err ? String(err.name) : '';
+    switch (name) {
+        case 'NotAllowedError':
+        case 'SecurityError':
+            return 'Camera access is blocked. Allow the camera for this site in the browser settings, then reload.';
+        case 'NotFoundError':
+        case 'OverconstrainedError':
+            return 'No camera was found on this device.';
+        case 'NotReadableError':
+        case 'AbortError':
+            return 'The camera is in use by another app. Close it and try again.';
+        default: {
+            const message = err && typeof err === 'object' && 'message' in err ? String(err.message) : String(err);
+            return `The camera did not start (${message}).`;
+        }
+    }
+}
+/**
+ * Start the camera and return a playing `<video>` element with its stream.
+ *
+ * The element is meant to be shown as the backdrop: put it in the page,
+ * behind the canvas that is drawn on. It is styled to cover its container
+ * without being stretched.
+ */
+async function startCamera(options = {}) {
+    const { facingMode = 'environment', width = 1280, height = 720, className = 'stage-layer backdrop' } = options;
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new ARSessionError('The camera only works on a secure page. Open this page over https, or on localhost.');
+    }
+    let stream;
+    try {
+        stream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: { facingMode: { ideal: facingMode }, width: { ideal: width }, height: { ideal: height } },
+        });
+    }
+    catch (err) {
+        throw new ARSessionError(cameraErrorMessage(err), err);
+    }
+    const video = document.createElement('video');
+    video.className = className;
+    // The same as the site's style sheet says for a backdrop, so that the
+    // picture covers its container on any page.
+    Object.assign(video.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' });
+    video.muted = true;
+    video.playsInline = true;
+    video.setAttribute('muted', '');
+    video.setAttribute('playsinline', '');
+    video.srcObject = stream;
+    try {
+        await video.play();
+        if (!video.videoWidth) {
+            await new Promise((resolve) => video.addEventListener('loadedmetadata', resolve, { once: true }));
+        }
+    }
+    catch (err) {
+        stopCamera(stream);
+        throw new ARSessionError('The camera started but its picture could not be shown. Reload the page and try again.', err);
+    }
+    return { video, stream };
+}
+/** Stop every track of a camera stream. */
+function stopCamera(stream) {
+    if (stream)
+        stream.getTracks().forEach((track) => track.stop());
+}
+/**
+ * Call `onChange` whenever the camera's frame changes shape, which happens
+ * when a phone is turned between portrait and landscape. Anything sized from
+ * the video (the frame grabber, the tracker) has to be made again then.
+ * Returns a function that stops listening.
+ */
+function onVideoResize(video, onChange) {
+    let width = video.videoWidth;
+    let height = video.videoHeight;
+    const listener = () => {
+        if (video.videoWidth === width && video.videoHeight === height)
+            return;
+        width = video.videoWidth;
+        height = video.videoHeight;
+        if (width && height)
+            onChange();
+    };
+    video.addEventListener('resize', listener);
+    return () => video.removeEventListener('resize', listener);
+}
+/**
+ * Call `onFrame(at, metadata)` once per new camera frame, not once per
+ * display refresh. `at` is the time on the page's clock; `metadata` is what
+ * the browser knows about the frame (capture and presentation times), or
+ * null where it does not say. If `onFrame` throws, the frames stop and
+ * `onError` is told. Returns a function that stops the frames.
+ */
+function onVideoFrame(video, onFrame, onError) {
+    let stopped = false;
+    const run = (at, metadata) => {
+        if (stopped)
+            return false;
+        try {
+            onFrame(at, metadata);
+            return true;
+        }
+        catch (err) {
+            stopped = true;
+            if (onError)
+                onError(err);
+            else
+                console.error(err);
+            return false;
+        }
+    };
+    if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
+        const withCallback = video;
+        const step = (at, metadata) => {
+            if (run(at, metadata))
+                withCallback.requestVideoFrameCallback(step);
+        };
+        withCallback.requestVideoFrameCallback(step);
+    }
+    else {
+        let lastTime = -1;
+        const step = () => {
+            if (stopped)
+                return;
+            if (video.currentTime !== lastTime) {
+                lastTime = video.currentTime;
+                if (!run(performance.now(), null))
+                    return;
+            }
+            requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+    }
+    return () => {
+        stopped = true;
+    };
+}
+/**
+ * When the camera captured a frame, on the page's clock, as far as the
+ * browser says. `at` and `metadata` are what `onVideoFrame` hands over.
+ * Browsers that report a capture time give a steadier clock than the moment
+ * the page happened to be told (on an iPhone the latter wanders by 10 ms and
+ * more), and the gyroscope has to be lined up with the picture to within a
+ * few milliseconds.
+ */
+function frameTime(at, metadata) {
+    const captured = metadata ? metadata.captureTime : undefined;
+    // A capture time on some other clock would be worse than none.
+    return typeof captured === 'number' && captured <= at + 50 && captured >= at - 500 ? captured : at;
+}
+
+/**
+ * Reading camera frames for the engine: at the camera's own aspect ratio,
+ * scaled down, as RGBA pixels.
+ */
+/** Rectangle that makes a `sw x sh` source cover a `dw x dh` box, centred. */
+function coverRect(sw, sh, dw, dh) {
+    const scale = Math.max(dw / sw, dh / sh);
+    const w = sw * scale;
+    const h = sh * scale;
+    return { x: (dw - w) / 2, y: (dh - h) / 2, w, h, scale };
+}
+/**
+ * Size at which frames are handed to the engine: the video's own aspect
+ * ratio, longest side at most `maxSide`. Squashing a 16:9 frame into 640x480
+ * gives the engine non-square pixels it does not expect.
+ */
+function processingSize(videoWidth, videoHeight, maxSide = 640) {
+    const k = Math.min(1, maxSide / Math.max(videoWidth, videoHeight));
+    return {
+        width: Math.max(2, Math.round((videoWidth * k) / 2) * 2),
+        height: Math.max(2, Math.round((videoHeight * k) / 2) * 2),
+    };
+}
+/**
+ * Reads the camera's picture through WebGL: the frame is scaled down on the
+ * graphics chip, and only the small picture is fetched from it.
+ *
+ * On many Android phones the camera's frame lives on the graphics chip.
+ * Drawing it into an ordinary canvas that is kept in memory means fetching
+ * the whole frame, at full size, before it is scaled, and that fetch is the
+ * slow part: 77 ms a frame on a Galaxy A51, twice what the engine took.
+ */
+class GlFrameReader {
+    constructor(video, width, height) {
+        this.video = video;
+        this.width = width;
+        this.height = height;
+        this.lost = false;
+        this.canvas = document.createElement('canvas');
+        this.canvas.width = width;
+        this.canvas.height = height;
+        const gl = this.canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false });
+        if (!gl)
+            throw new Error('No WebGL');
+        this.gl = gl;
+        this.canvas.addEventListener('webglcontextlost', () => {
+            this.lost = true;
+        });
+        const shader = (kind, source) => {
+            const made = gl.createShader(kind);
+            if (!made)
+                throw new Error('No shader');
+            gl.shaderSource(made, source);
+            gl.compileShader(made);
+            if (!gl.getShaderParameter(made, gl.COMPILE_STATUS))
+                throw new Error(gl.getShaderInfoLog(made) || 'Shader did not compile');
+            return made;
+        };
+        const program = gl.createProgram();
+        if (!program)
+            throw new Error('No program');
+        // The picture's top row goes to the bottom of the drawing, because that
+        // is the row `readPixels` hands back first.
+        gl.attachShader(program, shader(gl.VERTEX_SHADER, 'attribute vec2 corner; varying vec2 at; void main() { at = corner * 0.5 + 0.5; gl_Position = vec4(corner, 0.0, 1.0); }'));
+        gl.attachShader(program, shader(gl.FRAGMENT_SHADER, 'precision mediump float; uniform sampler2D picture; varying vec2 at; void main() { gl_FragColor = vec4(texture2D(picture, at).rgb, 1.0); }'));
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+            throw new Error(gl.getProgramInfoLog(program) || 'Program did not link');
+        gl.useProgram(program);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+        const corner = gl.getAttribLocation(program, 'corner');
+        gl.enableVertexAttribArray(corner);
+        gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.viewport(0, 0, width, height);
+        if (gl.getError() !== gl.NO_ERROR)
+            throw new Error('WebGL would not be set up');
+    }
+    /** The current frame as ImageData, or null if it could not be read this way. */
+    read() {
+        const gl = this.gl;
+        if (this.lost)
+            return null;
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.video);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        const pixels = new Uint8ClampedArray(this.width * this.height * 4);
+        gl.readPixels(0, 0, this.width, this.height, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(pixels.buffer));
+        if (this.lost || gl.getError() !== gl.NO_ERROR)
+            return null;
+        return new ImageData(pixels, this.width, this.height);
+    }
+    free() {
+        const lose = this.gl.getExtension('WEBGL_lose_context');
+        if (lose)
+            lose.loseContext();
+        this.lost = true;
+    }
+}
+/**
+ * Grabs camera frames as RGBA at the processing size.
+ *
+ * There are two ways of getting the picture out of the camera, and which is
+ * the faster depends on the phone: through a canvas kept in memory (the
+ * browser fetches the frame and scales it there), or through WebGL (the
+ * frame is scaled on the graphics chip and only the small picture is
+ * fetched). The first frames are read by turns one way and the other, and
+ * the way that proves faster is kept; `way` says which ('canvas' or
+ * 'webgl'). Both give the same picture to within what scaling leaves open.
+ */
+class FrameGrabber {
+    constructor(video, maxSide = 640) {
+        this.video = video;
+        /** The way frames are read once the trial is over; until then, the way the last frame was read. */
+        this.way = 'canvas';
+        /** While both ways are on trial: how long each took, frame by frame. */
+        this.trial = null;
+        this.gl = null;
+        const { width, height } = processingSize(video.videoWidth, video.videoHeight, maxSide);
+        this.width = width;
+        this.height = height;
+        this.canvas = document.createElement('canvas');
+        this.canvas.width = width;
+        this.canvas.height = height;
+        const ctx = this.canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx)
+            throw new Error('No 2D canvas');
+        this.ctx = ctx;
+        try {
+            this.gl = new GlFrameReader(video, width, height);
+            this.trial = { frames: 0, canvas: [], webgl: [] };
+        }
+        catch {
+            // No WebGL to be had here: the canvas it is.
+        }
+    }
+    /** The current camera frame as ImageData (`width` x `height`). */
+    grab() {
+        if (!this.trial)
+            return this.way === 'webgl' ? this.throughWebgl() || this.throughCanvas() : this.throughCanvas();
+        const way = this.trial.frames % 2 === 0 ? 'canvas' : 'webgl';
+        const began = performance.now();
+        const frame = way === 'webgl' ? this.throughWebgl() : this.throughCanvas();
+        if (!frame)
+            return this.throughCanvas(); // WebGL gave up, and the trial with it
+        const trial = this.trial;
+        if (!trial)
+            return frame;
+        trial[way].push(performance.now() - began);
+        trial.frames += 1;
+        this.way = way;
+        if (trial.frames >= 2 * FrameGrabber.TRIALS) {
+            // The first reading each way pays for setting up; the later ones tell.
+            const typical = (times) => {
+                const later = times.slice(Math.floor(times.length / 3)).sort((a, b) => a - b);
+                return later[Math.floor(later.length / 2)];
+            };
+            this.settle(typical(trial.webgl) < typical(trial.canvas) ? 'webgl' : 'canvas');
+        }
+        return frame;
+    }
+    /** Keep to one way from here on. */
+    settle(way) {
+        this.way = way === 'webgl' && this.gl ? 'webgl' : 'canvas';
+        this.trial = null;
+        if (this.way === 'canvas' && this.gl) {
+            this.gl.free();
+            this.gl = null;
+        }
+    }
+    /** Let go of the graphics context, if one is held. */
+    free() {
+        if (this.gl) {
+            this.gl.free();
+            this.gl = null;
+        }
+        this.trial = null;
+        this.way = 'canvas';
+    }
+    throughCanvas() {
+        this.ctx.drawImage(this.video, 0, 0, this.width, this.height);
+        return this.ctx.getImageData(0, 0, this.width, this.height);
+    }
+    /** Null, with WebGL given up for good, if the frame could not be read that way. */
+    throughWebgl() {
+        const frame = this.gl ? this.gl.read() : null;
+        if (!frame)
+            this.settle('canvas');
+        return frame;
+    }
+}
+/** Each way is tried on this many frames before one is chosen. */
+FrameGrabber.TRIALS = 6;
+
+/**
+ * The phone's motion sensors, handed to the engine raw.
+ *
+ * Nothing is converted here, on purpose: browsers disagree about which axis
+ * each gyroscope rate belongs to (WebKit names them in another order than
+ * the standard), and the engine works that out itself against the picture.
+ * The orientation sensor tells the engine which way is up.
+ *
+ * iOS grants the sensors only from inside a tap, and asks the person: the
+ * first call that needs them (`requestSensorAccess`, which `watchMotion`
+ * and `watchOrientation` make) has to come first thing in the handler of the
+ * tap that starts the session.
+ */
+let sensorAccess = null;
+/**
+ * Ask for the motion and orientation sensors, once. iOS grants them only
+ * from inside a tap and asks the person; elsewhere there is nothing to ask.
+ * Resolves to whether the sensors may be used.
+ */
+function requestSensorAccess() {
+    if (!sensorAccess) {
+        const asks = [];
+        const kinds = [
+            typeof window !== 'undefined' ? window.DeviceMotionEvent : undefined,
+            typeof window !== 'undefined' ? window.DeviceOrientationEvent : undefined,
+        ];
+        for (const kind of kinds) {
+            if (kind && typeof kind.requestPermission === 'function') {
+                asks.push(kind.requestPermission().catch((err) => {
+                    console.warn('Motion sensors not available', err);
+                    return 'denied';
+                }));
+            }
+        }
+        sensorAccess = Promise.all(asks).then((answers) => answers.every((answer) => answer === 'granted'));
+    }
+    return sensorAccess;
+}
+/** How far the screen is turned from the device's natural position, in degrees. */
+function screenAngle() {
+    if (typeof screen !== 'undefined' && screen.orientation)
+        return screen.orientation.angle;
+    const legacy = typeof window !== 'undefined' ? window.orientation : undefined;
+    return typeof legacy === 'number' ? legacy : 0;
+}
+/**
+ * What a `deviceorientation` event says, in the form the engine takes it
+ * (`push_orientation`): the time, the three angles exactly as the browser
+ * names them (NaN where it gives none) and the screen's angle. Null when
+ * the event has no tilt to report.
+ */
+function orientationReading(event, now = performance.now()) {
+    if (typeof event.beta !== 'number' || typeof event.gamma !== 'number')
+        return null;
+    const t = Math.abs(event.timeStamp - now) < 1000 ? event.timeStamp : now;
+    return {
+        t,
+        alpha: typeof event.alpha === 'number' ? event.alpha : Number.NaN,
+        beta: event.beta,
+        gamma: event.gamma,
+        angle: screenAngle(),
+    };
+}
+/**
+ * What a `devicemotion` event says about turning, in the form the engine
+ * takes it (`push_rotation_rate`): the time, the three rates exactly as the
+ * browser names them, and the screen's angle. Null when the event carries
+ * no rates.
+ */
+function rotationReading(event, now = performance.now()) {
+    const rate = event.rotationRate;
+    if (!rate || typeof rate.alpha !== 'number' || typeof rate.beta !== 'number' || typeof rate.gamma !== 'number')
+        return null;
+    // The event's own time, where it is on the page's clock (some browsers
+    // have stamped these events with the time of day instead).
+    const t = Math.abs(event.timeStamp - now) < 1000 ? event.timeStamp : now;
+    return { t, alpha: rate.alpha, beta: rate.beta, gamma: rate.gamma, angle: screenAngle() };
+}
+let orientationWatcher = null;
+let motionWatcher = null;
+/** The orientation watcher, if `watchOrientation` has been called on this page. */
+function currentOrientationWatcher() {
+    return orientationWatcher;
+}
+/** The motion watcher, if `watchMotion` has been called on this page. */
+function currentMotionWatcher() {
+    return motionWatcher;
+}
+/**
+ * Hand the phone's orientation sensor to trackers, which learn from it which
+ * way is up. Call this first thing in the handler of the tap that starts
+ * things (iOS grants the sensor only from inside a tap), before making a
+ * tracker. Every tracker made with `newTracker` afterwards gets the
+ * readings, as does anything passed to `feed`.
+ */
+async function watchOrientation() {
+    if (orientationWatcher)
+        return orientationWatcher;
+    const sinks = new Set();
+    const listeners = [];
+    const watcher = {
+        readings: 0,
+        feed(sink) {
+            sinks.add(sink);
+        },
+        unfeed(sink) {
+            sinks.delete(sink);
+        },
+        onEvent(callback) {
+            listeners.push(callback);
+        },
+    };
+    orientationWatcher = watcher;
+    if (typeof window === 'undefined' || !window.DeviceOrientationEvent || !(await requestSensorAccess()))
+        return watcher;
+    window.addEventListener('deviceorientation', (event) => {
+        const reading = orientationReading(event);
+        let fed = false;
+        if (reading) {
+            for (const sink of sinks) {
+                try {
+                    sink.push_orientation(reading.t, reading.alpha, reading.beta, reading.gamma, reading.angle);
+                    fed = true;
+                }
+                catch {
+                    sinks.delete(sink); // a tracker that has been freed
+                }
+            }
+            if (fed)
+                watcher.readings += 1;
+        }
+        for (const callback of listeners)
+            callback(event, reading, fed);
+    });
+    return watcher;
+}
+/**
+ * Words for the gyroscope's status in a readout. `waiting` is what the
+ * engine's check is waiting for (`tracker.gyro_waiting_for()`), if anything.
+ */
+function gyroLabel(status, waiting = '') {
+    switch (status) {
+        case 'used':
+            return 'In use';
+        case 'checking':
+            switch (waiting) {
+                case 'turning':
+                    return 'Checking: turn the phone a little';
+                case 'readings':
+                    return 'Checking: its readings come too far apart';
+                case 'matches':
+                    return 'Checking: too few points in view';
+                case 'times':
+                    return 'Checking: frames come without their times';
+                default:
+                    return 'Checking';
+            }
+        case 'rejected':
+            return 'Left out';
+        default:
+            return 'None';
+    }
+}
+/**
+ * Hand the phone's gyroscope to trackers.
+ *
+ * The camera alone cannot tell a sideways step past a wall from a turn; the
+ * gyroscope can, and it keeps the orientation going when the picture gives
+ * nothing to hold on to. The engine does not take it on trust: it first
+ * checks the readings against the picture, and says how that stands
+ * (`tracker.gyro_status()`).
+ *
+ * Call this first thing in the handler of the tap that starts things,
+ * before making a tracker. Frames must then be given with their capture
+ * time (`trackFrame`), so that the engine knows when each was taken.
+ */
+async function watchMotion() {
+    if (motionWatcher)
+        return motionWatcher;
+    const sinks = new Set();
+    const listeners = [];
+    const arrivals = []; // when the last readings were handed on, on the page's clock
+    const watcher = {
+        readings: 0,
+        feed(sink) {
+            sinks.add(sink);
+        },
+        unfeed(sink) {
+            sinks.delete(sink);
+        },
+        onEvent(callback) {
+            listeners.push(callback);
+        },
+        status(tracker) {
+            return watcher.readings > 0 && tracker ? tracker.gyro_status() : 'none';
+        },
+        label(tracker) {
+            const status = watcher.status(tracker);
+            const waiting = status === 'checking' && tracker && typeof tracker.gyro_waiting_for === 'function' ? tracker.gyro_waiting_for() : '';
+            return gyroLabel(status, waiting);
+        },
+        rate(now = performance.now()) {
+            while (arrivals.length && arrivals[0] < now - 2000)
+                arrivals.shift();
+            if (arrivals.length === 0)
+                return null;
+            let longestGap = now - arrivals[arrivals.length - 1];
+            for (let i = 1; i < arrivals.length; i += 1)
+                longestGap = Math.max(longestGap, arrivals[i] - arrivals[i - 1]);
+            const span = Math.max(250, Math.min(2000, now - arrivals[0]));
+            return { perSecond: (arrivals.length * 1000) / span, longestGap };
+        },
+    };
+    motionWatcher = watcher;
+    if (typeof window === 'undefined' || !window.DeviceMotionEvent || !(await requestSensorAccess()))
+        return watcher;
+    window.addEventListener('devicemotion', (event) => {
+        const reading = rotationReading(event);
+        let fed = false;
+        if (reading) {
+            for (const sink of sinks) {
+                try {
+                    sink.push_rotation_rate(reading.t, reading.alpha, reading.beta, reading.gamma, reading.angle);
+                    fed = true;
+                }
+                catch {
+                    sinks.delete(sink); // a tracker that has been freed
+                }
+            }
+            if (fed) {
+                watcher.readings += 1;
+                arrivals.push(performance.now());
+                if (arrivals.length > 400)
+                    arrivals.shift();
+            }
+        }
+        for (const callback of listeners)
+            callback(event, reading, fed);
+    });
+    return watcher;
+}
+
+/**
+ * Making the engine's tracker and handing it frames, the way that has
+ * worked on a phone: told the camera's field of view, told how this device's
+ * gyroscope was read last time, fed the motion sensors, given each frame with
+ * its capture time.
+ */
+/**
+ * Field of view of a phone's main camera along the longer side of the
+ * frame, in degrees. Measured on an iPhone: its camera and its gyroscope
+ * agree at about 70. It is also the engine's own default.
+ */
+const DEFAULT_FIELD_OF_VIEW = 70;
+/** Where the field of view set for this device is kept in `localStorage`. */
+const FIELD_OF_VIEW_KEY = 'quar.fieldOfView';
+/**
+ * The field of view this device's camera is taken to have. One set with
+ * `setCameraFieldOfView` is remembered on this device. Assuming a lens ten
+ * degrees too narrow makes the pose several times shakier.
+ */
+function cameraFieldOfView() {
+    try {
+        const stored = Number(globalThis.localStorage?.getItem(FIELD_OF_VIEW_KEY));
+        if (stored >= 30 && stored <= 120)
+            return stored;
+    }
+    catch {
+        // No storage (private browsing, or a worker): the default will do.
+    }
+    return DEFAULT_FIELD_OF_VIEW;
+}
+/** Remember another field of view for this device's camera. */
+function setCameraFieldOfView(degrees) {
+    try {
+        globalThis.localStorage?.setItem(FIELD_OF_VIEW_KEY, String(degrees));
+    }
+    catch (err) {
+        console.warn('The field of view could not be saved on this device.', err);
+    }
+}
+/** Where the gyroscope's reading is kept in `localStorage` (the same key as `GYRO_READING_KEY`). */
+const GYRO_KEY = 'quar-gyro-reading';
+/**
+ * How the engine read this device's gyroscope the last time it worked that
+ * out (`{ order, delay }`: which axis each rate belongs to, and how many
+ * milliseconds after the motion it shows a frame is stamped), or null.
+ */
+function rememberedGyroReading() {
+    try {
+        const text = globalThis.localStorage?.getItem(GYRO_KEY);
+        const stored = text ? JSON.parse(text) : null;
+        const known = stored && (stored.order === 'standard' || stored.order === 'webkit');
+        if (known && typeof stored.delay === 'number' && Number.isFinite(stored.delay) && stored.delay >= -20 && stored.delay <= 150) {
+            return { order: stored.order, delay: stored.delay };
+        }
+    }
+    catch {
+        // No storage, or nothing sensible in it: the engine works it out afresh.
+    }
+    return null;
+}
+/** What each tracker was told about the gyroscope when it was made, and what it has said since. */
+const gyroReadingsGiven = new WeakMap();
+const gyroNotes = new WeakMap();
+/** The reading a tracker made by `newTracker` was given to begin with, or null. */
+function gyroReadingGiven(tracker) {
+    return gyroReadingsGiven.get(tracker) || null;
+}
+/**
+ * Keep up with how a tracker reads the gyroscope, so that the next tracker
+ * (on this page or on the next visit) can begin where this one got to. Call
+ * it after a frame; `trackFrame` does. Working out how to read the gyroscope
+ * takes the engine the first second or so of a session, and until it has, a
+ * camera carried past a floor takes its own travel for turning. A reading
+ * the engine has dropped again is forgotten here too.
+ */
+function noteGyroReading(tracker) {
+    const note = gyroNotes.get(tracker) || { frames: 0, status: 'none', kept: null };
+    gyroNotes.set(tracker, note);
+    note.frames += 1;
+    if (note.frames % 30 !== 0)
+        return;
+    const status = tracker.gyro_status();
+    try {
+        const storage = globalThis.localStorage;
+        if (status === 'used') {
+            const order = tracker.gyro_axis_order() === 'webkit' ? 'webkit' : 'standard';
+            const reading = { order, delay: Math.round(tracker.gyro_delay_ms() * 10) / 10 };
+            const changed = !note.kept || note.kept.order !== reading.order || Math.abs(note.kept.delay - reading.delay) >= 1;
+            if (changed && Number.isFinite(reading.delay) && storage) {
+                storage.setItem(GYRO_KEY, JSON.stringify(reading));
+                note.kept = reading;
+            }
+        }
+        else if (note.status === 'used' && storage) {
+            storage.removeItem(GYRO_KEY);
+            note.kept = null;
+        }
+    }
+    catch {
+        // No storage: every session then works the reading out for itself.
+    }
+    note.status = status;
+}
+/**
+ * A 6DoF tracker for frames of this size, told the field of view of this
+ * device's camera (`fieldOfView`, or the one remembered here) and, if the
+ * engine has worked it out on this device before, how to read its
+ * gyroscope. Where the page watches the motion sensors (`watchMotion`,
+ * `watchOrientation`), the new tracker is fed their readings.
+ */
+function newTracker(engine, width, height, fieldOfView) {
+    const tracker = new engine.Tracker6DoFHandle(width, height);
+    tracker.set_field_of_view(fieldOfView ?? cameraFieldOfView());
+    const reading = rememberedGyroReading();
+    if (reading && typeof tracker.set_gyro_reading === 'function' && tracker.set_gyro_reading(reading.order, reading.delay)) {
+        gyroReadingsGiven.set(tracker, reading);
+    }
+    const motion = currentMotionWatcher();
+    if (motion)
+        motion.feed(tracker);
+    const orientation = currentOrientationWatcher();
+    if (orientation)
+        orientation.feed(tracker);
+    return tracker;
+}
+/** Stop feeding a tracker the sensors' readings (before it is freed). */
+function unfeedTracker(tracker) {
+    currentMotionWatcher()?.unfeed(tracker);
+    currentOrientationWatcher()?.unfeed(tracker);
+}
+/**
+ * Give a tracker a frame together with the time it was captured, and return
+ * the pose. Use this instead of `tracker.process_frame`: without the time
+ * the engine cannot use the gyroscope.
+ */
+function trackFrame(tracker, frame, at, metadata) {
+    const pose = tracker.process_frame_at(frame.data, frame.width, frame.height, frameTime(at, metadata));
+    noteGyroReading(tracker);
+    return pose;
+}
+/**
+ * Focal length, in pixels of the processed frame, for a field of view (the
+ * one this device's camera is taken to have, unless given).
+ */
+function engineFocal(frameWidth, frameHeight, fieldOfView = cameraFieldOfView()) {
+    const halfAngle = (fieldOfView * Math.PI) / 360;
+    return Math.max(frameWidth, frameHeight) / 2 / Math.tan(halfAngle);
+}
+
+/**
+ * The engine back end: the camera through `getUserMedia`, the picture
+ * behind a transparent canvas, and the Rust engine working out where the
+ * phone is.
+ *
+ * This is the path the site's demos proved on an iPhone, moved here
+ * unchanged in what it does: frames at the camera's own aspect ratio with
+ * their capture time, read through a canvas or through WebGL (whichever is
+ * faster on the phone), the gyroscope and the orientation sensor handed over
+ * raw, the gyroscope's reading remembered between visits, the field of view
+ * kept per device, and what is placed kept on the engine's anchors. What is
+ * new is that everything comes out in the session's world, levelled by the
+ * engine's own idea of up.
+ */
+/** Followed points from which tracking counts as sure, and as going on at all. */
+const SURE_POINTS = 40;
+const SOME_POINTS = 8;
+/** The engine's surfaces, in the session's world. */
+function surfacesInWorld(surfaces, levelling) {
+    return surfaces.map((surface) => {
+        const outline = [];
+        for (let i = 0; i + 2 < surface.outline.length; i += 3) {
+            outline.push(...levelling.fromEngine([surface.outline[i], surface.outline[i + 1], surface.outline[i + 2]]));
+        }
+        return {
+            id: surface.id,
+            upright: surface.upright,
+            floor: surface.floor,
+            centre: levelling.fromEngine(surface.centre),
+            normal: levelling.fromEngine(surface.normal),
+            outline,
+            area: surface.area,
+            changed: surface.changed,
+            label: null,
+        };
+    });
+}
+/** What the engine's line of sight landed on, in the session's world. */
+function landingInWorld(landing, levelling) {
+    return {
+        position: levelling.fromEngine(landing.position),
+        normal: levelling.fromEngine(landing.normal),
+        upright: landing.upright,
+        distance: landing.distance,
+        kind: landing.kind,
+        surface: landing.surface ?? null,
+        points: typeof landing.points === 'number' ? landing.points : null,
+    };
+}
+async function loadEngine(source) {
+    if (!source)
+        throw new ARSessionError('This page has no tracking engine to run.');
+    if (typeof source !== 'function')
+        return source;
+    try {
+        return await source();
+    }
+    catch (err) {
+        // A loader's own message, where it wrote one for people, is kept.
+        if (err instanceof ARSessionError)
+            throw err;
+        throw new ARSessionError('The tracking engine did not load. Check the connection and reload the page.', err);
+    }
+}
+/** Frames, engine time and picture-reading time, averaged over half a second. */
+class Meter {
+    constructor() {
+        this.fps = 0;
+        this.ms = 0;
+        this.grab = 0;
+        this.camera = null;
+        this.frames = 0;
+        this.total = 0;
+        this.grabbing = 0;
+        this.presented = null;
+        this.since = performance.now();
+    }
+    tick(processMs, grabMs, metadata) {
+        this.frames += 1;
+        this.total += processMs;
+        this.grabbing += grabMs;
+        const count = metadata ? metadata.presentedFrames : undefined;
+        if (typeof count === 'number' && this.presented === null)
+            this.presented = count;
+        const now = performance.now();
+        const elapsed = now - this.since;
+        if (elapsed < 500)
+            return;
+        this.fps = (this.frames * 1000) / elapsed;
+        this.ms = this.total / this.frames;
+        this.grab = this.grabbing / this.frames;
+        this.camera = typeof count === 'number' && this.presented !== null ? ((count - this.presented) * 1000) / elapsed : null;
+        this.frames = 0;
+        this.total = 0;
+        this.grabbing = 0;
+        this.presented = typeof count === 'number' ? count : null;
+        this.since = now;
+    }
+}
+class EngineBackend {
+    constructor(options, host) {
+        this.options = options;
+        this.host = host;
+        this.name = 'engine';
+        this.units = 'assumed';
+        this.can = { surfaces: true, anchors: true, light: false, cameraPicture: true, overlay: true };
+        this.tracking = 'starting';
+        this.engine = null;
+        this.video = null;
+        this.stream = null;
+        this.grabber = null;
+        this.tracker = null;
+        this.motion = null;
+        this.levelling = new Levelling();
+        this.stopFrames = null;
+        this.stopResize = null;
+        this.fitToStage = () => this.fit();
+        this.anchors = new EngineAnchors(this.levelling);
+        this.surfacesCache = [];
+        this.surfacesAt = -1;
+        /** Frames tracked by this tracker. */
+        this.frames = 0;
+        this.posed = false;
+        /** A camera frame has been tracked since the last frame drawn. */
+        this.fresh = false;
+        this.points = 0;
+        this.meter = new Meter();
+    }
+    get levelled() {
+        return Boolean(this.tracker && this.tracker.up_source() !== 'assumed');
+    }
+    get ready() {
+        return this.tracker !== null;
+    }
+    async start() {
+        // The sensors first, while the tap that started this still counts:
+        // iOS grants them only from inside one.
+        this.motion = await watchMotion();
+        await watchOrientation();
+        this.engine = await loadEngine(this.options.engine);
+        const { video, stream } = await startCamera();
+        this.video = video;
+        this.stream = stream;
+        this.options.stage.prepend(video);
+        this.makeTracker();
+        // A phone turned between portrait and landscape gives frames of
+        // another shape: a new tracker, and a new world.
+        this.stopResize = onVideoResize(video, () => {
+            this.makeTracker();
+            this.host.reset();
+        });
+        window.addEventListener('resize', this.fitToStage);
+        this.stopFrames = onVideoFrame(video, (at, metadata) => this.track(at, metadata), (err) => this.host.error(err));
+    }
+    async end() {
+        this.stopFrames?.();
+        this.stopFrames = null;
+        this.stopResize?.();
+        this.stopResize = null;
+        window.removeEventListener('resize', this.fitToStage);
+        stopCamera(this.stream);
+        this.stream = null;
+        this.video?.remove();
+        this.video = null;
+        this.dropTracker();
+        this.grabber?.free();
+        this.grabber = null;
+        this.tracking = 'starting';
+    }
+    update() {
+        const fresh = this.fresh;
+        this.fresh = false;
+        return fresh;
+    }
+    afterFrame() {
+        // Nothing is held between frames.
+    }
+    /** A new tracker for frames of the video's present size: a new world. */
+    makeTracker() {
+        const video = this.video;
+        const engine = this.engine;
+        if (!video || !engine)
+            return;
+        this.dropTracker();
+        this.grabber?.free();
+        this.grabber = new FrameGrabber(video, this.options.processingSize ?? 640);
+        this.tracker = newTracker(engine, this.grabber.width, this.grabber.height, this.options.fieldOfView);
+        this.levelling.reset();
+        this.anchors.use(this.tracker);
+        const { camera } = this.options;
+        camera.position.set(0, 0, 0);
+        camera.quaternion.identity();
+        this.fit();
+    }
+    dropTracker() {
+        this.anchors.use(null);
+        this.surfacesCache = [];
+        this.surfacesAt = -1;
+        this.frames = 0;
+        this.posed = false;
+        this.fresh = false;
+        this.points = 0;
+        this.tracking = 'starting';
+        if (this.tracker) {
+            unfeedTracker(this.tracker);
+            this.tracker.free?.();
+            this.tracker = null;
+        }
+    }
+    /** Make the camera see what the stage shows of the picture. */
+    fit() {
+        const { grabber, tracker } = this;
+        if (!grabber || !tracker)
+            return;
+        const { renderer, camera, stage } = this.options;
+        const { width, height } = stage.getBoundingClientRect();
+        if (width <= 0 || height <= 0)
+            return;
+        renderer.setSize(width, height, false);
+        camera.aspect = width / height;
+        camera.fov = coverFieldOfViewY(grabber.width, grabber.height, width, height, tracker.get_field_of_view());
+        camera.updateProjectionMatrix();
+    }
+    /** One camera frame: to the tracker, and the pose and what is held into the world. */
+    track(at, metadata) {
+        const { grabber, tracker } = this;
+        if (!grabber || !tracker)
+            return;
+        const grabStart = performance.now();
+        const frame = grabber.grab();
+        const began = performance.now();
+        const pose = trackFrame(tracker, frame, at, metadata);
+        this.meter.tick(performance.now() - began, began - grabStart, metadata);
+        this.frames += 1;
+        // Level the world by the engine's latest idea of up, once it has one
+        // from the orientation sensor (or was told).
+        if (tracker.up_source() !== 'assumed')
+            this.levelling.levelBy(flipYZ(tracker.get_up()));
+        if (pose) {
+            const { camera } = this.options;
+            const p = this.levelling.fromEngine(pose.translation);
+            const q = this.levelling.fromEngineQuat(pose.rotation);
+            camera.position.set(p[0], p[1], p[2]);
+            camera.quaternion.set(q[0], q[1], q[2], q[3]);
+            this.posed = true;
+        }
+        this.fresh = true;
+        this.anchors.update();
+        this.points = tracker.tracked_points();
+        if (!this.posed)
+            this.tracking = 'starting';
+        else if (this.points >= SURE_POINTS)
+            this.tracking = 'tracking';
+        else if (this.points >= SOME_POINTS)
+            this.tracking = 'limited';
+        else
+            this.tracking = 'lost';
+    }
+    hitTest(x, y) {
+        const { grabber, tracker } = this;
+        if (!grabber || !tracker || !this.posed)
+            return null;
+        // From a point of the stage to a pixel of the frames the tracker is
+        // given: the picture covers the stage, centred.
+        const { width, height } = this.options.stage.getBoundingClientRect();
+        if (width <= 0 || height <= 0)
+            return null;
+        const rect = coverRect(grabber.width, grabber.height, width, height);
+        const px = (x * width - rect.x) / rect.scale;
+        const py = (y * height - rect.y) / rect.scale;
+        const landing = tracker.hit_test(px, py);
+        return landing ? landingInWorld(landing, this.levelling) : null;
+    }
+    surfaces() {
+        const tracker = this.tracker;
+        if (!tracker)
+            return [];
+        // The engine looks for surfaces a few times a second; once per tracked
+        // frame is as often as they can change.
+        if (this.surfacesAt !== this.frames) {
+            this.surfacesCache = surfacesInWorld(tracker.surfaces(), this.levelling);
+            this.surfacesAt = this.frames;
+        }
+        return this.surfacesCache;
+    }
+    up() {
+        return this.tracker ? this.levelling.fromEngine(this.tracker.get_up()) : [0, 1, 0];
+    }
+    hold(object) {
+        return this.anchors.hold(object);
+    }
+    release(object) {
+        this.anchors.release(object);
+    }
+    releaseAll() {
+        this.anchors.releaseAll();
+    }
+    holds(object) {
+        return this.anchors.holds(object);
+    }
+    located(object) {
+        return this.anchors.located(object);
+    }
+    light() {
+        return null;
+    }
+    details() {
+        const tracker = this.tracker;
+        if (!tracker)
+            return null;
+        return {
+            points: this.points,
+            engineMs: this.meter.ms,
+            grabMs: this.meter.grab,
+            frameWay: this.grabber ? this.grabber.way : 'canvas',
+            fps: this.meter.fps,
+            cameraFps: this.meter.camera,
+            gyro: this.motion ? this.motion.label(tracker) : 'None',
+            up: tracker.up_source(),
+            mapPoints: tracker.map_point_count(),
+            tracker,
+        };
+    }
+}
+
+/**
+ * The WebXR back end: the browser's own AR (`immersive-ar`), where it has
+ * it (Chrome and Samsung Internet on an Android phone with Google's ARCore;
+ * headset browsers).
+ *
+ * The browser shows the camera picture, knows where the phone is, in
+ * metres, and finds surfaces itself; Three.js's own WebXR support draws the
+ * scene over the picture. This back end asks for what the session offers
+ * (hit tests, required; anchors, plane detection, light estimation and the
+ * page shown over the AR view, where the browser has them) and hands each
+ * frame's answers on in the session's common shapes. The browser's "local"
+ * space already is the session's world: Y up, the origin where the phone
+ * was when the session began.
+ */
+const placementOf = (transform) => ({
+    p: [transform.position.x, transform.position.y, transform.position.z],
+    q: normalizeQuat([transform.orientation.x, transform.orientation.y, transform.orientation.z, transform.orientation.w]),
+});
+/** `a` followed by `b`: the placement of something placed at `b` relative to `a`. */
+const compose = (a, b) => ({
+    p: add(a.p, rotate(a.q, b.p)),
+    q: normalizeQuat(multiply(a.q, b.q)),
+});
+const inverse = (a) => {
+    const q = conjugate(a.q);
+    const p = rotate(q, a.p);
+    return { p: [-p[0], -p[1], -p[2]], q };
+};
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+/** Whether a place has moved by more than a millimetre or a thousandth of a radian. */
+const moved = (a, b) => Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1], a.p[2] - b.p[2]) > 1e-3 ||
+    Math.abs(a.q[0] * b.q[0] + a.q[1] * b.q[1] + a.q[2] * b.q[2] + a.q[3] * b.q[3]) < Math.cos(5e-4);
+/** Whether this browser offers AR sessions. */
+async function webxrSupported() {
+    const xr = typeof navigator !== 'undefined' ? navigator.xr : undefined;
+    if (!xr || typeof xr.isSessionSupported !== 'function')
+        return false;
+    try {
+        return await xr.isSessionSupported('immersive-ar');
+    }
+    catch {
+        return false;
+    }
+}
+class WebXRBackend {
+    constructor(options, host) {
+        this.options = options;
+        this.host = host;
+        this.name = 'webxr';
+        this.units = 'metres';
+        this.levelled = true;
+        this.can = { surfaces: false, anchors: false, light: false, cameraPicture: false, overlay: false };
+        this.tracking = 'starting';
+        this.session = null;
+        this.space = null;
+        this.viewerSpace = null;
+        /** The frame being drawn: valid only while it is. */
+        this.frame = null;
+        this.viewer = null;
+        /** The inverse of the first view's projection, for lines of sight through other points of the screen. */
+        this.unproject = null;
+        this.sights = new Map();
+        /** Each plane's number, and how it stood when it was last reported. */
+        this.planes = new WeakMap();
+        this.nextPlaneId = 1;
+        this.surfacesCache = [];
+        this.surfacesFrame = -1;
+        this.frameCount = 0;
+        this.held = new Map();
+        this.lightProbe = null;
+        this.lastLight = null;
+        this.onEnd = () => this.ended();
+        this.onSelect = () => this.host.select();
+        /** Taps on the page's own controls are not taps on the AR view. */
+        this.onBeforeSelect = (event) => {
+            const target = event.target;
+            if (target && typeof target.closest === 'function' && target.closest('button, a, input, select, textarea, label, details, [role="button"], [data-xr-ui]')) {
+                event.preventDefault();
+            }
+        };
+    }
+    get ready() {
+        return this.session !== null && this.frame !== null;
+    }
+    async start() {
+        const xr = navigator.xr;
+        if (!xr)
+            throw new ARSessionError('This browser has no AR of its own.');
+        const { renderer, stage } = this.options;
+        let session;
+        try {
+            // First thing: the browser grants AR only from inside a tap.
+            session = await xr.requestSession('immersive-ar', {
+                requiredFeatures: ['hit-test'],
+                optionalFeatures: ['anchors', 'plane-detection', 'light-estimation', 'dom-overlay'],
+                domOverlay: { root: stage },
+            });
+        }
+        catch (err) {
+            throw new ARSessionError('The browser did not start its AR view.', err);
+        }
+        this.session = session;
+        try {
+            renderer.xr.enabled = true;
+            renderer.xr.setReferenceSpaceType('local');
+            await renderer.xr.setSession(session);
+            this.space = renderer.xr.getReferenceSpace();
+            this.viewerSpace = await session.requestReferenceSpace('viewer');
+        }
+        catch (err) {
+            await session.end().catch(() => undefined);
+            this.session = null;
+            throw new ARSessionError('The browser started its AR view but the scene could not be drawn in it.', err);
+        }
+        const enabled = Array.isArray(session.enabledFeatures) ? session.enabledFeatures : null;
+        const has = (feature, fallback) => (enabled ? enabled.includes(feature) : fallback);
+        const withLight = session;
+        this.can = {
+            surfaces: has('plane-detection', false),
+            anchors: has('anchors', typeof XRFrame !== 'undefined' && 'createAnchor' in XRFrame.prototype),
+            light: has('light-estimation', false) && typeof withLight.requestLightProbe === 'function',
+            cameraPicture: false,
+            // The browser says it shows the page over the AR view only once it does.
+            overlay: Boolean(session.domOverlayState),
+        };
+        if (this.can.light && withLight.requestLightProbe) {
+            this.lightProbe = await withLight.requestLightProbe().catch(() => null);
+            if (!this.lightProbe)
+                this.can = { ...this.can, light: false };
+        }
+        session.addEventListener('end', this.onEnd);
+        session.addEventListener('select', this.onSelect);
+        stage.addEventListener('beforexrselect', this.onBeforeSelect);
+        // The middle of the view is what pages aim with: ask for it at once.
+        this.sight(0.5, 0.5);
+    }
+    async end() {
+        const session = this.session;
+        if (!session)
+            return;
+        // The browser ends the session and says so ('end'), which lets go of
+        // the rest; ending it twice is an error, which there is no need for.
+        await session.end().catch(() => undefined);
+        this.ended();
+    }
+    ended() {
+        const session = this.session;
+        if (!session)
+            return;
+        session.removeEventListener('end', this.onEnd);
+        session.removeEventListener('select', this.onSelect);
+        this.options.stage.removeEventListener('beforexrselect', this.onBeforeSelect);
+        for (const sight of this.sights.values())
+            sight.source?.cancel();
+        this.sights.clear();
+        for (const entry of this.held.values())
+            entry.anchor?.delete();
+        this.held.clear();
+        this.session = null;
+        this.space = null;
+        this.viewerSpace = null;
+        this.frame = null;
+        this.viewer = null;
+        this.lightProbe = null;
+        this.lastLight = null;
+        this.surfacesCache = [];
+        this.tracking = 'starting';
+        this.options.renderer.xr.enabled = false;
+        this.host.ended();
+    }
+    update(_time, xrFrame) {
+        if (!xrFrame || !this.session || !this.space)
+            return false;
+        this.frame = xrFrame;
+        this.frameCount += 1;
+        const pose = xrFrame.getViewerPose(this.space);
+        if (!pose) {
+            this.tracking = 'lost';
+            return false;
+        }
+        this.tracking = pose.emulatedPosition ? 'limited' : 'tracking';
+        this.viewer = placementOf(pose.transform);
+        const view = pose.views[0];
+        if (view)
+            this.unproject = invert4(view.projectionMatrix);
+        // The camera as the page sees it in its callbacks. (Three.js puts the
+        // views' own poses on it again when it draws.)
+        const { camera } = this.options;
+        camera.position.set(this.viewer.p[0], this.viewer.p[1], this.viewer.p[2]);
+        camera.quaternion.set(this.viewer.q[0], this.viewer.q[1], this.viewer.q[2], this.viewer.q[3]);
+        for (const sight of this.sights.values())
+            sight.hit = sight.source ? this.hitFrom(xrFrame, sight.source) : null;
+        this.updateHeld(xrFrame);
+        this.updateLight(xrFrame);
+        return true;
+    }
+    afterFrame() {
+        this.frame = null;
+    }
+    /** The line of sight through a point of the screen, asked for the first time it is wanted. */
+    sight(x, y) {
+        const key = `${x.toFixed(3)} ${y.toFixed(3)}`;
+        let sight = this.sights.get(key);
+        if (sight)
+            return sight;
+        const { session, viewerSpace } = this;
+        if (!session || !viewerSpace || typeof session.requestHitTestSource !== 'function')
+            return null;
+        let offsetRay;
+        if (Math.abs(x - 0.5) > 1e-3 || Math.abs(y - 0.5) > 1e-3) {
+            const direction = this.directionThrough(x, y);
+            if (!direction || typeof XRRay === 'undefined')
+                return null; // asked again next frame
+            offsetRay = new XRRay({ x: 0, y: 0, z: 0, w: 1 }, { x: direction[0], y: direction[1], z: direction[2], w: 0 });
+        }
+        sight = { source: null, asked: true, hit: null };
+        this.sights.set(key, sight);
+        const made = sight;
+        const request = session.requestHitTestSource(offsetRay ? { space: viewerSpace, offsetRay } : { space: viewerSpace });
+        if (!request)
+            return sight;
+        request.then((source) => {
+            if (this.sights.get(key) === made)
+                made.source = source;
+            else
+                source.cancel();
+        }, (err) => console.warn('A hit test could not be set up', err));
+        return sight;
+    }
+    /** The way through a point of the screen, in the viewer's own axes. */
+    directionThrough(x, y) {
+        const m = this.unproject;
+        if (!m)
+            return null;
+        const nx = 2 * x - 1;
+        const ny = 1 - 2 * y;
+        // A point on the near plane, back through the projection.
+        const px = m[0] * nx + m[4] * ny - m[8] + m[12];
+        const py = m[1] * nx + m[5] * ny - m[9] + m[13];
+        const pz = m[2] * nx + m[6] * ny - m[10] + m[14];
+        const pw = m[3] * nx + m[7] * ny - m[11] + m[15];
+        if (Math.abs(pw) < 1e-12)
+            return null;
+        return unit([px / pw, py / pw, pz / pw]);
+    }
+    hitFrom(frame, source) {
+        const space = this.space;
+        if (!space || !this.viewer)
+            return null;
+        for (const result of frame.getHitTestResults(source)) {
+            const pose = result.getPose(space);
+            if (!pose)
+                continue;
+            const { p, q } = placementOf(pose.transform);
+            // A hit test result's Y axis is the surface's normal.
+            const normal = rotate(q, [0, 1, 0]);
+            const distance = Math.hypot(p[0] - this.viewer.p[0], p[1] - this.viewer.p[1], p[2] - this.viewer.p[2]);
+            return { position: p, normal, upright: Math.abs(normal[1]) < 0.5, distance, kind: 'surface', surface: null, points: null };
+        }
+        return null;
+    }
+    hitTest(x, y) {
+        const sight = this.sight(x, y);
+        return sight ? sight.hit : null;
+    }
+    surfaces() {
+        const frame = this.frame;
+        const space = this.space;
+        if (!frame || !space || this.surfacesFrame === this.frameCount)
+            return this.surfacesCache;
+        this.surfacesFrame = this.frameCount;
+        let planes;
+        try {
+            planes = frame.detectedPlanes;
+        }
+        catch {
+            planes = undefined;
+        }
+        if (!planes)
+            return this.surfacesCache;
+        const found = [];
+        for (const plane of planes) {
+            const pose = frame.getPose(plane.planeSpace, space);
+            if (!pose)
+                continue;
+            const at = placementOf(pose.transform);
+            // A plane's outline is given against the plane's own place, which the
+            // browser may move without counting it a change: either makes it new.
+            let known = this.planes.get(plane);
+            if (!known) {
+                known = { id: this.nextPlaneId, time: plane.lastChangedTime, at, version: 0 };
+                this.nextPlaneId += 1;
+                this.planes.set(plane, known);
+            }
+            else if (known.time !== plane.lastChangedTime || moved(known.at, at)) {
+                known.time = plane.lastChangedTime;
+                known.at = at;
+                known.version += 1;
+            }
+            const id = known.id;
+            // The polygon lies in the plane's own X-Z plane; a closing corner
+            // that repeats the first is left out.
+            const corners = plane.polygon.map((point) => [point.x, point.y, point.z]);
+            if (corners.length > 1) {
+                const [a, b] = [corners[0], corners[corners.length - 1]];
+                if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1e-6)
+                    corners.pop();
+            }
+            const outline = [];
+            const centre = [0, 0, 0];
+            for (const corner of corners) {
+                const p = add(at.p, rotate(at.q, corner));
+                outline.push(p[0], p[1], p[2]);
+                centre[0] += p[0] / corners.length;
+                centre[1] += p[1] / corners.length;
+                centre[2] += p[2] / corners.length;
+            }
+            let area = 0;
+            for (let i = 0; i < corners.length; i += 1) {
+                const [a, b] = [corners[i], corners[(i + 1) % corners.length]];
+                area += a[0] * b[2] - b[0] * a[2];
+            }
+            const normal = rotate(at.q, [0, 1, 0]);
+            found.push({
+                id,
+                upright: plane.orientation ? plane.orientation === 'vertical' : Math.abs(normal[1]) < 0.5,
+                floor: false,
+                centre: corners.length ? centre : at.p,
+                normal,
+                outline,
+                area: Math.abs(area) / 2,
+                changed: known.version,
+                label: plane.semanticLabel ? String(plane.semanticLabel).toLowerCase() : null,
+            });
+        }
+        // The floor: the one the browser calls the floor, or else the lowest
+        // level surface facing up, well below where the phone started.
+        const named = found.find((surface) => surface.label === 'floor');
+        const floor = named || found
+            .filter((surface) => !surface.upright && surface.normal[1] > 0.9 && surface.centre[1] < -0.3)
+            .sort((a, b) => a.centre[1] - b.centre[1])[0];
+        if (floor)
+            floor.floor = true;
+        this.surfacesCache = found;
+        return found;
+    }
+    up() {
+        return [0, 1, 0];
+    }
+    hold(object) {
+        if (!this.session)
+            return false;
+        this.release(object);
+        const at = {
+            p: [object.position.x, object.position.y, object.position.z],
+            q: normalizeQuat([object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w]),
+        };
+        const entry = { at, anchor: null, relative: null, tracked: false, unanchored: !this.can.anchors, waiting: this.can.anchors };
+        this.held.set(object, entry);
+        if (this.frame)
+            this.anchor(object, entry, this.frame);
+        return true;
+    }
+    /** Ask the browser for an anchor where `object` was put. */
+    anchor(object, entry, frame) {
+        entry.waiting = false;
+        const space = this.space;
+        if (!space || typeof frame.createAnchor !== 'function' || typeof XRRigidTransform === 'undefined') {
+            entry.unanchored = true;
+            return;
+        }
+        const { p, q } = entry.at;
+        const asked = frame.createAnchor(new XRRigidTransform({ x: p[0], y: p[1], z: p[2] }, { x: q[0], y: q[1], z: q[2], w: q[3] }), space);
+        if (!asked) {
+            entry.unanchored = true;
+            return;
+        }
+        asked.then((anchor) => {
+            if (this.held.get(object) === entry)
+                entry.anchor = anchor;
+            else
+                anchor.delete();
+        }, () => {
+            entry.unanchored = true;
+        });
+    }
+    updateHeld(frame) {
+        const space = this.space;
+        if (!space)
+            return;
+        for (const [object, entry] of this.held) {
+            if (entry.waiting)
+                this.anchor(object, entry, frame);
+            if (!entry.anchor)
+                continue;
+            entry.tracked = !frame.trackedAnchors || frame.trackedAnchors.has(entry.anchor);
+            const pose = entry.tracked ? frame.getPose(entry.anchor.anchorSpace, space) : undefined;
+            if (!pose) {
+                entry.tracked = false;
+                continue;
+            }
+            const anchorAt = placementOf(pose.transform);
+            if (!entry.relative)
+                entry.relative = compose(inverse(anchorAt), entry.at);
+            const now = compose(anchorAt, entry.relative);
+            object.position.set(now.p[0], now.p[1], now.p[2]);
+            object.quaternion.set(now.q[0], now.q[1], now.q[2], now.q[3]);
+        }
+    }
+    release(object) {
+        const entry = this.held.get(object);
+        if (!entry)
+            return;
+        entry.anchor?.delete();
+        this.held.delete(object);
+    }
+    releaseAll() {
+        for (const entry of this.held.values())
+            entry.anchor?.delete();
+        this.held.clear();
+    }
+    holds(object) {
+        return this.held.has(object);
+    }
+    located(object) {
+        const entry = this.held.get(object);
+        if (!entry)
+            return false;
+        // Without an anchor it stays where it was put, in a world the browser
+        // keeps in place itself.
+        return entry.unanchored || entry.anchor === null || entry.tracked;
+    }
+    updateLight(frame) {
+        const probe = this.lightProbe;
+        const space = this.space;
+        const estimate = probe ? frame.getLightEstimate?.(probe) : null;
+        if (!probe || !space || !estimate)
+            return;
+        const pose = frame.getPose(probe.probeSpace, space);
+        const turn = pose ? placementOf(pose.transform).q : [0, 0, 0, 1];
+        const d = estimate.primaryLightDirection;
+        const i = estimate.primaryLightIntensity;
+        const direction = d ? unit(rotate(turn, [d.x, d.y, d.z])) : null;
+        this.lastLight = {
+            direction,
+            intensity: i ? [i.x, i.y, i.z] : [0, 0, 0],
+            harmonics: estimate.sphericalHarmonicsCoefficients ? Array.from(estimate.sphericalHarmonicsCoefficients) : null,
+        };
+    }
+    light() {
+        return this.lastLight;
+    }
+    details() {
+        return null;
+    }
+}
+/** The inverse of a 4x4 matrix in column order, or null if it has none. */
+function invert4(m) {
+    const inv = new Float32Array(16);
+    inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] + m[9] * m[7] * m[14] + m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
+    inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] - m[8] * m[7] * m[14] - m[12] * m[6] * m[11] + m[12] * m[7] * m[10];
+    inv[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15] + m[8] * m[7] * m[13] + m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
+    inv[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14] - m[8] * m[6] * m[13] - m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
+    inv[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15] - m[9] * m[3] * m[14] - m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
+    inv[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15] + m[8] * m[3] * m[14] + m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
+    inv[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15] - m[8] * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
+    inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] + m[8] * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
+    inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] + m[5] * m[3] * m[14] + m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
+    inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15] - m[4] * m[3] * m[14] - m[12] * m[2] * m[7] + m[12] * m[3] * m[6];
+    inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15] + m[4] * m[3] * m[13] + m[12] * m[1] * m[7] - m[12] * m[3] * m[5];
+    inv[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14] - m[4] * m[2] * m[13] - m[12] * m[1] * m[6] + m[12] * m[2] * m[5];
+    inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] - m[5] * m[3] * m[10] - m[9] * m[2] * m[7] + m[9] * m[3] * m[6];
+    inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] + m[4] * m[3] * m[10] + m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
+    inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] - m[4] * m[3] * m[9] - m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
+    inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] + m[4] * m[2] * m[9] + m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
+    const det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
+    if (Math.abs(det) < 1e-12)
+        return null;
+    for (let i = 0; i < 16; i += 1)
+        inv[i] /= det;
+    return inv;
+}
+
+/**
+ * One AR session, written once, run by whichever back end the phone has.
+ *
+ * - **The engine** (this project's Rust core): the camera through
+ *   `getUserMedia`, the picture behind the page's canvas, the phone's pose
+ *   worked out from the picture and the motion sensors. Runs on an iPhone,
+ *   and anywhere else with a camera.
+ * - **WebXR** (the browser's own AR, `immersive-ar`): Chrome and Samsung
+ *   Internet on an Android phone with Google's ARCore, and headset browsers.
+ *   The browser shows the picture and knows where the phone is, in metres.
+ *
+ * Both describe one world (Y up, the origin where the phone was when the
+ * session started, -Z the way it faced then), and the session owns the
+ * frame loop and the drawing, because the browser's AR insists on that.
+ *
+ * @example
+ * ```typescript
+ * const session = await ARSession.create({ renderer, scene, camera, stage, engine: loadEngine });
+ * session.onFrame(() => {
+ *   const hit = session.hitTest(); // the middle of the screen
+ *   reticle.visible = Boolean(hit);
+ *   if (hit) reticle.position.fromArray(hit.position);
+ * });
+ * button.onclick = () => session.start(); // from a tap
+ * ```
+ */
+/** A set of callbacks; `add` returns the function that removes one again. */
+class Callbacks {
+    constructor() {
+        this.list = new Set();
+    }
+    add(callback) {
+        this.list.add(callback);
+        return () => {
+            this.list.delete(callback);
+        };
+    }
+    call(...args) {
+        for (const callback of [...this.list])
+            callback(...args);
+    }
+    get size() {
+        return this.list.size;
+    }
+}
+/** The back end to prefer, from a page's address: `?tracking=engine` or `?tracking=webxr`. */
+function preferenceFromAddress(search = typeof location !== 'undefined' ? location.search : '') {
+    const asked = new URLSearchParams(search).get('tracking');
+    return asked === 'engine' || asked === 'webxr' ? asked : 'auto';
+}
+class ARSession {
+    /**
+     * Whether this browser has AR of its own (`immersive-ar`). Ask before the
+     * tap, to say on the start button what will run.
+     */
+    static supportsWebXR() {
+        return webxrSupported();
+    }
+    /**
+     * A session on the back end the phone offers (`prefer`, 'auto' unless
+     * given: WebXR where the browser has AR of its own, the engine
+     * elsewhere). Nothing starts until `start()`.
+     */
+    static async create(options) {
+        const prefer = options.prefer ?? 'auto';
+        let backend = 'engine';
+        if (prefer !== 'engine' && (await webxrSupported()))
+            backend = 'webxr';
+        if (prefer === 'webxr' && backend !== 'webxr') {
+            console.warn('[QUAR] WebXR was asked for, but this browser has no AR of its own: the engine runs instead.');
+        }
+        return new ARSession(options, backend);
+    }
+    constructor(options, backend) {
+        this.options = options;
+        this.frames = new Callbacks();
+        this.ends = new Callbacks();
+        this.resets = new Callbacks();
+        this.selects = new Callbacks();
+        this.errors = new Callbacks();
+        this.isRunning = false;
+        this.starting = false;
+        this.lastTime = null;
+        this.host = {
+            reset: () => this.resets.call(),
+            ended: () => this.stopLoop(true),
+            select: () => this.selects.call(),
+            error: (err) => this.fail(err),
+        };
+        this.backendInUse = this.makeBackend(backend);
+    }
+    makeBackend(name) {
+        return name === 'webxr' ? new WebXRBackend(this.options, this.host) : new EngineBackend(this.options, this.host);
+    }
+    /** Which back end runs the session: 'engine' or 'webxr'. */
+    get backend() {
+        return this.backendInUse.name;
+    }
+    /** 'metres' (WebXR), or 'assumed' (the engine: the tracker's own units, roughly metres). */
+    get units() {
+        return this.backendInUse.units;
+    }
+    /** What the back end can do. Known for certain once the session has started. */
+    get can() {
+        return this.backendInUse.can;
+    }
+    get running() {
+        return this.isRunning;
+    }
+    /** How tracking stands. */
+    get tracking() {
+        return this.isRunning ? this.backendInUse.tracking : 'starting';
+    }
+    /**
+     * Whether the world's up is gravity's: always on WebXR; on the engine once
+     * the orientation sensor has been heard from. Until then the world is
+     * aligned with the screen as it was at the start.
+     */
+    get levelled() {
+        return this.backendInUse.levelled;
+    }
+    /**
+     * Start, from a tap: the browser grants AR, the camera and (on an iPhone)
+     * the motion sensors only from inside one. On 'auto', if the browser's
+     * AR does not start (refused, or not there after all), the engine runs
+     * instead: read `backend` afterwards.
+     */
+    async start() {
+        if (this.isRunning || this.starting)
+            return;
+        this.starting = true;
+        this.lastTime = null;
+        const { renderer } = this.options;
+        // The loop is set before the browser's AR begins: Three.js then runs it
+        // from the browser's own frames.
+        renderer.setAnimationLoop((time, frame) => this.loop(time, frame ?? null));
+        try {
+            try {
+                await this.backendInUse.start();
+            }
+            catch (err) {
+                if (this.backendInUse.name !== 'webxr' || (this.options.prefer ?? 'auto') !== 'auto')
+                    throw err;
+                console.warn('[QUAR] The browser\'s AR did not start; the engine runs instead.', err);
+                this.backendInUse = this.makeBackend('engine');
+                await this.backendInUse.start();
+            }
+            this.isRunning = true;
+        }
+        catch (err) {
+            renderer.setAnimationLoop(null);
+            throw err;
+        }
+        finally {
+            this.starting = false;
+        }
+    }
+    /** Stop: the camera and the browser's AR are let go. `onEnd` callbacks are called. */
+    async end() {
+        if (!this.isRunning)
+            return;
+        await this.backendInUse.end();
+        this.stopLoop(true);
+    }
+    stopLoop(tell) {
+        const wasRunning = this.isRunning;
+        this.isRunning = false;
+        this.options.renderer.setAnimationLoop(null);
+        if (tell && wasRunning)
+            this.ends.call();
+    }
+    fail(err) {
+        this.backendInUse.end().catch(() => undefined);
+        this.stopLoop(false);
+        if (this.errors.size)
+            this.errors.call(err);
+        else
+            console.error(err);
+    }
+    loop(time, xrFrame) {
+        const backend = this.backendInUse;
+        try {
+            const tracked = backend.update(time, xrFrame);
+            if (!backend.ready)
+                return;
+            const delta = this.lastTime === null ? 0 : Math.max(0, (time - this.lastTime) / 1000);
+            this.lastTime = time;
+            this.frames.call({ time, delta, tracked });
+            this.options.renderer.render(this.options.scene, this.options.camera);
+        }
+        catch (err) {
+            this.fail(err);
+        }
+        finally {
+            backend.afterFrame();
+        }
+    }
+    /** Call `callback` once per frame drawn, before it is drawn. Returns a function that stops the calls. */
+    onFrame(callback) {
+        return this.frames.add(callback);
+    }
+    /** Call `callback` when the session ends (by `end()`, or the person leaving the browser's AR view). */
+    onEnd(callback) {
+        return this.ends.add(callback);
+    }
+    /**
+     * Call `callback` when the world starts afresh (engine: the phone was
+     * turned between portrait and landscape). What was placed means nothing
+     * in the new world, and nothing is held any more.
+     */
+    onReset(callback) {
+        return this.resets.add(callback);
+    }
+    /**
+     * Call `callback` for a tap on the AR view where the page has no control
+     * (WebXR). Where the browser does not show the page over its AR view
+     * (`can.overlay` false), this is the only way a person can act.
+     */
+    onSelect(callback) {
+        return this.selects.add(callback);
+    }
+    /** Call `callback` with what went wrong when an error stops the session. */
+    onError(callback) {
+        return this.errors.add(callback);
+    }
+    /**
+     * What the line of sight through a point of the screen lands on, or null.
+     * `x` and `y` run from 0 to 1 across the stage (the middle, 0.5 and 0.5,
+     * unless given). On WebXR a point other than the middle is answered from
+     * the next frame on.
+     */
+    hitTest(x = 0.5, y = 0.5) {
+        return this.isRunning ? this.backendInUse.hitTest(x, y) : null;
+    }
+    /** The floors, table tops and walls found so far. */
+    get surfaces() {
+        return this.isRunning ? this.backendInUse.surfaces() : [];
+    }
+    /** The surface taken for the floor, if one has been found. */
+    get floor() {
+        return this.surfaces.find((surface) => surface.floor) ?? null;
+    }
+    /** Up, in the session's world: [0, 1, 0] once levelled, as near as the sensor says. */
+    get up() {
+        return this.backendInUse.up();
+    }
+    /**
+     * Keep `object` where it is now, against the world as the back end puts
+     * it right (on the engine's anchors, or the browser's). Its position and
+     * turn are taken for its place in the world, so it has to be in the scene
+     * itself (or in a group that is at the origin, unturned). Returns whether
+     * it is held.
+     */
+    hold(object) {
+        return this.isRunning ? this.backendInUse.hold(object) : false;
+    }
+    /** Stop keeping `object` in place; it stays where it is. */
+    release(object) {
+        this.backendInUse.release(object);
+    }
+    /** Stop keeping anything in place. */
+    releaseAll() {
+        this.backendInUse.releaseAll();
+    }
+    holds(object) {
+        return this.backendInUse.holds(object);
+    }
+    /**
+     * Whether the back end knows where `object` is against what the camera
+     * sees now. On the engine it does not while it stands on a part of its map
+     * that it has not tied to the part the object was placed on (after a fast
+     * swing that smeared the picture): the object is drawn at a best guess and
+     * put right when its surroundings are seen again.
+     */
+    located(object) {
+        return this.backendInUse.located(object);
+    }
+    /** The light in the room, where the back end estimates it (WebXR, where the browser does); else null. */
+    get light() {
+        return this.isRunning ? this.backendInUse.light() : null;
+    }
+    /** What the engine reports about itself, for a readout; null on WebXR. */
+    get details() {
+        return this.isRunning ? this.backendInUse.details() : null;
+    }
+}
+
+/**
+ * Draws the surfaces a session has found: each as its outline with a faint
+ * fill, floors and table tops in one colour, walls in another.
+ */
+/**
+ * Add `group` to the scene and call `update(session.surfaces)` every few
+ * frames; a surface is drawn again only when it has changed.
+ *
+ * Three.js is passed in (`new SurfaceOutlines(THREE)`), so that the outlines
+ * are made by the same copy of it as the rest of the page's scene.
+ */
+class SurfaceOutlines {
+    constructor(THREE, { level = 0x7ee0a8, floor = 0x4dd68c, upright = 0xffb84d, fill = 0.14 } = {}) {
+        this.THREE = THREE;
+        /** What is drawn, by surface id. */
+        this.shapes = new Map();
+        /** How many surfaces were drawn at the last update. */
+        this.count = { level: 0, upright: 0 };
+        /** The surface taken for the floor at the last update, if any: its id, middle and normal (which points up). */
+        this.floor = null;
+        this.group = new THREE.Group();
+        this.colours = { level, floor, upright };
+        this.fill = fill;
+    }
+    update(surfaces) {
+        const { THREE } = this;
+        const seen = new Set();
+        this.count = { level: 0, upright: 0 };
+        this.floor = null;
+        for (const surface of surfaces) {
+            seen.add(surface.id);
+            this.count[surface.upright ? 'upright' : 'level'] += 1;
+            if (surface.floor)
+                this.floor = { id: surface.id, centre: [...surface.centre], normal: [...surface.normal] };
+            const kind = surface.upright ? 'upright' : surface.floor ? 'floor' : 'level';
+            let shape = this.shapes.get(surface.id);
+            if (shape && shape.changed === surface.changed && shape.kind === kind)
+                continue;
+            if (!shape) {
+                const line = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: this.colours[kind] }));
+                const face = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: this.colours[kind], transparent: true, opacity: this.fill, side: THREE.DoubleSide, depthWrite: false }));
+                // Their bounds change as the surface grows.
+                line.frustumCulled = false;
+                face.frustumCulled = false;
+                shape = { line, face, changed: -1, kind };
+                this.shapes.set(surface.id, shape);
+                this.group.add(face, line);
+            }
+            const corners = new Float32Array(surface.outline);
+            // An outline runs round its surface without turning back on itself,
+            // so a fan of triangles from its first corner fills it.
+            const position = new THREE.BufferAttribute(corners, 3);
+            const fan = [];
+            for (let corner = 1; corner + 1 < corners.length / 3; corner += 1)
+                fan.push(0, corner, corner + 1);
+            shape.line.geometry.setAttribute('position', position);
+            shape.face.geometry.setAttribute('position', position);
+            shape.face.geometry.setIndex(fan);
+            shape.line.material.color.setHex(this.colours[kind]);
+            shape.face.material.color.setHex(this.colours[kind]);
+            shape.changed = surface.changed;
+            shape.kind = kind;
+        }
+        for (const [id, shape] of this.shapes) {
+            if (!seen.has(id))
+                this.remove(id, shape);
+        }
+    }
+    /** Forget what was drawn: the world has started afresh. */
+    clear() {
+        for (const [id, shape] of this.shapes)
+            this.remove(id, shape);
+        this.count = { level: 0, upright: 0 };
+        this.floor = null;
+    }
+    remove(id, shape) {
+        for (const part of [shape.line, shape.face]) {
+            this.group.remove(part);
+            part.geometry.dispose();
+            part.material.dispose();
+        }
+        this.shapes.delete(id);
+    }
+}
+
+export { ARSession, ARSessionError, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, SurfaceOutlines, cameraErrorMessage, cameraFieldOfView, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, preferenceFromAddress, processingSize, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, setCameraFieldOfView, startCamera, stopCamera, surfacesInWorld, trackFrame, unfeedTracker, wallAxes, watchMotion, watchOrientation, webxrSupported };

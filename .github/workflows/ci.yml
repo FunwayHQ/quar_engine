@@ -134,6 +134,15 @@ jobs:
         working-directory: sdk
         run: npm run build
 
+      # The site's demos load the AR session as one bundle
+      # (docs/assets/quar-sdk.js), built from sdk/src/session. The bundle
+      # committed has to be the build of the sources committed with it.
+      - name: Check that the site's bundle of the session is built
+        working-directory: sdk
+        run: |
+          npm run build:site
+          git diff --exit-code -- ../docs/assets/quar-sdk.js
+
   # The published site (docs/): the landing page and every demo in a headless
   # browser with a fake camera, QR and picture detection through a canvas
   # standing in for the camera, and a recorded session replayed.
