@@ -4,7 +4,7 @@
  */
 
 import type { Object3D } from 'three';
-import type { ARBackendName, ARCapabilities, ARHit, ARLight, ARSurface, ARTrackingState, EngineDetails } from './types';
+import type { ARBackendName, ARCameraPicture, ARCapabilities, ARHit, ARLight, ARSurface, ARTrackingState, EngineDetails } from './types';
 import type { Vec3 } from './world';
 
 /** What a back end tells the session. */
@@ -52,4 +52,9 @@ export interface Backend {
   located(object: Object3D): boolean;
   light(): ARLight | null;
   details(): EngineDetails | null;
+  /**
+   * The camera's picture of the frame being drawn, or null where there is
+   * none to hand over (not asked for, not granted, or no new picture).
+   */
+  cameraPicture(): ARCameraPicture | null;
 }

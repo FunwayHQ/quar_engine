@@ -1130,11 +1130,14 @@ function engineFocal(frameWidth, frameHeight, fieldOfView = cameraFieldOfView())
  * raw, the gyroscope's reading remembered between visits, the field of view
  * kept per device, and what is placed kept on the engine's anchors. What is
  * new is that everything comes out in the session's world, levelled by the
- * engine's own idea of up.
+ * engine's own idea of up. Where the page reads the camera's picture, it is
+ * read from the same camera frame as the tracker's, at a size of its own.
  */
 /** Followed points from which tracking counts as sure, and as going on at all. */
 const SURE_POINTS = 40;
 const SOME_POINTS = 8;
+/** The longer side of the camera's pictures, unless the page says. */
+const PICTURE_SIZE$1 = 960;
 /** The engine's surfaces, in the session's world. */
 function surfacesInWorld(surfaces, levelling) {
     return surfaces.map((surface) => {
@@ -1223,12 +1226,17 @@ class EngineBackend {
         this.host = host;
         this.name = 'engine';
         this.units = 'assumed';
-        this.can = { surfaces: true, anchors: true, light: false, cameraPicture: true, overlay: true };
         this.tracking = 'starting';
         this.engine = null;
         this.video = null;
         this.stream = null;
         this.grabber = null;
+        /** For the camera's pictures, where the page reads them. */
+        this.pictureGrabber = null;
+        /** The picture of the last camera frame tracked, until a frame is drawn with it. */
+        this.picture = null;
+        /** The picture of the frame being drawn, if a new one came with it. */
+        this.pictureNow = null;
         this.tracker = null;
         this.motion = null;
         this.levelling = new Levelling();
@@ -1245,6 +1253,7 @@ class EngineBackend {
         this.fresh = false;
         this.points = 0;
         this.meter = new Meter();
+        this.can = { surfaces: true, anchors: true, light: false, cameraPicture: Boolean(options.cameraPicture), overlay: true };
     }
     get levelled() {
         return Boolean(this.tracker && this.tracker.up_source() !== 'assumed');
@@ -1285,15 +1294,22 @@ class EngineBackend {
         this.dropTracker();
         this.grabber?.free();
         this.grabber = null;
+        this.pictureGrabber?.free();
+        this.pictureGrabber = null;
         this.tracking = 'starting';
     }
     update() {
         const fresh = this.fresh;
         this.fresh = false;
+        this.pictureNow = this.picture;
+        this.picture = null;
         return fresh;
     }
     afterFrame() {
-        // Nothing is held between frames.
+        this.pictureNow = null;
+    }
+    cameraPicture() {
+        return this.pictureNow;
     }
     /** A new tracker for frames of the video's present size: a new world. */
     makeTracker() {
@@ -1304,6 +1320,8 @@ class EngineBackend {
         this.dropTracker();
         this.grabber?.free();
         this.grabber = new FrameGrabber(video, this.options.processingSize ?? 640);
+        this.pictureGrabber?.free();
+        this.pictureGrabber = this.options.cameraPicture ? new FrameGrabber(video, this.options.pictureSize ?? PICTURE_SIZE$1) : null;
         this.tracker = newTracker(engine, this.grabber.width, this.grabber.height, this.options.fieldOfView);
         this.levelling.reset();
         this.anchors.use(this.tracker);
@@ -1319,6 +1337,8 @@ class EngineBackend {
         this.frames = 0;
         this.posed = false;
         this.fresh = false;
+        this.picture = null;
+        this.pictureNow = null;
         this.points = 0;
         this.tracking = 'starting';
         if (this.tracker) {
@@ -1363,6 +1383,27 @@ class EngineBackend {
             camera.position.set(p[0], p[1], p[2]);
             camera.quaternion.set(q[0], q[1], q[2], q[3]);
             this.posed = true;
+            // The picture of the same camera frame, with the pose just found.
+            const pictures = this.pictureGrabber;
+            if (pictures) {
+                const reading = performance.now();
+                const image = pictures.grab();
+                const focal = engineFocal(image.width, image.height, tracker.get_field_of_view());
+                this.picture = {
+                    // The same bytes, as the engine's detectors take them.
+                    data: new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength),
+                    width: image.width,
+                    height: image.height,
+                    fx: focal,
+                    fy: focal,
+                    cx: image.width / 2,
+                    cy: image.height / 2,
+                    position: p,
+                    rotation: q,
+                    orientationKnown: true,
+                    readMs: performance.now() - reading,
+                };
+            }
         }
         this.fresh = true;
         this.anchors.update();
@@ -1444,6 +1485,219 @@ class EngineBackend {
 }
 
 /**
+ * The camera's pictures as the session hands them over (`cameraPicture()`):
+ * the size they are read at, the camera's focal length and middle in their
+ * pixels, and turning one over.
+ */
+/**
+ * The size a picture of `width` x `height` is read at: its longer side
+ * `longest` at most, the same shape, and never larger than it is.
+ */
+function pictureSizeFor(width, height, longest) {
+    const scale = Math.min(1, longest / Math.max(width, height));
+    return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+/**
+ * The focal lengths and the middle of a picture `width` x `height` that
+ * shows exactly what a view with this projection shows (a WebXR camera
+ * picture is "aligned" with its view: the same pose, the same frustum), in
+ * the picture's pixels from its top left.
+ *
+ * A point in the view's own axes (X right, Y up, looking along -Z) at
+ * `(x, y, z)` lands on the screen at `ndc = (P[0] x / -z - P[8], P[5] y / -z - P[9])`
+ * (column order, `P[8]` and `P[9]` the frustum's lean); the picture's pixels
+ * run from the left and from the top.
+ */
+function intrinsicsFrom(projection, width, height) {
+    return {
+        fx: (projection[0] * width) / 2,
+        fy: (projection[5] * height) / 2,
+        cx: ((1 - projection[8]) * width) / 2,
+        cy: ((1 + projection[9]) * height) / 2,
+    };
+}
+/**
+ * The picture the other way up, top to bottom: for a browser that hands its
+ * picture over the other way up from the one it is read in. The focal
+ * length, middle and pose stay: they are those of the picture as the camera
+ * saw it.
+ */
+function turnedOver(picture) {
+    const { width, height, data } = picture;
+    const row = width * 4;
+    const out = new Uint8Array(row * height);
+    for (let y = 0; y < height; y += 1) {
+        out.set(data.subarray((height - 1 - y) * row, (height - y) * row), y * row);
+    }
+    return { ...picture, data: out };
+}
+
+/**
+ * Reads the camera's picture that the browser's AR hands over as a WebGL
+ * texture (WebXR's camera access): scaled down on the graphics chip, so that
+ * only the small picture is fetched from it.
+ *
+ * It works in the renderer's own WebGL 2 context, during the browser's frame
+ * (the texture is only valid then). It changes WebGL's state as it goes: the
+ * caller has Three.js take stock again afterwards (`renderer.resetState()`)
+ * and puts the frame's render target back.
+ */
+const VERTEX = `#version 300 es
+out vec2 at;
+void main() {
+  // One triangle that covers the whole drawing: corners (0, 0), (2, 0), (0, 2).
+  vec2 p = vec2(float((gl_VertexID & 1) << 1), float(gl_VertexID & 2));
+  at = p;
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+const FRAGMENT = `#version 300 es
+precision highp float;
+uniform sampler2D picture;
+// A quarter of a pixel of the small picture, in the texture's coordinates.
+uniform vec2 spread;
+// 1 where the texture's first row is the bottom of the picture.
+uniform float bottomUp;
+in vec2 at;
+out vec4 colour;
+void main() {
+  // readPixels hands back the drawing's bottom row first, and that row has
+  // to be the top of the picture.
+  vec2 uv = vec2(at.x, mix(at.y, 1.0 - at.y, bottomUp));
+  // Four samples over each pixel of the small picture, each the mean of the
+  // four texels about it: fine detail (a QR code's modules) is averaged, not
+  // skipped.
+  vec3 sum = texture(picture, uv + vec2(-spread.x, -spread.y)).rgb
+    + texture(picture, uv + vec2(spread.x, -spread.y)).rgb
+    + texture(picture, uv + vec2(-spread.x, spread.y)).rgb
+    + texture(picture, uv + vec2(spread.x, spread.y)).rgb;
+  colour = vec4(sum * 0.25, 1.0);
+}`;
+class CameraTextureReader {
+    constructor(gl) {
+        this.gl = gl;
+        this.target = null;
+        this.framebuffer = null;
+        this.width = 0;
+        this.height = 0;
+        this.pixels = new Uint8Array(0);
+        const shader = (kind, source) => {
+            const made = gl.createShader(kind);
+            if (!made)
+                throw new Error('No shader');
+            gl.shaderSource(made, source);
+            gl.compileShader(made);
+            if (!gl.getShaderParameter(made, gl.COMPILE_STATUS))
+                throw new Error(gl.getShaderInfoLog(made) || 'Shader did not compile');
+            return made;
+        };
+        const program = gl.createProgram();
+        if (!program)
+            throw new Error('No program');
+        gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX));
+        gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT));
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+            throw new Error(gl.getProgramInfoLog(program) || 'Program did not link');
+        this.program = program;
+        this.at = {
+            picture: gl.getUniformLocation(program, 'picture'),
+            spread: gl.getUniformLocation(program, 'spread'),
+            bottomUp: gl.getUniformLocation(program, 'bottomUp'),
+        };
+        const vao = gl.createVertexArray();
+        const sampler = gl.createSampler();
+        if (!vao || !sampler)
+            throw new Error('No vertex array or sampler');
+        this.vao = vao;
+        // The browser's texture is not ours to change: how it is sampled is set
+        // on a sampler of our own instead.
+        this.sampler = sampler;
+        gl.samplerParameteri(sampler, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.samplerParameteri(sampler, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    }
+    /** The small picture's texture and framebuffer, made again when its size changes. */
+    prepare(width, height) {
+        if (this.framebuffer && width === this.width && height === this.height)
+            return;
+        const gl = this.gl;
+        this.release();
+        const target = gl.createTexture();
+        const framebuffer = gl.createFramebuffer();
+        if (!target || !framebuffer)
+            throw new Error('No texture or framebuffer');
+        gl.bindTexture(gl.TEXTURE_2D, target);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
+        const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        if (status !== gl.FRAMEBUFFER_COMPLETE) {
+            gl.deleteFramebuffer(framebuffer);
+            gl.deleteTexture(target);
+            throw new Error(`The picture could not be drawn for reading (framebuffer status ${status})`);
+        }
+        this.target = target;
+        this.framebuffer = framebuffer;
+        this.width = width;
+        this.height = height;
+        this.pixels = new Uint8Array(width * height * 4);
+    }
+    /**
+     * The texture's picture, `width` x `height`, RGBA rows from the top.
+     * `bottomUp`: the texture's first row is the bottom of the picture, as
+     * WebGL draws. The pixels are valid until the next call.
+     */
+    read(texture, width, height, bottomUp) {
+        const gl = this.gl;
+        this.prepare(width, height);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
+        gl.viewport(0, 0, width, height);
+        gl.disable(gl.BLEND);
+        gl.disable(gl.DEPTH_TEST);
+        gl.disable(gl.STENCIL_TEST);
+        gl.disable(gl.SCISSOR_TEST);
+        gl.disable(gl.CULL_FACE);
+        gl.colorMask(true, true, true, true);
+        gl.useProgram(this.program);
+        gl.bindVertexArray(this.vao);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.bindSampler(0, this.sampler);
+        gl.uniform1i(this.at.picture, 0);
+        gl.uniform2f(this.at.spread, 0.25 / width, 0.25 / height);
+        gl.uniform1f(this.at.bottomUp, bottomUp ? 1 : 0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, this.pixels);
+        gl.bindSampler(0, null);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        gl.bindVertexArray(null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        return this.pixels;
+    }
+    release() {
+        const gl = this.gl;
+        if (this.framebuffer)
+            gl.deleteFramebuffer(this.framebuffer);
+        if (this.target)
+            gl.deleteTexture(this.target);
+        this.framebuffer = null;
+        this.target = null;
+        this.width = 0;
+        this.height = 0;
+    }
+    /** Let go of what it made in the context. */
+    dispose() {
+        this.release();
+        this.gl.deleteProgram(this.program);
+        this.gl.deleteVertexArray(this.vao);
+        this.gl.deleteSampler(this.sampler);
+    }
+}
+
+/**
  * The WebXR back end: the browser's own AR (`immersive-ar`), where it has
  * it (Chrome and Samsung Internet on an Android phone with Google's ARCore;
  * headset browsers).
@@ -1456,7 +1710,15 @@ class EngineBackend {
  * frame's answers on in the session's common shapes. The browser's "local"
  * space already is the session's world: Y up, the origin where the phone
  * was when the session began.
+ *
+ * Where the page reads the camera's picture (to look for QR codes in it),
+ * the browser is asked for camera access as well; it then hands the page
+ * each frame's picture as a texture, which is read back scaled down.
  */
+/** The longer side of the camera's pictures, unless the page says. */
+const PICTURE_SIZE = 960;
+/** Pictures that could not be read before camera pictures are given up for the session. */
+const PICTURE_FAILURES = 3;
 const placementOf = (transform) => ({
     p: [transform.position.x, transform.position.y, transform.position.z],
     q: normalizeQuat([transform.orientation.x, transform.orientation.y, transform.orientation.z, transform.orientation.w]),
@@ -1514,6 +1776,13 @@ class WebXRBackend {
         this.held = new Map();
         this.lightProbe = null;
         this.lastLight = null;
+        /** The first view of the frame being drawn: valid only while it is. */
+        this.view = null;
+        this.binding = null;
+        this.reader = null;
+        this.pictureFailures = 0;
+        /** The picture read in the frame being drawn (undefined: not read yet). */
+        this.pictureOfFrame = undefined;
         this.onEnd = () => this.ended();
         this.onSelect = () => this.host.select();
         /** Taps on the page's own controls are not taps on the AR view. */
@@ -1532,12 +1801,13 @@ class WebXRBackend {
         if (!xr)
             throw new ARSessionError('This browser has no AR of its own.');
         const { renderer, stage } = this.options;
+        const picture = this.options.cameraPicture;
         let session;
         try {
             // First thing: the browser grants AR only from inside a tap.
             session = await xr.requestSession('immersive-ar', {
-                requiredFeatures: ['hit-test'],
-                optionalFeatures: ['anchors', 'plane-detection', 'light-estimation', 'dom-overlay'],
+                requiredFeatures: picture === 'needed' ? ['hit-test', 'camera-access'] : ['hit-test'],
+                optionalFeatures: ['anchors', 'plane-detection', 'light-estimation', 'dom-overlay', ...(picture === 'wanted' ? ['camera-access'] : [])],
                 domOverlay: { root: stage },
             });
         }
@@ -1564,10 +1834,25 @@ class WebXRBackend {
             surfaces: has('plane-detection', false),
             anchors: has('anchors', typeof XRFrame !== 'undefined' && 'createAnchor' in XRFrame.prototype),
             light: has('light-estimation', false) && typeof withLight.requestLightProbe === 'function',
-            cameraPicture: false,
+            // The picture is read back through WebGL 2, by the renderer's context.
+            cameraPicture: Boolean(picture) &&
+                has('camera-access', false) &&
+                typeof globalThis.XRWebGLBinding === 'function' &&
+                typeof WebGL2RenderingContext !== 'undefined' &&
+                renderer.getContext() instanceof WebGL2RenderingContext,
             // The browser says it shows the page over the AR view only once it does.
             overlay: Boolean(session.domOverlayState),
         };
+        if (picture === 'needed' && !this.can.cameraPicture) {
+            // Granted, but not to be read here (no WebGL 2): the page cannot do
+            // without it, and on 'auto' the engine runs instead.
+            await session.end().catch(() => undefined);
+            this.session = null;
+            this.space = null;
+            this.viewerSpace = null;
+            renderer.xr.enabled = false;
+            throw new ARSessionError('The browser\'s AR does not hand its camera picture to this page.');
+        }
         if (this.can.light && withLight.requestLightProbe) {
             this.lightProbe = await withLight.requestLightProbe().catch(() => null);
             if (!this.lightProbe)
@@ -1606,6 +1891,12 @@ class WebXRBackend {
         this.viewerSpace = null;
         this.frame = null;
         this.viewer = null;
+        this.view = null;
+        this.binding = null;
+        this.reader?.dispose();
+        this.reader = null;
+        this.pictureFailures = 0;
+        this.pictureOfFrame = undefined;
         this.lightProbe = null;
         this.lastLight = null;
         this.surfacesCache = [];
@@ -1626,6 +1917,7 @@ class WebXRBackend {
         this.tracking = pose.emulatedPosition ? 'limited' : 'tracking';
         this.viewer = placementOf(pose.transform);
         const view = pose.views[0];
+        this.view = view ?? null;
         if (view)
             this.unproject = invert4(view.projectionMatrix);
         // The camera as the page sees it in its callbacks. (Three.js puts the
@@ -1641,6 +1933,74 @@ class WebXRBackend {
     }
     afterFrame() {
         this.frame = null;
+        this.view = null;
+        this.pictureOfFrame = undefined;
+    }
+    cameraPicture() {
+        // Read once a frame, however often it is asked for.
+        if (this.pictureOfFrame === undefined)
+            this.pictureOfFrame = this.readPicture();
+        return this.pictureOfFrame;
+    }
+    readPicture() {
+        const { frame, view, session } = this;
+        if (!this.can.cameraPicture || !frame || !view || !session)
+            return null;
+        const camera = view.camera;
+        if (!camera || camera.width <= 0 || camera.height <= 0)
+            return null;
+        const { renderer } = this.options;
+        const began = performance.now();
+        // The frame's render target, which Three.js has set for drawing this frame.
+        const target = renderer.getRenderTarget();
+        try {
+            const gl = renderer.getContext();
+            if (!this.binding) {
+                // Three.js's own, where it draws through WebXR layers; else one of ours.
+                const own = renderer.xr.getBinding() ?? null;
+                const Maker = globalThis.XRWebGLBinding;
+                this.binding = own && typeof own.getCameraImage === 'function' ? own : new Maker(session, gl);
+            }
+            const texture = this.binding.getCameraImage(camera);
+            if (!texture)
+                return null;
+            const size = pictureSizeFor(camera.width, camera.height, this.options.pictureSize ?? PICTURE_SIZE);
+            if (!this.reader)
+                this.reader = new CameraTextureReader(gl);
+            // The browser does not say which way up its texture is: it is read as
+            // WebGL draws, its first row the bottom of the picture.
+            const data = this.reader.read(texture, size.width, size.height, true);
+            const { fx, fy, cx, cy } = intrinsicsFrom(view.projectionMatrix, size.width, size.height);
+            const at = placementOf(view.transform);
+            this.pictureFailures = 0;
+            return {
+                data,
+                width: size.width,
+                height: size.height,
+                fx,
+                fy,
+                cx,
+                cy,
+                position: at.p,
+                rotation: at.q,
+                orientationKnown: false,
+                readMs: performance.now() - began,
+            };
+        }
+        catch (err) {
+            this.pictureFailures += 1;
+            if (this.pictureFailures >= PICTURE_FAILURES) {
+                console.warn('[QUAR] The camera\'s picture could not be read in the browser\'s AR; no more are asked for.', err);
+                this.can = { ...this.can, cameraPicture: false };
+            }
+            return null;
+        }
+        finally {
+            // Three.js takes stock of WebGL's state again, and draws to the
+            // frame's render target as before.
+            renderer.resetState();
+            renderer.setRenderTarget(target);
+        }
     }
     /** The line of sight through a point of the screen, asked for the first time it is wanted. */
     sight(x, y) {
@@ -2211,6 +2571,19 @@ class ARSession {
     get details() {
         return this.isRunning ? this.backendInUse.details() : null;
     }
+    /**
+     * The camera's picture of the frame being drawn, with where the camera was
+     * and its focal length and middle in the picture's pixels: what QR codes
+     * and pictures are looked for in. Call it from `onFrame`. Null where the
+     * page did not ask for pictures (`cameraPicture` in the options), the
+     * browser's AR does not hand them over (`can.cameraPicture`), or no new
+     * one came with this frame (the engine: one with each camera frame it
+     * tracks). On WebXR every frame has one, and reading it costs a few
+     * milliseconds: ask for one only as often as it is needed.
+     */
+    cameraPicture() {
+        return this.isRunning ? this.backendInUse.cameraPicture() : null;
+    }
 }
 
 /**
@@ -2298,4 +2671,4 @@ class SurfaceOutlines {
     }
 }
 
-export { ARSession, ARSessionError, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, SurfaceOutlines, cameraErrorMessage, cameraFieldOfView, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, preferenceFromAddress, processingSize, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, setCameraFieldOfView, startCamera, stopCamera, surfacesInWorld, trackFrame, unfeedTracker, wallAxes, watchMotion, watchOrientation, webxrSupported };
+export { ARSession, ARSessionError, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, SurfaceOutlines, cameraErrorMessage, cameraFieldOfView, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, pictureSizeFor, preferenceFromAddress, processingSize, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, setCameraFieldOfView, startCamera, stopCamera, surfacesInWorld, trackFrame, turnedOver, unfeedTracker, wallAxes, watchMotion, watchOrientation, webxrSupported };

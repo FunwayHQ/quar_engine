@@ -12,6 +12,7 @@ export { SurfaceOutlines } from './SurfaceOutlines';
 export type { SurfaceColours } from './SurfaceOutlines';
 export type {
   ARBackendName,
+  ARCameraPicture,
   ARCapabilities,
   ARFrame,
   ARHit,
@@ -26,6 +27,7 @@ export type {
   Holdable,
 } from './types';
 export { Levelling, flipYZ, flipYZQuat, wallAxes } from './world';
+export { intrinsicsFrom, pictureSizeFor, turnedOver } from './picture';
 export { webxrSupported } from './webxr/WebXRBackend';
 
 // The engine's path, for pages that drive the engine themselves.

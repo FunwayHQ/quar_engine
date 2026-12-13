@@ -10,13 +10,15 @@
  * raw, the gyroscope's reading remembered between visits, the field of view
  * kept per device, and what is placed kept on the engine's anchors. What is
  * new is that everything comes out in the session's world, levelled by the
- * engine's own idea of up.
+ * engine's own idea of up. Where the page reads the camera's picture, it is
+ * read from the same camera frame as the tracker's, at a size of its own.
  */
 
 import type { Object3D } from 'three';
 import type { Landing, Surface, WasmTracker6DoF } from '../../ar/Tracker6DoF';
 import type { Backend, BackendHost } from '../backend';
 import type {
+  ARCameraPicture,
   ARCapabilities,
   ARHit,
   ARLight,
@@ -33,11 +35,13 @@ import { EngineAnchors } from './anchors';
 import { onVideoFrame, onVideoResize, startCamera, stopCamera, type VideoFrameInfo } from './camera';
 import { FrameGrabber, coverRect } from './frames';
 import { watchMotion, watchOrientation, type MotionWatcher } from './sensors';
-import { newTracker, trackFrame, unfeedTracker, type EngineModule } from './tracker';
+import { engineFocal, newTracker, trackFrame, unfeedTracker, type EngineModule } from './tracker';
 
 /** Followed points from which tracking counts as sure, and as going on at all. */
 const SURE_POINTS = 40;
 const SOME_POINTS = 8;
+/** The longer side of the camera's pictures, unless the page says. */
+const PICTURE_SIZE = 960;
 
 /** The engine's surfaces, in the session's world. */
 export function surfacesInWorld(surfaces: Surface[], levelling: Levelling): ARSurface[] {
@@ -121,13 +125,19 @@ class Meter {
 export class EngineBackend implements Backend {
   readonly name = 'engine' as const;
   readonly units = 'assumed' as const;
-  readonly can: ARCapabilities = { surfaces: true, anchors: true, light: false, cameraPicture: true, overlay: true };
+  readonly can: ARCapabilities;
   tracking: ARTrackingState = 'starting';
 
   private engine: EngineModule | null = null;
   private video: HTMLVideoElement | null = null;
   private stream: MediaStream | null = null;
   private grabber: FrameGrabber | null = null;
+  /** For the camera's pictures, where the page reads them. */
+  private pictureGrabber: FrameGrabber | null = null;
+  /** The picture of the last camera frame tracked, until a frame is drawn with it. */
+  private picture: ARCameraPicture | null = null;
+  /** The picture of the frame being drawn, if a new one came with it. */
+  private pictureNow: ARCameraPicture | null = null;
   private tracker: WasmTracker6DoF | null = null;
   private motion: MotionWatcher | null = null;
   private readonly levelling = new Levelling();
@@ -145,7 +155,9 @@ export class EngineBackend implements Backend {
   private points = 0;
   private readonly meter = new Meter();
 
-  constructor(private readonly options: ARSessionOptions, private readonly host: BackendHost) {}
+  constructor(private readonly options: ARSessionOptions, private readonly host: BackendHost) {
+    this.can = { surfaces: true, anchors: true, light: false, cameraPicture: Boolean(options.cameraPicture), overlay: true };
+  }
 
   get levelled(): boolean {
     return Boolean(this.tracker && this.tracker.up_source() !== 'assumed');
@@ -193,17 +205,25 @@ export class EngineBackend implements Backend {
     this.dropTracker();
     this.grabber?.free();
     this.grabber = null;
+    this.pictureGrabber?.free();
+    this.pictureGrabber = null;
     this.tracking = 'starting';
   }
 
   update(): boolean {
     const fresh = this.fresh;
     this.fresh = false;
+    this.pictureNow = this.picture;
+    this.picture = null;
     return fresh;
   }
 
   afterFrame(): void {
-    // Nothing is held between frames.
+    this.pictureNow = null;
+  }
+
+  cameraPicture(): ARCameraPicture | null {
+    return this.pictureNow;
   }
 
   /** A new tracker for frames of the video's present size: a new world. */
@@ -214,6 +234,8 @@ export class EngineBackend implements Backend {
     this.dropTracker();
     this.grabber?.free();
     this.grabber = new FrameGrabber(video, this.options.processingSize ?? 640);
+    this.pictureGrabber?.free();
+    this.pictureGrabber = this.options.cameraPicture ? new FrameGrabber(video, this.options.pictureSize ?? PICTURE_SIZE) : null;
     this.tracker = newTracker(engine, this.grabber.width, this.grabber.height, this.options.fieldOfView);
     this.levelling.reset();
     this.anchors.use(this.tracker);
@@ -230,6 +252,8 @@ export class EngineBackend implements Backend {
     this.frames = 0;
     this.posed = false;
     this.fresh = false;
+    this.picture = null;
+    this.pictureNow = null;
     this.points = 0;
     this.tracking = 'starting';
     if (this.tracker) {
@@ -274,6 +298,27 @@ export class EngineBackend implements Backend {
       camera.position.set(p[0], p[1], p[2]);
       camera.quaternion.set(q[0], q[1], q[2], q[3]);
       this.posed = true;
+      // The picture of the same camera frame, with the pose just found.
+      const pictures = this.pictureGrabber;
+      if (pictures) {
+        const reading = performance.now();
+        const image = pictures.grab();
+        const focal = engineFocal(image.width, image.height, tracker.get_field_of_view());
+        this.picture = {
+          // The same bytes, as the engine's detectors take them.
+          data: new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength),
+          width: image.width,
+          height: image.height,
+          fx: focal,
+          fy: focal,
+          cx: image.width / 2,
+          cy: image.height / 2,
+          position: p,
+          rotation: q,
+          orientationKnown: true,
+          readMs: performance.now() - reading,
+        };
+      }
     }
     this.fresh = true;
     this.anchors.update();

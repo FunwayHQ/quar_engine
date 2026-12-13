@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>QR detection | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=4b639da211">
+  <link rel="stylesheet" href="assets/quar.css?v=1a5894391e">
 </head>
 <body class="demo">
   <script>
@@ -46,7 +46,7 @@
         <div><dt>Error correction</dt><dd id="level">n/a</dd></div>
         <div><dt>Detect time</dt><dd id="ms">0 ms</dd></div>
       </dl>
-      <p>Distance is only right if the printed size is. Codes of up to 41 modules a side are read (versions 1 to 6, enough for a web address); a larger one is outlined but not read, and is taken to face the camera.</p>
+      <p>Distance is only right if the printed size is: on a screen, measure the code as it is shown (the dark square, not the white around it). Codes of up to 41 modules a side are read (versions 1 to 6, enough for a web address); a larger one is outlined but not read, and is taken to face the camera.</p>
     </section>
 
     <p class="hint" id="hint" hidden>Point the camera at a QR code.</p>
@@ -59,6 +59,10 @@
       <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
       <h1>QR detection</h1>
       <p class="start-lede">Point the camera at any QR code. The engine finds its three corner squares, outlines the code, reads what it says and estimates its distance.</p>
+      <a class="start-target" href="assets/demo-qr.svg" target="_blank" rel="noopener">
+        <img src="assets/demo-qr.svg" alt="The demo QR code, which says where this site is" width="148" height="148">
+        <span>Open the code</span>
+      </a>
       <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
       <p class="start-note">The camera image is processed on this device and never leaves it.</p>
@@ -70,7 +74,7 @@
     import {
       $, loadEngine, startCamera, onVideoFrame, onVideoResize, FrameGrabber, engineFocal,
       stageMapper, fitOverlay, setState, setText, showRunning, wireStart, Meter,
-    } from './assets/quar-demo.js?v=4b639da211';
+    } from './assets/quar-demo.js?v=1a5894391e';
 
     let engine, video, grabber, detector;
     const meter = new Meter();

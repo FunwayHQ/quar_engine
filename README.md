@@ -13,7 +13,7 @@
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![WASM](https://img.shields.io/badge/WebAssembly-Ready-blueviolet.svg)](https://webassembly.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-659%20Rust%20%7C%20468%20SDK-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/Tests-659%20Rust%20%7C%20474%20SDK-brightgreen.svg)](#testing)
 
 QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 255 KB gzipped), and runs entirely on the device.
 
@@ -53,7 +53,7 @@ In the repository as modules with unit tests, but not yet connected to the track
 - **Surfaces have been tried on a phone only by eye.** On an iPhone, hit testing, walls and the rocket work. They are measured in simulated rooms and on replays of the recordings.
 - **Without a gyroscope, a flat scene is read wrongly.** A camera passing over a floor that fills the picture cannot tell travelling from turning by the picture alone; in simulation the orientation ends up to 22 degrees off. With the gyroscope the same path is tracked to within 0.1 degrees. A page that is refused the motion sensors tracks rooms with depth in them, not bare floors.
 - **Real-phone evidence is thin.** Seven recordings from one iPhone, replayed on a laptop, and what was seen on two phones; besides that, simulated scenes and desktop Chrome. On Android (a Samsung Galaxy A51) the engine runs and tracks, at about 10 frames a second, and the gyroscope stays unchecked there because the busy page is handed too few of its readings; the toy rocket and the wall demo work there on the browser's own AR. Recordings from real devices are very welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
-- **The browser's own AR has been tried on one phone.** On a Samsung Galaxy A51 the wall and rocket demos work on it. Beyond that it is tested against an emulator, which does not cover the page shown over the AR view, taps on the view, light estimation, or how well ARCore itself tracks. A WebXR session does not show the page the camera picture, so QR codes and image targets stay on the engine there.
+- **The browser's own AR has been tried on one phone.** On a Samsung Galaxy A51 the wall and rocket demos work on it. Beyond that it is tested against an emulator, which does not cover the page shown over the AR view, taps on the view, light estimation, or how well ARCore itself tracks. Where the browser grants camera access, the QR anchor demo reads codes in the browser's camera picture; that is tested with camera access emulated, and not yet tried on a phone. The QR detection and image target demos stay on the engine everywhere.
 
 ## Live Demos
 
@@ -68,7 +68,7 @@ Start at the **[landing page](https://funwayhq.github.io/quar_engine/)**: it run
 | [Toy rocket](https://funwayhq.github.io/quar_engine/rocket-demo.html) | Stand a rocket on the floor, launch it, follow it up; it lands by parachute |
 | [Basic tracking](https://funwayhq.github.io/quar_engine/basic-tracking.html) | The shortest complete example |
 | [QR detection](https://funwayhq.github.io/quar_engine/qr-target-demo.html) | Outline a QR code, read what it says and estimate its distance |
-| [QR anchor](https://funwayhq.github.io/quar_engine/qr-tracking-demo.html) | A 3D object that stands on a QR code, tilts with it, and stays in place when the code leaves the view |
+| [QR anchor](https://funwayhq.github.io/quar_engine/qr-tracking-demo.html) | A 3D object that stands on a QR code, tilts with it, and stays in place when the code leaves the view or is taken away |
 | [Image target](https://funwayhq.github.io/quar_engine/image-target-demo.html) | Find a picture you choose in the camera view |
 | [Lighting estimation](https://funwayhq.github.io/quar_engine/lighting-estimation.html) | A sphere lit the way the camera sees the room |
 | [Feature detection](https://funwayhq.github.io/quar_engine/feature-demo.html) | FAST corners, drawn live |
@@ -76,7 +76,9 @@ Start at the **[landing page](https://funwayhq.github.io/quar_engine/)**: it run
 | [Worker thread](https://funwayhq.github.io/quar_engine/worker-demo.html) | The tracker in a Web Worker, compared with the main thread |
 | [Record a session](https://funwayhq.github.io/quar_engine/record.html) | Save a few seconds of frames and sensor readings to a file that `tools/replay.mjs` replays exactly |
 
-On an Android phone whose browser has AR of its own (Chrome or Samsung Internet, with Google's ARCore), the AR cube, hit testing, walls and toy rocket run on that, in metres; each says under "More" what it runs on. Add `?tracking=engine` to the address to run this engine there instead. The other demos show the engine's insides and run on it everywhere.
+On an Android phone whose browser has AR of its own (Chrome or Samsung Internet, with Google's ARCore), the AR cube, hit testing, walls and toy rocket run on that, in metres, and so does the QR anchor where the browser hands the page its camera picture; each says under "More" what it runs on. Add `?tracking=engine` to the address to run this engine there instead. The other demos show the engine's insides and run on it everywhere.
+
+For the QR demos, open the [demo QR code](https://funwayhq.github.io/quar_engine/assets/demo-qr.svg) on another screen and point the phone at it; for the image target demo, the [demo picture](https://funwayhq.github.io/quar_engine/assets/demo-target.jpg). Set the code's size under "More" to its size as shown.
 
 ## Quick Start
 
@@ -324,8 +326,8 @@ cargo clippy -- -D warnings
 The project has comprehensive test coverage:
 
 - **Rust**: 589 unit tests, plus 70 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, look for the floor, table and walls of a simulated room, check that things hung on a wall or stood on a floor are in their places again after the camera has looked away, been swung about or been carried on a rough walk, and read QR codes written by an independent encoder
-- **SDK**: 468 TypeScript tests with Jest (18 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
-- **Built engine and site**: the WebAssembly package itself in Node (`tests/wasm`), and the landing page and every demo in headless Chromium with a fake camera (`tests/site`, Playwright). The demos that place things run there on both of the AR session's back ends: on the engine with a camera in a made-up room, and on the browser's own AR with IWER as the phone
+- **SDK**: 474 TypeScript tests with Jest (19 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
+- **Built engine and site**: the WebAssembly package itself in Node (`tests/wasm`), and the landing page and every demo in headless Chromium with a fake camera (`tests/site`, Playwright). The demos that place things run there on both of the AR session's back ends: on the engine with a camera in a made-up room, and on the browser's own AR with IWER as the phone (for the QR anchor, with the browser's camera access emulated: a code drawn where the phone's view sees it)
 
 ```bash
 # Run all Rust tests

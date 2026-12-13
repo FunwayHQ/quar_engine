@@ -22,7 +22,8 @@ import {
   checkCompatibility,
   setCameraFieldOfView,
 } from '../index';
-import type { ARHit, ARSurface, ARFrame, ARCapabilities, ARLight, EngineDetails } from '../index';
+import type { ARHit, ARSurface, ARFrame, ARCapabilities, ARLight, EngineDetails, ARCameraPicture } from '../index';
+import { turnedOver } from '../index';
 
 declare const wasm: typeof Engine;
 declare const canvas: HTMLCanvasElement;
@@ -38,6 +39,8 @@ declare const placeButton: HTMLButtonElement;
 declare const object3D: THREE.Object3D;
 declare const viewWidth: number;
 declare const viewHeight: number;
+declare const stage: HTMLElement;
+declare const marker: THREE.Object3D;
 
 export async function theSession(): Promise<void> {
   const stage = document.getElementById('stage')!;
@@ -87,6 +90,7 @@ export async function theSession(): Promise<void> {
   // What the table says of the session.
   const options = {
     renderer, scene, camera, stage, prefer: 'engine' as const, fieldOfView: 70, processingSize: 640,
+    cameraPicture: 'wanted' as const, pictureSize: 960,
     engine: await import('../../../docs/pkg/quar_engine'),
   };
   const another = await ARSession.create(options);
@@ -117,6 +121,11 @@ export async function theSession(): Promise<void> {
   if (lit) void [lit.direction, lit.intensity, lit.harmonics];
   const details: EngineDetails | null = another.details;
   if (details) void [details.points, details.engineMs, details.fps, details.gyro, details.mapPoints, details.tracker];
+  const picture: ARCameraPicture | null = another.cameraPicture();
+  if (picture) {
+    const other: ARCameraPicture = turnedOver(picture);
+    void [other.data, picture.width, picture.height, picture.fx, picture.fy, picture.cx, picture.cy, picture.position, picture.rotation, picture.orientationKnown, picture.readMs];
+  }
   const stops = [
     another.onFrame((frame: ARFrame) => void [frame.time, frame.delta, frame.tracked]),
     another.onEnd(() => undefined),
@@ -131,6 +140,28 @@ export async function theSession(): Promise<void> {
   await another.end();
   setCameraFieldOfView(70);
   void [webxr, backend, units, surfaces, anchors, light, cameraPicture, overlay, tracking, up, floor, held, holds, located, running, levelled];
+}
+
+export async function theCameraPicture(): Promise<void> {
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+  const engine = wasm;
+
+  const session = await ARSession.create({ renderer, scene, camera, stage, engine, cameraPicture: 'needed' });
+  const detector = new engine.QrDetectorHandle();
+  detector.set_qr_size(0.05);
+
+  session.onFrame(({ tracked }) => {
+    const picture = tracked ? session.cameraPicture() : null;
+    if (!picture) return;
+    detector.set_intrinsics(picture.fx, picture.fy, picture.cx, picture.cy);
+    const code = (detector.detect(picture.data, picture.width, picture.height) ?? []).find((c: { has_pose: boolean }) => c.has_pose);
+    if (!code) return;
+    const seen = new THREE.Vector3(code.pose_tx, -code.pose_ty, -code.pose_tz);
+    seen.applyQuaternion(new THREE.Quaternion().fromArray(picture.rotation));
+    marker.position.fromArray(picture.position).add(seen);
+  });
 }
 
 export function theTrackerByItself(): void {

@@ -51,6 +51,16 @@ export interface ARSessionOptions {
   fieldOfView?: number;
   /** Engine: the longer side of the frames given to the tracker, in pixels (640). */
   processingSize?: number;
+  /**
+   * Whether the page reads the camera's picture (`cameraPicture()`), to look
+   * for QR codes or pictures in it: 'needed' (on 'auto', where the browser's
+   * AR will not hand its picture over, the engine runs instead), 'wanted'
+   * (read where it can be), or false (the default). On WebXR the browser is
+   * asked for camera access, which it may ask the person about.
+   */
+  cameraPicture?: false | 'wanted' | 'needed';
+  /** The longer side of the camera's pictures, in pixels (960 unless given). */
+  pictureSize?: number;
 }
 
 /** What the session's back end can do. */
@@ -61,7 +71,11 @@ export interface ARCapabilities {
   anchors: boolean;
   /** The light in the room is estimated (`light`). */
   light: boolean;
-  /** The camera's picture can be read by the page. */
+  /**
+   * The camera's picture can be read by the page (`cameraPicture()`): on the
+   * engine when the page asked for it, on WebXR where the browser grants
+   * camera access.
+   */
   cameraPicture: boolean;
   /** The page's own elements (`stage`) are shown over the AR view, so its buttons work. */
   overlay: boolean;
@@ -164,6 +178,43 @@ export interface EngineDetails {
   mapPoints: number;
   /** The tracker itself, for anything more. */
   tracker: WasmTracker6DoF;
+}
+
+/**
+ * The camera's picture of a frame, with what it takes to place what is found
+ * in it: where the camera was, and its focal length and middle in the
+ * picture's own pixels (what the engine's detectors' `set_intrinsics` takes).
+ */
+export interface ARCameraPicture {
+  /** RGBA, four bytes a pixel, row by row from the top. Valid until the next picture is read. */
+  data: Uint8Array;
+  width: number;
+  height: number;
+  /** Focal lengths, in pixels. */
+  fx: number;
+  fy: number;
+  /** Where the line of sight through the middle of the lens meets the picture, in pixels from its top left. */
+  cx: number;
+  cy: number;
+  /** Where the camera was, in the session's world. */
+  position: Vec3;
+  /**
+   * How it was turned: from the camera's own axes (X right, Y up, looking
+   * along -Z, as a Three.js camera's) to the world's.
+   */
+  rotation: Quat;
+  /**
+   * Whether the picture is known to come the right way up. The engine reads
+   * it from the camera itself: true. A browser's AR does not say which way up
+   * it hands its picture over, so the picture is read as WebGL draws (its
+   * first row the bottom of the picture): false. If nothing can be made out
+   * in it, `turnedOver(picture)` may be the right way up; the focal length,
+   * middle and pose are those of the picture as the camera saw it, whichever
+   * way that is.
+   */
+  orientationKnown: boolean;
+  /** Milliseconds reading it took. */
+  readMs: number;
 }
 
 /** Anything that can be held in place: a Three.js object in the scene. */

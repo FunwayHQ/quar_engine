@@ -4,6 +4,72 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### QR codes in the browser's own AR, and a tower that stays (2026-12-13)
+
+- **The AR session hands the page the camera's picture**, where the page
+  asks for it (`cameraPicture: 'wanted'` or `'needed'` in the options;
+  `session.cameraPicture()` in `onFrame`). It comes as RGBA, with the
+  camera's focal length and middle in its pixels (what the engine's
+  detectors' `set_intrinsics` takes) and where the camera was in the
+  session's world when it was taken.
+  - On the engine it is read from the same camera frame as the tracker's,
+    with that frame's pose, at a size of its own (960 on the longer side
+    unless `pictureSize` says).
+  - On the browser's own AR it needs the browser's camera access. The
+    browser hands the picture over as a texture, which is scaled down on
+    the graphics chip and read back (`CameraTextureReader`, with a program
+    and sampler of its own, so the browser's texture is not touched). The
+    focal length and middle come from the view's projection
+    (`intrinsicsFrom`).
+  - The browser does not say which way up its texture is. It is read as
+    WebGL draws (`orientationKnown` false), and `turnedOver(picture)` gives
+    the other way.
+  - With `'needed'`, a browser that will not hand its picture over runs the
+    engine instead (on 'auto').
+- **The QR anchor demo runs on the session.** On an Android phone with
+  ARCore it reads the code in the browser's picture, and the tower has its
+  place in metres from the first sighting. Until a code has been read, the
+  demo tries the picture both ways up, and remembers the way that reads
+  (`localStorage`, `quar-camera-picture`). It looks ten times a second
+  there, and its "More" says how large the picture is, how long reading it
+  takes and which way up it came.
+- **Once placed, the tower stays** (asked for on 2026-12-13). When the code
+  leaves the view or is taken away, the tower is held where the code was
+  last seen, on the engine's anchors or the browser's, until the code is
+  seen again.
+  - Before the engine has measured its scale, the code is taken to be as
+    far away as the scene the tracker sees (`TargetAnchor.guess`). A tower
+    held by that guess looks right from where the code was last seen. As
+    the phone travels it may slide a little, by as much as the code is
+    nearer or further than the rest of the scene.
+  - Another code moves the tower there and begins the scale afresh.
+- **A demo QR code on the site** (`docs/assets/demo-qr.svg`), as there is a
+  demo picture: the landing page's code with a proper margin, which fills
+  the window when opened. Both QR demos offer it on their start screens,
+  and the landing page and README point to it. The QR tests now read it.
+- Tests:
+  - The emulated phone (IWER) has camera access. The landing page's code
+    is drawn where the phone's view sees it and handed over as a texture,
+    either way up. The tower stands on the code within a centimetre, at its
+    size in metres, turned as the code is, and is held when the phone looks
+    away. The way up is found and remembered.
+  - On the engine, the fake camera's code is taken away and brought back.
+  - SDK unit tests cover the picture's size, its focal length and middle
+    from a view's projection, and turning it over.
+  - Counts: 474 SDK tests and 42 site tests.
+- Not yet tried on a phone. Camera access with Three r160 crashed the tab
+  in Chrome 147 and 148 (three.js issue 33404); the Android phone has
+  Chrome 159.
+- **Two recordings from the Android phone** (Galaxy A51, Chrome 159; not
+  in the repository). Both replay exactly on a laptop: the same poses, the
+  same "up", the same surfaces.
+  - The engine took 55 to 58 ms a frame there, where the same frames take
+    12 to 13 ms in Node on a laptop and the iPhone takes 3 to 5.
+  - 8.5 frames a second were tracked.
+  - The gyroscope's readings came 5 or 6 times a second, with gaps of up to
+    380 ms, so it stayed at "checking" throughout.
+  - They are the measure for moving the engine off the page's main thread.
+
 ## [0.5.0] - 2026-12-13
 
 This release does four things:

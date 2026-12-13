@@ -48,7 +48,8 @@ function siteAssets(requests, baseURL) {
 /**
  * Replace the camera with a canvas showing `picture` (a path on the site),
  * drawn `width` pixels wide in a 1280x720 frame, turned by `degrees` and
- * swaying a little so that consecutive frames differ.
+ * swaying a little so that consecutive frames differ. `window.hideTarget`
+ * takes the picture away.
  */
 async function cameraShowing(page, picture, { width, degrees }) {
   await page.addInitScript(({ picture, width, degrees }) => {
@@ -66,7 +67,7 @@ async function cameraShowing(page, picture, { width, degrees }) {
       ctx.fillStyle = '#5b7a9d'; ctx.fillRect(60, 80, 120, 60);
       ctx.fillStyle = '#a0522d'; ctx.fillRect(1080, 520, 140, 90);
       ctx.fillStyle = '#3c6e47'; ctx.fillRect(140, 560, 90, 90);
-      if (image.complete && image.naturalWidth) {
+      if (!window.hideTarget && image.complete && image.naturalWidth) {
         const height = (width * image.naturalHeight) / image.naturalWidth;
         ctx.translate(640 + 12 * Math.sin(time / 700), 360 + 6 * Math.cos(time / 900));
         ctx.rotate((degrees * Math.PI) / 180);
@@ -142,11 +143,14 @@ test('a page whose script is stale says so instead of doing nothing', async ({ p
 });
 
 test('QR detection: finds a real code, its size and its distance', async ({ page }) => {
-  // The landing page's own QR code: 29 modules plus a 2 module margin,
-  // drawn 330 px wide, so the code itself is 290 px of the 1280 px frame.
-  await cameraShowing(page, '/assets/qr-landing.svg', { width: 330, degrees: 12 });
+  // The site's demo QR code (the landing page's, with the white about it
+  // four modules wide): 29 modules plus 8, drawn 370 px wide, so the code
+  // itself is 290 px of the 1280 px frame.
+  await cameraShowing(page, '/assets/demo-qr.svg', { width: 370, degrees: 12 });
   const { problems } = watch(page);
   await page.goto('/qr-target-demo.html');
+  // The start screen offers the code, to be shown on another screen.
+  await expect(page.locator('.start-target')).toHaveAttribute('href', 'assets/demo-qr.svg');
   await page.click('#start-btn');
   // Not only found: read. The code is turned 12 degrees in the picture.
   await expect(page.locator('#state')).toHaveText('Read', { timeout: 30_000 });
@@ -166,10 +170,11 @@ test('QR detection: finds a real code, its size and its distance', async ({ page
   expect(problems).toEqual([]);
 });
 
-test('QR anchor: an object is placed on the code', async ({ page }) => {
-  await cameraShowing(page, '/assets/qr-landing.svg', { width: 330, degrees: -20 });
+test('QR anchor: an object is placed on the code, and stays when the code is gone', async ({ page }, testInfo) => {
+  await cameraShowing(page, '/assets/demo-qr.svg', { width: 370, degrees: -20 });
   const { problems } = watch(page);
   await page.goto('/qr-tracking-demo.html');
+  await expect(page.locator('.start-target')).toHaveAttribute('href', 'assets/demo-qr.svg');
   await page.click('#start-btn');
   await expect(page.locator('#state')).toHaveText('Found', { timeout: 30_000 });
   // The camera here does not travel, so the tracker's scale cannot be
@@ -178,6 +183,49 @@ test('QR anchor: an object is placed on the code', async ({ page }) => {
   await expect(page.locator('#hint')).toContainText('to one side');
   await page.click('.readout-more');
   await expect(page.locator('#says')).toHaveText(LANDING_QR_SAYS);
+  await expect(page.locator('#backend')).toHaveText('The QUAR engine');
+  await expect(page.locator('#picture')).toHaveText(/^960 × 540, read in \d+\.\d ms$/);
+
+  const tower = () => page.evaluate(() => {
+    const { session, scene, camera } = window.quarDemo;
+    let cone = null;
+    scene.traverse((part) => {
+      if (part.geometry && part.geometry.type === 'ConeGeometry') cone = part;
+    });
+    const group = cone.parent;
+    return { at: group.position.toArray(), camera: camera.position.toArray(), visible: group.visible, holds: session.holds(group) };
+  });
+  await page.click('.readout-more');
+  const seen = await tower();
+  expect(seen.visible).toBe(true);
+  expect(seen.holds).toBe(false);
+  await page.screenshot({ path: testInfo.outputPath('qr-anchor-found.png') });
+  // The code is taken away before the scale is known: the tower stays,
+  // held where the code was last seen.
+  await page.evaluate(() => {
+    window.hideTarget = true;
+  });
+  await expect(page.locator('#state')).toHaveText('Held', { timeout: 10_000 });
+  await page.waitForTimeout(1000);
+  const held = await tower();
+  expect(held.visible).toBe(true);
+  expect(held.holds).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('qr-anchor-held.png') });
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  // Where it was, give or take the picture's sway.
+  expect(apart(held.at, seen.at)).toBeLessThan(0.1 * apart(seen.at, seen.camera));
+  // Its distance is still given in metres: the code's, as last seen.
+  const distance = parseFloat(await page.locator('#distance').textContent());
+  expect(distance).toBeGreaterThan(0.05);
+  expect(distance).toBeLessThan(0.5);
+  await expect(page.locator('#hint')).toContainText('to one side');
+
+  // The code comes back: followed again.
+  await page.evaluate(() => {
+    window.hideTarget = false;
+  });
+  await expect(page.locator('#state')).toHaveText('Found', { timeout: 10_000 });
+  expect((await tower()).holds).toBe(false);
   expect(problems).toEqual([]);
 });
 
@@ -385,16 +433,19 @@ async function cameraInRoom(page, down = 0) {
  * only its planes.
  */
 const IWER_FILES = path.join(repo, 'tests', 'site', 'node_modules');
-async function phoneWithWebXR(page, { refuse = false } = {}) {
+async function phoneWithWebXR(page, { refuse = false, camera = null } = {}) {
   await page.addInitScript({ path: path.join(IWER_FILES, 'iwer', 'build', 'iwer.min.js') });
   await page.addInitScript({ path: path.join(IWER_FILES, '@iwer', 'sem', 'build', 'iwer-sem.min.js') });
   const room = JSON.parse(fs.readFileSync(path.join(IWER_FILES, '@iwer', 'sem', 'captures', 'office_small.json'), 'utf8'));
-  await page.addInitScript(({ room, refuse }) => {
+  await page.addInitScript(({ room, refuse, camera }) => {
     const phone = {
       name: 'Phone',
       controllerConfig: undefined,
       supportedSessionModes: ['inline', 'immersive-ar'],
-      supportedFeatures: ['viewer', 'local', 'local-floor', 'hit-test', 'anchors', 'plane-detection', 'dom-overlay'],
+      supportedFeatures: [
+        'viewer', 'local', 'local-floor', 'hit-test', 'anchors', 'plane-detection', 'dom-overlay',
+        ...(camera ? ['camera-access'] : []),
+      ],
       supportedFrameRates: [60],
       isSystemKeyboardSupported: false,
       internalNominalFrameRate: 60,
@@ -403,10 +454,79 @@ async function phoneWithWebXR(page, { refuse = false } = {}) {
       userAgent: navigator.userAgent,
     };
     const device = new IWER.XRDevice(phone, { stereoEnabled: false });
+    if (camera) device.fovy = (camera.fovy * Math.PI) / 180;
     device.installRuntime({ forceInstall: true });
     device.installSEM(IWER_SEM.SyntheticEnvironmentModule);
     device.sem.loadEnvironment(room);
     window.xrDevice = device;
+    if (camera) {
+      // Camera access, which IWER does not have: each view has a camera,
+      // and the browser's binding hands over its picture as a texture. The
+      // picture shows `camera.picture`, `camera.side` metres wide, standing
+      // upright at `camera.at` in the session's space and facing +Z, as this
+      // view sees it (drawn straight on: the phone is held level). WebGL's
+      // own way up (`bottomUp`: the texture's first row the bottom of the
+      // picture), or the other.
+      const image = new Image();
+      image.src = camera.picture;
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      const sizeFor = (view) => {
+        const p = view.projectionMatrix;
+        const aspect = p[5] / p[0];
+        return aspect >= 1
+          ? { width: camera.longest, height: Math.round(camera.longest / aspect) }
+          : { width: Math.round(camera.longest * aspect), height: camera.longest };
+      };
+      Object.defineProperty(XRView.prototype, 'camera', {
+        configurable: true,
+        get() {
+          return { ...sizeFor(this), view: this };
+        },
+      });
+      const project = (view, point, width, height) => {
+        const m = view.transform.inverse.matrix;
+        const v = [0, 1, 2].map((r) => m[r] * point[0] + m[4 + r] * point[1] + m[8 + r] * point[2] + m[12 + r]);
+        const p = view.projectionMatrix;
+        const clip = [0, 1, 3].map((r) => p[r] * v[0] + p[4 + r] * v[1] + p[8 + r] * v[2] + p[12 + r]);
+        if (clip[2] <= 0) return null;
+        return [((clip[0] / clip[2] + 1) / 2) * width, ((1 - clip[1] / clip[2]) / 2) * height];
+      };
+      window.cameraImages = 0;
+      window.XRWebGLBinding = class extends window.XRWebGLBinding {
+        constructor(session, gl) {
+          super(session, gl);
+          this.gl = gl;
+          this.texture = null;
+        }
+
+        getCameraImage(xrCamera) {
+          const { width, height, view } = xrCamera;
+          canvas.width = width;
+          canvas.height = height;
+          ctx.fillStyle = '#c9c2b6';
+          ctx.fillRect(0, 0, width, height);
+          const half = camera.side / 2;
+          const [x, y, z] = camera.at;
+          const topLeft = project(view, [x - half, y + half, z], width, height);
+          const bottomRight = project(view, [x + half, y - half, z], width, height);
+          if (image.complete && image.naturalWidth && topLeft && bottomRight) {
+            ctx.drawImage(image, topLeft[0], topLeft[1], bottomRight[0] - topLeft[0], bottomRight[1] - topLeft[1]);
+          }
+          const gl = this.gl;
+          if (!this.texture) this.texture = gl.createTexture();
+          const bound = gl.getParameter(gl.TEXTURE_BINDING_2D);
+          const flip = gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL);
+          gl.bindTexture(gl.TEXTURE_2D, this.texture);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, camera.bottomUp);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flip);
+          gl.bindTexture(gl.TEXTURE_2D, bound);
+          window.cameraImages += 1;
+          return this.texture;
+        }
+      };
+    }
     // Keep the session the page is given, so that a test can end it the
     // way a person leaving the AR view does; or refuse it.
     const xr = navigator.xr;
@@ -417,7 +537,7 @@ async function phoneWithWebXR(page, { refuse = false } = {}) {
       window.xrSession = session;
       return session;
     };
-  }, { room, refuse });
+  }, { room, refuse, camera });
 }
 
 /** Turn the emulated phone to look `down` degrees below level, standing at `x`, `z` (metres; its height stays). */
@@ -1255,6 +1375,87 @@ test('on the browser\'s own AR: the rocket stands on the floor at its real size 
   await expect(page.locator('#rocket')).toHaveText('Parachute', { timeout: 30_000 });
   await expect(page.locator('#rocket')).toHaveText('Ready', { timeout: 30_000 });
   expect(problems).toEqual([]);
+});
+
+/**
+ * The QR anchor on the browser's own AR, with camera access: the landing
+ * page's code, 5 cm across (its drawing 33 modules with the margin, the
+ * code 29), standing upright 25 cm ahead of where the phone starts. Held
+ * like a phone (portrait), with a 60 degree view.
+ */
+async function qrOnTheBrowsersAR(page, bottomUp, testInfo) {
+  await page.setViewportSize({ width: 412, height: 915 });
+  const code = { at: [0, 0, -0.25], size: 0.05 };
+  await phoneWithWebXR(page, {
+    camera: { picture: '/assets/qr-landing.svg', side: (code.size * 33) / 29, at: code.at, fovy: 60, longest: 1600, bottomUp },
+  });
+  const { problems } = watch(page);
+  await page.goto('/qr-tracking-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+  await expect(page.locator('#state')).toHaveText('Found', { timeout: 20_000 });
+  await expect(page.locator('#says')).toHaveText(LANDING_QR_SAYS);
+  await expect(page.locator('#scale')).toHaveText('In metres');
+  await expect(page.locator('#picture')).toHaveText(/^\d+ × 960, read in \d+\.\d ms$/);
+  const tower = () => page.evaluate(() => {
+    const { session, scene, THREE } = window.quarDemo;
+    let cone = null;
+    scene.traverse((part) => {
+      if (part.geometry && part.geometry.type === 'ConeGeometry') cone = part;
+    });
+    const group = cone.parent;
+    return {
+      at: group.position.toArray(),
+      size: group.scale.x,
+      out: new THREE.Vector3(0, 0, 1).applyQuaternion(group.quaternion).toArray(),
+      up: new THREE.Vector3(0, 1, 0).applyQuaternion(group.quaternion).toArray(),
+      visible: group.visible,
+      holds: session.holds(group),
+    };
+  });
+  // Let it glide onto its place.
+  await page.waitForTimeout(500);
+  const seen = await tower();
+  // On the code, at its size in metres, rising out of it towards the phone
+  // with the code's top up.
+  expect(seen.visible).toBe(true);
+  expect(Math.hypot(...seen.at.map((v, i) => v - code.at[i]))).toBeLessThan(0.01);
+  expect(seen.size).toBeCloseTo(code.size, 6);
+  expect(seen.out[2]).toBeGreaterThan(0.99);
+  expect(seen.up[1]).toBeGreaterThan(0.99);
+  expect(seen.holds).toBe(false);
+  // The scene is still drawn in frames whose camera picture was read.
+  await page.screenshot({ path: testInfo.outputPath(`qr-webxr-${bottomUp ? 'as-read' : 'turned'}.png`) });
+
+  // Looking down at the floor, the code is out of view: the tower is held
+  // where it was, on the browser's anchors.
+  await holdPhone(page, { down: 90 });
+  await expect(page.locator('#state')).toHaveText('Held', { timeout: 10_000 });
+  await page.waitForTimeout(500);
+  const held = await tower();
+  expect(held.holds).toBe(true);
+  expect(held.visible).toBe(true);
+  expect(Math.hypot(...held.at.map((v, i) => v - seen.at[i]))).toBeLessThan(0.001);
+  expect(problems).toEqual([]);
+}
+
+test('on the browser\'s own AR: a QR code read in the camera\'s picture places the tower, in metres', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  await qrOnTheBrowsersAR(page, true, testInfo);
+  // The browser's picture came the way WebGL has it, and that is kept.
+  await expect(page.locator('#way-up')).toHaveText('As read');
+  expect(await page.evaluate(() => localStorage.getItem('quar-camera-picture'))).toBe('as-read');
+  await page.reload();
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#way-up')).toHaveText('As read (remembered)');
+});
+
+test('on the browser\'s own AR: a camera picture the other way up is turned over until the code reads', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  await qrOnTheBrowsersAR(page, false, testInfo);
+  await expect(page.locator('#way-up')).toHaveText('Turned over');
 });
 
 test('?tracking=engine runs the QUAR engine where the browser has AR of its own', async ({ page }) => {

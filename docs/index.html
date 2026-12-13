@@ -7,8 +7,8 @@
   <title>QUAR Engine: AR camera tracking in the browser</title>
   <meta name="description" content="QUAR Engine works out how a phone is moving from its camera picture alone. Rust compiled to WebAssembly, about 260 KB, running entirely on the device.">
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=4b639da211">
-  <link rel="stylesheet" href="assets/quar-site.css?v=4b639da211">
+  <link rel="stylesheet" href="assets/quar.css?v=1a5894391e">
+  <link rel="stylesheet" href="assets/quar-site.css?v=1a5894391e">
 </head>
 <body class="site">
   <a class="skip" href="#demos">Skip to the demos</a>
@@ -61,8 +61,8 @@
     <section class="section" id="demos">
       <div class="wrap">
         <h2 class="section-title">Demos</h2>
-        <p class="section-intro">Each one asks for the camera, then runs on your device. Nothing is uploaded. For the image target demo, open <a href="assets/demo-target.jpg">the demo picture</a> on this screen and point your phone at it.</p>
-        <p class="section-intro">On an Android phone whose browser has AR of its own (Chrome or Samsung Internet, with Google's ARCore), the AR cube, hit testing, walls and toy rocket run on that, in real metres. Everywhere else, the iPhone included, they run on this engine. To run the engine on Android too, add <code>?tracking=engine</code> to the demo's address.</p>
+        <p class="section-intro">Each one asks for the camera, then runs on your device. Nothing is uploaded. For the QR demos, open <a href="assets/demo-qr.svg">the demo QR code</a> on this screen and point your phone at it; for the image target demo, <a href="assets/demo-target.jpg">the demo picture</a>.</p>
+        <p class="section-intro">On an Android phone whose browser has AR of its own (Chrome or Samsung Internet, with Google's ARCore), the AR cube, hit testing, walls and toy rocket run on that, in real metres, and so does the QR anchor where the browser hands the page its camera picture. Everywhere else, the iPhone included, they run on this engine. To run the engine on Android too, add <code>?tracking=engine</code> to the demo's address.</p>
 
         <div class="demo-group">
           <h3 class="demo-group-title">Follow the camera</h3>
@@ -110,7 +110,7 @@
             </a></li>
             <li class="demo-item"><a class="demo-row" href="qr-tracking-demo.html">
               <span class="demo-name">QR anchor</span>
-              <span class="demo-about">Stands a small tower on a QR code, tilted as the code is, and keeps it there when the code leaves the view.</span>
+              <span class="demo-about">Stands a small tower on a QR code, tilted as the code is, and keeps it there when the code leaves the view or is taken away.</span>
               <span class="demo-needs">Needs a QR code</span>
             </a></li>
             <li class="demo-item"><a class="demo-row" href="image-target-demo.html">
@@ -254,6 +254,6 @@ if (pose) {
   </footer>
 
   <noscript><p class="wrap">The live tracker above and the camera demos need JavaScript.</p></noscript>
-  <script type="module" src="assets/quar-hero.js?v=4b639da211"></script>
+  <script type="module" src="assets/quar-hero.js?v=1a5894391e"></script>
 </body>
 </html>

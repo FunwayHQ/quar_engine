@@ -16,7 +16,7 @@ import {
   engineFocal,
   onVideoFrame as onEachVideoFrame,
   preferenceFromAddress,
-} from './quar-sdk.js?v=4b639da211';
+} from './quar-sdk.js?v=1a5894391e';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -46,12 +46,12 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=4b639da211';
+} from './quar-sdk.js?v=1a5894391e';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=4b639da211', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=4b639da211', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=1a5894391e', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=1a5894391e', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -212,17 +212,42 @@ const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
  */
 export class TargetAnchor {
   constructor() {
+    this.known = null;
     this.forget();
   }
 
-  /** Start over: the tracker has begun a new world. */
+  /** Start over: the tracker has begun a new world. A scale given by `knowScale` stays. */
   forget() {
     this.sightings = [];
-    /** How many of the tracker's units make a metre; null until two sightings far enough apart agree. */
-    this.unitsPerMetre = null;
+    /**
+     * How many of the tracker's units make a metre; null until two sightings
+     * far enough apart agree, unless it is known (`knowScale`).
+     */
+    this.unitsPerMetre = this.known ?? null;
+    /**
+     * The page's guess at the units per metre, used to place the target
+     * until they are measured (null: one unit to the metre). A target placed
+     * by a guess looks right from where it was seen, and slides against the
+     * picture as the camera travels, by as much as the guess is wrong.
+     */
+    this.guess = null;
     /** Where the target is in the tracker's world (null until first seen), and how it is turned. */
     this.position = null;
     this.rotation = null;
+  }
+
+  /**
+   * The world's units are known (1: the browser's AR, in metres), or, with
+   * null, are to be measured again from sightings.
+   */
+  knowScale(unitsPerMetre) {
+    this.known = unitsPerMetre ?? null;
+    this.unitsPerMetre = this.known;
+  }
+
+  /** The units per metre the target is placed with: measured or known, else the guess, else 1. */
+  units() {
+    return this.unitsPerMetre ?? this.guess ?? 1;
   }
 
   /**
@@ -246,8 +271,9 @@ export class TargetAnchor {
 
     // The target's place in the tracker's world, by this sighting. Before
     // the scale is known any scale puts it in the right place on screen for
-    // this very frame, which is all that can be asked.
-    const scale = this.unitsPerMetre ?? 1;
+    // this very frame; a good guess keeps it near its place as the camera
+    // travels.
+    const scale = this.units();
     const offset = rotate(cameraRotation, targetPosition.map((v) => v * scale));
     this.position = cameraPosition.map((v, i) => v + offset[i]);
     this.rotation = multiply(cameraRotation, targetRotation);
@@ -261,6 +287,7 @@ export class TargetAnchor {
    * is taken, once there are a few and they agree.
    */
   measure() {
+    if (this.known) return;
     const ratios = [];
     for (let i = 0; i < this.sightings.length; i += 1) {
       for (let j = i + 1; j < this.sightings.length; j += 1) {
@@ -359,14 +386,15 @@ export function wireStart(start) {
  * can start the session at once: the browser grants its AR, the camera and,
  * on an iPhone, the motion sensors only from inside one.
  */
-export async function prepareSession({ near = 0.01, far = 100 } = {}) {
+export async function prepareSession({ near = 0.01, far = 100, ...options } = {}) {
   const THREE = await loadThree();
   const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, 1, near, far);
+  // `options`: the session's own (`cameraPicture`, `pictureSize`, ...).
   const session = await ARSession.create({
-    renderer, scene, camera, stage: $('stage'), engine: loadEngine, prefer: preferenceFromAddress(),
+    renderer, scene, camera, stage: $('stage'), engine: loadEngine, prefer: preferenceFromAddress(), ...options,
   });
   const prepared = { THREE, renderer, scene, camera, session };
   // For a look from the browser's console, and for the site's tests.

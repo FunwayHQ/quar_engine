@@ -29,6 +29,7 @@ import type { Object3D } from 'three';
 import type { Backend, BackendHost } from './backend';
 import type {
   ARBackendName,
+  ARCameraPicture,
   ARCapabilities,
   ARFrame,
   ARHit,
@@ -324,5 +325,19 @@ export class ARSession {
   /** What the engine reports about itself, for a readout; null on WebXR. */
   get details(): EngineDetails | null {
     return this.isRunning ? this.backendInUse.details() : null;
+  }
+
+  /**
+   * The camera's picture of the frame being drawn, with where the camera was
+   * and its focal length and middle in the picture's pixels: what QR codes
+   * and pictures are looked for in. Call it from `onFrame`. Null where the
+   * page did not ask for pictures (`cameraPicture` in the options), the
+   * browser's AR does not hand them over (`can.cameraPicture`), or no new
+   * one came with this frame (the engine: one with each camera frame it
+   * tracks). On WebXR every frame has one, and reading it costs a few
+   * milliseconds: ask for one only as often as it is needed.
+   */
+  cameraPicture(): ARCameraPicture | null {
+    return this.isRunning ? this.backendInUse.cameraPicture() : null;
   }
 }

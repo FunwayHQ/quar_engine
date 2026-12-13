@@ -116,7 +116,7 @@ running the loop. A page does its per-frame work in `onFrame`.
 
 | Member | What it is |
 |---|---|
-| `ARSession.create(options)` | A session on the back end the phone offers; nothing starts until `start()`. `renderer` has to be made with `alpha: true` and its canvas put in `stage`. `stage` is the element the AR view fills: on the engine the camera picture goes in it behind everything else, and on WebXR it is shown over the browser's AR view where the browser can do that. `engine` is the engine's module, or a function that loads it (called only if the engine runs). `prefer` is `auto` (the default), `engine` or `webxr`. For the engine there are also `fieldOfView` (the lens, in degrees along the longer side: the one set on this device with `setCameraFieldOfView`, or 70) and `processingSize` (640). |
+| `ARSession.create(options)` | A session on the back end the phone offers; nothing starts until `start()`. `renderer` has to be made with `alpha: true` and its canvas put in `stage`. `stage` is the element the AR view fills: on the engine the camera picture goes in it behind everything else, and on WebXR it is shown over the browser's AR view where the browser can do that. `engine` is the engine's module, or a function that loads it (called only if the engine runs). `prefer` is `auto` (the default), `engine` or `webxr`. For the engine there are also `fieldOfView` (the lens, in degrees along the longer side: the one set on this device with `setCameraFieldOfView`, or 70) and `processingSize` (640). A page that reads the camera's picture says so with `cameraPicture`: `wanted`, or `needed` (on `auto`, where the browser's AR will not hand its picture over, the engine runs instead); `pictureSize` is its longer side (960). |
 | `ARSession.supportsWebXR()`, `preferenceFromAddress()` | Whether the browser has AR of its own (ask before the tap, to say what will run); the back end a page's address asks for (`?tracking=engine` or `?tracking=webxr`). |
 | `start()`, `end()`, `running` | Start, from a tap; stop. On `auto`, if the browser's AR does not start (refused, or not there after all), the engine runs instead. |
 | `backend`, `units`, `can` | `engine` or `webxr`; `metres` (WebXR) or `assumed` (the engine's own units, below); what this back end offers: `{ surfaces, anchors, light, cameraPicture, overlay }`. |
@@ -128,7 +128,37 @@ running the loop. A page does its per-frame work in `onFrame`.
 | `located(object)` | Whether the back end knows where a held object is against what the camera sees now. On the engine it does not while the tracker stands on a part of its map that it has not tied to the object's (after a swing that smeared the picture): the object is drawn at a best guess until its surroundings are seen again. |
 | `light` | The light in the room, where the browser estimates it: `{ direction, intensity, harmonics }`. Null on the engine. |
 | `details` | The engine's readings for a readout: points followed, milliseconds per frame, frames per second, the gyroscope's status in words, mapped points, and the tracker itself. Null on WebXR. |
+| `cameraPicture()` | The camera's picture of the frame being drawn, to look for QR codes or pictures in (below): `{ data, width, height, fx, fy, cx, cy, position, rotation, orientationKnown, readMs }`. Null where the page did not ask for pictures, the browser does not hand them over (`can.cameraPicture`), or none came with this frame. |
 | `onEnd`, `onReset`, `onSelect`, `onError` | The session ended; the world started afresh (engine: the phone was turned between portrait and landscape, and nothing is held any more); the person tapped the AR view where the page is not shown over it; an error stopped the session. Each returns a function that removes the callback. |
+
+### QR codes in the camera's picture
+
+`cameraPicture()` gives the picture with what it takes to place what is
+found in it: the camera's focal length and middle in the picture's pixels
+(`fx`, `fy`, `cx`, `cy`, which is what the engine's detectors' `set_intrinsics`
+takes) and where the camera was when it was taken (`position`; `rotation`
+from axes like a Three.js camera's to the world's).
+
+```typescript
+const session = await ARSession.create({ renderer, scene, camera, stage, engine, cameraPicture: 'needed' });
+const detector = new engine.QrDetectorHandle();
+detector.set_qr_size(0.05); // the code is printed 5 cm across
+
+session.onFrame(({ tracked }) => {
+  const picture = tracked ? session.cameraPicture() : null;
+  if (!picture) return;
+  detector.set_intrinsics(picture.fx, picture.fy, picture.cx, picture.cy);
+  const code = (detector.detect(picture.data, picture.width, picture.height) ?? []).find((c) => c.has_pose);
+  if (!code) return;
+  // The code as the camera sees it, in metres: the engine's camera axes
+  // (Y down, Z ahead) turned to a Three.js camera's, then into the world.
+  const seen = new THREE.Vector3(code.pose_tx, -code.pose_ty, -code.pose_tz);
+  seen.applyQuaternion(new THREE.Quaternion().fromArray(picture.rotation));
+  // In metres on WebXR. The engine's world has units of its own (`units` is
+  // `assumed`): the QR anchor demo measures them from two sightings.
+  marker.position.fromArray(picture.position).add(seen);
+});
+```
 
 ### What runs where
 
@@ -157,9 +187,14 @@ What still differs between the two, by design or by what the browser gives:
   the stage is shown over the browser's AR view where the browser can do
   that (`can.overlay`). Where it cannot, a tap on the view arrives as
   `onSelect`, and the page should act on it.
-- **The camera picture** is the engine's to read (QR codes, image targets).
-  A WebXR session does not hand it to the page (`can.cameraPicture` is
-  false), so on Android the QR and image-target demos run on the engine.
+- **The camera picture.** On the engine the page has one with every camera
+  frame tracked. On WebXR only where the browser grants camera access
+  (`can.cameraPicture`); there it comes with every frame and costs a few
+  milliseconds to read, so ask for one only as often as needed. The browser
+  does not say which way up it hands its picture over: it is read as WebGL
+  draws (`orientationKnown` false), and `turnedOver(picture)` gives the
+  other way. The QR anchor demo tries both until a code reads, and
+  remembers which.
 - **Light** is estimated on WebXR where the browser does that. The engine
   back end does not estimate it yet.
 
