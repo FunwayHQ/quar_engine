@@ -21,14 +21,8 @@ pub mod adaptive;
 pub mod memory;
 pub mod profiling;
 
-// Sprint 15: Mapping module
-pub mod mapping;
-
 // Sprint 16: Bundle Adjustment optimization
 pub mod optimization;
-
-// Sprint 18: Loop Closure
-pub mod loop_closure;
 
 // Sprint 11: Lighting Estimation
 pub mod lighting;

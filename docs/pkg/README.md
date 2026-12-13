@@ -41,7 +41,6 @@ In the repository as modules with unit tests, but not yet connected to the track
 
 - **Accelerometer fusion** - IMU preintegration and scale estimation
 - **Bundle adjustment** - Levenberg-Marquardt optimization (a local adjustment was tried in the tracker and brought no measurable gain; see the changelog)
-- **Loop closure** - bag-of-words place recognition and pose graph
 
 ### Limits to know about
 
@@ -326,7 +325,7 @@ cargo clippy -- -D warnings
 
 The project has comprehensive test coverage:
 
-- **Rust**: 599 unit tests, plus 77 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, look for the floor, table and walls of a simulated room, check that things hung on a wall or stood on a floor are in their places again after the camera has looked away, been swung about, been carried on a rough walk or had its lens covered on a walk, and read QR codes written by an independent encoder
+- **Rust**: 534 unit tests, plus 77 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, look for the floor, table and walls of a simulated room, check that things hung on a wall or stood on a floor are in their places again after the camera has looked away, been swung about, been carried on a rough walk or had its lens covered on a walk, and read QR codes written by an independent encoder
 - **SDK**: 527 TypeScript tests with Jest (22 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
 - **Built engine and site**: the WebAssembly package itself in Node (`tests/wasm`), and the landing page and every demo in headless Chromium with a fake camera (`tests/site`, Playwright). The demos that place things run there on both of the AR session's back ends: on the engine with a camera in a made-up room, and on the browser's own AR with IWER as the phone (for the QR anchor, with the browser's camera access emulated: a code drawn where the phone's view sees it)
 

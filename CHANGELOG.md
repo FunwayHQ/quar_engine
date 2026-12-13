@@ -65,6 +65,17 @@ All notable changes to QUAR Engine are documented in this file.
 - `frame_report()` says `relocalized` when it happens, and so do the SDK's
   `FrameReport` and the replay tool's CSV.
 
+### Removed (2026-12-13)
+
+- **The old loop closure and mapping modules** (`src/loop_closure/` and
+  `src/mapping/`, 3,334 lines with 65 unit tests). Neither was ever
+  connected to the tracker, and neither could have been as written: the
+  vocabulary hashed sampled bits of a description into one word, so two
+  sightings of the same corner almost never shared one. The tracker's own
+  map (`src/tracker/map.rs`) and finding its place again
+  (`tracker_6dof/relocalize.rs`) do their work now. The engine the site
+  loads is unchanged apart from 20 bytes: nothing it offers reached them.
+
 ### Fixed (2026-12-13)
 
 - **The gyroscope's readings per second** under "More" are counted over
