@@ -16,7 +16,7 @@ import {
   engineFocal,
   onVideoFrame as onEachVideoFrame,
   preferenceFromAddress,
-} from './quar-sdk.js?v=e27ebe52ca';
+} from './quar-sdk.js?v=4b639da211';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -46,12 +46,12 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=e27ebe52ca';
+} from './quar-sdk.js?v=4b639da211';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=e27ebe52ca', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=e27ebe52ca', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=4b639da211', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=4b639da211', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 

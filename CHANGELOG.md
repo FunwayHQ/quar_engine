@@ -4,6 +4,35 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
+This release does four things:
+
+- **Surfaces.** The engine finds floors, table tops and walls in its own
+  map, and says what a line of sight lands on.
+- **Placed things stay put.** What is placed is kept on anchors. When the
+  tracker puts its map right, after the phone has looked away or been swung
+  about, the things placed stay where they were put.
+- **One AR session in the SDK.** A page is written against it once. It runs
+  on this engine on an iPhone, and on the browser's own AR (WebXR) on
+  Android phones with Google's ARCore.
+- **The gyroscope.** It is checked against the picture's matches, instead of
+  the camera's own account of its turning, and how it is read is remembered
+  between visits.
+
+What has been seen on phones, by eye (2026-12-13):
+- On the iPhone, hit testing, walls and the rocket work on the session.
+- On the Android phone the rocket and the wall demo work.
+
+Everything else was measured in simulated rooms, on replays of the iPhone
+recordings, and, for the browser's own AR, with an emulator.
+
+Two steps planned for this release wait for the Android phone: QR codes and
+pictures inside the browser's AR, and the engine off the page's main thread
+on slow phones.
+
+Nothing is published on crates.io or npm.
+
 ### One AR session, on the engine or on the browser's own AR (2026-12-13)
 
 Android phones with Google's ARCore have AR in the browser itself (WebXR):
