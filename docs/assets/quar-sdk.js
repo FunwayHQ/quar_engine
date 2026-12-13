@@ -728,6 +728,575 @@ class FrameGrabber {
 FrameGrabber.TRIALS = 6;
 
 /**
+ * The engine's tracker in a worker: the page's side (the worker's is
+ * `serveTracker`, in `worker.ts`).
+ *
+ * The page hands each camera frame to the worker with its capture time:
+ * where the browser can, as the camera's own frame, unread
+ * (`trackVideoFrame`, read in the worker), and otherwise as pixels it has read
+ * the way that has worked on a phone (`track`: `FrameGrabber`, through the
+ * video it shows). The sensors' readings go the same way, in the order they
+ * come, so the tracker hears of them as it would on the page. One frame is
+ * with the worker at a time: a frame that comes while it is busy is let go,
+ * as a frame that comes while the page is busy is.
+ *
+ * What the session asks of the tracker between frames is answered from what
+ * the worker said after the last one: where each anchor is, which way is up,
+ * the surfaces, how the gyroscope is read. A hit test is answered for the
+ * pixels asked about lately (the middle of the picture, as a rule), from the
+ * pose of each frame; a pixel asked about for the first time is answered
+ * from the next frame on.
+ */
+/** How long the worker may take to load the engine before the page runs the tracker itself. */
+const READY_WITHIN_MS = 15000;
+/** A pixel asked to be hit-tested is tested with every frame for this long after it was last asked about. */
+const HIT_WANTED_MS = 1000;
+/** At most this many pixels are hit-tested with each frame. */
+const MOST_HITS = 16;
+/** What the tracker said about the gyroscope, read as a tracker's own calls (for `noteGyroReading` and a readout). */
+class GyroNews {
+    constructor() {
+        this.state = { status: 'none', waiting: '', order: 'standard', delay: 0 };
+    }
+    gyro_status() {
+        return this.state.status;
+    }
+    gyro_waiting_for() {
+        return this.state.waiting;
+    }
+    gyro_axis_order() {
+        return this.state.order;
+    }
+    gyro_delay_ms() {
+        return this.state.delay;
+    }
+}
+class TrackerWorker {
+    /**
+     * Start a worker from `url` (a script that calls `serveTracker`) and wait
+     * until it has loaded the engine. Rejects if it cannot, or takes too long.
+     */
+    static start(url, readyWithinMs = READY_WITHIN_MS) {
+        return new Promise((resolve, reject) => {
+            let worker;
+            try {
+                worker = new Worker(url, { type: 'module' });
+            }
+            catch (err) {
+                reject(err);
+                return;
+            }
+            const give = (err) => {
+                clearTimeout(timer);
+                worker.terminate();
+                reject(err);
+            };
+            const timer = setTimeout(() => give(new Error('The worker did not load the tracking engine in time.')), readyWithinMs);
+            worker.onerror = (event) => {
+                event.preventDefault();
+                give(new Error(event.message || 'The worker did not start.'));
+            };
+            worker.onmessage = (event) => {
+                const message = event.data;
+                if (message.type === 'ready') {
+                    clearTimeout(timer);
+                    resolve(new TrackerWorker(worker, message.version));
+                }
+                else if (message.type === 'error') {
+                    give(new Error(message.message));
+                }
+            };
+        });
+    }
+    constructor(worker, version) {
+        this.worker = worker;
+        this.version = version;
+        /** A frame is with the worker. */
+        this.busy = false;
+        /** What the worker said after the last frame of the present tracker, or null before the first. */
+        this.latest = null;
+        /** The surfaces as last sent (the worker sends them when they change). */
+        this.surfaces = [];
+        /** How the tracker reads the gyroscope; a new one for every tracker, as every tracker has its own. */
+        this.gyro = new GyroNews();
+        /** Which way up this tracker's camera frames come has been told in the worker (`trackVideoFrame` needs no picture of the page's any more). */
+        this.turnKnown = false;
+        /** Called with what went wrong in the worker. */
+        this.onError = (err) => console.error(err);
+        /** Called when the worker could not give a camera frame to the tracker, and why. */
+        this.onUnread = () => undefined;
+        this.generation = 0;
+        this.seq = 0;
+        this.done = null;
+        this.nextAnchor = 0;
+        this.anchors = new Map();
+        this.wanted = new Map();
+        this.hits = new Map();
+        worker.onmessage = (event) => this.heard(event.data);
+        worker.onerror = (event) => {
+            event.preventDefault();
+            this.busy = false;
+            this.onError(new Error(event.message || 'The tracker\'s worker stopped.'));
+        };
+    }
+    post(message, transfer = []) {
+        this.worker.postMessage(message, transfer);
+    }
+    heard(message) {
+        if (message.type === 'error') {
+            this.busy = false;
+            this.onError(new Error(message.message));
+            return;
+        }
+        if (message.type === 'unread') {
+            if (message.generation !== this.generation)
+                return;
+            this.busy = false;
+            this.done = null;
+            // The worker asks again which way up the frames come (they said
+            // otherwise of themselves, or the last picture did not tell).
+            if (message.reason === 'turn')
+                this.turnKnown = false;
+            this.onUnread(message);
+            return;
+        }
+        if (message.type !== 'result' || message.generation !== this.generation)
+            return;
+        this.busy = false;
+        this.latest = message;
+        if (message.turned)
+            this.turnKnown = true;
+        if (message.surfaces)
+            this.surfaces = message.surfaces;
+        this.gyro.state = message.gyro;
+        this.anchors.clear();
+        for (const anchor of message.anchors) {
+            this.anchors.set(anchor.id, {
+                position: [anchor.position[0], anchor.position[1], anchor.position[2]],
+                rotation: [anchor.rotation[0], anchor.rotation[1], anchor.rotation[2], anchor.rotation[3]],
+                located: anchor.located,
+            });
+        }
+        this.hits = new Map(message.hits.map((hit) => [`${hit.x},${hit.y}`, hit.landing]));
+        const done = this.done;
+        this.done = null;
+        if (done)
+            done(message);
+    }
+    /** A new tracker, for frames of this size: a new world. What the old one held is gone. */
+    begin(width, height, fieldOfView, gyroReading) {
+        this.generation += 1;
+        this.busy = false;
+        this.done = null;
+        this.latest = null;
+        this.surfaces = [];
+        this.gyro = new GyroNews();
+        this.turnKnown = false;
+        this.anchors.clear();
+        this.hits = new Map();
+        this.wanted.clear();
+        this.post({ type: 'begin', generation: this.generation, width, height, fieldOfView, gyroReading });
+    }
+    /**
+     * Hand a frame to the tracker, with its capture time. Its pixels are handed
+     * over (the frame's buffer is left empty here). `done` is called with what
+     * the worker says about it.
+     */
+    track(frame, time, done) {
+        const view = frame.data;
+        // The whole buffer is handed over, so it has to be the frame's alone.
+        const data = view.byteOffset === 0 && view.byteLength === view.buffer.byteLength ? view.buffer : view.slice().buffer;
+        this.busy = true;
+        this.done = done;
+        this.seq += 1;
+        this.post({ type: 'frame', generation: this.generation, seq: this.seq, data: data, width: frame.width, height: frame.height, time, hits: this.hitsWanted() }, [data]);
+    }
+    /**
+     * Hand the camera's own frame to the tracker, to be read in the worker at
+     * `width` x `height`, with its capture time. The frame goes with it (it is
+     * closed here). Until `turnKnown`, `thumbnail` (the page's small picture of
+     * the same frame) has to come with it. `done` is called with what the
+     * worker says about it; if the worker cannot read it, `onUnread` is.
+     * Throws, with the frame closed, where the browser cannot hand it over.
+     */
+    trackVideoFrame(frame, width, height, time, thumbnail, done) {
+        this.seq += 1;
+        try {
+            this.post({ type: 'videoframe', generation: this.generation, seq: this.seq, frame, thumbnail, width, height, time, hits: this.hitsWanted() }, [frame]);
+        }
+        catch (err) {
+            frame.close();
+            throw err;
+        }
+        this.busy = true;
+        this.done = done;
+    }
+    /** Let the worker go. */
+    terminate() {
+        this.post({ type: 'end' });
+        this.worker.terminate();
+        this.busy = false;
+        this.done = null;
+    }
+    // ------------------------------------------------- what the last frame said
+    /** Up, in the engine's axes, as of the last frame. */
+    get up() {
+        return this.latest ? this.latest.up : [0, -1, 0];
+    }
+    get upSource() {
+        return this.latest ? this.latest.upSource : 'assumed';
+    }
+    get mapPoints() {
+        return this.latest ? this.latest.mapPoints : 0;
+    }
+    get scale() {
+        return this.latest ? this.latest.scale : 1.5;
+    }
+    /**
+     * What the line of sight through a pixel of the frames lands on, from the
+     * pose of the last frame; null for a pixel not asked about before (it is
+     * answered from the next frame on).
+     */
+    landing(x, y) {
+        const point = { x: Math.round(x * 2) / 2, y: Math.round(y * 2) / 2, asked: performance.now() };
+        const key = `${point.x},${point.y}`;
+        this.wanted.delete(key);
+        this.wanted.set(key, point);
+        return this.hits.get(key) ?? null;
+    }
+    hitsWanted(now = performance.now()) {
+        for (const [key, point] of this.wanted) {
+            if (now - point.asked > HIT_WANTED_MS)
+                this.wanted.delete(key);
+        }
+        // The ones asked about last are kept (a map keeps the order things were put in).
+        while (this.wanted.size > MOST_HITS)
+            this.wanted.delete(this.wanted.keys().next().value);
+        const points = [];
+        for (const point of this.wanted.values())
+            points.push(point.x, point.y);
+        return points;
+    }
+    // ----------------------------------------------- the anchors (AnchorTracker)
+    place_anchor(x, y, z) {
+        // The engine refuses a place that is not a number; so does this.
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z))
+            return undefined;
+        const id = this.nextAnchor;
+        this.nextAnchor += 1;
+        this.post({ type: 'place', generation: this.generation, id, x, y, z });
+        return id;
+    }
+    /** Where an anchor was after the last frame; null until the worker has placed it. */
+    anchor_pose(id) {
+        return this.anchors.get(id) ?? null;
+    }
+    remove_anchor(id) {
+        this.anchors.delete(id);
+        this.post({ type: 'remove', generation: this.generation, id });
+        return true;
+    }
+    // ------------------------------------------- the sensors, passed on as they come
+    push_rotation_rate(timeMs, alpha, beta, gamma, screenAngle) {
+        this.post({ type: 'motion', t: timeMs, alpha, beta, gamma, angle: screenAngle });
+    }
+    push_orientation(timeMs, alpha, beta, gamma, screenAngle) {
+        this.post({ type: 'orientation', t: timeMs, alpha, beta, gamma, angle: screenAngle });
+    }
+}
+
+/**
+ * The camera's own frames, read in the tracker's worker.
+ *
+ * Reading a frame on the page kept the page busy even with the tracker in a
+ * worker: on a Galaxy A51 a frame took 41 ms to read through WebGL and 77 ms
+ * through a canvas, and a page that busy is handed few sensor readings. The
+ * page wraps the video's frame instead (`new VideoFrame(video)`, which copies
+ * nothing) and hands it over; the worker copies out the camera's own planes
+ * (`copyTo`) and makes the grey picture the tracker takes, at its size and the
+ * way up the video shows it. Where the frame is YUV its luma is that grey,
+ * where it is RGB the engine's own formula makes it.
+ *
+ * A frame can come in the camera's orientation with a note of how to turn it
+ * (`rotation`, `flip`), and browsers have not always noted it. So which way up
+ * a frame is read is not taken on trust: it is checked once per tracker
+ * against a small picture of the video as the page shows it (`Thumbnails`,
+ * `chooseTurn`), and the tracker is given no frame until that check has told.
+ */
+/** The longer side of the picture a frame's turn is checked against. */
+const THUMBNAIL_SIDE = 96;
+/**
+ * How alike a frame, turned, and the page's picture of it have to be for the
+ * turn to be told, and by how much more than any other turn. In tests the
+ * right turn of a textured picture comes out at 0.85 to 0.95 (0.62 against a
+ * picture made by skipping pixels, of a room of small dots), the wrong turns
+ * and pictures of something else at 0.15 or less.
+ */
+const TOLD_LIKENESS = 0.5;
+const TOLD_MARGIN = 0.25;
+/** Formats whose first plane is the luma, eight bits a sample. */
+const LUMA_FIRST = new Set(['I420', 'I420A', 'I422', 'I422A', 'I444', 'I444A', 'NV12']);
+/** Packed formats: where red, green and blue are among a pixel's four bytes. */
+const PACKED = {
+    RGBA: [0, 1, 2],
+    RGBX: [0, 1, 2],
+    BGRA: [2, 1, 0],
+    BGRX: [2, 1, 0],
+};
+/** The eight ways a frame can be turned, the plain one first. */
+const TURNS = [0, 90, 180, 270].flatMap((rotation) => [false, true].map((flip) => ({ rotation, flip })));
+/** The turn a frame says it needs (none, where it says nothing). */
+function turnNoted(frame) {
+    const quarter = (((Math.round((frame.rotation ?? 0) / 90) % 4) + 4) % 4);
+    return { rotation: [0, 90, 180, 270][quarter], flip: Boolean(frame.flip) };
+}
+function sameTurn(a, b) {
+    return a.rotation === b.rotation && a.flip === b.flip;
+}
+/** Whether a turn sets the picture on its side (its width becomes its height). */
+function sideways(turn) {
+    return turn.rotation === 90 || turn.rotation === 270;
+}
+/** Studio-range luma (16 to 235) stretched to the full range the engine sees from colours. */
+const FULL_RANGE = (() => {
+    const table = new Uint8Array(256);
+    for (let v = 0; v < 256; v += 1)
+        table[v] = Math.max(0, Math.min(255, Math.round(((v - 16) * 255) / 219)));
+    return table;
+})();
+/** Where each box of a picture `from` samples wide begins, for one `to` wide; each box is at least one sample. */
+function boxes(from, to) {
+    const edges = new Int32Array(to + 1);
+    for (let i = 0; i <= to; i += 1)
+        edges[i] = Math.floor((i * from) / to);
+    return edges;
+}
+/**
+ * A plane of samples (`stride` bytes a row from `offset`), `width` x
+ * `height`, made `toWidth` x `toHeight` by averaging each box of it. With
+ * `rgb`, each pixel is four bytes and its grey is the engine's,
+ * (77 r + 150 g + 29 b) / 256.
+ */
+function shrinkGrey(data, offset, stride, width, height, toWidth, toHeight, rgb = null) {
+    const out = new Uint8Array(toWidth * toHeight);
+    const xs = boxes(width, toWidth);
+    const ys = boxes(height, toHeight);
+    const [r, g, b] = rgb ?? [0, 0, 0];
+    for (let y = 0; y < toHeight; y += 1) {
+        const y0 = ys[y];
+        const y1 = Math.max(y0 + 1, ys[y + 1]);
+        for (let x = 0; x < toWidth; x += 1) {
+            const x0 = xs[x];
+            const x1 = Math.max(x0 + 1, xs[x + 1]);
+            let sum = 0;
+            for (let yy = y0; yy < y1; yy += 1) {
+                const row = offset + yy * stride;
+                if (rgb) {
+                    for (let at = row + x0 * 4, end = row + x1 * 4; at < end; at += 4) {
+                        sum += (77 * data[at + r] + 150 * data[at + g] + 29 * data[at + b]) >> 8;
+                    }
+                }
+                else {
+                    for (let at = row + x0, end = row + x1; at < end; at += 1)
+                        sum += data[at];
+                }
+            }
+            out[y * toWidth + x] = Math.round(sum / ((y1 - y0) * (x1 - x0)));
+        }
+    }
+    return out;
+}
+/** A grey picture turned clockwise by `turn.rotation`, then mirrored left to right if `turn.flip`. */
+function turned(picture, turn) {
+    const { grey, width, height } = picture;
+    if (turn.rotation === 0 && !turn.flip)
+        return picture;
+    const across = sideways(turn) ? height : width;
+    const down = sideways(turn) ? width : height;
+    const out = new Uint8Array(grey.length);
+    for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+            let tx = x;
+            let ty = y;
+            if (turn.rotation === 90) {
+                tx = height - 1 - y;
+                ty = x;
+            }
+            else if (turn.rotation === 180) {
+                tx = width - 1 - x;
+                ty = height - 1 - y;
+            }
+            else if (turn.rotation === 270) {
+                tx = y;
+                ty = width - 1 - x;
+            }
+            if (turn.flip)
+                tx = across - 1 - tx;
+            out[ty * across + tx] = grey[y * width + x];
+        }
+    }
+    return { grey: out, width: across, height: down };
+}
+/** Mean and spread of a grey picture. */
+function spread(grey) {
+    let sum = 0;
+    for (let i = 0; i < grey.length; i += 1)
+        sum += grey[i];
+    const mean = sum / grey.length;
+    let squares = 0;
+    for (let i = 0; i < grey.length; i += 1)
+        squares += (grey[i] - mean) ** 2;
+    return { mean, deviation: Math.sqrt(squares / grey.length) };
+}
+/** How alike two grey pictures of one size are: their correlation, from -1 to 1 (0 where either is flat). */
+function likeness(a, b) {
+    const sa = spread(a);
+    const sb = spread(b);
+    if (sa.deviation === 0 || sb.deviation === 0)
+        return 0;
+    let ab = 0;
+    for (let i = 0; i < a.length; i += 1)
+        ab += (a[i] - sa.mean) * (b[i] - sb.mean);
+    return ab / (a.length * sa.deviation * sb.deviation);
+}
+/**
+ * Copy a frame's visible picture out of it, into `scratch` where that is
+ * large enough. Throws for a format that is not read here. The frame is not
+ * closed.
+ */
+async function planesOf(frame, scratch = null) {
+    const format = frame.format;
+    const rgb = format ? PACKED[format] ?? null : null;
+    if (!format || (!rgb && !LUMA_FIRST.has(format))) {
+        throw new Error(`The camera's frames come as ${format ?? 'a format that cannot be read'}, which the worker does not read.`);
+    }
+    const visible = frame.visibleRect ?? { x: 0, y: 0, width: frame.codedWidth, height: frame.codedHeight };
+    const rect = { x: visible.x, y: visible.y, width: visible.width, height: visible.height };
+    const size = frame.allocationSize({ rect });
+    const data = scratch && scratch.length >= size ? scratch : new Uint8Array(size);
+    const fullRange = rgb ? true : frame.colorSpace?.fullRange ?? null;
+    const layout = await frame.copyTo(data, { rect });
+    return { data, offset: layout[0].offset, stride: layout[0].stride, width: rect.width, height: rect.height, rgb, fullRange };
+}
+/** The grey of a frame's planes at `width` x `height`, in the planes' own orientation; luma as it is, unstretched. */
+function rawGrey(planes, width, height) {
+    return { grey: shrinkGrey(planes.data, planes.offset, planes.stride, planes.width, planes.height, width, height, planes.rgb), width, height };
+}
+/**
+ * The picture the tracker is given: `width` x `height` the right way up,
+ * from a frame's planes and the turn it needs; studio-range luma is
+ * stretched to the full range.
+ */
+function pictureFor(planes, turn, width, height, studio) {
+    const upright = turned(sideways(turn) ? rawGrey(planes, height, width) : rawGrey(planes, width, height), turn);
+    if (studio)
+        for (let i = 0; i < upright.grey.length; i += 1)
+            upright.grey[i] = FULL_RANGE[upright.grey[i]];
+    return upright;
+}
+/** RGBA with every pixel grey, as the engine's `process_frame_at` takes it, into `into` where that is the right size. */
+function greyToRgba(picture, into = null) {
+    const { grey } = picture;
+    const rgba = into && into.length === grey.length * 4 ? into : new Uint8Array(grey.length * 4);
+    for (let i = 0, j = 0; i < grey.length; i += 1, j += 4) {
+        const v = grey[i];
+        rgba[j] = v;
+        rgba[j + 1] = v;
+        rgba[j + 2] = v;
+        rgba[j + 3] = 255;
+    }
+    return rgba;
+}
+/**
+ * Which way the frame's planes have to be turned to look like `thumbnail`
+ * (the video as the page shows it, grey). Of the eight turns, those that
+ * give the thumbnail's shape are tried; one is told if it is alike
+ * (`TOLD_LIKENESS`) and clearly more alike than any other (`TOLD_MARGIN`).
+ */
+function chooseTurn(planes, page) {
+    // Compared at half the size of the page's picture, both averaged: a
+    // browser's plain scaling skips pixels, and what it skipped differs
+    // from the average.
+    const half = Math.max(page.width, page.height) >= 32;
+    const thumbnail = half
+        ? (() => {
+            const width = Math.floor(page.width / 2);
+            const height = Math.floor(page.height / 2);
+            return { grey: shrinkGrey(page.grey, 0, page.width, width * 2, height * 2, width, height), width, height };
+        })()
+        : page;
+    const tall = thumbnail.height > thumbnail.width;
+    const flat = thumbnail.height < thumbnail.width;
+    // The frame made small once each way round; each turn then only moves its pixels.
+    let upright = null;
+    let onSide = null;
+    const tried = [];
+    for (const turn of TURNS) {
+        const across = sideways(turn) ? planes.height : planes.width;
+        const down = sideways(turn) ? planes.width : planes.height;
+        if ((tall && across > down) || (flat && across < down))
+            continue;
+        let small;
+        if (sideways(turn))
+            small = onSide ?? (onSide = rawGrey(planes, thumbnail.height, thumbnail.width));
+        else
+            small = upright ?? (upright = rawGrey(planes, thumbnail.width, thumbnail.height));
+        const picture = turned(small, turn);
+        tried.push({ turn, likeness: likeness(picture.grey, thumbnail.grey), picture });
+    }
+    tried.sort((a, b) => b.likeness - a.likeness);
+    const [best, runnerUp] = tried;
+    const next = runnerUp ? runnerUp.likeness : -1;
+    const told = Boolean(best) && best.likeness >= TOLD_LIKENESS && best.likeness - next >= TOLD_MARGIN;
+    // Studio or full range, where the frame does not say: the page's picture
+    // is the browser's own reading of the same frame, so its contrast against
+    // the luma's tells (255 / 219 = 1.16 for studio range, 1 for full).
+    let studio = false;
+    if (!planes.rgb) {
+        if (planes.fullRange !== null)
+            studio = !planes.fullRange;
+        else if (told)
+            studio = spread(thumbnail.grey).deviation / Math.max(1e-6, spread(best.picture.grey).deviation) > (1 + 255 / 219) / 2;
+        else
+            studio = true;
+    }
+    return { turn: told ? best.turn : null, likeness: best ? best.likeness : 0, next, studio };
+}
+/**
+ * Small grey pictures of the video as the page shows it, the way up the
+ * browser draws it, for `chooseTurn`.
+ */
+class Thumbnails {
+    constructor(video, side = THUMBNAIL_SIDE) {
+        this.video = video;
+        const k = side / Math.max(1, video.videoWidth, video.videoHeight);
+        this.width = Math.max(8, Math.round(video.videoWidth * k));
+        this.height = Math.max(8, Math.round(video.videoHeight * k));
+        const canvas = document.createElement('canvas');
+        canvas.width = this.width;
+        canvas.height = this.height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx)
+            throw new Error('No 2D canvas');
+        // Made small smoothly, as the worker averages: a plain scaling skips
+        // most of the picture's pixels.
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        this.ctx = ctx;
+    }
+    /** The video's present frame, grey by the engine's formula. */
+    take() {
+        const { width, height, ctx } = this;
+        ctx.drawImage(this.video, 0, 0, width, height);
+        const rgba = ctx.getImageData(0, 0, width, height).data;
+        const grey = new Uint8Array(width * height);
+        for (let i = 0, j = 0; i < grey.length; i += 1, j += 4)
+            grey[i] = (77 * rgba[j] + 150 * rgba[j + 1] + 29 * rgba[j + 2]) >> 8;
+        return { grey, width, height };
+    }
+}
+
+/**
  * The phone's motion sensors, handed to the engine raw.
  *
  * Nothing is converted here, on purpose: browsers disagree about which axis
@@ -1132,12 +1701,25 @@ function engineFocal(frameWidth, frameHeight, fieldOfView = cameraFieldOfView())
  * new is that everything comes out in the session's world, levelled by the
  * engine's own idea of up. Where the page reads the camera's picture, it is
  * read from the same camera frame as the tracker's, at a size of its own.
+ *
+ * The tracker runs in a worker where the page gives a worker script for it
+ * (`engineWorker`) and the browser is one of Chromium's (`engineThread`
+ * 'auto'). On a slow Android phone the engine took most of every frame on
+ * the page's main thread, and the browser then handed the page next to no
+ * sensor readings. The page hands the worker the camera's own frames, unread,
+ * with their capture time, and the worker reads them (`TrackerWorker`,
+ * `videoframe.ts`); where the browser cannot hand a frame over, or the worker
+ * cannot read it, the page reads the frames itself as it does without a
+ * worker and hands over the pixels.
  */
 /** Followed points from which tracking counts as sure, and as going on at all. */
 const SURE_POINTS = 40;
 const SOME_POINTS = 8;
 /** The longer side of the camera's pictures, unless the page says. */
 const PICTURE_SIZE$1 = 960;
+/** While which way up the camera's frames come is not told: a small picture of the page's to tell it by at most this often, and this many before the page reads the frames itself. */
+const THUMBNAIL_EVERY_MS = 500;
+const MOST_THUMBNAILS = 20;
 /** The engine's surfaces, in the session's world. */
 function surfacesInWorld(surfaces, levelling) {
     return surfaces.map((surface) => {
@@ -1169,6 +1751,10 @@ function landingInWorld(landing, levelling) {
         surface: landing.surface ?? null,
         points: typeof landing.points === 'number' ? landing.points : null,
     };
+}
+/** Whether this browser is one of Chromium's (Chrome, Samsung Internet, Edge, ...): the only ones that say so through `userAgentData`. */
+function chromium() {
+    return typeof navigator !== 'undefined' && 'userAgentData' in navigator;
 }
 async function loadEngine(source) {
     if (!source)
@@ -1228,6 +1814,23 @@ class EngineBackend {
         this.units = 'assumed';
         this.tracking = 'starting';
         this.engine = null;
+        /** The tracker's worker, where the tracker runs in one; null where it runs on the page. */
+        this.remote = null;
+        /**
+         * How the worker is given camera frames: as the camera's own, read there
+         * ('camera'), or as pixels the page reads ('pixels'). The first where the
+         * browser can hand frames over, until the worker cannot read them.
+         */
+        this.frameSource = 'pixels';
+        /** Small pictures of the video, to tell which way up the camera's frames come. */
+        this.thumbnails = null;
+        this.thumbnailAt = -Infinity;
+        this.thumbnailsTaken = 0;
+        this.lastUnread = '';
+        /** A tracker has been made for the present frames (on the page or in the worker). */
+        this.made = false;
+        /** The field of view the tracker was given. */
+        this.fieldOfView = 70;
         this.video = null;
         this.stream = null;
         this.grabber = null;
@@ -1237,8 +1840,10 @@ class EngineBackend {
         this.picture = null;
         /** The picture of the frame being drawn, if a new one came with it. */
         this.pictureNow = null;
+        /** The tracker, where it runs on the page. */
         this.tracker = null;
         this.motion = null;
+        this.orientation = null;
         this.levelling = new Levelling();
         this.stopFrames = null;
         this.stopResize = null;
@@ -1256,18 +1861,26 @@ class EngineBackend {
         this.can = { surfaces: true, anchors: true, light: false, cameraPicture: Boolean(options.cameraPicture), overlay: true };
     }
     get levelled() {
-        return Boolean(this.tracker && this.tracker.up_source() !== 'assumed');
+        if (this.tracker)
+            return this.tracker.up_source() !== 'assumed';
+        return Boolean(this.made && this.remote && this.remote.upSource !== 'assumed');
     }
     get ready() {
-        return this.tracker !== null;
+        return this.made;
+    }
+    /** Whether the tracker is to run in a worker (see `engineThread`). */
+    wantsWorker() {
+        const thread = this.options.engineThread ?? 'auto';
+        if (thread === 'page' || !this.options.engineWorker || typeof Worker === 'undefined')
+            return false;
+        return thread === 'worker' || chromium();
     }
     async start() {
         // The sensors first, while the tap that started this still counts:
         // iOS grants them only from inside one.
         this.motion = await watchMotion();
-        await watchOrientation();
-        this.engine = await loadEngine(this.options.engine);
-        const { video, stream } = await startCamera();
+        this.orientation = await watchOrientation();
+        const { video, stream } = this.wantsWorker() ? await this.startWithWorker() : await this.startOnPage();
         this.video = video;
         this.stream = stream;
         this.options.stage.prepend(video);
@@ -1281,6 +1894,46 @@ class EngineBackend {
         window.addEventListener('resize', this.fitToStage);
         this.stopFrames = onVideoFrame(video, (at, metadata) => this.track(at, metadata), (err) => this.host.error(err));
     }
+    /** The engine on the page, then the camera. */
+    async startOnPage() {
+        this.engine = await loadEngine(this.options.engine);
+        return startCamera();
+    }
+    /**
+     * The worker, which loads its own engine while the camera starts. If the
+     * worker cannot run the tracker, the page does.
+     */
+    async startWithWorker() {
+        const script = this.options.engineWorker;
+        const starting = TrackerWorker.start(script).catch((err) => {
+            console.warn('[QUAR] The tracker could not run in a worker; it runs on the page.', err);
+            return null;
+        });
+        let camera;
+        try {
+            camera = await startCamera();
+        }
+        catch (err) {
+            void starting.then((remote) => remote?.terminate());
+            throw err;
+        }
+        const remote = await starting;
+        if (remote) {
+            remote.onError = (err) => this.host.error(err);
+            remote.onUnread = (unread) => this.unread(unread);
+            this.remote = remote;
+            this.frameSource = typeof VideoFrame === 'function' ? 'camera' : 'pixels';
+            return camera;
+        }
+        try {
+            this.engine = await loadEngine(this.options.engine);
+        }
+        catch (err) {
+            stopCamera(camera.stream);
+            throw err;
+        }
+        return camera;
+    }
     async end() {
         this.stopFrames?.();
         this.stopFrames = null;
@@ -1292,10 +1945,17 @@ class EngineBackend {
         this.video?.remove();
         this.video = null;
         this.dropTracker();
+        if (this.remote) {
+            this.motion?.unfeed(this.remote);
+            this.orientation?.unfeed(this.remote);
+            this.remote.terminate();
+            this.remote = null;
+        }
         this.grabber?.free();
         this.grabber = null;
         this.pictureGrabber?.free();
         this.pictureGrabber = null;
+        this.thumbnails = null;
         this.tracking = 'starting';
     }
     update() {
@@ -1313,24 +1973,49 @@ class EngineBackend {
     }
     /** A new tracker for frames of the video's present size: a new world. */
     makeTracker() {
-        const video = this.video;
-        const engine = this.engine;
-        if (!video || !engine)
+        const { video, engine, remote } = this;
+        if (!video || (!engine && !remote))
             return;
         this.dropTracker();
         this.grabber?.free();
         this.grabber = new FrameGrabber(video, this.options.processingSize ?? 640);
         this.pictureGrabber?.free();
         this.pictureGrabber = this.options.cameraPicture ? new FrameGrabber(video, this.options.pictureSize ?? PICTURE_SIZE$1) : null;
-        this.tracker = newTracker(engine, this.grabber.width, this.grabber.height, this.options.fieldOfView);
+        if (remote) {
+            this.fieldOfView = this.options.fieldOfView ?? cameraFieldOfView();
+            remote.begin(this.grabber.width, this.grabber.height, this.fieldOfView, rememberedGyroReading());
+            // Which way up the camera's frames come is told afresh for frames of a new shape.
+            this.thumbnails = null;
+            this.thumbnailAt = -Infinity;
+            this.thumbnailsTaken = 0;
+            if (this.frameSource === 'camera') {
+                try {
+                    this.thumbnails = new Thumbnails(video);
+                }
+                catch (err) {
+                    this.readOnPage('The page cannot draw the video small.', err);
+                }
+            }
+            // The sensors' readings go to the worker as they come (fed once: the
+            // same worker serves every tracker).
+            this.motion?.feed(remote);
+            this.orientation?.feed(remote);
+            this.anchors.use(remote);
+        }
+        else if (engine) {
+            this.tracker = newTracker(engine, this.grabber.width, this.grabber.height, this.options.fieldOfView);
+            this.fieldOfView = this.tracker.get_field_of_view();
+            this.anchors.use(this.tracker);
+        }
+        this.made = true;
         this.levelling.reset();
-        this.anchors.use(this.tracker);
         const { camera } = this.options;
         camera.position.set(0, 0, 0);
         camera.quaternion.identity();
         this.fit();
     }
     dropTracker() {
+        this.made = false;
         this.anchors.use(null);
         this.surfacesCache = [];
         this.surfacesAt = -1;
@@ -1349,8 +2034,8 @@ class EngineBackend {
     }
     /** Make the camera see what the stage shows of the picture. */
     fit() {
-        const { grabber, tracker } = this;
-        if (!grabber || !tracker)
+        const { grabber } = this;
+        if (!grabber || !this.made)
             return;
         const { renderer, camera, stage } = this.options;
         const { width, height } = stage.getBoundingClientRect();
@@ -1358,24 +2043,121 @@ class EngineBackend {
             return;
         renderer.setSize(width, height, false);
         camera.aspect = width / height;
-        camera.fov = coverFieldOfViewY(grabber.width, grabber.height, width, height, tracker.get_field_of_view());
+        camera.fov = coverFieldOfViewY(grabber.width, grabber.height, width, height, this.fieldOfView);
         camera.updateProjectionMatrix();
+    }
+    /** The camera's picture of the frame in hand, at its own size, where the page reads pictures. */
+    readPicture() {
+        const pictures = this.pictureGrabber;
+        if (!pictures)
+            return null;
+        const reading = performance.now();
+        const image = pictures.grab();
+        return { image, readMs: performance.now() - reading };
     }
     /** One camera frame: to the tracker, and the pose and what is held into the world. */
     track(at, metadata) {
-        const { grabber, tracker } = this;
-        if (!grabber || !tracker)
+        const { grabber, tracker, remote } = this;
+        if (!grabber || !this.made)
+            return;
+        if (remote) {
+            // One frame at a time: one that comes while the worker is busy is let
+            // go, as one that comes while the page is busy is.
+            if (remote.busy)
+                return;
+            if (this.frameSource === 'camera' && this.handOver(remote, at, metadata))
+                return;
+            const grabStart = performance.now();
+            const frame = grabber.grab();
+            const grabMs = performance.now() - grabStart;
+            // The picture of the same camera frame, read now and given the frame's
+            // pose when that comes back (where the last frame had one: without a
+            // pose a picture is no use).
+            const picture = this.posed ? this.readPicture() : null;
+            remote.track(frame, frameTime(at, metadata), (result) => {
+                this.meter.tick(result.engineMs, grabMs, metadata);
+                noteGyroReading(remote.gyro);
+                this.apply({ pose: result.pose, up: result.upSource !== 'assumed' ? result.up : null, points: result.points }, () => picture);
+            });
+            return;
+        }
+        if (!tracker)
             return;
         const grabStart = performance.now();
         const frame = grabber.grab();
         const began = performance.now();
         const pose = trackFrame(tracker, frame, at, metadata);
         this.meter.tick(performance.now() - began, began - grabStart, metadata);
+        const up = tracker.up_source() !== 'assumed' ? tracker.get_up() : null;
+        // The picture is read only once there is a pose to give it.
+        this.apply({ pose: pose ?? null, up, points: tracker.tracked_points() }, () => this.readPicture());
+    }
+    /**
+     * Hand the camera's own frame to the worker, unread. False where the page
+     * has to read this frame itself after all.
+     */
+    handOver(remote, at, metadata) {
+        const { video, grabber } = this;
+        if (!video || !grabber)
+            return false;
+        const began = performance.now();
+        let thumbnail = null;
+        if (!remote.turnKnown) {
+            // Which way up the frames come is told by a small picture of the same
+            // frame as the page shows it; until it is told, the tracker waits.
+            if (began - this.thumbnailAt < THUMBNAIL_EVERY_MS)
+                return true;
+            if (!this.thumbnails || this.thumbnailsTaken >= MOST_THUMBNAILS) {
+                return this.readOnPage(`Which way up the camera's frames come could not be told (${this.lastUnread || 'no answer'}).`);
+            }
+            thumbnail = this.thumbnails.take();
+            this.thumbnailAt = began;
+            this.thumbnailsTaken += 1;
+        }
+        let frame;
+        try {
+            frame = new VideoFrame(video);
+        }
+        catch (err) {
+            return this.readOnPage('The video\'s frame could not be taken.', err);
+        }
+        const handMs = performance.now() - began;
+        // The picture of the same camera frame, read now and given the frame's
+        // pose when that comes back (where the last frame had one).
+        const picture = this.posed ? this.readPicture() : null;
+        try {
+            remote.trackVideoFrame(frame, grabber.width, grabber.height, frameTime(at, metadata), thumbnail, (result) => {
+                this.meter.tick(result.engineMs, handMs + result.readMs, metadata);
+                noteGyroReading(remote.gyro);
+                this.apply({ pose: result.pose, up: result.upSource !== 'assumed' ? result.up : null, points: result.points }, () => picture);
+            });
+        }
+        catch (err) {
+            return this.readOnPage('The camera\'s frame could not be handed to the worker.', err);
+        }
+        return true;
+    }
+    /** The worker could not give a camera frame to the tracker. */
+    unread(unread) {
+        this.lastUnread = unread.message;
+        if (unread.reason === 'format')
+            this.readOnPage(unread.message);
+    }
+    /** From now on the page reads the camera's frames for the worker. */
+    readOnPage(why, err) {
+        console.warn(`[QUAR] ${why} The page reads the camera's frames for the tracker from now on.`, err ?? '');
+        this.frameSource = 'pixels';
+        this.thumbnails = null;
+        return false;
+    }
+    /** What the tracker said after a frame, into the world. */
+    apply(outcome, picture) {
         this.frames += 1;
         // Level the world by the engine's latest idea of up, once it has one
         // from the orientation sensor (or was told).
-        if (tracker.up_source() !== 'assumed')
-            this.levelling.levelBy(flipYZ(tracker.get_up()));
+        if (outcome.up)
+            this.levelling.levelBy(flipYZ(outcome.up));
+        const pose = outcome.pose;
         if (pose) {
             const { camera } = this.options;
             const p = this.levelling.fromEngine(pose.translation);
@@ -1384,11 +2166,10 @@ class EngineBackend {
             camera.quaternion.set(q[0], q[1], q[2], q[3]);
             this.posed = true;
             // The picture of the same camera frame, with the pose just found.
-            const pictures = this.pictureGrabber;
-            if (pictures) {
-                const reading = performance.now();
-                const image = pictures.grab();
-                const focal = engineFocal(image.width, image.height, tracker.get_field_of_view());
+            const read = picture();
+            if (read) {
+                const { image } = read;
+                const focal = engineFocal(image.width, image.height, this.fieldOfView);
                 this.picture = {
                     // The same bytes, as the engine's detectors take them.
                     data: new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength),
@@ -1401,13 +2182,13 @@ class EngineBackend {
                     position: p,
                     rotation: q,
                     orientationKnown: true,
-                    readMs: performance.now() - reading,
+                    readMs: read.readMs,
                 };
             }
         }
         this.fresh = true;
         this.anchors.update();
-        this.points = tracker.tracked_points();
+        this.points = outcome.points;
         if (!this.posed)
             this.tracking = 'starting';
         else if (this.points >= SURE_POINTS)
@@ -1418,8 +2199,8 @@ class EngineBackend {
             this.tracking = 'lost';
     }
     hitTest(x, y) {
-        const { grabber, tracker } = this;
-        if (!grabber || !tracker || !this.posed)
+        const { grabber, tracker, remote } = this;
+        if (!grabber || !this.made || !this.posed)
             return null;
         // From a point of the stage to a pixel of the frames the tracker is
         // given: the picture covers the stage, centred.
@@ -1429,23 +2210,28 @@ class EngineBackend {
         const rect = coverRect(grabber.width, grabber.height, width, height);
         const px = (x * width - rect.x) / rect.scale;
         const py = (y * height - rect.y) / rect.scale;
-        const landing = tracker.hit_test(px, py);
+        const landing = tracker ? tracker.hit_test(px, py) : remote ? remote.landing(px, py) : null;
         return landing ? landingInWorld(landing, this.levelling) : null;
     }
     surfaces() {
-        const tracker = this.tracker;
-        if (!tracker)
+        const { tracker, remote } = this;
+        if (!this.made)
             return [];
         // The engine looks for surfaces a few times a second; once per tracked
         // frame is as often as they can change.
         if (this.surfacesAt !== this.frames) {
-            this.surfacesCache = surfacesInWorld(tracker.surfaces(), this.levelling);
+            const found = tracker ? tracker.surfaces() : remote ? remote.surfaces : [];
+            this.surfacesCache = surfacesInWorld(found, this.levelling);
             this.surfacesAt = this.frames;
         }
         return this.surfacesCache;
     }
     up() {
-        return this.tracker ? this.levelling.fromEngine(this.tracker.get_up()) : [0, 1, 0];
+        if (this.tracker)
+            return this.levelling.fromEngine(this.tracker.get_up());
+        if (this.remote && this.made)
+            return this.levelling.fromEngine(this.remote.up);
+        return [0, 1, 0];
     }
     hold(object) {
         return this.anchors.hold(object);
@@ -1466,19 +2252,22 @@ class EngineBackend {
         return null;
     }
     details() {
-        const tracker = this.tracker;
-        if (!tracker)
+        const { tracker, remote } = this;
+        if (!this.made || (!tracker && !remote))
             return null;
         return {
             points: this.points,
             engineMs: this.meter.ms,
             grabMs: this.meter.grab,
-            frameWay: this.grabber ? this.grabber.way : 'canvas',
+            frameWay: remote && this.frameSource === 'camera' ? 'worker' : this.grabber ? this.grabber.way : 'canvas',
             fps: this.meter.fps,
             cameraFps: this.meter.camera,
-            gyro: this.motion ? this.motion.label(tracker) : 'None',
-            up: tracker.up_source(),
-            mapPoints: tracker.map_point_count(),
+            gyro: this.motion ? this.motion.label(tracker ?? remote?.gyro) : 'None',
+            sensorRate: this.motion ? this.motion.rate() : null,
+            up: tracker ? tracker.up_source() : remote ? remote.upSource : 'assumed',
+            mapPoints: tracker ? tracker.map_point_count() : remote ? remote.mapPoints : 0,
+            scale: tracker ? tracker.get_scale() : remote ? remote.scale : 1.5,
+            thread: remote ? 'worker' : 'page',
             tracker,
         };
     }
@@ -2336,6 +3125,11 @@ function preferenceFromAddress(search = typeof location !== 'undefined' ? locati
     const asked = new URLSearchParams(search).get('tracking');
     return asked === 'engine' || asked === 'webxr' ? asked : 'auto';
 }
+/** Where the engine's tracker is to run, from a page's address: `?thread=page` or `?thread=worker`. */
+function threadFromAddress(search = typeof location !== 'undefined' ? location.search : '') {
+    const asked = new URLSearchParams(search).get('thread');
+    return asked === 'page' || asked === 'worker' ? asked : 'auto';
+}
 class ARSession {
     /**
      * Whether this browser has AR of its own (`immersive-ar`). Ask before the
@@ -2671,4 +3465,251 @@ class SurfaceOutlines {
     }
 }
 
-export { ARSession, ARSessionError, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, SurfaceOutlines, cameraErrorMessage, cameraFieldOfView, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, pictureSizeFor, preferenceFromAddress, processingSize, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, setCameraFieldOfView, startCamera, stopCamera, surfacesInWorld, trackFrame, turnedOver, unfeedTracker, wallAxes, watchMotion, watchOrientation, webxrSupported };
+/**
+ * The engine's tracker in a worker: the part that runs there.
+ *
+ * On a slow phone the engine takes most of every camera frame (55 to 58 ms a
+ * frame on a Galaxy A51), and a browser hands a page whose main thread is
+ * that busy no sensor readings meanwhile: on the A51 the gyroscope's came 5
+ * or 6 times a second, with gaps of up to 380 ms, and the engine could never
+ * check it against the picture. In a worker, the tracker leaves the page free
+ * to be handed the readings, which it passes on, and to draw.
+ *
+ * A worker script loads the engine and hands it over:
+ *
+ * ```js
+ * import init, * as engine from './pkg/quar_engine.js';
+ * import { serveTracker } from './quar-sdk.js';
+ * serveTracker(init().then(() => engine));
+ * ```
+ *
+ * The page's side is `TrackerWorker` (`remote.ts`); the session's engine back
+ * end uses it when it is given such a script (`engineWorker`).
+ *
+ * A frame comes either as RGBA pixels the page has read, or as the camera's
+ * own frame (a `VideoFrame`), which is read here (`videoframe.ts`), so that
+ * the page does no reading at all.
+ *
+ * Everything the page asks comes in one queue, in the order it was asked:
+ * the sensors' readings given before a frame reach the tracker before the
+ * frame, as they do when the tracker runs on the page. While a camera frame
+ * is being copied out, what comes after it waits.
+ */
+function messageOf(err) {
+    return err && typeof err === 'object' && 'message' in err ? String(err.message) : String(err);
+}
+/** A list of surfaces in a word: it changes when any of them does. */
+function surfacesSignature(surfaces) {
+    return surfaces.map((surface) => `${surface.id}:${surface.changed}:${surface.floor ? 1 : 0}`).join(',');
+}
+/**
+ * Run the tracker for a page, in a worker. `engine` is the engine's module,
+ * initialised, or a promise of it; what is asked before it has loaded waits.
+ */
+function serveTracker(engine, scope = self) {
+    let loaded = null;
+    /** The engine did not load: nothing asked will be done. */
+    let broken = false;
+    let tracker = null;
+    let generation = -1;
+    /** The page's number for each anchor, and the engine's. */
+    const anchors = new Map();
+    let surfacesSent = '';
+    /** How this tracker's camera frames are turned, once that is told, and what they noted of it then. */
+    let turn = null;
+    /** Kept from frame to frame: the camera's planes, and the grey picture as RGBA. */
+    let planesScratch = null;
+    let rgbaScratch = null;
+    /** What has come and not been done yet: all of it before the engine has loaded, and what comes while a camera frame is read. */
+    const waiting = [];
+    let reading = false;
+    const post = (message) => scope.postMessage(message);
+    const drop = () => {
+        if (tracker)
+            tracker.free?.();
+        tracker = null;
+        generation = -1;
+        anchors.clear();
+        surfacesSent = '';
+        turn = null;
+    };
+    const track = (message, rgba, live, readMs, turnedBy) => {
+        const began = performance.now();
+        const pose = live.process_frame_at(rgba, message.width, message.height, message.time);
+        const engineMs = performance.now() - began;
+        const hits = [];
+        for (let i = 0; i + 1 < message.hits.length; i += 2) {
+            const [x, y] = [message.hits[i], message.hits[i + 1]];
+            hits.push({ x, y, landing: live.hit_test(x, y) ?? null });
+        }
+        const placed = [];
+        for (const [id, engineId] of anchors) {
+            const where = live.anchor_pose(engineId);
+            if (where)
+                placed.push({ id, position: Array.from(where.position), rotation: Array.from(where.rotation), located: where.located });
+        }
+        const surfaces = live.surfaces();
+        const signature = surfacesSignature(surfaces);
+        const changed = signature !== surfacesSent;
+        surfacesSent = signature;
+        const result = {
+            type: 'result',
+            generation: message.generation,
+            seq: message.seq,
+            pose: pose ? { rotation: Array.from(pose.rotation), translation: Array.from(pose.translation) } : null,
+            up: Array.from(live.get_up()),
+            upSource: live.up_source(),
+            points: live.tracked_points(),
+            mapPoints: live.map_point_count(),
+            scale: live.get_scale(),
+            engineMs,
+            readMs,
+            turned: turnedBy,
+            gyro: {
+                status: live.gyro_status(),
+                waiting: typeof live.gyro_waiting_for === 'function' ? live.gyro_waiting_for() : '',
+                order: live.gyro_axis_order(),
+                delay: live.gyro_delay_ms(),
+            },
+            anchors: placed,
+            hits,
+            surfaces: changed ? surfaces : null,
+        };
+        post(result);
+    };
+    /** A camera frame: read, turned the right way up, then tracked. The frame is closed whatever happens. */
+    const videoFrame = async (message, live) => {
+        const source = message.frame;
+        const began = performance.now();
+        const unread = (reason, text) => post({ type: 'unread', generation: message.generation, seq: message.seq, reason, message: text });
+        try {
+            const noted = turnNoted(source);
+            let planes;
+            try {
+                planes = await planesOf(source, planesScratch);
+            }
+            catch (err) {
+                unread('format', messageOf(err));
+                return;
+            }
+            planesScratch = planes.data;
+            // Which way up: told once per tracker, and again if the frames' own
+            // note of it changes.
+            if (!turn || !sameTurn(turn.noted, noted)) {
+                turn = null;
+                if (!message.thumbnail) {
+                    unread('turn', 'Which way up the camera\'s frames come is not known yet.');
+                    return;
+                }
+                const found = chooseTurn(planes, message.thumbnail);
+                if (!found.turn) {
+                    unread('turn', `The camera's frame looks like the page's picture of it at best ${found.likeness.toFixed(2)}, against ${found.next.toFixed(2)} the next way round.`);
+                    return;
+                }
+                turn = { turn: found.turn, noted, studio: found.studio };
+            }
+            const picture = pictureFor(planes, turn.turn, message.width, message.height, turn.studio);
+            rgbaScratch = greyToRgba(picture, rgbaScratch);
+            track(message, rgbaScratch, live, performance.now() - began, turn.turn);
+        }
+        finally {
+            source.close();
+        }
+    };
+    /** Do what the page asked; a promise where it goes on after this (a camera frame being read). */
+    const handle = (message, engineModule) => {
+        switch (message.type) {
+            case 'begin': {
+                drop();
+                const made = new engineModule.Tracker6DoFHandle(message.width, message.height);
+                made.set_field_of_view(message.fieldOfView);
+                const reading = message.gyroReading;
+                if (reading && typeof made.set_gyro_reading === 'function')
+                    made.set_gyro_reading(reading.order, reading.delay);
+                tracker = made;
+                generation = message.generation;
+                return;
+            }
+            case 'motion':
+                tracker?.push_rotation_rate(message.t, message.alpha, message.beta, message.gamma, message.angle);
+                return;
+            case 'orientation':
+                tracker?.push_orientation(message.t, message.alpha, message.beta, message.gamma, message.angle);
+                return;
+            case 'frame':
+                // A frame for a tracker that has gone since is not wanted.
+                if (tracker && message.generation === generation)
+                    track(message, new Uint8Array(message.data), tracker, 0, null);
+                return;
+            case 'videoframe':
+                if (tracker && message.generation === generation)
+                    return videoFrame(message, tracker);
+                message.frame.close();
+                return;
+            case 'place': {
+                if (!tracker || message.generation !== generation)
+                    return;
+                const engineId = tracker.place_anchor(message.x, message.y, message.z);
+                if (typeof engineId === 'number')
+                    anchors.set(message.id, engineId);
+                return;
+            }
+            case 'remove': {
+                if (!tracker || message.generation !== generation)
+                    return;
+                const engineId = anchors.get(message.id);
+                if (engineId !== undefined)
+                    tracker.remove_anchor(engineId);
+                anchors.delete(message.id);
+                return;
+            }
+            case 'end':
+                drop();
+                return;
+        }
+    };
+    const failed = (err) => post({ type: 'error', message: messageOf(err) });
+    /** Do what has come, in order, until it is done or a camera frame is being read. */
+    const drain = () => {
+        while (loaded && !reading && waiting.length > 0) {
+            const message = waiting.shift();
+            try {
+                const going = handle(message, loaded);
+                if (going) {
+                    reading = true;
+                    going.catch(failed).finally(() => {
+                        reading = false;
+                        drain();
+                    });
+                }
+            }
+            catch (err) {
+                failed(err);
+            }
+        }
+    };
+    scope.onmessage = (event) => {
+        const message = event.data;
+        if (broken) {
+            if (message.type === 'videoframe')
+                message.frame.close();
+            return;
+        }
+        waiting.push(message);
+        drain();
+    };
+    Promise.resolve(engine).then((module) => {
+        loaded = module;
+        post({ type: 'ready', version: typeof module.version === 'function' ? module.version() : '' });
+        drain();
+    }, (err) => {
+        // Nothing asked will be done: the camera's frames are let go.
+        broken = true;
+        for (const message of waiting.splice(0))
+            if (message.type === 'videoframe')
+                message.frame.close();
+        post({ type: 'error', message: `The tracking engine did not load in the worker (${messageOf(err)}).` });
+    });
+}
+
+export { ARSession, ARSessionError, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, SurfaceOutlines, TrackerWorker, cameraErrorMessage, cameraFieldOfView, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, pictureSizeFor, preferenceFromAddress, processingSize, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, wallAxes, watchMotion, watchOrientation, webxrSupported };

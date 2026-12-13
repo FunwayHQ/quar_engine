@@ -116,8 +116,8 @@ running the loop. A page does its per-frame work in `onFrame`.
 
 | Member | What it is |
 |---|---|
-| `ARSession.create(options)` | A session on the back end the phone offers; nothing starts until `start()`. `renderer` has to be made with `alpha: true` and its canvas put in `stage`. `stage` is the element the AR view fills: on the engine the camera picture goes in it behind everything else, and on WebXR it is shown over the browser's AR view where the browser can do that. `engine` is the engine's module, or a function that loads it (called only if the engine runs). `prefer` is `auto` (the default), `engine` or `webxr`. For the engine there are also `fieldOfView` (the lens, in degrees along the longer side: the one set on this device with `setCameraFieldOfView`, or 70) and `processingSize` (640). A page that reads the camera's picture says so with `cameraPicture`: `wanted`, or `needed` (on `auto`, where the browser's AR will not hand its picture over, the engine runs instead); `pictureSize` is its longer side (960). |
-| `ARSession.supportsWebXR()`, `preferenceFromAddress()` | Whether the browser has AR of its own (ask before the tap, to say what will run); the back end a page's address asks for (`?tracking=engine` or `?tracking=webxr`). |
+| `ARSession.create(options)` | A session on the back end the phone offers; nothing starts until `start()`. `renderer` has to be made with `alpha: true` and its canvas put in `stage`. `stage` is the element the AR view fills: on the engine the camera picture goes in it behind everything else, and on WebXR it is shown over the browser's AR view where the browser can do that. `engine` is the engine's module, or a function that loads it (called only if the engine runs). `prefer` is `auto` (the default), `engine` or `webxr`. For the engine there are also `fieldOfView` (the lens, in degrees along the longer side: the one set on this device with `setCameraFieldOfView`, or 70), `processingSize` (640), `engineWorker` (a worker script that runs the tracker off the page's main thread, below) and `engineThread` (`auto`, `page` or `worker`). A page that reads the camera's picture says so with `cameraPicture`: `wanted`, or `needed` (on `auto`, where the browser's AR will not hand its picture over, the engine runs instead); `pictureSize` is its longer side (960). |
+| `ARSession.supportsWebXR()`, `preferenceFromAddress()`, `threadFromAddress()` | Whether the browser has AR of its own (ask before the tap, to say what will run); the back end a page's address asks for (`?tracking=engine` or `?tracking=webxr`); where it asks the engine's tracker to run (`?thread=page` or `?thread=worker`). |
 | `start()`, `end()`, `running` | Start, from a tap; stop. On `auto`, if the browser's AR does not start (refused, or not there after all), the engine runs instead. |
 | `backend`, `units`, `can` | `engine` or `webxr`; `metres` (WebXR) or `assumed` (the engine's own units, below); what this back end offers: `{ surfaces, anchors, light, cameraPicture, overlay }`. |
 | `tracking`, `levelled`, `up` | `starting`, `tracking`, `limited` or `lost`; whether the world's up is gravity's yet; up in the session's world. |
@@ -127,7 +127,7 @@ running the loop. A page does its per-frame work in `onFrame`.
 | `hold(object)`, `release(object)`, `releaseAll()`, `holds(object)` | Keep an object of the scene where it is now, while the back end puts its world right (on the engine's anchors, or the browser's). The object's own position and turn are taken for its place, so it has to sit in the scene itself. |
 | `located(object)` | Whether the back end knows where a held object is against what the camera sees now. On the engine it does not while the tracker stands on a part of its map that it has not tied to the object's (after a swing that smeared the picture): the object is drawn at a best guess until its surroundings are seen again. |
 | `light` | The light in the room, where the browser estimates it: `{ direction, intensity, harmonics }`. Null on the engine. |
-| `details` | The engine's readings for a readout: points followed, milliseconds per frame, frames per second, the gyroscope's status in words, mapped points, and the tracker itself. Null on WebXR. |
+| `details` | The engine's readings for a readout: points followed, milliseconds per frame, frames per second, the gyroscope's status in words and how often its readings come (`sensorRate`), mapped points, the scene distance (`scale`), where the tracker runs (`thread`: `page` or `worker`), and the tracker itself where it runs on the page (null in a worker). Null on WebXR. |
 | `cameraPicture()` | The camera's picture of the frame being drawn, to look for QR codes or pictures in (below): `{ data, width, height, fx, fy, cx, cy, position, rotation, orientationKnown, readMs }`. Null where the page did not ask for pictures, the browser does not hand them over (`can.cameraPicture`), or none came with this frame. |
 | `onEnd`, `onReset`, `onSelect`, `onError` | The session ended; the world started afresh (engine: the phone was turned between portrait and landscape, and nothing is held any more); the person tapped the AR view where the page is not shown over it; an error stopped the session. Each returns a function that removes the callback. |
 
@@ -198,6 +198,43 @@ What still differs between the two, by design or by what the browser gives:
 - **Light** is estimated on WebXR where the browser does that. The engine
   back end does not estimate it yet.
 
+### The engine off the page's main thread
+
+On a slow phone the engine takes most of every camera frame, and a browser
+hands a page that busy next to no motion sensor readings (on a Galaxy A51:
+55 to 58 ms a frame, and the gyroscope's readings 5 or 6 times a second,
+with gaps of up to 380 ms, so the engine never got to use it). Given a
+worker script, the session runs the tracker in a worker on Chromium's
+browsers (`engineThread: 'auto'`), and on the page elsewhere. The script
+loads the engine and hands it to `serveTracker`:
+
+```js
+// tracker-worker.js
+import init, * as engine from './pkg/quar_engine.js';
+import { serveTracker } from './quar-sdk.js';
+serveTracker(init().then(() => engine));
+```
+
+```js
+const session = await ARSession.create({
+  renderer, scene, camera, stage, engine: loadEngine,
+  engineWorker: new URL('./tracker-worker.js', import.meta.url),
+});
+```
+
+The page hands the worker the camera's own frames, unread
+(`new VideoFrame(video)`), with their capture time, and the worker reads
+them; the sensors' readings go the same way, in the order they come. Which
+way up the camera's frames come is checked against a small picture of the
+same frame as the page shows it before the tracker is given any. Where the
+browser cannot hand a frame over or the worker cannot read it, the page
+reads the frames itself and hands over the pixels (`details.frameWay` says
+`worker`, `webgl` or `canvas`). One frame is with the worker at a time.
+Between frames the session answers from what the worker said after the
+last one; a hit test at a point of the screen asked about for the first
+time is answered from the next frame on. If the worker cannot run the
+tracker, the page does (`details.thread` says which).
+
 ### The engine's path, piece by piece
 
 The engine back end is built from parts a page can use by itself, as the
@@ -219,6 +256,8 @@ site's demos of the engine's insides do:
   axes to the session's world. Also `wallAxes`, which says how a thing
   hangs on a wall.
 - `EngineAnchors`: Three.js objects kept on the engine's anchors.
+- `serveTracker` (in the worker) and `TrackerWorker` (on the page): the
+  tracker in a worker, as the session runs it.
 
 ## The tracker by itself: `Tracker6DoF`
 

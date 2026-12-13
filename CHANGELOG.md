@@ -4,6 +4,102 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Pictures in the browser's own AR (2026-12-13)
+
+- **The image target demo runs on the AR session**, as the QR anchor does,
+  with the camera's picture needed.
+  - On an Android phone with ARCore it looks for the picture in the
+    browser's camera picture, and the frame has its place in metres from
+    the first sighting.
+  - Elsewhere it runs on the engine. There the picture's real width gives
+    the tracker its scale once the picture has been seen from two places.
+- **A frame is laid on the picture, and stays.** The demo used to outline
+  the picture on the screen while it was in view. Now a frame lies on it in
+  the room: four bars, a veil, its top left corner marked so its turn
+  shows, and a light hovering over its middle. When the picture leaves the
+  view or is taken away, the frame is held where it was last seen until the
+  picture is seen again.
+- **The real width is set from 1 cm to a metre** and kept on the device, as
+  the code's size is on the QR demos. The picture is registered once, one
+  metre wide, and what is found is scaled by the width set, so a new width
+  needs no new registration.
+- **Which way up the browser hands its picture over** is learned the same
+  way for codes and pictures (`PictureWay` in `quar-demo.js`), and kept
+  under one key. A picture found on 20 points or more says which way is
+  right, since a mirrored picture matches on next to none.
+- Tested on IWER with camera access emulated, the picture drawn upright
+  25 cm ahead, both ways up: the frame lies on the picture within 1 cm, at
+  its width in metres, facing the phone, and is held when the phone looks
+  down. Not yet tried on a phone.
+- Counts: 47 site tests.
+
+### The engine off the page's main thread (2026-12-13)
+
+- **On Chromium's browsers (Chrome, Samsung Internet, Edge) the AR
+  session's engine back end runs the tracker in a worker.** On the Galaxy
+  A51 the engine took 55 to 58 ms of every frame on the page's main thread,
+  and a browser hands a page that busy next to no sensor readings: the
+  gyroscope's came 5 or 6 times a second with gaps up to 380 ms, and the
+  engine could never check it against the picture.
+  - The page gives a worker script that calls `serveTracker` (the demos'
+    is `docs/assets/quar-engine-worker.js`) as `engineWorker`.
+  - `engineThread` chooses: 'auto' (a worker on Chromium where a script is
+    given, the page elsewhere), 'page' or 'worker'. The demos take
+    `?thread=page|worker` from the address (`threadFromAddress`).
+  - Safari keeps the tracker on the page, as before.
+  - If the worker cannot load the engine within 15 seconds, the tracker
+    runs on the page.
+- **The worker reads the camera's own frames**, so the page reads no
+  pictures at all.
+  - The page wraps the video's frame (`new VideoFrame(video)`, which copies
+    nothing) and hands it over with its capture time.
+  - The worker copies out the camera's planes and makes the grey picture
+    the tracker takes, at its size (`videoframe.ts`). From YUV it takes the
+    luma; from RGB it uses the engine's own formula.
+- **Which way up the frames come is checked, not taken on trust.** A frame
+  can come in the camera's orientation with only a note of how to turn
+  it, and browsers have not always given that note.
+  - Each tracker's first frame is compared with a small picture of the
+    same frame as the page shows it, turned each of the eight ways.
+  - The tracker is given no frame until one way is clearly right.
+  - After ten seconds without an answer, or where the browser cannot hand
+    a frame over or the worker cannot read its format, the page reads the
+    frames itself, as it does without a worker, and hands over the pixels.
+- **The tracker in the worker hears what it would on the page.** The
+  sensors' readings go to it in the order they come. What the session asks
+  between frames is answered from what the worker said after the last one:
+  - hit tests, for pixels asked about in the last second (a new pixel is
+    answered from the next frame on);
+  - anchors, surfaces and "up";
+  - how the gyroscope is read, remembered for the next visit as before.
+  In the built package's test, 240 frames of the simulated room with the
+  gyroscope and the orientation sensor give the same poses, up, hits,
+  anchors and gyroscope state in the worker as on the page, to the last
+  digit. Frames stored on their side as YUV give the same poses as pixels
+  read on the page.
+- **Measured in headless Chromium on a laptop, not on a phone.** The
+  page's processor was slowed six times, the worker's engine held to 50 ms
+  a frame as on the A51, and the page was sent 60 gyroscope readings a
+  second. What reached the page:
+
+  | Where the tracker runs | Readings a second | Longest gap |
+  | --- | --- | --- |
+  | On the page | 17 | about 200 ms |
+  | In the worker, page reading the frames | 33 to 39 | 150 to 165 ms |
+  | In the worker, worker reading the camera's frames | all 60 | 96 to 133 ms |
+
+  The A51, which this is for, has not been tried yet.
+- **"More" on the placing demos and the QR anchor** says where the engine
+  runs, how long the engine and reading the picture take, frames tracked
+  of the camera's, the gyroscope's state, and how often its readings come
+  (`showEngineDetails`; `details.thread`, `details.sensorRate`,
+  `details.scale`, `frameWay` 'worker').
+- **`details.tracker` is null where the tracker runs in a worker**, and
+  `details.scale` takes its place for the QR anchor.
+- Counts: 526 SDK tests, 45 site tests (the room's hit testing runs three
+  ways: worker reading the camera's frames, worker given pixels, page),
+  18 tests of the built package.
+
 ### Tried on both phones; the code's size up to a metre (2026-12-13)
 
 - **The QR anchor works on both phones**, the user's words: "It works,

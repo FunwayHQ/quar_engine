@@ -1,0 +1,303 @@
+/**
+ * The engine's tracker in a worker: the page's side (the worker's is
+ * `serveTracker`, in `worker.ts`).
+ *
+ * The page hands each camera frame to the worker with its capture time:
+ * where the browser can, as the camera's own frame, unread
+ * (`trackVideoFrame`, read in the worker), and otherwise as pixels it has read
+ * the way that has worked on a phone (`track`: `FrameGrabber`, through the
+ * video it shows). The sensors' readings go the same way, in the order they
+ * come, so the tracker hears of them as it would on the page. One frame is
+ * with the worker at a time: a frame that comes while it is busy is let go,
+ * as a frame that comes while the page is busy is.
+ *
+ * What the session asks of the tracker between frames is answered from what
+ * the worker said after the last one: where each anchor is, which way is up,
+ * the surfaces, how the gyroscope is read. A hit test is answered for the
+ * pixels asked about lately (the middle of the picture, as a rule), from the
+ * pose of each frame; a pixel asked about for the first time is answered
+ * from the next frame on.
+ */
+
+import type { EngineAnchor, Landing, Surface } from '../../ar/Tracker6DoF';
+import type { AnchorTracker } from './anchors';
+import type { GyroReporter, MotionSink, OrientationSink } from './sensors';
+import type { GyroReadingSource, KeptGyroReading, RgbaFrame } from './tracker';
+import type { Grey } from './videoframe';
+import type { FrameResult, FrameUnread, FromWorker, GyroState, ToWorker } from './worker';
+
+/** How long the worker may take to load the engine before the page runs the tracker itself. */
+const READY_WITHIN_MS = 15000;
+/** A pixel asked to be hit-tested is tested with every frame for this long after it was last asked about. */
+const HIT_WANTED_MS = 1000;
+/** At most this many pixels are hit-tested with each frame. */
+const MOST_HITS = 16;
+
+/** What the tracker said about the gyroscope, read as a tracker's own calls (for `noteGyroReading` and a readout). */
+class GyroNews implements GyroReporter, GyroReadingSource {
+  state: GyroState = { status: 'none', waiting: '', order: 'standard', delay: 0 };
+
+  gyro_status(): string {
+    return this.state.status;
+  }
+
+  gyro_waiting_for(): string {
+    return this.state.waiting;
+  }
+
+  gyro_axis_order(): string {
+    return this.state.order;
+  }
+
+  gyro_delay_ms(): number {
+    return this.state.delay;
+  }
+}
+
+export class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink {
+  /**
+   * Start a worker from `url` (a script that calls `serveTracker`) and wait
+   * until it has loaded the engine. Rejects if it cannot, or takes too long.
+   */
+  static start(url: string | URL, readyWithinMs = READY_WITHIN_MS): Promise<TrackerWorker> {
+    return new Promise((resolve, reject) => {
+      let worker: Worker;
+      try {
+        worker = new Worker(url, { type: 'module' });
+      } catch (err) {
+        reject(err);
+        return;
+      }
+      const give = (err: Error) => {
+        clearTimeout(timer);
+        worker.terminate();
+        reject(err);
+      };
+      const timer = setTimeout(() => give(new Error('The worker did not load the tracking engine in time.')), readyWithinMs);
+      worker.onerror = (event: ErrorEvent) => {
+        event.preventDefault();
+        give(new Error(event.message || 'The worker did not start.'));
+      };
+      worker.onmessage = (event: MessageEvent) => {
+        const message = event.data as FromWorker;
+        if (message.type === 'ready') {
+          clearTimeout(timer);
+          resolve(new TrackerWorker(worker, message.version));
+        } else if (message.type === 'error') {
+          give(new Error(message.message));
+        }
+      };
+    });
+  }
+
+  /** A frame is with the worker. */
+  busy = false;
+  /** What the worker said after the last frame of the present tracker, or null before the first. */
+  latest: FrameResult | null = null;
+  /** The surfaces as last sent (the worker sends them when they change). */
+  surfaces: Surface[] = [];
+  /** How the tracker reads the gyroscope; a new one for every tracker, as every tracker has its own. */
+  gyro = new GyroNews();
+  /** Which way up this tracker's camera frames come has been told in the worker (`trackVideoFrame` needs no picture of the page's any more). */
+  turnKnown = false;
+  /** Called with what went wrong in the worker. */
+  onError: (err: Error) => void = (err) => console.error(err);
+  /** Called when the worker could not give a camera frame to the tracker, and why. */
+  onUnread: (unread: FrameUnread) => void = () => undefined;
+
+  private generation = 0;
+  private seq = 0;
+  private done: ((result: FrameResult) => void) | null = null;
+  private nextAnchor = 0;
+  private readonly anchors = new Map<number, EngineAnchor>();
+  private readonly wanted = new Map<string, { x: number; y: number; asked: number }>();
+  private hits = new Map<string, Landing | null>();
+
+  private constructor(private readonly worker: Worker, readonly version: string) {
+    worker.onmessage = (event: MessageEvent) => this.heard(event.data as FromWorker);
+    worker.onerror = (event: ErrorEvent) => {
+      event.preventDefault();
+      this.busy = false;
+      this.onError(new Error(event.message || 'The tracker\'s worker stopped.'));
+    };
+  }
+
+  private post(message: ToWorker, transfer: Transferable[] = []): void {
+    this.worker.postMessage(message, transfer);
+  }
+
+  private heard(message: FromWorker): void {
+    if (message.type === 'error') {
+      this.busy = false;
+      this.onError(new Error(message.message));
+      return;
+    }
+    if (message.type === 'unread') {
+      if (message.generation !== this.generation) return;
+      this.busy = false;
+      this.done = null;
+      // The worker asks again which way up the frames come (they said
+      // otherwise of themselves, or the last picture did not tell).
+      if (message.reason === 'turn') this.turnKnown = false;
+      this.onUnread(message);
+      return;
+    }
+    if (message.type !== 'result' || message.generation !== this.generation) return;
+    this.busy = false;
+    this.latest = message;
+    if (message.turned) this.turnKnown = true;
+    if (message.surfaces) this.surfaces = message.surfaces;
+    this.gyro.state = message.gyro;
+    this.anchors.clear();
+    for (const anchor of message.anchors) {
+      this.anchors.set(anchor.id, {
+        position: [anchor.position[0], anchor.position[1], anchor.position[2]],
+        rotation: [anchor.rotation[0], anchor.rotation[1], anchor.rotation[2], anchor.rotation[3]],
+        located: anchor.located,
+      });
+    }
+    this.hits = new Map(message.hits.map((hit) => [`${hit.x},${hit.y}`, hit.landing]));
+    const done = this.done;
+    this.done = null;
+    if (done) done(message);
+  }
+
+  /** A new tracker, for frames of this size: a new world. What the old one held is gone. */
+  begin(width: number, height: number, fieldOfView: number, gyroReading: KeptGyroReading | null): void {
+    this.generation += 1;
+    this.busy = false;
+    this.done = null;
+    this.latest = null;
+    this.surfaces = [];
+    this.gyro = new GyroNews();
+    this.turnKnown = false;
+    this.anchors.clear();
+    this.hits = new Map();
+    this.wanted.clear();
+    this.post({ type: 'begin', generation: this.generation, width, height, fieldOfView, gyroReading });
+  }
+
+  /**
+   * Hand a frame to the tracker, with its capture time. Its pixels are handed
+   * over (the frame's buffer is left empty here). `done` is called with what
+   * the worker says about it.
+   */
+  track(frame: RgbaFrame, time: number, done: (result: FrameResult) => void): void {
+    const view = frame.data;
+    // The whole buffer is handed over, so it has to be the frame's alone.
+    const data = view.byteOffset === 0 && view.byteLength === view.buffer.byteLength ? view.buffer : view.slice().buffer;
+    this.busy = true;
+    this.done = done;
+    this.seq += 1;
+    this.post(
+      { type: 'frame', generation: this.generation, seq: this.seq, data: data as ArrayBuffer, width: frame.width, height: frame.height, time, hits: this.hitsWanted() },
+      [data as ArrayBuffer]
+    );
+  }
+
+  /**
+   * Hand the camera's own frame to the tracker, to be read in the worker at
+   * `width` x `height`, with its capture time. The frame goes with it (it is
+   * closed here). Until `turnKnown`, `thumbnail` (the page's small picture of
+   * the same frame) has to come with it. `done` is called with what the
+   * worker says about it; if the worker cannot read it, `onUnread` is.
+   * Throws, with the frame closed, where the browser cannot hand it over.
+   */
+  trackVideoFrame(frame: VideoFrame, width: number, height: number, time: number, thumbnail: Grey | null, done: (result: FrameResult) => void): void {
+    this.seq += 1;
+    try {
+      this.post(
+        { type: 'videoframe', generation: this.generation, seq: this.seq, frame, thumbnail, width, height, time, hits: this.hitsWanted() },
+        [frame]
+      );
+    } catch (err) {
+      frame.close();
+      throw err;
+    }
+    this.busy = true;
+    this.done = done;
+  }
+
+  /** Let the worker go. */
+  terminate(): void {
+    this.post({ type: 'end' });
+    this.worker.terminate();
+    this.busy = false;
+    this.done = null;
+  }
+
+  // ------------------------------------------------- what the last frame said
+
+  /** Up, in the engine's axes, as of the last frame. */
+  get up(): number[] {
+    return this.latest ? this.latest.up : [0, -1, 0];
+  }
+
+  get upSource(): string {
+    return this.latest ? this.latest.upSource : 'assumed';
+  }
+
+  get mapPoints(): number {
+    return this.latest ? this.latest.mapPoints : 0;
+  }
+
+  get scale(): number {
+    return this.latest ? this.latest.scale : 1.5;
+  }
+
+  /**
+   * What the line of sight through a pixel of the frames lands on, from the
+   * pose of the last frame; null for a pixel not asked about before (it is
+   * answered from the next frame on).
+   */
+  landing(x: number, y: number): Landing | null {
+    const point = { x: Math.round(x * 2) / 2, y: Math.round(y * 2) / 2, asked: performance.now() };
+    const key = `${point.x},${point.y}`;
+    this.wanted.delete(key);
+    this.wanted.set(key, point);
+    return this.hits.get(key) ?? null;
+  }
+
+  private hitsWanted(now = performance.now()): number[] {
+    for (const [key, point] of this.wanted) {
+      if (now - point.asked > HIT_WANTED_MS) this.wanted.delete(key);
+    }
+    // The ones asked about last are kept (a map keeps the order things were put in).
+    while (this.wanted.size > MOST_HITS) this.wanted.delete(this.wanted.keys().next().value as string);
+    const points: number[] = [];
+    for (const point of this.wanted.values()) points.push(point.x, point.y);
+    return points;
+  }
+
+  // ----------------------------------------------- the anchors (AnchorTracker)
+
+  place_anchor(x: number, y: number, z: number): number | undefined {
+    // The engine refuses a place that is not a number; so does this.
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return undefined;
+    const id = this.nextAnchor;
+    this.nextAnchor += 1;
+    this.post({ type: 'place', generation: this.generation, id, x, y, z });
+    return id;
+  }
+
+  /** Where an anchor was after the last frame; null until the worker has placed it. */
+  anchor_pose(id: number): EngineAnchor | null {
+    return this.anchors.get(id) ?? null;
+  }
+
+  remove_anchor(id: number): boolean {
+    this.anchors.delete(id);
+    this.post({ type: 'remove', generation: this.generation, id });
+    return true;
+  }
+
+  // ------------------------------------------- the sensors, passed on as they come
+
+  push_rotation_rate(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void {
+    this.post({ type: 'motion', t: timeMs, alpha, beta, gamma, angle: screenAngle });
+  }
+
+  push_orientation(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void {
+    this.post({ type: 'orientation', t: timeMs, alpha, beta, gamma, angle: screenAngle });
+  }
+}

@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Image target | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=a6cccbe412">
+  <link rel="stylesheet" href="assets/quar.css?v=8f472b980c">
 </head>
 <body class="demo">
   <script>
@@ -22,7 +22,7 @@
     });
   </script>
   <div class="stage" id="stage" data-state="idle">
-    <canvas class="stage-layer passive" id="overlay"></canvas>
+    <canvas class="stage-layer passive" id="scene"></canvas>
     <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 
     <header class="readout" id="readout" hidden>
@@ -38,16 +38,28 @@
     <section class="details" id="details" hidden>
       <div class="row">
         <label for="width">Real width of the picture</label>
-        <input type="range" id="width" min="3" max="100" step="1" value="15">
+        <input type="range" id="width" min="0" max="200" step="1" value="118">
         <output id="width-value" for="width">15 cm</output>
       </div>
       <dl>
         <div><dt>Looking for</dt><dd id="which">The demo picture</dd></div>
         <div><dt>Features in the picture</dt><dd id="features">n/a</dd></div>
-        <div><dt>Detect time</dt><dd id="ms">0 ms</dd></div>
+        <div><dt>Scale</dt><dd id="scale">n/a</dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Camera picture</dt><dd id="picture">n/a</dd></div>
+        <div><dt>Looking for the picture</dt><dd id="looking">0 ms</dd></div>
+        <div data-backend="webxr" hidden><dt>Picture way up</dt><dd id="way-up">Not known yet</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Reading the picture</dt><dd data-engine="grab">0 ms</dd></div>
+        <div data-backend="engine"><dt>Gyroscope readings</dt><dd data-engine="readings">None</dd></div>
       </dl>
-      <p>Distance is only right if the real width is: measure the picture as it is shown or printed. <a href="assets/demo-target.jpg" target="_blank" rel="noopener">Open the demo picture</a>.</p>
+      <p>The frame fits the picture, and the distance is right, only if the real width is: measure the picture as it is shown or printed. <a href="assets/demo-target.jpg" target="_blank" rel="noopener">Open the demo picture</a>.</p>
+      <p>Once laid on the picture, the frame stays: when the picture is out of view or gone, the frame is held where it was last seen, until the picture is seen again.</p>
       <p>With a picture of your own, plenty of detail works best. A plain logo or a blurry photo gives the engine little to hold on to.</p>
+      <p data-backend="engine">The 6DoF tracker runs alongside. One camera cannot tell how big its world is, but the picture's real width is known: seen from two places a few centimetres apart, the picture says how many of the tracker's units make a metre. Until then the picture is taken to be as far away as the scene the tracker sees.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own. It tracks the phone in metres and hands the page its camera's picture, in which the picture is looked for, so the frame has its place from the first sighting. The browser does not say which way up it hands its picture over: until something has been found in it, both ways are tried, and the one that finds is remembered. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
     </section>
 
     <p class="hint" id="hint" hidden>Point the camera at the demo picture.</p>
@@ -60,33 +72,66 @@
     <section class="start" id="start">
       <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
       <h1>Image target</h1>
-      <p class="start-lede">Point the camera at this picture and the engine outlines it and estimates how far away it is. Open the picture on another screen, or print it.</p>
+      <p class="start-lede">Point the camera at this picture and a frame is laid on it, with a light hovering over it. Look away, or take the picture away: they stay where the picture was. Open the picture on another screen, or print it.</p>
       <a class="start-target" href="assets/demo-target.jpg" target="_blank" rel="noopener">
         <img src="assets/demo-target.jpg" alt="The demo picture: a glowing creature floating among sky islands" width="148" height="148">
         <span>Open the picture</span>
       </a>
       <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
-      <p class="start-note">The camera image is processed on this device and never leaves it.</p>
+      <p class="start-note">Uses the camera and the motion sensor. Nothing leaves this device.</p>
       <a class="start-back" href="index.html">All demos</a>
     </section>
   </div>
 
+  <script type="importmap">
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=8f472b980c" } }
+  </script>
+
   <script type="module">
     import {
-      $, loadEngine, startCamera, onVideoFrame, onVideoResize, FrameGrabber, engineFocal,
-      stageMapper, fitOverlay, setState, setText, showRunning, wireStart, Meter, DemoError,
-    } from './assets/quar-demo.js?v=a6cccbe412';
+      $, setState, setText, prepareSession, wireSessionStart, loadEngine, TargetAnchor, PictureWay, wireTargetSize, DemoError,
+    } from './assets/quar-demo.js?v=8f472b980c';
 
     // Longest side of the picture as registered. The engine also describes it
-    // at smaller sizes, so give it about as large as it can appear on screen.
+    // at smaller sizes, but not larger: it is found from about a fifth of the
+    // camera's picture up to filling it, so the two are the same size.
     const TEMPLATE_SIDE = 640;
     const DEMO_PICTURE = new URL('./assets/demo-target.jpg', import.meta.url);
+    // The picture is registered one metre wide; the pose found scales with
+    // the real width, so a new width needs no new registration.
+    const REGISTERED_WIDTH = 1;
+    // Matched on this many points, the picture says the camera's picture was
+    // the right way up (a mirrored picture matches on next to none).
+    const TELLS_THE_WAY = 20;
+    // A picture not seen for this long is out of view, and the frame is held
+    // where it was last seen.
+    const HOLD_MS = 400;
+    // The browser's AR has a picture with every frame; reading it back costs
+    // a few milliseconds, so it is looked at ten times a second.
+    const LOOK_EVERY_MS = 100;
 
-    let engine, video, grabber, detector;
+    let THREE, session, camera, engine, detector, marker;
     let picture = null;       // the picture to look for: an <img> or an ImageBitmap
+    let aspect = 1;           // its height over its width
     let lookingFor = 'the demo picture';
-    const meter = new Meter();
+    const target = { position: null, rotation: null };
+    const anchor = new TargetAnchor();
+    const way = new PictureWay();
+    let placed = false;
+    let lastSeen = -Infinity;
+    let sceneDistance = 1.5;
+    let lookedAt = -Infinity;
+    let levelled = false;
+    let shown = performance.now();
+    let lookMs = 0;
+    let lookCount = 0;
+    let lastPicture = null;
+
+    // The picture's real width, in metres (kept on the device). A new width
+    // makes every distance to the picture another, so the engine's scale is
+    // measured again from the next sightings.
+    const pictureWidth = wireTargetSize($('width'), $('width-value'), () => anchor.measureAgain(), { key: 'quar-picture-size', cm: 15 });
 
     async function loadDemoPicture() {
       const image = new Image();
@@ -99,92 +144,246 @@
       return image;
     }
 
-    function createDetector() {
-      grabber = new FrameGrabber(video);
-      if (detector) detector.free();
-      detector = new engine.ImageTargetDetectorHandle();
-      const focal = engineFocal(grabber.width, grabber.height);
-      detector.set_intrinsics(focal, focal, grabber.width / 2, grabber.height / 2);
-      registerPicture();
-    }
-
     function registerPicture() {
       if (!detector || !picture) return;
-      const metres = parseInt($('width').value, 10) / 100;
-      const pictureWidth = picture.naturalWidth || picture.width;
-      const pictureHeight = picture.naturalHeight || picture.height;
-      const k = Math.min(1, TEMPLATE_SIDE / Math.max(pictureWidth, pictureHeight));
+      const pictureWidthPx = picture.naturalWidth || picture.width;
+      const pictureHeightPx = picture.naturalHeight || picture.height;
+      const k = Math.min(1, TEMPLATE_SIDE / Math.max(pictureWidthPx, pictureHeightPx));
       const canvas = document.createElement('canvas');
-      canvas.width = Math.max(8, Math.round(pictureWidth * k));
-      canvas.height = Math.max(8, Math.round(pictureHeight * k));
+      canvas.width = Math.max(8, Math.round(pictureWidthPx * k));
+      canvas.height = Math.max(8, Math.round(pictureHeightPx * k));
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       ctx.drawImage(picture, 0, 0, canvas.width, canvas.height);
       const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
       // Registering under the same id replaces the previous picture.
-      const accepted = detector.add_template('picture', pixels.data, canvas.width, canvas.height, metres);
+      const accepted = detector.add_template('picture', pixels.data, canvas.width, canvas.height, REGISTERED_WIDTH);
       if (!accepted) detector.remove_template('picture');
+      aspect = canvas.height / canvas.width;
+      if (marker) fitMarker();
       setText('features', accepted ? String(detector.get_template_feature_count('picture')) : 'Too few');
+      // Another picture: what was learned of the last one's place goes.
+      if (session.running) startAfresh();
       $('hint').hidden = false;
       $('hint').textContent = accepted
         ? `Point the camera at ${lookingFor}.`
         : 'That picture has too little detail to recognise. Try one with more texture.';
     }
 
-    function processFrame() {
-      const ctx = fitOverlay($('overlay'));
-      const frame = grabber.grab();
-      const began = performance.now();
-      const found = detector.detect(frame.data, grabber.width, grabber.height) || [];
-      if (meter.tick(performance.now() - began)) setText('ms', `${meter.ms.toFixed(0)} ms`);
-      const best = found[0] || null;
+    // What is laid on the picture, in units of its width, standing on it
+    // and rising towards the camera (+Z once converted to Three.js axes): a
+    // frame round it, a veil over it, its top left corner marked (so its
+    // turn shows), and a light hovering over its middle.
+    function buildMarker() {
+      const group = new THREE.Group();
+      const violet = new THREE.MeshStandardMaterial({ color: 0x9a4fd8, roughness: 0.45 });
+      group.userData.sides = [0, 1, 2, 3].map(() => {
+        const side = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), violet);
+        group.add(side);
+        return side;
+      });
+      const veil = new THREE.Mesh(
+        new THREE.PlaneGeometry(1, 1),
+        new THREE.MeshBasicMaterial({ color: 0x9a4fd8, transparent: true, opacity: 0.22, depthWrite: false }),
+      );
+      veil.position.z = 0.002;
+      const corner = new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 12), new THREE.MeshStandardMaterial({ color: 0xffb84d, roughness: 0.5 }));
+      const light = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.09),
+        new THREE.MeshStandardMaterial({ color: 0xcdb2f5, emissive: 0x6a2fb0, emissiveIntensity: 0.6, roughness: 0.3 }),
+      );
+      group.add(veil, corner, light);
+      group.userData.veil = veil;
+      group.userData.corner = corner;
+      group.userData.light = light;
+      return group;
+    }
 
-      if (!best) {
+    /** The frame and veil to the picture's shape: width 1, height `aspect`. */
+    function fitMarker() {
+      const { sides, veil, corner } = marker.userData;
+      const bar = 0.025;
+      const half = [0.5, aspect / 2];
+      sides[0].scale.set(1 + 2 * bar, bar, bar);
+      sides[0].position.set(0, half[1] + bar / 2, bar / 2);
+      sides[1].scale.set(1 + 2 * bar, bar, bar);
+      sides[1].position.set(0, -half[1] - bar / 2, bar / 2);
+      sides[2].scale.set(bar, aspect, bar);
+      sides[2].position.set(-half[0] - bar / 2, 0, bar / 2);
+      sides[3].scale.set(bar, aspect, bar);
+      sides[3].position.set(half[0] + bar / 2, 0, bar / 2);
+      veil.scale.set(1, aspect, 1);
+      corner.position.set(-half[0], half[1], bar);
+    }
+
+    /** Forget the picture's place and the scale: a new world, a new session, or a new picture. */
+    function startAfresh() {
+      anchor.knowScale(session.units === 'metres' ? 1 : null);
+      anchor.forget();
+      session.release(marker);
+      placed = false;
+      marker.visible = false;
+      lastSeen = -Infinity;
+      const details = session.details;
+      sceneDistance = details ? details.scale : 1.5;
+      lookedAt = -Infinity;
+      levelled = session.levelled;
+      way.restart();
+    }
+
+    /**
+     * Look for the picture in the camera's. Returns what was found, or null.
+     * Where the camera picture's way up is not known (the browser's AR),
+     * only a find on many points says it is the right way up.
+     */
+    function lookIn(cameraPicture) {
+      const { seen, turned, trusted } = way.look(cameraPicture);
+      detector.set_intrinsics(cameraPicture.fx, cameraPicture.fy, cameraPicture.cx, cameraPicture.cy);
+      const began = performance.now();
+      const found = detector.detect(seen.data, seen.width, seen.height) || [];
+      lookMs += performance.now() - began;
+      lookCount += 1;
+      const best = found.find((f) => f.has_pose && (trusted || f.num_inliers >= TELLS_THE_WAY)) || null;
+      way.found(cameraPicture, turned, Boolean(best && best.num_inliers >= TELLS_THE_WAY));
+      return best;
+    }
+
+    function onFrame({ tracked }) {
+      const now = performance.now();
+      if (tracked) {
+        // On the engine the world is turned once the motion sensor has said
+        // which way is down: sightings from before would not measure the
+        // scale in the same world.
+        if (!levelled && session.levelled) {
+          levelled = true;
+          anchor.forget();
+          if (placed && !session.holds(marker)) {
+            placed = false;
+            marker.visible = false;
+          }
+        }
+        const due = session.backend !== 'webxr' || now - lookedAt >= LOOK_EVERY_MS;
+        const cameraPicture = due ? session.cameraPicture() : null;
+        if (cameraPicture) {
+          lookedAt = now;
+          lastPicture = cameraPicture;
+          see(cameraPicture, lookIn(cameraPicture), now);
+        }
+      }
+      follow(now);
+      if (now - shown >= 500) showDetails(now);
+    }
+
+    /** What a look at the camera's picture found, and what follows from it. */
+    function see(cameraPicture, best, now) {
+      const scaleWasKnown = anchor.unitsPerMetre !== null;
+      const metres = pictureWidth() / REGISTERED_WIDTH;
+      if (best) {
+        const away = [best.pose_tx, best.pose_ty, best.pose_tz].map((v) => v * metres);
+        // Until the scale is measured, the picture is taken to be as far
+        // away as the scene the tracker sees.
+        if (anchor.unitsPerMetre === null) anchor.guess = sceneDistance / Math.hypot(...away);
+        // The picture as seen from the camera, engine axes to Three.js axes,
+        // goes to the anchor together with the camera's place in the world
+        // when the picture was taken.
+        anchor.see(
+          cameraPicture.position,
+          cameraPicture.rotation,
+          [away[0], -away[1], -away[2]],
+          [best.pose_qx, -best.pose_qy, -best.pose_qz, best.pose_qw],
+        );
+        target.position.fromArray(anchor.position);
+        target.rotation.fromArray(anchor.rotation);
+        session.release(marker);
+        // Not glided to at first sight, nor when the scale has just been
+        // found (the frame's size changes with it in the same instant).
+        if (!placed || scaleWasKnown !== (anchor.unitsPerMetre !== null)) {
+          marker.position.copy(target.position);
+          marker.quaternion.copy(target.rotation);
+          placed = true;
+        }
+        lastSeen = now;
+        setState('tracking', 'Found');
+        setText('matches', String(best.num_inliers));
+        setText('distance', `${away[2].toFixed(2)} m`);
+      } else if (placed && now - lastSeen > HOLD_MS) {
+        // Out of view, or gone: the frame stays where the picture was last
+        // seen, kept there as the tracking puts itself right.
+        if (!session.holds(marker)) {
+          marker.position.copy(target.position);
+          marker.quaternion.copy(target.rotation);
+          session.hold(marker);
+        }
+        setState('searching', 'Held');
+        setText('matches', '0');
+        setText('distance', `${(camera.position.distanceTo(marker.position) / anchor.units()).toFixed(2)} m`);
+      } else if (!placed) {
         setState('searching', 'Looking');
         setText('matches', '0');
         setText('distance', 'n/a');
-        return;
       }
-
-      setState('tracking', 'Found');
-      $('hint').hidden = true;
-      setText('matches', String(best.num_inliers));
-      setText('distance', best.has_pose ? `${best.pose_tz.toFixed(2)} m` : 'n/a');
-
-      const toStage = stageMapper(grabber.width, grabber.height);
-      const corners = [
-        toStage(best.corner_tl_x, best.corner_tl_y),
-        toStage(best.corner_tr_x, best.corner_tr_y),
-        toStage(best.corner_br_x, best.corner_br_y),
-        toStage(best.corner_bl_x, best.corner_bl_y),
-      ];
-      ctx.beginPath();
-      corners.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(154, 79, 216, 0.25)';
-      ctx.fill();
-      ctx.lineWidth = 4;
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = '#eef0ff';
-      ctx.stroke();
-
-      // Mark the picture's top left corner, so its rotation shows.
-      ctx.beginPath();
-      ctx.arc(corners[0][0], corners[0][1], 8, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffb84d';
-      ctx.fill();
+      // What to do next, until the picture has a place in the world.
+      const scaleKnown = anchor.unitsPerMetre !== null;
+      const hint = !placed ? `Point the camera at ${lookingFor}.` : scaleKnown ? '' : 'Now move the phone a little to one side, with the picture in view.';
+      $('hint').hidden = !hint;
+      if (hint) setText('hint', hint);
+      setText('scale', session.units === 'metres' ? 'In metres' : scaleKnown ? 'Measured' : placed ? 'Not yet' : 'n/a');
     }
 
-    wireStart(async () => {
-      engine = await loadEngine();
-      picture = await loadDemoPicture();
-      ({ video } = await startCamera());
-      $('stage').prepend(video);
-      createDetector();
-      showRunning();
-      onVideoResize(video, createDetector);
-      onVideoFrame(video, processFrame);
+    /** The frame glides to where the picture was last seen, unless it is held; the light hovers. */
+    function follow(now) {
+      marker.visible = placed;
+      if (!placed) return;
+      marker.userData.light.position.z = 0.32 + 0.03 * Math.sin(now / 600);
+      marker.userData.light.rotation.z = now / 1500;
+      // The picture's width in the world's units (guessed, until measured).
+      marker.scale.setScalar(pictureWidth() * anchor.units());
+      if (session.holds(marker)) return;
+      marker.position.lerp(target.position, 0.4);
+      marker.quaternion.slerp(target.rotation, 0.4);
+    }
+
+    function showDetails(now) {
+      shown = now;
+      if (lastPicture) setText('picture', `${lastPicture.width} × ${lastPicture.height}, read in ${lastPicture.readMs.toFixed(1)} ms`);
+      if (lookCount) setText('looking', `${(lookMs / lookCount).toFixed(1)} ms`);
+      lookMs = 0;
+      lookCount = 0;
+      setText('way-up', way.label());
+    }
+
+    const ready = Promise.all([
+      prepareSession({ near: 0.005, cameraPicture: 'needed', pictureSize: TEMPLATE_SIDE }),
+      // The picture is looked for by the engine's detector, on either back end.
+      loadEngine(),
+      loadDemoPicture(),
+    ]).then(([prepared, loaded, demoPicture]) => {
+      ({ THREE, session, camera } = prepared);
+      engine = loaded;
+      picture = demoPicture;
+      target.position = new THREE.Vector3();
+      target.rotation = new THREE.Quaternion();
+
+      marker = buildMarker();
+      marker.visible = false;
+      // In the scene, not on the camera: the frame has a place in the world.
+      prepared.scene.add(marker, new THREE.AmbientLight(0xffffff, 0.9));
+      const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+      sun.position.set(1, 2, 3);
+      camera.add(sun); // lit from the viewer's side, wherever the viewer goes
+      prepared.scene.add(camera);
+
+      detector = new engine.ImageTargetDetectorHandle();
+      registerPicture();
+
+      session.onFrame(onFrame);
+      // A new world (the engine, when the phone is turned between portrait
+      // and landscape): the picture is looked for afresh.
+      session.onReset(startAfresh);
+      return prepared;
     });
+
+    wireSessionStart(ready, { started: startAfresh });
 
     $('file').addEventListener('change', async (event) => {
       const file = event.target.files[0];
@@ -200,11 +399,6 @@
       setText('which', 'Your picture');
       registerPicture();
     });
-
-    $('width').addEventListener('input', (event) => {
-      $('width-value').textContent = `${event.target.value} cm`;
-    });
-    $('width').addEventListener('change', registerPicture);
   </script>
 </body>
 </html>

@@ -766,3 +766,161 @@ test('a recording made with a remembered gyroscope reading replays exactly', asy
     rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test('the tracker in a worker sees what it would on the page, and says the same', async () => {
+  // The SDK's worker side (`serveTracker`, as the session's worker script
+  // runs it), given messages as the page's side posts them: the gyroscope's
+  // and the orientation sensor's readings as they come, each frame with its
+  // capture time and the pixels to hit-test, an anchor placed on the way.
+  // A tracker driven directly is given the same, in the same order. Every
+  // answer has to be the same to the last digit.
+  const sdk = await load('docs/assets/quar-sdk.js');
+  const scope = { onmessage: null, sent: [], postMessage(message) { this.sent.push(message); } };
+  sdk.serveTracker(engine, scope);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(scope.sent[0].type, 'ready');
+  const give = (message) => scope.onmessage({ data: message });
+
+  const renderer = new sim.FrameRenderer(sim.makeRoom(), intrinsics());
+  const direct = new engine.Tracker6DoFHandle(SIM.width, SIM.height);
+  direct.set_field_of_view(sim.SIM_FIELD_OF_VIEW);
+  give({ type: 'begin', generation: 1, width: SIM.width, height: SIM.height, fieldOfView: sim.SIM_FIELD_OF_VIEW, gyroReading: null });
+  const middle = [SIM.width / 2, SIM.height / 2];
+  const delay = 40;
+  let nextReading = -300;
+  let anchor = null;
+  let compared = 0;
+  for (let i = 0; i < 240; i += 1) {
+    const shown = (i * 1000) / 30;
+    const stamped = shown + delay;
+    for (; nextReading <= stamped; nextReading += 10) {
+      const [alpha, beta, gamma] = gyroscopeAt(nextReading, 'webkit');
+      direct.push_rotation_rate(nextReading, alpha, beta, gamma, 0);
+      give({ type: 'motion', t: nextReading, alpha, beta, gamma, angle: 0 });
+      if (nextReading % 40 === 0) {
+        const [b, g] = orientationAt(nextReading);
+        direct.push_orientation(nextReading, Number.NaN, b, g, 0);
+        give({ type: 'orientation', t: nextReading, alpha: Number.NaN, beta: b, gamma: g, angle: 0 });
+      }
+    }
+    const { R, C } = truePose(phaseAt(shown));
+    const rgba = renderer.render(R, C);
+    give({ type: 'frame', generation: 1, seq: i, data: rgba.slice().buffer, width: SIM.width, height: SIM.height, time: stamped, hits: middle });
+    const pose = direct.process_frame_at(rgba, SIM.width, SIM.height, stamped);
+    if (i === 120) {
+      // Something placed where the middle of the picture lands, or a metre ahead.
+      const landing = direct.hit_test(...middle);
+      const place = landing ? landing.position : [0, 0, 1];
+      anchor = direct.place_anchor(...place);
+      give({ type: 'place', generation: 1, id: 7, x: place[0], y: place[1], z: place[2] });
+    }
+
+    const said = scope.sent[scope.sent.length - 1];
+    assert.equal(said.type, 'result', said.message);
+    assert.equal(said.seq, i);
+    assert.deepEqual(said.pose, pose ? { rotation: Array.from(pose.rotation), translation: Array.from(pose.translation) } : null, `frame ${i}`);
+    assert.deepEqual(said.up, Array.from(direct.get_up()));
+    assert.equal(said.upSource, direct.up_source());
+    assert.equal(said.points, direct.tracked_points());
+    assert.equal(said.mapPoints, direct.map_point_count());
+    assert.deepEqual(said.gyro, { status: direct.gyro_status(), waiting: direct.gyro_waiting_for(), order: direct.gyro_axis_order(), delay: direct.gyro_delay_ms() });
+    assert.deepEqual(said.hits, [{ x: middle[0], y: middle[1], landing: direct.hit_test(...middle) ?? null }]);
+    if (anchor !== null && i > 120) {
+      const kept = direct.anchor_pose(anchor);
+      assert.deepEqual(said.anchors, [{ id: 7, position: Array.from(kept.position), rotation: Array.from(kept.rotation), located: kept.located }]);
+    }
+    compared += 1;
+  }
+  assert.equal(compared, 240);
+  // The session above used the gyroscope and the orientation sensor, or the
+  // comparison proved less than it says.
+  assert.equal(direct.gyro_status(), 'used');
+  assert.equal(direct.up_source(), 'sensor');
+  give({ type: 'end' });
+  direct.free();
+});
+
+test('the camera\'s own frames, read in the worker, give the tracker what the page would', async () => {
+  // As a phone's camera may hand its frames over: on their side, as YUV.
+  // The worker is told which way up they come by the page's small picture
+  // of the first, and then reads each to the very grey the engine makes of
+  // the pixels a page would read: the poses have to be the same to the last
+  // digit.
+  const sdk = await load('docs/assets/quar-sdk.js');
+  const scope = { onmessage: null, sent: [], postMessage(message) { this.sent.push(message); } };
+  sdk.serveTracker(engine, scope);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const give = (message) => scope.onmessage({ data: message });
+
+  const { width, height } = SIM;
+  /** The camera's frame of a picture: turned a quarter anticlockwise, its grey as the luma, full range. */
+  const cameraFrame = (rgba) => {
+    const across = height;
+    const down = width;
+    const stored = new Uint8Array(across * down * 1.5).fill(128);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const at = (y * width + x) * 4;
+        stored[(width - 1 - x) * across + y] = (77 * rgba[at] + 150 * rgba[at + 1] + 29 * rgba[at + 2]) >> 8;
+      }
+    }
+    return {
+      format: 'NV12', codedWidth: across, codedHeight: down, visibleRect: { x: 0, y: 0, width: across, height: down },
+      rotation: 90, flip: false, colorSpace: { fullRange: true }, closed: false,
+      allocationSize() { return stored.length; },
+      async copyTo(destination) {
+        destination.set(stored);
+        return [{ offset: 0, stride: across }, { offset: across * down, stride: across }];
+      },
+      close() { this.closed = true; },
+    };
+  };
+  /** The page's small picture of a frame: every few pixels, grey. */
+  const thumbnailOf = (rgba) => {
+    const k = Math.ceil(width / 96);
+    const w = Math.floor(width / k);
+    const h = Math.floor(height / k);
+    const grey = new Uint8Array(w * h);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const at = (y * k * width + x * k) * 4;
+        grey[y * w + x] = (77 * rgba[at] + 150 * rgba[at + 1] + 29 * rgba[at + 2]) >> 8;
+      }
+    }
+    return { grey, width: w, height: h };
+  };
+
+  const renderer = new sim.FrameRenderer(sim.makeRoom(), intrinsics());
+  const direct = new engine.Tracker6DoFHandle(width, height);
+  direct.set_field_of_view(sim.SIM_FIELD_OF_VIEW);
+  give({ type: 'begin', generation: 1, width, height, fieldOfView: sim.SIM_FIELD_OF_VIEW, gyroReading: null });
+  let nextReading = -300;
+  const frames = [];
+  for (let i = 0; i < 120; i += 1) {
+    const shown = (i * 1000) / 30;
+    const stamped = shown + 40;
+    for (; nextReading <= stamped; nextReading += 10) {
+      const [alpha, beta, gamma] = gyroscopeAt(nextReading, 'webkit');
+      direct.push_rotation_rate(nextReading, alpha, beta, gamma, 0);
+      give({ type: 'motion', t: nextReading, alpha, beta, gamma, angle: 0 });
+    }
+    const { R, C } = truePose(phaseAt(shown));
+    const rgba = renderer.render(R, C);
+    const frame = cameraFrame(rgba);
+    frames.push(frame);
+    give({ type: 'videoframe', generation: 1, seq: i, frame, thumbnail: i === 0 ? thumbnailOf(rgba) : null, width, height, time: stamped, hits: [] });
+    const pose = direct.process_frame_at(rgba, width, height, stamped);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const said = scope.sent[scope.sent.length - 1];
+    assert.equal(said.type, 'result', said.message);
+    assert.equal(said.seq, i);
+    assert.deepEqual(said.turned, { rotation: 90, flip: false });
+    assert.deepEqual(said.pose, pose ? { rotation: Array.from(pose.rotation), translation: Array.from(pose.translation) } : null, `frame ${i}`);
+    assert.equal(said.mapPoints, direct.map_point_count());
+  }
+  assert.ok(frames.every((frame) => frame.closed), 'every camera frame is let go');
+  assert.equal(direct.gyro_status(), 'used');
+  assert.ok(direct.map_point_count() > 0, 'a map formed');
+  give({ type: 'end' });
+  direct.free();
+});

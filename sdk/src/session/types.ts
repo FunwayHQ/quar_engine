@@ -23,6 +23,13 @@ export type ARBackendName = 'engine' | 'webxr';
 /** Which back end to prefer: the browser's own AR where it has it ('auto'), or one in particular. */
 export type ARPreference = 'auto' | 'engine' | 'webxr';
 
+/**
+ * Where the engine's tracker runs: on the page's main thread, in a worker,
+ * or 'auto' (in a worker on Chromium's browsers, where a worker script is
+ * given; on the page elsewhere).
+ */
+export type EngineThread = 'auto' | 'page' | 'worker';
+
 /** The engine's module, or a function that loads it (called only if the engine back end runs). */
 export type EngineSource = EngineModule | (() => Promise<EngineModule>);
 
@@ -51,6 +58,21 @@ export interface ARSessionOptions {
   fieldOfView?: number;
   /** Engine: the longer side of the frames given to the tracker, in pixels (640). */
   processingSize?: number;
+  /**
+   * Engine: a worker script that runs the tracker (one that loads the engine
+   * and calls `serveTracker`), so that it can run off the page's main
+   * thread. On a slow phone the engine takes most of every frame there, and
+   * a browser hands a page that busy next to no motion sensor readings.
+   */
+  engineWorker?: string | URL;
+  /**
+   * Engine: where the tracker runs. 'auto' (the default): in the worker on
+   * Chromium's browsers (Chrome, Samsung Internet, Edge), on the page
+   * elsewhere (Safari, where the engine has always run fast enough on the
+   * page). 'worker' needs `engineWorker`. If the worker cannot run the
+   * tracker, the page does: read `details.thread`.
+   */
+  engineThread?: EngineThread;
   /**
    * Whether the page reads the camera's picture (`cameraPicture()`), to look
    * for QR codes or pictures in it: 'needed' (on 'auto', where the browser's
@@ -163,21 +185,36 @@ export interface EngineDetails {
   points: number;
   /** Milliseconds the engine took per frame, lately. */
   engineMs: number;
-  /** Milliseconds reading a frame out of the camera took, lately, and how it is read. */
+  /**
+   * Milliseconds reading a frame out of the camera took, lately, and how it
+   * is read: on the page through a canvas or through WebGL, or in the
+   * tracker's worker from the camera's own frame ('worker').
+   */
   grabMs: number;
-  frameWay: 'canvas' | 'webgl';
+  frameWay: 'canvas' | 'webgl' | 'worker';
   /** Frames tracked per second, lately. */
   fps: number;
   /** Frames the camera delivered per second, where the browser says; else null. */
   cameraFps: number | null;
   /** The gyroscope's status in words ('In use', 'Checking: ...', 'Left out', 'None'). */
   gyro: string;
+  /**
+   * How the gyroscope's readings have come in over the last two seconds:
+   * how many a second, and the longest gap between two in milliseconds; null
+   * if none came. A browser hands a busy page no readings, and the engine
+   * cannot follow a turn across gaps longer than a tenth of a second.
+   */
+  sensorRate: { perSecond: number; longestGap: number } | null;
   /** Where up comes from: 'sensor', 'told' or 'assumed' (the top of the first picture). */
   up: string;
   /** Points in the map. */
   mapPoints: number;
-  /** The tracker itself, for anything more. */
-  tracker: WasmTracker6DoF;
+  /** How far the typical point of the scene is taken to be, in the tracker's units (`set_scale`; 1.5 unless set). */
+  scale: number;
+  /** Where the tracker runs: on the page's main thread, or in a worker. */
+  thread: 'page' | 'worker';
+  /** The tracker itself, for anything more, where it runs on the page; null where it runs in a worker. */
+  tracker: WasmTracker6DoF | null;
 }
 
 /**

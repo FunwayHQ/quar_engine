@@ -29,6 +29,12 @@ three: yes
         <div><dt>Surfaces found</dt><dd id="surfaces">None yet</dd></div>
         <div><dt>The ring rests on</dt><dd id="floor-from">The distance set above</dd></div>
         <div><dt>Sizes go by</dt><dd id="sizes">The tracker's own units, taken for metres</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Reading the picture</dt><dd data-engine="grab">0 ms</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Gyroscope readings</dt><dd data-engine="readings">None</dd></div>
       </dl>
       <p>Flat parts of the scene are found as you move: level ones (a floor, a table top), outlined in green, and upright ones (a wall, the front of a cupboard), outlined in amber. The ring lies on whichever the middle of the picture lands on, and markers stay there as you move.</p>
       <p data-backend="engine">The engine finds a surface once the phone has travelled a step or so while looking at it, and only where there is something on it to see: a bare white wall gives it nothing to hold on to. Until a surface shows, the floor is taken to be level, the distance you set above below the phone. Which way is down comes from the phone's motion sensor.</p>

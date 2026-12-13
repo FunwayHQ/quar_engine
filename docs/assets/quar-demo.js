@@ -16,7 +16,9 @@ import {
   engineFocal,
   onVideoFrame as onEachVideoFrame,
   preferenceFromAddress,
-} from './quar-sdk.js?v=a6cccbe412';
+  threadFromAddress,
+  turnedOver,
+} from './quar-sdk.js?v=8f472b980c';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -46,12 +48,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=a6cccbe412';
+} from './quar-sdk.js?v=8f472b980c';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=a6cccbe412', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=a6cccbe412', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=8f472b980c', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=8f472b980c', import.meta.url);
+/** The worker that runs the session's tracker off the page's main thread, where it runs there. */
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=8f472b980c', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -317,28 +321,110 @@ export class TargetAnchor {
   }
 }
 
-// ------------------------------------------------------ the code's size
+// ------------------------------------- the browser's picture, which way up
+
+/** Where the way up of the browser's camera picture is kept, once something found in it has told. */
+const PICTURE_WAY_KEY = 'quar-camera-picture';
+/** With the way kept and nothing found, every so many looks the other way is tried, in case the browser changed. */
+const PROBE_EVERY = 8;
+
+/**
+ * Which way up to look at the camera's picture. The browser's own AR does
+ * not say which way up it hands its picture over (`orientationKnown`
+ * false). Until something found in it has told (a code that reads, a
+ * picture matched on many points), the picture is looked at one way and the
+ * other by turns, and the way that told is kept on the device. With the way
+ * kept and nothing found, every eighth look tries the other way. On the
+ * engine the picture's way up is known, and it is looked at as it is.
+ */
+export class PictureWay {
+  constructor() {
+    this.way = PictureWay.remembered();
+    this.looks = 0;
+    this.unfound = 0;
+  }
+
+  static remembered() {
+    try {
+      const kept = localStorage.getItem(PICTURE_WAY_KEY);
+      if (kept === 'as-read' || kept === 'turned-over') return { known: true, turned: kept === 'turned-over', remembered: true };
+    } catch {
+      // No storage here: found again each visit.
+    }
+    return { known: false, turned: false, remembered: false };
+  }
+
+  /** A new world: the looks are counted afresh (what was learned of the browser stays). */
+  restart() {
+    this.looks = 0;
+    this.unfound = 0;
+  }
+
+  /**
+   * The picture to look in this time: `seen`, and whether it is `turned`
+   * over. `trusted`: whether what is found in it counts without telling the
+   * way up itself.
+   */
+  look(picture) {
+    let turned = false;
+    if (!picture.orientationKnown) {
+      if (!this.way.known) turned = this.looks % 2 === 1;
+      else turned = this.unfound > 0 && this.unfound % PROBE_EVERY === 0 ? !this.way.turned : this.way.turned;
+    }
+    this.looks += 1;
+    return { seen: turned ? turnedOver(picture) : picture, turned, trusted: picture.orientationKnown || (this.way.known && turned === this.way.turned) };
+  }
+
+  /** What the look found: `told`, whether something found said the picture was the right way up. */
+  found(picture, turned, told) {
+    if (!told) {
+      this.unfound += 1;
+      return;
+    }
+    this.unfound = 0;
+    if (picture.orientationKnown || (this.way.known && this.way.turned === turned)) return;
+    this.way = { known: true, turned, remembered: false };
+    try {
+      localStorage.setItem(PICTURE_WAY_KEY, turned ? 'turned-over' : 'as-read');
+    } catch {
+      // Not kept between visits, then.
+    }
+  }
+
+  /** The way up in words, for a readout. */
+  label() {
+    if (!this.way.known) return 'Not known yet';
+    return `${this.way.turned ? 'Turned over' : 'As read'}${this.way.remembered ? ' (remembered)' : ''}`;
+  }
+}
+
+// ------------------------------------------------------ a target's size
 
 /** Where the size a code is printed at is kept between visits. */
 const CODE_SIZE_KEY = 'quar-code-size';
 
-/**
- * The size a code is printed at (or shown at, on a screen), set on a slider
- * from 1 cm to a metre. Each step of the slider makes it the same share
- * larger, since a centimetre is a lot on a 3 cm code and nothing on a 60 cm
- * one. The size is kept on the device for the next visit. `changed` is
- * called with the size in metres whenever it is set. Returns a function that
- * gives the size in metres.
- */
+/** The size a code is printed at: `wireTargetSize` for the QR demos (5 cm until set). */
 export function wireCodeSize(input, output, changed = () => {}) {
+  return wireTargetSize(input, output, changed, { key: CODE_SIZE_KEY, cm: 5 });
+}
+
+/**
+ * The size a target is printed at (or shown at, on a screen), set on a
+ * slider from 1 cm to a metre. Each step of the slider makes it the same
+ * share larger, since a centimetre is a lot on a 3 cm code and nothing on a
+ * 60 cm one. The size is kept on the device for the next visit, under `key`
+ * (`cm` until set). `changed` is called with the size in metres whenever it
+ * is set. Returns a function that gives the size in metres.
+ */
+export function wireTargetSize(input, output, changed = () => {}, { key, cm: firstCm }) {
   // Slider position p stands for 10^(p / 100) cm, in whole centimetres.
   const cmAt = (position) => Math.round(10 ** (Number(position) / 100));
-  let cm = 5;
+  let cm = firstCm;
   try {
-    const kept = Number(localStorage.getItem(CODE_SIZE_KEY));
+    const kept = Number(localStorage.getItem(key));
     if (Number.isInteger(kept) && kept >= 1 && kept <= 100) cm = kept;
   } catch {
-    // No storage here (a private window): each visit starts at 5 cm.
+    // No storage here (a private window): each visit starts afresh.
   }
   input.min = '0';
   input.max = '200';
@@ -349,7 +435,7 @@ export function wireCodeSize(input, output, changed = () => {}) {
     cm = cmAt(input.value);
     output.textContent = `${cm} cm`;
     try {
-      localStorage.setItem(CODE_SIZE_KEY, String(cm));
+      localStorage.setItem(key, String(cm));
     } catch {
       // Not kept: it is set again next time.
     }
@@ -432,9 +518,11 @@ export function wireStart(start) {
  * a renderer on the page's `#scene` canvas, a scene, a camera, and the AR
  * session on the back end this browser offers (the browser's own AR where it
  * has it, the engine elsewhere; `?tracking=engine` or `?tracking=webxr` in
- * the address chooses). All of it is made before the tap, so that the tap
- * can start the session at once: the browser grants its AR, the camera and,
- * on an iPhone, the motion sensors only from inside one.
+ * the address chooses). On Chromium's browsers the engine's tracker runs in
+ * a worker (`quar-engine-worker.js`), elsewhere on the page; `?thread=page`
+ * or `?thread=worker` chooses. All of it is made before the tap, so that the
+ * tap can start the session at once: the browser grants its AR, the camera
+ * and, on an iPhone, the motion sensors only from inside one.
  */
 export async function prepareSession({ near = 0.01, far = 100, ...options } = {}) {
   const THREE = await loadThree();
@@ -444,7 +532,8 @@ export async function prepareSession({ near = 0.01, far = 100, ...options } = {}
   const camera = new THREE.PerspectiveCamera(60, 1, near, far);
   // `options`: the session's own (`cameraPicture`, `pictureSize`, ...).
   const session = await ARSession.create({
-    renderer, scene, camera, stage: $('stage'), engine: loadEngine, prefer: preferenceFromAddress(), ...options,
+    renderer, scene, camera, stage: $('stage'), engine: loadEngine, prefer: preferenceFromAddress(),
+    engineWorker: TRACKER_WORKER_URL, engineThread: threadFromAddress(), ...options,
   });
   const prepared = { THREE, renderer, scene, camera, session };
   // For a look from the browser's console, and for the site's tests.
@@ -479,6 +568,31 @@ export function showTracking(session) {
   setState(state === 'tracking' ? 'tracking' : state === 'lost' ? 'lost' : 'searching', TRACKING_WORDS[session.backend][state]);
 }
 
+/**
+ * The engine's own readings in a demo's "More" panel, in the elements marked
+ * `data-engine`: where the tracker runs (`thread`), its time per frame
+ * (`ms`), frames tracked per second (`frames`), reading the picture
+ * (`grab`), the gyroscope (`gyro`) and how often its readings come
+ * (`readings`). On a slow phone these say where the time goes.
+ */
+function showEngineDetails(session) {
+  const details = session.details;
+  if (!details) return;
+  const rate = details.sensorRate;
+  const words = {
+    thread: details.thread === 'worker' ? 'In a worker' : 'On the page',
+    ms: `${details.engineMs.toFixed(1)} ms`,
+    frames: details.cameraFps === null ? details.fps.toFixed(0) : `${details.fps.toFixed(0)} of the camera's ${details.cameraFps.toFixed(0)}`,
+    grab: `${details.grabMs.toFixed(1)} ms, ${{ webgl: 'through WebGL', worker: 'in the worker' }[details.frameWay] ?? 'through a canvas'}`,
+    gyro: details.gyro,
+    readings: rate ? `${rate.perSecond.toFixed(0)} a second, up to ${rate.longestGap.toFixed(0)} ms apart` : 'None',
+  };
+  for (const el of document.querySelectorAll('[data-engine]')) {
+    const text = words[el.dataset.engine];
+    if (text !== undefined && el.textContent !== text) el.textContent = text;
+  }
+}
+
 /** Show what belongs to the back end that runs (`data-backend="engine"` or `"webxr"`), and name it (`#backend`). */
 function showBackend(session) {
   for (const el of document.querySelectorAll('[data-backend]')) el.hidden = el.dataset.backend !== session.backend;
@@ -507,11 +621,13 @@ export function wireSessionStart(ready, { started, ended } = {}) {
   };
 
   button.disabled = true;
+  let readings = null;
   ready.then((p) => {
     prepared = p;
     const { session } = p;
     showBackend(session);
     session.onEnd(() => {
+      clearInterval(readings);
       $('start').hidden = false;
       for (const id of ['readout', 'actions', 'hint', 'details']) {
         const el = $(id);
@@ -547,6 +663,8 @@ export function wireSessionStart(ready, { started, ended } = {}) {
       // Where the browser's AR did not start after all, the engine runs.
       showBackend(prepared.session);
       showRunning();
+      clearInterval(readings);
+      readings = setInterval(() => showEngineDetails(prepared.session), 500);
       if (started) started(prepared);
     } catch (err) {
       showError(err);

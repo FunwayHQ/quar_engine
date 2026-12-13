@@ -31,6 +31,11 @@ three: yes
         <div><dt>Looking for codes</dt><dd id="looking">0 ms</dd></div>
         <div data-backend="webxr" hidden><dt>Picture way up</dt><dd id="way-up">Not known yet</dd></div>
         <div data-backend="engine"><dt>Engine</dt><dd id="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Reading the picture</dt><dd data-engine="grab">0 ms</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Gyroscope readings</dt><dd data-engine="readings">None</dd></div>
       </dl>
       <p>The tower is in the right place, and of the right size, only if the printed size of the code is right: on a screen, measure the code as it is shown (the dark square, not the white around it).</p>
       <p>The tower stands on the code and tilts with it. (A code that cannot be read, one too small in the picture or with too many modules, is taken to face the camera.) Once placed it stays: when the code is out of view or gone, the tower is held where the code was last seen, until the code is seen again. Another code moves it there.</p>
@@ -50,9 +55,8 @@ three: yes
 
 <script>
     import {
-      $, setState, setText, prepareSession, wireSessionStart, loadEngine, TargetAnchor, wireCodeSize,
+      $, setState, setText, prepareSession, wireSessionStart, loadEngine, TargetAnchor, PictureWay, wireCodeSize,
     } from './assets/quar-demo.js?v=0';
-    import { turnedOver } from './assets/quar-sdk.js?v=0';
 
     // A code not seen for this long is out of view, and the tower is held
     // where it was last seen (sooner, and a missed reading would do it).
@@ -60,12 +64,6 @@ three: yes
     // The browser's AR has a picture with every frame; reading it back costs
     // a few milliseconds, so it is looked at ten times a second.
     const LOOK_EVERY_MS = 100;
-    // Which way up the browser's AR hands its picture over, once a code has
-    // been read: 'as-read' or 'turned-over'.
-    const WAY_KEY = 'quar-camera-picture';
-    // With the way remembered and nothing read for a while, every so many
-    // looks the other way is tried, in case the browser changed.
-    const PROBE_EVERY = 8;
 
     let THREE, session, camera, engine, detector, tower;
     const target = { position: null, rotation: null };
@@ -79,10 +77,8 @@ three: yes
     let sceneDistance = 1.5;
     let lookedAt = -Infinity;
     let levelled = false;
-    // Looks since a code was last read, and the way up of the browser's picture.
-    let looks = 0;
-    let unread = 0;
-    let way = rememberedWay();
+    // Which way up the browser's picture comes: told by a code that reads.
+    const way = new PictureWay();
     // For the readout, averaged over half a second.
     let shown = performance.now();
     let lookMs = 0;
@@ -96,26 +92,6 @@ three: yes
       if (detector) detector.set_qr_size(metres);
       anchor.measureAgain();
     });
-
-    function rememberedWay() {
-      try {
-        const kept = localStorage.getItem(WAY_KEY);
-        if (kept === 'as-read' || kept === 'turned-over') return { known: true, turned: kept === 'turned-over', remembered: true };
-      } catch {
-        // No storage here: found again each visit.
-      }
-      return { known: false, turned: false, remembered: false };
-    }
-
-    function noteWay(turned) {
-      if (way.known && way.turned === turned) return;
-      way = { known: true, turned, remembered: false };
-      try {
-        localStorage.setItem(WAY_KEY, turned ? 'turned-over' : 'as-read');
-      } catch {
-        // Not kept between visits, then.
-      }
-    }
 
     // A tower built in units of the code's size, standing on the code and
     // rising towards the camera (+Z once converted to Three.js axes).
@@ -144,11 +120,10 @@ three: yes
       lastSeen = -Infinity;
       lastText = null;
       const details = session.details;
-      sceneDistance = details && details.tracker ? details.tracker.get_scale() : 1.5;
+      sceneDistance = details ? details.scale : 1.5;
       lookedAt = -Infinity;
       levelled = session.levelled;
-      looks = 0;
-      unread = 0;
+      way.restart();
     }
 
     /**
@@ -158,26 +133,14 @@ three: yes
      * right way up.
      */
     function lookIn(picture) {
-      let turned = false;
-      if (!picture.orientationKnown) {
-        if (!way.known) turned = looks % 2 === 1;
-        else turned = unread > 0 && unread % PROBE_EVERY === 0 ? !way.turned : way.turned;
-      }
-      looks += 1;
-      const seen = turned ? turnedOver(picture) : picture;
+      const { seen, turned, trusted } = way.look(picture);
       detector.set_intrinsics(picture.fx, picture.fy, picture.cx, picture.cy);
       const began = performance.now();
       const codes = detector.detect(seen.data, seen.width, seen.height) || [];
       lookMs += performance.now() - began;
       lookCount += 1;
-      const trusted = picture.orientationKnown || (way.known && turned === way.turned);
       const code = codes.find((c) => c.has_pose && (c.decoded || trusted)) || null;
-      if (code && code.decoded) {
-        unread = 0;
-        if (!picture.orientationKnown) noteWay(turned);
-      } else {
-        unread += 1;
-      }
+      way.found(picture, turned, Boolean(code && code.decoded));
       return code;
     }
 
@@ -288,7 +251,7 @@ three: yes
       if (lookCount) setText('looking', `${(lookMs / lookCount).toFixed(1)} ms`);
       lookMs = 0;
       lookCount = 0;
-      setText('way-up', !way.known ? 'Not known yet' : `${way.turned ? 'Turned over' : 'As read'}${way.remembered ? ' (remembered)' : ''}`);
+      setText('way-up', way.label());
       const details = session.details;
       if (details) setText('ms', `${details.engineMs.toFixed(1)} ms`);
     }

@@ -12,6 +12,8 @@ import {
   ARSession,
   SurfaceOutlines,
   preferenceFromAddress,
+  threadFromAddress,
+  serveTracker,
   createTracker6DoF,
   IMUManager,
   LightingManager,
@@ -92,6 +94,7 @@ export async function theSession(): Promise<void> {
     renderer, scene, camera, stage, prefer: 'engine' as const, fieldOfView: 70, processingSize: 640,
     cameraPicture: 'wanted' as const, pictureSize: 960,
     engine: await import('../../../docs/pkg/quar_engine'),
+    engineWorker: new URL('./tracker-worker.js', location.href), engineThread: threadFromAddress(),
   };
   const another = await ARSession.create(options);
   const webxr: boolean = await ARSession.supportsWebXR();
@@ -120,7 +123,12 @@ export async function theSession(): Promise<void> {
   const lit: ARLight | null = another.light;
   if (lit) void [lit.direction, lit.intensity, lit.harmonics];
   const details: EngineDetails | null = another.details;
-  if (details) void [details.points, details.engineMs, details.fps, details.gyro, details.mapPoints, details.tracker];
+  if (details) {
+    const thread: 'page' | 'worker' = details.thread;
+    const rate = details.sensorRate;
+    if (rate) void [rate.perSecond, rate.longestGap];
+    void [details.points, details.engineMs, details.fps, details.gyro, details.mapPoints, details.scale, thread, details.tracker?.get_scale()];
+  }
   const picture: ARCameraPicture | null = another.cameraPicture();
   if (picture) {
     const other: ARCameraPicture = turnedOver(picture);
@@ -140,6 +148,19 @@ export async function theSession(): Promise<void> {
   await another.end();
   setCameraFieldOfView(70);
   void [webxr, backend, units, surfaces, anchors, light, cameraPicture, overlay, tracking, up, floor, held, holds, located, running, levelled];
+}
+
+/** "The engine off the page's main thread": the worker script, and the session given it. */
+export async function theTrackerInAWorker(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, stage: HTMLElement): Promise<void> {
+  // tracker-worker.js
+  const engine = await import('../../../docs/pkg/quar_engine');
+  serveTracker(engine.default().then(() => engine));
+
+  const session = await ARSession.create({
+    renderer, scene, camera, stage, engine: async () => engine,
+    engineWorker: new URL('./tracker-worker.js', location.href),
+  });
+  void session;
 }
 
 export async function theCameraPicture(): Promise<void> {

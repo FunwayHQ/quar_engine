@@ -39,6 +39,7 @@ import type {
   ARSurface,
   ARTrackingState,
   EngineDetails,
+  EngineThread,
 } from './types';
 import type { Vec3 } from './world';
 import { EngineBackend } from './engine/EngineBackend';
@@ -70,6 +71,12 @@ class Callbacks<T extends unknown[]> {
 export function preferenceFromAddress(search = typeof location !== 'undefined' ? location.search : ''): ARPreference {
   const asked = new URLSearchParams(search).get('tracking');
   return asked === 'engine' || asked === 'webxr' ? asked : 'auto';
+}
+
+/** Where the engine's tracker is to run, from a page's address: `?thread=page` or `?thread=worker`. */
+export function threadFromAddress(search = typeof location !== 'undefined' ? location.search : ''): EngineThread {
+  const asked = new URLSearchParams(search).get('thread');
+  return asked === 'page' || asked === 'worker' ? asked : 'auto';
 }
 
 export class ARSession {

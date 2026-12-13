@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Toy rocket | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=a6cccbe412">
+  <link rel="stylesheet" href="assets/quar.css?v=8f472b980c">
   <style>
     /* Three readings share the bar. If they do not all fit, it is the state
        word that gives way: the brackets say the same thing in colour. */
@@ -53,6 +53,10 @@
         <div data-backend="engine"><dt>Gyroscope</dt><dd id="gyro">None</dd></div>
         <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
         <div><dt>Floor taken from</dt><dd id="floor-from">The distance set above</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Reading the picture</dt><dd data-engine="grab">0 ms</dd></div>
+        <div data-backend="engine"><dt>Gyroscope readings</dt><dd data-engine="readings">None</dd></div>
       </dl>
       <p data-backend="engine">Which way is down comes from the motion sensor. Where the engine has found level ground under the ring, the pad goes down on that, and the distance you set above says how big the rocket is: it stands 55 cm tall. Until then the floor is taken to be that distance below the phone at the moment you start. The engine finds the floor once the phone has travelled a step or so while looking at it.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here: it finds the floor and measures it, so the rocket stands 55 cm tall. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
@@ -79,14 +83,14 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=a6cccbe412" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=8f472b980c" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, showTracking, levelLabel,
-    } from './assets/quar-demo.js?v=a6cccbe412';
-    import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=a6cccbe412';
+    } from './assets/quar-demo.js?v=8f472b980c';
+    import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=8f472b980c';
 
     // The site is built 0.46 units tall; at this size the rocket stands
     // 55 cm high on a pad 54 cm across, and climbs to about 1.7 m: a toy for

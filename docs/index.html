@@ -7,8 +7,8 @@
   <title>QUAR Engine: AR camera tracking in the browser</title>
   <meta name="description" content="QUAR Engine works out how a phone is moving from its camera picture alone. Rust compiled to WebAssembly, about 260 KB, running entirely on the device.">
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=a6cccbe412">
-  <link rel="stylesheet" href="assets/quar-site.css?v=a6cccbe412">
+  <link rel="stylesheet" href="assets/quar.css?v=8f472b980c">
+  <link rel="stylesheet" href="assets/quar-site.css?v=8f472b980c">
 </head>
 <body class="site">
   <a class="skip" href="#demos">Skip to the demos</a>
@@ -115,7 +115,7 @@
             </a></li>
             <li class="demo-item"><a class="demo-row" href="image-target-demo.html">
               <span class="demo-name">Image target</span>
-              <span class="demo-about">Point the camera at the demo picture, or at one of your own.</span>
+              <span class="demo-about">Lays a frame on the demo picture, or on one of your own, and keeps it there when the picture leaves the view.</span>
               <span class="demo-needs">Needs the demo picture</span>
             </a></li>
             <li class="demo-item"><a class="demo-row" href="lighting-estimation.html">
@@ -208,8 +208,8 @@
               <li><strong>The accelerometer, bundle adjustment and loop closure.</strong> The code is in the repository but is not yet connected to the tracker.</li>
               <li><strong>Large QR codes.</strong> Codes of more than 41 modules a side are outlined but not read.</li>
               <li><strong>Plain surfaces.</strong> A surface is found only where it has something on it to see, and only once the phone has travelled a step or so past it. A bare white wall is not found.</li>
-              <li><strong>More phones.</strong> So far the tracker has been measured on recordings from one iPhone. On the one Android phone tried it runs and tracks, slowly, without the gyroscope's help. The demos that place things now use that phone's own AR instead, which has not been tried on it yet.</li>
-              <li><strong>QR codes and pictures in the browser's own AR.</strong> The browser does not show this engine its camera picture there, so on Android the QR and image target demos run on the engine.</li>
+              <li><strong>More phones.</strong> So far the tracker has been measured on recordings from one iPhone and two from one Android phone. On the Android phone it runs and tracks, slowly, without the gyroscope's help; the demos that place things use that phone's own AR instead, and work on it. The engine now runs in a worker there, which should let the gyroscope help, but that has not been tried on the phone yet.</li>
+              <li><strong>Pictures in the browser's own AR.</strong> Where the browser hands the page its camera picture, the QR anchor and the image target demos look for codes and pictures in it. For pictures that has only been tested with an emulated phone.</li>
             </ul>
           </div>
         </div>
@@ -254,6 +254,6 @@ if (pose) {
   </footer>
 
   <noscript><p class="wrap">The live tracker above and the camera demos need JavaScript.</p></noscript>
-  <script type="module" src="assets/quar-hero.js?v=a6cccbe412"></script>
+  <script type="module" src="assets/quar-hero.js?v=8f472b980c"></script>
 </body>
 </html>

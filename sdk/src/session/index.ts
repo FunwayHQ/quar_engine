@@ -6,7 +6,7 @@
  * Three.js is handed to it by the page and the engine is loaded by the page.
  */
 
-export { ARSession, preferenceFromAddress } from './ARSession';
+export { ARSession, preferenceFromAddress, threadFromAddress } from './ARSession';
 export { ARSessionError } from './errors';
 export { SurfaceOutlines } from './SurfaceOutlines';
 export type { SurfaceColours } from './SurfaceOutlines';
@@ -24,6 +24,7 @@ export type {
   EngineDetails,
   EngineModule,
   EngineSource,
+  EngineThread,
   Holdable,
 } from './types';
 export { Levelling, flipYZ, flipYZQuat, wallAxes } from './world';
@@ -62,3 +63,7 @@ export {
   unfeedTracker,
 } from './engine/tracker';
 export type { KeptGyroReading, RgbaFrame } from './engine/tracker';
+// The tracker in a worker: the worker's side, and the page's.
+export { serveTracker } from './engine/worker';
+export type { FrameResult, FromWorker, ToWorker, WorkerScope } from './engine/worker';
+export { TrackerWorker } from './engine/remote';

@@ -36,6 +36,10 @@ three: yes
         <div data-backend="engine"><dt>Gyroscope</dt><dd id="gyro">None</dd></div>
         <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
         <div><dt>Floor taken from</dt><dd id="floor-from">The distance set above</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Reading the picture</dt><dd data-engine="grab">0 ms</dd></div>
+        <div data-backend="engine"><dt>Gyroscope readings</dt><dd data-engine="readings">None</dd></div>
       </dl>
       <p data-backend="engine">Which way is down comes from the motion sensor. Where the engine has found level ground under the ring, the pad goes down on that, and the distance you set above says how big the rocket is: it stands 55 cm tall. Until then the floor is taken to be that distance below the phone at the moment you start. The engine finds the floor once the phone has travelled a step or so while looking at it.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here: it finds the floor and measures it, so the rocket stands 55 cm tall. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>

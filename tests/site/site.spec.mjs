@@ -320,7 +320,7 @@ test('a target of known size gives the tracker its scale, and keeps its place ou
   expect(result.afterForgetting).toEqual([null, null]);
 });
 
-test('image target: finds the demo picture and not something else', async ({ page }) => {
+test('image target: finds the demo picture and not something else', async ({ page }, testInfo) => {
   await cameraShowing(page, '/assets/demo-target.jpg', { width: 440, degrees: -8 });
   const { problems } = watch(page);
   await page.goto('/image-target-demo.html');
@@ -328,6 +328,8 @@ test('image target: finds the demo picture and not something else', async ({ pag
   await expect(page.locator('#state')).toHaveText('Found', { timeout: 30_000 });
   const matches = parseInt(await page.locator('#matches').textContent(), 10);
   expect(matches).toBeGreaterThan(15);
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: testInfo.outputPath('image-target-engine.png') });
 
   // A 15 cm picture seen 220 px wide in the 640 px frame (focal 457 px).
   const expected = (0.15 * FOCAL_960 * (640 / 960)) / 220;
@@ -612,35 +614,54 @@ test('walls: a wall is found and outlined, and a picture hangs on it', async ({ 
   expect(problems).toEqual([]);
 });
 
-test('hit testing: the surfaces the engine finds are outlined, and the ring lies on what it lands on', async ({ page }, testInfo) => {
-  test.setTimeout(180_000);
-  await cameraInRoom(page);
-  const { problems } = watch(page);
-  await page.goto('/hit-testing.html');
-  await page.click('#start-btn');
-  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
-  await page.click('.readout-more');
-  await expect(page.locator('#surfaces')).toHaveText('None yet');
+// On Chromium the session runs the engine's tracker in a worker and hands it
+// the camera's own frames to read; where the browser cannot hand them over,
+// the page reads them; `?thread=page` keeps the tracker on the page, as on an
+// iPhone. All three have to find the same room.
+const THREADS = [
+  { name: 'in a worker', address: '/hit-testing.html', runs: 'In a worker', reads: / ms, in the worker$/ },
+  { name: 'in a worker, the page reading the frames', address: '/hit-testing.html', runs: 'In a worker', reads: / ms, through (WebGL|a canvas)$/, noVideoFrame: true },
+  { name: 'on the page', address: '/hit-testing.html?thread=page', runs: 'On the page', reads: / ms, through (WebGL|a canvas)$/ },
+];
+for (const { name, address, runs, reads, noVideoFrame } of THREADS) {
+  test(`hit testing: the surfaces the engine finds are outlined, and the ring lies on what it lands on (${name})`, async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page);
+    // A browser that cannot hand the camera's frames over.
+    if (noVideoFrame) await page.addInitScript(() => { delete window.VideoFrame; });
+    const { problems } = watch(page);
+    await page.goto(address);
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await page.click('.readout-more');
+    await expect(page.locator('#surfaces')).toHaveText('None yet');
+    // Where the tracker runs, and what it costs, said in "More".
+    await expect(page.locator('[data-engine="thread"]')).toHaveText(runs, { timeout: 10_000 });
+    expect(await page.evaluate(() => window.quarDemo.session.details.thread)).toBe(runs === 'In a worker' ? 'worker' : 'page');
+    await expect(page.locator('[data-engine="ms"]')).toHaveText(/^\d+\.\d ms$/);
+    await expect(page.locator('[data-engine="frames"]')).toHaveText(/^[1-9]\d*/, { timeout: 10_000 });
+    await expect(page.locator('[data-engine="grab"]')).toHaveText(reads);
 
-  // The floor and the wall show; the middle of the picture is on the wall.
-  await expect(page.locator('#surfaces')).toHaveText(/[1-9]\d* level, [1-9]\d* upright/, { timeout: 120_000 });
-  await expect(page.locator('#level')).toHaveText('Motion sensor');
-  await expect(page.locator('#floor-from')).toHaveText(/^A wall/);
-  // The floor the engine found lies 1.2 m below the camera, as the slider
-  // has it, and that says what a metre is: the wall is 4 m away.
-  await expect(page.locator('#sizes')).toHaveText(/^The floor the engine found/);
-  await expect(page.locator('#aim')).toHaveText(/ m, wall$/);
-  const away = parseFloat(await page.locator('#aim').textContent());
-  expect(away).toBeGreaterThan(3.5);
-  expect(away).toBeLessThan(4.5);
-  await page.click('.readout-more');
-  await page.click('#place-btn');
-  await expect(page.locator('#placed')).toHaveText('1');
-  await page.screenshot({ path: testInfo.outputPath('hit-testing.png') });
-  await page.click('#clear-btn');
-  await expect(page.locator('#placed')).toHaveText('0');
-  expect(problems).toEqual([]);
-});
+    // The floor and the wall show; the middle of the picture is on the wall.
+    await expect(page.locator('#surfaces')).toHaveText(/[1-9]\d* level, [1-9]\d* upright/, { timeout: 120_000 });
+    await expect(page.locator('#level')).toHaveText('Motion sensor');
+    await expect(page.locator('#floor-from')).toHaveText(/^A wall/);
+    // The floor the engine found lies 1.2 m below the camera, as the slider
+    // has it, and that says what a metre is: the wall is 4 m away.
+    await expect(page.locator('#sizes')).toHaveText(/^The floor the engine found/);
+    await expect(page.locator('#aim')).toHaveText(/ m, wall$/);
+    const away = parseFloat(await page.locator('#aim').textContent());
+    expect(away).toBeGreaterThan(3.5);
+    expect(away).toBeLessThan(4.5);
+    await page.click('.readout-more');
+    await page.click('#place-btn');
+    await expect(page.locator('#placed')).toHaveText('1');
+    await page.screenshot({ path: testInfo.outputPath('hit-testing.png') });
+    await page.click('#clear-btn');
+    await expect(page.locator('#placed')).toHaveText('0');
+    expect(problems).toEqual([]);
+  });
+}
 
 test('what the engine finds is drawn where it is: outlines, landings and "up" in the session\'s world', async ({ page }) => {
   test.setTimeout(120_000);
@@ -1479,6 +1500,85 @@ test('on the browser\'s own AR: a QR code read in the camera\'s picture places t
 test('on the browser\'s own AR: a camera picture the other way up is turned over until the code reads', async ({ page }, testInfo) => {
   test.setTimeout(120_000);
   await qrOnTheBrowsersAR(page, false, testInfo);
+  await expect(page.locator('#way-up')).toHaveText('Turned over');
+});
+
+/**
+ * The image target on the browser's own AR, with camera access: the demo
+ * picture, 15 cm wide (the demo's own width until set), standing upright
+ * 25 cm ahead of where the phone starts. Held like a phone (portrait), with
+ * a 60 degree view.
+ */
+async function pictureOnTheBrowsersAR(page, bottomUp, testInfo) {
+  await page.setViewportSize({ width: 412, height: 915 });
+  const shown = { at: [0, 0, -0.25], width: 0.15 };
+  await phoneWithWebXR(page, {
+    camera: { picture: '/assets/demo-target.jpg', side: shown.width, at: shown.at, fovy: 60, longest: 1600, bottomUp },
+  });
+  const { problems } = watch(page);
+  await page.goto('/image-target-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+  await expect(page.locator('#state')).toHaveText('Found', { timeout: 20_000 });
+  await expect(page.locator('#scale')).toHaveText('In metres');
+  await expect(page.locator('#picture')).toHaveText(/^\d+ × 640, read in \d+\.\d ms$/);
+  expect(parseInt(await page.locator('#matches').textContent(), 10)).toBeGreaterThanOrEqual(20);
+  const distance = parseFloat(await page.locator('#distance').textContent());
+  expect(distance).toBeGreaterThan(0.25 * 0.95);
+  expect(distance).toBeLessThan(0.25 * 1.05);
+  const marker = () => page.evaluate(() => {
+    const { session, scene, THREE } = window.quarDemo;
+    let light = null;
+    scene.traverse((part) => {
+      if (part.geometry && part.geometry.type === 'OctahedronGeometry') light = part;
+    });
+    const group = light.parent;
+    return {
+      at: group.position.toArray(),
+      size: group.scale.x,
+      out: new THREE.Vector3(0, 0, 1).applyQuaternion(group.quaternion).toArray(),
+      up: new THREE.Vector3(0, 1, 0).applyQuaternion(group.quaternion).toArray(),
+      visible: group.visible,
+      holds: session.holds(group),
+    };
+  });
+  // Let it glide onto its place.
+  await page.waitForTimeout(500);
+  const seen = await marker();
+  // On the picture, at its width in metres, facing the phone with the
+  // picture's top up.
+  expect(seen.visible).toBe(true);
+  expect(Math.hypot(...seen.at.map((v, i) => v - shown.at[i]))).toBeLessThan(0.01);
+  expect(seen.size).toBeCloseTo(shown.width, 6);
+  expect(seen.out[2]).toBeGreaterThan(0.99);
+  expect(seen.up[1]).toBeGreaterThan(0.99);
+  expect(seen.holds).toBe(false);
+  await page.screenshot({ path: testInfo.outputPath(`picture-webxr-${bottomUp ? 'as-read' : 'turned'}.png`) });
+
+  // Looking down at the floor, the picture is out of view: the frame is
+  // held where it was, on the browser's anchors.
+  await holdPhone(page, { down: 90 });
+  await expect(page.locator('#state')).toHaveText('Held', { timeout: 10_000 });
+  await page.waitForTimeout(500);
+  const held = await marker();
+  expect(held.holds).toBe(true);
+  expect(held.visible).toBe(true);
+  expect(Math.hypot(...held.at.map((v, i) => v - seen.at[i]))).toBeLessThan(0.001);
+  expect(problems).toEqual([]);
+}
+
+test('on the browser\'s own AR: the picture found in the camera\'s picture has the frame laid on it, in metres', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  await pictureOnTheBrowsersAR(page, true, testInfo);
+  await expect(page.locator('#way-up')).toHaveText('As read');
+  // The way up found with the picture is the one the QR anchor goes by too.
+  expect(await page.evaluate(() => localStorage.getItem('quar-camera-picture'))).toBe('as-read');
+});
+
+test('on the browser\'s own AR: the picture is found in a camera picture the other way up', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  await pictureOnTheBrowsersAR(page, false, testInfo);
   await expect(page.locator('#way-up')).toHaveText('Turned over');
 });
 

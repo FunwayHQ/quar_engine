@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Walls | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=a6cccbe412">
+  <link rel="stylesheet" href="assets/quar.css?v=8f472b980c">
 </head>
 <body class="demo">
   <script>
@@ -42,6 +42,11 @@
         <div><dt>Surfaces found</dt><dd id="surfaces">None yet</dd></div>
         <div><dt>The ring rests on</dt><dd id="rests">Nothing</dd></div>
         <div data-backend="engine"><dt>Gyroscope</dt><dd id="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Reading the picture</dt><dd data-engine="grab">0 ms</dd></div>
+        <div data-backend="engine"><dt>Gyroscope readings</dt><dd data-engine="readings">None</dd></div>
       </dl>
       <p>Upright surfaces are found as you move: a wall, a door, the front of a cupboard. They are outlined in amber; floors and table tops in green. A picture hangs where the middle of the screen lands on an upright one, plumb, whichever way the phone is held.</p>
       <p data-backend="engine">The engine finds a wall once the phone has travelled a step or so sideways while looking at it, and only where there is something on it to see: pictures, shelves, a door, a patterned paper. A bare white wall gives it nothing to hold on to. A wall is taken to go on a little past what has been mapped of it, so a picture can hang above the things that showed it.</p>
@@ -68,14 +73,14 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=a6cccbe412" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=8f472b980c" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, showTracking, levelLabel, wallAxes,
-    } from './assets/quar-demo.js?v=a6cccbe412';
-    import { SurfaceOutlines } from './assets/quar-sdk.js?v=a6cccbe412';
+    } from './assets/quar-demo.js?v=8f472b980c';
+    import { SurfaceOutlines } from './assets/quar-sdk.js?v=8f472b980c';
 
     let THREE, session, reticle, pictures, outlines, hit = null;
     let frames = 0;

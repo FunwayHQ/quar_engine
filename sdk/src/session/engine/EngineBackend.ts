@@ -12,6 +12,16 @@
  * new is that everything comes out in the session's world, levelled by the
  * engine's own idea of up. Where the page reads the camera's picture, it is
  * read from the same camera frame as the tracker's, at a size of its own.
+ *
+ * The tracker runs in a worker where the page gives a worker script for it
+ * (`engineWorker`) and the browser is one of Chromium's (`engineThread`
+ * 'auto'). On a slow Android phone the engine took most of every frame on
+ * the page's main thread, and the browser then handed the page next to no
+ * sensor readings. The page hands the worker the camera's own frames, unread,
+ * with their capture time, and the worker reads them (`TrackerWorker`,
+ * `videoframe.ts`); where the browser cannot hand a frame over, or the worker
+ * cannot read it, the page reads the frames itself as it does without a
+ * worker and hands over the pixels.
  */
 
 import type { Object3D } from 'three';
@@ -32,16 +42,31 @@ import { ARSessionError } from '../errors';
 import { coverFieldOfViewY } from '../../utils/CoordinateSystem';
 import { Levelling, flipYZ, type Vec3 } from '../world';
 import { EngineAnchors } from './anchors';
-import { onVideoFrame, onVideoResize, startCamera, stopCamera, type VideoFrameInfo } from './camera';
+import { frameTime, onVideoFrame, onVideoResize, startCamera, stopCamera, type VideoFrameInfo } from './camera';
 import { FrameGrabber, coverRect } from './frames';
-import { watchMotion, watchOrientation, type MotionWatcher } from './sensors';
-import { engineFocal, newTracker, trackFrame, unfeedTracker, type EngineModule } from './tracker';
+import { TrackerWorker } from './remote';
+import { Thumbnails, type Grey } from './videoframe';
+import type { FrameUnread } from './worker';
+import { watchMotion, watchOrientation, type MotionWatcher, type OrientationWatcher } from './sensors';
+import {
+  cameraFieldOfView,
+  engineFocal,
+  newTracker,
+  noteGyroReading,
+  rememberedGyroReading,
+  trackFrame,
+  unfeedTracker,
+  type EngineModule,
+} from './tracker';
 
 /** Followed points from which tracking counts as sure, and as going on at all. */
 const SURE_POINTS = 40;
 const SOME_POINTS = 8;
 /** The longer side of the camera's pictures, unless the page says. */
 const PICTURE_SIZE = 960;
+/** While which way up the camera's frames come is not told: a small picture of the page's to tell it by at most this often, and this many before the page reads the frames itself. */
+const THUMBNAIL_EVERY_MS = 500;
+const MOST_THUMBNAILS = 20;
 
 /** The engine's surfaces, in the session's world. */
 export function surfacesInWorld(surfaces: Surface[], levelling: Levelling): ARSurface[] {
@@ -75,6 +100,25 @@ export function landingInWorld(landing: Landing, levelling: Levelling): ARHit {
     surface: landing.surface ?? null,
     points: typeof landing.points === 'number' ? landing.points : null,
   };
+}
+
+/** Whether this browser is one of Chromium's (Chrome, Samsung Internet, Edge, ...): the only ones that say so through `userAgentData`. */
+function chromium(): boolean {
+  return typeof navigator !== 'undefined' && 'userAgentData' in navigator;
+}
+
+/** What the tracker said after a frame, wherever it runs. */
+interface Outcome {
+  pose: { rotation: ArrayLike<number>; translation: ArrayLike<number> } | null;
+  /** Up in the engine's axes, once it is known from more than the first picture; else null. */
+  up: ArrayLike<number> | null;
+  points: number;
+}
+
+/** A camera picture as read, before it is given its pose. */
+interface ReadPicture {
+  image: ImageData;
+  readMs: number;
 }
 
 async function loadEngine(source: EngineSource | undefined): Promise<EngineModule> {
@@ -129,6 +173,23 @@ export class EngineBackend implements Backend {
   tracking: ARTrackingState = 'starting';
 
   private engine: EngineModule | null = null;
+  /** The tracker's worker, where the tracker runs in one; null where it runs on the page. */
+  private remote: TrackerWorker | null = null;
+  /**
+   * How the worker is given camera frames: as the camera's own, read there
+   * ('camera'), or as pixels the page reads ('pixels'). The first where the
+   * browser can hand frames over, until the worker cannot read them.
+   */
+  private frameSource: 'camera' | 'pixels' = 'pixels';
+  /** Small pictures of the video, to tell which way up the camera's frames come. */
+  private thumbnails: Thumbnails | null = null;
+  private thumbnailAt = -Infinity;
+  private thumbnailsTaken = 0;
+  private lastUnread = '';
+  /** A tracker has been made for the present frames (on the page or in the worker). */
+  private made = false;
+  /** The field of view the tracker was given. */
+  private fieldOfView = 70;
   private video: HTMLVideoElement | null = null;
   private stream: MediaStream | null = null;
   private grabber: FrameGrabber | null = null;
@@ -138,8 +199,10 @@ export class EngineBackend implements Backend {
   private picture: ARCameraPicture | null = null;
   /** The picture of the frame being drawn, if a new one came with it. */
   private pictureNow: ARCameraPicture | null = null;
+  /** The tracker, where it runs on the page. */
   private tracker: WasmTracker6DoF | null = null;
   private motion: MotionWatcher | null = null;
+  private orientation: OrientationWatcher | null = null;
   private readonly levelling = new Levelling();
   private stopFrames: (() => void) | null = null;
   private stopResize: (() => void) | null = null;
@@ -160,20 +223,27 @@ export class EngineBackend implements Backend {
   }
 
   get levelled(): boolean {
-    return Boolean(this.tracker && this.tracker.up_source() !== 'assumed');
+    if (this.tracker) return this.tracker.up_source() !== 'assumed';
+    return Boolean(this.made && this.remote && this.remote.upSource !== 'assumed');
   }
 
   get ready(): boolean {
-    return this.tracker !== null;
+    return this.made;
+  }
+
+  /** Whether the tracker is to run in a worker (see `engineThread`). */
+  private wantsWorker(): boolean {
+    const thread = this.options.engineThread ?? 'auto';
+    if (thread === 'page' || !this.options.engineWorker || typeof Worker === 'undefined') return false;
+    return thread === 'worker' || chromium();
   }
 
   async start(): Promise<void> {
     // The sensors first, while the tap that started this still counts:
     // iOS grants them only from inside one.
     this.motion = await watchMotion();
-    await watchOrientation();
-    this.engine = await loadEngine(this.options.engine);
-    const { video, stream } = await startCamera();
+    this.orientation = await watchOrientation();
+    const { video, stream } = this.wantsWorker() ? await this.startWithWorker() : await this.startOnPage();
     this.video = video;
     this.stream = stream;
     this.options.stage.prepend(video);
@@ -192,6 +262,46 @@ export class EngineBackend implements Backend {
     );
   }
 
+  /** The engine on the page, then the camera. */
+  private async startOnPage(): Promise<{ video: HTMLVideoElement; stream: MediaStream }> {
+    this.engine = await loadEngine(this.options.engine);
+    return startCamera();
+  }
+
+  /**
+   * The worker, which loads its own engine while the camera starts. If the
+   * worker cannot run the tracker, the page does.
+   */
+  private async startWithWorker(): Promise<{ video: HTMLVideoElement; stream: MediaStream }> {
+    const script = this.options.engineWorker as string | URL;
+    const starting = TrackerWorker.start(script).catch((err: unknown) => {
+      console.warn('[QUAR] The tracker could not run in a worker; it runs on the page.', err);
+      return null;
+    });
+    let camera: { video: HTMLVideoElement; stream: MediaStream };
+    try {
+      camera = await startCamera();
+    } catch (err) {
+      void starting.then((remote) => remote?.terminate());
+      throw err;
+    }
+    const remote = await starting;
+    if (remote) {
+      remote.onError = (err) => this.host.error(err);
+      remote.onUnread = (unread) => this.unread(unread);
+      this.remote = remote;
+      this.frameSource = typeof VideoFrame === 'function' ? 'camera' : 'pixels';
+      return camera;
+    }
+    try {
+      this.engine = await loadEngine(this.options.engine);
+    } catch (err) {
+      stopCamera(camera.stream);
+      throw err;
+    }
+    return camera;
+  }
+
   async end(): Promise<void> {
     this.stopFrames?.();
     this.stopFrames = null;
@@ -203,10 +313,17 @@ export class EngineBackend implements Backend {
     this.video?.remove();
     this.video = null;
     this.dropTracker();
+    if (this.remote) {
+      this.motion?.unfeed(this.remote);
+      this.orientation?.unfeed(this.remote);
+      this.remote.terminate();
+      this.remote = null;
+    }
     this.grabber?.free();
     this.grabber = null;
     this.pictureGrabber?.free();
     this.pictureGrabber = null;
+    this.thumbnails = null;
     this.tracking = 'starting';
   }
 
@@ -228,17 +345,39 @@ export class EngineBackend implements Backend {
 
   /** A new tracker for frames of the video's present size: a new world. */
   private makeTracker(): void {
-    const video = this.video;
-    const engine = this.engine;
-    if (!video || !engine) return;
+    const { video, engine, remote } = this;
+    if (!video || (!engine && !remote)) return;
     this.dropTracker();
     this.grabber?.free();
     this.grabber = new FrameGrabber(video, this.options.processingSize ?? 640);
     this.pictureGrabber?.free();
     this.pictureGrabber = this.options.cameraPicture ? new FrameGrabber(video, this.options.pictureSize ?? PICTURE_SIZE) : null;
-    this.tracker = newTracker(engine, this.grabber.width, this.grabber.height, this.options.fieldOfView);
+    if (remote) {
+      this.fieldOfView = this.options.fieldOfView ?? cameraFieldOfView();
+      remote.begin(this.grabber.width, this.grabber.height, this.fieldOfView, rememberedGyroReading());
+      // Which way up the camera's frames come is told afresh for frames of a new shape.
+      this.thumbnails = null;
+      this.thumbnailAt = -Infinity;
+      this.thumbnailsTaken = 0;
+      if (this.frameSource === 'camera') {
+        try {
+          this.thumbnails = new Thumbnails(video);
+        } catch (err) {
+          this.readOnPage('The page cannot draw the video small.', err);
+        }
+      }
+      // The sensors' readings go to the worker as they come (fed once: the
+      // same worker serves every tracker).
+      this.motion?.feed(remote);
+      this.orientation?.feed(remote);
+      this.anchors.use(remote);
+    } else if (engine) {
+      this.tracker = newTracker(engine, this.grabber.width, this.grabber.height, this.options.fieldOfView);
+      this.fieldOfView = this.tracker.get_field_of_view();
+      this.anchors.use(this.tracker);
+    }
+    this.made = true;
     this.levelling.reset();
-    this.anchors.use(this.tracker);
     const { camera } = this.options;
     camera.position.set(0, 0, 0);
     camera.quaternion.identity();
@@ -246,6 +385,7 @@ export class EngineBackend implements Backend {
   }
 
   private dropTracker(): void {
+    this.made = false;
     this.anchors.use(null);
     this.surfacesCache = [];
     this.surfacesAt = -1;
@@ -265,32 +405,125 @@ export class EngineBackend implements Backend {
 
   /** Make the camera see what the stage shows of the picture. */
   private fit(): void {
-    const { grabber, tracker } = this;
-    if (!grabber || !tracker) return;
+    const { grabber } = this;
+    if (!grabber || !this.made) return;
     const { renderer, camera, stage } = this.options;
     const { width, height } = stage.getBoundingClientRect();
     if (width <= 0 || height <= 0) return;
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    camera.fov = coverFieldOfViewY(grabber.width, grabber.height, width, height, tracker.get_field_of_view());
+    camera.fov = coverFieldOfViewY(grabber.width, grabber.height, width, height, this.fieldOfView);
     camera.updateProjectionMatrix();
+  }
+
+  /** The camera's picture of the frame in hand, at its own size, where the page reads pictures. */
+  private readPicture(): ReadPicture | null {
+    const pictures = this.pictureGrabber;
+    if (!pictures) return null;
+    const reading = performance.now();
+    const image = pictures.grab();
+    return { image, readMs: performance.now() - reading };
   }
 
   /** One camera frame: to the tracker, and the pose and what is held into the world. */
   private track(at: number, metadata: VideoFrameInfo | null): void {
-    const { grabber, tracker } = this;
-    if (!grabber || !tracker) return;
+    const { grabber, tracker, remote } = this;
+    if (!grabber || !this.made) return;
+    if (remote) {
+      // One frame at a time: one that comes while the worker is busy is let
+      // go, as one that comes while the page is busy is.
+      if (remote.busy) return;
+      if (this.frameSource === 'camera' && this.handOver(remote, at, metadata)) return;
+      const grabStart = performance.now();
+      const frame = grabber.grab();
+      const grabMs = performance.now() - grabStart;
+      // The picture of the same camera frame, read now and given the frame's
+      // pose when that comes back (where the last frame had one: without a
+      // pose a picture is no use).
+      const picture = this.posed ? this.readPicture() : null;
+      remote.track(frame, frameTime(at, metadata), (result) => {
+        this.meter.tick(result.engineMs, grabMs, metadata);
+        noteGyroReading(remote.gyro);
+        this.apply({ pose: result.pose, up: result.upSource !== 'assumed' ? result.up : null, points: result.points }, () => picture);
+      });
+      return;
+    }
+    if (!tracker) return;
     const grabStart = performance.now();
     const frame = grabber.grab();
     const began = performance.now();
     const pose = trackFrame(tracker, frame, at, metadata);
     this.meter.tick(performance.now() - began, began - grabStart, metadata);
+    const up = tracker.up_source() !== 'assumed' ? tracker.get_up() : null;
+    // The picture is read only once there is a pose to give it.
+    this.apply({ pose: pose ?? null, up, points: tracker.tracked_points() }, () => this.readPicture());
+  }
+
+  /**
+   * Hand the camera's own frame to the worker, unread. False where the page
+   * has to read this frame itself after all.
+   */
+  private handOver(remote: TrackerWorker, at: number, metadata: VideoFrameInfo | null): boolean {
+    const { video, grabber } = this;
+    if (!video || !grabber) return false;
+    const began = performance.now();
+    let thumbnail: Grey | null = null;
+    if (!remote.turnKnown) {
+      // Which way up the frames come is told by a small picture of the same
+      // frame as the page shows it; until it is told, the tracker waits.
+      if (began - this.thumbnailAt < THUMBNAIL_EVERY_MS) return true;
+      if (!this.thumbnails || this.thumbnailsTaken >= MOST_THUMBNAILS) {
+        return this.readOnPage(`Which way up the camera's frames come could not be told (${this.lastUnread || 'no answer'}).`);
+      }
+      thumbnail = this.thumbnails.take();
+      this.thumbnailAt = began;
+      this.thumbnailsTaken += 1;
+    }
+    let frame: VideoFrame;
+    try {
+      frame = new VideoFrame(video);
+    } catch (err) {
+      return this.readOnPage('The video\'s frame could not be taken.', err);
+    }
+    const handMs = performance.now() - began;
+    // The picture of the same camera frame, read now and given the frame's
+    // pose when that comes back (where the last frame had one).
+    const picture = this.posed ? this.readPicture() : null;
+    try {
+      remote.trackVideoFrame(frame, grabber.width, grabber.height, frameTime(at, metadata), thumbnail, (result) => {
+        this.meter.tick(result.engineMs, handMs + result.readMs, metadata);
+        noteGyroReading(remote.gyro);
+        this.apply({ pose: result.pose, up: result.upSource !== 'assumed' ? result.up : null, points: result.points }, () => picture);
+      });
+    } catch (err) {
+      return this.readOnPage('The camera\'s frame could not be handed to the worker.', err);
+    }
+    return true;
+  }
+
+  /** The worker could not give a camera frame to the tracker. */
+  private unread(unread: FrameUnread): void {
+    this.lastUnread = unread.message;
+    if (unread.reason === 'format') this.readOnPage(unread.message);
+  }
+
+  /** From now on the page reads the camera's frames for the worker. */
+  private readOnPage(why: string, err?: unknown): false {
+    console.warn(`[QUAR] ${why} The page reads the camera's frames for the tracker from now on.`, err ?? '');
+    this.frameSource = 'pixels';
+    this.thumbnails = null;
+    return false;
+  }
+
+  /** What the tracker said after a frame, into the world. */
+  private apply(outcome: Outcome, picture: () => ReadPicture | null): void {
     this.frames += 1;
 
     // Level the world by the engine's latest idea of up, once it has one
     // from the orientation sensor (or was told).
-    if (tracker.up_source() !== 'assumed') this.levelling.levelBy(flipYZ(tracker.get_up()));
+    if (outcome.up) this.levelling.levelBy(flipYZ(outcome.up));
 
+    const pose = outcome.pose;
     if (pose) {
       const { camera } = this.options;
       const p = this.levelling.fromEngine(pose.translation);
@@ -299,11 +532,10 @@ export class EngineBackend implements Backend {
       camera.quaternion.set(q[0], q[1], q[2], q[3]);
       this.posed = true;
       // The picture of the same camera frame, with the pose just found.
-      const pictures = this.pictureGrabber;
-      if (pictures) {
-        const reading = performance.now();
-        const image = pictures.grab();
-        const focal = engineFocal(image.width, image.height, tracker.get_field_of_view());
+      const read = picture();
+      if (read) {
+        const { image } = read;
+        const focal = engineFocal(image.width, image.height, this.fieldOfView);
         this.picture = {
           // The same bytes, as the engine's detectors take them.
           data: new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength),
@@ -316,14 +548,14 @@ export class EngineBackend implements Backend {
           position: p,
           rotation: q,
           orientationKnown: true,
-          readMs: performance.now() - reading,
+          readMs: read.readMs,
         };
       }
     }
     this.fresh = true;
     this.anchors.update();
 
-    this.points = tracker.tracked_points();
+    this.points = outcome.points;
     if (!this.posed) this.tracking = 'starting';
     else if (this.points >= SURE_POINTS) this.tracking = 'tracking';
     else if (this.points >= SOME_POINTS) this.tracking = 'limited';
@@ -331,8 +563,8 @@ export class EngineBackend implements Backend {
   }
 
   hitTest(x: number, y: number): ARHit | null {
-    const { grabber, tracker } = this;
-    if (!grabber || !tracker || !this.posed) return null;
+    const { grabber, tracker, remote } = this;
+    if (!grabber || !this.made || !this.posed) return null;
     // From a point of the stage to a pixel of the frames the tracker is
     // given: the picture covers the stage, centred.
     const { width, height } = this.options.stage.getBoundingClientRect();
@@ -340,24 +572,27 @@ export class EngineBackend implements Backend {
     const rect = coverRect(grabber.width, grabber.height, width, height);
     const px = (x * width - rect.x) / rect.scale;
     const py = (y * height - rect.y) / rect.scale;
-    const landing = tracker.hit_test(px, py);
+    const landing = tracker ? tracker.hit_test(px, py) : remote ? remote.landing(px, py) : null;
     return landing ? landingInWorld(landing, this.levelling) : null;
   }
 
   surfaces(): ARSurface[] {
-    const tracker = this.tracker;
-    if (!tracker) return [];
+    const { tracker, remote } = this;
+    if (!this.made) return [];
     // The engine looks for surfaces a few times a second; once per tracked
     // frame is as often as they can change.
     if (this.surfacesAt !== this.frames) {
-      this.surfacesCache = surfacesInWorld(tracker.surfaces(), this.levelling);
+      const found = tracker ? tracker.surfaces() : remote ? remote.surfaces : [];
+      this.surfacesCache = surfacesInWorld(found, this.levelling);
       this.surfacesAt = this.frames;
     }
     return this.surfacesCache;
   }
 
   up(): Vec3 {
-    return this.tracker ? this.levelling.fromEngine(this.tracker.get_up()) : [0, 1, 0];
+    if (this.tracker) return this.levelling.fromEngine(this.tracker.get_up());
+    if (this.remote && this.made) return this.levelling.fromEngine(this.remote.up);
+    return [0, 1, 0];
   }
 
   hold(object: Object3D): boolean {
@@ -385,18 +620,21 @@ export class EngineBackend implements Backend {
   }
 
   details(): EngineDetails | null {
-    const tracker = this.tracker;
-    if (!tracker) return null;
+    const { tracker, remote } = this;
+    if (!this.made || (!tracker && !remote)) return null;
     return {
       points: this.points,
       engineMs: this.meter.ms,
       grabMs: this.meter.grab,
-      frameWay: this.grabber ? this.grabber.way : 'canvas',
+      frameWay: remote && this.frameSource === 'camera' ? 'worker' : this.grabber ? this.grabber.way : 'canvas',
       fps: this.meter.fps,
       cameraFps: this.meter.camera,
-      gyro: this.motion ? this.motion.label(tracker) : 'None',
-      up: tracker.up_source(),
-      mapPoints: tracker.map_point_count(),
+      gyro: this.motion ? this.motion.label(tracker ?? remote?.gyro) : 'None',
+      sensorRate: this.motion ? this.motion.rate() : null,
+      up: tracker ? tracker.up_source() : remote ? remote.upSource : 'assumed',
+      mapPoints: tracker ? tracker.map_point_count() : remote ? remote.mapPoints : 0,
+      scale: tracker ? tracker.get_scale() : remote ? remote.scale : 1.5,
+      thread: remote ? 'worker' : 'page',
       tracker,
     };
   }
