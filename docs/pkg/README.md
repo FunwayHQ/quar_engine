@@ -13,9 +13,9 @@
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![WASM](https://img.shields.io/badge/WebAssembly-Ready-blueviolet.svg)](https://webassembly.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-627%20Rust%20%7C%20540%20SDK-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/Tests-694%20Rust%20%7C%20572%20SDK-brightgreen.svg)](#testing)
 
-QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 249 KB gzipped), and runs entirely on the device.
+QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 267 KB gzipped), and runs entirely on the device.
 
 ## Features
 
@@ -29,6 +29,7 @@ Working, and checked against simulated scenes with known answers:
 - **Scale from a known target** - a QR code or image target of known size, seen from two places, tells the tracker how many of its units make a metre
 - **Image targets** - ORB matching, RANSAC homography, planar pose
 - **Floors, table tops and walls** - the engine finds the flat parts of the scene in its map, level ones and upright ones, each with an outline and a number that it keeps, and says what a line of sight lands on (`surfaces()`, `hit_test(x, y)`). Which way is up it learns from the phone's orientation sensor, given raw like the gyroscope. In a simulated room the floor, a table and two walls come out within 2 degrees of how they lie and 2% of where they are; on the recordings from a phone it finds the floors, a desk top, a shelf front and a monitor
+- **What is placed stays where it was put** - a place handed to the engine as an anchor (`place_anchor`) is carried along whenever the tracker corrects its map. In simulated rooms a thing hung on a wall is within a pixel of its place after the phone has turned to another wall, been walked along it with footfalls that jolt it, and turned back; and after two swings of the arm fast enough to smear the picture, a thing stood on the floor and one hung on a wall are both within 2.5 px of theirs
 - **Lighting estimation** - ambient and directional light, colour temperature
 - **Feature detection and ORB descriptors** - 256-bit binary descriptors with Hamming distance matching
 
@@ -42,7 +43,9 @@ In the repository as modules with unit tests, but not yet connected to the track
 
 - **The field of view must be about right.** The tracker assumes 70 degrees along the longer side of the frame, which is what an iPhone's main camera measures. Assuming a lens 10 degrees too narrow makes the pose several times shakier (too wide costs little); set it with `set_field_of_view`. `tools/replay.mjs --fov-search` finds it from a recording.
 - **Scale is relative.** One camera cannot measure distance, so positions are scaled so that the typical scene point is `scale` units away (1.5 by default; `set_scale` changes it).
-- **Drift is held down, not removed.** The map keeps the error from growing while the camera stays near what it has mapped, and when the camera comes back to a part of the map it had looked away from, the drift picked up meanwhile is taken out again, provided that part appears roughly where it is expected and from a distance not too unlike the one it was mapped from. The tracker does not find its place again from scratch after wandering far, or when it comes back from the other side. A rough walk, with footfalls that smear the picture, still costs a few pixels.
+- **Drift is held down, not removed.** The map keeps the error from growing while the camera stays near what it has mapped, and when the camera comes back to a part of the map it had looked away from, the drift picked up meanwhile is taken out again, wherever in the picture that part appears, provided it is seen from about the side and from a distance not too unlike the one it was mapped from. The tracker does not find its place again from scratch after wandering far, or when it comes back from the other side. A rough walk, with footfalls that smear the picture, costs a few pixels while it lasts.
+- **What is placed has to be put on an anchor.** A thing left at a fixed position stays there while the map around it is corrected, and ends up beside its place. Parts of the map that were never seen together (the floor before a fast swing of the arm, the wall after it) stay apart, and a thing anchored on one is drawn at a best guess while the tracker is in the other.
+- **None of this round has been seen on a phone yet** (anchors, finding a part of the map again anywhere in the picture, putting slipped points back). It is checked in simulated rooms and on replays of the recordings.
 - **A surface is mapped only while the camera travels,** and only where it has something on it to see. Turning or tilting on the spot gives no depth, so a floor seen only that way is not found, and the demos fall back on a set distance; a bare white wall gives the tracker nothing to hold on to. The lowest level surface found is taken for the floor, so a table top carries that mark until the real floor has been mapped.
 - **Surfaces have not been tried on a phone yet.** They are checked in simulated rooms and on replays of the recordings.
 - **Without a gyroscope, a flat scene is read wrongly.** A camera passing over a floor that fills the picture cannot tell travelling from turning by the picture alone; in simulation the orientation ends up to 22 degrees off. With the gyroscope the same path is tracked to within 0.1 degrees. A page that is refused the motion sensors tracks rooms with depth in them, not bare floors.
@@ -122,6 +125,9 @@ window.addEventListener('deviceorientation', (event) => {
   }
 });
 
+// The anchor of a thing that has been placed (see the button below).
+let placed = null;
+
 // For every camera frame, with the time it was captured
 function onFrame(now, metadata) {
   ctx.drawImage(video, 0, 0, 640, 480);
@@ -146,14 +152,29 @@ function onFrame(now, metadata) {
     marker.position.set(p[0], -p[1], -p[2]);
   }
 
+  // What has been placed is read from its anchor, every frame.
+  const kept = placed === null ? null : tracker.anchor_pose(placed);
+  if (kept) thing.position.set(kept.position[0], -kept.position[1], -kept.position[2]);
+
   video.requestVideoFrameCallback(onFrame);
 }
 video.requestVideoFrameCallback(onFrame);
+
+// To leave a thing where the marker is: hand the place to the engine as an
+// anchor. The engine corrects its map as it goes (after the phone has looked
+// elsewhere, say), and moves its anchors with it.
+button.addEventListener('click', () => {
+  const landing = tracker.hit_test(640 / 2, 480 / 2);
+  if (landing) placed = tracker.place_anchor(...landing.position) ?? null;
+});
 ```
 
 `tracker.surfaces()` lists what has been found (level or upright, the floor
 or not, an outline to draw), and `tracker.get_up()` says which way is up in
-the tracker's world.
+the tracker's world. `tracker.anchor_pose(id)` gives `{ position, rotation,
+located }`: `rotation` is how the world has been turned under the anchor
+since it was placed (none, as a rule), and `located` is false while the
+tracker is in a part of its map that it has not yet tied to the anchor's.
 
 The demos do the same through `watchMotion()`, `watchOrientation()` and
 `trackFrame()` in
@@ -250,7 +271,7 @@ quar_engine/
 | Metric | Target | Current |
 |--------|--------|---------|
 | Tracking loop | <16 ms (60 FPS) | 7-16 ms per frame on a laptop (480x360 to 640x480); typically 3-5 ms on an iPhone at 360x640 (three recordings made with version 0.4.0, gyroscope and map in use) |
-| WASM binary | <300 KB gzipped | 599 KB / 249 KB gzipped |
+| WASM binary | <300 KB gzipped | 651 KB / 267 KB gzipped |
 | JS bindings | - | 107 KB |
 | Feature detection | <5 ms (640x480) | 2-3 ms on a laptop |
 | Motion-to-photon | <30 ms | Not measured |
@@ -286,8 +307,8 @@ cargo clippy -- -D warnings
 
 The project has comprehensive test coverage:
 
-- **Rust**: 614 unit tests, plus 66 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, look for the floor, table and walls of a simulated room, check that a thing hung on a wall is in its place again after the camera has looked away, and read QR codes written by an independent encoder
-- **SDK**: 566 TypeScript tests with Jest (21 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
+- **Rust**: 624 unit tests, plus 70 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, look for the floor, table and walls of a simulated room, check that things hung on a wall or stood on a floor are in their places again after the camera has looked away, been swung about or been carried on a rough walk, and read QR codes written by an independent encoder
+- **SDK**: 572 TypeScript tests with Jest (21 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
 
 ```bash
 # Run all Rust tests

@@ -440,13 +440,58 @@ test('a floor and a wall are found in the map, and a line of sight lands on them
   const along = tracker.hit_test_ray(0.5, 0, 0, 0, 0, 1);
   assert.ok(along && along.upright && Math.abs(along.position[2] - wall.centre[2]) < 0.2);
 
-  // The world in other units takes the surfaces along.
+  // Something hung where the middle of the picture lands is kept there.
+  const hung = tracker.place_anchor(...ahead.position);
+  assert.ok(Number.isInteger(hung));
+  assert.deepEqual(tracker.anchor_pose(hung), { position: ahead.position, rotation: [0, 0, 0, 1], located: true });
+
+  // The world in other units takes the surfaces along, and what is anchored.
   tracker.set_scale(2 * far);
   const doubled = tracker.surfaces().find((surface) => surface.id === floor.id);
   assert.ok(Math.abs(doubled.centre[1] - 2 * floor.centre[1]) < 1e-6);
   assert.ok(Math.abs(doubled.area - 4 * floor.area) < 1e-6 * floor.area);
+  tracker.anchor_pose(hung).position.forEach((value, i) => assert.ok(Math.abs(value - 2 * ahead.position[i]) < 1e-6));
   tracker.clear_map_points();
   assert.equal(tracker.surface_count(), 0);
+  tracker.free();
+});
+
+test('anchors are kept until they are let go or tracking starts afresh', () => {
+  const tracker = new engine.Tracker6DoFHandle(SIM.width, SIM.height);
+  assert.equal(tracker.anchor_count(), 0);
+  assert.equal(tracker.anchor_pose(0), null);
+  // A position that is not one is not kept.
+  assert.equal(tracker.place_anchor(NaN, 0, 1), undefined);
+
+  const first = tracker.place_anchor(0.25, 0.125, 1.5);
+  const second = tracker.place_anchor(-1, 0, 2);
+  assert.ok(Number.isInteger(first) && Number.isInteger(second) && first !== second);
+  assert.equal(tracker.anchor_count(), 2);
+  // Where it was put, the world not turned under it, and on the part of
+  // the map the tracker stands on.
+  assert.deepEqual(tracker.anchor_pose(first), { position: [0.25, 0.125, 1.5], rotation: [0, 0, 0, 1], located: true });
+
+  // They stay where they are while the camera goes about the room.
+  const renderer = new sim.FrameRenderer(sim.makeRoom(), intrinsics());
+  for (let i = 0; i < 40; i += 1) {
+    const { R, C } = truePose((2 * Math.PI * i) / 450);
+    assert.ok(tracker.process_frame(renderer.render(R, C), SIM.width, SIM.height));
+  }
+  assert.deepEqual(tracker.anchor_pose(second).position, [-1, 0, 2]);
+
+  // Let go once; the other stays.
+  assert.equal(tracker.remove_anchor(first), true);
+  assert.equal(tracker.remove_anchor(first), false);
+  assert.equal(tracker.anchor_pose(first), null);
+  assert.equal(tracker.anchor_count(), 1);
+
+  // A new world holds none of them, and a number is not given out twice:
+  // a page still holding an old one is not handed somebody else's anchor.
+  tracker.reset();
+  assert.equal(tracker.anchor_count(), 0);
+  assert.equal(tracker.anchor_pose(second), null);
+  const third = tracker.place_anchor(0, 0, 1);
+  assert.ok(third !== first && third !== second);
   tracker.free();
 });
 

@@ -61,6 +61,14 @@ interface against the declarations the engine build writes
   (`tracker.hitTest(x, y)`). A surface is found once the camera has
   travelled a little while looking at it, and only where it has something on
   it to see: a bare white wall gives the tracker nothing to hold on to.
+- **Anchors.** The tracker revises its own past. When it finds its way back
+  to a part of its map that it had drifted away from (after looking
+  elsewhere for a while, or after a swing of the arm that smeared the
+  picture), what it mapped in between is moved by the drift that is taken
+  out, and a thing placed in between has to move with it, or it ends up
+  beside the wall it was hung on. So a place that something is put on is
+  given to the engine (`tracker.placeAnchor`) and read again with every
+  frame (`tracker.getAnchor`): the engine carries its anchors along.
 
 ## Quick start
 
@@ -145,6 +153,21 @@ for (const surface of tracker.getSurfacesForThreeJS()) {
   const kind = surface.upright ? 'upright' : surface.floor ? 'the floor' : 'level';
   console.log(surface.id, kind, surface.outline.length / 3, 'corners');
 }
+
+// To leave a thing where it is, give its place to the engine as an anchor,
+// and read the anchor again with every frame: the engine moves its anchors
+// along when it puts its map right.
+const placed = object3D.clone();
+const turned = placed.quaternion.clone(); // as it was turned when placed
+const { x, y, z } = placed.position;
+const anchor = tracker.placeAnchorForThreeJS([x, y, z]);
+
+// Then per frame, after `processFrame`:
+const kept = anchor === null ? null : tracker.getAnchorForThreeJS(anchor);
+if (kept) {
+  placed.position.fromArray(kept.position);
+  placed.quaternion.fromArray(kept.rotation).multiply(turned);
+}
 ```
 
 An iPhone hands a page its motion and orientation sensors only if the page
@@ -167,6 +190,9 @@ asking and the feeding.
 | `up`, `getUpForThreeJS()`, `upSource`, `setUp(x, y, z)` | Which way is up in the tracker's world; on whose word (`assumed`: the top of the first picture, `sensor`, or `told`); and saying so for a page that has no sensor to pass on. |
 | `getSurfaces()`, `getSurfacesForThreeJS()`, `getSurfaceCount()` | The flat parts of the scene found in the map: `{ id, upright, floor, centre, normal, outline, area, points, thickness, changed, took_over }`. `floor` marks the lowest level surface below the camera; `changed` is another number whenever the surface is; `took_over` lists surfaces that turned out to be part of this one. |
 | `hitTest(x, y)`, `hitTestForThreeJS(x, y)`, `hitTestRay(origin, direction)` | What a line of sight lands on (`x`, `y` in pixels of the frames given): `{ kind, surface, position, normal, distance, upright, points }` or null. `kind` is `surface` (within a surface's outline), `points` (mapped points that lie level together but are no surface yet) or `beyond` (a floor or a wall continued past what is mapped of it). |
+| `placeAnchor(position)`, `placeAnchorForThreeJS(position)` | Ask the engine to keep a place of the world where it is; gives the anchor's number, or null for a position that is not one. |
+| `getAnchor(id)`, `getAnchorForThreeJS(id)` | Where the anchor is now: `{ position, rotation, located }` or null. `rotation` is how the world has been turned under it since it was placed (none, as a rule): turn what stands on it by the same. `located` is false while the tracker stands on a part of its map that it has not tied to the anchor's (the position is then its best guess). |
+| `removeAnchor(id)`, `getAnchorCount()` | Let an anchor go; how many are kept. They last until removed or until tracking starts afresh. |
 | `getStats()`, `confidence`, `getTrackedPointCount()` | Readings for a status display. |
 | `applyToCamera(camera, pose?)`, `getPoseForThreeJS(pose?)` | The pose in Three.js axes. |
 | `reset()`, `destroy()` | Start afresh (settings kept); free the engine's memory. |
@@ -260,7 +286,10 @@ if (hit) {
 planes in whatever points it is handed and takes +Y for up. It knows nothing
 of the surfaces the tracker finds for itself; for those, with which way is
 up taken from the phone, use `tracker.getSurfaces()` and `tracker.hitTest()`
-above.
+above. Likewise `AnchorManager` keeps the poses it is given and knows
+nothing of the engine's anchors, which move with the map when the tracker
+puts itself right: for a thing that has to stay where it was put, use
+`tracker.placeAnchor()` and `tracker.getAnchor()` above.
 
 - `Tracker6DoF`, `createTracker6DoF` - see above
 - `HitTester` - `hitTest`, `hitTestCenter`, `getDetectedPlanes`,

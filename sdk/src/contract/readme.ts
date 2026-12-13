@@ -94,6 +94,25 @@ export function theTrackerByItself(): void {
     console.log(surface.id, kind, surface.outline.length / 3, 'corners');
   }
 
+  const placed = object3D.clone();
+  const turned = placed.quaternion.clone();
+  const { x, y, z } = placed.position;
+  const anchor = tracker.placeAnchorForThreeJS([x, y, z]);
+
+  const kept = anchor === null ? null : tracker.getAnchorForThreeJS(anchor);
+  if (kept) {
+    placed.position.fromArray(kept.position);
+    placed.quaternion.fromArray(kept.rotation).multiply(turned);
+  }
+
+  // What the table says an anchor holds.
+  if (kept) {
+    const where: [number, number, number] = kept.position;
+    const turn: [number, number, number, number] = kept.rotation;
+    const located: boolean = kept.located;
+    void [where, turn, located];
+  }
+
   // What the table says a surface and a landing hold.
   const [surface] = tracker.getSurfaces();
   const held: [number, boolean, boolean, number[], number[], number[], number, number, number, number, number[]] = [
@@ -139,6 +158,12 @@ export function theTrackerByItself(): void {
     tracker.hitTest(320, 180),
     tracker.hitTestForThreeJS(320, 180),
     tracker.hitTestRay([0, 0, 0], [0, 0.5, 1]),
+    tracker.placeAnchor([0, 1.2, 2]),
+    tracker.placeAnchorForThreeJS([0, -1.2, -2]),
+    tracker.getAnchor(0),
+    tracker.getAnchorForThreeJS(0),
+    tracker.removeAnchor(0),
+    tracker.getAnchorCount(),
     tracker.getStats(),
     tracker.confidence,
     tracker.getTrackedPointCount(),

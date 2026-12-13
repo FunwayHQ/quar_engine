@@ -12,6 +12,7 @@ import {
   FrameReport,
   Surface,
   Landing,
+  EngineAnchor,
   WasmTracker6DoF,
   createTracker6DoF,
 } from '../../ar/Tracker6DoF';
@@ -32,6 +33,8 @@ const REPORT: FrameReport = {
   map_points: 80,
   map_refound: 3,
   map_size: 200,
+  map_reseated: 0,
+  map_parted: 0,
 };
 
 // A floor 1.2 below the camera and a wall 3 ahead, as the engine gives them
@@ -72,6 +75,13 @@ const LANDING: Landing = {
   points: 30,
 };
 
+const ANCHOR: EngineAnchor = {
+  position: [0.1, -0.2, 3],
+  // A quarter turn about the engine's Y axis (which points down).
+  rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2],
+  located: true,
+};
+
 // Stand-in for the engine's Tracker6DoFHandle
 const createMockWasmTracker = () => {
   const handle = {
@@ -110,6 +120,12 @@ const createMockWasmTracker = () => {
     surface_count: jest.fn().mockReturnValue(2),
     hit_test: jest.fn().mockReturnValue(LANDING),
     hit_test_ray: jest.fn().mockReturnValue(LANDING),
+    place_anchor: jest
+      .fn()
+      .mockImplementation((x: number, y: number, z: number) => (Number.isFinite(x + y + z) ? 3 : undefined)),
+    anchor_pose: jest.fn().mockImplementation((id: number) => (id === 3 ? ANCHOR : null)),
+    remove_anchor: jest.fn().mockImplementation((id: number) => id === 3),
+    anchor_count: jest.fn().mockReturnValue(1),
     free: jest.fn(),
   };
   // If the wrapper's interface grows, this line stops compiling.
@@ -538,6 +554,63 @@ describe('Tracker6DoF', () => {
       expect(tracker.hitTest(1, 1)).toBeNull();
       expect(tracker.hitTestForThreeJS(1, 1)).toBeNull();
       expect(tracker.hitTestRay([0, 0, 0], [0, -1, 0])).toBeNull();
+    });
+  });
+
+  describe('anchors', () => {
+    it('asks the engine to keep a place, in its own axes', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+
+      expect(tracker.placeAnchor([0.1, -0.2, 3])).toBe(3);
+      expect(handle.place_anchor).toHaveBeenLastCalledWith(0.1, -0.2, 3);
+      expect(tracker.getAnchorCount()).toBe(1);
+    });
+
+    it('takes a place in Three.js axes: Y and Z change sign', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+
+      expect(tracker.placeAnchorForThreeJS([0.1, 0.2, -3])).toBe(3);
+      expect(handle.place_anchor).toHaveBeenLastCalledWith(0.1, -0.2, 3);
+    });
+
+    it('gives null for a place that is not one', () => {
+      const tracker = new Tracker6DoF(createMockWasmTracker());
+
+      expect(tracker.placeAnchor([NaN, 0, 1])).toBeNull();
+    });
+
+    it('says where an anchor is now, and how the world has turned under it', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+
+      expect(tracker.getAnchor(3)).toEqual(ANCHOR);
+      expect(handle.anchor_pose).toHaveBeenLastCalledWith(3);
+
+      const there = tracker.getAnchorForThreeJS(3);
+      expect(there?.position.map((v) => v + 0)).toEqual([0.1, 0.2, -3]);
+      // The same turn about Three.js's Y axis, which points up, runs the other way.
+      expect(there?.rotation.map((v) => v + 0)).toEqual([0, -Math.SQRT1_2, 0, Math.SQRT1_2]);
+      expect(there?.located).toBe(true);
+      // The engine's own answer is untouched.
+      expect(ANCHOR.position).toEqual([0.1, -0.2, 3]);
+    });
+
+    it('gives null for a number that is not in use', () => {
+      const tracker = new Tracker6DoF(createMockWasmTracker());
+
+      expect(tracker.getAnchor(7)).toBeNull();
+      expect(tracker.getAnchorForThreeJS(7)).toBeNull();
+    });
+
+    it('lets an anchor go', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+
+      expect(tracker.removeAnchor(3)).toBe(true);
+      expect(tracker.removeAnchor(7)).toBe(false);
+      expect(handle.remove_anchor).toHaveBeenCalledTimes(2);
     });
   });
 

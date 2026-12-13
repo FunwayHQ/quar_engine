@@ -105,7 +105,10 @@ how many. Add `--gyro off` to see the same without the gyroscope,
 `--gyro-reading none` to have the engine work out how the gyroscope is read
 from scratch where the page had remembered it (or `--gyro-reading webkit:38`
 to start from a reading of your choice), `--smoothing 0.3` to try smoothing,
-or `--csv frames.csv` for the engine's own account of every frame.
+or `--csv frames.csv` for the engine's own account of every frame (how it
+explained the frame, how many mapped points the pose rests on, and in the
+last two columns how many followed points it put back on their map points
+or parted from them).
 
 To see which floors, table tops and walls the engine finds in its map:
 

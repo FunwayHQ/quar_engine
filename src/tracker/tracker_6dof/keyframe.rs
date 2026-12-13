@@ -474,6 +474,8 @@ impl Tracker6DoF {
             map_points: 0,
             map_refound: 0,
             map_size: 0,
+            map_reseated: 0,
+            map_parted: 0,
         };
 
         let r_wc_kf = quaternion_to_mat3(&self.keyframe_pose.rotation);

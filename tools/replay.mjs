@@ -1307,14 +1307,17 @@ export async function replay(options, log = console.log) {
   const search = options.fovSearch ? searchFieldOfView(engine, session, frameFiles, { ...settings, gyro: false }, log) : null;
 
   if (options.csv) {
-    const rows = ['frame,at_ms,points,device_ms,gyro,mode,new_keyframe,matches,turn_inliers,travel_inliers,parallax_deg,travel_share,gyro_gap_deg,map_points,map_refound,map_size,gyro_evidence,slide_px,qx,qy,qz,qw,x,y,z,raw_qx,raw_qy,raw_qz,raw_qw,raw_x,raw_y,raw_z'];
+    const rows = ['frame,at_ms,points,device_ms,gyro,mode,new_keyframe,matches,turn_inliers,travel_inliers,parallax_deg,travel_share,gyro_gap_deg,map_points,map_refound,map_size,gyro_evidence,slide_px,qx,qy,qz,qw,x,y,z,raw_qx,raw_qy,raw_qz,raw_qw,raw_x,raw_y,raw_z,map_reseated,map_parted'];
     const cells = (pose) => (pose ? [...pose.rotation, ...pose.translation].join(',') : ',,,,,,');
     const told = (report) => (report
       ? [report.mode, report.new_keyframe ? 1 : 0, report.matches, report.turn_inliers, report.travel_inliers, report.parallax_deg, report.travel_share, report.gyro_gap_deg, report.map_points ?? '', report.map_refound ?? '', report.map_size ?? '', report.gyro_evidence ?? ''].join(',')
       : ',,,,,,,,,,,');
     shown.results.forEach((r, i) => {
       const slid = slide && slide.shown && slide.shown.shared[i] !== null ? slide.shown.shared[i].toFixed(3) : '';
-      rows.push(`${i},${frames[i].at},${r.points},${frames[i].ms ?? ''},${r.gyro},${told(r.report)},${slid},${cells(r.pose)},${cells(unsmoothed.results[i].pose)}`);
+      // (The last two were added later and stand at the end, so that the
+      // columns before them are where they were.)
+      const held = r.report ? `${r.report.map_reseated ?? ''},${r.report.map_parted ?? ''}` : ',';
+      rows.push(`${i},${frames[i].at},${r.points},${frames[i].ms ?? ''},${r.gyro},${told(r.report)},${slid},${cells(r.pose)},${cells(unsmoothed.results[i].pose)},${held}`);
     });
     writeFileSync(options.csv, `${rows.join('\n')}\n`);
     log(`\nWrote ${options.csv}`);

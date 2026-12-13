@@ -79,6 +79,92 @@ pub(super) const REFIND_REACH_AFTER_LOSS: f64 = 0.12;
 /// `Tracker6DoF::adrift`.
 pub(super) const ADRIFT_AFTER: u32 = 10;
 
+/// The map is looked for anywhere in the picture this often (frames), when
+/// it may be far from where the pose has it: after a swing of the arm that
+/// smeared the picture nothing says how far the camera travelled, and what
+/// it had mapped can be a third of the picture away from where it is
+/// expected. A look that finds nothing costs as much as one that does (the
+/// picture is searched for its corners: three or four milliseconds), so
+/// after each such look the next is put off twice as long, up to
+/// `ELSEWHERE_LONGEST`; when a part of the map begins (a swing, a pose
+/// come adrift) or a look succeeds, it is back to this.
+pub(super) const ELSEWHERE_INTERVAL: u32 = 6;
+pub(super) const ELSEWHERE_LONGEST: u32 = 24;
+
+/// Looking elsewhere, at most `ELSEWHERE_MOST` lost points are looked for,
+/// those expected nearest the middle of the picture first; they may be
+/// expected up to `ELSEWHERE_MARGIN` of the frame outside it. Of them,
+/// `ELSEWHERE_VOTERS` (taken evenly from all) are compared with the
+/// `ELSEWHERE_CORNERS` strongest corners of the picture, one to a square of
+/// `ELSEWHERE_CORNER_CELL` pixels. Each find says what step of the camera
+/// would account for it; if at least `ELSEWHERE_VOTES` say the same step
+/// (to within `ELSEWHERE_TOGETHER` of the scene distance), the camera's
+/// place is fitted to them and tried out: every one of the lost points is
+/// looked for among the corners within `ELSEWHERE_WINDOW_PX` of where it
+/// would be seen from there, and the place stands if at least as many are
+/// found as a pose can be taken from, and at least one in `ELSEWHERE_SHARE`
+/// of those that should be in view. Of the points found, at most `ELSEWHERE_NEW` that no followed
+/// point sits on are given one.
+pub(super) const ELSEWHERE_MOST: usize = 200;
+pub(super) const ELSEWHERE_MARGIN: f64 = 0.6;
+pub(super) const ELSEWHERE_VOTERS: usize = 60;
+pub(super) const ELSEWHERE_CORNERS: usize = 600;
+pub(super) const ELSEWHERE_CORNER_CELL: u32 = 4;
+pub(super) const ELSEWHERE_VOTES: usize = 4;
+pub(super) const ELSEWHERE_TOGETHER: f64 = 0.05;
+pub(super) const ELSEWHERE_WINDOW_PX: i64 = 6;
+pub(super) const ELSEWHERE_SHARE: usize = 4;
+pub(super) const ELSEWHERE_NEW: usize = 60;
+
+/// A map point that had not been seen for this many frames when a followed
+/// point took it up again has come back from out of view. For as long
+/// again (`PATIENCE_WITH_ANOTHER_PART`) it is not let go for failing to
+/// fit the pose: it may be the pose that is out (`heed_what_came_back`).
+pub(super) const LONG_UNSEEN: u32 = 45;
+
+/// A followed point with a place in the map is held to that point's looks.
+/// It is looked at whenever the picture is sharp, which it is taken to be
+/// when it has moved no more than `SHARP_WITHIN_PX` since the frame before.
+/// If it looks less like its map point by `LOOKS_DROP` than at the last
+/// such look, no more than `LOOKS_HOLD` frames ago, it has slipped: the
+/// point is looked for within `RESEAT_PX` of it, and counts as found where
+/// the picture looks nearly as much like it as before (within
+/// `LOOKS_GIVE`).
+pub(super) const SHARP_WITHIN_PX: f64 = 2.0;
+pub(super) const LOOKS_DROP: f64 = 0.25;
+pub(super) const LOOKS_HOLD: u32 = 10;
+pub(super) const RESEAT_PX: i64 = 8;
+pub(super) const LOOKS_GIVE: f64 = 0.1;
+
+/// If at least `LOOKS_MANY` followed points, and more than a quarter of
+/// those looked at, seem to have slipped in one frame, the picture itself
+/// is doubted first: if it shows less than `DULLED` of the fine detail
+/// (`fine_detail`) that it had at the last look, across or down, it is
+/// taken to be blurred, and nothing is done about any of them. Otherwise
+/// that many have slipped (a jolt), and those whose map points are not to
+/// be found near them are parted from them. Fewer than that are not parted.
+pub(super) const LOOKS_MANY: usize = 5;
+pub(super) const DULLED: f64 = 0.75;
+
+/// How much fine detail a picture shows: the mean difference between
+/// neighbouring pixels, across and down, sampled every fourth pixel each
+/// way. A picture that is out of focus, or smeared along one of the two,
+/// shows less of it.
+pub(super) fn fine_detail(gray: &GrayImage) -> (f64, f64) {
+    let (w, h) = (gray.width as usize, gray.height as usize);
+    let (mut across, mut down, mut n) = (0u64, 0u64, 0u64);
+    for y in (0..h.saturating_sub(1)).step_by(4) {
+        for x in (0..w.saturating_sub(1)).step_by(4) {
+            let here = gray.data[y * w + x] as i32;
+            across += (gray.data[y * w + x + 1] as i32 - here).unsigned_abs() as u64;
+            down += (gray.data[(y + 1) * w + x] as i32 - here).unsigned_abs() as u64;
+            n += 1;
+        }
+    }
+    let n = n.max(1) as f64;
+    (across as f64 / n, down as f64 / n)
+}
+
 /// A followed point that sits on a point of another part of the map waits
 /// this many frames (a second and a half) for enough of its fellows to be
 /// found for the two parts to be put together, and is then let go again.
@@ -150,6 +236,9 @@ impl Tracker6DoF {
         last: &Pose3D,
         was_on_the_map: bool,
     ) -> bool {
+        // Points that were out of view for a while may be back, and say
+        // that the pose has drifted since they were last seen.
+        self.heed_what_came_back(tracks);
         // Another part of the map may have come into view. If it is an
         // older one and enough of it is seen, the pose is taken from it.
         if self.meet_another_part(tracks) {
@@ -296,7 +385,17 @@ impl Tracker6DoF {
                 track.map_misses = 0;
             } else {
                 track.map_misses = track.map_misses.saturating_add(1);
-                if track.map_misses >= MAX_MAP_MISSES {
+                // A point that has just come back from out of view is given
+                // time: if it does not fit, the pose may be what is out.
+                let came_back = track
+                    .returned
+                    .filter(|(of, ..)| track.map_point == Some(*of));
+                let patience = if came_back.is_some() {
+                    PATIENCE_WITH_ANOTHER_PART
+                } else {
+                    MAX_MAP_MISSES
+                };
+                if track.map_misses >= patience {
                     if let Some(id) = track.map_point.take() {
                         if track.placed_at > 0.0 {
                             // This track placed the point, and it is wrong.
@@ -305,15 +404,108 @@ impl Tracker6DoF {
                             // The track had taken over a point mapped
                             // earlier and was not that point after all.
                             point.tracked = false;
+                            if let Some((_, unseen_since, _)) = came_back {
+                                // (It is as long unseen as it was.)
+                                point.last_seen = unseen_since;
+                            }
                         }
                     }
                     track.map_misses = 0;
                     track.first_seen = None;
                     track.placed_at = 0.0;
+                    track.returned = None;
                 }
             }
         }
         true
+    }
+
+    /// Heed the points that have come back from out of view.
+    ///
+    /// While the camera looks elsewhere the pose rests on what is mapped as
+    /// it goes, each point placed from a pose that rests on the points
+    /// before it, and whatever goes wrong on the way (a footfall that
+    /// smears the picture) is built into everything mapped after it. The
+    /// tracker has no reason to think itself adrift: it is on its map all
+    /// the time. When the camera turns back, the points it left behind are
+    /// found again where the drifted pose expects them, give or take, and
+    /// do not fit: they say the camera is somewhere a little different. And
+    /// they are right, but the points mapped on the way are more, and the
+    /// pose fitted to all of them together goes with the many. What had
+    /// been hung on the wall then stays beside its place for good.
+    ///
+    /// So when enough points that were long out of view are back, the pose
+    /// is fitted to them alone. If they agree on one, and the points mapped
+    /// since they were last seen do not fit it, those are made a part of
+    /// the map of their own, with what was anchored since, and the tracker
+    /// stands on that part. The points that came back are then points of an
+    /// older part in view, and the two are put together in the usual way
+    /// (`meet_another_part`): the pose is taken from the older, and the
+    /// younger is carried over by the difference. What was placed on the
+    /// way moves with the points around it.
+    fn heed_what_came_back(&mut self, tracks: &mut [Track]) {
+        let frame = self.frame_count;
+        let (mut world, mut seen, mut trust) = (Vec::new(), Vec::new(), Vec::new());
+        // The frame in which the last of them was lost from view.
+        let mut since = 0;
+        for track in tracks.iter() {
+            let Some((of, unseen_since, taken_up)) = track.returned else {
+                continue;
+            };
+            if track.map_point != Some(of) || frame - taken_up > PATIENCE_WITH_ANOTHER_PART as u32 {
+                continue;
+            }
+            let Some(point) = self.map.get(of).filter(|point| point.island == self.island) else {
+                continue;
+            };
+            world.push(point.position);
+            trust.push((point.opened / WELL_PLACED_PARALLAX).clamp(LEAST_TRUST, 1.0));
+            seen.push(
+                self.camera
+                    .normalize_point(track.point.x as f64, track.point.y as f64),
+            );
+            since = since.max(unseen_since);
+        }
+        if world.len() < MAP_POINTS_TO_START {
+            return;
+        }
+        let Some(fit) = self.pose_by_another_part(&world, &seen, &trust) else {
+            return;
+        };
+
+        // The followed points that were mapped since: do they fit the pose
+        // the old ones give?
+        let to_camera = fit.rotation.transpose();
+        let within = MAP_FIT_PX / self.camera.fx;
+        let (mut mapped_since, mut fitting) = (0, 0);
+        for track in tracks.iter() {
+            let Some(point) = track
+                .map_point
+                .and_then(|id| self.map.get(id))
+                .filter(|point| point.island == self.island && point.born > since)
+            else {
+                continue;
+            };
+            mapped_since += 1;
+            let p = to_camera.mul_vec(&point.position.sub(&fit.centre));
+            let at = self
+                .camera
+                .normalize_point(track.point.x as f64, track.point.y as f64);
+            if p.z > 0.0 && (p.x / p.z - at.x).hypot(p.y / p.z - at.y) <= within {
+                fitting += 1;
+            }
+        }
+        if mapped_since == 0 || fitting * 2 >= mapped_since {
+            return;
+        }
+
+        let (older, younger) = (self.island, self.next_island);
+        if self.map.part_off(older, since, younger) == 0 {
+            return;
+        }
+        self.part_anchors_off(older, since, younger);
+        self.next_island += 1;
+        self.island = younger;
     }
 
     /// See whether the followed points that sit on another part of the map
@@ -328,7 +520,8 @@ impl Tracker6DoF {
     /// and the pose stays; returns `false`, as it does when nothing comes
     /// of it.
     fn meet_another_part(&mut self, tracks: &mut [Track]) -> bool {
-        // The other part with the most followed points on it.
+        // The other parts with followed points on them, the one with the
+        // most first (an older one first among equals).
         let mut parts: Vec<(u32, usize)> = Vec::new();
         for track in tracks.iter() {
             let Some(point) = track.map_point.and_then(|id| self.map.get(id)) else {
@@ -342,36 +535,41 @@ impl Tracker6DoF {
                 None => parts.push((point.island, 1)),
             }
         }
-        let Some(&(other, _)) = parts
-            .iter()
-            .max_by_key(|(island, count)| (*count, u32::MAX - *island))
-        else {
+        if parts.is_empty() {
             return false;
-        };
+        }
+        parts.sort_by_key(|(island, count)| (std::cmp::Reverse(*count), *island));
 
-        let mut which = Vec::new();
-        let mut world = Vec::new();
-        let mut seen = Vec::new();
-        let mut trust = Vec::new();
-        for (index, track) in tracks.iter().enumerate() {
-            if let Some(point) = track
-                .map_point
-                .and_then(|id| self.map.get(id))
-                .filter(|point| point.island == other)
-            {
-                which.push(index);
-                world.push(point.position);
-                trust.push((point.opened / WELL_PLACED_PARALLAX).clamp(LEAST_TRUST, 1.0));
-                seen.push(
-                    self.camera
-                        .normalize_point(track.point.x as f64, track.point.y as f64),
-                );
+        // The first of them that says where the camera is.
+        let mut joined = None;
+        for &(other, _) in &parts {
+            let mut which = Vec::new();
+            let mut world = Vec::new();
+            let mut seen = Vec::new();
+            let mut trust = Vec::new();
+            for (index, track) in tracks.iter().enumerate() {
+                if let Some(point) = track
+                    .map_point
+                    .and_then(|id| self.map.get(id))
+                    .filter(|point| point.island == other)
+                {
+                    which.push(index);
+                    world.push(point.position);
+                    trust.push((point.opened / WELL_PLACED_PARALLAX).clamp(LEAST_TRUST, 1.0));
+                    seen.push(
+                        self.camera
+                            .normalize_point(track.point.x as f64, track.point.y as f64),
+                    );
+                }
+            }
+            if let Some(fit) = self.pose_by_another_part(&world, &seen, &trust) {
+                joined = Some((other, which, fit));
+                break;
             }
         }
-        let joined = self.pose_by_another_part(&world, &seen, &trust);
-        let Some(fit) = joined else {
-            // Not enough of it yet, or not where these points say. They
-            // wait a while for more of their fellows, and are then let go.
+        let Some((other, which, fit)) = joined else {
+            // Not enough of any yet, or not where its points say. They wait
+            // a while for more of their fellows, and are then let go.
             for track in tracks.iter_mut() {
                 let apart = track
                     .map_point
@@ -409,6 +607,7 @@ impl Tracker6DoF {
             let turn = fit.rotation.mul(&here.0.transpose());
             let shift = fit.centre.sub(&turn.mul_vec(&here.1));
             self.map.carry_over(self.island, other, &turn, &shift);
+            self.carry_anchors(Some(self.island), other, &turn, &shift);
             self.island = other;
             self.current_pose.rotation = rotation_matrix_to_quaternion(&fit.rotation);
             self.current_pose.translation = [
@@ -418,6 +617,10 @@ impl Tracker6DoF {
             ];
             self.frame_report.map_points = fit.fitting as u32;
             self.rejoined = true;
+            // What came back has been heeded.
+            for track in tracks.iter_mut() {
+                track.returned = None;
+            }
             true
         } else {
             // The other part is the younger: it comes over, by the move
@@ -425,6 +628,7 @@ impl Tracker6DoF {
             let turn = here.0.mul(&fit.rotation.transpose());
             let shift = here.1.sub(&turn.mul_vec(&fit.centre));
             self.map.carry_over(other, self.island, &turn, &shift);
+            self.carry_anchors(Some(other), self.island, &turn, &shift);
             false
         }
     }
@@ -454,23 +658,646 @@ impl Tracker6DoF {
                 ROTATION_SIGMA_AFTER_LOSS
             },
         };
-        let fit = pose_from_map(
-            world,
-            seen,
-            Some(trust),
-            &start_rotation,
-            &start_centre,
-            Some(&prior),
-            MATCH_NOISE_PX / self.camera.fx,
-            MAP_FIT_PX / self.camera.fx,
-        )?;
+        // The search begins from the pose so far, and also from the pose
+        // that a step to the side makes of it, if the points are all seen
+        // some way from where the pose so far expects them, the same way
+        // (which is how a part that was left behind a swing of the arm
+        // comes back: too far off for a search that begins where the pose
+        // is). Whichever ends with more of the points agreeing is taken.
+        let stepped = self.stepped_to_meet(world, seen, &start_rotation, &start_centre);
+        let from = |centre: &Vec3| {
+            pose_from_map(
+                world,
+                seen,
+                Some(trust),
+                &start_rotation,
+                centre,
+                Some(&prior),
+                MATCH_NOISE_PX / self.camera.fx,
+                MAP_FIT_PX / self.camera.fx,
+            )
+        };
+        let fit = match (from(&start_centre), from(&stepped)) {
+            (Some(here), Some(there)) => {
+                if (there.fitting, -there.misfit) > (here.fitting, -here.misfit) {
+                    there
+                } else {
+                    here
+                }
+            }
+            (here, there) => here.or(there)?,
+        };
         let moved = fit.centre.sub(&start_centre).norm();
         let turned = rotation_vector(&start_rotation.transpose().mul(&fit.rotation)).norm();
+        // Most of them must agree, or with the gyroscope holding the
+        // orientation a good number of them, as for the tracker's own part
+        // (`take_pose_from_map`): after a picture smeared by a jolt many
+        // followed points have slipped, each by its own amount.
+        let enough_agree = fit.fitting * 2 >= world.len()
+            || (self.gyro_since_keyframe.is_some() && fit.fitting >= MAP_POINTS_THAT_SUFFICE);
         (fit.fitting >= MAP_POINTS_TO_START
-            && fit.fitting * 2 >= world.len()
+            && enough_agree
             && moved <= 0.5 * self.scale as f64
             && turned <= 0.14)
             .then_some(fit)
+    }
+
+    /// Where the camera would stand, turned as `rotation` has it, for the
+    /// points of `world` to be seen about where `seen` has them: `centre`
+    /// moved sideways and up or down by what takes out the typical shift
+    /// between where the points are expected and where they are seen, at
+    /// their typical distance.
+    fn stepped_to_meet(
+        &self,
+        world: &[Vec3],
+        seen: &[Vec2],
+        rotation: &Mat3,
+        centre: &Vec3,
+    ) -> Vec3 {
+        let to_camera = rotation.transpose();
+        let (mut across, mut down, mut far) = (Vec::new(), Vec::new(), Vec::new());
+        for (point, at) in world.iter().zip(seen.iter()) {
+            let p = to_camera.mul_vec(&point.sub(centre));
+            if p.z > MAP_POINT_MIN_DEPTH * self.scale as f64 {
+                across.push(at.x - p.x / p.z);
+                down.push(at.y - p.y / p.z);
+                far.push(p.z);
+            }
+        }
+        if far.len() < 3 {
+            return *centre;
+        }
+        let middle = |values: &mut Vec<f64>| {
+            values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            values[values.len() / 2]
+        };
+        let (dx, dy, z) = (middle(&mut across), middle(&mut down), middle(&mut far));
+        // A camera that steps by `s` sees a point at distance `z` shift by
+        // `-s / z` in the picture.
+        centre.sub(&rotation.mul_vec(&Vec3::new(dx * z, dy * z, 0.0)))
+    }
+
+    /// Hold the followed points that have a place in the map to what their
+    /// map points look like.
+    ///
+    /// Optical flow follows whatever is under a point from one frame to the
+    /// next, and nothing in it says that this is still the thing the point
+    /// started on. In a picture smeared by a jolt (a footfall, a knock) the
+    /// followed points slip along the smear, each by its own amount, and
+    /// then go on being followed faithfully from where they slipped to. The
+    /// pose taken from them is out by the slip, and stays out.
+    ///
+    /// A map point knows what it looks like. So in every sharp picture each
+    /// followed point is compared with its map point, drawn as it should
+    /// look from here. A point that has changed gradually (seen from
+    /// further off, from further round) is left alone: the comparison is
+    /// with how it looked a moment ago, not with a fixed mark. One that
+    /// suddenly looks much less like its map point may have slipped. Its
+    /// map point is then looked for in the picture round about, and the
+    /// followed point is put back on it where it is found. Where it is not
+    /// found, it depends how many are in the same case: after a jolt it is
+    /// most of them, and those are parted from their map points, which are
+    /// then free to be found again by others (`find_lost_map_points`); one
+    /// or two in a frame are left as they are, since what surrounds a
+    /// point changes of itself where something nearer slides across what
+    /// lies behind.
+    pub(super) fn hold_to_their_looks(&mut self, gray: &GrayImage, tracks: &mut [Track]) {
+        if self.blur_px > BLUR_SHARE * SHARP_WITHIN_PX {
+            return;
+        }
+        let rotation = quaternion_to_mat3(&self.current_pose.rotation);
+        let right = rotation.mul_vec(&Vec3::new(1.0, 0.0, 0.0));
+        let centre = pose_position(&self.current_pose);
+        let (w, h) = (gray.width as usize, gray.height as usize);
+        let frame = self.frame_count;
+
+        // Every followed point with a place in the map, against its map
+        // point as that should look from here. Those that look as they did
+        // are done with; the others are kept for a second look: which
+        // followed point, its map point drawn, how like it it looked
+        // before, and where it is.
+        let mut looked_at = 0;
+        let mut suspects: Vec<(usize, u32, Patch, f64, i64, i64)> = Vec::new();
+        for (index, track) in tracks.iter_mut().enumerate() {
+            let Some(id) = track.map_point else {
+                continue;
+            };
+            let drawn = self.map.get_mut(id).and_then(|point| {
+                let looks = point.looks.as_ref()?;
+                let towards = point.position.sub(&centre);
+                let away = towards.norm();
+                let size = looks.from / away;
+                let turn = turned_about(&towards.scale(1.0 / away), &looks.right, &right);
+                point.as_seen(size, turn)
+            });
+            let Some(drawn) = drawn else {
+                track.looked = None;
+                continue;
+            };
+            let (px, py) = (track.point.x.round() as i64, track.point.y.round() as i64);
+            let before = track
+                .looked
+                .filter(|(of, _, at)| *of == id && frame - *at <= LOOKS_HOLD)
+                .map(|(_, alike, _)| alike as f64);
+            // Where it is; and, before it is taken to have slipped, give or
+            // take the pixel that rounding costs.
+            let mut now = drawn.likeness(&gray.data, w, h, px, py).unwrap_or(f64::MIN);
+            if before.is_some_and(|before| before - now > LOOKS_DROP) {
+                for dy in -1..=1 {
+                    for dx in -1..=1 {
+                        if let Some(alike) = drawn.likeness(&gray.data, w, h, px + dx, py + dy) {
+                            now = now.max(alike);
+                        }
+                    }
+                }
+            }
+            if now == f64::MIN {
+                // Too near the edge to say, or nothing to go by there.
+                track.looked = None;
+                continue;
+            }
+            looked_at += 1;
+            match before.filter(|before| before - now > LOOKS_DROP) {
+                Some(before) => suspects.push((index, id, drawn, before, px, py)),
+                None => track.looked = Some((id, now as f32, frame)),
+            }
+        }
+
+        // If many of them look wrong at once, it may be the picture that
+        // is at fault and not the followed points: out of focus for a
+        // moment, or shaken within the time of one frame, which the travel
+        // from frame to frame does not show. Such a picture has lost its
+        // fine detail, as against the last one in which the points were
+        // looked at. Then nothing is done, and they are looked at again in
+        // the next sharp picture.
+        let sharpness = fine_detail(gray);
+        let many = suspects.len() >= LOOKS_MANY && suspects.len() * 4 > looked_at;
+        let dulled = self.looked_sharp.is_some_and(|(at, across, down)| {
+            frame - at <= LOOKS_HOLD
+                && (sharpness.0 < DULLED * across || sharpness.1 < DULLED * down)
+        });
+        if many && dulled {
+            return;
+        }
+        if !many {
+            self.looked_sharp = Some((frame, sharpness.0, sharpness.1));
+        }
+
+        for (index, id, drawn, before, px, py) in suspects {
+            let track = &mut tracks[index];
+            // The best place round about, and the best of the places that
+            // are not the same spot as that.
+            let mut best = (f64::MIN, 0i64, 0i64);
+            let mut found: Vec<(f64, i64, i64)> = Vec::new();
+            for dy in -RESEAT_PX..=RESEAT_PX {
+                for dx in -RESEAT_PX..=RESEAT_PX {
+                    if let Some(alike) = drawn.likeness(&gray.data, w, h, px + dx, py + dy) {
+                        found.push((alike, dx, dy));
+                        if alike > best.0 {
+                            best = (alike, dx, dy);
+                        }
+                    }
+                }
+            }
+            let next_best = found
+                .iter()
+                .filter(|(_, dx, dy)| {
+                    ((dx - best.1) as f64).hypot((dy - best.2) as f64) > SAME_SPOT_PX
+                })
+                .map(|(alike, ..)| *alike)
+                .fold(f64::MIN, f64::max);
+            if best.0 >= before - LOOKS_GIVE && best.0 - next_best >= REFIND_MARGIN {
+                // Back onto it. Where the keyframe had the followed point
+                // may be a slipped place too (a keyframe taken in the
+                // smear): it is not matched against the keyframe until the
+                // next one, and what it noted of itself is forgotten.
+                track.point = Point2::new((px + best.1) as f32, (py + best.2) as f32);
+                track.keyframe_point = None;
+                track.first_seen = None;
+                track.misses = 0;
+                track.map_misses = 0;
+                track.looked = Some((id, best.0 as f32, frame));
+                self.frame_report.map_reseated += 1;
+            } else if many {
+                // Not to be found near where its followed point is, in a
+                // frame in which many have slipped: the two are parted.
+                if let Some(point) = self.map.get_mut(id) {
+                    point.tracked = false;
+                    point.last_seen = frame;
+                }
+                track.map_point = None;
+                track.map_misses = 0;
+                track.first_seen = None;
+                track.placed_at = 0.0;
+                track.looked = None;
+                self.frame_report.map_parted += 1;
+            } else {
+                // One of a few, and its map point is not to be seen
+                // anywhere near as it was: more likely than a slip, what is
+                // around the point has changed. (Something nearer has slid
+                // across what lies behind it: a patch that straddles the
+                // edge of a table changes with every step. In a simulated
+                // room this was two or three points in every frame, and
+                // parting them took a wall's worth of points out of the
+                // map.) It is taken as it looks now. If it has slipped
+                // after all, it will not fit the pose, and is let go for
+                // that.
+                let now = drawn.likeness(&gray.data, w, h, px, py).unwrap_or(f64::MIN);
+                track.looked = (now > f64::MIN).then_some((id, now as f32, frame));
+            }
+        }
+    }
+
+    /// Look for lost points anywhere in the picture, for when the map may
+    /// be far from where the pose has it: after a swing of the arm that
+    /// smeared the picture nothing says how far the camera travelled, and a
+    /// part of the map that was left behind such a swing can be a third of
+    /// the picture from where it is expected, well outside the reach of
+    /// `find_lost_map_points`.
+    ///
+    /// Each lost point that may be in view is drawn as it should look now
+    /// and compared with the corners of the picture. (Not with the followed
+    /// points: after a swing those sit wherever the smear left them, and on
+    /// the corners the map was made of no more than by chance. In one
+    /// simulated room sixty of seventy-five old points were plainly there
+    /// to see, and a followed point sat on three of them.) A lost point
+    /// taken singly would often be found in the wrong place. But the true
+    /// finds have one thing in common: the camera turned as the pose has it
+    /// (the gyroscope sees to that) and stands a step to the side of where
+    /// the pose has it, and a step to the side shifts every point in the
+    /// picture by that step over the point's distance. So each find says
+    /// what step would account for it, and the false ones say every which
+    /// step. Where a few agree, that step is tried out: every lost point is
+    /// looked for among the corners about where it would then be, and if
+    /// enough are found, they are taken up. The pose then follows from them
+    /// (`meet_another_part`, or the fit to the tracker's own part).
+    ///
+    /// Returns `None` if there was nothing to look for, and otherwise
+    /// whether anything was taken up.
+    pub(super) fn look_for_the_map_elsewhere(
+        &mut self,
+        gray: &GrayImage,
+        tracks: &mut Vec<Track>,
+    ) -> Option<bool> {
+        let rotation = quaternion_to_mat3(&self.current_pose.rotation);
+        let to_camera = rotation.transpose();
+        let right = rotation.mul_vec(&Vec3::new(1.0, 0.0, 0.0));
+        let centre = pose_position(&self.current_pose);
+        let (width, height) = (gray.width as f64, gray.height as f64);
+        let adrift = self.adrift();
+        let nearest = MAP_POINT_MIN_DEPTH * self.scale as f64;
+        let (fx, fy, cx, cy) = (
+            self.camera.fx,
+            self.camera.fy,
+            self.camera.cx,
+            self.camera.cy,
+        );
+
+        // The lost points that may be in view: those of other parts of the
+        // map, and of the tracker's own while it is adrift. Of each: its
+        // number, where it is expected, how far off, and how it should
+        // look (how many times larger than when it was mapped, and turned
+        // by how much).
+        struct Lost {
+            id: u32,
+            island: u32,
+            x: f64,
+            y: f64,
+            far: f64,
+            size: f64,
+            turn: f64,
+        }
+        let mut lost: Vec<Lost> = Vec::new();
+        for (id, point) in self.map.iter() {
+            let Some(looks) = point.looks.as_ref().filter(|_| !point.tracked) else {
+                continue;
+            };
+            if point.island == self.island && !adrift {
+                continue;
+            }
+            let towards = point.position.sub(&centre);
+            let p = to_camera.mul_vec(&towards);
+            if p.z < nearest {
+                continue;
+            }
+            let x = fx * p.x / p.z + cx;
+            let y = fy * p.y / p.z + cy;
+            if x >= -ELSEWHERE_MARGIN * width
+                && y >= -ELSEWHERE_MARGIN * height
+                && x < (1.0 + ELSEWHERE_MARGIN) * width
+                && y < (1.0 + ELSEWHERE_MARGIN) * height
+            {
+                let away = towards.norm();
+                lost.push(Lost {
+                    id,
+                    island: point.island,
+                    x,
+                    y,
+                    far: p.z,
+                    size: looks.from / away,
+                    turn: turned_about(&towards.scale(1.0 / away), &looks.right, &right),
+                });
+            }
+        }
+        // Fewer of one part than a pose can be taken from are not worth
+        // looking for.
+        let most_of_a_part = {
+            let mut parts: Vec<(u32, usize)> = Vec::new();
+            for entry in &lost {
+                match parts.iter_mut().find(|(island, _)| *island == entry.island) {
+                    Some(part) => part.1 += 1,
+                    None => parts.push((entry.island, 1)),
+                }
+            }
+            parts.iter().map(|(_, count)| *count).max().unwrap_or(0)
+        };
+        if most_of_a_part < MAP_POINTS_TO_START {
+            return None;
+        }
+        // Those expected nearest the middle of the picture first: the pose
+        // is out, but not by so much that it has no idea which way the
+        // camera is looking.
+        let from_the_middle = |entry: &Lost| (entry.x - width / 2.0).hypot(entry.y - height / 2.0);
+        lost.sort_unstable_by(|a, b| {
+            from_the_middle(a)
+                .partial_cmp(&from_the_middle(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        lost.truncate(ELSEWHERE_MOST);
+
+        // The corners of the picture as it is now.
+        let corners = self
+            .fast_detector
+            .detect(&gray.data, gray.width, gray.height);
+        if corners.len() < ELSEWHERE_VOTES {
+            return Some(false);
+        }
+        let mut strongest =
+            non_maximum_suppression_grid(&corners, gray.width, gray.height, ELSEWHERE_CORNER_CELL);
+        strongest.sort();
+        strongest.truncate(ELSEWHERE_CORNERS);
+
+        // For some of the lost points, every strong corner that looks like
+        // it, and the step of the camera (sideways and up or down, in world
+        // units) that would have the point appear there. (Every one, not
+        // only the likest: across a whole picture there is often another
+        // corner that looks as much like the point as its own does. A wrong
+        // find is one voice among many, and they do not agree.)
+        let (w, h) = (gray.width as usize, gray.height as usize);
+        let every = lost.len().div_ceil(ELSEWHERE_VOTERS).max(1);
+        // Each strong corner at a glance, taken once for all of them.
+        let glances: Vec<Option<Glance>> = strongest
+            .iter()
+            .map(|corner| Glance::of_picture(&gray.data, w, h, corner.x as i64, corner.y as i64))
+            .collect();
+        // Each find: which lost point, the corner it was found at, and the
+        // step it speaks for.
+        let mut finds: Vec<(usize, f64, f64, (f64, f64))> = Vec::new();
+        for (which, entry) in lost.iter().enumerate().step_by(every) {
+            // The point as it should look from here.
+            let Some(looks) = self
+                .map
+                .get(entry.id)
+                .and_then(|point| point.looks.as_ref())
+                .and_then(|looks| looks.as_seen(entry.size, entry.turn))
+            else {
+                continue;
+            };
+            let Some(at_a_glance) = Glance::of_patch(&looks) else {
+                continue;
+            };
+            for (corner, glance) in strongest.iter().zip(glances.iter()) {
+                let (px, py) = (corner.x as i64, corner.y as i64);
+                // At a glance first; then where the corner is; and only if
+                // that is promising, a pixel around it as well.
+                if glance
+                    .as_ref()
+                    .is_none_or(|glance| at_a_glance.likeness(glance) < 0.4)
+                {
+                    continue;
+                }
+                let Some(mut alike) = looks.likeness(&gray.data, w, h, px, py) else {
+                    continue;
+                };
+                if alike < 0.5 {
+                    continue;
+                }
+                for (dx, dy) in [
+                    (-1, -1),
+                    (0, -1),
+                    (1, -1),
+                    (-1, 0),
+                    (1, 0),
+                    (-1, 1),
+                    (0, 1),
+                    (1, 1),
+                ] {
+                    if let Some(value) = looks.likeness(&gray.data, w, h, px + dx, py + dy) {
+                        alike = alike.max(value);
+                    }
+                }
+                if alike >= REFIND_LIKENESS {
+                    // A camera that steps by `s` sees a point at distance
+                    // `z` shift by `-s / z`.
+                    finds.push((
+                        which,
+                        px as f64,
+                        py as f64,
+                        (
+                            -(px as f64 - entry.x) / fx * entry.far,
+                            -(py as f64 - entry.y) / fy * entry.far,
+                        ),
+                    ));
+                }
+            }
+        }
+        if finds.len() < ELSEWHERE_VOTES {
+            return Some(false);
+        }
+
+        // The step that most finds agree on, among the finds of one part of
+        // the map (how two parts lie to one another is not known, so their
+        // finds have nothing to say to each other): the one with the most
+        // others close to it, and of those the middle one each way (a stray
+        // find among them does not pull on that as it would on their mean).
+        let together = ELSEWHERE_TOGETHER * self.scale as f64;
+        let with = |a: &(usize, f64, f64, (f64, f64)), b: &(usize, f64, f64, (f64, f64))| {
+            lost[a.0].island == lost[b.0].island
+                && (a.3 .0 - b.3 .0).hypot(a.3 .1 - b.3 .1) <= together
+        };
+        let Some(middle) = finds
+            .iter()
+            .max_by_key(|find| finds.iter().filter(|other| with(find, other)).count())
+        else {
+            return Some(false);
+        };
+        let agreed: Vec<&(usize, f64, f64, (f64, f64))> =
+            finds.iter().filter(|find| with(middle, find)).collect();
+        if agreed.len() < ELSEWHERE_VOTES {
+            return Some(false);
+        }
+        let part = lost[middle.0].island;
+        let middle_of = |mut values: Vec<f64>| {
+            values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            values[values.len() / 2]
+        };
+        let step = Vec3::new(
+            middle_of(agreed.iter().map(|find| find.3 .0).collect()),
+            middle_of(agreed.iter().map(|find| find.3 .1).collect()),
+            0.0,
+        );
+
+        // A step to the side was near enough for the finds to agree by. The
+        // camera may have gone forward or back as well, which shifts the
+        // points near the edge of the picture more than those in its
+        // middle: where it stands is fitted to the finds that agree.
+        let stepped = centre.add(&rotation.mul_vec(&step));
+        let world: Vec<Vec3> = agreed
+            .iter()
+            .filter_map(|find| self.map.get(lost[find.0].id))
+            .map(|point| point.position)
+            .collect();
+        let seen: Vec<Vec2> = agreed
+            .iter()
+            .map(|find| self.camera.normalize_point(find.1, find.2))
+            .collect();
+        if world.len() != seen.len() {
+            return Some(false);
+        }
+        let prior = RotationPrior {
+            rotation: match self.gyro_since_keyframe {
+                Some(turn) => quaternion_to_mat3(&self.keyframe_pose.rotation).mul(&turn),
+                None => rotation,
+            },
+            sigma: if self.gyro_since_keyframe.is_some() {
+                GYRO_ROTATION_SIGMA
+            } else {
+                ROTATION_SIGMA_AFTER_LOSS
+            },
+        };
+        let Some(fit) = pose_from_map(
+            &world,
+            &seen,
+            None,
+            &rotation,
+            &stepped,
+            Some(&prior),
+            MATCH_NOISE_PX / fx,
+            MAP_FIT_PX / fx,
+        )
+        .filter(|fit| fit.fitting >= ELSEWHERE_VOTES) else {
+            return Some(false);
+        };
+        let (rotation, centre) = (fit.rotation, fit.centre);
+        let to_camera = rotation.transpose();
+        let right = rotation.mul_vec(&Vec3::new(1.0, 0.0, 0.0));
+
+        // Try it out: each lost point is looked for among the corners
+        // (every one of them now, in squares to find them by) about where
+        // it would be seen from there, drawn as it would look from there.
+        let square = 2 * ELSEWHERE_WINDOW_PX as usize;
+        let (across, down) = (w.div_ceil(square), h.div_ceil(square));
+        let mut squares: Vec<Vec<(i64, i64)>> = vec![Vec::new(); across * down];
+        for corner in &corners {
+            let cell = (corner.y as usize / square).min(down - 1) * across
+                + (corner.x as usize / square).min(across - 1);
+            squares[cell].push((corner.x as i64, corner.y as i64));
+        }
+        let mut found: Vec<(u32, i64, i64)> = Vec::new();
+        let mut in_view = 0;
+        for entry in lost.iter().filter(|entry| entry.island == part) {
+            let Some(point) = self.map.get(entry.id) else {
+                continue;
+            };
+            let towards = point.position.sub(&centre);
+            let p = to_camera.mul_vec(&towards);
+            if p.z < nearest {
+                continue;
+            }
+            let (ex, ey) = (
+                (fx * p.x / p.z + cx).round() as i64,
+                (fy * p.y / p.z + cy).round() as i64,
+            );
+            if ex < 0 || ey < 0 || ex >= w as i64 || ey >= h as i64 {
+                continue;
+            }
+            in_view += 1;
+            let away = towards.norm();
+            let Some(looks) = point.looks.as_ref().and_then(|looks| {
+                looks.as_seen(
+                    looks.from / away,
+                    turned_about(&towards.scale(1.0 / away), &looks.right, &right),
+                )
+            }) else {
+                continue;
+            };
+            let mut best = (f64::MIN, 0, 0);
+            let cells = |from: i64, most: usize| {
+                let first = ((from - ELSEWHERE_WINDOW_PX).max(0) as usize / square).min(most - 1);
+                let last = ((from + ELSEWHERE_WINDOW_PX).max(0) as usize / square).min(most - 1);
+                first..=last
+            };
+            for row in cells(ey, down) {
+                for col in cells(ex, across) {
+                    for &(x, y) in &squares[row * across + col] {
+                        if (x - ex).abs() > ELSEWHERE_WINDOW_PX
+                            || (y - ey).abs() > ELSEWHERE_WINDOW_PX
+                        {
+                            continue;
+                        }
+                        if let Some(alike) = looks.likeness(&gray.data, w, h, x, y) {
+                            if alike > best.0 {
+                                best = (alike, x, y);
+                            }
+                        }
+                    }
+                }
+            }
+            if best.0 >= REFIND_LIKENESS {
+                found.push((entry.id, best.1, best.2));
+            }
+        }
+        // Enough of them for a pose, and a fair share of those that should
+        // be in view.
+        if found.len() < MAP_POINTS_TO_START || found.len() * ELSEWHERE_SHARE < in_view {
+            return Some(false);
+        }
+
+        // The step stands. Each point found is followed from where it was
+        // found: by the followed point that sits there, if one does, and
+        // otherwise by a new one, as far as new ones go.
+        let mut new = 0;
+        for (id, x, y) in found {
+            let Some(point) = self.map.get_mut(id).filter(|point| !point.tracked) else {
+                continue;
+            };
+            let sits_there = tracks.iter().position(|track| {
+                track.map_point.is_none()
+                    && ((track.point.x as f64 - x as f64).hypot(track.point.y as f64 - y as f64))
+                        <= SAME_SPOT_PX
+            });
+            let index = match sits_there {
+                Some(index) => index,
+                None if new < ELSEWHERE_NEW => {
+                    new += 1;
+                    tracks.push(Track::new(Point2::new(x as f32, y as f32)));
+                    tracks.len() - 1
+                }
+                None => continue,
+            };
+            let unseen_since = point.last_seen;
+            point.tracked = true;
+            point.last_seen = self.frame_count;
+            self.frame_report.map_refound += 1;
+            let track = &mut tracks[index];
+            track.map_point = Some(id);
+            track.map_misses = 0;
+            track.first_seen = None;
+            track.placed_at = 0.0;
+            track.returned = (self.frame_count.saturating_sub(unseen_since) >= LONG_UNSEEN)
+                .then_some((id, unseen_since, self.frame_count));
+        }
+        Some(true)
     }
 
     /// Let tracks that are not in the map take over mapped points that are
@@ -592,6 +1419,7 @@ impl Tracker6DoF {
             if best.0 >= REFIND_LIKENESS && best.0 - next_best >= REFIND_MARGIN {
                 let id = lost[best.1].0;
                 if let Some(point) = self.map.get_mut(id) {
+                    let unseen_since = point.last_seen;
                     point.tracked = true;
                     point.last_seen = self.frame_count;
                     taken[best.1] = true;
@@ -600,6 +1428,8 @@ impl Tracker6DoF {
                     track.map_misses = 0;
                     track.first_seen = None;
                     track.placed_at = 0.0;
+                    track.returned = (self.frame_count.saturating_sub(unseen_since) >= LONG_UNSEEN)
+                        .then_some((id, unseen_since, self.frame_count));
                 }
             }
         }
@@ -693,6 +1523,20 @@ impl Tracker6DoF {
                     // (A point of another part of the map is placed by
                     // that part's reckoning, not by this one's.)
                     if believable && point.island == self.island {
+                        // How far off the camera was when the point's
+                        // picture was cut was reckoned by where the point
+                        // was taken to be. Placed nearer or further, it
+                        // was that much nearer or further then too; left
+                        // as it was, the point would be drawn the wrong
+                        // size from here on, by as much as its distance
+                        // has been put right.
+                        let (was, is) = (
+                            point.position.sub(&centre).norm(),
+                            place.sub(&centre).norm(),
+                        );
+                        if let Some(looks) = point.looks.as_mut().filter(|_| was > 0.0) {
+                            looks.from *= is / was;
+                        }
                         point.position = place;
                         point.opened = opened;
                         track.placed_at = opened;
@@ -717,6 +1561,8 @@ impl Tracker6DoF {
                         last_seen: self.frame_count,
                         opened,
                         island: self.island,
+                        born: self.frame_count,
+                        drawn: None,
                     }));
                     track.map_misses = 0;
                     track.placed_at = opened;
@@ -765,5 +1611,239 @@ impl Tracker6DoF {
         }
         baselines.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         Some(baselines[baselines.len() / 2])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A grey picture in which no two places look alike: blocks of three
+    /// pixels, each of a brightness of its own.
+    fn picture(width: usize, height: usize) -> Vec<u8> {
+        let mut image = vec![0u8; width * height];
+        for y in 0..height {
+            for x in 0..width {
+                let cell = ((x / 3) as u32).wrapping_mul(73_856_093)
+                    ^ ((y / 3) as u32).wrapping_mul(19_349_663);
+                image[y * width + x] = 40 + (cell.wrapping_mul(2_654_435_761) >> 24) as u8 / 2;
+            }
+        }
+        image
+    }
+
+    /// A tracker looking at `picture`, with one followed point at (80, 60)
+    /// that has a place in the map, cut out of the picture there.
+    fn following_one_point() -> (Tracker6DoF, GrayImage, Vec<Track>, u32) {
+        let (w, h) = (160usize, 120usize);
+        let image = picture(w, h);
+        let mut tracker = Tracker6DoF::new(w as u32, h as u32);
+        // Seen from as far off as it is now, the same way up: it should
+        // look as it was cut.
+        let id = tracker.map.add(MapPoint {
+            position: Vec3::new(0.0, 0.0, 2.0),
+            looks: Looks::cut(&image, w, h, 80, 60, 2.0, Vec3::new(1.0, 0.0, 0.0)),
+            tracked: true,
+            last_seen: 0,
+            opened: 0.1,
+            island: 0,
+            born: 0,
+            drawn: None,
+        });
+        let mut track = Track::new(Point2::new(80.0, 60.0));
+        track.map_point = Some(id);
+        track.keyframe_point = Some(Point2::new(78.0, 60.0));
+        tracker.frame_count = 10;
+        (
+            tracker,
+            GrayImage::new(image, w as u32, h as u32),
+            vec![track],
+            id,
+        )
+    }
+
+    #[test]
+    fn a_followed_point_that_slipped_a_little_is_put_back_on_its_map_point() {
+        let (mut tracker, gray, mut tracks, id) = following_one_point();
+        tracker.hold_to_their_looks(&gray, &mut tracks);
+        // It looks like its map point, and that is noted.
+        let (of, alike, at) = tracks[0].looked.expect("looked at");
+        assert_eq!((of, at), (id, 10));
+        assert!(alike > 0.99);
+        assert_eq!(tracker.frame_report.map_reseated, 0);
+
+        // A jolt: the picture was smeared for two frames, and the point
+        // came out of it five pixels along and one down.
+        tracks[0].point = Point2::new(85.0, 61.0);
+        tracker.frame_count = 13;
+        tracker.hold_to_their_looks(&gray, &mut tracks);
+        assert_eq!((tracks[0].point.x, tracks[0].point.y), (80.0, 60.0));
+        assert_eq!(tracks[0].map_point, Some(id));
+        assert_eq!(tracker.frame_report.map_reseated, 1);
+        assert_eq!(tracker.frame_report.map_parted, 0);
+        // Where the keyframe had it may be a slipped place as well.
+        assert!(tracks[0].keyframe_point.is_none());
+        assert!(tracker.map.get(id).unwrap().tracked);
+    }
+
+    #[test]
+    fn one_followed_point_that_looks_unlike_its_map_point_is_not_parted_from_it() {
+        // Its map point is not to be seen anywhere near: what is around it
+        // may simply have changed (something nearer slid across what lies
+        // behind). It stays, taken as it looks now.
+        let (mut tracker, gray, mut tracks, id) = following_one_point();
+        tracker.hold_to_their_looks(&gray, &mut tracks);
+        tracks[0].point = Point2::new(110.0, 75.0);
+        tracker.frame_count = 13;
+        tracker.hold_to_their_looks(&gray, &mut tracks);
+        assert_eq!((tracks[0].point.x, tracks[0].point.y), (110.0, 75.0));
+        assert_eq!(tracks[0].map_point, Some(id));
+        assert!(tracker.map.get(id).unwrap().tracked);
+        let (_, alike, at) = tracks[0].looked.expect("looked at");
+        assert_eq!(at, 13);
+        assert!(alike < 0.7);
+        assert_eq!(
+            tracker.frame_report.map_parted + tracker.frame_report.map_reseated,
+            0
+        );
+    }
+
+    #[test]
+    fn followed_points_that_all_slipped_out_of_reach_are_parted_from_their_map_points() {
+        // A jolt: every one of them is somewhere else, further than its
+        // map point is looked for.
+        let (mut tracker, gray, mut tracks) = following_several_points();
+        tracker.hold_to_their_looks(&gray, &mut tracks);
+        let ids: Vec<u32> = tracks.iter().filter_map(|track| track.map_point).collect();
+        for track in tracks.iter_mut() {
+            track.point = Point2::new(track.point.x + 14.0, track.point.y + 17.0);
+        }
+        tracker.frame_count = 13;
+        tracker.hold_to_their_looks(&gray, &mut tracks);
+        // The followed points go on, as points that are not in the map;
+        // the map points are free to be found again.
+        assert!(tracks.iter().all(|track| track.map_point.is_none()));
+        assert!(tracks.iter().all(|track| track.looked.is_none()));
+        for id in ids {
+            let point = tracker.map.get(id).expect("the map point stays");
+            assert!(!point.tracked);
+            assert_eq!(point.last_seen, 13);
+        }
+        assert_eq!(tracker.frame_report.map_parted, 8);
+        assert_eq!(tracker.frame_report.map_reseated, 0);
+    }
+
+    /// Several followed points with places in the map, cut out of
+    /// `picture` where they are.
+    fn following_several_points() -> (Tracker6DoF, GrayImage, Vec<Track>) {
+        let (w, h) = (160usize, 120usize);
+        let image = picture(w, h);
+        let mut tracker = Tracker6DoF::new(w as u32, h as u32);
+        let mut tracks = Vec::new();
+        for k in 0..8 {
+            let (x, y) = (20 + 16 * k as i64, 30 + 8 * (k as i64 % 5));
+            let id = tracker.map.add(MapPoint {
+                position: Vec3::new(0.0, 0.0, 2.0),
+                looks: Looks::cut(&image, w, h, x, y, 2.0, Vec3::new(1.0, 0.0, 0.0)),
+                tracked: true,
+                last_seen: 0,
+                opened: 0.1,
+                island: 0,
+                born: 0,
+                drawn: None,
+            });
+            let mut track = Track::new(Point2::new(x as f32, y as f32));
+            track.map_point = Some(id);
+            tracks.push(track);
+        }
+        tracker.frame_count = 10;
+        (tracker, GrayImage::new(image, w as u32, h as u32), tracks)
+    }
+
+    #[test]
+    fn a_picture_gone_dull_is_doubted_before_the_points_in_it() {
+        let (mut tracker, gray, mut tracks) = following_several_points();
+        tracker.hold_to_their_looks(&gray, &mut tracks);
+        assert!(tracks.iter().all(|track| track.looked.is_some()));
+
+        // The next picture is out of focus: each pixel the mean of the
+        // seven by seven about it. Nothing has moved, but nothing looks
+        // like itself either.
+        let (w, h) = (gray.width as usize, gray.height as usize);
+        let mut dull = gray.data.clone();
+        for y in 3..h - 3 {
+            for x in 3..w - 3 {
+                let mut sum = 0u32;
+                for dy in 0..7 {
+                    for dx in 0..7 {
+                        sum += gray.data[(y + dy - 3) * w + x + dx - 3] as u32;
+                    }
+                }
+                dull[y * w + x] = (sum / 49) as u8;
+            }
+        }
+        let dull = GrayImage::new(dull, w as u32, h as u32);
+        let (sharp, soft) = (fine_detail(&gray), fine_detail(&dull));
+        assert!(soft.0 < DULLED * sharp.0 && soft.1 < DULLED * sharp.1);
+        tracker.frame_count = 12;
+        tracker.hold_to_their_looks(&dull, &mut tracks);
+        // Every one of them stays as it was.
+        assert!(tracks.iter().all(|track| track.map_point.is_some()));
+        assert_eq!(
+            tracker.frame_report.map_reseated + tracker.frame_report.map_parted,
+            0
+        );
+        assert!(tracks
+            .iter()
+            .all(|track| track.looked.is_some_and(|(_, _, at)| at == 10)));
+
+        // Sharp again: all is as it was, and is noted as such.
+        tracker.frame_count = 14;
+        tracker.hold_to_their_looks(&gray, &mut tracks);
+        assert!(tracks.iter().all(|track| track
+            .looked
+            .is_some_and(|(_, alike, at)| at == 14 && alike > 0.99)));
+
+        // But in a sharp picture, points that have all slipped are dealt
+        // with, however many they are.
+        for track in tracks.iter_mut() {
+            track.point = Point2::new(track.point.x + 4.0, track.point.y - 3.0);
+        }
+        tracker.frame_count = 16;
+        tracker.hold_to_their_looks(&gray, &mut tracks);
+        assert_eq!(tracker.frame_report.map_reseated, 8);
+        assert!(tracks.iter().all(|track| track.map_point.is_some()));
+    }
+
+    #[test]
+    fn nothing_is_judged_in_a_smeared_picture_or_against_an_old_look() {
+        let (mut tracker, gray, mut tracks, id) = following_one_point();
+        tracker.hold_to_their_looks(&gray, &mut tracks);
+
+        // The picture is moving five pixels a frame: whatever the point
+        // looks like now says nothing.
+        tracks[0].point = Point2::new(85.0, 61.0);
+        tracker.frame_count = 12;
+        tracker.blur_px = BLUR_SHARE * 5.0;
+        tracker.hold_to_their_looks(&gray, &mut tracks);
+        assert_eq!((tracks[0].point.x, tracks[0].point.y), (85.0, 61.0));
+        assert_eq!(tracks[0].map_point, Some(id));
+        assert_eq!(tracks[0].looked.map(|(_, _, at)| at), Some(10));
+
+        // Sharp again, but long after the last look: the point may simply
+        // be seen from somewhere else by now. How it looks is noted, and
+        // it is judged against that from here on.
+        tracker.blur_px = 0.0;
+        tracker.frame_count = 10 + LOOKS_HOLD + 1;
+        tracker.hold_to_their_looks(&gray, &mut tracks);
+        assert_eq!(tracks[0].map_point, Some(id));
+        assert_eq!((tracks[0].point.x, tracks[0].point.y), (85.0, 61.0));
+        let (_, alike, at) = tracks[0].looked.expect("looked at");
+        assert_eq!(at, 10 + LOOKS_HOLD + 1);
+        assert!(alike < 0.7);
+        assert_eq!(
+            tracker.frame_report.map_reseated + tracker.frame_report.map_parted,
+            0
+        );
     }
 }

@@ -53,7 +53,7 @@ three: yes
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
-      watchMotion, watchOrientation, trackFrame, sceneUp, upLabel, landingAt,
+      watchMotion, watchOrientation, trackFrame, sceneUp, upLabel, landingAt, Anchors,
     } from './assets/quar-demo.js?v=0';
     import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=0';
 
@@ -73,11 +73,15 @@ three: yes
     // says.
     let unitsPerMetre = 1;
     const meter = new Meter();
+    // The launch site is kept on one of the engine's anchors, which moves
+    // with the map when the tracker puts itself right.
+    const anchors = new Anchors();
 
     function createTracker() {
       grabber = new FrameGrabber(video);
       if (tracker) tracker.free();
       tracker = newTracker(engine, grabber.width, grabber.height);
+      anchors.use(tracker);
       camera.position.set(0, 0, 0);
       camera.quaternion.identity();
 
@@ -109,6 +113,7 @@ three: yes
       parts.resize(SIZE * unitsPerMetre);
       parts.site.position.copy(hit).addScaledVector(up, PAD_THICKNESS * SIZE * unitsPerMetre);
       parts.site.visible = true;
+      anchors.hold(parts.site);
       flight.arrive();
       placed = true;
       showActions();
@@ -118,6 +123,7 @@ three: yes
     function takeUp() {
       placed = false;
       hit = null;
+      anchors.release(parts.site);
       parts.site.visible = false;
       flight.reset();
       showActions();
@@ -135,6 +141,7 @@ three: yes
       const pose = trackFrame(tracker, frame, at, metadata);
       const elapsed = performance.now() - began;
       if (pose) applyPose(camera, pose);
+      anchors.update();
 
       const points = tracker.tracked_points();
       if (points >= 40) setState('tracking', 'Tracking');

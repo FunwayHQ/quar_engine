@@ -9,8 +9,8 @@
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=c24e221339', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=c24e221339', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=85b78ae736', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=85b78ae736', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -835,6 +835,93 @@ export class SurfaceOutlines {
       part.material.dispose();
     }
     this.shapes.delete(id);
+  }
+}
+
+/**
+ * Keeps Three.js objects on the engine's anchors.
+ *
+ * The tracker revises its own past. When it finds its way back to a part of
+ * its map that it had drifted away from, what it mapped in between is moved
+ * by the drift that is taken out; an object that was placed in between has
+ * to move with it, or it ends up beside the wall it was hung on. The engine
+ * does that for anything placed on an anchor (`place_anchor`), and says
+ * where each anchor is now (`anchor_pose`).
+ *
+ * `use(tracker)` with every new tracker, `hold(object)` once an object has
+ * been put where it belongs, and `update()` once a frame, after the tracker
+ * has had the frame. An object's own `position` and `quaternion` are taken
+ * for its place in the scene: it has to sit in the scene itself, or in a
+ * group that is nowhere but at the scene's origin, unturned.
+ */
+export class Anchors {
+  constructor() {
+    this.tracker = null;
+    /** object -> `{ id, turned }`: its anchor, and how it was turned when it was put there. */
+    this.held = new Map();
+  }
+
+  /** Work with this tracker from here on. A new tracker is a new world: nothing held is in it. */
+  use(tracker) {
+    this.tracker = tracker;
+    this.held.clear();
+  }
+
+  /** Keep `object` where it is now (scene axes). Returns whether the engine took it. */
+  hold(object) {
+    if (!this.tracker) return false;
+    this.release(object);
+    const p = object.position;
+    // The engine's axes have Y down and Z forward.
+    const id = this.tracker.place_anchor(p.x, -p.y, -p.z);
+    if (id === undefined || id === null) return false;
+    this.held.set(object, { id, turned: object.quaternion.clone() });
+    return true;
+  }
+
+  /** Stop keeping `object` in place. */
+  release(object) {
+    const entry = this.held.get(object);
+    if (!entry) return;
+    this.tracker.remove_anchor(entry.id);
+    this.held.delete(object);
+  }
+
+  /** Stop keeping anything in place. */
+  releaseAll() {
+    for (const entry of this.held.values()) this.tracker.remove_anchor(entry.id);
+    this.held.clear();
+  }
+
+  /** Whether `object` is being kept in place. */
+  holds(object) {
+    return this.held.has(object);
+  }
+
+  /**
+   * Whether the tracker knows where `object` is against what it sees now.
+   * It does not while it stands on a part of its map that it has not yet
+   * tied to the part the object was placed on (after a swing of the arm
+   * that smeared the picture, say): the object is then drawn at its best
+   * guess, and put right when its own surroundings are seen again.
+   */
+  located(object) {
+    const entry = this.held.get(object);
+    const pose = entry ? this.tracker.anchor_pose(entry.id) : null;
+    return Boolean(pose && pose.located);
+  }
+
+  /** Put every held object where its anchor is now. */
+  update() {
+    for (const [object, entry] of this.held) {
+      const pose = this.tracker.anchor_pose(entry.id);
+      if (!pose) continue;
+      object.position.set(pose.position[0], -pose.position[1], -pose.position[2]);
+      // How the world has been turned under the anchor since (none, as a
+      // rule), and then the object's own turn.
+      const q = pose.rotation;
+      object.quaternion.set(q[0], -q[1], -q[2], q[3]).multiply(entry.turned);
+    }
   }
 }
 

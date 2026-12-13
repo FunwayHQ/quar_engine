@@ -46,7 +46,7 @@ three: yes
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, newTracker,
-      watchMotion, watchOrientation, trackFrame, sceneUp, upLabel, landingAt, SurfaceOutlines,
+      watchMotion, watchOrientation, trackFrame, sceneUp, upLabel, landingAt, SurfaceOutlines, Anchors,
     } from './assets/quar-demo.js?v=0';
 
     let THREE, engine, video, grabber, tracker, renderer, scene, camera;
@@ -57,11 +57,15 @@ three: yes
     // far below where the phone started as the slider is set to. Null
     // until then, and the units are taken for metres as they stand.
     let unitsPerMetre = null;
+    // Markers are kept on the engine's anchors, which move with the map
+    // when the tracker puts itself right.
+    const anchors = new Anchors();
 
     function createTracker() {
       grabber = new FrameGrabber(video);
       if (tracker) tracker.free();
       tracker = newTracker(engine, grabber.width, grabber.height);
+      anchors.use(tracker);
       camera.position.set(0, 0, 0);
       camera.quaternion.identity();
       // Everything found and placed belonged to the previous world.
@@ -95,6 +99,7 @@ three: yes
       const frame = grabber.grab();
       const pose = trackFrame(tracker, frame, at, metadata);
       if (pose) applyPose(camera, pose);
+      anchors.update();
 
       const points = tracker.tracked_points();
       if (points >= 40) setState('tracking', 'Tracking');
@@ -181,10 +186,12 @@ three: yes
       marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), hit.normal);
       marker.position.copy(hit.position).addScaledVector(hit.normal, 0.1 * hit.size);
       markers.add(marker);
+      anchors.hold(marker);
       setText('placed', String(markers.children.length));
     }
 
     function clearMarkers() {
+      anchors.releaseAll();
       markers.clear();
       setText('placed', '0');
     }

@@ -575,6 +575,103 @@ test('what the engine finds is drawn where it is: outlines, landings and "up" in
   expect(found.hung.none).toBeNull();
 });
 
+test('what is placed is kept on the engine\'s anchors, and moves when the engine moves them', async ({ page }) => {
+  await page.goto('/wall-demo.html');
+  const kept = await page.evaluate(async () => {
+    const demo = await import('./assets/quar-demo.js');
+    const THREE = await demo.loadThree();
+    const engine = await demo.loadEngine();
+    const tracker = new engine.Tracker6DoFHandle(360, 640);
+    const anchors = new demo.Anchors();
+    const at = (object) => ({ position: object.position.toArray(), quaternion: object.quaternion.toArray() });
+
+    // Before there is a tracker, nothing can be held; and nothing breaks.
+    const thing = new THREE.Object3D();
+    const early = anchors.hold(thing);
+    anchors.update();
+    anchors.releaseAll();
+
+    // In the scene's axes (Y up, Z towards the viewer): half a metre to
+    // the right, a little down, a metre and a half ahead, turned a bit.
+    anchors.use(tracker);
+    thing.position.set(0.5, -0.25, -1.5);
+    thing.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.5);
+    const held = anchors.hold(thing);
+    const result = { early, held, holds: anchors.holds(thing), located: anchors.located(thing), count: tracker.anchor_count() };
+    // The engine has it in its own axes: Y down, Z forward.
+    result.engine = tracker.anchor_pose(0);
+    const placed = at(thing);
+    anchors.update();
+    result.unmoved = JSON.stringify(at(thing)) === JSON.stringify(placed);
+
+    // The engine moves its anchors when its world changes: here, when the
+    // world is put into other units. What is held goes along.
+    tracker.set_scale(2 * tracker.get_scale());
+    anchors.update();
+    result.doubled = at(thing);
+
+    // Holding it again where it is now lets the old anchor go.
+    anchors.hold(thing);
+    result.countAfterHoldingAgain = tracker.anchor_count();
+
+    // A second thing; one is released, then all.
+    const other = new THREE.Object3D();
+    other.position.set(-1, 0, -2);
+    anchors.hold(other);
+    result.two = tracker.anchor_count();
+    anchors.release(thing);
+    result.one = [tracker.anchor_count(), anchors.holds(thing), anchors.holds(other)];
+    anchors.releaseAll();
+    result.none = [tracker.anchor_count(), anchors.holds(other)];
+
+    // A new tracker is a new world: what was held is not in it.
+    anchors.hold(other);
+    const next = new engine.Tracker6DoFHandle(360, 640);
+    anchors.use(next);
+    result.afterNewTracker = [anchors.holds(other), next.anchor_count()];
+    tracker.free();
+    next.free();
+
+    // The world turned under an anchor: what stands on it turns with it.
+    // (The engine does this when it puts two parts of its map together;
+    // here a stand-in says so.) A quarter turn about the engine's Y axis,
+    // which points down, is a quarter turn the other way about the scene's.
+    const turning = {
+      place_anchor: () => 7,
+      anchor_pose: () => ({ position: [1, 2, 3], rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2], located: false }),
+      remove_anchor: () => true,
+    };
+    anchors.use(turning);
+    const picture = new THREE.Object3D();
+    picture.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.3);
+    const asPlaced = picture.quaternion.clone();
+    anchors.hold(picture);
+    anchors.update();
+    const expected = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2).multiply(asPlaced);
+    result.turned = { ...at(picture), angleFromExpected: picture.quaternion.angleTo(expected), located: anchors.located(picture) };
+    return result;
+  });
+
+  expect(kept.early).toBe(false);
+  expect(kept.held).toBe(true);
+  expect(kept.holds).toBe(true);
+  expect(kept.located).toBe(true);
+  expect(kept.count).toBe(1);
+  expect(kept.engine).toEqual({ position: [0.5, 0.25, 1.5], rotation: [0, 0, 0, 1], located: true });
+  expect(kept.unmoved).toBe(true);
+  const close = (a, b) => a.every((v, k) => Math.abs(v - b[k]) < 1e-6);
+  expect(close(kept.doubled.position, [1, -0.5, -3])).toBe(true);
+  expect(close(kept.doubled.quaternion, [0, Math.sin(0.25), 0, Math.cos(0.25)])).toBe(true);
+  expect(kept.countAfterHoldingAgain).toBe(1);
+  expect(kept.two).toBe(2);
+  expect(kept.one).toEqual([1, false, true]);
+  expect(kept.none).toEqual([0, false]);
+  expect(kept.afterNewTracker).toEqual([false, 0]);
+  expect(close(kept.turned.position, [1, -2, -3])).toBe(true);
+  expect(kept.turned.angleFromExpected).toBeLessThan(1e-6);
+  expect(kept.turned.located).toBe(false);
+});
+
 test('how the gyroscope is read is remembered for the next tracker, and forgotten if the engine drops it', async ({ page }) => {
   await page.goto('/basic-tracking.html');
   const result = await page.evaluate(async () => {

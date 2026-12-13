@@ -7,13 +7,20 @@
 //! ahead; a pause, in which something is hung on that wall where the middle
 //! of the picture lands; and then what a person does next. They walk
 //! backwards, away from the wall; or they turn away to another wall, walk
-//! on, and turn back. The things in the room have sizes of their own, so
-//! the picture's detail shrinks as the camera backs away, as it does in a
-//! room. What is measured is what a person sees: how far the thing that was
-//! hung ends up, in the picture, from the place on the wall it was hung on.
+//! on, and turn back; or they look down at a floor, stand something on it,
+//! and swing the phone to a wall and back fast enough to smear the picture.
+//! In some sessions a second thing is hung on the way, on one of the
+//! tracker's anchors, and looked at again later. The things in the room
+//! have sizes of their own, so the picture's detail shrinks as the camera
+//! backs away, as it does in a room; the holder's hand is never still, and
+//! in some sessions each footfall jolts the phone. What is measured is what
+//! a person sees: how far the thing that was hung ends up, in the picture,
+//! from the place on the wall it was hung on.
 //!
 //! `cargo test --release --test placed_ground_truth -- --ignored --nocapture report`
-//! prints a line per session (`QUAR_FRAMES=1`: every fifth frame as well).
+//! prints a line per session (`QUAR_FRAMES=1`: every fifth frame as well;
+//! `QUAR_SEEDS=11,12,13`: in other rooms; `QUAR_ONLY="two swings"`: only the
+//! sessions whose names hold that).
 
 mod common;
 
@@ -36,6 +43,13 @@ const FLOOR: f64 = 1.3;
 /// Seconds: the step to the side ends, the thing is hung.
 const STEPPED: f64 = 1.6;
 const HUNG: f64 = 2.2;
+
+/// What the tests below hold the tracker to (pixels of a 360x640 picture).
+const ROUGH_WALK_WORST: f64 = 6.0;
+const ROUGH_WALK_LAST: f64 = 4.0;
+const TWO_WALLS_ROOM: u64 = 16;
+const TWO_WALLS_ANCHORED: f64 = 2.5;
+const TWO_WALLS_LEFT: f64 = 3.0;
 
 fn smooth(s: f64) -> f64 {
     let u = s.clamp(0.0, 1.0);
@@ -105,6 +119,29 @@ fn away_and_back(t: f64, jolt: f64) -> (Mat3, Vec3) {
     (orientation, centre)
 }
 
+/// As `away_and_back`, and then round to the wall on the right once more:
+/// a second thing is hung there the first time, and looked at again the
+/// second time.
+fn away_back_and_away(t: f64, jolt: f64) -> (Mat3, Vec3) {
+    let turn = std::f64::consts::TAU;
+    let arm = 0.35;
+    let quarter = 85f64.to_radians();
+    let turned = smooth((t - 2.6) / 1.8) - smooth((t - 6.6) / 1.8) + smooth((t - 9.4) / 1.8);
+    let (from, to, far) = (4.4, 6.6, 1.2);
+    let walking = (t > from && t < to).then_some(t - from);
+    let (yaw, pitch, roll) = hand(t, walking, jolt);
+    let facing = quarter * turned;
+    let orientation = rot_y(facing + yaw).mul(&rot_x(pitch)).mul(&rot_z(roll));
+    let pace = if walking.is_some() { 1.0 } else { 0.0 };
+    let holder = Vec3::new(
+        0.35 * smooth(t / STEPPED),
+        0.01 * (turn * 0.5 * t).sin() + pace * 0.015 * (turn * 1.8 * t).sin(),
+        -arm - far * smooth((t - from) / (to - from)),
+    );
+    let centre = holder.add(&rot_y(facing).mul_vec(&Vec3::new(0.0, 0.0, arm)));
+    (orientation, centre)
+}
+
 /// Looking down at a floor, as someone who has just stood a thing on it: a
 /// step to the side, a pause; then a quick glance at the wall to the left
 /// and back, each a swing of the arm fast enough to smear the picture.
@@ -126,6 +163,30 @@ fn glance_aside(t: f64, jolt: f64) -> (Mat3, Vec3) {
         0.35 * smooth(t / STEPPED) + 0.04 * (turn * 0.21 * t).sin(),
         0.01 * (turn * 0.5 * t).sin(),
         -arm,
+    );
+    let centre = holder.add(&rot_y(facing).mul_vec(&Vec3::new(0.0, 0.0, arm)));
+    (orientation, centre)
+}
+
+/// A thing is stood on the floor; then a swing to the wall on the left,
+/// fast enough to smear the picture, a few steps along that wall (which is
+/// how the tracker comes to map it, and where a second thing is hung), a
+/// swing back to the floor, and a swing to the wall once more.
+fn two_swings(t: f64, jolt: f64) -> (Mat3, Vec3) {
+    let turn = std::f64::consts::TAU;
+    let arm = 0.35;
+    let down = 40f64.to_radians();
+    let aside = 80f64.to_radians();
+    let turned = smooth((t - 3.0) / 0.45) - smooth((t - 5.6) / 0.45) + smooth((t - 7.2) / 0.45);
+    let (yaw, pitch, roll) = hand(t, None, jolt);
+    let facing = -aside * turned;
+    let orientation = rot_y(facing + yaw)
+        .mul(&rot_x(-down * (1.0 - 0.6 * turned) + pitch))
+        .mul(&rot_z(roll));
+    let holder = Vec3::new(
+        0.35 * smooth(t / STEPPED) + 0.04 * (turn * 0.21 * t).sin(),
+        0.01 * (turn * 0.5 * t).sin(),
+        -arm + 0.3 * smooth((t - 3.6) / 1.2),
     );
     let centre = holder.add(&rot_y(facing).mul_vec(&Vec3::new(0.0, 0.0, arm)));
     (orientation, centre)
@@ -206,6 +267,9 @@ struct Take {
     /// The shutter is open for this many milliseconds (0: a frozen picture).
     shutter_ms: f64,
     seed: u64,
+    /// When a second thing is hung, if one is: on an anchor this time,
+    /// where the middle of the picture lands then.
+    second_at: Option<f64>,
 }
 
 /// What a frame of a session showed.
@@ -230,6 +294,14 @@ struct Session {
     shots: Vec<Shot>,
     /// What the middle of the picture landed on when the thing was hung.
     landed_on: &'static str,
+    /// The second thing, frame by frame while its place is in the picture:
+    /// the time, how far its anchor is from that place in the picture, and
+    /// how far it would be had it been left where it was first put.
+    second: Vec<(f64, f64, f64)>,
+    /// Frame by frame from when the second thing was hung: the time, and
+    /// whether the tracker says it knows where the anchor is against what
+    /// it sees (it stands on the part of its map that the anchor lies on).
+    located: Vec<(f64, bool)>,
 }
 
 impl Session {
@@ -298,6 +370,11 @@ fn run(take: &Take) -> Session {
     let mut units = 1.0;
     let mut landed_on = "nothing";
     let mut shots = Vec::new();
+    // The second thing: its anchor, where it was first put, and its place
+    // in the room.
+    let mut second_thing: Option<(u32, Vec3, Vec3)> = None;
+    let mut second = Vec::new();
+    let mut located = Vec::new();
     for i in 0..frames {
         let shown_ms = i as f64 * FRAME_MS;
         let (r_wc, centre) = pose(shown_ms / 1000.0);
@@ -354,22 +431,61 @@ fn run(take: &Take) -> Session {
         );
         let said_r = quaternion_to_matrix(&estimate.rotation);
 
-        if i == hang_at {
-            // Where the middle of the picture lands, by the tracker; and the
-            // place on the wall ahead that the middle of the picture truly
-            // shows.
+        // The place of the room that the middle of the picture truly shows:
+        // on whichever of the walls and the floor the line meets first.
+        let truly_ahead = || {
             let ahead = r_wc.mul_vec(&Vec3::new(0.0, 0.0, 1.0));
-            let wall_normal = r0.transpose().mul_vec(&Vec3::new(0.0, 0.0, 1.0));
-            let on_wall = to_world(&Vec3::new(0.0, 0.0, WALL));
-            let floor_normal = r0.transpose().mul_vec(&Vec3::new(0.0, 1.0, 0.0));
-            let on_floor = to_world(&Vec3::new(0.0, FLOOR, 0.0));
-            // The wall ahead or the floor, whichever the line meets first.
-            let along = [(on_wall, wall_normal), (on_floor, floor_normal)]
+            let faces = [
+                (Vec3::new(0.0, 0.0, WALL), Vec3::new(0.0, 0.0, 1.0)),
+                (Vec3::new(RIGHT_WALL, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0)),
+                (Vec3::new(-LEFT_WALL, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0)),
+                (Vec3::new(0.0, FLOOR, 0.0), Vec3::new(0.0, 1.0, 0.0)),
+            ];
+            let along = faces
                 .iter()
-                .map(|(on, normal)| on.sub(&centre).dot(normal) / ahead.dot(normal))
+                .map(|(on, normal)| {
+                    let normal = r0.transpose().mul_vec(normal);
+                    to_world(on).sub(&centre).dot(&normal) / ahead.dot(&normal)
+                })
                 .filter(|along| *along > 0.0)
                 .fold(f64::MAX, f64::min);
-            let truly = centre.add(&ahead.scale(along));
+            centre.add(&ahead.scale(along))
+        };
+        // How far in the picture a place the tracker has (its own world)
+        // is from a place of the room, while that is in the picture.
+        let off_by = |by_tracker: &Vec3, truly: &Vec3| {
+            let there = r_wc.transpose().mul_vec(&truly.sub(&centre));
+            let (tu, tv) = project(&intrinsics, &r_wc, &centre, truly);
+            let in_view =
+                there.z > 0.1 && tu >= 0.0 && tv >= 0.0 && tu < WIDTH as f64 && tv < HEIGHT as f64;
+            let seen = said_r.transpose().mul_vec(&by_tracker.sub(&said));
+            let (u, v) = (
+                intrinsics.fx * seen.x / seen.z + intrinsics.cx,
+                intrinsics.fy * seen.y / seen.z + intrinsics.cy,
+            );
+            (in_view && seen.z > 0.0).then(|| (u - tu).hypot(v - tv))
+        };
+        if take
+            .second_at
+            .is_some_and(|at| i == (at * 1000.0 / FRAME_MS) as usize)
+        {
+            if let Some(landing) = tracker.landing_at(WIDTH as f64 / 2.0, HEIGHT as f64 / 2.0) {
+                let anchor = tracker
+                    .place_anchor(landing.position)
+                    .expect("a landing is a place");
+                second_thing = Some((anchor, landing.position, truly_ahead()));
+            }
+        }
+        if let Some((anchor, first_put, truly)) = &second_thing {
+            located.push((shown_ms / 1000.0, tracker.anchor_is_located(*anchor)));
+            let (now, _) = tracker.anchor(*anchor).expect("the anchor is kept");
+            if let (Some(anchored), Some(left)) = (off_by(&now, truly), off_by(first_put, truly)) {
+                second.push((shown_ms / 1000.0, anchored, left));
+            }
+        }
+        if i == hang_at {
+            // Where the middle of the picture lands, by the tracker.
+            let truly = truly_ahead();
             if let Some(landing) = tracker.landing_at(WIDTH as f64 / 2.0, HEIGHT as f64 / 2.0) {
                 landed_on = match (landing.upright, landing.kind) {
                     (true, kind) => kind,
@@ -381,19 +497,7 @@ fn run(take: &Take) -> Session {
             }
             units = said.norm() / centre.norm();
         }
-        let off = hung.and_then(|(by_tracker, truly)| {
-            // Only while the place itself is in the picture.
-            let there = r_wc.transpose().mul_vec(&truly.sub(&centre));
-            let (tu, tv) = project(&intrinsics, &r_wc, &centre, &truly);
-            let in_view =
-                there.z > 0.1 && tu >= 0.0 && tv >= 0.0 && tu < WIDTH as f64 && tv < HEIGHT as f64;
-            let seen = said_r.transpose().mul_vec(&by_tracker.sub(&said));
-            let (u, v) = (
-                intrinsics.fx * seen.x / seen.z + intrinsics.cx,
-                intrinsics.fy * seen.y / seen.z + intrinsics.cy,
-            );
-            (in_view && seen.z > 0.0).then(|| (u - tu).hypot(v - tv))
-        });
+        let off = hung.and_then(|(by_tracker, truly)| off_by(&by_tracker, &truly));
         let report = tracker.frame_report();
         if std::env::var("QUAR_DETAIL").is_ok() {
             eprintln!(
@@ -428,7 +532,12 @@ fn run(take: &Take) -> Session {
             },
         });
     }
-    Session { shots, landed_on }
+    Session {
+        shots,
+        landed_on,
+        second,
+        located,
+    }
 }
 
 fn walk_away(seed: u64, jolt: f64, shutter_ms: f64) -> Take {
@@ -438,6 +547,7 @@ fn walk_away(seed: u64, jolt: f64, shutter_ms: f64) -> Take {
         jolt,
         shutter_ms,
         seed,
+        second_at: None,
     }
 }
 
@@ -448,6 +558,42 @@ fn glance(seed: u64, shutter_ms: f64) -> Take {
         jolt: 0.0,
         shutter_ms,
         seed,
+        second_at: None,
+    }
+}
+
+fn swing_twice(seed: u64) -> Take {
+    Take {
+        path: two_swings,
+        seconds: 9.5,
+        jolt: 0.0,
+        shutter_ms: 16.0,
+        seed,
+        second_at: Some(5.2),
+    }
+}
+
+fn two_walls(seed: u64) -> Take {
+    Take {
+        path: away_back_and_away,
+        seconds: 12.6,
+        jolt: 0.0,
+        shutter_ms: 0.0,
+        seed,
+        second_at: Some(6.0),
+    }
+}
+
+/// As `two_walls`, with footfalls that jolt the phone while its holder walks
+/// along the second wall, which is when the second thing is hung.
+fn two_walls_roughly(seed: u64) -> Take {
+    Take {
+        path: away_back_and_away,
+        seconds: 12.6,
+        jolt: 1.5,
+        shutter_ms: 16.0,
+        seed,
+        second_at: Some(6.0),
     }
 }
 
@@ -458,6 +604,7 @@ fn look_away(seed: u64, jolt: f64, shutter_ms: f64) -> Take {
         jolt,
         shutter_ms,
         seed,
+        second_at: None,
     }
 }
 
@@ -552,8 +699,126 @@ fn after_a_smeared_swing_the_tracker_does_not_sit_out_what_follows() {
     );
 }
 
+#[test]
+fn a_rough_walk_backwards_leaves_the_thing_within_a_few_pixels() {
+    // Each footfall jolts the phone by a degree and a half, with the
+    // shutter open 16 ms: the picture is smeared for a frame or two, and
+    // the followed points slip along the smear. Each that then looks
+    // unlike its map point is put back on it or let go.
+    let session = run(&walk_away(12, 1.5, 16.0));
+    assert_eq!(session.landed_on, "surface");
+    let (worst, last) = session.off_from(2.6);
+    assert!(
+        worst < ROUGH_WALK_WORST && last < ROUGH_WALK_LAST,
+        "on a rough walk it is up to {worst:.2} px from its place, {last:.2} at the end"
+    );
+}
+
+#[test]
+fn drift_gathered_on_a_rough_walk_elsewhere_is_taken_out_when_the_wall_is_back() {
+    // The holder turns to another wall and walks along it, each footfall a
+    // jolt. The tracker is on its map all the while, and what the jolts
+    // cost is built into everything it maps on the way. Back at the first
+    // wall, the points it left there say where the camera is; they are
+    // fewer than the points mapped on the way, and used to be outvoted:
+    // the thing stayed five pixels beside its place for good.
+    let session = run(&look_away(16, 1.5, 16.0));
+    assert_eq!(session.landed_on, "surface");
+    let (worst, last) = session.off_from(8.6);
+    assert!(
+        worst < 2.5 && last < 1.5,
+        "back in view it is up to {worst:.2} px from its place, {last:.2} at the end"
+    );
+}
+
+#[test]
+fn after_two_smeared_swings_both_things_are_where_they_were_put() {
+    // A thing is stood on a floor. A swing of the arm to a wall, which
+    // smears the picture: nothing says how far the phone travelled in it,
+    // so the wall is mapped as a part of its own, and a second thing is
+    // hung there on an anchor. A swing back to the floor: the floor's
+    // points are a third of the picture from where the pose expects them,
+    // and no followed point sits on them; they are found among the corners
+    // of the picture. A swing to the wall again, and its part likewise.
+    let session = run(&swing_twice(14));
+    assert_eq!(session.landed_on, "a level surface");
+    let first = session
+        .shots
+        .iter()
+        .filter(|shot| shot.seconds > 6.6 && shot.seconds < 7.2)
+        .filter_map(|shot| shot.off)
+        .fold(f64::NAN, f64::max);
+    assert!(
+        first < 2.0,
+        "back at the floor the first thing is up to {first:.2} px from its place"
+    );
+    let second = |from: f64, to: f64| {
+        session
+            .second
+            .iter()
+            .filter(|(at, ..)| *at >= from && *at < to)
+            .map(|(_, anchored, _)| *anchored)
+            .fold(f64::NAN, f64::max)
+    };
+    assert!(
+        second(5.2, 5.6) < 1.0,
+        "the second thing is {:.2} px from its place while it is being hung",
+        second(5.2, 5.6)
+    );
+    assert!(
+        second(8.6, 10.0) < 3.0,
+        "back at the wall the second thing is up to {:.2} px from its place",
+        second(8.6, 10.0)
+    );
+    // While the tracker stands on the floor's part of the map it does not
+    // claim to know where the wall's anchor is; back at the wall it does.
+    let located = |at: f64| {
+        session
+            .located
+            .iter()
+            .find(|(time, _)| *time >= at)
+            .map(|(_, located)| *located)
+    };
+    assert_eq!(located(5.3), Some(true));
+    assert_eq!(located(6.9), Some(false));
+    assert_eq!(located(9.0), Some(true));
+}
+
+#[test]
+fn what_is_hung_on_the_way_moves_with_the_wall_it_hangs_on() {
+    // As the rough walk along another wall, with a second thing hung on
+    // that wall on the way, on one of the tracker's anchors. When the first
+    // wall comes back and the drift is taken out, what was mapped on the
+    // way is moved, and the anchor with it: looked at again, the second
+    // thing is on its place. Left where it was first put, it would be
+    // beside it by the drift.
+    let session = run(&two_walls_roughly(TWO_WALLS_ROOM));
+    let (first, _) = session.off_from(8.6);
+    assert!(first < 2.5, "the first thing is up to {first:.2} px off");
+    let seen_again: Vec<&(f64, f64, f64)> = session
+        .second
+        .iter()
+        .filter(|(at, ..)| *at >= 11.4)
+        .collect();
+    assert!(
+        seen_again.len() >= 10,
+        "the second thing is hardly seen again"
+    );
+    let anchored = seen_again.iter().map(|shot| shot.1).fold(0.0, f64::max);
+    let left = seen_again.iter().map(|shot| shot.2).fold(0.0, f64::max);
+    assert!(
+        anchored < TWO_WALLS_ANCHORED,
+        "on its anchor the second thing is up to {anchored:.2} px off"
+    );
+    assert!(
+        left > TWO_WALLS_LEFT,
+        "left where it was put it would be only {left:.2} px off: nothing was moved"
+    );
+}
+
 /// `cargo test --release --test placed_ground_truth -- --ignored --nocapture report`
-/// (`QUAR_SEEDS=11,12,13` for other rooms.)
+/// (`QUAR_SEEDS=11,12,13` for other rooms; `QUAR_ONLY="footfalls of 3"` for
+/// the sessions whose names hold that.)
 #[test]
 #[ignore]
 fn report() {
@@ -569,6 +834,11 @@ fn report() {
         .ok()
         .and_then(|every| every.parse().ok())
         .unwrap_or(5);
+    let only = std::env::var("QUAR_ONLY").ok();
+    let wanted = |name: &str| {
+        only.as_ref()
+            .is_none_or(|only| name.contains(only.as_str()))
+    };
     for seed in seeds {
         let sessions: [(&str, f64, Take); 8] = [
             (
@@ -612,7 +882,32 @@ fn report() {
                 look_away(seed, 0.0, 16.0),
             ),
         ];
+        if wanted("a second thing on a second wall") {
+            let again = run(&two_walls(seed));
+            let from = |t: f64| again.second.iter().filter(move |(at, ..)| *at >= t);
+            eprintln!(
+                "room {seed}, a second thing hung on the second wall while adrift, seen again after the map was put together: on its anchor at most {:.1} px off, left where it was first put {:.1} px",
+                from(11.4).map(|(_, anchored, _)| *anchored).fold(0.0, f64::max),
+                from(11.4).map(|(_, _, left)| *left).fold(0.0, f64::max),
+            );
+        }
+        if wanted("a second thing on a second wall, footfalls") {
+            let again = run(&two_walls_roughly(seed));
+            let from = |t: f64| again.second.iter().filter(move |(at, ..)| *at >= t);
+            let (first, _) = again.off_from(8.6);
+            eprintln!(
+                "room {seed}, a second thing hung on the second wall on a walk with footfalls, seen again after the first wall was: on its anchor at most {:.1} px off, left where it was first put {:.1} px; the first thing back in view at most {first:.1} px off",
+                from(11.4).map(|(_, anchored, _)| *anchored).fold(0.0, f64::max),
+                from(11.4).map(|(_, _, left)| *left).fold(0.0, f64::max),
+            );
+        }
+        if wanted("two swings") {
+            two_swings_report(seed, every);
+        }
         for (name, from, take) in sessions {
+            if !wanted(name) {
+                continue;
+            }
             let session = run(&take);
             let (worst, last) = session.off_from(from);
             let astray = session.shots.last().map_or(f64::NAN, |shot| shot.astray);
@@ -635,6 +930,62 @@ fn report() {
                         100.0 * shot.astray
                     );
                 }
+            }
+        }
+    }
+}
+
+/// The report's line for the two swings in one room.
+fn two_swings_report(seed: u64, every: usize) {
+    {
+        let swung = run(&swing_twice(seed));
+        let first: Vec<f64> = swung
+            .shots
+            .iter()
+            .filter(|shot| shot.seconds > 6.6 && shot.seconds < 7.2)
+            .filter_map(|shot| shot.off)
+            .collect();
+        let second = |from: f64, to: f64| {
+            swung
+                .second
+                .iter()
+                .filter(|(at, ..)| *at >= from && *at < to)
+                .map(|(_, anchored, _)| *anchored)
+                .fold(f64::NAN, f64::max)
+        };
+        eprintln!(
+            "room {seed}, two swings: the first thing (on {}) back in view at most {:.1} px off; the second thing {:.1} px off while it was hung, {:.1} px from a second after the second swing ({} frames in view), back in place {}",
+            swung.landed_on,
+            first.iter().cloned().fold(f64::NAN, f64::max),
+            second(5.2, 5.6),
+            second(8.6, 10.0),
+            swung.second.iter().filter(|(at, ..)| *at >= 8.6).count(),
+            swung
+                .second
+                .iter()
+                .filter(|(at, ..)| *at > 7.2)
+                .find(|(_, anchored, _)| *anchored < 3.0)
+                .map_or("never".to_string(), |(at, ..)| format!("at {at:.1} s"))
+        );
+        if std::env::var("QUAR_FRAMES").is_ok() {
+            for shot in swung.shots.iter().step_by(every) {
+                let second = swung
+                    .second
+                    .iter()
+                    .find(|(at, ..)| (*at - shot.seconds).abs() < 1e-6)
+                    .map_or("      ".to_string(), |(_, anchored, _)| {
+                        format!("{anchored:5.1} px")
+                    });
+                eprintln!(
+                    "  {:4.1} s  {:9} map {:3} found again {:2} tracked {:3}  first {}  second {second}",
+                    shot.seconds,
+                    shot.mode,
+                    shot.map_points,
+                    shot.refound,
+                    shot.tracked,
+                    shot.off
+                        .map_or("   out of view".to_string(), |off| format!("{off:5.1} px")),
+                );
             }
         }
     }

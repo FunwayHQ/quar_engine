@@ -4,6 +4,177 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### What is placed stays where it was put: anchors, swings, a rough walk (2026-12-13)
+
+The round before this one left three things open, each written down under
+its limits: a thing placed while the tracker stood on a part of the map
+that it had begun while adrift was not carried along when that part was put
+together with the older map; a rough walk cost a few pixels; and an older
+part of the map was found again only near where the drifted pose expected
+it. All three are taken up here, with a fourth that showed on the way.
+
+**The engine has anchors.** `place_anchor(x, y, z)` asks for a place of the
+world to be kept (the position a hit test gives) and returns a number;
+`anchor_pose(id)` says where it is now, `{ position, rotation, located }`;
+`remove_anchor(id)` and `anchor_count()` do what they say. The tracker
+revises its own past: it carries a part of its map over into another, takes
+out drift, puts its orientation right when the gyroscope comes into use,
+and is put into other units by `set_scale`. A thing left at a fixed
+position does not go along, and ends up beside the wall it was hung on;
+an anchor does. `rotation` is how the world has been turned under the
+anchor since it was placed (none, as a rule): turn what stands on it by the
+same. `located` is false while the tracker stands on a part of its map that
+it has not tied to the part the anchor lies on; the position is then its
+best guess, and is put right when the anchor's surroundings are seen again.
+Anchors last until they are removed or tracking starts afresh, and a number
+is not given out twice.
+
+- The wall demo's pictures, the hit-testing demo's markers, the rocket's
+  launch site and the AR cube are kept on anchors, through `Anchors` in
+  `docs/assets/quar-demo.js` (`use(tracker)`, `hold(object)`, `update()`
+  once a frame, `release`, `releaseAll`, `holds`, `located`).
+- SDK: `Tracker6DoF.placeAnchor`, `placeAnchorForThreeJS`, `getAnchor`,
+  `getAnchorForThreeJS`, `removeAnchor`, `getAnchorCount`, held to the
+  engine's declarations by the contract like the rest. `AnchorManager`
+  does not use them yet; it goes with the session of phase 2.
+
+**A part of the map is what was mapped in one unbroken stretch.** A new
+part used to begin only when the pose had been off the map for a third of a
+second. It now also begins when a frame cannot be matched while the pose is
+off the map: in a swing of the arm that smears the picture nothing says how
+far the phone travelled, and what is mapped after it was being tied to what
+was mapped before it by a guess. Parts are put together when they are seen
+together, and until then the tracker stands on one at a time.
+
+**A part left behind is looked for anywhere in the picture**
+(`look_for_the_map_elsewhere`). After a swing the old part can lie a third
+of the picture from where the pose expects it, far outside the reach of the
+search around the expected place. Now, a few times a second while such a
+part may be in view, some of its points are drawn as they should look from
+here and compared with the corners of the picture. Each find says what step
+of the camera would account for it; where a few finds say the same step,
+the camera's place is fitted to them and tried out on every lost point of
+that part, and if enough are found where they should then be, they are
+taken up and the pose follows. The first version of this compared the lost
+points with the points being followed, and found little: after a swing
+those sit wherever the smear left them. In one simulated room sixty of
+seventy-five old points were plainly in the picture, and a followed point
+sat on three of them.
+
+**Followed points are held to what their map points look like**
+(`hold_to_their_looks`). Optical flow follows whatever is under a point. In
+a picture smeared by a footfall the followed points slip, each by its own
+amount, and were then followed faithfully from wherever they had slipped
+to, with the pose out by the slip for good. In every sharp picture each
+followed point that has a place in the map is now compared with its map
+point, drawn as that should look from here. One that suddenly looks much
+less like it than a moment ago is looked for round about and put back on
+it. Where it is not to be found: if most of the followed points are in the
+same case (a jolt), they are parted from their map points, which are then
+free to be found again; if it is one or two, they are left, because what
+surrounds a point also changes of itself wherever something nearer slides
+across what lies behind it. If many look wrong at once and the picture has
+lost its fine detail since the last look, it is the picture that is
+doubted (out of focus, or shaken within one frame), and nothing is done.
+`frame_report()` counts both (`map_reseated`, `map_parted`), and the replay
+tool's `--csv` has them as its last two columns.
+
+**Points that come back from out of view are heeded**
+(`heed_what_came_back`). The fourth thing. Drift that builds up while the
+tracker stays on its map all the time, on a walk with footfalls along
+another wall, is built into everything mapped on the way. Back at the first
+wall the old points say where the camera is, and they are right; but the
+points mapped on the way are more, and the pose went with the many: the
+thing hung on the wall stayed five pixels beside its place for good in two
+of six simulated rooms. Now, when enough points that had long been out of
+view agree on a pose that the points mapped since do not fit, what was
+mapped since they were last seen (and anchored since) is made a part of
+its own and carried over into the older map in the usual way.
+
+Smaller things:
+
+- The fit of the pose to another part of the map starts from the pose so
+  far and from the pose a step to the side makes of it, and takes whichever
+  more points agree with; with the gyroscope holding the orientation a good
+  minority of the points is enough, as it is for the tracker's own part.
+- **How far off a point's picture was taken from was not kept in step with
+  the point.** When a point was placed again more exactly, or the world put
+  into other units (`set_scale`), the distance its picture was cut from
+  stayed what it had been, and the point was drawn the wrong size from then
+  on, by as much as its distance had changed, when it was looked for again.
+  Both are put right.
+- An anchor's number is not reused after `reset()`, so that a page still
+  holding an old one is not handed somebody else's anchor.
+
+Measured in simulation, in six rooms (how far a thing ends up, in the
+picture, from the place it was put; 360x640 frames; "before" is the engine
+as published this morning, run on the same sessions):
+
+| What the holder does | Before | Now |
+|---|---|---|
+| Stands a thing on a floor, swings to a wall (picture smeared), walks a few steps, swings back: the thing on the floor | within 5 px in five rooms, 48 px off in one | within 0.4 px |
+| The same, with a second thing hung on that wall, and a swing to the wall again: the second thing | 25 to 173 px off for good in five rooms | within 2.5 px, a quarter of a second after the swing |
+| Hangs a thing on a wall, turns to another wall, walks along it with footfalls, turns back | 0.3 to 4.7 px, and it stays | within 0.7 px |
+| The same with a smooth walk and a smeared picture | 0.7 to 4.0 px | within 0.6 px |
+| The same, with a second thing hung on the second wall on the way, looked at again at the end | 0.5 to 6 px | within 1.0 px on its anchor (left where it was put: up to 23 px) |
+| Walks backwards from the wall with footfalls that jolt the phone by 1.5 degrees | up to 3.4 to 4.8 px, 2.4 to 3.9 at the end | up to 3.2 to 3.8 px, 1.7 to 2.9 at the end |
+| The same with jolts of 3 degrees and the shutter open 33 ms | up to 16 to 26 px, 3 to 12 at the end | up to 14 to 22 px, 5 to 14 at the end |
+| Glances aside and back; walks backwards smoothly; turns away and back smoothly | within 0.6 px | within 0.4 px |
+
+The last row but one is the honest measure of how far the rough walk has
+come: the worst moment is hardly better, because a slip is taken back out at
+the next sharp picture and not before; what is gained is that it is taken
+out. The row with jolts of 3 degrees is a walk rougher than a hand gives,
+kept as a trial of strength; its figures swing from room to room and from
+one build to the next, and nothing is claimed for it.
+
+On the seven recordings from the iPhone, replayed (px per frame by
+`--slide`, typical of five starts each with the worst start in brackets,
+this morning's engine and now): still 0.04 (0.05) and the same, turning
+0.26 (0.35) and the same, sideways 0.23 (0.27) and 0.25 (0.28), floor tilt
+0.07 (0.08) and the same, over a floor 0.58 (1.23) and 0.58 (1.24), round a
+shelf 0.41 (0.44) and the same, past a desk 0.22 (0.72) and the same. The
+one difference is at one start of the sideways recording, where points that
+had been out of view come back, disagree with what was mapped since, and
+are heeded: the pose steps 2.2 px in that frame. Whether that step takes
+drift out, as it does in simulation, a recording cannot say, since nothing
+in it knows where the camera really was; the measure counts it as a slide.
+In all seven the check of followed points against their map points acts
+once (one point put back, in one frame over the floor) and parts none: on
+these pictures it has nothing to do, and does nothing.
+
+The engine is now 652 KB, 267 KB compressed (it was 599 and 249).
+
+Limits:
+
+- **A rough walk still costs a few pixels while it lasts**, as the table
+  says: the slip of a footfall is taken back out at the next sharp picture,
+  not before, and a point that has slipped further than 8 px is found again
+  only by the slower way.
+- **Parts of the map that are never seen together stay apart.** What is
+  anchored on one is not located while the tracker stands on another: it is
+  drawn at the tracker's best guess, which after a smeared swing can be a
+  third of the picture out, until the part it lies on is seen again.
+- **A part is found again only from about the side it was mapped from**,
+  from between half and 2.2 times the distance, and if the camera is
+  within half the scene distance of where the pose has it. Finding a place
+  from nothing, or from the other side, is still to come.
+- **A scene that repeats itself** (tiles, a patterned carpet) could have a
+  part found one repeat along. Not tried.
+- **Looking for a part elsewhere is not free**: the picture is searched
+  for its corners and some thousands of comparisons are made, 3 to 4 ms on
+  a laptop each time (9 at worst), for as long as at least twelve points
+  of a part that is not being followed may be in view. It is done every
+  sixth frame after a swing and then less and less often while it finds
+  nothing, down to every twenty-fourth. Holding the followed points to
+  their looks costs 0.06 ms a frame. On the recordings, where no part is
+  ever left behind, the engine takes as long as before with the gyroscope
+  in use (least of four runs in Node on a laptop, this morning's engine
+  and now: 9.7 and 9.8 ms a frame over the floor, 11.6 and 11.7 past the
+  desk, 12.9 and 12.4 round the shelf); camera only, up to a millisecond
+  more over the floor, where the pose comes adrift.
+- Not yet seen on a phone.
+
 ### Coming back to what was mapped (2026-12-13)
 
 The first reports of placed things from the iPhone, the same day the wall
@@ -69,7 +240,7 @@ floor 0.58 and 0.58, round a shelf 0.41 and 0.41, past a desk 0.22 and 0.22.
 The engine takes as long as before with the gyroscope in use; camera only,
 up to a millisecond a frame more on a laptop.
 
-Limits:
+Limits (the first three were taken up in the round above):
 
 - **A rough walk still costs a few pixels.** With every footfall smearing
   the picture the followed points slip a little along the smear, all the

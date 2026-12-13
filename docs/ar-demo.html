@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>AR cube | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=c24e221339">
+  <link rel="stylesheet" href="assets/quar.css?v=85b78ae736">
 </head>
 <body class="demo">
   <script>
@@ -63,27 +63,33 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=c24e221339" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=85b78ae736" } }
   </script>
 
   <script type="module">
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
-      watchMotion, watchOrientation, trackFrame, sceneUp,
-    } from './assets/quar-demo.js?v=c24e221339';
+      watchMotion, watchOrientation, trackFrame, sceneUp, Anchors,
+    } from './assets/quar-demo.js?v=85b78ae736';
 
     let THREE, engine, video, grabber, tracker, motion, renderer, scene, camera, level;
     let levelled = false; // the grid and the cube have been levelled by the motion sensor's word
     const meter = new Meter();
+    // The cube and the grid are kept on one of the engine's anchors, which
+    // moves with the tracker's world when the tracker puts itself right.
+    const anchors = new Anchors();
 
     function createTracker() {
       grabber = new FrameGrabber(video);
       if (tracker) tracker.free();
       tracker = newTracker(engine, grabber.width, grabber.height);
+      anchors.use(tracker);
       camera.position.set(0, 0, 0);
       camera.quaternion.identity();
+      level.position.set(0, 0, 0);
       levelTheScene(new THREE.Vector3(0, 1, 0));
+      anchors.hold(level);
       levelled = false; // to be put right by the first frame's "up"
       fit();
     }
@@ -117,6 +123,7 @@
       const pose = trackFrame(tracker, frame, at, metadata);
       const elapsed = performance.now() - began;
       if (pose) applyPose(camera, pose);
+      anchors.update();
 
       // Level the scene once, as soon as the engine has heard from the
       // motion sensor (with the first frame, as a rule). It goes on
@@ -124,7 +131,10 @@
       // cube is not moved for it, because a cube that is locked to the
       // world should stay where it is.
       if (!levelled && tracker.up_source() !== 'assumed') {
+        // Turned about where it stands now, and held again as it is then.
+        anchors.release(level);
         levelTheScene(new THREE.Vector3().fromArray(sceneUp(tracker)));
+        anchors.hold(level);
         levelled = true;
       }
 

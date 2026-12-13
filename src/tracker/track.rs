@@ -38,6 +38,13 @@ pub(crate) struct Track {
     /// How far apart in direction its two sight lines were when it was last
     /// placed in the map, in radians: the wider, the surer its distance.
     pub placed_at: f64,
+    /// How like its map point it looked when it was last looked at in a
+    /// sharp picture: the point's number, the likeness, and the frame.
+    pub looked: Option<(u32, f32, u32)>,
+    /// Set if its map point had been out of view for a good while when this
+    /// followed point took it up: the point's number, the frame it had last
+    /// been seen in before that, and the frame it was taken up in.
+    pub returned: Option<(u32, u32, u32)>,
 }
 
 impl Track {
@@ -51,6 +58,8 @@ impl Track {
             map_misses: 0,
             first_seen: None,
             placed_at: 0.0,
+            looked: None,
+            returned: None,
         }
     }
 }

@@ -35,6 +35,15 @@
  *   tops, walls) and says what a line of sight lands on (`hitTest`). A
  *   surface is found once the camera has travelled a little while looking
  *   at it, and only where it has something on it to see.
+ *
+ * And a fifth, for anything that is to stay where it was put:
+ *
+ * - **Anchors.** The tracker revises its own past. When it finds its way
+ *   back to a part of its map that it had drifted away from, what it mapped
+ *   in between is moved by the drift that is taken out, and a thing placed
+ *   in between has to move with it or it ends up beside the wall it was
+ *   hung on. Give the engine the place (`placeAnchor`) and read it again
+ *   every frame (`getAnchor`): the engine carries anchors along.
  */
 
 import type { Camera } from 'three';
@@ -144,6 +153,28 @@ export interface Landing {
 }
 
 /**
+ * Where one of the engine's anchors is now (`Tracker6DoF.getAnchor`), in
+ * world coordinates and the engine's axes.
+ */
+export interface EngineAnchor {
+  /** Where it is. */
+  position: Triple;
+  /**
+   * How the world has been turned under it since it was placed, as a
+   * quaternion `[x, y, z, w]`: none, as a rule (`[0, 0, 0, 1]`). Turn what
+   * stands on the anchor by the same.
+   */
+  rotation: [number, number, number, number];
+  /**
+   * False while the tracker stands on a part of its map that it has not
+   * tied to the part the anchor lies on (after a swing of the arm that
+   * smeared the picture, say). The position is then the tracker's best
+   * guess, and is put right when the anchor's surroundings are seen again.
+   */
+  located: boolean;
+}
+
+/**
  * What the tracker made of the last frame.
  */
 export interface FrameReport {
@@ -183,6 +214,13 @@ export interface FrameReport {
   map_refound: number;
   /** How many points the map holds. */
   map_size: number;
+  /**
+   * How many followed points had slipped off their map points (in a picture
+   * smeared by a jolt) and were put back on them in this frame.
+   */
+  map_reseated: number;
+  /** How many were parted from their map points instead. */
+  map_parted: number;
 }
 
 /**
@@ -268,6 +306,10 @@ export interface WasmTracker6DoF {
     dy: number,
     dz: number
   ): Landing | null | undefined;
+  place_anchor(x: number, y: number, z: number): number | null | undefined;
+  anchor_pose(id: number): EngineAnchor | null | undefined;
+  remove_anchor(id: number): boolean;
+  anchor_count(): number;
   free?(): void;
 }
 
@@ -794,6 +836,68 @@ export class Tracker6DoF {
     return landing
       ? { ...landing, position: flipped(landing.position), normal: flipped(landing.normal) }
       : null;
+  }
+
+  // ==================== Anchors ====================
+
+  /**
+   * Ask the engine to keep a place of the world where it is: `position` in
+   * world coordinates and the engine's axes, as `hitTest` gives a landing's
+   * `position`. Returns the anchor's number, or null for a position that is
+   * not one.
+   *
+   * Put what you place on an anchor and read the anchor again every frame
+   * (`getAnchor`). The tracker revises its own past: when it finds its way
+   * back to a part of its map that it had drifted away from, what it mapped
+   * in between moves by the drift that is taken out, and an anchor placed
+   * in between moves with it. Anchors last until they are removed or
+   * tracking starts afresh (`reset`, a new field of view); a number is not
+   * given out twice.
+   */
+  placeAnchor(position: Triple): number | null {
+    return (
+      this.ensureNotDisposed().place_anchor(position[0], position[1], position[2]) ?? null
+    );
+  }
+
+  /**
+   * `placeAnchor` for a position in Three.js axes (an object's `position`).
+   */
+  placeAnchorForThreeJS(position: Triple): number | null {
+    return this.placeAnchor(flipped(position));
+  }
+
+  /**
+   * Where an anchor is now, or null for a number that is not in use.
+   */
+  getAnchor(id: number): EngineAnchor | null {
+    return this.ensureNotDisposed().anchor_pose(id) ?? null;
+  }
+
+  /**
+   * The same in Three.js axes: set an object's `position` from `position`,
+   * and its `quaternion` to `rotation` times the quaternion it had when it
+   * was placed.
+   */
+  getAnchorForThreeJS(id: number): EngineAnchor | null {
+    const anchor = this.getAnchor(id);
+    if (!anchor) return null;
+    const [x, y, z, w] = anchor.rotation;
+    return { ...anchor, position: flipped(anchor.position), rotation: [x, -y, -z, w] };
+  }
+
+  /**
+   * Let an anchor go. Returns whether there was one of that number.
+   */
+  removeAnchor(id: number): boolean {
+    return this.ensureNotDisposed().remove_anchor(id);
+  }
+
+  /**
+   * How many anchors the engine is keeping.
+   */
+  getAnchorCount(): number {
+    return this.ensureNotDisposed().anchor_count();
   }
 
   // ==================== Statistics ====================

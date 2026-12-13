@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Walls | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=c24e221339">
+  <link rel="stylesheet" href="assets/quar.css?v=85b78ae736">
 </head>
 <body class="demo">
   <script>
@@ -66,24 +66,28 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=c24e221339" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=85b78ae736" } }
   </script>
 
   <script type="module">
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, newTracker,
-      watchMotion, watchOrientation, trackFrame, sceneUp, upLabel, landingAt, wallAxes, SurfaceOutlines,
-    } from './assets/quar-demo.js?v=c24e221339';
+      watchMotion, watchOrientation, trackFrame, sceneUp, upLabel, landingAt, wallAxes, SurfaceOutlines, Anchors,
+    } from './assets/quar-demo.js?v=85b78ae736';
 
     let THREE, engine, video, grabber, tracker, motion, renderer, scene, camera;
     let up, reticle, pictures, outlines, hit = null;
     let frames = 0;
+    // What hangs is kept on the engine's anchors, which move with the map
+    // when the tracker puts itself right.
+    const anchors = new Anchors();
 
     function createTracker() {
       grabber = new FrameGrabber(video);
       if (tracker) tracker.free();
       tracker = newTracker(engine, grabber.width, grabber.height);
+      anchors.use(tracker);
       camera.position.set(0, 0, 0);
       camera.quaternion.identity();
       // Everything found and hung belonged to the previous world.
@@ -114,6 +118,7 @@
       const frame = grabber.grab();
       const pose = trackFrame(tracker, frame, at, metadata);
       if (pose) applyPose(camera, pose);
+      anchors.update();
 
       const points = tracker.tracked_points();
       if (points >= 40) setState('tracking', 'Tracking');
@@ -223,10 +228,12 @@
       // two hung over one another do not flicker.
       picture.position.copy(hit.position).addScaledVector(out, width * (0.02 + 0.006 * pictures.children.length));
       pictures.add(picture);
+      anchors.hold(picture);
       setText('hung', String(pictures.children.length));
     }
 
     function takeDown() {
+      anchors.releaseAll();
       for (const picture of pictures.children) {
         picture.traverse((part) => {
           if (part.geometry) part.geometry.dispose();

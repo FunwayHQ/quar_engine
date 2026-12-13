@@ -2322,6 +2322,23 @@ export class Tracker6DoFHandle {
         wasm.__wbg_tracker6dofhandle_free(ptr, 0);
     }
     /**
+     * Where an anchor is now: `{ position: [x, y, z], rotation: [x, y, z,
+     * w], located }` in world coordinates, or null for a number that is
+     * not in use. `rotation` is how the world has been turned under the
+     * anchor since it was placed (none, as a rule: `[0, 0, 0, 1]`); turn
+     * what stands on it by the same. `located` is false while the tracker
+     * stands on a part of its map that it has not tied to the part the
+     * anchor lies on (after a swing of the arm that smeared the picture,
+     * say): the position is then its best guess, and is put right when
+     * the anchor's own part is seen again.
+     * @param {number} id
+     * @returns {any}
+     */
+    anchor_pose(id) {
+        const ret = wasm.tracker6dofhandle_anchor_pose(this.__wbg_ptr, id);
+        return ret;
+    }
+    /**
      * Whether the gyroscope is in use: "none" (no readings), "checking"
      * (being weighed against the picture; this takes a third of a second
      * or so of the phone turning by a degree or more), "used", or
@@ -2342,10 +2359,18 @@ export class Tracker6DoFHandle {
         }
     }
     /**
+     * How many anchors are being kept.
+     * @returns {number}
+     */
+    anchor_count() {
+        const ret = wasm.tracker6dofhandle_anchor_count(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
      * What the tracker made of the frame last processed, for looking inside
      * it: `{ mode, new_keyframe, matches, turn_inliers, travel_inliers,
      * parallax_deg, travel_share, gyro_gap_deg, gyro_used, gyro_evidence,
-     * map_points, map_refound, map_size }`.
+     * map_points, map_refound, map_size, map_reseated, map_parted }`.
      *
      * `mode` is how the frame was explained relative to the keyframe:
      * "first", "turned" (the camera only turned since the keyframe),
@@ -2355,7 +2380,10 @@ export class Tracker6DoFHandle {
      * points were detected). `map_points` is how many mapped points the
      * pose rests on (0: it was worked out from the keyframe alone),
      * `map_refound` how many lost map points were found again in this
-     * frame, `map_size` how many points the map holds. `gyro_evidence` is
+     * frame, `map_size` how many points the map holds. `map_reseated` is
+     * how many followed points had slipped off their map points (in a
+     * picture smeared by a jolt) and were put back on them in this frame,
+     * `map_parted` how many were parted from them instead. `gyro_evidence` is
      * "matches" if the gyroscope was weighed against this frame's matches
      * with the keyframe, "" if not (the phone had hardly turned since the
      * keyframe, or the frame came without a time).
@@ -2379,6 +2407,29 @@ export class Tracker6DoFHandle {
     hit_test_ray(ox, oy, oz, dx, dy, dz) {
         const ret = wasm.tracker6dofhandle_hit_test_ray(this.__wbg_ptr, ox, oy, oz, dx, dy, dz);
         return ret;
+    }
+    /**
+     * Ask for a place of the world to be kept where it is: `x`, `y`, `z`
+     * in world coordinates, as `hit_test` gives a landing's `position`.
+     * Returns the anchor's number (undefined for a position that is not
+     * one).
+     *
+     * Put what you place on anchors, and read each anchor's pose again
+     * every frame (`anchor_pose`). The tracker revises its own past: when
+     * it finds its way back to a part of its map that it had drifted away
+     * from, what it mapped in between is moved by the drift that is taken
+     * out, and an anchor placed in between moves with it, so that what
+     * stands on it stays on the scene. Anchors last until they are removed
+     * or tracking starts afresh (`reset`, a new field of view); a number
+     * is not given out twice.
+     * @param {number} x
+     * @param {number} y
+     * @param {number} z
+     * @returns {number | undefined}
+     */
+    place_anchor(x, y, z) {
+        const ret = wasm.tracker6dofhandle_place_anchor(this.__wbg_ptr, x, y, z);
+        return ret === 0x100000001 ? undefined : ret;
     }
     /**
      * How strongly reported poses are smoothed: 0 (off) to 1 (heaviest).
@@ -2412,6 +2463,15 @@ export class Tracker6DoFHandle {
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.tracker6dofhandle_process_frame(this.__wbg_ptr, ptr0, len0, width, height);
         return ret;
+    }
+    /**
+     * Let an anchor go. Returns whether there was one of that number.
+     * @param {number} id
+     * @returns {boolean}
+     */
+    remove_anchor(id) {
+        const ret = wasm.tracker6dofhandle_remove_anchor(this.__wbg_ptr, id);
+        return ret !== 0;
     }
     /**
      * Set how strongly reported poses are smoothed: 0 turns smoothing off,

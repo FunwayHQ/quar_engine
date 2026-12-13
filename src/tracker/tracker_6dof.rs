@@ -18,7 +18,9 @@
 //! Uses pure-Rust linear algebra types (Vec2, Vec3, Mat3) for full WASM compatibility.
 
 use crate::camera::CameraIntrinsics;
-use crate::features::{non_maximum_suppression, rgba_to_grayscale, FastDetector};
+use crate::features::{
+    non_maximum_suppression, non_maximum_suppression_grid, rgba_to_grayscale, FastDetector,
+};
 
 use super::essential_pure::{
     choose_valid_pose_with_support, compute_essential_ransac, compute_parallax,
@@ -28,7 +30,7 @@ use super::essential_pure::{
 use super::five_point::compute_essential_5pt_ransac;
 use super::gyro::{rotation_vector, AxisOrder, Gyro, GyroStatus, Weighing};
 use super::linalg::{rotation_matrix_to_quaternion, Mat3, Vec2, Vec3};
-use super::map::{meeting_point, turned_about, Looks, Map, MapPoint, Patch};
+use super::map::{meeting_point, turned_about, Glance, Looks, Map, MapPoint, Patch};
 use super::map_pose::{pose_from_map, MapFit, RotationPrior};
 use super::pose_filter::PoseSmoother;
 use super::pyramid::build_pyramid;
@@ -42,7 +44,10 @@ use super::{GrayImage, LucasKanadeTracker};
 mod keyframe;
 mod mapping;
 
-use mapping::{FOUND_AGAIN_MOVE, FOUND_AGAIN_TURN, MAX_MAP_POINTS, REFIND_INTERVAL};
+use mapping::{
+    ELSEWHERE_INTERVAL, ELSEWHERE_LONGEST, FOUND_AGAIN_MOVE, FOUND_AGAIN_TURN, MAX_MAP_POINTS,
+    REFIND_INTERVAL,
+};
 
 /// Configuration specific to 6DoF tracking.
 #[derive(Debug, Clone)]
@@ -150,6 +155,25 @@ const FRAMES_THE_GYROSCOPE_VOUCHES_FOR: u32 = 300;
 /// Noise of a match, in pixels, in that weighing.
 const MATCH_NOISE_PX: f64 = 0.5;
 
+/// A place of the world that a page wants kept where it is: what it has put
+/// there (a picture on a wall, a rocket on the floor) should stay on the
+/// scene, whatever the tracker comes to think of its own past. The tracker
+/// does revise that: when it finds its way back to a part of the map it had
+/// drifted away from, everything it mapped in between is moved by the drift
+/// that is taken out, and an anchor placed in between moves with it.
+#[derive(Debug, Clone, Copy)]
+struct Anchor {
+    /// Where it is, in world coordinates.
+    position: Vec3,
+    /// How the world has been turned under it since it was placed: the
+    /// product of the turns of every move it has been carried through.
+    turned: Mat3,
+    /// The part of the map the tracker stood on when it was placed.
+    island: u32,
+    /// The frame in which it was placed.
+    placed: u32,
+}
+
 /// The map is looked over for surfaces every so many frames (five times a
 /// second at thirty frames a second).
 const SURFACES_INTERVAL: u32 = 6;
@@ -203,6 +227,11 @@ pub struct FrameReport {
     /// frame, and how many points the map holds.
     pub map_refound: u32,
     pub map_size: u32,
+    /// How many followed points had slipped off their map points (they
+    /// suddenly looked unlike them) and were put back on them in this
+    /// frame, and how many were parted from them instead.
+    pub map_reseated: u32,
+    pub map_parted: u32,
 }
 
 impl Default for FrameReport {
@@ -221,6 +250,8 @@ impl Default for FrameReport {
             map_points: 0,
             map_refound: 0,
             map_size: 0,
+            map_reseated: 0,
+            map_parted: 0,
         }
     }
 }
@@ -265,6 +296,9 @@ pub struct Tracker6DoF {
     /// The pose of this frame was taken from an older part of the map than
     /// the one the tracker had been building: it has found its way back
     rejoined: bool,
+    /// What the page has asked to have kept in place, by number (a removed
+    /// one leaves its number unused)
+    anchors: Vec<Option<Anchor>>,
 
     // ==================== Keyframe-Based Pose ====================
     /// Number of points the keyframe started with
@@ -312,6 +346,15 @@ pub struct Tracker6DoF {
     /// How far a match may be off in this frame besides the usual, in
     /// pixels, for the blur of the picture's own motion
     blur_px: f64,
+    /// The last frame in which the followed points were held to their map
+    /// points' looks and found in order, and how much fine detail that
+    /// picture showed, across and down (`hold_to_their_looks`).
+    looked_sharp: Option<(u32, f64, f64)>,
+    /// The frame in which the map is next looked for anywhere in the
+    /// picture, and how long the look after that will wait if this one
+    /// finds nothing (`look_for_the_map_elsewhere`).
+    elsewhere_next: u32,
+    elsewhere_wait: u32,
     /// An estimate that leapt and was held back: where it put the camera,
     /// and how many frames running an estimate has landed there
     leap_seen: Option<(Vec3, u8)>,
@@ -364,6 +407,7 @@ impl Tracker6DoF {
             next_island: 1,
             was_adrift: false,
             rejoined: false,
+            anchors: Vec::new(),
 
             // Keyframe-based pose
             keyframe_point_count: 0,
@@ -388,6 +432,9 @@ impl Tracker6DoF {
             recent_step: 0.0,
             scene_depth_lately: scale as f64,
             blur_px: 0.0,
+            looked_sharp: None,
+            elsewhere_next: 0,
+            elsewhere_wait: ELSEWHERE_INTERVAL,
             leap_seen: None,
             frame_report: FrameReport::default(),
             up: Up::default(),
@@ -588,6 +635,100 @@ impl Tracker6DoF {
         self.landing_of(&pose_position(&self.shown_pose), &direction)
     }
 
+    /// Ask for a place of the world to be kept where it is (see `Anchor`):
+    /// `position` in world coordinates, as a hit test gives it. Returns the
+    /// anchor's number, or `None` for a position that is not one. Anchors
+    /// last until they are removed or tracking is reset.
+    pub fn place_anchor(&mut self, position: Vec3) -> Option<u32> {
+        if !position.norm().is_finite() {
+            return None;
+        }
+        self.anchors.push(Some(Anchor {
+            position,
+            turned: Mat3::identity(),
+            island: self.island,
+            placed: self.frame_count,
+        }));
+        Some((self.anchors.len() - 1) as u32)
+    }
+
+    /// Where an anchor is now, and how the world has been turned under it
+    /// since it was placed (turn what stands on it by the same). `None` for
+    /// a number that is not in use.
+    pub fn anchor(&self, id: u32) -> Option<(Vec3, Mat3)> {
+        self.anchors
+            .get(id as usize)
+            .and_then(|anchor| anchor.as_ref())
+            .map(|anchor| (anchor.position, anchor.turned))
+    }
+
+    /// Whether an anchor lies on the part of the map the tracker stands on
+    /// at the moment. If it does not, the tracker has been somewhere it
+    /// could not tie to that part (after a swing that smeared the picture,
+    /// say), and where the anchor lies against the present view is its best
+    /// guess until that part is seen again.
+    pub fn anchor_is_located(&self, id: u32) -> bool {
+        self.anchors
+            .get(id as usize)
+            .and_then(|anchor| anchor.as_ref())
+            .is_some_and(|anchor| anchor.island == self.island)
+    }
+
+    /// Let an anchor go. Returns whether there was one of that number.
+    pub fn remove_anchor(&mut self, id: u32) -> bool {
+        self.anchors
+            .get_mut(id as usize)
+            .is_some_and(|anchor| anchor.take().is_some())
+    }
+
+    /// How many anchors are being kept.
+    pub fn anchor_count(&self) -> usize {
+        self.anchors.iter().flatten().count()
+    }
+
+    /// Move the anchors of one part of the map (`None`: all of them) by a
+    /// turn and a shift, as the points of that part are being moved, and
+    /// count them to the part `into`.
+    pub(super) fn carry_anchors(
+        &mut self,
+        from: Option<u32>,
+        into: u32,
+        turn: &Mat3,
+        shift: &Vec3,
+    ) {
+        for anchor in self
+            .anchors
+            .iter_mut()
+            .flatten()
+            .filter(|anchor| from.is_none_or(|from| anchor.island == from))
+        {
+            anchor.position = turn.mul_vec(&anchor.position).add(shift);
+            anchor.turned = turn.mul(&anchor.turned);
+            anchor.island = into;
+        }
+    }
+
+    /// The anchors of the part `from` that were placed after the frame
+    /// `since` go with what was mapped since then, to the part `into`.
+    pub(super) fn part_anchors_off(&mut self, from: u32, since: u32, into: u32) {
+        for anchor in self
+            .anchors
+            .iter_mut()
+            .flatten()
+            .filter(|anchor| anchor.island == from && anchor.placed > since)
+        {
+            anchor.island = into;
+        }
+    }
+
+    /// The map's parts are forgotten (the map has been emptied): what is
+    /// anchored belongs to the one part there is.
+    fn anchors_on_one_part(&mut self) {
+        for anchor in self.anchors.iter_mut().flatten() {
+            anchor.island = 0;
+        }
+    }
+
     /// Look the map over for surfaces.
     fn look_for_surfaces(&mut self) {
         let mapped: Vec<SurfacePoint> = self
@@ -613,6 +754,28 @@ impl Tracker6DoF {
     fn forget_surfaces(&mut self) {
         self.surfaces.clear();
         self.surface_points.clear();
+    }
+
+    /// Begin a new part of the map: what is placed from now on belongs to
+    /// it. A part is what was mapped in one unbroken stretch, and so hangs
+    /// together; how it lies to the other parts is known only once two of
+    /// them are seen together (`meet_another_part`). Nothing begins while
+    /// the part the tracker stands on is still empty.
+    fn begin_a_part(&mut self) {
+        // Whatever was mapped up to here may now be anywhere in the
+        // picture: it is looked for there again soon.
+        self.elsewhere_wait = ELSEWHERE_INTERVAL;
+        self.elsewhere_next = self
+            .elsewhere_next
+            .min(self.frame_count + ELSEWHERE_INTERVAL);
+        if self
+            .map
+            .iter()
+            .any(|(_, point)| point.island == self.island)
+        {
+            self.island = self.next_island;
+            self.next_island += 1;
+        }
     }
 
     /// Whether the pose may have come away from the map: the picture was
@@ -829,6 +992,11 @@ impl Tracker6DoF {
                     keep
                 });
 
+                // A followed point with a place in the map has to go on
+                // looking like it: one that slipped in a smeared picture is
+                // put back, or parted from its map point.
+                self.hold_to_their_looks(&curr_gray, &mut tracks);
+
                 // Points mapped earlier and since lost may be back in view:
                 // a track that sits where one of them should be, and looks
                 // like it, takes it over. This is what ties the pose to
@@ -838,14 +1006,27 @@ impl Tracker6DoF {
                 // the older map would have it, and must not be weighed
                 // against the older points when those come back into view.
                 let adrift = self.adrift();
-                if adrift && !self.was_adrift && self.map.len() > 0 {
-                    self.island = self.next_island;
-                    self.next_island += 1;
+                if adrift && !self.was_adrift {
+                    self.begin_a_part();
                 }
                 self.was_adrift = adrift;
                 self.rejoined = false;
                 if adrift || self.frame_count.is_multiple_of(REFIND_INTERVAL) {
                     self.find_lost_map_points(&curr_gray, &mut tracks);
+                }
+                // And now and then anywhere in the picture: the map may be
+                // far from where the pose has it.
+                if self.frame_count >= self.elsewhere_next {
+                    let found = self.look_for_the_map_elsewhere(&curr_gray, &mut tracks);
+                    if found != Some(false) {
+                        self.elsewhere_wait = ELSEWHERE_INTERVAL;
+                    }
+                    self.elsewhere_next = self.frame_count + self.elsewhere_wait;
+                    if found == Some(false) {
+                        // Looked, and nothing came of it: the next look
+                        // can wait longer.
+                        self.elsewhere_wait = (2 * self.elsewhere_wait).min(ELSEWHERE_LONGEST);
+                    }
                 }
 
                 // Where the mapped points appear says where the camera is,
@@ -860,6 +1041,13 @@ impl Tracker6DoF {
                     self.frames_off_the_map = 0;
                 } else {
                     self.frames_off_the_map = self.frames_off_the_map.saturating_add(1);
+                    if self.frame_report.mode == "unmatched" {
+                        // The camera moved and nothing said how far (a
+                        // swing of the arm that smeared the picture): what
+                        // is mapped from here on does not hang together
+                        // with what was mapped up to here.
+                        self.begin_a_part();
+                    }
                 }
 
                 // The gyroscope comes into use, for the first time or again.
@@ -902,7 +1090,14 @@ impl Tracker6DoF {
                             if out > ORIENTATION_PUT_RIGHT_FROM {
                                 let ahead = Vec3::new(0.0, 0.0, self.assumed_scene_depth());
                                 given = guessed.mul_vec(&ahead).sub(&turn.mul_vec(&ahead));
-                                let position = pose_position(&self.current_pose).add(&given);
+                                let was_at = pose_position(&self.current_pose);
+                                let position = was_at.add(&given);
+                                // What is anchored stays exactly where it is
+                                // seen: as it lay to the camera before, so it
+                                // lies to the camera now.
+                                let world_turn = turn.mul(&guessed.transpose());
+                                let world_shift = position.sub(&world_turn.mul_vec(&was_at));
+                                self.carry_anchors(None, 0, &world_turn, &world_shift);
                                 // What the orientation sensor said so far was
                                 // carried into a world that stood askew.
                                 self.up.begin_again();
@@ -921,6 +1116,7 @@ impl Tracker6DoF {
                             self.island = 0;
                             self.next_island = 1;
                             self.was_adrift = false;
+                            self.anchors_on_one_part();
                             for track in tracks.iter_mut() {
                                 track.map_point = None;
                                 track.map_misses = 0;
@@ -996,6 +1192,7 @@ impl Tracker6DoF {
                 }
                 self.map_tracking = false;
                 self.finding_the_map = self.map.len() > 0;
+                self.begin_a_part();
                 self.turn_by_gyro(gyro_turn);
                 self.detect_features(&curr_gray);
                 self.start_keyframe();
@@ -1007,6 +1204,7 @@ impl Tracker6DoF {
             // No points to track - detect new features and start a new keyframe
             self.map_tracking = false;
             self.finding_the_map = self.map.len() > 0;
+            self.begin_a_part();
             self.turn_by_gyro(gyro_turn);
             self.detect_features(&curr_gray);
             self.start_keyframe();
@@ -1157,6 +1355,12 @@ impl Tracker6DoF {
         self.next_island = 1;
         self.was_adrift = false;
         self.rejoined = false;
+        // The world begins again: nothing placed in the old one is in it.
+        // (The numbers are not given out again, so that a page still
+        // holding one of them is not handed somebody else's anchor.)
+        for anchor in self.anchors.iter_mut() {
+            *anchor = None;
+        }
         self.keyframe_point_count = 0;
         self.keyframe_frame = 0;
         self.keyframe_pose = Pose3D::identity();
@@ -1179,6 +1383,9 @@ impl Tracker6DoF {
         self.recent_step = 0.0;
         self.scene_depth_lately = self.scale as f64;
         self.blur_px = 0.0;
+        self.looked_sharp = None;
+        self.elsewhere_next = 0;
+        self.elsewhere_wait = ELSEWHERE_INTERVAL;
         self.leap_seen = None;
         self.frame_count = 0;
         self.last_max_parallax = 0.0;
@@ -1250,6 +1457,9 @@ impl Tracker6DoF {
         }
         self.scene_depth_lately *= factor;
         self.recent_step *= factor;
+        for anchor in self.anchors.iter_mut().flatten() {
+            anchor.position = anchor.position.scale(factor);
+        }
         for pose in [
             &mut self.current_pose,
             &mut self.keyframe_pose,
@@ -1315,6 +1525,7 @@ impl Tracker6DoF {
         self.island = 0;
         self.next_island = 1;
         self.was_adrift = false;
+        self.anchors_on_one_part();
         for track in &mut self.tracks {
             track.map_point = None;
             track.map_misses = 0;
@@ -1450,6 +1661,67 @@ mod tests {
         tracker.current_pose.translation = [0.5, 0.0, 0.0];
         tracker.frame_report.mode = "unmatched";
         assert!(!tracker.hold_back_a_leap(&last, &[], &[]));
+    }
+
+    #[test]
+    fn anchors_are_kept_moved_with_their_part_of_the_map_and_let_go() {
+        let same = |a: &Mat3, b: &Mat3| {
+            (0..3).all(|row| (0..3).all(|col| (a.get(row, col) - b.get(row, col)).abs() < 1e-12))
+        };
+        let mut tracker = Tracker6DoF::new(640, 480);
+        assert_eq!(tracker.anchor_count(), 0);
+        assert!(tracker.anchor(0).is_none());
+        assert!(tracker
+            .place_anchor(Vec3::new(f64::NAN, 0.0, 1.0))
+            .is_none());
+
+        let first = tracker.place_anchor(Vec3::new(0.2, 0.1, 1.5)).unwrap();
+        // The tracker comes to stand on another part of its map, and
+        // something is placed there.
+        tracker.island = 4;
+        let second = tracker.place_anchor(Vec3::new(1.0, 0.0, 2.0)).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(tracker.anchor_count(), 2);
+        assert!(!tracker.anchor_is_located(first));
+        assert!(tracker.anchor_is_located(second));
+
+        // That part is carried over into the first: a quarter turn about
+        // the vertical (X goes to -Z) and a step of half a unit.
+        let turn = Mat3::new(0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0);
+        tracker.carry_anchors(Some(4), 0, &turn, &Vec3::new(0.5, 0.0, 0.0));
+        tracker.island = 0;
+        let (stayed, unturned) = tracker.anchor(first).unwrap();
+        assert!(stayed.sub(&Vec3::new(0.2, 0.1, 1.5)).norm() < 1e-12);
+        assert!(same(&unturned, &Mat3::identity()));
+        let (moved, turned) = tracker.anchor(second).unwrap();
+        // (1, 0, 2) turned is (2, 0, -1); with the step, (2.5, 0, -1).
+        assert!(moved.sub(&Vec3::new(2.5, 0.0, -1.0)).norm() < 1e-12);
+        assert!(same(&turned, &turn));
+        assert!(tracker.anchor_is_located(first) && tracker.anchor_is_located(second));
+
+        // The world in other units takes them along.
+        tracker.set_scale(3.0);
+        assert!(
+            tracker
+                .anchor(first)
+                .unwrap()
+                .0
+                .sub(&Vec3::new(0.4, 0.2, 3.0))
+                .norm()
+                < 1e-6
+        );
+
+        // Let go, once; and a new world holds none of them.
+        assert!(tracker.remove_anchor(first));
+        assert!(!tracker.remove_anchor(first));
+        assert!(tracker.anchor(first).is_none());
+        assert_eq!(tracker.anchor_count(), 1);
+        tracker.reset();
+        assert_eq!(tracker.anchor_count(), 0);
+        assert!(tracker.anchor(second).is_none());
+        // And its numbers are new ones.
+        let third = tracker.place_anchor(Vec3::new(0.0, 0.0, 1.0)).unwrap();
+        assert!(third != first && third != second);
     }
 
     #[test]

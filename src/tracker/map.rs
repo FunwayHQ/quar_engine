@@ -218,6 +218,80 @@ impl Patch {
     }
 }
 
+/// How many pixels of a patch a glance takes in: every other one each way.
+const GLANCE_SIDE: usize = PATCH_SIDE.div_ceil(2);
+
+/// A patch at a glance, for telling quickly that two things are nothing
+/// alike: every other pixel each way, with their mean taken off and scaled
+/// to unit length, so that how alike two are is their inner product. Made
+/// once for a place in the picture, it is compared with any number of
+/// patches for a thirtieth of the work of `Patch::likeness`.
+#[derive(Debug, Clone)]
+pub(crate) struct Glance {
+    values: [f32; GLANCE_SIDE * GLANCE_SIDE],
+}
+
+impl Glance {
+    /// From the pixels a glance takes in, in order. `None` if there is next
+    /// to no contrast among them.
+    fn of(pixels: impl Iterator<Item = u8>) -> Option<Self> {
+        let mut values = [0.0f32; GLANCE_SIDE * GLANCE_SIDE];
+        let mut sum = 0.0f32;
+        for (value, pixel) in values.iter_mut().zip(pixels) {
+            *value = pixel as f32;
+            sum += *value;
+        }
+        let n = values.len() as f32;
+        let mean = sum / n;
+        let mut spread = 0.0f32;
+        for value in values.iter_mut() {
+            *value -= mean;
+            spread += *value * *value;
+        }
+        if spread < 25.0 * n {
+            return None;
+        }
+        let length = spread.sqrt();
+        for value in values.iter_mut() {
+            *value /= length;
+        }
+        Some(Self { values })
+    }
+
+    /// A patch at a glance.
+    pub fn of_patch(patch: &Patch) -> Option<Self> {
+        Self::of((0..PATCH_SIDE).step_by(2).flat_map(|row| {
+            (0..PATCH_SIDE)
+                .step_by(2)
+                .map(move |col| patch.pixels[row * PATCH_SIDE + col])
+        }))
+    }
+
+    /// The picture around (`x`, `y`) at a glance. `None` too near the edge.
+    pub fn of_picture(image: &[u8], width: usize, height: usize, x: i64, y: i64) -> Option<Self> {
+        let r = PATCH_RADIUS as i64;
+        if x < r || y < r || x + r >= width as i64 || y + r >= height as i64 {
+            return None;
+        }
+        let corner = (y as usize - PATCH_RADIUS) * width + x as usize - PATCH_RADIUS;
+        Self::of((0..PATCH_SIDE).step_by(2).flat_map(|row| {
+            (0..PATCH_SIDE)
+                .step_by(2)
+                .map(move |col| image[corner + row * width + col])
+        }))
+    }
+
+    /// How alike two are: 1 the same up to brightness and contrast, 0
+    /// unrelated.
+    pub fn likeness(&self, other: &Self) -> f64 {
+        self.values
+            .iter()
+            .zip(other.values.iter())
+            .map(|(a, b)| a * b)
+            .sum::<f32>() as f64
+    }
+}
+
 /// A point of the scene.
 #[derive(Debug, Clone)]
 pub(crate) struct MapPoint {
@@ -238,6 +312,28 @@ pub(crate) struct MapPoint {
     /// mapped while it was unsure of its place. A part is carried over into
     /// another when the two are seen together (`Map::carry_over`).
     pub island: u32,
+    /// The frame in which it was put in the map.
+    pub born: u32,
+    /// The point as it was last drawn for the view of the moment, with the
+    /// size and the turn it was drawn for (`MapPoint::as_seen`).
+    pub drawn: Option<(f64, f64, Patch)>,
+}
+
+impl MapPoint {
+    /// What the point should look like now (`Looks::as_seen`). It is not
+    /// drawn again while the view has hardly changed since it last was.
+    pub fn as_seen(&mut self, size: f64, turn: f64) -> Option<Patch> {
+        if let Some((drawn_size, drawn_turn, patch)) = &self.drawn {
+            if (size / drawn_size - 1.0).abs() <= SAME_SIZE
+                && (turn - drawn_turn).abs() <= SAME_TURN
+            {
+                return Some(patch.clone());
+            }
+        }
+        let patch = self.looks.as_ref()?.as_seen(size, turn)?;
+        self.drawn = Some((size, turn, patch.clone()));
+        Some(patch)
+    }
 }
 
 /// The points mapped so far. A point keeps its number for as long as it is
@@ -311,7 +407,27 @@ impl Map {
     pub fn rescale(&mut self, factor: f64) {
         for point in self.slots.iter_mut().flatten() {
             point.position = point.position.scale(factor);
+            // How far off it was seen from is a length too.
+            if let Some(looks) = point.looks.as_mut() {
+                looks.from *= factor;
+            }
         }
+    }
+
+    /// Make a part of its own (`into`) of the points of the part `from` that
+    /// were put in the map after the frame `since`. Returns how many.
+    pub fn part_off(&mut self, from: u32, since: u32, into: u32) -> usize {
+        let mut moved = 0;
+        for point in self
+            .slots
+            .iter_mut()
+            .flatten()
+            .filter(|point| point.island == from && point.born > since)
+        {
+            point.island = into;
+            moved += 1;
+        }
+        moved
     }
 
     /// Carry every point of the part `from` over into the part `into`: each
@@ -389,7 +505,28 @@ mod tests {
             last_seen,
             opened: 0.05,
             island: 0,
+            born: 0,
+            drawn: None,
         }
+    }
+
+    #[test]
+    fn what_was_mapped_since_a_given_frame_is_made_a_part_of_its_own() {
+        let mut map = Map::new();
+        let mut older = point(1.0, 0, false);
+        older.born = 40;
+        let mut newer = point(2.0, 0, false);
+        newer.born = 90;
+        let mut elsewhere = point(3.0, 0, false);
+        elsewhere.born = 95;
+        elsewhere.island = 2;
+        let (older, newer, elsewhere) = (map.add(older), map.add(newer), map.add(elsewhere));
+        assert_eq!(map.part_off(0, 60, 5), 1);
+        assert_eq!(map.get(older).unwrap().island, 0);
+        assert_eq!(map.get(newer).unwrap().island, 5);
+        // Another part is left as it is.
+        assert_eq!(map.get(elsewhere).unwrap().island, 2);
+        assert_eq!(map.part_off(0, 60, 6), 0);
     }
 
     #[test]
@@ -447,6 +584,21 @@ mod tests {
         assert!(map.get(followed).is_some());
         assert!(map.get(recent).is_some());
         assert!(map.get(old).is_none() && map.get(older).is_none());
+    }
+
+    #[test]
+    fn rescaling_keeps_how_a_point_looks_from_where() {
+        // In other units the point is as many times further off as it was
+        // when its picture was cut: it is drawn the same size as before.
+        let mut map = Map::new();
+        let mut seen = point(1.0, 0, false);
+        seen.looks = cut(&picture(40, 40, 0), 40, 40, 20, 20);
+        let id = map.add(seen);
+        let far = |map: &Map| map.get(id).unwrap().position.norm();
+        let size = |map: &Map| map.get(id).unwrap().looks.as_ref().unwrap().from / far(map);
+        let before = size(&map);
+        map.rescale(3.0);
+        assert!((size(&map) - before).abs() < 1e-12);
     }
 
     #[test]
@@ -520,6 +672,53 @@ mod tests {
             .map(|&v| (v as f64 * 0.6 + 60.0) as u8)
             .collect();
         assert!(patch.likeness(&brighter, w, h, 30, 25).unwrap() > 0.98);
+    }
+
+    #[test]
+    fn a_glance_tells_what_is_alike_from_what_is_not() {
+        let (w, h) = (80, 60);
+        let image = picture(w, h, 0);
+        let patch = cut(&image, w, h, 30, 25).unwrap().as_cut();
+        let glance = Glance::of_patch(&patch).unwrap();
+        // The same place: the same at a glance as on a full look.
+        let there = Glance::of_picture(&image, w, h, 30, 25).unwrap();
+        assert!((glance.likeness(&there) - 1.0).abs() < 1e-5);
+        // Elsewhere: a glance says about what the full look says, enough to
+        // tell that the two are nothing alike.
+        for (x, y) in [(52, 40), (15, 12), (60, 20), (41, 33)] {
+            let full = patch.likeness(&image, w, h, x, y).unwrap();
+            let at_a_glance = glance.likeness(&Glance::of_picture(&image, w, h, x, y).unwrap());
+            assert!(
+                (full - at_a_glance).abs() < 0.35,
+                "at ({x}, {y}) {full:.2} and at a glance {at_a_glance:.2}"
+            );
+        }
+        // At the edge there is nothing to glance at, nor where nothing
+        // stands out.
+        assert!(Glance::of_picture(&image, w, h, 2, 25).is_none());
+        assert!(Glance::of_picture(&vec![128u8; w * h], w, h, 30, 25).is_none());
+    }
+
+    #[test]
+    fn a_point_is_not_drawn_again_while_the_view_hardly_changes() {
+        let (w, h) = (96, 96);
+        let mut point = point(0.0, 0, true);
+        point.looks = cut(&view(w, h, 211.0, 97.0, 1.0, 0.0), w, h, 48, 48);
+        let first = point.as_seen(0.7, 0.2).unwrap();
+        assert_eq!(
+            point.drawn.as_ref().map(|(size, turn, _)| (*size, *turn)),
+            Some((0.7, 0.2))
+        );
+        // A little nearer, turned a little more: as it was drawn.
+        let again = point.as_seen(0.71, 0.21).unwrap();
+        assert_eq!(first.pixels, again.pixels);
+        assert_eq!(point.drawn.as_ref().map(|(size, _, _)| *size), Some(0.7));
+        // From clearly nearer it is drawn afresh.
+        let nearer = point.as_seen(0.9, 0.2).unwrap();
+        assert_ne!(first.pixels, nearer.pixels);
+        assert_eq!(point.drawn.as_ref().map(|(size, _, _)| *size), Some(0.9));
+        // And not at all from where it cannot be drawn.
+        assert!(point.as_seen(5.0, 0.0).is_none());
     }
 
     #[test]

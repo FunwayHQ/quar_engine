@@ -158,7 +158,7 @@ impl Tracker6DoFHandle {
     /// What the tracker made of the frame last processed, for looking inside
     /// it: `{ mode, new_keyframe, matches, turn_inliers, travel_inliers,
     /// parallax_deg, travel_share, gyro_gap_deg, gyro_used, gyro_evidence,
-    /// map_points, map_refound, map_size }`.
+    /// map_points, map_refound, map_size, map_reseated, map_parted }`.
     ///
     /// `mode` is how the frame was explained relative to the keyframe:
     /// "first", "turned" (the camera only turned since the keyframe),
@@ -168,7 +168,10 @@ impl Tracker6DoFHandle {
     /// points were detected). `map_points` is how many mapped points the
     /// pose rests on (0: it was worked out from the keyframe alone),
     /// `map_refound` how many lost map points were found again in this
-    /// frame, `map_size` how many points the map holds. `gyro_evidence` is
+    /// frame, `map_size` how many points the map holds. `map_reseated` is
+    /// how many followed points had slipped off their map points (in a
+    /// picture smeared by a jolt) and were put back on them in this frame,
+    /// `map_parted` how many were parted from them instead. `gyro_evidence` is
     /// "matches" if the gyroscope was weighed against this frame's matches
     /// with the keyframe, "" if not (the phone had hardly turned since the
     /// keyframe, or the frame came without a time).
@@ -472,6 +475,61 @@ impl Tracker6DoFHandle {
         ))
     }
 
+    /// Ask for a place of the world to be kept where it is: `x`, `y`, `z`
+    /// in world coordinates, as `hit_test` gives a landing's `position`.
+    /// Returns the anchor's number (undefined for a position that is not
+    /// one).
+    ///
+    /// Put what you place on anchors, and read each anchor's pose again
+    /// every frame (`anchor_pose`). The tracker revises its own past: when
+    /// it finds its way back to a part of its map that it had drifted away
+    /// from, what it mapped in between is moved by the drift that is taken
+    /// out, and an anchor placed in between moves with it, so that what
+    /// stands on it stays on the scene. Anchors last until they are removed
+    /// or tracking starts afresh (`reset`, a new field of view); a number
+    /// is not given out twice.
+    #[wasm_bindgen]
+    pub fn place_anchor(&mut self, x: f64, y: f64, z: f64) -> Option<u32> {
+        self.tracker.place_anchor(linalg::Vec3::new(x, y, z))
+    }
+
+    /// Where an anchor is now: `{ position: [x, y, z], rotation: [x, y, z,
+    /// w], located }` in world coordinates, or null for a number that is
+    /// not in use. `rotation` is how the world has been turned under the
+    /// anchor since it was placed (none, as a rule: `[0, 0, 0, 1]`); turn
+    /// what stands on it by the same. `located` is false while the tracker
+    /// stands on a part of its map that it has not tied to the part the
+    /// anchor lies on (after a swing of the arm that smeared the picture,
+    /// say): the position is then its best guess, and is put right when
+    /// the anchor's own part is seen again.
+    #[wasm_bindgen]
+    pub fn anchor_pose(&self, id: u32) -> JsValue {
+        match self.tracker.anchor(id) {
+            Some((position, turned)) => {
+                let q = linalg::rotation_matrix_to_quaternion(&turned);
+                serde_wasm_bindgen::to_value(&AnchorInfo {
+                    position: position.to_array(),
+                    rotation: [q[0] as f64, q[1] as f64, q[2] as f64, q[3] as f64],
+                    located: self.tracker.anchor_is_located(id),
+                })
+                .unwrap_or(JsValue::NULL)
+            }
+            None => JsValue::NULL,
+        }
+    }
+
+    /// Let an anchor go. Returns whether there was one of that number.
+    #[wasm_bindgen]
+    pub fn remove_anchor(&mut self, id: u32) -> bool {
+        self.tracker.remove_anchor(id)
+    }
+
+    /// How many anchors are being kept.
+    #[wasm_bindgen]
+    pub fn anchor_count(&self) -> usize {
+        self.tracker.anchor_count()
+    }
+
     fn landing_value(landing: Option<Landing>) -> JsValue {
         use serde::Serialize;
         match landing {
@@ -491,6 +549,14 @@ impl Tracker6DoFHandle {
             None => JsValue::NULL,
         }
     }
+}
+
+/// An anchor as JavaScript is given it.
+#[derive(serde::Serialize)]
+struct AnchorInfo {
+    position: [f64; 3],
+    rotation: [f64; 4],
+    located: bool,
 }
 
 /// A surface as JavaScript is given it.
