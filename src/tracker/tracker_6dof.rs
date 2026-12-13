@@ -33,8 +33,10 @@ use super::map_pose::{pose_from_map, RotationPrior};
 use super::pose_filter::PoseSmoother;
 use super::pyramid::build_pyramid;
 use super::rotation_fit::{fit_rotation_ransac, RotationFit};
+use super::surfaces::{each_place_once, Landing, Surface, SurfacePoint, Surfaces};
 use super::track::{Sighting, Track};
 use super::types::{Point2, Pose3D, TrackerConfig};
+use super::up::{Up, UpSource};
 use super::{GrayImage, LucasKanadeTracker};
 
 mod keyframe;
@@ -147,6 +149,10 @@ const FRAMES_THE_GYROSCOPE_VOUCHES_FOR: u32 = 300;
 
 /// Noise of a match, in pixels, in that weighing.
 const MATCH_NOISE_PX: f64 = 0.5;
+
+/// The map is looked over for surfaces every so many frames (five times a
+/// second at thirty frames a second).
+const SURFACES_INTERVAL: u32 = 6;
 
 /// How much less exactly a point is placed in a picture that moved while it
 /// was taken: this share of how far the picture moved since the frame
@@ -297,6 +303,12 @@ pub struct Tracker6DoF {
     leap_seen: Option<(Vec3, u8)>,
     /// What was made of the frame last processed
     frame_report: FrameReport,
+    /// Which way is up in the world, by the orientation sensor
+    up: Up,
+    /// The flat parts of the scene found in the map so far, and the map's
+    /// points as they were when it was last looked over
+    surfaces: Surfaces,
+    surface_points: Vec<SurfacePoint>,
     /// Smooths the poses handed out (the estimate itself stays unfiltered)
     smoother: PoseSmoother,
     /// The pose last handed out by `process_frame`
@@ -358,6 +370,9 @@ impl Tracker6DoF {
             blur_px: 0.0,
             leap_seen: None,
             frame_report: FrameReport::default(),
+            up: Up::default(),
+            surfaces: Surfaces::default(),
+            surface_points: Vec::new(),
             smoother: PoseSmoother::default(),
             shown_pose: Pose3D::identity(),
             camera,
@@ -475,6 +490,111 @@ impl Tracker6DoF {
             .push(time_ms, alpha, beta, gamma, screen_angle_deg);
     }
 
+    /// Give the tracker a reading of the orientation sensor exactly as a
+    /// browser reports it (`deviceorientation`): the event's time in
+    /// milliseconds, `alpha`, `beta` and `gamma` in degrees, and the
+    /// screen's angle in degrees (`screen.orientation.angle`). This is how
+    /// the tracker learns which way is up (see [`Self::up`]); the tilt
+    /// front to back and side to side say it, and the heading (`alpha`) is
+    /// not used. Readings that are not numbers are passed over.
+    pub fn push_orientation(
+        &mut self,
+        _time_ms: f64,
+        _alpha: f64,
+        beta: f64,
+        gamma: f64,
+        screen_angle_deg: f64,
+    ) {
+        self.up.push(beta, gamma, screen_angle_deg);
+    }
+
+    /// Say which way is up in the tracker's world (the first camera's
+    /// frame: X right, Y down, Z forward), for a page that knows and has no
+    /// orientation sensor to pass on. It holds until tracking is reset.
+    /// Returns false, changing nothing, for a direction that is not one.
+    pub fn set_up(&mut self, x: f64, y: f64, z: f64) -> bool {
+        self.up.tell(Vec3::new(x, y, z))
+    }
+
+    /// The direction opposite to gravity in the tracker's world, as a unit
+    /// vector. Until the orientation sensor has been heard from (or the
+    /// caller has said), this is the top of the first picture.
+    pub fn up(&self) -> Vec3 {
+        self.up.get().0
+    }
+
+    /// On whose word [`Self::up`] rests.
+    pub fn up_source(&self) -> UpSource {
+        self.up.get().1
+    }
+
+    /// The flat parts of the scene found in the map so far: floors and
+    /// table tops (level), walls and the fronts of things (upright). The
+    /// map is looked over a few times a second; a surface keeps its number
+    /// from one look to the next.
+    pub fn surfaces(&self) -> &[Surface] {
+        self.surfaces.all()
+    }
+
+    /// What a line of sight lands on: a surface, a level patch of mapped
+    /// points that is not a surface yet, or a floor continued past what has
+    /// been mapped of it. `origin` and `direction` are in world coordinates.
+    /// `None` if it lands on nothing that is mapped, or the direction is
+    /// not one.
+    pub fn landing_of(&self, origin: &Vec3, direction: &Vec3) -> Option<Landing> {
+        let length = direction.norm();
+        if !length.is_finite() || length < 1e-9 || !origin.norm().is_finite() {
+            return None;
+        }
+        self.surfaces.landing(
+            &self.surface_points,
+            origin,
+            &direction.scale(1.0 / length),
+            &self.up(),
+            self.scale as f64,
+        )
+    }
+
+    /// What the line of sight through a point of the picture lands on, for
+    /// the pose last handed out: `x` and `y` in pixels of the frames given
+    /// to `process_frame`.
+    pub fn landing_at(&self, x: f64, y: f64) -> Option<Landing> {
+        if !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        let through = self.camera.normalize_point(x, y);
+        let direction = quaternion_to_mat3(&self.shown_pose.rotation)
+            .mul_vec(&Vec3::new(through.x, through.y, 1.0));
+        self.landing_of(&pose_position(&self.shown_pose), &direction)
+    }
+
+    /// Look the map over for surfaces.
+    fn look_for_surfaces(&mut self) {
+        let mapped: Vec<SurfacePoint> = self
+            .map
+            .iter()
+            .map(|(_, point)| SurfacePoint {
+                position: point.position,
+                settled: point.opened >= mapping::SETTLED_PARALLAX,
+            })
+            .collect();
+        // A place that was mapped more than once counts once.
+        self.surface_points = each_place_once(&mapped, self.scale as f64);
+        self.surfaces.look(
+            &self.surface_points,
+            &self.up.get().0,
+            &pose_position(&self.current_pose),
+            self.scale as f64,
+            self.frame_count,
+        );
+    }
+
+    /// The map is gone, and what was found in it with it.
+    fn forget_surfaces(&mut self) {
+        self.surfaces.clear();
+        self.surface_points.clear();
+    }
+
     /// What the tracker made of the frame last processed.
     pub fn frame_report(&self) -> FrameReport {
         self.frame_report
@@ -557,6 +677,10 @@ impl Tracker6DoF {
             let first_pyramid = build_pyramid(&curr_gray, self.config.base.pyramid_levels);
             self.prev_pyramid = Some(first_pyramid);
             self.prev_gray = Some(curr_gray);
+            self.up.take_in(
+                &quaternion_to_mat3(&self.current_pose.rotation),
+                self.gyro_rate.norm(),
+            );
             return Some(self.current_pose);
         }
 
@@ -730,6 +854,9 @@ impl Tracker6DoF {
                                 let ahead = Vec3::new(0.0, 0.0, self.assumed_scene_depth());
                                 given = guessed.mul_vec(&ahead).sub(&turn.mul_vec(&ahead));
                                 let position = pose_position(&self.current_pose).add(&given);
+                                // What the orientation sensor said so far was
+                                // carried into a world that stood askew.
+                                self.up.begin_again();
                                 self.current_pose.rotation = rotation_matrix_to_quaternion(&turn);
                                 self.current_pose.translation =
                                     [position.x as f32, position.y as f32, position.z as f32];
@@ -737,6 +864,7 @@ impl Tracker6DoF {
                         }
                         if self.map.len() > 0 {
                             self.map.clear();
+                            self.forget_surfaces();
                             self.scene_depth_lately = self.scale as f64;
                             self.map_tracking = false;
                             for track in tracks.iter_mut() {
@@ -851,6 +979,16 @@ impl Tracker6DoF {
         self.prev_gray = Some(curr_gray);
         // Cache current pyramid as next frame's prev pyramid
         self.prev_pyramid = Some(curr_pyramid);
+
+        // Which way is up, by the orientation sensor's latest reading; and,
+        // every few frames, what the map shows of floors and walls.
+        self.up.take_in(
+            &quaternion_to_mat3(&self.current_pose.rotation),
+            self.gyro_rate.norm(),
+        );
+        if self.frame_count.is_multiple_of(SURFACES_INTERVAL) {
+            self.look_for_surfaces();
+        }
         Some(self.current_pose)
     }
 
@@ -954,6 +1092,8 @@ impl Tracker6DoF {
         self.prev_pyramid = None;
         self.tracks.clear();
         self.map.clear();
+        self.forget_surfaces();
+        self.up.reset();
         self.map_tracking = false;
         self.finding_the_map = false;
         self.keyframe_point_count = 0;
@@ -1043,6 +1183,10 @@ impl Tracker6DoF {
             return;
         }
         self.map.rescale(factor);
+        self.surfaces.rescale(factor);
+        for point in &mut self.surface_points {
+            point.position = point.position.scale(factor);
+        }
         self.scene_depth_lately *= factor;
         self.recent_step *= factor;
         for pose in [
@@ -1102,6 +1246,7 @@ impl Tracker6DoF {
     /// new map as the camera moves.
     pub fn clear_map_points(&mut self) {
         self.map.clear();
+        self.forget_surfaces();
         self.scene_depth_lately = self.scale as f64;
         self.map_tracking = false;
         for track in &mut self.tracks {

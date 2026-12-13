@@ -72,12 +72,41 @@ export function theTrackerByItself(): void {
     }
   });
 
+  window.addEventListener('deviceorientation', (event) => {
+    tracker.pushOrientation(event.timeStamp, event.alpha, event.beta, event.gamma, screen.orientation.angle);
+  });
+
   video.requestVideoFrameCallback((now, metadata) => {
     context.drawImage(video, 0, 0, 640, 360);
     const picture = context.getImageData(0, 0, 640, 360);
     const pose = tracker.processFrame(picture, metadata.captureTime ?? now);
     if (pose) tracker.applyToCamera(threeCamera, pose);
+
+    const landing = tracker.hitTestForThreeJS(640 / 2, 360 / 2);
+    if (landing) {
+      object3D.position.fromArray(landing.position);
+      object3D.visible = true;
+    }
   });
+
+  for (const surface of tracker.getSurfacesForThreeJS()) {
+    const kind = surface.upright ? 'upright' : surface.floor ? 'the floor' : 'level';
+    console.log(surface.id, kind, surface.outline.length / 3, 'corners');
+  }
+
+  // What the table says a surface and a landing hold.
+  const [surface] = tracker.getSurfaces();
+  const held: [number, boolean, boolean, number[], number[], number[], number, number, number, number, number[]] = [
+    surface.id, surface.upright, surface.floor, surface.centre, surface.normal, surface.outline,
+    surface.area, surface.points, surface.thickness, surface.changed, surface.took_over,
+  ];
+  const landed = tracker.hitTest(320, 180);
+  if (landed) {
+    const kind: 'surface' | 'points' | 'beyond' = landed.kind;
+    const on: number | null = landed.surface;
+    void [kind, on, landed.position, landed.normal, landed.distance, landed.upright, landed.points];
+  }
+  void held;
 
   // The members the README's table lists.
   const members = [
@@ -99,6 +128,17 @@ export function theTrackerByItself(): void {
     tracker.getSettledMapPointsForThreeJS(),
     tracker.getMapPointCount(),
     tracker.clearMapPoints(),
+    tracker.pushOrientation(0, null, 80, 0, 0),
+    tracker.up,
+    tracker.getUpForThreeJS(),
+    tracker.upSource,
+    tracker.setUp(0, -1, 0),
+    tracker.getSurfaces(),
+    tracker.getSurfacesForThreeJS(),
+    tracker.getSurfaceCount(),
+    tracker.hitTest(320, 180),
+    tracker.hitTestForThreeJS(320, 180),
+    tracker.hitTestRay([0, 0, 0], [0, 0.5, 1]),
     tracker.getStats(),
     tracker.confidence,
     tracker.getTrackedPointCount(),
@@ -179,6 +219,12 @@ export async function theMotionSensors(): Promise<void> {
   const order = tracker.gyroAxisOrder;
   if (order) imu.setAxisOrder(order);
   stopFeed();
+
+  // The members the README lists for the orientation sensor.
+  const stopListening = imu.onRawOrientation((raw) => {
+    tracker.pushOrientation(raw.timeMs, raw.alpha, raw.beta, raw.gamma, raw.screenAngle);
+  });
+  stopListening();
 }
 
 export function lighting(scene: THREE.Scene): void {

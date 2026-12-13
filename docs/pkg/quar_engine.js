@@ -2366,6 +2366,21 @@ export class Tracker6DoFHandle {
         return ret;
     }
     /**
+     * As `hit_test`, for a line of sight given in world coordinates: where
+     * it starts and which way it runs.
+     * @param {number} ox
+     * @param {number} oy
+     * @param {number} oz
+     * @param {number} dx
+     * @param {number} dy
+     * @param {number} dz
+     * @returns {any}
+     */
+    hit_test_ray(ox, oy, oz, dx, dy, dz) {
+        const ret = wasm.tracker6dofhandle_hit_test_ray(this.__wbg_ptr, ox, oy, oz, dx, dy, dz);
+        return ret;
+    }
+    /**
      * How strongly reported poses are smoothed: 0 (off) to 1 (heaviest).
      * @returns {number}
      */
@@ -2409,6 +2424,14 @@ export class Tracker6DoFHandle {
      */
     set_smoothing(strength) {
         wasm.tracker6dofhandle_set_smoothing(this.__wbg_ptr, strength);
+    }
+    /**
+     * How many surfaces `surfaces()` would give.
+     * @returns {number}
+     */
+    surface_count() {
+        const ret = wasm.tracker6dofhandle_surface_count(this.__wbg_ptr);
+        return ret >>> 0;
     }
     /**
      * The map's points as a flat array [x1, y1, z1, x2, y2, z2, ...], each
@@ -2533,6 +2556,23 @@ export class Tracker6DoFHandle {
         return ret;
     }
     /**
+     * Give the tracker a reading of the orientation sensor exactly as the
+     * browser reports it (`deviceorientation`): the event's time in
+     * milliseconds, `alpha`, `beta` and `gamma` in degrees (NaN for one
+     * the browser gives as null), and the screen's angle in degrees
+     * (`screen.orientation.angle`). Nothing is to be converted in
+     * JavaScript. This is how the tracker learns which way is up, which is
+     * what tells a floor from a wall (see `get_up`).
+     * @param {number} time_ms
+     * @param {number} alpha
+     * @param {number} beta
+     * @param {number} gamma
+     * @param {number} screen_angle
+     */
+    push_orientation(time_ms, alpha, beta, gamma, screen_angle) {
+        wasm.tracker6dofhandle_push_orientation(this.__wbg_ptr, time_ms, alpha, beta, gamma, screen_angle);
+    }
+    /**
      * Tell the tracker how this device's gyroscope was read the last time:
      * what `gyro_axis_order()` ("standard" or "webkit") and
      * `gyro_delay_ms()` gave once it was in use, kept by the page from an
@@ -2642,11 +2682,89 @@ export class Tracker6DoFHandle {
         wasm.tracker6dofhandle_reset(this.__wbg_ptr);
     }
     /**
+     * The direction opposite to gravity in the tracker's world, `[x, y,
+     * z]`, a unit vector. See `up_source` for where it comes from.
+     * @returns {Float64Array}
+     */
+    get_up() {
+        const ret = wasm.tracker6dofhandle_get_up(this.__wbg_ptr);
+        var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v1;
+    }
+    /**
+     * Say which way is up in the tracker's world (the first camera's
+     * frame: X right, Y down, Z forward), for a page that knows and has no
+     * orientation sensor to pass on. It holds until `reset()`. Returns
+     * false, changing nothing, for a direction that is not one.
+     * @param {number} x
+     * @param {number} y
+     * @param {number} z
+     * @returns {boolean}
+     */
+    set_up(x, y, z) {
+        const ret = wasm.tracker6dofhandle_set_up(this.__wbg_ptr, x, y, z);
+        return ret !== 0;
+    }
+    /**
      * Get the current pose as JSON.
      * @returns {any}
      */
     get_pose() {
         const ret = wasm.tracker6dofhandle_get_pose(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * What the line of sight through a point of the picture lands on, for
+     * the pose last returned: `x` and `y` in pixels of the frames given to
+     * `process_frame`. Returns `{ kind, surface, position, normal,
+     * distance, upright, points }` or null.
+     *
+     * `kind` is "surface" (the line meets a surface within its outline;
+     * `surface` is its id), "points" (it comes down among mapped points
+     * that lie level together but are too few to be a surface yet;
+     * `surface` is null) or "beyond" (it meets the plane of a surface
+     * outside its outline: a floor is taken to go on, a wall for a little
+     * way, anything else only by a hand's width). `position` is where it
+     * lands and `normal` which way the surface faces there, both `[x, y,
+     * z]` in world coordinates; `distance` is how far along the line that
+     * is; `points` how many mapped points say so.
+     * @param {number} x
+     * @param {number} y
+     * @returns {any}
+     */
+    hit_test(x, y) {
+        const ret = wasm.tracker6dofhandle_hit_test(this.__wbg_ptr, x, y);
+        return ret;
+    }
+    /**
+     * The flat parts of the scene found in the map so far, as an array of
+     * `{ id, upright, floor, centre, normal, outline, area, points,
+     * thickness, changed, took_over }`.
+     *
+     * `upright` is false for a level surface (a floor, a table top) and
+     * true for an upright one (a wall, the front of a cabinet); surfaces
+     * at other tilts are not reported. `floor` marks the lowest level
+     * surface that lies well below the camera. `centre` and `normal` are
+     * `[x, y, z]` in world coordinates, the normal a unit vector pointing
+     * to the side the surface was seen from. `outline` is the hull of the
+     * surface's points as a flat array `[x1, y1, z1, x2, ...]`, in order
+     * round it, and `area` what it encloses. `points` is how many mapped
+     * points the surface rests on, and `thickness` how far from its plane
+     * a point may lie to belong to it (three times how far its own points
+     * lie from it: a measure of how flat the map has it). `changed` is the
+     * number of the frame in which it last changed, and `took_over` the
+     * ids of surfaces that turned out to be part of this one at the latest
+     * look.
+     *
+     * The map is looked over five times a second or so. A surface keeps
+     * its `id` for as long as it lasts, and ids are not used twice. A
+     * surface shows only where the tracker has points on it and the camera
+     * has travelled a little while seeing it: a bare wall is not found.
+     * @returns {any}
+     */
+    surfaces() {
+        const ret = wasm.tracker6dofhandle_surfaces(this.__wbg_ptr);
         return ret;
     }
     /**
@@ -2670,6 +2788,25 @@ export class Tracker6DoFHandle {
      */
     set_scale(scale) {
         wasm.tracker6dofhandle_set_scale(this.__wbg_ptr, scale);
+    }
+    /**
+     * Where `get_up` comes from: "sensor" (the orientation readings given
+     * to `push_orientation`, put together over the last seconds), "told"
+     * (`set_up`), or "assumed" (neither yet: up is taken to be the top of
+     * the first picture).
+     * @returns {string}
+     */
+    up_source() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.tracker6dofhandle_up_source(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
     }
 }
 if (Symbol.dispose) Tracker6DoFHandle.prototype[Symbol.dispose] = Tracker6DoFHandle.prototype.free;

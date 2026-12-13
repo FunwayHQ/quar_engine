@@ -36,12 +36,13 @@ three: yes
 
 <script>
     import {
-      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber, watchGravity,
+      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
-      watchMotion, trackFrame, gyroLabel,
+      watchMotion, watchOrientation, trackFrame, sceneUp,
     } from './assets/quar-demo.js?v=0';
 
-    let THREE, engine, video, grabber, tracker, gravity, motion, renderer, scene, camera, level;
+    let THREE, engine, video, grabber, tracker, motion, renderer, scene, camera, level;
+    let levelled = false; // the grid and the cube have been levelled by the motion sensor's word
     const meter = new Meter();
 
     function createTracker() {
@@ -50,17 +51,16 @@ three: yes
       tracker = newTracker(engine, grabber.width, grabber.height);
       camera.position.set(0, 0, 0);
       camera.quaternion.identity();
-      levelTheScene();
+      levelTheScene(new THREE.Vector3(0, 1, 0));
+      levelled = false; // to be put right by the first frame's "up"
       fit();
     }
 
     // The tracker's world starts out aligned with the screen, however the
     // phone is held. Turn the grid and the cube so that they are level and
-    // straight ahead, using the motion sensor's idea of up.
-    function levelTheScene() {
-      const sensed = gravity.up();
-      const up = new THREE.Vector3(0, 1, 0);
-      if (sensed) up.set(sensed[0], sensed[1], sensed[2]).normalize();
+    // straight ahead, by the engine's idea of up, which it has from the
+    // motion sensor.
+    function levelTheScene(up) {
 
       // "Ahead" is where the camera looks, flattened onto the level plane.
       // If the phone points straight up or down, use the top of the screen.
@@ -86,6 +86,16 @@ three: yes
       const elapsed = performance.now() - began;
       if (pose) applyPose(camera, pose);
 
+      // Level the scene once, as soon as the engine has heard from the
+      // motion sensor (with the first frame, as a rule). It goes on
+      // refining which way is up after that, by fractions of a degree; the
+      // cube is not moved for it, because a cube that is locked to the
+      // world should stay where it is.
+      if (!levelled && tracker.up_source() !== 'assumed') {
+        levelTheScene(new THREE.Vector3().fromArray(sceneUp(tracker)));
+        levelled = true;
+      }
+
       const points = tracker.tracked_points();
       if (points >= 40) setState('tracking', 'Tracking');
       else if (points >= 8) setState('searching', 'Few features');
@@ -107,7 +117,7 @@ three: yes
     wireStart(async () => {
       // Both first, while the tap still counts as a gesture.
       motion = await watchMotion();
-      gravity = await watchGravity();
+      await watchOrientation();
       engine = await loadEngine();
       THREE = await loadThree();
       ({ video } = await startCamera());

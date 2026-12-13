@@ -15,7 +15,7 @@
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Tests](https://img.shields.io/badge/Tests-627%20Rust%20%7C%20540%20SDK-brightgreen.svg)](#testing)
 
-QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 211 KB gzipped), and runs entirely on the device.
+QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 244 KB gzipped), and runs entirely on the device.
 
 ## Features
 
@@ -28,7 +28,7 @@ Working, and checked against simulated scenes with known answers:
 - **QR codes** - found on light or dark backgrounds, turned or tilted; read up to version 6 (41 modules a side: digits, capitals, bytes, with error correction); located with their distance and tilt. Checked against codes written by an independent encoder
 - **Scale from a known target** - a QR code or image target of known size, seen from two places, tells the tracker how many of its units make a metre
 - **Image targets** - ORB matching, RANSAC homography, planar pose
-- **Level surfaces for placing things** - the hit-testing and rocket demos find a floor or table top among the mapped points around the place where the line of sight comes down (enough of them at one height, spread both ways), so a surface is used only where its own points are
+- **Floors, table tops and walls** - the engine finds the flat parts of the scene in its map, level ones and upright ones, each with an outline and a number that it keeps, and says what a line of sight lands on (`surfaces()`, `hit_test(x, y)`). Which way is up it learns from the phone's orientation sensor, given raw like the gyroscope. In a simulated room the floor, a table and two walls come out within 2 degrees of how they lie and 2% of where they are; on the recordings from a phone it finds the floors, a desk top, a shelf front and a monitor
 - **Lighting estimation** - ambient and directional light, colour temperature
 - **Feature detection and ORB descriptors** - 256-bit binary descriptors with Hamming distance matching
 
@@ -43,9 +43,10 @@ In the repository as modules with unit tests, but not yet connected to the track
 - **The field of view must be about right.** The tracker assumes 70 degrees along the longer side of the frame, which is what an iPhone's main camera measures. Assuming a lens 10 degrees too narrow makes the pose several times shakier (too wide costs little); set it with `set_field_of_view`. `tools/replay.mjs --fov-search` finds it from a recording.
 - **Scale is relative.** One camera cannot measure distance, so positions are scaled so that the typical scene point is `scale` units away (1.5 by default; `set_scale` changes it).
 - **Drift is held down, not removed.** The map keeps the error from growing while the camera stays near what it has mapped. The tracker does not find its place again from scratch after wandering far, or after losing the picture and moving a long way meanwhile.
-- **A surface is mapped only while the camera travels.** Turning or tilting on the spot gives no depth, so a floor seen only that way is not found, and the demos fall back on a set distance.
+- **A surface is mapped only while the camera travels,** and only where it has something on it to see. Turning or tilting on the spot gives no depth, so a floor seen only that way is not found, and the demos fall back on a set distance; a bare white wall gives the tracker nothing to hold on to. The lowest level surface found is taken for the floor, so a table top carries that mark until the real floor has been mapped.
+- **Surfaces have not been tried on a phone yet.** They are checked in simulated rooms and on replays of the recordings.
 - **Without a gyroscope, a flat scene is read wrongly.** A camera passing over a floor that fills the picture cannot tell travelling from turning by the picture alone; in simulation the orientation ends up to 22 degrees off. With the gyroscope the same path is tracked to within 0.1 degrees. A page that is refused the motion sensors tracks rooms with depth in them, not bare floors.
-- **Real-phone evidence is thin.** Seven recordings from one iPhone, replayed on a laptop; besides that, simulated scenes and desktop Chrome. Android is untested. Recordings from real devices are very welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Real-phone evidence is thin.** Seven recordings from one iPhone, replayed on a laptop; besides that, simulated scenes and desktop Chrome. On Android there has been one try (a Samsung Galaxy A51): the engine runs and tracks, at about 10 frames a second, and the gyroscope stays unchecked there because the busy page is handed too few of its readings. Recordings from real devices are very welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Live Demos
 
@@ -55,7 +56,8 @@ Start at the **[landing page](https://funwayhq.github.io/quar_engine/)**: it run
 |------|---------------|
 | [6DoF tracking](https://funwayhq.github.io/quar_engine/6dof-demo.html) | The full tracker: a world-locked cube, position, heading and map points |
 | [AR cube](https://funwayhq.github.io/quar_engine/ar-demo.html) | A cube on a level grid |
-| [Hit testing](https://funwayhq.github.io/quar_engine/hit-testing.html) | Place markers on the floor: a level surface found in the tracker's map, or an assumed one until then |
+| [Hit testing](https://funwayhq.github.io/quar_engine/hit-testing.html) | The floors, table tops and walls the engine finds, outlined; markers placed on whichever the ring lands on (an assumed floor until one is found) |
+| [Walls](https://funwayhq.github.io/quar_engine/wall-demo.html) | Point at a wall with something on it, step sideways, and hang a picture on it |
 | [Toy rocket](https://funwayhq.github.io/quar_engine/rocket-demo.html) | Stand a rocket on the floor, launch it, follow it up; it lands by parachute |
 | [Basic tracking](https://funwayhq.github.io/quar_engine/basic-tracking.html) | The shortest complete example |
 | [QR detection](https://funwayhq.github.io/quar_engine/qr-target-demo.html) | Outline a QR code, read what it says and estimate its distance |
@@ -111,6 +113,15 @@ window.addEventListener('devicemotion', (event) => {
   }
 });
 
+// The orientation sensor, raw as well: the engine learns from it which way
+// is up, which is what tells a floor from a wall.
+// (On iOS: DeviceOrientationEvent.requestPermission(), from the same tap.)
+window.addEventListener('deviceorientation', (event) => {
+  if (event.beta !== null && event.gamma !== null) {
+    tracker.push_orientation(event.timeStamp, event.alpha ?? NaN, event.beta, event.gamma, screen.orientation.angle);
+  }
+});
+
 // For every camera frame, with the time it was captured
 function onFrame(now, metadata) {
   ctx.drawImage(video, 0, 0, 640, 480);
@@ -127,12 +138,25 @@ function onFrame(now, metadata) {
     camera.position.set(t[0], -t[1], -t[2]);
   }
 
+  // What the middle of the picture lands on: a floor, a table top or a wall
+  // the engine has found in its map (null where it has found nothing yet).
+  const landing = tracker.hit_test(640 / 2, 480 / 2);
+  if (landing) {
+    const p = landing.position; // the same axes as the pose
+    marker.position.set(p[0], -p[1], -p[2]);
+  }
+
   video.requestVideoFrameCallback(onFrame);
 }
 video.requestVideoFrameCallback(onFrame);
 ```
 
-The demos do the same through `watchMotion()` and `trackFrame()` in
+`tracker.surfaces()` lists what has been found (level or upright, the floor
+or not, an outline to draw), and `tracker.get_up()` says which way is up in
+the tracker's world.
+
+The demos do the same through `watchMotion()`, `watchOrientation()` and
+`trackFrame()` in
 [`docs/assets/quar-demo.js`](docs/assets/quar-demo.js); the shortest complete
 page is [`docs/basic-tracking.html`](docs/basic-tracking.html).
 
@@ -196,10 +220,10 @@ quar_engine/
 +-- src/                    # Rust source
 |   +-- lib.rs              # WASM entry point
 |   +-- features/           # FAST, NMS, ORB, grayscale
-|   +-- tracker/            # The 6DoF tracker: optical flow, two-view geometry, map, gyroscope
+|   +-- tracker/            # The 6DoF tracker: optical flow, two-view geometry, map, gyroscope, which way is up, surfaces
 |   +-- qr_target/          # QR codes: finding, reading, pose
 |   +-- image_target/       # Image targets
-|   +-- plane/              # Plane detection, hit testing
+|   +-- plane/              # An earlier plane detector (the tracker finds surfaces itself, in tracker/surfaces.rs)
 |   +-- optimization/       # Bundle adjustment (not connected to the tracker)
 |   +-- lighting/           # Luminance analysis, color temperature
 |   +-- memory/             # Arena allocator, frame pool
@@ -226,8 +250,8 @@ quar_engine/
 | Metric | Target | Current |
 |--------|--------|---------|
 | Tracking loop | <16 ms (60 FPS) | 7-16 ms per frame on a laptop (480x360 to 640x480); typically 3-5 ms on an iPhone at 360x640 (three recordings made with version 0.4.0, gyroscope and map in use) |
-| WASM binary | <300 KB gzipped | 502 KB / 211 KB gzipped |
-| JS bindings | - | 100 KB |
+| WASM binary | <300 KB gzipped | 586 KB / 244 KB gzipped |
+| JS bindings | - | 107 KB |
 | Feature detection | <5 ms (640x480) | 2-3 ms on a laptop |
 | Motion-to-photon | <30 ms | Not measured |
 
@@ -262,8 +286,8 @@ cargo clippy -- -D warnings
 
 The project has comprehensive test coverage:
 
-- **Rust**: 584 unit tests, plus 55 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, and read QR codes written by an independent encoder
-- **SDK**: 549 TypeScript tests with Jest (21 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
+- **Rust**: 609 unit tests, plus 62 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, look for the floor, table and walls of a simulated room, and read QR codes written by an independent encoder
+- **SDK**: 566 TypeScript tests with Jest (21 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
 
 ```bash
 # Run all Rust tests
@@ -278,7 +302,7 @@ cd sdk && npm test
 
 ## Requirements
 
-- **Rust**: 1.70+ (stable)
+- **Rust**: stable, 1.87 or later
 - **wasm-pack**: For WASM compilation
 - **Node.js**: 18+ (for SDK development)
 - **Browser**: Chrome 90+, Safari 14+, Firefox 90+

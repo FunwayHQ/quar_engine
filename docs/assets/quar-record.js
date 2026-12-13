@@ -15,7 +15,7 @@
  */
 
 export const RECORDING_FORMAT = 'quar-recording';
-export const RECORDING_VERSION = 2;
+export const RECORDING_VERSION = 3;
 
 /**
  * The grey level the engine computes for each RGBA pixel:
@@ -176,6 +176,8 @@ export class SensorLog {
     this.screen = [];
     /** Motion events seen so far. Each logged sample carries its own number. */
     this.seq = 0;
+    /** The same for orientation events. */
+    this.orientationSeq = 0;
     /**
      * Log a motion event. `reading` and `fed` are what the page's gyroscope
      * watcher made of it: the values handed to the engine, and whether a
@@ -195,11 +197,18 @@ export class SensorLog {
         this.seq, fed && reading ? reading.t : null, reading ? reading.angle : SensorLog.screenAngle(),
       ]);
     };
-    this.onOrientation = (event) => {
+    /**
+     * Log an orientation event. `reading` and `fed` are what the page's
+     * orientation watcher made of it: the values handed to the engine, and
+     * whether a tracker took them.
+     */
+    this.onOrientation = (event, reading = null, fed = false) => {
+      this.orientationSeq += 1;
       this.push(this.orientation, [
         event.timeStamp, performance.now(),
         num(event.alpha), num(event.beta), num(event.gamma),
         event.absolute === true, num(event.webkitCompassHeading),
+        this.orientationSeq, fed && reading ? reading.t : null, reading ? reading.angle : SensorLog.screenAngle(),
       ]);
     };
     this.onScreen = () => this.push(this.screen, [performance.now(), SensorLog.screenAngle()]);
@@ -220,14 +229,16 @@ export class SensorLog {
 
   /**
    * Start listening. Pass the page's gyroscope watcher (`watchMotion()` in
-   * quar-demo.js) and the log records exactly which readings the engine was
-   * given, which is what lets a replay repeat the session. Without one, the
-   * motion events are logged on their own.
+   * quar-demo.js) and its orientation watcher (`watchOrientation()`), and
+   * the log records exactly which readings the engine was given, which is
+   * what lets a replay repeat the session. Without them, the events are
+   * logged on their own.
    */
-  start(motion = null) {
+  start(motion = null, orientation = null) {
     if (motion) motion.onEvent(this.onMotion);
     else window.addEventListener('devicemotion', (event) => this.onMotion(event));
-    window.addEventListener('deviceorientation', this.onOrientation);
+    if (orientation) orientation.onEvent(this.onOrientation);
+    else window.addEventListener('deviceorientation', (event) => this.onOrientation(event));
     if (screen.orientation && screen.orientation.addEventListener) {
       screen.orientation.addEventListener('change', this.onScreen);
     } else {
@@ -249,7 +260,10 @@ export class SensorLog {
         'accelX', 'accelY', 'accelZ', 'gravityAccelX', 'gravityAccelY', 'gravityAccelZ', 'interval',
         'seq', 'fedTime', 'screenAngle'],
       motion: cut(this.motion, 1),
-      orientationFields: ['eventTime', 'receivedAt', 'alpha', 'beta', 'gamma', 'absolute', 'compassHeading'],
+      // `seq`, `fedTime` and `screenAngle` as for the motion events: what
+      // the engine was given to learn which way is up.
+      orientationFields: ['eventTime', 'receivedAt', 'alpha', 'beta', 'gamma', 'absolute', 'compassHeading',
+        'seq', 'fedTime', 'screenAngle'],
       orientation: cut(this.orientation, 1),
       screenFields: ['at', 'angle'],
       screen: [...screenBefore, ...cut(this.screen, 0)],
@@ -303,8 +317,10 @@ export class SessionRecorder {
     this.log = [];
     this.active = true;
     this.startedAt = performance.now();
-    // Motion events up to here went to an earlier tracker, not to this one.
+    // Motion and orientation events up to here went to an earlier tracker,
+    // not to this one.
     this.motionSeqAtStart = this.sensors.seq;
+    this.orientationSeqAtStart = this.sensors.orientationSeq;
   }
 
   /** Milliseconds since `begin`. */
@@ -317,21 +333,28 @@ export class SessionRecorder {
    * it straight after the engine has processed the frame. `at` is
    * `performance.now()` when the frame callback ran; `time` is the capture
    * time the frame was given to the engine with (`process_frame_at`), if it
-   * was given one; `gyro` is the engine's gyroscope status after the frame.
+   * was given one; `gyro` is the engine's gyroscope status after the frame;
+   * `up` is which way the engine took to be up after it (`get_up()`), and
+   * `surfaces` how many surfaces it had found (`surface_count()`): a replay
+   * that was given the same orientation readings arrives at the same.
    */
-  addFrame(imageData, { at, metadata, time, pose, points, ms, gyro }) {
+  addFrame(imageData, { at, metadata, time, pose, points, ms, gyro, up = null, surfaces = null }) {
     if (!this.active) return;
     this.frames.push(greyFromRgba(imageData.data));
     this.log.push({
       at,
       ...frameTimes(metadata),
       time: typeof time === 'number' ? time : null,
-      // The engine had been given every motion event up to this one.
+      // The engine had been given every motion event up to this one, and
+      // every orientation event up to that one.
       motionSeq: this.sensors.seq,
+      orientationSeq: this.sensors.orientationSeq,
       pose: pose ? { rotation: Array.from(pose.rotation), translation: Array.from(pose.translation) } : null,
       points,
       ms,
       gyro,
+      up: up ? Array.from(up) : null,
+      surfaces,
     });
   }
 
@@ -361,6 +384,7 @@ export class SessionRecorder {
       // Times are milliseconds on the page's clock (`performance.now()`).
       frames: this.log,
       motionSeqAtStart: this.motionSeqAtStart,
+      orientationSeqAtStart: this.orientationSeqAtStart,
       // Half a second of sensor readings before the recording began, so that
       // motion can be integrated up to the first frame.
       sensors: this.sensors.between(Math.min(first, this.startedAt) - 500, last + 200),

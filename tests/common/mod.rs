@@ -340,6 +340,44 @@ impl Scene {
         Scene { points }
     }
 
+    /// Textured points at the places given: a scene of the caller's own
+    /// making (a room with a floor, a table and walls, say).
+    pub fn of_points(seed: u64, places: &[Vec3]) -> Self {
+        let mut rng = Rng::new(seed);
+        let points = places
+            .iter()
+            .map(|place| {
+                let mut texture = [0.0f32; TEXELS * TEXELS];
+                for texel in texture.iter_mut() {
+                    *texel = if rng.uniform() < 0.5 {
+                        (40.0 + rng.uniform() * 40.0) as f32
+                    } else {
+                        (170.0 + rng.uniform() * 80.0) as f32
+                    };
+                }
+                ScenePoint {
+                    position: *place,
+                    texture,
+                }
+            })
+            .collect();
+        Scene { points }
+    }
+
+    /// The same scene without the points that `hidden` picks out (given
+    /// each point's place): what is left to see of it when something
+    /// stands in the way.
+    pub fn without(&self, hidden: &dyn Fn(&Vec3) -> bool) -> Scene {
+        Scene {
+            points: self
+                .points
+                .iter()
+                .filter(|point| !hidden(&point.position))
+                .cloned()
+                .collect(),
+        }
+    }
+
     /// The same scene with every `every`-th point moved by `by`: rendered
     /// frame after frame with a growing `by`, a fifth (say) of the scene
     /// slides along as one rigid thing while the rest stays put.
@@ -552,4 +590,26 @@ pub fn gyro_reading(
     } else {
         (z, x, y)
     }
+}
+
+// ----- a simulated orientation sensor ----------------------------------------
+
+/// The reading an orientation sensor gives (`deviceorientation`, with the
+/// screen upright) for a camera whose orientation in the world is `r_wc`,
+/// where `up` is the direction opposite to gravity in that world: `(beta,
+/// gamma)` in degrees, the tilt front to back and side to side. `noise` is
+/// the amplitude of the error on each, in degrees.
+pub fn orientation_reading(r_wc: &Mat3, up: &Vec3, noise: f64, rng: &mut Rng) -> (f64, f64) {
+    // Up as the camera sees it (X right, Y down, Z forward), then in the
+    // device's own axes (X right, Y to the top edge, Z out of the screen).
+    let seen = r_wc.transpose().mul_vec(up);
+    let (x, y, z) = (seen.x, -seen.y, -seen.z);
+    // The sensor's convention: x = -cos(beta) sin(gamma), y = sin(beta),
+    // z = cos(beta) cos(gamma).
+    let beta = y.clamp(-1.0, 1.0).asin();
+    let gamma = (-x).atan2(z);
+    (
+        beta.to_degrees() + rng.symmetric(noise),
+        gamma.to_degrees() + rng.symmetric(noise),
+    )
 }

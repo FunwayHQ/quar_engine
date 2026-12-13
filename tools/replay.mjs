@@ -20,9 +20,11 @@
  *                       remembered from an earlier session, if anything)
  *   --slide             measure how far a virtual object would slide against
  *                       the picture (takes a few seconds)
- *   --floor             look for level surfaces in the map as the demos do,
- *                       and say how often the middle of the picture lands on
- *                       one
+ *   --surfaces          list the floors, table tops and walls the engine
+ *                       finds in its map, and say what the middle of the
+ *                       picture (where the demos draw their ring) lands on
+ *                       (QUAR_SURFACE_FRAMES=1 lists every frame; --floor is
+ *                       the older name for this)
  *   --csv <file>        write per-frame results as CSV
  *
  * A recording (made with docs/record.html) holds the exact grey frames the
@@ -209,11 +211,65 @@ function gyroPlan(session) {
   return { before, times, exact };
 }
 
+/**
+ * Which readings of the orientation sensor the engine is given before each
+ * frame: `{ before }`, a list per frame, or null if the recording has none.
+ * The engine learns which way is up from them. A recording that notes what
+ * the engine had been given before each frame (`orientationSeq`) is
+ * followed to the letter; an older one is given every reading the page had
+ * received by the time it processed the frame.
+ */
+function orientationPlan(session) {
+  const sensors = session.sensors;
+  if (!sensors || !sensors.orientation || !sensors.orientation.length) return null;
+  const f = Object.fromEntries((sensors.orientationFields || []).map((name, i) => [name, i]));
+  if (!('beta' in f) || !('gamma' in f) || !('receivedAt' in f)) return null;
+  const exact = 'seq' in f && 'fedTime' in f && session.frames.every((frame) => typeof frame.orientationSeq === 'number');
+  const screen = sensors.screen || [];
+  const angleAt = (at) => {
+    let angle = screen.length ? screen[0][1] : 0;
+    for (const [time, value] of screen) if (time <= at) angle = value;
+    return angle;
+  };
+  const number = (value) => (typeof value === 'number' ? value : Number.NaN);
+  const readings = sensors.orientation
+    // Of a recording that says so, only the readings the engine was given.
+    .filter((row) => !exact || row[f.fedTime] !== null)
+    .map((row) => ({
+      seq: exact ? row[f.seq] : 0,
+      arrived: row[f.receivedAt],
+      t: exact ? row[f.fedTime] : row[f.receivedAt],
+      alpha: number(row[f.alpha]),
+      beta: number(row[f.beta]),
+      gamma: number(row[f.gamma]),
+      angle: exact ? row[f.screenAngle] : angleAt(row[f.receivedAt]),
+    }));
+  const before = [];
+  let next = 0;
+  if (exact) {
+    while (next < readings.length && readings[next].seq <= (session.orientationSeqAtStart ?? 0)) next += 1;
+  }
+  for (const frame of session.frames) {
+    const list = [];
+    const arrivedBy = exact ? frame.orientationSeq : (frame.calledAt ?? frame.at);
+    while (next < readings.length && (exact ? readings[next].seq : readings[next].arrived) <= arrivedBy) {
+      list.push(readings[next]);
+      next += 1;
+    }
+    before.push(list);
+  }
+  return { before, exact };
+}
+
 /** Run the frames of a recording through a fresh tracker. */
 function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro = false, gyroReading = null, each = null }) {
   const { width, height } = session.processing;
   const tracker = new engine.Tracker6DoFHandle(width, height);
   const plan = gyro ? gyroPlan(session) : null;
+  // Which way is up never changes a pose, so the orientation sensor's
+  // readings are handed over whenever the recording has them and the engine
+  // takes them.
+  const tilt = typeof tracker.push_orientation === 'function' ? orientationPlan(session) : null;
   if (plan && typeof tracker.push_rotation_rate !== 'function') {
     throw new Error('This engine build does not take gyroscope readings. Use --gyro off, or a newer build (--pkg).');
   }
@@ -248,6 +304,9 @@ function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro 
     if (plan) {
       for (const r of plan.before[index]) tracker.push_rotation_rate(r.t, r.alpha, r.beta, r.gamma, r.angle);
     }
+    if (tilt) {
+      for (const r of tilt.before[index]) tracker.push_orientation(r.t, r.alpha, r.beta, r.gamma, r.angle);
+    }
     const pose = plan && plan.times[index] !== null
       ? tracker.process_frame_at(rgba, width, height, plan.times[index])
       : tracker.process_frame(rgba, width, height);
@@ -258,6 +317,8 @@ function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro 
       points: tracker.tracked_points(),
       gyro: plan ? tracker.gyro_status() : 'none',
       report: typeof tracker.frame_report === 'function' ? tracker.frame_report() : null,
+      up: typeof tracker.get_up === 'function' ? Array.from(tracker.get_up()) : null,
+      surfaces: typeof tracker.surface_count === 'function' ? tracker.surface_count() : null,
     });
   }
   const gyroUse = plan ? {
@@ -270,7 +331,28 @@ function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro 
     exact: plan.exact,
   } : null;
   tracker.free();
-  return { results, msPerFrame: total / Math.max(1, frameFiles.length), gyroUse };
+  return { results, msPerFrame: total / Math.max(1, frameFiles.length), gyroUse, tiltExact: tilt ? tilt.exact : false };
+}
+
+/**
+ * How far a replay's idea of "up", and its count of surfaces, are from what
+ * the device noted frame by frame: `{ frames, worst, surfaces }` (frames
+ * compared, the largest difference in a component of "up", frames with a
+ * different number of surfaces), or null if the recording noted neither.
+ */
+function upDifference(results, frames) {
+  let compared = 0;
+  let worst = 0;
+  let surfaces = 0;
+  for (let i = 0; i < frames.length; i += 1) {
+    const there = frames[i].up;
+    const here = results[i].up;
+    if (!Array.isArray(there) || !here) continue;
+    compared += 1;
+    for (let k = 0; k < 3; k += 1) worst = Math.max(worst, Math.abs(there[k] - here[k]));
+    if (typeof frames[i].surfaces === 'number' && results[i].surfaces !== frames[i].surfaces) surfaces += 1;
+  }
+  return compared ? { frames: compared, worst, surfaces } : null;
 }
 
 /** Largest difference between two pose sequences, component by component. */
@@ -1019,100 +1101,70 @@ function reportSlide(frameFiles, session, settings, runs, log) {
   return { tracks: tracks.length, ...out };
 }
 
-// ------------------------------------------------------------------- main
-
 /**
- * Which way was up when the recording began, in the scene's axes (X right,
- * Y up, Z towards the viewer): what a demo page asks the orientation sensor
- * at the moment it creates the tracker. Null if the recording has no
- * orientation readings.
+ * What the engine finds of floors, table tops and walls in a recording, and
+ * what the line of sight through the middle of the picture (where the demos
+ * draw their ring) lands on, frame by frame.
  */
-async function upAtStart(session) {
-  const sensors = session.sensors || {};
-  const fields = sensors.orientationFields || [];
-  const [timeAt, betaAt, gammaAt] = ['receivedAt', 'beta', 'gamma'].map((name) => fields.indexOf(name));
-  const readings = (sensors.orientation || []).filter((row) => row[betaAt] !== null && row[gammaAt] !== null);
-  if (timeAt < 0 || betaAt < 0 || gammaAt < 0 || readings.length === 0) return null;
-  // The reading in hand when the first frame was processed (else the first).
-  const start = session.frames[0].calledAt ?? session.frames[0].at;
-  const before = readings.filter((row) => row[timeAt] <= start);
-  const reading = before.length ? before[before.length - 1] : readings[0];
-  const { upFromTilt } = await import(pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'assets', 'quar-demo.js')).href);
-  return upFromTilt(reading[betaAt], reading[gammaAt], screenAngleDuring(sensors));
-}
-
-/**
- * Look for level surfaces in the tracker's map as the demo pages do: twice
- * a second, with the engine's plane detector, taking "up" from the
- * orientation sensor's reading at the start; and say how often the middle
- * of the picture (where the demos' ring is) landed on one.
- */
-async function reportFloor(engine, session, frameFiles, settings, log) {
-  log('\nLevel surfaces below the camera, looked for in the map (as the hit-testing and rocket demos do):');
-  const up = await upAtStart(session);
-  if (!up) {
-    log('  The recording has no orientation readings, so which way is up is not known.');
-    return null;
-  }
-  const { LevelFinder } = await import(pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'assets', 'quar-demo.js')).href);
-  const finder = new LevelFinder(engine);
-  const looks = [];
-  const landings = [];
-  let aimed = 0;
-  let landed = 0;
-  run(engine, session, frameFiles, {
+function reportSurfaces(engine, session, frameFiles, settings, log) {
+  log('\nSurfaces the engine finds in its map (floors and table tops are level, walls upright):');
+  const { width, height } = session.processing;
+  const landed = { surface: 0, points: 0, beyond: 0, nothing: 0 };
+  const onto = { level: 0, upright: 0 };
+  const seen = new Map(); // id -> { first, last, frames }
+  const frames = [];
+  let most = 0;
+  let source = 'assumed';
+  let last = [];
+  const kept = run(engine, session, frameFiles, {
     ...settings,
     each: (tracker, index) => {
-      if ((index + 1) % 15 === 0) {
-        finder.find(tracker, up);
-        looks.push({ frame: index, layers: finder.layers.map((layer) => ({ below: layer.below, count: layer.count })), map: tracker.map_point_count() });
-      } else if (index % 3 === 0) {
-        finder.watch(tracker);
+      if (typeof tracker.surfaces !== 'function') throw new Error('This engine build does not find surfaces. Use a newer build (--pkg).');
+      last = tracker.surfaces();
+      most = Math.max(most, last.length);
+      source = tracker.up_source();
+      for (const surface of last) {
+        const entry = seen.get(surface.id) || { first: index, last: index, frames: 0 };
+        entry.last = index;
+        entry.frames += 1;
+        seen.set(surface.id, entry);
       }
-      // The line of sight through the middle of the picture, in the scene's
-      // axes: the camera looks along its own Z, which the scene has as -Z.
-      const pose = tracker.get_pose();
-      const m = quaternionToMatrix(pose.rotation);
-      const direction = [m[2], -m[5], -m[8]];
-      const origin = [pose.translation[0], -pose.translation[1], -pose.translation[2]];
-      if (direction[0] * up[0] + direction[1] * up[1] + direction[2] * up[2] < -0.17) {
-        aimed += 1;
-        const surface = finder.under(origin, direction);
-        if (surface) {
-          landed += 1;
-          landings.push({ frame: index, ...surface });
-        }
-      }
+      const landing = tracker.hit_test(width / 2, height / 2);
+      landed[landing ? landing.kind : 'nothing'] += 1;
+      if (landing) onto[landing.upright ? 'upright' : 'level'] += 1;
+      frames.push(landing ? `${landing.kind}${landing.surface === null || landing.surface === undefined ? '' : ` ${landing.surface}`}${landing.upright ? ' (upright)' : ''} at ${landing.distance.toFixed(2)}` : 'nothing');
     },
   });
-  finder.free();
-  const tilt = degrees(Math.acos(Math.max(-1, Math.min(1, up[1]))));
-  log(`  At the start the phone's picture was tilted ${tilt.toFixed(0)} degrees from upright.`);
-  const found = looks.filter((look) => look.layers.length > 0);
-  if (found.length === 0) {
-    const most = Math.max(0, ...looks.map((look) => look.map));
-    log(`  None was found (the map held at most ${most} points). The camera has to travel a little, looking at a surface, for one to show.`);
-    return { up, looks, aimed, landed, landings };
-  }
-  const first = found[0];
-  log(`  Found from frame ${first.frame} on (${(session.frames[first.frame].at - session.frames[0].at).toFixed(0)} ms in), in ${found.length} of ${looks.length} looks.`);
-  const last = found[found.length - 1];
-  for (const layer of last.layers) {
-    log(`  At the end: one ${layer.below.toFixed(2)} below where the camera started, on ${layer.count} mapped points (the tracker's units, with the scene taken to be ${settings.scale} away).`);
-  }
-  log(`  The middle of the picture pointed down in ${aimed} frames and landed on a mapped surface in ${landed} of them; in the others a demo falls back on the floor distance it is given.`);
-  const roughly = landings.filter((landing) => landing.rough).length;
-  if (roughly > 0) log(`  In ${roughly} of those ${landed} the surface showed only with roughly placed points counted (points seen from two places close together).`);
-  if (process.env.QUAR_FLOOR_FRAMES) {
-    for (const landing of landings) {
-      log(`      frame ${String(landing.frame).padStart(3)}: ${landing.below.toFixed(3)} below the start, on ${landing.count} points${landing.rough ? ' (roughly placed ones counted)' : ''}`);
+  const count = kept.results.length;
+  log(`  Which way is up: ${source === 'sensor' ? 'from the orientation sensor\'s readings' : source === 'told' ? 'as told' : 'assumed to be the top of the first picture (the recording has no orientation readings)'}.`);
+  if (seen.size === 0) {
+    log('  None was found. A surface shows where the tracker has points on it and the camera has travelled a little while seeing it.');
+  } else {
+    log(`  ${last.length} at the end, ${most} at most at one time, ${seen.size} in all over the recording.`);
+    const scale = settings.scale;
+    for (const surface of last) {
+      const entry = seen.get(surface.id);
+      const size = Math.sqrt(surface.area);
+      const kind = surface.upright ? 'upright' : surface.floor ? 'level, taken for the floor' : 'level';
+      log(`  Surface ${surface.id} (${kind}): on ${surface.points} points, about ${size.toFixed(2)} across, ${Math.hypot(...surface.centre).toFixed(2)} from where the camera started, points within ${surface.thickness.toFixed(3)} of its plane; seen from frame ${entry.first} on.`);
     }
+    const gone = [...seen.entries()].filter(([id]) => !last.some((surface) => surface.id === id));
+    if (gone.length) {
+      log(`  ${gone.length} did not last: ${gone.map(([id, entry]) => `${id} (frames ${entry.first} to ${entry.last})`).join(', ')}.`);
+    }
+    log(`  (Lengths are in the tracker's units, with the scene taken to be ${scale} away.)`);
   }
-  return { up, looks, aimed, landed, landings };
+  log(`  The middle of the picture landed on a surface in ${landed.surface} of ${count} frames (${onto.level} times on something level, ${onto.upright} on something upright, counting what follows), on a level patch of points that is not a surface yet in ${landed.points}, on a floor or wall continued past what is mapped of it in ${landed.beyond}, and on nothing in ${landed.nothing}.`);
+  if (process.env.QUAR_SURFACE_FRAMES) {
+    frames.forEach((what, index) => log(`      frame ${String(index).padStart(3)}: ${what}`));
+  }
+  return { surfaces: last, landed, onto, seen: seen.size, most, frames };
 }
 
+// ------------------------------------------------------------------- main
+
 function parseArguments(argv) {
-  const options = { pkg: null, smoothing: null, scale: null, fov: null, fovSearch: false, gyro: null, slide: false, floor: false, csv: null, file: null };
+  const options = { pkg: null, smoothing: null, scale: null, fov: null, fovSearch: false, gyro: null, slide: false, surfaces: false, csv: null, file: null };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--pkg') options.pkg = argv[++i];
@@ -1131,12 +1183,12 @@ function parseArguments(argv) {
       else if ((order === 'webkit' || order === 'standard') && Number.isFinite(Number(delay)) && delay !== '') options.gyroReading = { order, delay: Number(delay) };
       else throw new Error('--gyro-reading takes "none", or an axis order and a delay such as "webkit:38".');
     } else if (arg === '--slide') options.slide = true;
-    else if (arg === '--floor') options.floor = true;
+    else if (arg === '--surfaces' || arg === '--floor') options.surfaces = true; // --floor is the older name
     else if (arg === '--csv') options.csv = argv[++i];
     else if (!arg.startsWith('--') && !options.file) options.file = arg;
     else throw new Error(`Unknown option ${arg}`);
   }
-  if (!options.file) throw new Error('Usage: node tools/replay.mjs <recording.zip> [--pkg dir] [--smoothing 0..1] [--scale x] [--fov degrees] [--fov-search] [--gyro on|off] [--gyro-reading none|order:ms] [--slide] [--floor] [--csv file]');
+  if (!options.file) throw new Error('Usage: node tools/replay.mjs <recording.zip> [--pkg dir] [--smoothing 0..1] [--scale x] [--fov degrees] [--fov-search] [--gyro on|off] [--gyro-reading none|order:ms] [--slide] [--surfaces] [--csv file]');
   return options;
 }
 
@@ -1209,6 +1261,13 @@ export async function replay(options, log = console.log) {
     else if (worst === 0 && missing === 0) log('  Matches the poses recorded on the device exactly.');
     else log(`  DIFFERS from the poses recorded on the device (largest difference ${worst.toExponential(2)}, ${missing} frames with a pose on one side only). The engine build is probably not the one that made the recording.`);
   }
+  // Which way is up never changes a pose, so it is compared by itself: it
+  // shows whether the orientation sensor's readings were followed exactly.
+  const up = asRecorded ? upDifference(shown.results, frames) : null;
+  if (up) {
+    if (up.worst === 0 && up.surfaces === 0) log('  Which way is up, and the number of surfaces found, match the device\'s exactly.');
+    else log(`  Which way is up DIFFERS from the device's (by up to ${up.worst.toExponential(2)}; ${up.surfaces} of ${up.frames} frames with a different number of surfaces)${shown.tiltExact ? '' : ': this recording does not say which orientation readings the engine had been given'}.`);
+  }
 
   const points = shown.results.map((r) => r.points);
   log(`  Tracked points: typically ${percentile(points, 0.5)}, fewest ${Math.min(...points)}.`);
@@ -1240,7 +1299,7 @@ export async function replay(options, log = console.log) {
   }
 
   const slide = options.slide ? reportSlide(frameFiles, session, settings, { shown, unsmoothed }, log) : null;
-  const floor = options.floor ? await reportFloor(engine, session, frameFiles, settings, log) : null;
+  const surfaces = options.surfaces ? reportSurfaces(engine, session, frameFiles, settings, log) : null;
 
   const gyro = session.sensors && session.sensors.motion ? gyroscopeComparison(session, cameraOnly.results) : null;
   if (settings.gyro && gyro) log('\nThe comparison below is of the camera alone (a replay without the gyroscope) with the gyroscope.');
@@ -1260,7 +1319,7 @@ export async function replay(options, log = console.log) {
     writeFileSync(options.csv, `${rows.join('\n')}\n`);
     log(`\nWrote ${options.csv}`);
   }
-  return { session, shown, unsmoothed, cameraOnly, gyro, slide, floor, search, asRecorded };
+  return { session, shown, unsmoothed, cameraOnly, gyro, slide, surfaces, search, asRecorded, up };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

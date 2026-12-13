@@ -736,6 +736,11 @@ export class Tracker6DoFHandle {
    */
   frame_report(): any;
   /**
+   * As `hit_test`, for a line of sight given in world coordinates: where
+   * it starts and which way it runs.
+   */
+  hit_test_ray(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): any;
+  /**
    * How strongly reported poses are smoothed: 0 (off) to 1 (heaviest).
    */
   get_smoothing(): number;
@@ -760,6 +765,10 @@ export class Tracker6DoFHandle {
    * more against the picture.
    */
   set_smoothing(strength: number): void;
+  /**
+   * How many surfaces `surfaces()` would give.
+   */
+  surface_count(): number;
   /**
    * The map's points as a flat array [x1, y1, z1, x2, y2, z2, ...], each
    * once, in world coordinates (the frame the pose is given in: computer
@@ -820,6 +829,16 @@ export class Tracker6DoFHandle {
    * given to `push_rotation_rate` be lined up with the picture.
    */
   process_frame_at(rgba: Uint8Array, width: number, height: number, time_ms: number): any;
+  /**
+   * Give the tracker a reading of the orientation sensor exactly as the
+   * browser reports it (`deviceorientation`): the event's time in
+   * milliseconds, `alpha`, `beta` and `gamma` in degrees (NaN for one
+   * the browser gives as null), and the screen's angle in degrees
+   * (`screen.orientation.angle`). Nothing is to be converted in
+   * JavaScript. This is how the tracker learns which way is up, which is
+   * what tells a floor from a wall (see `get_up`).
+   */
+  push_orientation(time_ms: number, alpha: number, beta: number, gamma: number, screen_angle: number): void;
   /**
    * Tell the tracker how this device's gyroscope was read the last time:
    * what `gyro_axis_order()` ("standard" or "webkit") and
@@ -887,9 +906,64 @@ export class Tracker6DoFHandle {
    */
   reset(): void;
   /**
+   * The direction opposite to gravity in the tracker's world, `[x, y,
+   * z]`, a unit vector. See `up_source` for where it comes from.
+   */
+  get_up(): Float64Array;
+  /**
+   * Say which way is up in the tracker's world (the first camera's
+   * frame: X right, Y down, Z forward), for a page that knows and has no
+   * orientation sensor to pass on. It holds until `reset()`. Returns
+   * false, changing nothing, for a direction that is not one.
+   */
+  set_up(x: number, y: number, z: number): boolean;
+  /**
    * Get the current pose as JSON.
    */
   get_pose(): any;
+  /**
+   * What the line of sight through a point of the picture lands on, for
+   * the pose last returned: `x` and `y` in pixels of the frames given to
+   * `process_frame`. Returns `{ kind, surface, position, normal,
+   * distance, upright, points }` or null.
+   *
+   * `kind` is "surface" (the line meets a surface within its outline;
+   * `surface` is its id), "points" (it comes down among mapped points
+   * that lie level together but are too few to be a surface yet;
+   * `surface` is null) or "beyond" (it meets the plane of a surface
+   * outside its outline: a floor is taken to go on, a wall for a little
+   * way, anything else only by a hand's width). `position` is where it
+   * lands and `normal` which way the surface faces there, both `[x, y,
+   * z]` in world coordinates; `distance` is how far along the line that
+   * is; `points` how many mapped points say so.
+   */
+  hit_test(x: number, y: number): any;
+  /**
+   * The flat parts of the scene found in the map so far, as an array of
+   * `{ id, upright, floor, centre, normal, outline, area, points,
+   * thickness, changed, took_over }`.
+   *
+   * `upright` is false for a level surface (a floor, a table top) and
+   * true for an upright one (a wall, the front of a cabinet); surfaces
+   * at other tilts are not reported. `floor` marks the lowest level
+   * surface that lies well below the camera. `centre` and `normal` are
+   * `[x, y, z]` in world coordinates, the normal a unit vector pointing
+   * to the side the surface was seen from. `outline` is the hull of the
+   * surface's points as a flat array `[x1, y1, z1, x2, ...]`, in order
+   * round it, and `area` what it encloses. `points` is how many mapped
+   * points the surface rests on, and `thickness` how far from its plane
+   * a point may lie to belong to it (three times how far its own points
+   * lie from it: a measure of how flat the map has it). `changed` is the
+   * number of the frame in which it last changed, and `took_over` the
+   * ids of surfaces that turned out to be part of this one at the latest
+   * look.
+   *
+   * The map is looked over five times a second or so. A surface keeps
+   * its `id` for as long as it lasts, and ids are not used twice. A
+   * surface shows only where the tracker has points on it and the camera
+   * has travelled a little while seeing it: a bare wall is not found.
+   */
+  surfaces(): any;
   /**
    * Get the translation scale: the assumed distance (world units,
    * nominally metres) from the camera to the typical tracked scene point.
@@ -905,6 +979,13 @@ export class Tracker6DoFHandle {
    * placed by position has to be rescaled the same way.
    */
   set_scale(scale: number): void;
+  /**
+   * Where `get_up` comes from: "sensor" (the orientation readings given
+   * to `push_orientation`, put together over the last seconds), "told"
+   * (`set_up`), or "assumed" (neither yet: up is taken to be the top of
+   * the first picture).
+   */
+  up_source(): string;
 }
 
 /**
@@ -1188,15 +1269,19 @@ export interface InitOutput {
   readonly tracker6dofhandle_get_scale: (a: number) => number;
   readonly tracker6dofhandle_get_settled_map_points: (a: number) => [number, number];
   readonly tracker6dofhandle_get_smoothing: (a: number) => number;
+  readonly tracker6dofhandle_get_up: (a: number) => [number, number];
   readonly tracker6dofhandle_gyro_agreement: (a: number) => number;
   readonly tracker6dofhandle_gyro_axis_order: (a: number) => [number, number];
   readonly tracker6dofhandle_gyro_delay_ms: (a: number) => number;
   readonly tracker6dofhandle_gyro_status: (a: number) => [number, number];
   readonly tracker6dofhandle_gyro_waiting_for: (a: number) => [number, number];
+  readonly tracker6dofhandle_hit_test: (a: number, b: number, c: number) => any;
+  readonly tracker6dofhandle_hit_test_ray: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => any;
   readonly tracker6dofhandle_map_point_count: (a: number) => number;
   readonly tracker6dofhandle_new: (a: number, b: number) => number;
   readonly tracker6dofhandle_process_frame: (a: number, b: number, c: number, d: number, e: number) => any;
   readonly tracker6dofhandle_process_frame_at: (a: number, b: number, c: number, d: number, e: number, f: number) => any;
+  readonly tracker6dofhandle_push_orientation: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
   readonly tracker6dofhandle_push_rotation_rate: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
   readonly tracker6dofhandle_reset: (a: number) => void;
   readonly tracker6dofhandle_set_field_of_view: (a: number, b: number) => number;
@@ -1204,7 +1289,11 @@ export interface InitOutput {
   readonly tracker6dofhandle_set_intrinsics: (a: number, b: number, c: number, d: number, e: number) => number;
   readonly tracker6dofhandle_set_scale: (a: number, b: number) => void;
   readonly tracker6dofhandle_set_smoothing: (a: number, b: number) => void;
+  readonly tracker6dofhandle_set_up: (a: number, b: number, c: number, d: number) => number;
+  readonly tracker6dofhandle_surface_count: (a: number) => number;
+  readonly tracker6dofhandle_surfaces: (a: number) => any;
   readonly tracker6dofhandle_tracked_points: (a: number) => number;
+  readonly tracker6dofhandle_up_source: (a: number) => [number, number];
   readonly version: () => [number, number];
   readonly init: () => void;
   readonly __wbg_set_frametiming_detection_ms: (a: number, b: number) => void;

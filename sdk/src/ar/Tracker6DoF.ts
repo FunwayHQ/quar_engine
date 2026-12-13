@@ -24,6 +24,17 @@
  *   option): the check takes the first second or so of a session, and until
  *   it is done a camera carried past a floor takes its own travel for
  *   turning.
+ *
+ * And a fourth, for anything that stands on a floor or hangs on a wall:
+ *
+ * - **Which way is up, and surfaces.** The tracker's world starts out
+ *   aligned with the screen, however the phone is held. Hand over the
+ *   orientation sensor's readings raw (`pushOrientation`) and the engine
+ *   learns which way is really up in that world (`up`). With that it finds
+ *   the flat parts of the scene in its map (`getSurfaces`: floors and table
+ *   tops, walls) and says what a line of sight lands on (`hitTest`). A
+ *   surface is found once the camera has travelled a little while looking
+ *   at it, and only where it has something on it to see.
  */
 
 import type { Camera } from 'three';
@@ -65,6 +76,71 @@ export type GyroWaitingFor = 'turning' | 'readings' | 'matches' | 'times';
 export interface GyroReading {
   axisOrder: 'standard' | 'webkit';
   delayMs: number;
+}
+
+/**
+ * On whose word the tracker has which way is up: "assumed" (nothing has
+ * said: the top of the first picture), "sensor" (the orientation sensor's
+ * readings) or "told" (`setUp`).
+ */
+export type UpSource = 'assumed' | 'sensor' | 'told';
+
+/** A point or a direction, `[x, y, z]`. */
+export type Triple = [number, number, number];
+
+/**
+ * A flat part of the scene that the tracker has found in its map, in world
+ * coordinates and the engine's axes (X right, Y down, Z forward).
+ */
+export interface Surface {
+  /** Its number, which it keeps for as long as it is found. */
+  id: number;
+  /** Upright (a wall, a door, the front of a cupboard) or level (a floor, a table top). */
+  upright: boolean;
+  /** The floor: the lowest level surface found below the camera. */
+  floor: boolean;
+  /** Its middle. */
+  centre: Triple;
+  /** The way it faces: towards the side it was seen from. A unit vector. */
+  normal: Triple;
+  /** Its outline: the corners in order, flat `[x1, y1, z1, x2, ...]`. It runs round the mapped points, so it reaches as far as what has been looked at. */
+  outline: number[];
+  /** The area inside the outline. */
+  area: number;
+  /** How many mapped points lie on it. */
+  points: number;
+  /** How far those points lie from its plane at most to count as on it. */
+  thickness: number;
+  /** The frame (counted from the tracker's first) in which it last changed; redraw it when this is another number. */
+  changed: number;
+  /** Numbers of surfaces that turned out to be part of this one and are gone. */
+  took_over: number[];
+}
+
+/**
+ * What a line of sight lands on (`Tracker6DoF.hitTest`), in world
+ * coordinates and the engine's axes.
+ */
+export interface Landing {
+  /**
+   * "surface": the line meets a surface within its outline. "points": it
+   * comes down among mapped points that lie level together but are too few
+   * to be a surface yet. "beyond": it meets the plane of a surface outside
+   * its outline (a floor is taken to go on, a wall a little way).
+   */
+  kind: 'surface' | 'points' | 'beyond';
+  /** The surface's number (null for "points"). */
+  surface: number | null;
+  /** Where the line lands. */
+  position: Triple;
+  /** The way the surface faces there. */
+  normal: Triple;
+  /** How far along the line that is. */
+  distance: number;
+  /** Whether what it landed on is upright (a wall) rather than level. */
+  upright: boolean;
+  /** How many mapped points say so. */
+  points: number;
 }
 
 /**
@@ -171,6 +247,27 @@ export interface WasmTracker6DoF {
   get_map_points(): Float64Array | number[];
   get_settled_map_points(): Float64Array | number[];
   clear_map_points(): void;
+  push_orientation(
+    timeMs: number,
+    alpha: number,
+    beta: number,
+    gamma: number,
+    screenAngle: number
+  ): void;
+  get_up(): Float64Array | number[];
+  set_up(x: number, y: number, z: number): boolean;
+  up_source(): string;
+  surfaces(): Surface[];
+  surface_count(): number;
+  hit_test(x: number, y: number): Landing | null | undefined;
+  hit_test_ray(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number
+  ): Landing | null | undefined;
   free?(): void;
 }
 
@@ -568,6 +665,137 @@ export class Tracker6DoF {
     this.ensureNotDisposed().clear_map_points();
   }
 
+  // ==================== Which way is up ====================
+
+  /**
+   * Hand over a reading of the orientation sensor exactly as the browser
+   * reports it (`deviceorientation`): the event's `timeStamp`, its `alpha`,
+   * `beta` and `gamma` in degrees (null where the browser gives none), and
+   * the screen's angle. Do not convert them. The engine learns from them
+   * which way is up in its world, which is what tells a floor from a wall.
+   */
+  pushOrientation(
+    timeMs: number,
+    alpha: number | null,
+    beta: number | null,
+    gamma: number | null,
+    screenAngle = 0
+  ): void {
+    const degrees = (value: number | null): number => (value === null ? Number.NaN : value);
+    this.ensureNotDisposed().push_orientation(
+      timeMs,
+      degrees(alpha),
+      degrees(beta),
+      degrees(gamma),
+      screenAngle
+    );
+  }
+
+  /**
+   * Which way is up in the tracker's world, a unit vector in the engine's
+   * axes (Y points down, so a phone held upright at the start has up at
+   * about `[0, -1, 0]`). See `upSource` for where it comes from.
+   */
+  get up(): Triple {
+    const up = this.ensureNotDisposed().get_up();
+    return [up[0], up[1], up[2]];
+  }
+
+  /**
+   * The same in Three.js axes (Y and Z change sign): what to level a scene
+   * by.
+   */
+  getUpForThreeJS(): Triple {
+    const up = this.up;
+    return [up[0], -up[1], -up[2]];
+  }
+
+  /**
+   * On whose word `up` is given.
+   */
+  get upSource(): UpSource {
+    const source = this.ensureNotDisposed().up_source();
+    return source === 'sensor' || source === 'told' ? source : 'assumed';
+  }
+
+  /**
+   * Say which way is up in the tracker's world (the engine's axes), for a
+   * page that knows and has no orientation sensor to pass on. It holds
+   * until `reset()`.
+   * @returns false if that is no direction (nothing changes)
+   */
+  setUp(x: number, y: number, z: number): boolean {
+    return this.ensureNotDisposed().set_up(x, y, z);
+  }
+
+  // ==================== Surfaces ====================
+
+  /**
+   * The flat parts of the scene found so far: floors and table tops,
+   * walls. In world coordinates and the engine's axes. The engine looks a
+   * few times a second while it is tracking; this returns what it has.
+   */
+  getSurfaces(): Surface[] {
+    return this.ensureNotDisposed().surfaces();
+  }
+
+  /**
+   * The same in Three.js axes (Y and Z change sign in every position and
+   * direction).
+   */
+  getSurfacesForThreeJS(): Surface[] {
+    return this.getSurfaces().map((surface) => ({
+      ...surface,
+      centre: flipped(surface.centre),
+      normal: flipped(surface.normal),
+      outline: surface.outline.map((value, index) => (index % 3 === 0 ? value : -value)),
+    }));
+  }
+
+  /**
+   * How many surfaces `getSurfaces()` would give.
+   */
+  getSurfaceCount(): number {
+    return this.ensureNotDisposed().surface_count();
+  }
+
+  /**
+   * What the line of sight through a point of the picture lands on, from
+   * the pose last returned. `x` and `y` are in pixels of the frames given
+   * to `processFrame` (half the width and half the height is the middle of
+   * the picture). Null where the map shows nothing there.
+   */
+  hitTest(x: number, y: number): Landing | null {
+    return this.ensureNotDisposed().hit_test(x, y) ?? null;
+  }
+
+  /**
+   * The same for any line of sight: where it starts and which way it runs,
+   * in world coordinates and the engine's axes.
+   */
+  hitTestRay(origin: Triple, direction: Triple): Landing | null {
+    return (
+      this.ensureNotDisposed().hit_test_ray(
+        origin[0],
+        origin[1],
+        origin[2],
+        direction[0],
+        direction[1],
+        direction[2]
+      ) ?? null
+    );
+  }
+
+  /**
+   * `hitTest` with the answer in Three.js axes.
+   */
+  hitTestForThreeJS(x: number, y: number): Landing | null {
+    const landing = this.hitTest(x, y);
+    return landing
+      ? { ...landing, position: flipped(landing.position), normal: flipped(landing.normal) }
+      : null;
+  }
+
   // ==================== Statistics ====================
 
   /**
@@ -657,6 +885,11 @@ export class Tracker6DoF {
       this._confidence = 'high';
     }
   }
+}
+
+/** A point or direction of the engine's axes in Three.js axes, and back. */
+function flipped(v: Triple): Triple {
+  return [v[0], -v[1], -v[2]];
 }
 
 /**

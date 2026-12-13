@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Lighting estimation | QUAR Engine</title>
   <link rel="icon" href="../docs/assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="../docs/assets/quar.css?v=947db7ad69">
+  <link rel="stylesheet" href="../docs/assets/quar.css?v=aa8a2c5b7a">
 </head>
 <body class="demo">
   <script>
@@ -56,14 +56,14 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "../docs/assets/vendor/three.module.min.js?v=947db7ad69" } }
+  { "imports": { "three": "../docs/assets/vendor/three.module.min.js?v=aa8a2c5b7a" } }
   </script>
 
   <script type="module">
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       stageSize, setState, setText, showRunning, wireStart,
-    } from '../docs/assets/quar-demo.js?v=947db7ad69';
+    } from '../docs/assets/quar-demo.js?v=aa8a2c5b7a';
 
     let THREE, video, grabber, estimator, renderer, scene, camera, ambient, sun;
     let lastEstimate = 0;

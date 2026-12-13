@@ -303,6 +303,153 @@ test('a remembered gyroscope reading is used from the first frame, and a wrong o
   wrong.tracker.free();
 });
 
+test('the engine learns which way is up from the orientation sensor', () => {
+  const tracker = new engine.Tracker6DoFHandle(SIM.width, SIM.height);
+  // Nothing said yet: up is taken to be the top of the first picture.
+  assert.equal(tracker.up_source(), 'assumed');
+  assert.deepEqual(Array.from(tracker.get_up()), [0, -1, 0]);
+
+  // A phone tilted half way down, as `deviceorientation` reports it (no
+  // heading on this device: NaN). The reading is taken in with a frame.
+  const renderer = new sim.FrameRenderer(sim.makeRoom(), intrinsics());
+  const { R, C } = truePose(0);
+  tracker.push_orientation(0, Number.NaN, 45, 0, 0);
+  tracker.process_frame(renderer.render(R, C), SIM.width, SIM.height);
+  assert.equal(tracker.up_source(), 'sensor');
+  const up = Array.from(tracker.get_up());
+  const half = Math.SQRT1_2;
+  for (const [got, want] of [[up[0], 0], [up[1], -half], [up[2], -half]]) assert.ok(Math.abs(got - want) < 1e-9, `${up}`);
+
+  // A page that knows better says so; nonsense is refused.
+  assert.equal(tracker.set_up(0, 0, 0), false);
+  assert.equal(tracker.set_up(Number.NaN, 1, 0), false);
+  assert.equal(tracker.up_source(), 'sensor');
+  assert.equal(tracker.set_up(0, 0, -2), true);
+  assert.equal(tracker.up_source(), 'told');
+  assert.deepEqual(Array.from(tracker.get_up()), [0, 0, -1]);
+  // A new world: nothing is known again.
+  tracker.reset();
+  assert.equal(tracker.up_source(), 'assumed');
+  assert.equal(tracker.surface_count(), 0);
+  assert.equal(tracker.surfaces().length, 0);
+  assert.equal(tracker.hit_test(SIM.width / 2, SIM.height / 2), null);
+  tracker.free();
+});
+
+test('a floor and a wall are found in the map, and a line of sight lands on them', () => {
+  // A room of its own: a floor 1.2 below the camera and a wall 6 ahead,
+  // both with things on them to see. The camera is held upright, looking
+  // at the wall, and steps to the right for eight seconds, turning a
+  // little to either side as it goes.
+  const random = sim.mulberry32(41);
+  const room = [];
+  const add = (x, y, z) => {
+    const cells = new Float32Array(SIM.tagCells * SIM.tagCells);
+    for (let i = 0; i < cells.length; i += 1) cells[i] = random() < 0.5 ? 40 + random() * 40 : 170 + random() * 80;
+    room.push({ p: [x, y, z], cells });
+  };
+  for (let i = 0; i < 320; i += 1) add((random() - 0.5) * 6, 1.2, 1.5 + random() * 4.5);
+  for (let i = 0; i < 260; i += 1) add((random() - 0.5) * 7, -1.6 + random() * 2.8, 6);
+
+  const k = intrinsics();
+  const renderer = new sim.FrameRenderer(room, k);
+  const tracker = new engine.Tracker6DoFHandle(SIM.width, SIM.height);
+  tracker.set_field_of_view(sim.SIM_FIELD_OF_VIEW);
+  // Positions in the room's own units: the scene is this far away.
+  const far = sim.typicalDistance(room, k);
+  tracker.set_scale(far);
+  const frames = 240;
+  const seenAt = new Map();
+  const landings = new Map();
+  for (let i = 0; i < frames; i += 1) {
+    const s = i / (frames - 1);
+    const R = sim.rotationY((4 * Math.PI / 180) * Math.sin(5 * s));
+    const C = [0.9 * s, 0.02 * Math.sin(9 * s), 0.3 * s];
+    // Up stays the top of the picture, and the orientation sensor says so.
+    tracker.push_orientation((i * 1000) / 30, 0, 90, 0, 0);
+    assert.ok(tracker.process_frame(renderer.render(R, C), SIM.width, SIM.height));
+    for (const surface of tracker.surfaces()) if (!seenAt.has(surface.id)) seenAt.set(surface.id, i);
+    // What looks down at the floor land on, as the session goes: the
+    // first landing of each kind.
+    for (const across of [0.2, 0.35, 0.5, 0.65, 0.8]) {
+      for (const down of [0.7, 0.8, 0.9, 0.97]) {
+        const under = tracker.hit_test(SIM.width * across, SIM.height * down);
+        if (under && !landings.has(under.kind)) landings.set(under.kind, { ...under, frame: i });
+      }
+    }
+  }
+  assert.equal(tracker.up_source(), 'sensor');
+  const degreesFrom = (a, b) => (Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]))) * 180) / Math.PI;
+  // Carried into the world by the tracker's own orientation, frame by frame.
+  const up = Array.from(tracker.get_up());
+  assert.ok(degreesFrom(up, [0, -1, 0]) < 0.5, `up is ${up}`);
+
+  const surfaces = tracker.surfaces();
+  assert.equal(tracker.surface_count(), surfaces.length);
+  const floor = surfaces.find((surface) => surface.floor);
+  const wall = surfaces.find((surface) => surface.upright);
+  assert.ok(floor, `no floor among ${JSON.stringify(surfaces.map((surface) => [surface.id, surface.upright, surface.points]))}`);
+  assert.ok(wall, 'no wall');
+
+  // The floor: level, facing up (Y points down), about 1.2 below.
+  assert.equal(floor.upright, false);
+  assert.ok(degreesFrom(floor.normal, [0, -1, 0]) < 3, `the floor faces ${floor.normal}`);
+  assert.ok(Math.abs(floor.centre[1] - 1.2) < 0.2, `the floor is ${floor.centre[1].toFixed(2)} below`);
+  assert.ok(floor.points >= 20 && floor.area > 1, `${floor.points} points, area ${floor.area.toFixed(2)}`);
+  assert.ok(floor.outline.length >= 9 && floor.outline.length % 3 === 0);
+  assert.ok(floor.thickness > 0);
+  // The wall: plumb, facing the camera, about 6 ahead.
+  assert.equal(wall.floor, false);
+  assert.ok(degreesFrom(wall.normal, [0, 0, -1]) < 3, `the wall faces ${wall.normal}`);
+  const lean = wall.normal[0] * up[0] + wall.normal[1] * up[1] + wall.normal[2] * up[2];
+  assert.ok(Math.abs(lean) < 1e-9, `the wall does not stand plumb by the engine's own up (${lean})`);
+  assert.ok(Math.abs(wall.centre[2] - 6) < 0.6, `the wall is ${wall.centre[2].toFixed(2)} ahead`);
+  // Each kept its number from the frame it was first seen in.
+  assert.ok(seenAt.get(floor.id) < frames / 2, `the floor showed at frame ${seenAt.get(floor.id)}`);
+  assert.ok(Number.isInteger(floor.id) && Number.isInteger(wall.id) && floor.id !== wall.id);
+
+  // The middle of the bottom of the picture looks down at the floor, the
+  // middle of the picture at the wall, and straight up there is nothing.
+  const down = tracker.hit_test(SIM.width / 2, SIM.height * 0.9);
+  assert.ok(down, 'nothing under a look at the floor');
+  assert.equal(down.upright, false);
+  assert.ok(Math.abs(down.position[1] - floor.centre[1]) < 0.15, `landed ${down.position[1].toFixed(2)} below`);
+  assert.ok(degreesFrom(down.normal, floor.normal) < 1);
+  assert.ok(['surface', 'beyond', 'points'].includes(down.kind));
+  const ahead = tracker.hit_test(SIM.width / 2, SIM.height / 2);
+  assert.ok(ahead && ahead.upright, 'the middle of the picture is not on the wall');
+  assert.equal(ahead.surface, wall.id);
+  assert.ok(Math.abs(ahead.distance - Math.hypot(...ahead.position.map((v, i) => v - tracker.get_pose().translation[i]))) < 1e-6);
+  // Before the floor was a surface, a look down landed on the mapped
+  // points that lie level together there: no surface to name, which is
+  // said as null. And once it was one, a look past its outline landed on
+  // the floor continued.
+  const patch = landings.get('points');
+  assert.ok(patch, `kinds of landing seen: ${[...landings.keys()]}`);
+  assert.ok(patch.frame < seenAt.get(floor.id), `a patch at frame ${patch.frame}, the floor from ${seenAt.get(floor.id)}`);
+  assert.equal(patch.surface, null);
+  assert.equal(patch.upright, false);
+  assert.ok(patch.points >= 5);
+  assert.ok(Math.abs(patch.position[1] - 1.2) < 0.2, `the patch lies ${patch.position[1].toFixed(2)} below`);
+  const continued = landings.get('beyond');
+  assert.ok(continued, `kinds of landing seen: ${[...landings.keys()]}`);
+  assert.equal(continued.surface, floor.id);
+  assert.ok(continued.frame >= seenAt.get(floor.id));
+  assert.equal(tracker.hit_test_ray(0, 0, 0, 0, -1, 0), null);
+  assert.equal(tracker.hit_test_ray(0, 0, 0, 0, 0, 0), null);
+  const along = tracker.hit_test_ray(0.5, 0, 0, 0, 0, 1);
+  assert.ok(along && along.upright && Math.abs(along.position[2] - wall.centre[2]) < 0.2);
+
+  // The world in other units takes the surfaces along.
+  tracker.set_scale(2 * far);
+  const doubled = tracker.surfaces().find((surface) => surface.id === floor.id);
+  assert.ok(Math.abs(doubled.centre[1] - 2 * floor.centre[1]) < 1e-6);
+  assert.ok(Math.abs(doubled.area - 4 * floor.area) < 1e-6 * floor.area);
+  tracker.clear_map_points();
+  assert.equal(tracker.surface_count(), 0);
+  tracker.free();
+});
+
 test('the map says which of its points are well placed', () => {
   // The simulation keeps its tracker to itself: hand it a constructor that
   // lets this test keep hold of the tracker it makes.
@@ -333,6 +480,23 @@ test('the map says which of its points are well placed', () => {
  * recording says so reading by reading; without, it is a recording from
  * before the engine took the gyroscope.
  */
+/**
+ * What the orientation sensor of a phone held as the simulated camera is at
+ * `ms` reports: `[beta, gamma]` in degrees, for a screen that is not turned.
+ * The room's up is -Y (Y points down).
+ */
+function orientationAt(ms) {
+  const { R } = truePose(phaseAt(ms));
+  // Up as the camera sees it (X right, Y down, Z forward), then in the
+  // device's own axes (X right, Y to its top edge, Z out of the screen).
+  const [x, y, z] = [-R[3], R[4], R[5]];
+  // By the standard: x = -cos(beta) sin(gamma), y = sin(beta),
+  // z = cos(beta) cos(gamma), with gamma within a quarter turn either way.
+  const beta = z >= 0 ? Math.asin(y) : Math.PI - Math.asin(y);
+  const gamma = Math.atan2(z >= 0 ? -x : x, Math.abs(z));
+  return [(beta * 180) / Math.PI, (gamma * 180) / Math.PI];
+}
+
 async function syntheticRecording(file, { frames, latency, fed, remembered = null }) {
   const k = intrinsics();
   const renderer = new sim.FrameRenderer(sim.makeRoom(), k);
@@ -359,6 +523,19 @@ async function syntheticRecording(file, { frames, latency, fed, remembered = nul
   const motionSeqAtStart = 20;
   let given = motionSeqAtStart;
 
+  // The orientation sensor, 60 readings a second, each received 3 ms after
+  // it was measured; this device gives no heading (alpha).
+  const orientation = [];
+  if (fed) {
+    for (let t = 400; t < 1000 + (frames * 1000) / 30 + 300; t += 1000 / 60) {
+      const [beta, gamma] = orientationAt(t - 1000);
+      // ..., seq, fedTime (filled in when given), screenAngle
+      orientation.push([t, t + 3, null, beta, gamma, false, null, orientation.length + 1, null, 0]);
+    }
+  }
+  const orientationSeqAtStart = 7;
+  let tilted = orientationSeqAtStart;
+
   const grey = [];
   const log = [];
   for (let i = 0; i < frames; i += 1) {
@@ -374,6 +551,14 @@ async function syntheticRecording(file, { frames, latency, fed, remembered = nul
         sample[13] = sample[0];
         given += 1;
       }
+      // The page is a little behind with these: a reading reaches the
+      // engine 25 ms after the page received it.
+      while (tilted < orientation.length && orientation[tilted][1] <= at - 25) {
+        const reading = orientation[tilted];
+        tracker.push_orientation(reading[0], Number.NaN, reading[3], reading[4], 0);
+        reading[8] = reading[0];
+        tilted += 1;
+      }
       pose = tracker.process_frame_at(rgba, SIM.width, SIM.height, at);
     } else {
       pose = tracker.process_frame(rgba, SIM.width, SIM.height);
@@ -381,18 +566,29 @@ async function syntheticRecording(file, { frames, latency, fed, remembered = nul
     grey.push(recording.greyFromRgba(rgba));
     log.push({
       at,
-      ...(fed ? { time: at, motionSeq: given } : {}),
+      ...(fed ? { time: at, motionSeq: given, orientationSeq: tilted } : {}),
       pose: pose ? { rotation: Array.from(pose.rotation), translation: Array.from(pose.translation) } : null,
       points: tracker.tracked_points(),
       ms: 1,
+      ...(fed ? { up: Array.from(tracker.get_up()), surfaces: tracker.surface_count() } : {}),
     });
   }
   const status = tracker.gyro_status();
+  if (fed) {
+    // The sensor was heard, and understood: the room's up is -Y.
+    assert.equal(tracker.up_source(), 'sensor');
+    const up = tracker.get_up();
+    assert.ok(Math.hypot(up[0], up[1] + 1, up[2]) < 0.01, `up came out as ${Array.from(up)}`);
+  }
   tracker.free();
 
   const motionFields = ['eventTime', 'receivedAt', 'rateAlpha', 'rateBeta', 'rateGamma',
     'accelX', 'accelY', 'accelZ', 'gravityAccelX', 'gravityAccelY', 'gravityAccelZ', 'interval'];
-  if (fed) motionFields.push('seq', 'fedTime', 'screenAngle');
+  const orientationFields = ['eventTime', 'receivedAt', 'alpha', 'beta', 'gamma', 'absolute', 'compassHeading'];
+  if (fed) {
+    motionFields.push('seq', 'fedTime', 'screenAngle');
+    orientationFields.push('seq', 'fedTime', 'screenAngle');
+  }
   const session = {
     format: recording.RECORDING_FORMAT,
     version: fed ? recording.RECORDING_VERSION : 1,
@@ -403,12 +599,12 @@ async function syntheticRecording(file, { frames, latency, fed, remembered = nul
     camera: null,
     device: { userAgent: 'synthetic' },
     frames: log,
-    ...(fed ? { motionSeqAtStart } : {}),
+    ...(fed ? { motionSeqAtStart, orientationSeqAtStart } : {}),
     sensors: {
       motionFields,
       motion,
-      orientationFields: ['eventTime', 'receivedAt', 'alpha', 'beta', 'gamma', 'absolute', 'compassHeading'],
-      orientation: [],
+      orientationFields,
+      orientation,
       screenFields: ['at', 'angle'],
       screen: [[0, 0]],
     },
@@ -470,6 +666,13 @@ test('a recording made with the gyroscope replays exactly, reading by reading', 
     assert.ok(result.shown.gyroUse.exact);
     assert.equal(result.shown.gyroUse.status, 'used');
     assert.equal(result.shown.gyroUse.order, 'standard');
+
+    // The orientation sensor's readings were given as the page gave them
+    // (a little late, and not from the first): which way is up comes out
+    // the same in every frame.
+    assert.ok(result.shown.tiltExact);
+    assert.deepEqual(result.up, { frames: 150, worst: 0, surfaces: 0 });
+    assert.match(report, /Which way is up, and the number of surfaces found, match the device's exactly/);
 
     // Virtual objects pinned to points of the picture stay on them.
     assert.ok(result.slide.tracks >= 20, `${result.slide.tracks} points followed`);

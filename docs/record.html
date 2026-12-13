@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Record a session | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=947db7ad69">
+  <link rel="stylesheet" href="assets/quar.css?v=aa8a2c5b7a">
 </head>
 <body class="demo">
   <script>
@@ -66,7 +66,7 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=947db7ad69" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=aa8a2c5b7a" } }
   </script>
 
   <script type="module">
@@ -74,9 +74,9 @@
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
       noteGyroReading, gyroReadingGiven,
-      watchMotion, frameTime, gyroLabel,
-    } from './assets/quar-demo.js?v=947db7ad69';
-    import { SessionRecorder, SensorLog } from './assets/quar-record.js?v=947db7ad69';
+      watchMotion, watchOrientation, frameTime,
+    } from './assets/quar-demo.js?v=aa8a2c5b7a';
+    import { SessionRecorder, SensorLog } from './assets/quar-record.js?v=aa8a2c5b7a';
 
     const RECORD_MS = 8000;
     const MAX_FRAMES = 600; // a guard, should the camera run faster than expected
@@ -117,7 +117,10 @@
       const points = tracker.tracked_points();
 
       if (recorder && recorder.active) {
-        recorder.addFrame(frame, { at, metadata, time, pose, points, ms: elapsed, gyro: tracker.gyro_status() });
+        recorder.addFrame(frame, {
+          at, metadata, time, pose, points, ms: elapsed, gyro: tracker.gyro_status(),
+          up: tracker.get_up(), surfaces: tracker.surface_count(),
+        });
         const left = Math.max(0, Math.ceil((RECORD_MS - recorder.elapsed) / 1000));
         setState('searching', `Recording ${left}`);
         setText('frames', String(recorder.frames.length));
@@ -209,8 +212,10 @@
     }
 
     wireStart(async () => {
-      motion = await watchMotion(); // first, while the tap still counts as a gesture
-      sensors.start(motion);
+      // Both first, while the tap still counts as a gesture.
+      motion = await watchMotion();
+      const orientation = await watchOrientation();
+      sensors.start(motion, orientation);
       engine = await loadEngine();
       THREE = await loadThree();
       ({ video, stream } = await startCamera());

@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Toy rocket | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=947db7ad69">
+  <link rel="stylesheet" href="assets/quar.css?v=aa8a2c5b7a">
   <style>
     /* Three readings share the bar. If they do not all fit, it is the state
        word that gives way: the brackets say the same thing in colour. */
@@ -53,7 +53,7 @@
         <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
         <div><dt>Floor taken from</dt><dd id="floor-from">The distance set above</dd></div>
       </dl>
-      <p>Which way is down comes from the motion sensor. The floor is taken to be the set distance below the phone at the moment you start. Where the engine has mapped a level surface under the ring, the ring rests on that instead: take a step or two to the side while looking at the floor before you put the pad down, and the pad stays put as you walk round it.</p>
+      <p>Which way is down comes from the motion sensor. Where the engine has found level ground under the ring, the pad goes down on that, and the distance you set above says how big the rocket is: it stands 55 cm tall. Until then the floor is taken to be that distance below the phone at the moment you start. The engine finds the floor once the phone has travelled a step or so while looking at it.</p>
       <p>The shadow shows where the rocket is above the floor. Its light is the demo's own, not the room's.</p>
     </section>
 
@@ -77,30 +77,31 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=947db7ad69" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=aa8a2c5b7a" } }
   </script>
 
   <script type="module">
     import {
-      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber, watchGravity,
+      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
-      watchMotion, trackFrame, gyroLabel, LevelFinder,
-    } from './assets/quar-demo.js?v=947db7ad69';
-    import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=947db7ad69';
+      watchMotion, watchOrientation, trackFrame, sceneUp, upLabel, landingAt,
+    } from './assets/quar-demo.js?v=aa8a2c5b7a';
+    import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=aa8a2c5b7a';
 
     // The site is built 0.46 units tall; at this size the rocket stands
     // 55 cm high on a pad 54 cm across, and climbs to about 1.7 m: a toy for
     // a living-room floor, with the ceiling out of its way.
     const SIZE = 1.2;
 
-    let THREE, engine, video, grabber, tracker, gravity, motion, renderer, scene, camera;
-    let floor, up, reticle, raycaster, parts, flight, clock, finder;
+    let THREE, engine, video, grabber, tracker, motion, renderer, scene, camera;
+    let floor, up, reticle, raycaster, parts, flight, clock;
     let hit = null;       // where the middle of the screen meets the floor
     let placed = false;   // the pad is down
     let frames = 0;
     // How many of the tracker's units make a metre. One camera cannot know;
-    // it is taken to be one until the floor has been found in the map, and
-    // then the floor's distance below the phone, which you set, says.
+    // it is taken to be one until the engine has found the floor under the
+    // ring, and then the floor's distance below the phone, which you set,
+    // says.
     let unitsPerMetre = 1;
     const meter = new Meter();
 
@@ -111,20 +112,8 @@
       camera.position.set(0, 0, 0);
       camera.quaternion.identity();
 
-      // The tracker's world starts out aligned with the screen, however the
-      // phone is held. Ask the motion sensor which way is really up in it.
-      const sensed = gravity.up();
-      up.set(0, 1, 0);
-      if (sensed) up.set(sensed[0], sensed[1], sensed[2]).normalize();
-      setText('level', sensed ? 'Motion sensor' : 'The screen (hold the phone upright when you start)');
-
-      // A level plane below the start position, and a ring that lies on it.
-      floor.normal.copy(up);
-      floor.constant = parseFloat($('floor').value);
-      finder.forget();
       unitsPerMetre = 1;
       setText('floor-from', 'The distance set above');
-      reticle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
       reticle.scale.setScalar(1);
       takeUp(); // a pad put down in the previous world means nothing in this one
       fit();
@@ -183,29 +172,41 @@
       else if (points >= 8) setState('searching', 'Few features');
       else setState('lost', 'No features');
 
-      // Twice a second, look in the tracker's map for level surfaces; and
-      // every few frames take in what has been mapped since, because while
-      // the phone travels the points under the ring are new ones.
       frames += 1;
-      if (frames % 15 === 0 && !placed) finder.find(tracker, [up.x, up.y, up.z]);
-      else if (frames % 3 === 0 && !placed) finder.watch(tracker);
-
       let hint = '';
       if (!placed) {
-        // Ray through the middle of the screen. Where it lands on a level
-        // surface that the map shows, that is the floor, and its distance
-        // below the phone says how big the tracker's units are. Anywhere
-        // else the floor is taken to be the set distance below where the
-        // phone started, in the tracker's units as they stand.
-        camera.updateMatrixWorld();
-        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        // The tracker's world starts out aligned with the screen, however
+        // the phone is held; the engine learns from the motion sensor which
+        // way is really up in it. (Once the pad is down it stays as it was
+        // put.)
+        up.fromArray(sceneUp(tracker));
+        if (frames % 15 === 0) setText('level', upLabel(tracker));
+
+        // Where the middle of the screen lands on level ground that the
+        // engine has found, that is the floor, and its distance below the
+        // phone says how big the tracker's units are. (A wall under the
+        // ring is no place for a pad.) Anywhere else the floor is taken to
+        // be the set distance below where the phone started, in the
+        // tracker's units as they stand.
         const metres = parseFloat($('floor').value);
-        const surface = finder.under(raycaster.ray.origin.toArray(), raycaster.ray.direction.toArray());
-        floor.constant = surface ? surface.below : metres;
-        unitsPerMetre = surface ? surface.below / metres : 1;
+        const landing = landingAt(tracker, grabber.width / 2, grabber.height / 2);
+        const ground = landing && !landing.upright ? landing : null;
+        const below = ground ? -new THREE.Vector3().fromArray(ground.position).dot(up) : 0;
+        if (ground && below > 0.05) {
+          hit = new THREE.Vector3().fromArray(ground.position);
+          unitsPerMetre = below / metres;
+          setText('floor-from', ground.kind === 'beyond' ? 'The floor, past what is mapped of it' : `The map (${ground.points} points)`);
+        } else {
+          camera.updateMatrixWorld();
+          raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+          floor.normal.copy(up);
+          floor.constant = metres;
+          unitsPerMetre = 1;
+          setText('floor-from', 'The distance set above');
+          hit = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
+        }
         reticle.scale.setScalar(unitsPerMetre);
-        setText('floor-from', surface ? `The map (${surface.count} points)` : 'The distance set above');
-        hit = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
+        reticle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
         if (hit && hit.distanceTo(camera.position) > 8 * unitsPerMetre) hit = null;
         if (hit) reticle.position.copy(hit).addScaledVector(up, 0.002 * unitsPerMetre);
         hint = hit ? 'Put the ring where the rocket should stand.' : 'Tilt the phone down until the ring appears on the floor.';
@@ -242,7 +243,7 @@
     wireStart(async () => {
       // Both first, while the tap still counts as a gesture.
       motion = await watchMotion();
-      gravity = await watchGravity();
+      await watchOrientation();
       engine = await loadEngine();
       THREE = await loadThree();
       ({ video } = await startCamera());
@@ -257,7 +258,6 @@
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       raycaster = new THREE.Raycaster();
       clock = new THREE.Clock();
-      finder = new LevelFinder(engine);
 
       up = new THREE.Vector3(0, 1, 0);
       floor = new THREE.Plane(up.clone(), parseFloat($('floor').value));

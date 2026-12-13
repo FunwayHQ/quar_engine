@@ -56,6 +56,16 @@ is the time it was made, so recording them in a fixed order is enough).
 - **The situation that went wrong.** Whatever you were doing when the
   tracking misbehaved, done again.
 
+For the surfaces the engine finds (floors, table tops, walls), three more
+are worth having. Each wants a step or so of travel: a surface is found
+only while the phone moves past it.
+
+- **A floor with a table on it.** Look down at both and step sideways.
+- **A wall with things on it** (pictures, shelves, a door). Face it and step
+  sideways.
+- **A corner of a room**, where two walls and the floor meet, swept in one
+  go without turning right away from what you began with.
+
 Smooth, unhurried movement is best. Very fast movement blurs the picture and
 tells us little.
 
@@ -97,17 +107,27 @@ from scratch where the page had remembered it (or `--gyro-reading webkit:38`
 to start from a reading of your choice), `--smoothing 0.3` to try smoothing,
 or `--csv frames.csv` for the engine's own account of every frame.
 
-To see whether the engine's map shows a floor or a table top, as the
-hit-testing and rocket demos look for one:
+To see which floors, table tops and walls the engine finds in its map:
 
 ```bash
-node tools/replay.mjs recording.zip --floor
+node tools/replay.mjs recording.zip --surfaces
 ```
 
-This reports the level surfaces found among the mapped points (how far below
-the starting position, on how many points) and how often the middle of the
-picture, where the demos draw their ring, landed on one. With
-`QUAR_FLOOR_FRAMES=1` in front of the command it lists those frames.
+This lists the surfaces (level or upright, on how many points, how wide,
+from which frame on, and those that did not last) and says how often the
+middle of the picture, where the demos draw their ring, landed on a surface,
+on a level patch of points that is no surface yet, or on a floor or wall
+continued past what is mapped of it. With `QUAR_SURFACE_FRAMES=1` in front
+of the command it says so frame by frame. (`--floor` is the older name for
+this report.)
+
+A recording made from 2026-12-13 on (format version 3) also says which
+readings of the orientation sensor the engine had been given before each
+frame, and what it then took to be up. The replay follows that to the letter
+and reports whether "up" and the number of surfaces come out as they did on
+the phone. Older recordings have the readings but not that account, so
+their surfaces are close to what the phone would have found, not certain to
+be the same.
 
 To find the camera's field of view from a "turning in place" recording:
 

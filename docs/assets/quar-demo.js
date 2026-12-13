@@ -9,8 +9,8 @@
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=947db7ad69', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=947db7ad69', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=aa8a2c5b7a', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=aa8a2c5b7a', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -503,8 +503,11 @@ export function newTracker(engine, width, height) {
   if (reading && typeof tracker.set_gyro_reading === 'function' && tracker.set_gyro_reading(reading.order, reading.delay)) {
     gyroReadingsGiven.set(tracker, reading);
   }
-  // Where the page watches the gyroscope, the new tracker gets its readings.
+  // Where the page watches the gyroscope, the new tracker gets its readings;
+  // and likewise the orientation sensor's, from which it learns which way is
+  // up.
   if (motionWatcher) motionWatcher.feed(tracker);
+  if (orientationWatcher) orientationWatcher.feed(tracker);
   return tracker;
 }
 
@@ -576,7 +579,7 @@ let sensorAccess = null;
  * Ask for the motion and orientation sensors, once. iOS grants them only
  * from inside a tap and asks the person; elsewhere there is nothing to ask.
  * The first call must therefore come first thing in the start handler
- * (`watchGravity` and `watchMotion` make it themselves). Resolves to whether
+ * (`watchOrientation` and `watchMotion` make it themselves). Resolves to whether
  * the sensors may be used.
  */
 export function requestSensorAccess() {
@@ -602,340 +605,236 @@ export function screenAngle() {
 }
 
 /**
- * Which way is up.
- *
- * The tracker's world is the camera's own frame at the moment it starts, so
- * "down" in that world is wherever the bottom of the screen pointed. Anything
- * that should be level (a floor, a grid) needs the real direction of gravity,
- * which the phone's orientation sensor knows.
- *
- * Call this first thing in the start handler: iOS only grants access to the
- * sensor from inside a tap. Returns `{ up() }`, where `up()` gives the
- * direction opposite to gravity as `[x, y, z]` in the axes a Three.js scene
- * has when the tracker starts (X right, Y up, Z towards the viewer, all
- * relative to the screen), or `null` when there is no sensor to ask.
+ * What a `deviceorientation` event says, in the form the engine takes it
+ * (`push_orientation`): the time, the three angles exactly as the browser
+ * names them (NaN where it gives none) and the screen's angle. Null when the
+ * event has no tilt to report. Nothing is converted here on purpose: the
+ * engine works out which way is up from the raw readings itself.
  */
-/**
- * Which way is up, in the scene's axes as the screen shows them (X right, Y
- * up, Z towards the viewer), from a `deviceorientation` reading: the tilt
- * front-to-back (`beta`) and side-to-side (`gamma`), in degrees, and the
- * angle the screen is turned by.
- */
-export function upFromTilt(betaDegrees, gammaDegrees, screenDegrees) {
-  // Up in the device's own axes (X right, Y to the top edge, Z out of the
-  // screen).
-  const beta = (betaDegrees * Math.PI) / 180;
-  const gamma = (gammaDegrees * Math.PI) / 180;
-  const x = -Math.cos(beta) * Math.sin(gamma);
-  const y = Math.sin(beta);
-  const z = Math.cos(beta) * Math.cos(gamma);
-  // The picture is drawn upright for however the phone is turned.
-  const angle = (screenDegrees * Math.PI) / 180;
-  return [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle), z];
-}
-
-export async function watchGravity() {
-  const none = { up: () => null };
-  if (!window.DeviceOrientationEvent || !(await requestSensorAccess())) return none;
-
-  let latest = null;
-  window.addEventListener('deviceorientation', (event) => {
-    if (event.beta === null || event.gamma === null) return;
-    latest = { beta: event.beta, gamma: event.gamma };
-  });
-
+export function orientationReading(event, now = performance.now()) {
+  if (typeof event.beta !== 'number' || typeof event.gamma !== 'number') return null;
+  const t = Math.abs(event.timeStamp - now) < 1000 ? event.timeStamp : now;
   return {
-    up() {
-      return latest ? upFromTilt(latest.beta, latest.gamma, screenAngle()) : null;
-    },
+    t,
+    alpha: typeof event.alpha === 'number' ? event.alpha : Number.NaN,
+    beta: event.beta,
+    gamma: event.gamma,
+    angle: screenAngle(),
   };
 }
 
+let orientationWatcher = null;
+
 /**
- * Finds level surfaces (a floor, a table top) in the tracker's map, and says
- * what a line of sight lands on.
+ * Hand the phone's orientation sensor to the tracker, which learns from it
+ * which way is up.
  *
- * Until the map shows a surface, a demo has to take the floor's height on
- * trust (a set distance below the phone). Where the map holds a level patch
- * of points, that patch is where the engine's own world has the surface, and
- * things stood on it stay put as the phone moves about. The map only forms
- * once the camera has travelled a little, so this takes a step or two to the
- * side while looking at the surface.
+ * The tracker's world is the camera's own frame at the moment it starts, so
+ * "down" in that world is wherever the bottom of the screen pointed.
+ * Anything that should be level (a floor, a grid), and telling a floor from
+ * a wall, needs the real direction of gravity, which the sensor knows. The
+ * engine puts the readings of the last seconds together
+ * (`tracker.get_up()`, `tracker.up_source()`).
  *
- * `find` gives the overview: the heights at which mapped points gather
- * across the whole map (`layers`). `under` answers for one line of sight,
- * and goes by the mapped points around the place where that line comes
- * down, not by the overview: a map made by a phone in a hand is never quite
- * true, and a floor that it has a few hundredths higher at one end of a room
- * than at the other is still, under the ring, the floor.
+ * Call this first thing in the start handler (iOS grants the sensor only
+ * from inside a tap), before creating a tracker. Every tracker made with
+ * `newTracker` afterwards receives the readings, as does anything passed to
+ * `feed` (an object with a `push_orientation` method).
+ *
+ * Returns `{ feed(sink), onEvent(callback), readings }`.
  */
-export class LevelFinder {
-  constructor(engine) {
-    this.detector = new engine.PlaneDetectorHandle();
-    this.detector.set_min_inliers(LevelFinder.FEWEST);
-    this.band = null;
-    this.scale = 1.5;
-    this.up = [0, 1, 0];
-    /** Two level directions at right angles to each other, and the mapped points below the origin. */
-    this.side = [1, 0, 0];
-    this.ahead = [0, 0, 1];
-    this.points = [];
-    this.rough = [];
-    this.toldUp = false;
+export async function watchOrientation() {
+  if (orientationWatcher) return orientationWatcher;
+  const sinks = new Set();
+  const listeners = [];
+  const watcher = {
+    /** Number of readings handed on so far. */
+    readings: 0,
+    feed(sink) {
+      sinks.add(sink);
+    },
+    /** Call `callback(event, reading, fed)` for every orientation event, after the trackers have had it. */
+    onEvent(callback) {
+      listeners.push(callback);
+    },
+  };
+  orientationWatcher = watcher;
+  if (!window.DeviceOrientationEvent || !(await requestSensorAccess())) return watcher;
+
+  window.addEventListener('deviceorientation', (event) => {
+    const reading = orientationReading(event);
+    let fed = false;
+    if (reading) {
+      for (const sink of sinks) {
+        try {
+          sink.push_orientation(reading.t, reading.alpha, reading.beta, reading.gamma, reading.angle);
+          fed = true;
+        } catch (err) {
+          sinks.delete(sink); // a tracker that has been freed
+        }
+      }
+      if (fed) watcher.readings += 1;
+    }
+    for (const callback of listeners) callback(event, reading, fed);
+  });
+  return watcher;
+}
+
+// ------------------------------------------------------------- surfaces
+
+/** A point or direction of the engine's world (X right, Y down, Z forward) in the scene's axes. */
+export const toScene = (v) => [v[0], -v[1], -v[2]];
+
+/**
+ * Which way is up in the scene's axes (X right, Y up, Z towards the
+ * viewer), by the tracker: from the orientation sensor once it has been
+ * heard from, the top of the first picture until then.
+ */
+export function sceneUp(tracker) {
+  return toScene(tracker.get_up());
+}
+
+/** Where "up" comes from, in words for a readout. */
+export function upLabel(tracker) {
+  switch (tracker.up_source()) {
+    case 'sensor': return 'Motion sensor';
+    case 'told': return 'As set';
+    default: return 'The screen (hold the phone upright when you start)';
+  }
+}
+
+/**
+ * What the line of sight through a point of the stage lands on, in the
+ * scene's axes: `{ kind, surface, position, normal, distance, upright,
+ * points }` or null. `x` and `y` are in pixels of the frames the tracker is
+ * given (`grabber.width / 2, grabber.height / 2` is the middle of the
+ * picture, where the demos draw their ring). `kind` is 'surface' (a floor,
+ * table top or wall the engine has found), 'points' (mapped points that lie
+ * level together but are not a surface yet) or 'beyond' (a floor or wall
+ * continued past what is mapped of it).
+ */
+export function landingAt(tracker, x, y) {
+  const landing = tracker.hit_test(x, y);
+  if (!landing) return null;
+  return { ...landing, position: toScene(landing.position), normal: toScene(landing.normal) };
+}
+
+/**
+ * How something hangs on a wall: `{ across, plumb, out }`, unit vectors at
+ * right angles to one another. `out` is the way the wall faces (`normal`),
+ * `plumb` is `up` taken along the wall, and `across` runs level along it,
+ * to the right for someone facing the wall. They are the X, Y and Z of
+ * whatever is hung. For a surface that faces straight up or down there is
+ * no "up" along it; the far side of the scene stands in. Null for a normal
+ * that is none.
+ */
+export function wallAxes(normal, up) {
+  const unit = (v) => {
+    const length = Math.hypot(v[0], v[1], v[2]);
+    return length > 1e-9 ? [v[0] / length, v[1] / length, v[2] / length] : null;
+  };
+  const out = unit(normal);
+  if (!out) return null;
+  const along = (v) => {
+    const off = v[0] * out[0] + v[1] * out[1] + v[2] * out[2];
+    const flat = [v[0] - off * out[0], v[1] - off * out[1], v[2] - off * out[2]];
+    return Math.hypot(...flat) > 1e-3 ? unit(flat) : null;
+  };
+  const plumb = along(up) || along([0, 0, -1]) || along([1, 0, 0]);
+  const across = [
+    plumb[1] * out[2] - plumb[2] * out[1],
+    plumb[2] * out[0] - plumb[0] * out[2],
+    plumb[0] * out[1] - plumb[1] * out[0],
+  ];
+  return { across, plumb, out };
+}
+
+/**
+ * Draws the surfaces the engine has found: each as its outline with a faint
+ * fill, floors and table tops in one colour, walls in another. Add `group`
+ * to the scene and call `update(tracker)` every few frames.
+ */
+export class SurfaceOutlines {
+  constructor(THREE, { level = 0x7ee0a8, floor = 0x4dd68c, upright = 0xffb84d, fill = 0.14 } = {}) {
+    this.THREE = THREE;
+    this.group = new THREE.Group();
+    this.colours = { level, floor, upright };
+    this.fill = fill;
+    /** What is drawn, by surface id: `{ line, face, changed, kind }`. */
+    this.shapes = new Map();
+    /** How many surfaces were drawn at the last update: `{ level, upright }`. */
+    this.count = { level: 0, upright: 0 };
     /**
-     * The surfaces found at the last look, the one with most points first:
-     * `below` is how far under the tracker's origin it lies (in the
-     * tracker's units), `count` how many mapped points lie on it, `points`
-     * where they are (scene axes: X right, Y up, Z towards the viewer).
+     * The surface the engine takes for the floor, if it has found one:
+     * `{ id, centre, normal }` in the scene's axes (the normal points up).
      */
-    this.layers = [];
+    this.floor = null;
   }
 
-  /** A surface must rest on at least this many mapped points. */
-  static FEWEST = 12;
-
-  /** No more than this many surfaces are looked for. */
-  static MOST = 3;
-
-  /** A line of sight lands on a surface if this many mapped points at one height are near where it lands. */
-  static NEAR = 5;
-
-  /**
-   * ... and how many when roughly placed points have to be counted to see
-   * it. Their distances are uncertain enough for a few of them on a cabinet
-   * front to pass for a ledge half way up it (seen on a recording, on five
-   * to nine points; the floor behind showed on twelve and more).
-   */
-  static NEAR_ROUGHLY = 10;
-
-  /** "Near" is within this share of the distance along the line of sight. */
-  static REACH = 0.2;
-
-  /** "At one height" is within this many bands (a band is 3% of the scene distance). */
-  static LEVEL = 3;
-
-  /**
-   * Look again. `up` is the direction opposite to gravity in the tracker's
-   * world, in the scene's axes: what `watchGravity().up()` gave at the
-   * moment the tracker was created, not what it gives now (that follows the
-   * phone as it tilts). Null means the screen's own up at that moment.
-   * Returns how many surfaces are known.
-   */
-  find(tracker, up) {
-    this.scale = tracker.get_scale();
-    const length = up ? Math.hypot(up[0], up[1], up[2]) : 0;
-    this.up = length > 0 ? [up[0] / length, up[1] / length, up[2] / length] : [0, 1, 0];
-    this.toldUp = true;
-    this.take(tracker);
-    // The overview goes by the well-placed points if they are enough to show
-    // a surface at all, otherwise by every point.
-    const enough = this.points.length >= 3 * LevelFinder.FEWEST;
-    this.layers = this.layersOf(enough ? this.points : this.rough, this.scale);
-    return this.layers.length;
-  }
-
-  /**
-   * Take in the map as it is now, for `under` to go by. Cheap enough for
-   * every few frames, and worth it: while the phone travels, the points
-   * under the ring are the ones mapped a moment ago. (`find` does this too,
-   * and looks for surfaces across the whole map besides, which costs more.)
-   */
-  watch(tracker) {
-    if (!this.toldUp) return; // `find` says which way is up
-    this.scale = tracker.get_scale();
-    this.take(tracker);
-  }
-
-  /**
-   * Take in the tracker's map: the points whose place is known well
-   * (`points`), where the engine says which those are, and all of them
-   * (`rough`). A point is first mapped from two views close together, which
-   * places it only roughly; surfaces are measured by the well-placed ones
-   * wherever there are enough of them, and by all of them where there are
-   * not (a scene far away, of which the camera has seen little from the
-   * side).
-   */
-  take(tracker) {
-    const all = tracker.get_map_points();
-    const settled = typeof tracker.get_settled_map_points === 'function' ? tracker.get_settled_map_points() : all;
-    this.rough = this.below(all, this.up, this.scale);
-    this.points = settled.length === all.length ? this.rough : this.below(settled, this.up, this.scale);
-  }
-
-  /**
-   * The mapped points clearly below where the camera started, lowest first,
-   * each as `{ scene, height, level }`: in the scene's axes, how high along
-   * `up`, and turned until up is the Y axis (which is how the plane detector
-   * wants it). The map is in the engine's axes (Y down, Z forward).
-   */
-  below(map, up, scale) {
-    // Two directions at right angles to up and to each other.
-    const any = Math.abs(up[0]) < 0.9 ? [1, 0, 0] : [0, 0, 1];
-    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-    let side = cross(any, up);
-    const sideLength = Math.hypot(side[0], side[1], side[2]);
-    side = side.map((v) => v / sideLength);
-    const ahead = cross(side, up);
-    this.side = side;
-    this.ahead = ahead;
-    const below = [];
-    for (let i = 0; i + 2 < map.length; i += 3) {
-      const scene = [map[i], -map[i + 1], -map[i + 2]];
-      const height = scene[0] * up[0] + scene[1] * up[1] + scene[2] * up[2];
-      if (height > -0.1 * scale) continue;
-      below.push({
-        scene,
-        height,
-        level: [scene[0] * side[0] + scene[1] * side[1] + scene[2] * side[2], height, scene[0] * ahead[0] + scene[1] * ahead[1] + scene[2] * ahead[2]],
-      });
-    }
-    return below.sort((a, b) => a.height - b.height);
-  }
-
-  /** Forget what was found: the tracker has started a new world. */
-  forget() {
-    this.layers = [];
-    this.points = [];
-    this.rough = [];
-    this.toldUp = false;
-  }
-
-  /**
-   * The level surface a line of sight lands on, going by the mapped points
-   * around the place where it comes down: `{ below, count, rough }`, how far
-   * under the tracker's origin the surface is there (in the tracker's
-   * units), how many mapped points say so, and whether roughly placed
-   * points had to be counted to find it. `origin` and `direction` are in
-   * the scene's axes. Null if the line lands on nothing that is mapped.
-   *
-   * A mapped point bears on the line if the line, at that point's own
-   * height, passes close to it. Points on a level surface that bear on it
-   * share a height and lie about the place where the line meets them; where
-   * two heights qualify (a table top, and the floor beyond its edge), the
-   * line has met the nearer first. Points up a wall bear on it at every
-   * height and gather at none, and those along its foot lie in a row: a
-   * surface has to spread both ways.
-   */
-  under(origin, direction) {
-    // By the well-placed points if they show a surface there; if not, by all.
-    const surface = this.surfaceAmong(this.points, origin, direction, LevelFinder.NEAR);
-    if (surface || this.rough === this.points) return surface && { ...surface, rough: false };
-    const roughly = this.surfaceAmong(this.rough, origin, direction, LevelFinder.NEAR_ROUGHLY);
-    return roughly && { ...roughly, rough: true };
-  }
-
-  /**
-   * `under`, going by the given mapped points (as `below` prepares them);
-   * a surface has to show on at least `fewest` of them.
-   */
-  surfaceAmong(points, origin, direction, fewest) {
-    const u = this.up;
-    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    const descent = dot(direction, u);
-    if (descent >= -1e-6) return null; // not looking down
-    const height = dot(origin, u);
-    const near = [];
-    for (const point of points) {
-      const along = (point.height - height) / descent;
-      if (along <= 0) continue;
-      const reach = Math.max(LevelFinder.REACH * along, 0.08 * this.scale);
-      const off = [0, 1, 2].map((k) => point.scene[k] - origin[k] - along * direction[k]);
-      if (Math.hypot(off[0], off[1], off[2]) <= reach) {
-        near.push({ height: point.height, reach, across: dot(off, this.side), away: dot(off, this.ahead) });
+  update(tracker) {
+    const { THREE } = this;
+    const surfaces = tracker.surfaces();
+    const seen = new Set();
+    this.count = { level: 0, upright: 0 };
+    this.floor = null;
+    for (const surface of surfaces) {
+      seen.add(surface.id);
+      this.count[surface.upright ? 'upright' : 'level'] += 1;
+      if (surface.floor) this.floor = { id: surface.id, centre: toScene(surface.centre), normal: toScene(surface.normal) };
+      const kind = surface.upright ? 'upright' : surface.floor ? 'floor' : 'level';
+      let shape = this.shapes.get(surface.id);
+      if (shape && shape.changed === surface.changed && shape.kind === kind) continue;
+      if (!shape) {
+        const line = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: this.colours[kind] }));
+        const face = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({
+          color: this.colours[kind], transparent: true, opacity: this.fill, side: THREE.DoubleSide, depthWrite: false,
+        }));
+        // Their bounds change as the surface grows.
+        line.frustumCulled = false;
+        face.frustumCulled = false;
+        shape = { line, face, changed: -1, kind };
+        this.shapes.set(surface.id, shape);
+        this.group.add(face, line);
       }
+      const corners = new Float32Array(surface.outline.length);
+      for (let i = 0; i < surface.outline.length; i += 3) {
+        corners[i] = surface.outline[i];
+        corners[i + 1] = -surface.outline[i + 1];
+        corners[i + 2] = -surface.outline[i + 2];
+      }
+      // The outline runs round the surface without turning back on itself
+      // (it is the hull of the surface's points), so a fan of triangles
+      // from its first corner fills it.
+      const position = new THREE.BufferAttribute(corners, 3);
+      const fan = [];
+      for (let corner = 1; corner + 1 < corners.length / 3; corner += 1) fan.push(0, corner, corner + 1);
+      shape.line.geometry.setAttribute('position', position);
+      shape.face.geometry.setAttribute('position', position);
+      shape.face.geometry.setIndex(fan);
+      shape.line.material.color.setHex(this.colours[kind]);
+      shape.face.material.color.setHex(this.colours[kind]);
+      shape.changed = surface.changed;
+      shape.kind = kind;
     }
-    if (near.length < fewest) return null;
-    near.sort((a, b) => b.height - a.height); // the highest is the first the line passes
-
-    // Every run of points within one level's thickness of each other that is
-    // a surface: enough of them, spread both ways about the line.
-    const thick = LevelFinder.LEVEL * 0.03 * this.scale;
-    const patches = [];
-    for (let i = 0, j = 0; i < near.length; i += 1) {
-      while (j < near.length && near[i].height - near[j].height <= thick) j += 1;
-      const count = j - i;
-      if (count < fewest) continue;
-      const run = near.slice(i, j);
-      const mean = (pick) => run.reduce((sum, p) => sum + pick(p), 0) / count;
-      const [ma, mw] = [mean((p) => p.across), mean((p) => p.away)];
-      const [saa, sww, saw] = [
-        mean((p) => (p.across - ma) ** 2), mean((p) => (p.away - mw) ** 2), mean((p) => (p.across - ma) * (p.away - mw)),
-      ];
-      // The narrower of the two widths of the patch (the smaller root of its spread).
-      const narrow = Math.sqrt(Math.max(0, (saa + sww) / 2 - Math.hypot((saa - sww) / 2, saw)));
-      if (narrow < 0.15 * mean((p) => p.reach)) continue;
-      patches.push({ top: near[i].height, bottom: near[j - 1].height, count, middle: run[Math.floor(count / 2)].height });
+    for (const [id, shape] of this.shapes) {
+      if (!seen.has(id)) this.remove(id, shape);
     }
-    if (patches.length === 0) return null;
-    // The fullest patch is a surface. One that lies clear above it is another, nearer one.
-    const fullest = patches.reduce((best, patch) => (patch.count > best.count ? patch : best));
-    const nearer = patches.filter((patch) => patch.bottom > fullest.top + thick);
-    const chosen = nearer.length ? nearer.reduce((best, patch) => (patch.count > best.count ? patch : best)) : fullest;
-    return { below: -chosen.middle, count: chosen.count };
   }
 
-  /**
-   * The level surfaces among mapped points below the origin (as `below`
-   * prepares them). `scale` is the tracker's scene distance, which sets how
-   * big its units are and with them how thick a layer of points may be.
-   */
-  layersOf(points, scale = 1.5) {
-    const layers = [];
-    const band = 0.03 * scale; // half the thickness a layer of points may have
-    let below = points;
-    if (below.length < LevelFinder.FEWEST) return layers;
-    if (this.band !== band) {
-      this.detector.set_inlier_threshold(band);
-      this.band = band;
-    }
-
-    while (layers.length < LevelFinder.MOST && below.length >= LevelFinder.FEWEST) {
-      // Points on a level surface share a height. Find the height at which
-      // most of them gather: the layer, two bands thick, holding the most.
-      let first = 0;
-      let count = 0;
-      for (let i = 0, j = 0; i < below.length; i += 1) {
-        while (j < below.length && below[j].height <= below[i].height + 2 * band) j += 1;
-        if (j - i > count) {
-          count = j - i;
-          first = i;
-        }
-      }
-      // It has to stand out. Points scattered over a wall also put some in
-      // every layer; a floor puts several times as many in one.
-      const range = below[below.length - 1].height - below[0].height;
-      const byChance = range > 2 * band ? (below.length * 2 * band) / range : 0;
-      if (count < LevelFinder.FEWEST || (range > 8 * band && count < 2.5 * byChance)) break;
-      const layer = below.slice(first, first + count);
-      below = [...below.slice(0, first), ...below.slice(first + count)];
-
-      // Whether the layer is a surface, and a level one, is for the
-      // engine's plane detector to say: points at one height along the foot
-      // of a wall are in a line, not on a floor.
-      const found = this.detector.detect_planes(new Float64Array(layer.flatMap((point) => point.level)));
-      let surface = null;
-      for (let k = 0; k < found; k += 1) {
-        const plane = this.detector.get_plane(k);
-        if (!plane) continue;
-        const isLevel = Math.abs(plane.normal_y) >= 0.96;
-        const isWide = Math.min(plane.width, plane.height) >= 0.2 * scale;
-        if (isLevel && isWide && plane.inlier_count >= LevelFinder.FEWEST && (!surface || plane.inlier_count > surface.count)) {
-          surface = { below: -plane.center_y, count: plane.inlier_count };
-        }
-        plane.free();
-      }
-      if (surface) {
-        layers.push({
-          ...surface,
-          points: layer.filter((point) => Math.abs(point.height + surface.below) <= 2 * band).map((point) => point.scene),
-        });
-      }
-    }
-    return layers.sort((a, b) => b.count - a.count);
+  /** Forget what was drawn: the tracker has started a new world. */
+  clear() {
+    for (const [id, shape] of this.shapes) this.remove(id, shape);
+    this.count = { level: 0, upright: 0 };
+    this.floor = null;
   }
 
-  free() {
-    this.detector.free();
+  remove(id, shape) {
+    for (const part of [shape.line, shape.face]) {
+      this.group.remove(part);
+      part.geometry.dispose();
+      part.material.dispose();
+    }
+    this.shapes.delete(id);
   }
 }
 

@@ -42,7 +42,7 @@ three: yes
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
       noteGyroReading, gyroReadingGiven,
-      watchMotion, frameTime, gyroLabel,
+      watchMotion, watchOrientation, frameTime,
     } from './assets/quar-demo.js?v=0';
     import { SessionRecorder, SensorLog } from './assets/quar-record.js?v=0';
 
@@ -85,7 +85,10 @@ three: yes
       const points = tracker.tracked_points();
 
       if (recorder && recorder.active) {
-        recorder.addFrame(frame, { at, metadata, time, pose, points, ms: elapsed, gyro: tracker.gyro_status() });
+        recorder.addFrame(frame, {
+          at, metadata, time, pose, points, ms: elapsed, gyro: tracker.gyro_status(),
+          up: tracker.get_up(), surfaces: tracker.surface_count(),
+        });
         const left = Math.max(0, Math.ceil((RECORD_MS - recorder.elapsed) / 1000));
         setState('searching', `Recording ${left}`);
         setText('frames', String(recorder.frames.length));
@@ -177,8 +180,10 @@ three: yes
     }
 
     wireStart(async () => {
-      motion = await watchMotion(); // first, while the tap still counts as a gesture
-      sensors.start(motion);
+      // Both first, while the tap still counts as a gesture.
+      motion = await watchMotion();
+      const orientation = await watchOrientation();
+      sensors.start(motion, orientation);
       engine = await loadEngine();
       THREE = await loadThree();
       ({ video, stream } = await startCamera());

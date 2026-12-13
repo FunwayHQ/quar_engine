@@ -10,6 +10,7 @@
 export {
   IMUManager,
 } from './IMUManager';
+export type { RotationRateSink } from './IMUManager';
 
 export {
   RingBuffer,
@@ -33,6 +34,7 @@ export type {
   IMUEvents,
   GyroAxisOrder,
   RawRotationRate,
+  RawOrientation,
 } from './types';
 
 // Value exports (enums, functions)

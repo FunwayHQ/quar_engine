@@ -1,5 +1,5 @@
 title: Hit testing
-lede: Aim at the floor and place markers on it. The floor is taken to be level, a set distance below the phone.
+lede: Aim at a floor, a table top or a wall and place markers on it. The engine finds these surfaces as you move.
 note: Uses the camera and the motion sensor. Nothing leaves this device.
 three: yes
 
@@ -25,9 +25,13 @@ three: yes
       </div>
       <dl>
         <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
-        <div><dt>Floor taken from</dt><dd id="floor-from">The distance set above</dd></div>
+        <div><dt>Surfaces found</dt><dd id="surfaces">None yet</dd></div>
+        <div><dt>The ring rests on</dt><dd id="floor-from">The distance set above</dd></div>
+        <div><dt>Sizes go by</dt><dd id="sizes">The tracker's own units, taken for metres</dd></div>
       </dl>
-      <p>Which way is down comes from the phone's motion sensor. How far down the floor is, you set above. Where the engine has mapped a level surface under the ring (a floor, a table top), the ring rests on that instead and markers stay put as you move. Mapping takes a step or two to the side while looking at the surface.</p>
+      <p>The engine looks in its map for flat parts of the scene: level ones (a floor, a table top), outlined in green, and upright ones (a wall, the front of a cupboard), outlined in amber. The ring lies on whichever the middle of the picture lands on, and markers stay there as you move.</p>
+      <p>A surface shows once the phone has travelled a step or so while looking at it, and only where there is something on it to see: a bare white wall gives the engine nothing to hold on to. Until a surface shows, the floor is taken to be level, the distance you set above below the phone. Which way is down comes from the phone's motion sensor.</p>
+      <p>One camera cannot measure distance. Once the engine has found the floor, the distance you set above says how big its world is, and the readout gives distances in metres; until then a surface it lands on is named without one. The engine takes the lowest level surface it has found for the floor: if that is a table top, with the real floor out of view, the metres are out until the floor has been seen too.</p>
     </section>
 
     <p class="hint" id="hint" hidden>Tilt the phone down until the ring appears on the floor.</p>
@@ -40,14 +44,19 @@ three: yes
 
 <script>
     import {
-      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber, watchGravity,
+      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, newTracker,
-      watchMotion, trackFrame, LevelFinder,
+      watchMotion, watchOrientation, trackFrame, sceneUp, upLabel, landingAt, SurfaceOutlines,
     } from './assets/quar-demo.js?v=0';
 
-    let THREE, engine, video, grabber, tracker, gravity, renderer, scene, camera;
-    let floor, up, reticle, raycaster, markers, finder, hit = null;
+    let THREE, engine, video, grabber, tracker, renderer, scene, camera;
+    let floor, up, reticle, raycaster, markers, outlines, hit = null;
     let frames = 0;
+    // How many of the tracker's units make a metre. One camera cannot
+    // know. Once the engine has found the floor, the floor says: it lies as
+    // far below where the phone started as the slider is set to. Null
+    // until then, and the units are taken for metres as they stand.
+    let unitsPerMetre = null;
 
     function createTracker() {
       grabber = new FrameGrabber(video);
@@ -55,21 +64,13 @@ three: yes
       tracker = newTracker(engine, grabber.width, grabber.height);
       camera.position.set(0, 0, 0);
       camera.quaternion.identity();
-
-      // The tracker's world starts out aligned with the screen, however the
-      // phone is held. Ask the motion sensor which way is really up in it.
-      const sensed = gravity.up();
-      up.set(0, 1, 0);
-      if (sensed) up.set(sensed[0], sensed[1], sensed[2]).normalize();
-      setText('level', sensed ? 'Motion sensor' : 'The screen (hold the phone upright when you start)');
-
-      // A level plane below the start position, and a ring that lies on it.
-      floor.normal.copy(up);
-      floor.constant = parseFloat($('floor').value);
-      finder.forget();
+      // Everything found and placed belonged to the previous world.
+      outlines.clear();
+      clearMarkers();
+      unitsPerMetre = null;
+      setText('surfaces', 'None yet');
+      setText('sizes', 'The tracker\'s own units, taken for metres');
       setText('floor-from', 'The distance set above');
-      reticle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
-      clearMarkers(); // they belonged to the previous world
       fit();
     }
 
@@ -81,50 +82,104 @@ three: yes
       camera.updateProjectionMatrix();
     }
 
+    /** What the ring rests on, in words. */
+    function restsOn(landing) {
+      if (!landing) return 'The distance set above';
+      const what = landing.upright ? 'wall' : 'level surface';
+      if (landing.kind === 'surface') return `A ${what} the engine found (${landing.points} points)`;
+      if (landing.kind === 'points') return `Mapped points (${landing.points})`;
+      return landing.upright ? 'A wall, past what is mapped of it' : 'The floor, past what is mapped of it';
+    }
+
     function processFrame(at, metadata) {
       const frame = grabber.grab();
       const pose = trackFrame(tracker, frame, at, metadata);
       if (pose) applyPose(camera, pose);
-
-      // Twice a second, look in the tracker's map for level surfaces; and
-      // every few frames take in what has been mapped since, because while
-      // the phone travels the points under the ring are new ones.
-      frames += 1;
-      if (frames % 15 === 0) finder.find(tracker, [up.x, up.y, up.z]);
-      else if (frames % 3 === 0) finder.watch(tracker);
 
       const points = tracker.tracked_points();
       if (points >= 40) setState('tracking', 'Tracking');
       else if (points >= 8) setState('searching', 'Few features');
       else setState('lost', 'No features');
 
-      // Ray through the centre of the screen. Where it lands on a level
-      // surface that the map shows, that is the floor; anywhere else the
-      // floor is taken to be the set distance below where the phone started.
-      camera.updateMatrixWorld();
-      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-      const surface = finder.under(raycaster.ray.origin.toArray(), raycaster.ray.direction.toArray());
-      floor.constant = surface ? surface.below : parseFloat($('floor').value);
-      setText('floor-from', surface ? `The map (${surface.count} points)` : 'The distance set above');
-      hit = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
-      if (hit && hit.distanceTo(camera.position) > 8) hit = null;
+      // The tracker's world starts out aligned with the screen, however the
+      // phone is held; the engine learns from the motion sensor which way
+      // is really up in it.
+      up.fromArray(sceneUp(tracker));
+
+      // A few times a second, draw what the engine has found.
+      frames += 1;
+      if (frames % 6 === 0) {
+        outlines.update(tracker);
+        const { level, upright } = outlines.count;
+        setText('surfaces', level + upright ? `${level} level, ${upright} upright` : 'None yet');
+        setText('level', upLabel(tracker));
+        // How far below where the phone started the floor was found.
+        const found = outlines.floor;
+        const below = found ? -(found.centre[0] * found.normal[0] + found.centre[1] * found.normal[1] + found.centre[2] * found.normal[2]) : 0;
+        unitsPerMetre = below > 0.05 ? below / parseFloat($('floor').value) : null;
+        setText('sizes', unitsPerMetre ? 'The floor the engine found, and the distance set above' : 'The tracker\'s own units, taken for metres');
+      }
+
+      // Where the middle of the picture lands: on a surface the engine has
+      // found, on mapped points that lie level together, or, where the map
+      // shows nothing, on a level floor the set distance below where the
+      // phone started.
+      const landing = landingAt(tracker, grabber.width / 2, grabber.height / 2);
+      hit = null;
+      if (landing) {
+        hit = {
+          position: new THREE.Vector3().fromArray(landing.position),
+          normal: new THREE.Vector3().fromArray(landing.normal),
+          upright: landing.upright,
+          // Its distance is in metres only if the floor has said how big
+          // the tracker's units are.
+          metres: unitsPerMetre ? landing.distance / unitsPerMetre : null,
+        };
+      } else {
+        camera.updateMatrixWorld();
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        floor.normal.copy(up);
+        floor.constant = parseFloat($('floor').value) * (unitsPerMetre || 1);
+        const position = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
+        if (position) {
+          hit = { position, normal: up.clone(), upright: false, metres: position.distanceTo(camera.position) / (unitsPerMetre || 1) };
+        }
+      }
+      if (hit && hit.position.distanceTo(camera.position) > 8 * (unitsPerMetre || 1)) hit = null;
+      setText('floor-from', hit ? restsOn(landing) : 'Nothing');
 
       reticle.visible = Boolean(hit);
-      if (hit) reticle.position.copy(hit);
+      if (hit) {
+        // The ring lies on what it landed on, a hair off it: flat on a
+        // floor, upright on a wall. Things are a metre's worth where the
+        // floor has said what a metre is, and sized by their distance on a
+        // surface found before that.
+        hit.size = unitsPerMetre || (landing ? landing.distance / 1.5 : 1);
+        // The ring itself looks the same size however far away it lands.
+        const far = hit.position.distanceTo(camera.position) / 1.5;
+        reticle.position.copy(hit.position).addScaledVector(hit.normal, 0.004 * far);
+        reticle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), hit.normal);
+        reticle.scale.setScalar(far);
+      }
       $('place-btn').disabled = !hit;
       $('hint').hidden = Boolean(hit);
-      setText('aim', hit ? `${hit.distanceTo(camera.position).toFixed(1)} m` : 'No floor');
+      const what = hit && hit.upright ? 'wall' : '';
+      if (!hit) setText('aim', 'No surface');
+      else if (hit.metres !== null) setText('aim', `${hit.metres.toFixed(1)} m${what ? `, ${what}` : ''}`);
+      else setText('aim', what ? 'A wall' : 'A level surface');
     }
 
     function placeMarker() {
       if (!hit) return;
-      // A cone standing on the floor: its axis along "up", its base on the hit point.
+      // A cone standing on the surface: its axis along the way the surface
+      // faces (up from a floor, out from a wall), its base on the hit point.
       const marker = new THREE.Mesh(
         new THREE.ConeGeometry(0.06, 0.2, 24),
         new THREE.MeshStandardMaterial({ color: markers.children.length % 2 ? 0xffb84d : 0x9a4fd8, roughness: 0.4 }),
       );
-      marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
-      marker.position.copy(hit).addScaledVector(up, 0.1);
+      marker.scale.setScalar(hit.size); // 20 cm tall where a metre is known
+      marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), hit.normal);
+      marker.position.copy(hit.position).addScaledVector(hit.normal, 0.1 * hit.size);
       markers.add(marker);
       setText('placed', String(markers.children.length));
     }
@@ -137,7 +192,7 @@ three: yes
     wireStart(async () => {
       // Both first, while the tap still counts as a gesture.
       await watchMotion();
-      gravity = await watchGravity();
+      await watchOrientation();
       engine = await loadEngine();
       THREE = await loadThree();
       ({ video } = await startCamera());
@@ -148,7 +203,7 @@ three: yes
       renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       raycaster = new THREE.Raycaster();
-      finder = new LevelFinder(engine);
+      outlines = new SurfaceOutlines(THREE);
 
       up = new THREE.Vector3(0, 1, 0);
       floor = new THREE.Plane(up.clone(), parseFloat($('floor').value));
@@ -160,7 +215,7 @@ three: yes
       markers = new THREE.Group();
 
       // Lit from above, whichever way "above" turns out to be.
-      scene.add(reticle, markers, new THREE.HemisphereLight(0xffffff, 0x6a5a8a, 1.6));
+      scene.add(outlines.group, reticle, markers, new THREE.HemisphereLight(0xffffff, 0x6a5a8a, 1.6));
 
       createTracker();
       showRunning();

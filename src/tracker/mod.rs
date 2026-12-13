@@ -28,10 +28,12 @@ pub mod robust;
 pub mod rotation_fit;
 pub mod scale_estimator;
 pub mod stabilization;
+mod surfaces;
 mod track;
 mod tracker_6dof;
 pub mod triangulation;
 mod types;
+mod up;
 
 pub use accelerometer::{
     AccelIntegrator, AccelerometerProcessor, FusedTranslation, TranslationFusion, ZuptDetector,
@@ -56,8 +58,10 @@ pub use scale_estimator::{GravityEstimator, ScaleEstimate, ScaleEstimator};
 pub use stabilization::{
     AnchorManager, DriftDecay, PositionAnchor, PositionStabilizer, StationaryDetector, VisualAnchor,
 };
+pub use surfaces::{Landing, Surface};
 pub use tracker_6dof::{FrameReport, Tracker6DoF, Tracker6DoFConfig};
 pub use types::{Point2, Pose3D, TrackResult, TrackerConfig};
+pub use up::UpSource;
 
 use wasm_bindgen::prelude::*;
 
@@ -353,6 +357,190 @@ impl Tracker6DoFHandle {
     pub fn clear_map_points(&mut self) {
         self.tracker.clear_map_points();
     }
+
+    /// Give the tracker a reading of the orientation sensor exactly as the
+    /// browser reports it (`deviceorientation`): the event's time in
+    /// milliseconds, `alpha`, `beta` and `gamma` in degrees (NaN for one
+    /// the browser gives as null), and the screen's angle in degrees
+    /// (`screen.orientation.angle`). Nothing is to be converted in
+    /// JavaScript. This is how the tracker learns which way is up, which is
+    /// what tells a floor from a wall (see `get_up`).
+    #[wasm_bindgen]
+    pub fn push_orientation(
+        &mut self,
+        time_ms: f64,
+        alpha: f64,
+        beta: f64,
+        gamma: f64,
+        screen_angle: f64,
+    ) {
+        self.tracker
+            .push_orientation(time_ms, alpha, beta, gamma, screen_angle);
+    }
+
+    /// Say which way is up in the tracker's world (the first camera's
+    /// frame: X right, Y down, Z forward), for a page that knows and has no
+    /// orientation sensor to pass on. It holds until `reset()`. Returns
+    /// false, changing nothing, for a direction that is not one.
+    #[wasm_bindgen]
+    pub fn set_up(&mut self, x: f64, y: f64, z: f64) -> bool {
+        self.tracker.set_up(x, y, z)
+    }
+
+    /// The direction opposite to gravity in the tracker's world, `[x, y,
+    /// z]`, a unit vector. See `up_source` for where it comes from.
+    #[wasm_bindgen]
+    pub fn get_up(&self) -> Vec<f64> {
+        self.tracker.up().to_array().to_vec()
+    }
+
+    /// Where `get_up` comes from: "sensor" (the orientation readings given
+    /// to `push_orientation`, put together over the last seconds), "told"
+    /// (`set_up`), or "assumed" (neither yet: up is taken to be the top of
+    /// the first picture).
+    #[wasm_bindgen]
+    pub fn up_source(&self) -> String {
+        self.tracker.up_source().name().to_string()
+    }
+
+    /// The flat parts of the scene found in the map so far, as an array of
+    /// `{ id, upright, floor, centre, normal, outline, area, points,
+    /// thickness, changed, took_over }`.
+    ///
+    /// `upright` is false for a level surface (a floor, a table top) and
+    /// true for an upright one (a wall, the front of a cabinet); surfaces
+    /// at other tilts are not reported. `floor` marks the lowest level
+    /// surface that lies well below the camera. `centre` and `normal` are
+    /// `[x, y, z]` in world coordinates, the normal a unit vector pointing
+    /// to the side the surface was seen from. `outline` is the hull of the
+    /// surface's points as a flat array `[x1, y1, z1, x2, ...]`, in order
+    /// round it, and `area` what it encloses. `points` is how many mapped
+    /// points the surface rests on, and `thickness` how far from its plane
+    /// a point may lie to belong to it (three times how far its own points
+    /// lie from it: a measure of how flat the map has it). `changed` is the
+    /// number of the frame in which it last changed, and `took_over` the
+    /// ids of surfaces that turned out to be part of this one at the latest
+    /// look.
+    ///
+    /// The map is looked over five times a second or so. A surface keeps
+    /// its `id` for as long as it lasts, and ids are not used twice. A
+    /// surface shows only where the tracker has points on it and the camera
+    /// has travelled a little while seeing it: a bare wall is not found.
+    #[wasm_bindgen]
+    pub fn surfaces(&self) -> JsValue {
+        let all: Vec<SurfaceInfo> = self
+            .tracker
+            .surfaces()
+            .iter()
+            .map(SurfaceInfo::of)
+            .collect();
+        serde_wasm_bindgen::to_value(&all).unwrap_or(JsValue::NULL)
+    }
+
+    /// How many surfaces `surfaces()` would give.
+    #[wasm_bindgen]
+    pub fn surface_count(&self) -> usize {
+        self.tracker.surfaces().len()
+    }
+
+    /// What the line of sight through a point of the picture lands on, for
+    /// the pose last returned: `x` and `y` in pixels of the frames given to
+    /// `process_frame`. Returns `{ kind, surface, position, normal,
+    /// distance, upright, points }` or null.
+    ///
+    /// `kind` is "surface" (the line meets a surface within its outline;
+    /// `surface` is its id), "points" (it comes down among mapped points
+    /// that lie level together but are too few to be a surface yet;
+    /// `surface` is null) or "beyond" (it meets the plane of a surface
+    /// outside its outline: a floor is taken to go on, a wall for a little
+    /// way, anything else only by a hand's width). `position` is where it
+    /// lands and `normal` which way the surface faces there, both `[x, y,
+    /// z]` in world coordinates; `distance` is how far along the line that
+    /// is; `points` how many mapped points say so.
+    #[wasm_bindgen]
+    pub fn hit_test(&self, x: f64, y: f64) -> JsValue {
+        Self::landing_value(self.tracker.landing_at(x, y))
+    }
+
+    /// As `hit_test`, for a line of sight given in world coordinates: where
+    /// it starts and which way it runs.
+    #[wasm_bindgen]
+    pub fn hit_test_ray(&self, ox: f64, oy: f64, oz: f64, dx: f64, dy: f64, dz: f64) -> JsValue {
+        Self::landing_value(self.tracker.landing_of(
+            &linalg::Vec3::new(ox, oy, oz),
+            &linalg::Vec3::new(dx, dy, dz),
+        ))
+    }
+
+    fn landing_value(landing: Option<Landing>) -> JsValue {
+        use serde::Serialize;
+        match landing {
+            Some(landing) => LandingInfo {
+                kind: landing.kind,
+                surface: landing.surface,
+                position: landing.position.to_array(),
+                normal: landing.normal.to_array(),
+                distance: landing.distance,
+                upright: landing.upright,
+                points: landing.points,
+            }
+            // A landing on no surface says `surface: null`, not a missing
+            // property.
+            .serialize(&serde_wasm_bindgen::Serializer::new().serialize_missing_as_null(true))
+            .unwrap_or(JsValue::NULL),
+            None => JsValue::NULL,
+        }
+    }
+}
+
+/// A surface as JavaScript is given it.
+#[derive(serde::Serialize)]
+struct SurfaceInfo {
+    id: u32,
+    upright: bool,
+    floor: bool,
+    centre: [f64; 3],
+    normal: [f64; 3],
+    outline: Vec<f64>,
+    area: f64,
+    points: u32,
+    thickness: f64,
+    changed: u32,
+    took_over: Vec<u32>,
+}
+
+impl SurfaceInfo {
+    fn of(surface: &Surface) -> Self {
+        Self {
+            id: surface.id,
+            upright: surface.upright,
+            floor: surface.floor,
+            centre: surface.centre.to_array(),
+            normal: surface.normal.to_array(),
+            outline: surface
+                .outline
+                .iter()
+                .flat_map(|corner| corner.to_array())
+                .collect(),
+            area: surface.area,
+            points: surface.points,
+            thickness: surface.thickness,
+            changed: surface.changed,
+            took_over: surface.took_over.clone(),
+        }
+    }
+}
+
+/// What a line of sight lands on, as JavaScript is given it.
+#[derive(serde::Serialize)]
+struct LandingInfo {
+    kind: &'static str,
+    surface: Option<u32>,
+    position: [f64; 3],
+    normal: [f64; 3],
+    distance: f64,
+    upright: bool,
+    points: u32,
 }
 
 impl Default for Tracker6DoFHandle {

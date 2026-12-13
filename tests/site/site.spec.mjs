@@ -14,7 +14,7 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
-  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'rocket-demo.html', 'basic-tracking.html',
+  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'rocket-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'record.html',
 ];
@@ -297,126 +297,282 @@ test('hit testing: the floor follows gravity, not the screen', async ({ page }) 
   expect(problems).toEqual([]);
 });
 
-test('level surfaces are found in the map, and only offered where their points are', async ({ page }) => {
-  // The demos find the floor with the engine's plane detector from the
-  // tracker's map. Here the map is made up: a floor 1.1 below the camera and
-  // a table top 0.5 below it, seen by a phone tilted 30 degrees down, with a
-  // wall behind them.
-  await page.goto('/hit-testing.html');
-  const found = await page.evaluate(async () => {
-    const demo = await import('./assets/quar-demo.js');
-    const engine = await demo.loadEngine();
-    // "Up" in the scene's axes for a phone tilted down by 30 degrees.
-    const tilt = (30 * Math.PI) / 180;
-    const up = [0, Math.cos(tilt), Math.sin(tilt)];
-    const side = [1, 0, 0];
-    const back = [0, -Math.sin(tilt), Math.cos(tilt)]; // level, pointing at the viewer
-    let seed = 7;
-    const random = () => {
-      seed = (seed * 1103515245 + 12345) % 2147483648;
-      return seed / 2147483648;
+/**
+ * A made-up room for the tracker to look at, as source text that runs in
+ * the page (`sim` is `assets/quar-sim.js`): a floor 1.2 below the camera
+ * and a wall 4 ahead, both with things on them to see, and a camera that
+ * steps 0.6 to the right and back. It looks at the wall, held upright, or
+ * `down` degrees below that, at the floor. `roomCamera(sim, width, height,
+ * down)` gives `{ render(seconds) }`, which draws the frame the camera sees
+ * at that time as RGBA.
+ */
+const ROOM = `
+  function roomCamera(sim, width, height, down = 0) {
+    const random = sim.mulberry32(41);
+    const room = [];
+    const add = (x, y, z) => {
+      const cells = new Float32Array(sim.SIM.tagCells * sim.SIM.tagCells);
+      for (let i = 0; i < cells.length; i += 1) cells[i] = random() < 0.5 ? 40 + random() * 40 : 170 + random() * 80;
+      room.push({ p: [x, y, z], cells });
     };
-    // A point `across` to the right, `height` up and `depth` ahead of the camera.
-    const scenePoint = (across, height, depth) => [0, 1, 2].map((c) => across * side[c] + height * up[c] - depth * back[c]);
-    const inEngineAxes = (points) => new Float64Array(points.flatMap((p) => [p[0], -p[1], -p[2]]));
-    const tracker = (points) => ({ get_map_points: () => inEngineAxes(points), get_scale: () => 1.5 });
-
-    const floor = Array.from({ length: 60 }, () => scenePoint(3 * random() - 1.5, -1.1 + 0.02 * (random() - 0.5), 2 + 2 * random()));
-    const table = Array.from({ length: 30 }, () => scenePoint(0.8 * random() - 1.4, -0.5 + 0.02 * (random() - 0.5), 1 + 0.6 * random()));
-    const wall = Array.from({ length: 40 }, () => scenePoint(3 * random() - 1.5, -1.1 + 2.2 * random(), 4.1 + 0.02 * random()));
-    const finder = new demo.LevelFinder(engine);
-    const count = finder.find(tracker([...floor, ...table, ...wall]), up);
-    const layers = finder.layers.map((layer) => ({ below: layer.below, count: layer.count }));
-
-    // Lines of sight from the camera: to the middle of the floor, to the
-    // table, and to a place at the table's height that is not on the table.
-    const towards = (target) => {
-      const length = Math.hypot(...target);
-      return target.map((v) => v / length);
-    };
-    const landsOn = (target) => {
-      const layer = finder.under([0, 0, 0], towards(target));
-      return layer ? layer.below : null;
-    };
-    const onFloor = landsOn(scenePoint(0, -1.1, 3));
-    const onTable = landsOn(scenePoint(-1, -0.5, 1.3));
-    // Past the table's edge the line goes on down to the floor.
-    const pastTable = landsOn(scenePoint(0.4, -0.5, 1.3));
-    // Straight down at the camera's feet nothing is mapped.
-    const atFeet = landsOn(scenePoint(0, -1.1, 0.1));
-
-    // The map of a phone in a hand is never quite true: the same floor,
-    // mapped a few hundredths higher at its far end than at its near end.
-    // Across the whole map that is no longer one layer of points; under the
-    // line of sight it is still a floor, at the height it has there.
-    const slope = (depth) => -1.1 + 0.05 * (depth - 2);
-    const sloping = Array.from({ length: 160 }, () => {
-      const depth = 2 + 3 * random();
-      return scenePoint(3 * random() - 1.5, slope(depth) + 0.02 * (random() - 0.5), depth);
-    });
-    finder.find(tracker(sloping), up);
-    const near = finder.under([0, 0, 0], towards(scenePoint(0, slope(2.3), 2.3)));
-    const far = finder.under([0, 0, 0], towards(scenePoint(0, slope(4.6), 4.6)));
-    const onSlope = { near: near && near.below, far: far && far.below, nearIs: -slope(2.3), farIs: -slope(4.6) };
-
-    // Between the full looks the finder takes in what has been mapped
-    // since: a floor that was not there at the last look is found after
-    // `watch`, not before.
-    finder.find(tracker(wall), up);
-    const beforeWatch = landsOn(scenePoint(0, -1.1, 3));
-    finder.watch(tracker([...wall, ...floor]));
-    const afterWatch = landsOn(scenePoint(0, -1.1, 3));
-
-    // Where the engine says which points are well placed, those are gone
-    // by; a floor that only roughly placed points show is still found.
-    const sorted = (points, settled) => ({
-      get_map_points: () => inEngineAxes(points),
-      get_settled_map_points: () => inEngineAxes(settled),
-      get_scale: () => 1.5,
-    });
-    const roughFloor = floor.map((p) => [0, 1, 2].map((c) => p[c] + 0.2 * up[c])); // the same floor, mapped 0.2 too high
-    finder.find(sorted([...floor, ...roughFloor.slice(0, 20)], floor), up);
-    const byTheWellPlaced = landsOn(scenePoint(0, -1.1, 3));
-    finder.find(sorted([...table, ...floor], table), up);
-    const byAllWhereNeeded = landsOn(scenePoint(0, -1.1, 3));
-
-    // A wall alone is not a floor, nor is a line of points at one height
-    // along its foot. An empty map (a new tracker) holds nothing.
-    const wallOnly = finder.find(tracker(wall), up);
-    const atTheWall = landsOn(scenePoint(0, -0.4, 4.1));
-    const skirting = Array.from({ length: 40 }, () => scenePoint(3 * random() - 1.5, -1.1 + 0.01 * random(), 4.1 + 0.02 * random()));
-    const line = finder.find(tracker([...wall, ...skirting]), up);
-    const atItsFoot = landsOn(scenePoint(0, -1.1, 4.1));
-    const empty = finder.find(tracker([]), up);
-    finder.free();
+    for (let i = 0; i < 190; i += 1) add(-2.5 + 5.6 * random(), 1.2, 1.5 + 2.5 * random());
+    for (let i = 0; i < 340; i += 1) add(-3 + 6.6 * random(), -2.9 + 4.1 * random(), 4);
+    // The floor nearer the camera, which only one that looks down sees.
+    for (let i = 0; i < 90; i += 1) add(-1.5 + 3.6 * random(), 1.2, 0.5 + random());
+    // A lens of 70 degrees along the longer side, which is what the demos
+    // take a phone's camera to have.
+    const f = Math.max(width, height) / 2 / Math.tan((35 * Math.PI) / 180);
+    const renderer = new sim.FrameRenderer(room, { fx: f, fy: f, cx: width / 2, cy: height / 2 }, width, height);
     return {
-      count, layers, onFloor, onTable, pastTable, atFeet, onSlope, beforeWatch, afterWatch,
-      byTheWellPlaced, byAllWhereNeeded, wallOnly, atTheWall, line, atItsFoot, empty,
+      /** Where the camera is after so many seconds: there and back in twelve. */
+      pose(seconds) {
+        const phase = (2 * Math.PI * seconds) / 12;
+        const turned = sim.rotationY((2 * Math.PI / 180) * Math.sin(2 * phase));
+        return { R: sim.multiply(turned, sim.rotationX((-down * Math.PI) / 180)), C: [0.3 * (1 - Math.cos(phase)), 0, 0] };
+      },
+      render(seconds) {
+        const { R, C } = this.pose(seconds);
+        return renderer.render(R, C);
+      },
     };
+  }
+`;
+
+/**
+ * Replace the camera with one in the made-up room (see `ROOM`), 360x640 as
+ * a phone held upright gives it, looking `down` degrees below level, and
+ * have the orientation sensor say how the phone is held.
+ */
+async function cameraInRoom(page, down = 0) {
+  await page.addInitScript(`
+    ${ROOM}
+    setInterval(() => {
+      window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: ${90 - down}, gamma: 0 }));
+    }, 40);
+    navigator.mediaDevices.getUserMedia = async () => {
+      const sim = await import('/assets/quar-sim.js');
+      const [width, height] = [360, 640];
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      const camera = roomCamera(sim, width, height, ${down});
+      const began = performance.now();
+      const draw = () => {
+        ctx.putImageData(new ImageData(camera.render((performance.now() - began) / 1000), width, height), 0, 0);
+        requestAnimationFrame(draw);
+      };
+      draw();
+      return canvas.captureStream(30);
+    };
+  `);
+}
+
+test('walls: a wall is found and outlined, and a picture hangs on it', async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
+  await cameraInRoom(page);
+  const { problems } = watch(page);
+  await page.goto('/wall-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+
+  // Nothing to hang a picture on until the camera has travelled a little.
+  await expect(page.locator('#walls')).toHaveText('0');
+  await expect(page.locator('#hang-btn')).toBeDisabled();
+  await expect(page.locator('#hint')).toBeVisible();
+
+  // The wall the camera looks at shows, and the ring in the middle of the
+  // picture is on it.
+  await expect(page.locator('#walls')).not.toHaveText('0', { timeout: 120_000 });
+  await expect(page.locator('#hang-btn')).toBeEnabled({ timeout: 30_000 });
+  await expect(page.locator('#hint')).toBeHidden();
+  await page.click('.readout-more');
+  await expect(page.locator('#level')).toHaveText('Motion sensor');
+  await expect(page.locator('#surfaces')).toHaveText(/[1-9]\d* upright/);
+  await expect(page.locator('#rests')).toHaveText(/^A wall/);
+  await page.click('.readout-more');
+
+  await page.click('#hang-btn');
+  await expect(page.locator('#hung')).toHaveText('1');
+  await page.click('#hang-btn');
+  await expect(page.locator('#hung')).toHaveText('2');
+  await page.screenshot({ path: testInfo.outputPath('wall-demo.png') });
+  await page.click('#clear-btn');
+  await expect(page.locator('#hung')).toHaveText('0');
+  expect(problems).toEqual([]);
+});
+
+test('hit testing: the surfaces the engine finds are outlined, and the ring lies on what it lands on', async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
+  await cameraInRoom(page);
+  const { problems } = watch(page);
+  await page.goto('/hit-testing.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await page.click('.readout-more');
+  await expect(page.locator('#surfaces')).toHaveText('None yet');
+
+  // The floor and the wall show; the middle of the picture is on the wall.
+  await expect(page.locator('#surfaces')).toHaveText(/[1-9]\d* level, [1-9]\d* upright/, { timeout: 120_000 });
+  await expect(page.locator('#level')).toHaveText('Motion sensor');
+  await expect(page.locator('#floor-from')).toHaveText(/^A wall/);
+  // The floor the engine found lies 1.2 m below the camera, as the slider
+  // has it, and that says what a metre is: the wall is 4 m away.
+  await expect(page.locator('#sizes')).toHaveText(/^The floor the engine found/);
+  await expect(page.locator('#aim')).toHaveText(/ m, wall$/);
+  const away = parseFloat(await page.locator('#aim').textContent());
+  expect(away).toBeGreaterThan(3.5);
+  expect(away).toBeLessThan(4.5);
+  await page.click('.readout-more');
+  await page.click('#place-btn');
+  await expect(page.locator('#placed')).toHaveText('1');
+  await page.screenshot({ path: testInfo.outputPath('hit-testing.png') });
+  await page.click('#clear-btn');
+  await expect(page.locator('#placed')).toHaveText('0');
+  expect(problems).toEqual([]);
+});
+
+test('what the engine finds is drawn where it is: outlines, landings and "up" in the scene', async ({ page }) => {
+  test.setTimeout(120_000);
+  // The engine itself on the made-up room, in the page, and the demos' own
+  // helpers on what it reports.
+  await page.goto('/hit-testing.html');
+  const found = await page.evaluate(async (ROOM) => {
+    const demo = await import('./assets/quar-demo.js');
+    const sim = await import('./assets/quar-sim.js');
+    const THREE = await demo.loadThree();
+    const engine = await demo.loadEngine();
+    const roomCamera = new Function('sim', 'width', 'height', `${ROOM}; return roomCamera(sim, width, height);`);
+    const [width, height] = [360, 640];
+    const camera = roomCamera(sim, width, height);
+    const tracker = new engine.Tracker6DoFHandle(width, height);
+    tracker.set_field_of_view(70);
+    const outlines = new demo.SurfaceOutlines(THREE);
+    const before = { ...outlines.count, shapes: outlines.shapes.size, up: demo.upLabel(tracker), landing: demo.landingAt(tracker, width / 2, height / 2) };
+    for (let i = 0; i < 200; i += 1) {
+      tracker.push_orientation((i * 1000) / 30, 0, 90, 0, 0);
+      tracker.process_frame(camera.render(i / 30), width, height);
+    }
+
+    outlines.update(tracker);
+    const surfaces = tracker.surfaces();
+    const drawn = [...outlines.shapes.values()].map(({ line, face }) => ({
+      corners: Array.from(line.geometry.getAttribute('position').array),
+      colour: line.material.color.getHex(),
+      // The fill: the same corners, as a fan of triangles, faintly.
+      filled: face.geometry.getAttribute('position') === line.geometry.getAttribute('position'),
+      fan: Array.from(face.geometry.getIndex().array),
+      fillColour: face.material.color.getHex(),
+      opacity: face.material.opacity,
+    }));
+    const parts = outlines.group.children.length;
+    const floor = outlines.floor;
+    // The same surfaces again: nothing is drawn anew.
+    const kept = [...outlines.shapes.values()].map(({ line }) => line.geometry.getAttribute('position'));
+    outlines.update(tracker);
+    const untouched = [...outlines.shapes.values()].every(({ line }, i) => line.geometry.getAttribute('position') === kept[i]);
+
+    const raw = tracker.hit_test(width / 2, height / 2);
+    const landing = demo.landingAt(tracker, width / 2, height / 2);
+    const result = {
+      before,
+      count: outlines.count,
+      surfaces: surfaces.map((surface) => ({
+        id: surface.id, upright: surface.upright, floor: surface.floor, outline: Array.from(surface.outline), normal: Array.from(surface.normal), centre: Array.from(surface.centre),
+      })),
+      drawn,
+      parts,
+      floor,
+      colours: outlines.colours,
+      untouched,
+      raw: raw && { position: Array.from(raw.position), normal: Array.from(raw.normal), upright: raw.upright, kind: raw.kind },
+      landing: landing && { position: landing.position, normal: landing.normal, upright: landing.upright, kind: landing.kind, distance: landing.distance },
+      up: demo.sceneUp(tracker),
+      upLabel: demo.upLabel(tracker),
+      nowhere: demo.landingAt(tracker, width / 2, -4000),
+    };
+
+    // A new world: what was drawn goes.
+    tracker.clear_map_points();
+    outlines.update(tracker);
+    result.afterClear = { ...outlines.count, shapes: outlines.shapes.size, parts: outlines.group.children.length, floor: outlines.floor };
+    tracker.free();
+
+    // How a picture hangs: facing out of the wall, plumb, level across.
+    result.hung = {
+      facing: demo.wallAxes([0, 0, 2], [0, 1, 0]),
+      leaning: demo.wallAxes([1, 0, 1], [0.1, 1, 0]),
+      onTheFloor: demo.wallAxes([0, 1, 0], [0, 1, 0]),
+      none: demo.wallAxes([0, 0, 0], [0, 1, 0]),
+    };
+    return result;
+  }, ROOM);
+
+  // Nothing before the first frame.
+  expect(found.before).toEqual({ level: 0, upright: 0, shapes: 0, up: 'The screen (hold the phone upright when you start)', landing: null });
+
+  // A floor and a wall, each drawn once, corner for corner, with the
+  // engine's Y (down) and Z (forward) turned into the scene's.
+  expect(found.count).toEqual({ level: 1, upright: 1 });
+  expect(found.drawn.length).toBe(2);
+  expect(found.parts).toBe(4); // an outline and a fill each
+  found.surfaces.forEach((surface, i) => {
+    const flipped = surface.outline.map((v, k) => (k % 3 === 0 ? v : -v));
+    const shape = found.drawn[i];
+    expect(shape.corners.length).toBe(flipped.length);
+    shape.corners.forEach((v, k) => expect(Math.abs(v - flipped[k])).toBeLessThan(1e-5));
+    const colour = surface.upright ? found.colours.upright : surface.floor ? found.colours.floor : found.colours.level;
+    expect(shape.colour).toBe(colour);
+    expect(shape.fillColour).toBe(colour);
+    expect(shape.filled).toBe(true);
+    expect(shape.opacity).toBeGreaterThan(0.05);
+    expect(shape.opacity).toBeLessThan(0.3);
+    // A triangle for every corner but two, each from the first corner.
+    const corners = flipped.length / 3;
+    expect(shape.fan.length).toBe(3 * (corners - 2));
+    for (let k = 0; k < shape.fan.length; k += 3) expect(shape.fan.slice(k, k + 3)).toEqual([0, k / 3 + 1, k / 3 + 2]);
   });
-  expect(found.count).toBe(2);
-  expect(found.layers[0].below).toBeGreaterThan(1.05);
-  expect(found.layers[0].below).toBeLessThan(1.15);
-  expect(found.layers[0].count).toBeGreaterThanOrEqual(50);
-  expect(found.layers[1].below).toBeGreaterThan(0.45);
-  expect(found.layers[1].below).toBeLessThan(0.55);
-  // What a line of sight lands on goes by the points about the place itself.
-  expect(Math.abs(found.onFloor - 1.1)).toBeLessThan(0.02);
-  expect(Math.abs(found.onTable - 0.5)).toBeLessThan(0.02);
-  expect(Math.abs(found.pastTable - 1.1)).toBeLessThan(0.02);
-  expect(found.atFeet).toBeNull();
-  expect(Math.abs(found.onSlope.near - found.onSlope.nearIs)).toBeLessThan(0.03);
-  expect(Math.abs(found.onSlope.far - found.onSlope.farIs)).toBeLessThan(0.04);
-  expect(found.onSlope.near - found.onSlope.far).toBeGreaterThan(0.06);
-  expect(found.beforeWatch).toBeNull();
-  expect(Math.abs(found.afterWatch - 1.1)).toBeLessThan(0.02);
-  expect(Math.abs(found.byTheWellPlaced - 1.1)).toBeLessThan(0.02);
-  expect(Math.abs(found.byAllWhereNeeded - 1.1)).toBeLessThan(0.02);
-  expect(found.wallOnly).toBe(0);
-  expect(found.atTheWall).toBeNull();
-  expect(found.line).toBe(0);
-  expect(found.atItsFoot).toBeNull();
-  expect(found.empty).toBe(0);
+  const floors = found.surfaces.filter((surface) => surface.floor);
+  expect(floors.length).toBe(1);
+  // The helper says which surface is the floor, in the scene's axes: it
+  // faces up, and lies below where the camera started.
+  expect(found.floor.id).toBe(floors[0].id);
+  expect(found.floor.centre).toEqual([floors[0].centre[0], -floors[0].centre[1], -floors[0].centre[2]]);
+  expect(found.floor.normal[1]).toBeGreaterThan(0.99);
+  expect(found.floor.centre[1]).toBeLessThan(0);
+  expect(found.untouched).toBe(true);
+
+  // The middle of the picture is on the wall, which faces the camera.
+  expect(found.landing.upright).toBe(true);
+  expect(found.landing.kind).toBe('surface');
+  expect(found.landing.position).toEqual([found.raw.position[0], -found.raw.position[1], -found.raw.position[2]]);
+  expect(found.landing.normal).toEqual([found.raw.normal[0], -found.raw.normal[1], -found.raw.normal[2]]);
+  expect(found.landing.normal[2]).toBeGreaterThan(0.99); // towards the viewer
+  expect(found.landing.position[2]).toBeLessThan(0); // in front of the camera
+  expect(found.landing.distance).toBeGreaterThan(0);
+  expect(found.nowhere).toBeNull();
+  // Up is up.
+  expect(found.upLabel).toBe('Motion sensor');
+  expect(Math.hypot(found.up[0], found.up[1] - 1, found.up[2])).toBeLessThan(0.02);
+  expect(found.afterClear).toEqual({ level: 0, upright: 0, shapes: 0, parts: 0, floor: null });
+
+  const close = (a, b) => a.every((v, k) => Math.abs(v - b[k]) < 1e-9);
+  expect(close(found.hung.facing.out, [0, 0, 1])).toBe(true);
+  expect(close(found.hung.facing.plumb, [0, 1, 0])).toBe(true);
+  expect(close(found.hung.facing.across, [1, 0, 0])).toBe(true);
+  // On a wall that faces half to the side, with "up" a little off: still
+  // at right angles, plumb as nearly up as the wall allows, and a
+  // right-handed set.
+  const { across, plumb, out } = found.hung.leaning;
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  for (const [a, b] of [[across, plumb], [plumb, out], [across, out]]) expect(Math.abs(dot(a, b))).toBeLessThan(1e-9);
+  for (const v of [across, plumb, out]) expect(Math.abs(Math.hypot(...v) - 1)).toBeLessThan(1e-9);
+  expect(plumb[1]).toBeGreaterThan(0.99);
+  const cross = [plumb[1] * out[2] - plumb[2] * out[1], plumb[2] * out[0] - plumb[0] * out[2], plumb[0] * out[1] - plumb[1] * out[0]];
+  expect(close(cross, across)).toBe(true);
+  // No "up" along a floor: the far side of the scene stands in.
+  expect(close(found.hung.onTheFloor.plumb, [0, 0, -1])).toBe(true);
+  expect(found.hung.none).toBeNull();
 });
 
 test('how the gyroscope is read is remembered for the next tracker, and forgotten if the engine drops it', async ({ page }) => {
@@ -513,6 +669,33 @@ test('toy rocket: the pad goes down on the floor, the rocket flies and comes bac
   expect(problems).toEqual([]);
 });
 
+test('toy rocket: the pad goes down on the floor the engine found', async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
+  // A phone looking 35 degrees down at a floor 1.2 m below it.
+  await cameraInRoom(page, 35);
+  const { problems } = watch(page);
+  await page.goto('/rocket-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await page.click('.readout-more');
+  await expect(page.locator('#level')).toHaveText('Motion sensor', { timeout: 10_000 });
+
+  // Once the camera has travelled a little, the engine finds the floor
+  // under the ring.
+  await expect(page.locator('#floor-from')).toHaveText(/^The map \(\d+ points\)$|^The floor, past what is mapped of it$/, { timeout: 120_000 });
+  await page.click('.readout-more');
+  await expect(page.locator('#place-btn')).toBeEnabled();
+  await page.click('#place-btn');
+  await expect(page.locator('#rocket')).toHaveText('Ready');
+  await expect(page.locator('#launch-btn')).toBeEnabled({ timeout: 10_000 });
+  await page.screenshot({ path: testInfo.outputPath('rocket-on-the-floor.png') });
+  await page.click('#launch-btn');
+  await expect(page.locator('#rocket')).not.toHaveText('Ready', { timeout: 10_000 });
+  await page.waitForTimeout(2500);
+  await page.screenshot({ path: testInfo.outputPath('rocket-in-flight.png') });
+  expect(problems).toEqual([]);
+});
+
 test('record a session: the file replays to exactly the poses that were shown', async ({ page }, testInfo) => {
   test.setTimeout(150_000);
   await page.addInitScript(() => {
@@ -525,6 +708,11 @@ test('record a session: the file replays to exactly the poses that were shown', 
         interval: 16,
       }));
     }, 16);
+    // The orientation sensor: a phone tilted a little down, swaying.
+    setInterval(() => {
+      const t = performance.now() / 1000;
+      window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 10, beta: 70 + 5 * Math.sin(t), gamma: 3 * Math.cos(2 * t) }));
+    }, 20);
   });
   const { problems } = watch(page);
   await page.goto('/record.html');
@@ -560,8 +748,27 @@ test('record a session: the file replays to exactly the poses that were shown', 
   expect(result.shown.gyroUse.exact).toBe(true);
   expect(['checking', 'used', 'rejected']).toContain(result.session.frames.at(-1).gyro);
 
+  // The same for the orientation sensor, from which the engine learns
+  // which way is up: every frame says which readings had been handed over,
+  // and what the engine then took to be up.
+  expect(result.session.version).toBe(3);
+  const tilt = result.session.sensors.orientationFields;
+  expect(tilt.slice(-3)).toEqual(['seq', 'fedTime', 'screenAngle']);
+  expect(result.session.sensors.orientation.filter((reading) => reading[tilt.indexOf('fedTime')] !== null).length).toBeGreaterThan(10);
+  expect(result.session.frames.every((frame) => typeof frame.orientationSeq === 'number' && Array.isArray(frame.up) && typeof frame.surfaces === 'number')).toBe(true);
+  const up = result.session.frames.at(-1).up;
+  // Tilted 70 degrees front to back: up is mostly the top of the picture
+  // (-Y), and a little behind the camera (-Z).
+  expect(up[1]).toBeLessThan(-0.85);
+  expect(up[2]).toBeLessThan(-0.2);
+  expect(result.shown.tiltExact).toBe(true);
+  expect(result.up.frames).toBe(result.session.frames.length);
+  expect(result.up.worst).toBe(0);
+  expect(result.up.surfaces).toBe(0);
+
   expect(result.asRecorded).toBe(true);
   expect(lines.join('\n')).toContain('Matches the poses recorded on the device exactly');
+  expect(lines.join('\n')).toContain('Which way is up, and the number of surfaces found, match the device\'s exactly');
   expect(problems).toEqual([]);
 });
 

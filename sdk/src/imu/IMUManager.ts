@@ -6,8 +6,10 @@
  * Two kinds of consumer are served. The engine's tracker wants the
  * gyroscope exactly as the browser reports it (`feedTracker`): it works out
  * for itself which axis each rate is about and how late the camera's frames
- * are stamped. Everything else gets readings in the device's axes, in SI
- * units, filtered and with the bias taken off (`onReading`).
+ * are stamped. It wants the orientation sensor the same way, to learn which
+ * way is up, and `feedTracker` hands that over too. Everything else gets
+ * readings in the device's axes, in SI units, filtered and with the bias
+ * taken off (`onReading`).
  *
  * @module imu/IMUManager
  */
@@ -23,6 +25,7 @@ import {
   Orientation,
   GyroAxisOrder,
   RawRotationRate,
+  RawOrientation,
   isDeviceMotionSupported,
   requiresPermission,
   zeroVector3,
@@ -47,7 +50,10 @@ const DEFAULT_CONFIG: Required<IMUConfig> = {
   axisOrder: 'standard',
 };
 
-/** What takes raw gyroscope readings: `Tracker6DoF` does. */
+/**
+ * What takes raw gyroscope readings, and raw orientation readings if it
+ * has a use for them: `Tracker6DoF` takes both.
+ */
 export interface RotationRateSink {
   pushRotationRate(
     timeMs: number,
@@ -56,6 +62,28 @@ export interface RotationRateSink {
     gamma: number,
     screenAngle?: number
   ): void;
+  pushOrientation?(
+    timeMs: number,
+    alpha: number | null,
+    beta: number | null,
+    gamma: number | null,
+    screenAngle?: number
+  ): void;
+}
+
+/**
+ * Ask for the orientation sensor where a browser wants to be asked (an
+ * iPhone, from a tap). Resolves to whether its readings may be had.
+ */
+function askForOrientation(): Promise<boolean> {
+  if (typeof DeviceOrientationEvent === 'undefined') return Promise.resolve(false);
+  const asks = (DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> })
+    .requestPermission;
+  if (typeof asks !== 'function') return Promise.resolve(true);
+  return asks.call(DeviceOrientationEvent).then(
+    (answer) => answer === 'granted',
+    () => false
+  );
 }
 
 /** The screen's angle, where the browser says. */
@@ -83,6 +111,7 @@ export class IMUManager {
   private bias: IMUBias = zeroBias();
 
   private eventHandler: ((event: DeviceMotionEvent) => void) | null = null;
+  private orientationHandler: ((event: DeviceOrientationEvent) => void) | null = null;
   private lastReading: IMUReading | null = null;
 
   // Calibration state
@@ -101,6 +130,7 @@ export class IMUManager {
   private onCalibrationCallbacks: ((state: CalibrationState, bias?: IMUBias) => void)[] = [];
   private onErrorCallbacks: ((error: Error) => void)[] = [];
   private onRawRotationCallbacks: ((raw: RawRotationRate) => void)[] = [];
+  private onRawOrientationCallbacks: ((raw: RawOrientation) => void)[] = [];
 
   constructor(config: IMUConfig = {}) {
     this.config = { ...DEFAULT_CONFIG, ...config };
@@ -125,6 +155,10 @@ export class IMUManager {
   /**
    * Request permission for DeviceMotion (iOS 13+).
    * Must be called from a user gesture (click/tap).
+   *
+   * The orientation sensor is asked for in the same breath, while the tap
+   * still counts: the tracker learns from it which way is up. Its answer
+   * does not change what this returns, which is about the motion sensor.
    */
   async requestPermission(): Promise<boolean> {
     if (!isDeviceMotionSupported()) {
@@ -146,7 +180,12 @@ export class IMUManager {
         requestPermission: () => Promise<'granted' | 'denied'>;
       };
 
-      const result = await DeviceMotionEventWithPermission.requestPermission();
+      // Both asked before either is awaited: a browser only lets a page
+      // ask from inside the tap.
+      const asked = DeviceMotionEventWithPermission.requestPermission();
+      const orientation = askForOrientation();
+      const result = await asked;
+      await orientation;
 
       if (result === 'granted') {
         this.permissionState = PermissionState.Granted;
@@ -189,6 +228,14 @@ export class IMUManager {
     // Add event listener
     window.addEventListener('devicemotion', this.eventHandler);
 
+    // The orientation sensor too, where there is one. (Where the page was
+    // refused it, no events come.)
+    if (typeof DeviceOrientationEvent !== 'undefined') {
+      this.orientationHandler = (event: DeviceOrientationEvent) =>
+        this.handleDeviceOrientation(event);
+      window.addEventListener('deviceorientation', this.orientationHandler);
+    }
+
     this.setState(IMUState.Running);
 
     // Auto-calibrate if configured
@@ -214,6 +261,10 @@ export class IMUManager {
     if (this.eventHandler) {
       window.removeEventListener('devicemotion', this.eventHandler);
       this.eventHandler = null;
+    }
+    if (this.orientationHandler) {
+      window.removeEventListener('deviceorientation', this.orientationHandler);
+      this.orientationHandler = null;
     }
 
     this.setState(IMUState.Paused);
@@ -370,14 +421,37 @@ export class IMUManager {
   }
 
   /**
-   * Hand every gyroscope reading to a tracker, raw. Frames must then go to
-   * the tracker with their capture time, on the same clock.
+   * Register callback for orientation readings as the browser reports them
+   * (`deviceorientation`: degrees, with the event's own time stamp).
+   * @returns Unsubscribe function
+   */
+  onRawOrientation(callback: (raw: RawOrientation) => void): () => void {
+    this.onRawOrientationCallbacks.push(callback);
+    return () => {
+      this.onRawOrientationCallbacks = this.onRawOrientationCallbacks.filter(cb => cb !== callback);
+    };
+  }
+
+  /**
+   * Hand every gyroscope reading to a tracker, raw, and every orientation
+   * reading too if the tracker takes them (`pushOrientation`: which way is
+   * up). Frames must then go to the tracker with their capture time, on the
+   * same clock.
    * @returns A function that stops the feed
    */
   feedTracker(tracker: RotationRateSink): () => void {
-    return this.onRawRotationRate((raw) => {
+    const stopRates = this.onRawRotationRate((raw) => {
       tracker.pushRotationRate(raw.timeMs, raw.alpha, raw.beta, raw.gamma, raw.screenAngle);
     });
+    const stopOrientation = this.onRawOrientation((raw) => {
+      if (tracker.pushOrientation) {
+        tracker.pushOrientation(raw.timeMs, raw.alpha, raw.beta, raw.gamma, raw.screenAngle);
+      }
+    });
+    return () => {
+      stopRates();
+      stopOrientation();
+    };
   }
 
   /**
@@ -413,6 +487,7 @@ export class IMUManager {
     this.onCalibrationCallbacks = [];
     this.onErrorCallbacks = [];
     this.onRawRotationCallbacks = [];
+    this.onRawOrientationCallbacks = [];
   }
 
   /**
@@ -445,6 +520,24 @@ export class IMUManager {
     return this.config.axisOrder === 'webkit'
       ? { x: alpha, y: beta, z: gamma }
       : { x: beta, y: gamma, z: alpha };
+  }
+
+  private handleDeviceOrientation(event: DeviceOrientationEvent): void {
+    // Without a tilt there is nothing to say about which way is up.
+    if (typeof event.beta !== 'number' || typeof event.gamma !== 'number') return;
+    // The same clock as the motion events (see `handleDeviceMotion`).
+    const arrived = performance.now();
+    const stamped = event.timeStamp;
+    const raw: RawOrientation = {
+      timeMs: typeof stamped === 'number' && Math.abs(stamped - arrived) < 1000 ? stamped : arrived,
+      alpha: typeof event.alpha === 'number' ? event.alpha : null,
+      beta: event.beta,
+      gamma: event.gamma,
+      screenAngle: currentScreenAngle(),
+    };
+    for (const callback of this.onRawOrientationCallbacks) {
+      callback(raw);
+    }
   }
 
   private handleDeviceMotion(event: DeviceMotionEvent): void {

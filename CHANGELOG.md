@@ -4,6 +4,143 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Surfaces: floors, table tops and walls (2026-12-13)
+
+The engine now finds the flat parts of a scene in its own map and says what
+a line of sight lands on. Until now the demos looked for a floor in
+JavaScript (`LevelFinder`), with which way is up read once at the start;
+both are gone from the demos' script, and walls are found too. The engine's
+interface changes by addition only, and tracking itself is untouched: all
+seven iPhone recordings replay to the same poses, digit for digit, with this
+build as with the one before it.
+
+- **The engine learns which way is up.** `push_orientation(time_ms, alpha,
+  beta, gamma, screen_angle)` takes `deviceorientation` readings exactly as
+  the browser reports them (the same rule as for the gyroscope: nothing is
+  converted in JavaScript). Each says which way is up as the camera sees it;
+  the tracker's own orientation carries that into its world, and about ten
+  seconds of readings are put together, one taken while the phone turns
+  fast counting for less. `get_up()` gives the direction, `up_source()`
+  whose word it is ("assumed": the top of the first picture; "sensor";
+  "told"), and `set_up(x, y, z)` is for a page that knows and has no sensor
+  to pass on. When the gyroscope comes into use and the orientation is put
+  right, the balance begins again.
+- **Surfaces** (`src/tracker/surfaces.rs`): `surfaces()` gives each with a
+  number that it keeps, whether it is level or upright, whether it is taken
+  for the floor, its middle, the way it faces, an outline, its area and how
+  many mapped points it rests on; `surface_count()` how many there are. The
+  map is looked over five times a second. A surface begins from mapped
+  points that share a height, or that stand in one line as seen from above;
+  a plane is fitted through them (an upright one exactly plumb) and grows by
+  the points on it near its outline. It is reported if it rests on enough
+  points whose place is known well (ten, a roughly placed one counting for
+  half; more for a thick layer), is wide both ways (a row of points along
+  the foot of a wall is not a surface), and has its points gathered at the
+  plane, not merely cut by it. Level means within 7 degrees of level,
+  upright within 15 of plumb; anything else is not reported. Two surfaces
+  that turn out to lie in one plane become one under the older number
+  (`took_over` names the other), and one that loses its points is gone. The
+  floor is the lowest level surface found below the camera.
+- **Hit tests**: `hit_test(x, y)`, for a point of the picture in pixels, and
+  `hit_test_ray(...)`, for any line of sight, give where the line lands, the
+  way the surface faces there, the distance, and what it landed on:
+  "surface" (within a surface's outline, the nearest first), "points"
+  (mapped points that lie level together but are too few for a surface yet),
+  or "beyond" (the plane of a floor or a wall continued past what is mapped
+  of it; a table ends at its edge). Null where the map shows nothing.
+- **A wall demo** (`wall-demo.html`): the upright surfaces are outlined, and
+  a picture hangs, plumb, where the ring lands on one.
+- **Hit-testing demo**: the surfaces the engine finds are drawn (level ones
+  green, upright ones amber, each with a faint fill), the ring lies on
+  whatever it lands on, walls included, and markers stick out of walls. Once
+  the engine has found the floor, the "floor below the phone" setting says
+  how big its world is and distances are given in metres; before that a
+  surface is named without one.
+- **Toy rocket and AR cube**: the pad goes down on level ground the engine
+  has found under the ring (never on a wall), and while aiming the ring
+  follows the engine's "up" as it settles. The AR cube is levelled by it
+  once, with the first frame, and then stays where it is.
+- **Recordings, format version 3**: a recording says which orientation
+  readings the engine had been given before each frame (`orientationSeq`
+  per frame; `seq`, `fedTime`, `screenAngle` per reading;
+  `orientationSeqAtStart`), and what the engine then took to be up and how
+  many surfaces it had (`up`, `surfaces` per frame). A replay follows that
+  to the letter and says whether "up" and the count come out the same.
+  `tools/replay.mjs --surfaces` lists what the engine finds and what the
+  middle of the picture lands on (`QUAR_SURFACE_FRAMES=1`: frame by frame);
+  `--floor` is now another name for it, the demos' own finder being gone.
+- **SDK**: `Tracker6DoF.pushOrientation`, `up`, `getUpForThreeJS()`,
+  `upSource`, `setUp()`, `getSurfaces()`, `getSurfacesForThreeJS()`,
+  `getSurfaceCount()`, `hitTest()`, `hitTestForThreeJS()`, `hitTestRay()`;
+  `IMUManager` asks for the orientation sensor in the same tap as for the
+  motion sensor, and `feedTracker` hands the tracker both. `HitTester` still
+  wraps the earlier plane detector and knows nothing of these surfaces.
+- **Demo helpers** (`docs/assets/quar-demo.js`): `watchOrientation` (feeds
+  every tracker made with `newTracker`), `sceneUp`, `upLabel`, `landingAt`,
+  `wallAxes`, `SurfaceOutlines`. `watchGravity`, `upFromTilt` and
+  `LevelFinder` are removed.
+
+Measured:
+
+- **A simulated room** with a floor, a table and two walls
+  (`tests/surfaces_ground_truth.rs`: 300 frames along a known path, with a
+  gyroscope and an orientation sensor): up comes out 0.05 degrees off; the
+  floor, the table top and both walls are each found within 2 degrees of
+  how they lie (the bound the tests hold) and within 2% of where they are
+  (as measured; the tests allow 3 to 11%), the table as a surface of its own
+  with its outline within a tenth of a unit of the real edge; lines of sight
+  land within 3% of their distance from the place aimed at; every surface
+  keeps its number from the frame it first showed in. 300 points heaped
+  about a room with no flat side to them show no surface.
+- **The iPhone recordings** (`--surfaces`; frames, of about 241, in which
+  the middle of the picture lands on a surface, on a level patch of points
+  that is no surface yet, or on a floor or wall continued past what is
+  mapped of it; the last column is in how many the demos' old finder found
+  anything):
+
+  | Recording | Surfaces found | On a surface | On points | Continued | Old finder |
+  |---|---|---|---|---|---|
+  | Holding still | none | 0 | 0 | 0 | 0 |
+  | Turning in place | none | 0 | 0 | 0 | 0 |
+  | Stepping sideways | 2 level, 2 upright | 78 | 48 | 74 | 115 |
+  | Tilting down to the floor | 1 level, 1 upright | 0 | 89 | 48 | 86 |
+  | Over a floor | the floor (327 points), 1 upright | 150 | 6 | 38 | 123 |
+  | Round a shelf unit | the floor (323 points), 1 upright | 203 | 0 | 8 | 203 |
+  | Past a desk | 1 level, 1 upright; 2 more did not last | 19 | 137 | 3 | 163 |
+
+  I looked at the outlines drawn over a few frames of each recording: the
+  floor and rug, a lace cloth hanging at the side, the front of the shelf
+  unit, the desk with its keyboard, a monitor, the screen of a phone
+  standing on the desk. In those frames nothing was outlined where there is
+  no such surface. The two that did not last past the desk were a corner of
+  the monitor (six frames, on 13 points) and the phone's screen (thirty
+  frames), each lost as it left the view.
+- **Cost**: about half a millisecond a frame on a laptop, averaged over the
+  five looks a second (10.1 to 10.6 ms a frame on the floor recording, 14.1
+  to 14.6 round the shelf, least of four runs each): about 3 ms for each
+  look. That is more than the 1 ms a look this was meant to take. The
+  engine's module grows from 504 to 586 KB (211 to 244 KB gzipped).
+
+Limits:
+
+- A surface needs things on it for the tracker to hold on to: a bare white
+  wall or a plain floor is not found. And the phone has to travel a little
+  while looking at it; turning on the spot maps nothing.
+- An outline reaches as far as what has been looked at, and runs round the
+  points without following a bend: an L-shaped floor is outlined across its
+  corner.
+- **The floor is the lowest level surface found.** One camera cannot tell a
+  table top seen from near from a floor seen from further off, so until the
+  real floor has been mapped a table top carries the mark (it does in the
+  desk recording), and the hit-testing demo's metres are then out by as much
+  as the table is higher than the floor.
+- After the camera has turned right away from everything it had mapped, new
+  parts of the map can come out at a scale of their own (about 0.8 in a
+  simulated room), and their surfaces with them. The surfaces test walks
+  the room in one unbroken sweep for that reason.
+- None of this has been tried on a phone yet: the measurements are from
+  simulated rooms and from replays of the seven recordings.
+
 ### First run on Android (2026-12-12)
 
 The demos were tried on a Samsung Galaxy A51 in Samsung's browser. The
@@ -43,7 +180,13 @@ at full size, before it is scaled.
   scaled on the graphics chip and only the small picture is fetched. The
   first twelve frames are read by turns one way and the other and the
   faster is kept, so a phone on which the canvas is quicker keeps it. The
-  6DoF demo says which way won. Not yet measured on the A51.
+  6DoF demo says which way won. On the A51 WebGL won: 41.1 ms to read a
+  picture where the canvas took 77.5. That frame's reading showed the
+  engine at 60.1 ms, 10 of the camera's 11 frames a second tracked, and
+  gyroscope readings 6 a second with gaps up to 257 ms: still too few for
+  the check, which goes on waiting for readings. The page is busy for the
+  whole of every frame either way; what is left is to take the tracker and
+  the frame reading off the page's main thread.
 
 Three more recordings from the iPhone (2026-12-12, made with 0.4.0: looking
 straight down at a floor while stepping sideways, walking round a shelf

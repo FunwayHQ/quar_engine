@@ -10,6 +10,8 @@ import {
   Tracker6DoF,
   Pose6DoF,
   FrameReport,
+  Surface,
+  Landing,
   WasmTracker6DoF,
   createTracker6DoF,
 } from '../../ar/Tracker6DoF';
@@ -30,6 +32,44 @@ const REPORT: FrameReport = {
   map_points: 80,
   map_refound: 3,
   map_size: 200,
+};
+
+// A floor 1.2 below the camera and a wall 3 ahead, as the engine gives them
+// (Y points down, Z forward).
+const FLOOR: Surface = {
+  id: 0,
+  upright: false,
+  floor: true,
+  centre: [0, 1.2, 2],
+  normal: [0, -1, 0],
+  outline: [-1, 1.2, 1, 1, 1.2, 1, 1, 1.2, 3, -1, 1.2, 3],
+  area: 4,
+  points: 40,
+  thickness: 0.02,
+  changed: 12,
+  took_over: [],
+};
+const WALL: Surface = {
+  id: 1,
+  upright: true,
+  floor: false,
+  centre: [0, 0, 3],
+  normal: [0, 0, -1],
+  outline: [-1, -1, 3, 1, -1, 3, 1, 1, 3, -1, 1, 3],
+  area: 4,
+  points: 30,
+  thickness: 0.03,
+  changed: 18,
+  took_over: [4],
+};
+const LANDING: Landing = {
+  kind: 'surface',
+  surface: 1,
+  position: [0.1, -0.2, 3],
+  normal: [0, 0, -1],
+  distance: 3.01,
+  upright: true,
+  points: 30,
 };
 
 // Stand-in for the engine's Tracker6DoFHandle
@@ -62,6 +102,14 @@ const createMockWasmTracker = () => {
     get_map_points: jest.fn().mockReturnValue(new Float64Array([0, 0, 1, 1, 0.5, 2, 0, -1, 3])),
     get_settled_map_points: jest.fn().mockReturnValue(new Float64Array([1, 0.5, 2, 0, -1, 3])),
     clear_map_points: jest.fn(),
+    push_orientation: jest.fn(),
+    get_up: jest.fn().mockReturnValue(new Float64Array([0, -0.8, -0.6])),
+    set_up: jest.fn().mockImplementation((x: number, y: number, z: number) => Math.hypot(x, y, z) > 1e-9),
+    up_source: jest.fn().mockReturnValue('sensor'),
+    surfaces: jest.fn().mockReturnValue([FLOOR, WALL]),
+    surface_count: jest.fn().mockReturnValue(2),
+    hit_test: jest.fn().mockReturnValue(LANDING),
+    hit_test_ray: jest.fn().mockReturnValue(LANDING),
     free: jest.fn(),
   };
   // If the wrapper's interface grows, this line stops compiling.
@@ -387,6 +435,109 @@ describe('Tracker6DoF', () => {
       new Tracker6DoF(handle).clearMapPoints();
 
       expect(handle.clear_map_points).toHaveBeenCalled();
+    });
+  });
+
+  describe('which way is up', () => {
+    it('hands orientation readings over exactly as given', () => {
+      const handle = createMockWasmTracker();
+      new Tracker6DoF(handle).pushOrientation(1234.5, 10, 80, -3, 90);
+
+      expect(handle.push_orientation).toHaveBeenCalledWith(1234.5, 10, 80, -3, 90);
+    });
+
+    it('passes what the browser gives as null on as not a number, and takes the screen to be upright unless told', () => {
+      const handle = createMockWasmTracker();
+      new Tracker6DoF(handle).pushOrientation(5, null, 80, -3);
+
+      const [time, alpha, beta, gamma, screen] = handle.push_orientation.mock.calls[0];
+      expect([time, beta, gamma, screen]).toEqual([5, 80, -3, 0]);
+      expect(Number.isNaN(alpha)).toBe(true);
+    });
+
+    it('gives up in the engine\'s axes and in Three.js axes', () => {
+      const tracker = new Tracker6DoF(createMockWasmTracker());
+
+      expect(tracker.up).toEqual([0, -0.8, -0.6]);
+      expect(tracker.getUpForThreeJS().map((v) => v + 0)).toEqual([0, 0.8, 0.6]);
+    });
+
+    it('says on whose word', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+
+      expect(tracker.upSource).toBe('sensor');
+      handle.up_source.mockReturnValue('told');
+      expect(tracker.upSource).toBe('told');
+      handle.up_source.mockReturnValue('assumed');
+      expect(tracker.upSource).toBe('assumed');
+      handle.up_source.mockReturnValue('something new');
+      expect(tracker.upSource).toBe('assumed');
+    });
+
+    it('can be told, and says whether that was a direction', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+
+      expect(tracker.setUp(0, -1, 0)).toBe(true);
+      expect(handle.set_up).toHaveBeenCalledWith(0, -1, 0);
+      expect(tracker.setUp(0, 0, 0)).toBe(false);
+    });
+  });
+
+  describe('surfaces', () => {
+    it('gives the surfaces the engine has found, as it gives them', () => {
+      const tracker = new Tracker6DoF(createMockWasmTracker());
+
+      expect(tracker.getSurfaceCount()).toBe(2);
+      expect(tracker.getSurfaces()).toEqual([FLOOR, WALL]);
+    });
+
+    it('gives them in Three.js axes: Y and Z change sign in every position and direction', () => {
+      const [floor, wall] = new Tracker6DoF(createMockWasmTracker()).getSurfacesForThreeJS();
+      const plain = (values: number[]) => values.map((v) => v + 0);
+
+      expect(plain(floor.centre)).toEqual([0, -1.2, -2]);
+      expect(plain(floor.normal)).toEqual([0, 1, 0]); // a floor faces up
+      expect(plain(floor.outline)).toEqual([-1, -1.2, -1, 1, -1.2, -1, 1, -1.2, -3, -1, -1.2, -3]);
+      expect(plain(wall.normal)).toEqual([0, 0, 1]); // towards the viewer
+      // Everything else is as it was, and the engine's own are untouched.
+      expect({ ...wall, centre: 0, normal: 0, outline: 0 }).toEqual({ ...WALL, centre: 0, normal: 0, outline: 0 });
+      expect(FLOOR.centre).toEqual([0, 1.2, 2]);
+      expect(FLOOR.outline[1]).toBe(1.2);
+    });
+
+    it('says what a line of sight through the picture lands on', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+
+      expect(tracker.hitTest(180, 320)).toEqual(LANDING);
+      expect(handle.hit_test).toHaveBeenCalledWith(180, 320);
+
+      const there = tracker.hitTestForThreeJS(180, 320);
+      expect(there?.position.map((v) => v + 0)).toEqual([0.1, 0.2, -3]);
+      expect(there?.normal.map((v) => v + 0)).toEqual([0, 0, 1]);
+      expect(there?.upright).toBe(true);
+      expect(LANDING.position).toEqual([0.1, -0.2, 3]);
+    });
+
+    it('takes any line of sight in the world', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+
+      expect(tracker.hitTestRay([0, 0, 0], [0, 0.5, 1])).toEqual(LANDING);
+      expect(handle.hit_test_ray).toHaveBeenCalledWith(0, 0, 0, 0, 0.5, 1);
+    });
+
+    it('gives null where the line lands on nothing', () => {
+      const handle = createMockWasmTracker();
+      handle.hit_test.mockReturnValue(null);
+      handle.hit_test_ray.mockReturnValue(undefined);
+      const tracker = new Tracker6DoF(handle);
+
+      expect(tracker.hitTest(1, 1)).toBeNull();
+      expect(tracker.hitTestForThreeJS(1, 1)).toBeNull();
+      expect(tracker.hitTestRay([0, 0, 0], [0, -1, 0])).toBeNull();
     });
   });
 

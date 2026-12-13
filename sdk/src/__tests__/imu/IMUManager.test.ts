@@ -375,6 +375,80 @@ describe('IMUManager readings', () => {
     expect(tracker.pushRotationRate).toHaveBeenCalledTimes(1);
   });
 
+  describe('the orientation sensor', () => {
+    let tilt: (event: DeviceOrientationEvent) => void;
+    const orientation = (
+      angles: { alpha: number | null; beta: number | null; gamma: number | null },
+      timeStamp = performance.now()
+    ) => ({ ...angles, timeStamp }) as unknown as DeviceOrientationEvent;
+
+    beforeEach(async () => {
+      // A browser with the sensor: the manager listens once it is started.
+      (global as unknown as { DeviceOrientationEvent: unknown }).DeviceOrientationEvent = class {};
+      manager.stop();
+      const add = jest.spyOn(window, 'addEventListener');
+      await manager.start();
+      const calls = add.mock.calls.filter((call) => call[0] === 'deviceorientation');
+      tilt = calls[calls.length - 1][1] as typeof tilt;
+    });
+
+    afterEach(() => {
+      delete (global as unknown as { DeviceOrientationEvent?: unknown }).DeviceOrientationEvent;
+    });
+
+    it('goes to a tracker that takes it, raw, until stopped', () => {
+      const tracker = { pushRotationRate: jest.fn(), pushOrientation: jest.fn() };
+      const stop = manager.feedTracker(tracker);
+
+      const stamp = performance.now();
+      tilt(orientation({ alpha: 12, beta: 80, gamma: -3 }, stamp));
+      expect(tracker.pushOrientation).toHaveBeenCalledWith(stamp, 12, 80, -3, 0);
+      expect(tracker.pushRotationRate).not.toHaveBeenCalled();
+
+      stop();
+      tilt(orientation({ alpha: 12, beta: 70, gamma: 0 }));
+      expect(tracker.pushOrientation).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a missing heading missing, and passes over an event without a tilt', () => {
+      const tracker = { pushRotationRate: jest.fn(), pushOrientation: jest.fn() };
+      manager.feedTracker(tracker);
+
+      tilt(orientation({ alpha: null, beta: 45, gamma: 1 }));
+      tilt(orientation({ alpha: null, beta: null, gamma: null }));
+      expect(tracker.pushOrientation).toHaveBeenCalledTimes(1);
+      expect(tracker.pushOrientation.mock.calls[0].slice(1)).toEqual([null, 45, 1, 0]);
+    });
+
+    it('leaves a tracker that has no use for it alone', () => {
+      const tracker = { pushRotationRate: jest.fn() };
+      manager.feedTracker(tracker);
+
+      expect(() => tilt(orientation({ alpha: 0, beta: 45, gamma: 1 }))).not.toThrow();
+      handler(motion({ alpha: 1, beta: 2, gamma: 3 }));
+      expect(tracker.pushRotationRate).toHaveBeenCalledTimes(1);
+    });
+
+    it('can be listened to directly', () => {
+      const seen = jest.fn();
+      const stop = manager.onRawOrientation(seen);
+      const stamp = performance.now();
+
+      tilt(orientation({ alpha: 1, beta: 2, gamma: 3 }, stamp));
+      expect(seen).toHaveBeenCalledWith({ timeMs: stamp, alpha: 1, beta: 2, gamma: 3, screenAngle: 0 });
+      stop();
+      tilt(orientation({ alpha: 1, beta: 2, gamma: 3 }));
+      expect(seen).toHaveBeenCalledTimes(1);
+    });
+
+    it('is no longer listened to once the manager is stopped', () => {
+      const remove = jest.spyOn(window, 'removeEventListener');
+      manager.stop();
+
+      expect(remove).toHaveBeenCalledWith('deviceorientation', tilt);
+    });
+  });
+
   it('passes the screen\'s angle on', () => {
     const tracker = { pushRotationRate: jest.fn() };
     manager.feedTracker(tracker);
@@ -416,6 +490,55 @@ describe('IMUManager permission flow', () => {
     expect(manager.getPermissionState()).toBe(PermissionState.Granted);
 
     manager.destroy();
+  });
+
+  it('asks for the orientation sensor in the same tap, before the first answer is in', async () => {
+    const order: string[] = [];
+    let grantMotion: (answer: string) => void = () => {};
+    (global as unknown as { DeviceMotionEvent: unknown }).DeviceMotionEvent = class {
+      static requestPermission = jest.fn().mockImplementation(() => {
+        order.push('motion asked');
+        return new Promise<string>((resolve) => {
+          grantMotion = resolve;
+        });
+      });
+    };
+    (global as unknown as { DeviceOrientationEvent: unknown }).DeviceOrientationEvent = class {
+      static requestPermission = jest.fn().mockImplementation(() => {
+        order.push('orientation asked');
+        return Promise.resolve('granted');
+      });
+    };
+
+    try {
+      const manager = new IMUManager();
+      const asked = manager.requestPermission();
+      // Both have been asked although neither has answered.
+      expect(order).toEqual(['motion asked', 'orientation asked']);
+      grantMotion('granted');
+      expect(await asked).toBe(true);
+      manager.destroy();
+    } finally {
+      delete (global as unknown as { DeviceOrientationEvent?: unknown }).DeviceOrientationEvent;
+    }
+  });
+
+  it('is not held back by an orientation sensor that is refused', async () => {
+    (global as unknown as { DeviceMotionEvent: unknown }).DeviceMotionEvent = class {
+      static requestPermission = jest.fn().mockResolvedValue('granted');
+    };
+    (global as unknown as { DeviceOrientationEvent: unknown }).DeviceOrientationEvent = class {
+      static requestPermission = jest.fn().mockRejectedValue(new Error('no'));
+    };
+
+    try {
+      const manager = new IMUManager();
+      expect(await manager.requestPermission()).toBe(true);
+      expect(manager.getPermissionState()).toBe(PermissionState.Granted);
+      manager.destroy();
+    } finally {
+      delete (global as unknown as { DeviceOrientationEvent?: unknown }).DeviceOrientationEvent;
+    }
   });
 
   it('should handle permission denied', async () => {

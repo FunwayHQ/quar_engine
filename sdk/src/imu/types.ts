@@ -56,6 +56,24 @@ export interface RawRotationRate {
 }
 
 /**
+ * A reading of the orientation sensor exactly as the browser reported it
+ * (`deviceorientation`), which is the form the tracker wants
+ * (`Tracker6DoF.pushOrientation`): it learns from these which way is up.
+ */
+export interface RawOrientation {
+  /** The event's own time stamp in milliseconds (the clock of `performance.now()`) */
+  timeMs: number;
+  /** Degrees, as reported; null where the browser gives none (a device without a compass) */
+  alpha: number | null;
+  /** Tilt front to back in degrees, as reported */
+  beta: number;
+  /** Tilt side to side in degrees, as reported */
+  gamma: number;
+  /** The screen's angle (0, 90, 180 or 270) when the event arrived */
+  screenAngle: number;
+}
+
+/**
  * Single IMU sensor reading.
  */
 export interface IMUReading {

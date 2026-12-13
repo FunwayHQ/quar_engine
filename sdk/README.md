@@ -29,7 +29,7 @@ check includes `src/contract/`, which holds the SDK's idea of the engine's
 interface against the declarations the engine build writes
 (`docs/pkg/quar_engine.d.ts`), and compiles the examples in this file.
 
-## Three things to know first
+## Four things to know first
 
 - **Axes.** The engine speaks computer vision axes: X right, Y down, Z
   forward. Three.js has Y up and Z towards the viewer, so Y and Z change sign
@@ -51,6 +51,16 @@ interface against the declarations the engine build writes
   false). The gyroscope is then in use from the first frame, which matters
   most over a floor: until it is, a camera carried past a flat scene takes
   its own travel for turning.
+- **Which way is up, and surfaces.** The tracker's world starts out aligned
+  with the screen, however the phone is held. Given the orientation sensor's
+  readings, raw like the gyroscope's (`tracker.pushOrientation`), the engine
+  learns which way is really up in that world (`tracker.up`). With that it
+  finds the flat parts of the scene in its map, level ones (a floor, a table
+  top) and upright ones (a wall), each with an outline and a number that it
+  keeps (`tracker.getSurfaces()`), and says what a line of sight lands on
+  (`tracker.hitTest(x, y)`). A surface is found once the camera has
+  travelled a little while looking at it, and only where it has something on
+  it to see: a bare white wall gives the tracker nothing to hold on to.
 
 ## Quick start
 
@@ -110,14 +120,37 @@ window.addEventListener('devicemotion', (event) => {
   }
 });
 
+// The orientation sensor, raw too: it tells the engine which way is up.
+window.addEventListener('deviceorientation', (event) => {
+  tracker.pushOrientation(event.timeStamp, event.alpha, event.beta, event.gamma, screen.orientation.angle);
+});
+
 // Per camera frame, with the time it was captured (same clock).
 video.requestVideoFrameCallback((now, metadata) => {
   context.drawImage(video, 0, 0, 640, 360);
   const frame = context.getImageData(0, 0, 640, 360);
   const pose = tracker.processFrame(frame, metadata.captureTime ?? now);
   if (pose) tracker.applyToCamera(threeCamera, pose); // flips Y and Z
+
+  // What the middle of the picture lands on: a floor, a table top, a wall.
+  const landing = tracker.hitTestForThreeJS(640 / 2, 360 / 2);
+  if (landing) {
+    object3D.position.fromArray(landing.position);
+    object3D.visible = true;
+  }
 });
+
+// The surfaces found so far, for drawing: each has an outline.
+for (const surface of tracker.getSurfacesForThreeJS()) {
+  const kind = surface.upright ? 'upright' : surface.floor ? 'the floor' : 'level';
+  console.log(surface.id, kind, surface.outline.length / 3, 'corners');
+}
 ```
+
+An iPhone hands a page its motion and orientation sensors only if the page
+asks from inside a tap (`DeviceMotionEvent.requestPermission()` and
+`DeviceOrientationEvent.requestPermission()`); `IMUManager` below does the
+asking and the feeding.
 
 | Member | What it is |
 |---|---|
@@ -130,6 +163,10 @@ video.requestVideoFrameCallback((now, metadata) => {
 | `sceneDistance`, `smoothing`, `fieldOfView` / `setFieldOfView()`, `setIntrinsics()` | Settings. Changing the lens restarts tracking; changing the scene distance rescales the world. |
 | `getMapPoints()`, `getMapPointsForThreeJS()`, `getMapPointCount()`, `clearMapPoints()` | The map: points placed in the world, each once. |
 | `getSettledMapPoints()`, `getSettledMapPointsForThreeJS()` | The mapped points whose place is known well (seen from far enough apart): the ones to fit surfaces through. |
+| `pushOrientation(timeMs, alpha, beta, gamma, screenAngle)` | A `deviceorientation` reading, as reported (null where the browser gives none). |
+| `up`, `getUpForThreeJS()`, `upSource`, `setUp(x, y, z)` | Which way is up in the tracker's world; on whose word (`assumed`: the top of the first picture, `sensor`, or `told`); and saying so for a page that has no sensor to pass on. |
+| `getSurfaces()`, `getSurfacesForThreeJS()`, `getSurfaceCount()` | The flat parts of the scene found in the map: `{ id, upright, floor, centre, normal, outline, area, points, thickness, changed, took_over }`. `floor` marks the lowest level surface below the camera; `changed` is another number whenever the surface is; `took_over` lists surfaces that turned out to be part of this one. |
+| `hitTest(x, y)`, `hitTestForThreeJS(x, y)`, `hitTestRay(origin, direction)` | What a line of sight lands on (`x`, `y` in pixels of the frames given): `{ kind, surface, position, normal, distance, upright, points }` or null. `kind` is `surface` (within a surface's outline), `points` (mapped points that lie level together but are no surface yet) or `beyond` (a floor or a wall continued past what is mapped of it). |
 | `getStats()`, `confidence`, `getTrackedPointCount()` | Readings for a status display. |
 | `applyToCamera(camera, pose?)`, `getPoseForThreeJS(pose?)` | The pose in Three.js axes. |
 | `reset()`, `destroy()` | Start afresh (settings kept); free the engine's memory. |
@@ -219,6 +256,12 @@ if (hit) {
 }
 ```
 
+`HitTester` wraps the engine's earlier plane detector, which looks for
+planes in whatever points it is handed and takes +Y for up. It knows nothing
+of the surfaces the tracker finds for itself; for those, with which way is
+up taken from the phone, use `tracker.getSurfaces()` and `tracker.hitTest()`
+above.
+
 - `Tracker6DoF`, `createTracker6DoF` - see above
 - `HitTester` - `hitTest`, `hitTestCenter`, `getDetectedPlanes`,
   `getFloorPlane`, `updatePlanes`, `clearPlanes`, `destroy`
@@ -239,7 +282,8 @@ if (await imu.requestPermission()) {
   await imu.start();
 }
 
-// For the tracker: the gyroscope as the browser reports it.
+// For the tracker: the gyroscope as the browser reports it, and the
+// orientation sensor, from which it learns which way is up.
 const stopFeed = imu.feedTracker(tracker);
 
 // For anything else: device axes, SI units, filtered, bias taken off.
@@ -256,9 +300,12 @@ the standard has them until it is told otherwise: `imu.setAxisOrder(order)`,
 with what the tracker found (`tracker.gyroAxisOrder`). `ARSession.setIMU`
 does that by itself.
 
+`requestPermission` asks for the motion sensor and, in the same tap, for
+the orientation sensor; what it returns is about the motion sensor.
+
 - `IMUManager` - `requestPermission`, `start`, `stop`, `calibrate`,
-  `onReading`, `onRawRotationRate`, `feedTracker`, `setAxisOrder`,
-  `getLatestReading`, `getBuffer`, `destroy`
+  `onReading`, `onRawRotationRate`, `onRawOrientation`, `feedTracker`,
+  `setAxisOrder`, `getLatestReading`, `getBuffer`, `destroy`
 - `LowPassFilter`, `Vector3Filter`, `IMUFilter`, `ComplementaryFilter`,
   `RingBuffer`, `IMURingBuffer`
 

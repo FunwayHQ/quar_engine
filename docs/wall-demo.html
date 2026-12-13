@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<!-- Built by scripts/build-site.py from site/layout.html and site/demos/wall-demo.html: edit those, not this file. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Walls | QUAR Engine</title>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/quar.css?v=aa8a2c5b7a">
+</head>
+<body class="demo">
+  <script>
+    // If this page's code does not load completely, say so on the start
+    // screen instead of leaving a button that does nothing.
+    window.addEventListener('error', function () {
+      var start = document.getElementById('start');
+      var box = document.getElementById('start-error');
+      if (!start || start.hidden || !box || !box.hidden) return;
+      box.textContent = 'This page did not load completely. Reload it. If that does not help, wait a few minutes and try again.';
+      box.hidden = false;
+    });
+  </script>
+  <div class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Walls</dt><dd id="walls">0</dd></div>
+        <div><dt>Hung</dt><dd id="hung">0</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Surfaces found</dt><dd id="surfaces">None yet</dd></div>
+        <div><dt>The ring rests on</dt><dd id="rests">Nothing</dd></div>
+        <div><dt>Gyroscope</dt><dd id="gyro">None</dd></div>
+      </dl>
+      <p>The engine looks in its map for upright surfaces: a wall, a door, the front of a cupboard. They are outlined in amber; floors and table tops in green. A picture hangs where the middle of the screen lands on an upright one, plumb, whichever way the phone is held.</p>
+      <p>A wall shows once the phone has travelled a step or so sideways while looking at it, and only where there is something on it to see: pictures, shelves, a door, a patterned paper. A bare white wall gives the engine nothing to hold on to. A wall is taken to go on a little past what has been mapped of it, so a picture can hang above the things that showed it.</p>
+      <p>One camera cannot measure distance, so a picture is sized by how far away the wall looks: it comes out about a quarter as wide as the wall is far.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point at a wall with something on it and take a step sideways.</p>
+
+    <footer class="actions" id="actions" hidden>
+      <button class="btn btn-primary" type="button" id="hang-btn" disabled>Hang a picture</button>
+      <button class="btn" type="button" id="clear-btn">Take them down</button>
+    </footer>
+
+    <section class="start" id="start">
+      <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>Walls</h1>
+      <p class="start-lede">Point at a wall with something on it, take a step sideways, and hang a picture where the ring lands.</p>
+      <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">Uses the camera and the motion sensor. Nothing leaves this device.</p>
+      <a class="start-back" href="index.html">All demos</a>
+    </section>
+  </div>
+
+  <script type="importmap">
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=aa8a2c5b7a" } }
+  </script>
+
+  <script type="module">
+    import {
+      $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
+      overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, newTracker,
+      watchMotion, watchOrientation, trackFrame, sceneUp, upLabel, landingAt, wallAxes, SurfaceOutlines,
+    } from './assets/quar-demo.js?v=aa8a2c5b7a';
+
+    let THREE, engine, video, grabber, tracker, motion, renderer, scene, camera;
+    let up, reticle, pictures, outlines, hit = null;
+    let frames = 0;
+
+    function createTracker() {
+      grabber = new FrameGrabber(video);
+      if (tracker) tracker.free();
+      tracker = newTracker(engine, grabber.width, grabber.height);
+      camera.position.set(0, 0, 0);
+      camera.quaternion.identity();
+      // Everything found and hung belonged to the previous world.
+      outlines.clear();
+      takeDown();
+      setText('walls', '0');
+      setText('surfaces', 'None yet');
+      fit();
+    }
+
+    function fit() {
+      const { width, height } = stageSize();
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.fov = overlayFovY(grabber.width, grabber.height);
+      camera.updateProjectionMatrix();
+    }
+
+    /** What the ring rests on, in words. */
+    function restsOn(landing) {
+      if (!landing) return 'Nothing';
+      if (!landing.upright) return 'A floor or a table top';
+      if (landing.kind === 'surface') return `A wall the engine found (${landing.points} points)`;
+      return 'A wall, past what is mapped of it';
+    }
+
+    function processFrame(at, metadata) {
+      const frame = grabber.grab();
+      const pose = trackFrame(tracker, frame, at, metadata);
+      if (pose) applyPose(camera, pose);
+
+      const points = tracker.tracked_points();
+      if (points >= 40) setState('tracking', 'Tracking');
+      else if (points >= 8) setState('searching', 'Few features');
+      else setState('lost', 'No features');
+
+      // Which way is up, by the engine: a picture hangs plumb.
+      up.fromArray(sceneUp(tracker));
+
+      // A few times a second, draw what the engine has found.
+      frames += 1;
+      if (frames % 6 === 0) {
+        outlines.update(tracker);
+        const { level, upright } = outlines.count;
+        setText('walls', String(upright));
+        setText('surfaces', level + upright ? `${level} level, ${upright} upright` : 'None yet');
+        setText('level', upLabel(tracker));
+        setText('gyro', motion.label(tracker));
+      }
+
+      // Where the middle of the picture lands. Only an upright surface will
+      // take a picture.
+      const landing = landingAt(tracker, grabber.width / 2, grabber.height / 2);
+      const wall = landing && landing.upright ? landing : null;
+      hit = wall ? {
+        position: new THREE.Vector3().fromArray(wall.position),
+        normal: new THREE.Vector3().fromArray(wall.normal),
+        distance: wall.distance,
+      } : null;
+      setText('rests', restsOn(landing));
+
+      reticle.visible = Boolean(hit);
+      if (hit) {
+        // The ring stands on the wall, a little off it, a tenth as wide as
+        // the wall is far.
+        reticle.position.copy(hit.position).addScaledVector(hit.normal, 0.004 * hit.distance);
+        reticle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), hit.normal);
+        reticle.scale.setScalar(0.05 * hit.distance);
+      }
+      $('hang-btn').disabled = !hit;
+      let hint = '';
+      if (points < 40) hint = 'The tracker needs detail to hold on to. Point at something with pattern or objects on it.';
+      else if (hit) hint = '';
+      else if (landing) hint = 'That is a floor or a table top. Raise the phone to a wall.';
+      else if (outlines.count.upright > 0) hint = 'Bring the ring onto a wall outlined in amber.';
+      else hint = 'Point at a wall with something on it and take a step sideways.';
+      $('hint').hidden = !hint;
+      if (hint) setText('hint', hint);
+    }
+
+    // A small painting, drawn here: a sky, a sun and two ranges of hills, in
+    // one of three colourings.
+    function paint(which) {
+      const [sky, sun, far, near] = [
+        ['#2b1a4f', '#ffb84d', '#7b3fe4', '#4a2a8a'],
+        ['#f3e9ff', '#e4572e', '#9a4fd8', '#5a2ea6'],
+        ['#16324f', '#fff1c1', '#4dd68c', '#1f7a55'],
+      ][which % 3];
+      const canvas = document.createElement('canvas');
+      canvas.width = 320;
+      canvas.height = 240;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, 320, 240);
+      ctx.fillStyle = sun;
+      ctx.beginPath();
+      ctx.arc(90 + 60 * (which % 3), 86, 34, 0, 2 * Math.PI);
+      ctx.fill();
+      const hills = (colour, base, rise, shift) => {
+        ctx.fillStyle = colour;
+        ctx.beginPath();
+        ctx.moveTo(0, 240);
+        for (let x = 0; x <= 320; x += 8) ctx.lineTo(x, base - rise * Math.sin((x + shift) / 52) - 0.4 * rise * Math.sin((x + shift) / 19));
+        ctx.lineTo(320, 240);
+        ctx.fill();
+      };
+      hills(far, 168, 30, 40 * which);
+      hills(near, 204, 22, 130 + 70 * which);
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      return texture;
+    }
+
+    function hang() {
+      if (!hit) return;
+      // Sized by how far away the wall looks; four units wide by three high.
+      const width = 0.26 * hit.distance;
+      const height = 0.75 * width;
+      const picture = new THREE.Group();
+      const frame = new THREE.Mesh(
+        new THREE.BoxGeometry(width * 1.1, height * 1.13, width * 0.04),
+        new THREE.MeshStandardMaterial({ color: 0x2a2140, roughness: 0.6 }),
+      );
+      const canvas = new THREE.Mesh(
+        new THREE.PlaneGeometry(width, height),
+        new THREE.MeshBasicMaterial({ map: paint(pictures.children.length) }),
+      );
+      canvas.position.z = width * 0.021;
+      picture.add(frame, canvas);
+
+      // It faces out of the wall and hangs plumb: its own up is the room's
+      // up, taken along the wall.
+      const axes = wallAxes(hit.normal.toArray(), up.toArray());
+      const [across, plumb, out] = [axes.across, axes.plumb, axes.out].map((v) => new THREE.Vector3().fromArray(v));
+      picture.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, plumb, out));
+      // Each a little further off the wall than the one before, so that
+      // two hung over one another do not flicker.
+      picture.position.copy(hit.position).addScaledVector(out, width * (0.02 + 0.006 * pictures.children.length));
+      pictures.add(picture);
+      setText('hung', String(pictures.children.length));
+    }
+
+    function takeDown() {
+      for (const picture of pictures.children) {
+        picture.traverse((part) => {
+          if (part.geometry) part.geometry.dispose();
+          if (part.material) {
+            if (part.material.map) part.material.map.dispose();
+            part.material.dispose();
+          }
+        });
+      }
+      pictures.clear();
+      setText('hung', '0');
+    }
+
+    wireStart(async () => {
+      // Both first, while the tap still counts as a gesture.
+      motion = await watchMotion();
+      await watchOrientation();
+      engine = await loadEngine();
+      THREE = await loadThree();
+      ({ video } = await startCamera());
+      $('stage').prepend(video);
+
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+      renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      outlines = new SurfaceOutlines(THREE);
+
+      up = new THREE.Vector3(0, 1, 0);
+      // A ring that stands on a wall: it lies in its own XY plane.
+      reticle = new THREE.Mesh(
+        new THREE.RingGeometry(0.8, 1, 48),
+        new THREE.MeshBasicMaterial({ color: 0xeef0ff, side: THREE.DoubleSide }),
+      );
+      reticle.visible = false;
+      pictures = new THREE.Group();
+
+      scene.add(outlines.group, reticle, pictures, new THREE.HemisphereLight(0xffffff, 0x6a5a8a, 1.6));
+
+      createTracker();
+      showRunning();
+
+      onVideoResize(video, createTracker);
+      window.addEventListener('resize', fit);
+      onVideoFrame(video, processFrame);
+      (function render() {
+        renderer.render(scene, camera);
+        requestAnimationFrame(render);
+      })();
+    });
+
+    $('hang-btn').addEventListener('click', hang);
+    $('clear-btn').addEventListener('click', () => {
+      if (pictures) takeDown();
+    });
+  </script>
+</body>
+</html>
