@@ -4,6 +4,15 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Fixed (2026-12-13)
+
+- **The gyroscope's readings per second** under "More" are counted over
+  the last two seconds. They were counted over the time since the oldest
+  of them, and a busy page is handed its readings in bunches: where the
+  oldest came late, 5 a second showed as 8. That failed a site test on CI.
+- CI's site tests write their failures as annotations of the run, which
+  can be read without signing in to GitHub.
+
 ### Pictures in the browser's own AR (2026-12-13)
 
 - **The image target demo runs on the AR session**, as the QR anchor does,

@@ -1478,6 +1478,7 @@ async function watchMotion() {
     const sinks = new Set();
     const listeners = [];
     const arrivals = []; // when the last readings were handed on, on the page's clock
+    let firstArrival = null;
     const watcher = {
         readings: 0,
         feed(sink) {
@@ -1500,12 +1501,17 @@ async function watchMotion() {
         rate(now = performance.now()) {
             while (arrivals.length && arrivals[0] < now - 2000)
                 arrivals.shift();
-            if (arrivals.length === 0)
+            if (arrivals.length === 0 || firstArrival === null)
                 return null;
             let longestGap = now - arrivals[arrivals.length - 1];
             for (let i = 1; i < arrivals.length; i += 1)
                 longestGap = Math.max(longestGap, arrivals[i] - arrivals[i - 1]);
-            const span = Math.max(250, Math.min(2000, now - arrivals[0]));
+            // The readings of the last two seconds over two seconds (over the
+            // time since the first, until two seconds have passed). Not over the
+            // time since the oldest of them: a page that is busy is handed
+            // readings in bunches, and where the oldest came late that would
+            // make the rate look higher than it is.
+            const span = Math.max(250, Math.min(2000, now - firstArrival));
             return { perSecond: (arrivals.length * 1000) / span, longestGap };
         },
     };
@@ -1527,7 +1533,10 @@ async function watchMotion() {
             }
             if (fed) {
                 watcher.readings += 1;
-                arrivals.push(performance.now());
+                const at = performance.now();
+                if (firstArrival === null)
+                    firstArrival = at;
+                arrivals.push(at);
                 if (arrivals.length > 400)
                     arrivals.shift();
             }

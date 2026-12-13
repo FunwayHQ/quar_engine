@@ -243,6 +243,7 @@ export async function watchMotion(): Promise<MotionWatcher> {
   const sinks = new Set<MotionSink>();
   const listeners: Array<(event: DeviceMotionEvent, reading: SensorReading | null, fed: boolean) => void> = [];
   const arrivals: number[] = []; // when the last readings were handed on, on the page's clock
+  let firstArrival: number | null = null;
   const watcher: MotionWatcher = {
     readings: 0,
     feed(sink) {
@@ -264,10 +265,15 @@ export async function watchMotion(): Promise<MotionWatcher> {
     },
     rate(now = performance.now()) {
       while (arrivals.length && arrivals[0] < now - 2000) arrivals.shift();
-      if (arrivals.length === 0) return null;
+      if (arrivals.length === 0 || firstArrival === null) return null;
       let longestGap = now - arrivals[arrivals.length - 1];
       for (let i = 1; i < arrivals.length; i += 1) longestGap = Math.max(longestGap, arrivals[i] - arrivals[i - 1]);
-      const span = Math.max(250, Math.min(2000, now - arrivals[0]));
+      // The readings of the last two seconds over two seconds (over the
+      // time since the first, until two seconds have passed). Not over the
+      // time since the oldest of them: a page that is busy is handed
+      // readings in bunches, and where the oldest came late that would
+      // make the rate look higher than it is.
+      const span = Math.max(250, Math.min(2000, now - firstArrival));
       return { perSecond: (arrivals.length * 1000) / span, longestGap };
     },
   };
@@ -288,7 +294,9 @@ export async function watchMotion(): Promise<MotionWatcher> {
       }
       if (fed) {
         watcher.readings += 1;
-        arrivals.push(performance.now());
+        const at = performance.now();
+        if (firstArrival === null) firstArrival = at;
+        arrivals.push(at);
         if (arrivals.length > 400) arrivals.shift();
       }
     }
