@@ -600,9 +600,17 @@ impl Tracker6DoF {
         let lost_many = kf_matched.len() < min_kf_points * 2
             || kf_matched.len() * 2 < self.keyframe_point_count;
         let too_old = self.frame_count.saturating_sub(self.keyframe_frame) > KEYFRAME_MAX_AGE;
+        // And when it could not be matched at all. A keyframe taken while
+        // the picture was smeared (a quick swing of the arm) notes its
+        // points where the smear happened to put them, and nothing seen
+        // afterwards fits that, however sharp. Its matches are still there
+        // and its picture has not shifted, so without this it would stand
+        // until it was old, with the position kept all the while and the
+        // hand moving on.
+        let unmatched = self.frame_report.mode == "unmatched";
 
         KeyframeUpdate {
-            new_keyframe: image_shift > shift_limit || lost_many || too_old,
+            new_keyframe: image_shift > shift_limit || lost_many || too_old || unmatched,
             agrees,
         }
     }

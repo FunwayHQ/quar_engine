@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#130c22">
   <title>QUAR Engine: AR camera tracking in the browser</title>
-  <meta name="description" content="QUAR Engine works out how a phone is moving from its camera picture alone. Rust compiled to WebAssembly, about 245 KB, running entirely on the device.">
+  <meta name="description" content="QUAR Engine works out how a phone is moving from its camera picture alone. Rust compiled to WebAssembly, about 250 KB, running entirely on the device.">
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=aa8a2c5b7a">
-  <link rel="stylesheet" href="assets/quar-site.css?v=aa8a2c5b7a">
+  <link rel="stylesheet" href="assets/quar.css?v=c24e221339">
+  <link rel="stylesheet" href="assets/quar-site.css?v=c24e221339">
 </head>
 <body class="site">
   <a class="skip" href="#demos">Skip to the demos</a>
@@ -29,7 +29,7 @@
     <section class="wrap hero">
       <div>
         <h1 class="hero-title">AR camera tracking that runs in a browser tab</h1>
-        <p class="hero-lede">QUAR Engine works out how a phone is moving from its camera picture alone. It is written in Rust, compiled to WebAssembly, downloads in about 245 KB, and never sends the picture anywhere.</p>
+        <p class="hero-lede">QUAR Engine works out how a phone is moving from its camera picture alone. It is written in Rust, compiled to WebAssembly, downloads in about 250 KB, and never sends the picture anywhere.</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="#demos">See the demos</a>
           <a class="btn" href="https://github.com/FunwayHQ/quar_engine">Source on GitHub</a>
@@ -190,7 +190,7 @@
           <div>
             <h3 class="status-title">Works today</h3>
             <ul class="status-list">
-              <li><strong>Rotation and position from the camera,</strong> with the gyroscope's help where there is one, checked against simulated scenes with known answers by 53 automated tests and on recordings from a phone.</li>
+              <li><strong>Rotation and position from the camera,</strong> with the gyroscope's help where there is one, checked against simulated scenes with known answers by 57 automated tests and on recordings from a phone.</li>
               <li><strong>Floors, table tops and walls,</strong> found in the tracker's map as the phone moves past them, each with an outline, and what a line of sight lands on. Checked in a simulated room and on replays of the recordings; not yet tried on a phone.</li>
               <li><strong>QR codes,</strong> found on light or dark backgrounds, turned or tilted, and read (up to 41 modules a side), with their distance and tilt. A code of known size also tells the tracker how big its world is.</li>
               <li><strong>Known pictures,</strong> recognised and outlined, with distance and orientation.</li>
@@ -201,7 +201,7 @@
             <h3 class="status-title">Not yet</h3>
             <ul class="status-list">
               <li><strong>True distances without help.</strong> One camera cannot measure scale, so positions are relative to how far away you say the scene is (1.5 metres unless you set it), until something of known size, such as a printed QR code, has been seen from two places.</li>
-              <li><strong>Finding its way back from far off.</strong> The tracker keeps a map and recognises points it mapped earlier when they come back into view, which holds drift down while it stays near them. It cannot yet recognise a place from scratch after wandering far or losing its way.</li>
+              <li><strong>Finding its way back from far off.</strong> The tracker keeps a map and recognises points it mapped earlier when they come back into view, also from another distance, and puts itself right by them: what you placed is in its place again after you have looked away. It cannot yet recognise a place from scratch after wandering far, or from the other side.</li>
               <li><strong>The accelerometer, bundle adjustment and loop closure.</strong> The code is in the repository but is not yet connected to the tracker.</li>
               <li><strong>Large QR codes.</strong> Codes of more than 41 modules a side are outlined but not read.</li>
               <li><strong>Plain surfaces.</strong> A surface is found only where it has something on it to see, and only once the phone has travelled a step or so past it. A bare white wall is not found.</li>
@@ -250,6 +250,6 @@ if (pose) {
   </footer>
 
   <noscript><p class="wrap">The live tracker above and the camera demos need JavaScript.</p></noscript>
-  <script type="module" src="assets/quar-hero.js?v=aa8a2c5b7a"></script>
+  <script type="module" src="assets/quar-hero.js?v=c24e221339"></script>
 </body>
 </html>

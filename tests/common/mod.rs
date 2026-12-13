@@ -264,6 +264,10 @@ struct ScenePoint {
     position: Vec3,
     /// Random high-contrast texture; gives each point corners to detect and track.
     texture: [f32; TEXELS * TEXELS],
+    /// How wide the thing is, in the scene's units: it is then drawn smaller
+    /// the further away it is, as a real thing looks. `None` for a point
+    /// drawn the same size in the picture wherever it is seen from.
+    size: Option<f64>,
 }
 
 /// A static 3D scene: textured points on a floor, on a back wall and
@@ -289,6 +293,7 @@ impl Scene {
             points.push(ScenePoint {
                 position: Vec3::new(x, y, z),
                 texture,
+                size: None,
             });
         };
 
@@ -335,6 +340,7 @@ impl Scene {
             points.push(ScenePoint {
                 position: Vec3::new(rng.symmetric(2.4), rng.symmetric(2.0), below),
                 texture,
+                size: None,
             });
         }
         Scene { points }
@@ -358,10 +364,26 @@ impl Scene {
                 ScenePoint {
                     position: *place,
                     texture,
+                    size: None,
                 }
             })
             .collect();
         Scene { points }
+    }
+
+    /// Textured things of given sizes at the places given (`(place,
+    /// width)`): each is drawn as large as a thing that wide looks from
+    /// where the camera is, so the picture's detail shrinks as the camera
+    /// backs away, as it does in a room.
+    pub fn of_things(seed: u64, things: &[(Vec3, f64)]) -> Self {
+        let mut scene = Scene::of_points(
+            seed,
+            &things.iter().map(|(place, _)| *place).collect::<Vec<_>>(),
+        );
+        for (point, (_, width)) in scene.points.iter_mut().zip(things) {
+            point.size = Some(*width);
+        }
+        scene
     }
 
     /// The same scene without the points that `hidden` picks out (given
@@ -449,7 +471,7 @@ pub fn render(
     let r_cw = r_wc.transpose();
 
     // Project, keep what is in front of the camera and near the image.
-    let mut visible: Vec<(f64, f64, f64, &ScenePoint)> = Vec::new();
+    let mut visible: Vec<(f64, f64, f64, f64, &ScenePoint)> = Vec::new();
     for point in &scene.points {
         let pc = r_cw.mul_vec(&point.position.sub(centre));
         if pc.z < 0.3 {
@@ -457,20 +479,24 @@ pub fn render(
         }
         let u = k.fx * pc.x / pc.z + k.cx;
         let v = k.fy * pc.y / pc.z + k.cy;
-        if u < -sprite_px
-            || v < -sprite_px
-            || u > width as f64 + sprite_px
-            || v > height as f64 + sprite_px
+        // A thing of a size of its own looks as large as its distance
+        // makes it; a bare point is drawn `sprite_px` wide from anywhere.
+        let side = point.size.map_or(sprite_px, |size| k.fx * size / pc.z);
+        if side < 1.0
+            || u < -side
+            || v < -side
+            || u > width as f64 + side
+            || v > height as f64 + side
         {
             continue;
         }
-        visible.push((u, v, pc.z, point));
+        visible.push((u, v, pc.z, side, point));
     }
     // Far to near, so near points occlude far ones.
     visible.sort_by(|a, b| b.2.partial_cmp(&a.2).expect("finite depth"));
 
-    let cell = sprite_px / TEXELS as f64;
-    for (u, v, _, point) in visible {
+    for (u, v, _, sprite_px, point) in visible {
+        let cell = sprite_px / TEXELS as f64;
         let (left, top) = (u - sprite_px / 2.0, v - sprite_px / 2.0);
         let x0 = left.ceil().max(0.0) as usize;
         let y0 = top.ceil().max(0.0) as usize;

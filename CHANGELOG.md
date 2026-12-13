@@ -4,6 +4,87 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Coming back to what was mapped (2026-12-13)
+
+The first reports of placed things from the iPhone, the same day the wall
+demo went up: a picture hung on a wall "swims" once the wall has been out of
+view and comes back, and a screen recording of the rocket demo shows the
+rocket standing 20 to 30 cm from where it was put after a quick swing of the
+phone to one side and back, and staying there. Both were reproduced in
+simulation (`tests/placed_ground_truth.rs`: a room whose detail shrinks with
+distance, footfalls that jolt the phone, a shutter that smears the picture),
+and four things were found and put right. The engine's interface does not
+change.
+
+- **A keyframe taken in a smeared picture could stand for seconds.** During
+  a swing of the arm the tracker goes on finding points, so it never begins
+  again from nothing; but a keyframe taken then notes its points where the
+  smear put them, and no later picture fits that, however sharp. Its
+  matches were still there and its picture had not shifted, so it stood
+  until it was old (a second and a half), with a hundred points followed,
+  none of them explained, and the position kept while the hand moved on. A
+  frame that cannot be matched to its keyframe at all now becomes the
+  keyframe.
+- **Mapped points are known again from another distance, and with the phone
+  held another way.** A point was recognised by an 11 by 11 patch of the
+  picture cut when it was mapped; from half as far again its surroundings
+  are that much smaller and the patch matched nothing. A point now keeps a
+  wider piece of picture with the distance and attitude it was seen from,
+  and is drawn again as it should look from where the camera is (`Looks`,
+  `as_seen`): good from 2.2 times further off to twice as near.
+- **A pose that has been off the map is allowed back onto it.** While
+  nothing mapped is in view the pose rests on the keyframe alone and drifts
+  a little; when the old points came back, the correction was refused as a
+  leap. After a third of a second off the map (`adrift`), lost points are
+  looked for four times further afield, on every frame, and a pose taken
+  from them may be some way from the one it replaces.
+- **What is mapped while adrift no longer outvotes what was mapped before.**
+  Points placed from a drifted pose agree with that pose and with one
+  another, and when the older points were recognised again the two sets
+  pulled against each other and neither won. The map now knows its parts
+  (`MapPoint::island`): a pose that comes adrift begins a new part, the
+  pose is fitted to one part at a time, and when another part is seen well
+  enough to say where the camera is by its reckoning, the two are put
+  together, the younger carried over into the older (`Map::carry_over`).
+  What was placed on the older part stays where it is.
+- Two lost points that should appear at the same spot (a corner mapped
+  twice over) no longer keep each other from being recognised.
+
+Measured in simulation, in six rooms (how far a thing ends up, in the
+picture, from the place it was put; 360x640 frames):
+
+| What the holder does | Before | Now |
+|---|---|---|
+| Hangs a thing on a wall, turns to another wall, walks on, turns back | 3 to 12 px off for good | within 0.4 px |
+| Stands a thing on the floor, glances aside and back (picture smeared) | up to 20 px off for good | within 0.6 px half a second after |
+| Turns away and back as in the first row, with footfalls or a smeared picture | 1.5 to 4 px | 0.3 to 4.7 px |
+| Walks backwards from the wall, smoothly, to twice the distance | within 0.3 px | within 0.4 px |
+| The same with footfalls that jolt the phone by 1.5 degrees | 4 px | 3.4 to 4.8 px |
+
+On the seven recordings from the iPhone, none of which has the camera look
+away and come back, nothing changes beyond noise (px per frame by `--slide`,
+typical of five starts each, before and now): still 0.04 and 0.04, turning
+0.26 and 0.26, sideways 0.23 and 0.23, floor tilt 0.07 and 0.07, over a
+floor 0.58 and 0.58, round a shelf 0.41 and 0.41, past a desk 0.22 and 0.22.
+The engine takes as long as before with the gyroscope in use; camera only,
+up to a millisecond a frame more on a laptop.
+
+Limits:
+
+- **A rough walk still costs a few pixels.** With every footfall smearing
+  the picture the followed points slip a little along the smear, all the
+  same way, and the pose goes with them: 3.5 px after five seconds of such
+  a walk in every room tried. Not yet put right.
+- What is placed while the tracker stands on a part of the map it began
+  while adrift is not carried over when the parts are put together: it
+  ends up off by the drift that was taken out. The engine has no anchors
+  of its own yet.
+- An older part of the map is found again only if it appears within about
+  an eighth of the picture's longer side of where the drifted pose expects
+  it. Further out than that, or seen from the other side, it is not
+  recognised: finding a place from nothing is still to come.
+- Not yet seen on a phone.
+
 ### Surfaces: floors, table tops and walls (2026-12-13)
 
 The engine now finds the flat parts of a scene in its own map and says what

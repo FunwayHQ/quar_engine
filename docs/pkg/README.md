@@ -15,7 +15,7 @@
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Tests](https://img.shields.io/badge/Tests-627%20Rust%20%7C%20540%20SDK-brightgreen.svg)](#testing)
 
-QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 244 KB gzipped), and runs entirely on the device.
+QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 249 KB gzipped), and runs entirely on the device.
 
 ## Features
 
@@ -42,7 +42,7 @@ In the repository as modules with unit tests, but not yet connected to the track
 
 - **The field of view must be about right.** The tracker assumes 70 degrees along the longer side of the frame, which is what an iPhone's main camera measures. Assuming a lens 10 degrees too narrow makes the pose several times shakier (too wide costs little); set it with `set_field_of_view`. `tools/replay.mjs --fov-search` finds it from a recording.
 - **Scale is relative.** One camera cannot measure distance, so positions are scaled so that the typical scene point is `scale` units away (1.5 by default; `set_scale` changes it).
-- **Drift is held down, not removed.** The map keeps the error from growing while the camera stays near what it has mapped. The tracker does not find its place again from scratch after wandering far, or after losing the picture and moving a long way meanwhile.
+- **Drift is held down, not removed.** The map keeps the error from growing while the camera stays near what it has mapped, and when the camera comes back to a part of the map it had looked away from, the drift picked up meanwhile is taken out again, provided that part appears roughly where it is expected and from a distance not too unlike the one it was mapped from. The tracker does not find its place again from scratch after wandering far, or when it comes back from the other side. A rough walk, with footfalls that smear the picture, still costs a few pixels.
 - **A surface is mapped only while the camera travels,** and only where it has something on it to see. Turning or tilting on the spot gives no depth, so a floor seen only that way is not found, and the demos fall back on a set distance; a bare white wall gives the tracker nothing to hold on to. The lowest level surface found is taken for the floor, so a table top carries that mark until the real floor has been mapped.
 - **Surfaces have not been tried on a phone yet.** They are checked in simulated rooms and on replays of the recordings.
 - **Without a gyroscope, a flat scene is read wrongly.** A camera passing over a floor that fills the picture cannot tell travelling from turning by the picture alone; in simulation the orientation ends up to 22 degrees off. With the gyroscope the same path is tracked to within 0.1 degrees. A page that is refused the motion sensors tracks rooms with depth in them, not bare floors.
@@ -250,7 +250,7 @@ quar_engine/
 | Metric | Target | Current |
 |--------|--------|---------|
 | Tracking loop | <16 ms (60 FPS) | 7-16 ms per frame on a laptop (480x360 to 640x480); typically 3-5 ms on an iPhone at 360x640 (three recordings made with version 0.4.0, gyroscope and map in use) |
-| WASM binary | <300 KB gzipped | 586 KB / 244 KB gzipped |
+| WASM binary | <300 KB gzipped | 599 KB / 249 KB gzipped |
 | JS bindings | - | 107 KB |
 | Feature detection | <5 ms (640x480) | 2-3 ms on a laptop |
 | Motion-to-photon | <30 ms | Not measured |
@@ -286,7 +286,7 @@ cargo clippy -- -D warnings
 
 The project has comprehensive test coverage:
 
-- **Rust**: 609 unit tests, plus 62 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, look for the floor, table and walls of a simulated room, and read QR codes written by an independent encoder
+- **Rust**: 614 unit tests, plus 66 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, look for the floor, table and walls of a simulated room, check that a thing hung on a wall is in its place again after the camera has looked away, and read QR codes written by an independent encoder
 - **SDK**: 566 TypeScript tests with Jest (21 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
 
 ```bash

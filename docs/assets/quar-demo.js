@@ -9,8 +9,8 @@
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=aa8a2c5b7a', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=aa8a2c5b7a', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=c24e221339', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=c24e221339', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 

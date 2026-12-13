@@ -28,8 +28,8 @@ use super::essential_pure::{
 use super::five_point::compute_essential_5pt_ransac;
 use super::gyro::{rotation_vector, AxisOrder, Gyro, GyroStatus, Weighing};
 use super::linalg::{rotation_matrix_to_quaternion, Mat3, Vec2, Vec3};
-use super::map::{meeting_point, Map, MapPoint, Patch};
-use super::map_pose::{pose_from_map, RotationPrior};
+use super::map::{meeting_point, turned_about, Looks, Map, MapPoint, Patch};
+use super::map_pose::{pose_from_map, MapFit, RotationPrior};
 use super::pose_filter::PoseSmoother;
 use super::pyramid::build_pyramid;
 use super::rotation_fit::{fit_rotation_ransac, RotationFit};
@@ -251,6 +251,20 @@ pub struct Tracker6DoF {
     /// Tracking was lost and has begun again somewhere not yet tied to the
     /// map: the map is being searched for more widely
     finding_the_map: bool,
+    /// Whether the pose has rested on the map at some time, and for how
+    /// many frames running it has not (see `adrift`)
+    stood_on_the_map: bool,
+    frames_off_the_map: u32,
+    /// The part of the map that newly placed points join. When the pose
+    /// comes adrift a new part begins: what is mapped from then on is true
+    /// in itself, but where it lies against the older map is not known
+    /// until the two are seen together
+    island: u32,
+    next_island: u32,
+    was_adrift: bool,
+    /// The pose of this frame was taken from an older part of the map than
+    /// the one the tracker had been building: it has found its way back
+    rejoined: bool,
 
     // ==================== Keyframe-Based Pose ====================
     /// Number of points the keyframe started with
@@ -344,6 +358,12 @@ impl Tracker6DoF {
             map: Map::new(),
             map_tracking: false,
             finding_the_map: false,
+            stood_on_the_map: false,
+            frames_off_the_map: 0,
+            island: 0,
+            next_island: 1,
+            was_adrift: false,
+            rejoined: false,
 
             // Keyframe-based pose
             keyframe_point_count: 0,
@@ -595,6 +615,18 @@ impl Tracker6DoF {
         self.surface_points.clear();
     }
 
+    /// Whether the pose may have come away from the map: the picture was
+    /// lost and tracking began again, or the pose has rested on the
+    /// keyframe alone for a while after having rested on the map (the
+    /// camera looked elsewhere, or a swing of the arm smeared the picture).
+    /// The map is then looked for further afield and on every frame, and a
+    /// pose taken from it is allowed to be some way from the one it
+    /// replaces: that is the drift being taken back out, not a leap.
+    fn adrift(&self) -> bool {
+        self.finding_the_map
+            || (self.stood_on_the_map && self.frames_off_the_map >= mapping::ADRIFT_AFTER)
+    }
+
     /// What the tracker made of the frame last processed.
     pub fn frame_report(&self) -> FrameReport {
         self.frame_report
@@ -801,7 +833,18 @@ impl Tracker6DoF {
                 // a track that sits where one of them should be, and looks
                 // like it, takes it over. This is what ties the pose to
                 // places seen before, and keeps drift from building up.
-                if self.finding_the_map || self.frame_count.is_multiple_of(REFIND_INTERVAL) {
+                // A pose that has come adrift begins a part of the map of
+                // its own. What it maps now cannot be trusted to lie where
+                // the older map would have it, and must not be weighed
+                // against the older points when those come back into view.
+                let adrift = self.adrift();
+                if adrift && !self.was_adrift && self.map.len() > 0 {
+                    self.island = self.next_island;
+                    self.next_island += 1;
+                }
+                self.was_adrift = adrift;
+                self.rejoined = false;
+                if adrift || self.frame_count.is_multiple_of(REFIND_INTERVAL) {
                     self.find_lost_map_points(&curr_gray, &mut tracks);
                 }
 
@@ -812,6 +855,12 @@ impl Tracker6DoF {
                 let was_on_the_map = self.map_tracking;
                 self.map_tracking =
                     self.take_pose_from_map(&mut tracks, &last_pose, was_on_the_map);
+                if self.map_tracking {
+                    self.stood_on_the_map = true;
+                    self.frames_off_the_map = 0;
+                } else {
+                    self.frames_off_the_map = self.frames_off_the_map.saturating_add(1);
+                }
 
                 // The gyroscope comes into use, for the first time or again.
                 let mut gyro_begins = false;
@@ -867,6 +916,11 @@ impl Tracker6DoF {
                             self.forget_surfaces();
                             self.scene_depth_lately = self.scale as f64;
                             self.map_tracking = false;
+                            self.stood_on_the_map = false;
+                            self.frames_off_the_map = 0;
+                            self.island = 0;
+                            self.next_island = 1;
+                            self.was_adrift = false;
                             for track in tracks.iter_mut() {
                                 track.map_point = None;
                                 track.map_misses = 0;
@@ -902,6 +956,7 @@ impl Tracker6DoF {
                     // the map frame after frame, a keyframe estimate that
                     // differs from it is just the less informed of the two.
                     found_again = self.finding_the_map
+                        || self.rejoined
                         || (!was_on_the_map
                             && (moved > FOUND_AGAIN_MOVE * self.scale as f64
                                 || turned > FOUND_AGAIN_TURN));
@@ -1096,6 +1151,12 @@ impl Tracker6DoF {
         self.up.reset();
         self.map_tracking = false;
         self.finding_the_map = false;
+        self.stood_on_the_map = false;
+        self.frames_off_the_map = 0;
+        self.island = 0;
+        self.next_island = 1;
+        self.was_adrift = false;
+        self.rejoined = false;
         self.keyframe_point_count = 0;
         self.keyframe_frame = 0;
         self.keyframe_pose = Pose3D::identity();
@@ -1249,6 +1310,11 @@ impl Tracker6DoF {
         self.forget_surfaces();
         self.scene_depth_lately = self.scale as f64;
         self.map_tracking = false;
+        self.stood_on_the_map = false;
+        self.frames_off_the_map = 0;
+        self.island = 0;
+        self.next_island = 1;
+        self.was_adrift = false;
         for track in &mut self.tracks {
             track.map_point = None;
             track.map_misses = 0;

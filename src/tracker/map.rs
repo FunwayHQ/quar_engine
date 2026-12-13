@@ -8,38 +8,175 @@
 //!
 //! A map point outlives the track that made it. When the camera comes back
 //! to a place it has seen, the points mapped there are looked for again by
-//! their appearance, which is what pulls accumulated drift back out.
+//! their appearance, which is what pulls accumulated drift back out. The
+//! camera seldom comes back to quite the same spot: seen from further off a
+//! point's surroundings look smaller, and with the phone held another way
+//! they are turned. So a point keeps a wider piece of the picture than it is
+//! compared by, with how far away and which way up it was seen, and is drawn
+//! again as it should look from where the camera is now (`Looks::as_seen`).
 
-use super::linalg::Vec3;
+use super::linalg::{Mat3, Vec3};
 
 /// Half the side of the square of picture a map point is recognised by.
 const PATCH_RADIUS: usize = 5;
 const PATCH_SIDE: usize = 2 * PATCH_RADIUS + 1;
 
-/// What a point looked like when it was put in the map: a small square of
-/// the picture around it.
+/// Half the side of the wider square of picture kept with a map point, from
+/// which the small one is drawn again for another distance: wide enough for
+/// a camera up to 2.2 times further away than it was (what the small square
+/// then shows was `WIDE_RADIUS` out from the point).
+const WIDE_RADIUS: usize = 12;
+const WIDE_SIDE: usize = 2 * WIDE_RADIUS + 1;
+
+/// Seen from this much nearer or further (as a share of the distance), and
+/// with the picture turned by no more than this (radians, under two
+/// degrees), a point looks as it did, and is compared as it was cut.
+const SAME_SIZE: f64 = 0.04;
+const SAME_TURN: f64 = 0.03;
+
+/// A point cannot be drawn for a camera more than this many times nearer
+/// than it was: the detail that would be seen from there was never
+/// recorded.
+const MOST_ENLARGED: f64 = 2.0;
+
+/// A small square of picture: what a point is recognised by.
 #[derive(Debug, Clone)]
 pub(crate) struct Patch {
     pixels: [u8; PATCH_SIDE * PATCH_SIDE],
 }
 
-impl Patch {
-    /// Cut the patch around (`x`, `y`) out of a grey image. `None` if it
-    /// would reach over the edge.
-    pub fn cut(image: &[u8], width: usize, height: usize, x: i64, y: i64) -> Option<Self> {
+/// What a point looked like when it was put in the map: the picture around
+/// it, with how far the camera was from it and which way up the camera was
+/// held.
+#[derive(Debug, Clone)]
+pub(crate) struct Looks {
+    wide: [u8; WIDE_SIDE * WIDE_SIDE],
+    /// How far the camera was from the point.
+    pub from: f64,
+    /// Which way was "right" in the picture, as a direction of the world
+    /// (the camera's X axis).
+    pub right: Vec3,
+}
+
+impl Looks {
+    /// Cut the picture around (`x`, `y`) out of a grey image, taken with
+    /// the camera `from` away from the point and its X axis along `right`.
+    /// `None` if the small square would reach over the edge. (Where only
+    /// the wider one does, the picture's edge is carried on outwards: that
+    /// part is looked at only from further away, and then only in passing.)
+    pub fn cut(
+        image: &[u8],
+        width: usize,
+        height: usize,
+        x: i64,
+        y: i64,
+        from: f64,
+        right: Vec3,
+    ) -> Option<Self> {
         let r = PATCH_RADIUS as i64;
         if x < r || y < r || x + r >= width as i64 || y + r >= height as i64 {
             return None;
         }
-        let mut pixels = [0u8; PATCH_SIDE * PATCH_SIDE];
-        for row in 0..PATCH_SIDE {
-            let from = (y as usize + row - PATCH_RADIUS) * width + x as usize - PATCH_RADIUS;
-            pixels[row * PATCH_SIDE..(row + 1) * PATCH_SIDE]
-                .copy_from_slice(&image[from..from + PATCH_SIDE]);
+        let mut wide = [0u8; WIDE_SIDE * WIDE_SIDE];
+        for row in 0..WIDE_SIDE {
+            let v = (y + row as i64 - WIDE_RADIUS as i64).clamp(0, height as i64 - 1) as usize;
+            for col in 0..WIDE_SIDE {
+                let u = (x + col as i64 - WIDE_RADIUS as i64).clamp(0, width as i64 - 1) as usize;
+                wide[row * WIDE_SIDE + col] = image[v * width + u];
+            }
         }
-        Some(Self { pixels })
+        Some(Self { wide, from, right })
     }
 
+    /// The small square as it was cut.
+    pub fn as_cut(&self) -> Patch {
+        let mut pixels = [0u8; PATCH_SIDE * PATCH_SIDE];
+        let margin = WIDE_RADIUS - PATCH_RADIUS;
+        for row in 0..PATCH_SIDE {
+            let from = (row + margin) * WIDE_SIDE + margin;
+            pixels[row * PATCH_SIDE..(row + 1) * PATCH_SIDE]
+                .copy_from_slice(&self.wide[from..from + PATCH_SIDE]);
+        }
+        Patch { pixels }
+    }
+
+    /// The small square as it should look now: `size` times as large as
+    /// when it was cut (the distance then over the distance now), with the
+    /// camera turned by `turn` radians about its line of sight since (its
+    /// right towards its down). `None` if that cannot be drawn from what
+    /// was kept: the camera is too much further off, or too much nearer.
+    ///
+    /// What lay `p` pixels from the point then lies at `size * R(-turn) p`
+    /// now; so each pixel of the square now is read at `R(turn) p / size`
+    /// in the picture kept. From further away a pixel covers more than one
+    /// of those, and is their mean.
+    pub fn as_seen(&self, size: f64, turn: f64) -> Option<Patch> {
+        if !size.is_finite() || !turn.is_finite() || size <= 0.0 || size > MOST_ENLARGED {
+            return None;
+        }
+        if (size - 1.0).abs() <= SAME_SIZE && turn.abs() <= SAME_TURN {
+            return Some(self.as_cut());
+        }
+        let (sin, cos) = turn.sin_cos();
+        let covers = 1.0 / size;
+        let takes = (covers.ceil() as usize).clamp(1, 3);
+        let mut pixels = [0u8; PATCH_SIDE * PATCH_SIDE];
+        for row in 0..PATCH_SIDE {
+            for col in 0..PATCH_SIDE {
+                let mut sum = 0.0;
+                for a in 0..takes {
+                    for b in 0..takes {
+                        let u = col as f64 - PATCH_RADIUS as f64 + (b as f64 + 0.5) / takes as f64
+                            - 0.5;
+                        let v = row as f64 - PATCH_RADIUS as f64 + (a as f64 + 0.5) / takes as f64
+                            - 0.5;
+                        sum +=
+                            self.at((cos * u - sin * v) * covers, (sin * u + cos * v) * covers)?;
+                    }
+                }
+                pixels[row * PATCH_SIDE + col] =
+                    (sum / (takes * takes) as f64).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+        Some(Patch { pixels })
+    }
+
+    /// The picture kept, (`x`, `y`) pixels from the point, between its
+    /// pixels. `None` outside it.
+    fn at(&self, x: f64, y: f64) -> Option<f64> {
+        let reach = WIDE_RADIUS as f64;
+        let (u, v) = (x + reach, y + reach);
+        if !(u >= 0.0 && v >= 0.0 && u <= 2.0 * reach && v <= 2.0 * reach) {
+            return None;
+        }
+        let (col, row) = (
+            (u.floor() as usize).min(WIDE_SIDE - 2),
+            (v.floor() as usize).min(WIDE_SIDE - 2),
+        );
+        let (ax, ay) = (u - col as f64, v - row as f64);
+        let pixel = |r: usize, c: usize| self.wide[r * WIDE_SIDE + c] as f64;
+        Some(
+            (1.0 - ay) * ((1.0 - ax) * pixel(row, col) + ax * pixel(row, col + 1))
+                + ay * ((1.0 - ax) * pixel(row + 1, col) + ax * pixel(row + 1, col + 1)),
+        )
+    }
+}
+
+/// How far the camera has turned about its line of sight to a point since
+/// its X axis lay along `right_then`: the angle, about `towards` (the unit
+/// vector from the camera to the point), from that to `right_now`, in
+/// radians. With X to the right and Y down, positive is the camera's right
+/// turning towards its down.
+pub(crate) fn turned_about(towards: &Vec3, right_then: &Vec3, right_now: &Vec3) -> f64 {
+    let across = |right: &Vec3| right.sub(&towards.scale(right.dot(towards)));
+    let (then, now) = (across(right_then), across(right_now));
+    if then.norm() < 1e-6 || now.norm() < 1e-6 {
+        return 0.0;
+    }
+    then.cross(&now).dot(towards).atan2(then.dot(&now))
+}
+
+impl Patch {
     /// How alike this patch and the picture around (`x`, `y`) are, as a
     /// correlation: 1 is the same up to brightness and contrast, 0 is
     /// unrelated. `None` if the place is too near the edge, or either is
@@ -87,7 +224,7 @@ pub(crate) struct MapPoint {
     /// Where it is, in world coordinates.
     pub position: Vec3,
     /// What it looks like, for finding it again once its track is lost.
-    pub looks: Option<Patch>,
+    pub looks: Option<Looks>,
     /// Whether a track is following it at the moment.
     pub tracked: bool,
     /// The frame in which it was last followed.
@@ -95,6 +232,12 @@ pub(crate) struct MapPoint {
     /// How far apart in direction its two sight lines were when it was
     /// placed, in radians: the wider, the surer its distance.
     pub opened: f64,
+    /// Which part of the map it belongs to. The map can come to be in
+    /// several parts that are each true in themselves but not tied to one
+    /// another: what was mapped before the camera looked away, and what it
+    /// mapped while it was unsure of its place. A part is carried over into
+    /// another when the two are seen together (`Map::carry_over`).
+    pub island: u32,
 }
 
 /// The points mapped so far. A point keeps its number for as long as it is
@@ -171,6 +314,25 @@ impl Map {
         }
     }
 
+    /// Carry every point of the part `from` over into the part `into`: each
+    /// is turned by `turn` and moved by `shift`, which puts it where the
+    /// other part's own reckoning has it, and belongs to `into` from then
+    /// on.
+    pub fn carry_over(&mut self, from: u32, into: u32, turn: &Mat3, shift: &Vec3) {
+        for point in self
+            .slots
+            .iter_mut()
+            .flatten()
+            .filter(|point| point.island == from)
+        {
+            point.position = turn.mul_vec(&point.position).add(shift);
+            if let Some(looks) = point.looks.as_mut() {
+                looks.right = turn.mul_vec(&looks.right);
+            }
+            point.island = into;
+        }
+    }
+
     /// Keep the map to `most` points, by forgetting the points that have
     /// gone longest without being followed. Points being followed stay.
     pub fn forget_oldest(&mut self, most: usize) {
@@ -226,7 +388,31 @@ mod tests {
             tracked,
             last_seen,
             opened: 0.05,
+            island: 0,
         }
+    }
+
+    #[test]
+    fn a_part_is_carried_over_into_another_and_the_rest_stays() {
+        let mut map = Map::new();
+        let here = map.add(point(1.0, 0, false));
+        let mut apart = point(2.0, 0, false);
+        apart.island = 3;
+        apart.looks = cut(&picture(40, 40, 0), 40, 40, 20, 20);
+        let there = map.add(apart);
+        // A quarter turn about the vertical, then a step: X goes to -Z.
+        let turn = Mat3::new(0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0);
+        map.carry_over(3, 0, &turn, &Vec3::new(0.5, 0.0, 0.0));
+        let moved = map.get(there).unwrap();
+        assert_eq!(moved.island, 0);
+        // (2, 0, 1) turned is (1, 0, -2); with the step, (1.5, 0, -2).
+        assert!(moved.position.sub(&Vec3::new(1.5, 0.0, -2.0)).norm() < 1e-12);
+        // Which way was "right" when it was seen turns with it.
+        let right = moved.looks.as_ref().unwrap().right;
+        assert!(right.sub(&Vec3::new(0.0, 0.0, -1.0)).norm() < 1e-12);
+        let stayed = map.get(here).unwrap();
+        assert!(stayed.position.sub(&Vec3::new(1.0, 0.0, 1.0)).norm() < 1e-12);
+        assert_eq!(stayed.island, 0);
     }
 
     #[test]
@@ -313,7 +499,7 @@ mod tests {
     fn a_patch_is_like_itself_and_unlike_elsewhere() {
         let (w, h) = (80, 60);
         let image = picture(w, h, 0);
-        let patch = Patch::cut(&image, w, h, 30, 25).unwrap();
+        let patch = cut(&image, w, h, 30, 25).unwrap().as_cut();
         assert!((patch.likeness(&image, w, h, 30, 25).unwrap() - 1.0).abs() < 1e-9);
         // Somewhere else it is clearly less alike.
         assert!(patch.likeness(&image, w, h, 52, 40).unwrap() < 0.7);
@@ -340,15 +526,167 @@ mod tests {
     fn patches_at_the_edge_or_without_contrast_are_refused() {
         let (w, h) = (40, 40);
         let image = picture(w, h, 0);
-        assert!(Patch::cut(&image, w, h, 3, 20).is_none());
-        assert!(Patch::cut(&image, w, h, 20, 36).is_none());
-        let patch = Patch::cut(&image, w, h, 20, 20).unwrap();
+        assert!(cut(&image, w, h, 3, 20).is_none());
+        assert!(cut(&image, w, h, 20, 36).is_none());
+        let patch = cut(&image, w, h, 20, 20).unwrap().as_cut();
         assert!(patch.likeness(&image, w, h, 2, 20).is_none());
         let flat = vec![128u8; w * h];
         assert!(patch.likeness(&flat, w, h, 20, 20).is_none());
-        assert!(Patch::cut(&flat, w, h, 20, 20)
+        assert!(cut(&flat, w, h, 20, 20)
             .unwrap()
+            .as_cut()
             .likeness(&image, w, h, 20, 20)
             .is_none());
+        // Near the edge the small square is still whole, and the wider one
+        // is filled out with the edge itself.
+        let near_edge = cut(&image, w, h, 6, 20).unwrap();
+        assert!((near_edge.as_cut().likeness(&image, w, h, 6, 20).unwrap() - 1.0).abs() < 1e-9);
+    }
+
+    /// A scene to look at from different distances and with the camera
+    /// turned: smooth light and dark, with no pattern that repeats.
+    fn scene(x: f64, y: f64) -> f64 {
+        120.0
+            + 45.0 * (x * 0.23).sin() * (y * 0.19 + 0.4).cos()
+            + 35.0 * (x * 0.071 + y * 0.113).sin()
+            + 25.0 * ((x * 0.31 - y * 0.27).cos())
+            + 15.0 * (x * 0.53 + 1.0).sin() * (y * 0.47).sin()
+    }
+
+    /// The scene as a camera sees it when what lies at (`cx`, `cy`) of the
+    /// scene is at the middle of the picture, `size` times as large as in
+    /// the scene's own pixels, with the camera turned by `turn` about its
+    /// line of sight. Each pixel is the mean of what it covers.
+    fn view(w: usize, h: usize, cx: f64, cy: f64, size: f64, turn: f64) -> Vec<u8> {
+        let (sin, cos) = turn.sin_cos();
+        let mut image = vec![0u8; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                let mut sum = 0.0;
+                for a in 0..4 {
+                    for b in 0..4 {
+                        let u = x as f64 - (w / 2) as f64 + (b as f64 + 0.5) / 4.0 - 0.5;
+                        let v = y as f64 - (h / 2) as f64 + (a as f64 + 0.5) / 4.0 - 0.5;
+                        // Where this lay in the scene: R(turn) p / size.
+                        sum += scene(
+                            cx + (cos * u - sin * v) / size,
+                            cy + (sin * u + cos * v) / size,
+                        );
+                    }
+                }
+                image[y * w + x] = (sum / 16.0).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+        image
+    }
+
+    fn cut(image: &[u8], w: usize, h: usize, x: i64, y: i64) -> Option<Looks> {
+        Looks::cut(image, w, h, x, y, 2.0, Vec3::new(1.0, 0.0, 0.0))
+    }
+
+    #[test]
+    fn a_point_is_known_again_from_further_off_and_from_nearer() {
+        let (w, h) = (96, 96);
+        let (cx, cy) = (211.0, 97.0);
+        let looks = cut(&view(w, h, cx, cy, 1.0, 0.0), w, h, 48, 48).unwrap();
+        for size in [0.45, 0.6, 0.8, 1.25, 1.6, 2.0] {
+            let now = view(w, h, cx, cy, size, 0.0);
+            let as_it_was = looks.as_cut().likeness(&now, w, h, 48, 48).unwrap();
+            let redrawn = looks
+                .as_seen(size, 0.0)
+                .unwrap_or_else(|| panic!("not drawn at {size}"))
+                .likeness(&now, w, h, 48, 48)
+                .unwrap();
+            assert!(redrawn > 0.9, "at {size} times the size: {redrawn:.3}");
+            // Never worse than the square as it was cut, and clearly better
+            // once the distance has changed by half or more.
+            assert!(
+                redrawn >= as_it_was - 1e-9,
+                "at {size}: {redrawn:.3} redrawn, {as_it_was:.3} as it was"
+            );
+            // From well further off, the square as it was cut is no longer
+            // alike enough to be taken for the point at all.
+            if size <= 0.6 {
+                assert!(as_it_was < 0.85, "at {size}: {as_it_was:.3} as it was");
+            }
+            // And it is found at its own place, not a few pixels along.
+            let elsewhere = looks
+                .as_seen(size, 0.0)
+                .unwrap()
+                .likeness(&now, w, h, 54, 44)
+                .unwrap();
+            assert!(
+                elsewhere < redrawn - 0.1,
+                "at {size}: {elsewhere:.3} beside it"
+            );
+        }
+        // Too far off, or too near, for what was kept.
+        assert!(looks.as_seen(0.3, 0.0).is_none());
+        assert!(looks.as_seen(2.5, 0.0).is_none());
+        assert!(looks.as_seen(f64::NAN, 0.0).is_none());
+        assert!(looks.as_seen(0.0, 0.0).is_none());
+    }
+
+    #[test]
+    fn a_point_is_known_again_with_the_camera_turned() {
+        let (w, h) = (96, 96);
+        let (cx, cy) = (150.0, 260.0);
+        let looks = cut(&view(w, h, cx, cy, 1.0, 0.0), w, h, 48, 48).unwrap();
+        for (size, turn) in [
+            (1.0, 0.35f64),
+            (1.0, -0.6),
+            (0.7, 0.3),
+            (1.4, -0.25),
+            (1.0, 1.5),
+        ] {
+            let now = view(w, h, cx, cy, size, turn);
+            let redrawn = looks
+                .as_seen(size, turn)
+                .unwrap_or_else(|| panic!("not drawn at {size}, {turn}"))
+                .likeness(&now, w, h, 48, 48)
+                .unwrap();
+            assert!(redrawn > 0.9, "{size} times, turned {turn}: {redrawn:.3}");
+            // Turned the other way it is another picture.
+            let wrong = looks
+                .as_seen(size, -turn)
+                .unwrap()
+                .likeness(&now, w, h, 48, 48)
+                .unwrap();
+            assert!(
+                wrong < redrawn - 0.1,
+                "turned {turn}: {wrong:.3} the wrong way"
+            );
+        }
+    }
+
+    #[test]
+    fn a_point_seen_as_it_was_is_compared_as_it_was_cut() {
+        let (w, h) = (64, 64);
+        let image = picture(w, h, 0);
+        let looks = cut(&image, w, h, 30, 30).unwrap();
+        let same = looks.as_seen(1.03, 0.02).unwrap();
+        assert_eq!(same.pixels, looks.as_cut().pixels);
+        assert!((same.likeness(&image, w, h, 30, 30).unwrap() - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_turn_about_the_line_of_sight_is_told_from_the_two_cameras() {
+        let towards = Vec3::new(0.0, 0.0, 1.0);
+        let right = Vec3::new(1.0, 0.0, 0.0);
+        let down = Vec3::new(0.0, 1.0, 0.0);
+        // The camera's right now points half way towards where its down was.
+        let turned = right.add(&down).normalize();
+        assert!(
+            (turned_about(&towards, &right, &turned) - std::f64::consts::FRAC_PI_4).abs() < 1e-12
+        );
+        assert!(
+            (turned_about(&towards, &turned, &right) + std::f64::consts::FRAC_PI_4).abs() < 1e-12
+        );
+        assert_eq!(turned_about(&towards, &right, &right), 0.0);
+        // Looking at the point from the side changes nothing about that.
+        let aside = Vec3::new(0.3, 0.0, 1.0).normalize();
+        assert!(turned_about(&aside, &right, &right).abs() < 1e-12);
+        // A camera whose right lies along the line of sight says nothing.
+        assert_eq!(turned_about(&towards, &towards, &right), 0.0);
     }
 }
