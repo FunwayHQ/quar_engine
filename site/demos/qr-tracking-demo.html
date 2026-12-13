@@ -20,7 +20,7 @@ three: yes
     <section class="details" id="details" hidden>
       <div class="row">
         <label for="width">Printed size of the code</label>
-        <input type="range" id="width" min="1" max="30" step="1" value="5">
+        <input type="range" id="width" min="0" max="200" step="1" value="70">
         <output id="width-value" for="width">5 cm</output>
       </div>
       <div class="row"><label for="smooth">Smooth the motion</label><input type="checkbox" id="smooth" checked></div>
@@ -50,7 +50,7 @@ three: yes
 
 <script>
     import {
-      $, setState, setText, prepareSession, wireSessionStart, loadEngine, TargetAnchor,
+      $, setState, setText, prepareSession, wireSessionStart, loadEngine, TargetAnchor, wireCodeSize,
     } from './assets/quar-demo.js?v=0';
     import { turnedOver } from './assets/quar-sdk.js?v=0';
 
@@ -89,9 +89,13 @@ three: yes
     let lookCount = 0;
     let lastPicture = null;
 
-    function codeSize() {
-      return parseInt($('width').value, 10) / 100;
-    }
+    // The size the code is printed at, in metres (kept on the device). A
+    // new size makes every distance to the code another, so the engine's
+    // scale is measured again from the next sightings.
+    const codeSize = wireCodeSize($('width'), $('width-value'), (metres) => {
+      if (detector) detector.set_qr_size(metres);
+      anchor.measureAgain();
+    });
 
     function rememberedWay() {
       try {
@@ -318,10 +322,4 @@ three: yes
     });
 
     wireSessionStart(ready, { started: startAfresh });
-
-    $('width').addEventListener('input', (event) => {
-      const cm = parseInt(event.target.value, 10);
-      $('width-value').textContent = `${cm} cm`;
-      if (detector) detector.set_qr_size(cm / 100);
-    });
 </script>

@@ -170,6 +170,30 @@ test('QR detection: finds a real code, its size and its distance', async ({ page
   expect(problems).toEqual([]);
 });
 
+test('QR demos: the code\'s size goes from 1 cm to a metre, and is kept for the next visit', async ({ page }) => {
+  const { problems } = watch(page);
+  await page.goto('/qr-target-demo.html');
+  const size = page.locator('#width-value');
+  await expect(size).toHaveText('5 cm');
+  const slide = (position) => page.evaluate((position) => {
+    const input = document.getElementById('width');
+    input.value = String(position);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }, position);
+  await slide(0);
+  await expect(size).toHaveText('1 cm');
+  await slide(200);
+  await expect(size).toHaveText('100 cm');
+  // A code shown on a large screen.
+  await slide(160);
+  await expect(size).toHaveText('40 cm');
+  // The other QR demo starts from it too.
+  await page.goto('/qr-tracking-demo.html');
+  await expect(page.locator('#width-value')).toHaveText('40 cm');
+  await expect(page.locator('#width')).toHaveValue('160');
+  expect(problems).toEqual([]);
+});
+
 test('QR anchor: an object is placed on the code, and stays when the code is gone', async ({ page }, testInfo) => {
   await cameraShowing(page, '/assets/demo-qr.svg', { width: 370, degrees: -20 });
   const { problems } = watch(page);

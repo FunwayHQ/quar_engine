@@ -4,6 +4,24 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Tried on both phones; the code's size up to a metre (2026-12-13)
+
+- **The QR anchor works on both phones**, the user's words: "It works,
+  although my QR code is like 40 cm and I cannot set it bigger. Works fine
+  on both phones."
+- **The code's size goes from 1 cm to a metre** on both QR demos (it
+  stopped at 30 cm, and a code shown full screen on a large monitor is
+  about 40). Each step of the slider makes the size the same share larger,
+  so small printed codes are as easy to set as before. The size is kept on
+  the device for the next visit (`wireCodeSize` in `quar-demo.js`,
+  `localStorage` key `quar-code-size`). A new size on the QR anchor
+  measures the engine's scale again, since every distance to the code
+  changes with it.
+- **Our engine on the Android phone** (`?tracking=engine`): hit testing
+  "works but worse than the WebXR", as the recordings led us to expect.
+  The engine still runs on the page's main thread there.
+- Counts: 43 site tests.
+
 ### QR codes in the browser's own AR, and a tower that stays (2026-12-13)
 
 - **The AR session hands the page the camera's picture**, where the page

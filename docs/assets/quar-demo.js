@@ -16,7 +16,7 @@ import {
   engineFocal,
   onVideoFrame as onEachVideoFrame,
   preferenceFromAddress,
-} from './quar-sdk.js?v=1a5894391e';
+} from './quar-sdk.js?v=a6cccbe412';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -46,12 +46,12 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=1a5894391e';
+} from './quar-sdk.js?v=a6cccbe412';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=1a5894391e', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=1a5894391e', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=a6cccbe412', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=a6cccbe412', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -245,6 +245,15 @@ export class TargetAnchor {
     this.unitsPerMetre = this.known;
   }
 
+  /**
+   * The target's size was changed. Its distance in metres was worked out
+   * from the old size, and so was what was measured from it.
+   */
+  measureAgain() {
+    this.sightings = [];
+    this.unitsPerMetre = this.known;
+  }
+
   /** The units per metre the target is placed with: measured or known, else the guess, else 1. */
   units() {
     return this.unitsPerMetre ?? this.guess ?? 1;
@@ -306,6 +315,47 @@ export class TargetAnchor {
     // The middle half of them within a third of the middle value: they agree.
     if (at(0.75) - at(0.25) <= 0.33 * middle) this.unitsPerMetre = middle;
   }
+}
+
+// ------------------------------------------------------ the code's size
+
+/** Where the size a code is printed at is kept between visits. */
+const CODE_SIZE_KEY = 'quar-code-size';
+
+/**
+ * The size a code is printed at (or shown at, on a screen), set on a slider
+ * from 1 cm to a metre. Each step of the slider makes it the same share
+ * larger, since a centimetre is a lot on a 3 cm code and nothing on a 60 cm
+ * one. The size is kept on the device for the next visit. `changed` is
+ * called with the size in metres whenever it is set. Returns a function that
+ * gives the size in metres.
+ */
+export function wireCodeSize(input, output, changed = () => {}) {
+  // Slider position p stands for 10^(p / 100) cm, in whole centimetres.
+  const cmAt = (position) => Math.round(10 ** (Number(position) / 100));
+  let cm = 5;
+  try {
+    const kept = Number(localStorage.getItem(CODE_SIZE_KEY));
+    if (Number.isInteger(kept) && kept >= 1 && kept <= 100) cm = kept;
+  } catch {
+    // No storage here (a private window): each visit starts at 5 cm.
+  }
+  input.min = '0';
+  input.max = '200';
+  input.step = '1';
+  input.value = String(Math.round(100 * Math.log10(cm)));
+  output.textContent = `${cm} cm`;
+  input.addEventListener('input', () => {
+    cm = cmAt(input.value);
+    output.textContent = `${cm} cm`;
+    try {
+      localStorage.setItem(CODE_SIZE_KEY, String(cm));
+    } catch {
+      // Not kept: it is set again next time.
+    }
+    changed(cm / 100);
+  });
+  return () => cm / 100;
 }
 
 // -------------------------------------------------------------- readout

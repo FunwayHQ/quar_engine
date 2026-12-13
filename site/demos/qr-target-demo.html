@@ -19,7 +19,7 @@ note: The camera image is processed on this device and never leaves it.
     <section class="details" id="details" hidden>
       <div class="row">
         <label for="width">Printed size of the code</label>
-        <input type="range" id="width" min="1" max="30" step="1" value="5">
+        <input type="range" id="width" min="0" max="200" step="1" value="70">
         <output id="width-value" for="width">5 cm</output>
       </div>
       <dl>
@@ -47,11 +47,15 @@ note: The camera image is processed on this device and never leaves it.
 <script>
     import {
       $, loadEngine, startCamera, onVideoFrame, onVideoResize, FrameGrabber, engineFocal,
-      stageMapper, fitOverlay, setState, setText, showRunning, wireStart, Meter,
+      stageMapper, fitOverlay, setState, setText, showRunning, wireStart, Meter, wireCodeSize,
     } from './assets/quar-demo.js?v=0';
 
     let engine, video, grabber, detector;
     const meter = new Meter();
+    // The size the code is printed at, in metres (kept on the device).
+    const codeSize = wireCodeSize($('width'), $('width-value'), (metres) => {
+      if (detector) detector.set_qr_size(metres);
+    });
 
     function createDetector() {
       // QR modules are small: give the detector more pixels than the tracker needs.
@@ -60,7 +64,7 @@ note: The camera image is processed on this device and never leaves it.
       detector = new engine.QrDetectorHandle();
       const focal = engineFocal(grabber.width, grabber.height);
       detector.set_intrinsics(focal, focal, grabber.width / 2, grabber.height / 2);
-      detector.set_qr_size(parseInt($('width').value, 10) / 100);
+      detector.set_qr_size(codeSize());
     }
 
     function processFrame() {
@@ -141,11 +145,5 @@ note: The camera image is processed on this device and never leaves it.
       showRunning();
       onVideoResize(video, createDetector);
       onVideoFrame(video, processFrame);
-    });
-
-    $('width').addEventListener('input', (event) => {
-      const cm = parseInt(event.target.value, 10);
-      $('width-value').textContent = `${cm} cm`;
-      if (detector) detector.set_qr_size(cm / 100);
     });
 </script>
