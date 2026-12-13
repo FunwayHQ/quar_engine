@@ -1196,11 +1196,16 @@ test('6DoF demo: the readout says where the time of a frame goes and what the gy
   await page.click('.readout-more');
 
   await expect(page.locator('#gyro')).toHaveText('Checking: its readings come too far apart', { timeout: 20_000 });
-  const readings = await page.locator('#gyro-readings').innerText();
-  const told = readings.match(/^(\d+) a second, up to (\d+) ms apart$/);
-  expect(told, readings).not.toBeNull();
-  expect(Number(told[1])).toBeLessThanOrEqual(7);
-  expect(Number(told[2])).toBeGreaterThanOrEqual(150);
+  // The rate is counted over the last two seconds (over the time since the
+  // first reading, until two seconds have passed). The label can say this
+  // within half a second of the first reading, when three readings, one of
+  // them late, still read as eight a second (CI, 2026-12-13): what is read is
+  // the rate once it has settled.
+  const told = async () => (await page.locator('#gyro-readings').innerText()).match(/^(\d+) a second, up to (\d+) ms apart$/);
+  await expect.poll(async () => Number((await told())?.[1] ?? NaN), { timeout: 10_000 }).toBeLessThanOrEqual(7);
+  const settled = await told();
+  expect(settled).not.toBeNull();
+  expect(Number(settled[2])).toBeGreaterThanOrEqual(150);
   // How long reading the picture out of the camera takes, how many frames
   // are tracked, and how many the camera delivered (where the browser says).
   await expect(page.locator('#grab')).toHaveText(/^\d+\.\d ms(, through (WebGL|a canvas))?$/);

@@ -113,6 +113,10 @@ pub struct ImageTemplate {
     pub descriptors: Vec<OrbDescriptor>,
     /// Position of each keypoint in pixels of the template image
     pub positions: Vec<Vec2>,
+    /// The size of the pyramid level each keypoint was found at, against
+    /// the template's own (1 for its own size, 1/1.2 for the next, ...): the
+    /// size at which a camera sees the template when it sees this corner
+    pub scales: Vec<f64>,
     /// Number of features found at the template's own size (pyramid level 0)
     pub base_feature_count: usize,
     /// Number of pyramid levels that contributed features
@@ -157,6 +161,7 @@ impl ImageTemplate {
         let mut keypoints = Vec::new();
         let mut descriptors = Vec::new();
         let mut positions = Vec::new();
+        let mut scales = Vec::new();
         let mut base_feature_count = 0;
         let mut levels = 0;
 
@@ -201,6 +206,7 @@ impl ImageTemplate {
                     keypoint.score,
                 ));
                 positions.push(Vec2::new(x, y));
+                scales.push(scale);
                 descriptors.push(descriptor);
             }
 
@@ -242,6 +248,7 @@ impl ImageTemplate {
             keypoints,
             descriptors,
             positions,
+            scales,
             base_feature_count,
             levels,
             corners,

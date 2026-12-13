@@ -20,6 +20,15 @@ const FRAME_CELL_SIZE: u32 = 10;
 /// Most features described per camera frame.
 const MAX_FRAME_FEATURES: usize = 400;
 
+/// How far the size a fit gives the template about an inlier may be from the
+/// size of the pyramid level that inlier was found at, either way. Three
+/// quarters of a find's inliers, and at least `min_inliers`, have to agree
+/// within this. In true finds of a made-up picture every inlier did (0.54 to
+/// 1.15 times); of the 8 inliers of the chance fit the site test once took for
+/// the demo picture, 3 did. The demo picture drawn at 144 views was found in
+/// 87 with this check and 88 without; the one find it took away was 82 px out.
+const SCALE_AGREES: f64 = 2.0;
+
 /// Configuration for image target detection.
 #[derive(Debug, Clone)]
 pub struct DetectorConfig {
@@ -290,6 +299,27 @@ impl ImageTargetDetector {
             return None;
         }
 
+        // Each corner of the frame was matched to the template's pyramid
+        // level nearest in size to the template as the frame shows it. In a
+        // true find the inliers' levels therefore agree with the size the fit
+        // gives the template about them; a chance fit draws its inliers from
+        // levels of every size.
+        let agreeing = matches
+            .iter()
+            .zip(&inlier_mask)
+            .filter(|(m, &inlier)| {
+                inlier
+                    && template.scales.get(m.query_idx).is_none_or(|&level| {
+                        let ratio =
+                            local_scale(&homography, &template_positions[m.query_idx]) / level;
+                        ratio.is_finite() && ratio.ln().abs() <= SCALE_AGREES.ln()
+                    })
+            })
+            .count();
+        if agreeing < self.config.min_inliers || 4 * agreeing < 3 * num_inliers {
+            return None;
+        }
+
         // Project template corners to frame
         let corners = project_corners(&homography, &template.corners);
 
@@ -400,25 +430,32 @@ fn is_valid_quadrilateral(corners: &[Vec2; 4], frame_width: u32, frame_height: u
         return false; // Too small
     }
 
-    // Check convexity (all cross products same sign)
-    let mut positive = 0;
-    let mut negative = 0;
-
-    for i in 0..4 {
+    // Convex, and turning the way the template's own corners turn (top
+    // left, top right, bottom right, bottom left: clockwise on the screen,
+    // every cross product positive). The front of a flat picture is never
+    // seen mirrored, and a chance fit to a few matches mirrors it as often as
+    // not: in the site test's QR code, the demo picture was "found" by a
+    // mirrored fit to 8 chance matches.
+    (0..4).all(|i| {
         let p0 = &corners[i];
         let p1 = &corners[(i + 1) % 4];
         let p2 = &corners[(i + 2) % 4];
+        (p1.x - p0.x) * (p2.y - p1.y) - (p1.y - p0.y) * (p2.x - p1.x) > 0.0
+    })
+}
 
-        let cross = (p1.x - p0.x) * (p2.y - p1.y) - (p1.y - p0.y) * (p2.x - p1.x);
-        if cross > 0.0 {
-            positive += 1;
-        } else if cross < 0.0 {
-            negative += 1;
-        }
-    }
-
-    // Should be all positive or all negative for convex quad
-    positive == 4 || negative == 4
+/// How much `h` enlarges the picture about the point `p` (the square root
+/// of its Jacobian's determinant there).
+fn local_scale(h: &Mat3, p: &Vec2) -> f64 {
+    let m = &h.data;
+    let w = m[2][0] * p.x + m[2][1] * p.y + m[2][2];
+    let x = (m[0][0] * p.x + m[0][1] * p.y + m[0][2]) / w;
+    let y = (m[1][0] * p.x + m[1][1] * p.y + m[1][2]) / w;
+    let j00 = (m[0][0] - x * m[2][0]) / w;
+    let j01 = (m[0][1] - x * m[2][1]) / w;
+    let j10 = (m[1][0] - y * m[2][0]) / w;
+    let j11 = (m[1][1] - y * m[2][1]) / w;
+    (j00 * j11 - j01 * j10).abs().sqrt()
 }
 
 /// Compute area of quadrilateral using shoelace formula.
@@ -529,6 +566,15 @@ mod tests {
         ];
         assert!(!is_valid_quadrilateral(&invalid, 640, 480));
 
+        // Mirrored: the same square, its corners going the other way round
+        let mirrored = [
+            Vec2::new(200.0, 100.0),
+            Vec2::new(100.0, 100.0),
+            Vec2::new(100.0, 200.0),
+            Vec2::new(200.0, 200.0),
+        ];
+        assert!(!is_valid_quadrilateral(&mirrored, 640, 480));
+
         // Too small
         let small = [
             Vec2::new(100.0, 100.0),
@@ -555,6 +601,25 @@ mod tests {
             Vec2::new(100.0, 200.0),
         ];
         assert!(!is_valid_quadrilateral(&far_away, 640, 480));
+    }
+
+    #[test]
+    fn local_scale_is_how_much_a_homography_enlarges() {
+        // An enlargement by 2.5, moved: 2.5 everywhere.
+        let enlarge = Mat3::new(2.5, 0.0, 30.0, 0.0, 2.5, -10.0, 0.0, 0.0, 1.0);
+        assert!((local_scale(&enlarge, &Vec2::new(17.0, 40.0)) - 2.5).abs() < 1e-12);
+        // With perspective: as the image of a small square about the point.
+        let h = Mat3::new(1.1, 0.2, 5.0, -0.1, 0.9, 3.0, 0.0008, -0.0005, 1.0);
+        let (p, e) = (Vec2::new(120.0, 80.0), 1e-3);
+        let square = [
+            p,
+            Vec2::new(p.x + e, p.y),
+            Vec2::new(p.x + e, p.y + e),
+            Vec2::new(p.x, p.y + e),
+        ];
+        let image = project_corners(&h, &square);
+        let measured = quadrilateral_area(&image).sqrt() / e;
+        assert!((local_scale(&h, &p) - measured).abs() < 1e-5 * measured);
     }
 
     #[test]

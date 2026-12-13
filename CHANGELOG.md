@@ -76,6 +76,43 @@ All notable changes to QUAR Engine are documented in this file.
   (`tracker_6dof/relocalize.rs`) do their work now. The engine the site
   loads is unchanged apart from 20 bytes: nothing it offers reached them.
 
+### A QR code taken for a picture (2026-12-13)
+
+- **The image target detector now and then "found" its picture where there
+  was none.** The site test that shows the image target demo a QR code
+  failed about once in 12 to 24 runs on a laptop, and once on CI. Caught in
+  the act, the find was a fit to 8 chance matches, the fewest allowed, that
+  laid the picture on the code as a mirrored sliver. Two checks now refuse
+  such fits:
+  - **A find must not be mirrored.** The front of a flat picture is never
+    seen mirrored, and a chance fit is mirrored as often as not. Both
+    chance finds caught in the demo were.
+  - **A find's matches must agree with its size.** A corner of the frame is
+    matched to the template's pyramid level nearest in size to the picture
+    as the frame shows it. In a true find each match's level therefore
+    agrees with the size the fit gives the picture there, and three
+    quarters of a find's matches now have to agree, within a factor of
+    two. In the chance fit 3 of 8 did. In true finds of a made-up picture
+    every match did.
+- **Measured.** The demo's own picture, drawn at 144 views (130 to 330 px
+  wide, tilted and swung up to 50 degrees), was found in 87 with the checks
+  and 88 without. The one find they took away was 82 px out. Run 40 times
+  over, the site test no longer fails. A new ground-truth test
+  (`tests/image_target_ground_truth.rs`) draws a made-up picture at known
+  poses. It is found with its corners within 2.1 px, or 6.1 px at a fifth of
+  the frame, and placed within 0.6% of its distance (8% at a fifth). It is
+  not found mirrored or in QR codes. Those last two cases pass with the old
+  detector as well: the chance fit needed the demo's photograph.
+- **Found on the way, not fixed:** the detector is weak on the demo's
+  photograph seen obliquely. At 130 px wide it is rarely found once swung
+  30 degrees. Some oblique finds are 11 to 40 px out at the corners, and two
+  of the 144 were wrong by 170 to 186 px; neither check catches those.
+- **The site test of the 6DoF demo's readout failed now and then on CI.**
+  It read the gyroscope's rate as soon as the readout said the readings
+  came too far apart, which can be within half a second of the first
+  reading. Three readings, one of them late, then still count as eight a
+  second. It now reads the rate once it has settled.
+
 ### Fixed (2026-12-13)
 
 - **The gyroscope's readings per second** under "More" are counted over
