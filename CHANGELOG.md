@@ -22,7 +22,8 @@ This release does four things:
 
 What has been seen on phones, by eye (2026-12-13):
 - On the iPhone, hit testing, walls and the rocket work on the session.
-- On the Android phone the rocket and the wall demo work.
+- On the Android phone the rocket and the wall demo work on the browser's
+  own AR (WebXR).
 
 Everything else was measured in simulated rooms, on replays of the iPhone
 recordings, and, for the browser's own AR, with an emulator.
