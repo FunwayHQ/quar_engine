@@ -850,8 +850,10 @@ const ROOM = `
  * it: the accelerometer with the standard's sign, the rates named as the
  * standard names them. With `still` (seconds) the camera holds its place
  * that long before it sets off. With `table`, the room has a table in it.
+ * With `paced`, the room moves on a thirtieth of a second for each picture
+ * drawn, not by the clock (not with `sway`).
  */
-async function cameraInRoom(page, down = 0, { sway = 0, still = 0, table = false } = {}) {
+async function cameraInRoom(page, down = 0, { sway = 0, still = 0, table = false, paced = false } = {}) {
   await page.addInitScript(`
     ${ROOM}
     setInterval(() => {
@@ -900,10 +902,20 @@ async function cameraInRoom(page, down = 0, { sway = 0, still = 0, table = false
       // screen draws: drawing the room takes the page's time, which a page
       // needs for the sensors' readings as well.
       let drawn = -Infinity;
+      // With \`paced\`, the room moves on a thirtieth of a second for each
+      // picture drawn, as a video played frame by frame would: a machine too
+      // busy to draw thirty a second slows the room down, where it would
+      // otherwise have the camera jump further between two pictures than a
+      // phone's ever does. (Six pages at once on a laptop drew five or six a
+      // second, and the tracker took two to five of them, unevenly.) Not
+      // with the motion sensor, whose readings go by the clock.
+      let pictures = 0;
       const draw = (now) => {
         if (now - drawn >= 1000 / 30 - 2) {
           drawn = now;
-          ctx.putImageData(new ImageData(camera.render((performance.now() - began) / 1000), width, height), 0, 0);
+          const seconds = ${paced} && ${sway} === 0 ? pictures / 30 : (performance.now() - began) / 1000;
+          pictures += 1;
+          ctx.putImageData(new ImageData(camera.render(seconds), width, height), 0, 0);
         }
         requestAnimationFrame(draw);
       };
@@ -1374,27 +1386,37 @@ for (const { name, address, runs, reads, noVideoFrame } of THREADS) {
 }
 
 test('hit testing: on a table the ring says how high it is above the floor, and on the floor that it is the floor', async ({ page }, testInfo) => {
-  test.setTimeout(240_000);
+  test.setTimeout(360_000);
   // A phone 1.2 m above the floor, looking 35 degrees down at a table top
   // 75 cm high. As it steps 60 cm to the right and back, the middle of the
   // picture goes off the table's edge onto the floor and back.
-  await cameraInRoom(page, 35, { table: true });
+  // Paced: what is measured is how the page reads a table, not how the
+  // tracker fares on frames a busy machine hands it up to two thirds of a
+  // second apart (unpaced, six at once on a laptop, 2 of 12 runs read the
+  // table 19 and 26 cm high, and CI once read 44).
+  await cameraInRoom(page, 35, { table: true, paced: true });
   const { problems } = watch(page);
   await page.goto('/hit-testing.html');
   await page.click('#start-btn');
   await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
   // Once the engine has found the floor below the table, the table top
   // says how high it is (the floor, 1.2 m below, as the slider has it,
-  // says what a metre is).
-  await expect(page.locator('#aim')).toHaveText(/^\d+ cm up$/, { timeout: 180_000 });
-  const up = parseInt(await page.locator('#aim').textContent(), 10);
-  console.log(`hit testing at a table: the table top ${up} cm above the floor (75 in the room)`);
-  expect(up).toBeGreaterThan(55);
-  expect(up).toBeLessThan(95);
-  await expect(page.locator('#rests-on')).toHaveText(/^Something level, \d+ cm above the floor$/);
+  // says what a metre is). Both texts are read at once, as the page wrote
+  // them together: read one after the other, the second could be the next
+  // frame's.
+  const seen = await page.waitForFunction(() => {
+    const aim = document.querySelector('#aim').textContent;
+    const up = /^(\d+) cm up$/.exec(aim);
+    return up ? { up: Number(up[1]), restsOn: document.querySelector('#rests-on').textContent } : null;
+  }, null, { timeout: 180_000, polling: 100 }).then((answer) => answer.jsonValue());
+  console.log(`hit testing at a table: the table top ${seen.up} cm above the floor (75 in the room)`);
+  expect(seen.up).toBeGreaterThan(55);
+  expect(seen.up).toBeLessThan(95);
+  expect(seen.restsOn).toMatch(/^Something level, \d+ cm above the floor$/);
   await page.screenshot({ path: testInfo.outputPath('hit-testing-table.png') });
-  // Off the table's edge, the floor.
-  await expect(page.locator('#aim')).toHaveText(/^Floor, \d\.\d m$/, { timeout: 30_000 });
+  // Off the table's edge, the floor. (Paced, the room is slow to get there
+  // on a busy machine: eight at once on a laptop, over 30 s in 3 runs of 12.)
+  await expect(page.locator('#aim')).toHaveText(/^Floor, \d\.\d m$/, { timeout: 120_000 });
   await expect(page.locator('#rests-on')).toHaveText('The floor');
   expect(problems).toEqual([]);
 });

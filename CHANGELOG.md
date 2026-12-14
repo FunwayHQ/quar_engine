@@ -4,6 +4,24 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### A site test that read a table wrong on a busy machine (2026-12-14)
+
+- **What happened.** The site test "hit testing: on a table the ring says how high it is above the floor" read the made-up room's 75 cm table 44 cm high once on CI (`65a5593`). Six at once on a laptop, it read 19 and 26 cm in 2 runs of 12. In a third run its two reads of the ring's words fell either side of a change, and the height came out as nothing.
+- **Why.** The made-up room's camera moved by the clock. Six at once, the page drew five or six pictures a second, and the tracker took two to five of them, unevenly: up to two thirds of a second apart, with the camera that much further on each time. The tracker does poorly on such frames near things close by (below).
+- **What changed, in the test only.**
+  - The room in that test moves on a thirtieth of a second for each picture drawn (`cameraInRoom(page, 35, { table: true, paced: true })`), as a video played frame by frame would. A busy machine now slows the room down, rather than have the camera jump between the tracker's frames. A room with the motion sensor (`sway`) still goes by the clock.
+  - The test reads the ring's two texts at once.
+  - It waits up to two minutes (it was 30 s) for the floor beyond the table's edge: on a busy machine a paced room is slow to get there (eight at once, 3 runs of 12 took longer than 30 s).
+  - Paced, 36 runs six and eight at once read the table 64 to 85 cm high, and all 12 runs with the longer wait found the floor.
+- **Measured in simulation** (`tests/tracker_ground_truth.rs`). The site tests' room with its table is rebuilt there, camera only, with the orientation sensor, and what the hit-testing page would read off each frame (`page_reading`).
+  - Twelve sets of uneven gaps at fifteen frames a second: the table read 61 to 73 cm, the orientation within 1.13 degrees, and the floor beside the table was never read as raised.
+  - At ten a second, one set of twelve read the table 97 to 99 cm.
+  - At eight, two read the floor beside it 8 or 9 cm up.
+  - At three, seven never read the table, and two read the floor beside it 12 and 22 cm up.
+  - A new test holds the first of these at fifteen a second, and `report_frames_let_go` prints them all (`QUAR_RATES`, `QUAR_SEEDS`, `QUAR_STALLS`).
+- **Not changed: the engine.** The leap guard (`farthest_step`) and the blur allowance (`BLUR_SHARE`) count frames given, not time. A version that counted both by time was tried: the allowance multiplied by the camera's frames since the last (the time since, over a thirtieth of a second, at most 30), and the blur measured per camera frame. At thirty frames a second it changed nothing, and at eight it moved the worst orientation errors by under 0.2 degrees either way. At three a second it held back no frame where the engine held back 29 in eight sessions, and the orientation's worst error to 8 s came to 1.4 degrees on average against 2.0. The table was still read wrong or not at all in most of those sessions, so it was left out.
+- Rust tests: 1 new ground-truth test (97 in all), and one report.
+
 ### The words searched for, and QUAR beside 8th Wall (2026-12-14)
 
 The rest of phase 8.

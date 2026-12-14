@@ -1599,3 +1599,382 @@ fn map_report() {
         }
     }
 }
+
+// ----- frames let go --------------------------------------------------------
+
+/// The site tests' made-up room with a table in it, made as `ROOM` in
+/// `tests/site/site.spec.mjs` makes it (with this file's random numbers),
+/// in the room's axes (X right, Y down, Z ahead, the camera starting at the
+/// origin): a floor 1.2 below, a wall 4 ahead, and a table top 75 cm high
+/// just ahead and to the left, each with things on it to see. Nothing lies
+/// on the floor under the table.
+fn room_with_a_table() -> Vec<Vec3> {
+    let mut rng = Rng::new(41);
+    let mut places = Vec::new();
+    let on_the_floor = |places: &mut Vec<Vec3>, x: f64, z: f64| {
+        if !under_the_table(x, z) {
+            places.push(Vec3::new(x, 1.2, z));
+        }
+    };
+    for _ in 0..190 {
+        let (x, z) = (-2.5 + 5.6 * rng.uniform(), 1.5 + 2.5 * rng.uniform());
+        on_the_floor(&mut places, x, z);
+    }
+    for _ in 0..340 {
+        let (x, y) = (-3.0 + 6.6 * rng.uniform(), -2.9 + 4.1 * rng.uniform());
+        places.push(Vec3::new(x, y, 4.0));
+    }
+    for _ in 0..90 {
+        let (x, z) = (-1.5 + 3.6 * rng.uniform(), 0.5 + rng.uniform());
+        on_the_floor(&mut places, x, z);
+    }
+    for _ in 0..30 {
+        let (x, z) = (-0.65 + rng.uniform(), 0.25 + 0.8 * rng.uniform());
+        places.push(Vec3::new(x, TABLE_TOP, z));
+    }
+    places
+}
+
+/// How far below the camera's start the table's top is.
+const TABLE_TOP: f64 = 0.45;
+
+fn under_the_table(x: f64, z: f64) -> bool {
+    x > -0.65 && x < 0.35 && z > 0.25 && z < 1.05
+}
+
+/// Whether the table's top hides `place` from `eye` (both in the room).
+fn hidden_by_the_table(eye: &Vec3, place: &Vec3) -> bool {
+    if (place.y - TABLE_TOP).abs() < 1e-9 {
+        return false;
+    }
+    let along = (TABLE_TOP - eye.y) / (place.y - eye.y);
+    along > 0.0
+        && along < 1.0
+        && under_the_table(
+            eye.x + along * (place.x - eye.x),
+            eye.z + along * (place.z - eye.z),
+        )
+}
+
+/// The camera of that room at `t` seconds, in the room: looking 35 degrees
+/// down at the table, it steps 60 cm to the right and back in twelve
+/// seconds, turning a degree or two to either side as it goes.
+fn there_and_back(t: f64) -> (Mat3, Vec3) {
+    let phase = std::f64::consts::TAU * t / 12.0;
+    (
+        rot_y(2f64.to_radians() * (2.0 * phase).sin()).mul(&rot_x((-35f64).to_radians())),
+        Vec3::new(0.3 * (1.0 - phase.cos()), 0.0, 0.0),
+    )
+}
+
+/// What became of a session in the room with the table.
+struct AtTheTable {
+    run: Run,
+    reports: Vec<quar_engine::tracker::FrameReport>,
+    /// What the hit-testing page would read off each frame where it says
+    /// "NN cm up": NN.
+    readings: Vec<Option<f64>>,
+    /// Whether the middle of the picture truly looks at the table's top.
+    on_the_table: Vec<bool>,
+    /// How far beside the table's top the line through the middle of the
+    /// picture passes, at the top's height (0 where it meets the top).
+    beside_the_table: Vec<f64>,
+}
+
+/// What the hit-testing page says the middle of the picture lands on, where
+/// it says it is so many centimetres above the floor (`landingOn` in
+/// `docs/assets/quar-demo.js`): the floor found tells how many units make a
+/// metre, as it lies 1.2 m below where the phone started.
+fn page_reading(tracker: &Tracker6DoF, w: u32, h: u32) -> Option<f64> {
+    let floor = tracker.surfaces().iter().find(|surface| surface.floor)?;
+    let below = -floor.centre.dot(&floor.normal);
+    if below <= 0.05 {
+        return None;
+    }
+    let hit = tracker.landing_at(w as f64 / 2.0, h as f64 / 2.0)?;
+    if hit.upright {
+        return None;
+    }
+    let height = hit.position.sub(&floor.centre).dot(&tracker.up());
+    let metres = height / (below / 1.2);
+    if hit.surface == Some(floor.id) || metres.abs() < 0.08 || height < 0.0 {
+        return None;
+    }
+    Some(100.0 * metres)
+}
+
+/// The room with the table seen along `there_and_back` by a phone held
+/// upright (360 by 640), given to the tracker only at `times_ms` and with
+/// those times, camera only, with the orientation sensor saying how the
+/// phone is held. The run is in the tracker's world (the first camera's
+/// axes).
+fn at_the_table_given_at(times_ms: &[f64]) -> AtTheTable {
+    let (w, h): (u32, u32) = (360, 640);
+    let places = room_with_a_table();
+    let (r0, _) = there_and_back(0.0);
+    let to_world = |room: &Vec3| r0.transpose().mul_vec(room);
+    let up = to_world(&Vec3::new(0.0, -1.0, 0.0));
+    let scene = Scene::of_points(41, &places.iter().map(to_world).collect::<Vec<_>>());
+    let intrinsics = Intrinsics::tracker_default(w, h);
+    let mut noise = Rng::new(1234);
+    let mut sensor_noise = Rng::new(77);
+    let mut tracker = Tracker6DoF::new(w, h);
+    let mut out = AtTheTable {
+        run: Run {
+            poses: Vec::new(),
+            truth: Vec::new(),
+            intrinsics,
+        },
+        reports: Vec::new(),
+        readings: Vec::new(),
+        on_the_table: Vec::new(),
+        beside_the_table: Vec::new(),
+    };
+    let mut next_tilt_ms = -40.0;
+    for &time_ms in times_ms {
+        let (orientation, eye) = there_and_back(time_ms / 1000.0);
+        let (r_wc, centre) = (r0.transpose().mul(&orientation), to_world(&eye));
+        // The orientation sensor, every 40 ms, as in the site tests.
+        while next_tilt_ms <= time_ms {
+            let held = r0
+                .transpose()
+                .mul(&there_and_back(next_tilt_ms.max(0.0) / 1000.0).0);
+            let (beta, gamma) = orientation_reading(&held, &up, 0.2, &mut sensor_noise);
+            tracker.push_orientation(next_tilt_ms, 0.0, beta, gamma, 0.0);
+            next_tilt_ms += 40.0;
+        }
+        let seen = scene.without(&|world: &Vec3| hidden_by_the_table(&eye, &r0.mul_vec(world)));
+        let frame = render(
+            &seen,
+            &intrinsics,
+            w as usize,
+            h as usize,
+            &r_wc,
+            &centre,
+            9.0,
+            1.5,
+            &mut noise,
+        );
+        let pose = tracker
+            .process_frame_at(&frame, w, h, time_ms)
+            .expect("the tracker returns a pose for every frame");
+        out.run.poses.push(pose);
+        out.run.truth.push((r_wc, centre));
+        out.reports.push(tracker.frame_report());
+        out.readings.push(page_reading(&tracker, w, h));
+        let ahead = orientation.mul_vec(&Vec3::new(0.0, 0.0, 1.0));
+        let along = (TABLE_TOP - eye.y) / ahead.y;
+        let (x, z) = (eye.x + along * ahead.x, eye.z + along * ahead.z);
+        out.on_the_table
+            .push(ahead.y > 0.0 && under_the_table(x, z));
+        let outside = |v: f64, from: f64, to: f64| (from - v).max(v - to).max(0.0);
+        out.beside_the_table
+            .push(outside(x, -0.65, 0.35).hypot(outside(z, 0.25, 1.05)));
+        if std::env::var("QUAR_TRACE").is_ok() {
+            let i = out.run.poses.len() - 1;
+            let report = tracker.frame_report();
+            eprintln!(
+                "{:7.0} ms {:10} orientation off by {:.2} deg, x {:.3} (truly {:.3}); matches {} turn {} travel {} parallax {:.2} share {:.2} map {}/{} reading {:?} beside the table {:.2}",
+                time_ms,
+                report.mode,
+                rotation_angle_deg(&r_wc, &out.run.rotation(i)),
+                out.run.position(i).x,
+                centre.x,
+                report.matches,
+                report.turn_inliers,
+                report.travel_inliers,
+                report.parallax_deg,
+                report.travel_share,
+                report.map_points,
+                report.map_size,
+                out.readings[i].map(|r| r.round()),
+                out.beside_the_table[i],
+            );
+        }
+    }
+    out
+}
+
+/// Frames at an even rate, `per_second`, for `seconds`.
+fn even_times(per_second: f64, seconds: f64) -> Vec<f64> {
+    (0..(seconds * per_second) as usize)
+        .map(|i| i as f64 * 1000.0 / per_second)
+        .collect()
+}
+
+/// About `per_second` frames a second for `seconds`, at uneven gaps: each
+/// from a tenth of the usual gap to 1.9 times it.
+fn uneven_times_at(per_second: f64, seed: u64, seconds: f64) -> Vec<f64> {
+    let mut rng = Rng::new(seed);
+    let mut times = Vec::new();
+    let mut t = 0.0;
+    while t < seconds * 1000.0 {
+        times.push(t);
+        t += 1000.0 / per_second * (1.0 + rng.symmetric(0.9));
+    }
+    times
+}
+
+/// Thirty frames a second for `seconds`, but for a stall of `stall_ms` every
+/// `every_ms` (a page held up by something else: the frames that came
+/// meanwhile were let go), the first at `first_ms`.
+fn stalling_times(stall_ms: f64, every_ms: f64, first_ms: f64, seconds: f64) -> Vec<f64> {
+    let mut times = Vec::new();
+    let mut t = 0.0;
+    let mut next_stall = first_ms;
+    while t < seconds * 1000.0 {
+        times.push(t);
+        if t >= next_stall {
+            t += stall_ms;
+            next_stall += every_ms;
+        } else {
+            t += 1000.0 / 30.0;
+        }
+    }
+    times
+}
+
+/// `cargo test --release --test tracker_ground_truth -- --ignored --nocapture report_frames_let_go`
+/// (`QUAR_SEEDS=1,2,3` for other uneven gaps, `QUAR_RATES=15,8` for other
+/// rates, `QUAR_STALLS=200,400` for thirty a second with stalls of so many
+/// milliseconds instead).
+#[test]
+#[ignore]
+fn report_frames_let_go() {
+    let list = |name: &str, default: &str| -> Vec<f64> {
+        std::env::var(name)
+            .unwrap_or(default.to_string())
+            .split(',')
+            .filter_map(|v| v.trim().parse().ok())
+            .collect()
+    };
+    let seeds = list("QUAR_SEEDS", "1,2,3,4,5,6,7,8,9,10,11,12");
+    let rates = list("QUAR_RATES", "30,15,10,8,3");
+    let mut stalls = Vec::new();
+    for stall in list("QUAR_STALLS", "") {
+        for first in [500.0, 1100.0, 1700.0] {
+            stalls.push((
+                format!("stalls of {stall} ms from {first}"),
+                stalling_times(stall, 1500.0, first, 12.0),
+            ));
+        }
+    }
+    let rates = if stalls.is_empty() { rates } else { Vec::new() };
+    for (name, times) in stalls {
+        let session = at_the_table_given_at(&times);
+        let held = session.reports.iter().filter(|r| r.mode == "held").count();
+        let off = |i: usize| rotation_angle_deg(&session.run.truth[i].0, &session.run.rotation(i));
+        let worst = (0..times.len()).map(off).fold(0.0, f64::max);
+        let mean = (0..times.len()).map(off).sum::<f64>() / times.len() as f64;
+        let on_table: Vec<f64> = (0..times.len())
+            .filter(|&i| session.on_the_table[i])
+            .filter_map(|i| session.readings[i])
+            .collect();
+        let low = on_table.iter().cloned().fold(f64::INFINITY, f64::min);
+        let high = on_table.iter().cloned().fold(0.0, f64::max);
+        println!(
+            "{name:32} {:3} frames, {held:2} held; orientation off by {mean:5.2} deg on average, {worst:5.2} at worst; over the table {} readings, {low:.0} to {high:.0} cm",
+            times.len(),
+            on_table.len(),
+        );
+    }
+    for per_second in rates {
+        let mut cases = vec![(
+            format!("{per_second} a second, evenly"),
+            even_times(per_second, 12.0),
+        )];
+        if per_second < 30.0 {
+            for &seed in &seeds {
+                cases.push((
+                    format!("{per_second} a second, unevenly ({seed})"),
+                    uneven_times_at(per_second, seed as u64, 12.0),
+                ));
+            }
+        }
+        for (name, times) in cases {
+            let session = at_the_table_given_at(&times);
+            let held = session.reports.iter().filter(|r| r.mode == "held").count();
+            let off =
+                |i: usize| rotation_angle_deg(&session.run.truth[i].0, &session.run.rotation(i));
+            let first_part = (0..times.len()).filter(|&i| times[i] < 8000.0);
+            let worst_first = first_part.map(off).fold(0.0, f64::max);
+            let worst = (0..times.len()).map(off).fold(0.0, f64::max);
+            let first = (0..times.len()).find_map(|i| session.readings[i].map(|r| (times[i], r)));
+            let on_table: Vec<f64> = (0..times.len())
+                .filter(|&i| session.on_the_table[i])
+                .filter_map(|i| session.readings[i])
+                .collect();
+            let low = on_table.iter().cloned().fold(f64::INFINITY, f64::min);
+            let high = on_table.iter().cloned().fold(0.0, f64::max);
+            let beside = (0..times.len())
+                .filter(|&i| session.beside_the_table[i] >= 0.1 && session.readings[i].is_some())
+                .count();
+            println!(
+                "{name:32} {:3} frames, {held:2} held; orientation off by {worst_first:5.2} deg at worst to 8 s, {worst:5.2} in all; first reading {}; over the table {} readings, {low:.0} to {high:.0} cm; {beside} a step beside it",
+                times.len(),
+                first.map_or("none".to_string(), |(t, r)| format!("{r:.0} cm at {:.1} s", t / 1000.0)),
+                on_table.len(),
+            );
+        }
+    }
+}
+
+/// The site tests read the table's height off the hit-testing page in this
+/// room, on frames from the made-up camera. On a laptop running six of them
+/// at once, the tracker was handed two to five frames a second, unevenly,
+/// and two runs in twelve read the table 19 and 26 cm high; the site test
+/// now draws the room a thirtieth of a second a picture (`paced`), so that
+/// a busy machine slows the room down. This holds what the tracker does
+/// with frames that come unevenly at about fifteen a second (gaps from a
+/// hundred and fiftieth of a second to an eighth): the page reads the
+/// table right whenever it looks at it and never reads the floor beside
+/// it as raised, and the orientation stays within a degree and a half.
+/// Over twelve sets of gaps (`report_frames_let_go`) the table read 61 to
+/// 73 cm and the orientation was within 1.13 degrees. Fewer frames do
+/// worse: at ten a second one set of twelve read the table 97 to 99 cm, at
+/// eight two read the floor beside it 8 or 9 cm up, and at three seven
+/// never read the table at all.
+#[test]
+fn frames_that_come_unevenly_fifteen_a_second_read_the_table_right() {
+    for seed in [1, 2] {
+        let times = uneven_times_at(15.0, seed, 12.0);
+        let session = at_the_table_given_at(&times);
+        let worst = (0..times.len())
+            .map(|i| rotation_angle_deg(&session.run.truth[i].0, &session.run.rotation(i)))
+            .fold(0.0, f64::max);
+        assert!(
+            worst < 1.5,
+            "gaps {seed}: the orientation {worst:.2} degrees off at worst"
+        );
+        let over_the_table: Vec<f64> = (0..times.len())
+            .filter(|&i| session.on_the_table[i])
+            .filter_map(|i| session.readings[i])
+            .collect();
+        assert!(
+            over_the_table.len() >= 30,
+            "gaps {seed}: the table read in {} frames",
+            over_the_table.len()
+        );
+        for reading in &over_the_table {
+            assert!(
+                *reading > 55.0 && *reading < 95.0,
+                "gaps {seed}: the table read {reading:.0} cm high (75 in the room)"
+            );
+        }
+        // And nothing read as raised where the floor is, a step from the
+        // table's edge (at the edge itself the ring can rest on the last of
+        // the table's points).
+        for ((time, beside), reading) in times
+            .iter()
+            .zip(&session.beside_the_table)
+            .zip(&session.readings)
+        {
+            assert!(
+                *beside < 0.1 || reading.is_none(),
+                "gaps {seed}: {:.0} cm up read {beside:.2} m beside the table, at {:.1} s",
+                reading.unwrap_or(0.0),
+                time / 1000.0
+            );
+        }
+    }
+}
