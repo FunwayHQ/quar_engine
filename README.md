@@ -72,6 +72,7 @@ Start at the **[landing page](https://funwayhq.github.io/quar_engine/)**: it run
 | [Toy rocket](https://funwayhq.github.io/quar_engine/rocket-demo.html) | Stand a rocket on the floor, launch it, follow it up; it lands by parachute |
 | [A-Frame scene](https://funwayhq.github.io/quar_engine/aframe-demo.html) | The same session in a scene written in A-Frame: put shapes on a floor, a table or a wall |
 | [Toy ship](https://funwayhq.github.io/quar_engine/ship-demo.html) | A small tank of water on a table or the floor, with a toy steamer sailing round an island in it; make waves and watch it rock. Written in A-Frame |
+| [Lungs and smoking](https://funwayhq.github.io/quar_engine/lungs-demo.html) | A pair of lungs on a table, through forty years of smoking and twenty after stopping, with the airways inside and a healthy pair beside them for comparison. A teaching sketch, not measured from anyone's lungs |
 | [Basic tracking](https://funwayhq.github.io/quar_engine/basic-tracking.html) | The shortest complete example |
 | [QR detection](https://funwayhq.github.io/quar_engine/qr-target-demo.html) | Outline a QR code, read what it says and estimate its distance |
 | [QR anchor](https://funwayhq.github.io/quar_engine/qr-tracking-demo.html) | A 3D object that stands on a QR code, tilts with it, and stays in place when the code leaves the view or is taken away |

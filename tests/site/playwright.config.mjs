@@ -1,6 +1,9 @@
 import { defineConfig } from '@playwright/test';
 
-const PORT = 8799;
+// QUAR_SITE_PORT lets a second copy of the repository (a git worktree) run
+// these tests at the same time: the server below is reused when one is
+// already up on the port, and it would serve the other copy's pages.
+const PORT = Number(process.env.QUAR_SITE_PORT) || 8799;
 
 // The pages are tested as they are published: the docs/ folder behind a plain
 // web server, in a phone-sized Chromium whose camera is Chromium's built-in

@@ -1,0 +1,940 @@
+// The lungs demo's model (lungs-demo.html): a pair of lungs drawn from
+// shapes, with the windpipe and the airways inside them, what smoking does
+// to them over the years, and what stopping undoes and what it does not.
+//
+// A teaching sketch: the shapes, the colours and the pace of the changes are
+// drawn to show the idea, not measured from anyone's lungs.
+//
+// Model space is in metres at life size: y up from the foot of the stand,
+// +z the front of the body (the side shown to whoever looks at the model),
+// +x the body's left, which is the viewer's right. Nothing here imports
+// Three.js: the page hands it over.
+
+/** How high the lungs' own origin (their lowest base) stands above the stand's foot. */
+export const LUNGS_LIFT = 0.13;
+/** From the stand's foot to the top of the windpipe. */
+export const MODEL_HEIGHT = LUNGS_LIFT + 0.3;
+/** How far apart two pairs stand side by side, middle to middle. */
+export const SIDE_BY_SIDE = 0.34;
+
+/** The story the slider tells, from 0 to 1: forty years of smoking, then twenty after stopping. */
+export const SMOKING_SHARE = 0.6;
+export const YEARS_SMOKING = 40;
+export const YEARS_STOPPED = 20;
+
+const smooth = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+const bump = (x, centre, half) => {
+  const d = (x - centre) / half;
+  return d * d >= 1 ? 0 : (1 - d * d) ** 2;
+};
+
+/** What smoking has done after so many years: each from 0 (none) to 1. */
+function damage(years) {
+  return {
+    // Tar carried into the tissue, where it stays (black specks and lines).
+    pigment: 1 - Math.exp(-years / 14),
+    // Grime over the surface, cleared in part once the smoke stops.
+    soot: 1 - Math.exp(-years / 8),
+    // Inflamed airways making more mucus (bronchitis).
+    inflammation: smooth(0, 8, years),
+    // Walls between the air sacs broken down (emphysema): never mended.
+    emphysema: smooth(12, 40, years),
+  };
+}
+
+/**
+ * The lungs at a point of the story (0 to 1): which part of it (`smoking`
+ * or `stopped`), how many years into it, and the damage. After stopping,
+ * the airways calm down and some grime is cleared; the tar in the tissue
+ * and the lost air sacs stay.
+ */
+export function lungState(at) {
+  const v = Math.min(1, Math.max(0, at));
+  if (v <= SMOKING_SHARE) {
+    const years = (YEARS_SMOKING * v) / SMOKING_SHARE;
+    return { phase: years === 0 ? 'never' : 'smoking', years, ...damage(years) };
+  }
+  const years = (YEARS_STOPPED * (v - SMOKING_SHARE)) / (1 - SMOKING_SHARE);
+  const before = damage(YEARS_SMOKING);
+  return {
+    phase: 'stopped',
+    years,
+    pigment: before.pigment,
+    soot: before.soot * (0.45 + 0.55 * Math.exp(-years / 3)),
+    inflammation: before.inflammation * Math.exp(-years / 0.7),
+    emphysema: before.emphysema,
+  };
+}
+
+/** Where the story is, in words: a short title and what is happening. */
+export function stageWords(state) {
+  const years = Math.round(state.years);
+  const count = (n) => `${n} ${n === 1 ? 'year' : 'years'}`;
+  if (state.phase === 'never') {
+    return {
+      title: 'Never smoked',
+      short: 'Never smoked',
+      words: 'Healthy lungs are pink and spongy. Air reaches hundreds of millions of tiny air sacs, where oxygen passes into the blood.',
+    };
+  }
+  if (state.phase === 'smoking') {
+    const title = `Smoking for ${count(Math.max(1, years))}`;
+    const short = `Smoked ${count(Math.max(1, years))}`;
+    if (state.years <= 5) {
+      return { title, short, words: 'Tar from the smoke settles in the lungs. Cleaning cells carry it into the tissue, where it stays as black specks.' };
+    }
+    if (state.years <= 15) {
+      return { title, short, words: 'The airways are inflamed and make more mucus, and the fine hairs that sweep it out are damaged: the smoker\'s cough.' };
+    }
+    return { title, short, words: 'The walls between the air sacs break down (emphysema). Fewer, larger sacs leave less surface for oxygen, and the lungs lose their spring.' };
+  }
+  const title = years === 0 ? 'Just stopped, after 40 years' : `Stopped ${count(years)} ago`;
+  const short = years === 0 ? 'Just stopped' : `Stopped ${count(years)} ago`;
+  if (state.years < 2.5) {
+    return { title, short, words: 'The airways calm down and the fine hairs recover. Within months, coughing and breathlessness often ease.' };
+  }
+  return { title, short, words: 'Air sacs lost to emphysema do not grow back, and much of the tar stays. But the damage stops getting worse, and the risk of lung cancer keeps falling.' };
+}
+
+/** A repeatable stream of numbers from 0 to 1 (mulberry32). */
+function numbers(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Smooth noise from 0 to 1 over space, for the shapes' small irregularities. */
+function noise(seed) {
+  const hash = (x, y, z) => {
+    let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 1440662683) + seed) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  const mix = (a, b, t) => a + (b - a) * t;
+  return (x, y, z) => {
+    const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+    const xf = x - xi, yf = y - yi, zf = z - zi;
+    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf), w = zf * zf * (3 - 2 * zf);
+    return mix(
+      mix(mix(hash(xi, yi, zi), hash(xi + 1, yi, zi), u), mix(hash(xi, yi + 1, zi), hash(xi + 1, yi + 1, zi), u), v),
+      mix(mix(hash(xi, yi, zi + 1), hash(xi + 1, yi, zi + 1), u), mix(hash(xi, yi + 1, zi + 1), hash(xi + 1, yi + 1, zi + 1), u), v),
+      w,
+    );
+  };
+}
+
+// The two lungs. The right lung (the body's right, on the viewer's left) is
+// wider and sits higher, over the liver; the left one is narrower, with the
+// notch in its front edge where the heart lies.
+const RIGHT = {
+  side: -1, height: 0.232, lift: 0.012, lateral: 0.082, heart: 0.5, notch: 0, seed: 11,
+  // Where the main bronchus comes into the lung, and where its hollow is on the surface.
+  hilum: [-0.044, 0.14, -0.012], hollow: [-0.032, 0.14, -0.012], bronchus: 0.0068,
+};
+const LEFT = {
+  side: 1, height: 0.245, lift: 0, lateral: 0.074, heart: 1, notch: 1, seed: 23,
+  hilum: [0.046, 0.16, -0.012], hollow: [0.034, 0.16, -0.012], bronchus: 0.006,
+};
+const MEDIAL = 0.42;      // how far the inner face reaches, as a share of the outer
+const HALF_DEPTH = 0.088;
+const GAP = 0.028;        // from the middle of the body to each lung's inner face
+const CARINA = [0, 0.205, -0.014];
+const TRACHEA_TOP = 0.3;
+const TRACHEA_RADIUS = 0.0095;
+
+/** Where a point of the unit sphere goes on a lung's surface. */
+function lungShape(spec, dx, dy, dz) {
+  const { side, height, lift, lateral, heart, notch } = spec;
+  const s = (dy + 1) / 2;
+  const c = Math.hypot(dx, dz);
+  const lx = c > 1e-9 ? (dx * side) / c : 1;  // towards the outer side
+  const lz = c > 1e-9 ? dz / c : 0;           // towards the front
+  // Broad low down, narrowing steadily to a rounded apex.
+  const widest = 0.2;
+  const R = s < widest
+    ? Math.pow(Math.max(0, 1 - Math.pow((widest - s) / widest, 2.4)), 1 / 2.4)
+    : Math.pow(Math.max(0, 1 - Math.pow((s - widest) / (1 - widest), 1.6)), 0.55);
+  // Across: full on the outer side and at the back, flattened on the inner
+  // face, thinner towards the front edge.
+  const k = Math.pow(Math.abs(lx) ** 2.5 + Math.abs(lz) ** 2.5, 1 / 2.5);
+  const ex = lx / k, ez = lz / k;
+  let px = ex * lateral * (ex < 0 ? MEDIAL : 1);
+  let pz = ez * HALF_DEPTH * (ez > 0 ? 0.84 : 1);
+  // The heart's hollow in the inner face, low and to the front.
+  if (ex < 0) px += lateral * 0.2 * heart * ex * ex * bump(s, 0.3, 0.3) * smooth(-0.5, 0.5, ez);
+  // The left lung's cardiac notch: low down, the front of its inner side
+  // drawn in where the heart lies, the lingula below it.
+  if (notch) {
+    const facing = (Math.atan2(ez, ex) * 180) / Math.PI; // 0 outwards, 90 to the front, 180 inwards
+    const scoop = 1 - 0.5 * bump(s, 0.26, 0.15) * bump(facing, 140, 75);
+    px *= scoop;
+    pz *= scoop;
+  }
+  const middle = side * (GAP + MEDIAL * lateral);
+  let X = middle + side * px * R;
+  const Z = pz * R;
+  let Y = lift + height * s;
+  // The base: domed up by the diaphragm, lower at the back and the outer side.
+  const low = 1 - smooth(0, 0.3, s);
+  Y += 0.04 * (1 - R * R) * (1 - smooth(0, 0.05, s));
+  Y -= (0.036 * Math.max(0, -ez) + 0.014 * Math.max(0, ex)) * low;
+  Y += 0.008 * Math.max(0, ez) * low;
+  // The apex leans in a little.
+  X -= side * 0.012 * smooth(0.6, 1, s);
+  return { X, Y, Z, s, ex, ez };
+}
+
+/**
+ * A SphereGeometry's seam and poles are made of vertices that stand in one
+ * place with normals of their own: they are given one normal between them,
+ * or the seam shows as a line.
+ */
+function mendNormals(normal, columns, rows) {
+  const n = normal.array;
+  const per = columns + 1;
+  const join = (indices) => {
+    let x = 0, y = 0, z = 0;
+    for (const i of indices) { x += n[i * 3]; y += n[i * 3 + 1]; z += n[i * 3 + 2]; }
+    const length = Math.hypot(x, y, z) || 1;
+    for (const i of indices) { n[i * 3] = x / length; n[i * 3 + 1] = y / length; n[i * 3 + 2] = z / length; }
+  };
+  for (let row = 0; row <= rows; row += 1) {
+    if (row === 0 || row === rows) join(Array.from({ length: per }, (_, i) => row * per + i));
+    else join([row * per, row * per + columns]);
+  }
+  normal.needsUpdate = true;
+}
+
+function normalsOf(THREE, geometry, positions, columns, rows) {
+  const probe = new THREE.BufferGeometry();
+  probe.setIndex(geometry.index);
+  probe.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  probe.computeVertexNormals();
+  mendNormals(probe.attributes.normal, columns, rows);
+  return probe.attributes.normal.array;
+}
+
+/**
+ * One lung: its surface, with the fissures between its lobes, the ribs'
+ * marks, the hollow where the bronchus comes in, and the blisters of
+ * emphysema (bullae) as two stages of morph targets, the larger ones in the
+ * upper lobe first. Also points spread through it, for the airways to reach.
+ */
+function lungGeometry(THREE, spec) {
+  const columns = 144, rows = 108;
+  const geometry = new THREE.SphereGeometry(1, columns, rows);
+  const count = geometry.attributes.position.count;
+  const unit = geometry.attributes.position.array.slice();
+  const positions = new Float32Array(count * 3);
+  const where = [];
+  for (let i = 0; i < count; i += 1) {
+    const shaped = lungShape(spec, unit[i * 3], unit[i * 3 + 1], unit[i * 3 + 2]);
+    positions.set([shaped.X, shaped.Y, shaped.Z], i * 3);
+    where.push(shaped);
+  }
+  let normals = normalsOf(THREE, geometry, positions, columns, rows);
+
+  // Small things on the surface, pressed in or out along the normal.
+  const rough = noise(spec.seed);
+  const { height: H, lift } = spec;
+  const obliqueSlope = (0.26 * H) / HALF_DEPTH;
+  const fissure = new Float32Array(count);
+  const upper = new Float32Array(count);
+  for (let i = 0; i < count; i += 1) {
+    const [X, Y, Z] = [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]];
+    const { s, ex, ez } = where[i];
+    let push = 0.0018 * (rough(X * 18, Y * 18, Z * 18) - 0.5);
+    // The ribs' marks, running down towards the front, on the outer side and the back.
+    const ribs = smooth(0, 0.6, Math.max(ex, -ez)) * smooth(0.12, 0.3, s) * (1 - smooth(0.85, 0.95, s));
+    push -= 0.0011 * ribs * Math.max(0, Math.cos((2 * Math.PI * (Y + 0.35 * Z)) / 0.032)) ** 8;
+    // The fissures between the lobes: the oblique one in both lungs, high at
+    // the back and low at the front; the horizontal one in the right lung,
+    // in front of the oblique one.
+    const oblique = (Y - (lift + H * (0.36 - (0.26 * Z) / HALF_DEPTH))) / Math.hypot(1, obliqueSlope);
+    let groove = Math.exp(-((oblique / 0.0024) ** 2));
+    if (spec.side < 0) {
+      const horizontal = Y - (lift + 0.56 * H);
+      groove = Math.max(groove, Math.exp(-((horizontal / 0.0024) ** 2)) * smooth(-0.003, 0.004, oblique));
+    }
+    fissure[i] = groove;
+    push -= 0.002 * groove;
+    // The hollow where the bronchus and the vessels come in.
+    const d = Math.hypot(X - spec.hollow[0], Y - spec.hollow[1], Z - spec.hollow[2]);
+    push -= 0.011 * Math.exp(-((d / 0.022) ** 2)) * smooth(0, -0.4, ex);
+    for (let a = 0; a < 3; a += 1) positions[i * 3 + a] += normals[i * 3 + a] * push;
+    upper[i] = smooth(lift + 0.3 * H, lift + 0.85 * H, Y);
+  }
+  normals = normalsOf(THREE, geometry, positions, columns, rows);
+
+  // The blisters of emphysema: mostly in the upper lobes and along the
+  // edges, few on the inner face. The first stage holds the larger ones.
+  const random = numbers(spec.seed * 7 + 3);
+  const bullae = [];
+  const wanted = [7, 14];
+  for (let stage = 0; stage < 2; stage += 1) {
+    let placed = 0;
+    for (let tries = 0; placed < wanted[stage] && tries < 20000; tries += 1) {
+      const i = Math.floor(random() * count);
+      const { s, ex } = where[i];
+      if (s < 0.25 || s > 0.985) continue;
+      const weight = (0.12 + upper[i] ** 2) * (ex < -0.35 ? 0.15 : 1);
+      if (random() * 1.12 > weight) continue;
+      const r = stage === 0
+        ? 0.008 + 0.009 * random() ** 1.3 + (s > 0.82 ? 0.004 : 0)
+        : 0.004 + 0.006 * random() ** 1.5;
+      const centre = [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]];
+      if (bullae.some((b) => Math.hypot(b.centre[0] - centre[0], b.centre[1] - centre[1], b.centre[2] - centre[2]) < 0.8 * (b.r + r))) continue;
+      bullae.push({ centre, r, stage });
+      placed += 1;
+    }
+  }
+  const stagePositions = [positions.slice(), positions.slice()];
+  const stageWeights = [new Float32Array(count), new Float32Array(count)];
+  const lifted = [new Float32Array(count), new Float32Array(count)];
+  for (const { centre, r, stage } of bullae) {
+    for (let i = 0; i < count; i += 1) {
+      const dx = positions[i * 3] - centre[0], dy = positions[i * 3 + 1] - centre[1], dz = positions[i * 3 + 2] - centre[2];
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 >= r * r) continue;
+      const t = 1 - d2 / (r * r);
+      lifted[stage][i] = Math.max(lifted[stage][i], 0.32 * r * t ** 0.8);
+      stageWeights[stage][i] = Math.max(stageWeights[stage][i], Math.sqrt(t));
+    }
+  }
+  for (let stage = 0; stage < 2; stage += 1) {
+    for (let i = 0; i < count; i += 1) {
+      for (let a = 0; a < 3; a += 1) stagePositions[stage][i * 3 + a] += normals[i * 3 + a] * lifted[stage][i];
+    }
+  }
+  const stageNormals = stagePositions.map((p) => normalsOf(THREE, geometry, p, columns, rows));
+
+  // Points through the lung, for the airways to reach: taken a little way in
+  // from the surface, towards where the bronchus comes in.
+  const targets = [];
+  const pick = numbers(spec.seed * 13 + 5);
+  while (targets.length < 220) {
+    const i = Math.floor(pick() * count);
+    const { s } = where[i];
+    if (s < 0.06 || s > 0.97) continue;
+    const share = 0.22 + 0.2 * pick();
+    targets.push([0, 1, 2].map((a) => positions[i * 3 + a] + (spec.hilum[a] - positions[i * 3 + a]) * share));
+  }
+
+  // Everything about the hilum, which is where the lung is scaled from.
+  const shift = (array) => {
+    for (let i = 0; i < count; i += 1) for (let a = 0; a < 3; a += 1) array[i * 3 + a] -= spec.hilum[a];
+    return array;
+  };
+  geometry.setAttribute('position', new THREE.BufferAttribute(shift(positions), 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geometry.setAttribute('aFissure', new THREE.BufferAttribute(fissure, 1));
+  geometry.setAttribute('aUpper', new THREE.BufferAttribute(upper, 1));
+  geometry.setAttribute('aBullaA', new THREE.BufferAttribute(stageWeights[0], 1));
+  geometry.setAttribute('aBullaB', new THREE.BufferAttribute(stageWeights[1], 1));
+  geometry.morphAttributes.position = stagePositions.map((p) => new THREE.BufferAttribute(shift(p), 3));
+  geometry.morphAttributes.normal = stageNormals.map((n) => new THREE.BufferAttribute(n, 3));
+  geometry.morphTargetsRelative = false;
+  geometry.computeBoundingSphere();
+  geometry.computeBoundingBox();
+  // The morph targets stand out further than the base: room for them.
+  geometry.boundingSphere.radius += 0.02;
+  return { geometry, targets };
+}
+
+/** A tube from `a` to `b`, `ra` and `rb` thick, with a ball at `a` to round the joint. */
+function tubePieces(THREE, a, b, ra, rb, segments, ball) {
+  const start = new THREE.Vector3(...a), end = new THREE.Vector3(...b);
+  const along = end.clone().sub(start);
+  const length = along.length();
+  const pieces = [];
+  if (length > 1e-5) {
+    const tube = new THREE.CylinderGeometry(rb, ra, length, segments, 1, true);
+    const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.clone().normalize());
+    tube.applyMatrix4(new THREE.Matrix4().compose(start.clone().addScaledVector(along, 0.5), turn, new THREE.Vector3(1, 1, 1)));
+    pieces.push({ geometry: tube, a: start, b: end });
+  }
+  if (ball) {
+    const joint = new THREE.SphereGeometry(ra, segments, Math.max(4, segments / 2));
+    joint.translate(start.x, start.y, start.z);
+    pieces.push({ geometry: joint, a: start, b: start });
+  }
+  return pieces;
+}
+
+/**
+ * Pieces into one geometry, each vertex with `aRadius`: how far it stands
+ * from the line of its piece (how thick the airway is there), which is how
+ * far it swells when the airway is inflamed.
+ */
+function mergePieces(THREE, pieces, swells = true) {
+  let vertices = 0, indices = 0;
+  for (const { geometry } of pieces) {
+    vertices += geometry.attributes.position.count;
+    indices += geometry.index.count;
+  }
+  const position = new Float32Array(vertices * 3);
+  const normal = new Float32Array(vertices * 3);
+  const radius = new Float32Array(vertices);
+  const index = new Uint32Array(indices);
+  let v = 0, k = 0;
+  const p = new THREE.Vector3(), closest = new THREE.Vector3(), line = new THREE.Line3();
+  for (const piece of pieces) {
+    const g = piece.geometry;
+    const count = g.attributes.position.count;
+    position.set(g.attributes.position.array, v * 3);
+    normal.set(g.attributes.normal.array, v * 3);
+    line.set(piece.a, piece.b);
+    const point = piece.a.equals(piece.b);
+    for (let i = 0; i < count; i += 1) {
+      p.fromBufferAttribute(g.attributes.position, i);
+      if (!swells) radius[v + i] = 0;
+      else radius[v + i] = point ? p.distanceTo(piece.a) : p.distanceTo(line.closestPointToPoint(p, true, closest));
+    }
+    const gi = g.index.array;
+    for (let i = 0; i < gi.length; i += 1) index[k + i] = gi[i] + v;
+    v += count;
+    k += gi.length;
+    g.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  merged.setAttribute('aRadius', new THREE.BufferAttribute(radius, 1));
+  merged.setIndex(new THREE.BufferAttribute(index, 1));
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+/**
+ * The bronchial tree of one lung, from where its bronchus comes in to the
+ * points spread through it: each branch goes part of the way towards its
+ * share of the points, then splits them in two across their longest spread
+ * (Murray's law for the branches' thickness).
+ */
+function airwayTree(THREE, spec, targets) {
+  const pieces = [];
+  const centreOf = (points) => [0, 1, 2].map((a) => points.reduce((sum, q) => sum + q[a], 0) / points.length);
+  const spreadOf = (points, centre) => {
+    // The direction of longest spread: a few rounds of power iteration.
+    const m = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (const q of points) {
+      const d = [q[0] - centre[0], q[1] - centre[1], q[2] - centre[2]];
+      for (let r = 0; r < 3; r += 1) for (let c = 0; c < 3; c += 1) m[r * 3 + c] += d[r] * d[c];
+    }
+    let axis = [0.3, 1, 0.2];
+    for (let round = 0; round < 8; round += 1) {
+      const next = [0, 1, 2].map((r) => m[r * 3] * axis[0] + m[r * 3 + 1] * axis[1] + m[r * 3 + 2] * axis[2]);
+      const length = Math.hypot(...next) || 1;
+      axis = next.map((x) => x / length);
+    }
+    return axis;
+  };
+  const grow = (start, radius, points, depth) => {
+    const centre = centreOf(points);
+    const segments = radius > 0.003 ? 10 : radius > 0.0016 ? 7 : 5;
+    if (points.length <= 2 || depth >= 8) {
+      pieces.push(...tubePieces(THREE, start, centre, radius, radius * 0.6, segments, depth > 0));
+      return;
+    }
+    const end = [0, 1, 2].map((a) => start[a] + (centre[a] - start[a]) * 0.45);
+    pieces.push(...tubePieces(THREE, start, end, radius, radius * 0.93, segments, depth > 0));
+    const axis = spreadOf(points, centre);
+    const sorted = [...points].sort((p, q) => (
+      (p[0] - q[0]) * axis[0] + (p[1] - q[1]) * axis[1] + (p[2] - q[2]) * axis[2]
+    ));
+    const half = Math.floor(sorted.length / 2);
+    grow(end, radius * 0.79, sorted.slice(0, half), depth + 1);
+    grow(end, radius * 0.79, sorted.slice(half), depth + 1);
+  };
+  grow(spec.hilum, spec.bronchus * 0.92, targets, 0);
+  const tree = mergePieces(THREE, pieces);
+  tree.translate(-spec.hilum[0], -spec.hilum[1], -spec.hilum[2]);
+  return tree;
+}
+
+/** The windpipe with its rings of cartilage, open at the back, and the two main bronchi. */
+function windpipe(THREE) {
+  // The windpipe from the carina up, rounded off at the carina, where the
+  // two main bronchi leave it: the right one shorter and steeper.
+  const tubes = [
+    ...tubePieces(THREE, CARINA, [0, TRACHEA_TOP, CARINA[2]], TRACHEA_RADIUS, TRACHEA_RADIUS, 20, true),
+    ...tubePieces(THREE, CARINA, RIGHT.hilum, RIGHT.bronchus * 1.12, RIGHT.bronchus, 16, false),
+    ...tubePieces(THREE, CARINA, LEFT.hilum, LEFT.bronchus * 1.12, LEFT.bronchus, 16, false),
+  ];
+  const tube = mergePieces(THREE, tubes);
+  const rings = [];
+  for (let k = 0; k < 13; k += 1) {
+    const y = TRACHEA_TOP - 0.006 - k * 0.0072;
+    const ring = new THREE.TorusGeometry(TRACHEA_RADIUS + 0.0004, 0.0017, 6, 28, Math.PI * 1.55);
+    // Flat, its opening at the back: the arc runs from +x through the front,
+    // and is turned so that the gap is centred on -z.
+    ring.rotateX(Math.PI / 2);
+    ring.rotateY(Math.PI * 0.275);
+    ring.translate(0, y, CARINA[2]);
+    rings.push({ geometry: ring, a: new THREE.Vector3(0, y, CARINA[2]), b: new THREE.Vector3(0, y, CARINA[2]) });
+  }
+  return { tube, rings: mergePieces(THREE, rings, false) };
+}
+
+/**
+ * The geometries every pair of lungs shares (a pair for the story and one
+ * healthy pair beside it draw the same shapes). Made once: it takes a
+ * moment, mostly the blisters.
+ */
+export function buildLungKit(THREE) {
+  const right = lungGeometry(THREE, RIGHT);
+  const left = lungGeometry(THREE, LEFT);
+  return {
+    right: right.geometry,
+    left: left.geometry,
+    rightTree: airwayTree(THREE, RIGHT, right.targets),
+    leftTree: airwayTree(THREE, LEFT, left.targets),
+    ...windpipe(THREE),
+    plate: new THREE.CylinderGeometry(0.085, 0.09, 0.012, 64).translate(0, 0.006, 0),
+    // Up behind the windpipe, which it holds just above the carina.
+    rod: new THREE.CylinderGeometry(0.005, 0.005, LUNGS_LIFT + 0.215 - 0.012, 16).translate(0, 0.012 + (LUNGS_LIFT + 0.215 - 0.012) / 2, -0.029),
+  };
+}
+
+// The lungs' surface: the shader of MeshPhysicalMaterial with the tissue
+// drawn in: lobules outlined, the tar along their borders and over whole
+// lobules (more in the upper lobes), grime, and the pale blisters.
+const LUNG_VERTEX_HEAD = /* glsl */ `
+attribute float aFissure;
+attribute float aUpper;
+attribute float aBullaA;
+attribute float aBullaB;
+uniform float uBullaA;
+uniform float uBullaB;
+varying vec3 vLungPlace;
+varying float vLungFissure;
+varying float vLungUpper;
+varying float vLungBulla;
+`;
+const LUNG_VERTEX_BODY = /* glsl */ `
+// Where on the lung, before any blister lifts it: the tissue's pattern
+// stays put as the blisters grow.
+vLungPlace = position;
+vLungFissure = aFissure;
+vLungUpper = aUpper;
+vLungBulla = max(aBullaA * uBullaA, aBullaB * uBullaB);
+`;
+const LUNG_FRAGMENT_HEAD = /* glsl */ `
+uniform float uPigment;
+uniform float uSoot;
+uniform float uSeeThrough;
+varying vec3 vLungPlace;
+varying float vLungFissure;
+varying float vLungUpper;
+varying float vLungBulla;
+float lungHash(vec3 p) {
+  p = fract(p * 0.3183099 + 0.1);
+  p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+float lungNoise(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(lungHash(i), lungHash(i + vec3(1.0, 0.0, 0.0)), f.x), mix(lungHash(i + vec3(0.0, 1.0, 0.0)), lungHash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+    mix(mix(lungHash(i + vec3(0.0, 0.0, 1.0)), lungHash(i + vec3(1.0, 0.0, 1.0)), f.x), mix(lungHash(i + vec3(0.0, 1.0, 1.0)), lungHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y),
+    f.z);
+}
+// The nearest and second nearest of points scattered one to a cell, and the
+// nearest one's own number: lobules, their borders, and which lobule.
+vec3 lungCells(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  float d1 = 9.0;
+  float d2 = 9.0;
+  float id = 0.0;
+  for (int z = -1; z <= 1; z++) {
+    for (int y = -1; y <= 1; y++) {
+      for (int x = -1; x <= 1; x++) {
+        vec3 g = vec3(float(x), float(y), float(z));
+        vec3 c = i + g;
+        vec3 r = g + 0.15 + 0.7 * vec3(lungHash(c), lungHash(c + 17.31), lungHash(c + 41.73)) - f;
+        float d = dot(r, r);
+        if (d < d1) { d2 = d1; d1 = d; id = lungHash(c + 5.17); }
+        else if (d < d2) { d2 = d; }
+      }
+    }
+  }
+  return vec3(sqrt(d1), sqrt(d2), id);
+}
+vec3 lungLinear(vec3 c) { return pow(c, vec3(2.2)); }
+`;
+const LUNG_FRAGMENT_BODY = /* glsl */ `
+{
+  vec3 cells = lungCells(vLungPlace * 64.0);
+  float border = 1.0 - smoothstep(0.015, 0.07, cells.y - cells.x);
+  float wide = lungNoise(vLungPlace * 22.0);
+  float mottle = lungNoise(vLungPlace * 70.0);
+  float fine = lungNoise(vLungPlace * 260.0);
+  vec3 tissue = mix(lungLinear(vec3(0.86, 0.53, 0.54)), lungLinear(vec3(0.96, 0.68, 0.66)), wide);
+  tissue = mix(tissue, lungLinear(vec3(0.97, 0.78, 0.76)), border * 0.16);
+  tissue *= 0.93 + 0.07 * fine;
+  float reach = uPigment * (0.55 + 0.6 * vLungUpper);
+  // Grime greys the pink all over.
+  vec3 grime = lungLinear(vec3(0.58, 0.51, 0.51)) * (0.8 + 0.2 * wide);
+  vec3 lung = mix(tissue, grime, uSoot * (0.75 + 0.2 * vLungUpper));
+  // Tar carried into the tissue: dots at the middle of the lobules, then
+  // broken lines along their borders, then dark mottling, most of it in the
+  // upper lobes.
+  float dotSize = (0.07 + 0.1 * fract(cells.z * 13.7)) * smoothstep(0.0, 0.45, reach);
+  float chosen = step(1.0 - 0.95 * reach, fract(cells.z * 7.13));
+  float specks = (1.0 - smoothstep(dotSize, dotSize + 0.05, cells.x)) * chosen;
+  float lines = border * smoothstep(0.1, 0.6, reach) * smoothstep(0.45, 0.75, fine + 0.3 * mottle) * 0.8;
+  float patches = smoothstep(1.05 - 0.75 * reach, 1.22 - 0.75 * reach, 0.2 * cells.z + 0.55 * mottle + 0.25 * wide);
+  float tar = clamp(max(max(lines * 0.85, patches * 0.8), specks * 0.9), 0.0, 1.0);
+  lung = mix(lung, lungLinear(vec3(0.13, 0.11, 0.12)), tar);
+  lung = mix(lung, lungLinear(vec3(0.86, 0.8, 0.79)), vLungBulla * 0.5);
+  lung *= 1.0 - 0.45 * vLungFissure;
+  diffuseColor.rgb = lung;
+  roughnessFactor = mix(mix(0.45, 0.72, tar), 0.28, vLungBulla);
+}
+`;
+const LUNG_FRAGMENT_EDGE = /* glsl */ `
+{
+  // Seen through, the outline stays: the surface is clearer where it faces the eye.
+  float facing = abs(dot(normalize(normal), normalize(vViewPosition)));
+  diffuseColor.a = mix(diffuseColor.a, 1.0, uSeeThrough * pow(1.0 - facing, 2.0) * 0.8);
+}
+`;
+
+// The airways: swollen by `uSwell` (inflammation), as much as they are thick.
+const AIRWAY_VERTEX_HEAD = /* glsl */ `
+attribute float aRadius;
+uniform float uSwell;
+`;
+const AIRWAY_VERTEX_BODY = /* glsl */ `
+transformed += normal * aRadius * uSwell;
+`;
+
+const AIRWAY_HEALTHY = 0xedcfc5;
+const AIRWAY_INFLAMED = 0xb8453d;
+
+/**
+ * One pair of lungs on its stand, set by `setState` to a point of the story,
+ * breathing as `update` is called. `group` is what to place; the model's
+ * foot is its origin.
+ */
+export class Lungs {
+  constructor(THREE, kit, { label = null } = {}) {
+    this.THREE = THREE;
+    this.group = new THREE.Group();
+    this.model = new THREE.Group();
+    this.group.add(this.model);
+    this.lungUniforms = {
+      uPigment: { value: 0 }, uSoot: { value: 0 }, uSeeThrough: { value: 0 }, uBullaA: { value: 0 }, uBullaB: { value: 0 },
+    };
+    this.airwayUniforms = { uSwell: { value: 0 } };
+
+    const lungs = this.lungUniforms;
+    this.lungMaterial = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff, roughness: 0.5, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.35,
+    });
+    this.lungMaterial.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, lungs);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${LUNG_VERTEX_HEAD}`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${LUNG_VERTEX_BODY}`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\n${LUNG_FRAGMENT_HEAD}`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${LUNG_FRAGMENT_BODY}`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${LUNG_FRAGMENT_EDGE}`);
+    };
+    const airways = this.airwayUniforms;
+    // Both sides: the open top of the windpipe shows its inside.
+    this.airwayMaterial = new THREE.MeshPhysicalMaterial({
+      color: AIRWAY_HEALTHY, roughness: 0.4, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide,
+    });
+    this.airwayMaterial.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, airways);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${AIRWAY_VERTEX_HEAD}`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${AIRWAY_VERTEX_BODY}`);
+    };
+    this.ringMaterial = new THREE.MeshPhysicalMaterial({ color: 0xf6eee6, roughness: 0.35, clearcoat: 0.4 });
+    this.healthyAirway = new THREE.Color(AIRWAY_HEALTHY);
+    this.inflamedAirway = new THREE.Color(AIRWAY_INFLAMED);
+
+    // What breathes: the lungs, scaled from the top of the windpipe, the base
+    // moving most, as the diaphragm moves it.
+    this.breath = new THREE.Group();
+    const inner = new THREE.Group();
+    inner.position.set(0, -TRACHEA_TOP, 0);
+    this.breath.add(inner);
+    this.model.add(this.breath);
+    this.model.position.set(0, LUNGS_LIFT, 0);
+    this.breath.position.set(0, TRACHEA_TOP, 0);
+
+    const lung = (geometry, tree, spec) => {
+      const pivot = new THREE.Group();
+      pivot.position.fromArray(spec.hilum);
+      const surface = new THREE.Mesh(geometry, this.lungMaterial);
+      surface.castShadow = true;
+      surface.renderOrder = 2;
+      const airway = new THREE.Mesh(tree, this.airwayMaterial);
+      airway.visible = false;
+      airway.renderOrder = 1;
+      pivot.add(airway, surface);
+      inner.add(pivot);
+      return { pivot, surface, airway };
+    };
+    this.right = lung(kit.right, kit.rightTree, RIGHT);
+    this.left = lung(kit.left, kit.leftTree, LEFT);
+    // The windpipe's outside: bronchitis inflames the lining inside, so it
+    // darkens only a little.
+    this.windpipeMaterial = new THREE.MeshPhysicalMaterial({
+      color: AIRWAY_HEALTHY, roughness: 0.4, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide,
+    });
+    const tube = new THREE.Mesh(kit.tube, this.windpipeMaterial);
+    const rings = new THREE.Mesh(kit.rings, this.ringMaterial);
+    tube.castShadow = rings.castShadow = true;
+    inner.add(tube, rings);
+
+    const metal = new THREE.MeshStandardMaterial({ color: 0x3a3542, roughness: 0.35, metalness: 0.6 });
+    this.stand = new THREE.Group();
+    const plate = new THREE.Mesh(kit.plate, metal);
+    const rod = new THREE.Mesh(kit.rod, metal);
+    plate.castShadow = rod.castShadow = true;
+    plate.receiveShadow = true;
+    this.stand.add(plate, rod);
+    this.group.add(this.stand);
+
+    this.label = label ? makeLabel(THREE, label) : null;
+    if (this.label) {
+      this.label.position.set(0, MODEL_HEIGHT + 0.035, 0);
+      this.group.add(this.label);
+    }
+
+    this.state = lungState(0);
+    this.seeThrough = 0;
+    this.seeThroughWanted = 0;
+    this.phase = 0;
+    this.setState(this.state);
+  }
+
+  /** Show a point of the story (`lungState`). */
+  setState(state) {
+    this.state = state;
+    const u = this.lungUniforms;
+    u.uPigment.value = state.pigment;
+    u.uSoot.value = state.soot;
+    const e = state.emphysema;
+    const first = smooth(0, 0.6, e), second = smooth(0.4, 1, e);
+    u.uBullaA.value = first;
+    u.uBullaB.value = second;
+    for (const { surface, pivot } of [this.right, this.left]) {
+      surface.morphTargetInfluences[0] = first;
+      surface.morphTargetInfluences[1] = second;
+      // Emphysema leaves the lungs overinflated.
+      pivot.scale.setScalar(1 + 0.06 * e);
+    }
+    this.airwayUniforms.uSwell.value = 0.28 * state.inflammation;
+    this.airwayMaterial.color.lerpColors(this.healthyAirway, this.inflamedAirway, state.inflammation);
+    this.windpipeMaterial.color.lerpColors(this.healthyAirway, this.inflamedAirway, 0.25 * state.inflammation);
+  }
+
+  /** Whether the lungs are drawn see-through, the airways inside them shown. */
+  setInside(on) {
+    this.seeThroughWanted = on ? 1 : 0;
+  }
+
+  /** Whether the stand is shown; without it the model's middle is at the group's origin. */
+  setStand(on) {
+    this.stand.visible = on;
+    this.model.position.y = on ? LUNGS_LIFT : -0.12;
+  }
+
+  /** A new title on the label, where there is one. */
+  setLabel(text) {
+    if (this.label) this.label.userData.write(text);
+  }
+
+  /** Breathe, and fade towards see-through or back, `delta` seconds on. */
+  update(delta) {
+    // About 15 breaths a minute, shallower with emphysema.
+    const e = this.state.emphysema;
+    this.phase = (this.phase + delta / (4 - 0.8 * e)) % 1;
+    const depth = 1 - 0.6 * e - 0.15 * this.state.inflammation;
+    const b = (0.5 - 0.5 * Math.cos(2 * Math.PI * this.phase)) * depth;
+    this.breath.scale.set(1 + 0.025 * b, 1 + 0.045 * b, 1 + 0.025 * b);
+
+    const step = Math.min(1, delta * 4);
+    const before = this.seeThrough;
+    this.seeThrough += (this.seeThroughWanted - this.seeThrough) * step;
+    if (Math.abs(this.seeThroughWanted - this.seeThrough) < 0.01) this.seeThrough = this.seeThroughWanted;
+    if (this.seeThrough !== before || this.seeThrough !== this.drawnSeeThrough) this.drawSeeThrough();
+  }
+
+  drawSeeThrough() {
+    const t = this.seeThrough;
+    this.drawnSeeThrough = t;
+    const through = t > 0;
+    const m = this.lungMaterial;
+    if (m.transparent !== through) {
+      m.transparent = through;
+      m.depthWrite = !through;
+      m.needsUpdate = true;
+    }
+    m.opacity = 1 - 0.78 * t;
+    this.lungUniforms.uSeeThrough.value = t;
+    this.right.airway.visible = this.left.airway.visible = through;
+  }
+}
+
+/** A small sign that faces the viewer, for a pair shown beside another. */
+function makeLabel(THREE, text) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
+  sprite.scale.set(0.2, 0.04, 1);
+  sprite.renderOrder = 3;
+  sprite.userData.write = (words) => {
+    if (sprite.userData.text === words) return;
+    sprite.userData.text = words;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.font = '600 54px system-ui, -apple-system, "Segoe UI", sans-serif';
+    const width = Math.min(canvas.width - 8, ctx.measureText(words).width + 64);
+    ctx.fillStyle = 'rgba(19, 12, 34, 0.78)';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect((canvas.width - width) / 2, 14, width, 100, 50);
+    else ctx.rect((canvas.width - width) / 2, 14, width, 100);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(words, canvas.width / 2, 66, canvas.width - 72);
+    texture.needsUpdate = true;
+  };
+  sprite.userData.write(text);
+  return sprite;
+}
+
+/**
+ * What the page places: the pair for the story, a healthy pair beside it
+ * when asked to compare, their light, and the shadow they throw on the
+ * table. `root` is what to hold in place; its origin is the stands' foot
+ * (or, without the stands, the lungs' middle).
+ */
+export class LungDisplay {
+  constructor(THREE, kit) {
+    this.THREE = THREE;
+    this.root = new THREE.Group();
+    this.story = new Lungs(THREE, kit, { label: 'Never smoked' });
+    this.healthy = new Lungs(THREE, kit, { label: 'Never smoked' });
+    this.healthy.group.visible = false;
+    this.story.label.visible = false;
+    this.root.add(this.story.group, this.healthy.group);
+
+    // Its own light, so that it looks the same in any room; a shadow on the
+    // table under it.
+    this.root.add(new THREE.HemisphereLight(0xffffff, 0x7a6a8a, 0.55));
+    this.light = new THREE.DirectionalLight(0xffffff, 1.6);
+    this.light.position.set(0.25, 0.9, 0.55);
+    this.light.castShadow = true;
+    this.light.shadow.mapSize.set(1024, 1024);
+    this.light.shadow.bias = -0.0005;
+    this.light.shadow.normalBias = 0.01;
+    this.root.add(this.light, this.light.target);
+    this.shadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.4, 1).rotateX(-Math.PI / 2),
+      new THREE.ShadowMaterial({ opacity: 0.28 }),
+    );
+    this.shadow.position.y = 0.001;
+    this.shadow.receiveShadow = true;
+    this.root.add(this.shadow);
+    this.comparing = false;
+    this.setStand(true);
+  }
+
+  setState(state) {
+    this.story.setState(state);
+    this.story.setLabel(stageWords(state).short);
+  }
+
+  setInside(on) {
+    this.story.setInside(on);
+    this.healthy.setInside(on);
+  }
+
+  setStand(on) {
+    this.onStand = on;
+    this.story.setStand(on);
+    this.healthy.setStand(on);
+    this.shadow.visible = on;
+  }
+
+  /** A healthy pair to the left of the story's pair, each with its label. */
+  setCompare(on) {
+    this.comparing = on;
+    this.healthy.group.visible = on;
+    this.story.label.visible = on;
+    this.story.group.position.x = on ? SIDE_BY_SIDE / 2 : 0;
+    this.healthy.group.position.x = -SIDE_BY_SIDE / 2;
+  }
+
+  update(delta) {
+    this.story.update(delta);
+    if (this.comparing) this.healthy.update(delta);
+    // The shadow's reach follows the size the model is drawn at.
+    const scale = this.root.getWorldScale(new this.THREE.Vector3()).x;
+    const camera = this.light.shadow.camera;
+    const reach = 0.5 * scale;
+    if (camera.right !== reach) {
+      camera.left = -reach;
+      camera.right = reach;
+      camera.top = reach;
+      camera.bottom = -reach;
+      camera.near = 0.01 * scale;
+      camera.far = 3 * scale;
+      camera.updateProjectionMatrix();
+    }
+  }
+}
+
+/**
+ * Soft light from all round for shiny wet surfaces to reflect: a room made
+ * of a sky, a floor and two bright panels, prefiltered for the renderer.
+ */
+export function softRoom(THREE, renderer) {
+  const room = new THREE.Scene();
+  const sphere = new THREE.SphereGeometry(4, 32, 16);
+  const colours = [];
+  const position = sphere.attributes.position;
+  const top = new THREE.Color(0xf2eefa), bottom = new THREE.Color(0x4a4252), c = new THREE.Color();
+  for (let i = 0; i < position.count; i += 1) {
+    c.lerpColors(bottom, top, smooth(-0.6, 0.8, position.getY(i) / 4));
+    colours.push(c.r, c.g, c.b);
+  }
+  sphere.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+  room.add(new THREE.Mesh(sphere, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  const panel = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 5, 5), side: THREE.DoubleSide });
+  const key = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.6), panel);
+  key.position.set(1.5, 2.2, 2);
+  key.lookAt(0, 0, 0);
+  const fill = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 2.4), panel);
+  fill.position.set(-2.6, 0.8, 0.6);
+  fill.lookAt(0, 0, 0);
+  room.add(key, fill);
+  const prefilter = new THREE.PMREMGenerator(renderer);
+  const map = prefilter.fromScene(room, 0.03).texture;
+  prefilter.dispose();
+  sphere.dispose();
+  return map;
+}

@@ -15,7 +15,7 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
-  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html',
+  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'lungs-demo.html',
   'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'record.html',
@@ -2027,6 +2027,255 @@ test('toy ship on the browser\'s own AR: a tank 50 cm long on the table, its shi
   await page.evaluate(() => window.xrSession.end());
   await expect(page.locator('#start')).toBeVisible();
   await expect(page.locator('#tank-state')).toHaveText('Not placed');
+  expect(problems).toEqual([]);
+});
+
+/** The lungs demo as it stands: where the lungs are, how big, and what the story has done to them. */
+function lungsState(page) {
+  return page.evaluate(() => {
+    const { display, story, THREE, session } = window.quarDemo;
+    const lungs = display.story;
+    display.root.updateMatrixWorld(true);
+    // The lungs and the windpipe, without the stand or the label above them.
+    const box = new THREE.Box3().setFromObject(lungs.model);
+    const foot = display.root.position;
+    return {
+      ...story(),
+      root: foot.toArray(),
+      scale: display.root.scale.x,
+      visible: display.root.visible,
+      holds: session.holds(display.root),
+      located: session.located(display.root),
+      onStand: display.onStand,
+      // From the stand's foot, in the lungs' own measure (metres at life size).
+      top: (box.max.y - foot.y) / display.root.scale.x,
+      bottom: (box.min.y - foot.y) / display.root.scale.x,
+      pigment: lungs.lungUniforms.uPigment.value,
+      soot: lungs.lungUniforms.uSoot.value,
+      blisters: lungs.right.surface.morphTargetInfluences.slice(),
+      swell: lungs.airwayUniforms.uSwell.value,
+      breath: lungs.breath.scale.y,
+      seeThrough: lungs.seeThrough,
+      airways: lungs.right.airway.visible,
+      comparing: display.healthy.group.visible,
+    };
+  });
+}
+
+/** The story at a point of the slider (0 to 1000), as a person dragging it would leave it. */
+async function slideTo(page, value) {
+  await page.locator('#years').fill(String(value));
+}
+
+/** What smoking, then stopping, does to the lungs, read through the slider. */
+async function checkTheStory(page) {
+  await expect(page.locator('#stage-name')).toHaveText('Never smoked');
+  const healthy = await lungsState(page);
+  expect(healthy.pigment).toBe(0);
+  expect(healthy.blisters).toEqual([0, 0]);
+  expect(healthy.swell).toBe(0);
+
+  await slideTo(page, 150);
+  await expect(page.locator('#stage-name')).toHaveText('Smoking for 10 years');
+  await expect(page.locator('#stage-words')).toContainText('inflamed');
+  const ten = await lungsState(page);
+  expect(ten.pigment).toBeGreaterThan(0.4);
+  expect(ten.swell).toBeGreaterThan(0.2);
+  expect(ten.blisters).toEqual([0, 0]);
+
+  await slideTo(page, 600);
+  await expect(page.locator('#stage-name')).toHaveText('Smoking for 40 years');
+  await expect(page.locator('#stage-words')).toContainText('emphysema');
+  const forty = await lungsState(page);
+  expect(forty.pigment).toBeGreaterThan(0.9);
+  expect(forty.blisters[0]).toBeCloseTo(1, 6);
+  expect(forty.blisters[1]).toBeCloseTo(1, 6);
+
+  // Twenty years after stopping: the airways have calmed down and some
+  // grime is gone, but the tar in the tissue and the lost air sacs stay.
+  await slideTo(page, 1000);
+  await expect(page.locator('#stage-name')).toHaveText('Stopped 20 years ago');
+  await expect(page.locator('#stage-words')).toContainText('do not grow back');
+  const stopped = await lungsState(page);
+  expect(stopped.swell).toBeLessThan(0.001);
+  expect(stopped.soot).toBeLessThan(forty.soot * 0.6);
+  expect(stopped.pigment).toBe(forty.pigment);
+  expect(stopped.blisters).toEqual(forty.blisters);
+
+  // Played from the start, the years go by of themselves, and stop when asked.
+  await expect(page.locator('#play-btn')).toHaveText('Play again');
+  await slideTo(page, 0);
+  await press(page, 'play-btn');
+  await expect(page.locator('#play-btn')).toHaveText('Pause');
+  await expect(page.locator('#stage-name')).toHaveText(/^Smoking for (\d\d|[3-9]) years$/, { timeout: 15_000 });
+  await press(page, 'play-btn');
+  const paused = await lungsState(page);
+  expect(paused.playing).toBe(false);
+  await page.waitForTimeout(500);
+  expect((await lungsState(page)).at).toBe(paused.at);
+}
+
+test('lungs on the engine: put in front of the phone, breathing, through forty years of smoking and twenty after', async ({ page }, testInfo) => {
+  test.setTimeout(150_000);
+  await cameraInRoom(page, 35);
+  const { problems } = watch(page);
+  await page.goto('/lungs-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#lungs')).toHaveText('Not placed');
+  await expect(page.locator('#story')).toBeHidden();
+
+  // As soon as the tracking has the phone, the lungs can be placed: on the
+  // floor if the engine has found it under the ring by then, otherwise in
+  // front of the phone without their stand.
+  await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 30_000 });
+  await page.click('#place-btn');
+  await expect(page.locator('#lungs')).toHaveText('Never smoked');
+  await expect(page.locator('#story')).toBeVisible();
+  await expect(page.locator('#move-btn')).toBeVisible();
+  const placed = await lungsState(page);
+  expect(placed.holds).toBe(true);
+  expect(placed.visible).toBe(true);
+  // On the stand: the windpipe's top 43 cm above its foot, the lungs clear
+  // of its plate. In front of the phone, without the stand: the lungs'
+  // middle where they were put, the windpipe's top 18 cm above it.
+  if (placed.onStand) {
+    expect(placed.top).toBeGreaterThan(0.41);
+    expect(placed.top).toBeLessThan(0.45);
+    expect(placed.bottom).toBeGreaterThan(0.06);
+  } else {
+    expect(Math.abs(placed.top - 0.18)).toBeLessThan(0.01);
+    const ahead = await page.evaluate(() => {
+      const { camera, display } = window.quarDemo;
+      return camera.position.distanceTo(display.root.position);
+    });
+    expect(ahead).toBeGreaterThan(0.5);
+    expect(ahead).toBeLessThan(0.7);
+  }
+  console.log(`lungs on the engine: placed ${placed.onStand ? 'on the floor' : 'in front of the phone'}, ${placed.scale.toFixed(2)} units a metre`);
+
+  // They breathe.
+  const breaths = [];
+  for (let i = 0; i < 6; i += 1) {
+    breaths.push((await lungsState(page)).breath);
+    await page.waitForTimeout(400);
+  }
+  expect(Math.max(...breaths) - Math.min(...breaths)).toBeGreaterThan(0.005);
+
+  await checkTheStory(page);
+  await slideTo(page, 600);
+  await page.screenshot({ path: testInfo.outputPath('lungs-engine-forty-years.png') });
+
+  // Inside them, the airways; beside them, a healthy pair.
+  await page.click('#inside-btn');
+  await expect(page.locator('#inside-btn')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await lungsState(page)).seeThrough, { timeout: 5_000 }).toBe(1);
+  expect((await lungsState(page)).airways).toBe(true);
+  await page.click('#compare-btn');
+  await expect(page.locator('#compare-btn')).toHaveAttribute('aria-pressed', 'true');
+  expect((await lungsState(page)).comparing).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('lungs-engine-inside.png') });
+  await page.click('#inside-btn');
+  await expect.poll(async () => (await lungsState(page)).airways, { timeout: 5_000 }).toBe(false);
+
+  // Moving them goes back to aiming; the story stays where it was.
+  await page.click('#move-btn');
+  await expect(page.locator('#lungs')).toHaveText('Not placed');
+  await expect(page.locator('#story')).toBeHidden();
+  await expect(page.locator('#place-btn')).toBeVisible();
+  const moved = await lungsState(page);
+  expect(moved.holds).toBe(false);
+  expect(moved.visible).toBe(false);
+  expect(moved.at).toBeCloseTo(0.6, 3);
+  expect(problems).toEqual([]);
+});
+
+test('lungs on the browser\'s own AR: life size on the table, held while the phone walks, gone when the AR view ends', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  await phoneWithWebXR(page);
+  const { problems } = watch(page);
+  await page.goto('/lungs-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+
+  // Over the table, looking straight down: the ring on its top, 0.85 m below the start.
+  await holdPhone(page, { x: 0.8, z: -0.3, down: 90 });
+  await expect.poll(() => page.evaluate(() => {
+    let ring = null;
+    window.quarDemo.scene.traverse((part) => {
+      if (part.geometry && part.geometry.type === 'RingGeometry') ring = part.parent;
+    });
+    return ring.visible ? ring.position.toArray() : null;
+  }), { timeout: 10_000 }).not.toBeNull();
+  const ring = await page.evaluate(() => {
+    let found = null;
+    window.quarDemo.scene.traverse((part) => {
+      if (part.geometry && part.geometry.type === 'RingGeometry') found = part.parent;
+    });
+    return found.position.toArray();
+  });
+  expect(Math.abs(ring[1] + 0.85)).toBeLessThan(0.02);
+  await press(page, 'place-btn');
+  await expect(page.locator('#lungs')).toHaveText('Never smoked');
+  await expect(page.locator('#size')).toHaveText('Life size');
+  const placed = await lungsState(page);
+  expect(placed.holds).toBe(true);
+  expect(placed.onStand).toBe(true);
+  expect(placed.scale).toBe(1);
+  expect(placed.metric).toBe(true);
+  expect(placed.top).toBeGreaterThan(0.41);
+  expect(placed.top).toBeLessThan(0.45);
+  expect(placed.bottom).toBeGreaterThan(0.06);
+  expect(Math.hypot(placed.root[0] - ring[0], placed.root[1] - ring[1], placed.root[2] - ring[2])).toBeLessThan(0.01);
+
+  // A look from the front, 60 cm away and a little above, for the pictures.
+  const lookFromTheFront = (distance) => page.evaluate((distance) => {
+    const { THREE, display } = window.quarDemo;
+    const foot = display.root.position.clone();
+    const front = new THREE.Vector3(0, 0, 1).applyQuaternion(display.root.quaternion);
+    const eye = foot.clone().addScaledVector(front, distance).add(new THREE.Vector3(0, 0.32, 0));
+    const target = foot.clone().add(new THREE.Vector3(0, 0.26, 0));
+    const look = new THREE.Matrix4().lookAt(eye, target, new THREE.Vector3(0, 1, 0));
+    const turn = new THREE.Quaternion().setFromRotationMatrix(look);
+    // The session's origin is where the phone stood at the start, at its
+    // height then (which holdPhone keeps).
+    window.lungsStartHeight ??= window.xrDevice.position.y;
+    window.xrDevice.position.set(eye.x, eye.y + window.lungsStartHeight, eye.z);
+    window.xrDevice.quaternion.set(turn.x, turn.y, turn.z, turn.w);
+  }, distance);
+  await lookFromTheFront(0.6);
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: testInfo.outputPath('lungs-webxr-healthy.png') });
+
+  await checkTheStory(page);
+  await slideTo(page, 600);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: testInfo.outputPath('lungs-webxr-forty-years.png') });
+  await press(page, 'inside-btn');
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: testInfo.outputPath('lungs-webxr-inside.png') });
+  await press(page, 'inside-btn');
+  await press(page, 'compare-btn');
+  await lookFromTheFront(1.1);
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: testInfo.outputPath('lungs-webxr-compare.png') });
+
+  // Walk round them: they stay where they were put.
+  await holdPhone(page, { x: 1.3, z: 0.2, down: 50 });
+  await page.waitForTimeout(800);
+  const walked = await lungsState(page);
+  expect(Math.hypot(walked.root[0] - placed.root[0], walked.root[1] - placed.root[1], walked.root[2] - placed.root[2])).toBeLessThan(0.001);
+  expect(walked.located).toBe(true);
+
+  // Leaving the AR view brings the start screen back, and the lungs go.
+  await page.evaluate(() => window.xrSession.end());
+  await expect(page.locator('#start')).toBeVisible();
+  await expect(page.locator('#lungs')).toHaveText('Not placed');
+  const ended = await lungsState(page);
+  expect(ended.visible).toBe(false);
+  expect(ended.holds).toBe(false);
+  expect(ended.at).toBe(0);
   expect(problems).toEqual([]);
 });
 

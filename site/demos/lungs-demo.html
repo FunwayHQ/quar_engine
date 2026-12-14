@@ -1,0 +1,406 @@
+title: Lungs and smoking
+lede: Stand a pair of lungs on a table and see what forty years of smoking does to them, and what stopping does and does not undo.
+note: A teaching sketch, not measured from anyone's lungs. Uses the camera and the motion sensor. Nothing leaves this device.
+three: yes
+
+<style>
+    /* The story: where it is, in words, and the years on a slider, above
+       the buttons once the lungs are placed. It stays clear of the photo
+       and record buttons on the right edge: in portrait they sit above it,
+       in landscape it is narrow enough to keep off them. */
+    .story {
+      position: absolute;
+      left: calc(var(--safe-left) + 10px);
+      right: calc(var(--safe-right) + 10px);
+      bottom: calc(var(--safe-bottom) + 74px);
+      max-width: 34rem;
+      margin: 0 auto;
+      padding: 10px 14px 8px;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.82);
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
+      z-index: 20;
+    }
+
+    .story-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .story h2 {
+      flex: 1;
+      margin: 0;
+      font-size: 1.0625rem;
+      line-height: 1.25;
+    }
+
+    .story-play {
+      min-height: 40px;
+      min-width: 6.5rem;
+      padding: 0 1rem;
+    }
+
+    /* Three lines' room, so the panel does not jump as the words change. */
+    .story p {
+      min-height: calc(3 * 1.4em);
+      margin: 6px 0 4px;
+      color: var(--frame);
+      font-size: 0.875rem;
+      line-height: 1.4;
+    }
+
+    .story input[type="range"] {
+      display: block;
+      width: 100%;
+      margin: 8px 0 2px;
+      accent-color: var(--violet);
+    }
+
+    /* The two parts of the story under the slider: forty years of smoking,
+       then twenty after stopping. */
+    .story-phases {
+      display: grid;
+      grid-template-columns: 60fr 40fr;
+      color: var(--muted);
+      font-size: 0.8125rem;
+      line-height: 1.2;
+    }
+
+    .story-phases span {
+      padding-top: 5px;
+      border-top: 3px solid var(--amber);
+      text-align: center;
+    }
+
+    .story-phases span + span {
+      border-top-color: var(--lilac);
+    }
+
+    /* A short screen (a phone on its side): the words give way to the lungs. */
+    @media (max-height: 520px) {
+      .story p {
+        display: none;
+      }
+    }
+</style>
+
+<stage>
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Lungs</dt><dd id="lungs">Not placed</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Size</dt><dd id="size">Not placed</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div data-backend="engine"><dt>Points</dt><dd id="points">0</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd id="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd id="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Reading the picture</dt><dd data-engine="grab">0 ms</dd></div>
+        <div data-backend="engine"><dt>Motion readings</dt><dd data-engine="readings">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>A teaching sketch: the lungs, their airways and the pace of the changes are drawn to show the idea, not measured from anyone's lungs. How fast lungs change differs a great deal from one person to the next.</p>
+      <p>Smoking: tar settles in the tissue as black specks and lines, the airways become inflamed, and later the walls between the air sacs break down (emphysema), leaving blisters on the surface and lungs that stay overinflated and breathe shallowly. After stopping: the airways calm down and some of the grime is cleared, but the tar in the tissue and the lost air sacs stay. "See inside" shows the airways.</p>
+      <p data-backend="engine">The lungs stand on level ground the engine has found under the ring. They are life size once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds); until then their size is guessed from how far away the ring is. Where nothing has been found, they are put in front of you.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the lungs are life size. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at a table.</p>
+
+    <section class="story" id="story" aria-label="Smoking and stopping" hidden>
+      <div class="story-head">
+        <h2 id="stage-name">Never smoked</h2>
+        <button class="btn story-play" type="button" id="play-btn">Play</button>
+      </div>
+      <p id="stage-words" aria-live="polite"></p>
+      <input type="range" id="years" min="0" max="1000" step="1" value="0" aria-label="Years of smoking, then years after stopping">
+      <div class="story-phases" aria-hidden="true"><span>Smoking, 40 years</span><span>Stopped, 20 years</span></div>
+    </section>
+
+    <footer class="actions" id="actions" hidden>
+      <button class="btn btn-primary" type="button" id="place-btn" disabled>Place the lungs</button>
+      <button class="btn" type="button" id="move-btn" hidden>Move</button>
+      <button class="btn" type="button" id="inside-btn" aria-pressed="false" hidden>See inside</button>
+      <button class="btn" type="button" id="compare-btn" aria-pressed="false" hidden>Compare</button>
+    </footer>
+</stage>
+
+<script>
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+    } from './assets/quar-demo.js?v=0';
+    import { buildLungKit, LungDisplay, lungState, stageWords, softRoom } from './assets/quar-lungs.js?v=0';
+
+    /** How long the story takes to play from start to end, in seconds. */
+    const PLAY_SECONDS = 25;
+    /** How far ahead the lungs are put where no level ground is under the ring, in metres. */
+    const AHEAD = 0.6;
+    /** The stand's foot, which the ring stands for, in metres. */
+    const FOOT_RADIUS = 0.09;
+    /**
+     * On the engine, before it has measured distances: how far away a table
+     * being looked at is taken to be, in metres, which sizes the lungs.
+     */
+    const TABLE_DISTANCE = 0.85;
+    /** The demo's own words for what coaching asks. */
+    const COACHING_WORDS = {
+      detail: 'The tracking needs detail to hold on to. Keep a table or some furniture in view.',
+      lookBack: 'Point the camera back at the lungs.',
+    };
+
+    let THREE, session, camera, display, reticle, coaching;
+    let hit = null;        // what the middle of the screen lands on, where it is level
+    let placed = false;    // the lungs are in the room
+    let metric = false;    // and were placed at life size
+    let at = 0;            // where the story is, from 0 (never smoked) to 1 (stopped 20 years ago)
+    let playing = false;
+    let frames = 0;
+
+    /** Whether the session knows where the phone is well enough to put something in the room. */
+    function canPlace() {
+      return session.tracking === 'tracking' || session.tracking === 'limited';
+    }
+
+    /** How many of the session's units make a metre: known, or guessed from how far off the ring is. */
+    function unitsPerMetre(landing) {
+      if (session.units === 'metres' || !landing) return 1;
+      return Math.min(3, Math.max(0.35, landing.distance / TABLE_DISTANCE));
+    }
+
+    /** Show a point of the story, on the lungs and in words. */
+    function show(value) {
+      at = Math.min(1, Math.max(0, value));
+      const state = lungState(at);
+      display.setState(state);
+      const words = stageWords(state);
+      setText('stage-name', words.title);
+      setText('stage-words', words.words);
+      setText('lungs', placed ? words.short : 'Not placed');
+      const years = $('years');
+      const step = String(Math.round(at * 1000));
+      if (years.value !== step) years.value = step;
+      if (years.getAttribute('aria-valuetext') !== words.title) years.setAttribute('aria-valuetext', words.title);
+    }
+
+    function setPlaying(on) {
+      playing = on;
+      setText('play-btn', on ? 'Pause' : at >= 1 ? 'Play again' : 'Play');
+    }
+
+    function sizeLabel() {
+      if (!placed) return 'Not placed';
+      if (metric) return 'Life size';
+      return session.units === 'metres'
+        ? 'Guessed. Move the lungs for life size'
+        : 'Guessed from the distance';
+    }
+
+    // Stand the lungs where the ring is, facing the phone; where there is no
+    // ring, put them in front of the phone, without their stand.
+    function place() {
+      if (placed || !canPlace()) return;
+      const up = new THREE.Vector3().fromArray(session.up);
+      camera.updateMatrixWorld();
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      let foot, size;
+      if (hit) {
+        size = unitsPerMetre(hit);
+        foot = new THREE.Vector3().fromArray(hit.position);
+      } else {
+        size = 1;
+        const ahead = camera.getWorldDirection(new THREE.Vector3()).projectOnPlane(up);
+        if (ahead.lengthSq() < 1e-6) ahead.set(0, 0, -1).projectOnPlane(up);
+        ahead.normalize();
+        foot = eye.clone().addScaledVector(ahead, AHEAD * size).addScaledVector(up, -0.08 * size);
+      }
+      // Facing the phone; seen from straight above, facing the bottom of
+      // the screen, where the person holding the phone stands.
+      const towards = eye.clone().sub(foot).projectOnPlane(up);
+      if (towards.length() < 0.2 * eye.distanceTo(foot)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      towards.normalize();
+      const right = new THREE.Vector3().crossVectors(up, towards);
+      display.root.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+      display.root.position.copy(foot);
+      display.root.scale.setScalar(size);
+      display.setStand(Boolean(hit));
+      display.root.visible = true;
+      metric = session.units === 'metres';
+      // Kept in place against the world as the tracking puts itself right.
+      session.hold(display.root);
+      placed = true;
+      reticle.visible = false;
+      showPlaced();
+    }
+
+    function takeUp() {
+      placed = false;
+      session.release(display.root);
+      display.root.visible = false;
+      showPlaced();
+    }
+
+    function showPlaced() {
+      $('place-btn').hidden = placed;
+      $('move-btn').hidden = !placed;
+      $('inside-btn').hidden = !placed;
+      $('compare-btn').hidden = !placed;
+      $('story').hidden = !placed;
+      setText('size', sizeLabel());
+      show(at);
+    }
+
+    function setInside(on) {
+      display.setInside(on);
+      $('inside-btn').setAttribute('aria-pressed', String(on));
+    }
+
+    function setCompare(on) {
+      display.setCompare(on);
+      $('compare-btn').setAttribute('aria-pressed', String(on));
+    }
+
+    /** A new world has begun, or the session ended: back to aiming, the story from its start. */
+    function forget() {
+      frames = 0;
+      hit = null;
+      reticle.visible = false;
+      setPlaying(false);
+      setInside(false);
+      setCompare(false);
+      takeUp();
+      show(0);
+    }
+
+    /** Where the ring is: on level ground the session has found under the middle of the screen. */
+    function aim() {
+      const landing = session.hitTest();
+      hit = landing && !landing.upright ? landing : null;
+      if (hit) {
+        const up = new THREE.Vector3().fromArray(session.up);
+        reticle.position.fromArray(hit.position).addScaledVector(up, 0.002);
+        reticle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+        reticle.scale.setScalar(unitsPerMetre(hit));
+      }
+      reticle.visible = Boolean(hit);
+    }
+
+    function onFrame({ delta, tracked }) {
+      // What follows the tracker, once per tracked frame (the engine tracks
+      // the camera's frames, fewer than the screen draws).
+      if (tracked) {
+        showTracking(session);
+        frames += 1;
+        if (!placed) aim();
+        // Until the lungs are placed: what the tracking needs, a table
+        // found, where to aim, distances measured. Once they are placed,
+        // only what keeps them in their place.
+        coaching.options = placed
+          ? { depth: false, words: COACHING_WORDS }
+          : { surfaces: 'level', metres: true, words: COACHING_WORDS };
+        showHint(coaching.update(), placed ? {} : {
+          aim: hit ? '' : 'Point the camera at a table, or place the lungs in front of you.',
+          otherwise: 'Put the ring where the lungs should stand.',
+        });
+        $('place-btn').disabled = !canPlace();
+        if (frames % 15 === 0) {
+          setText('level', levelLabel(session));
+          setText('size', sizeLabel());
+          const details = session.details;
+          if (details) {
+            setText('points', String(details.points));
+            setText('ms', `${details.engineMs.toFixed(1)} ms`);
+            setText('gyro', details.gyro);
+          }
+        }
+      }
+
+      if (playing) {
+        show(at + delta / PLAY_SECONDS);
+        if (at >= 1) setPlaying(false);
+      }
+      if (placed) display.update(delta);
+    }
+
+    const ready = prepareSession({ capture: true }).then((prepared) => {
+      ({ THREE, session, camera } = prepared);
+      wireCapture(session);
+      const { renderer, scene } = prepared;
+      // The lungs throw a shadow on the table, and their wet surface
+      // reflects a soft room of the demo's own.
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      scene.environment = softRoom(THREE, renderer);
+
+      // The ring to aim with: the size of the stand's foot.
+      reticle = new THREE.Group();
+      const drawn = new THREE.MeshBasicMaterial({ color: 0xeef0ff, side: THREE.DoubleSide });
+      reticle.add(
+        new THREE.Mesh(new THREE.RingGeometry(FOOT_RADIUS * 0.9, FOOT_RADIUS, 56).rotateX(-Math.PI / 2), drawn),
+        new THREE.Mesh(new THREE.CircleGeometry(FOOT_RADIUS * 0.08, 24).rotateX(-Math.PI / 2), drawn),
+      );
+      reticle.visible = false;
+
+      display = new LungDisplay(THREE, buildLungKit(THREE));
+      display.root.visible = false;
+      scene.add(reticle, display.root);
+      Object.assign(window.quarDemo, { display, lungState, story: () => ({ at, playing, placed, metric }) });
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      // Where the browser shows its AR without the page over it, a tap on
+      // the view places the lungs, and then plays or pauses the story.
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        if (!placed) place();
+        else $('play-btn').click();
+      });
+      show(0);
+      return prepared;
+    });
+
+    wireSessionStart(ready, { started: forget, ended: forget });
+
+    $('place-btn').addEventListener('click', place);
+    $('move-btn').addEventListener('click', () => {
+      if (display) takeUp();
+    });
+    $('inside-btn').addEventListener('click', () => {
+      if (display) setInside($('inside-btn').getAttribute('aria-pressed') !== 'true');
+    });
+    $('compare-btn').addEventListener('click', () => {
+      if (display) setCompare($('compare-btn').getAttribute('aria-pressed') !== 'true');
+    });
+    $('play-btn').addEventListener('click', () => {
+      if (!display) return;
+      if (playing) {
+        setPlaying(false);
+        return;
+      }
+      if (at >= 1) show(0);
+      setPlaying(true);
+    });
+    $('years').addEventListener('input', (event) => {
+      if (!display) return;
+      show(Number(event.target.value) / 1000);
+      setPlaying(false);
+    });
+</script>

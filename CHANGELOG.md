@@ -4,6 +4,41 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Lungs and smoking (2026-12-14)
+
+- **A new demo, "Lungs and smoking"** (`lungs-demo.html`, with the model
+  in `docs/assets/quar-lungs.js`): a pair of lungs on a stand, put on a
+  table where the ring lands (or in front of the phone where nothing level
+  has been found), facing the phone.
+  - The lungs: a wider right lung with three lobes and a narrower left one
+    with two and the notch for the heart, the fissures between the lobes,
+    the windpipe with its rings, the two main bronchi, and a bronchial tree
+    inside each lung. They breathe, about 15 times a minute.
+  - One slider through the story: 40 years of smoking, then 20 after
+    stopping. "Play" runs it in 25 seconds, with a sentence for each stage.
+    While smoking: tar settles as black dots and lines and spreads from the
+    top of the lungs, grime greys the surface, the airways redden and
+    swell, and later the blisters of emphysema rise, the upper lobes first,
+    with the lungs overinflated and breathing shallowly. After stopping:
+    the airways calm down within a year or so and some grime is cleared;
+    the tar in the tissue and the lost air sacs stay. Stopping does not
+    turn a smoker's lungs back into healthy ones, and the demo does not
+    pretend that it does.
+  - "See inside" makes the lungs see-through, showing the airways. "Compare"
+    puts a healthy pair beside them, each labelled.
+  - Life size (the windpipe's top 43 cm above the stand's foot) where the
+    world is in metres; on the engine before it has measured distances,
+    sized by how far away the ring is.
+  - A teaching sketch: the shapes, the colours and the pace of the changes
+    are drawn to show the idea, not measured from anyone's lungs, and the
+    page says so. Built from shapes and shaders in Three.js: nothing is
+    downloaded.
+  - Site tests on the engine in the made-up room (placed in front of the
+    phone, breathing, the story through the slider and played, inside and
+    side by side, moved) and on IWER (life size on the table 0.85 m below,
+    held while the phone walks, gone when the AR view ends).
+  - Not yet tried on a phone or a headset.
+
 ### Fixed (2026-12-14)
 
 - **"More" lies over the photo and record buttons once opened.** The
