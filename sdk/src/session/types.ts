@@ -95,7 +95,17 @@ export interface ARSessionOptions {
    * is false.
    */
   capture?: boolean;
+  /**
+   * Who runs the frame loop and draws. 'session' (the default): the session,
+   * through `renderer.setAnimationLoop`, as the browser's AR requires of
+   * whatever draws. 'page': something else runs it, as A-Frame does, and
+   * calls `beforeDraw` before it draws each frame and `afterDraw` after.
+   */
+  loop?: ARLoop;
 }
+
+/** Who runs the frame loop: the session, or the page (see `ARSessionOptions.loop`). */
+export type ARLoop = 'session' | 'page';
 
 /** What the session's back end can do. */
 export interface ARCapabilities {

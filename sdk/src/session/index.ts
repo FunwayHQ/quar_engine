@@ -8,6 +8,8 @@
 
 export { ARSession, preferenceFromAddress, threadFromAddress } from './ARSession';
 export { ARSessionError } from './errors';
+export { AFRAME_COMPONENTS, aframeSession, registerAFrame } from './aframe';
+export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions } from './aframe';
 export { SurfaceOutlines } from './SurfaceOutlines';
 export {
   Coaching,
@@ -28,6 +30,7 @@ export type {
   ARFrame,
   ARHit,
   ARLight,
+  ARLoop,
   ARPhotoOptions,
   ARPreference,
   ARRecording,

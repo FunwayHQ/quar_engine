@@ -18,7 +18,7 @@ import {
   preferenceFromAddress,
   threadFromAddress,
   turnedOver,
-} from './quar-sdk.js?v=ddd2aa77c5';
+} from './quar-sdk.js?v=bf2805069e';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -49,14 +49,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=ddd2aa77c5';
+} from './quar-sdk.js?v=bf2805069e';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=ddd2aa77c5', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=ddd2aa77c5', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=bf2805069e', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=bf2805069e', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=ddd2aa77c5', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=bf2805069e', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -551,14 +551,24 @@ export async function prepareSession({ near = 0.01, far = 100, ...options } = {}
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, 1, near, far);
   // `options`: the session's own (`cameraPicture`, `pictureSize`, ...).
-  const session = await ARSession.create({
-    renderer, scene, camera, stage: $('stage'), engine: loadEngine, prefer: preferenceFromAddress(),
-    engineWorker: TRACKER_WORKER_URL, engineThread: threadFromAddress(), ...options,
-  });
+  const session = await ARSession.create({ renderer, scene, camera, stage: $('stage'), ...sessionOptions(options) });
   const prepared = { THREE, renderer, scene, camera, session };
   // For a look from the browser's console, and for the site's tests.
   window.quarDemo = prepared;
   return prepared;
+}
+
+/**
+ * The session's options as every demo gives them, with `options` added: the
+ * engine as this page loads it, the back end and the tracker's thread as
+ * the address chooses (`?tracking=`, `?thread=`), and the worker script
+ * that runs the tracker off the page's main thread.
+ */
+export function sessionOptions(options = {}) {
+  return {
+    engine: loadEngine, prefer: preferenceFromAddress(), engineWorker: TRACKER_WORKER_URL,
+    engineThread: threadFromAddress(), ...options,
+  };
 }
 
 /** Which back end runs the session, in words for a readout. */

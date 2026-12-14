@@ -37,6 +37,7 @@ Working, and checked against simulated scenes with known answers:
 - **One AR session for iPhone and Android** - the SDK's `ARSession` runs on this engine, or on the browser's own AR (WebXR) where the phone has it, and reports the same thing on both: a level world with its origin where the phone started, floors, table tops and walls, what the middle of the screen lands on, and objects held in place. On WebXR the units are metres. The demos that place things are built on it. Checked with an emulated WebXR phone (IWER, Meta's emulator, standing in a furnished office)
 - **Coaching** - the SDK's `Coaching` says what the person holding the phone should do next, one thing at a time: point at something with more detail, look back at what was placed, move a little to one side so the engine sees depth, find a floor or a wall, move side to side to measure distances. The demos show it beside a small phone making the motion asked for. Not yet tried on a phone
 - **Photos and video** - the session takes a photo of what it shows, the camera's picture and the scene together, or records it as a video (MP4 where the browser makes it, else WebM). On the browser's own AR only where it hands its camera picture to the page; which way up that picture comes, the session learns from how it moves as the phone tilts. The demos that place things have a shutter and a record button. Checked in headless Chromium and on the emulated WebXR phone; not yet tried on a phone
+- **A-Frame** - the same session runs in an A-Frame scene, through four components: one on the scene, one that keeps an entity where it was put, a ring that lands where the middle of the view does, and the outlines of the surfaces found. A-Frame 1.8 is hosted with the site, and a demo is written in it. Checked on the engine and on the emulated WebXR phone; not yet tried on a phone
 - **Lighting estimation** - ambient and directional light, colour temperature
 - **Feature detection and ORB descriptors** - 256-bit binary descriptors with Hamming distance matching
 
@@ -69,6 +70,7 @@ Start at the **[landing page](https://funwayhq.github.io/quar_engine/)**: it run
 | [Hit testing](https://funwayhq.github.io/quar_engine/hit-testing.html) | The floors, table tops and walls the engine finds, outlined; markers placed on whichever the ring lands on (an assumed floor until one is found) |
 | [Walls](https://funwayhq.github.io/quar_engine/wall-demo.html) | Point at a wall with something on it, step sideways, and hang a picture on it |
 | [Toy rocket](https://funwayhq.github.io/quar_engine/rocket-demo.html) | Stand a rocket on the floor, launch it, follow it up; it lands by parachute |
+| [A-Frame scene](https://funwayhq.github.io/quar_engine/aframe-demo.html) | The same session in a scene written in A-Frame: put shapes on a floor, a table or a wall |
 | [Basic tracking](https://funwayhq.github.io/quar_engine/basic-tracking.html) | The shortest complete example |
 | [QR detection](https://funwayhq.github.io/quar_engine/qr-target-demo.html) | Outline a QR code, read what it says and estimate its distance |
 | [QR anchor](https://funwayhq.github.io/quar_engine/qr-tracking-demo.html) | A 3D object that stands on a QR code, tilts with it, and stays in place when the code leaves the view or is taken away |
@@ -79,7 +81,7 @@ Start at the **[landing page](https://funwayhq.github.io/quar_engine/)**: it run
 | [Worker thread](https://funwayhq.github.io/quar_engine/worker-demo.html) | The tracker in a Web Worker, compared with the main thread |
 | [Record a session](https://funwayhq.github.io/quar_engine/record.html) | Save a few seconds of frames and sensor readings to a file that `tools/replay.mjs` replays exactly |
 
-On an Android phone whose browser has AR of its own (Chrome or Samsung Internet, with Google's ARCore), the AR cube, hit testing, walls and toy rocket run on that, in metres, and so do the QR anchor and the image target where the browser hands the page its camera picture; each says under "More" what it runs on. Add `?tracking=engine` to the address to run this engine there instead. The other demos show the engine's insides and run on it everywhere.
+On an Android phone whose browser has AR of its own (Chrome or Samsung Internet, with Google's ARCore), the AR cube, hit testing, walls, toy rocket and A-Frame scene run on that, in metres, and so do the QR anchor and the image target where the browser hands the page its camera picture; each says under "More" what it runs on. Add `?tracking=engine` to the address to run this engine there instead. The other demos show the engine's insides and run on it everywhere.
 
 For the QR demos, open the [demo QR code](https://funwayhq.github.io/quar_engine/assets/demo-qr.svg) on another screen and point the phone at it; for the image target demo, the [demo picture](https://funwayhq.github.io/quar_engine/assets/demo-target.jpg). Set the code's size under "More" to its size as shown.
 
@@ -222,6 +224,8 @@ placeButton.onclick = () => session.hold(marker); // kept in place while the wor
 
 The site's placing demos load the session as one file, `docs/assets/quar-sdk.js` (`npm run build:site` in `sdk/`).
 
+In an A-Frame scene the session comes from components (`registerAFrame`, then `quar-ar` on the scene and `quar-hold` on what is placed); [sdk/README.md](sdk/README.md#a-frame) shows how.
+
 ## Architecture
 
 Based on [ORB-SLAM3](https://github.com/UZ-SLAMLab/ORB_SLAM3) (Campos et al., IEEE T-RO 2021):
@@ -277,7 +281,7 @@ quar_engine/
 |   +-- adaptive/           # Quality controller
 +-- sdk/                    # TypeScript SDK
 |   +-- src/
-|       +-- session/        # ARSession: the engine back end and the WebXR back end, one world
+|       +-- session/        # ARSession: the engine back end and the WebXR back end, one world; A-Frame components
 |       +-- ar/             # Tracker6DoF: the engine's tracker wrapped
 |       +-- lighting/       # LightingManager
 |       +-- imu/            # IMUManager, filters

@@ -96,6 +96,8 @@ export class ARSession {
   private isRunning = false;
   private starting = false;
   private lastTime: number | null = null;
+  /** Whether the frame being drawn is one the session took part in (`beforeDraw` said so). */
+  private drawing = false;
   private readonly capture = new SessionCapture();
 
   /**
@@ -185,8 +187,9 @@ export class ARSession {
     this.lastTime = null;
     const { renderer } = this.options;
     // The loop is set before the browser's AR begins: Three.js then runs it
-    // from the browser's own frames.
-    renderer.setAnimationLoop((time: number, frame?: XRFrame) => this.loop(time, frame ?? null));
+    // from the browser's own frames. (A page that runs the loop itself has
+    // set its own already, and Three.js runs that from them.)
+    if (!this.pageLoop) renderer.setAnimationLoop((time: number, frame?: XRFrame) => this.loop(time, frame ?? null));
     try {
       try {
         await this.backendInUse.start();
@@ -198,11 +201,16 @@ export class ARSession {
       }
       this.isRunning = true;
     } catch (err) {
-      renderer.setAnimationLoop(null);
+      if (!this.pageLoop) renderer.setAnimationLoop(null);
       throw err;
     } finally {
       this.starting = false;
     }
+  }
+
+  /** Whether the page runs the frame loop (`loop: 'page'`). */
+  private get pageLoop(): boolean {
+    return this.options.loop === 'page';
   }
 
   /** Stop: the camera and the browser's AR are let go. `onEnd` callbacks are called. */
@@ -215,7 +223,8 @@ export class ARSession {
   private stopLoop(tell: boolean): void {
     const wasRunning = this.isRunning;
     this.isRunning = false;
-    this.options.renderer.setAnimationLoop(null);
+    this.drawing = false;
+    if (!this.pageLoop) this.options.renderer.setAnimationLoop(null);
     this.capture.ended();
     if (tell && wasRunning) this.ends.call();
   }
@@ -228,20 +237,76 @@ export class ARSession {
   }
 
   private loop(time: number, xrFrame: XRFrame | null): void {
+    if (this.frameBegins(time, xrFrame)) {
+      try {
+        this.options.renderer.render(this.options.scene, this.options.camera);
+      } catch (err) {
+        this.drawing = false;
+        this.fail(err);
+      }
+    }
+    this.frameEnds(time);
+  }
+
+  /**
+   * For a page that runs the frame loop itself (`loop: 'page'`, as A-Frame
+   * does): call this every frame before the scene is drawn, with the
+   * browser's frame where the browser's AR runs (Three.js hands it to the
+   * animation loop; A-Frame keeps it as the scene's `frame`). The camera and
+   * what is held are put where they are, and the `onFrame` callbacks are
+   * called. Returns whether the session took part in this frame: false
+   * before it has started, and until there is a pose to draw from.
+   */
+  beforeDraw(time: number, xrFrame: XRFrame | null = null): boolean {
+    this.mustRunOnPage('beforeDraw');
+    return this.frameBegins(time, xrFrame);
+  }
+
+  /**
+   * For a page that runs the frame loop itself: call this every frame once
+   * the scene has been drawn, while the drawing can still be read (A-Frame's
+   * `tock`). Photos and recordings are taken from it.
+   */
+  afterDraw(time: number): void {
+    this.mustRunOnPage('afterDraw');
+    this.frameEnds(time);
+  }
+
+  private mustRunOnPage(what: string): void {
+    if (!this.pageLoop) {
+      throw new ARSessionError(`${what}() is for a page that runs the frame loop itself (loop: 'page'); this session runs its own.`);
+    }
+  }
+
+  private frameBegins(time: number, xrFrame: XRFrame | null): boolean {
+    this.drawing = false;
+    if (!this.isRunning && !this.starting) return false;
     const backend = this.backendInUse;
     try {
       const tracked = backend.update(time, xrFrame);
-      if (!backend.ready) return;
+      if (!backend.ready) return false;
       const delta = this.lastTime === null ? 0 : Math.max(0, (time - this.lastTime) / 1000);
       this.lastTime = time;
       this.frames.call({ time, delta, tracked });
-      this.options.renderer.render(this.options.scene, this.options.camera);
+      // A callback may have ended the session.
+      this.drawing = this.isRunning || this.starting;
+      return this.drawing;
+    } catch (err) {
+      this.fail(err);
+      return false;
+    }
+  }
+
+  private frameEnds(time: number): void {
+    const backend = this.backendInUse;
+    try {
       // Photos and recordings, while the drawing (and on WebXR the camera's
       // picture) of this frame can still be read.
-      if (this.capture.wanted) this.capture.drawn((canvas, longest) => backend.compose(canvas, longest), time);
+      if (this.drawing && this.capture.wanted) this.capture.drawn((canvas, longest) => backend.compose(canvas, longest), time);
     } catch (err) {
       this.fail(err);
     } finally {
+      this.drawing = false;
       backend.afterFrame();
     }
   }

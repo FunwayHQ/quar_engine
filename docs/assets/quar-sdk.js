@@ -4059,6 +4059,8 @@ class ARSession {
         this.isRunning = false;
         this.starting = false;
         this.lastTime = null;
+        /** Whether the frame being drawn is one the session took part in (`beforeDraw` said so). */
+        this.drawing = false;
         this.capture = new SessionCapture();
         this.host = {
             reset: () => this.resets.call(),
@@ -4116,8 +4118,10 @@ class ARSession {
         this.lastTime = null;
         const { renderer } = this.options;
         // The loop is set before the browser's AR begins: Three.js then runs it
-        // from the browser's own frames.
-        renderer.setAnimationLoop((time, frame) => this.loop(time, frame ?? null));
+        // from the browser's own frames. (A page that runs the loop itself has
+        // set its own already, and Three.js runs that from them.)
+        if (!this.pageLoop)
+            renderer.setAnimationLoop((time, frame) => this.loop(time, frame ?? null));
         try {
             try {
                 await this.backendInUse.start();
@@ -4132,12 +4136,17 @@ class ARSession {
             this.isRunning = true;
         }
         catch (err) {
-            renderer.setAnimationLoop(null);
+            if (!this.pageLoop)
+                renderer.setAnimationLoop(null);
             throw err;
         }
         finally {
             this.starting = false;
         }
+    }
+    /** Whether the page runs the frame loop (`loop: 'page'`). */
+    get pageLoop() {
+        return this.options.loop === 'page';
     }
     /** Stop: the camera and the browser's AR are let go. `onEnd` callbacks are called. */
     async end() {
@@ -4149,7 +4158,9 @@ class ARSession {
     stopLoop(tell) {
         const wasRunning = this.isRunning;
         this.isRunning = false;
-        this.options.renderer.setAnimationLoop(null);
+        this.drawing = false;
+        if (!this.pageLoop)
+            this.options.renderer.setAnimationLoop(null);
         this.capture.ended();
         if (tell && wasRunning)
             this.ends.call();
@@ -4163,24 +4174,78 @@ class ARSession {
             console.error(err);
     }
     loop(time, xrFrame) {
+        if (this.frameBegins(time, xrFrame)) {
+            try {
+                this.options.renderer.render(this.options.scene, this.options.camera);
+            }
+            catch (err) {
+                this.drawing = false;
+                this.fail(err);
+            }
+        }
+        this.frameEnds(time);
+    }
+    /**
+     * For a page that runs the frame loop itself (`loop: 'page'`, as A-Frame
+     * does): call this every frame before the scene is drawn, with the
+     * browser's frame where the browser's AR runs (Three.js hands it to the
+     * animation loop; A-Frame keeps it as the scene's `frame`). The camera and
+     * what is held are put where they are, and the `onFrame` callbacks are
+     * called. Returns whether the session took part in this frame: false
+     * before it has started, and until there is a pose to draw from.
+     */
+    beforeDraw(time, xrFrame = null) {
+        this.mustRunOnPage('beforeDraw');
+        return this.frameBegins(time, xrFrame);
+    }
+    /**
+     * For a page that runs the frame loop itself: call this every frame once
+     * the scene has been drawn, while the drawing can still be read (A-Frame's
+     * `tock`). Photos and recordings are taken from it.
+     */
+    afterDraw(time) {
+        this.mustRunOnPage('afterDraw');
+        this.frameEnds(time);
+    }
+    mustRunOnPage(what) {
+        if (!this.pageLoop) {
+            throw new ARSessionError(`${what}() is for a page that runs the frame loop itself (loop: 'page'); this session runs its own.`);
+        }
+    }
+    frameBegins(time, xrFrame) {
+        this.drawing = false;
+        if (!this.isRunning && !this.starting)
+            return false;
         const backend = this.backendInUse;
         try {
             const tracked = backend.update(time, xrFrame);
             if (!backend.ready)
-                return;
+                return false;
             const delta = this.lastTime === null ? 0 : Math.max(0, (time - this.lastTime) / 1000);
             this.lastTime = time;
             this.frames.call({ time, delta, tracked });
-            this.options.renderer.render(this.options.scene, this.options.camera);
+            // A callback may have ended the session.
+            this.drawing = this.isRunning || this.starting;
+            return this.drawing;
+        }
+        catch (err) {
+            this.fail(err);
+            return false;
+        }
+    }
+    frameEnds(time) {
+        const backend = this.backendInUse;
+        try {
             // Photos and recordings, while the drawing (and on WebXR the camera's
             // picture) of this frame can still be read.
-            if (this.capture.wanted)
+            if (this.drawing && this.capture.wanted)
                 this.capture.drawn((canvas, longest) => backend.compose(canvas, longest), time);
         }
         catch (err) {
             this.fail(err);
         }
         finally {
+            this.drawing = false;
             backend.afterFrame();
         }
     }
@@ -4424,6 +4489,297 @@ class SurfaceOutlines {
         }
         this.shapes.delete(id);
     }
+}
+
+/**
+ * The AR session in an A-Frame scene (A-Frame 1.5 and later).
+ *
+ * A-Frame draws with Three.js and runs the frame loop itself, so the session
+ * is made with `loop: 'page'` and driven from A-Frame's tick (before the
+ * scene is drawn) and tock (after). Four components:
+ *
+ * - `quar-ar`, on `<a-scene>`: makes the session from the scene's renderer,
+ *   scene and camera, and drives it. The camera stands at the origin,
+ *   without look-controls or wasd-controls: the session moves it.
+ * - `quar-hold`, on an entity that is a child of the scene: keeps it where
+ *   it is in the world while the session runs (`session.hold`).
+ * - `quar-reticle`: puts its entity where the middle of the view lands
+ *   (`session.hitTest`), lying on the surface, and hides it where nothing
+ *   is hit.
+ * - `quar-surfaces`: draws the floors, table tops and walls found.
+ *
+ * Register them once, before A-Frame starts the scene: from a module script,
+ * before anything is awaited (A-Frame starts its scenes once the document
+ * has loaded). Then wait for the session (`aframeSession`), and start it
+ * from a tap.
+ *
+ * @example
+ * ```html
+ * <a-scene embedded quar-ar xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
+ *   <a-entity camera></a-entity>
+ *   <a-entity quar-reticle><a-ring radius-inner="0.08" radius-outer="0.1" rotation="-90 0 0"></a-ring></a-entity>
+ * </a-scene>
+ * <script type="module">
+ *   registerAFrame(AFRAME, { engine: loadEngine });
+ *   const session = await aframeSession(document.querySelector('a-scene'));
+ *   button.onclick = () => session.start(); // from a tap
+ * </script>
+ * ```
+ */
+/** The components' names. */
+const AFRAME_COMPONENTS = ['quar-ar', 'quar-hold', 'quar-reticle', 'quar-surfaces'];
+/** The session of each scene, once made. */
+const made = new WeakMap();
+const waiting = new WeakMap();
+function waitingFor(scene) {
+    let entry = waiting.get(scene);
+    if (!entry) {
+        let resolve = () => undefined;
+        let reject = () => undefined;
+        const promise = new Promise((yes, no) => {
+            resolve = yes;
+            reject = no;
+        });
+        // Nobody need be waiting when it fails: `quar-error` says so too.
+        promise.catch(() => undefined);
+        entry = { promise, resolve, reject };
+        waiting.set(scene, entry);
+    }
+    return entry;
+}
+/**
+ * The session of a scene with `quar-ar`, once it is made (A-Frame has
+ * started the scene, and the session has found which back end runs). Wait
+ * for it before the tap, so that the tap can start it at once.
+ */
+function aframeSession(scene) {
+    const session = made.get(scene);
+    return session ? Promise.resolve(session) : waitingFor(scene).promise;
+}
+/** The session of the scene an entity is in, if made. */
+function sessionOf(el) {
+    const scene = el.sceneEl;
+    return scene ? made.get(scene) ?? null : null;
+}
+/** How often `quar-surfaces` draws the surfaces again, in frames. */
+const SURFACES_EVERY = 6;
+/** The scene's camera, standing at the origin unturned, with nothing but the session to move it. */
+function freeCamera(scene) {
+    const entity = scene.camera?.el;
+    if (!entity)
+        return;
+    // A-Frame's default camera looks round with the mouse, the keys and the
+    // phone's own turning, and stands 1.6 m up; here the session moves the
+    // camera itself, from where the phone is.
+    for (const controls of ['look-controls', 'wasd-controls']) {
+        if (entity.hasAttribute(controls))
+            entity.removeAttribute(controls);
+    }
+    entity.setAttribute('position', '0 0 0');
+    entity.setAttribute('rotation', '0 0 0');
+    entity.object3D.position.set(0, 0, 0);
+    entity.object3D.quaternion.set(0, 0, 0, 1);
+}
+/**
+ * Keep A-Frame from asking for what the session asks for itself, from a tap:
+ * its buttons to enter AR or VR, and its dialog asking for the motion
+ * sensors (on an iPhone). Put `xr-mode-ui="enabled: false"` and
+ * `device-orientation-permission-ui="enabled: false"` on the scene too:
+ * A-Frame may have shown them before this runs.
+ */
+function quietAFrame(scene) {
+    scene.setAttribute('xr-mode-ui', 'enabled: false');
+    if (scene.hasAttribute('device-orientation-permission-ui'))
+        scene.removeAttribute('device-orientation-permission-ui');
+}
+/** Once the scene has loaded and has a camera. */
+function sceneReady(scene) {
+    return new Promise((resolve) => {
+        const withCamera = () => {
+            if (scene.camera)
+                resolve();
+            else
+                scene.addEventListener('cameraready', () => resolve(), { once: true });
+        };
+        if (scene.hasLoaded)
+            withCamera();
+        else
+            scene.addEventListener('loaded', withCamera, { once: true });
+    });
+}
+const PREFERENCES = ['auto', 'engine', 'webxr'];
+/**
+ * Register the components with A-Frame (`AFRAME`), with the session's
+ * options for every scene that has `quar-ar` (its own attributes `prefer`,
+ * `capture`, `cameraPicture` and `stage` come first). Call it once, before
+ * A-Frame starts the scene; a second call changes nothing.
+ */
+function registerAFrame(aframe, options = {}) {
+    if (aframe.components['quar-ar'])
+        return;
+    const ar = {
+        schema: {
+            prefer: { type: 'string', default: '' },
+            capture: { type: 'boolean', default: false },
+            cameraPicture: { type: 'string', default: '' },
+            stage: { type: 'selector', default: null },
+        },
+        sceneOnly: true,
+        init() {
+            this.session = null;
+            this.time = 0;
+            const scene = this.el;
+            const entry = waitingFor(scene);
+            quietAFrame(scene);
+            const make = async () => {
+                await sceneReady(scene);
+                const camera = scene.camera;
+                if (!camera)
+                    throw new ARSessionError('The A-Frame scene has no camera.');
+                freeCamera(scene);
+                const { prefer, capture, cameraPicture, stage } = this.data;
+                const where = stage ?? options.stage ?? scene.parentElement;
+                if (!where)
+                    throw new ARSessionError('The A-Frame scene is not in the page, so there is no stage for the AR view.');
+                if (prefer && !PREFERENCES.includes(prefer))
+                    throw new ARSessionError(`quar-ar: prefer is 'auto', 'engine' or 'webxr', not '${prefer}'.`);
+                if (cameraPicture && cameraPicture !== 'wanted' && cameraPicture !== 'needed') {
+                    throw new ARSessionError(`quar-ar: cameraPicture is 'wanted' or 'needed', not '${cameraPicture}'.`);
+                }
+                return ARSession.create({
+                    ...options,
+                    renderer: scene.renderer,
+                    scene: scene.object3D,
+                    camera,
+                    stage: where,
+                    loop: 'page',
+                    ...(prefer ? { prefer: prefer } : {}),
+                    ...(capture ? { capture: true } : {}),
+                    ...(cameraPicture ? { cameraPicture: cameraPicture } : {}),
+                });
+            };
+            make().then((session) => {
+                this.session = session;
+                made.set(scene, session);
+                entry.resolve(session);
+                scene.emit('quar-ready', { session }, false);
+            }, (err) => {
+                entry.reject(err);
+                scene.emit('quar-error', { error: err }, false);
+                console.error(err);
+            });
+        },
+        tick() {
+            if (!this.session)
+                return;
+            this.time = performance.now();
+            this.session.beforeDraw(this.time, this.el.frame ?? null);
+        },
+        tock() {
+            this.session?.afterDraw(this.time);
+        },
+        remove() {
+            const session = this.session;
+            this.session = null;
+            made.delete(this.el);
+            waiting.delete(this.el);
+            if (session)
+                session.end().catch(() => undefined);
+        },
+    };
+    const hold = {
+        after: ['quar-ar'],
+        init() {
+            this.located = false;
+        },
+        tick() {
+            const session = sessionOf(this.el);
+            if (!session || !session.running) {
+                this.located = false;
+                return;
+            }
+            // Held from the first frame the session runs, and again after the
+            // world starts afresh (which lets go of everything held).
+            if (!session.holds(this.el.object3D))
+                session.hold(this.el.object3D);
+            this.located = session.located(this.el.object3D);
+        },
+        remove() {
+            sessionOf(this.el)?.release(this.el.object3D);
+        },
+    };
+    const reticle = {
+        schema: {
+            // Where on the view the line of sight goes through, 0 to 1 across and down.
+            x: { type: 'number', default: 0.5 },
+            y: { type: 'number', default: 0.5 },
+        },
+        after: ['quar-ar'],
+        init() {
+            this.hit = null;
+            this.el.object3D.visible = false;
+        },
+        tick() {
+            const session = sessionOf(this.el);
+            const hit = session && session.running ? session.hitTest(this.data.x, this.data.y) : null;
+            this.hit = hit;
+            const object = this.el.object3D;
+            object.visible = Boolean(hit);
+            if (!hit)
+                return;
+            object.position.set(hit.position[0], hit.position[1], hit.position[2]);
+            // Its up along the surface's normal: the turn from +Y to the normal.
+            const [nx, ny, nz] = hit.normal;
+            if (ny < -0.999999)
+                object.quaternion.set(1, 0, 0, 0);
+            else
+                object.quaternion.set(nz, 0, -nx, 1 + ny).normalize();
+        },
+    };
+    const surfaces = {
+        schema: {
+            level: { type: 'color', default: '#7ee0a8' },
+            floor: { type: 'color', default: '#4dd68c' },
+            upright: { type: 'color', default: '#ffb84d' },
+            fill: { type: 'number', default: 0.14 },
+        },
+        after: ['quar-ar'],
+        init() {
+            const { THREE } = aframe;
+            const colour = (css) => new THREE.Color(css).getHex();
+            this.outlines = new SurfaceOutlines(THREE, {
+                level: colour(this.data.level),
+                floor: colour(this.data.floor),
+                upright: colour(this.data.upright),
+                fill: this.data.fill,
+            });
+            this.frames = 0;
+            this.el.setObject3D('quar-surfaces', this.outlines.group);
+        },
+        tick() {
+            const outlines = this.outlines;
+            if (!outlines)
+                return;
+            const session = sessionOf(this.el);
+            if (!session || !session.running) {
+                if (outlines.shapes.size)
+                    outlines.clear();
+                return;
+            }
+            this.frames += 1;
+            if (this.frames % SURFACES_EVERY === 1)
+                outlines.update(session.surfaces);
+        },
+        remove() {
+            this.outlines?.clear();
+            this.el.removeObject3D('quar-surfaces');
+            this.outlines = null;
+        },
+    };
+    aframe.registerComponent('quar-ar', ar);
+    aframe.registerComponent('quar-hold', hold);
+    aframe.registerComponent('quar-reticle', reticle);
+    aframe.registerComponent('quar-surfaces', surfaces);
 }
 
 /**
@@ -4887,4 +5243,4 @@ function serveTracker(engine, scope = self) {
     });
 }
 
-export { ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, SurfaceOutlines, TrackerWorker, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, pictureSizeFor, preferenceFromAddress, processingSize, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, SurfaceOutlines, TrackerWorker, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };

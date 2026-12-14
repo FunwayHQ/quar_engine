@@ -4,6 +4,53 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### A-Frame (2026-12-14)
+
+- **The AR session runs in an A-Frame scene** (`sdk/src/session/aframe.ts`).
+  `registerAFrame(AFRAME, options)` registers four components:
+  - `quar-ar` on the scene makes the session from the scene's own
+    renderer, scene and camera, and drives it from A-Frame's tick and tock.
+    The camera stands at the origin without its look and walk controls,
+    since the session moves it. A-Frame's own way into AR and its motion
+    sensor dialog are switched off. `aframeSession(sceneEl)` gives the
+    session once A-Frame has started the scene.
+  - `quar-hold` keeps an entity where it is while the session runs, and
+    says whether it is `located`.
+  - `quar-reticle` puts an entity where the middle of the view lands, its
+    up along the surface's normal.
+  - `quar-surfaces` outlines the floors, table tops and walls found.
+- **A page can run the frame loop itself** (`loop: 'page'`): A-Frame insists
+  on running it, as the browser's AR does. The page calls
+  `session.beforeDraw(time, xrFrame)` before it draws each frame and
+  `session.afterDraw(time)` after; photos and recordings work as before.
+  Sessions that run their own loop are unchanged.
+- **A-Frame 1.8.0 is hosted with the site** (`docs/assets/vendor/aframe.min.js`,
+  MIT, with its licence and those of the libraries it bundles). It brings
+  its own Three.js (r184); the session works with it as with the site's
+  r160. A demo page declares it with `aframe: yes`.
+- **A new demo, "A-Frame scene"** (`aframe-demo.html`): shapes put on a
+  floor, a table or a wall where the ring lands, held while the phone
+  moves, with coaching, photos and video, written as an A-Frame scene. Its
+  inspector (loaded from another server when asked for) and its key into
+  full screen are switched off.
+- **Every page has an icon for an iPhone's home screen**
+  (`assets/quar-icon-180.png`). Without one, A-Frame puts its own logo
+  there, from its own server.
+- New tests:
+  - 15 in the SDK: the page-run loop (callbacks and photos from a frame
+    the page draws, a failing callback), and the four components with an
+    A-Frame stand-in (the session made from the scene's parts, attributes
+    before options, a wrong `prefer` refused, a held entity, the reticle
+    turned to each kind of surface, outlines).
+  - Site tests: on the engine in the made-up room, the scene's own camera
+    is moved by the session, the ring lands, a shape is held, surfaces are
+    outlined and a photo holds the room. On the browser's AR (IWER), the
+    ring lands on the floor 1.55 m below, a box stands on it, stays within
+    a millimetre while the phone walks half a metre, and the page starts
+    again after the AR view is left.
+  - Every demo page is checked to load nothing from another server.
+- Not tried on a phone.
+
 ### Photos and video (2026-12-14)
 
 - **The AR session takes photos and makes recordings of what it shows**:

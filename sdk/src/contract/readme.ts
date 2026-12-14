@@ -29,6 +29,8 @@ import { turnedOver, Coaching, COACHING_SETTLE_MS, adviceFor, coachingState } fr
 import type { CoachingAdvice, CoachingTopic } from '../index';
 import { VIDEO_TYPES, canRecord, WAY_UP_KEY } from '../index';
 import type { ARPhotoOptions, ARRecording, ARRecordingOptions } from '../index';
+import { AFRAME_COMPONENTS, aframeSession, registerAFrame } from '../index';
+import type { AFrameLike, EngineModule } from '../index';
 
 declare const wasm: typeof Engine;
 declare const canvas: HTMLCanvasElement;
@@ -50,6 +52,8 @@ declare const hint: HTMLElement;
 declare const shutter: HTMLButtonElement;
 declare const recordButton: HTMLButtonElement;
 declare const preview: HTMLImageElement;
+declare const AFRAME: AFrameLike;
+declare const loadEngine: () => Promise<EngineModule>;
 
 export function coaching(session: ARSession): void {
   const coaching = new Coaching(session, { surfaces: 'level', metres: true });
@@ -227,6 +231,31 @@ export async function photosAndVideo(): Promise<void> {
   const can: boolean = session.can.photo && session.can.video && canRecord();
   const key: string = WAY_UP_KEY;
   void [session.photo(photoOptions), seconds, going, type, can, key];
+}
+
+/** "A-Frame". */
+export async function aframe(): Promise<void> {
+  registerAFrame(AFRAME, { engine: loadEngine, prefer: preferenceFromAddress() });
+
+  const sceneEl = document.querySelector('a-scene')!;
+  const session = await aframeSession(sceneEl);
+  startButton.onclick = () => session.start();
+
+  placeButton.onclick = () => {
+    const hit = session.hitTest();
+    if (!hit) return;
+    const box = document.createElement('a-box');
+    box.setAttribute('position', hit.position.join(' '));
+    box.setAttribute('quar-hold', '');
+    sceneEl.appendChild(box);
+  };
+
+  // What the table and the paragraphs after it say.
+  const names: readonly string[] = AFRAME_COMPONENTS;
+  const paged = await ARSession.create({ renderer: {} as THREE.WebGLRenderer, scene: new THREE.Scene(), camera: threeCamera, stage, loop: 'page' });
+  const drawn: boolean = paged.beforeDraw(performance.now(), null);
+  paged.afterDraw(performance.now());
+  void [names, drawn];
 }
 
 export async function theCameraPicture(): Promise<void> {

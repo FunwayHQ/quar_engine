@@ -13,7 +13,7 @@ import { ARSession, preferenceFromAddress } from '../../session/ARSession';
 import { ARSessionError } from '../../session/errors';
 import { SurfaceOutlines } from '../../session/SurfaceOutlines';
 import { webxrSupported } from '../../session/webxr/WebXRBackend';
-import type { ARSessionOptions, ARSurface } from '../../session/types';
+import type { ARFrame, ARSessionOptions, ARSurface } from '../../session/types';
 
 type XRStandIn = {
   isSessionSupported: jest.Mock;
@@ -176,6 +176,146 @@ describe('ARSession.start', () => {
     browserWithoutAR();
     const session = await ARSession.create(options().options);
     await expect(session.start()).rejects.toThrow('This page has no tracking engine to run.');
+  });
+});
+
+/** A back end that starts at once and always has a pose: for what the session does around it. */
+function fakeBackend(extra: Record<string, unknown> = {}) {
+  return {
+    name: 'engine',
+    units: 'assumed',
+    levelled: true,
+    tracking: 'tracking',
+    ready: true,
+    can: { surfaces: true, anchors: true, light: false, cameraPicture: false, overlay: true, photo: true, video: false },
+    start: jest.fn(() => Promise.resolve()),
+    end: jest.fn(() => Promise.resolve()),
+    update: jest.fn(() => true),
+    afterFrame: jest.fn(),
+    compose: jest.fn((canvas: HTMLCanvasElement) => {
+      canvas.width = 4;
+      canvas.height = 3;
+      return true;
+    }),
+    hitTest: jest.fn(() => null),
+    surfaces: jest.fn(() => []),
+    up: jest.fn(() => [0, 1, 0]),
+    hold: jest.fn(() => true),
+    release: jest.fn(),
+    releaseAll: jest.fn(),
+    holds: jest.fn(() => false),
+    heldObjects: jest.fn(() => []),
+    located: jest.fn(() => true),
+    light: jest.fn(() => null),
+    details: jest.fn(() => null),
+    cameraPicture: jest.fn(() => null),
+    ...extra,
+  };
+}
+
+async function sessionOn(backend: ReturnType<typeof fakeBackend>, extra: Partial<ARSessionOptions> = {}) {
+  browserWithoutAR();
+  const made = options(extra);
+  const session = await ARSession.create(made.options);
+  (session as any).backendInUse = backend;
+  return { session, renderer: made.renderer };
+}
+
+describe('the frame loop', () => {
+  it('is run by the session unless the page runs it: the page\'s callbacks, then the drawing', async () => {
+    const backend = fakeBackend();
+    const { session, renderer } = await sessionOn(backend);
+    const order: string[] = [];
+    session.onFrame(() => order.push('frame'));
+    renderer.render.mockImplementation(() => order.push('drawn'));
+    backend.afterFrame.mockImplementation(() => order.push('after'));
+    await session.start();
+    const loop = renderer.setAnimationLoop.mock.calls[0][0];
+    loop(1000);
+    expect(order).toEqual(['frame', 'drawn', 'after']);
+    // That loop is the session's own: a page is not to drive it too.
+    expect(() => session.beforeDraw(1016)).toThrow(ARSessionError);
+    expect(() => session.afterDraw(1016)).toThrow(ARSessionError);
+    await session.end();
+    expect(renderer.setAnimationLoop).toHaveBeenLastCalledWith(null);
+  });
+
+  it('is left to a page that runs it itself (loop: \'page\'), which calls beforeDraw and afterDraw', async () => {
+    const backend = fakeBackend();
+    const { session, renderer } = await sessionOn(backend, { loop: 'page' });
+    const frames: ARFrame[] = [];
+    session.onFrame((frame) => frames.push(frame));
+    expect(session.beforeDraw(900)).toBe(false);
+    session.afterDraw(900);
+    expect(backend.update).not.toHaveBeenCalled();
+
+    await session.start();
+    expect(renderer.setAnimationLoop).not.toHaveBeenCalled();
+    const xrFrame = {} as XRFrame;
+    expect(session.beforeDraw(1000, xrFrame)).toBe(true);
+    expect(backend.update).toHaveBeenLastCalledWith(1000, xrFrame);
+    session.afterDraw(1000);
+    expect(backend.afterFrame).toHaveBeenCalledTimes(2);
+    expect(session.beforeDraw(1020)).toBe(true);
+    expect(backend.update).toHaveBeenLastCalledWith(1020, null);
+    session.afterDraw(1020);
+    expect(frames).toEqual([
+      { time: 1000, delta: 0, tracked: true },
+      { time: 1020, delta: 0.02, tracked: true },
+    ]);
+    // The page draws.
+    expect(renderer.render).not.toHaveBeenCalled();
+
+    const ended = jest.fn();
+    session.onEnd(ended);
+    await session.end();
+    expect(ended).toHaveBeenCalledTimes(1);
+    expect(renderer.setAnimationLoop).not.toHaveBeenCalled();
+    expect(session.beforeDraw(1040)).toBe(false);
+  });
+
+  it('takes no part in a frame until the back end has a pose, and still lets it finish the frame', async () => {
+    const backend = fakeBackend({ ready: false });
+    const { session } = await sessionOn(backend, { loop: 'page' });
+    const onFrame = jest.fn();
+    session.onFrame(onFrame);
+    await session.start();
+    expect(session.beforeDraw(1000)).toBe(false);
+    session.afterDraw(1000);
+    expect(onFrame).not.toHaveBeenCalled();
+    expect(backend.afterFrame).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes a photo from a frame the page drew, once it is drawn', async () => {
+    jest.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (this: HTMLCanvasElement, callback: BlobCallback, type?: string) {
+      callback(new Blob(['a photo'], { type: type ?? 'image/png' }));
+    });
+    const backend = fakeBackend();
+    const { session } = await sessionOn(backend, { loop: 'page' });
+    await session.start();
+    const photo = session.photo();
+    session.beforeDraw(1000);
+    expect(backend.compose).not.toHaveBeenCalled();
+    session.afterDraw(1000);
+    expect(backend.compose).toHaveBeenCalledTimes(1);
+    await expect(photo).resolves.toBeInstanceOf(Blob);
+  });
+
+  it('stops when a callback fails, and says why, as when it runs the loop itself', async () => {
+    const backend = fakeBackend();
+    const { session } = await sessionOn(backend, { loop: 'page' });
+    const failed = jest.fn();
+    session.onError(failed);
+    session.onFrame(() => {
+      throw new Error('a page\'s mistake');
+    });
+    await session.start();
+    expect(session.beforeDraw(1000)).toBe(false);
+    session.afterDraw(1000);
+    expect(failed).toHaveBeenCalledWith(new Error('a page\'s mistake'));
+    expect(session.running).toBe(false);
+    expect(backend.end).toHaveBeenCalled();
+    expect(backend.afterFrame).toHaveBeenCalledTimes(1);
   });
 });
 

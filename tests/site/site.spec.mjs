@@ -15,7 +15,8 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
-  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'rocket-demo.html', 'basic-tracking.html',
+  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'rocket-demo.html', 'aframe-demo.html',
+  'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'record.html',
 ];
@@ -172,6 +173,8 @@ for (const demo of DEMOS) {
 
     const assets = siteAssets(requests, baseURL);
     expect(assets.filter((url) => !url.includes('?v='))).toEqual([]);
+    // Nothing comes from another server.
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
     expect(problems).toEqual([]);
   });
 }
@@ -1713,6 +1716,136 @@ test('on the browser\'s own AR: hit tests in metres, a marker that stays put, an
   await page.click('#start-btn');
   await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
   await expect(page.locator('#surfaces')).toHaveText(/^[1-9]\d* level, [1-9]\d* upright$/, { timeout: 10_000 });
+  expect(problems).toEqual([]);
+});
+
+/** Where A-Frame's placed shape is, whether the session holds it, and where the camera is. */
+function aframeShape(page) {
+  return page.evaluate(() => {
+    const el = document.querySelector('.placed');
+    const { session, camera } = window.quarDemo;
+    return {
+      at: el.object3D.position.toArray(),
+      holds: session.holds(el.object3D),
+      located: el.components['quar-hold'].located,
+      camera: camera.position.toArray(),
+    };
+  });
+}
+
+test('A-Frame on the engine: the session moves A-Frame\'s camera, the ring lands, a shape is held, and a photo shows them', async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
+  await cameraInRoom(page);
+  const { problems } = watch(page);
+  await page.goto('/aframe-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  const scene = await page.evaluate(() => {
+    const { session, renderer, scene, camera } = window.quarDemo;
+    const sceneEl = document.querySelector('a-scene');
+    const size = renderer.getSize(new AFRAME.THREE.Vector2());
+    const stage = document.getElementById('stage').getBoundingClientRect();
+    return {
+      backend: session.backend,
+      own: scene === sceneEl.object3D && camera === sceneEl.camera && renderer === sceneEl.renderer,
+      controls: ['look-controls', 'wasd-controls'].filter((name) => camera.el.hasAttribute(name)),
+      standsAt: camera.el.object3D.position.toArray(),
+      buttons: sceneEl.querySelectorAll('.a-enter-vr, .a-enter-ar').length,
+      picture: document.querySelector('#stage > video') !== null,
+      size: [size.x, size.y],
+      stage: [stage.width, stage.height],
+      fov: camera.fov,
+      revision: AFRAME.THREE.REVISION,
+    };
+  });
+  console.log(`A-Frame draws with three.js r${scene.revision}`);
+  expect(scene.backend).toBe('engine');
+  // The scene's own renderer, scene and camera; the camera with nothing but
+  // the session to move it; no A-Frame button into AR; the camera's picture
+  // behind the scene, which is drawn at the stage's size, with the view of
+  // the camera's picture (not A-Frame's 80 degrees).
+  expect(scene.own).toBe(true);
+  expect(scene.controls).toEqual([]);
+  expect(scene.standsAt).toEqual([0, 0, 0]);
+  expect(scene.buttons).toBe(0);
+  expect(scene.picture).toBe(true);
+  expect(Math.abs(scene.size[0] - scene.stage[0])).toBeLessThan(1);
+  expect(Math.abs(scene.size[1] - scene.stage[1])).toBeLessThan(1);
+  expect(scene.fov).not.toBe(80);
+
+  // The ring lies on what the middle of the view lands on (the room's wall
+  // or floor), and a shape is put there and held.
+  await expect(page.locator('#aim')).toHaveText(/^(A wall|Level ground)$/, { timeout: 120_000 });
+  await expect(page.locator('#place-btn')).toBeEnabled();
+  const ring = await page.evaluate(() => document.getElementById('reticle').object3D.position.toArray());
+  await page.click('#place-btn');
+  await expect(page.locator('#placed')).toHaveText('1');
+  const placed = await aframeShape(page);
+  expect(placed.holds).toBe(true);
+  expect(Math.hypot(placed.at[0] - ring[0], placed.at[1] - ring[1], placed.at[2] - ring[2])).toBeLessThan(0.5);
+  // The session moves the camera along the room's path.
+  expect(Math.hypot(...placed.camera)).toBeGreaterThan(0.001);
+
+  // The surfaces found are outlined by quar-surfaces.
+  await page.waitForFunction(() => document.querySelector('[quar-surfaces]').components['quar-surfaces'].outlines.shapes.size > 0, null, { timeout: 120_000 });
+
+  // A photo: the camera's picture with A-Frame's drawing over it, the
+  // purple box among it while it is in view.
+  const photo = await page.evaluate(async () => {
+    const blob = await window.quarDemo.session.photo({ type: 'image/png' });
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let text = '';
+    for (const byte of bytes) text += String.fromCharCode(byte);
+    return { type: blob.type, png: btoa(text) };
+  });
+  expect(photo.type).toBe('image/png');
+  const taken = await smallCopy(page, { png: photo.png }, 120);
+  fs.writeFileSync(testInfo.outputPath('aframe-photo.png'), Buffer.from(photo.png, 'base64'));
+  // The room's picture is in it (not the bare scene on black).
+  let bright = 0;
+  for (let i = 0; i < taken.data.length; i += 4) if (taken.data[i] + taken.data[i + 1] + taken.data[i + 2] > 300) bright += 1;
+  expect(bright).toBeGreaterThan(200);
+  await page.screenshot({ path: testInfo.outputPath('aframe-engine.png') });
+  expect(problems).toEqual([]);
+});
+
+test('A-Frame on the browser\'s own AR: the ring on the floor in metres, a shape that stays put, and back to the start screen', async ({ page }) => {
+  test.setTimeout(120_000);
+  await phoneWithWebXR(page);
+  const { problems } = watch(page);
+  await page.goto('/aframe-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+
+  // Over open floor, looking straight down: the ring on the floor, 1.55 m below.
+  await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+  await expect(page.locator('#aim')).toHaveText('Level ground', { timeout: 10_000 });
+  const ring = await page.evaluate(() => document.getElementById('reticle').object3D.position.toArray());
+  expect(Math.hypot(ring[0] - 0.5, ring[1] + 1.55, ring[2] - 0.5)).toBeLessThan(0.02);
+  await press(page, 'place-btn');
+  await expect(page.locator('#placed')).toHaveText('1');
+  const placed = await aframeShape(page);
+  // A box 16 cm high standing on the floor where the ring was: its middle 8 cm up.
+  expect(Math.hypot(placed.at[0] - 0.5, placed.at[1] + 1.47, placed.at[2] - 0.5)).toBeLessThan(0.02);
+  expect(placed.holds).toBe(true);
+
+  // Walk half a metre: the camera goes with the phone, the shape stays.
+  await holdPhone(page, { x: 1.0, z: 0.5, down: 60 });
+  await page.waitForTimeout(1000);
+  const after = await aframeShape(page);
+  expect(Math.abs(after.camera[0] - placed.camera[0] - 0.5)).toBeLessThan(0.01);
+  expect(Math.hypot(after.at[0] - placed.at[0], after.at[1] - placed.at[1], after.at[2] - placed.at[2])).toBeLessThan(0.001);
+  expect(after.located).toBe(true);
+
+  // Leaving the AR view brings the start screen back, and it starts again.
+  await page.evaluate(() => window.xrSession.end());
+  await expect(page.locator('#start')).toBeVisible();
+  await expect(page.locator('#placed')).toHaveText('0');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+  await expect(page.locator('#aim')).toHaveText('Level ground', { timeout: 10_000 });
   expect(problems).toEqual([]);
 });
 

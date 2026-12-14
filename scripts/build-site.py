@@ -53,6 +53,11 @@ IMPORT_MAP = (
     "\n"
 )
 
+# How a demo written in A-Frame brings it in: a copy hosted with the site,
+# loaded in the head, so that A-Frame knows its elements before the page's
+# scene is read.
+AFRAME_SCRIPT = '  <script src="assets/vendor/aframe.min.js?v=0"></script>\n'
+
 # The parts of a demo's source, in the order they are written.
 BLOCKS = ["style", "stage", "start", "script"]
 
@@ -65,7 +70,7 @@ def read_demo(path):
     """A demo's source: its fields, and its blocks of markup as they stand.
 
     The file opens with `name: value` lines (title, lede, note; optionally
-    heading, button, three), then has blocks, each between a line `<name>`
+    heading, button, three, aframe), then has blocks, each between a line `<name>`
     and a line `</name>` at the left margin: `stage` (what is on the stage:
     canvas, viewfinder, readout, panels), `script` (the page's module),
     and optionally `style` and `start` (something more on the start screen).
@@ -101,7 +106,7 @@ def read_demo(path):
     for name in ("stage", "script"):
         if name not in blocks:
             raise SourceError(f"{path.name}: no <{name}> block")
-    unknown = set(fields) - {"title", "heading", "lede", "note", "button", "three"}
+    unknown = set(fields) - {"title", "heading", "lede", "note", "button", "three", "aframe"}
     if unknown:
         raise SourceError(f"{path.name}: unknown field(s) {', '.join(sorted(unknown))}")
     return fields, {name: "".join(line + "\n" for line in lines) for name, lines in blocks.items()}
@@ -120,6 +125,7 @@ def demo_page(layout, name, fields, blocks):
         "stage": blocks["stage"],
         "start": blocks.get("start", ""),
         "importmap": IMPORT_MAP if fields.get("three", "no") == "yes" else "",
+        "head": AFRAME_SCRIPT if fields.get("aframe", "no") == "yes" else "",
         "script": blocks["script"],
     }
     page = re.sub(r"\{\{(\w+)\}\}", lambda m: parts[m.group(1)], layout)

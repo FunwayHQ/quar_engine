@@ -112,7 +112,10 @@ session.onEnd(() => {
 
 The session runs the frame loop and draws the scene itself
 (`renderer.setAnimationLoop`, `renderer.render`), because WebXR insists on
-running the loop. A page does its per-frame work in `onFrame`.
+running the loop. A page does its per-frame work in `onFrame`. Where
+something else runs the loop (A-Frame, below), the session is made with
+`loop: 'page'`, and the page calls `beforeDraw(time, xrFrame)` before it
+draws each frame and `afterDraw(time)` after.
 
 | Member | What it is |
 |---|---|
@@ -130,6 +133,7 @@ running the loop. A page does its per-frame work in `onFrame`.
 | `details` | The engine's readings for a readout: points followed, milliseconds per frame, frames per second, the gyroscope's status in words and how often its readings come (`sensorRate`), mapped points, the scene distance (`scale`), the measure of distances (`units`, `metresWaitingFor`: `motion`, `readings`, `times`, `tracking` or nothing while it measures; `metresProgress`, 0 to 1), where the tracker runs (`thread`: `page` or `worker`), and the tracker itself where it runs on the page (null in a worker). Null on WebXR. |
 | `cameraPicture()` | The camera's picture of the frame being drawn, to look for QR codes or pictures in (below): `{ data, width, height, fx, fy, cx, cy, position, rotation, orientationKnown, readMs }`. Null where the page did not ask for pictures, the browser does not hand them over (`can.cameraPicture`), or none came with this frame. |
 | `photo(options?)`, `record(options?)`, `recording` | A photo of the AR view, or a recording of it (below). |
+| `beforeDraw(time, xrFrame?)`, `afterDraw(time)` | For a page that runs the frame loop itself (`loop: 'page'`): before the scene is drawn (the camera and what is held are put where they are, and `onFrame` is called; false while the session takes no part in the frame), and after (photos and recordings). On WebXR, `xrFrame` is the browser's frame. |
 | `onEnd`, `onReset`, `onSelect`, `onError` | The session ended; the world started afresh (engine: the phone was turned between portrait and landscape, and nothing is held any more); the person tapped the AR view where the page is not shown over it; an error stopped the session. Each returns a function that removes the callback. |
 | `onRescale(callback)` | The engine has measured distances and made its world larger or smaller about its origin to put it in metres: `callback(factor)`, once, before that frame's `onFrame`. The camera, surfaces, hit tests and held objects are in the new units from then on; anything else the page keeps in the world's units (a distance, a path, an object not held) should be multiplied by `factor` too. |
 
@@ -213,6 +217,56 @@ still be had.
   session learns it from how the picture moves as the phone tilts (a
   second or two of looking about, once per device: it is kept), and until
   then takes it as WebGL draws, which may be upside down.
+
+### A-Frame
+
+A-Frame draws with Three.js, so the same session runs in an A-Frame scene,
+through four components (tried with A-Frame 1.8):
+
+```html
+<a-scene embedded quar-ar="capture: true" xr-mode-ui="enabled: false"
+         device-orientation-permission-ui="enabled: false">
+  <a-entity camera></a-entity>
+  <a-entity quar-surfaces></a-entity>
+  <a-entity quar-reticle>
+    <a-ring radius-inner="0.08" radius-outer="0.1" rotation="-90 0 0"></a-ring>
+  </a-entity>
+</a-scene>
+```
+
+```typescript
+import { registerAFrame, aframeSession, preferenceFromAddress } from '@quar/sdk';
+
+// At the top of a module script, before anything is awaited: A-Frame starts
+// its scene once the page has loaded, and needs to know the components then.
+registerAFrame(AFRAME, { engine: loadEngine, prefer: preferenceFromAddress() });
+
+const sceneEl = document.querySelector('a-scene')!;
+const session = await aframeSession(sceneEl); // made once A-Frame has started the scene
+startButton.onclick = () => session.start(); // from a tap
+
+placeButton.onclick = () => {
+  const hit = session.hitTest();
+  if (!hit) return;
+  const box = document.createElement('a-box');
+  box.setAttribute('position', hit.position.join(' '));
+  box.setAttribute('quar-hold', ''); // kept where it is while the session runs
+  sceneEl.appendChild(box);
+};
+```
+
+| Component | On | What it does |
+|---|---|---|
+| `quar-ar` | `<a-scene>` | Makes the session from the scene's renderer, scene and camera, with `loop: 'page'`, and drives it from A-Frame's tick and tock. The camera stands at the origin, without `look-controls` or `wasd-controls`: the session moves it. A-Frame's own way into AR (`xr-mode-ui`) and its dialog for the motion sensors are switched off; switch them off on the scene too, as above, since A-Frame may show them before the component runs. The attributes `prefer`, `capture`, `cameraPicture` and `stage` (a selector; the scene's parent element unless given) come before the options given to `registerAFrame`. Emits `quar-ready` (`{ session }`) or `quar-error` (`{ error }`). |
+| `quar-hold` | an entity that is a child of the scene | Held where it is while the session runs (`session.hold`), held again after the world starts afresh, and let go when the component is removed. `located` says whether the session knows where it is, as of this frame. To move it, remove the component, move it, and add it again. |
+| `quar-reticle` | an entity | Put where the line of sight through a point of the view lands (`x`, `y`: the middle unless given), its up along the surface's normal; hidden where nothing is hit. `hit` is what it landed on in this frame. |
+| `quar-surfaces` | an entity at the origin | The floors, table tops and walls found, outlined (`SurfaceOutlines`; colours `level`, `floor`, `upright`, and `fill`). |
+
+`registerAFrame` changes nothing when called again, and `AFRAME_COMPONENTS`
+names the components. A-Frame 1.8 draws with its own copy of Three.js
+(r184), and the session works with it as with the r160 the site hosts. The
+site's A-Frame demo runs in the site's tests on the engine and on the
+browser's AR through IWER. It has not been tried on a phone.
 
 ### QR codes in the camera's picture
 
