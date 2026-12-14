@@ -929,9 +929,15 @@ test('video on the engine: a recording of what the page shows, until it is stopp
   await expect(page.locator('#photo-btn')).toBeDisabled();
   await expect(record).toHaveText('Stop 0:02', { timeout: 10_000 });
   await page.screenshot({ path: testInfo.outputPath('recording.png') });
+  // Stopped at what the button says (the screenshot can take a second or
+  // two on a busy machine): the video is as long, or a second longer.
+  const shown = Number((await record.textContent()).match(/0:(\d\d)$/)[1]);
   await record.click();
   await expect(page.locator('#capture-sheet')).toBeVisible({ timeout: 10_000 });
-  await expect(page.locator('#capture-caption')).toHaveText(/^Video, 0:0[23]$/);
+  await expect(page.locator('#capture-caption')).toHaveText(/^Video, 0:\d\d$/);
+  const length = Number((await page.locator('#capture-caption').textContent()).match(/0:(\d\d)$/)[1]);
+  expect(length).toBeGreaterThanOrEqual(shown);
+  expect(length).toBeLessThanOrEqual(shown + 1);
   await expect(page.locator('#save-btn')).toHaveAttribute('download', /^quar-video-\d{8}-\d{6}\.(webm|mp4)$/);
   await expect(record).toHaveText('Record');
   await expect(record).toHaveAttribute('aria-pressed', 'false');
