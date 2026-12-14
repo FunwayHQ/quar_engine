@@ -157,24 +157,30 @@ function lungShape(spec, dx, dy, dz) {
   const c = Math.hypot(dx, dz);
   const lx = c > 1e-9 ? (dx * side) / c : 1;  // towards the outer side
   const lz = c > 1e-9 ? dz / c : 0;           // towards the front
-  // Broad low down, narrowing steadily to a rounded apex.
+  // Broad low down, narrowing steadily to a blunt, rounded apex.
   const widest = 0.2;
+  const u = (s - widest) / (1 - widest);
   const R = s < widest
     ? Math.pow(Math.max(0, 1 - Math.pow((widest - s) / widest, 2.4)), 1 / 2.4)
-    : Math.pow(Math.max(0, 1 - Math.pow((s - widest) / (1 - widest), 1.6)), 0.55);
-  // Across: full on the outer side and at the back, flattened on the inner
-  // face, thinner towards the front edge.
-  const k = Math.pow(Math.abs(lx) ** 2.5 + Math.abs(lz) ** 2.5, 1 / 2.5);
+    : (1 - 0.3 * u) * Math.pow(Math.max(0, 1 - Math.pow(u, 2.6)), 1 / 2.6);
+  // Across: full on the outer side and at the back (the rounded posterior
+  // border), flattened on the inner face, and drawn to a thin edge where
+  // the inner face meets the front (the sharp anterior border).
+  const round = 2.5 - 1.15 * smooth(-0.1, 0.8, lz) * smooth(0.3, -0.6, lx);
+  const k = Math.pow(Math.abs(lx) ** round + Math.abs(lz) ** round, 1 / round);
   const ex = lx / k, ez = lz / k;
   let px = ex * lateral * (ex < 0 ? MEDIAL : 1);
   let pz = ez * HALF_DEPTH * (ez > 0 ? 0.84 : 1);
+  // The front of each lung curves in towards the middle, over the heart.
+  px -= 0.3 * lateral * smooth(0.2, 1, ez);
   // The heart's hollow in the inner face, low and to the front.
   if (ex < 0) px += lateral * 0.2 * heart * ex * ex * bump(s, 0.3, 0.3) * smooth(-0.5, 0.5, ez);
   // The left lung's cardiac notch: low down, the front of its inner side
-  // drawn in where the heart lies, the lingula below it.
+  // drawn in where the heart lies; below it the lingula, a tongue of the
+  // upper lobe reaching forward and in.
   if (notch) {
     const facing = (Math.atan2(ez, ex) * 180) / Math.PI; // 0 outwards, 90 to the front, 180 inwards
-    const scoop = 1 - 0.5 * bump(s, 0.26, 0.15) * bump(facing, 140, 75);
+    const scoop = 1 - 0.58 * bump(s, 0.3, 0.15) * bump(facing, 135, 70) + 0.16 * bump(s, 0.1, 0.09) * bump(facing, 118, 55);
     px *= scoop;
     pz *= scoop;
   }
@@ -264,11 +270,18 @@ function lungGeometry(THREE, spec) {
     // distances are exact wherever the shader takes them between vertices.
     const oblique = (Y - (lift + H * (0.36 - (0.26 * Z) / HALF_DEPTH))) / Math.hypot(1, obliqueSlope);
     const horizontal = spec.side < 0 ? Y - (lift + 0.56 * H) : 1;
-    let groove = Math.exp(-((oblique / 0.003) ** 2));
-    if (spec.side < 0) groove = Math.max(groove, Math.exp(-((horizontal / 0.003) ** 2)) * smooth(-0.003, 0.004, oblique));
+    // A cleft between rounded lips: deep and narrow, each lobe's edge
+    // curving down into it.
+    const cleft = (d) => -0.0048 * Math.exp(-((d / 0.0027) ** 2)) + 0.0007 * Math.exp(-(((Math.abs(d) - 0.0062) / 0.0028) ** 2));
+    let groove = cleft(oblique);
+    if (spec.side < 0) {
+      const share = smooth(-0.003, 0.004, oblique);
+      const other = cleft(horizontal) * share;
+      groove = Math.abs(other) > Math.abs(groove) && other < 0 ? other : Math.min(groove, groove + other);
+    }
     fissure[i * 2] = oblique;
     fissure[i * 2 + 1] = horizontal;
-    push -= 0.003 * groove;
+    push += groove;
     // The hollow where the bronchus and the vessels come in.
     const d = Math.hypot(X - spec.hollow[0], Y - spec.hollow[1], Z - spec.hollow[2]);
     const hollow = Math.exp(-((d / 0.022) ** 2)) * smooth(0, -0.4, ex);
@@ -338,7 +351,7 @@ function lungGeometry(THREE, spec) {
     const i = Math.floor(pick() * count);
     const { s } = where[i];
     if (s < 0.06 || s > 0.97) continue;
-    const share = 0.22 + 0.2 * pick();
+    const share = 0.13 + 0.17 * pick();
     targets.push([0, 1, 2].map((a) => positions[i * 3 + a] + (spec.hilum[a] - positions[i * 3 + a]) * share));
   }
 
@@ -476,28 +489,271 @@ function airwayTree(THREE, spec, targets) {
   return tree;
 }
 
-/** The windpipe with its rings of cartilage, open at the back, and the two main bronchi. */
+/**
+ * The windpipe: a tube flattened at the back, where its wall is muscle, and
+ * ridged by its C-shaped rings of cartilage everywhere else (paler than the
+ * wall between them); cut across at the top. With the two main bronchi
+ * from the carina to the lungs, the right one shorter and steeper.
+ * Colours are per vertex: the material's colour tints them all.
+ */
 function windpipe(THREE) {
-  // The windpipe from the carina up, rounded off at the carina, where the
-  // two main bronchi leave it: the right one shorter and steeper.
-  const tubes = [
-    ...tubePieces(THREE, CARINA, [0, TRACHEA_TOP, CARINA[2]], TRACHEA_RADIUS, TRACHEA_RADIUS, 20, true),
+  const rows = 120, around = 40;
+  const bottom = CARINA[1], top = TRACHEA_TOP;
+  const positions = [], normals = [], colours = [], radii = [], index = [];
+  const wall = [0.93, 0.8, 0.76], cartilage = [0.98, 0.94, 0.9], inside = [0.62, 0.36, 0.38];
+  const pitch = (top - bottom - 0.004) / 15;
+  // The cross-section: round in front and at the sides, flat at the back.
+  const section = (angle) => {
+    const x = Math.sin(angle), z = Math.cos(angle);
+    return [x, Math.max(z, -0.72)];
+  };
+  for (let r = 0; r <= rows; r += 1) {
+    const y = bottom + ((top - bottom) * r) / rows;
+    // How far up the rings: each 60% cartilage, rounded at its edges.
+    const t = ((top - 0.002 - y) / pitch) % 1;
+    const ring = y > top - 0.002 ? 0 : Math.pow(Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, t / 0.62)))), 0.45);
+    for (let a = 0; a <= around; a += 1) {
+      const angle = (2 * Math.PI * a) / around;
+      const [sx, sz] = section(angle);
+      // Cartilage only where the wall is round: not across the flat back.
+      const onCartilage = smooth(-0.6, -0.45, Math.cos(angle));
+      const lift = 0.00055 * ring * onCartilage;
+      const radius = TRACHEA_RADIUS + lift;
+      positions.push(sx * radius, y, CARINA[2] + sz * radius);
+      const c = wall.map((w, i) => w + (cartilage[i] - w) * ring * onCartilage);
+      colours.push(...c);
+      radii.push(radius);
+      normals.push(0, 0, 0);
+    }
+  }
+  const per = around + 1;
+  for (let r = 0; r < rows; r += 1) {
+    for (let a = 0; a < around; a += 1) {
+      const i = r * per + a;
+      index.push(i, i + 1, i + per, i + 1, i + per + 1, i + per);
+    }
+  }
+  // The cut at the top: the wall's thickness, and the dark inside.
+  const cutStart = positions.length / 3;
+  for (let a = 0; a <= around; a += 1) {
+    const angle = (2 * Math.PI * a) / around;
+    const [sx, sz] = section(angle);
+    for (const [share, colour] of [[1, cartilage], [0.8, inside], [0, inside]]) {
+      positions.push(sx * TRACHEA_RADIUS * share, top, CARINA[2] + sz * TRACHEA_RADIUS * share);
+      normals.push(0, 1, 0);
+      colours.push(...colour);
+      radii.push(0);
+    }
+  }
+  for (let a = 0; a < around; a += 1) {
+    const i = cutStart + a * 3;
+    index.push(i, i + 3, i + 1, i + 1, i + 3, i + 4, i + 1, i + 4, i + 2, i + 2, i + 4, i + 5);
+  }
+  const trachea = new THREE.BufferGeometry();
+  trachea.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  trachea.setIndex(index);
+  trachea.computeVertexNormals();
+  // The flat cut keeps its own normals.
+  const n = trachea.attributes.normal.array;
+  for (let i = cutStart; i < positions.length / 3; i += 1) n.set([0, 1, 0], i * 3);
+  trachea.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+  trachea.setAttribute('aRadius', new THREE.Float32BufferAttribute(radii, 1));
+
+  // The main bronchi and the rounded floor of the windpipe at the carina.
+  const bronchi = mergePieces(THREE, [
+    ...tubePieces(THREE, CARINA, CARINA, TRACHEA_RADIUS, TRACHEA_RADIUS, 20, true),
     ...tubePieces(THREE, CARINA, RIGHT.hilum, RIGHT.bronchus * 1.12, RIGHT.bronchus, 16, false),
     ...tubePieces(THREE, CARINA, LEFT.hilum, LEFT.bronchus * 1.12, LEFT.bronchus, 16, false),
-  ];
-  const tube = mergePieces(THREE, tubes);
-  const rings = [];
-  for (let k = 0; k < 13; k += 1) {
-    const y = TRACHEA_TOP - 0.006 - k * 0.0072;
-    const ring = new THREE.TorusGeometry(TRACHEA_RADIUS + 0.0004, 0.0017, 6, 28, Math.PI * 1.55);
-    // Flat, its opening at the back: the arc runs from +x through the front,
-    // and is turned so that the gap is centred on -z.
-    ring.rotateX(Math.PI / 2);
-    ring.rotateY(Math.PI * 0.275);
-    ring.translate(0, y, CARINA[2]);
-    rings.push({ geometry: ring, a: new THREE.Vector3(0, y, CARINA[2]), b: new THREE.Vector3(0, y, CARINA[2]) });
+  ]);
+  const count = bronchi.attributes.position.count;
+  bronchi.setAttribute('color', new THREE.Float32BufferAttribute(new Array(count).fill(wall).flat(), 3));
+  return { tube: mergeGeometries(THREE, [trachea, bronchi]) };
+}
+
+/** Geometries with the same attributes as one. */
+function mergeGeometries(THREE, geometries) {
+  const names = Object.keys(geometries[0].attributes);
+  const merged = new THREE.BufferGeometry();
+  for (const name of names) {
+    const size = geometries[0].attributes[name].itemSize;
+    const total = geometries.reduce((sum, g) => sum + g.attributes[name].array.length, 0);
+    const array = new Float32Array(total);
+    let at = 0;
+    for (const g of geometries) {
+      array.set(g.attributes[name].array, at);
+      at += g.attributes[name].array.length;
+    }
+    merged.setAttribute(name, new THREE.BufferAttribute(array, size));
   }
-  return { tube, rings: mergePieces(THREE, rings, false) };
+  const indices = [];
+  let offset = 0;
+  for (const g of geometries) {
+    const gi = g.index.array;
+    for (let i = 0; i < gi.length; i += 1) indices.push(gi[i] + offset);
+    offset += g.attributes.position.count;
+  }
+  merged.setIndex(new THREE.BufferAttribute(new Uint32Array(indices), 1));
+  merged.computeBoundingSphere();
+  for (const g of geometries) g.dispose();
+  return merged;
+}
+
+/** A smooth tube along points (Catmull-Rom), with a cut end at its last point. */
+function vesselPieces(THREE, points, radius, colour, cut, { cutAtStart = false } = {}) {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
+  const length = curve.getLength();
+  const steps = Math.max(6, Math.round(length / 0.004));
+  const tube = new THREE.TubeGeometry(curve, steps, radius, 14, false);
+  tube.deleteAttribute('uv');
+  const pieces = [{ geometry: tube, colour }];
+  const ends = cutAtStart ? [0, 1] : [1];
+  for (const at of ends) {
+    const centre = curve.getPointAt(at);
+    const facing = curve.getTangentAt(at).multiplyScalar(at === 0 ? -1 : 1);
+    // The cut: the wall's thickness, and the dark inside.
+    const lip = new THREE.RingGeometry(radius * 0.72, radius, 18, 1);
+    const hole = new THREE.CircleGeometry(radius * 0.72, 18);
+    for (const g of [lip, hole]) {
+      g.deleteAttribute('uv');
+      g.applyMatrix4(new THREE.Matrix4().compose(
+        centre,
+        new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), facing),
+        new THREE.Vector3(1, 1, 1),
+      ));
+    }
+    pieces.push({ geometry: lip, colour: colour.map((c) => Math.min(1, c * 1.25 + 0.08)) }, { geometry: hole, colour: cut });
+  }
+  return pieces;
+}
+
+/** Pieces with a colour each into one geometry, coloured per vertex. */
+function colouredGeometry(THREE, pieces) {
+  for (const piece of pieces) {
+    const count = piece.geometry.attributes.position.count;
+    piece.geometry.setAttribute('color', new THREE.Float32BufferAttribute(new Array(count).fill(piece.colour).flat(), 3));
+    if (!piece.geometry.index) {
+      piece.geometry.setIndex(Array.from({ length: count }, (_, i) => i));
+    }
+  }
+  return mergeGeometries(THREE, pieces.map((piece) => piece.geometry));
+}
+
+/** The blue of the arteries and the red of the veins, as anatomical models draw them. */
+const ARTERY = [0.24, 0.36, 0.74];
+const VEIN = [0.72, 0.16, 0.18];
+const ARTERY_CUT = [0.1, 0.12, 0.26];
+const VEIN_CUT = [0.3, 0.05, 0.07];
+
+/**
+ * The roots of the lungs, cut where the heart was taken away: the pulmonary
+ * trunk in front of and below the carina, splitting into the right
+ * pulmonary artery, which passes in front of the right main bronchus, and
+ * the left, which arches over the left main bronchus (blue); and two
+ * pulmonary veins from each lung, below and in front of the artery, cut
+ * where they would reach the heart (red).
+ */
+function lungRoots(THREE) {
+  const split = [0.004, 0.176, 0.014];
+  const joint = new THREE.SphereGeometry(0.0098, 16, 10).translate(...split);
+  joint.deleteAttribute('uv');
+  const pieces = [
+    { geometry: joint, colour: ARTERY },
+    // The trunk, cut where it leaves the heart.
+    ...vesselPieces(THREE, [split, [0.008, 0.158, 0.026], [0.012, 0.138, 0.038]], 0.0105, ARTERY, ARTERY_CUT),
+    // The right pulmonary artery, its end inside the lung.
+    ...vesselPieces(THREE, [split, [-0.016, 0.17, 0.012], [-0.034, 0.148, 0.006], [-0.05, 0.134, 0.002]], 0.0072, ARTERY, ARTERY_CUT),
+    // The left, over the left main bronchus.
+    ...vesselPieces(THREE, [split, [0.018, 0.186, 0.004], [0.036, 0.184, -0.006], [0.052, 0.172, -0.008]], 0.0068, ARTERY, ARTERY_CUT),
+    // The veins: from inside each lung to their cut ends.
+    ...vesselPieces(THREE, [[-0.05, 0.122, 0.008], [-0.036, 0.12, 0.007], [-0.021, 0.116, 0.004]], 0.0052, VEIN, VEIN_CUT),
+    ...vesselPieces(THREE, [[-0.048, 0.102, -0.008], [-0.034, 0.104, -0.008], [-0.02, 0.107, -0.01]], 0.0052, VEIN, VEIN_CUT),
+    ...vesselPieces(THREE, [[0.05, 0.14, 0.006], [0.037, 0.134, 0.005], [0.022, 0.128, 0.002]], 0.005, VEIN, VEIN_CUT),
+    ...vesselPieces(THREE, [[0.048, 0.12, -0.01], [0.034, 0.118, -0.01], [0.021, 0.115, -0.011]], 0.005, VEIN, VEIN_CUT),
+  ];
+  return colouredGeometry(THREE, pieces);
+}
+
+/**
+ * The vessels inside one lung, for the see-through view: an artery beside
+ * every bronchus (they run together), and veins of their own, which run
+ * between the bronchi's branches to the lower front of the hilum.
+ */
+function vesselTrees(THREE, spec, targets) {
+  const pieces = [];
+  const centreOf = (points) => [0, 1, 2].map((a) => points.reduce((sum, q) => sum + q[a], 0) / points.length);
+  const longest = (points, centre, avoid) => {
+    const m = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (const q of points) {
+      const d = [q[0] - centre[0], q[1] - centre[1], q[2] - centre[2]];
+      for (let r = 0; r < 3; r += 1) for (let c = 0; c < 3; c += 1) m[r * 3 + c] += d[r] * d[c];
+    }
+    let axis = [0.3, 1, 0.2];
+    for (let round = 0; round < 8; round += 1) {
+      let next = [0, 1, 2].map((r) => m[r * 3] * axis[0] + m[r * 3 + 1] * axis[1] + m[r * 3 + 2] * axis[2]);
+      if (avoid) {
+        const along = next[0] * avoid[0] + next[1] * avoid[1] + next[2] * avoid[2];
+        next = next.map((x, i) => x - along * avoid[i]);
+      }
+      const length = Math.hypot(...next) || 1;
+      axis = next.map((x) => x / length);
+    }
+    return axis;
+  };
+  const side = (from, to, by) => {
+    // A way off the line from `from` to `to`, the same way for every branch.
+    const d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+    const length = Math.hypot(...d) || 1;
+    const u = d.map((x) => x / length);
+    let o = [u[1] * 0 - u[2] * 1, u[2] * 0 - u[0] * 0, u[0] * 1 - u[1] * 0]; // u x (0, 0, 1)
+    const ol = Math.hypot(...o);
+    if (ol < 0.2) o = [0, 1, 0];
+    else o = o.map((x) => x / ol);
+    return [0, 1, 2].map((a) => o[a] * by);
+  };
+  const tube = (a, b, ra, rb, colour, ball) => {
+    for (const piece of tubePieces(THREE, a, b, ra, rb, 6, ball)) pieces.push({ geometry: piece.geometry, colour });
+  };
+  // The arteries: alongside each bronchus.
+  const arteries = (start, radius, points, depth) => {
+    const centre = centreOf(points);
+    const offset = side(start, centre, radius * 1.9);
+    const from = start.map((x, a) => x + offset[a]);
+    if (points.length <= 3 || depth >= 6) {
+      tube(from, centre.map((x, a) => x + offset[a]), radius * 0.8, radius * 0.5, ARTERY, depth > 0);
+      return;
+    }
+    const end = [0, 1, 2].map((a) => start[a] + (centre[a] - start[a]) * 0.45);
+    tube(from, end.map((x, a) => x + offset[a]), radius * 0.8, radius * 0.75, ARTERY, depth > 0);
+    const axis = longest(points, centre);
+    const sorted = [...points].sort((p, q) => (p[0] - q[0]) * axis[0] + (p[1] - q[1]) * axis[1] + (p[2] - q[2]) * axis[2]);
+    const half = Math.floor(sorted.length / 2);
+    arteries(end, radius * 0.79, sorted.slice(0, half), depth + 1);
+    arteries(end, radius * 0.79, sorted.slice(half), depth + 1);
+  };
+  arteries(spec.hilum, spec.bronchus * 0.92, targets, 0);
+  // The veins: their own tree, split across another spread, so that they
+  // run between the bronchi's branches.
+  const veins = (start, radius, points, depth) => {
+    const centre = centreOf(points);
+    if (points.length <= 3 || depth >= 6) {
+      tube(start, centre, radius, radius * 0.6, VEIN, depth > 0);
+      return;
+    }
+    const end = [0, 1, 2].map((a) => start[a] + (centre[a] - start[a]) * 0.5);
+    tube(start, end, radius, radius * 0.92, VEIN, depth > 0);
+    const first = longest(points, centre);
+    const axis = longest(points, centre, first);
+    const sorted = [...points].sort((p, q) => (p[0] - q[0]) * axis[0] + (p[1] - q[1]) * axis[1] + (p[2] - q[2]) * axis[2]);
+    const half = Math.floor(sorted.length / 2);
+    veins(end, radius * 0.8, sorted.slice(0, half), depth + 1);
+    veins(end, radius * 0.8, sorted.slice(half), depth + 1);
+  };
+  const venousHilum = [spec.hilum[0], spec.hilum[1] - 0.026, spec.hilum[2] + 0.006];
+  veins(venousHilum, 0.0048, targets.filter((t) => t[1] < spec.hilum[1] + 0.02), 0);
+  veins([spec.hilum[0], spec.hilum[1] - 0.012, spec.hilum[2] + 0.014], 0.0042, targets.filter((t) => t[1] >= spec.hilum[1] + 0.02), 0);
+  const tree = colouredGeometry(THREE, pieces);
+  tree.translate(-spec.hilum[0], -spec.hilum[1], -spec.hilum[2]);
+  return tree;
 }
 
 /**
@@ -513,6 +769,9 @@ export function buildLungKit(THREE) {
     left: left.geometry,
     rightTree: airwayTree(THREE, RIGHT, right.targets),
     leftTree: airwayTree(THREE, LEFT, left.targets),
+    rightVessels: vesselTrees(THREE, RIGHT, right.targets),
+    leftVessels: vesselTrees(THREE, LEFT, left.targets),
+    roots: lungRoots(THREE),
     ...windpipe(THREE),
     plate: new THREE.CylinderGeometry(0.085, 0.09, 0.012, 64).translate(0, 0.006, 0),
     // Up behind the windpipe, which it holds just above the carina.
@@ -815,7 +1074,7 @@ transformed += normal * aRadius * uSwell;
 const ROOM_LIGHT = 0.5;
 
 const AIRWAY_HEALTHY = 0xedcfc5;
-const AIRWAY_INFLAMED = 0xb8453d;
+const AIRWAY_INFLAMED = 0xd9806e;
 
 /**
  * One pair of lungs on its stand, set by `setState` to a point of the story,
@@ -880,9 +1139,15 @@ export class Lungs {
         .replace('#include <common>', `#include <common>\n${AIRWAY_VERTEX_HEAD}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>\n${AIRWAY_VERTEX_BODY}`);
     };
-    this.ringMaterial = new THREE.MeshPhysicalMaterial({ color: 0xf6eee6, roughness: 0.35, clearcoat: 0.4, envMapIntensity: ROOM_LIGHT });
+    // The vessels, wet and smooth, coloured per vertex: arteries blue, veins red.
+    this.vesselMaterial = new THREE.MeshPhysicalMaterial({
+      vertexColors: true, roughness: 0.42, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.25, envMapIntensity: ROOM_LIGHT,
+    });
     this.healthyAirway = new THREE.Color(AIRWAY_HEALTHY);
     this.inflamedAirway = new THREE.Color(AIRWAY_INFLAMED);
+    // The windpipe's own colours are per vertex: inflammation tints them.
+    this.white = new THREE.Color(1, 1, 1);
+    this.inflamedTint = new THREE.Color(AIRWAY_INFLAMED).multiply(new THREE.Color(AIRWAY_HEALTHY).set(1 / 0.93, 1 / 0.8, 1 / 0.76));
 
     // What breathes: the lungs, scaled from the top of the windpipe, the base
     // moving most, as the diaphragm moves it.
@@ -894,7 +1159,7 @@ export class Lungs {
     this.model.position.set(0, LUNGS_LIFT, 0);
     this.breath.position.set(0, TRACHEA_TOP, 0);
 
-    const lung = (geometry, tree, spec) => {
+    const lung = (geometry, tree, vesselTree, spec) => {
       const pivot = new THREE.Group();
       pivot.position.fromArray(spec.hilum);
       const surface = new THREE.Mesh(geometry, this.lungMaterial);
@@ -903,21 +1168,33 @@ export class Lungs {
       const airway = new THREE.Mesh(tree, this.airwayMaterial);
       airway.visible = false;
       airway.renderOrder = 1;
-      pivot.add(airway, surface);
+      const vessels = new THREE.Mesh(vesselTree, this.vesselMaterial);
+      vessels.visible = false;
+      vessels.renderOrder = 1;
+      pivot.add(airway, vessels, surface);
       inner.add(pivot);
-      return { pivot, surface, airway };
+      return { pivot, surface, airway, vessels };
     };
-    this.right = lung(kit.right, kit.rightTree, RIGHT);
-    this.left = lung(kit.left, kit.leftTree, LEFT);
+    this.right = lung(kit.right, kit.rightTree, kit.rightVessels, RIGHT);
+    this.left = lung(kit.left, kit.leftTree, kit.leftVessels, LEFT);
     // The windpipe's outside: bronchitis inflames the lining inside, so it
     // darkens only a little.
     this.windpipeMaterial = new THREE.MeshPhysicalMaterial({
-      color: AIRWAY_HEALTHY, roughness: 0.4, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide, envMapIntensity: ROOM_LIGHT,
+      color: 0xffffff, vertexColors: true, roughness: 0.4, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide, envMapIntensity: ROOM_LIGHT,
     });
+    // Seen through the open top, the inside of the windpipe is in shadow.
+    this.windpipeMaterial.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        '#include <color_fragment>\n  if (!gl_FrontFacing) diffuseColor.rgb *= vec3(0.55, 0.36, 0.38);',
+      );
+    };
     const tube = new THREE.Mesh(kit.tube, this.windpipeMaterial);
-    const rings = new THREE.Mesh(kit.rings, this.ringMaterial);
-    tube.castShadow = rings.castShadow = true;
-    inner.add(tube, rings);
+    tube.castShadow = true;
+    // The roots of the lungs, where the heart was taken away.
+    const roots = new THREE.Mesh(kit.roots, this.vesselMaterial);
+    roots.castShadow = true;
+    inner.add(tube, roots);
 
     const metal = new THREE.MeshStandardMaterial({ color: 0x3a3542, roughness: 0.35, metalness: 0.6 });
     this.stand = new THREE.Group();
@@ -959,7 +1236,7 @@ export class Lungs {
     }
     this.airwayUniforms.uSwell.value = 0.28 * state.inflammation;
     this.airwayMaterial.color.lerpColors(this.healthyAirway, this.inflamedAirway, state.inflammation);
-    this.windpipeMaterial.color.lerpColors(this.healthyAirway, this.inflamedAirway, 0.25 * state.inflammation);
+    this.windpipeMaterial.color.lerpColors(this.white, this.inflamedTint, 0.25 * state.inflammation);
   }
 
   /** Whether the lungs are drawn see-through, the airways inside them shown. */
@@ -1020,6 +1297,7 @@ export class Lungs {
     m.opacity = 1 - 0.78 * t;
     this.lungUniforms.uSeeThrough.value = t;
     this.right.airway.visible = this.left.airway.visible = through;
+    this.right.vessels.visible = this.left.vessels.visible = through;
   }
 }
 
