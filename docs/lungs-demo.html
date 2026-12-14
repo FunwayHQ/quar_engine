@@ -8,7 +8,7 @@
   <title>Lungs and smoking | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=c505b369b0">
+  <link rel="stylesheet" href="assets/quar.css?v=2db144699e">
   <style>
     /* The story: where it is, in words, and the years on a slider, above
        the buttons once the lungs are placed. It stays clear of the photo
@@ -84,6 +84,70 @@
       border-top-color: var(--lilac);
     }
 
+    /* How the lungs are shown: three choices in a row, one chosen. Each
+       is a radio button laid over its own words, so that it is pressed
+       wherever the words are. */
+    .views {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      min-width: 0;
+      margin: 10px 0 2px;
+      padding: 3px;
+      border: 0;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .views legend {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .views label {
+      position: relative;
+      display: block;
+    }
+
+    .views input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .views span {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 40px;
+      padding: 0 6px;
+      border-radius: 9px;
+      color: var(--frame);
+      font-size: 0.875rem;
+      font-weight: 600;
+      line-height: 1.15;
+      text-align: center;
+      transition: background-color 0.2s, color 0.2s;
+    }
+
+    .views input:checked + span {
+      background: var(--frame);
+      color: #130c22;
+    }
+
+    .views input:focus-visible + span {
+      outline: 3px solid var(--lilac);
+      outline-offset: 2px;
+    }
+
     /* A short screen (a phone on its side): the words give way to the lungs. */
     @media (max-height: 520px) {
       .story p {
@@ -121,6 +185,7 @@
       <dl>
         <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
         <div><dt>Size</dt><dd id="size">Not placed</dd></div>
+        <div><dt>Detail</dt><dd id="detail">Full</dd></div>
         <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
         <div data-backend="engine"><dt>Points</dt><dd id="points">0</dd></div>
         <div data-backend="engine"><dt>Engine</dt><dd id="ms">0 ms</dd></div>
@@ -132,7 +197,10 @@
         <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
       </dl>
       <p>A teaching sketch: the lungs, their airways and the pace of the changes are drawn to show the idea, not measured from anyone's lungs. How fast lungs change differs a great deal from one person to the next.</p>
-      <p>Smoking: tar settles in the tissue as black specks and lines, the airways become inflamed, and later the walls between the air sacs break down (emphysema), leaving blisters on the surface and lungs that stay overinflated and breathe shallowly. After stopping: the airways calm down and some of the grime is cleared, but the tar in the tissue and the lost air sacs stay. "See inside" shows the airways.</p>
+      <p>Smoking: with each breath in, faint smoke is drawn down the windpipe, and a little comes back out. Tar settles in the tissue as black specks and lines, the airways become inflamed, and later the walls between the air sacs break down (emphysema), leaving blisters on the surface and lungs that stay overinflated and breathe shallowly. After stopping: no more smoke comes in, the airways calm down and some of the grime is cleared, but the tar the smoke left in the tissue and the lost air sacs stay.</p>
+      <p>"See-through" shows the airways and the blood vessels beside them. "Cut open" cuts the lungs from top to bottom through the roots and takes the front half away: spongy tissue with the airways and vessels cut across; in a smoker, black tar along the walls between the lobules and about the airways, holes in the upper lungs where air sacs have broken down, and blisters cut open. After stopping, the holes and the tar are still there.</p>
+      <p>Where the heart was taken away, the vessels at the roots of the lungs are cut across: the pulmonary arteries, which bring blood from the heart, in blue, and the pulmonary veins, which take it back, in red, as anatomical models colour them.</p>
+      <p>If this phone draws the lungs slowly (fewer than about 22 frames a second, measured over the first seconds after they are placed), they are drawn with less detail in the tissue and without their shadow, and the phone remembers it: from the next visit their surfaces are coarser as well. Nothing moves or changes size. Add <code>?detail=full</code> to the address for full detail, or <code>?detail=lite</code> for less.</p>
       <p data-backend="engine">The lungs stand on level ground the engine has found under the ring. They are life size once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds); until then their size is guessed from how far away the ring is. Where nothing has been found, they are put in front of you.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the lungs are life size. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
     </section>
@@ -147,12 +215,17 @@
       <p id="stage-words" aria-live="polite"></p>
       <input type="range" id="years" min="0" max="1000" step="1" value="0" aria-label="Years of smoking, then years after stopping">
       <div class="story-phases" aria-hidden="true"><span>Smoking, 40 years</span><span>Stopped, 20 years</span></div>
+      <fieldset class="views" id="views">
+        <legend>How the lungs are shown</legend>
+        <label><input type="radio" name="view" id="view-outside" value="outside" checked><span>Outside</span></label>
+        <label><input type="radio" name="view" id="view-through" value="through"><span>See-through</span></label>
+        <label><input type="radio" name="view" id="view-cut" value="cut"><span>Cut open</span></label>
+      </fieldset>
     </section>
 
     <footer class="actions" id="actions" hidden>
       <button class="btn btn-primary" type="button" id="place-btn" disabled>Place the lungs</button>
       <button class="btn" type="button" id="move-btn" hidden>Move</button>
-      <button class="btn" type="button" id="inside-btn" aria-pressed="false" hidden>See inside</button>
       <button class="btn" type="button" id="compare-btn" aria-pressed="false" hidden>Compare</button>
     </footer>
 
@@ -168,14 +241,16 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=c505b369b0" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=2db144699e" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-    } from './assets/quar-demo.js?v=c505b369b0';
-    import { buildLungKit, LungDisplay, lungState, stageWords, softRoom } from './assets/quar-lungs.js?v=c505b369b0';
+    } from './assets/quar-demo.js?v=2db144699e';
+    import {
+      buildLungKit, LungDisplay, lungState, stageWords, prepareRenderer,
+    } from './assets/quar-lungs.js?v=2db144699e';
 
     /** How long the story takes to play from start to end, in seconds. */
     const PLAY_SECONDS = 25;
@@ -188,6 +263,12 @@
      * being looked at is taken to be, in metres, which sizes the lungs.
      */
     const TABLE_DISTANCE = 0.85;
+    /** Where a phone that draws the lungs slowly is remembered. */
+    const DETAIL_KEY = 'quar-lungs-detail';
+    /** Frames drawn more slowly than this, typically, while the lungs first stand: a lighter drawing. */
+    const SLOW_FRAME = 0.045;
+    /** How much is drawn as the address asks it (?detail=full or ?detail=lite), if it does. */
+    const askedDetail = ['full', 'lite'].find((d) => d === new URLSearchParams(window.location.search).get('detail')) || null;
     /** The demo's own words for what coaching asks. */
     const COACHING_WORDS = {
       detail: 'The tracking needs detail to hold on to. Keep a table or some furniture in view.',
@@ -195,12 +276,55 @@
     };
 
     let THREE, session, camera, display, reticle, coaching;
-    let hit = null;        // what the middle of the screen lands on, where it is level
+    let light;             // lights the lungs with their soft room, the first time they are placed
+    let hit = null;       // what the middle of the screen lands on, where it is level
     let placed = false;    // the lungs are in the room
     let metric = false;    // and were placed at life size
     let at = 0;            // where the story is, from 0 (never smoked) to 1 (stopped 20 years ago)
     let playing = false;
     let frames = 0;
+    // How fast the lungs are drawn, measured once while they first stand
+    // (from 0.6 s to 3.6 s after placing), unless the address says.
+    let watchingFrames = false;
+    let standing = 0;
+    const frameTimes = [];
+
+    /** Full, unless the address says otherwise or this phone was found to draw the lungs slowly. */
+    function chooseDetail() {
+      try {
+        if (askedDetail === 'full') localStorage.removeItem(DETAIL_KEY);
+        if (askedDetail) return askedDetail;
+        return localStorage.getItem(DETAIL_KEY) === 'lite' ? 'lite' : 'full';
+      } catch {
+        return askedDetail || 'full';
+      }
+    }
+
+    function showDetail() {
+      if (display.detail === 'full') setText('detail', 'Full');
+      else setText('detail', askedDetail ? 'Lighter, as the address asks' : 'Lighter, for this phone');
+    }
+
+    /** Once, while the lungs first stand: a phone that draws them slowly gets a lighter drawing, now and on its next visits. */
+    function watchDrawing(delta) {
+      standing += delta;
+      if (standing < 0.6) return;
+      if (standing < 3.6) {
+        frameTimes.push(delta);
+        return;
+      }
+      watchingFrames = false;
+      if (frameTimes.length < 8) return;
+      frameTimes.sort((a, b) => a - b);
+      if (frameTimes[Math.floor(frameTimes.length / 2)] <= SLOW_FRAME) return;
+      display.setDetail('lite');
+      try {
+        localStorage.setItem(DETAIL_KEY, 'lite');
+      } catch {
+        // Not kept (private browsing): lighter for this visit only.
+      }
+      showDetail();
+    }
 
     /** Whether the session knows where the phone is well enough to put something in the room. */
     function canPlace() {
@@ -273,7 +397,10 @@
       display.root.position.copy(foot);
       display.root.scale.setScalar(size);
       display.setStand(Boolean(hit));
+      light();
       display.root.visible = true;
+      // Growing up from the stand.
+      display.reveal();
       metric = session.units === 'metres';
       // Kept in place against the world as the tracking puts itself right.
       session.hold(display.root);
@@ -292,16 +419,16 @@
     function showPlaced() {
       $('place-btn').hidden = placed;
       $('move-btn').hidden = !placed;
-      $('inside-btn').hidden = !placed;
       $('compare-btn').hidden = !placed;
       $('story').hidden = !placed;
       setText('size', sizeLabel());
       show(at);
     }
 
-    function setInside(on) {
-      display.setInside(on);
-      $('inside-btn').setAttribute('aria-pressed', String(on));
+    /** How the lungs are shown: 'outside', 'through' (see-through) or 'cut' (cut open). */
+    function setView(view) {
+      display.setView(view);
+      for (const input of document.querySelectorAll('input[name="view"]')) input.checked = input.value === view;
     }
 
     function setCompare(on) {
@@ -315,7 +442,7 @@
       hit = null;
       reticle.visible = false;
       setPlaying(false);
-      setInside(false);
+      setView('outside');
       setCompare(false);
       takeUp();
       show(0);
@@ -368,6 +495,7 @@
         show(at + delta / PLAY_SECONDS);
         if (at >= 1) setPlaying(false);
       }
+      if (placed && watchingFrames) watchDrawing(delta);
       if (placed) display.update(delta);
     }
 
@@ -375,11 +503,10 @@
       ({ THREE, session, camera } = prepared);
       wireCapture(session);
       const { renderer, scene } = prepared;
-      // The lungs throw a shadow on the table, and their wet surface
-      // reflects a soft room of the demo's own.
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-      scene.environment = softRoom(THREE, renderer);
+      // The lungs throw a shadow on the table, can be cut open, and their
+      // wet surface reflects a soft room of the demo's own, made when they
+      // are first placed.
+      light = prepareRenderer(THREE, renderer, scene);
 
       // The ring to aim with: the size of the stand's foot.
       reticle = new THREE.Group();
@@ -390,7 +517,11 @@
       );
       reticle.visible = false;
 
-      display = new LungDisplay(THREE, buildLungKit(THREE));
+      const detail = chooseDetail();
+      display = new LungDisplay(THREE, buildLungKit(THREE, { detail }));
+      display.setDetail(detail);
+      watchingFrames = detail === 'full' && !askedDetail;
+      showDetail();
       display.root.visible = false;
       scene.add(reticle, display.root);
       Object.assign(window.quarDemo, { display, lungState, story: () => ({ at, playing, placed, metric }) });
@@ -415,8 +546,8 @@
     $('move-btn').addEventListener('click', () => {
       if (display) takeUp();
     });
-    $('inside-btn').addEventListener('click', () => {
-      if (display) setInside($('inside-btn').getAttribute('aria-pressed') !== 'true');
+    $('views').addEventListener('change', (event) => {
+      if (display && event.target.name === 'view') setView(event.target.value);
     });
     $('compare-btn').addEventListener('click', () => {
       if (display) setCompare($('compare-btn').getAttribute('aria-pressed') !== 'true');

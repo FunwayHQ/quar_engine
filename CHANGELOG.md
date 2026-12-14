@@ -38,6 +38,59 @@ All notable changes to QUAR Engine are documented in this file.
     is asked for and puts the browser's classes back afterwards; a
     placing demo asks for camera access only when told to.
 
+### Lungs and smoking, drawn as a specimen (2026-12-14)
+
+The lungs demo, made the same morning, drawn again to look like an
+anatomical model rather than plastic. Still a teaching sketch: nothing in
+it is measured from anyone's lungs, and the page says so.
+
+- **The tissue**: a wet pleura (a clearcoat broken up by a fine relief,
+  each lobule a little domed between its septa), salmon pink and gently
+  mottled, deeper red low down and at the back. In a smoker: a grey-brown
+  cast; tar as blue-black lines along the septa, beaded at first, then
+  dots, stippling and blotches, worst in the upper lobes. The blisters of
+  emphysema are pale, glassy and thin walled.
+- **The anatomy**: a rounded apex, a base hollowed over the diaphragm, the
+  left lung's cardiac notch and lingula, the fissures as deep clefts; at
+  each hilum the roots cut where the heart was taken away (the pulmonary
+  arteries in blue, the veins in red, as anatomical models colour them);
+  the windpipe flattened at the back and ridged by its C-shaped rings.
+- **Three views** under the slider: Outside, See-through (the airways
+  with the arteries and veins beside them) and Cut open, which takes the
+  front half away through the roots and shows the cut face: spongy
+  tissue with the airways and vessels cut across, and in a smoker tar
+  about the walls and airways, holes in the upper lungs where air sacs
+  have broken down, and blisters cut open. After stopping the holes and
+  the tar are still there. The face is drawn on the inside of each lung,
+  one draw a lung, with no stencil buffer.
+- **Smoke** while the story is smoking: a faint cloud drawn down the
+  windpipe with each breath in, a little breathed out (one draw of 150
+  wisps). After stopping none comes in, and the page says the tar it left
+  stays.
+- **The stand** of an anatomical model, and the pair growing up from it
+  when placed (1.1 s); "Compare" slides the pair aside and grows a
+  healthy one beside it.
+- **A lighter drawing for slow phones**: where the frames drawn between
+  0.6 and 3.6 s after placing take more than 45 ms typically, the tissue
+  is drawn with less detail and without its shadow, and the phone keeps
+  that: from its next visit the surfaces are coarser as well. Nothing
+  moves or changes size. `?detail=full` or `?detail=lite` chooses
+  instead; "More" says which is in use.
+- **A hole in one lung, fixed**: on an iPhone the left lung showed a dark
+  opening on its inner face. The sphere each lung is shaped from has its
+  seam there, and the cardiac notch drew the seam's two edges in by
+  different amounts (its angle jumped from 180 to -180 degrees across
+  it), opening a slit up to 6 mm wide and 7 cm long. Every seam of both
+  lungs is now closed, at both levels of detail.
+- One pair outside: 76,782 triangles in 8 draws (42,414 lighter); Compare
+  see-through, the most: 259,594 in 26. On this Mac's Intel graphics at
+  800 by 800 a frame took 14 ms (11 lighter), and 18 to 20 for Compare
+  see-through (15 to 16). Not yet seen on a phone.
+- Tests: the story with smoke shown only while smoking, the three views
+  (the cut face with bronchi and vessels cut through it), growing from
+  the stand, at full detail on the engine and lighter on the browser's
+  AR, as the address asks.
+
 ### Lungs and smoking (2026-12-14)
 
 - **A new demo, "Lungs and smoking"** (`lungs-demo.html`, with the model
