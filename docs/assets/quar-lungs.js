@@ -179,8 +179,16 @@ function lungShape(spec, dx, dy, dz) {
   // drawn in where the heart lies; below it the lingula, a tongue of the
   // upper lobe reaching forward and in.
   if (notch) {
-    const facing = (Math.atan2(ez, ex) * 180) / Math.PI; // 0 outwards, 90 to the front, 180 inwards
-    const scoop = 1 - 0.58 * bump(s, 0.3, 0.15) * bump(facing, 135, 70) + 0.16 * bump(s, 0.1, 0.09) * bump(facing, 118, 55);
+    // Which way the surface faces, in degrees: 0 outwards, 90 to the front,
+    // 180 inwards. It is measured as a turn from each way it is compared with
+    // (-180 to 180 about it), so it is the same on both sides of the line
+    // straight inwards. The sphere's seam runs down that line in this lung;
+    // taken as one angle from -180 to 180, the facing jumped from one end to
+    // the other across it, and the notch tore the seam open (up to 6 mm wide
+    // and 7 cm long, on the inner face).
+    const facing = (Math.atan2(ez, ex) * 180) / Math.PI;
+    const from = (way) => ((((facing - way) % 360) + 540) % 360) - 180;
+    const scoop = 1 - 0.58 * bump(s, 0.3, 0.15) * bump(from(135), 0, 70) + 0.16 * bump(s, 0.1, 0.09) * bump(from(118), 0, 55);
     px *= scoop;
     pz *= scoop;
   }
