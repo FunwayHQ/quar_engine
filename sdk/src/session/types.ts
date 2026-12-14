@@ -107,7 +107,7 @@ export interface ARSessionOptions {
    * every browser's AR has offered from the start, and the one Chrome's
    * camera access was made for; Chrome's projection layers on Android have had
    * camera bugs of their own (three.js issue 33404). On 2026-12-14 an Android
-   * phone's AR view went black in every demo (`layers.ts`).
+   * phone's AR view went black, for any page as it turned out (`layers.ts`).
    */
   projectionLayers?: boolean;
   /**

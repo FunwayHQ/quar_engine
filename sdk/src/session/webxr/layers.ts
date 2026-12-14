@@ -20,9 +20,10 @@
  *   AR: first in those that asked for camera access, and once they no longer
  *   did, in all of them, while the demos on the engine showed the camera.
  *   The pages without camera access started their sessions as they had the
- *   day before, when the camera showed, so the phone may have changed
- *   overnight; whether the layer is to blame was not known when the older
- *   layer was made the rule.
+ *   day before, when the camera showed. The older layer was made the rule
+ *   then, and the view stayed black; so did the immersive-web project's own
+ *   AR sample, which draws through that layer with no library, and nothing
+ *   was tracked. The phone's AR service got no camera picture, for any page.
  */
 
 type WithPrototype = { prototype?: object } | undefined;

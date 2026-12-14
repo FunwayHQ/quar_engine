@@ -32,7 +32,18 @@ black.
 - Tests: the session gives Three.js the older layer with camera access
   asked for or not, and a projection layer only where the page asks for
   one. On IWER, "More" names the browser and the older layer.
-- Whether this brings the camera back on that phone is not known yet.
+- **Seen on the phone the same hour: not the layer, and not our pages.**
+  - "More" said "Browser: chrome 159, Drawn through: The older single
+    layer, still black".
+  - The immersive-web project's own AR sample (`ar-barebones.html`: no
+    library, the older layer) was black too.
+  - In the rocket the ring never showed.
+  - So the phone's AR service got no camera picture, for any page. Either
+    the phone changed overnight, or that morning's sessions with camera
+    access left Chrome's AR stuck: the lungs demo, the first to fail, had
+    asked for it. A restart of the phone tells which.
+  - The older layer stays the rule. It is the layer the tests draw
+    through, and the one Chrome's camera access was made for.
 
 ### Tables as well as floors (2026-12-14)
 
@@ -129,7 +140,10 @@ the floor and see the difference".
     nothing changes.
   - None of this has been tried on the phone yet: which of these was the
     cause, and whether the older layer brings photos back, is still to
-    be seen.
+    be seen. Later that day the phone's AR view turned out to be black
+    for any page, the immersive-web project's own sample included, with
+    nothing tracked: see "The browser's AR draws through the older
+    layer".
   - Tests: the session hands Three.js the older layer where camera access
     is asked for and puts the browser's classes back afterwards; a
     placing demo asks for camera access only when told to.

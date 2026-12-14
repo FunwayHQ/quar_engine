@@ -216,11 +216,12 @@ still be had.
   from the page unless it grants camera access, which `capture: true` does
   not ask for by itself: add `cameraPicture: 'wanted'`. (On 2026-12-14
   the AR view of an Android phone, a Galaxy A51 in Chrome, showed black
-  where the camera should be: first with camera access asked for, then
-  without. Three.js is now given the older single layer on the browser's
-  AR, which Chrome's camera access was made for; `projectionLayers: true`
-  lets it take a projection layer. Until the phone shows its camera again,
-  ask for camera access only where the page needs it.)
+  where the camera should be, for any page, the immersive-web project's
+  own sample included. Whether that morning's sessions with camera access
+  left it so is not known yet; until it is, ask for camera access only
+  where the page needs it. Three.js is given the older single layer on
+  the browser's AR, which Chrome's camera access was made for;
+  `projectionLayers: true` lets it take a projection layer.)
   Where it is granted, the picture is drawn at its own size (up to
   `longest`) and the scene drawn over it again from the same view; where
   it is not, `can.photo` and `can.video` are false and `photo()` says why.
