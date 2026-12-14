@@ -204,11 +204,12 @@ export class WebXRBackend implements Backend {
     if (!xr) throw new ARSessionError('This browser has no AR of its own.');
     const { renderer, stage } = this.options;
     const picture = this.options.cameraPicture;
-    // Camera access is asked for only where the page reads the picture.
-    // Photos need it too, but `capture` alone does not ask: with every demo
-    // asking for it (2026-12-14), the AR view on an Android phone (a Galaxy
-    // A51, Chrome) showed a black camera picture the same day.
-    const wantsCamera = picture === 'wanted';
+    // Camera access is asked for where the page reads the picture, and for
+    // photos (`capture`), which put the scene on it. (On 2026-12-14 photos
+    // stopped asking for a few hours, while an Android phone's AR view was
+    // black for every page, camera access or not: a restart of the phone
+    // cleared it, and with camera access asked for, photos then worked.)
+    const wantsCamera = picture === 'wanted' || (picture !== 'needed' && this.options.capture === true);
     let session: XRSession;
     try {
       // First thing: the browser grants AR only from inside a tap.

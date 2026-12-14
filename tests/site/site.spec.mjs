@@ -1749,7 +1749,8 @@ test('on the browser\'s own AR: hit tests in metres, a marker that stays put, an
   await expect(page.locator('#xr-browser')).toHaveText(/^Chrome \d+$/);
   await expect(page.locator('#xr-layer')).toHaveText('The older single layer');
   // What the browser granted: hit tests always (they are required), and no
-  // camera access, which this page did not ask for.
+  // camera access: the page asks for it, for its photos, but this emulated
+  // phone has no camera to grant.
   await expect(page.locator('#xr-features')).toContainText('hit-test');
   await expect(page.locator('#xr-features')).not.toContainText('camera-access');
   await expect(page.locator('#level')).toHaveText('The browser\'s AR');
@@ -2705,7 +2706,8 @@ async function photoOnTheBrowsersAR(page, bottomUp, testInfo) {
     camera: { picture: '/assets/qr-landing.svg', side: (0.08 * 33) / 29, at: [0, 0.05, -0.35], fovy: 60, longest: 1600, bottomUp },
   });
   const { problems } = watch(page);
-  await page.goto('/ar-demo.html?camera=on');
+  // No switch in the address: the demo asks for camera access for its photos.
+  await page.goto('/ar-demo.html');
   await page.click('#start-btn');
   await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
   await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
@@ -2764,29 +2766,20 @@ test('on the browser\'s own AR without its camera picture: no photo, and the pag
   await page.setViewportSize({ width: 412, height: 915 });
   await phoneWithWebXR(page);
   const { problems } = watch(page);
-  // A placing demo does not ask for camera access: asked for by every demo
-  // on 2026-12-14, it left an Android phone's AR view with a black camera
-  // picture.
+  // A placing demo asks for camera access, for its photos, where the browser
+  // may refuse it; this emulated phone has no camera to grant.
   await page.goto('/ar-demo.html');
   await page.click('#start-btn');
   await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
   await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
-  const askedFor = () => page.evaluate(() => [...(window.xrAskedFor.requiredFeatures ?? []), ...(window.xrAskedFor.optionalFeatures ?? [])]);
-  expect(await askedFor()).not.toContain('camera-access');
-  await expect(page.locator('[data-capture]')).toHaveText('Neither: on the browser\'s AR they need its camera picture, which this page asks for only with ?camera=on');
-  await expect(page.locator('#capture')).toBeHidden();
-  let refused = await page.evaluate(() => window.quarDemo.session.photo().then(() => 'taken', (err) => err.message));
-  expect(refused).toBe('A photo here needs the browser\'s camera picture, which this page does not ask for (cameraPicture).');
-  // Asked for, and not granted.
-  await page.goto('/ar-demo.html?camera=on');
-  await page.click('#start-btn');
-  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
-  expect(await askedFor()).toContain('camera-access');
+  const asked = await page.evaluate(() => window.xrAskedFor);
+  expect(asked.requiredFeatures ?? []).not.toContain('camera-access');
+  expect(asked.optionalFeatures ?? []).toContain('camera-access');
   await expect(page.locator('[data-capture]')).toHaveText('Neither: the browser\'s AR keeps its camera picture to itself');
   await expect(page.locator('#xr-features')).toContainText('hit-test');
   await expect(page.locator('#xr-features')).not.toContainText('camera-access');
   await expect(page.locator('#capture')).toBeHidden();
-  refused = await page.evaluate(() => window.quarDemo.session.photo().then(() => 'taken', (err) => err.message));
+  const refused = await page.evaluate(() => window.quarDemo.session.photo().then(() => 'taken', (err) => err.message));
   expect(refused).toBe('The browser\'s AR does not hand its camera picture to this page, so a photo would show the scene alone.');
   expect(problems).toEqual([]);
 });

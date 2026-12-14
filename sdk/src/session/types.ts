@@ -114,10 +114,9 @@ export interface ARSessionOptions {
    * Whether the page takes photos or recordings of the AR view (`photo()`,
    * `record()`). The engine can always take them. On WebXR the browser shows
    * the camera's picture itself and hands it to the page only with camera
-   * access, which `capture` does not ask for: ask for the picture as well
-   * (`cameraPicture: 'wanted'`). Asked for by every demo on 2026-12-14, it
-   * left an Android phone's AR view with a black camera picture. Without
-   * it there is nothing to put the scene on, and `can.photo` is false.
+   * access, which `capture` asks for (as an optional feature: the browser may
+   * ask the person). Where it is refused there is nothing to put the scene
+   * on, and `can.photo` is false.
    */
   capture?: boolean;
   /**

@@ -18,7 +18,7 @@ import {
   preferenceFromAddress,
   threadFromAddress,
   turnedOver,
-} from './quar-sdk.js?v=0b3dcfe888';
+} from './quar-sdk.js?v=0b41ca87a0';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -49,14 +49,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=0b3dcfe888';
+} from './quar-sdk.js?v=0b41ca87a0';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=0b3dcfe888', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=0b3dcfe888', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=0b41ca87a0', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=0b41ca87a0', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=0b3dcfe888', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=0b41ca87a0', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -583,15 +583,14 @@ function layersFromAddress() {
 }
 
 /**
- * `?camera=on` in the address asks the browser's AR for its camera picture,
- * which photos and video there need; Three.js then draws through the older
- * single layer, as wherever camera access is asked for. Not asked for
- * otherwise: asked for by every demo on 2026-12-14, it left an Android
- * phone's AR view with a black camera picture. A page that needs the picture
- * says so itself. Two more, to tell on a phone what darkens the view:
- * `?camera=layers` asks for it with a projection layer, as that morning, and
- * `?camera=quiet` asks for it but does not read the picture until a photo is
- * taken (the way up it comes is then not learned).
+ * Camera access on the browser's AR, as the address says. The placing demos
+ * ask for it for their photos (`capture`), and the QR anchor and the image
+ * target cannot do without it. Three switches, to tell on a phone what the
+ * camera's picture does: `?camera=on` asks for it as a picture for the page
+ * to read as well (`cameraPicture: 'wanted'`), `?camera=layers` with a
+ * projection layer (as every demo did on the morning of 2026-12-14), and
+ * `?camera=quiet` without reading the picture until a photo is taken (the
+ * way up it comes is then not learned).
  */
 function cameraFromAddress() {
   switch (new URLSearchParams(location.search).get('camera')) {
@@ -1128,9 +1127,7 @@ export function wireCapture(session) {
         : photo
           ? 'Photos only: this browser cannot record video'
           : session.backend === 'webxr'
-            ? cameraFromAddress().cameraPicture
-              ? 'Neither: the browser\'s AR keeps its camera picture to itself'
-              : 'Neither: on the browser\'s AR they need its camera picture, which this page asks for only with ?camera=on'
+            ? 'Neither: the browser\'s AR keeps its camera picture to itself'
             : 'Neither here';
       if (said.textContent !== words) said.textContent = words;
     }

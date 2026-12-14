@@ -4,6 +4,43 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Photos and video on Android again (2026-12-14)
+
+The hotfix of the morning ("The camera's picture on Android", below)
+stopped photos asking the browser's AR for camera access, on the theory
+that asking for it had blacked out the Android phone's AR view. The phone
+disproved that the same afternoon: its AR had got stuck for every page,
+the immersive-web project's own sample included, and a restart cleared it
+(see "The browser's AR draws through the older layer"). Then, on the AR
+cube with camera access asked for (`?camera=on`):
+
+- "AR features" listed camera access, and the photo and record buttons
+  showed ("now yes", "both", "buttons are in place"). Chrome did not ask
+  about the camera that time: it had before, and the user had chosen
+  "Allow while using the website".
+- A photo taken after turning the phone a little came out the right way
+  up, with the room and the cube ("it is fine"), and a video played ("yes,
+  it plays").
+- The plain rocket still showed the camera afterwards ("yes").
+- Why the first try with `?camera=on`, just after the restart, showed no
+  buttons is not known.
+
+So:
+
+- **`capture: true` asks the browser's AR for camera access again**, as
+  an optional feature (the browser may ask the person, or refuse), on the
+  older single layer. The photo and record buttons are back on Android
+  with no switch in the address; `?camera=on` is no longer needed for
+  them.
+- Where camera access is refused, "Photos and video" in "More" says "the
+  browser's AR keeps its camera picture to itself", and `photo()` says why.
+- Tests: the session asks for camera access for photos (optional) and not
+  where nothing needs the picture (a page that cannot do without it makes
+  it a condition); on IWER the photo tests run with no switch, and a phone
+  with no camera to grant shows no buttons and says why.
+- Not tried on a phone: photos on the engine back end (so not on the
+  iPhone), and the recorded video in a phone's gallery.
+
 ### The browser's AR draws through the older layer (2026-12-14)
 
 After the fix below ("The camera's picture on Android") went live, the

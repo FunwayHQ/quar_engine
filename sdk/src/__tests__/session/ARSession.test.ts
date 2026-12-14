@@ -238,13 +238,28 @@ describe('the layer Three.js draws through on the browser\'s AR', () => {
     expect(await offeredWith({ cameraPicture: 'wanted', projectionLayers: true })).toEqual({ layers: true, projection: true });
   });
 
-  it('does not ask for camera access for photos alone', async () => {
+  /** The features the session asks the browser's AR for, made with `extra`. */
+  async function askedWith(extra: Partial<ARSessionOptions>) {
     const xr = browserWithAR(true, () => Promise.reject(new DOMException('No', 'NotAllowedError')));
-    const session = await ARSession.create(options({ prefer: 'webxr', capture: true }).options);
+    const session = await ARSession.create(options({ prefer: 'webxr', ...extra }).options);
     await expect(session.start()).rejects.toThrow('did not start');
-    const asked = xr.requestSession.mock.calls[0][1] as { requiredFeatures: string[]; optionalFeatures: string[] };
+    return xr.requestSession.mock.calls[0][1] as { requiredFeatures: string[]; optionalFeatures: string[] };
+  }
+
+  it('asks for camera access for photos, where the browser may refuse it', async () => {
+    const asked = await askedWith({ capture: true });
+    expect(asked.requiredFeatures).not.toContain('camera-access');
+    expect(asked.optionalFeatures).toContain('camera-access');
+  });
+
+  it('does not ask for camera access where nothing needs the picture', async () => {
+    const asked = await askedWith({});
     expect(asked.requiredFeatures).not.toContain('camera-access');
     expect(asked.optionalFeatures).not.toContain('camera-access');
+    // A page that cannot do without the picture makes it a condition.
+    const needed = await askedWith({ cameraPicture: 'needed', capture: true });
+    expect(needed.requiredFeatures).toContain('camera-access');
+    expect(needed.optionalFeatures).not.toContain('camera-access');
   });
 });
 
