@@ -4,6 +4,31 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### The skill's evals in a sandbox, and what they found (2026-12-14)
+
+- **The evals were run with `claude plugin eval`** (one run of each case,
+  with the plugin and without it). With the plugin, 0.8, 1.0 and 0.75 of
+  the graded weight (a box on a table in A-Frame, a cube on the floor, the
+  engine by itself); without it, 0 in each: those runs wrote no page,
+  saying they could not find QUAR's interface and would not guess it. A
+  first try, with subagents started from this repository, was not blind:
+  each read this repository's CLAUDE.md, which says everything about QUAR.
+- **`get-quar.mjs` goes through a proxy** where the machine names one
+  (`HTTPS_PROXY`, `HTTP_PROXY` or their lower-case forms), as the eval's
+  sandbox does. Node's fetch goes through one only with
+  `NODE_USE_ENV_PROXY=1`, so the script runs itself again with that set,
+  on Node 22.21 and later (tried on 24.10; 22.20 and older ignore it). Of
+  the three runs with the plugin, one gave up on the download for want of
+  this and two found the switch themselves. Where GitHub cannot be
+  reached, the script now says why and what else to try (`--from` a
+  checkout), where it said "fetch failed".
+- The A-Frame case's grader missed the script's path when it was quoted
+  (`node "…/get-quar.mjs" site --aframe`); with the grader right, that
+  case scores 1.0.
+- Tests: the files come through a stand-in proxy (skipped where Node does
+  not go through one), and the script says what to try when neither GitHub
+  nor a proxy answers.
+
 ### Three.js r187 (2026-12-14)
 
 Asked for the same day: "why are we using such an old three.js?", then

@@ -1,13 +1,16 @@
 // The QUAR skill's get-quar.mjs (plugins/quar/skills/ar-pages/scripts):
 // what it writes, from a checkout and from GitHub (a stand-in server, so
 // that the test needs no network), and that the folder it fills, which is
-// meant to be published, says nothing of this machine.
+// meant to be published, says nothing of this machine; that it comes through
+// a proxy where one is named, and says what else to try where GitHub cannot
+// be reached.
 //
 //   node --test tests/skill/get-quar.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
+import net from 'node:net';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -34,10 +37,24 @@ const AFRAME = [
   ['docs/assets/vendor/LICENSE-aframe.txt', 'vendor/LICENSE-aframe.txt'],
 ];
 
-/** Run get-quar.mjs; resolves to its exit code and what it printed. */
+/** Where a machine names a proxy (see PROXY_NAMES in get-quar.mjs). */
+const PROXY_NAMES = ['https_proxy', 'HTTPS_PROXY', 'http_proxy', 'HTTP_PROXY', 'no_proxy', 'NO_PROXY', 'NODE_USE_ENV_PROXY'];
+
+/** Whether this Node's fetch goes through a proxy named in the environment (Node 24.0 and 22.21 on). */
+const NODE_GOES_THROUGH_PROXIES = (() => {
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  return major >= 24 || (major === 22 && minor >= 21);
+})();
+
+/**
+ * Run get-quar.mjs; resolves to its exit code and what it printed. It runs
+ * without this machine's proxy, if any: a test names one itself.
+ */
 function getQuar(args, env = {}) {
+  const inherited = { ...process.env, QUAR_FROM: '' };
+  for (const name of PROXY_NAMES) delete inherited[name];
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [script, ...args], { env: { ...process.env, QUAR_FROM: '', ...env } });
+    const child = spawn(process.execPath, [script, ...args], { env: { ...inherited, ...env } });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk) => { stdout += chunk; });
@@ -48,6 +65,40 @@ function getQuar(args, env = {}) {
 
 function emptyFolder() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'get-quar-'));
+}
+
+/** A port on this machine that nothing answers on. */
+async function closedPort() {
+  const server = createServer();
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const { port } = server.address();
+  await new Promise((done) => server.close(done));
+  return port;
+}
+
+/** A stand-in for GitHub that has every file at `commit`, as main. */
+async function standInGitHub(t, commit) {
+  const asked = [];
+  const github = createServer((request, response) => {
+    asked.push(request.url);
+    if (request.url === '/repos/FunwayHQ/quar_engine/commits/main') {
+      response.writeHead(200, { 'content-type': 'text/plain' });
+      response.end(`${commit}\n`);
+      return;
+    }
+    const prefix = `/FunwayHQ/quar_engine/${commit}/`;
+    const file = request.url.startsWith(prefix) ? request.url.slice(prefix.length) : null;
+    if (!file || !fs.existsSync(path.join(repo, file))) {
+      response.writeHead(404);
+      response.end('404: Not Found');
+      return;
+    }
+    response.writeHead(200);
+    response.end(fs.readFileSync(path.join(repo, file)));
+  });
+  await new Promise((done) => github.listen(0, '127.0.0.1', done));
+  t.after(() => github.close());
+  return { base: `http://127.0.0.1:${github.address().port}`, port: github.address().port, asked };
 }
 
 /** Every file under `folder`, as paths relative to it with forward slashes. */
@@ -155,6 +206,64 @@ test('from GitHub: every file from the one commit the branch names, and SOURCE.t
   assert.match(refused.stderr, /there is no no-such-branch in FunwayHQ\/quar_engine/);
   assert.deepEqual(filesIn(nowhere), []);
   for (const made of [folder, nowhere]) fs.rmSync(made, { recursive: true, force: true });
+});
+
+test('where a proxy is named, the files come through it', {
+  skip: !NODE_GOES_THROUGH_PROXIES && `Node ${process.version} does not go through a proxy (22.21 and later do)`,
+}, async (t) => {
+  const commit = 'b'.repeat(40);
+  const github = await standInGitHub(t, commit);
+  // A stand-in proxy. Node's fetch goes through one by a tunnel (CONNECT),
+  // to a plain http address too.
+  const tunnelled = [];
+  const proxy = createServer((request, response) => {
+    response.writeHead(405);
+    response.end();
+  });
+  proxy.on('connect', (request, socket, head) => {
+    tunnelled.push(request.url);
+    const [host, port] = request.url.split(':');
+    const onward = net.connect(Number(port), host, () => {
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      onward.write(head);
+      onward.pipe(socket);
+      socket.pipe(onward);
+    });
+    onward.on('error', () => socket.destroy());
+    socket.on('error', () => onward.destroy());
+  });
+  await new Promise((done) => proxy.listen(0, '127.0.0.1', done));
+  t.after(() => proxy.close());
+
+  const folder = emptyFolder();
+  const run = await getQuar([folder], { QUAR_GITHUB: github.base, HTTP_PROXY: `http://127.0.0.1:${proxy.address().port}` });
+  assert.equal(run.code, 0, run.stderr);
+  assert.match(run.stderr, /going through the proxy named in HTTP_PROXY/);
+  sameAsRepository(folder, [...FILES, ...THREE]);
+  assert.ok(github.asked.length > 0);
+  assert.ok(tunnelled.length > 0, 'nothing went through the proxy');
+  for (const to of tunnelled) assert.equal(to, `127.0.0.1:${github.port}`);
+  fs.rmSync(folder, { recursive: true, force: true });
+});
+
+test('where GitHub cannot be reached, it says what else to try', async () => {
+  const nowhere = `http://127.0.0.1:${await closedPort()}`;
+  const host = nowhere.slice('http://'.length).replace(/\./g, '\\.');
+  const folder = emptyFolder();
+  const run = await getQuar([folder], { QUAR_GITHUB: nowhere });
+  assert.equal(run.code, 1);
+  assert.match(run.stderr, new RegExp(`get-quar: could not reach ${host} \\(ECONNREFUSED\\)\\. A checkout of the QUAR repository on this machine can be copied from instead: --from <checkout>\\.`));
+  assert.deepEqual(filesIn(folder), []);
+
+  // With a proxy named, which cannot be reached either: what it says
+  // depends on whether this Node goes through one.
+  const proxied = await getQuar([folder], { QUAR_GITHUB: nowhere, HTTP_PROXY: `http://127.0.0.1:${await closedPort()}` });
+  assert.equal(proxied.code, 1);
+  assert.match(proxied.stderr, NODE_GOES_THROUGH_PROXIES
+    ? /Node was told to go through the proxy named in HTTP_PROXY\./
+    : /A proxy is named in HTTP_PROXY, and Node v[\d.]+ does not go through one: Node 22\.21 and later do\./);
+  assert.deepEqual(filesIn(folder), []);
+  fs.rmSync(folder, { recursive: true, force: true });
 });
 
 test('without a folder it says how it is used', async () => {

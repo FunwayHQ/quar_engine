@@ -70,6 +70,11 @@ often: once a page works, pin the commit `SOURCE.txt` names with `--ref`.
 The release tags up to v0.5.0 predate the starter pages (no coaching, no
 worker, no A-Frame), so do not pin those.
 
+The files come from GitHub. Where the machine names a proxy (`HTTPS_PROXY`,
+as a sandbox may), the script goes through it on Node 22.21 or later. If
+GitHub cannot be reached it says why; a checkout of the QUAR repository on
+the machine can stand in for it: `--from <checkout>`.
+
 Read `quar/quar-sdk.d.ts` (the session) and `quar/pkg/quar_engine.d.ts` (the
 engine) when a name or an option is in doubt: they are the build's own
 declarations.

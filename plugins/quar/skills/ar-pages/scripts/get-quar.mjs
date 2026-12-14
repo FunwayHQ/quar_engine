@@ -19,15 +19,41 @@
 // or from a checkout of the repository on this machine (--from, or the
 // QUAR_FROM environment variable). Needs Node 18 or later.
 //
+// Where this machine names a proxy (HTTPS_PROXY, HTTP_PROXY or their
+// lower-case forms, as a sandbox may), the files come through it on Node
+// 22.21 and later: the script runs itself again with NODE_USE_ENV_PROXY=1,
+// without which Node's fetch goes straight out.
+//
 // For tests only: QUAR_GITHUB, a server that answers in place of both
 // raw.githubusercontent.com and api.github.com.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const REPOSITORY = 'FunwayHQ/quar_engine';
 const RAW = process.env.QUAR_GITHUB || 'https://raw.githubusercontent.com';
 const API = process.env.QUAR_GITHUB || 'https://api.github.com';
+
+// A machine that reaches the internet only through a proxy names it in the
+// environment. Node's fetch goes through it only where NODE_USE_ENV_PROXY is
+// 1 (added in Node 24.0 and 22.21), and straight out otherwise, which such a
+// machine refuses.
+const [NODE_MAJOR, NODE_MINOR] = process.versions.node.split('.').map(Number);
+const NODE_GOES_THROUGH_PROXIES = NODE_MAJOR >= 24 || (NODE_MAJOR === 22 && NODE_MINOR >= 21);
+const toldToUseProxies = () => NODE_GOES_THROUGH_PROXIES
+  && (process.env.NODE_USE_ENV_PROXY === '1' || process.execArgv.includes('--use-env-proxy'));
+
+/**
+ * The variable that names the proxy Node's fetch takes to `url`, if one is
+ * named: an https address takes HTTPS_PROXY and failing that HTTP_PROXY, a
+ * plain http one HTTP_PROXY only; the lower-case names come first.
+ */
+function proxyFor(url) {
+  const plain = ['http_proxy', 'HTTP_PROXY'];
+  const names = new URL(url).protocol === 'https:' ? ['https_proxy', 'HTTPS_PROXY', ...plain] : plain;
+  return names.find((name) => process.env[name]);
+}
 
 // Where a file is in the repository, where it goes in <folder>, and whether
 // a page cannot do without it (declarations are for reading and editors; a
@@ -108,6 +134,38 @@ async function commitOnGitHub(ref) {
   return null;
 }
 
+/**
+ * Where a proxy is named and this Node could go through it but has not been
+ * told to, runs this script again told to, and ends with that run's status.
+ */
+function goThroughTheProxy() {
+  const named = proxyFor(RAW);
+  if (!named || !NODE_GOES_THROUGH_PROXIES || toldToUseProxies()) return;
+  console.warn(`get-quar: going through the proxy named in ${named} (NODE_USE_ENV_PROXY=1)`);
+  const again = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2)], {
+    stdio: 'inherit',
+    env: { ...process.env, NODE_USE_ENV_PROXY: '1' },
+  });
+  process.exit(again.status ?? 1);
+}
+
+/** fetch, where a server that cannot be reached is said so in words a person can act on. */
+async function fetchFrom(url, init) {
+  try {
+    return await fetch(url, init);
+  } catch (err) {
+    // A refused connection has a code; a proxy that turns the request away
+    // gives only a message ("Request was cancelled.", and a code of 0).
+    const why = (typeof err.cause?.code === 'string' && err.cause.code) || err.cause?.message || err.message;
+    const named = proxyFor(url);
+    const proxy = !named ? ''
+      : toldToUseProxies() ? `Node was told to go through the proxy named in ${named}. `
+      : `A proxy is named in ${named}, and Node ${process.version} does not go through one: Node 22.21 and later do. `;
+    throw new Error(`could not reach ${new URL(url).host} (${why}). ${proxy}`
+      + 'A checkout of the QUAR repository on this machine can be copied from instead: --from <checkout>.');
+  }
+}
+
 /** The bytes of a file of the repository, or null where it has none. */
 async function readFromRepository(file, { from, at }) {
   if (from) {
@@ -119,7 +177,7 @@ async function readFromRepository(file, { from, at }) {
     }
   }
   const url = `${RAW}/${REPOSITORY}/${inAddress(at)}/${file}`;
-  const response = await fetch(url, { headers: { 'user-agent': 'get-quar' } });
+  const response = await fetchFrom(url, { headers: { 'user-agent': 'get-quar' } });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`${url} answered ${response.status} ${response.statusText}`);
   return Buffer.from(await response.arrayBuffer());
@@ -144,6 +202,7 @@ async function main() {
     const commit = commitOf(options.from);
     source = `a checkout of the QUAR repository${commit ? ` at commit ${commit}` : ''}`;
   } else {
+    goThroughTheProxy();
     const commit = await commitOnGitHub(options.ref);
     options.at = commit ?? options.ref;
     source = `https://github.com/${REPOSITORY} at ${options.ref}${commit && commit !== options.ref ? ` (commit ${commit})` : ''}`;
