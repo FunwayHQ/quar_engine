@@ -2118,7 +2118,8 @@ async function checkTheStory(page) {
 }
 
 test('lungs on the engine: put in front of the phone, breathing, through forty years of smoking and twenty after', async ({ page }, testInfo) => {
-  test.setTimeout(150_000);
+  // Long: the tissue's shader is drawn by the processor here (no graphics chip).
+  test.setTimeout(420_000);
   await cameraInRoom(page, 35);
   const { problems } = watch(page);
   await page.goto('/lungs-demo.html');
@@ -2193,7 +2194,7 @@ test('lungs on the engine: put in front of the phone, breathing, through forty y
 });
 
 test('lungs on the browser\'s own AR: life size on the table, held while the phone walks, gone when the AR view ends', async ({ page }, testInfo) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   await phoneWithWebXR(page);
   const { problems } = watch(page);
   await page.goto('/lungs-demo.html');

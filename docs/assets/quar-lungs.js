@@ -242,35 +242,49 @@ function lungGeometry(THREE, spec) {
   }
   let normals = normalsOf(THREE, geometry, positions, columns, rows);
 
-  // Small things on the surface, pressed in or out along the normal.
+  // Small things on the surface, pressed in or out along the normal; and
+  // what the tissue's shader needs to know of each place: how far it is
+  // from each fissure (signed: the shader draws the cleft sharp from it),
+  // how hidden it is from the light round about, how high in the lung, and
+  // how far down and to the back.
   const rough = noise(spec.seed);
   const { height: H, lift } = spec;
   const obliqueSlope = (0.26 * H) / HALF_DEPTH;
-  const fissure = new Float32Array(count);
+  const fissure = new Float32Array(count * 2);
+  const cavity = new Float32Array(count);
   const upper = new Float32Array(count);
+  const back = new Float32Array(count);
   for (let i = 0; i < count; i += 1) {
     const [X, Y, Z] = [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]];
     const { s, ex, ez } = where[i];
-    let push = 0.0018 * (rough(X * 18, Y * 18, Z * 18) - 0.5);
-    // The ribs' marks, running down towards the front, on the outer side and the back.
-    const ribs = smooth(0, 0.6, Math.max(ex, -ez)) * smooth(0.12, 0.3, s) * (1 - smooth(0.85, 0.95, s));
-    push -= 0.0011 * ribs * Math.max(0, Math.cos((2 * Math.PI * (Y + 0.35 * Z)) / 0.032)) ** 8;
+    let push = 0.0012 * (rough(X * 18, Y * 18, Z * 18) - 0.5);
     // The fissures between the lobes: the oblique one in both lungs, high at
     // the back and low at the front; the horizontal one in the right lung,
-    // in front of the oblique one.
+    // in front of the oblique one. Both are planes, so their signed
+    // distances are exact wherever the shader takes them between vertices.
     const oblique = (Y - (lift + H * (0.36 - (0.26 * Z) / HALF_DEPTH))) / Math.hypot(1, obliqueSlope);
-    let groove = Math.exp(-((oblique / 0.0024) ** 2));
-    if (spec.side < 0) {
-      const horizontal = Y - (lift + 0.56 * H);
-      groove = Math.max(groove, Math.exp(-((horizontal / 0.0024) ** 2)) * smooth(-0.003, 0.004, oblique));
-    }
-    fissure[i] = groove;
-    push -= 0.002 * groove;
+    const horizontal = spec.side < 0 ? Y - (lift + 0.56 * H) : 1;
+    let groove = Math.exp(-((oblique / 0.003) ** 2));
+    if (spec.side < 0) groove = Math.max(groove, Math.exp(-((horizontal / 0.003) ** 2)) * smooth(-0.003, 0.004, oblique));
+    fissure[i * 2] = oblique;
+    fissure[i * 2 + 1] = horizontal;
+    push -= 0.003 * groove;
     // The hollow where the bronchus and the vessels come in.
     const d = Math.hypot(X - spec.hollow[0], Y - spec.hollow[1], Z - spec.hollow[2]);
-    push -= 0.011 * Math.exp(-((d / 0.022) ** 2)) * smooth(0, -0.4, ex);
+    const hollow = Math.exp(-((d / 0.022) ** 2)) * smooth(0, -0.4, ex);
+    push -= 0.011 * hollow;
     for (let a = 0; a < 3; a += 1) positions[i * 3 + a] += normals[i * 3 + a] * push;
     upper[i] = smooth(lift + 0.3 * H, lift + 0.85 * H, Y);
+    // Hidden from the light round about: in the clefts, in the hollow, in
+    // the heart's hollow, and under the base.
+    const near = Math.exp(-((oblique / 0.006) ** 2))
+      + (spec.side < 0 ? Math.exp(-((horizontal / 0.006) ** 2)) * smooth(-0.003, 0.004, oblique) : 0);
+    cavity[i] = Math.min(1, 0.5 * Math.min(1, near)
+      + 0.9 * Math.exp(-((d / 0.03) ** 2)) * smooth(0.2, -0.5, ex)
+      + 0.3 * smooth(0, -0.9, ex) * bump(s, 0.3, 0.3)
+      + 0.45 * (1 - smooth(0.0, 0.07, s)));
+    // Down and to the back, where blood settles in the tissue.
+    back[i] = 0.6 * smooth(-0.2, -0.95, ez) + 0.4 * (1 - smooth(0.05, 0.45, s));
   }
   normals = normalsOf(THREE, geometry, positions, columns, rows);
 
@@ -335,8 +349,10 @@ function lungGeometry(THREE, spec) {
   };
   geometry.setAttribute('position', new THREE.BufferAttribute(shift(positions), 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  geometry.setAttribute('aFissure', new THREE.BufferAttribute(fissure, 1));
+  geometry.setAttribute('aFissure', new THREE.BufferAttribute(fissure, 2));
+  geometry.setAttribute('aCavity', new THREE.BufferAttribute(cavity, 1));
   geometry.setAttribute('aUpper', new THREE.BufferAttribute(upper, 1));
+  geometry.setAttribute('aBack', new THREE.BufferAttribute(back, 1));
   geometry.setAttribute('aBullaA', new THREE.BufferAttribute(stageWeights[0], 1));
   geometry.setAttribute('aBullaB', new THREE.BufferAttribute(stageWeights[1], 1));
   geometry.morphAttributes.position = stagePositions.map((p) => new THREE.BufferAttribute(shift(p), 3));
@@ -505,40 +521,24 @@ export function buildLungKit(THREE) {
 }
 
 // The lungs' surface: the shader of MeshPhysicalMaterial with the tissue
-// drawn in: lobules outlined, the tar along their borders and over whole
-// lobules (more in the upper lobes), grime, and the pale blisters.
-const LUNG_VERTEX_HEAD = /* glsl */ `
-attribute float aFissure;
-attribute float aUpper;
-attribute float aBullaA;
-attribute float aBullaB;
-uniform float uBullaA;
-uniform float uBullaB;
-varying vec3 vLungPlace;
-varying float vLungFissure;
-varying float vLungUpper;
-varying float vLungBulla;
-`;
-const LUNG_VERTEX_BODY = /* glsl */ `
-// Where on the lung, before any blister lifts it: the tissue's pattern
-// stays put as the blisters grow.
-vLungPlace = position;
-vLungFissure = aFissure;
-vLungUpper = aUpper;
-vLungBulla = max(aBullaA * uBullaA, aBullaB * uBullaB);
-`;
-const LUNG_FRAGMENT_HEAD = /* glsl */ `
-uniform float uPigment;
-uniform float uSoot;
-uniform float uSeeThrough;
-varying vec3 vLungPlace;
-varying float vLungFissure;
-varying float vLungUpper;
-varying float vLungBulla;
+// drawn in. Under a wet, glossy pleura: the lobules, their borders (septa)
+// faintly paler and pressed in a little; in a smoker, tar along those
+// borders as blue-black lines and in dots where they meet (worst in the
+// upper lobes), a grey-brown cast over all, and the pale, thin-walled
+// blisters of emphysema. The fissures between the lobes are drawn sharp,
+// as clefts, from their exact distance. LUNG_CLEAN leaves out everything
+// smoking does (the pair that never smoked); LUNG_LITE the finest detail
+// and the relief (for slow phones).
+const NOISE_COMMON = /* glsl */ `
 float lungHash(vec3 p) {
   p = fract(p * 0.3183099 + 0.1);
   p *= 17.0;
   return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+vec3 lungHash3(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.xxy + p.yxx) * p.zyx);
 }
 float lungNoise(vec3 x) {
   vec3 i = floor(x);
@@ -549,65 +549,256 @@ float lungNoise(vec3 x) {
     mix(mix(lungHash(i + vec3(0.0, 0.0, 1.0)), lungHash(i + vec3(1.0, 0.0, 1.0)), f.x), mix(lungHash(i + vec3(0.0, 1.0, 1.0)), lungHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y),
     f.z);
 }
-// The nearest and second nearest of points scattered one to a cell, and the
-// nearest one's own number: lobules, their borders, and which lobule.
-vec3 lungCells(vec3 p) {
+`;
+const LUNG_VERTEX_HEAD = /* glsl */ `
+attribute vec2 aFissure;
+attribute float aCavity;
+attribute float aUpper;
+attribute float aBack;
+attribute float aBullaA;
+attribute float aBullaB;
+uniform float uBullaA;
+uniform float uBullaB;
+varying vec3 vLungPlace;
+varying vec3 vLungNoise;
+varying vec2 vLungFissure;
+varying float vLungCavity;
+varying float vLungUpper;
+varying float vLungBack;
+varying float vLungBulla;
+${NOISE_COMMON}
+`;
+const LUNG_VERTEX_BODY = /* glsl */ `
+// Where on the lung, before any blister lifts it: the tissue's pattern
+// stays put as the blisters grow.
+vLungPlace = position;
+// The broad changes of colour, a few centimetres across: once a vertex.
+vLungNoise = vec3(lungNoise(position * 14.0), lungNoise(position * 46.0 + 3.1), lungNoise(position * 9.0 + 11.3));
+vLungFissure = aFissure;
+vLungCavity = aCavity;
+vLungUpper = aUpper;
+vLungBack = aBack;
+vLungBulla = max(aBullaA * uBullaA, aBullaB * uBullaB);
+`;
+// Shared by the lungs' surface and their cut face: noise, the lobules, and
+// a surface's normal tilted by a relief given as a height.
+const TISSUE_COMMON = /* glsl */ `
+${NOISE_COMMON}
+// The nearest, second and third nearest of points scattered one to a cell,
+// and the nearest one's own number: lobules, their borders, the places
+// where three meet, and which lobule.
+vec4 lungCells(vec3 p) {
   vec3 i = floor(p);
   vec3 f = fract(p);
   float d1 = 9.0;
   float d2 = 9.0;
-  float id = 0.0;
+  float d3 = 9.0;
+  vec3 nearest = i;
   for (int z = -1; z <= 1; z++) {
     for (int y = -1; y <= 1; y++) {
       for (int x = -1; x <= 1; x++) {
         vec3 g = vec3(float(x), float(y), float(z));
-        vec3 c = i + g;
-        vec3 r = g + 0.15 + 0.7 * vec3(lungHash(c), lungHash(c + 17.31), lungHash(c + 41.73)) - f;
+        vec3 r = g + 0.15 + 0.7 * lungHash3(i + g) - f;
         float d = dot(r, r);
-        if (d < d1) { d2 = d1; d1 = d; id = lungHash(c + 5.17); }
-        else if (d < d2) { d2 = d; }
+        if (d < d1) { d3 = d2; d2 = d1; d1 = d; nearest = i + g; }
+        else if (d < d2) { d3 = d2; d2 = d; }
+        else if (d < d3) { d3 = d; }
       }
     }
   }
-  return vec3(sqrt(d1), sqrt(d2), id);
+  return vec4(sqrt(d1), sqrt(d2), sqrt(d3), lungHash(nearest + 5.17));
 }
 vec3 lungLinear(vec3 c) { return pow(c, vec3(2.2)); }
+// A normal tilted by the slope of a relief (Mikkelsen's bump mapping of
+// surfaces without texture coordinates). In millimetres, which keeps the
+// numbers well inside a phone's precision.
+vec3 lungPerturb(vec3 surfPos, vec3 n, vec2 dHdxy, float faceDir) {
+  vec3 sx = dFdx(surfPos);
+  vec3 sy = dFdy(surfPos);
+  vec3 r1 = cross(sy, n);
+  vec3 r2 = cross(n, sx);
+  float det = dot(sx, r1) * faceDir;
+  vec3 grad = sign(det) * (dHdxy.x * r1 + dHdxy.y * r2);
+  return normalize(abs(det) * n - grad);
+}
+`;
+const LUNG_FRAGMENT_HEAD = /* glsl */ `
+uniform float uPigment;
+uniform float uSoot;
+uniform float uSeeThrough;
+uniform float uModelScale;
+varying vec3 vLungPlace;
+varying vec3 vLungNoise;
+varying vec2 vLungFissure;
+varying float vLungCavity;
+varying float vLungUpper;
+varying float vLungBack;
+varying float vLungBulla;
+float lungRelief;
+float lungTar;
+float lungPale;
+${TISSUE_COMMON}
 `;
 const LUNG_FRAGMENT_BODY = /* glsl */ `
 {
-  vec3 cells = lungCells(vLungPlace * 64.0);
-  float border = 1.0 - smoothstep(0.015, 0.07, cells.y - cells.x);
-  float wide = lungNoise(vLungPlace * 22.0);
-  float mottle = lungNoise(vLungPlace * 70.0);
-  float fine = lungNoise(vLungPlace * 260.0);
-  vec3 tissue = mix(lungLinear(vec3(0.86, 0.53, 0.54)), lungLinear(vec3(0.96, 0.68, 0.66)), wide);
-  tissue = mix(tissue, lungLinear(vec3(0.97, 0.78, 0.76)), border * 0.16);
-  tissue *= 0.93 + 0.07 * fine;
-  float reach = uPigment * (0.55 + 0.6 * vLungUpper);
-  // Grime greys the pink all over.
-  vec3 grime = lungLinear(vec3(0.58, 0.51, 0.51)) * (0.8 + 0.2 * wide);
-  vec3 lung = mix(tissue, grime, uSoot * (0.75 + 0.2 * vLungUpper));
-  // Tar carried into the tissue: dots at the middle of the lobules, then
-  // broken lines along their borders, then dark mottling, most of it in the
-  // upper lobes.
-  float dotSize = (0.07 + 0.1 * fract(cells.z * 13.7)) * smoothstep(0.0, 0.45, reach);
-  float chosen = step(1.0 - 0.95 * reach, fract(cells.z * 7.13));
-  float specks = (1.0 - smoothstep(dotSize, dotSize + 0.05, cells.x)) * chosen;
-  float lines = border * smoothstep(0.1, 0.6, reach) * smoothstep(0.45, 0.75, fine + 0.3 * mottle) * 0.8;
-  float patches = smoothstep(1.05 - 0.75 * reach, 1.22 - 0.75 * reach, 0.2 * cells.z + 0.55 * mottle + 0.25 * wide);
-  float tar = clamp(max(max(lines * 0.85, patches * 0.8), specks * 0.9), 0.0, 1.0);
-  lung = mix(lung, lungLinear(vec3(0.13, 0.11, 0.12)), tar);
-  lung = mix(lung, lungLinear(vec3(0.86, 0.8, 0.79)), vLungBulla * 0.5);
-  lung *= 1.0 - 0.45 * vLungFissure;
+  vec3 p = vLungPlace;
+  float wide = vLungNoise.x;
+  float mottle = vLungNoise.y;
+  // The lobules, their borders wavering as real ones do.
+  vec4 cells = lungCells((p + (vLungNoise - 0.5) * 0.007) * 64.0);
+  // The septa: thin lines where two lobules meet, drawn at least about a
+  // pixel wide however far off they are.
+  float edge = cells.y - cells.x;
+  float edgeWidth = fwidth(edge);
+  float septum = 1.0 - smoothstep(0.012, 0.012 + max(1.3 * edgeWidth, 0.02), edge);
+  // Where three lobules meet.
+  float knot = cells.z - cells.x;
+  float knotSize = 0.05 + 0.08 * fract(cells.w * 3.71);
+  float junction = 1.0 - smoothstep(knotSize, knotSize + max(1.3 * fwidth(knot), 0.05), knot);
+  #ifdef LUNG_LITE
+    float fineFade = 0.0;
+    float fine = 0.5;
+  #else
+    // Fine grain, faded out once it is finer than the pixels.
+    float fineFade = 1.0 - smoothstep(0.35, 0.9, length(fwidth(p * 320.0)));
+    float fine = mix(0.5, lungNoise(p * 320.0), fineFade);
+  #endif
+
+  // Healthy tissue: salmon pink, gently mottled, each lobule a shade of
+  // its own, deeper red low down and at the back, the septa faintly paler
+  // under the pleura.
+  vec3 tissue = mix(lungLinear(vec3(0.82, 0.45, 0.45)), lungLinear(vec3(0.97, 0.70, 0.66)), clamp(0.2 + 0.6 * wide + 0.25 * mottle, 0.0, 1.0));
+  tissue *= 0.95 + 0.09 * cells.w;
+  tissue = mix(tissue, lungLinear(vec3(0.66, 0.29, 0.33)), 0.42 * vLungBack * (0.6 + 0.4 * mottle));
+  tissue = mix(tissue, lungLinear(vec3(0.98, 0.84, 0.80)), 0.1 * septum);
+  tissue *= 0.94 + 0.12 * fine;
+  vec3 lung = tissue;
+  lungTar = 0.0;
+  lungPale = 0.0;
+  float bulla = 0.0;
+  float vessels = 0.0;
+
+  #ifndef LUNG_CLEAN
+    // Grime: a grey-brown cast over the pink, heavier at the top.
+    float soot = clamp(uSoot * (0.7 + 0.35 * vLungUpper) * (0.8 + 0.4 * mottle), 0.0, 1.0);
+    lung = mix(lung, lungLinear(vec3(0.5, 0.44, 0.42)) * (0.8 + 0.35 * wide), soot * 0.88);
+
+    // Tar carried into the tissue, where it stays: blue-black along the
+    // septa (broken at first, joined up later), in dots where they meet
+    // and at the middle of some lobules, and in patches under the pleura,
+    // all of it worst in the upper lobes.
+    float reach = uPigment * (0.4 + 0.8 * vLungUpper);
+    float broken = lungNoise(p * 110.0 + 7.7);
+    // Along the septa: thin, beaded, only some stretches at first.
+    float thin = 1.0 - smoothstep(0.006, 0.006 + max(1.2 * edgeWidth, 0.014), edge);
+    #ifdef LUNG_LITE
+      float beads = 0.7;
+    #else
+      float beads = smoothstep(0.3, 0.7, lungNoise(p * 240.0 + 1.3));
+    #endif
+    float stretches = smoothstep(0.66 - 0.5 * reach, 0.8 - 0.42 * reach, 0.6 * broken + 0.4 * mottle);
+    float lines = thin * mix(0.5, 1.0, beads) * stretches * smoothstep(0.02, 0.5, reach) * mix(0.6, 1.0, broken);
+    // In dots of different sizes where septa meet, and a few in the middle
+    // of lobules.
+    float dots = junction * smoothstep(0.05, 0.5, reach) * step(0.6 - 0.45 * min(reach, 1.0), fract(cells.w * 7.13));
+    float middleSize = 0.04 + 0.05 * fract(cells.w * 5.3);
+    float middle = 1.0 - smoothstep(middleSize, middleSize + max(1.3 * fwidth(cells.x), 0.04), cells.x);
+    float specks = middle * step(1.0 - 0.5 * reach, fract(cells.w * 13.7)) * smoothstep(0.25, 0.8, reach);
+    // Fine stippling between them, and, after long smoking, dark blotches
+    // under the pleura.
+    float stipple = smoothstep(0.74, 0.86, fine) * fineFade * smoothstep(0.3, 1.0, reach);
+    float patches = smoothstep(0.62, 0.84, 0.5 * wide + 0.5 * mottle + 0.4 * (reach - 0.8)) * smoothstep(0.5, 1.1, reach);
+    // A blister's wall is stretched thin: little of the tar shows there.
+    bulla = vLungBulla;
+    lungTar = clamp(max(max(lines * 0.9, dots * 0.95), max(max(specks * 0.85, patches * 0.7), stipple * 0.45)), 0.0, 1.0) * (1.0 - 0.85 * bulla);
+    lung = mix(lung, lungLinear(vec3(0.07, 0.07, 0.095)), lungTar);
+
+    // The blisters of emphysema: thin walls, pale and glassy, with fine
+    // vessels across them; seen face on, the darker hollow shows through
+    // the wall, and the wall is palest where it is seen edge on.
+    vec3 pale = lungLinear(vec3(0.92, 0.84, 0.82)) * (0.92 + 0.1 * mottle);
+    #ifndef LUNG_LITE
+      float vesselNoise = lungNoise(p * 150.0);
+      vessels = 1.0 - smoothstep(0.0, 0.05 + fwidth(vesselNoise), abs(vesselNoise - 0.5));
+      pale = mix(pale, lungLinear(vec3(0.72, 0.33, 0.35)), vessels * 0.4);
+    #endif
+    float edgeOn = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)));
+    vec3 bubble = mix(lungLinear(vec3(0.6, 0.5, 0.5)), pale, 0.45 + 0.55 * smoothstep(0.0, 0.7, edgeOn));
+    lungPale = bulla;
+    lung = mix(lung, bubble, bulla * 0.85);
+  #endif
+
+  // The fissures: a sharp dark cleft, a softer shade on its lips.
+  float obl = vLungFissure.x;
+  float hor = vLungFissure.y;
+  float frontOfOblique = smoothstep(-0.001, 0.002, obl);
+  float crease = max(
+    1.0 - smoothstep(0.0, 0.0006 + 1.5 * fwidth(obl), abs(obl)),
+    (1.0 - smoothstep(0.0, 0.0006 + 1.5 * fwidth(hor), abs(hor))) * frontOfOblique);
+  float lips = max(1.0 - smoothstep(0.0, 0.004, abs(obl)), (1.0 - smoothstep(0.0, 0.004, abs(hor))) * frontOfOblique);
+  lung *= 1.0 - 0.62 * crease - 0.15 * lips;
+  lung *= 1.0 - 0.3 * vLungCavity;
+
   diffuseColor.rgb = lung;
-  roughnessFactor = mix(mix(0.45, 0.72, tar), 0.28, vLungBulla);
+  roughnessFactor = mix(mix(0.5, 0.68, lungTar), 0.22, bulla);
+  // The relief, in metres: each lobule a little domed between its septa
+  // (not on a blister, which is smooth and taut), the clefts deep, a fine
+  // grain, and the vessels raised on the blisters.
+  lungRelief = 0.00018 * smoothstep(0.0, 0.7, edge) * (1.0 - bulla) - 0.0001 * septum - 0.0009 * crease
+    + 0.00006 * (fine - 0.5) + 0.00012 * (mottle - 0.5) + 0.0002 * bulla * vessels;
 }
 `;
-const LUNG_FRAGMENT_EDGE = /* glsl */ `
+const LUNG_FRAGMENT_NORMAL = /* glsl */ `
+#ifndef LUNG_LITE
+{
+  // The relief tilts the tissue's normal a little and the wet film's more:
+  // the highlights break up over the lobules as on a real pleura.
+  vec2 slope = vec2(dFdx(lungRelief), dFdy(lungRelief)) * uModelScale * 1000.0;
+  normal = lungPerturb(-vViewPosition * 1000.0, normal, slope * 0.6, faceDirection);
+}
+#endif
 {
   // Seen through, the outline stays: the surface is clearer where it faces the eye.
   float facing = abs(dot(normalize(normal), normalize(vViewPosition)));
   diffuseColor.a = mix(diffuseColor.a, 1.0, uSeeThrough * pow(1.0 - facing, 2.0) * 0.8);
+}
+`;
+const LUNG_FRAGMENT_CLEARCOAT = /* glsl */ `
+#if defined(USE_CLEARCOAT) && !defined(LUNG_LITE)
+{
+  vec2 slope = vec2(dFdx(lungRelief), dFdy(lungRelief)) * uModelScale * 1000.0;
+  clearcoatNormal = lungPerturb(-vViewPosition * 1000.0, clearcoatNormal, slope, faceDirection);
+}
+#endif
+`;
+const LUNG_FRAGMENT_MATERIAL = /* glsl */ `
+#ifdef USE_SHEEN
+  // Light scattered back out of the tissue at grazing angles: less where
+  // tar darkens it, less through a blister's thin wall.
+  material.sheenColor *= (1.0 - 0.85 * lungTar) * (1.0 - 0.5 * lungPale);
+#endif
+#ifdef USE_CLEARCOAT
+  material.clearcoatRoughness = mix(material.clearcoatRoughness, 0.05, lungPale);
+#endif
+`;
+// The brightest highlights rolled off softly rather than cut at white:
+// wet tissue under a bright light. The renderer itself maps no tones (the
+// AR view's photos are drawn without them), so this is done here.
+const SOFT_HIGHLIGHTS = /* glsl */ `
+outgoingLight = mix(outgoingLight, 0.8 + 0.2 * (1.0 - exp(-(outgoingLight - 0.8) / 0.2)), step(0.8, outgoingLight));
+`;
+const LUNG_FRAGMENT_SHADE = /* glsl */ `
+{
+  // Clefts, hollows and the underside see less of the room's light.
+  float shade = 1.0 - 0.55 * vLungCavity;
+  reflectedLight.indirectDiffuse *= shade;
+  reflectedLight.indirectSpecular *= shade;
+  #ifdef USE_CLEARCOAT
+    clearcoatSpecularIndirect *= shade;
+  #endif
+  #ifdef USE_SHEEN
+    sheenSpecularIndirect *= shade;
+  #endif
 }
 `;
 
@@ -620,6 +811,9 @@ const AIRWAY_VERTEX_BODY = /* glsl */ `
 transformed += normal * aRadius * uSwell;
 `;
 
+/** How much of the soft room's light the model's surfaces take (its own lights do the rest). */
+const ROOM_LIGHT = 0.5;
+
 const AIRWAY_HEALTHY = 0xedcfc5;
 const AIRWAY_INFLAMED = 0xb8453d;
 
@@ -629,20 +823,38 @@ const AIRWAY_INFLAMED = 0xb8453d;
  * foot is its origin.
  */
 export class Lungs {
-  constructor(THREE, kit, { label = null } = {}) {
+  constructor(THREE, kit, { label = null, clean = false } = {}) {
     this.THREE = THREE;
     this.group = new THREE.Group();
     this.model = new THREE.Group();
     this.group.add(this.model);
     this.lungUniforms = {
-      uPigment: { value: 0 }, uSoot: { value: 0 }, uSeeThrough: { value: 0 }, uBullaA: { value: 0 }, uBullaB: { value: 0 },
+      uPigment: { value: 0 },
+      uSoot: { value: 0 },
+      uSeeThrough: { value: 0 },
+      uBullaA: { value: 0 },
+      uBullaB: { value: 0 },
+      // How large the model is drawn (the relief is given at life size).
+      uModelScale: { value: 1 },
     };
     this.airwayUniforms = { uSwell: { value: 0 } };
 
     const lungs = this.lungUniforms;
+    // A wet film over the tissue (the clearcoat) and light scattered back
+    // out of it at grazing angles (the sheen, warm red).
     this.lungMaterial = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff, roughness: 0.5, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.35,
+      color: 0xffffff,
+      roughness: 0.5,
+      metalness: 0,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.16,
+      sheen: 1,
+      sheenRoughness: 0.45,
+      sheenColor: new THREE.Color(0.78, 0.3, 0.27),
+      envMapIntensity: ROOM_LIGHT,
     });
+    // A pair that never smoked is drawn without what smoking does.
+    this.lungMaterial.defines = clean ? { LUNG_CLEAN: '' } : {};
     this.lungMaterial.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, lungs);
       shader.vertexShader = shader.vertexShader
@@ -651,12 +863,16 @@ export class Lungs {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\n${LUNG_FRAGMENT_HEAD}`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${LUNG_FRAGMENT_BODY}`)
-        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${LUNG_FRAGMENT_EDGE}`);
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${LUNG_FRAGMENT_NORMAL}`)
+        .replace('#include <clearcoat_normal_fragment_begin>', `#include <clearcoat_normal_fragment_begin>\n${LUNG_FRAGMENT_CLEARCOAT}`)
+        .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${LUNG_FRAGMENT_MATERIAL}`)
+        .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${LUNG_FRAGMENT_SHADE}`)
+        .replace('#include <opaque_fragment>', `${SOFT_HIGHLIGHTS}\n#include <opaque_fragment>`);
     };
     const airways = this.airwayUniforms;
     // Both sides: the open top of the windpipe shows its inside.
     this.airwayMaterial = new THREE.MeshPhysicalMaterial({
-      color: AIRWAY_HEALTHY, roughness: 0.4, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide,
+      color: AIRWAY_HEALTHY, roughness: 0.4, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide, envMapIntensity: ROOM_LIGHT,
     });
     this.airwayMaterial.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, airways);
@@ -664,7 +880,7 @@ export class Lungs {
         .replace('#include <common>', `#include <common>\n${AIRWAY_VERTEX_HEAD}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>\n${AIRWAY_VERTEX_BODY}`);
     };
-    this.ringMaterial = new THREE.MeshPhysicalMaterial({ color: 0xf6eee6, roughness: 0.35, clearcoat: 0.4 });
+    this.ringMaterial = new THREE.MeshPhysicalMaterial({ color: 0xf6eee6, roughness: 0.35, clearcoat: 0.4, envMapIntensity: ROOM_LIGHT });
     this.healthyAirway = new THREE.Color(AIRWAY_HEALTHY);
     this.inflamedAirway = new THREE.Color(AIRWAY_INFLAMED);
 
@@ -696,7 +912,7 @@ export class Lungs {
     // The windpipe's outside: bronchitis inflames the lining inside, so it
     // darkens only a little.
     this.windpipeMaterial = new THREE.MeshPhysicalMaterial({
-      color: AIRWAY_HEALTHY, roughness: 0.4, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide,
+      color: AIRWAY_HEALTHY, roughness: 0.4, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide, envMapIntensity: ROOM_LIGHT,
     });
     const tube = new THREE.Mesh(kit.tube, this.windpipeMaterial);
     const rings = new THREE.Mesh(kit.rings, this.ringMaterial);
@@ -755,6 +971,19 @@ export class Lungs {
   setStand(on) {
     this.stand.visible = on;
     this.model.position.y = on ? LUNGS_LIFT : -0.12;
+  }
+
+  /**
+   * Less detail, for a slow phone: no relief, no finest grain, no light
+   * scattered back at grazing angles. Nothing moves or changes size.
+   */
+  setLite(lite) {
+    const m = this.lungMaterial;
+    if (lite === 'LUNG_LITE' in m.defines) return;
+    if (lite) m.defines.LUNG_LITE = '';
+    else delete m.defines.LUNG_LITE;
+    m.sheen = lite ? 0 : 1;
+    m.needsUpdate = true;
   }
 
   /** A new title on the label, where there is one. */
@@ -837,21 +1066,25 @@ export class LungDisplay {
     this.THREE = THREE;
     this.root = new THREE.Group();
     this.story = new Lungs(THREE, kit, { label: 'Never smoked' });
-    this.healthy = new Lungs(THREE, kit, { label: 'Never smoked' });
+    this.healthy = new Lungs(THREE, kit, { label: 'Never smoked', clean: true });
     this.healthy.group.visible = false;
     this.story.label.visible = false;
     this.root.add(this.story.group, this.healthy.group);
 
-    // Its own light, so that it looks the same in any room; a shadow on the
-    // table under it.
-    this.root.add(new THREE.HemisphereLight(0xffffff, 0x7a6a8a, 0.55));
-    this.light = new THREE.DirectionalLight(0xffffff, 1.6);
+    // Its own light, so that it looks the same in any room: a warm key light
+    // from above and in front that throws a shadow on the table, a cooler
+    // light from behind that draws the outline, and light from all round,
+    // warmer from below as off a table.
+    this.root.add(new THREE.HemisphereLight(0xffffff, 0x9a7468, 0.6));
+    this.light = new THREE.DirectionalLight(0xfff3e8, 1.7);
     this.light.position.set(0.25, 0.9, 0.55);
     this.light.castShadow = true;
     this.light.shadow.mapSize.set(1024, 1024);
     this.light.shadow.bias = -0.0005;
     this.light.shadow.normalBias = 0.01;
-    this.root.add(this.light, this.light.target);
+    this.rim = new THREE.DirectionalLight(0xe6ecff, 1.1);
+    this.rim.position.set(-0.5, 0.55, -0.75);
+    this.root.add(this.light, this.light.target, this.rim, this.rim.target);
     this.shadow = new THREE.Mesh(
       new THREE.PlaneGeometry(1.4, 1).rotateX(-Math.PI / 2),
       new THREE.ShadowMaterial({ opacity: 0.28 }),
@@ -860,7 +1093,20 @@ export class LungDisplay {
     this.shadow.receiveShadow = true;
     this.root.add(this.shadow);
     this.comparing = false;
+    this.detail = 'full';
     this.setStand(true);
+  }
+
+  /**
+   * How much is drawn: 'full', or 'lite' for a slow phone (less detail in
+   * the tissue, no shadow cast by the light). Nothing moves or changes size.
+   */
+  setDetail(detail) {
+    this.detail = detail === 'lite' ? 'lite' : 'full';
+    const lite = this.detail === 'lite';
+    this.story.setLite(lite);
+    this.healthy.setLite(lite);
+    this.light.castShadow = !lite;
   }
 
   setState(state) {
@@ -892,8 +1138,11 @@ export class LungDisplay {
   update(delta) {
     this.story.update(delta);
     if (this.comparing) this.healthy.update(delta);
-    // The shadow's reach follows the size the model is drawn at.
+    // The shadow's reach, and the relief drawn on the tissue, follow the
+    // size the model is drawn at.
     const scale = this.root.getWorldScale(new this.THREE.Vector3()).x;
+    this.story.lungUniforms.uModelScale.value = scale;
+    this.healthy.lungUniforms.uModelScale.value = scale;
     const camera = this.light.shadow.camera;
     const reach = 0.5 * scale;
     if (camera.right !== reach) {
@@ -906,6 +1155,25 @@ export class LungDisplay {
       camera.updateProjectionMatrix();
     }
   }
+}
+
+/**
+ * The renderer as the lungs want it: soft shadows on the table, cut faces
+ * (local clipping planes), and a soft room for the wet surfaces to reflect,
+ * made again if the browser takes the graphics context away and gives it
+ * back (a phone does this to a page in the background; the room is drawn
+ * on the graphics chip and does not survive it).
+ */
+export function prepareRenderer(THREE, renderer, scene) {
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.localClippingEnabled = true;
+  const light = () => {
+    if (scene.environment) scene.environment.dispose();
+    scene.environment = softRoom(THREE, renderer);
+  };
+  light();
+  renderer.domElement.addEventListener('webglcontextrestored', light);
 }
 
 /**
