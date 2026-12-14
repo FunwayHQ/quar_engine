@@ -4,6 +4,66 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### The beating heart (2026-12-14)
+
+Asked for the same day, as the next demo for the professor the lungs were
+made for: "Lets start with the beating heart, high end, like the lungs".
+
+- **`heart-demo.html`**, in the lungs demo's mould: a heart on an
+  anatomical stand, stood on level ground under the ring (or put in front
+  of the phone without the stand), life size where the world is in metres,
+  growing up from its stand and held by the session. The story's panel,
+  its fold, the dock it shares with the photo and record buttons, the
+  three views, "Compare" and the lighter drawing for a slow phone
+  (`?detail=full|lite`) work as the lungs' do.
+- **The heart** (`docs/assets/quar-heart.js`), made in a worker when the
+  page opens (about 1.2 to 1.8 s on a laptop): four chambers, the left
+  ventricle's wall thicker than the right's, the septum, papillary
+  muscles, the auricles; the aorta with the three branches off its arch,
+  the pulmonary trunk and arteries, both venae cavae, four pulmonary
+  veins; fat along the grooves; the coronary arteries (left main, the left
+  anterior descending artery with two diagonals, the circumflex with an
+  obtuse marginal, the right coronary artery with its acute marginal and
+  the posterior descending artery) and the cardiac veins (great, middle
+  and small, the coronary sinus); four valves, the mitral and tricuspid
+  with cords to the papillary muscles. A wet surface, as the lungs have
+  it, with fibres, fat in lobules and a fine network of small vessels.
+- **The beat**: the atria squeeze, then the ventricles, which shorten and
+  twist; the valves between atria and ventricles shut as the ventricles
+  squeeze, those out of the ventricles open and then shut as they relax.
+  68 beats a minute at the start, 92 during the heart attack, 70 twenty
+  years after stopping. "Slow beat" draws one beat over 4 s; "Sound" plays
+  the two heart sounds, made with Web Audio, off until its switch is
+  tapped.
+- **See-through**: the walls fade, and the valves and drops of blood show,
+  red where the blood carries oxygen and blue where it does not, held back
+  at each valve while it is shut. **Cut open**: the heart turns on its rod
+  and is cut through its four chambers: the chambers, the septum, the
+  valves, the walls' thickness, and the scar through the wall.
+- **The story**, on one slider: thirty years of smoking build plaque in
+  the left anterior descending artery; a clot closes it, the muscle it
+  feeds goes pale and stops moving while the rest of the heart beats on,
+  then dies; in hospital the artery is opened with a stent, and over the
+  weeks after the dead muscle becomes a thin, pale scar; after stopping,
+  the risk falls, but the scar and the plaque stay. Words for each stage,
+  and in "More" what the colours do not claim (in the first hours of a
+  real heart attack, dying muscle shows little to the eye).
+- The cut face writes its depth on the cut, so that the vessels lying in
+  the tissue behind it do not show through, and works out its relief on
+  the cut itself rather than from what neighbouring pixels saw: on faces
+  seen edge on those pixels' lines of sight went wild and drew a dark,
+  dotted seam down the septum (both seen in renders while it was made).
+- Tests: on the engine in the made-up room at full detail (placed, growing
+  up from its stand, beating with its valves in order, the story through
+  the slider and played, slowed, the sound on and off, folded, seen
+  through, cut open, compared, moved), on IWER at the lighter detail (on
+  the table 0.85 m below at life size, held while the phone walks, gone
+  when the AR view ends), and at a desk in the made-up room (placed on the
+  table; the photo and record buttons clear of the story at seven phone
+  sizes).
+- Not tried on a phone: not how it draws there, nor its frame time, nor
+  how the heart sounds come out of a phone's speaker.
+
 ### The skill's evals in a sandbox, and what they found (2026-12-14)
 
 - **The evals were run with `claude plugin eval`** (one run of each case,
