@@ -50,6 +50,7 @@ import { SessionCapture } from './capture';
 import { ARSessionError } from './errors';
 import { EngineBackend } from './engine/EngineBackend';
 import { WebXRBackend, webxrSupported } from './webxr/WebXRBackend';
+import { PreviewBackend } from './preview/PreviewBackend';
 
 type Listener<T extends unknown[]> = (...args: T) => void;
 
@@ -73,10 +74,10 @@ class Callbacks<T extends unknown[]> {
   }
 }
 
-/** The back end to prefer, from a page's address: `?tracking=engine` or `?tracking=webxr`. */
+/** The back end to prefer, from a page's address: `?tracking=engine`, `?tracking=webxr` or `?tracking=preview`. */
 export function preferenceFromAddress(search = typeof location !== 'undefined' ? location.search : ''): ARPreference {
   const asked = new URLSearchParams(search).get('tracking');
-  return asked === 'engine' || asked === 'webxr' ? asked : 'auto';
+  return asked === 'engine' || asked === 'webxr' || asked === 'preview' ? asked : 'auto';
 }
 
 /** Where the engine's tracker is to run, from a page's address: `?thread=page` or `?thread=worker`. */
@@ -116,6 +117,7 @@ export class ARSession {
    */
   static async create(options: ARSessionOptions): Promise<ARSession> {
     const prefer = options.prefer ?? 'auto';
+    if (prefer === 'preview') return new ARSession(options, 'preview');
     let backend: ARBackendName = 'engine';
     if (prefer !== 'engine' && (await webxrSupported())) backend = 'webxr';
     if (prefer === 'webxr' && backend !== 'webxr') {
@@ -136,10 +138,11 @@ export class ARSession {
   }
 
   private makeBackend(name: ARBackendName): Backend {
+    if (name === 'preview') return new PreviewBackend(this.options, this.host);
     return name === 'webxr' ? new WebXRBackend(this.options, this.host) : new EngineBackend(this.options, this.host);
   }
 
-  /** Which back end runs the session: 'engine' or 'webxr'. */
+  /** Which back end runs the session: 'engine', 'webxr' or 'preview'. */
   get backend(): ARBackendName {
     return this.backendInUse.name;
   }

@@ -20,11 +20,15 @@ import type { WasmTracker6DoF } from '../ar/Tracker6DoF';
 
 export type { Quat, Vec3 };
 
-/** Which back end runs the session. */
-export type ARBackendName = 'engine' | 'webxr';
+/** Which back end runs the session: the engine, the browser's own AR, or the desktop preview's made-up room. */
+export type ARBackendName = 'engine' | 'webxr' | 'preview';
 
-/** Which back end to prefer: the browser's own AR where it has it ('auto'), or one in particular. */
-export type ARPreference = 'auto' | 'engine' | 'webxr';
+/**
+ * Which back end to prefer: the browser's own AR where it has it ('auto'),
+ * or one in particular. 'preview' is a made-up room for working on a page
+ * at a desk, never chosen by 'auto'.
+ */
+export type ARPreference = 'auto' | 'engine' | 'webxr' | 'preview';
 
 /**
  * Where the engine's tracker runs: on the page's main thread, in a worker,
@@ -59,7 +63,10 @@ export interface ARSessionOptions {
   stage: HTMLElement;
   /** The engine, for the engine back end (a module as wasm-bindgen gives it, initialised, or a function that loads it). */
   engine?: EngineSource;
-  /** 'auto' (the default): WebXR where the browser offers AR, the engine elsewhere. */
+  /**
+   * 'auto' (the default): WebXR where the browser offers AR, the engine
+   * elsewhere. 'preview': the made-up room, at a desk.
+   */
   prefer?: ARPreference;
   /**
    * Engine: the camera's field of view along the longer side of the picture,

@@ -123,10 +123,10 @@ on which A-Frame's own Three.js puts the browser's AR pose).
 
 | Member | What it is |
 |---|---|
-| `ARSession.create(options)` | A session on the back end the phone offers; nothing starts until `start()`. `renderer` has to be made with `alpha: true` and its canvas put in `stage`. `stage` is the element the AR view fills: on the engine the camera picture goes in it behind everything else, and on WebXR it is shown over the browser's AR view where the browser can do that. `engine` is the engine's module, or a function that loads it (called only if the engine runs). `prefer` is `auto` (the default), `engine` or `webxr`. For the engine there are also `fieldOfView` (the lens, in degrees along the longer side: the one set on this device with `setCameraFieldOfView`, or 70), `processingSize` (640), `engineWorker` (a worker script that runs the tracker off the page's main thread, below) and `engineThread` (`auto`, `page` or `worker`). A page that reads the camera's picture says so with `cameraPicture`: `wanted`, or `needed` (on `auto`, where the browser's AR will not hand its picture over, the engine runs instead); `pictureSize` is its longer side (960). A page that takes photos or video says so with `capture: true` (on WebXR that asks for the camera's picture too, which the browser may refuse: see below). |
-| `ARSession.supportsWebXR()`, `preferenceFromAddress()`, `threadFromAddress()` | Whether the browser has AR of its own (ask before the tap, to say what will run); the back end a page's address asks for (`?tracking=engine` or `?tracking=webxr`); where it asks the engine's tracker to run (`?thread=page` or `?thread=worker`). |
+| `ARSession.create(options)` | A session on the back end the phone offers; nothing starts until `start()`. `renderer` has to be made with `alpha: true` and its canvas put in `stage`. `stage` is the element the AR view fills: on the engine the camera picture goes in it behind everything else, and on WebXR it is shown over the browser's AR view where the browser can do that. `engine` is the engine's module, or a function that loads it (called only if the engine runs). `prefer` is `auto` (the default), `engine`, `webxr` or `preview` (a made-up room at a desk, below). For the engine there are also `fieldOfView` (the lens, in degrees along the longer side: the one set on this device with `setCameraFieldOfView`, or 70), `processingSize` (640), `engineWorker` (a worker script that runs the tracker off the page's main thread, below) and `engineThread` (`auto`, `page` or `worker`). A page that reads the camera's picture says so with `cameraPicture`: `wanted`, or `needed` (on `auto`, where the browser's AR will not hand its picture over, the engine runs instead); `pictureSize` is its longer side (960). A page that takes photos or video says so with `capture: true` (on WebXR that asks for the camera's picture too, which the browser may refuse: see below). |
+| `ARSession.supportsWebXR()`, `preferenceFromAddress()`, `threadFromAddress()` | Whether the browser has AR of its own (ask before the tap, to say what will run); the back end a page's address asks for (`?tracking=engine`, `?tracking=webxr` or `?tracking=preview`); where it asks the engine's tracker to run (`?thread=page` or `?thread=worker`). |
 | `start()`, `end()`, `running` | Start, from a tap; stop. On `auto`, if the browser's AR does not start (refused, or not there after all), the engine runs instead. |
-| `backend`, `units`, `can` | `engine` or `webxr`; `metres` (WebXR, and the engine once it has measured distances from the phone's motion) or `assumed` (the engine's own units until then, below); what this back end offers: `{ surfaces, anchors, light, cameraPicture, overlay, photo, video }`. |
+| `backend`, `units`, `can` | `engine`, `webxr` or `preview` (the made-up room, below); `metres` (WebXR, and the engine once it has measured distances from the phone's motion) or `assumed` (the engine's own units until then, below); what this back end offers: `{ surfaces, anchors, light, cameraPicture, overlay, photo, video }`. |
 | `tracking`, `levelled`, `up` | `starting`, `tracking`, `limited` or `lost`; whether the world's up is gravity's yet; up in the session's world. |
 | `onFrame(callback)` | Called once per frame drawn, before it is drawn, with `{ time, delta, tracked }`. `tracked` is false for a frame with nothing new: the engine tracks the camera's frames (30 a second, as a rule) while the page draws at the screen's rate. |
 | `hitTest(x?, y?)` | What the line of sight through a point of the stage (0 to 1 across it; the middle where only one is given) lands on: `{ position, normal, upright, distance, kind, surface, points }`, or null. Without arguments, where the person aims: the middle of the view on a phone, the ray of a controller or hand on a headset (below). `kind` is `surface` (a surface found), or on the engine `points` (mapped points that lie level together but are no surface yet) or `beyond` (a floor or a wall continued past what is mapped of it). |
@@ -263,6 +263,34 @@ no headset. Hands are taken the same way and have not been tried. Pointers
 that last only as long as a pinch (gaze and pinch, as on Apple Vision Pro)
 are not followed: the middle of the view is the aim there, and the pinch
 is still `onSelect`.
+
+### At a desk: the made-up room
+
+A page can be worked on without a phone. With `prefer: 'preview'` (or
+`?tracking=preview` in the address, through `preferenceFromAddress`) the
+session runs in a made-up room drawn behind the page instead of a camera's
+picture: a floor 1.5 m below where the view begins, a table 75 cm high
+ahead, walls 4.5 m ahead and 3 m to each side. Drag to look round; walk with
+W, A, S, D or the arrow keys, Q and E to crouch and rise, Shift to hurry;
+the mouse wheel steps forward and back. A click on the view is `onSelect`.
+
+It reports as the browser's AR does: `backend` is `'preview'`, `units`
+`'metres'`, and the floor, the table top and the walls are found as they
+come into view, with labels. Hit tests land on them, what is held stays
+put, and photos and video take the room with the scene over it. There is no
+camera picture (a page with `cameraPicture: 'needed'` is refused), no light
+estimate and no engine. `'auto'` never chooses it.
+
+```typescript
+const session = await ARSession.create({
+  renderer, scene, camera, stage,
+  prefer: 'preview', // or preferenceFromAddress(), with ?tracking=preview
+});
+```
+
+It shows how a page behaves, not how tracking does: the room never loses
+its place, needs no motion to find a surface, and is in metres from the
+start. Try the page on a phone before trusting it.
 
 ### A-Frame
 

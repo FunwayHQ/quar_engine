@@ -71,6 +71,7 @@ three: yes
 
     /** What sizes and distances go by, in words. */
     function sizesWords() {
+      if (session.backend === 'preview') return 'Metres, in the made-up room';
       if (session.units === 'metres') return session.backend === 'webxr' ? 'Metres, as the browser measures them' : 'Metres, measured from the phone\'s motion';
       return unitsPerMetre ? 'The floor the engine found, and the distance set above' : 'The tracker\'s own units, taken for metres';
     }
@@ -91,6 +92,7 @@ three: yes
     function knownFrom(landing) {
       if (!landing) return 'The distance set above';
       if (landing.kind === 'surface') {
+        if (session.backend === 'preview') return 'A surface of the made-up room';
         return session.backend === 'webxr' ? 'A surface the browser found' : `A surface the engine found (${landing.points} points)`;
       }
       if (landing.kind === 'points') return `Mapped points that lie level together (${landing.points})`;

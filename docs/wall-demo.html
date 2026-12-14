@@ -8,7 +8,7 @@
   <title>Walls | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=919ebfae40">
+  <link rel="stylesheet" href="assets/quar.css?v=e5755cd037">
 </head>
 <body class="demo">
   <script>
@@ -75,14 +75,14 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=919ebfae40" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=e5755cd037" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, wallAxes, showHint, Coaching,
-    } from './assets/quar-demo.js?v=919ebfae40';
-    import { SurfaceOutlines } from './assets/quar-sdk.js?v=919ebfae40';
+    } from './assets/quar-demo.js?v=e5755cd037';
+    import { SurfaceOutlines } from './assets/quar-sdk.js?v=e5755cd037';
 
     let THREE, session, reticle, pictures, outlines, coaching, hit = null;
     let frames = 0;
@@ -100,6 +100,7 @@
     function restsOn(landing) {
       if (!landing) return 'Nothing';
       if (!landing.upright) return 'A floor or a table top';
+      if (landing.kind === 'surface' && session.backend === 'preview') return 'A wall of the made-up room';
       if (landing.kind === 'surface') return session.backend === 'webxr' ? 'A wall the browser found' : `A wall the engine found (${landing.points} points)`;
       return 'A wall, past what is mapped of it';
     }

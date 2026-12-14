@@ -172,7 +172,7 @@ describe('quar-ar', () => {
     const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     component(aframe, 'quar-ar', sceneEl, { prefer: 'phone' });
     await expect(aframeSession(sceneEl)).rejects.toThrow(ARSessionError);
-    await expect(aframeSession(sceneEl)).rejects.toThrow("prefer is 'auto', 'engine' or 'webxr', not 'phone'");
+    await expect(aframeSession(sceneEl)).rejects.toThrow("prefer is 'auto', 'engine', 'webxr' or 'preview', not 'phone'");
     expect(sceneEl.emit).toHaveBeenCalledWith('quar-error', { error: expect.any(ARSessionError) }, false);
     expect(logged).toHaveBeenCalled();
   });

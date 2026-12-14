@@ -67,6 +67,7 @@ three: yes
     function restsOn(landing) {
       if (!landing) return 'Nothing';
       if (!landing.upright) return 'A floor or a table top';
+      if (landing.kind === 'surface' && session.backend === 'preview') return 'A wall of the made-up room';
       if (landing.kind === 'surface') return session.backend === 'webxr' ? 'A wall the browser found' : `A wall the engine found (${landing.points} points)`;
       return 'A wall, past what is mapped of it';
     }

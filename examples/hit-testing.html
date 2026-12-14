@@ -9,7 +9,7 @@
   <title>Hit testing | QUAR Engine</title>
   <link rel="icon" href="../docs/assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../docs/assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../docs/assets/quar.css?v=919ebfae40">
+  <link rel="stylesheet" href="../docs/assets/quar.css?v=e5755cd037">
 </head>
 <body class="demo">
   <script>
@@ -83,15 +83,15 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "../docs/assets/vendor/three.module.min.js?v=919ebfae40" } }
+  { "imports": { "three": "../docs/assets/vendor/three.module.min.js?v=e5755cd037" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, dashedRing, heightLine, heightWords,
-    } from '../docs/assets/quar-demo.js?v=919ebfae40';
-    import { SurfaceOutlines } from '../docs/assets/quar-sdk.js?v=919ebfae40';
+    } from '../docs/assets/quar-demo.js?v=e5755cd037';
+    import { SurfaceOutlines } from '../docs/assets/quar-sdk.js?v=e5755cd037';
 
     let THREE, session, camera, floor, reticle, guess, raycaster, markers, outlines, coaching, cone, hit = null;
     let frames = 0;
@@ -105,6 +105,7 @@
 
     /** What sizes and distances go by, in words. */
     function sizesWords() {
+      if (session.backend === 'preview') return 'Metres, in the made-up room';
       if (session.units === 'metres') return session.backend === 'webxr' ? 'Metres, as the browser measures them' : 'Metres, measured from the phone\'s motion';
       return unitsPerMetre ? 'The floor the engine found, and the distance set above' : 'The tracker\'s own units, taken for metres';
     }
@@ -125,6 +126,7 @@
     function knownFrom(landing) {
       if (!landing) return 'The distance set above';
       if (landing.kind === 'surface') {
+        if (session.backend === 'preview') return 'A surface of the made-up room';
         return session.backend === 'webxr' ? 'A surface the browser found' : `A surface the engine found (${landing.points} points)`;
       }
       if (landing.kind === 'points') return `Mapped points that lie level together (${landing.points})`;

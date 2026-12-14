@@ -228,7 +228,7 @@ function sceneReady(scene: AFrameScene): Promise<void> {
   });
 }
 
-const PREFERENCES: readonly string[] = ['auto', 'engine', 'webxr'];
+const PREFERENCES: readonly string[] = ['auto', 'engine', 'webxr', 'preview'];
 
 /**
  * Register the components with A-Frame (`AFRAME`), with the session's
@@ -261,7 +261,7 @@ export function registerAFrame(aframe: AFrameLike, options: AFrameSessionOptions
         const { prefer, capture, cameraPicture, stage } = this.data;
         const where = stage ?? options.stage ?? scene.parentElement;
         if (!where) throw new ARSessionError('The A-Frame scene is not in the page, so there is no stage for the AR view.');
-        if (prefer && !PREFERENCES.includes(prefer)) throw new ARSessionError(`quar-ar: prefer is 'auto', 'engine' or 'webxr', not '${prefer}'.`);
+        if (prefer && !PREFERENCES.includes(prefer)) throw new ARSessionError(`quar-ar: prefer is 'auto', 'engine', 'webxr' or 'preview', not '${prefer}'.`);
         if (cameraPicture && cameraPicture !== 'wanted' && cameraPicture !== 'needed') {
           throw new ARSessionError(`quar-ar: cameraPicture is 'wanted' or 'needed', not '${cameraPicture}'.`);
         }

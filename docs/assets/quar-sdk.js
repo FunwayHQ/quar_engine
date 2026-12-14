@@ -2785,7 +2785,7 @@ class EngineBackend {
  * caller has Three.js take stock again afterwards (`renderer.resetState()`)
  * and puts the frame's render target back.
  */
-const VERTEX = `#version 300 es
+const VERTEX$1 = `#version 300 es
 out vec2 at;
 void main() {
   // One triangle that covers the whole drawing: corners (0, 0), (2, 0), (0, 2).
@@ -2793,7 +2793,7 @@ void main() {
   at = p;
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`;
-const FRAGMENT = `#version 300 es
+const FRAGMENT$1 = `#version 300 es
 precision highp float;
 uniform sampler2D picture;
 // A quarter of a pixel of the small picture, in the texture's coordinates.
@@ -2836,8 +2836,8 @@ class CameraTextureReader {
         const program = gl.createProgram();
         if (!program)
             throw new Error('No program');
-        gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX));
-        gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT));
+        gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX$1));
+        gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT$1));
         gl.linkProgram(program);
         if (!gl.getProgramParameter(program, gl.LINK_STATUS))
             throw new Error(gl.getProgramInfoLog(program) || 'Program did not link');
@@ -4181,6 +4181,1283 @@ function invert4(m) {
 }
 
 /**
+ * The made-up room of the desktop preview, in the session's world: metres,
+ * Y up, the origin where the view begins (1.5 m above the floor), facing
+ * -Z. Its floor, walls and a table are surfaces, found as they come into
+ * view, as a phone finds them; what a line of sight meets is worked out
+ * here, the table's legs and edges included.
+ */
+/** The floor, 1.5 m below where the view begins, and the ceiling, 2.6 m above the floor. */
+const FLOOR_Y = -1.5;
+const CEILING_Y = 1.1;
+/** The walls: a room 6 m wide and 6 m deep, most of it ahead. */
+const ROOM = { minX: -3, maxX: 3, minZ: -4.5, maxZ: 1.5 };
+/** The table: 1.2 by 0.8 m, 75 cm high, its near edge 1.2 m ahead. */
+const TABLE = { minX: -0.6, maxX: 0.6, minZ: -2, maxZ: -1.2, top: FLOOR_Y + 0.75, thickness: 0.04, leg: 0.05, inset: 0.04 };
+/** The table top's number: the top face of its slab. */
+const TABLE_TOP = 2;
+const PANELS = [
+    { id: 1, label: 'floor', axis: 1, at: FLOOR_Y, facing: 1, from: [ROOM.minX, ROOM.minZ], to: [ROOM.maxX, ROOM.maxZ], surface: true },
+    { id: TABLE_TOP, label: 'table', axis: 1, at: TABLE.top, facing: 1, from: [TABLE.minX, TABLE.minZ], to: [TABLE.maxX, TABLE.maxZ], surface: true },
+    // Ahead, to the right, behind, to the left.
+    { id: 3, label: 'wall', axis: 2, at: ROOM.minZ, facing: 1, from: [ROOM.minX, FLOOR_Y], to: [ROOM.maxX, CEILING_Y], surface: true },
+    { id: 4, label: 'wall', axis: 0, at: ROOM.maxX, facing: -1, from: [FLOOR_Y, ROOM.minZ], to: [CEILING_Y, ROOM.maxZ], surface: true },
+    { id: 5, label: 'wall', axis: 2, at: ROOM.maxZ, facing: -1, from: [ROOM.minX, FLOOR_Y], to: [ROOM.maxX, CEILING_Y], surface: true },
+    { id: 6, label: 'wall', axis: 0, at: ROOM.minX, facing: 1, from: [FLOOR_Y, ROOM.minZ], to: [CEILING_Y, ROOM.maxZ], surface: true },
+    { id: 7, label: 'ceiling', axis: 1, at: CEILING_Y, facing: -1, from: [ROOM.minX, ROOM.minZ], to: [ROOM.maxX, ROOM.maxZ], surface: false },
+];
+function tableBlocks() {
+    const t = TABLE;
+    const under = t.top - t.thickness;
+    const blocks = [{ min: [t.minX, under, t.minZ], max: [t.maxX, t.top, t.maxZ], top: TABLE_TOP }];
+    for (const x of [t.minX + t.inset, t.maxX - t.inset - t.leg]) {
+        for (const z of [t.minZ + t.inset, t.maxZ - t.inset - t.leg]) {
+            blocks.push({ min: [x, FLOOR_Y, z], max: [x + t.leg, under, z + t.leg], top: null });
+        }
+    }
+    return blocks;
+}
+const BLOCKS = tableBlocks();
+/** The other two axes of a panel, the lower-numbered first. */
+function across(axis) {
+    return axis === 0 ? [1, 2] : axis === 1 ? [0, 2] : [0, 1];
+}
+/** A point of a panel's plane, `a` and `b` along its other two axes. */
+function pointOn(panel, a, b) {
+    const point = [0, 0, 0];
+    const [first, second] = across(panel.axis);
+    point[panel.axis] = panel.at;
+    point[first] = a;
+    point[second] = b;
+    return point;
+}
+function normalOf(panel) {
+    const normal = [0, 0, 0];
+    normal[panel.axis] = panel.facing;
+    return normal;
+}
+/** A panel as the session reports a surface. `changed` is the frame it was found in. */
+function surfaceOf(panel, changed) {
+    const [a0, b0] = panel.from;
+    const [a1, b1] = panel.to;
+    const outline = [pointOn(panel, a0, b0), pointOn(panel, a1, b0), pointOn(panel, a1, b1), pointOn(panel, a0, b1)].flat();
+    return {
+        id: panel.id,
+        upright: panel.axis !== 1,
+        floor: panel.label === 'floor',
+        centre: pointOn(panel, (a0 + a1) / 2, (b0 + b1) / 2),
+        normal: normalOf(panel),
+        outline,
+        area: (a1 - a0) * (b1 - b0),
+        changed,
+        label: panel.label,
+    };
+}
+/** Where the line from `origin` along `direction` (a unit vector) first meets something of the room, or null. */
+function meet(origin, direction) {
+    let best = null;
+    for (const panel of PANELS) {
+        // The table top is its slab's top face, below.
+        if (panel.id === TABLE_TOP)
+            continue;
+        const along = direction[panel.axis];
+        // Only from the side it faces.
+        if (along * panel.facing >= 0)
+            continue;
+        const distance = (panel.at - origin[panel.axis]) / along;
+        if (distance <= 1e-6 || (best && distance >= best.distance))
+            continue;
+        const position = [origin[0] + direction[0] * distance, origin[1] + direction[1] * distance, origin[2] + direction[2] * distance];
+        const [first, second] = across(panel.axis);
+        if (position[first] < panel.from[0] || position[first] > panel.to[0] || position[second] < panel.from[1] || position[second] > panel.to[1])
+            continue;
+        best = { distance, position, normal: normalOf(panel), panel };
+    }
+    for (const block of BLOCKS) {
+        const met = enter(origin, direction, block);
+        if (met && (!best || met.distance < best.distance))
+            best = met;
+    }
+    return best;
+}
+/** Where a line enters a block from outside (the slab method), or null. */
+function enter(origin, direction, block) {
+    let near = -Infinity;
+    let far = Infinity;
+    let axis = -1;
+    let side = 0;
+    for (let i = 0; i < 3; i += 1) {
+        const d = direction[i];
+        if (Math.abs(d) < 1e-12) {
+            if (origin[i] < block.min[i] || origin[i] > block.max[i])
+                return null;
+            continue;
+        }
+        const t1 = (block.min[i] - origin[i]) / d;
+        const t2 = (block.max[i] - origin[i]) / d;
+        const t0 = Math.min(t1, t2);
+        if (t0 > near) {
+            near = t0;
+            axis = i;
+            // The face entered faces back along the line.
+            side = d > 0 ? -1 : 1;
+        }
+        far = Math.min(far, Math.max(t1, t2));
+    }
+    if (axis < 0 || near > far || near <= 1e-6)
+        return null;
+    const normal = [0, 0, 0];
+    normal[axis] = side;
+    const position = [origin[0] + direction[0] * near, origin[1] + direction[1] * near, origin[2] + direction[2] * near];
+    const panel = block.top !== null && axis === 1 && side === 1 ? PANELS.find((p) => p.id === block.top) ?? null : null;
+    return { distance: near, position, normal, panel };
+}
+/**
+ * What a line of sight lands on, as the session reports it: a surface found
+ * so far (`found`), or a leg or an edge of the table (no surface). Null
+ * where it meets the ceiling, or a surface not yet found.
+ */
+function landing(origin, direction, found) {
+    const met = meet(origin, direction);
+    if (!met)
+        return null;
+    const { panel } = met;
+    if (panel && (!panel.surface || !found(panel.id)))
+        return null;
+    return {
+        position: met.position,
+        normal: met.normal,
+        upright: Math.abs(met.normal[1]) < 0.5,
+        distance: met.distance,
+        kind: 'surface',
+        surface: panel ? panel.id : null,
+        points: null,
+    };
+}
+/** How many points of a panel are looked at to tell how much of it is in view. */
+const GRID = 5;
+/**
+ * How much of a panel is in view: the share of a grid of its points that
+ * fall inside the picture, in front of the camera at `eye`, within `reach`
+ * metres, seen from the side it faces. `viewProjection` takes the world to
+ * clip space (column by column, as WebGL and Three.js keep matrices).
+ */
+function shareInView(panel, eye, viewProjection, reach = 7) {
+    if ((eye[panel.axis] - panel.at) * panel.facing <= 0)
+        return 0;
+    const m = viewProjection;
+    let seen = 0;
+    for (let i = 0; i < GRID; i += 1) {
+        for (let j = 0; j < GRID; j += 1) {
+            const a = panel.from[0] + ((i + 0.5) / GRID) * (panel.to[0] - panel.from[0]);
+            const b = panel.from[1] + ((j + 0.5) / GRID) * (panel.to[1] - panel.from[1]);
+            const [x, y, z] = pointOn(panel, a, b);
+            if (Math.hypot(x - eye[0], y - eye[1], z - eye[2]) > reach)
+                continue;
+            const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+            if (w <= 1e-6)
+                continue;
+            const cx = (m[0] * x + m[4] * y + m[8] * z + m[12]) / w;
+            const cy = (m[1] * x + m[5] * y + m[9] * z + m[13]) / w;
+            if (Math.abs(cx) <= 1 && Math.abs(cy) <= 1)
+                seen += 1;
+        }
+    }
+    return seen / (GRID * GRID);
+}
+/** How long a surface has to be in view before it is found, in seconds, and how much of it. */
+const FIND_AFTER = 0.4;
+const FIND_SHARE = 0.1;
+/** The surfaces of the room as they are found: each once enough of it has been in view for long enough. */
+class Finding {
+    constructor() {
+        this.seen = new Map();
+        this.found = new Map();
+        this.list = [];
+    }
+    /** Look about for a frame: `seconds` since the last, from `eye`, with the camera's `viewProjection`. `frame` is this frame's number. */
+    look(seconds, eye, viewProjection, frame) {
+        let more = false;
+        for (const panel of PANELS) {
+            if (!panel.surface || this.found.has(panel.id))
+                continue;
+            if (shareInView(panel, eye, viewProjection) < FIND_SHARE)
+                continue;
+            const time = (this.seen.get(panel.id) ?? 0) + seconds;
+            this.seen.set(panel.id, time);
+            if (time >= FIND_AFTER) {
+                this.found.set(panel.id, surfaceOf(panel, frame));
+                more = true;
+            }
+        }
+        if (more)
+            this.list = PANELS.filter((panel) => this.found.has(panel.id)).map((panel) => this.found.get(panel.id));
+    }
+    has(id) {
+        return this.found.has(id);
+    }
+    get surfaces() {
+        return this.list;
+    }
+    /** Every surface found at once (`everything`), or none. */
+    reset(everything = false) {
+        this.seen.clear();
+        this.found.clear();
+        if (everything)
+            for (const panel of PANELS)
+                if (panel.surface)
+                    this.found.set(panel.id, surfaceOf(panel, 0));
+        this.list = PANELS.filter((panel) => this.found.has(panel.id)).map((panel) => this.found.get(panel.id));
+    }
+}
+
+/**
+ * How a person looks round and walks in the desktop preview's made-up room:
+ * drag on the view to look round (the room keeps up with the pointer), W A S D
+ * or the arrow keys to walk, Q and E to crouch and rise, Shift to hurry, the
+ * wheel to step forward or back. A click on the view that does not drag is a
+ * select, as a tap on a phone's AR view is.
+ */
+/** Walking pace, and how fast the eye rises or sinks, in metres a second. */
+const WALK = 1.2;
+const RISE = 0.6;
+/** How near a wall or the table the eye may come, in metres. */
+const KEEP_OFF = 0.3;
+/** How low and how high the eye may be above the floor. */
+const LOWEST = 0.3;
+const HIGHEST = 1.9;
+/** How far up or down the view may look: just short of straight. */
+const STEEPEST = (85 * Math.PI) / 180;
+/** A click: moved less than this many pixels, in less than this long. */
+const CLICK_PX = 6;
+const CLICK_MS = 500;
+const FORWARD = ['KeyW', 'ArrowUp'];
+const BACK = ['KeyS', 'ArrowDown'];
+const LEFT = ['KeyA', 'ArrowLeft'];
+const RIGHT = ['KeyD', 'ArrowRight'];
+const DOWN = ['KeyQ'];
+const UP = ['KeyE'];
+const HURRY = ['ShiftLeft', 'ShiftRight'];
+const WALKING_KEYS = new Set([...FORWARD, ...BACK, ...LEFT, ...RIGHT, ...DOWN, ...UP, ...HURRY]);
+/** Elements a press on which is the page's, not the view's. */
+const THE_PAGES = 'button, a, input, select, textarea, label, summary, [contenteditable], [data-xr-ui]';
+function editing(target) {
+    if (!(target instanceof Element))
+        return false;
+    return Boolean(target.closest('input, select, textarea, [contenteditable]'));
+}
+class PreviewControls {
+    constructor(stage, clicked) {
+        this.stage = stage;
+        this.clicked = clicked;
+        /** Where the eye is. */
+        this.position = [0, 0, 0];
+        /** How far the view has turned left from -Z, and looks up, in radians. */
+        this.yaw = 0;
+        this.pitch = 0;
+        /** Radians of turn for each pixel dragged: set so that the room keeps up with the pointer. */
+        this.turnPerPixel = 0.002;
+        /** Whether the person has looked round or walked yet. */
+        this.moved = false;
+        this.keys = new Set();
+        this.drag = null;
+        this.press = (event) => {
+            if (event.button !== 0 || this.drag)
+                return;
+            if (event.target instanceof Element && event.target.closest(THE_PAGES))
+                return;
+            this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY, travelled: 0, at: performance.now() };
+            try {
+                this.stage.setPointerCapture(event.pointerId);
+            }
+            catch {
+                // A pointer that has already gone: the drag ends with it.
+            }
+        };
+        this.slide = (event) => {
+            const drag = this.drag;
+            if (!drag || event.pointerId !== drag.id)
+                return;
+            const dx = event.clientX - drag.x;
+            const dy = event.clientY - drag.y;
+            drag.x = event.clientX;
+            drag.y = event.clientY;
+            drag.travelled += Math.hypot(dx, dy);
+            // The room is dragged: to the right, and the view turns left.
+            this.yaw += dx * this.turnPerPixel;
+            this.pitch = Math.max(-STEEPEST, Math.min(STEEPEST, this.pitch + dy * this.turnPerPixel));
+            if (drag.travelled >= CLICK_PX)
+                this.moved = true;
+        };
+        this.lift = (event) => {
+            const drag = this.drag;
+            if (!drag || event.pointerId !== drag.id)
+                return;
+            this.drag = null;
+            if (event.type === 'pointerup' && drag.travelled < CLICK_PX && performance.now() - drag.at < CLICK_MS)
+                this.clicked();
+        };
+        this.roll = (event) => {
+            if (event.target instanceof Element && event.target.closest(THE_PAGES))
+                return;
+            event.preventDefault();
+            // Lines, pages or pixels; up (away from the person) is forward.
+            const per = event.deltaMode === 1 ? 0.05 : event.deltaMode === 2 ? 1 : 0.002;
+            this.stepForward(Math.max(-0.5, Math.min(0.5, -event.deltaY * per)));
+        };
+        this.keyDown = (event) => {
+            if (!WALKING_KEYS.has(event.code) || event.ctrlKey || event.metaKey || event.altKey || editing(event.target))
+                return;
+            this.keys.add(event.code);
+            // The arrows would scroll the page as well.
+            if (event.code.startsWith('Arrow'))
+                event.preventDefault();
+        };
+        this.keyUp = (event) => {
+            this.keys.delete(event.code);
+        };
+        this.letGo = () => {
+            this.keys.clear();
+            this.drag = null;
+        };
+    }
+    attach() {
+        this.stage.addEventListener('pointerdown', this.press);
+        this.stage.addEventListener('pointermove', this.slide);
+        this.stage.addEventListener('pointerup', this.lift);
+        this.stage.addEventListener('pointercancel', this.lift);
+        this.stage.addEventListener('wheel', this.roll, { passive: false });
+        window.addEventListener('keydown', this.keyDown);
+        window.addEventListener('keyup', this.keyUp);
+        window.addEventListener('blur', this.letGo);
+    }
+    detach() {
+        this.stage.removeEventListener('pointerdown', this.press);
+        this.stage.removeEventListener('pointermove', this.slide);
+        this.stage.removeEventListener('pointerup', this.lift);
+        this.stage.removeEventListener('pointercancel', this.lift);
+        this.stage.removeEventListener('wheel', this.roll);
+        window.removeEventListener('keydown', this.keyDown);
+        window.removeEventListener('keyup', this.keyUp);
+        window.removeEventListener('blur', this.letGo);
+        this.letGo();
+    }
+    /** Back to where the view began. */
+    home() {
+        this.position[0] = 0;
+        this.position[1] = 0;
+        this.position[2] = 0;
+        this.yaw = 0;
+        this.pitch = 0;
+        this.moved = false;
+    }
+    /** Walk for `seconds` with the keys held. */
+    step(seconds) {
+        const held = (codes) => (codes.some((code) => this.keys.has(code)) ? 1 : 0);
+        const forward = held(FORWARD) - held(BACK);
+        const side = held(RIGHT) - held(LEFT);
+        const rise = held(UP) - held(DOWN);
+        if (!forward && !side && !rise)
+            return;
+        const pace = WALK * (held(HURRY) ? 2 : 1) * seconds;
+        const sin = Math.sin(this.yaw);
+        const cos = Math.cos(this.yaw);
+        const before = [...this.position];
+        this.position[0] += (-sin * forward + cos * side) * pace;
+        this.position[2] += (-cos * forward - sin * side) * pace;
+        this.position[1] += rise * RISE * seconds;
+        this.keepInside(before);
+        this.moved = true;
+    }
+    /** The way the view faces: turned left by `yaw`, then up by `pitch`. */
+    quaternion() {
+        const sy = Math.sin(this.yaw / 2);
+        const cy = Math.cos(this.yaw / 2);
+        const sp = Math.sin(this.pitch / 2);
+        const cp = Math.cos(this.pitch / 2);
+        // About +Y, then about the turned +X.
+        return [cy * sp, sy * cp, -sy * sp, cy * cp];
+    }
+    /** Step forward (or back, if negative) along the way the view faces, level. */
+    stepForward(metres) {
+        const before = [...this.position];
+        this.position[0] -= Math.sin(this.yaw) * metres;
+        this.position[2] -= Math.cos(this.yaw) * metres;
+        this.keepInside(before);
+        this.moved = true;
+    }
+    /** Keep the eye in the room, above the floor, and out of the table, which it came at from `before`. */
+    keepInside(before) {
+        const p = this.position;
+        p[0] = Math.min(ROOM.maxX - KEEP_OFF, Math.max(ROOM.minX + KEEP_OFF, p[0]));
+        p[2] = Math.min(ROOM.maxZ - KEEP_OFF, Math.max(ROOM.minZ + KEEP_OFF, p[2]));
+        p[1] = Math.min(FLOOR_Y + HIGHEST, Math.max(FLOOR_Y + LOWEST, p[1]));
+        const x0 = TABLE.minX - KEEP_OFF;
+        const x1 = TABLE.maxX + KEEP_OFF;
+        const z0 = TABLE.minZ - KEEP_OFF;
+        const z1 = TABLE.maxZ + KEEP_OFF;
+        if (p[0] <= x0 || p[0] >= x1 || p[2] <= z0 || p[2] >= z1)
+            return;
+        // Back out on the side it came from (a long step must not carry it
+        // through), else the way it went in least.
+        if (before[2] >= z1)
+            p[2] = z1;
+        else if (before[2] <= z0)
+            p[2] = z0;
+        else if (before[0] <= x0)
+            p[0] = x0;
+        else if (before[0] >= x1)
+            p[0] = x1;
+        else {
+            const least = Math.min(p[0] - x0, x1 - p[0], z1 - p[2], p[2] - z0);
+            if (least === p[0] - x0)
+                p[0] = x0;
+            else if (least === x1 - p[0])
+                p[0] = x1;
+            else if (least === z1 - p[2])
+                p[2] = z1;
+            else
+                p[2] = z0;
+        }
+    }
+}
+
+/**
+ * Draws the desktop preview's made-up room with WebGL, on a canvas of its
+ * own that stands behind the page's canvas as the camera's picture does on
+ * a phone. Everything in it is painted here: no picture is downloaded, and
+ * no copy of Three.js is needed.
+ */
+const VERTEX = `
+attribute vec3 position;
+attribute vec3 normal;
+attribute vec2 uv;
+uniform mat4 projection;
+uniform mat4 view;
+varying vec3 vNormal;
+varying vec2 vUv;
+void main() {
+  vNormal = normal;
+  vUv = uv;
+  gl_Position = projection * view * vec4(position, 1.0);
+}
+`;
+const FRAGMENT = `
+precision mediump float;
+uniform sampler2D map;
+uniform float lit;
+uniform vec3 sun;
+varying vec3 vNormal;
+varying vec2 vUv;
+void main() {
+  vec4 colour = texture2D(map, vUv);
+  vec3 n = normalize(vNormal);
+  // Light from the window on the left, from the room about, and thrown
+  // back up from the floor onto the ceiling.
+  float light = 0.62 + 0.18 * (0.5 + 0.5 * n.y) + 0.3 * max(dot(n, sun), 0.0) + 0.2 * max(-n.y, 0.0);
+  gl_FragColor = vec4(colour.rgb * mix(1.0, light, lit), colour.a);
+}
+`;
+/** Towards the window's light. */
+const SUN = (() => {
+    const v = [-0.55, 0.65, 0.15];
+    const l = Math.hypot(...v);
+    return [v[0] / l, v[1] / l, v[2] / l];
+})();
+/** The depth the room is drawn with, whatever the page's camera has: the room is 6 m across. */
+const NEAR = 0.05;
+const FAR = 30;
+/** A pseudo-random sequence, the same every time: the room looks the same in every photo. */
+function sequence(seed) {
+    let state = seed >>> 0;
+    return () => {
+        state = (state + 0x6d2b79f5) >>> 0;
+        let t = state;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+const rgb = (r, g, b, a = 1) => `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${a})`;
+/** A fine grain over what is painted: every pixel a little lighter or darker. */
+function grain(c, size, random, amount) {
+    const image = c.getImageData(0, 0, size, size);
+    const data = image.data;
+    for (let i = 0; i < data.length; i += 4) {
+        const d = (random() - 0.5) * amount;
+        data[i] += d;
+        data[i + 1] += d;
+        data[i + 2] += d;
+    }
+    c.putImageData(image, 0, 0);
+}
+function plain(r, g, b, amount = 0) {
+    return (c, size, random) => {
+        c.fillStyle = rgb(r, g, b);
+        c.fillRect(0, 0, size, size);
+        if (amount)
+            grain(c, size, random, amount);
+    };
+}
+/** Oak boards 20 cm wide, the texture two metres square; the joints of each row of boards fall where they fall, and repeat. */
+const paintFloor = (c, size, random) => {
+    const boards = 10;
+    const width = size / boards;
+    for (let i = 0; i < boards; i += 1) {
+        const x = i * width;
+        // Where this row's joints fall, round the tile.
+        const joints = [];
+        let at = random() * size * 0.5;
+        while (at < size) {
+            joints.push(at);
+            at += size * (0.35 + random() * 0.45);
+        }
+        if (!joints.length)
+            joints.push(0);
+        for (let j = 0; j < joints.length; j += 1) {
+            const start = joints[j];
+            const end = j + 1 < joints.length ? joints[j + 1] : joints[0] + size;
+            const tone = 0.86 + random() * 0.24;
+            const warm = random() * 10;
+            for (const offset of [0, -size]) {
+                const top = start + offset;
+                c.fillStyle = rgb(176 * tone + warm, 128 * tone, 82 * tone - warm / 2);
+                c.fillRect(x, top, width, end - start);
+                // Grain along the board.
+                for (let k = 0; k < 7; k += 1) {
+                    const gx = x + 3 + random() * (width - 6);
+                    c.strokeStyle = rgb(92, 58, 32, 0.1 + random() * 0.12);
+                    c.lineWidth = 0.6 + random() * 1.2;
+                    c.beginPath();
+                    c.moveTo(gx, top);
+                    const wave = (random() - 0.5) * 4;
+                    c.bezierCurveTo(gx + wave, top + (end - start) / 3, gx - wave, top + (2 * (end - start)) / 3, gx + wave / 2, top + end - start);
+                    c.stroke();
+                }
+                c.fillStyle = rgb(66, 42, 24, 0.55);
+                c.fillRect(x, top, width, 1.6);
+            }
+        }
+        c.fillStyle = rgb(70, 46, 28, 0.5);
+        c.fillRect(x, 0, 1.4, size);
+    }
+};
+/** A woollen rug: a madder field, a navy border with a cream line, a medallion, and small diamonds. */
+const paintRug = (c, size, random) => {
+    const field = rgb(122, 46, 44);
+    c.fillStyle = rgb(34, 44, 70);
+    c.fillRect(0, 0, size, size);
+    const border = size * 0.09;
+    c.fillStyle = rgb(226, 214, 186);
+    c.fillRect(border - 6, border - 6, size - 2 * border + 12, size - 2 * border + 12);
+    c.fillStyle = field;
+    c.fillRect(border, border, size - 2 * border, size - 2 * border);
+    // Small diamonds round the border.
+    c.fillStyle = rgb(192, 138, 62);
+    const step = size / 16;
+    for (let i = 0.5; i < 16; i += 1) {
+        for (const [x, y] of [[i * step, border / 2], [i * step, size - border / 2], [border / 2, i * step], [size - border / 2, i * step]]) {
+            c.beginPath();
+            c.moveTo(x, y - border * 0.28);
+            c.lineTo(x + border * 0.2, y);
+            c.lineTo(x, y + border * 0.28);
+            c.lineTo(x - border * 0.2, y);
+            c.closePath();
+            c.fill();
+        }
+    }
+    // The medallion: diamonds inside one another.
+    const middle = size / 2;
+    for (const [reach, colour] of [[0.3, rgb(34, 44, 70)], [0.24, rgb(226, 214, 186)], [0.2, rgb(192, 138, 62)], [0.12, rgb(122, 46, 44)], [0.06, rgb(34, 44, 70)]]) {
+        c.fillStyle = colour;
+        c.beginPath();
+        c.moveTo(middle, middle - size * reach);
+        c.lineTo(middle + size * reach * 0.8, middle);
+        c.lineTo(middle, middle + size * reach);
+        c.lineTo(middle - size * reach * 0.8, middle);
+        c.closePath();
+        c.fill();
+    }
+    grain(c, size, random, 22);
+};
+/** Painted plaster. */
+const paintWall = plain(218, 212, 200, 7);
+/** Walnut, the grain along the texture's height. */
+const paintWalnut = (c, size, random) => {
+    c.fillStyle = rgb(98, 66, 44);
+    c.fillRect(0, 0, size, size);
+    for (let k = 0; k < 90; k += 1) {
+        const x = random() * size;
+        c.strokeStyle = random() < 0.5 ? rgb(62, 40, 26, 0.25) : rgb(140, 100, 70, 0.18);
+        c.lineWidth = 0.6 + random() * 2;
+        c.beginPath();
+        c.moveTo(x, 0);
+        const wave = (random() - 0.5) * 14;
+        c.bezierCurveTo(x + wave, size / 3, x - wave, (2 * size) / 3, x, size);
+        c.stroke();
+    }
+    grain(c, size, random, 8);
+};
+/** The view through the window: sky, a few clouds, hills and trees, in a white frame with a cross of glazing bars. */
+const paintWindow = (c, size, random) => {
+    const sky = c.createLinearGradient(0, 0, 0, size);
+    sky.addColorStop(0, rgb(150, 194, 232));
+    sky.addColorStop(1, rgb(220, 235, 246));
+    c.fillStyle = sky;
+    c.fillRect(0, 0, size, size);
+    for (let k = 0; k < 5; k += 1) {
+        const x = random() * size;
+        const y = size * (0.1 + random() * 0.3);
+        c.fillStyle = rgb(255, 255, 255, 0.55);
+        for (let p = 0; p < 4; p += 1) {
+            c.beginPath();
+            c.ellipse(x + (p - 1.5) * size * 0.05, y + (random() - 0.5) * 8, size * 0.06, size * 0.025, 0, 0, Math.PI * 2);
+            c.fill();
+        }
+    }
+    c.fillStyle = rgb(128, 156, 146);
+    c.beginPath();
+    c.moveTo(0, size * 0.72);
+    for (let x = 0; x <= size; x += size / 8)
+        c.lineTo(x, size * (0.62 + random() * 0.1));
+    c.lineTo(size, size);
+    c.lineTo(0, size);
+    c.fill();
+    c.fillStyle = rgb(64, 104, 70);
+    for (let k = 0; k < 26; k += 1) {
+        c.beginPath();
+        c.ellipse(random() * size, size * (0.8 + random() * 0.08), size * (0.04 + random() * 0.05), size * (0.07 + random() * 0.07), 0, 0, Math.PI * 2);
+        c.fill();
+    }
+    c.fillStyle = rgb(86, 124, 80);
+    c.fillRect(0, size * 0.88, size, size * 0.12);
+    // The frame, and the glazing bars.
+    const frame = size * 0.05;
+    c.fillStyle = rgb(244, 243, 238);
+    c.fillRect(0, 0, size, frame);
+    c.fillRect(0, size - frame, size, frame);
+    c.fillRect(0, 0, frame, size);
+    c.fillRect(size - frame, 0, frame, size);
+    c.fillRect(size / 2 - frame / 2, 0, frame, size);
+    c.fillRect(0, size * 0.42 - frame / 3, size, (frame * 2) / 3);
+};
+/** A print of hills at sunset, in a white mount and a black frame. */
+const paintHills = (c, size) => {
+    c.fillStyle = rgb(30, 28, 26);
+    c.fillRect(0, 0, size, size);
+    const frame = size * 0.035;
+    c.fillStyle = rgb(244, 242, 236);
+    c.fillRect(frame, frame, size - 2 * frame, size - 2 * frame);
+    const m = size * 0.12;
+    const w = size - 2 * m;
+    const sky = c.createLinearGradient(0, m, 0, size - m);
+    sky.addColorStop(0, rgb(240, 200, 140));
+    sky.addColorStop(1, rgb(232, 150, 106));
+    c.fillStyle = sky;
+    c.fillRect(m, m, w, w);
+    c.fillStyle = rgb(248, 228, 176);
+    c.beginPath();
+    c.arc(m + w * 0.66, m + w * 0.42, w * 0.11, 0, Math.PI * 2);
+    c.fill();
+    for (const [height, colour, bend] of [[0.52, rgb(110, 143, 122), 0.3], [0.64, rgb(80, 111, 98), 0.55], [0.78, rgb(53, 81, 75), 0.2]]) {
+        c.fillStyle = colour;
+        c.beginPath();
+        c.moveTo(m, m + w * (height + 0.06));
+        c.bezierCurveTo(m + w * bend, m + w * (height - 0.12), m + w * (bend + 0.3), m + w * (height + 0.1), m + w, m + w * (height - 0.02));
+        c.lineTo(m + w, m + w);
+        c.lineTo(m, m + w);
+        c.closePath();
+        c.fill();
+    }
+};
+/** A print of a few shapes, in a thin oak frame. */
+const paintShapes = (c, size) => {
+    c.fillStyle = rgb(150, 110, 70);
+    c.fillRect(0, 0, size, size);
+    const frame = size * 0.04;
+    c.fillStyle = rgb(238, 232, 220);
+    c.fillRect(frame, frame, size - 2 * frame, size - 2 * frame);
+    c.fillStyle = rgb(47, 75, 124);
+    c.fillRect(size * 0.2, size * 0.18, size * 0.34, size * 0.5);
+    c.fillStyle = rgb(217, 164, 65);
+    c.beginPath();
+    c.arc(size * 0.62, size * 0.36, size * 0.16, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = rgb(180, 70, 47);
+    c.beginPath();
+    c.moveTo(size * 0.36, size * 0.82);
+    c.lineTo(size * 0.6, size * 0.5);
+    c.lineTo(size * 0.82, size * 0.82);
+    c.closePath();
+    c.fill();
+};
+/** A painted door with four panels and a handle. */
+const paintDoor = (c, size) => {
+    c.fillStyle = rgb(205, 198, 186);
+    c.fillRect(0, 0, size, size);
+    c.strokeStyle = rgb(150, 142, 130, 0.8);
+    c.lineWidth = size * 0.012;
+    for (const [x, y, w, h] of [[0.14, 0.06, 0.32, 0.4], [0.54, 0.06, 0.32, 0.4], [0.14, 0.54, 0.32, 0.4], [0.54, 0.54, 0.32, 0.4]]) {
+        c.strokeRect(size * x, size * y, size * w, size * h);
+    }
+    c.fillStyle = rgb(120, 120, 124);
+    c.beginPath();
+    c.arc(size * 0.08, size * 0.5, size * 0.025, 0, Math.PI * 2);
+    c.fill();
+};
+/** The shadow under the table: soft, darkest in the middle. */
+const paintShadow = (c, size) => {
+    const shade = c.createRadialGradient(size / 2, size / 2, size * 0.05, size / 2, size / 2, size / 2);
+    shade.addColorStop(0, rgb(0, 0, 0, 0.42));
+    shade.addColorStop(0.6, rgb(0, 0, 0, 0.22));
+    shade.addColorStop(1, rgb(0, 0, 0, 0));
+    c.fillStyle = shade;
+    c.fillRect(0, 0, size, size);
+};
+const look = (size, paint, more = {}) => ({ size, paint, lit: true, over: false, blend: false, repeat: false, ...more });
+const LOOKS = {
+    floor: look(512, paintFloor, { repeat: true }),
+    rug: look(512, paintRug, { over: true }),
+    wall: look(256, paintWall, { repeat: true }),
+    ceiling: look(32, plain(236, 234, 228)),
+    skirting: look(16, plain(240, 238, 232)),
+    walnut: look(256, paintWalnut, { repeat: true }),
+    window: look(512, paintWindow, { lit: false, over: true }),
+    sill: look(16, plain(244, 243, 238)),
+    hills: look(512, paintHills),
+    shapes: look(256, paintShapes),
+    frame: look(16, plain(36, 32, 28)),
+    oak: look(16, plain(150, 110, 70)),
+    door: look(256, paintDoor),
+    shadow: look(128, paintShadow, { over: true, blend: true }),
+};
+/** The faces of the room, by look, as they are put together. */
+class Faces {
+    constructor() {
+        this.byLook = new Map();
+    }
+    /** A rectangle from its corners in order, facing `normal`, with the texture's place at each corner. */
+    quad(name, corners, normal, uvs) {
+        const out = this.byLook.get(name) ?? [];
+        this.byLook.set(name, out);
+        for (const i of [0, 1, 2, 0, 2, 3])
+            out.push(...corners[i], ...normal, ...uvs[i]);
+    }
+    /**
+     * A rectangle across `axis` at `at`, facing `facing`, from `(a0, b0)` to
+     * `(a1, b1)` along the other two axes; `uv` gives the texture's place at
+     * a point of it.
+     */
+    rect(name, axis, at, facing, a0, a1, b0, b1, uv) {
+        const [first, second] = axis === 0 ? [1, 2] : axis === 1 ? [0, 2] : [0, 1];
+        const point = (a, b) => {
+            const p = [0, 0, 0];
+            p[axis] = at;
+            p[first] = a;
+            p[second] = b;
+            return p;
+        };
+        const corners = [point(a0, b0), point(a1, b0), point(a1, b1), point(a0, b1)];
+        const normal = [0, 0, 0];
+        normal[axis] = facing;
+        this.quad(name, corners, normal, corners.map(uv));
+    }
+    /** A block's six faces; `front` names the look of the face that faces `frontFacing` along `frontAxis`, if any, with its own texture place. */
+    block(name, min, max, metres = 1, front) {
+        for (const axis of [0, 1, 2]) {
+            const [first, second] = axis === 0 ? [1, 2] : axis === 1 ? [0, 2] : [0, 1];
+            for (const facing of [-1, 1]) {
+                const at = facing > 0 ? max[axis] : min[axis];
+                const own = front && front.axis === axis && front.facing === facing;
+                const uv = own ? front.uv : (p) => [p[first] / metres, p[second] / metres];
+                this.rect(own ? front.name : name, axis, at, facing, min[first], max[first], min[second], max[second], uv);
+            }
+        }
+    }
+}
+/** Everything the room is made of. */
+function buildRoom() {
+    const faces = new Faces();
+    const { minX, maxX, minZ, maxZ } = ROOM;
+    // The floor, its boards two metres a tile; the ceiling.
+    faces.rect('floor', 1, FLOOR_Y, 1, minX, maxX, minZ, maxZ, (p) => [p[0] / 2, p[2] / 2]);
+    faces.rect('ceiling', 1, CEILING_Y, -1, minX, maxX, minZ, maxZ, () => [0.5, 0.5]);
+    // The walls, and a skirting board along each.
+    const wallUv = (along) => (p) => [p[along] / 1.6, -p[1] / 1.6];
+    faces.rect('wall', 2, minZ, 1, minX, maxX, FLOOR_Y, CEILING_Y, wallUv(0));
+    faces.rect('wall', 2, maxZ, -1, minX, maxX, FLOOR_Y, CEILING_Y, wallUv(0));
+    faces.rect('wall', 0, minX, 1, FLOOR_Y, CEILING_Y, minZ, maxZ, wallUv(2));
+    faces.rect('wall', 0, maxX, -1, FLOOR_Y, CEILING_Y, minZ, maxZ, wallUv(2));
+    const board = 0.08;
+    const proud = 0.012;
+    faces.block('skirting', [minX, FLOOR_Y, minZ], [maxX, FLOOR_Y + board, minZ + proud]);
+    faces.block('skirting', [minX, FLOOR_Y, maxZ - proud], [maxX, FLOOR_Y + board, maxZ]);
+    faces.block('skirting', [minX, FLOOR_Y, minZ], [minX + proud, FLOOR_Y + board, maxZ]);
+    faces.block('skirting', [maxX - proud, FLOOR_Y, minZ], [maxX, FLOOR_Y + board, maxZ]);
+    // The window on the left wall, seen from inside: its left towards +Z.
+    const win = { y0: -0.55, y1: 0.75, z0: -3.3, z1: -1.5 };
+    faces.rect('window', 0, minX + 0.004, 1, win.y0, win.y1, win.z0, win.z1, (p) => [(win.z1 - p[2]) / (win.z1 - win.z0), (win.y1 - p[1]) / (win.y1 - win.y0)]);
+    faces.block('sill', [minX, win.y0 - 0.035, win.z0 - 0.08], [minX + 0.07, win.y0, win.z1 + 0.08]);
+    // Two prints on the wall ahead, a few centimetres deep.
+    const print = (name, edge, x0, x1, y0, y1) => faces.block(edge, [x0, y0, minZ], [x1, y1, minZ + 0.025], 1, {
+        name,
+        axis: 2,
+        facing: 1,
+        uv: (p) => [(p[0] - x0) / (x1 - x0), (y1 - p[1]) / (y1 - y0)],
+    });
+    print('hills', 'frame', -1.7, -0.5, -0.25, 0.55);
+    print('shapes', 'oak', 0.55, 1.15, -0.05, 0.55);
+    // A door on the right wall, seen from inside: its left towards -Z.
+    const door = { z0: -1.3, z1: -0.4, y1: FLOOR_Y + 2.05 };
+    faces.block('wall', [maxX - 0.02, FLOOR_Y, door.z0], [maxX, door.y1, door.z1], 1.6, {
+        name: 'door',
+        axis: 0,
+        facing: -1,
+        uv: (p) => [(p[2] - door.z0) / (door.z1 - door.z0), (door.y1 - p[1]) / (door.y1 - FLOOR_Y)],
+    });
+    // The rug, and the table on it with its shadow.
+    const rug = { x0: -1.2, x1: 1.2, z0: -2.6, z1: -0.8 };
+    faces.rect('rug', 1, FLOOR_Y + 0.003, 1, rug.x0, rug.x1, rug.z0, rug.z1, (p) => [(p[0] - rug.x0) / (rug.x1 - rug.x0), (p[2] - rug.z0) / (rug.z1 - rug.z0)]);
+    const shade = { x0: TABLE.minX - 0.3, x1: TABLE.maxX + 0.3, z0: TABLE.minZ - 0.3, z1: TABLE.maxZ + 0.3 };
+    faces.rect('shadow', 1, FLOOR_Y + 0.006, 1, shade.x0, shade.x1, shade.z0, shade.z1, (p) => [(p[0] - shade.x0) / (shade.x1 - shade.x0), (p[2] - shade.z0) / (shade.z1 - shade.z0)]);
+    for (const block of BLOCKS)
+        faces.block('walnut', block.min, block.max, 1);
+    return faces;
+}
+/** The view matrix (world to camera, column by column) of a camera at `p` turned by `q`. */
+function viewMatrix(p, q, out = new Float32Array(16)) {
+    const [x, y, z, w] = q;
+    const r00 = 1 - 2 * (y * y + z * z);
+    const r01 = 2 * (x * y - z * w);
+    const r02 = 2 * (x * z + y * w);
+    const r10 = 2 * (x * y + z * w);
+    const r11 = 1 - 2 * (x * x + z * z);
+    const r12 = 2 * (y * z - x * w);
+    const r20 = 2 * (x * z - y * w);
+    const r21 = 2 * (y * z + x * w);
+    const r22 = 1 - 2 * (x * x + y * y);
+    out.set([
+        r00, r01, r02, 0,
+        r10, r11, r12, 0,
+        r20, r21, r22, 0,
+        -(r00 * p[0] + r10 * p[1] + r20 * p[2]),
+        -(r01 * p[0] + r11 * p[1] + r21 * p[2]),
+        -(r02 * p[0] + r12 * p[1] + r22 * p[2]),
+        1,
+    ]);
+    return out;
+}
+/** `a * b`, both column by column. */
+function multiply4(a, b, out = new Float32Array(16)) {
+    for (let col = 0; col < 4; col += 1) {
+        for (let row = 0; row < 4; row += 1) {
+            let sum = 0;
+            for (let k = 0; k < 4; k += 1)
+                sum += a[k * 4 + row] * b[col * 4 + k];
+            out[col * 4 + row] = sum;
+        }
+    }
+    return out;
+}
+/** A camera's projection with the room's own depth range (a perspective one; anything else as it is). */
+function roomProjection(projection, out = new Float32Array(16)) {
+    for (let i = 0; i < 16; i += 1)
+        out[i] = projection[i];
+    if (out[11] === -1) {
+        out[10] = -30.05 / (FAR - NEAR);
+        out[14] = (-2 * FAR * NEAR) / (FAR - NEAR);
+    }
+    return out;
+}
+class RoomPainter {
+    constructor() {
+        this.batches = [];
+        this.program = null;
+        this.place = null;
+        this.lost = false;
+        this.projection = new Float32Array(16);
+        this.contextLost = (event) => {
+            // Ask for it back; until then nothing is drawn.
+            event.preventDefault();
+            this.lost = true;
+        };
+        this.contextRestored = () => {
+            this.lost = false;
+            for (const batch of this.batches) {
+                batch.buffer = null;
+                batch.texture = null;
+            }
+            this.build();
+        };
+        const canvas = document.createElement('canvas');
+        const gl = canvas.getContext('webgl', { alpha: false, antialias: true, depth: true, premultipliedAlpha: false, preserveDrawingBuffer: false });
+        if (!gl)
+            throw new ARSessionError('This browser cannot draw the made-up room: it has no WebGL.');
+        this.canvas = canvas;
+        this.gl = gl;
+        const faces = buildRoom();
+        // In order: what lies on other surfaces after them, what shows through last.
+        const names = [...faces.byLook.keys()].sort((a, b) => Number(LOOKS[a].over) - Number(LOOKS[b].over) || Number(LOOKS[a].blend) - Number(LOOKS[b].blend));
+        let seed = 7;
+        for (const name of names) {
+            const look = LOOKS[name];
+            const painted = document.createElement('canvas');
+            painted.width = look.size;
+            painted.height = look.size;
+            const context = painted.getContext('2d');
+            if (context)
+                look.paint(context, look.size, sequence((seed += 101)));
+            this.batches.push({ look, vertices: new Float32Array(faces.byLook.get(name) ?? []), canvas: painted, texture: null, buffer: null });
+        }
+        canvas.addEventListener('webglcontextlost', this.contextLost);
+        canvas.addEventListener('webglcontextrestored', this.contextRestored);
+        this.build();
+    }
+    /** The drawing buffer's size in pixels. */
+    resize(width, height) {
+        if (this.canvas.width !== width)
+            this.canvas.width = width;
+        if (this.canvas.height !== height)
+            this.canvas.height = height;
+    }
+    /** Draw the room as the camera with this projection (as Three.js keeps it) and view sees it. */
+    draw(projection, view) {
+        const { gl, place, program } = this;
+        if (this.lost || !place || !program)
+            return;
+        gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+        gl.clearColor(0.86, 0.85, 0.83, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.useProgram(program);
+        gl.uniformMatrix4fv(place.projection, false, roomProjection(projection, this.projection));
+        gl.uniformMatrix4fv(place.view, false, view);
+        gl.uniform3fv(place.sun, SUN);
+        gl.uniform1i(place.map, 0);
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthFunc(gl.LEQUAL);
+        gl.disable(gl.CULL_FACE);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.enableVertexAttribArray(place.position);
+        gl.enableVertexAttribArray(place.normal);
+        gl.enableVertexAttribArray(place.uv);
+        for (const batch of this.batches) {
+            if (!batch.buffer || !batch.texture || !batch.vertices.length)
+                continue;
+            const { look } = batch;
+            if (look.over) {
+                // Drawn forward of the surface it lies on.
+                gl.enable(gl.POLYGON_OFFSET_FILL);
+                gl.polygonOffset(-1, -4);
+            }
+            else {
+                gl.disable(gl.POLYGON_OFFSET_FILL);
+            }
+            if (look.blend) {
+                gl.enable(gl.BLEND);
+                gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+                gl.depthMask(false);
+            }
+            else {
+                gl.disable(gl.BLEND);
+                gl.depthMask(true);
+            }
+            gl.bindBuffer(gl.ARRAY_BUFFER, batch.buffer);
+            gl.vertexAttribPointer(place.position, 3, gl.FLOAT, false, 32, 0);
+            gl.vertexAttribPointer(place.normal, 3, gl.FLOAT, false, 32, 12);
+            gl.vertexAttribPointer(place.uv, 2, gl.FLOAT, false, 32, 24);
+            gl.bindTexture(gl.TEXTURE_2D, batch.texture);
+            gl.uniform1f(place.lit, look.lit ? 1 : 0);
+            gl.drawArrays(gl.TRIANGLES, 0, batch.vertices.length / 8);
+        }
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
+    dispose() {
+        const { gl } = this;
+        this.canvas.removeEventListener('webglcontextlost', this.contextLost);
+        this.canvas.removeEventListener('webglcontextrestored', this.contextRestored);
+        for (const batch of this.batches) {
+            if (batch.buffer)
+                gl.deleteBuffer(batch.buffer);
+            if (batch.texture)
+                gl.deleteTexture(batch.texture);
+        }
+        if (this.program)
+            gl.deleteProgram(this.program);
+        this.program = null;
+        this.place = null;
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        this.canvas.remove();
+    }
+    /** The program, the buffers and the textures: at first, and again after the context was lost. */
+    build() {
+        const { gl } = this;
+        const shader = (type, source) => {
+            const made = gl.createShader(type);
+            if (!made)
+                throw new ARSessionError('The made-up room could not be drawn (no shader).');
+            gl.shaderSource(made, source);
+            gl.compileShader(made);
+            if (!gl.getShaderParameter(made, gl.COMPILE_STATUS) && !gl.isContextLost()) {
+                throw new ARSessionError(`The made-up room could not be drawn: ${gl.getShaderInfoLog(made) ?? 'its shader did not compile'}.`);
+            }
+            return made;
+        };
+        const program = gl.createProgram();
+        if (!program)
+            return;
+        gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX));
+        gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT));
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
+            throw new ARSessionError(`The made-up room could not be drawn: ${gl.getProgramInfoLog(program) ?? 'its program did not link'}.`);
+        }
+        this.program = program;
+        this.place = {
+            position: gl.getAttribLocation(program, 'position'),
+            normal: gl.getAttribLocation(program, 'normal'),
+            uv: gl.getAttribLocation(program, 'uv'),
+            projection: gl.getUniformLocation(program, 'projection'),
+            view: gl.getUniformLocation(program, 'view'),
+            map: gl.getUniformLocation(program, 'map'),
+            lit: gl.getUniformLocation(program, 'lit'),
+            sun: gl.getUniformLocation(program, 'sun'),
+        };
+        const anisotropy = gl.getExtension('EXT_texture_filter_anisotropic');
+        for (const batch of this.batches) {
+            batch.buffer = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, batch.buffer);
+            gl.bufferData(gl.ARRAY_BUFFER, batch.vertices, gl.STATIC_DRAW);
+            batch.texture = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, batch.texture);
+            if (batch.canvas)
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, batch.canvas);
+            const wrap = batch.look.repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+            gl.generateMipmap(gl.TEXTURE_2D);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+            if (anisotropy) {
+                const most = gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
+                gl.texParameterf(gl.TEXTURE_2D, anisotropy.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, most));
+            }
+        }
+    }
+}
+
+/**
+ * The desktop preview: a made-up room instead of a camera, for working on a
+ * page's scene at a desk. The room is drawn behind the page's canvas as the
+ * camera's picture is on a phone; the person looks round by dragging and
+ * walks with the keys (`PreviewControls`). Everything comes out in the
+ * session's world as on the browser's AR: metres, levelled, the floor 1.5 m
+ * below where the view began. The floor, the walls and the table top are
+ * found as they come into view, and hit tests land on them; what is held
+ * stays put, since nothing here ever puts its world right.
+ *
+ * It runs only where a page asks for it (`prefer: 'preview'`, or
+ * `?tracking=preview` through `preferenceFromAddress`): 'auto' never picks
+ * it. There is no camera picture here, no light estimate and no engine.
+ */
+/** The camera's field of view along the longer side of the view, in degrees: a phone's camera's. */
+const FIELD_OF_VIEW = 70;
+/** The drawing buffer's pixels for a pixel of the page, at most. */
+const MOST_PIXEL_RATIO = 2;
+class PreviewBackend {
+    constructor(options, host) {
+        this.options = options;
+        this.host = host;
+        this.name = 'preview';
+        this.units = 'metres';
+        this.levelled = true;
+        this.tracking = 'starting';
+        this.painter = null;
+        this.controls = null;
+        this.finding = new Finding();
+        this.held = new Set();
+        this.started = false;
+        this.lastTime = null;
+        this.frames = 0;
+        this.view = new Float32Array(16);
+        this.projection = new Float32Array(16);
+        this.viewProjection = new Float32Array(16);
+        this.fitToStage = () => this.fit();
+        this.can = {
+            surfaces: true,
+            anchors: true,
+            light: false,
+            cameraPicture: false,
+            overlay: true,
+            photo: true,
+            video: canRecord(),
+        };
+    }
+    get ready() {
+        return this.started;
+    }
+    async start() {
+        if (this.options.cameraPicture === 'needed') {
+            throw new ARSessionError('The made-up room has no camera picture to hand over, and this page needs one. Try it on a phone.');
+        }
+        const painter = new RoomPainter();
+        const { canvas } = painter;
+        canvas.className = 'stage-layer backdrop';
+        Object.assign(canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', display: 'block', pointerEvents: 'none' });
+        this.options.stage.prepend(canvas);
+        this.painter = painter;
+        const controls = new PreviewControls(this.options.stage, () => this.host.select());
+        controls.attach();
+        this.controls = controls;
+        this.finding.reset();
+        this.frames = 0;
+        this.lastTime = null;
+        window.addEventListener('resize', this.fitToStage);
+        this.fit();
+        this.place(controls);
+        this.started = true;
+        this.tracking = 'tracking';
+    }
+    async end() {
+        window.removeEventListener('resize', this.fitToStage);
+        this.controls?.detach();
+        this.controls = null;
+        this.painter?.dispose();
+        this.painter = null;
+        this.held.clear();
+        this.finding.reset();
+        this.started = false;
+        this.tracking = 'starting';
+    }
+    update(time) {
+        const { controls, painter } = this;
+        if (!this.started || !controls || !painter)
+            return false;
+        const seconds = this.lastTime === null ? 0 : Math.min(0.1, Math.max(0, (time - this.lastTime) / 1000));
+        this.lastTime = time;
+        controls.step(seconds);
+        this.place(controls);
+        // The room as the page's camera sees it: its projection, and the pose just put on it.
+        const camera = this.options.camera;
+        roomProjection(camera.projectionMatrix.elements, this.projection);
+        viewMatrix(controls.position, controls.quaternion(), this.view);
+        multiply4(this.projection, this.view, this.viewProjection);
+        this.frames += 1;
+        this.finding.look(seconds, controls.position, this.viewProjection, this.frames);
+        painter.draw(camera.projectionMatrix.elements, this.view);
+        return true;
+    }
+    afterFrame() {
+        // Nothing kept for one frame only.
+    }
+    /** The pose on the camera (or what holds it), from where the person stands and looks. */
+    place(controls) {
+        const target = this.options.poseTarget ?? this.options.camera;
+        const [x, y, z] = controls.position;
+        const [qx, qy, qz, qw] = controls.quaternion();
+        target.position.set(x, y, z);
+        target.quaternion.set(qx, qy, qz, qw);
+    }
+    /** The stage's size for the drawing, and a phone camera's view of it. */
+    fit() {
+        const { renderer, camera, stage } = this.options;
+        const { width, height } = stage.getBoundingClientRect();
+        if (width <= 0 || height <= 0)
+            return;
+        renderer.setSize(width, height, false);
+        camera.aspect = width / height;
+        // 70 degrees along the longer side, as a phone's camera sees.
+        const half = Math.tan((FIELD_OF_VIEW * Math.PI) / 360);
+        camera.fov = (360 / Math.PI) * Math.atan(height >= width ? half : (half * height) / width);
+        camera.updateProjectionMatrix();
+        const ratio = Math.min(MOST_PIXEL_RATIO, window.devicePixelRatio || 1);
+        this.painter?.resize(Math.max(1, Math.round(width * ratio)), Math.max(1, Math.round(height * ratio)));
+        // The room keeps up with the pointer: a drag across the view's height turns the view by its field of view.
+        if (this.controls)
+            this.controls.turnPerPixel = (camera.fov * Math.PI) / 180 / height;
+    }
+    /** Through a point of the stage: the line of sight from the camera. */
+    lineOfSight(x, y) {
+        const { controls } = this;
+        if (!controls)
+            return null;
+        const p = this.options.camera.projectionMatrix.elements;
+        const ndcX = 2 * x - 1;
+        const ndcY = 1 - 2 * y;
+        const along = [(ndcX + p[8]) / p[0], (ndcY + p[9]) / p[5], -1];
+        const length = Math.hypot(along[0], along[1], along[2]);
+        const direction = rotate$1(controls.quaternion(), [along[0] / length, along[1] / length, along[2] / length]);
+        return { origin: [...controls.position], direction };
+    }
+    hitTest(x, y) {
+        if (!this.started)
+            return null;
+        const line = this.lineOfSight(x, y);
+        return line ? landing(line.origin, line.direction, (id) => this.finding.has(id)) : null;
+    }
+    /** As on a phone, the person aims with the middle of the view. */
+    aim() {
+        return this.hitTest(0.5, 0.5);
+    }
+    pointer() {
+        return null;
+    }
+    surfaces() {
+        return this.started ? this.finding.surfaces : [];
+    }
+    up() {
+        return [0, 1, 0];
+    }
+    hold(object) {
+        this.held.add(object);
+        return true;
+    }
+    release(object) {
+        this.held.delete(object);
+    }
+    releaseAll() {
+        this.held.clear();
+    }
+    holds(object) {
+        return this.held.has(object);
+    }
+    heldObjects() {
+        return [...this.held];
+    }
+    located(object) {
+        return this.held.has(object);
+    }
+    light() {
+        return null;
+    }
+    details() {
+        return null;
+    }
+    cameraPicture() {
+        return null;
+    }
+    compose(canvas, longest) {
+        const { painter } = this;
+        const drawn = this.options.renderer.domElement;
+        if (!painter || !drawn.width || !drawn.height)
+            return false;
+        const size = pictureSizeFor(drawn.width, drawn.height, longest);
+        if (canvas.width !== size.width || canvas.height !== size.height) {
+            canvas.width = size.width;
+            canvas.height = size.height;
+        }
+        const context = canvas.getContext('2d');
+        if (!context)
+            return false;
+        // The room fills the stage as the page's canvas does; the scene, just drawn, goes over it.
+        context.drawImage(painter.canvas, 0, 0, size.width, size.height);
+        context.drawImage(drawn, 0, 0, size.width, size.height);
+        return true;
+    }
+}
+
+/**
  * One AR session, written once, run by whichever back end the phone has.
  *
  * - **The engine** (this project's Rust core): the camera through
@@ -4225,10 +5502,10 @@ class Callbacks {
         return this.list.size;
     }
 }
-/** The back end to prefer, from a page's address: `?tracking=engine` or `?tracking=webxr`. */
+/** The back end to prefer, from a page's address: `?tracking=engine`, `?tracking=webxr` or `?tracking=preview`. */
 function preferenceFromAddress(search = typeof location !== 'undefined' ? location.search : '') {
     const asked = new URLSearchParams(search).get('tracking');
-    return asked === 'engine' || asked === 'webxr' ? asked : 'auto';
+    return asked === 'engine' || asked === 'webxr' || asked === 'preview' ? asked : 'auto';
 }
 /** Where the engine's tracker is to run, from a page's address: `?thread=page` or `?thread=worker`. */
 function threadFromAddress(search = typeof location !== 'undefined' ? location.search : '') {
@@ -4250,6 +5527,8 @@ class ARSession {
      */
     static async create(options) {
         const prefer = options.prefer ?? 'auto';
+        if (prefer === 'preview')
+            return new ARSession(options, 'preview');
         let backend = 'engine';
         if (prefer !== 'engine' && (await webxrSupported()))
             backend = 'webxr';
@@ -4282,9 +5561,11 @@ class ARSession {
         this.backendInUse = this.makeBackend(backend);
     }
     makeBackend(name) {
+        if (name === 'preview')
+            return new PreviewBackend(this.options, this.host);
         return name === 'webxr' ? new WebXRBackend(this.options, this.host) : new EngineBackend(this.options, this.host);
     }
-    /** Which back end runs the session: 'engine' or 'webxr'. */
+    /** Which back end runs the session: 'engine', 'webxr' or 'preview'. */
     get backend() {
         return this.backendInUse.name;
     }
@@ -4912,7 +6193,7 @@ function sceneReady(scene) {
             scene.addEventListener('loaded', withCamera, { once: true });
     });
 }
-const PREFERENCES = ['auto', 'engine', 'webxr'];
+const PREFERENCES = ['auto', 'engine', 'webxr', 'preview'];
 /**
  * Register the components with A-Frame (`AFRAME`), with the session's
  * options for every scene that has `quar-ar` (its own attributes `prefer`,
@@ -4947,7 +6228,7 @@ function registerAFrame(aframe, options = {}) {
                 if (!where)
                     throw new ARSessionError('The A-Frame scene is not in the page, so there is no stage for the AR view.');
                 if (prefer && !PREFERENCES.includes(prefer))
-                    throw new ARSessionError(`quar-ar: prefer is 'auto', 'engine' or 'webxr', not '${prefer}'.`);
+                    throw new ARSessionError(`quar-ar: prefer is 'auto', 'engine', 'webxr' or 'preview', not '${prefer}'.`);
                 if (cameraPicture && cameraPicture !== 'wanted' && cameraPicture !== 'needed') {
                     throw new ARSessionError(`quar-ar: cameraPicture is 'wanted' or 'needed', not '${cameraPicture}'.`);
                 }

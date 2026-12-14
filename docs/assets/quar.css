@@ -800,6 +800,19 @@ body.demo {
   font-size: 1rem;
 }
 
+/* On a desktop: the way into the made-up room, and how to move in it. */
+.start-preview {
+  font-size: 1rem;
+}
+
+.start-preview kbd {
+  padding: 0 0.3em;
+  border: 1px solid var(--ink-line);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.875em;
+}
+
 @media (min-width: 720px) {
   .start {
     padding-left: max(8vw, 48px);

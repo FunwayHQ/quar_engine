@@ -19,7 +19,7 @@ import {
   preferenceFromAddress,
   threadFromAddress,
   turnedOver,
-} from './quar-sdk.js?v=919ebfae40';
+} from './quar-sdk.js?v=e5755cd037';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -50,14 +50,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=919ebfae40';
+} from './quar-sdk.js?v=e5755cd037';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=919ebfae40', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=919ebfae40', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=e5755cd037', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=e5755cd037', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=919ebfae40', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=e5755cd037', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -610,12 +610,14 @@ function cameraFromAddress() {
 
 /** Which back end runs the session, in words for a readout. */
 export function backendLabel(session) {
+  if (session.backend === 'preview') return 'A made-up room (preview)';
   return session.backend === 'webxr' ? 'The browser\'s own AR (WebXR)' : 'The QUAR engine';
 }
 
 /** Where the session's "up" comes from, in words for a readout. */
 export function levelLabel(session) {
   if (session.backend === 'webxr') return 'The browser\'s AR';
+  if (session.backend === 'preview') return 'The made-up room';
   const details = session.details;
   switch (details && details.up) {
     case 'sensor': return 'Motion sensor';
@@ -725,6 +727,7 @@ export function heightLine(THREE, down, height, size, words) {
 const TRACKING_WORDS = {
   engine: { tracking: 'Tracking', limited: 'Few features', lost: 'No features', starting: 'Starting' },
   webxr: { tracking: 'Tracking', limited: 'Limited', lost: 'Lost', starting: 'Starting' },
+  preview: { tracking: 'Preview', limited: 'Preview', lost: 'Preview', starting: 'Starting' },
 };
 
 /**
@@ -734,6 +737,7 @@ const TRACKING_WORDS = {
  */
 export function distancesLabel(session) {
   if (session.backend === 'webxr') return 'In metres, by the browser\'s AR';
+  if (session.backend === 'preview') return 'In metres, in the made-up room';
   const details = session.details;
   if (!details) return 'Not started';
   return metresWords(details.units, details.metresWaitingFor, Boolean(details.sensorRate));
@@ -875,6 +879,35 @@ function showBrowserDetails(prepared) {
   setText('xr-features', granted ? granted.join(', ') || 'None' : 'The browser does not say');
 }
 
+/** Whether this is a desktop: a mouse or a trackpad, that can hover. */
+function onADesktop() {
+  return typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches;
+}
+
+/**
+ * Under the start button: on a desktop, the way into the made-up room
+ * (`?tracking=preview`) for a page that can run there (not one that needs
+ * the camera's picture); in the room, how to move about in it.
+ */
+function offerThePreview(session, button) {
+  if (document.querySelector('.start-preview')) return;
+  const line = document.createElement('p');
+  line.className = 'start-preview';
+  if (session.backend === 'preview') {
+    line.innerHTML = 'In the made-up room, drag to look round and walk with <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or the arrow keys; <kbd>Q</kbd> and <kbd>E</kbd> crouch and rise.';
+  } else {
+    if (!onADesktop() || session.can.cameraPicture) return;
+    const address = new URLSearchParams(location.search);
+    address.set('tracking', 'preview');
+    const link = document.createElement('a');
+    link.href = `?${address}`;
+    link.id = 'preview-link';
+    link.textContent = 'No phone to hand? Try it in a made-up room';
+    line.append(link);
+  }
+  button.insertAdjacentElement('afterend', line);
+}
+
 /**
  * The start button of a demo on the AR session. `ready` is the promise of
  * what the page prepares before the tap (`prepareSession`); the button
@@ -902,6 +935,7 @@ export function wireSessionStart(ready, { started, ended } = {}) {
     prepared = p;
     const { session } = p;
     showBackend(session);
+    offerThePreview(session, button);
     session.onEnd(() => {
       clearInterval(readings);
       $('start').hidden = false;

@@ -134,7 +134,7 @@ export async function theSession(): Promise<void> {
   };
   const another = await ARSession.create(options);
   const webxr: boolean = await ARSession.supportsWebXR();
-  const backend: 'engine' | 'webxr' = another.backend;
+  const backend: 'engine' | 'webxr' | 'preview' = another.backend;
   const units: 'metres' | 'assumed' = another.units;
   const can: ARCapabilities = another.can;
   const { surfaces, anchors, light, cameraPicture, overlay } = can;
@@ -254,6 +254,16 @@ export function headsets(session: ARSession, scene: THREE.Scene): void {
   const aside: ARHit | null = session.hitTest(0.25);
   ray.dispose();
   void [hand, options, aside, pointer?.origin, pointer?.direction];
+}
+
+/** "At a desk: the made-up room". */
+export async function atADesk(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, stage: HTMLElement): Promise<void> {
+  const session = await ARSession.create({
+    renderer, scene, camera, stage,
+    prefer: 'preview', // or preferenceFromAddress(), with ?tracking=preview
+  });
+  const backend: 'preview' | 'engine' | 'webxr' = session.backend;
+  void backend;
 }
 
 /** "A-Frame". */

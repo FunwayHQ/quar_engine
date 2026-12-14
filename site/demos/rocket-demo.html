@@ -162,10 +162,11 @@ three: yes
         const floorBelow = on.what === 'raised' ? below + session.aboveFloor(ground.position) : below;
         unitsPerMetre = metric ? 1 : floorBelow / parseFloat($('floor').value);
         if (session.backend === 'webxr') setText('floor-from', 'A surface the browser found');
+        else if (session.backend === 'preview') setText('floor-from', 'A surface of the made-up room');
         else if (on.what === 'raised') setText('floor-from', 'The floor the engine found');
         else setText('floor-from', ground.kind === 'beyond' ? 'The floor, past what is mapped of it' : `The map (${ground.points} points)`);
         setText('rests-on', landingOn(session, ground, unitsPerMetre).words);
-      } else if (session.backend === 'webxr') {
+      } else if (session.backend !== 'engine') {
         hit = null;
         unitsPerMetre = 1;
         setText('floor-from', 'Nothing yet');

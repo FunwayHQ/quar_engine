@@ -3007,6 +3007,194 @@ test('on a headset\'s own AR: both eyes drawn, the ring where a controller point
   expect(problems).toEqual([]);
 });
 
+// -------------------------------------------------- the made-up room, at a desk
+
+/**
+ * Drag the made-up room by (`dx`, `dy`) pixels: it turns the view the other
+ * way. Done in drags of at most 300 px from the middle of the stage, so that
+ * the pointer stays on it.
+ */
+async function dragTheRoom(page, dx, dy) {
+  const stage = await page.locator('#stage').boundingBox();
+  const x = stage.x + stage.width / 2;
+  const y = stage.y + stage.height * 0.55;
+  const drags = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 300));
+  for (let i = 0; i < drags; i += 1) {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx / drags, y + dy / drags, { steps: 12 });
+    await page.mouse.up();
+  }
+}
+
+/** Where the camera is and which way it looks, and what the middle of the view lands on. */
+function previewState(page) {
+  return page.evaluate(() => {
+    const { session, camera, THREE } = window.quarDemo;
+    const hit = session.hitTest();
+    const facing = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
+    return {
+      camera: camera.getWorldPosition(new THREE.Vector3()).toArray(),
+      facing: facing.toArray(),
+      hit: hit && { position: hit.position, upright: hit.upright, surface: hit.surface, distance: hit.distance },
+      surfaces: session.surfaces.map((surface) => ({ id: surface.id, label: surface.label, floor: surface.floor })),
+    };
+  });
+}
+
+test('in the made-up room at a desk: the room drawn behind the page, surfaces found, the ring on the table, a marker placed, walking about, and a photo', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const { problems } = watch(page);
+  // On a phone the start screen offers no made-up room; the address asks for it.
+  await page.goto('/hit-testing.html');
+  await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+  await expect(page.locator('#preview-link')).toHaveCount(0);
+  await page.goto('/hit-testing.html?tracking=preview');
+  await expect(page.locator('.start-preview')).toContainText('drag to look round');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#backend')).toHaveText('A made-up room (preview)');
+  await expect(page.locator('#sizes')).toHaveText('Metres, in the made-up room');
+
+  // Ahead, the wall 4.5 m away; the floor in view below it.
+  await expect(page.locator('#aim')).toHaveText('Wall, 4.5 m', { timeout: 10_000 });
+  await expect(page.locator('#surfaces')).toHaveText(/^[1-9] level, [1-9] upright$/);
+  const first = await previewState(page);
+  expect(first.surfaces.find((surface) => surface.floor).label).toBe('floor');
+  await page.screenshot({ path: testInfo.outputPath('preview-ahead.png') });
+
+  // The room dragged up: the view looks down, at the table 75 cm high.
+  await dragTheRoom(page, 0, -360);
+  await expect(page.locator('#aim')).toHaveText('75 cm up', { timeout: 10_000 });
+  const down = await previewState(page);
+  expect(down.facing[1]).toBeLessThan(-0.4);
+  expect(Math.abs(down.hit.position[1] + 0.75)).toBeLessThan(1e-6);
+  expect(down.surfaces.find((surface) => surface.id === down.hit.surface).label).toBe('table');
+  // The ring lies where the middle of the view meets the table top.
+  const ring = await page.evaluate(() => {
+    let found = null;
+    window.quarDemo.scene.traverse((part) => {
+      if (part.geometry && part.geometry.type === 'RingGeometry' && part.parent === window.quarDemo.scene) found = part;
+    });
+    return found.visible ? found.position.toArray() : null;
+  });
+  expect(Math.hypot(ring[0] - down.hit.position[0], ring[2] - down.hit.position[2])).toBeLessThan(0.01);
+  await page.screenshot({ path: testInfo.outputPath('preview-table.png') });
+
+  // A marker on the table, held.
+  await page.click('#place-btn');
+  await expect(page.locator('#placed')).toHaveText('1');
+  const marker = () => page.evaluate(() => {
+    const { session, scene, THREE } = window.quarDemo;
+    let cone = null;
+    scene.traverse((part) => {
+      if (part.geometry && part.geometry.type === 'ConeGeometry') cone = part;
+    });
+    return { at: cone.getWorldPosition(new THREE.Vector3()).toArray(), located: session.located(cone.parent) };
+  });
+  const placed = await marker();
+  expect(Math.hypot(placed.at[0] - down.hit.position[0], placed.at[1] + 0.65, placed.at[2] - down.hit.position[2])).toBeLessThan(0.02);
+
+  // Walking right with D: the view goes with it, the marker stays.
+  await page.keyboard.down('KeyD');
+  await page.waitForTimeout(600);
+  await page.keyboard.up('KeyD');
+  const walked = await previewState(page);
+  expect(walked.camera[0] - down.camera[0]).toBeGreaterThan(0.3);
+  expect(Math.abs(walked.camera[1] - down.camera[1])).toBeLessThan(1e-9);
+  const after = await marker();
+  expect(Math.hypot(after.at[0] - placed.at[0], after.at[1] - placed.at[1], after.at[2] - placed.at[2])).toBeLessThan(1e-6);
+  expect(after.located).toBe(true);
+
+  // A photo: the room with the scene over it.
+  const photo = await page.evaluate(async () => {
+    const blob = await window.quarDemo.session.photo({ type: 'image/png' });
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let text = '';
+    for (const byte of bytes) text += String.fromCharCode(byte);
+    return { type: blob.type, png: btoa(text) };
+  });
+  fs.writeFileSync(testInfo.outputPath('preview-photo.png'), Buffer.from(photo.png, 'base64'));
+  const taken = await smallCopy(page, { png: photo.png }, 120);
+  let lit = 0;
+  for (let i = 0; i < taken.data.length; i += 4) if (taken.data[i] + taken.data[i + 1] + taken.data[i + 2] > 200) lit += 1;
+  // Nearly all of it: the room, not a black backdrop.
+  expect(lit / (taken.data.length / 4)).toBeGreaterThan(0.8);
+
+  // Ending brings the start screen back.
+  await page.evaluate(() => window.quarDemo.session.end());
+  await expect(page.locator('#start')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test.describe('on a desktop', () => {
+  test.use({ isMobile: false, hasTouch: false, viewport: { width: 1280, height: 800 } });
+
+  test('the start screen offers the made-up room, and the wall demo hangs a picture there', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    const { problems } = watch(page);
+    await page.goto('/wall-demo.html');
+    const link = page.locator('#preview-link');
+    await expect(link).toBeVisible({ timeout: 30_000 });
+    await expect(link).toHaveAttribute('href', '?tracking=preview');
+    await page.screenshot({ path: testInfo.outputPath('preview-start.png') });
+    await link.click();
+    await expect(page).toHaveURL(/\?tracking=preview$/);
+    await expect(page.locator('.start-preview')).toContainText('drag to look round');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    // A wall ahead, 4.5 m away, and a picture hung on it.
+    await expect(page.locator('#rests')).toHaveText('A wall of the made-up room', { timeout: 10_000 });
+    await page.click('#hang-btn');
+    await expect(page.locator('#hung')).toHaveText('1');
+    const hung = await page.evaluate(() => {
+      const { session } = window.quarDemo;
+      return session.held.map((object) => object.position.toArray());
+    });
+    expect(hung).toHaveLength(1);
+    expect(Math.abs(hung[0][2] + 4.5)).toBeLessThan(0.05);
+    // Turned to the right wall: a wall still, 3 m away.
+    await dragTheRoom(page, -Math.round(await page.evaluate(() => {
+      const { camera } = window.quarDemo;
+      // A quarter turn, in pixels of the stage.
+      return (Math.PI / 2) / ((camera.fov * Math.PI) / 180 / document.getElementById('stage').getBoundingClientRect().height);
+    })), 0);
+    await expect(page.locator('#rests')).toHaveText('A wall of the made-up room', { timeout: 10_000 });
+    const right = await page.evaluate(() => window.quarDemo.session.hitTest());
+    expect(right.normal.map((v) => Math.round(v))).toEqual([-1, 0, 0]);
+    expect(right.distance).toBeCloseTo(3, 2);
+    await page.screenshot({ path: testInfo.outputPath('preview-wall.png') });
+    expect(problems).toEqual([]);
+  });
+
+  test('A-Frame in the made-up room: the ring lands on the floor, and a shape stands there', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    const { problems } = watch(page);
+    await page.goto('/aframe-demo.html?tracking=preview');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('A made-up room (preview)');
+    // A metre to the left, clear of the table, then a look down at the
+    // floor. (A step counts for a tenth of a second at most, so walking
+    // takes longer where frames come slowly, as in a headless browser.)
+    await page.keyboard.down('KeyA');
+    await expect.poll(async () => (await previewState(page)).camera[0], { timeout: 20_000 }).toBeLessThan(-1);
+    await page.keyboard.up('KeyA');
+    await dragTheRoom(page, 0, -500);
+    await expect(page.locator('#aim')).toHaveText('Floor', { timeout: 10_000 });
+    const ring = await page.evaluate(() => document.getElementById('reticle').object3D.position.toArray());
+    expect(Math.abs(ring[1] + 1.5)).toBeLessThan(0.01);
+    await page.click('#place-btn');
+    await expect(page.locator('#placed')).toHaveText('1');
+    const placed = await aframeShape(page);
+    expect(Math.hypot(placed.at[0] - ring[0], placed.at[1] + 1.42, placed.at[2] - ring[2])).toBeLessThan(0.02);
+    expect(placed.located).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('preview-aframe.png') });
+    expect(problems).toEqual([]);
+  });
+});
+
 test('A-Frame on a headset\'s own AR: the ring where a controller points, its ray drawn, a shape placed with the trigger', async ({ page }) => {
   test.setTimeout(120_000);
   await headsetWithWebXR(page);

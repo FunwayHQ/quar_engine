@@ -4,6 +4,60 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### At a desk: a made-up room (2026-12-14)
+
+The fourth step of the layer round the tracker (phase 6 of the plan), its
+second half: "a desktop preview in which a scene can be worked on without
+a phone".
+
+- **`prefer: 'preview'`, or `?tracking=preview` in the address.** The
+  session runs in a made-up room drawn behind the page where the camera's
+  picture would be. The room has:
+  - a floor 1.5 m below where the view begins, with a rug;
+  - a table 75 cm high, 1.2 m ahead;
+  - walls 4.5 m ahead, 3 m to each side and 1.5 m behind, with a window,
+    two pictures and a door.
+
+  It is drawn with WebGL of its own; the session still imports nothing of
+  Three.js at runtime. 'auto' never chooses it.
+- **Looking round and walking.**
+  - Drag to look round: the room follows the pointer.
+  - Walk with W, A, S, D or the arrow keys (Shift to hurry), crouch and
+    rise with Q and E, and step forward and back with the mouse wheel.
+  - The eye keeps inside the room, and out of the table.
+  - A click on the view is `onSelect`.
+  - Keys typed into the page's own fields, and presses on its buttons, are
+    left alone.
+- **Reported as the browser's AR reports.**
+  - In metres and levelled; `backend` is 'preview'.
+  - The floor, the table top and the walls are found once each has been in
+    view for 0.4 s, each with its label and a number that stays.
+  - Hit tests land on them. A table leg or the table's edge is no surface,
+    and the ceiling is never found.
+  - What is held stays put.
+  - Photos and video take the room with the scene drawn over it.
+  - There is no camera picture (a page that needs one is refused, in words
+    that say so), no light estimate and no engine.
+- **The demos.** On a desktop (a mouse or a trackpad), the start screen of
+  every demo on the session that does not need the camera's picture offers
+  "No phone to hand? Try it in a made-up room". In the room, a line under
+  the start button says how to move. "More" says "A made-up room
+  (preview)", and the readouts say a surface is "of the made-up room".
+- **Tests.**
+  - In the SDK: what a line of sight meets in the room, how its surfaces
+    are found, walking, looking round and clicks, and that the session
+    takes the room only when asked.
+  - In the site tests, at a phone's size: the hit-testing demo, with the
+    wall ahead at 4.5 m, the table "75 cm up", a marker placed on it and
+    kept while walking, and a photo with the room in it.
+  - At a laptop's size: the wall demo, which offers the room from its
+    start screen, hangs a picture on the wall ahead and finds the right
+    wall 3 m away; and A-Frame, with its ring on the floor beside the
+    table and a shape stood there.
+- **What it is not: tracking.** The room never loses its place, needs no
+  motion to find a surface, and is in metres from the start. A page that
+  works here must still be tried on a phone.
+
 ### Headsets (2026-12-14)
 
 The fourth step of the layer round the tracker (phase 6 of the plan), its

@@ -59,11 +59,35 @@ afterEach(() => {
 });
 
 describe('preferenceFromAddress', () => {
-  it('reads ?tracking=engine and ?tracking=webxr, and nothing else', () => {
+  it('reads ?tracking=engine, ?tracking=webxr and ?tracking=preview, and nothing else', () => {
     expect(preferenceFromAddress('?tracking=engine')).toBe('engine');
     expect(preferenceFromAddress('?a=1&tracking=webxr')).toBe('webxr');
+    expect(preferenceFromAddress('?tracking=preview')).toBe('preview');
     expect(preferenceFromAddress('?tracking=other')).toBe('auto');
     expect(preferenceFromAddress('')).toBe('auto');
+  });
+});
+
+describe('the desktop preview', () => {
+  it('runs only where it is asked for, without asking the browser for its AR', async () => {
+    const xr = browserWithAR(true);
+    const preview = await ARSession.create(options({ prefer: 'preview' }).options);
+    expect(preview.backend).toBe('preview');
+    expect(xr.isSessionSupported).not.toHaveBeenCalled();
+    expect(preview.units).toBe('metres');
+    expect(preview.levelled).toBe(true);
+    expect(preview.can.cameraPicture).toBe(false);
+    // 'auto' takes the browser's AR where it has it, never the preview.
+    expect((await ARSession.create(options().options)).backend).toBe('webxr');
+    browserWithoutAR();
+    expect((await ARSession.create(options().options)).backend).toBe('engine');
+  });
+
+  it('refuses a page that cannot do without the camera\'s picture', async () => {
+    browserWithoutAR();
+    const session = await ARSession.create(options({ prefer: 'preview', cameraPicture: 'needed' }).options);
+    await expect(session.start()).rejects.toThrow('no camera picture');
+    expect(session.running).toBe(false);
   });
 });
 
