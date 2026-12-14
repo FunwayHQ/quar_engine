@@ -18,7 +18,7 @@ import {
   preferenceFromAddress,
   threadFromAddress,
   turnedOver,
-} from './quar-sdk.js?v=37be4aba1b';
+} from './quar-sdk.js?v=0b3dcfe888';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -49,14 +49,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=37be4aba1b';
+} from './quar-sdk.js?v=0b3dcfe888';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=37be4aba1b', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=37be4aba1b', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=0b3dcfe888', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=0b3dcfe888', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=37be4aba1b', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=0b3dcfe888', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -820,10 +820,12 @@ function showBackend(session) {
 }
 
 /**
- * Two rows of "More" after "Tracking by", on the browser's AR only: the
- * browser and its version (`#xr-browser`), and the layer Three.js draws
- * the scene through (`#xr-layer`). On 2026-12-14 an Android phone's AR view
- * went black in every demo; a screenshot of these says what ran.
+ * Rows of "More" after "Tracking by", on the browser's AR only: the
+ * browser and its version (`#xr-browser`), the layer Three.js draws the
+ * scene through (`#xr-layer`), and the features the browser granted the
+ * session (`#xr-features`: camera access among them or not). On 2026-12-14
+ * an Android phone's AR view went black in every demo; a screenshot of
+ * these says what ran.
  */
 function addBrowserRows() {
   const backend = $('backend');
@@ -836,7 +838,7 @@ function addBrowserRows() {
     div.innerHTML = `<dt>${term}</dt><dd id="${id}">Not started</dd>`;
     return div;
   };
-  row.after(rowOf('Browser', 'xr-browser'), rowOf('Drawn through', 'xr-layer'));
+  row.after(rowOf('Browser', 'xr-browser'), rowOf('Drawn through', 'xr-layer'), rowOf('AR features', 'xr-features'));
 }
 
 /** The browser and its version, in words: "Chrome 159", "Samsung Internet 27". */
@@ -862,6 +864,9 @@ function showBrowserDetails(prepared) {
   const { layers, baseLayer } = xr.renderState;
   setText('xr-browser', browserWords());
   setText('xr-layer', layers && layers.length > 0 ? 'A projection layer' : baseLayer ? 'The older single layer' : 'Nothing yet');
+  // The reference spaces are features too, and always there: left out.
+  const granted = Array.isArray(xr.enabledFeatures) ? xr.enabledFeatures.filter((name) => !['viewer', 'local', 'local-floor'].includes(name)) : null;
+  setText('xr-features', granted ? granted.join(', ') || 'None' : 'The browser does not say');
 }
 
 /**

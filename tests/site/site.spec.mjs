@@ -1748,6 +1748,10 @@ test('on the browser\'s own AR: hit tests in metres, a marker that stays put, an
   // session gives Three.js the older one where a browser does).
   await expect(page.locator('#xr-browser')).toHaveText(/^Chrome \d+$/);
   await expect(page.locator('#xr-layer')).toHaveText('The older single layer');
+  // What the browser granted: hit tests always (they are required), and no
+  // camera access, which this page did not ask for.
+  await expect(page.locator('#xr-features')).toContainText('hit-test');
+  await expect(page.locator('#xr-features')).not.toContainText('camera-access');
   await expect(page.locator('#level')).toHaveText('The browser\'s AR');
   await expect(page.locator('#sizes')).toHaveText('Metres, as the browser measures them');
   // The browser has no floor slider to be told.
@@ -2705,6 +2709,7 @@ async function photoOnTheBrowsersAR(page, bottomUp, testInfo) {
   await page.click('#start-btn');
   await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
   await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+  await expect(page.locator('#xr-features')).toContainText('camera-access');
   await expect(page.locator('[data-capture]')).toHaveText(/^(Both|Photos only)/);
   const way = () => page.evaluate(() => localStorage.getItem('quar-camera-picture'));
   expect(await way()).toBeNull();
@@ -2778,6 +2783,8 @@ test('on the browser\'s own AR without its camera picture: no photo, and the pag
   await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
   expect(await askedFor()).toContain('camera-access');
   await expect(page.locator('[data-capture]')).toHaveText('Neither: the browser\'s AR keeps its camera picture to itself');
+  await expect(page.locator('#xr-features')).toContainText('hit-test');
+  await expect(page.locator('#xr-features')).not.toContainText('camera-access');
   await expect(page.locator('#capture')).toBeHidden();
   refused = await page.evaluate(() => window.quarDemo.session.photo().then(() => 'taken', (err) => err.message));
   expect(refused).toBe('The browser\'s AR does not hand its camera picture to this page, so a photo would show the scene alone.');

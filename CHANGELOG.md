@@ -27,8 +27,10 @@ black.
   offers no layers). `projectionLayers: true` lets Three.js take a
   projection layer, and `?layers=projection` does so in the demos.
 - **"More" says what ran on the browser's AR**: "Browser" (its name and
-  version) and "Drawn through" (the older single layer or a projection
-  layer, from the browser's own render state), so that a screenshot tells.
+  version), "Drawn through" (the older single layer or a projection
+  layer, from the browser's own render state) and "AR features" (what
+  the browser granted the session, camera access among them or not), so
+  that a screenshot tells.
 - Tests: the session gives Three.js the older layer with camera access
   asked for or not, and a projection layer only where the page asks for
   one. On IWER, "More" names the browser and the older layer.
@@ -44,6 +46,12 @@ black.
     asked for it. A restart of the phone tells which.
   - The older layer stays the rule. It is the layer the tests draw
     through, and the one Chrome's camera access was made for.
+- **A restart of the phone brought its AR back** ("AFter restart all
+  works"). Then, with camera access asked for (`ar-demo.html?camera=on`),
+  the camera showed, so asking for it does not jam the phone's AR. But no
+  photo buttons appeared: the page was not given a camera picture it could
+  read. "AR features" was added to "More" to tell whether Chrome refused
+  camera access or the picture could not be read.
 
 ### Tables as well as floors (2026-12-14)
 
