@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Floors and tables</title>
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js" } }
+  </script>
+  <style>
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    /* [hint-style] */
+    #hint {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      bottom: calc(env(safe-area-inset-bottom) + 96px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    #actions {
+      position: absolute; left: 0; right: 0;
+      bottom: calc(env(safe-area-inset-bottom) + 28px);
+      display: flex; justify-content: center; gap: 12px;
+    }
+    /* [/hint-style] */
+    button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    [hidden] { display: none !important; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  </style>
+</head>
+<body>
+  <!-- [body] -->
+  <div id="stage">
+    <canvas id="scene"></canvas>
+    <p id="hint" hidden></p>
+    <div id="actions" hidden>
+      <button id="place-btn" type="button" disabled>Place</button>
+      <button id="clear-btn" type="button">Clear</button>
+    </div>
+  </div>
+  <!-- [/body] -->
+
+  <div id="start">
+    <h1>Floors and tables</h1>
+    <p>Point the phone at a floor or a table, then tap Place.</p>
+    <button id="start-btn" type="button" disabled>Start</button>
+    <p id="start-error" hidden></p>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import {
+      ARSession, preferenceFromAddress, threadFromAddress,
+    } from './quar/quar-sdk.js';
+
+    const $ = (id) => document.getElementById(id);
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true,
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2.5));
+
+    // [ring]
+    // A ring that lies on whatever the middle of the view lands on.
+    // RingGeometry is made upright; turned, it lies flat, facing up.
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    );
+    ring.visible = false;
+    scene.add(ring);
+    // [/ring]
+
+    const session = await ARSession.create({
+      renderer, scene, camera,
+      stage: $('stage'),
+      engine: async () => {
+        const engine = await import('./quar/pkg/quar_engine.js');
+        await engine.default({
+          module_or_path: './quar/pkg/quar_engine_bg.wasm',
+        });
+        return engine;
+      },
+      engineWorker: './quar/quar-engine-worker.js',
+      prefer: preferenceFromAddress(),
+      engineThread: threadFromAddress(),
+    });
+    window.ar = { THREE, renderer, scene, camera, session };
+
+    // [aim]
+    const UP = new THREE.Vector3(0, 1, 0);
+    let hit = null; // where a box would go, or null
+
+    session.onFrame(() => {
+      // What the middle of the view lands on, or null.
+      const landing = session.hitTest();
+      // Only level ground takes a box: a floor, a table top.
+      hit = landing && !landing.upright ? landing : null;
+      ring.visible = hit !== null;
+      if (hit) {
+        ring.position.fromArray(hit.position);
+        // Tilted to the surface, however it lies.
+        const normal = new THREE.Vector3().fromArray(hit.normal);
+        ring.quaternion.setFromUnitVectors(UP, normal);
+      }
+      $('place-btn').disabled = hit === null;
+      showHint(landing);
+      fadeWhatIsNotLocated();
+    });
+    // [/aim]
+
+    // [hint]
+    function showHint(landing) {
+      let words = '';
+      if (landing === null) {
+        words = 'Point at the floor and move the phone slowly '
+          + 'from side to side.';
+      } else if (landing.upright) {
+        words = 'That is a wall. Point lower, at the floor.';
+      }
+      if ($('hint').textContent !== words) $('hint').textContent = words;
+      $('hint').hidden = words === '';
+    }
+    // [/hint]
+
+    // [place]
+    const boxes = [];
+
+    function place() {
+      if (!session.running || hit === null) return;
+      const box = new THREE.Mesh(
+        new THREE.BoxGeometry(0.12, 0.12, 0.12),
+        // Transparent from the start: it fades when not located.
+        new THREE.MeshStandardMaterial({
+          color: 0x9a4fd8, transparent: true,
+        }),
+      );
+      // Standing on the surface: its middle half its height above it.
+      const normal = new THREE.Vector3().fromArray(hit.normal);
+      box.quaternion.setFromUnitVectors(UP, normal);
+      box.position.fromArray(hit.position).addScaledVector(normal, 0.06);
+      scene.add(box); // in the scene itself, not inside a group
+      session.hold(box); // kept there as the tracking corrects itself
+      boxes.push(box);
+    }
+    // [/place]
+
+    // [located]
+    // While the tracking is unsure where a box is (on the engine, after
+    // a fast swing of the phone), the box is drawn where it is most
+    // likely to be: faded, until its surroundings are seen again.
+    function fadeWhatIsNotLocated() {
+      for (const box of boxes) {
+        box.material.opacity = session.located(box) ? 1 : 0.4;
+      }
+    }
+    // [/located]
+
+    // [clear]
+    function clear() {
+      for (const box of boxes) {
+        session.release(box);
+        scene.remove(box);
+      }
+      boxes.length = 0;
+    }
+
+    $('place-btn').addEventListener('click', place);
+    $('clear-btn').addEventListener('click', clear);
+    // A new world (the engine starts afresh when the phone is turned
+    // between portrait and landscape): what was placed means nothing.
+    session.onReset(clear);
+    // [/clear]
+
+    // [select]
+    // Where the browser's AR hides the page (a headset), a tap or a
+    // trigger pull on the view is the way to place.
+    session.onSelect(() => {
+      if (!session.can.overlay) place();
+    });
+    // [/select]
+
+    $('start-btn').addEventListener('click', async () => {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        await session.start(); // first, while the tap still counts
+      } catch (err) {
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+      $('actions').hidden = false;
+    });
+    $('start-btn').disabled = false;
+
+    session.onEnd(() => {
+      clear();
+      $('start').hidden = false;
+      $('actions').hidden = true;
+      $('hint').hidden = true;
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) => {
+      console.error(err);
+      $('hint').textContent = 'Tracking stopped. Reload to start.';
+      $('hint').hidden = false;
+    });
+  </script>
+</body>
+</html>

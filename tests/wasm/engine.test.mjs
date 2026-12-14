@@ -10,7 +10,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -221,6 +221,46 @@ test('a QR code is found, read and located', () => {
   // Nothing but the wall.
   const wall = new Uint8ClampedArray(width * height * 4).fill(128);
   assert.equal(detector.detect(wall, width, height).length, 0);
+  detector.free();
+});
+
+test('each tutorial\'s QR code reads as the address of its finished page', () => {
+  // The codes the tutorials show beside their text, written by the site's
+  // own encoder (scripts/qr_svg.py): drawn 8 pixels to a module with the
+  // SVG's white margin, on a grey wall, and read back by the engine.
+  const folder = path.join(repo, 'docs', 'tutorials');
+  const pages = readdirSync(folder).filter((name) => name.endsWith('.html') && name !== 'index.html');
+  assert.ok(pages.length >= 9, `${pages.length} tutorials`);
+  const [width, height, module] = [640, 480, 8];
+  const detector = new engine.QrDetectorHandle();
+  detector.set_intrinsics(600, 600, width / 2, height / 2);
+  detector.set_qr_size(0.1);
+  for (const name of pages) {
+    const html = readFileSync(path.join(folder, name), 'utf8');
+    const svg = html.match(/<svg class="qr" viewBox="0 0 (\d+) \1"[^>]*>.*?<\/svg>/s);
+    assert.ok(svg, `${name} has a QR code`);
+    const side = Number(svg[1]);
+    const finished = html.match(/<a class="btn btn-primary" href="try\/([^"]+)">/)[1];
+    const dark = new Set();
+    for (const [, x, y, run] of svg[0].matchAll(/M(\d+) (\d+)h(\d+)v1h-\d+z/g)) {
+      for (let k = 0; k < Number(run); k += 1) dark.add(`${Number(x) + k},${y}`);
+    }
+    const rgba = new Uint8ClampedArray(width * height * 4);
+    const [left, top] = [Math.round((width - side * module) / 2), Math.round((height - side * module) / 2)];
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const [u, v] = [Math.floor((x - left) / module), Math.floor((y - top) / module)];
+        const inside = u >= 0 && v >= 0 && u < side && v < side;
+        const grey = inside ? (dark.has(`${u},${v}`) ? 20 : 240) : 128;
+        rgba.fill(grey, (y * width + x) * 4, (y * width + x) * 4 + 3);
+        rgba[(y * width + x) * 4 + 3] = 255;
+      }
+    }
+    const found = detector.detect(rgba, width, height);
+    assert.equal(found.length, 1, name);
+    assert.equal(found[0].decoded, true, name);
+    assert.equal(found[0].text, `https://funwayhq.github.io/quar_engine/tutorials/try/${finished}`, name);
+  }
   detector.free();
 });
 

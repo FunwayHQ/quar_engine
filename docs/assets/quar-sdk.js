@@ -399,7 +399,7 @@ function coverFieldOfViewY(frameWidth, frameHeight, viewWidth, viewHeight, field
  * WebXR both hand them out. Nothing here needs Three.js.
  */
 /** The rotation that turns by `b` first and then by `a`. */
-function multiply(a, b) {
+function multiply$1(a, b) {
     return [
         a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
         a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
@@ -408,11 +408,11 @@ function multiply(a, b) {
     ];
 }
 /** The opposite turn. */
-function conjugate(q) {
+function conjugate$1(q) {
     return [-q[0], -q[1], -q[2], q[3]];
 }
 /** `v` turned by `q`. */
-function rotate$1(q, v) {
+function rotate$2(q, v) {
     const [x, y, z, w] = q;
     const tx = 2 * (y * v[2] - z * v[1]);
     const ty = 2 * (z * v[0] - x * v[2]);
@@ -546,29 +546,29 @@ class Levelling {
         // The rotation with right, up and back as its axes takes the session's
         // world to the scene; the levelling is the other way about.
         this.back = fromBasis(right, up, back);
-        this.turn = conjugate(this.back);
+        this.turn = conjugate$1(this.back);
         this.up = up;
         return true;
     }
     /** A point or direction of the engine's world, in the session's world. */
     fromEngine(v) {
-        return rotate$1(this.turn, flipYZ(v));
+        return rotate$2(this.turn, flipYZ(v));
     }
     /** A turn of the engine's world (a pose's rotation), in the session's world. */
     fromEngineQuat(q) {
-        return normalizeQuat(multiply(this.turn, flipYZQuat(q)));
+        return normalizeQuat(multiply$1(this.turn, flipYZQuat(q)));
     }
     /** A point or direction of the session's world, in the engine's. */
     toEngine(v) {
-        return flipYZ(rotate$1(this.back, v));
+        return flipYZ(rotate$2(this.back, v));
     }
     /** A turn in the session's world as the same turn in scene axes. */
     toScene(q) {
-        return normalizeQuat(multiply(this.back, q));
+        return normalizeQuat(multiply$1(this.back, q));
     }
     /** A turn in scene axes, in the session's world. */
     fromScene(q) {
-        return normalizeQuat(multiply(this.turn, q));
+        return normalizeQuat(multiply$1(this.turn, q));
     }
 }
 /** `v` without its part along the unit vector `u`. */
@@ -729,7 +729,7 @@ class EngineAnchors {
             object.position.set(p[0], p[1], p[2]);
             // How the world has been turned under the anchor since (none, as a
             // rule), and then the object's own turn.
-            const q = this.levelling.fromScene(multiply(flipYZQuat(pose.rotation), entry.turned));
+            const q = this.levelling.fromScene(multiply$1(flipYZQuat(pose.rotation), entry.turned));
             object.quaternion.set(q[0], q[1], q[2], q[3]);
             // The world made larger under the anchor since: the object with it.
             // Only the change is applied, so that a page may size the object
@@ -3157,7 +3157,7 @@ function shiftBetween(before, after, reach = WAY_UP_REACH) {
     return { dx: fine.dx + across, dy: fine.dy + down, clear };
 }
 /** `v` turned by the unit quaternion `q` ([x, y, z, w]). */
-function rotate(q, v) {
+function rotate$1(q, v) {
     const [x, y, z, w] = q;
     // t = 2 (q.xyz × v); v' = v + w t + q.xyz × t
     const tx = 2 * (y * v[2] - z * v[1]);
@@ -3183,7 +3183,7 @@ function shiftFromTurn(before, now, fx, fy) {
         bw * nw + bx * nx + by * ny + bz * nz,
     ];
     // Straight ahead now, in the view before.
-    const [x, y, z] = rotate(relative, [0, 0, -1]);
+    const [x, y, z] = rotate$1(relative, [0, 0, -1]);
     if (z > -0.5)
         return null;
     // It was (fx x / -z) right of the middle and (fy y / -z) above it; it is
@@ -3348,12 +3348,12 @@ const placementOf = (transform) => ({
 });
 /** `a` followed by `b`: the placement of something placed at `b` relative to `a`. */
 const chain = (a, b) => ({
-    p: add(a.p, rotate$1(a.q, b.p)),
-    q: normalizeQuat(multiply(a.q, b.q)),
+    p: add(a.p, rotate$2(a.q, b.p)),
+    q: normalizeQuat(multiply$1(a.q, b.q)),
 });
 const inverse = (a) => {
-    const q = conjugate(a.q);
-    const p = rotate$1(q, a.p);
+    const q = conjugate$1(a.q);
+    const p = rotate$2(q, a.p);
     return { p: [-p[0], -p[1], -p[2]], q };
 };
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -3611,7 +3611,7 @@ class WebXRBackend {
             }
             const at = placementOf(ray.transform);
             // A target ray points along its space's -Z (the turn is of unit length).
-            pointer.ray = { origin: at.p, direction: rotate$1(at.q, [0, 0, -1]), hand: source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none' };
+            pointer.ray = { origin: at.p, direction: rotate$2(at.q, [0, 0, -1]), hand: source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none' };
         }
         this.updateHeld(xrFrame);
         this.updateLight(xrFrame);
@@ -3893,7 +3893,7 @@ class WebXRBackend {
                 continue;
             const { p, q } = placementOf(pose.transform);
             // A hit test result's Y axis is the surface's normal.
-            const normal = rotate$1(q, [0, 1, 0]);
+            const normal = rotate$2(q, [0, 1, 0]);
             const distance = Math.hypot(p[0] - this.viewer.p[0], p[1] - this.viewer.p[1], p[2] - this.viewer.p[2]);
             return { position: p, normal, upright: Math.abs(normal[1]) < 0.5, distance, kind: 'surface', surface: this.surfaceUnder(p), points: null };
         }
@@ -4011,7 +4011,7 @@ class WebXRBackend {
             const outline = [];
             const centre = [0, 0, 0];
             for (const corner of corners) {
-                const p = add(at.p, rotate$1(at.q, corner));
+                const p = add(at.p, rotate$2(at.q, corner));
                 outline.push(p[0], p[1], p[2]);
                 centre[0] += p[0] / corners.length;
                 centre[1] += p[1] / corners.length;
@@ -4022,7 +4022,7 @@ class WebXRBackend {
                 const [a, b] = [corners[i], corners[(i + 1) % corners.length]];
                 area += a[0] * b[2] - b[0] * a[2];
             }
-            const normal = rotate$1(at.q, [0, 1, 0]);
+            const normal = rotate$2(at.q, [0, 1, 0]);
             found.push({
                 id,
                 upright: plane.orientation ? plane.orientation === 'vertical' : Math.abs(normal[1]) < 0.5,
@@ -4145,7 +4145,7 @@ class WebXRBackend {
         const turn = pose ? placementOf(pose.transform).q : [0, 0, 0, 1];
         const d = estimate.primaryLightDirection;
         const i = estimate.primaryLightIntensity;
-        const direction = d ? unit(rotate$1(turn, [d.x, d.y, d.z])) : null;
+        const direction = d ? unit(rotate$2(turn, [d.x, d.y, d.z])) : null;
         this.lastLight = {
             direction,
             intensity: i ? [i.x, i.y, i.z] : [0, 0, 0],
@@ -5393,7 +5393,7 @@ class PreviewBackend {
         const ndcY = 1 - 2 * y;
         const along = [(ndcX + p[8]) / p[0], (ndcY + p[9]) / p[5], -1];
         const length = Math.hypot(along[0], along[1], along[2]);
-        const direction = rotate$1(controls.quaternion(), [along[0] / length, along[1] / length, along[2] / length]);
+        const direction = rotate$2(controls.quaternion(), [along[0] / length, along[1] / length, along[2] / length]);
         return { origin: [...controls.position], direction };
     }
     hitTest(x, y) {
@@ -6617,6 +6617,284 @@ class Coaching {
 }
 
 /**
+ * Things of known size seen in the camera's picture: a QR code, a registered
+ * picture. `TargetAnchor` keeps one in the world the session tracks in;
+ * `PictureWay` says which way up to look at the browser's camera picture.
+ *
+ * These came from the site's demos (the QR anchor and the image target),
+ * which use them as they are here.
+ */
+/** `v` turned by the quaternion `q` = [x, y, z, w]. */
+function rotate(q, v) {
+    const x = q[0];
+    const y = q[1];
+    const z = q[2];
+    const w = q[3];
+    const tx = 2 * (y * v[2] - z * v[1]);
+    const ty = 2 * (z * v[0] - x * v[2]);
+    const tz = 2 * (x * v[1] - y * v[0]);
+    return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
+}
+function multiply(a, b) {
+    return [
+        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+    ];
+}
+function conjugate(q) {
+    return [-q[0], -q[1], -q[2], q[3]];
+}
+function distance(a, b) {
+    return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+/**
+ * Keeps a target of known size (a QR code, a registered picture) in the
+ * world the session tracks in, and works out how many of the world's units
+ * make a metre.
+ *
+ * A detector says where the target is from the camera, in metres (its
+ * printed size is known). The session says where the camera is in the
+ * world, in units of its own on the engine (one camera cannot measure
+ * distance; `units` is 'assumed'), in metres on the browser's own AR. One
+ * sighting ties the two together in direction but not in size. Two
+ * sightings from different places do both: the camera moved so many metres
+ * by the target's account and so many units by the session's. With that
+ * known, the target has a place in the world, and what stands on it can
+ * stay there after the target has left the view.
+ *
+ * Everything here is in the scene's axes (X right, Y up, Z towards the
+ * viewer), as the session's camera and a target's pose read once its Y and
+ * Z are negated. Quaternions are [x, y, z, w].
+ */
+class TargetAnchor {
+    constructor() {
+        /** The units per metre given by `knowScale`, or null. */
+        this.known = null;
+        /** The sightings kept, a couple of centimetres apart, forty at most. */
+        this.sightings = [];
+        /**
+         * How many of the world's units make a metre; null until two sightings
+         * far enough apart agree, unless it is known (`knowScale`).
+         */
+        this.unitsPerMetre = null;
+        /**
+         * The page's guess at the units per metre, used to place the target until
+         * they are measured (null: one unit to the metre). A target placed by a
+         * guess looks right from where it was seen, and slides against the
+         * picture as the camera travels, by as much as the guess is wrong.
+         */
+        this.guess = null;
+        /** Where the target is in the world (null until first seen). */
+        this.position = null;
+        /** How the target is turned in the world (null until first seen). */
+        this.rotation = null;
+        this.forget();
+    }
+    /** Start over: the session has begun a new world. A scale given by `knowScale` stays. */
+    forget() {
+        this.sightings = [];
+        this.unitsPerMetre = this.known ?? null;
+        this.guess = null;
+        this.position = null;
+        this.rotation = null;
+    }
+    /**
+     * The world's units are known (1: the browser's AR, in metres, or the
+     * engine once it has put its world in metres), or, with null, are to be
+     * measured again from sightings.
+     */
+    knowScale(unitsPerMetre) {
+        this.known = unitsPerMetre ?? null;
+        this.unitsPerMetre = this.known;
+    }
+    /**
+     * The target's size was changed. Its distance in metres was worked out
+     * from the old size, and so was what was measured from it.
+     */
+    measureAgain() {
+        this.sightings = [];
+        this.unitsPerMetre = this.known;
+    }
+    /**
+     * The world was made `factor` times larger about its origin (the engine
+     * put it in metres: the session's `onRescale`). What was measured and
+     * placed in its units goes with it. The target's own measure is kept: it
+     * agrees with the target's size as set, and a size set wrong is then
+     * still drawn right.
+     */
+    rescaled(factor) {
+        for (const sighting of this.sightings)
+            sighting.camera = sighting.camera.map((v) => v * factor);
+        if (this.unitsPerMetre !== null && this.known === null)
+            this.unitsPerMetre *= factor;
+        if (this.guess !== null)
+            this.guess *= factor;
+        if (this.position)
+            this.position = this.position.map((v) => v * factor);
+    }
+    /** The units per metre the target is placed with: measured or known, else the guess, else 1. */
+    units() {
+        return this.unitsPerMetre ?? this.guess ?? 1;
+    }
+    /**
+     * A frame in which the target was seen. `cameraPosition` and
+     * `cameraRotation` are where the session had the camera; `targetPosition`
+     * (metres) and `targetRotation` are the target as seen from the camera,
+     * in a Three.js camera's axes. Returns whether the scale is known.
+     */
+    see(cameraPosition, cameraRotation, targetPosition, targetRotation) {
+        // Where the camera is as the target has it: in the target's own axes,
+        // in metres.
+        const back = [-targetPosition[0], -targetPosition[1], -targetPosition[2]];
+        const fromTarget = rotate(conjugate(targetRotation), back);
+        const away = Math.hypot(targetPosition[0], targetPosition[1], targetPosition[2]);
+        const last = this.sightings[this.sightings.length - 1];
+        // Sightings are kept a couple of centimetres apart, forty at most.
+        if (!last || distance(last.fromTarget, fromTarget) >= 0.02) {
+            this.sightings.push({ camera: [cameraPosition[0], cameraPosition[1], cameraPosition[2]], fromTarget, away });
+            if (this.sightings.length > 40)
+                this.sightings.shift();
+            this.measure();
+        }
+        // The target's place in the world, by this sighting. Before the scale
+        // is known any scale puts it in the right place on screen for this very
+        // frame; a good guess keeps it near its place as the camera travels.
+        const scale = this.units();
+        const offset = rotate(cameraRotation, [targetPosition[0] * scale, targetPosition[1] * scale, targetPosition[2] * scale]);
+        this.position = [cameraPosition[0] + offset[0], cameraPosition[1] + offset[1], cameraPosition[2] + offset[2]];
+        this.rotation = multiply(cameraRotation, targetRotation);
+        return this.unitsPerMetre !== null;
+    }
+    /**
+     * How many of the world's units the camera travelled for each metre the
+     * target saw it travel, over every pair of sightings far enough apart for
+     * the difference to stand clear of the noise in either. The middle value
+     * is taken, once there are a few and they agree.
+     */
+    measure() {
+        if (this.known)
+            return;
+        const ratios = [];
+        for (let i = 0; i < this.sightings.length; i += 1) {
+            for (let j = i + 1; j < this.sightings.length; j += 1) {
+                const a = this.sightings[i];
+                const b = this.sightings[j];
+                const metres = distance(a.fromTarget, b.fromTarget);
+                if (metres < Math.max(0.04, 0.08 * Math.min(a.away, b.away)))
+                    continue;
+                const units = distance(a.camera, b.camera);
+                if (units > 0)
+                    ratios.push(units / metres);
+            }
+        }
+        if (ratios.length < 3)
+            return;
+        ratios.sort((a, b) => a - b);
+        const at = (share) => ratios[Math.min(ratios.length - 1, Math.floor(share * ratios.length))];
+        const middle = at(0.5);
+        // The middle half of them within a third of the middle value: they agree.
+        if (at(0.75) - at(0.25) <= 0.33 * middle)
+            this.unitsPerMetre = middle;
+    }
+}
+/** With the way kept and nothing found, every so many looks the other way is tried, in case the browser changed. */
+const PICTURE_WAY_PROBE_EVERY = 8;
+function storage() {
+    try {
+        return typeof localStorage !== 'undefined' ? localStorage : null;
+    }
+    catch {
+        // Storage refused (some private windows).
+        return null;
+    }
+}
+/**
+ * Which way up to look at the camera's picture. The browser's own AR does
+ * not say which way up it hands its picture over (`orientationKnown`
+ * false). Until something found in it has told (a code that reads, a
+ * picture matched on many points), the picture is looked at one way and the
+ * other by turns, and the way that told is kept on the device. With the way
+ * kept and nothing found, every eighth look tries the other way. On the
+ * engine the picture's way up is known, and it is looked at as it is; on
+ * the browser's AR the session learns it from how the picture moves as the
+ * phone turns, and from then on hands the picture over the right way up.
+ */
+class PictureWay {
+    constructor() {
+        /** Looks so far in this world. */
+        this.looks = 0;
+        /** Looks in a row that found nothing. */
+        this.unfound = 0;
+        /** Whether the pictures come the right way up already (the session knows the way). */
+        this.given = false;
+        this.way = PictureWay.remembered();
+    }
+    /** The way kept on this device by an earlier visit, if any (under `WAY_UP_KEY`, shared with the session). */
+    static remembered() {
+        try {
+            const kept = storage()?.getItem(WAY_UP_KEY);
+            if (kept === 'as-read' || kept === 'turned-over')
+                return { known: true, turned: kept === 'turned-over', remembered: true };
+        }
+        catch {
+            // No storage here: found again each visit.
+        }
+        return { known: false, turned: false, remembered: false };
+    }
+    /** A new world: the looks are counted afresh (what was learned of the browser stays). */
+    restart() {
+        this.looks = 0;
+        this.unfound = 0;
+    }
+    /** The picture to look in this time. */
+    look(picture) {
+        let turned = false;
+        this.given = picture.orientationKnown;
+        if (!picture.orientationKnown) {
+            if (!this.way.known)
+                turned = this.looks % 2 === 1;
+            else
+                turned = this.unfound > 0 && this.unfound % PICTURE_WAY_PROBE_EVERY === 0 ? !this.way.turned : this.way.turned;
+        }
+        this.looks += 1;
+        return {
+            seen: turned ? turnedOver(picture) : picture,
+            turned,
+            trusted: picture.orientationKnown || (this.way.known && turned === this.way.turned),
+        };
+    }
+    /**
+     * What the look found: `told`, whether something found said the picture
+     * was the right way up (a code that reads, a picture matched on many
+     * points).
+     */
+    found(picture, turned, told) {
+        if (!told) {
+            this.unfound += 1;
+            return;
+        }
+        this.unfound = 0;
+        if (picture.orientationKnown || (this.way.known && this.way.turned === turned))
+            return;
+        this.way = { known: true, turned, remembered: false };
+        try {
+            storage()?.setItem(WAY_UP_KEY, turned ? 'turned-over' : 'as-read');
+        }
+        catch {
+            // Not kept between visits, then.
+        }
+    }
+    /** The way up in words, for a readout. */
+    label() {
+        if (!this.way.known)
+            return this.given ? "Known from the phone's motion" : 'Not known yet';
+        return `${this.way.turned ? 'Turned over' : 'As read'}${this.way.remembered ? ' (remembered)' : ''}`;
+    }
+}
+
+/**
  * The engine's tracker in a worker: the part that runs there.
  *
  * On a slow phone the engine takes most of every camera frame (55 to 58 ms a
@@ -6879,4 +7157,4 @@ function serveTracker(engine, scope = self) {
     });
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, PointerRay, SurfaceOutlines, TrackerWorker, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PictureWay, PointerRay, SurfaceOutlines, TargetAnchor, TrackerWorker, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };

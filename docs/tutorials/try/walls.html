@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Walls</title>
+  <script type="importmap">
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=d5b01d7cf3" } }
+  </script>
+  <style>
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #hint {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      bottom: calc(env(safe-area-inset-bottom) + 96px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    #actions {
+      position: absolute; left: 0; right: 0;
+      bottom: calc(env(safe-area-inset-bottom) + 28px);
+      display: flex; justify-content: center; gap: 12px;
+    }
+    button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    [hidden] { display: none !important; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="scene"></canvas>
+    <p id="hint" hidden></p>
+    <div id="actions" hidden>
+      <button id="hang-btn" type="button" disabled>Hang</button>
+      <button id="clear-btn" type="button">Clear</button>
+    </div>
+  </div>
+
+  <div id="start">
+    <h1>Walls</h1>
+    <p>Point the phone at a wall, then tap Hang.</p>
+    <button id="start-btn" type="button" disabled>Start</button>
+    <p id="start-error" hidden></p>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import {
+      ARSession, SurfaceOutlines, wallAxes,
+      preferenceFromAddress, threadFromAddress,
+    } from '../../assets/quar-sdk.js?v=d5b01d7cf3';
+
+    const $ = (id) => document.getElementById(id);
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true,
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2.5));
+
+    // The surfaces found, outlined: level ones green, walls amber.
+    const outlines = new SurfaceOutlines(THREE);
+    scene.add(outlines.group);
+
+    // A ring that stands on the wall. RingGeometry is made facing +Z,
+    // out of the screen: turned, it faces out of the wall.
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.08, 0.1, 48),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    );
+    ring.visible = false;
+    scene.add(ring);
+
+    // The photo to hang, from the starter's folder.
+    const photo = new THREE.TextureLoader().load('../../assets/demo-target.jpg');
+    photo.colorSpace = THREE.SRGBColorSpace;
+
+    const session = await ARSession.create({
+      renderer, scene, camera,
+      stage: $('stage'),
+      engine: async () => {
+        const engine = await import('../../pkg/quar_engine.js?v=d5b01d7cf3');
+        await engine.default({
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=d5b01d7cf3',
+        });
+        return engine;
+      },
+      engineWorker: '../../assets/quar-engine-worker.js?v=d5b01d7cf3',
+      prefer: preferenceFromAddress(),
+      engineThread: threadFromAddress(),
+    });
+    window.ar = { THREE, renderer, scene, camera, session };
+
+    const FRONT = new THREE.Vector3(0, 0, 1);
+    let wall = null; // where a picture would hang, or null
+    let frames = 0;
+
+    session.onFrame(({ tracked }) => {
+      // Every sixth frame tracked, draw the surfaces found so far. (On
+      // the engine the screen is drawn more often than the camera's
+      // frames are tracked: `tracked` says which are.)
+      if (tracked) {
+        frames += 1;
+        if (frames % 6 === 0) outlines.update(session.surfaces);
+      }
+
+      const landing = session.hitTest();
+      wall = landing && landing.upright ? landing : null;
+      ring.visible = wall !== null;
+      if (wall) {
+        const normal = new THREE.Vector3().fromArray(wall.normal);
+        ring.quaternion.setFromUnitVectors(FRONT, normal);
+        // Half a centimetre off the wall, so the wall does not hide it.
+        ring.position.fromArray(wall.position)
+          .addScaledVector(normal, 0.005);
+      }
+      $('hang-btn').disabled = wall === null;
+      showHint(landing);
+    });
+
+    function showHint(landing) {
+      let words = '';
+      if (landing === null) {
+        words = 'Point at a wall with something on it, '
+          + 'and take a step sideways.';
+      } else if (!landing.upright) {
+        words = 'That is level. Raise the phone to a wall.';
+      }
+      if ($('hint').textContent !== words) $('hint').textContent = words;
+      $('hint').hidden = words === '';
+    }
+
+    const pictures = [];
+
+    function hang() {
+      if (!session.running || wall === null) return;
+      // Its across, up and out: along the wall, plumb, out of it.
+      const axes = wallAxes(wall.normal, session.up);
+      if (!axes) return;
+      const across = new THREE.Vector3().fromArray(axes.across);
+      const plumb = new THREE.Vector3().fromArray(axes.plumb);
+      const out = new THREE.Vector3().fromArray(axes.out);
+
+      // A photo 40 cm square in a dark frame 2 cm deep.
+      const picture = new THREE.Group();
+      const frame = new THREE.Mesh(
+        new THREE.BoxGeometry(0.44, 0.44, 0.02),
+        new THREE.MeshStandardMaterial({ color: 0x2a2140 }),
+      );
+      const print = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.4, 0.4),
+        new THREE.MeshBasicMaterial({ map: photo }),
+      );
+      print.position.z = 0.0101; // just in front of the frame
+      picture.add(frame, print);
+
+      // Turned so that its own X, Y and Z are across, plumb and out.
+      const turn = new THREE.Matrix4().makeBasis(across, plumb, out);
+      picture.quaternion.setFromRotationMatrix(turn);
+      // Its back against the wall; each one a little further out, so
+      // that two hung over one another do not flicker.
+      const off = 0.01 + 0.003 * pictures.length;
+      picture.position.fromArray(wall.position).addScaledVector(out, off);
+      scene.add(picture);
+      session.hold(picture);
+      pictures.push(picture);
+    }
+
+    function clear() {
+      for (const picture of pictures) {
+        session.release(picture);
+        scene.remove(picture);
+      }
+      pictures.length = 0;
+    }
+
+    $('hang-btn').addEventListener('click', hang);
+    $('clear-btn').addEventListener('click', clear);
+    session.onSelect(() => {
+      if (!session.can.overlay) hang();
+    });
+    // A new world: what was found and hung belonged to the one before.
+    session.onReset(() => {
+      clear();
+      outlines.clear();
+    });
+
+    $('start-btn').addEventListener('click', async () => {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        await session.start();
+      } catch (err) {
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+      $('actions').hidden = false;
+    });
+    $('start-btn').disabled = false;
+
+    session.onEnd(() => {
+      clear();
+      outlines.clear();
+      $('start').hidden = false;
+      $('actions').hidden = true;
+      $('hint').hidden = true;
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) => {
+      console.error(err);
+      $('hint').textContent = 'Tracking stopped. Reload to start.';
+      $('hint').hidden = false;
+    });
+  </script>
+</body>
+</html>

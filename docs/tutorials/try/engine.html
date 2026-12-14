@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>The engine by itself</title>
+  <script type="importmap">
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=d5b01d7cf3" } }
+  </script>
+  <style>
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    /* The camera's picture covers the stage, and the scene is drawn
+       over it with a view that matches the part of it that shows. */
+    #camera, #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #camera { object-fit: cover; }
+    #hint {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      bottom: calc(env(safe-area-inset-bottom) + 96px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    #actions {
+      position: absolute; left: 0; right: 0;
+      bottom: calc(env(safe-area-inset-bottom) + 28px);
+      display: flex; justify-content: center; gap: 12px;
+    }
+    button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    [hidden] { display: none !important; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <video id="camera" muted playsinline></video>
+    <canvas id="scene"></canvas>
+    <p id="hint" hidden></p>
+    <div id="actions" hidden>
+      <button id="place-btn" type="button" disabled>Place</button>
+    </div>
+  </div>
+
+  <div id="start">
+    <h1>The engine by itself</h1>
+    <p>Point the phone at a floor, a table or a wall, then tap
+      Place.</p>
+    <button id="start-btn" type="button" disabled>Start</button>
+    <p id="start-error" hidden></p>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import init, { Tracker6DoFHandle } from '../../pkg/quar_engine.js?v=d5b01d7cf3';
+
+    const $ = (id) => document.getElementById(id);
+    const video = $('camera');
+    const UP = new THREE.Vector3(0, 1, 0);
+
+    // The camera's field of view along the longer side of its picture,
+    // in degrees. Phones' main cameras are near 70. Too narrow a guess
+    // makes tracking shaky; too wide a guess costs little.
+    const FIELD_OF_VIEW = 70;
+    // The longer side of the frames handed to the engine, in pixels.
+    const LONGEST = 640;
+
+    // The engine is loaded before the tap, so the tap can start at once.
+    await init({ module_or_path: '../../pkg/quar_engine_bg.wasm?v=d5b01d7cf3' });
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true,
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2.5));
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff, side: THREE.DoubleSide,
+      }),
+    );
+    ring.visible = false;
+    scene.add(ring);
+
+    // The engine's world is the first frame's camera: X right, Y down
+    // and Z ahead. Three.js has Y up and Z towards the viewer. A half
+    // turn about X takes one to the other: Y and Z change sign.
+    const fromEngine = (v) => new THREE.Vector3(v[0], -v[1], -v[2]);
+    const turnFromEngine = (q) =>
+      new THREE.Quaternion(q[0], -q[1], -q[2], q[3]);
+
+    let tracker = null;
+    let frame = null; // the frames' size, and the canvas to read them
+    let landing = null;
+    const placed = []; // { id, holder }: what stands on each anchor
+    window.ar = {
+      THREE, renderer, scene, camera, placed,
+      get tracker() { return tracker; },
+    };
+
+    // The view of the part of the picture that shows: the picture
+    // covers the stage, centred, as `object-fit: cover` puts it.
+    function fitView() {
+      const { clientWidth: width, clientHeight: height } = $('stage');
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      if (frame) {
+        const half = THREE.MathUtils.degToRad(FIELD_OF_VIEW / 2);
+        const focal = Math.max(frame.width, frame.height) / 2
+          / Math.tan(half);
+        const shown = height
+          / Math.max(width / frame.width, height / frame.height);
+        camera.fov = THREE.MathUtils.radToDeg(
+          2 * Math.atan(shown / 2 / focal));
+      }
+      camera.updateProjectionMatrix();
+    }
+    window.addEventListener('resize', fitView);
+
+    // A tracker for frames of the picture's own shape, never stretched.
+    // When the shape changes (the phone turned between portrait and
+    // landscape), tracking starts afresh in a new world.
+    function trackerForPicture() {
+      const scale = LONGEST
+        / Math.max(video.videoWidth, video.videoHeight);
+      const width = Math.round(video.videoWidth * scale);
+      const height = Math.round(video.videoHeight * scale);
+      if (tracker && frame.width === width && frame.height === height) {
+        return;
+      }
+      clear();
+      tracker?.free();
+      tracker = new Tracker6DoFHandle(width, height);
+      tracker.set_field_of_view(FIELD_OF_VIEW);
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d', {
+        willReadFrequently: true,
+      });
+      frame = { width, height, context };
+      fitView();
+    }
+
+    // The motion sensors, exactly as the browser reports them. The
+    // engine works out how to read them (which axis is which, how late
+    // the camera's frames come) by weighing them against the picture:
+    // never convert, reorder or filter them here.
+    const screenAngle = () =>
+      screen.orientation?.angle ?? window.orientation ?? 0;
+    // An event's own time on the page's clock (some browsers have
+    // stamped these events with the time of day instead).
+    const timeOf = (event) => {
+      const now = performance.now();
+      return Math.abs(event.timeStamp - now) < 1000
+        ? event.timeStamp : now;
+    };
+    window.addEventListener('devicemotion', (event) => {
+      if (!tracker) return;
+      const t = timeOf(event);
+      const r = event.rotationRate;
+      if (r && r.alpha !== null && r.beta !== null && r.gamma !== null) {
+        tracker.push_rotation_rate(
+          t, r.alpha, r.beta, r.gamma, screenAngle());
+      }
+      // The accelerometer: with it the engine puts its world in metres
+      // once the phone has been moved side to side for a few seconds.
+      const a = event.acceleration;
+      const g = event.accelerationIncludingGravity;
+      if (a || g) {
+        tracker.push_acceleration(t,
+          a?.x ?? NaN, a?.y ?? NaN, a?.z ?? NaN,
+          g?.x ?? NaN, g?.y ?? NaN, g?.z ?? NaN, screenAngle());
+      }
+    });
+    // Which way is up: what tells a floor from a wall.
+    window.addEventListener('deviceorientation', (event) => {
+      if (!tracker || event.beta === null || event.gamma === null) {
+        return;
+      }
+      tracker.push_orientation(timeOf(event),
+        event.alpha ?? NaN, event.beta, event.gamma, screenAngle());
+    });
+
+    // One camera frame, with the time it was captured: that lines the
+    // gyroscope's readings up with the picture.
+    function track(metadata) {
+      if (!video.videoWidth) return;
+      trackerForPicture();
+      const { width, height, context } = frame;
+      context.drawImage(video, 0, 0, width, height);
+      const pixels = context.getImageData(0, 0, width, height).data;
+      const now = performance.now();
+      const captured = metadata?.captureTime;
+      const time = typeof captured === 'number'
+        && captured <= now + 50 && captured >= now - 500
+        ? captured : now;
+      const pose = tracker.process_frame_at(pixels, width, height, time);
+      if (!pose) return;
+
+      // Where the camera is and which way it faces, in the world.
+      camera.quaternion.copy(turnFromEngine(pose.rotation));
+      camera.position.copy(fromEngine(pose.translation));
+
+      // What the middle of the picture lands on: the picture covers the
+      // stage centred, so that is the middle of the screen too.
+      landing = tracker.hit_test(width / 2, height / 2);
+      ring.visible = landing !== null;
+      if (landing) {
+        ring.position.copy(fromEngine(landing.position));
+        ring.quaternion.setFromUnitVectors(
+          UP, fromEngine(landing.normal));
+      }
+
+      // The engine moves its anchors whenever it puts its map right:
+      // read each again every frame, and put what stands on it there.
+      for (const { id, holder } of placed) {
+        const kept = tracker.anchor_pose(id);
+        if (!kept) continue;
+        holder.position.copy(fromEngine(kept.position));
+        holder.quaternion.copy(turnFromEngine(kept.rotation));
+        holder.scale.setScalar(kept.scale);
+      }
+
+      $('place-btn').disabled = landing === null;
+      const words = tracker.map_point_count() === 0
+        ? 'Move the phone a little to one side, keeping the same '
+          + 'things in view.'
+        : landing ? '' : 'Point the camera at a floor, a table or a wall.';
+      if ($('hint').textContent !== words) $('hint').textContent = words;
+      $('hint').hidden = words === '';
+    }
+
+    // Calls `callback` for each new frame of the camera, with what the
+    // browser says of it (its capture time, where it says).
+    function everyFrame(callback) {
+      if ('requestVideoFrameCallback' in video) {
+        const next = (now, metadata) => {
+          callback(metadata);
+          video.requestVideoFrameCallback(next);
+        };
+        video.requestVideoFrameCallback(next);
+        return;
+      }
+      let shown = -1;
+      const next = () => {
+        if (video.currentTime !== shown) {
+          shown = video.currentTime;
+          callback(null);
+        }
+        requestAnimationFrame(next);
+      };
+      requestAnimationFrame(next);
+    }
+
+    // A box where the ring is, on an anchor: standing on a level
+    // surface, or out from a wall.
+    function place() {
+      if (!landing) return;
+      const [x, y, z] = landing.position;
+      const id = tracker.place_anchor(x, y, z);
+      if (id === undefined) return;
+      // Turned and lifted in the anchor's own terms: the world as it
+      // was when the anchor was placed.
+      const holder = new THREE.Group();
+      holder.position.copy(fromEngine(landing.position));
+      const normal = fromEngine(landing.normal);
+      const box = new THREE.Mesh(
+        new THREE.BoxGeometry(0.12, 0.12, 0.12),
+        new THREE.MeshStandardMaterial({ color: 0x9a4fd8 }),
+      );
+      box.quaternion.setFromUnitVectors(UP, normal);
+      box.position.copy(normal).multiplyScalar(0.06);
+      holder.add(box);
+      scene.add(holder);
+      placed.push({ id, holder });
+    }
+
+    function clear() {
+      for (const { id, holder } of placed) {
+        tracker?.remove_anchor(id);
+        scene.remove(holder);
+      }
+      placed.length = 0;
+    }
+
+    $('place-btn').addEventListener('click', place);
+
+    $('start-btn').addEventListener('click', async () => {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      // An iPhone grants the motion sensors only from inside a tap, and
+      // asks the person: ask before anything is awaited.
+      const sensors = ['DeviceMotionEvent', 'DeviceOrientationEvent']
+        .map((name) => window[name])
+        .filter((kind) => typeof kind?.requestPermission === 'function')
+        .map((kind) => kind.requestPermission().catch(() => 'denied'));
+      try {
+        if (!window.isSecureContext || !navigator.mediaDevices) {
+          throw new Error('The camera only works on a secure page. '
+            + 'Open this page over https.');
+        }
+        video.srcObject = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 }, height: { ideal: 720 },
+          },
+        });
+        await video.play();
+      } catch (err) {
+        $('start-error').textContent = err.name === 'NotAllowedError'
+          ? 'The camera was not allowed. Allow it for this site in '
+            + 'the browser\'s settings, then try again.'
+          : err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      // Where the sensors are refused, the engine tracks with the
+      // camera alone.
+      await Promise.all(sensors);
+      $('start').hidden = true;
+      $('actions').hidden = false;
+      everyFrame(track);
+      renderer.setAnimationLoop(() => renderer.render(scene, camera));
+    });
+    $('start-btn').disabled = false;
+  </script>
+</body>
+</html>

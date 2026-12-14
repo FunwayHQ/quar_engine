@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Photos and video</title>
+  <script type="importmap">
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=d5b01d7cf3" } }
+  </script>
+  <style>
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #note {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      top: calc(env(safe-area-inset-top) + 16px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    #capture {
+      position: absolute; left: 0; right: 0;
+      bottom: calc(env(safe-area-inset-bottom) + 28px);
+      display: flex; justify-content: center; gap: 12px;
+    }
+    #sheet {
+      position: absolute; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 16px;
+      align-items: center; justify-content: center;
+      background: rgba(0, 0, 0, 0.85);
+    }
+    #taken img, #taken video {
+      display: block; max-width: 100%; max-height: 65vh;
+      border-radius: 8px;
+    }
+    .actions { display: flex; gap: 12px; }
+    button, .button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+      text-decoration: none;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    [hidden] { display: none !important; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="scene"></canvas>
+    <p id="note" hidden></p>
+    <div id="capture" hidden>
+      <button id="photo-btn" type="button">Photo</button>
+      <button id="record-btn" type="button">Record</button>
+    </div>
+    <section id="sheet" role="dialog" aria-label="What was taken"
+      hidden>
+      <div id="taken"></div>
+      <div class="actions">
+        <button id="share-btn" type="button">Share</button>
+        <a id="save-btn" class="button" href="#">Save</a>
+        <button id="close-btn" type="button">Close</button>
+      </div>
+    </section>
+  </div>
+
+  <div id="start">
+    <h1>Photos and video</h1>
+    <p>A cube ahead of the phone, and buttons to take a photo or a
+      video of it in the room.</p>
+    <button id="start-btn" type="button" disabled>Start</button>
+    <p id="start-error" hidden></p>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import {
+      ARSession, preferenceFromAddress, threadFromAddress,
+    } from '../../assets/quar-sdk.js?v=d5b01d7cf3';
+
+    const $ = (id) => document.getElementById(id);
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true,
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2.5));
+
+    const cube = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 0.2, 0.2),
+      new THREE.MeshStandardMaterial({ color: 0x9a4fd8 }),
+    );
+    cube.position.set(0, -0.3, -1);
+    scene.add(cube);
+
+    const session = await ARSession.create({
+      renderer, scene, camera,
+      stage: $('stage'),
+      engine: async () => {
+        const engine = await import('../../pkg/quar_engine.js?v=d5b01d7cf3');
+        await engine.default({
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=d5b01d7cf3',
+        });
+        return engine;
+      },
+      engineWorker: '../../assets/quar-engine-worker.js?v=d5b01d7cf3',
+      prefer: preferenceFromAddress(),
+      engineThread: threadFromAddress(),
+      // Photos and video. On Android's own AR they need the camera's
+      // picture, which the browser hands over on some phones only.
+      capture: true,
+    });
+    window.ar = { THREE, renderer, scene, camera, session };
+
+    $('photo-btn').addEventListener('click', async () => {
+      $('photo-btn').disabled = true;
+      try {
+        // The next frame drawn: the camera's picture and the scene.
+        show(await session.photo());
+      } catch (err) {
+        tell(err.message);
+      } finally {
+        $('photo-btn').disabled = false;
+      }
+    });
+
+    let recording = null;
+
+    $('record-btn').addEventListener('click', async () => {
+      if (recording === null) {
+        try {
+          recording = session.record();
+        } catch (err) {
+          tell(err.message);
+          return;
+        }
+        $('photo-btn').disabled = true;
+        return;
+      }
+      const made = recording;
+      recording = null;
+      $('record-btn').textContent = 'Record';
+      $('photo-btn').disabled = false;
+      try {
+        // The video, once the browser has finished writing it.
+        show(await made.stop());
+      } catch (err) {
+        tell(err.message);
+      }
+    });
+
+    session.onFrame(({ delta }) => {
+      cube.rotation.y += 0.5 * delta;
+      // The time recorded so far, on the button that stops it.
+      if (recording !== null) {
+        const seconds = Math.floor(recording.seconds);
+        $('record-btn').textContent = `Stop (${seconds} s)`;
+      }
+    });
+
+    let url = null;
+
+    function show(blob) {
+      const video = blob.type.startsWith('video/');
+      const media = document.createElement(video ? 'video' : 'img');
+      url = URL.createObjectURL(blob);
+      media.src = url;
+      if (video) {
+        Object.assign(media, {
+          controls: true, loop: true, muted: true,
+          playsInline: true, autoplay: true,
+        });
+      } else {
+        media.alt = 'The photo just taken';
+      }
+      $('taken').replaceChildren(media);
+
+      // Saved under a name that says what it is: the browser chose
+      // the kind of file (JPEG; MP4 where it can make one, else WebM).
+      const ending = blob.type.includes('mp4') ? 'mp4'
+        : blob.type.includes('webm') ? 'webm' : 'jpg';
+      const name = `ar-${video ? 'video' : 'photo'}.${ending}`;
+      const file = new File([blob], name, { type: blob.type });
+      $('save-btn').href = url;
+      $('save-btn').download = name;
+      // Sharing a file is offered where the browser can: on phones,
+      // mostly. A person who closes the share sheet is no error.
+      const canShare = navigator.canShare
+        && navigator.canShare({ files: [file] });
+      $('share-btn').hidden = !canShare;
+      $('share-btn').onclick = () => {
+        navigator.share({ files: [file] }).catch(() => {});
+      };
+      $('sheet').hidden = false;
+      $('capture').hidden = true;
+    }
+
+    function close() {
+      $('sheet').hidden = true;
+      $('taken').replaceChildren();
+      if (url) URL.revokeObjectURL(url);
+      url = null;
+      $('capture').hidden = !(session.running && session.can.photo);
+    }
+    $('close-btn').addEventListener('click', close);
+
+    function tell(words) {
+      $('note').textContent = words;
+      $('note').hidden = false;
+    }
+
+    $('start-btn').addEventListener('click', async () => {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        await session.start();
+      } catch (err) {
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+      // What can be taken here is known once the session has started.
+      $('capture').hidden = !session.can.photo;
+      $('record-btn').hidden = !session.can.video;
+      if (!session.can.photo) {
+        tell(session.backend === 'webxr'
+          ? 'This phone\'s AR does not hand over its camera picture, '
+            + 'so no photos here.'
+          : 'No photos can be taken in this browser.');
+      }
+    });
+    $('start-btn').disabled = false;
+
+    // A recording stops by itself when the session ends. This page lets
+    // it go with the rest.
+    session.onEnd(() => {
+      recording = null;
+      $('record-btn').textContent = 'Record';
+      $('photo-btn').disabled = false;
+      close();
+      $('note').hidden = true;
+      $('start').hidden = false;
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) => {
+      console.error(err);
+      tell('Tracking stopped. Reload to start.');
+    });
+  </script>
+</body>
+</html>

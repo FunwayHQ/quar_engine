@@ -8,8 +8,8 @@
   <meta name="description" content="QUAR Engine works out how a phone is moving from its camera picture alone. Rust compiled to WebAssembly, about 300 KB, running entirely on the device.">
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=3b796dbf30">
-  <link rel="stylesheet" href="assets/quar-site.css?v=3b796dbf30">
+  <link rel="stylesheet" href="assets/quar.css?v=d5b01d7cf3">
+  <link rel="stylesheet" href="assets/quar-site.css?v=d5b01d7cf3">
 </head>
 <body class="site">
   <a class="skip" href="#demos">Skip to the demos</a>
@@ -20,9 +20,10 @@
     </a>
     <nav class="site-nav" aria-label="Sections">
       <a href="#demos">Demos</a>
+      <a href="tutorials/">Tutorials</a>
       <a class="nav-optional" href="#how">How it works</a>
       <a class="nav-optional" href="#status">Status</a>
-      <a href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+      <a class="nav-optional" href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
     </nav>
   </header>
 
@@ -260,7 +261,7 @@ if (pose) {
   camera.position.set(x, -y, -z);
 }</code></pre>
 
-        <p class="code-after">The <a href="https://github.com/FunwayHQ/quar_engine/blob/main/docs/basic-tracking.html">Basic tracking demo</a> is this, complete, in one short page. The <a href="https://github.com/FunwayHQ/quar_engine#readme">README</a> covers building the module from source. For a page that places things and should also use Android's own AR, the <a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">SDK's AR session</a> picks whichever the phone has.</p>
+        <p class="code-after">New to AR? The <a href="tutorials/">tutorials</a> go step by step from a first page to things standing on floors and tables, hung on walls, and placed on QR codes and pictures, with a starter folder to download. The <a href="https://github.com/FunwayHQ/quar_engine/blob/main/docs/basic-tracking.html">Basic tracking demo</a> is the code above, complete, in one short page. The <a href="https://github.com/FunwayHQ/quar_engine#readme">README</a> covers building the module from source. For a page that places things and should also use Android's own AR, the <a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">SDK's AR session</a> picks whichever the phone has.</p>
       </div>
     </section>
   </main>
@@ -277,6 +278,6 @@ if (pose) {
   </footer>
 
   <noscript><p class="wrap">The live tracker above and the camera demos need JavaScript.</p></noscript>
-  <script type="module" src="assets/quar-hero.js?v=3b796dbf30"></script>
+  <script type="module" src="assets/quar-hero.js?v=d5b01d7cf3"></script>
 </body>
 </html>

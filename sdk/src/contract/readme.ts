@@ -32,6 +32,7 @@ import type { ARPhotoOptions, ARRecording, ARRecordingOptions } from '../index';
 import { AFRAME_COMPONENTS, aframeSession, registerAFrame } from '../index';
 import type { AFrameLike, EngineModule } from '../index';
 import { PointerRay } from '../index';
+import { PictureWay, TargetAnchor } from '../index';
 import type { ARPointer, PointerRayOptions } from '../index';
 
 declare const wasm: typeof Engine;
@@ -310,6 +311,48 @@ export async function theCameraPicture(): Promise<void> {
     const seen = new THREE.Vector3(code.pose_tx, -code.pose_ty, -code.pose_tz);
     seen.applyQuaternion(new THREE.Quaternion().fromArray(picture.rotation));
     marker.position.fromArray(picture.position).add(seen);
+  });
+}
+
+export async function thingsOfKnownSize(): Promise<void> {
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+  const engine = wasm;
+  const session = await ARSession.create({ renderer, scene, camera, stage, engine, cameraPicture: 'needed' });
+  const detector = new engine.QrDetectorHandle();
+
+  const anchor = new TargetAnchor();
+  const way = new PictureWay();
+  function afresh() {
+    anchor.knowScale(session.units === 'metres' ? 1 : null);
+    anchor.forget();
+  }
+  startButton.addEventListener('click', async () => {
+    await session.start();
+    afresh();
+  });
+  session.onReset(afresh);
+  session.onRescale((factor) => anchor.rescaled(factor));
+
+  session.onFrame(({ tracked }) => {
+    const picture = tracked ? session.cameraPicture() : null;
+    if (!picture) return;
+    const { seen, turned, trusted } = way.look(picture);
+    detector.set_intrinsics(picture.fx, picture.fy, picture.cx, picture.cy);
+    const code = (detector.detect(seen.data, seen.width, seen.height) ?? [])
+      .find((c: { has_pose: boolean; decoded: boolean }) => c.has_pose && (c.decoded || trusted));
+    way.found(picture, turned, Boolean(code?.decoded));
+    if (!code) return;
+    anchor.see(
+      picture.position,
+      picture.rotation,
+      [code.pose_tx, -code.pose_ty, -code.pose_tz],
+      [code.pose_qx, -code.pose_qy, -code.pose_qz, code.pose_qw],
+    );
+    marker.position.fromArray(anchor.position!);
+    marker.quaternion.fromArray(anchor.rotation!);
+    marker.scale.setScalar(anchor.units());
   });
 }
 

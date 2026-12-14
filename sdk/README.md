@@ -372,6 +372,66 @@ session.onFrame(({ tracked }) => {
 });
 ```
 
+### Things of known size: `TargetAnchor` and `PictureWay`
+
+A QR code or a picture of known size says where it is from the camera in
+metres. `TargetAnchor` keeps it in the session's world: it places the
+target from each sighting, and on the engine, whose world has units of its
+own until the accelerometer has measured them, it works out how many make a
+metre from two sightings a few centimetres apart (`unitsPerMetre`; until
+then it places by `guess`, if the page gives one). `PictureWay` says which
+way up to look at the camera's picture: the browser's own AR does not say
+(`orientationKnown` false), so until something found in a picture has told,
+the picture is looked at one way and the other by turns, and the way that
+told is kept on the device. Everything is in the scene's axes; quaternions
+are `[x, y, z, w]`.
+
+```typescript
+const anchor = new TargetAnchor();
+const way = new PictureWay();
+/** A new world: the session has started, or started afresh. */
+function afresh() {
+  // In metres on the browser's AR; on the engine the anchor measures the
+  // world's units from sightings (the engine may put its world in metres later).
+  anchor.knowScale(session.units === 'metres' ? 1 : null);
+  anchor.forget();
+}
+startButton.addEventListener('click', async () => {
+  await session.start();
+  afresh();
+});
+session.onReset(afresh);
+session.onRescale((factor) => anchor.rescaled(factor));
+
+session.onFrame(({ tracked }) => {
+  const picture = tracked ? session.cameraPicture() : null;
+  if (!picture) return;
+  const { seen, turned, trusted } = way.look(picture);
+  detector.set_intrinsics(picture.fx, picture.fy, picture.cx, picture.cy);
+  const code = (detector.detect(seen.data, seen.width, seen.height) ?? [])
+    .find((c) => c.has_pose && (c.decoded || trusted));
+  // A code that reads says the picture was the right way up.
+  way.found(picture, turned, Boolean(code?.decoded));
+  if (!code) return;
+  // The code as the camera saw it, from the engine's camera axes (Y down,
+  // Z ahead) to a Three.js camera's.
+  anchor.see(
+    picture.position,
+    picture.rotation,
+    [code.pose_tx, -code.pose_ty, -code.pose_tz],
+    [code.pose_qx, -code.pose_qy, -code.pose_qz, code.pose_qw],
+  );
+  marker.position.fromArray(anchor.position!);
+  marker.quaternion.fromArray(anchor.rotation!);
+  // The marker is modelled in metres: the world has anchor.units() units to the metre.
+  marker.scale.setScalar(anchor.units());
+});
+```
+
+The QR anchor and image target demos use them as they are here; the
+[tutorials](https://funwayhq.github.io/quar_engine/tutorials/) build a page
+with each step by step.
+
 ### What runs where
 
 - **An iPhone**: the engine (Safari offers no `immersive-ar`).

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>QUAR tutorials: AR pages in the browser, step by step</title>
+  <meta name="description" content="AR pages for the browser, one small step at a time: from a cube in the room to things on floors, walls, QR codes and pictures. For web developers who have not made AR before.">
+  <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
+  <link rel="stylesheet" href="../assets/quar.css?v=d5b01d7cf3">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=d5b01d7cf3">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=d5b01d7cf3">
+</head>
+<body class="site tutorials">
+  <a class="skip" href="#text">Skip to the text</a>
+
+  <header class="wrap site-header">
+    <a class="site-logo" href="../" aria-label="QUAR Engine, home">
+      <img src="../assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+    </a>
+    <nav class="site-nav" aria-label="Sections">
+      <a href="../#demos">Demos</a>
+      <a href="./">Tutorials</a>
+      <a class="nav-optional" href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="wrap" id="text">
+<article class="lesson index"><header class="lesson-head"><h1>Tutorials</h1><p class="lesson-lede">AR pages for the browser, one small step at a time: from a cube in the room to things on floors, walls, QR codes and pictures. For web developers who have not made AR before.</p></header><div class="lesson-text"><p>Each tutorial ends in a finished page, written for an iPhone and an Android phone alike. You need a phone, a computer with a text editor, and some JavaScript. A little <a href="https://threejs.org/">Three.js</a> helps, but the tutorials explain what they use of it.</p>
+<p>Every piece of code in them is cut from its finished page when the site is built, and the site's tests run each finished page in a made-up room and in an emulated phone. If you copy what a tutorial shows, it is what runs. The finished pages themselves have not yet been tried on a phone; the demos they are made from have, as far as the landing page says.</p>
+<h2 id="the-starter">The starter</h2>
+<p>QUAR is not on npm. The starter is a folder with everything in it: QUAR's AR session and engine, Three.js and A-Frame, and the finished page of every tutorial. Your browser puts it together from this site's files when you press the button.</p>
+<div class="starter">
+<p><button class="btn btn-primary" type="button" id="starter-btn" disabled>Download the starter</button></p>
+<p class="starter-status" id="starter-status" role="status" aria-live="polite">A zip of about 1.1 MB, put together in your browser from this site's own files.</p>
+</div>
+<p>Unpack it anywhere. The first tutorial says how to serve it and open it on a phone.</p>
+<h2 id="in-order">In order</h2>
+<ol class="lesson-list"><li><a class="lesson-row" href="first-page.html"><span class="lesson-row-title">Your first AR page</span><span class="lesson-row-about">A page with a Start button and a cube that floats in the room, on an iPhone and on Android. Along the way, how to get a page onto a phone.</span></a></li><li><a class="lesson-row" href="floors-and-tables.html"><span class="lesson-row-title">Floors and tables</span><span class="lesson-row-about">A ring that lies on the floor or a table where the phone points, and a button that leaves a box standing there. The box stays put while you walk round it.</span></a></li><li><a class="lesson-row" href="walls.html"><span class="lesson-row-title">Walls</span><span class="lesson-row-about">The surfaces found, outlined as they are found, and a photo hung on a wall where the phone points, plumb whichever way the phone is held.</span></a></li><li><a class="lesson-row" href="coaching-and-measuring.html"><span class="lesson-row-title">Coaching, and real sizes</span><span class="lesson-row-about">A measuring tape. QUAR's coaching tells the person how to move the phone, and the page learns when its world is in metres.</span></a></li><li><a class="lesson-row" href="qr-code.html"><span class="lesson-row-title">A tower on a QR code</span><span class="lesson-row-about">The camera's picture, the engine's QR code reader, and a tower standing on the code at its real size, which stays when the code is gone.</span></a></li><li><a class="lesson-row" href="picture.html"><span class="lesson-row-title">A picture, or a label round a bottle</span><span class="lesson-row-about">The engine finds a picture of your choice in the camera's picture and follows it. A frame is laid on it, or a band round a bottle it is wrapped round.</span></a></li><li><a class="lesson-row" href="photos-and-video.html"><span class="lesson-row-title">Photos and video</span><span class="lesson-row-about">A photo or a video of what the person sees, the room and the scene together, and a sheet to share or save it.</span></a></li><li><a class="lesson-row" href="aframe.html"><span class="lesson-row-title">The same in A-Frame</span><span class="lesson-row-about">Tutorials 1 and 2 as an A-Frame scene, written in HTML: QUAR's components start the session, follow the aim, outline the surfaces and hold what is placed.</span></a></li><li><a class="lesson-row" href="engine.html"><span class="lesson-row-title">The engine by itself</span><span class="lesson-row-about">The QUAR engine without the session, for a page that draws with another library or wants every step in its own hands. And how to record a session on a phone to report a tracking problem.</span></a></li></ol>
+<h2 id="what-runs-where">What runs where</h2>
+<p>On an iPhone, and on any phone whose browser has no AR of its own, a page runs on the QUAR engine: it works out how the phone moves from the camera's picture and the motion sensors, in the page. On an Android phone with Google's ARCore, Chrome has AR of its own (WebXR), and the same page runs on that instead. Every tutorial is written once for both.</p>
+<p>What has been tried on a phone, and what not yet, is listed on the <a href="../#status">landing page</a>.</p></div></article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>QUAR Engine is open source under the MIT licence.</p>
+      <nav class="footer-links" aria-label="Project links">
+        <a href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">The SDK's reference</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/CHANGELOG.md">Changelog</a>
+      </nav>
+    </div>
+  </footer>
+  <script type="module" src="../assets/quar-starter.js?v=d5b01d7cf3"></script>
+</body>
+</html>

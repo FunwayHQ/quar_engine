@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>The engine by itself: QUAR tutorials</title>
+  <meta name="description" content="The QUAR engine without the session, for a page that draws with another library or wants every step in its own hands. And how to record a session on a phone to report a tracking problem.">
+  <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
+  <link rel="stylesheet" href="../assets/quar.css?v=d5b01d7cf3">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=d5b01d7cf3">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=d5b01d7cf3">
+</head>
+<body class="site tutorials">
+  <a class="skip" href="#text">Skip to the text</a>
+
+  <header class="wrap site-header">
+    <a class="site-logo" href="../" aria-label="QUAR Engine, home">
+      <img src="../assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+    </a>
+    <nav class="site-nav" aria-label="Sections">
+      <a href="../#demos">Demos</a>
+      <a href="./">Tutorials</a>
+      <a class="nav-optional" href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="wrap" id="text">
+<article class="lesson"><header class="lesson-head"><p class="lesson-place"><a href="./">Tutorials</a>, 9 of 9</p><h1>The engine by itself</h1><p class="lesson-lede">The QUAR engine without the session, for a page that draws with another library or wants every step in its own hands. And how to record a session on a phone to report a tracking problem.</p></header><aside class="try" aria-labelledby="try-title"><div class="try-code try-far"><svg class="qr" viewBox="0 0 45 45" role="img" aria-label="QR code of the finished page's address, funwayhq.github.io/quar_engine/tutorials/try/engine.html" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect width="45" height="45" fill="#fff"/><path fill="#000" d="M4 4h7v1h-7zM15 4h2v1h-2zM18 4h1v1h-1zM20 4h2v1h-2zM32 4h1v1h-1zM34 4h7v1h-7zM4 5h1v1h-1zM10 5h1v1h-1zM13 5h2v1h-2zM17 5h3v1h-3zM21 5h1v1h-1zM24 5h2v1h-2zM27 5h2v1h-2zM31 5h1v1h-1zM34 5h1v1h-1zM40 5h1v1h-1zM4 6h1v1h-1zM6 6h3v1h-3zM10 6h1v1h-1zM12 6h2v1h-2zM15 6h1v1h-1zM20 6h1v1h-1zM22 6h1v1h-1zM25 6h3v1h-3zM30 6h1v1h-1zM32 6h1v1h-1zM34 6h1v1h-1zM36 6h3v1h-3zM40 6h1v1h-1zM4 7h1v1h-1zM6 7h3v1h-3zM10 7h1v1h-1zM12 7h4v1h-4zM18 7h1v1h-1zM20 7h2v1h-2zM26 7h4v1h-4zM32 7h1v1h-1zM34 7h1v1h-1zM36 7h3v1h-3zM40 7h1v1h-1zM4 8h1v1h-1zM6 8h3v1h-3zM10 8h1v1h-1zM12 8h4v1h-4zM17 8h3v1h-3zM21 8h5v1h-5zM27 8h1v1h-1zM32 8h1v1h-1zM34 8h1v1h-1zM36 8h3v1h-3zM40 8h1v1h-1zM4 9h1v1h-1zM10 9h1v1h-1zM12 9h3v1h-3zM19 9h3v1h-3zM24 9h2v1h-2zM28 9h1v1h-1zM30 9h2v1h-2zM34 9h1v1h-1zM40 9h1v1h-1zM4 10h7v1h-7zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h1v1h-1zM28 10h1v1h-1zM30 10h1v1h-1zM32 10h1v1h-1zM34 10h7v1h-7zM12 11h4v1h-4zM17 11h1v1h-1zM21 11h2v1h-2zM24 11h4v1h-4zM30 11h2v1h-2zM4 12h1v1h-1zM6 12h5v1h-5zM14 12h1v1h-1zM17 12h1v1h-1zM20 12h1v1h-1zM25 12h1v1h-1zM27 12h1v1h-1zM29 12h1v1h-1zM34 12h5v1h-5zM5 13h1v1h-1zM9 13h1v1h-1zM11 13h1v1h-1zM13 13h1v1h-1zM17 13h3v1h-3zM22 13h1v1h-1zM24 13h1v1h-1zM26 13h1v1h-1zM28 13h2v1h-2zM32 13h2v1h-2zM35 13h1v1h-1zM37 13h3v1h-3zM5 14h6v1h-6zM12 14h1v1h-1zM14 14h1v1h-1zM16 14h1v1h-1zM19 14h3v1h-3zM23 14h1v1h-1zM26 14h1v1h-1zM29 14h6v1h-6zM36 14h1v1h-1zM39 14h2v1h-2zM7 15h1v1h-1zM9 15h1v1h-1zM12 15h1v1h-1zM14 15h1v1h-1zM17 15h1v1h-1zM19 15h1v1h-1zM23 15h4v1h-4zM28 15h1v1h-1zM31 15h1v1h-1zM40 15h1v1h-1zM4 16h2v1h-2zM7 16h2v1h-2zM10 16h1v1h-1zM13 16h1v1h-1zM17 16h1v1h-1zM19 16h3v1h-3zM23 16h1v1h-1zM28 16h3v1h-3zM33 16h2v1h-2zM36 16h5v1h-5zM12 17h4v1h-4zM18 17h1v1h-1zM20 17h1v1h-1zM22 17h3v1h-3zM27 17h3v1h-3zM32 17h2v1h-2zM35 17h1v1h-1zM4 18h3v1h-3zM8 18h3v1h-3zM12 18h1v1h-1zM16 18h5v1h-5zM22 18h1v1h-1zM24 18h1v1h-1zM26 18h1v1h-1zM28 18h5v1h-5zM35 18h3v1h-3zM39 18h2v1h-2zM4 19h1v1h-1zM6 19h1v1h-1zM12 19h2v1h-2zM15 19h1v1h-1zM17 19h1v1h-1zM19 19h2v1h-2zM23 19h2v1h-2zM27 19h2v1h-2zM31 19h1v1h-1zM33 19h4v1h-4zM4 20h5v1h-5zM10 20h1v1h-1zM16 20h4v1h-4zM22 20h5v1h-5zM28 20h3v1h-3zM34 20h3v1h-3zM38 20h1v1h-1zM40 20h1v1h-1zM6 21h1v1h-1zM9 21h1v1h-1zM11 21h1v1h-1zM13 21h2v1h-2zM16 21h6v1h-6zM32 21h1v1h-1zM35 21h1v1h-1zM37 21h1v1h-1zM39 21h1v1h-1zM5 22h1v1h-1zM7 22h1v1h-1zM9 22h6v1h-6zM17 22h2v1h-2zM22 22h1v1h-1zM24 22h1v1h-1zM26 22h9v1h-9zM39 22h2v1h-2zM4 23h1v1h-1zM6 23h1v1h-1zM8 23h1v1h-1zM14 23h1v1h-1zM16 23h1v1h-1zM20 23h1v1h-1zM25 23h3v1h-3zM30 23h1v1h-1zM32 23h4v1h-4zM40 23h1v1h-1zM4 24h2v1h-2zM7 24h1v1h-1zM9 24h2v1h-2zM13 24h2v1h-2zM16 24h3v1h-3zM20 24h2v1h-2zM24 24h1v1h-1zM26 24h9v1h-9zM36 24h3v1h-3zM5 25h1v1h-1zM7 25h3v1h-3zM11 25h3v1h-3zM16 25h1v1h-1zM20 25h3v1h-3zM24 25h4v1h-4zM29 25h1v1h-1zM32 25h1v1h-1zM37 25h1v1h-1zM39 25h1v1h-1zM4 26h1v1h-1zM10 26h2v1h-2zM13 26h2v1h-2zM17 26h1v1h-1zM19 26h1v1h-1zM21 26h1v1h-1zM25 26h1v1h-1zM31 26h3v1h-3zM35 26h3v1h-3zM39 26h2v1h-2zM4 27h2v1h-2zM7 27h1v1h-1zM9 27h1v1h-1zM11 27h1v1h-1zM14 27h4v1h-4zM19 27h5v1h-5zM25 27h2v1h-2zM31 27h1v1h-1zM33 27h1v1h-1zM35 27h2v1h-2zM39 27h1v1h-1zM6 28h2v1h-2zM9 28h7v1h-7zM18 28h3v1h-3zM25 28h1v1h-1zM28 28h4v1h-4zM33 28h4v1h-4zM38 28h2v1h-2zM4 29h2v1h-2zM18 29h2v1h-2zM21 29h2v1h-2zM24 29h3v1h-3zM28 29h3v1h-3zM32 29h1v1h-1zM35 29h1v1h-1zM38 29h1v1h-1zM4 30h1v1h-1zM8 30h3v1h-3zM12 30h2v1h-2zM16 30h1v1h-1zM19 30h3v1h-3zM23 30h1v1h-1zM25 30h1v1h-1zM28 30h1v1h-1zM31 30h1v1h-1zM33 30h1v1h-1zM35 30h3v1h-3zM39 30h2v1h-2zM4 31h1v1h-1zM6 31h2v1h-2zM13 31h4v1h-4zM19 31h1v1h-1zM22 31h5v1h-5zM30 31h1v1h-1zM32 31h1v1h-1zM35 31h2v1h-2zM40 31h1v1h-1zM4 32h1v1h-1zM8 32h4v1h-4zM13 32h1v1h-1zM18 32h4v1h-4zM23 32h2v1h-2zM26 32h2v1h-2zM29 32h2v1h-2zM32 32h5v1h-5zM38 32h1v1h-1zM40 32h1v1h-1zM12 33h2v1h-2zM16 33h1v1h-1zM20 33h1v1h-1zM22 33h3v1h-3zM26 33h2v1h-2zM30 33h3v1h-3zM36 33h2v1h-2zM4 34h7v1h-7zM15 34h1v1h-1zM17 34h4v1h-4zM22 34h1v1h-1zM24 34h1v1h-1zM26 34h1v1h-1zM28 34h1v1h-1zM30 34h1v1h-1zM32 34h1v1h-1zM34 34h1v1h-1zM36 34h1v1h-1zM38 34h3v1h-3zM4 35h1v1h-1zM10 35h1v1h-1zM12 35h2v1h-2zM20 35h1v1h-1zM28 35h1v1h-1zM32 35h1v1h-1zM36 35h2v1h-2zM40 35h1v1h-1zM4 36h1v1h-1zM6 36h3v1h-3zM10 36h1v1h-1zM12 36h1v1h-1zM14 36h1v1h-1zM17 36h2v1h-2zM22 36h1v1h-1zM24 36h13v1h-13zM38 36h3v1h-3zM4 37h1v1h-1zM6 37h3v1h-3zM10 37h1v1h-1zM12 37h4v1h-4zM19 37h2v1h-2zM25 37h1v1h-1zM27 37h1v1h-1zM32 37h3v1h-3zM36 37h2v1h-2zM40 37h1v1h-1zM4 38h1v1h-1zM6 38h3v1h-3zM10 38h1v1h-1zM12 38h1v1h-1zM14 38h1v1h-1zM16 38h2v1h-2zM24 38h3v1h-3zM30 38h1v1h-1zM33 38h1v1h-1zM38 38h3v1h-3zM4 39h1v1h-1zM10 39h1v1h-1zM13 39h1v1h-1zM15 39h2v1h-2zM18 39h1v1h-1zM20 39h1v1h-1zM25 39h2v1h-2zM31 39h4v1h-4zM36 39h2v1h-2zM40 39h1v1h-1zM4 40h7v1h-7zM12 40h1v1h-1zM14 40h1v1h-1zM17 40h2v1h-2zM21 40h2v1h-2zM26 40h5v1h-5zM33 40h2v1h-2zM36 40h5v1h-5z"/></svg><span class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div><div class="try-text"><h2 class="try-title" id="try-title">The finished page</h2><p class="try-far">Point your phone's camera at the code to open the page there.</p><p><a class="btn btn-primary" href="try/engine.html">Open the finished page</a></p><p class="try-address try-far">funwayhq.github.io/quar_engine/tutorials/try/engine.html</p></div></aside><div class="lesson-text"><p>The session does a lot for a page: it opens the camera, hands the engine its frames and the motion sensors' readings, turns the engine's world level, matches the view to the camera's picture, and runs Android's own AR where it can. A page that draws with another library than Three.js, or wants every step in its own hands, can drive the engine itself. This page does, and places boxes on floors, tables and walls the engine finds.</p>
+<p>It runs the QUAR engine on every phone, never Android's own AR. Three.js is only what draws here: nothing below depends on it but the drawing.</p>
+<h2 id="the-page">The page</h2>
+<p>The camera's picture is a <code>&lt;video&gt;</code> covering the stage, and the scene is drawn over it on a transparent canvas:</p>
+<figure class="cut"><figcaption>engine.html</figcaption><pre class="code" tabindex="0"><code>&lt;div id="stage"&gt;
+  &lt;video id="camera" muted playsinline&gt;&lt;/video&gt;
+  &lt;canvas id="scene"&gt;&lt;/canvas&gt;
+  &lt;p id="hint" hidden&gt;&lt;/p&gt;
+  &lt;div id="actions" hidden&gt;
+    &lt;button id="place-btn" type="button" disabled&gt;Place&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</code></pre></figure>
+<figure class="cut"><figcaption>engine.html</figcaption><pre class="code" tabindex="0"><code><span class="note">/* The camera's picture covers the stage, and the scene is drawn
+   over it with a view that matches the part of it that shows. */</span>
+#camera, #scene {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%; display: block;
+}
+#camera { object-fit: cover; }</code></pre></figure>
+<h2 id="the-engine">The engine</h2>
+<p>The engine is a WebAssembly module with no dependencies. It is loaded before the tap, so that the tap can start the camera at once:</p>
+<figure class="cut"><figcaption>engine.html</figcaption><pre class="code" tabindex="0"><code>import * as THREE from 'three';
+import init, { Tracker6DoFHandle } from './quar/pkg/quar_engine.js';</code></pre></figure>
+<figure class="cut"><figcaption>engine.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The camera's field of view along the longer side of its picture,</span>
+<span class="note">// in degrees. Phones' main cameras are near 70. Too narrow a guess</span>
+<span class="note">// makes tracking shaky; too wide a guess costs little.</span>
+const FIELD_OF_VIEW = 70;
+<span class="note">// The longer side of the frames handed to the engine, in pixels.</span>
+const LONGEST = 640;
+
+<span class="note">// The engine is loaded before the tap, so the tap can start at once.</span>
+await init({ module_or_path: './quar/pkg/quar_engine_bg.wasm' });</code></pre></figure>
+<p>The field of view matters: assuming a lens narrower than the real one is what makes tracking shaky. Phones' main cameras are near 70 degrees along the longer side of the picture.</p>
+<h2 id="a-tracker-for-the-picture-s-shape">A tracker for the picture's shape</h2>
+<p><code>Tracker6DoFHandle(width, height)</code> is a tracker for frames of that size. Frames are handed over at the camera's own shape, never stretched, about 640 pixels on the longer side. When the phone is turned between portrait and landscape the shape changes, and a new tracker starts a new world:</p>
+<figure class="cut"><figcaption>engine.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// A tracker for frames of the picture's own shape, never stretched.</span>
+<span class="note">// When the shape changes (the phone turned between portrait and</span>
+<span class="note">// landscape), tracking starts afresh in a new world.</span>
+function trackerForPicture() {
+  const scale = LONGEST
+    / Math.max(video.videoWidth, video.videoHeight);
+  const width = Math.round(video.videoWidth * scale);
+  const height = Math.round(video.videoHeight * scale);
+  if (tracker &amp;&amp; frame.width === width &amp;&amp; frame.height === height) {
+    return;
+  }
+  clear();
+  tracker?.free();
+  tracker = new Tracker6DoFHandle(width, height);
+  tracker.set_field_of_view(FIELD_OF_VIEW);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', {
+    willReadFrequently: true,
+  });
+  frame = { width, height, context };
+  fitView();
+}</code></pre></figure>
+<h2 id="the-motion-sensors-as-they-come">The motion sensors, as they come</h2>
+<p>The gyroscope makes tracking much steadier while the phone turns, the orientation sensor says which way is up, and with the accelerometer the engine measures distances in metres. They go to the engine exactly as the browser reports them. Browsers do not agree on how to name the gyroscope's axes, nor on the accelerometer's sign, and the engine works out which reading is which by weighing them against the picture. Converting them in the page would only get in its way:</p>
+<figure class="cut"><figcaption>engine.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The motion sensors, exactly as the browser reports them. The</span>
+<span class="note">// engine works out how to read them (which axis is which, how late</span>
+<span class="note">// the camera's frames come) by weighing them against the picture:</span>
+<span class="note">// never convert, reorder or filter them here.</span>
+const screenAngle = () =&gt;
+  screen.orientation?.angle ?? window.orientation ?? 0;
+<span class="note">// An event's own time on the page's clock (some browsers have</span>
+<span class="note">// stamped these events with the time of day instead).</span>
+const timeOf = (event) =&gt; {
+  const now = performance.now();
+  return Math.abs(event.timeStamp - now) &lt; 1000
+    ? event.timeStamp : now;
+};
+window.addEventListener('devicemotion', (event) =&gt; {
+  if (!tracker) return;
+  const t = timeOf(event);
+  const r = event.rotationRate;
+  if (r &amp;&amp; r.alpha !== null &amp;&amp; r.beta !== null &amp;&amp; r.gamma !== null) {
+    tracker.push_rotation_rate(
+      t, r.alpha, r.beta, r.gamma, screenAngle());
+  }
+  <span class="note">// The accelerometer: with it the engine puts its world in metres</span>
+  <span class="note">// once the phone has been moved side to side for a few seconds.</span>
+  const a = event.acceleration;
+  const g = event.accelerationIncludingGravity;
+  if (a || g) {
+    tracker.push_acceleration(t,
+      a?.x ?? NaN, a?.y ?? NaN, a?.z ?? NaN,
+      g?.x ?? NaN, g?.y ?? NaN, g?.z ?? NaN, screenAngle());
+  }
+});
+<span class="note">// Which way is up: what tells a floor from a wall.</span>
+window.addEventListener('deviceorientation', (event) =&gt; {
+  if (!tracker || event.beta === null || event.gamma === null) {
+    return;
+  }
+  tracker.push_orientation(timeOf(event),
+    event.alpha ?? NaN, event.beta, event.gamma, screenAngle());
+});</code></pre></figure>
+<p>On an iPhone the motion sensors are granted only from inside a tap, after asking the person, so the page asks for them first thing in its Start handler, before anything is awaited:</p>
+<figure class="cut"><figcaption>engine.html</figcaption><pre class="code" tabindex="0"><code>$('start-btn').addEventListener('click', async () =&gt; {
+  $('start-btn').disabled = true;
+  $('start-error').hidden = true;
+  <span class="note">// An iPhone grants the motion sensors only from inside a tap, and</span>
+  <span class="note">// asks the person: ask before anything is awaited.</span>
+  const sensors = ['DeviceMotionEvent', 'DeviceOrientationEvent']
+    .map((name) =&gt; window[name])
+    .filter((kind) =&gt; typeof kind?.requestPermission === 'function')
+    .map((kind) =&gt; kind.requestPermission().catch(() =&gt; 'denied'));
+  try {
+    if (!window.isSecureContext || !navigator.mediaDevices) {
+      throw new Error('The camera only works on a secure page. '
+        + 'Open this page over https.');
+    }
+    video.srcObject = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1280 }, height: { ideal: 720 },
+      },
+    });
+    await video.play();
+  } catch (err) {
+    $('start-error').textContent = err.name === 'NotAllowedError'
+      ? 'The camera was not allowed. Allow it for this site in '
+        + 'the browser\'s settings, then try again.'
+      : err.message;
+    $('start-error').hidden = false;
+    $('start-btn').disabled = false;
+    return;
+  }
+  <span class="note">// Where the sensors are refused, the engine tracks with the</span>
+  <span class="note">// camera alone.</span>
+  await Promise.all(sensors);
+  $('start').hidden = true;
+  $('actions').hidden = false;
+  everyFrame(track);
+  renderer.setAnimationLoop(() =&gt; renderer.render(scene, camera));
+});
+$('start-btn').disabled = false;</code></pre></figure>
+<h2 id="each-frame">Each frame</h2>
+<p>Each camera frame is read through a canvas and handed to the engine with the time it was captured, which lines the gyroscope's readings up with the picture. <code>requestVideoFrameCallback</code> says when each frame was captured, where the browser has it:</p>
+<figure class="cut"><figcaption>engine.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// Calls `callback` for each new frame of the camera, with what the</span>
+<span class="note">// browser says of it (its capture time, where it says).</span>
+function everyFrame(callback) {
+  if ('requestVideoFrameCallback' in video) {
+    const next = (now, metadata) =&gt; {
+      callback(metadata);
+      video.requestVideoFrameCallback(next);
+    };
+    video.requestVideoFrameCallback(next);
+    return;
+  }
+  let shown = -1;
+  const next = () =&gt; {
+    if (video.currentTime !== shown) {
+      shown = video.currentTime;
+      callback(null);
+    }
+    requestAnimationFrame(next);
+  };
+  requestAnimationFrame(next);
+}</code></pre></figure>
+<p><code>process_frame_at</code> gives the camera's pose: where the camera is and which way it faces, in the world. The world is the first frame's camera, in the engine's axes: X right, Y down, Z ahead. Three.js has Y up and Z towards the viewer:</p>
+<figure class="cut"><figcaption>engine.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The engine's world is the first frame's camera: X right, Y down</span>
+<span class="note">// and Z ahead. Three.js has Y up and Z towards the viewer. A half</span>
+<span class="note">// turn about X takes one to the other: Y and Z change sign.</span>
+const fromEngine = (v) =&gt; new THREE.Vector3(v[0], -v[1], -v[2]);
+const turnFromEngine = (q) =&gt;
+  new THREE.Quaternion(q[0], -q[1], -q[2], q[3]);</code></pre></figure>
+<figure class="cut"><figcaption>engine.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// One camera frame, with the time it was captured: that lines the</span>
+<span class="note">// gyroscope's readings up with the picture.</span>
+function track(metadata) {
+  if (!video.videoWidth) return;
+  trackerForPicture();
+  const { width, height, context } = frame;
+  context.drawImage(video, 0, 0, width, height);
+  const pixels = context.getImageData(0, 0, width, height).data;
+  const now = performance.now();
+  const captured = metadata?.captureTime;
+  const time = typeof captured === 'number'
+    &amp;&amp; captured &lt;= now + 50 &amp;&amp; captured &gt;= now - 500
+    ? captured : now;
+  const pose = tracker.process_frame_at(pixels, width, height, time);
+  if (!pose) return;
+
+  <span class="note">// Where the camera is and which way it faces, in the world.</span>
+  camera.quaternion.copy(turnFromEngine(pose.rotation));
+  camera.position.copy(fromEngine(pose.translation));</code></pre></figure>
+<p>The scene is drawn with a view that matches the part of the camera's picture the stage shows:</p>
+<figure class="cut"><figcaption>engine.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The view of the part of the picture that shows: the picture</span>
+<span class="note">// covers the stage, centred, as `object-fit: cover` puts it.</span>
+function fitView() {
+  const { clientWidth: width, clientHeight: height } = $('stage');
+  renderer.setSize(width, height, false);
+  camera.aspect = width / height;
+  if (frame) {
+    const half = THREE.MathUtils.degToRad(FIELD_OF_VIEW / 2);
+    const focal = Math.max(frame.width, frame.height) / 2
+      / Math.tan(half);
+    const shown = height
+      / Math.max(width / frame.width, height / frame.height);
+    camera.fov = THREE.MathUtils.radToDeg(
+      2 * Math.atan(shown / 2 / focal));
+  }
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', fitView);</code></pre></figure>
+<h2 id="hit-tests-and-anchors">Hit tests and anchors</h2>
+<p>Still in the same function, <code>hit_test(x, y)</code> says what the line of sight through a pixel of the frame lands on: a floor, a table top or a wall, with its position and the way it faces, in the engine's axes, or <code>null</code>:</p>
+<figure class="cut"><figcaption>engine.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// What the middle of the picture lands on: the picture covers the</span>
+<span class="note">// stage centred, so that is the middle of the screen too.</span>
+landing = tracker.hit_test(width / 2, height / 2);
+ring.visible = landing !== null;
+if (landing) {
+  ring.position.copy(fromEngine(landing.position));
+  ring.quaternion.setFromUnitVectors(
+    UP, fromEngine(landing.normal));
+}</code></pre></figure>
+<p><code>place_anchor(x, y, z)</code> keeps a place in the world and gives its number. The engine moves its anchors whenever it puts its map right, so the page reads each again every frame with <code>anchor_pose(id)</code>. Its <code>rotation</code> is how the world has been turned under the anchor since, and its <code>scale</code> how many times larger the world was made (when the engine put it in metres):</p>
+<figure class="cut"><figcaption>engine.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The engine moves its anchors whenever it puts its map right:</span>
+<span class="note">// read each again every frame, and put what stands on it there.</span>
+for (const { id, holder } of placed) {
+  const kept = tracker.anchor_pose(id);
+  if (!kept) continue;
+  holder.position.copy(fromEngine(kept.position));
+  holder.quaternion.copy(turnFromEngine(kept.rotation));
+  holder.scale.setScalar(kept.scale);
+}</code></pre></figure>
+<figure class="cut"><figcaption>engine.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// A box where the ring is, on an anchor: standing on a level</span>
+<span class="note">// surface, or out from a wall.</span>
+function place() {
+  if (!landing) return;
+  const [x, y, z] = landing.position;
+  const id = tracker.place_anchor(x, y, z);
+  if (id === undefined) return;
+  <span class="note">// Turned and lifted in the anchor's own terms: the world as it</span>
+  <span class="note">// was when the anchor was placed.</span>
+  const holder = new THREE.Group();
+  holder.position.copy(fromEngine(landing.position));
+  const normal = fromEngine(landing.normal);
+  const box = new THREE.Mesh(
+    new THREE.BoxGeometry(0.12, 0.12, 0.12),
+    new THREE.MeshStandardMaterial({ color: 0x9a4fd8 }),
+  );
+  box.quaternion.setFromUnitVectors(UP, normal);
+  box.position.copy(normal).multiplyScalar(0.06);
+  holder.add(box);
+  scene.add(holder);
+  placed.push({ id, holder });
+}
+
+function clear() {
+  for (const { id, holder } of placed) {
+    tracker?.remove_anchor(id);
+    scene.remove(holder);
+  }
+  placed.length = 0;
+}</code></pre></figure>
+<p>This is what the session did for the earlier tutorials, along with what this page leaves out: the world turned level, coaching, the outlines, photos and Android's own AR. Unlike the session's, this world is not level: its Y is the first frame's camera's down, and <code>tracker.get_up()</code> says which way up is.</p>
+<h2 id="when-tracking-goes-wrong">When tracking goes wrong</h2>
+<p>Tracking problems depend on the room, the phone and how it was held, and are hard to describe. The site's <a href="../record.html">record page</a> saves a few seconds of what the camera and the motion sensors saw, as a zip. Replayed through the build of the engine the phone ran, it gives the poses the phone gave, digit for digit:</p>
+<pre class="code shell" tabindex="0"><code>node tools/replay.mjs recording.zip</code></pre>
+<p>That runs in a copy of <a href="https://github.com/FunwayHQ/quar_engine">QUAR's repository</a>, with the engine built (its README says how). <code>--slide</code> measures how far a thing placed in the room would slide against the picture.</p>
+<p>A recording holds the camera's pictures of your room: share it only where you are happy for others to see them. Attach it to an issue on GitHub, with the phone, the browser and what you saw.</p>
+<h2 id="try-it">Try it</h2>
+<p>This page needs a real camera: the made-up room is the session's, and this page has no session. Open it on a phone, move it a little from side to side until the ring appears, and place a box.</p>
+<details class="whole-page"><summary>The whole page, <code>engine.html</code></summary><pre class="code" tabindex="0"><code>&lt;!DOCTYPE html&gt;
+&lt;html lang="en"&gt;
+&lt;head&gt;
+  &lt;meta charset="utf-8"&gt;
+  &lt;meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover"&gt;
+  &lt;title&gt;The engine by itself&lt;/title&gt;
+  &lt;script type="importmap"&gt;
+    { "imports": { "three": "./vendor/three.module.min.js" } }
+  &lt;/script&gt;
+  &lt;style&gt;
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    <span class="note">/* The camera's picture covers the stage, and the scene is drawn
+       over it with a view that matches the part of it that shows. */</span>
+    #camera, #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #camera { object-fit: cover; }
+    #hint {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      bottom: calc(env(safe-area-inset-bottom) + 96px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    #actions {
+      position: absolute; left: 0; right: 0;
+      bottom: calc(env(safe-area-inset-bottom) + 28px);
+      display: flex; justify-content: center; gap: 12px;
+    }
+    button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    [hidden] { display: none !important; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;div id="stage"&gt;
+    &lt;video id="camera" muted playsinline&gt;&lt;/video&gt;
+    &lt;canvas id="scene"&gt;&lt;/canvas&gt;
+    &lt;p id="hint" hidden&gt;&lt;/p&gt;
+    &lt;div id="actions" hidden&gt;
+      &lt;button id="place-btn" type="button" disabled&gt;Place&lt;/button&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+
+  &lt;div id="start"&gt;
+    &lt;h1&gt;The engine by itself&lt;/h1&gt;
+    &lt;p&gt;Point the phone at a floor, a table or a wall, then tap
+      Place.&lt;/p&gt;
+    &lt;button id="start-btn" type="button" disabled&gt;Start&lt;/button&gt;
+    &lt;p id="start-error" hidden&gt;&lt;/p&gt;
+  &lt;/div&gt;
+
+  &lt;script type="module"&gt;
+    import * as THREE from 'three';
+    import init, { Tracker6DoFHandle } from './quar/pkg/quar_engine.js';
+
+    const $ = (id) =&gt; document.getElementById(id);
+    const video = $('camera');
+    const UP = new THREE.Vector3(0, 1, 0);
+
+    <span class="note">// The camera's field of view along the longer side of its picture,</span>
+    <span class="note">// in degrees. Phones' main cameras are near 70. Too narrow a guess</span>
+    <span class="note">// makes tracking shaky; too wide a guess costs little.</span>
+    const FIELD_OF_VIEW = 70;
+    <span class="note">// The longer side of the frames handed to the engine, in pixels.</span>
+    const LONGEST = 640;
+
+    <span class="note">// The engine is loaded before the tap, so the tap can start at once.</span>
+    await init({ module_or_path: './quar/pkg/quar_engine_bg.wasm' });
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true,
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2.5));
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff, side: THREE.DoubleSide,
+      }),
+    );
+    ring.visible = false;
+    scene.add(ring);
+
+    <span class="note">// The engine's world is the first frame's camera: X right, Y down</span>
+    <span class="note">// and Z ahead. Three.js has Y up and Z towards the viewer. A half</span>
+    <span class="note">// turn about X takes one to the other: Y and Z change sign.</span>
+    const fromEngine = (v) =&gt; new THREE.Vector3(v[0], -v[1], -v[2]);
+    const turnFromEngine = (q) =&gt;
+      new THREE.Quaternion(q[0], -q[1], -q[2], q[3]);
+
+    let tracker = null;
+    let frame = null; <span class="note">// the frames' size, and the canvas to read them</span>
+    let landing = null;
+    const placed = []; <span class="note">// { id, holder }: what stands on each anchor</span>
+    window.ar = {
+      THREE, renderer, scene, camera, placed,
+      get tracker() { return tracker; },
+    };
+
+    <span class="note">// The view of the part of the picture that shows: the picture</span>
+    <span class="note">// covers the stage, centred, as `object-fit: cover` puts it.</span>
+    function fitView() {
+      const { clientWidth: width, clientHeight: height } = $('stage');
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      if (frame) {
+        const half = THREE.MathUtils.degToRad(FIELD_OF_VIEW / 2);
+        const focal = Math.max(frame.width, frame.height) / 2
+          / Math.tan(half);
+        const shown = height
+          / Math.max(width / frame.width, height / frame.height);
+        camera.fov = THREE.MathUtils.radToDeg(
+          2 * Math.atan(shown / 2 / focal));
+      }
+      camera.updateProjectionMatrix();
+    }
+    window.addEventListener('resize', fitView);
+
+    <span class="note">// A tracker for frames of the picture's own shape, never stretched.</span>
+    <span class="note">// When the shape changes (the phone turned between portrait and</span>
+    <span class="note">// landscape), tracking starts afresh in a new world.</span>
+    function trackerForPicture() {
+      const scale = LONGEST
+        / Math.max(video.videoWidth, video.videoHeight);
+      const width = Math.round(video.videoWidth * scale);
+      const height = Math.round(video.videoHeight * scale);
+      if (tracker &amp;&amp; frame.width === width &amp;&amp; frame.height === height) {
+        return;
+      }
+      clear();
+      tracker?.free();
+      tracker = new Tracker6DoFHandle(width, height);
+      tracker.set_field_of_view(FIELD_OF_VIEW);
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d', {
+        willReadFrequently: true,
+      });
+      frame = { width, height, context };
+      fitView();
+    }
+
+    <span class="note">// The motion sensors, exactly as the browser reports them. The</span>
+    <span class="note">// engine works out how to read them (which axis is which, how late</span>
+    <span class="note">// the camera's frames come) by weighing them against the picture:</span>
+    <span class="note">// never convert, reorder or filter them here.</span>
+    const screenAngle = () =&gt;
+      screen.orientation?.angle ?? window.orientation ?? 0;
+    <span class="note">// An event's own time on the page's clock (some browsers have</span>
+    <span class="note">// stamped these events with the time of day instead).</span>
+    const timeOf = (event) =&gt; {
+      const now = performance.now();
+      return Math.abs(event.timeStamp - now) &lt; 1000
+        ? event.timeStamp : now;
+    };
+    window.addEventListener('devicemotion', (event) =&gt; {
+      if (!tracker) return;
+      const t = timeOf(event);
+      const r = event.rotationRate;
+      if (r &amp;&amp; r.alpha !== null &amp;&amp; r.beta !== null &amp;&amp; r.gamma !== null) {
+        tracker.push_rotation_rate(
+          t, r.alpha, r.beta, r.gamma, screenAngle());
+      }
+      <span class="note">// The accelerometer: with it the engine puts its world in metres</span>
+      <span class="note">// once the phone has been moved side to side for a few seconds.</span>
+      const a = event.acceleration;
+      const g = event.accelerationIncludingGravity;
+      if (a || g) {
+        tracker.push_acceleration(t,
+          a?.x ?? NaN, a?.y ?? NaN, a?.z ?? NaN,
+          g?.x ?? NaN, g?.y ?? NaN, g?.z ?? NaN, screenAngle());
+      }
+    });
+    <span class="note">// Which way is up: what tells a floor from a wall.</span>
+    window.addEventListener('deviceorientation', (event) =&gt; {
+      if (!tracker || event.beta === null || event.gamma === null) {
+        return;
+      }
+      tracker.push_orientation(timeOf(event),
+        event.alpha ?? NaN, event.beta, event.gamma, screenAngle());
+    });
+
+    <span class="note">// One camera frame, with the time it was captured: that lines the</span>
+    <span class="note">// gyroscope's readings up with the picture.</span>
+    function track(metadata) {
+      if (!video.videoWidth) return;
+      trackerForPicture();
+      const { width, height, context } = frame;
+      context.drawImage(video, 0, 0, width, height);
+      const pixels = context.getImageData(0, 0, width, height).data;
+      const now = performance.now();
+      const captured = metadata?.captureTime;
+      const time = typeof captured === 'number'
+        &amp;&amp; captured &lt;= now + 50 &amp;&amp; captured &gt;= now - 500
+        ? captured : now;
+      const pose = tracker.process_frame_at(pixels, width, height, time);
+      if (!pose) return;
+
+      <span class="note">// Where the camera is and which way it faces, in the world.</span>
+      camera.quaternion.copy(turnFromEngine(pose.rotation));
+      camera.position.copy(fromEngine(pose.translation));
+
+      <span class="note">// What the middle of the picture lands on: the picture covers the</span>
+      <span class="note">// stage centred, so that is the middle of the screen too.</span>
+      landing = tracker.hit_test(width / 2, height / 2);
+      ring.visible = landing !== null;
+      if (landing) {
+        ring.position.copy(fromEngine(landing.position));
+        ring.quaternion.setFromUnitVectors(
+          UP, fromEngine(landing.normal));
+      }
+
+      <span class="note">// The engine moves its anchors whenever it puts its map right:</span>
+      <span class="note">// read each again every frame, and put what stands on it there.</span>
+      for (const { id, holder } of placed) {
+        const kept = tracker.anchor_pose(id);
+        if (!kept) continue;
+        holder.position.copy(fromEngine(kept.position));
+        holder.quaternion.copy(turnFromEngine(kept.rotation));
+        holder.scale.setScalar(kept.scale);
+      }
+
+      $('place-btn').disabled = landing === null;
+      const words = tracker.map_point_count() === 0
+        ? 'Move the phone a little to one side, keeping the same '
+          + 'things in view.'
+        : landing ? '' : 'Point the camera at a floor, a table or a wall.';
+      if ($('hint').textContent !== words) $('hint').textContent = words;
+      $('hint').hidden = words === '';
+    }
+
+    <span class="note">// Calls `callback` for each new frame of the camera, with what the</span>
+    <span class="note">// browser says of it (its capture time, where it says).</span>
+    function everyFrame(callback) {
+      if ('requestVideoFrameCallback' in video) {
+        const next = (now, metadata) =&gt; {
+          callback(metadata);
+          video.requestVideoFrameCallback(next);
+        };
+        video.requestVideoFrameCallback(next);
+        return;
+      }
+      let shown = -1;
+      const next = () =&gt; {
+        if (video.currentTime !== shown) {
+          shown = video.currentTime;
+          callback(null);
+        }
+        requestAnimationFrame(next);
+      };
+      requestAnimationFrame(next);
+    }
+
+    <span class="note">// A box where the ring is, on an anchor: standing on a level</span>
+    <span class="note">// surface, or out from a wall.</span>
+    function place() {
+      if (!landing) return;
+      const [x, y, z] = landing.position;
+      const id = tracker.place_anchor(x, y, z);
+      if (id === undefined) return;
+      <span class="note">// Turned and lifted in the anchor's own terms: the world as it</span>
+      <span class="note">// was when the anchor was placed.</span>
+      const holder = new THREE.Group();
+      holder.position.copy(fromEngine(landing.position));
+      const normal = fromEngine(landing.normal);
+      const box = new THREE.Mesh(
+        new THREE.BoxGeometry(0.12, 0.12, 0.12),
+        new THREE.MeshStandardMaterial({ color: 0x9a4fd8 }),
+      );
+      box.quaternion.setFromUnitVectors(UP, normal);
+      box.position.copy(normal).multiplyScalar(0.06);
+      holder.add(box);
+      scene.add(holder);
+      placed.push({ id, holder });
+    }
+
+    function clear() {
+      for (const { id, holder } of placed) {
+        tracker?.remove_anchor(id);
+        scene.remove(holder);
+      }
+      placed.length = 0;
+    }
+
+    $('place-btn').addEventListener('click', place);
+
+    $('start-btn').addEventListener('click', async () =&gt; {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      <span class="note">// An iPhone grants the motion sensors only from inside a tap, and</span>
+      <span class="note">// asks the person: ask before anything is awaited.</span>
+      const sensors = ['DeviceMotionEvent', 'DeviceOrientationEvent']
+        .map((name) =&gt; window[name])
+        .filter((kind) =&gt; typeof kind?.requestPermission === 'function')
+        .map((kind) =&gt; kind.requestPermission().catch(() =&gt; 'denied'));
+      try {
+        if (!window.isSecureContext || !navigator.mediaDevices) {
+          throw new Error('The camera only works on a secure page. '
+            + 'Open this page over https.');
+        }
+        video.srcObject = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 }, height: { ideal: 720 },
+          },
+        });
+        await video.play();
+      } catch (err) {
+        $('start-error').textContent = err.name === 'NotAllowedError'
+          ? 'The camera was not allowed. Allow it for this site in '
+            + 'the browser\'s settings, then try again.'
+          : err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      <span class="note">// Where the sensors are refused, the engine tracks with the</span>
+      <span class="note">// camera alone.</span>
+      await Promise.all(sensors);
+      $('start').hidden = true;
+      $('actions').hidden = false;
+      everyFrame(track);
+      renderer.setAnimationLoop(() =&gt; renderer.render(scene, camera));
+    });
+    $('start-btn').disabled = false;
+  &lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;</code></pre></details>
+<p>That is the last tutorial. The <a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">SDK's reference</a> has the rest of what the session does, and the <a href="../#demos">demos</a> show more of it.</p></div><nav class="lesson-steps" aria-label="Tutorials before and after"><a class="lesson-step-link before" href="aframe.html" rel="prev"><span>Before</span>The same in A-Frame</a></nav></article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>QUAR Engine is open source under the MIT licence.</p>
+      <nav class="footer-links" aria-label="Project links">
+        <a href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">The SDK's reference</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/CHANGELOG.md">Changelog</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

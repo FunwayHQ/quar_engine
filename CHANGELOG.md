@@ -4,6 +4,77 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Tutorials (2026-12-14)
+
+Asked for on 2026-12-14: "I want to add some tutorials pages to the site".
+The answers to the plan's questions: for web developers new to AR, all
+nine written before any is published, and a starter folder to download.
+
+- **Nine tutorials** (`tutorials/` on the site), each a page of text with
+  a finished page beside it: your first AR page (a cube in the room);
+  floors and tables; a photo hung on a wall; coaching, and real sizes (a
+  measuring tape); a tower on a QR code; a frame on a picture, or a label
+  round a bottle; photos and video; the same in A-Frame; and the engine
+  by itself, with recording a session to report a tracking problem. They
+  teach the SDK's session, and say on each page what has and has not
+  been tried on a phone.
+- **Built like the demos.** The text is in a small subset of Markdown
+  (`site/tutorials/*.md`) and the finished pages are plain HTML
+  (`site/tutorials/pages/`). `scripts/site_tutorials.py`, called by
+  `scripts/build-site.py`, writes `docs/tutorials/` and
+  `docs/tutorials/try/`, with version tags. **Every piece of code the text
+  shows is cut from its finished page** by markers when the site is
+  built, so the two cannot drift apart. The build fails on a marker the
+  page lacks, on a line of shown code longer than 70 characters (it would
+  scroll sideways on a phone), and on a path in a finished page that the
+  starter does not have.
+- **A QR code of each finished page's address**, drawn by an encoder of
+  the site's own (`scripts/qr_svg.py`), shown beside the text on a laptop
+  so that the page can be opened on a phone; a link to try it in the
+  made-up room where the page can run there.
+- **The starter.** "Download the starter" on the index puts a zip
+  together in the browser (`docs/assets/quar-starter.js`) from the site's
+  own files: the SDK's bundle and declarations, the engine and its
+  worker script, Three.js, A-Frame, their licences, a README, and the
+  finished page of every tutorial with paths that work in the folder.
+  Nothing is added to the repository, and the download always matches
+  the site.
+- **`TargetAnchor` and `PictureWay` moved into the SDK**
+  (`sdk/src/session/targets.ts`, 10 tests, a README example compiled by
+  `readme.ts`), since the QR code and picture tutorials need them; the
+  demos take them from the bundle. The plan said the same of
+  `wireCapture` and `showHint`; they stayed in the demos' script, and the
+  tutorials show the few lines of DOM code they need instead, which a
+  reader can change.
+- The landing page has "Tutorials" in its navigation and a line in its
+  code section.
+- **Checks.** In the site tests (35 for the tutorials):
+  - the landing page links the index, and the index lists every
+    tutorial;
+  - each text page has one heading, no sideways scroll on a phone,
+    links that load, the QR code's label naming its page, version tags,
+    and nothing requested from another server;
+  - the starter is downloaded, unpacked, compared with the finished
+    pages, then served by itself and run (the first page and the A-Frame
+    page, the engine in a worker, nothing from another server);
+  - each finished page runs on the engine in a made-up room, in the
+    desktop preview where it can, and on IWER where it places things;
+    the QR code and the picture with the emulated camera, on the engine
+    and in the browser's AR, and the bottle's label found 30 cm away
+    within 10%.
+  The built package's test reads every tutorial's QR code with the
+  engine's own reader, and finds its finished page's address.
+- **Found on the way**: the QR finder counts a pixel exactly at its
+  threshold as light, while Otsu's threshold is the top grey of the dark
+  class. In a drawn picture whose dark modules are all one grey, on a
+  wall of 150 grey or lighter, the threshold lands on that grey and no
+  code is found (with one pixel of 25 grey added anywhere, every one
+  reads). A camera's picture has no such flat greys, so it is left as it
+  is; the tutorials' test draws on a wall of 128.
+- **Not tried on a phone**: none of the finished pages. They are made
+  from code that has been, as far as the known limits say, except the
+  A-Frame page (A-Frame has not been tried on a phone).
+
 ### The heart sounds on the audio thread (2026-12-14)
 
 Asked for the same evening: "Heart demo: can we add the sound of the

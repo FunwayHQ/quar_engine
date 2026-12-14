@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>A measuring tape</title>
+  <script type="importmap">
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=d5b01d7cf3" } }
+  </script>
+  <style>
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #hint {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      bottom: calc(env(safe-area-inset-bottom) + 96px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    #length {
+      position: absolute; left: 0; right: 0; margin: 0;
+      top: calc(env(safe-area-inset-top) + 16px);
+      text-align: center; font-size: 28px; font-weight: 700;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+    }
+    #actions {
+      position: absolute; left: 0; right: 0;
+      bottom: calc(env(safe-area-inset-bottom) + 28px);
+      display: flex; justify-content: center; gap: 12px;
+    }
+    button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    [hidden] { display: none !important; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="scene"></canvas>
+    <p id="length"></p>
+    <p id="hint" hidden></p>
+    <div id="actions" hidden>
+      <button id="mark-btn" type="button" disabled>Mark</button>
+      <button id="clear-btn" type="button">Clear</button>
+    </div>
+  </div>
+
+  <div id="start">
+    <h1>A measuring tape</h1>
+    <p>Mark two places, and read how far apart they are.</p>
+    <button id="start-btn" type="button" disabled>Start</button>
+    <p id="start-error" hidden></p>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import {
+      ARSession, Coaching, preferenceFromAddress, threadFromAddress,
+    } from '../../assets/quar-sdk.js?v=d5b01d7cf3';
+
+    const $ = (id) => document.getElementById(id);
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true,
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2.5));
+
+    // A dot where the middle of the view lands, on any surface.
+    const aim = new THREE.Mesh(
+      new THREE.SphereGeometry(0.008, 16, 12),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    );
+    aim.visible = false;
+    scene.add(aim);
+
+    // The two ends, and the tape between them.
+    const ends = [];
+    const tape = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(), new THREE.Vector3(),
+      ]),
+      new THREE.LineBasicMaterial({ color: 0xffb84d }),
+    );
+    tape.visible = false;
+    scene.add(tape);
+
+    const session = await ARSession.create({
+      renderer, scene, camera,
+      stage: $('stage'),
+      engine: async () => {
+        const engine = await import('../../pkg/quar_engine.js?v=d5b01d7cf3');
+        await engine.default({
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=d5b01d7cf3',
+        });
+        return engine;
+      },
+      engineWorker: '../../assets/quar-engine-worker.js?v=d5b01d7cf3',
+      prefer: preferenceFromAddress(),
+      engineThread: threadFromAddress(),
+    });
+    window.ar = { THREE, renderer, scene, camera, session };
+
+    // Advice in the order the tracking needs it, then a surface of any
+    // kind, then the motion that measures distances.
+    const coaching = new Coaching(session, {
+      surfaces: 'any', metres: true,
+    });
+
+    let hit = null;
+    // Words the page has to say for a moment, and until when.
+    let told = '';
+    let toldUntil = 0;
+
+    session.onFrame(() => {
+      hit = session.hitTest();
+      aim.visible = hit !== null;
+      if (hit) aim.position.fromArray(hit.position);
+      $('mark-btn').disabled = hit === null;
+      showLength();
+      showHint();
+    });
+
+    function showHint() {
+      const advice = coaching.update();
+      let words = '';
+      if (advice) {
+        words = advice.words;
+        // While distances are measured: how far it has come.
+        if (advice.progress !== null) {
+          words += ` (${Math.round(advice.progress * 100)}%)`;
+        }
+      } else if (Date.now() < toldUntil) {
+        words = told;
+      } else if (ends.length < 2) {
+        words = ends.length === 0
+          ? 'Point at where to measure from, and tap Mark.'
+          : 'Now point at where to measure to, and tap Mark.';
+      }
+      if ($('hint').textContent !== words) $('hint').textContent = words;
+      $('hint').hidden = words === '';
+    }
+
+    function mark() {
+      if (!session.running || hit === null) return;
+      if (ends.length === 2) clear(); // a third mark starts again
+      const end = new THREE.Mesh(
+        new THREE.SphereGeometry(0.012, 16, 12),
+        new THREE.MeshStandardMaterial({ color: 0xffb84d }),
+      );
+      end.position.fromArray(hit.position);
+      scene.add(end);
+      session.hold(end);
+      ends.push(end);
+    }
+
+    function showLength() {
+      tape.visible = ends.length === 2;
+      if (ends.length < 2) {
+        $('length').textContent = '';
+        return;
+      }
+      // Read from the ends every frame: the tracking may have moved them.
+      const [a, b] = ends.map((end) => end.position);
+      tape.geometry.setFromPoints([a, b]);
+      const length = a.distanceTo(b);
+      $('length').textContent = session.units === 'metres'
+        ? inMetres(length)
+        : `${length.toFixed(2)} units, not yet in metres`;
+    }
+
+    function inMetres(metres) {
+      if (metres < 1) return `${Math.round(metres * 100)} cm`;
+      return `${metres.toFixed(2)} m`;
+    }
+
+    // Once, on the engine: the world has just been put in metres, every
+    // position in it made `factor` times larger. Held things moved with
+    // it. This page keeps no lengths of its own, so it only says so.
+    session.onRescale((factor) => {
+      told = 'Distances are now in metres.';
+      toldUntil = Date.now() + 3000;
+      console.log(`World made ${factor.toFixed(3)} times as large`);
+    });
+
+    function clear() {
+      for (const end of ends) {
+        session.release(end);
+        scene.remove(end);
+      }
+      ends.length = 0;
+    }
+
+    $('mark-btn').addEventListener('click', mark);
+    $('clear-btn').addEventListener('click', clear);
+    session.onSelect(() => {
+      if (!session.can.overlay) mark();
+    });
+    session.onReset(clear);
+
+    $('start-btn').addEventListener('click', async () => {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        await session.start();
+      } catch (err) {
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+      $('actions').hidden = false;
+    });
+    $('start-btn').disabled = false;
+
+    session.onEnd(() => {
+      clear();
+      $('start').hidden = false;
+      $('actions').hidden = true;
+      $('hint').hidden = true;
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) => {
+      console.error(err);
+      $('hint').textContent = 'Tracking stopped. Reload to start.';
+      $('hint').hidden = false;
+    });
+  </script>
+</body>
+</html>

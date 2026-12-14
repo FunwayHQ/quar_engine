@@ -10,6 +10,8 @@
 
 **Landing page, with a live tracker and all the demos: [funwayhq.github.io/quar_engine](https://funwayhq.github.io/quar_engine/)**
 
+**New to AR? The [tutorials](https://funwayhq.github.io/quar_engine/tutorials/) go from a first page to things on floors, walls, QR codes and pictures, with a starter folder to download**
+
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![WASM](https://img.shields.io/badge/WebAssembly-Ready-blueviolet.svg)](https://webassembly.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -86,6 +88,12 @@ Start at the **[landing page](https://funwayhq.github.io/quar_engine/)**: it run
 On an Android phone whose browser has AR of its own (Chrome or Samsung Internet, with Google's ARCore), the AR cube, hit testing, walls, toy rocket, A-Frame scene and toy ship run on that, in metres, and so do the QR anchor and the image target where the browser hands the page its camera picture; each says under "More" what it runs on. Add `?tracking=engine` to the address to run this engine there instead. On a computer, `?tracking=preview` runs those that need no camera picture in a made-up room, to try a page without a phone (it shows nothing of how tracking does). Headsets' browsers run the same pages on their own AR, aimed with a controller; that has been tried only in an emulator. The other demos show the engine's insides and run on it everywhere.
 
 For the QR demos, open the [demo QR code](https://funwayhq.github.io/quar_engine/assets/demo-qr.svg) on another screen and point the phone at it; for the image target demo, the [demo picture](https://funwayhq.github.io/quar_engine/assets/demo-target.jpg). Set the code's size under "More" to its size as shown.
+
+## Tutorials
+
+Nine [tutorials](https://funwayhq.github.io/quar_engine/tutorials/), for web developers making their first AR page: a cube in the room; things on floors and tables; a photo hung on a wall; coaching and real sizes (a measuring tape); a tower on a QR code; a frame on a picture, or a label round a bottle; photos and video; the same in A-Frame; and the engine by itself, with recording a session to report a tracking problem. Each ends in a finished page, with a QR code of its address to open it on a phone. The index's "Download the starter" puts a folder together in the browser from the site's own files: the SDK, the engine, Three.js, A-Frame and every finished page, ready to serve.
+
+Every piece of code a tutorial shows is cut from its finished page when the site is built (`scripts/site_tutorials.py`, sources in `site/tutorials/`), and the site tests run each finished page in a made-up room and, where it places things, on an emulated phone. The finished pages have not been tried on a phone.
 
 ## Quick Start
 
@@ -308,8 +316,8 @@ quar_engine/
 |       +-- worker/         # The tracker in a Web Worker
 |       +-- debug/          # DebugOverlay
 +-- docs/                   # The site GitHub Pages serves: landing page, demos, the built engine
-+-- site/                   # Sources of the demo pages (a shared layout and one file per demo)
-+-- scripts/build-site.py   # Builds docs/ from site/, the example copies and the version tags
++-- site/                   # Sources of the demo pages (a shared layout and one file per demo) and of the tutorials
++-- scripts/build-site.py   # Builds docs/ from site/, the example copies and the version tags (the tutorials with site_tutorials.py)
 +-- examples/               # Three of the demos, with paths that work from this folder
 +-- tests/                  # Ground-truth tests (Rust), tests of the built engine (Node), of the site (Playwright) and of the Claude Code plugin (Node)
 +-- plugins/quar/           # The Claude Code plugin: the ar-pages skill, its starter pages and get-quar.mjs
@@ -363,8 +371,8 @@ cargo clippy -- -D warnings
 The project has comprehensive test coverage:
 
 - **Rust**: 541 unit tests, plus 94 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, put the world in metres with a simulated accelerometer, look for the floor, table and walls of a simulated room, check that things hung on a wall or stood on a floor are in their places again after the camera has looked away, been swung about, been carried on a rough walk or had its lens covered on a walk, read QR codes written by an independent encoder, and find a picture where it is drawn and not in a QR code, follow it as it moves, find several in turn, and find and follow a label round a bottle or a cup
-- **SDK**: 569 TypeScript tests with Jest (24 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
-- **Built engine and site**: the WebAssembly package itself in Node (`tests/wasm`), and the landing page and every demo in headless Chromium with a fake camera (`tests/site`, Playwright). The demos that place things run there on both of the AR session's back ends: on the engine with a camera in a made-up room, and on the browser's own AR with IWER as the phone (for the QR anchor, with the browser's camera access emulated: a code drawn where the phone's view sees it)
+- **SDK**: 621 TypeScript tests with Jest (27 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
+- **Built engine and site**: the WebAssembly package itself in Node (`tests/wasm`), and the landing page and every demo in headless Chromium with a fake camera (`tests/site`, Playwright). The demos that place things run there on both of the AR session's back ends: on the engine with a camera in a made-up room, and on the browser's own AR with IWER as the phone (for the QR anchor, with the browser's camera access emulated: a code drawn where the phone's view sees it). The tutorials' finished pages run there the same way, and the starter is downloaded, unpacked and served by itself
 - **The Claude Code plugin**: its starter pages, set up as a site would set them up, on both back ends in the same tests; its manifests, the skill's code against those pages and against a compiled contract, and `get-quar.mjs` in Node (`tests/skill`)
 
 ```bash

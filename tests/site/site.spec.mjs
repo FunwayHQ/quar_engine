@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import { serveFolder } from './serve.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -4180,6 +4181,696 @@ test.describe('the QUAR skill\'s starter pages', () => {
     const after = await state();
     expect(apart(after.placed[0], placed.placed[0])).toBeLessThan(0.1);
     expect(elsewhere(requests)).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+});
+
+/** The files of a zip, by name: deflated or stored, as the starter's are. */
+function unzip(buffer) {
+  const files = {};
+  let end = buffer.length - 22;
+  while (end >= 0 && buffer.readUInt32LE(end) !== 0x06054b50) end -= 1;
+  const count = buffer.readUInt16LE(end + 10);
+  let at = buffer.readUInt32LE(end + 16);
+  for (let i = 0; i < count; i += 1) {
+    expect(buffer.readUInt32LE(at)).toBe(0x02014b50);
+    const method = buffer.readUInt16LE(at + 10);
+    const packed = buffer.readUInt32LE(at + 20);
+    const size = buffer.readUInt32LE(at + 24);
+    const nameLength = buffer.readUInt16LE(at + 28);
+    const extra = buffer.readUInt16LE(at + 30);
+    const comment = buffer.readUInt16LE(at + 32);
+    const local = buffer.readUInt32LE(at + 42);
+    const name = buffer.subarray(at + 46, at + 46 + nameLength).toString('utf8');
+    const start = local + 30 + buffer.readUInt16LE(local + 26) + buffer.readUInt16LE(local + 28);
+    const data = buffer.subarray(start, start + packed);
+    files[name] = method === 8 ? zlib.inflateRawSync(data) : Buffer.from(data);
+    expect(files[name].length).toBe(size);
+    at += 46 + nameLength + extra + comment;
+  }
+  return files;
+}
+
+test.describe('the tutorials', () => {
+  const source = path.join(repo, 'site', 'tutorials');
+  const order = fs.readFileSync(path.join(source, 'index.md'), 'utf8').match(/^order: (.+)$/m)[1].split(',').map((name) => name.trim());
+  /** Each tutorial's finished page, by the tutorial's name. */
+  const finished = Object.fromEntries(order.map((name) => [name, fs.readFileSync(path.join(source, `${name}.md`), 'utf8').match(/^page: (.+)$/m)[1].trim()]));
+  /** A finished page as a reader writes it: its source without the build's markers. */
+  const asWritten = (file) => fs.readFileSync(path.join(source, 'pages', file), 'utf8').split('\n')
+    .filter((line) => !/^\s*(?:\/\/|<!--|\/\*)\s*\[\/?[a-z0-9-]+\]\s*(?:-->|\*\/)?\s*$/.test(line)).join('\n');
+  const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+  /** What a finished page on the session holds, and where its camera is. */
+  function tutorialState(page) {
+    return page.evaluate(() => {
+      const { session, camera, THREE } = window.ar;
+      const ring = window.ar.scene.children.find((child) => child.geometry && child.geometry.type === 'RingGeometry');
+      return {
+        backend: session.backend,
+        thread: session.details ? session.details.thread : null,
+        units: session.units,
+        held: session.held.map((object) => object.position.toArray()),
+        turns: session.held.map((object) => object.quaternion.toArray()),
+        located: session.held.map((object) => session.located(object)),
+        ring: ring && ring.visible ? ring.position.toArray() : null,
+        camera: camera.getWorldPosition(new THREE.Vector3()).toArray(),
+      };
+    });
+  }
+
+  /**
+   * Every request for a script, stylesheet or the engine carries its tag,
+   * and none goes to another server. (The made-up room's camera is the
+   * test's own, and loads the simulation untagged.)
+   */
+  function onlyThisSite(requests, baseURL) {
+    const ours = siteAssets(requests, baseURL).filter((url) => !url.endsWith('/assets/quar-sim.js'));
+    expect(ours.filter((url) => !url.includes('?v='))).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+  }
+
+  async function start(page) {
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  }
+
+  test('the landing page links the tutorials, and their index lists every one in order', async ({ page }) => {
+    await page.goto('/index.html');
+    await expect(page.locator('.site-nav a[href="tutorials/"]')).toBeVisible();
+    await expect(page.locator('#use a[href="tutorials/"]')).toHaveCount(1);
+    await page.goto('/tutorials/');
+    const listed = await page.locator('ol.lesson-list a').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+    expect(listed).toEqual(order.map((name) => `${name}.html`));
+    await expect(page.locator('#starter-btn')).toBeEnabled();
+  });
+
+  for (const name of ['index', ...order]) {
+    test(`tutorial text ${name}: reads at a phone's width, its links lead somewhere, its scripts carry their tags`, async ({ page, baseURL }) => {
+      const { problems, requests } = watch(page);
+      await page.goto(`/tutorials/${name}.html`);
+      await expect(page.locator('h1')).toHaveCount(1);
+      // No sideways scrolling: wide code scrolls in its own box.
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      const links = await page.locator('a[href]').evaluateAll((all) => all.map((link) => link.href));
+      for (const link of new Set(links.filter((href) => href.startsWith(baseURL)))) {
+        const response = await page.request.get(link);
+        expect(response.status(), link).toBe(200);
+      }
+      if (name !== 'index') {
+        // The finished page: a button on a phone; on a computer its code, made of its address.
+        await expect(page.locator('.try a.btn')).toHaveAttribute('href', `try/${finished[name]}`);
+        await expect(page.locator('.try svg.qr')).toHaveAttribute('aria-label', new RegExp(`tutorials/try/${finished[name].replace('.', '\\.')}$`));
+        await expect(page.locator('.try-code')).toBeHidden();
+      }
+      onlyThisSite(requests, baseURL);
+      expect(problems).toEqual([]);
+    });
+  }
+
+  test('the starter: put together in the browser, unpacked and served as it is, its first page runs on the engine', async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.goto('/tutorials/');
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#starter-btn')]);
+    expect(download.suggestedFilename()).toBe('quar-starter.zip');
+    await expect(page.locator('#starter-status')).toContainText('Downloaded quar-starter.zip');
+    const files = unzip(fs.readFileSync(await download.path()));
+    const names = Object.keys(files).map((name) => name.replace(/^quar-starter\//, ''));
+    expect(Object.keys(files).every((name) => name.startsWith('quar-starter/'))).toBe(true);
+    // Each finished page as a reader writes it, and every file it names.
+    for (const file of Object.values(finished)) {
+      expect(files[`quar-starter/${file}`].toString('utf8')).toBe(asWritten(file));
+      for (const [, named] of asWritten(file).matchAll(/["'](\.\/[^"'?#\s]+)["']/g)) {
+        expect(names, `${file} names ${named}`).toContain(named.slice(2));
+      }
+    }
+    for (const needed of ['index.html', 'README.txt', 'quar/SOURCE.txt', 'quar/LICENSE.txt', 'vendor/LICENSE-three.txt', 'vendor/LICENSE-aframe.txt', 'quar/quar-sdk.d.ts', 'quar/pkg/quar_engine.d.ts']) {
+      expect(names).toContain(needed);
+    }
+    // The engine and the session are the site's own, byte for byte.
+    expect(files['quar-starter/quar/pkg/quar_engine_bg.wasm'].equals(fs.readFileSync(path.join(repo, 'docs', 'pkg', 'quar_engine_bg.wasm')))).toBe(true);
+    expect(files['quar-starter/quar/quar-sdk.js'].equals(fs.readFileSync(path.join(repo, 'docs', 'assets', 'quar-sdk.js')))).toBe(true);
+    // The starter's own worker loads the engine from beside it.
+    expect(files['quar-starter/quar/quar-engine-worker.js'].toString('utf8')).toContain("from './pkg/quar_engine.js'");
+
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'quar-tutorial-starter-'));
+    try {
+      for (const [name, data] of Object.entries(files)) {
+        const to = path.join(folder, name);
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        fs.writeFileSync(to, data);
+      }
+      const root = path.join(folder, 'quar-starter');
+      // The made-up room's camera, which cameraInRoom loads from the page's server.
+      fs.mkdirSync(path.join(root, 'assets'));
+      fs.copyFileSync(path.join(repo, 'docs', 'assets', 'quar-sim.js'), path.join(root, 'assets', 'quar-sim.js'));
+      const server = await serveFolder(root, 0);
+      const origin = `http://127.0.0.1:${server.address().port}`;
+      try {
+        await cameraInRoom(page);
+        const { problems, requests } = watch(page);
+        await page.goto(`${origin}/first-page.html`);
+        await start(page);
+        await expect(page.locator('#tracking')).toHaveText('Tracking by the QUAR engine');
+        await expect.poll(() => tutorialState(page).then((state) => state.thread), { timeout: 30_000 }).toBe('worker');
+        // A-Frame, from the starter's vendor folder, with the session's components.
+        await page.goto(`${origin}/aframe.html`);
+        await start(page);
+        await expect.poll(() => page.evaluate(() => window.ar.session.details && window.ar.session.details.thread), { timeout: 30_000 }).toBe('worker');
+        expect(await page.evaluate(() => window.ar.session.backend)).toBe('engine');
+        expect(requests.filter((url) => !url.startsWith(`${origin}/`) && !/^(data|blob):/.test(url))).toEqual([]);
+        expect(problems).toEqual([]);
+      } finally {
+        server.close();
+      }
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  test('first page, in the made-up room: the cube a metre ahead, turning', async ({ page, baseURL }) => {
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/first-page.html?tracking=preview');
+    await start(page);
+    await expect(page.locator('#tracking')).toHaveText('In a made-up room');
+    const cube = () => page.evaluate(() => {
+      const box = window.ar.scene.children.find((child) => child.geometry && child.geometry.type === 'BoxGeometry');
+      return { at: box.position.toArray(), turned: box.rotation.y };
+    });
+    const before = await cube();
+    expect(before.at).toEqual([0, -0.3, -1]);
+    await page.waitForTimeout(1000);
+    expect((await cube()).turned - before.turned).toBeGreaterThan(0.2);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('first page, on the engine: says so, and the camera moves with the phone', async ({ page, baseURL }) => {
+    test.setTimeout(150_000);
+    await cameraInRoom(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/first-page.html');
+    await start(page);
+    await expect(page.locator('#tracking')).toHaveText('Tracking by the QUAR engine');
+    await expect.poll(() => tutorialState(page).then((state) => Math.hypot(...state.camera)), { timeout: 60_000 }).toBeGreaterThan(0.001);
+    expect((await tutorialState(page)).thread).toBe('worker');
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('first page, on the browser\'s own AR: says so, and the start screen comes back when the AR view ends', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/first-page.html');
+    await start(page);
+    await expect(page.locator('#tracking')).toHaveText('Tracking by the browser\'s own AR');
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    await expect(page.locator('#start-btn')).toBeEnabled();
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('floors and tables, in the made-up room: the ring on the table, a box standing on it, cleared', async ({ page, baseURL }) => {
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/floors-and-tables.html?tracking=preview');
+    await start(page);
+    // Looking ahead the view lands on the wall: no ring, and a word to point lower.
+    await expect(page.locator('#hint')).toHaveText('That is a wall. Point lower, at the floor.', { timeout: 10_000 });
+    await dragTheRoom(page, 0, -360);
+    await expect.poll(() => tutorialState(page).then((state) => state.ring && state.ring[1]), { timeout: 10_000 }).toBeCloseTo(-0.75, 3);
+    await expect(page.locator('#hint')).toBeHidden();
+    await page.click('#place-btn');
+    const state = await tutorialState(page);
+    expect(state.held.length).toBe(1);
+    // 12 cm high, standing on the table top: its middle 6 cm up.
+    expect(apart(state.held[0], [state.ring[0], -0.69, state.ring[2]])).toBeLessThan(0.001);
+    expect(state.located).toEqual([true]);
+    await page.click('#clear-btn');
+    expect((await tutorialState(page)).held).toEqual([]);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('floors and tables, on the engine: the floor the engine finds takes a box', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    // A phone looking 35 degrees down at a floor 1.2 m below it.
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/floors-and-tables.html');
+    await start(page);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#place-btn');
+    await expect.poll(() => tutorialState(page).then((state) => state.held.length)).toBe(1);
+    const state = await tutorialState(page);
+    expect(state.backend).toBe('engine');
+    expect(state.thread).toBe('worker');
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('floors and tables, on the browser\'s own AR: a box on the floor stays put while the phone walks', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/floors-and-tables.html');
+    await start(page);
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await expect.poll(() => tutorialState(page).then((state) => state.ring && apart(state.ring, [0.5, -1.55, 0.5])), { timeout: 10_000 }).toBeLessThan(0.02);
+    await press(page, 'place-btn');
+    const placed = await tutorialState(page);
+    expect(placed.backend).toBe('webxr');
+    expect(apart(placed.held[0], [0.5, -1.49, 0.5])).toBeLessThan(0.02);
+    await holdPhone(page, { x: 1.0, z: 0.5, down: 60 });
+    await page.waitForTimeout(1000);
+    const after = await tutorialState(page);
+    expect(apart(after.held[0], placed.held[0])).toBeLessThan(0.001);
+    expect(after.located).toEqual([true]);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await tutorialState(page)).held).toEqual([]);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  /** The picture hung last: where, which way out, which way up. */
+  function hung(page) {
+    return page.evaluate(() => {
+      const { session, THREE } = window.ar;
+      const picture = session.held[session.held.length - 1];
+      return {
+        count: session.held.length,
+        at: picture.position.toArray(),
+        out: new THREE.Vector3(0, 0, 1).applyQuaternion(picture.quaternion).toArray(),
+        plumb: new THREE.Vector3(0, 1, 0).applyQuaternion(picture.quaternion).toArray(),
+      };
+    });
+  }
+
+  test('walls, in the made-up room: the wall ahead outlined, a photo hung on it, plumb', async ({ page, baseURL }) => {
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/walls.html?tracking=preview');
+    await start(page);
+    await expect(page.locator('#hang-btn')).toBeEnabled({ timeout: 10_000 });
+    await page.click('#hang-btn');
+    const picture = await hung(page);
+    expect(picture.count).toBe(1);
+    // The wall ahead is 4.5 m away; the picture's back against it, a centimetre out.
+    expect(picture.at[2]).toBeCloseTo(-4.49, 3);
+    expect(picture.out[2]).toBeGreaterThan(0.9999);
+    expect(picture.plumb[1]).toBeGreaterThan(0.9999);
+    // The wall is outlined: the session found it upright, and the outlines' group draws it.
+    expect(await page.evaluate(() => window.ar.session.surfaces.some((surface) => surface.upright))).toBe(true);
+    await expect.poll(() => page.evaluate(() => window.ar.scene.children.some((child) => child.isGroup && child.children.some((part) => part.isLineLoop)))).toBe(true);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('walls, on the engine: a wall the engine finds takes the photo', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/walls.html');
+    await start(page);
+    await expect(page.locator('#hang-btn')).toBeEnabled({ timeout: 150_000 });
+    await page.click('#hang-btn');
+    const picture = await hung(page);
+    expect(picture.count).toBe(1);
+    expect(picture.plumb[1]).toBeGreaterThan(0.999);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('walls, on the browser\'s own AR: the photo hangs on the wall ahead, facing back, plumb', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/walls.html');
+    await start(page);
+    await expect(page.locator('#hang-btn')).toBeEnabled({ timeout: 10_000 });
+    await press(page, 'hang-btn');
+    const picture = await hung(page);
+    expect(picture.out[2]).toBeGreaterThan(0.99);
+    expect(picture.plumb[1]).toBeGreaterThan(0.99);
+    expect(picture.at[2]).toBeLessThan(-0.9);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('a measuring tape, in the made-up room: two marks on the table, their distance in centimetres', async ({ page, baseURL }) => {
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/coaching-and-measuring.html?tracking=preview');
+    await start(page);
+    await dragTheRoom(page, 0, -360);
+    await expect(page.locator('#hint')).toHaveText('Point at where to measure from, and tap Mark.', { timeout: 10_000 });
+    await page.click('#mark-btn');
+    await expect(page.locator('#hint')).toHaveText('Now point at where to measure to, and tap Mark.');
+    await dragTheRoom(page, -120, 0);
+    await page.click('#mark-btn');
+    const ends = await tutorialState(page).then((state) => state.held);
+    expect(ends.length).toBe(2);
+    const length = apart(ends[0], ends[1]);
+    expect(length).toBeGreaterThan(0.1);
+    await expect(page.locator('#length')).toHaveText(length < 1 ? `${Math.round(length * 100)} cm` : `${length.toFixed(2)} m`);
+    await expect(page.locator('#hint')).toBeHidden();
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('a measuring tape, on the engine held still: coaching asks for a little travel, then gives way', async ({ page, baseURL }) => {
+    test.setTimeout(150_000);
+    await cameraInRoom(page, 0, { still: 8 });
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/coaching-and-measuring.html');
+    await start(page);
+    await expect(page.locator('#hint')).toHaveText('Move the phone a little to one side, keeping the same things in view.', { timeout: 10_000 });
+    // Once the camera travels, the map begins, and the advice moves on.
+    await expect(page.locator('#hint')).not.toHaveText('Move the phone a little to one side, keeping the same things in view.', { timeout: 60_000 });
+    expect((await tutorialState(page)).units).toBe('assumed');
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+});
+
+test.describe('the tutorials: codes and pictures', () => {
+  const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+  /** What stands on the code or picture: the group the session would hold. */
+  function standing(page, part) {
+    return page.evaluate((part) => {
+      const { session, scene, THREE } = window.ar;
+      let found = null;
+      scene.traverse((child) => {
+        if (child.geometry && child.geometry.type === part) found = child;
+      });
+      const group = found.parent;
+      return {
+        at: group.position.toArray(),
+        size: group.scale.x,
+        out: new THREE.Vector3(0, 0, 1).applyQuaternion(group.quaternion).toArray(),
+        up: new THREE.Vector3(0, 1, 0).applyQuaternion(group.quaternion).toArray(),
+        visible: group.visible,
+        holds: session.holds(group),
+        backend: session.backend,
+      };
+    }, part);
+  }
+
+  test('a tower on a QR code, on the engine: the code read, the tower on it, held when the code is gone', async ({ page }) => {
+    test.setTimeout(120_000);
+    await cameraShowing(page, '/assets/demo-qr.svg', { width: 370, degrees: -20 });
+    const { problems } = watch(page);
+    await page.goto('/tutorials/try/qr-code.html?size=5');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#says')).toHaveText(LANDING_QR_SAYS, { timeout: 30_000 });
+    const seen = await standing(page, 'ConeGeometry');
+    expect(seen.backend).toBe('engine');
+    expect(seen.visible).toBe(true);
+    expect(seen.holds).toBe(false);
+    // The camera does not travel, so the page goes on asking for a step to the side.
+    await expect(page.locator('#hint')).toContainText('to one side');
+    await page.evaluate(() => {
+      window.hideTarget = true;
+    });
+    await expect.poll(() => standing(page, 'ConeGeometry').then((state) => state.holds), { timeout: 10_000 }).toBe(true);
+    const held = await standing(page, 'ConeGeometry');
+    expect(held.visible).toBe(true);
+    expect(apart(held.at, seen.at)).toBeLessThan(0.1 * Math.hypot(...seen.at));
+    await page.evaluate(() => {
+      window.hideTarget = false;
+    });
+    await expect.poll(() => standing(page, 'ConeGeometry').then((state) => state.holds), { timeout: 10_000 }).toBe(false);
+    expect(problems).toEqual([]);
+  });
+
+  test('a tower on a QR code, on the browser\'s own AR: on the code, at its size in metres, held when the phone looks away', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 412, height: 915 });
+    // The landing page's code, 5 cm across (its drawing 33 modules with the margin, the code 29), 25 cm ahead.
+    const code = { at: [0, 0, -0.25], size: 0.05 };
+    await phoneWithWebXR(page, {
+      camera: { picture: '/assets/qr-landing.svg', side: (code.size * 33) / 29, at: code.at, fovy: 60, longest: 1600, bottomUp: true },
+    });
+    const { problems } = watch(page);
+    await page.goto('/tutorials/try/qr-code.html?size=5');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#says')).toHaveText(LANDING_QR_SAYS, { timeout: 20_000 });
+    const seen = await standing(page, 'ConeGeometry');
+    expect(seen.backend).toBe('webxr');
+    expect(apart(seen.at, code.at)).toBeLessThan(0.01);
+    expect(seen.size).toBeCloseTo(code.size, 6);
+    expect(seen.out[2]).toBeGreaterThan(0.99);
+    expect(seen.up[1]).toBeGreaterThan(0.99);
+    // In metres from the start: nothing to ask for.
+    await expect(page.locator('#hint')).toBeHidden();
+    await holdPhone(page, { down: 90 });
+    await expect.poll(() => standing(page, 'ConeGeometry').then((state) => state.holds), { timeout: 10_000 }).toBe(true);
+    const held = await standing(page, 'ConeGeometry');
+    expect(apart(held.at, seen.at)).toBeLessThan(0.001);
+    expect(problems).toEqual([]);
+  });
+
+  test('a frame on a picture, on the engine: found, followed, held when it is gone', async ({ page }) => {
+    test.setTimeout(120_000);
+    await cameraShowing(page, '/assets/demo-target.jpg', { width: 440, degrees: -8 });
+    const { problems } = watch(page);
+    await page.goto('/tutorials/try/picture.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => standing(page, 'PlaneGeometry').then((state) => state.visible), { timeout: 30_000 }).toBe(true);
+    const seen = await standing(page, 'PlaneGeometry');
+    expect(seen.backend).toBe('engine');
+    expect(seen.holds).toBe(false);
+    await page.evaluate(() => {
+      window.hideTarget = true;
+    });
+    await expect.poll(() => standing(page, 'PlaneGeometry').then((state) => state.holds), { timeout: 10_000 }).toBe(true);
+    expect(problems).toEqual([]);
+  });
+
+  test('a frame on a picture, round a bottle, on the engine: found on its curve at the bottle\'s distance', async ({ page }) => {
+    test.setTimeout(120_000);
+    // The picture 15 cm wide round a bottle 8 cm across, 30 cm away.
+    await cameraShowing(page, '/assets/demo-target.jpg', { round: { radius: 0.04, width: 0.15, distance: 0.3 } });
+    const { problems } = watch(page);
+    await page.goto('/tutorials/try/picture.html?width=15&round=8');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => standing(page, 'CylinderGeometry').then((state) => state.visible), { timeout: 30_000 }).toBe(true);
+    // Measured from the camera, in the engine's guessed units: the bottle's
+    // axis 0.3 m away, whatever the units, as a share of the camera's distance.
+    const distance = await page.evaluate(() => {
+      const { scene, camera, THREE } = window.ar;
+      let band = null;
+      scene.traverse((child) => {
+        if (child.geometry && child.geometry.type === 'CylinderGeometry') band = child;
+      });
+      const group = band.parent;
+      // Units per metre: the picture's width in units over its width in metres.
+      const unitsPerMetre = group.scale.x / 0.15;
+      return camera.getWorldPosition(new THREE.Vector3()).distanceTo(group.position) / unitsPerMetre;
+    });
+    expect(distance).toBeGreaterThan(0.3 * 0.9);
+    expect(distance).toBeLessThan(0.3 * 1.1);
+    expect(problems).toEqual([]);
+  });
+
+  test('a frame on a picture, on the browser\'s own AR: on the picture, at its width in metres', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 412, height: 915 });
+    const shown = { at: [0, 0, -0.25], width: 0.15 };
+    await phoneWithWebXR(page, {
+      camera: { picture: '/assets/demo-target.jpg', side: shown.width, at: shown.at, fovy: 60, longest: 1600, bottomUp: true },
+    });
+    const { problems } = watch(page);
+    await page.goto('/tutorials/try/picture.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => standing(page, 'PlaneGeometry').then((state) => state.visible), { timeout: 20_000 }).toBe(true);
+    const seen = await standing(page, 'PlaneGeometry');
+    expect(seen.backend).toBe('webxr');
+    expect(apart(seen.at, shown.at)).toBeLessThan(0.01);
+    expect(seen.size).toBeCloseTo(shown.width, 6);
+    expect(seen.out[2]).toBeGreaterThan(0.99);
+    expect(seen.up[1]).toBeGreaterThan(0.99);
+    await holdPhone(page, { down: 90 });
+    await expect.poll(() => standing(page, 'PlaneGeometry').then((state) => state.holds), { timeout: 10_000 }).toBe(true);
+    expect(problems).toEqual([]);
+  });
+});
+
+test.describe('the tutorials: photos, A-Frame, the engine by itself', () => {
+  const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+  async function start(page) {
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  }
+
+  test('photos and video, in the made-up room: a photo and a video, each to save under a name that says what it is', async ({ page }) => {
+    test.setTimeout(120_000);
+    const { problems } = watch(page);
+    await page.goto('/tutorials/try/photos-and-video.html?tracking=preview');
+    await start(page);
+    await expect(page.locator('#capture')).toBeVisible();
+    await page.click('#photo-btn');
+    await expect(page.locator('#sheet')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#capture')).toBeHidden();
+    const photo = await page.evaluate(async () => {
+      const image = document.querySelector('#taken img');
+      await image.decode();
+      return { width: image.naturalWidth, height: image.naturalHeight };
+    });
+    expect(photo.width).toBeGreaterThan(100);
+    expect(photo.height).toBeGreaterThan(100);
+    await expect(page.locator('#save-btn')).toHaveAttribute('download', 'ar-photo.jpg');
+    await page.click('#close-btn');
+    await expect(page.locator('#sheet')).toBeHidden();
+    await expect(page.locator('#capture')).toBeVisible();
+
+    await page.click('#record-btn');
+    await expect(page.locator('#record-btn')).toHaveText(/^Stop \(\d+ s\)$/);
+    await expect(page.locator('#photo-btn')).toBeDisabled();
+    await page.waitForTimeout(1500);
+    await page.click('#record-btn');
+    await expect(page.locator('#sheet')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#taken video')).toHaveCount(1);
+    await expect(page.locator('#save-btn')).toHaveAttribute('download', /^ar-video\.(mp4|webm)$/);
+    await expect(page.locator('#record-btn')).toHaveText('Record');
+    expect(problems).toEqual([]);
+  });
+
+  test('photos and video, on the engine: a photo of the camera\'s picture with the cube', async ({ page }) => {
+    test.setTimeout(120_000);
+    await cameraInRoom(page, 0, { still: 600 });
+    const { problems } = watch(page);
+    await page.goto('/tutorials/try/photos-and-video.html');
+    await start(page);
+    await expect(page.locator('#capture')).toBeVisible({ timeout: 10_000 });
+    await page.click('#photo-btn');
+    await expect(page.locator('#taken img')).toHaveCount(1, { timeout: 10_000 });
+    expect(await page.evaluate(() => window.ar.session.backend)).toBe('engine');
+    expect(problems).toEqual([]);
+  });
+
+  test('photos and video, on the browser\'s own AR without its camera picture: no buttons, and the page says why', async ({ page }) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/tutorials/try/photos-and-video.html');
+    await start(page);
+    await expect(page.locator('#note')).toHaveText('This phone\'s AR does not hand over its camera picture, so no photos here.');
+    await expect(page.locator('#capture')).toBeHidden();
+    expect(problems).toEqual([]);
+  });
+
+  /** The A-Frame page's placed boxes and its ring. */
+  function aframeState(page) {
+    return page.evaluate(() => {
+      const { session, camera, THREE } = window.ar;
+      const boxes = [...document.querySelectorAll('.placed')];
+      return {
+        backend: session.backend,
+        thread: session.details ? session.details.thread : null,
+        boxes: boxes.map((box) => box.object3D.position.toArray()),
+        holds: boxes.map((box) => session.holds(box.object3D)),
+        hit: document.getElementById('reticle').components['quar-reticle'].hit,
+        ring: document.getElementById('reticle').object3D.position.toArray(),
+        camera: camera.getWorldPosition(new THREE.Vector3()).toArray(),
+      };
+    });
+  }
+
+  test('A-Frame, in the made-up room: the wall ahead is no place for the ring, the table is', async ({ page }) => {
+    test.setTimeout(120_000);
+    const { problems } = watch(page);
+    await page.goto('/tutorials/try/aframe.html?tracking=preview');
+    await start(page);
+    // Ahead is the wall: the ring lands only on what is level.
+    await page.waitForTimeout(1500);
+    expect((await aframeState(page)).hit).toBeNull();
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    await dragTheRoom(page, 0, -360);
+    await expect.poll(() => aframeState(page).then((state) => state.hit && state.ring[1]), { timeout: 10_000 }).toBeCloseTo(-0.75, 3);
+    await page.click('#place-btn');
+    await expect.poll(() => aframeState(page).then((state) => state.boxes.length)).toBe(1);
+    const state = await aframeState(page);
+    expect(state.backend).toBe('preview');
+    expect(apart(state.boxes[0], [state.ring[0], -0.69, state.ring[2]])).toBeLessThan(0.001);
+    expect(state.holds).toEqual([true]);
+    await page.click('#clear-btn');
+    expect((await aframeState(page)).boxes).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('A-Frame, on the engine: the floor the engine finds takes a box, held by quar-hold', async ({ page }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 35);
+    const { problems } = watch(page);
+    await page.goto('/tutorials/try/aframe.html');
+    await start(page);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#place-btn');
+    await expect.poll(() => aframeState(page).then((state) => state.boxes.length)).toBe(1);
+    const state = await aframeState(page);
+    expect(state.backend).toBe('engine');
+    expect(state.thread).toBe('worker');
+    expect(state.holds).toEqual([true]);
+    expect(problems).toEqual([]);
+  });
+
+  test('A-Frame, on the browser\'s own AR: a box on the floor stays put while the phone walks', async ({ page }) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/tutorials/try/aframe.html');
+    await start(page);
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await expect.poll(() => aframeState(page).then((state) => apart(state.ring, [0.5, -1.55, 0.5])), { timeout: 10_000 }).toBeLessThan(0.02);
+    await press(page, 'place-btn');
+    await expect.poll(() => aframeState(page).then((state) => state.boxes.length)).toBe(1);
+    const placed = await aframeState(page);
+    expect(placed.backend).toBe('webxr');
+    expect(apart(placed.boxes[0], [0.5, -1.49, 0.5])).toBeLessThan(0.02);
+    await holdPhone(page, { x: 1.0, z: 0.5, down: 60 });
+    await page.waitForTimeout(1000);
+    const after = await aframeState(page);
+    expect(apart(after.boxes[0], placed.boxes[0])).toBeLessThan(0.001);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await aframeState(page)).boxes).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('the engine by itself: the page\'s own camera and tracker, the ring lands, a box on an anchor read every frame', async ({ page }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page);
+    const { problems } = watch(page);
+    await page.goto('/tutorials/try/engine.html');
+    await start(page);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#place-btn');
+    const state = () => page.evaluate(() => {
+      const { tracker, placed, scene, camera } = window.ar;
+      const ring = scene.children.find((child) => child.geometry && child.geometry.type === 'RingGeometry');
+      return {
+        anchors: tracker.anchor_count(),
+        placed: placed.map(({ holder }) => holder.position.toArray()),
+        ring: ring.position.toArray(),
+        camera: camera.position.toArray(),
+      };
+    });
+    await expect.poll(() => state().then((now) => now.anchors), { timeout: 10_000 }).toBe(1);
+    const placed = await state();
+    expect(apart(placed.placed[0], placed.ring)).toBeLessThan(0.5);
+    expect(Math.hypot(...placed.camera)).toBeGreaterThan(0.001);
+    await page.waitForTimeout(1500);
+    expect(apart((await state()).placed[0], placed.placed[0])).toBeLessThan(0.1);
     expect(problems).toEqual([]);
   });
 });

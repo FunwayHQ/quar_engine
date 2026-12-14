@@ -18,8 +18,7 @@ import {
   onVideoFrame as onEachVideoFrame,
   preferenceFromAddress,
   threadFromAddress,
-  turnedOver,
-} from './quar-sdk.js?v=3b796dbf30';
+} from './quar-sdk.js?v=d5b01d7cf3';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -50,14 +49,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=3b796dbf30';
+} from './quar-sdk.js?v=d5b01d7cf3';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=3b796dbf30', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=3b796dbf30', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=d5b01d7cf3', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=d5b01d7cf3', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=3b796dbf30', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=d5b01d7cf3', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -177,247 +176,9 @@ export function applyPose(camera, pose) {
 
 // ------------------------------------------------- a target in the world
 
-const rotate = (q, v) => {
-  // v turned by the quaternion q = [x, y, z, w].
-  const [x, y, z, w] = q;
-  const tx = 2 * (y * v[2] - z * v[1]);
-  const ty = 2 * (z * v[0] - x * v[2]);
-  const tz = 2 * (x * v[1] - y * v[0]);
-  return [
-    v[0] + w * tx + (y * tz - z * ty),
-    v[1] + w * ty + (z * tx - x * tz),
-    v[2] + w * tz + (x * ty - y * tx),
-  ];
-};
-const multiply = (a, b) => [
-  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
-  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
-  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
-  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
-];
-const conjugate = (q) => [-q[0], -q[1], -q[2], q[3]];
-const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-
-/**
- * Keeps a target of known size (a QR code, a registered picture) in the
- * tracker's world, and works out how many of the tracker's units make a
- * metre.
- *
- * The target's detector says where the target is from the camera, in metres
- * (its printed size is known). The tracker says where the camera is in a
- * world of its own, in units of its own: one camera cannot measure distance.
- * One sighting ties the two together in direction but not in size. Two
- * sightings from different places do both: the camera moved so many metres
- * by the target's account and so many units by the tracker's. With that
- * known, the target has a place in the tracker's world, and what stands on
- * it can stay there after the target has left the view.
- *
- * Everything here is in the scene's axes (X right, Y up, Z towards the
- * viewer), as `applyPose` gives the camera and as a target's pose reads once
- * its Y and Z are negated.
- */
-export class TargetAnchor {
-  constructor() {
-    this.known = null;
-    this.forget();
-  }
-
-  /** Start over: the tracker has begun a new world. A scale given by `knowScale` stays. */
-  forget() {
-    this.sightings = [];
-    /**
-     * How many of the tracker's units make a metre; null until two sightings
-     * far enough apart agree, unless it is known (`knowScale`).
-     */
-    this.unitsPerMetre = this.known ?? null;
-    /**
-     * The page's guess at the units per metre, used to place the target
-     * until they are measured (null: one unit to the metre). A target placed
-     * by a guess looks right from where it was seen, and slides against the
-     * picture as the camera travels, by as much as the guess is wrong.
-     */
-    this.guess = null;
-    /** Where the target is in the tracker's world (null until first seen), and how it is turned. */
-    this.position = null;
-    this.rotation = null;
-  }
-
-  /**
-   * The world's units are known (1: the browser's AR, in metres), or, with
-   * null, are to be measured again from sightings.
-   */
-  knowScale(unitsPerMetre) {
-    this.known = unitsPerMetre ?? null;
-    this.unitsPerMetre = this.known;
-  }
-
-  /**
-   * The target's size was changed. Its distance in metres was worked out
-   * from the old size, and so was what was measured from it.
-   */
-  measureAgain() {
-    this.sightings = [];
-    this.unitsPerMetre = this.known;
-  }
-
-  /**
-   * The tracker's world was made `factor` times larger about its origin (the
-   * engine put it in metres: the session's `onRescale`). What was measured
-   * and placed in its units goes with it. The target's own measure is kept:
-   * it agrees with the target's size as set, and a size set wrong is then
-   * still drawn right.
-   */
-  rescaled(factor) {
-    for (const sighting of this.sightings) sighting.camera = sighting.camera.map((v) => v * factor);
-    if (this.unitsPerMetre !== null && this.known === null) this.unitsPerMetre *= factor;
-    if (this.guess !== null) this.guess *= factor;
-    if (this.position) this.position = this.position.map((v) => v * factor);
-  }
-
-  /** The units per metre the target is placed with: measured or known, else the guess, else 1. */
-  units() {
-    return this.unitsPerMetre ?? this.guess ?? 1;
-  }
-
-  /**
-   * A frame in which the target was seen. `cameraPosition` and
-   * `cameraRotation` (a quaternion [x, y, z, w]) are the tracker's pose;
-   * `targetPosition` (metres) and `targetRotation` are the target as seen
-   * from the camera. Returns whether the scale is known.
-   */
-  see(cameraPosition, cameraRotation, targetPosition, targetRotation) {
-    // Where the camera is as the target has it: in the target's own axes,
-    // in metres.
-    const fromTarget = rotate(conjugate(targetRotation), targetPosition.map((v) => -v));
-    const away = Math.hypot(...targetPosition);
-    const last = this.sightings[this.sightings.length - 1];
-    // Sightings are kept a couple of centimetres apart, forty at most.
-    if (!last || distance(last.fromTarget, fromTarget) >= 0.02) {
-      this.sightings.push({ camera: [...cameraPosition], fromTarget, away });
-      if (this.sightings.length > 40) this.sightings.shift();
-      this.measure();
-    }
-
-    // The target's place in the tracker's world, by this sighting. Before
-    // the scale is known any scale puts it in the right place on screen for
-    // this very frame; a good guess keeps it near its place as the camera
-    // travels.
-    const scale = this.units();
-    const offset = rotate(cameraRotation, targetPosition.map((v) => v * scale));
-    this.position = cameraPosition.map((v, i) => v + offset[i]);
-    this.rotation = multiply(cameraRotation, targetRotation);
-    return this.unitsPerMetre !== null;
-  }
-
-  /**
-   * How many of the tracker's units the camera travelled for each metre the
-   * target saw it travel, over every pair of sightings far enough apart for
-   * the difference to stand clear of the noise in either. The middle value
-   * is taken, once there are a few and they agree.
-   */
-  measure() {
-    if (this.known) return;
-    const ratios = [];
-    for (let i = 0; i < this.sightings.length; i += 1) {
-      for (let j = i + 1; j < this.sightings.length; j += 1) {
-        const a = this.sightings[i];
-        const b = this.sightings[j];
-        const metres = distance(a.fromTarget, b.fromTarget);
-        if (metres < Math.max(0.04, 0.08 * Math.min(a.away, b.away))) continue;
-        const units = distance(a.camera, b.camera);
-        if (units > 0) ratios.push(units / metres);
-      }
-    }
-    if (ratios.length < 3) return;
-    ratios.sort((a, b) => a - b);
-    const at = (share) => ratios[Math.min(ratios.length - 1, Math.floor(share * ratios.length))];
-    const middle = at(0.5);
-    // The middle half of them within a third of the middle value: they agree.
-    if (at(0.75) - at(0.25) <= 0.33 * middle) this.unitsPerMetre = middle;
-  }
-}
-
-// ------------------------------------- the browser's picture, which way up
-
-/** Where the way up of the browser's camera picture is kept, once something found in it has told. */
-const PICTURE_WAY_KEY = 'quar-camera-picture';
-/** With the way kept and nothing found, every so many looks the other way is tried, in case the browser changed. */
-const PROBE_EVERY = 8;
-
-/**
- * Which way up to look at the camera's picture. The browser's own AR does
- * not say which way up it hands its picture over (`orientationKnown`
- * false). Until something found in it has told (a code that reads, a
- * picture matched on many points), the picture is looked at one way and the
- * other by turns, and the way that told is kept on the device. With the way
- * kept and nothing found, every eighth look tries the other way. On the
- * engine the picture's way up is known, and it is looked at as it is; on
- * the browser's AR the session learns it from how the picture moves as the
- * phone turns, and from then on hands the picture over the right way up.
- */
-export class PictureWay {
-  constructor() {
-    this.way = PictureWay.remembered();
-    this.looks = 0;
-    this.unfound = 0;
-    /** Whether the pictures come the right way up already (the session knows the way). */
-    this.given = false;
-  }
-
-  static remembered() {
-    try {
-      const kept = localStorage.getItem(PICTURE_WAY_KEY);
-      if (kept === 'as-read' || kept === 'turned-over') return { known: true, turned: kept === 'turned-over', remembered: true };
-    } catch {
-      // No storage here: found again each visit.
-    }
-    return { known: false, turned: false, remembered: false };
-  }
-
-  /** A new world: the looks are counted afresh (what was learned of the browser stays). */
-  restart() {
-    this.looks = 0;
-    this.unfound = 0;
-  }
-
-  /**
-   * The picture to look in this time: `seen`, and whether it is `turned`
-   * over. `trusted`: whether what is found in it counts without telling the
-   * way up itself.
-   */
-  look(picture) {
-    let turned = false;
-    this.given = picture.orientationKnown;
-    if (!picture.orientationKnown) {
-      if (!this.way.known) turned = this.looks % 2 === 1;
-      else turned = this.unfound > 0 && this.unfound % PROBE_EVERY === 0 ? !this.way.turned : this.way.turned;
-    }
-    this.looks += 1;
-    return { seen: turned ? turnedOver(picture) : picture, turned, trusted: picture.orientationKnown || (this.way.known && turned === this.way.turned) };
-  }
-
-  /** What the look found: `told`, whether something found said the picture was the right way up. */
-  found(picture, turned, told) {
-    if (!told) {
-      this.unfound += 1;
-      return;
-    }
-    this.unfound = 0;
-    if (picture.orientationKnown || (this.way.known && this.way.turned === turned)) return;
-    this.way = { known: true, turned, remembered: false };
-    try {
-      localStorage.setItem(PICTURE_WAY_KEY, turned ? 'turned-over' : 'as-read');
-    } catch {
-      // Not kept between visits, then.
-    }
-  }
-
-  /** The way up in words, for a readout. */
-  label() {
-    if (!this.way.known) return this.given ? 'Known from the phone\'s motion' : 'Not known yet';
-    return `${this.way.turned ? 'Turned over' : 'As read'}${this.way.remembered ? ' (remembered)' : ''}`;
-  }
-}
+// A target of known size kept in the world, and which way up to look at the
+// browser's camera picture: the SDK's (sdk/src/session/targets.ts).
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=d5b01d7cf3';
 
 // ------------------------------------------------------ a target's size
 

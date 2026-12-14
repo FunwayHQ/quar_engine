@@ -49,6 +49,8 @@ export type {
 } from './types';
 export { Levelling, flipYZ, flipYZQuat, outsideOutline, wallAxes } from './world';
 export { intrinsicsFrom, pictureSizeFor, turnedOver } from './picture';
+export { PICTURE_WAY_PROBE_EVERY, PictureWay, TargetAnchor } from './targets';
+export type { PictureLook, PictureWayState, TargetSighting } from './targets';
 export { webxrSupported } from './webxr/WebXRBackend';
 export { WAY_UP_KEY, shiftBetween, shiftFromTurn } from './webxr/wayUp';
 

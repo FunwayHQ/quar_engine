@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>A tower on a QR code</title>
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js" } }
+  </script>
+  <style>
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #says {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      top: calc(env(safe-area-inset-top) + 16px);
+      max-width: 420px; text-align: center; overflow-wrap: anywhere;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+    }
+    #hint {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      bottom: calc(env(safe-area-inset-bottom) + 28px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    [hidden] { display: none !important; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="scene"></canvas>
+    <p id="says"></p>
+    <p id="hint" hidden></p>
+  </div>
+
+  <div id="start">
+    <h1>A tower on a QR code</h1>
+    <p>Show a QR code on another screen, or print one, then point the
+      phone at it.</p>
+    <button id="start-btn" type="button" disabled>Start</button>
+    <p id="start-error" hidden></p>
+  </div>
+
+  <script type="module">
+    // [imports]
+    import * as THREE from 'three';
+    import {
+      ARSession, Coaching, PictureWay, TargetAnchor,
+      preferenceFromAddress, threadFromAddress,
+    } from './quar/quar-sdk.js';
+    // [/imports]
+
+    const $ = (id) => document.getElementById(id);
+
+    // [size]
+    // The code's width in metres: its black and white squares, not the
+    // white margin round them. 10 cm, or ?size=6 in the address for 6.
+    const address = new URLSearchParams(location.search);
+    const CODE_SIZE = (Number(address.get('size')) || 10) / 100;
+    // [/size]
+
+    // [engine]
+    // The engine, loaded once: the session tracks with it, and the page
+    // reads codes with it.
+    let loading = null;
+    function loadEngine() {
+      loading ??= (async () => {
+        const engine = await import('./quar/pkg/quar_engine.js');
+        await engine.default({
+          module_or_path: './quar/pkg/quar_engine_bg.wasm',
+        });
+        return engine;
+      })();
+      return loading;
+    }
+    // [/engine]
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true,
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+    // [light]
+    // Lit from where the viewer stands, wherever the viewer goes.
+    scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+    sun.position.set(1, 2, 3);
+    camera.add(sun);
+    scene.add(camera);
+    // [/light]
+
+    // [tower]
+    // A tower one unit wide, to be scaled to the code's size. The code
+    // lies in the tower's X and Y, and the tower rises along its Z.
+    const tower = new THREE.Group();
+    const violet = new THREE.MeshStandardMaterial({ color: 0x9a4fd8 });
+    const lilac = new THREE.MeshStandardMaterial({ color: 0xcdb2f5 });
+    const base = new THREE.Mesh(
+      new THREE.BoxGeometry(0.7, 0.7, 0.12), violet);
+    base.position.z = 0.06;
+    const column = new THREE.Mesh(
+      new THREE.BoxGeometry(0.34, 0.34, 0.6), lilac);
+    column.position.z = 0.42;
+    const cap = new THREE.Mesh(
+      new THREE.ConeGeometry(0.3, 0.36, 4)
+        .rotateX(Math.PI / 2).rotateZ(Math.PI / 4),
+      violet,
+    );
+    cap.position.z = 0.9;
+    // The code's outline, a square one unit wide.
+    const outline = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1)),
+      new THREE.LineBasicMaterial({ color: 0xeef0ff }),
+    );
+    tower.add(base, column, cap, outline);
+    tower.visible = false;
+    scene.add(tower);
+    // [/tower]
+
+    // [session]
+    const session = await ARSession.create({
+      renderer, scene, camera,
+      stage: $('stage'),
+      engine: loadEngine,
+      engineWorker: './quar/quar-engine-worker.js',
+      prefer: preferenceFromAddress(),
+      engineThread: threadFromAddress(),
+      // The page looks at the camera's picture. On Android's own AR
+      // that needs camera access, which only some phones grant.
+      cameraPicture: 'needed',
+    });
+    // [/session]
+    window.ar = { THREE, renderer, scene, camera, session };
+
+    // [reader]
+    const engine = await loadEngine();
+    const reader = new engine.QrDetectorHandle();
+    reader.set_qr_size(CODE_SIZE);
+    // [/reader]
+
+    // [state]
+    const HOLD_MS = 400; // unseen this long: held where last seen
+    const LOOK_EVERY_MS = 100; // on Android's AR, ten looks a second
+    const anchor = new TargetAnchor();
+    const way = new PictureWay();
+    const coaching = new Coaching(session, {
+      depth: false,
+      words: { lookBack: 'Point the camera back at the code.' },
+    });
+    let placed = false;
+    let lastSeen = -Infinity;
+    let lookedAt = -Infinity;
+    let levelled = false;
+    let sceneDistance = 1.5;
+    // [/state]
+
+    // [afresh]
+    // A new session, or a new world: the code is looked for afresh.
+    function startAfresh() {
+      anchor.knowScale(session.units === 'metres' ? 1 : null);
+      anchor.forget();
+      way.restart();
+      session.release(tower);
+      tower.visible = false;
+      placed = false;
+      lastSeen = -Infinity;
+      lookedAt = -Infinity;
+      levelled = session.levelled;
+      sceneDistance = session.details ? session.details.scale : 1.5;
+    }
+    session.onReset(startAfresh);
+    // [/afresh]
+
+    // [look]
+    function lookIn(picture) {
+      // Which way up to look: Android's AR does not say.
+      const { seen, turned, trusted } = way.look(picture);
+      reader.set_intrinsics(
+        picture.fx, picture.fy, picture.cx, picture.cy);
+      const codes = reader.detect(seen.data, seen.width, seen.height);
+      const code = (codes || []).find(
+        (c) => c.has_pose && (c.decoded || trusted)) || null;
+      // A code that reads says the picture was the right way up.
+      way.found(picture, turned, Boolean(code && code.decoded));
+      return code;
+    }
+    // [/look]
+
+    // [frame]
+    session.onFrame(({ tracked }) => {
+      if (!tracked) return;
+      const now = performance.now();
+      // On the QUAR engine the world is turned level once the motion
+      // sensor has said which way is down: sightings from before do
+      // not measure distances in the same world.
+      if (!levelled && session.levelled) {
+        levelled = true;
+        anchor.forget();
+        if (placed && !session.holds(tower)) {
+          placed = false;
+          tower.visible = false;
+        }
+      }
+      // On Android's AR, reading the picture back costs a few
+      // milliseconds: it is looked at ten times a second.
+      const due = session.backend !== 'webxr'
+        || now - lookedAt >= LOOK_EVERY_MS;
+      const picture = due ? session.cameraPicture() : null;
+      if (picture) {
+        lookedAt = now;
+        see(picture, lookIn(picture), now);
+      }
+      showHint();
+    });
+    // [/frame]
+
+    // [see]
+    function see(picture, code, now) {
+      if (code) {
+        // Until the world's units are measured, the code is taken to be
+        // as far away as the scene the tracking sees.
+        if (anchor.unitsPerMetre === null) {
+          const away = Math.hypot(
+            code.pose_tx, code.pose_ty, code.pose_tz);
+          anchor.guess = sceneDistance / away;
+        }
+        // The code as seen from the camera (the engine's axes turned to
+        // Three.js's), and where the camera was for this picture.
+        anchor.see(
+          picture.position,
+          picture.rotation,
+          [code.pose_tx, -code.pose_ty, -code.pose_tz],
+          [code.pose_qx, -code.pose_qy, -code.pose_qz, code.pose_qw],
+        );
+        session.release(tower);
+        place();
+        lastSeen = now;
+        if (code.decoded) $('says').textContent = code.text;
+      } else if (placed && now - lastSeen > HOLD_MS
+        && !session.holds(tower)) {
+        // Out of view: held where it was last seen, and kept there as
+        // the tracking puts itself right.
+        session.hold(tower);
+      }
+    }
+    // [/see]
+
+    // [place]
+    // The tower where the anchor has the code, at the code's size in
+    // the world's units (a guess, until they are measured).
+    function place() {
+      tower.position.fromArray(anchor.position);
+      tower.quaternion.fromArray(anchor.rotation);
+      tower.scale.setScalar(CODE_SIZE * anchor.units());
+      tower.visible = true;
+      placed = true;
+    }
+    // [/place]
+
+    // [hint]
+    function showHint() {
+      // Once the tower stands, what the tracking needs comes first.
+      const advice = coaching.update();
+      let words = '';
+      if (placed && advice) {
+        words = advice.words;
+      } else if (!placed) {
+        words = 'Point the camera at a QR code.';
+      } else if (anchor.unitsPerMetre === null) {
+        words = 'Now move the phone a little to one side, '
+          + 'with the code in view.';
+      }
+      if ($('hint').textContent !== words) $('hint').textContent = words;
+      $('hint').hidden = words === '';
+    }
+    // [/hint]
+
+    // [rescale]
+    // The engine has put its world in metres, every position in it made
+    // `factor` times larger. What the page keeps in the world's units
+    // goes with it. A held tower is moved and scaled by the session.
+    session.onRescale((factor) => {
+      anchor.rescaled(factor);
+      sceneDistance *= factor;
+      if (placed && !session.holds(tower)) place();
+    });
+    // [/rescale]
+
+    $('start-btn').addEventListener('click', async () => {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        await session.start();
+      } catch (err) {
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+      startAfresh();
+    });
+    $('start-btn').disabled = false;
+
+    session.onEnd(() => {
+      startAfresh();
+      $('start').hidden = false;
+      $('hint').hidden = true;
+      $('says').textContent = '';
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) => {
+      console.error(err);
+      $('hint').textContent = 'Tracking stopped. Reload to start.';
+      $('hint').hidden = false;
+    });
+  </script>
+</body>
+</html>

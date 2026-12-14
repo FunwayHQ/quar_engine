@@ -1,0 +1,366 @@
+/*
+ * QUAR Engine: the tutorials. Tokens, type, buttons and the viewfinder
+ * brackets come from quar.css, the header and footer from quar-site.css.
+ *
+ * A column of text to read at a desk, and beside it one thing: the finished
+ * page as a QR code, framed by the logo's viewfinder brackets, for the phone
+ * in the reader's other hand. On a phone the code gives way to a button.
+ */
+
+/* One column that never grows past the screen: a wide line of code scrolls
+   inside its own box rather than widening the page. */
+.lesson {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2rem 4rem;
+  padding-block: 2rem 4.5rem;
+}
+
+@media (min-width: 64rem) {
+  .lesson:not(.index) {
+    grid-template-columns: minmax(0, 40rem) 16.5rem;
+    grid-template-areas:
+      "head try"
+      "text try"
+      "steps steps";
+    align-items: start;
+  }
+
+  .lesson-head {
+    grid-area: head;
+  }
+
+  .lesson .try {
+    grid-area: try;
+    position: sticky;
+    top: 1.5rem;
+  }
+
+  .lesson-text {
+    grid-area: text;
+  }
+
+  .lesson-steps {
+    grid-area: steps;
+  }
+}
+
+/* ------------------------------------------------------------------- head */
+
+.lesson-place {
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.lesson-place a {
+  color: var(--lilac);
+}
+
+.lesson-head h1 {
+  max-width: 20ch;
+  margin-top: 0.6rem;
+  font-size: clamp(2.125rem, 1.6rem + 2.4vw, 3.25rem);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.lesson-lede {
+  max-width: 36rem;
+  margin-top: 1rem;
+  color: #d9d3e8;
+  font-size: 1.1875rem;
+  line-height: 1.5;
+}
+
+/* ------------------------------------------------------------------- text */
+
+.lesson-text {
+  max-width: 40rem;
+}
+
+.lesson-text > * + * {
+  margin-top: 1rem;
+}
+
+.lesson-text h2 {
+  margin-top: 2.75rem;
+  font-size: 1.625rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  scroll-margin-top: 1.5rem;
+}
+
+.lesson-text h3 {
+  margin-top: 2rem;
+  font-size: 1.1875rem;
+  font-weight: 700;
+  scroll-margin-top: 1.5rem;
+}
+
+.lesson-text ul,
+.lesson-text ol {
+  padding-left: 1.35rem;
+}
+
+.lesson-text li + li {
+  margin-top: 0.4rem;
+}
+
+.lesson-text li::marker {
+  color: var(--violet);
+}
+
+.lesson-text code {
+  padding: 0.08em 0.32em;
+  border-radius: 4px;
+  background: var(--ink-raised);
+  color: var(--frame);
+  font: 0.875em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+.lesson-note {
+  padding: 0.15rem 0 0.15rem 1.1rem;
+  border-left: 3px solid var(--violet);
+  color: #d9d3e8;
+}
+
+.lesson-note p + p {
+  margin-top: 0.6rem;
+}
+
+/* Code cut from the finished page: its file named above it. */
+.cut {
+  margin: 1.5rem 0 0;
+}
+
+.cut figcaption {
+  color: var(--muted);
+  font: 0.8125rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.lesson-text .code {
+  margin: 0.45rem 0 0;
+  padding: 1rem 1.15rem;
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
+.lesson-text .code code {
+  padding: 0;
+  background: none;
+  font: inherit;
+  overflow-wrap: normal;
+}
+
+.lesson-text .shell {
+  margin-top: 1rem;
+}
+
+.whole-page {
+  margin-top: 1.5rem;
+  border: 1px solid var(--ink-line);
+  border-radius: 10px;
+}
+
+.whole-page summary {
+  padding: 0.85rem 1.1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.whole-page .code {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--ink-line);
+  border-radius: 0 0 10px 10px;
+}
+
+/* --------------------------------------------------- the finished page */
+
+.try {
+  display: grid;
+  gap: 1.25rem;
+  padding: 1.5rem;
+  border: 1px solid var(--ink-line);
+  border-radius: 14px;
+  background: var(--ink-raised);
+}
+
+.try-code {
+  position: relative;
+  width: min(100%, 12rem);
+  margin: 0.5rem auto 0.25rem;
+  --bracket-arm: 26px;
+  --bracket-weight: 4px;
+}
+
+.try-code .qr {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+
+/* The logo's brackets, a little outside the code: the viewfinder to aim at it. */
+.try-code .viewfinder {
+  inset: -12px;
+}
+
+.try-title {
+  font-size: 1.1875rem;
+  font-weight: 700;
+}
+
+.try-text > * + * {
+  margin-top: 0.7rem;
+}
+
+.try-text p {
+  color: #d9d3e8;
+  font-size: 0.9375rem;
+}
+
+.try-room {
+  font-size: 0.9375rem;
+}
+
+.try-address {
+  color: var(--muted) !important;
+  font: 0.75rem/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+  overflow-wrap: anywhere;
+}
+
+/* The code, the made-up room and the address are for a computer, with a
+   phone beside it. Read on a phone, the panel is the page to open. */
+.try-far {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .try-far {
+    display: block;
+  }
+}
+
+/* ------------------------------------------------------ before and after */
+
+.lesson-steps {
+  display: grid;
+  gap: 1rem;
+  padding-top: 2rem;
+  border-top: 1px solid var(--ink-line);
+}
+
+@media (min-width: 40rem) {
+  .lesson-steps {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .lesson-step-link.after {
+    grid-column: 2;
+    text-align: right;
+  }
+}
+
+.lesson-step-link {
+  display: grid;
+  gap: 0.2rem;
+  margin-inline: -0.75rem;
+  padding: 0.9rem 0.75rem;
+  border-radius: 8px;
+  color: var(--frame);
+  font-size: 1.125rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.lesson-step-link span {
+  color: var(--muted);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.lesson-step-link:hover {
+  background: var(--ink-raised);
+  color: var(--frame);
+}
+
+/* ------------------------------------------------------------- the index */
+
+.index .lesson-text {
+  max-width: 46rem;
+}
+
+.lesson-list {
+  margin-top: 1.25rem !important;
+  padding: 0 !important;
+  border-top: 1px solid var(--ink-line);
+  list-style: none;
+  counter-reset: lesson;
+}
+
+.lesson-list li {
+  margin: 0 !important;
+  border-bottom: 1px solid var(--ink-line);
+  counter-increment: lesson;
+}
+
+.lesson-row {
+  display: grid;
+  grid-template-columns: 2.25rem 1fr;
+  gap: 0.15rem 0.75rem;
+  margin-inline: -0.75rem;
+  padding: 1rem 0.75rem;
+  border-radius: 8px;
+  color: var(--frame);
+  text-decoration: none;
+}
+
+.lesson-row::before {
+  content: counter(lesson);
+  grid-row: span 2;
+  color: var(--violet);
+  font-size: 1.375rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.lesson-row-title {
+  font-size: 1.1875rem;
+  font-weight: 700;
+}
+
+.lesson-row-about {
+  color: #d9d3e8;
+}
+
+.lesson-row:hover {
+  background: var(--ink-raised);
+  color: var(--frame);
+}
+
+.lesson-row:hover .lesson-row-title {
+  text-decoration: underline;
+  text-decoration-color: var(--violet);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.22em;
+}
+
+.starter {
+  margin-top: 1.5rem !important;
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--ink-line);
+  border-radius: 14px;
+  background: var(--ink-raised);
+}
+
+.starter-status {
+  margin-top: 0.75rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}

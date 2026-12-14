@@ -17,7 +17,11 @@ Three things are kept in step here, in this order.
 2. The pages under examples/: copies of three of the demos with paths that
    work from that folder.
 
-3. Version tags. GitHub Pages lets browsers reuse a file for ten minutes
+3. The tutorials (site/tutorials/, built by scripts/site_tutorials.py): their
+   texts, their finished pages as the site serves them, and the list of what
+   the starter zip holds (docs/assets/quar-starter-files.js).
+
+4. Version tags. GitHub Pages lets browsers reuse a file for ten minutes
    without asking again. After an update, a visitor can therefore get a new
    page together with the old copy of a script or of the engine that it
    loads, and the two do not fit: a button that does nothing, or
@@ -34,6 +38,8 @@ import hashlib
 import pathlib
 import re
 import sys
+
+import site_tutorials
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
@@ -156,20 +162,21 @@ def example_copy(text, name):
     return text
 
 
-def hashed_files():
-    """The files whose content the tag stands for."""
+def hashed_files(generated):
+    """The files whose content the tag stands for (`generated`: scripts about to be written)."""
     files = [DOCS / "pkg" / "quar_engine.js", DOCS / "pkg" / "quar_engine_bg.wasm"]
-    files += sorted((DOCS / "assets").glob("*.js"))
+    files += sorted(set((DOCS / "assets").glob("*.js")) | {path for path in generated if path.suffix == ".js"})
     files += sorted((DOCS / "assets").glob("*.css"))
     # Libraries hosted with the site (Three.js).
     files += sorted((DOCS / "assets" / "vendor").glob("*.js"))
     return files
 
 
-def current_tag():
+def current_tag(generated):
+    """The tag: a hash of the files referenced, as they will be once `generated` is written."""
     digest = hashlib.sha256()
-    for path in hashed_files():
-        data = path.read_bytes()
+    for path in hashed_files(generated):
+        data = generated[path].encode("utf-8") if path in generated else path.read_bytes()
         if path.suffix in (".js", ".css"):
             # The scripts carry tags themselves; leave those out of the hash,
             # or stamping would change what is being hashed.
@@ -177,6 +184,11 @@ def current_tag():
         digest.update(path.name.encode("utf-8"))
         digest.update(data)
     return digest.hexdigest()[:10]
+
+
+def count_texts(tutorials):
+    """How many tutorials there are: their texts, the index aside."""
+    return sum(1 for path in tutorials if path.parent == DOCS / "tutorials" and path.name != "index.html")
 
 
 def main():
@@ -189,12 +201,21 @@ def main():
     if not generated:
         print("No demo sources found in site/demos.")
         return 1
+    try:
+        tutorials = site_tutorials.build(ROOT)
+    except site_tutorials.TutorialError as error:
+        print(f"site/tutorials: {error}")
+        return 1
 
     # A page in docs/ with the demos' shell but no source would quietly stay
     # as it is for ever.
     for path in sorted(DOCS.glob("*.html")):
         if path.name != "index.html" and path not in generated:
             print(f"docs/{path.name} has no source in site/demos. Add one, or remove the page.")
+            return 1
+    for path in sorted((DOCS / "tutorials").rglob("*.html")):
+        if path not in tutorials:
+            print(f"docs/{path.relative_to(DOCS)} has no source in site/tutorials. Add one, or remove the page.")
             return 1
 
     # What each file should hold before its tags are stamped: a demo is what
@@ -205,8 +226,9 @@ def main():
         wanted[ROOT / "examples" / name] = example_copy(generated[DOCS / name], name)
     for path in [DOCS / "index.html", *sorted((DOCS / "assets").glob("*.js"))]:
         wanted[path] = path.read_text(encoding="utf-8")
+    wanted.update(tutorials)
 
-    tag = current_tag()
+    tag = current_tag({path: text for path, text in tutorials.items() if path.parent == DOCS / "assets"})
     stale = []
     references = 0
     for path, text in wanted.items():
@@ -215,6 +237,7 @@ def main():
         if not path.exists() or path.read_text(encoding="utf-8") != stamped:
             stale.append(path.relative_to(ROOT))
             if not check_only:
+                path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(stamped, encoding="utf-8")
 
     if check_only:
@@ -224,10 +247,10 @@ def main():
                 print(f"  {path}")
             print("Run: python3 scripts/build-site.py")
             return 1
-        print(f"The site is up to date: {len(generated)} demos, tag {tag} ({references} references)")
+        print(f"The site is up to date: {len(generated)} demos, {count_texts(tutorials)} tutorials, tag {tag} ({references} references)")
         return 0
 
-    print(f"{len(generated)} demos, tag {tag}: {references} references, {len(stale)} files written")
+    print(f"{len(generated)} demos, {count_texts(tutorials)} tutorials, tag {tag}: {references} references, {len(stale)} files written")
     return 0
 
 

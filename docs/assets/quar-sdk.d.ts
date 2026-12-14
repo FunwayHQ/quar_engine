@@ -18,17 +18,17 @@ import { WebGLRenderer, Scene, PerspectiveCamera, Object3D } from 'three';
  * WebXR both hand them out. Nothing here needs Three.js.
  */
 /** A point or a direction, `[x, y, z]`. */
-type Vec3 = [number, number, number];
+type Vec3$1 = [number, number, number];
 /** A rotation, as a unit quaternion `[x, y, z, w]`. */
-type Quat = [number, number, number, number];
+type Quat$1 = [number, number, number, number];
 /**
  * From the engine's axes (X right, Y down, Z forward) to a scene's (X
  * right, Y up, Z towards the viewer): Y and Z change sign. The same rule
  * takes a scene's axes back to the engine's.
  */
-declare function flipYZ(v: ArrayLike<number>): Vec3;
+declare function flipYZ(v: ArrayLike<number>): Vec3$1;
 /** A turn in the engine's axes as the same turn in a scene's, and back. */
-declare function flipYZQuat(q: ArrayLike<number>): Quat;
+declare function flipYZQuat(q: ArrayLike<number>): Quat$1;
 /**
  * How the engine's world is turned to make the session's.
  *
@@ -47,9 +47,9 @@ declare function flipYZQuat(q: ArrayLike<number>): Quat;
  */
 declare class Levelling {
     /** Scene axes to the session's world. */
-    turn: Quat;
+    turn: Quat$1;
     /** The session's world to scene axes. */
-    back: Quat;
+    back: Quat$1;
     /** Up, in scene axes, that the turn was made for. */
     private up;
     /**
@@ -66,15 +66,15 @@ declare class Levelling {
      */
     levelBy(upScene: ArrayLike<number>): boolean;
     /** A point or direction of the engine's world, in the session's world. */
-    fromEngine(v: ArrayLike<number>): Vec3;
+    fromEngine(v: ArrayLike<number>): Vec3$1;
     /** A turn of the engine's world (a pose's rotation), in the session's world. */
-    fromEngineQuat(q: ArrayLike<number>): Quat;
+    fromEngineQuat(q: ArrayLike<number>): Quat$1;
     /** A point or direction of the session's world, in the engine's. */
-    toEngine(v: Vec3): Vec3;
+    toEngine(v: Vec3$1): Vec3$1;
     /** A turn in the session's world as the same turn in scene axes. */
-    toScene(q: Quat): Quat;
+    toScene(q: Quat$1): Quat$1;
     /** A turn in scene axes, in the session's world. */
-    fromScene(q: Quat): Quat;
+    fromScene(q: Quat$1): Quat$1;
 }
 /**
  * How something hangs on a wall: `{ across, plumb, out }`, unit vectors at
@@ -86,9 +86,9 @@ declare class Levelling {
  * none.
  */
 declare function wallAxes(normal: ArrayLike<number>, up: ArrayLike<number>): {
-    across: Vec3;
-    plumb: Vec3;
-    out: Vec3;
+    across: Vec3$1;
+    plumb: Vec3$1;
+    out: Vec3$1;
 } | null;
 /**
  * How far `point` lies outside an outline, measured in the outline's own
@@ -703,9 +703,9 @@ type ARTrackingState = 'starting' | 'tracking' | 'limited' | 'lost';
 /** What a line of sight lands on. */
 interface ARHit {
     /** Where, in the session's world. */
-    position: Vec3;
+    position: Vec3$1;
     /** The way the surface faces there: a unit vector. */
-    normal: Vec3;
+    normal: Vec3$1;
     /** Upright (a wall, a door) rather than level (a floor, a table top). */
     upright: boolean;
     /** How far from the camera, in the session's units. */
@@ -731,9 +731,9 @@ interface ARHit {
  */
 interface ARPointer {
     /** Where its ray starts, in the session's world. */
-    origin: Vec3;
+    origin: Vec3$1;
     /** The way it points: a unit vector in the world. */
-    direction: Vec3;
+    direction: Vec3$1;
     /** The hand it is held in or is: 'left', 'right', or 'none' where the browser does not say. */
     hand: 'left' | 'right' | 'none';
 }
@@ -746,9 +746,9 @@ interface ARSurface {
     /** The floor: the lowest level surface found below the phone (or the one the browser calls the floor). */
     floor: boolean;
     /** Its middle. */
-    centre: Vec3;
+    centre: Vec3$1;
     /** The way it faces: a unit vector (up, for a floor). */
-    normal: Vec3;
+    normal: Vec3$1;
     /** Its outline: corners in order, flat `[x1, y1, z1, x2, ...]`. */
     outline: number[];
     /** The area inside the outline, in square units. */
@@ -761,9 +761,9 @@ interface ARSurface {
 /** The light in the room, as the browser's AR estimates it. */
 interface ARLight {
     /** Towards the strongest light, a unit vector; null if none stands out. */
-    direction: Vec3 | null;
+    direction: Vec3$1 | null;
     /** Its colour and strength (linear RGB). */
-    intensity: Vec3;
+    intensity: Vec3$1;
     /** The light from everywhere else, as nine spherical harmonics coefficients of RGB (27 numbers), as Three.js's `LightProbe` takes them. */
     harmonics: number[] | null;
 }
@@ -851,12 +851,12 @@ interface ARCameraPicture {
     cx: number;
     cy: number;
     /** Where the camera was, in the session's world. */
-    position: Vec3;
+    position: Vec3$1;
     /**
      * How it was turned: from the camera's own axes (X right, Y up, looking
      * along -Z, as a Three.js camera's) to the world's.
      */
-    rotation: Quat;
+    rotation: Quat$1;
     /**
      * Whether the picture is known to come the right way up. The engine reads
      * it from the camera itself: true. A browser's AR does not say which way up
@@ -1040,7 +1040,7 @@ declare class ARSession {
     /** The surface taken for the floor, if one has been found. */
     get floor(): ARSurface | null;
     /** Up, in the session's world: [0, 1, 0] once levelled, as near as the sensor says. */
-    get up(): Vec3;
+    get up(): Vec3$1;
     /**
      * How far `position` lies above the floor, along up, in the session's
      * units (metres where `units` is 'metres'): about 0 on the floor, 0.7 or
@@ -1254,8 +1254,8 @@ declare class SurfaceOutlines {
     /** The surface taken for the floor at the last update, if any: its id, middle and normal (which points up). */
     floor: {
         id: number;
-        centre: Vec3;
-        normal: Vec3;
+        centre: Vec3$1;
+        normal: Vec3$1;
     } | null;
     constructor(THREE: Three$1, { level, floor, upright, fill }?: SurfaceColours);
     update(surfaces: readonly ARSurface[]): void;
@@ -1520,6 +1520,161 @@ declare function intrinsicsFrom(projection: ArrayLike<number>, width: number, he
 declare function turnedOver(picture: ARCameraPicture): ARCameraPicture;
 
 /**
+ * Things of known size seen in the camera's picture: a QR code, a registered
+ * picture. `TargetAnchor` keeps one in the world the session tracks in;
+ * `PictureWay` says which way up to look at the browser's camera picture.
+ *
+ * These came from the site's demos (the QR anchor and the image target),
+ * which use them as they are here.
+ */
+
+type Vec3 = [number, number, number];
+type Quat = [number, number, number, number];
+/** A frame in which the target was seen, as `TargetAnchor` keeps it. */
+interface TargetSighting {
+    /** Where the camera was, in the world's units. */
+    camera: Vec3;
+    /** Where the camera was as the target has it: in the target's own axes, in metres. */
+    fromTarget: Vec3;
+    /** How far the target was, in metres. */
+    away: number;
+}
+/**
+ * Keeps a target of known size (a QR code, a registered picture) in the
+ * world the session tracks in, and works out how many of the world's units
+ * make a metre.
+ *
+ * A detector says where the target is from the camera, in metres (its
+ * printed size is known). The session says where the camera is in the
+ * world, in units of its own on the engine (one camera cannot measure
+ * distance; `units` is 'assumed'), in metres on the browser's own AR. One
+ * sighting ties the two together in direction but not in size. Two
+ * sightings from different places do both: the camera moved so many metres
+ * by the target's account and so many units by the session's. With that
+ * known, the target has a place in the world, and what stands on it can
+ * stay there after the target has left the view.
+ *
+ * Everything here is in the scene's axes (X right, Y up, Z towards the
+ * viewer), as the session's camera and a target's pose read once its Y and
+ * Z are negated. Quaternions are [x, y, z, w].
+ */
+declare class TargetAnchor {
+    /** The units per metre given by `knowScale`, or null. */
+    known: number | null;
+    /** The sightings kept, a couple of centimetres apart, forty at most. */
+    sightings: TargetSighting[];
+    /**
+     * How many of the world's units make a metre; null until two sightings
+     * far enough apart agree, unless it is known (`knowScale`).
+     */
+    unitsPerMetre: number | null;
+    /**
+     * The page's guess at the units per metre, used to place the target until
+     * they are measured (null: one unit to the metre). A target placed by a
+     * guess looks right from where it was seen, and slides against the
+     * picture as the camera travels, by as much as the guess is wrong.
+     */
+    guess: number | null;
+    /** Where the target is in the world (null until first seen). */
+    position: Vec3 | null;
+    /** How the target is turned in the world (null until first seen). */
+    rotation: Quat | null;
+    constructor();
+    /** Start over: the session has begun a new world. A scale given by `knowScale` stays. */
+    forget(): void;
+    /**
+     * The world's units are known (1: the browser's AR, in metres, or the
+     * engine once it has put its world in metres), or, with null, are to be
+     * measured again from sightings.
+     */
+    knowScale(unitsPerMetre: number | null): void;
+    /**
+     * The target's size was changed. Its distance in metres was worked out
+     * from the old size, and so was what was measured from it.
+     */
+    measureAgain(): void;
+    /**
+     * The world was made `factor` times larger about its origin (the engine
+     * put it in metres: the session's `onRescale`). What was measured and
+     * placed in its units goes with it. The target's own measure is kept: it
+     * agrees with the target's size as set, and a size set wrong is then
+     * still drawn right.
+     */
+    rescaled(factor: number): void;
+    /** The units per metre the target is placed with: measured or known, else the guess, else 1. */
+    units(): number;
+    /**
+     * A frame in which the target was seen. `cameraPosition` and
+     * `cameraRotation` are where the session had the camera; `targetPosition`
+     * (metres) and `targetRotation` are the target as seen from the camera,
+     * in a Three.js camera's axes. Returns whether the scale is known.
+     */
+    see(cameraPosition: ArrayLike<number>, cameraRotation: ArrayLike<number>, targetPosition: ArrayLike<number>, targetRotation: ArrayLike<number>): boolean;
+    /**
+     * How many of the world's units the camera travelled for each metre the
+     * target saw it travel, over every pair of sightings far enough apart for
+     * the difference to stand clear of the noise in either. The middle value
+     * is taken, once there are a few and they agree.
+     */
+    measure(): void;
+}
+/** With the way kept and nothing found, every so many looks the other way is tried, in case the browser changed. */
+declare const PICTURE_WAY_PROBE_EVERY = 8;
+/** Which way up the browser's camera picture comes, as far as `PictureWay` knows. */
+interface PictureWayState {
+    /** Whether something found in a picture has told (now or on an earlier visit). */
+    known: boolean;
+    /** Whether the picture comes upside down (to be looked at `turnedOver`). */
+    turned: boolean;
+    /** Whether that was kept from an earlier visit. */
+    remembered: boolean;
+}
+/** One look at a camera picture, as `PictureWay.look` chooses it. */
+interface PictureLook {
+    /** The picture to look in: as it came, or turned over. */
+    seen: ARCameraPicture;
+    /** Whether `seen` is the picture turned over. */
+    turned: boolean;
+    /** Whether what is found in it counts without telling the way up itself. */
+    trusted: boolean;
+}
+/**
+ * Which way up to look at the camera's picture. The browser's own AR does
+ * not say which way up it hands its picture over (`orientationKnown`
+ * false). Until something found in it has told (a code that reads, a
+ * picture matched on many points), the picture is looked at one way and the
+ * other by turns, and the way that told is kept on the device. With the way
+ * kept and nothing found, every eighth look tries the other way. On the
+ * engine the picture's way up is known, and it is looked at as it is; on
+ * the browser's AR the session learns it from how the picture moves as the
+ * phone turns, and from then on hands the picture over the right way up.
+ */
+declare class PictureWay {
+    way: PictureWayState;
+    /** Looks so far in this world. */
+    looks: number;
+    /** Looks in a row that found nothing. */
+    unfound: number;
+    /** Whether the pictures come the right way up already (the session knows the way). */
+    given: boolean;
+    constructor();
+    /** The way kept on this device by an earlier visit, if any (under `WAY_UP_KEY`, shared with the session). */
+    static remembered(): PictureWayState;
+    /** A new world: the looks are counted afresh (what was learned of the browser stays). */
+    restart(): void;
+    /** The picture to look in this time. */
+    look(picture: ARCameraPicture): PictureLook;
+    /**
+     * What the look found: `told`, whether something found said the picture
+     * was the right way up (a code that reads, a picture matched on many
+     * points).
+     */
+    found(picture: ARCameraPicture, turned: boolean, told: boolean): void;
+    /** The way up in words, for a readout. */
+    label(): string;
+}
+
+/**
  * The WebXR back end: the browser's own AR (`immersive-ar`), where it has
  * it (Chrome and Samsung Internet on an Android phone with Google's ARCore;
  * headset browsers).
@@ -1602,7 +1757,7 @@ declare function shiftBetween(before: GreyPicture, after: GreyPicture, reach?: n
  * is straight ahead now was in the picture before, seen from where it is now.
  * Null for a turn of more than 60 degrees.
  */
-declare function shiftFromTurn(before: Quat, now: Quat, fx: number, fy: number): Shift | null;
+declare function shiftFromTurn(before: Quat$1, now: Quat$1, fx: number, fy: number): Shift | null;
 
 /**
  * Things kept on the engine's anchors, in the session's world.
@@ -2261,5 +2416,5 @@ declare class TrackerWorker implements AnchorTracker, MotionSink, OrientationSin
     push_orientation(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void;
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, PointerRay, SurfaceOutlines, TrackerWorker, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };
-export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPointer, ARPreference, ARRecording, ARRecordingOptions, ARSessionOptions, ARSurface, ARTrackingState, AnchorTracker, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, Holdable, KeptGyroReading, MotionWatcher, OrientationWatcher, PointerRayOptions, PointerSource, RgbaFrame, SensorReading, SurfaceColours, ToWorker, VideoFrameInfo, WorkerScope };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PictureWay, PointerRay, SurfaceOutlines, TargetAnchor, TrackerWorker, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };
+export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPointer, ARPreference, ARRecording, ARRecordingOptions, ARSessionOptions, ARSurface, ARTrackingState, AnchorTracker, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, Holdable, KeptGyroReading, MotionWatcher, OrientationWatcher, PictureLook, PictureWayState, PointerRayOptions, PointerSource, RgbaFrame, SensorReading, SurfaceColours, TargetSighting, ToWorker, VideoFrameInfo, WorkerScope };
