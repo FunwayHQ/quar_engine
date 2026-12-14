@@ -28,6 +28,20 @@ All notable changes to QUAR Engine are documented in this file.
 - Tests: the files come through a stand-in proxy (skipped where Node does
   not go through one), and the script says what to try when neither GitHub
   nor a proxy answers.
+- **Run again with these fixes** (one run of each case, as before): 1.0,
+  1.0 and 0.75 with the plugin, 0 without. In every run that fetched, the
+  script went through the sandbox's proxy on its first try. The engine
+  case lost its answer's point for not saying what driving the engine by
+  itself costs, so the skill now has the hand-over say it once, even when
+  the person asked for it: the AR session would do the same with less code
+  and would use the browser's own AR on Android. Two more runs of that
+  case: one passed every grader; in the other the evaluator refused a
+  command that joined the download to copying the starter page, so the
+  files never came, and its answer did not say why the readings go to the
+  engine raw.
+- The skill now says to run `get-quar.mjs` as a command of its own: the
+  skill lets that run without asking, and commands joined to it are not
+  covered.
 
 ### Three.js r187 (2026-12-14)
 
