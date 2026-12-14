@@ -1,0 +1,16 @@
+schema_version: "1.1"
+name: cube-on-the-floor
+description: A Three.js page on QUAR's AR session that stands a cube on the floor and keeps it there.
+expected_outcome: |
+  site/index.html is a Three.js page on QUAR's AR session, made from the
+  skill's Three.js starter, with QUAR's files fetched by get-quar.mjs into
+  site/quar and site/vendor (no CDN). The renderer is transparent and its
+  canvas sits in the stage; the session is made before the tap and
+  session.start() is the first thing awaited in the Start handler. Each
+  frame a hit test of the middle of the view moves a marker; Place puts a
+  red cube about 0.2 units across standing on a level hit only (not on
+  walls), adds it to the scene and holds it with session.hold. Coaching
+  words are shown, onReset and onEnd are handled, and the answer says the
+  page must be served over HTTPS, that the iPhone runs QUAR's engine and the
+  Android phone (with ARCore) the browser's own AR, and that sizes on the
+  engine are approximate until distances have been measured.

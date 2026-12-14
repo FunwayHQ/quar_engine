@@ -1,0 +1,332 @@
+# The AR session in full
+
+`quar/quar-sdk.js` exports the session and what goes with it; its
+declarations, with a comment on every member, are in `quar/quar-sdk.d.ts`.
+This page says what a page author needs of them, and why.
+
+## Contents
+
+- Options of `ARSession.create`
+- The session's members
+- What runs where
+- Surfaces and the floor
+- Coaching
+- Units, and `onRescale`
+- Photos and video
+- The camera's picture: QR codes and pictures
+- Light
+- The engine's readings
+- A page that runs its own loop
+- Errors
+
+## Options of `ARSession.create`
+
+| Option | What it is |
+|---|---|
+| `renderer`, `scene`, `camera` | Three.js's. The renderer made with `alpha: true`, its canvas inside `stage`. The camera is the phone's: the session moves it. |
+| `stage` | The element the AR view fills, normally fixed over the whole window. On the engine the camera's picture is put in it, behind everything; on WebXR the browser shows it over its AR view (its "DOM overlay"), so the page's buttons and words go in it. |
+| `engine` | The engine's module, or a function that loads it (called only if the engine runs, so a phone on WebXR never downloads it). |
+| `prefer` | `'auto'` (the default: WebXR where the browser offers AR, else the engine), `'engine'`, `'webxr'`, or `'preview'` (the made-up room, at a desk; `'auto'` never chooses it). `preferenceFromAddress()` reads `?tracking=`. |
+| `engineWorker`, `engineThread` | A worker script that runs the engine off the page (get-quar.mjs writes `quar/quar-engine-worker.js`), and where to run it: `'auto'` (the worker on Chromium's browsers, the page on Safari), `'page'` or `'worker'`. `threadFromAddress()` reads `?thread=`. On a slow Android phone the engine takes most of each frame, and a busy page is handed next to no motion sensor readings; in a worker it leaves the page free. |
+| `fieldOfView`, `processingSize` | The engine's lens along the picture's longer side, in degrees (70, or the one remembered on the device), and the size of the frames it tracks (640). Leave them unless measured. |
+| `cameraPicture`, `pictureSize` | Whether the page reads the camera's picture (`'wanted'`, or `'needed'`: on `'auto'`, where the browser's AR will not hand it over, the engine runs instead), and its longer side (960). |
+| `capture` | Whether the page takes photos or video of the AR view. On WebXR this asks the browser for camera access, which it may ask the person about, or refuse. |
+| `learnCameraWayUp`, `projectionLayers` | WebXR details; leave them. |
+| `poseTarget`, `loop` | For a page that runs its own frame loop (A-Frame does): below. |
+
+## The session's members
+
+| Member | What it is |
+|---|---|
+| `ARSession.supportsWebXR()` | Whether the browser has AR of its own: ask before the tap, to say on the start screen what will run. |
+| `start()`, `end()`, `running` | Start from a tap (first thing in the handler), stop. |
+| `backend`, `can` | `'engine'`, `'webxr'` or `'preview'`, and what it offers: `{ surfaces, anchors, light, cameraPicture, overlay, photo, video }`. Both are known for certain only after `start()`. |
+| `tracking`, `levelled`, `up` | `'starting'`, `'tracking'`, `'limited'` or `'lost'`; whether the world's up is gravity's yet (always on WebXR; on the engine once the orientation sensor has been heard from); up in the world. |
+| `onFrame(callback)` | Once per frame drawn, before it is drawn, with `{ time, delta, tracked }`. `tracked` is false on a frame with nothing new (the engine tracks the camera's 30 frames a second while the screen may draw 60 or more): work that follows the tracking can skip those. |
+| `hitTest(x?, y?)` | What the line of sight through a point of the stage lands on (0 to 1 across and down; without a point, where the person aims: the middle of the view on a phone, a controller's ray on a headset): `{ position, normal, upright, distance, kind, surface, points }` or null. `kind` is `'surface'` (a surface found), or on the engine `'points'` (mapped points lying level together, no surface yet) or `'beyond'` (a floor or wall continued past what is mapped of it). On WebXR a point other than the middle is answered from the next frame on. |
+| `pointer()` | On a headset, the ray of the controller or hand that aims (`{ origin, direction, hand }`): the one whose trigger or pinch came last, the right hand's at first. Null on a phone, on the engine and in the made-up room. `new PointerRay(THREE)` draws it: add its `object` to the scene and call `update(session)` every frame. |
+| `surfaces`, `floor`, `aboveFloor(position)` | The floors, table tops and walls found; the one taken for the floor; how far a place is above the floor along up (null until a floor is found). |
+| `hold(object)`, `release(object)`, `releaseAll()`, `holds(object)`, `held`, `located(object)` | Keep a thing where it is against the world as tracking puts itself right. `located` is false while the engine cannot tell where a held thing is against what the camera sees (after a fast swing that smeared the picture, until its surroundings are seen again): it is drawn at a best guess meanwhile. |
+| `units`, `onRescale(callback)` | Below. |
+| `light` | Below. |
+| `details` | Below. |
+| `cameraPicture()` | Below. |
+| `photo(options?)`, `record(options?)`, `recording` | Below. |
+| `onEnd`, `onReset`, `onSelect`, `onError` | The session ended (the person left the browser's AR view, or `end()`); the world started afresh (on the engine, when the phone turns between portrait and landscape: clear what was placed); a tap on the AR view where the page is not shown over it (`can.overlay` false), a headset's trigger pull or pinch, or a click on the made-up room; an error stopped the session. Each returns a function that removes the callback. |
+| `beforeDraw(time, xrFrame?)`, `afterDraw(time)` | For a page that runs its own loop. |
+
+## What runs where
+
+- An iPhone: the engine (Safari offers no `immersive-ar`). Safari asks the
+  person about the motion sensors when Start is tapped.
+- An Android phone with ARCore, in Chrome or Samsung Internet: WebXR. The
+  engine runs instead with `?tracking=engine`, or if the person declines the
+  browser's AR.
+- A headset's browser (tried only in an emulator): WebXR, a view for each
+  eye drawn by Three.js. People aim with a controller (`hitTest()`,
+  `pointer()`), a trigger pull is `onSelect`, and nothing of the page is
+  shown over the AR view.
+- Anything else with a camera, a laptop for one: the engine. A laptop has no
+  motion sensors, so the engine tracks with the camera alone there, which
+  reads a flat scene poorly.
+- `?tracking=preview`, anywhere: the made-up room, for working at a desk
+  (SKILL.md, "Try it at a desk").
+
+What differs between the two, by design or by what the browser gives:
+
+- **Surfaces**: on the engine they are found in its map once the phone has
+  moved a little while looking at them, and only where there is something to
+  see on them; on WebXR they come from the browser's plane detection, where
+  it offers that (`can.surfaces`). Hit tests work on both either way.
+- **Level**: WebXR's world is level from the start; the engine's once the
+  orientation sensor has been heard from (`levelled`).
+- **The page's controls**: on the engine the page is the AR view; on WebXR
+  the stage is shown over it where the browser can (`can.overlay`), and a
+  tap elsewhere arrives as `onSelect`.
+- **Light** is estimated on WebXR only, where the browser does it.
+
+## Surfaces and the floor
+
+Each surface is `{ id, upright, floor, centre, normal, outline, area,
+changed, label }`. `id` stays the same while the surface lasts; `changed`
+becomes another number whenever its outline does (redraw by it); `outline`
+is its corners in order, flat (`[x1, y1, z1, x2, ...]`); `label` is what the
+browser takes it for (`'floor'`, `'wall'`, `'table'`), where it says.
+`SurfaceOutlines` draws them:
+
+<!-- compiled in sdk/src/contract/skill.ts -->
+```js
+const outlines = new SurfaceOutlines(THREE); // floors and table tops green, walls amber
+scene.add(outlines.group);
+session.onFrame(({ tracked }) => {
+  if (tracked) outlines.update(session.surfaces);
+});
+```
+
+The floor is the lowest level surface found well below the phone (on WebXR
+also the plane the browser calls the floor). Until the real floor has been
+in view, the engine may take a table top for it. `aboveFloor` tells a table
+from the floor once both are found:
+
+<!-- compiled in sdk/src/contract/skill.ts -->
+```js
+const tables = session.surfaces.filter((surface) => !surface.upright && !surface.floor);
+const height = session.floor && tables.length ? session.aboveFloor(tables[0].centre) : null;
+```
+
+A hit names the surface it lands on (`hit.surface`, an `id`), or null.
+
+## Coaching
+
+`Coaching` says what the person holding the phone should do next: one
+sentence at a time, the most pressing first, settled in time so that it
+does not flicker.
+
+<!-- compiled in sdk/src/contract/skill.ts -->
+```js
+// A page that stands things on floors and tables, at their real size.
+const coaching = new Coaching(session, { surfaces: 'level', metres: true });
+session.onFrame(() => {
+  const advice = coaching.update();
+  hint.hidden = !advice;
+  if (advice) hint.textContent = advice.words;
+});
+```
+
+| Topic | When |
+|---|---|
+| `detail` | The engine follows few points, or the browser's AR knows only its turn: more detail in view, more light. |
+| `slowly` | The browser's AR has no pose yet. |
+| `lookBack` | Something held is not located: look back at where things were placed. |
+| `depth` | The engine has no map yet: one camera sees depth only once it has moved a little to one side (`depth: false` leaves it out). |
+| `surfaces` | The page wants surfaces (`surfaces: 'level'`, `'upright'` or `'any'`) and none of that kind is found. |
+| `metres` | The page wants metres (`metres: true`) and the engine is waiting for, or measuring, the side-to-side motion (`advice.progress`, 0 to 1). |
+
+`words: { topic: 'sentence' }` puts the page's own sentence in place of a
+topic's, and `coaching.options` may be changed at any time (a page that
+needs no surface once its thing stands).
+
+## Units, and `onRescale`
+
+`session.units` is `'metres'` on WebXR. On the engine it is `'assumed'` at
+first: one camera cannot measure distance, so the typical point in view is
+taken to be 1.5 units away, which makes a unit roughly a metre. Once the
+person has moved the phone side to side for a few seconds with something
+near enough in view, the engine compares the accelerometer's account of the
+motion with the picture's and puts its world in metres, once:
+`onRescale(factor)` is called before that frame's `onFrame`. Camera,
+surfaces, hit tests and held things are in the new units from then on, and
+held things are made `factor` times larger with the world so that they keep
+their size against the scene. Anything else the page keeps in world units
+is the page's to multiply:
+
+<!-- compiled in sdk/src/contract/skill.ts -->
+```js
+// A length the page keeps in the world's units, other than what is held.
+let orbit = 0.5;
+session.onRescale((factor) => {
+  orbit *= factor; // held things are carried over by the session
+});
+const sizes = session.units === 'metres' ? 'real sizes' : 'sizes roughly right';
+```
+
+A thing meant to be shown at its real size can only be on WebXR, or on the
+engine once `units` is `'metres'`; until then, size it by how far away it
+is placed (`hit.distance`), and say that sizes are approximate. Coaching
+with `metres: true` asks for the motion. The measure has been checked on
+recordings from an iPhone and in simulation, not against anything of known
+size, and a phone that hands the page few sensor readings never measures.
+
+## Photos and video
+
+Made with `capture: true`:
+
+<!-- compiled in sdk/src/contract/skill.ts -->
+```js
+const session = await ARSession.create({ renderer, scene, camera, stage, engine: loadEngine, capture: true });
+```
+
+<!-- compiled in sdk/src/contract/skill.ts -->
+```js
+// After session.start(): what the back end can do is known for certain then.
+shutter.hidden = !session.can.photo;
+recordButton.hidden = !session.can.video;
+
+shutter.addEventListener('click', async () => {
+  const photo = await session.photo(); // a JPEG of the view as the person sees it
+  const file = new File([photo], 'ar-photo.jpg', { type: photo.type });
+  if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+  else Object.assign(document.createElement('a'), { href: URL.createObjectURL(photo), download: file.name }).click();
+});
+
+recordButton.addEventListener('click', async () => {
+  if (!session.recording) {
+    session.record(); // until it is stopped, or the session ends
+    return;
+  }
+  const video = await session.recording.stop(); // MP4 where the browser can make it, else WebM
+  const file = new File([video], video.type.includes('mp4') ? 'ar-video.mp4' : 'ar-video.webm', { type: video.type });
+  if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+  else Object.assign(document.createElement('a'), { href: URL.createObjectURL(video), download: file.name }).click();
+});
+```
+
+A photo is the camera's picture with the scene over it, the page's own
+elements left out, taken from the next frame drawn (`photo({ type,
+quality, longest })`, JPEG at most 1920 px along its longer side unless
+asked). A recording takes frames as they are drawn (`record({ longest,
+frameRate, bitsPerSecond, type })`, at most 1280 px and 30 frames a
+second); one at a time, and ending the session stops it.
+
+- On the engine `can.photo` is always true, and `can.video` where the
+  browser can record a canvas.
+- On WebXR the browser keeps its camera picture from the page unless it
+  grants camera access, which `capture: true` asks for. Where it is refused
+  `can.photo` and `can.video` are false, and `photo()` rejects with a
+  sentence that says why: hide the buttons rather than offer them.
+- Tried on one Android phone on WebXR (a photo the right way up, a video
+  that played); on the engine only in a desktop browser's tests.
+
+## The camera's picture: QR codes and pictures
+
+With `cameraPicture: 'wanted'` or `'needed'`, `session.cameraPicture()`
+(from `onFrame`) gives the picture of the frame being drawn with what it
+takes to place what is found in it: `{ data, width, height, fx, fy, cx, cy,
+position, rotation, orientationKnown, readMs }`, RGBA rows from the top,
+the focal length and middle in its own pixels, and where the camera was.
+The engine's detectors read it (`QrDetectorHandle`,
+`ImageTargetDetectorHandle`), on both back ends, so the page loads the
+engine itself for them:
+
+<!-- compiled in sdk/src/contract/skill.ts -->
+```js
+const session = await ARSession.create({ renderer, scene, camera, stage, engine: loadEngine, cameraPicture: 'needed' });
+const engine = await loadEngine(); // the detector is the engine's, on both back ends
+const detector = new engine.QrDetectorHandle();
+detector.set_qr_size(0.05); // the code is printed 5 cm across
+
+session.onFrame(({ tracked }) => {
+  const picture = tracked ? session.cameraPicture() : null;
+  if (!picture) return;
+  detector.set_intrinsics(picture.fx, picture.fy, picture.cx, picture.cy);
+  for (const code of detector.detect(picture.data, picture.width, picture.height) ?? []) {
+    if (!code.decoded || !code.has_pose) continue; // code.text is what it says
+    // The code as the camera sees it, in metres: the engine's camera axes
+    // (Y down, Z ahead) turned to a Three.js camera's, then into the world.
+    const seen = new THREE.Vector3(code.pose_tx, -code.pose_ty, -code.pose_tz);
+    seen.applyQuaternion(new THREE.Quaternion().fromArray(picture.rotation));
+    marker.position.fromArray(picture.position).add(seen);
+    break;
+  }
+});
+```
+
+`loadEngine` here is the same loader the session is given
+(`async () => { const engine = await import('./quar/pkg/quar_engine.js'); await engine.default(); return engine; }`).
+Things to know:
+
+- On WebXR the picture comes only where the browser grants camera access
+  (`can.cameraPicture`), it costs a few milliseconds a frame, and its way up
+  is not said: until the session has learned it from how the picture moves
+  as the phone turns, `orientationKnown` is false and `turnedOver(picture)`
+  (exported) gives the other way. Try both until a code reads.
+- The code's pose is in metres; the engine's world is in its own units
+  until `units` is `'metres'`, so on the engine the code's place is right
+  in direction and roughly right in distance only. QUAR's own QR demo
+  measures the units from two sightings of a code of known size.
+- QR codes of versions 1 to 6 are read. Image targets
+  (`ImageTargetDetectorHandle.add_template(id, rgba, width, height,
+  widthInMetres)`, then `track(...)` each picture) want the picture
+  registered at about the frame's size; a label round a bottle or a cup is
+  `add_curved_template`. See the engine's declarations for both.
+
+## Light
+
+<!-- compiled in sdk/src/contract/skill.ts -->
+```js
+const probe = new THREE.LightProbe();
+scene.add(probe);
+session.onFrame(() => {
+  const light = session.light; // WebXR, where the browser estimates it; null on the engine
+  if (light?.harmonics) probe.sh.fromArray(light.harmonics);
+});
+```
+
+`light` also has `direction` (towards the strongest light, or null) and
+`intensity` (linear RGB). The engine gives no estimate: keep the page's
+own lights for it.
+
+## The engine's readings
+
+`session.details` is null on WebXR. On the engine it says what a readout or
+a bug report needs: `points` followed, `engineMs` a frame, `fps`, `gyro`
+(the gyroscope's status in words), `sensorRate` (how often its readings
+come, and the longest gap), `mapPoints`, `units`, `metresWaitingFor`,
+`metresProgress`, `thread` (`'page'` or `'worker'`), `frameWay`.
+
+<!-- compiled in sdk/src/contract/skill.ts -->
+```js
+session.onFrame(({ tracked }) => {
+  const details = session.details; // the engine's readings; null on WebXR
+  if (!tracked || !details) return;
+  readings.textContent = `${details.points} points, ${details.engineMs.toFixed(1)} ms, gyroscope: ${details.gyro}`;
+});
+```
+
+## A page that runs its own loop
+
+A framework that drives the loop itself (A-Frame does, through its
+components) makes the session with `loop: 'page'`; the session then never
+touches `renderer.setAnimationLoop` or draws. Each frame the page calls
+`session.beforeDraw(time, xrFrame)` before it draws (false while the
+session takes no part in the frame) and `session.afterDraw(time)` after
+(photos and recordings are taken there). `poseTarget` is the object the
+session moves, where that is not the camera itself (A-Frame's camera
+entity). Three.js pages leave all three alone.
+
+## Errors
+
+`start()` rejects with an `ARSessionError` whose `message` is written for
+the person holding the phone (allow the camera, open the page over https,
+the browser's AR was refused, ...): show it as it is. `cause` holds what
+went wrong underneath. Errors after the start arrive at `onError`.

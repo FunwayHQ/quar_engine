@@ -135,13 +135,14 @@ jobs:
         run: npm run build
 
       # The site's demos load the AR session as one bundle
-      # (docs/assets/quar-sdk.js), built from sdk/src/session. The bundle
-      # committed has to be the build of the sources committed with it.
+      # (docs/assets/quar-sdk.js, with its declarations in quar-sdk.d.ts),
+      # built from sdk/src/session. Both committed have to be the build of
+      # the sources committed with them.
       - name: Check that the site's bundle of the session is built
         working-directory: sdk
         run: |
           npm run build:site
-          git diff --exit-code -- ../docs/assets/quar-sdk.js
+          git diff --exit-code -- ../docs/assets/quar-sdk.js ../docs/assets/quar-sdk.d.ts
 
   # The published site (docs/): the landing page and every demo in a headless
   # browser with a fake camera, QR and picture detection through a canvas
@@ -168,6 +169,13 @@ jobs:
         run: npx playwright test
         env:
           HOME: /root
+
+      # The Claude Code plugin (plugins/quar): its manifests, its skill's
+      # code against the starter pages and the compiled contract, its eval
+      # cases, and get-quar.mjs. (The starter pages themselves run in the
+      # site tests above.)
+      - name: Test the Claude Code plugin
+        run: node --test tests/skill/get-quar.test.mjs tests/skill/skill.test.mjs
 
   # Release job (only on main)
   release:

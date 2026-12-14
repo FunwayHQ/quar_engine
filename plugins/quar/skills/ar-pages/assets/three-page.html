@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>AR page</title>
+  <!-- A QUAR starter page: Three.js and the QUAR AR session. It expects the
+       folders get-quar.mjs writes beside it (quar/ and vendor/), and has to be
+       served over HTTPS to reach a phone's camera and motion sensors. -->
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js" } }
+  </script>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 16px/1.4 system-ui, sans-serif; }
+    /* The stage holds what is seen during AR. On the engine the session puts
+       the camera's picture in it, behind everything; on the browser's own AR
+       it is shown over the AR view, so buttons in it keep working. */
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    /* The session sets the canvas's drawing size, not its size on the page:
+       CSS stretches it over the stage. */
+    #scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    #hint {
+      position: absolute; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 96px);
+      margin: 0 auto; max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    #place-btn {
+      position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 28px); transform: translateX(-50%);
+    }
+    button { font: inherit; padding: 12px 28px; border: 0; border-radius: 999px; background: #fff; color: #000; }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 12px; padding: 24px; background: #111; text-align: center;
+    }
+    #start[hidden], #hint[hidden], #place-btn[hidden] { display: none; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="scene"></canvas>
+    <p id="hint" hidden></p>
+    <button id="place-btn" type="button" hidden disabled>Place</button>
+  </div>
+
+  <div id="start">
+    <h1>AR page</h1>
+    <p>Point your phone at a floor, a table or a wall, then tap Place.</p>
+    <button id="start-btn" type="button" disabled>Start</button>
+    <p id="start-error" hidden></p>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { ARSession, Coaching, PointerRay, preferenceFromAddress, threadFromAddress } from './quar/quar-sdk.js';
+
+    const $ = (id) => document.getElementById(id);
+    const UP = new THREE.Vector3(0, 1, 0);
+
+    // Everything is made before the tap. On an iPhone the camera and the
+    // motion sensors are granted only from inside a tap's handler, so that
+    // handler calls session.start() before it awaits anything else.
+    const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2.5));
+
+    // A ring that lies on whatever the middle of the view lands on.
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }),
+    );
+    ring.visible = false;
+    scene.add(ring);
+
+    // On a headset: a thin line from the controller to where it points.
+    const pointer = new PointerRay(THREE);
+    scene.add(pointer.object);
+
+    const session = await ARSession.create({
+      renderer, scene, camera,
+      stage: $('stage'),
+      // The QUAR engine, loaded only where it is the one that runs (an
+      // iPhone, or a browser without AR of its own).
+      engine: async () => {
+        const engine = await import('./quar/pkg/quar_engine.js');
+        await engine.default();
+        return engine;
+      },
+      // On Chrome the engine runs in this worker, which leaves the page free
+      // to be handed the motion sensors' readings.
+      engineWorker: './quar/quar-engine-worker.js',
+      // ?tracking=engine, ?tracking=webxr or ?tracking=preview (a made-up
+      // room, at a desk) in the address chooses the back end; otherwise the
+      // browser's own AR where it has one.
+      prefer: preferenceFromAddress(),
+      engineThread: threadFromAddress(),
+    });
+    // For a look from the browser's console.
+    window.ar = { THREE, renderer, scene, camera, session };
+
+    // What the person should do next, in the order the tracking needs it.
+    const coaching = new Coaching(session, { surfaces: 'any' });
+    const placed = [];
+    let hit = null;
+
+    session.onFrame(() => {
+      hit = session.hitTest(); // where the person aims
+      pointer.update(session); // a headset's controller ray, drawn
+      ring.visible = hit !== null;
+      if (hit) {
+        ring.position.fromArray(hit.position);
+        ring.quaternion.setFromUnitVectors(UP, new THREE.Vector3().fromArray(hit.normal));
+      }
+      $('place-btn').disabled = hit === null;
+      const advice = coaching.update();
+      const words = advice ? advice.words : hit ? '' : 'Point the camera at a floor, a table or a wall.';
+      if ($('hint').textContent !== words) $('hint').textContent = words;
+      $('hint').hidden = words === '';
+    });
+
+    /** A box where the ring is: standing on a level surface, or out from a wall. */
+    function place() {
+      if (!session.running || !hit) return;
+      const normal = new THREE.Vector3().fromArray(hit.normal);
+      const box = new THREE.Mesh(
+        new THREE.BoxGeometry(0.12, 0.12, 0.12),
+        new THREE.MeshStandardMaterial({ color: 0x9a4fd8, roughness: 0.5 }),
+      );
+      box.quaternion.setFromUnitVectors(UP, normal);
+      box.position.fromArray(hit.position).addScaledVector(normal, 0.06);
+      // In the scene itself: its own position is its place in the world.
+      scene.add(box);
+      // Kept there while the tracking puts itself right.
+      session.hold(box);
+      placed.push(box);
+    }
+
+    function clear() {
+      for (const box of placed) {
+        session.release(box);
+        scene.remove(box);
+      }
+      placed.length = 0;
+    }
+
+    $('place-btn').addEventListener('click', place);
+    // Where the browser shows its AR without the page over it, a tap on the
+    // view is the only way to act.
+    session.onSelect(() => {
+      if (!session.can.overlay) place();
+    });
+    // A new world (the engine starts afresh when the phone is turned between
+    // portrait and landscape): what was placed means nothing in it.
+    session.onReset(clear);
+    session.onEnd(() => {
+      clear();
+      $('start').hidden = false;
+      $('place-btn').hidden = true;
+      $('hint').hidden = true;
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) => {
+      console.error(err);
+      $('hint').textContent = 'Tracking stopped after an error. Reload the page to start again.';
+      $('hint').hidden = false;
+    });
+
+    $('start-btn').addEventListener('click', async () => {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        await session.start(); // first, while the tap still counts
+      } catch (err) {
+        // The session's errors are written for people: show them.
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+      $('place-btn').hidden = false;
+    });
+    $('start-btn').disabled = false;
+  </script>
+</body>
+</html>

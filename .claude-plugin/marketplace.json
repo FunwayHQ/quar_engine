@@ -1,0 +1,17 @@
+{
+  "name": "quar-engine",
+  "description": "QUAR Engine's plugins for Claude Code: building AR pages for the web with QUAR.",
+  "owner": {
+    "name": "FunwayHQ",
+    "url": "https://github.com/FunwayHQ"
+  },
+  "plugins": [
+    {
+      "name": "quar",
+      "source": "./plugins/quar",
+      "description": "Build AR web pages with QUAR: Three.js or A-Frame on QUAR's AR session (the browser's own AR on Android, QUAR's engine on an iPhone), or the engine by itself.",
+      "category": "development",
+      "tags": ["ar", "webxr", "three.js", "a-frame", "webassembly"]
+    }
+  ]
+}

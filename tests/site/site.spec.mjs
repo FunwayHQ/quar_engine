@@ -4,9 +4,12 @@
  *   cd tests/site && npm ci && npx playwright install chromium && npx playwright test
  */
 import { test, expect } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { serveFolder } from './serve.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -3239,3 +3242,229 @@ test('A-Frame on a headset\'s own AR: the ring where a controller points, its ra
   expect(problems).toEqual([]);
 });
 
+/**
+ * The QUAR skill for Claude Code (plugins/quar/skills/ar-pages) hands people
+ * starter pages to begin from. Here they are set up as a person's own site
+ * would be: get-quar.mjs puts QUAR's files beside them (from this checkout),
+ * and a server of their own serves the folder. Nothing may be requested from
+ * any other server. The room's camera imports the simulation from the site's
+ * folder, so that one file is put beside the pages too.
+ */
+test.describe('the QUAR skill\'s starter pages', () => {
+  const skill = path.join(repo, 'plugins', 'quar', 'skills', 'ar-pages');
+  let folder = null;
+  let server = null;
+  let origin = null;
+
+  test.beforeAll(async () => {
+    folder = fs.mkdtempSync(path.join(os.tmpdir(), 'quar-starter-'));
+    execFileSync(process.execPath, [path.join(skill, 'scripts', 'get-quar.mjs'), folder, '--from', repo, '--aframe'], { stdio: 'pipe' });
+    for (const name of fs.readdirSync(path.join(skill, 'assets'))) {
+      fs.copyFileSync(path.join(skill, 'assets', name), path.join(folder, name));
+    }
+    fs.mkdirSync(path.join(folder, 'assets'));
+    fs.copyFileSync(path.join(repo, 'docs', 'assets', 'quar-sim.js'), path.join(folder, 'assets', 'quar-sim.js'));
+    server = await serveFolder(folder, 0);
+    origin = `http://127.0.0.1:${server.address().port}`;
+  });
+
+  test.afterAll(() => {
+    server?.close();
+    if (folder) fs.rmSync(folder, { recursive: true, force: true });
+  });
+
+  /** Requests made anywhere but the starter pages' own server. */
+  const elsewhere = (requests) => requests.filter((url) => !url.startsWith(`${origin}/`) && !/^(data|blob):/.test(url));
+
+  /** What a page on the session has held, where the camera is, and how the session runs. */
+  function sessionState(page) {
+    return page.evaluate(() => {
+      const { session, camera, THREE } = window.ar;
+      const ring = window.ar.scene.children.find((child) => child.geometry && child.geometry.type === 'RingGeometry');
+      return {
+        backend: session.backend,
+        thread: session.details ? session.details.thread : null,
+        held: session.held.map((object) => object.position.toArray()),
+        located: session.held.map((object) => session.located(object)),
+        ring: ring ? ring.position.toArray() : null,
+        camera: camera.getWorldPosition(new THREE.Vector3()).toArray(),
+      };
+    });
+  }
+
+  /** The A-Frame page's placed boxes and its ring. */
+  function aframeState(page) {
+    return page.evaluate(() => {
+      const { session, camera, THREE } = window.ar;
+      const boxes = [...document.querySelectorAll('.placed')];
+      return {
+        backend: session.backend,
+        thread: session.details ? session.details.thread : null,
+        boxes: boxes.map((box) => box.object3D.position.toArray()),
+        holds: boxes.map((box) => session.holds(box.object3D)),
+        located: boxes.map((box) => box.components['quar-hold'].located),
+        ring: document.getElementById('reticle').object3D.position.toArray(),
+        camera: camera.getWorldPosition(new THREE.Vector3()).toArray(),
+      };
+    });
+  }
+
+  const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+  test('Three.js on the engine: the tracker in the worker get-quar.mjs wrote, the ring lands, a box is held', async ({ page }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page);
+    const { problems, requests } = watch(page);
+    await page.goto(`${origin}/three-page.html`);
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => sessionState(page).then((state) => state.thread), { timeout: 30_000 }).toBe('worker');
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#place-btn');
+    await expect.poll(() => sessionState(page).then((state) => state.held.length)).toBe(1);
+    const state = await sessionState(page);
+    expect(state.backend).toBe('engine');
+    // The box stands on (or out from) where the ring was, 6 cm off the surface.
+    expect(apart(state.held[0], state.ring)).toBeLessThan(0.5);
+    expect(Math.hypot(...state.camera)).toBeGreaterThan(0.001);
+    expect(elsewhere(requests)).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('Three.js at a desk, as the skill says to try a page: the made-up room, the ring on the table, a box standing on it', async ({ page }) => {
+    test.setTimeout(120_000);
+    const { problems, requests } = watch(page);
+    await page.goto(`${origin}/three-page.html?tracking=preview`);
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    expect((await sessionState(page)).backend).toBe('preview');
+    // The wall ahead, then the room dragged up: the view looks down at the table.
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await dragTheRoom(page, 0, -360);
+    await expect.poll(() => sessionState(page).then((state) => state.ring[1]), { timeout: 10_000 }).toBeCloseTo(-0.75, 3);
+    await page.click('#place-btn');
+    const state = await sessionState(page);
+    expect(state.held.length).toBe(1);
+    // A box 12 cm high standing on the table top: its middle 6 cm up.
+    expect(apart(state.held[0], [state.ring[0], -0.69, state.ring[2]])).toBeLessThan(0.001);
+    expect(state.located).toEqual([true]);
+    expect(elsewhere(requests)).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('Three.js on the browser\'s own AR: the ring on the floor, a box that stays put, and back to the start screen', async ({ page }) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto(`${origin}/three-page.html`);
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    // Over open floor, looking straight down: the floor is 1.55 m below.
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await expect.poll(() => sessionState(page).then((state) => apart(state.ring, [0.5, -1.55, 0.5])), { timeout: 10_000 }).toBeLessThan(0.02);
+    await press(page, 'place-btn');
+    const placed = await sessionState(page);
+    expect(placed.backend).toBe('webxr');
+    expect(placed.held.length).toBe(1);
+    // A box 12 cm high standing on the floor: its middle 6 cm up.
+    expect(apart(placed.held[0], [0.5, -1.49, 0.5])).toBeLessThan(0.02);
+
+    // Walk half a metre: the camera goes with the phone, the box stays.
+    await holdPhone(page, { x: 1.0, z: 0.5, down: 60 });
+    await page.waitForTimeout(1000);
+    const after = await sessionState(page);
+    expect(Math.abs(after.camera[0] - placed.camera[0] - 0.5)).toBeLessThan(0.01);
+    expect(apart(after.held[0], placed.held[0])).toBeLessThan(0.001);
+    expect(after.located).toEqual([true]);
+
+    // Leaving the AR view brings the start screen back, and lets go of the box.
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await sessionState(page)).held).toEqual([]);
+    expect(elsewhere(requests)).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('A-Frame on the engine: the ring lands, a box is held by quar-hold', async ({ page }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page);
+    const { problems, requests } = watch(page);
+    await page.goto(`${origin}/aframe-page.html`);
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => aframeState(page).then((state) => state.thread), { timeout: 30_000 }).toBe('worker');
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#place-btn');
+    await expect.poll(() => aframeState(page).then((state) => state.holds), { timeout: 10_000 }).toEqual([true]);
+    const state = await aframeState(page);
+    expect(state.backend).toBe('engine');
+    expect(apart(state.boxes[0], state.ring)).toBeLessThan(0.5);
+    expect(Math.hypot(...state.camera)).toBeGreaterThan(0.001);
+    expect(elsewhere(requests)).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('A-Frame on the browser\'s own AR: the ring on the floor, a box that stays put, and back to the start screen', async ({ page }) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto(`${origin}/aframe-page.html`);
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await expect.poll(() => aframeState(page).then((state) => apart(state.ring, [0.5, -1.55, 0.5])), { timeout: 10_000 }).toBeLessThan(0.02);
+    await press(page, 'place-btn');
+    await expect.poll(() => aframeState(page).then((state) => state.holds), { timeout: 10_000 }).toEqual([true]);
+    const placed = await aframeState(page);
+    expect(placed.backend).toBe('webxr');
+    expect(apart(placed.boxes[0], [0.5, -1.49, 0.5])).toBeLessThan(0.02);
+
+    await holdPhone(page, { x: 1.0, z: 0.5, down: 60 });
+    await page.waitForTimeout(1000);
+    const after = await aframeState(page);
+    expect(Math.abs(after.camera[0] - placed.camera[0] - 0.5)).toBeLessThan(0.01);
+    expect(apart(after.boxes[0], placed.boxes[0])).toBeLessThan(0.001);
+    expect(after.located).toEqual([true]);
+
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    await expect(page.locator('.placed')).toHaveCount(0);
+    expect(elsewhere(requests)).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('the engine by itself: the page\'s own camera and tracker, the ring lands, a box on an anchor', async ({ page }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page);
+    const { problems, requests } = watch(page);
+    await page.goto(`${origin}/engine-page.html`);
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#place-btn');
+    const state = () => page.evaluate(() => {
+      const { tracker, placed, scene, camera } = window.ar;
+      const ring = scene.children.find((child) => child.geometry && child.geometry.type === 'RingGeometry');
+      return {
+        anchors: tracker.anchor_count(),
+        placed: placed.map(({ holder }) => holder.position.toArray()),
+        ring: ring.position.toArray(),
+        camera: camera.position.toArray(),
+        units: tracker.units(),
+      };
+    });
+    await expect.poll(() => state().then((now) => now.anchors), { timeout: 10_000 }).toBe(1);
+    const placed = await state();
+    expect(placed.placed.length).toBe(1);
+    expect(apart(placed.placed[0], placed.ring)).toBeLessThan(0.5);
+    expect(Math.hypot(...placed.camera)).toBeGreaterThan(0.001);
+    // The anchor is read again with every frame, and stays about where it was put.
+    await page.waitForTimeout(1500);
+    const after = await state();
+    expect(apart(after.placed[0], placed.placed[0])).toBeLessThan(0.1);
+    expect(elsewhere(requests)).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+});

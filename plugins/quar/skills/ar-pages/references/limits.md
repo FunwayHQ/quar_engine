@@ -1,0 +1,94 @@
+# What QUAR does not do yet
+
+Tell the person plainly when a request runs into one of these, and do not
+write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
+("Known Limits") has the measurements behind each.
+
+## What has been tried where
+
+- **On phones**: an iPhone (Safari, the engine), by recordings replayed
+  and by eye: hit testing, walls, a toy rocket on the floor. One Android
+  phone, a Galaxy A51 in Chrome, by eye: the same on the browser's AR, and
+  on it a photo and a video. Everything else has been tried in simulated
+  rooms, in replays of those recordings, and in a desktop browser with an
+  emulated phone (IWER) or a camera showing a simulated room.
+- **Not yet on a phone**: A-Frame pages; photos and video on the engine
+  (so not on an iPhone); following a picture or a label round a bottle; the
+  engine in a worker on a slow Android phone, which is what the worker is
+  for; distances measured with the accelerometer.
+- **Only in an emulator** (IWER's Meta Quest 3, with its controllers):
+  headsets. Drawn for both eyes and aimed with a controller there; hands
+  are taken as controllers are, untried, and gaze and pinch (Apple Vision
+  Pro) is not followed: the middle of the view is the aim there. Nothing
+  of the page is shown over a headset's AR view.
+- **The made-up room** (`?tracking=preview`) says how a page behaves, never
+  how tracking does: it never loses its place and is in metres from the
+  start.
+- **Not at all**: browsers other than Chrome, Samsung Internet and
+  Safari; A-Frame other than 1.8.0; Three.js other than r160 (and A-Frame's
+  own r184).
+
+## The engine (iPhone, and phones without the browser's AR)
+
+- **Sizes are approximate at first.** One camera cannot measure distance.
+  The world's units are taken to be about metres until the person has moved
+  the phone side to side for a few seconds with something near in view;
+  then the accelerometer puts the world in metres, once. That has been
+  checked on recordings and in simulation, not against anything of known
+  size, and on one recording it gave a scale that looks wrong and is
+  unexplained. A phone held still, or only turned, is never measured, and
+  neither is one whose browser hands the page fewer than about ten motion
+  readings a second (seen on the slow Android phone, with the engine on the
+  page).
+- **Depth needs a step to the side.** Until the phone has moved a little
+  sideways the engine has no map, finds no surfaces and lands no hit tests
+  on them. Turning on the spot, or tilting down at a floor without moving,
+  maps nothing.
+- **Surfaces need something on them to see.** A bare white wall or a plain
+  floor gives no points, so no surface is found there. An outline reaches as
+  far as what has been looked at.
+- **The floor is the lowest level surface found.** Until the real floor has
+  been in view, a table top can be taken for it.
+- **Drift.** Placed things stay put while the camera stays near what it has
+  mapped, and drift is taken back out when it comes back to a mapped part
+  from about the same side and distance. Coming back from the other side,
+  or from much further off, the place is not recognised. After a fast swing
+  that smears the picture, a placed thing can be drawn at a best guess
+  (`located` false) until its surroundings are seen again. A rough walk
+  costs a few pixels while it lasts.
+- **Without the motion sensors** (refused, or a laptop), a flat scene that
+  fills the picture, such as a floor, is read wrongly: travel is taken for
+  turning. Rooms with depth in them track.
+- **Slow phones.** On a Galaxy A51 the engine took 55 to 58 ms a frame on
+  the page (8 to 9 frames a second); an iPhone takes 3 to 5 ms. The session
+  runs the engine in a worker on Chromium's browsers (Chrome, Samsung
+  Internet) so that the page keeps its sensor readings coming, but that has
+  not been tried on the phone.
+- **No light estimate.** Light is estimated on the browser's AR only.
+
+## The browser's AR (Android with ARCore)
+
+- Photos and video need camera access, which the browser may ask the
+  person about, or refuse; where it is refused there are none.
+- Surfaces come from the browser's plane detection where it offers that;
+  the browser may report no planes while its hit tests still land.
+- The browser decides whether the page's own buttons can show over the AR
+  view (`can.overlay`); where they cannot, a tap on the view is the only
+  input (`onSelect`).
+- Once, on the Galaxy A51, the browser's AR view went black for every page
+  (the WebXR project's own sample included) until the phone was restarted.
+  Worth trying before blaming a page.
+
+## Neither back end
+
+- Nothing is kept between visits or shared between phones: no saved
+  anchors, maps or scenes, no multi-user AR.
+- No face, hand or body tracking, no sky, no depth of the real scene, so
+  real things do not hide virtual ones (a page can draw a stand-in for a
+  known real object into the depth buffer only, as QUAR's bottle label demo
+  does).
+- QR codes: versions 1 to 6, digits, capitals and bytes. Image targets:
+  register the picture at about the camera frame's size; a picture seen
+  larger than it was registered is not found. A label round a bottle or cup
+  must be told the object's shape.
+- QUAR is not published on npm or a CDN; get-quar.mjs is the way to get it.
