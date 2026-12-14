@@ -364,7 +364,7 @@ three: yes
     } from './assets/quar-demo.js?v=0';
     import { prepareRenderer } from './assets/quar-lungs.js?v=0';
     import {
-      buildHeartKit, HeartDisplay, HeartSound, heartState, stageWords, FOOT_RADIUS, SLOW_BEAT,
+      buildHeartKit, HeartDisplay, HeartSound, heartState, stageWords, beatAt, FOOT_RADIUS, SLOW_BEAT,
     } from './assets/quar-heart.js?v=0';
 
     /** How long the story takes to play from start to end, in seconds. */
@@ -667,7 +667,7 @@ three: yes
       display.setView(view);
       display.setSlow($('slow-btn').getAttribute('aria-pressed') === 'true');
       display.setSound($('sound-btn').getAttribute('aria-pressed') === 'true' ? sound : null);
-      Object.assign(window.quarDemo, { display, heartState, story: () => ({ at, playing, placed, metric, view, folded }) });
+      Object.assign(window.quarDemo, { display, heartState, beatAt, story: () => ({ at, playing, placed, metric, view, folded }) });
       show(at);
     }
 

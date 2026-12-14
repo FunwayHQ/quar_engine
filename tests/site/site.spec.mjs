@@ -2641,32 +2641,77 @@ function heartNow(page) {
 }
 
 /**
- * The heart's beat as it goes on for `seconds`: the most and least the
- * ventricles and the atria squeeze, how often the valves are seen open and
- * shut, and how far the beat has gone round.
+ * The heart's beat as it goes on for `seconds`: how far it has gone round,
+ * and whether what is drawn follows the page's own beat (`beatAt`) at every
+ * look. Frames come seldom where the processor draws the shader, and the
+ * atria's squeeze, under a tenth of a beat, can fall between them all (a
+ * check on what the frames showed failed that way): the beat's shape is
+ * checked on `beatAt` itself (`checkTheBeatShape`).
  */
 async function watchTheBeat(page, seconds) {
-  const seen = { squeeze: [], atrial: [], avShut: false, avOpen: false, slOpen: false, slShut: false, turns: 0 };
+  const seen = { looks: 0, followed: true, turns: 0 };
   let last = null;
   const until = Date.now() + seconds * 1000;
   while (Date.now() < until) {
-    const now = await heartNow(page);
-    seen.squeeze.push(now.squeeze);
-    seen.atrial.push(now.atrial);
-    if (now.av < 0.05) seen.avShut = true;
-    if (now.av > 0.95) seen.avOpen = true;
-    if (now.sl > 0.95) seen.slOpen = true;
-    if (now.sl < 0.05) seen.slShut = true;
+    const now = await page.evaluate(() => {
+      const { display, beatAt } = window.quarDemo;
+      const heart = display.story;
+      const asked = beatAt(heart.phase);
+      const u = heart.beatUniforms;
+      const drawn = [u.uSqueeze.value, u.uAtrial.value, heart.av.morphTargetInfluences[0], heart.sl.morphTargetInfluences[0]];
+      const wanted = [asked.squeeze, asked.atrial, asked.av, asked.sl];
+      return { phase: heart.phase, follows: drawn.every((value, i) => Math.abs(value - wanted[i]) < 1e-9) };
+    });
+    seen.looks += 1;
+    if (!now.follows) seen.followed = false;
     if (last !== null) seen.turns += (now.phase - last + 1) % 1;
     last = now.phase;
     await page.waitForTimeout(60);
   }
-  return {
-    ...seen,
-    most: Math.max(...seen.squeeze),
-    least: Math.min(...seen.squeeze),
-    atriaMost: Math.max(...seen.atrial),
-  };
+  return seen;
+}
+
+/**
+ * The beat's shape, read from the page's own `beatAt` over a whole beat:
+ * the atria squeeze first, then the ventricles, which relax all the way;
+ * the valves between them shut before those out of the ventricles open,
+ * and those shut again before the valves between them open.
+ */
+async function checkTheBeatShape(page) {
+  const shape = await page.evaluate(() => {
+    const { beatAt } = window.quarDemo;
+    const steps = 1000;
+    const beats = Array.from({ length: steps }, (_, i) => beatAt(i / steps));
+    const peak = (key) => beats.reduce((best, beat, i) => (beat[key] > beats[best][key] ? i : best), 0) / steps;
+    const firstFrom = (from, test) => {
+      for (let i = Math.round(from * steps); i < steps; i++) if (test(beats[i])) return i / steps;
+      return 2;
+    };
+    const avShuts = firstFrom(0, (b) => b.av < 0.05);
+    const slOpens = firstFrom(avShuts, (b) => b.sl > 0.95);
+    const slShuts = firstFrom(slOpens, (b) => b.sl < 0.05);
+    const avOpens = firstFrom(slShuts, (b) => b.av > 0.95);
+    return {
+      atriaMost: Math.max(...beats.map((b) => b.atrial)),
+      most: Math.max(...beats.map((b) => b.squeeze)),
+      least: Math.min(...beats.map((b) => b.squeeze)),
+      atriaPeak: peak('atrial'),
+      ventriclesPeak: peak('squeeze'),
+      avShuts, slOpens, slShuts, avOpens,
+      slShutAtFirst: beats[0].sl < 0.05,
+      avOpenAtFirst: beats[0].av > 0.95,
+    };
+  });
+  expect(shape.atriaMost).toBeGreaterThan(0.95);
+  expect(shape.most).toBeGreaterThan(0.95);
+  expect(shape.least).toBeLessThan(0.05);
+  expect(shape.atriaPeak).toBeLessThan(shape.ventriclesPeak);
+  // The beat begins with the heart filling: in to the ventricles open, out of them shut.
+  expect(shape.avOpenAtFirst && shape.slShutAtFirst).toBe(true);
+  expect(shape.avShuts).toBeLessThan(shape.slOpens);
+  expect(shape.slOpens).toBeLessThan(shape.slShuts);
+  expect(shape.slShuts).toBeLessThan(shape.avOpens);
+  expect(shape.avOpens).toBeLessThan(1);
 }
 
 /** What smoking, a heart attack, then stopping, does to the heart, read through the slider. */
@@ -2789,12 +2834,11 @@ test('heart on the engine: placed in the made-up room, beating, through a heart 
   }
   console.log(`heart on the engine: placed ${placed.onStand ? 'on the floor' : 'in front of the phone'}, ${placed.scale.toFixed(2)} units a metre, top ${placed.top.toFixed(3)}, bottom ${placed.bottom.toFixed(3)}`);
 
-  // It beats: the atria squeeze, then the ventricles; the valves open and shut.
+  // It beats: the atria squeeze, then the ventricles; the valves open and
+  // shut in order, and what is drawn follows that beat, about 68 a minute.
+  await checkTheBeatShape(page);
   const beating = await watchTheBeat(page, 3);
-  expect(beating.most).toBeGreaterThan(0.8);
-  expect(beating.least).toBeLessThan(0.05);
-  expect(beating.atriaMost).toBeGreaterThan(0.5);
-  expect(beating.avShut && beating.avOpen && beating.slOpen && beating.slShut).toBe(true);
+  expect(beating.followed).toBe(true);
   expect(beating.turns).toBeGreaterThan(2);
   await expect(page.locator('#rate')).toHaveText('68 a minute');
 
@@ -2809,6 +2853,7 @@ test('heart on the engine: placed in the made-up room, beating, through a heart 
   await expect(page.locator('#slow-btn')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#rate')).toHaveText('Slowed down: one beat in 4 seconds');
   const slowly = await watchTheBeat(page, 2);
+  expect(slowly.followed).toBe(true);
   expect((await heartNow(page)).slow).toBe(true);
   expect(slowly.turns).toBeGreaterThan(0.3);
   expect(slowly.turns).toBeLessThan(0.75);
@@ -2922,9 +2967,10 @@ test('heart on the browser\'s own AR: life size on the table, held while the pho
   await page.waitForTimeout(600);
   await page.screenshot({ path: testInfo.outputPath('heart-webxr-healthy.png') });
 
+  await checkTheBeatShape(page);
   const beating = await watchTheBeat(page, 3);
-  expect(beating.most).toBeGreaterThan(0.8);
-  expect(beating.avShut && beating.avOpen && beating.slOpen && beating.slShut).toBe(true);
+  expect(beating.followed).toBe(true);
+  expect(beating.turns).toBeGreaterThan(2);
 
   await checkTheHeartStory(page);
   await checkTheFold(page, null, heartNow);
