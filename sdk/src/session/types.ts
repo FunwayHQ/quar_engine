@@ -43,6 +43,14 @@ export interface ARSessionOptions {
   /** The camera the session moves: the phone's camera, in the session's world. */
   camera: PerspectiveCamera;
   /**
+   * What the session puts where the phone's camera is, if not the camera
+   * itself: something that holds the camera, which then stands at its
+   * holder's origin. A-Frame's components give A-Frame's camera entity here,
+   * since A-Frame's Three.js puts the browser's AR pose on that entity
+   * itself; the entity's children then follow the view too.
+   */
+  poseTarget?: Object3D;
+  /**
    * The element the AR view fills. On the engine the camera picture is put
    * in it, behind everything else; on WebXR it is shown over the browser's
    * AR view (its "DOM overlay"), so a page's readout and buttons stay in

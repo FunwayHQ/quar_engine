@@ -1,5 +1,5 @@
 /**
- * The AR session in an A-Frame scene (A-Frame 1.5 and later).
+ * The AR session in an A-Frame scene (tried with A-Frame 1.8).
  *
  * A-Frame draws with Three.js and runs the frame loop itself, so the session
  * is made with `loop: 'page'` and driven from A-Frame's tick (before the
@@ -156,7 +156,7 @@ interface QuarHold {
 
 interface QuarReticle {
   el: AFrameEntity;
-  data: { x: number; y: number };
+  data: { x: number; y: number; on: string };
   /** What the line of sight landed on in this frame, or null. */
   hit: ARHit | null;
 }
@@ -168,6 +168,9 @@ interface QuarSurfaces {
   frames: number;
 }
 
+/** What `quar-reticle` may land on (its `on`). */
+const RETICLE_LANDS_ON = ['any', 'level', 'upright'];
+
 /** How often `quar-surfaces` draws the surfaces again, in frames. */
 const SURFACES_EVERY = 6;
 
@@ -177,7 +180,9 @@ function freeCamera(scene: AFrameScene): void {
   if (!entity) return;
   // A-Frame's default camera looks round with the mouse, the keys and the
   // phone's own turning, and stands 1.6 m up; here the session moves the
-  // camera itself, from where the phone is.
+  // camera's entity, from where the phone is, as A-Frame's own WebXR does
+  // (its Three.js puts the browser's AR pose on the entity, not on the camera
+  // in it). The camera stands at the entity's origin.
   for (const controls of ['look-controls', 'wasd-controls']) {
     if (entity.hasAttribute(controls)) entity.removeAttribute(controls);
   }
@@ -185,6 +190,8 @@ function freeCamera(scene: AFrameScene): void {
   entity.setAttribute('rotation', '0 0 0');
   entity.object3D.position.set(0, 0, 0);
   entity.object3D.quaternion.set(0, 0, 0, 1);
+  scene.camera?.position.set(0, 0, 0);
+  scene.camera?.quaternion.set(0, 0, 0, 1);
 }
 
 /**
@@ -253,6 +260,7 @@ export function registerAFrame(aframe: AFrameLike, options: AFrameSessionOptions
           renderer: scene.renderer,
           scene: scene.object3D,
           camera,
+          ...(camera.el ? { poseTarget: camera.el.object3D } : {}),
           stage: where,
           loop: 'page',
           ...(prefer ? { prefer: prefer as ARPreference } : {}),
@@ -317,15 +325,24 @@ export function registerAFrame(aframe: AFrameLike, options: AFrameSessionOptions
       // Where on the view the line of sight goes through, 0 to 1 across and down.
       x: { type: 'number', default: 0.5 },
       y: { type: 'number', default: 0.5 },
+      // What it may land on: any surface, level ones only, or upright ones only.
+      on: { type: 'string', default: 'any' },
     },
     after: ['quar-ar'],
     init() {
       this.hit = null;
       this.el.object3D.visible = false;
     },
+    update() {
+      if (!RETICLE_LANDS_ON.includes(this.data.on)) {
+        console.warn(`quar-reticle: on is 'any', 'level' or 'upright', not '${this.data.on}'; it lands on any surface.`);
+      }
+    },
     tick() {
       const session = sessionOf(this.el);
-      const hit = session && session.running ? session.hitTest(this.data.x, this.data.y) : null;
+      const found = session && session.running ? session.hitTest(this.data.x, this.data.y) : null;
+      const on = this.data.on;
+      const hit = found && (on === 'level' ? !found.upright : on === 'upright' ? found.upright : true) ? found : null;
       this.hit = hit;
       const object = this.el.object3D;
       object.visible = Boolean(hit);

@@ -409,7 +409,7 @@ export class EngineBackend implements Backend {
     }
     this.made = true;
     this.levelling.reset();
-    const { camera } = this.options;
+    const camera = this.options.poseTarget ?? this.options.camera;
     camera.position.set(0, 0, 0);
     camera.quaternion.identity();
     this.fit();
@@ -583,7 +583,7 @@ export class EngineBackend implements Backend {
 
     const pose = outcome.pose;
     if (pose) {
-      const { camera } = this.options;
+      const camera = this.options.poseTarget ?? this.options.camera;
       const p = this.levelling.fromEngine(pose.translation);
       const q = this.levelling.fromEngineQuat(pose.rotation);
       camera.position.set(p[0], p[1], p[2]);

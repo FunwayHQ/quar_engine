@@ -15,7 +15,7 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
-  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'rocket-demo.html', 'aframe-demo.html',
+  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html',
   'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'record.html',
@@ -1728,7 +1728,7 @@ function aframeShape(page) {
       at: el.object3D.position.toArray(),
       holds: session.holds(el.object3D),
       located: el.components['quar-hold'].located,
-      camera: camera.position.toArray(),
+      camera: camera.getWorldPosition(new AFRAME.THREE.Vector3()).toArray(),
     };
   });
 }
@@ -1749,7 +1749,7 @@ test('A-Frame on the engine: the session moves A-Frame\'s camera, the ring lands
       backend: session.backend,
       own: scene === sceneEl.object3D && camera === sceneEl.camera && renderer === sceneEl.renderer,
       controls: ['look-controls', 'wasd-controls'].filter((name) => camera.el.hasAttribute(name)),
-      standsAt: camera.el.object3D.position.toArray(),
+      inItsEntity: [...camera.position.toArray(), ...camera.quaternion.toArray()],
       buttons: sceneEl.querySelectorAll('.a-enter-vr, .a-enter-ar').length,
       picture: document.querySelector('#stage > video') !== null,
       size: [size.x, size.y],
@@ -1766,7 +1766,7 @@ test('A-Frame on the engine: the session moves A-Frame\'s camera, the ring lands
   // the camera's picture (not A-Frame's 80 degrees).
   expect(scene.own).toBe(true);
   expect(scene.controls).toEqual([]);
-  expect(scene.standsAt).toEqual([0, 0, 0]);
+  expect(scene.inItsEntity).toEqual([0, 0, 0, 0, 0, 0, 1]);
   expect(scene.buttons).toBe(0);
   expect(scene.picture).toBe(true);
   expect(Math.abs(scene.size[0] - scene.stage[0])).toBeLessThan(1);
@@ -1846,6 +1846,167 @@ test('A-Frame on the browser\'s own AR: the ring on the floor in metres, a shape
   await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
   await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
   await expect(page.locator('#aim')).toHaveText('Level ground', { timeout: 10_000 });
+  expect(problems).toEqual([]);
+});
+
+/** The toy ship demo's tank and ship: where they are, whether the tank is held, and how the ship gets on. */
+function shipState(page) {
+  return page.evaluate(() => {
+    const tank = document.getElementById('tank');
+    const water = tank.components['water-tank'];
+    const ship = document.getElementById('ship');
+    const sailing = ship.components['toy-ship'];
+    return {
+      tank: tank.object3D.position.toArray(),
+      size: tank.object3D.scale.x,
+      holds: window.quarDemo.session.holds(tank.object3D),
+      located: tank.components['quar-hold'] ? tank.components['quar-hold'].located : null,
+      // In the tank's own coordinates.
+      ship: ship.object3D.position.toArray(),
+      travelled: sailing.travelled,
+      inside: water.inside(ship.object3D.position.x, ship.object3D.position.z, 0.02),
+      ripples: water.ripples.length,
+      at: performance.now(),
+    };
+  });
+}
+
+/** Twenty looks at the ship a tenth of a second apart: how far it sails and in how long, how much it rises and falls on the water, and whether it keeps inside the glass. */
+async function shipSailing(page) {
+  const first = await shipState(page);
+  const heights = [];
+  let inside = true;
+  for (let i = 0; i < 20; i += 1) {
+    await page.waitForTimeout(100);
+    const now = await shipState(page);
+    heights.push(now.ship[1]);
+    inside &&= now.inside;
+  }
+  const last = await shipState(page);
+  return {
+    sailed: last.travelled - first.travelled,
+    seconds: (last.at - first.at) / 1000,
+    rises: Math.max(...heights) - Math.min(...heights),
+    inside,
+  };
+}
+
+/** A ring of waves made, half a second on: how far the water near where it began stands from the swell alone. */
+function rippleMade(page) {
+  return page.evaluate(async () => {
+    const water = document.getElementById('tank').components['water-tank'];
+    const ripple = water.ripples[water.ripples.length - 1];
+    await new Promise((done) => setTimeout(done, 500));
+    let most = 0;
+    for (let angle = 0; angle < 2 * Math.PI; angle += Math.PI / 12) {
+      for (let away = 0.005; away < 0.12; away += 0.005) {
+        const x = ripple.x + away * Math.cos(angle);
+        const z = ripple.z + away * Math.sin(angle);
+        if (water.inside(x, z)) most = Math.max(most, Math.abs(water.heightAt(x, z) - water.swellAt(x, z)));
+      }
+    }
+    return { at: [ripple.x, ripple.z], most, ripples: water.ripples.length };
+  });
+}
+
+test('toy ship on the engine: the tank on the floor the engine found, sized by distance, its ship sailing round the island', async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
+  // A phone looking 35 degrees down at a floor 1.2 m below it.
+  await cameraInRoom(page, 35);
+  const { problems } = watch(page);
+  await page.goto('/ship-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#place-btn')).toBeDisabled();
+  await expect(page.locator('#waves-btn')).toBeDisabled();
+
+  // Once the camera has travelled a little, the engine finds the floor.
+  await expect(page.locator('#aim')).toHaveText('Level ground', { timeout: 120_000 });
+  const hit = await page.evaluate(() => document.getElementById('reticle').components['quar-reticle'].hit);
+  await page.click('#place-btn');
+  await expect(page.locator('#tank-state')).toHaveText('Placed');
+  const placed = await shipState(page);
+  expect(placed.holds).toBe(true);
+  // Half as long as it is far away (the tank is 0.5 long at size 1).
+  expect(Math.abs(placed.size * 0.5 - 0.5 * hit.distance)).toBeLessThan(0.15 * hit.distance);
+
+  const sailing = await shipSailing(page);
+  console.log(`toy ship on the engine: sailed ${(sailing.sailed * 100).toFixed(1)} cm in ${sailing.seconds.toFixed(1)} s, rose and fell ${(sailing.rises * 1000).toFixed(1)} mm`);
+  expect(sailing.sailed).toBeGreaterThan(0.1);
+  expect(sailing.rises).toBeGreaterThan(0.0005);
+  expect(sailing.inside).toBe(true);
+
+  await page.click('#waves-btn');
+  const rippled = await rippleMade(page);
+  expect(rippled.ripples).toBe(1);
+  expect(rippled.most).toBeGreaterThan(0.001);
+  await page.screenshot({ path: testInfo.outputPath('ship-engine.png') });
+  expect(problems).toEqual([]);
+});
+
+test('toy ship on the browser\'s own AR: a tank 50 cm long on the table, its ship sailing and rocking, held while the phone walks', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  await phoneWithWebXR(page);
+  const { problems } = watch(page);
+  await page.goto('/ship-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+
+  // Ahead of the start is a wall, which is no place for a tank of water.
+  await holdPhone(page, { x: 0, z: 0, down: 0 });
+  await expect.poll(() => page.evaluate(() => window.quarDemo.session.hitTest()?.upright ?? null), { timeout: 10_000 }).toBe(true);
+  await expect(page.locator('#aim')).toHaveText('Nothing level yet');
+  await expect(page.locator('#place-btn')).toBeDisabled();
+
+  // Over the table, looking straight down: the ring on its top, 0.85 m below the start.
+  await holdPhone(page, { x: 0.8, z: -0.3, down: 90 });
+  await expect(page.locator('#aim')).toHaveText('Level ground', { timeout: 10_000 });
+  const ring = await page.evaluate(() => document.getElementById('reticle').object3D.position.toArray());
+  expect(Math.abs(ring[1] + 0.85)).toBeLessThan(0.02);
+  await press(page, 'place-btn');
+  await expect(page.locator('#tank-state')).toHaveText('50 cm long');
+  const placed = await shipState(page);
+  expect(placed.holds).toBe(true);
+  expect(placed.size).toBe(1);
+  expect(Math.hypot(placed.tank[0] - ring[0], placed.tank[1] - ring[1], placed.tank[2] - ring[2])).toBeLessThan(0.01);
+
+  // A closer look: the phone 45 cm above the table and as far in front of
+  // the tank, looking down at it. (Its long side faces the way the top of
+  // the phone pointed when it was put down.)
+  await page.evaluate(() => {
+    const half = -Math.PI / 8;
+    window.xrDevice.position.set(0.8, 1.2, 0.15);
+    window.xrDevice.quaternion.set(Math.sin(half), 0, 0, Math.cos(half));
+  });
+  const sailing = await shipSailing(page);
+  console.log(`toy ship on WebXR: sailed ${(sailing.sailed * 100).toFixed(1)} cm in ${sailing.seconds.toFixed(1)} s, rose and fell ${(sailing.rises * 1000).toFixed(1)} mm`);
+  expect(sailing.sailed).toBeGreaterThan(0.1);
+  expect(sailing.rises).toBeGreaterThan(0.0005);
+  expect(sailing.inside).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('ship-close.png') });
+
+  // Waves from where the middle of the view meets the water: the front half
+  // of the tank, seen from there.
+  await press(page, 'waves-btn');
+  const rippled = await rippleMade(page);
+  expect(rippled.ripples).toBe(1);
+  expect(rippled.most).toBeGreaterThan(0.001);
+  expect(Math.abs(rippled.at[0])).toBeLessThan(0.06);
+  expect(rippled.at[1]).toBeGreaterThan(0.06);
+  await page.screenshot({ path: testInfo.outputPath('ship-waves.png') });
+
+  // Walk round it: the tank stays where it was put.
+  await holdPhone(page, { x: 1.3, z: 0.2, down: 50 });
+  await page.waitForTimeout(800);
+  const walked = await shipState(page);
+  expect(Math.hypot(walked.tank[0] - placed.tank[0], walked.tank[1] - placed.tank[1], walked.tank[2] - placed.tank[2])).toBeLessThan(0.001);
+  expect(walked.located).toBe(true);
+
+  // Leaving the AR view brings the start screen back, and the tank goes.
+  await page.evaluate(() => window.xrSession.end());
+  await expect(page.locator('#start')).toBeVisible();
+  await expect(page.locator('#tank-state')).toHaveText('Not placed');
   expect(problems).toEqual([]);
 });
 

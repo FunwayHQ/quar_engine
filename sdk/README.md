@@ -22,8 +22,9 @@ and it does not contain the engine itself: the engine is a WebAssembly module
 built separately, and the SDK is handed it.
 
 On the [project site](https://funwayhq.github.io/quar_engine/), the demos
-that place things (the AR cube, hit testing, the wall and the toy rocket)
-run on this session, through a bundle of it (`docs/assets/quar-sdk.js`).
+that place things (the AR cube, hit testing, the wall, the toy rocket, the
+QR anchor, the image target, and in A-Frame the shapes and the toy ship) run
+on this session, through a bundle of it (`docs/assets/quar-sdk.js`).
 The demos that show the engine's insides take their camera, frame and sensor
 code from the same bundle.
 
@@ -115,7 +116,10 @@ The session runs the frame loop and draws the scene itself
 running the loop. A page does its per-frame work in `onFrame`. Where
 something else runs the loop (A-Frame, below), the session is made with
 `loop: 'page'`, and the page calls `beforeDraw(time, xrFrame)` before it
-draws each frame and `afterDraw(time)` after.
+draws each frame and `afterDraw(time)` after. The session puts the phone's
+pose on `camera`, or on `poseTarget` where that is given: an object that
+holds the camera, which then stands at its origin (A-Frame's camera entity,
+on which A-Frame's own Three.js puts the browser's AR pose).
 
 | Member | What it is |
 |---|---|
@@ -257,9 +261,9 @@ placeButton.onclick = () => {
 
 | Component | On | What it does |
 |---|---|---|
-| `quar-ar` | `<a-scene>` | Makes the session from the scene's renderer, scene and camera, with `loop: 'page'`, and drives it from A-Frame's tick and tock. The camera stands at the origin, without `look-controls` or `wasd-controls`: the session moves it. A-Frame's own way into AR (`xr-mode-ui`) and its dialog for the motion sensors are switched off; switch them off on the scene too, as above, since A-Frame may show them before the component runs. The attributes `prefer`, `capture`, `cameraPicture` and `stage` (a selector; the scene's parent element unless given) come before the options given to `registerAFrame`. Emits `quar-ready` (`{ session }`) or `quar-error` (`{ error }`). |
+| `quar-ar` | `<a-scene>` | Makes the session from the scene's renderer, scene and camera, with `loop: 'page'`, and drives it from A-Frame's tick and tock. The camera's entity stands at the origin, without `look-controls` or `wasd-controls`, and the camera at the entity's origin: the session moves the entity, as A-Frame does in the browser's AR, so the camera's world position and direction are the phone's. A-Frame's own way into AR (`xr-mode-ui`) and its dialog for the motion sensors are switched off; switch them off on the scene too, as above, since A-Frame may show them before the component runs. The attributes `prefer`, `capture`, `cameraPicture` and `stage` (a selector; the scene's parent element unless given) come before the options given to `registerAFrame`. Emits `quar-ready` (`{ session }`) or `quar-error` (`{ error }`). |
 | `quar-hold` | an entity that is a child of the scene | Held where it is while the session runs (`session.hold`), held again after the world starts afresh, and let go when the component is removed. `located` says whether the session knows where it is, as of this frame. To move it, remove the component, move it, and add it again. |
-| `quar-reticle` | an entity | Put where the line of sight through a point of the view lands (`x`, `y`: the middle unless given), its up along the surface's normal; hidden where nothing is hit. `hit` is what it landed on in this frame. |
+| `quar-reticle` | an entity | Put where the line of sight through a point of the view lands (`x`, `y`: the middle unless given), its up along the surface's normal; hidden where nothing is hit. `on` is what it may land on: `any` (the default), `level` (floors and table tops) or `upright` (walls). `hit` is what it landed on in this frame. |
 | `quar-surfaces` | an entity at the origin | The floors, table tops and walls found, outlined (`SurfaceOutlines`; colours `level`, `floor`, `upright`, and `fill`). |
 
 `registerAFrame` changes nothing when called again, and `AFRAME_COMPONENTS`

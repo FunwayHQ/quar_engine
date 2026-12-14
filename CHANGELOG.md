@@ -4,6 +4,55 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Toy ship (2026-12-14)
+
+- **A new demo, "Toy ship"** (`ship-demo.html`, with its scene in
+  `docs/assets/quar-ship.js`): a small glass tank of water put on a floor
+  or a table where the ring lands.
+  - In the tank: sand, pebbles, swaying weeds, and an island with a
+    lighthouse whose lamp blinks.
+  - A toy steamer sails round the island. It rises and falls and rocks
+    with the water under its bow, stern and sides, leans into its turn,
+    and leaves a wake of foam and smoke from its funnel.
+  - "Make waves" starts a ring of waves where the middle of the view meets
+    the water.
+  - Size: 50 cm long where the world is in metres (the browser's AR, or
+    the engine once it has measured distances); elsewhere sized by how far
+    away it is put, and given in centimetres once distances are measured.
+  - Written as an A-Frame scene with two components of its own
+    (`water-tank`, `toy-ship`), built from simple shapes: nothing is
+    downloaded. The tank has a light of its own and casts its shadow on
+    the real floor.
+- **`quar-reticle` can be told what to land on**: `on: level` (floors and
+  table tops), `upright` (walls) or `any` (the default). Another value is
+  warned about and lands anywhere.
+- **Fixed: on the browser's AR, A-Frame's camera had the phone's pose twice
+  over.** A-Frame's Three.js puts the view's pose on the camera's entity,
+  and the session put it on the camera inside that entity as well.
+  - What was drawn was right. A page that asked the camera where it stood
+    or which way it looked got the wrong answer: the toy ship's waves
+    began at the far end of the tank.
+  - The session now moves the camera's entity on both back ends (a new
+    option, `poseTarget`, which `quar-ar` sets), and the camera stands at
+    the entity's origin.
+- New tests:
+  - SDK: the reticle's `on`, and the pose target in the adapter's test
+    (585 in all).
+  - Site tests, 3 new (61 in all). On the engine in the made-up room: the
+    tank goes on the floor the engine found, sized by its distance; the
+    ship sails, rises and falls with the water and keeps inside the glass;
+    a ring of waves is made. On the browser's AR (IWER):
+    - with a wall ahead, nothing level is found and the tank cannot be
+      placed;
+    - the ring lands on the table 0.85 m below and the tank is 50 cm long;
+    - waves begin where the view meets the water;
+    - the tank stays within a millimetre of its place, located, while the
+      phone walks;
+    - leaving the AR view clears it.
+  - The A-Frame tests now read where the camera is in the world, not
+    within its entity.
+- Not tried on a phone.
+
 ### A-Frame (2026-12-14)
 
 - **The AR session runs in an A-Frame scene** (`sdk/src/session/aframe.ts`).

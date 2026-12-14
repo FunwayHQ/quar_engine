@@ -1,0 +1,170 @@
+title: Toy ship
+lede: Put a small tank of water on a table or the floor. A toy steamer sails round the island in it: make waves, and watch it rock.
+note: Uses the camera and the motion sensor. Nothing leaves this device.
+aframe: yes
+
+<stage>
+    <a-scene class="stage-layer passive" embedded quar-ar="capture: true" xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false" loading-screen="enabled: false" keyboard-shortcuts="enterVR: false" renderer="antialias: true">
+      <a-entity camera="near: 0.01; far: 100"></a-entity>
+      <a-entity light="type: hemisphere; color: #ffffff; groundColor: #6a5a8a; intensity: 1.4"></a-entity>
+      <a-entity id="reticle" quar-reticle="on: level">
+        <a-ring radius-inner="0.07" radius-outer="0.09" rotation="-90 0 0" material="color: #eef0ff; shader: flat; side: double"></a-ring>
+      </a-entity>
+      <a-entity id="tank" water-tank visible="false">
+        <a-entity id="ship" toy-ship></a-entity>
+      </a-entity>
+    </a-scene>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Tank</dt><dd id="tank-state">Not placed</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>The ring lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>The tank, the island and the ship are A-Frame entities built from simple shapes: nothing is downloaded. The ring lands on level surfaces only (<code>quar-reticle="on: level"</code>), and the tank is kept where you put it (<code>quar-hold</code>) while the ship sails inside it. "Make waves" starts a ring of waves where the middle of the view meets the water.</p>
+      <p data-backend="engine">The engine finds a floor or a table once the phone has travelled a step or so while looking at it. Until it has measured distances from the phone's motion, the tank is sized by how far away you put it; afterwards it is 50 cm long.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the tank is 50 cm long. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at a floor or a table.</p>
+
+    <footer class="actions" id="actions" hidden>
+      <button class="btn btn-primary" type="button" id="place-btn" disabled>Place the tank</button>
+      <button class="btn" type="button" id="waves-btn" disabled>Make waves</button>
+    </footer>
+</stage>
+
+<script>
+    import { registerAFrame, aframeSession } from './assets/quar-sdk.js?v=0';
+    import { registerShipTank, TANK } from './assets/quar-ship.js?v=0';
+    import {
+      $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, showHint, levelLabel, Coaching,
+    } from './assets/quar-demo.js?v=0';
+
+    // First, before anything is awaited: A-Frame starts its scene once the
+    // page has loaded, and needs to know the components by then.
+    registerAFrame(AFRAME, sessionOptions());
+    registerShipTank(AFRAME);
+
+    const { THREE } = AFRAME;
+    const sceneEl = document.querySelector('a-scene');
+    const reticle = $('reticle');
+    const tank = $('tank');
+    const COACHING_WORDS = { lookBack: 'Point the camera back at the tank.' };
+
+    let session, coaching;
+    let placed = false;
+    let drawn = 0;
+    let since = performance.now();
+
+    /** The tank where the ring is, its long side towards the phone. */
+    function placeTank() {
+      const hit = reticle.components['quar-reticle'].hit;
+      if (!session || !session.running || !hit) return;
+      // Real size where the world is in metres; elsewhere as large as suits
+      // how far away it is put (the engine's units, until it has measured
+      // distances, are only roughly metres).
+      const size = session.units === 'metres' ? 1 : THREE.MathUtils.clamp((0.5 * hit.distance) / TANK.length, 0.3, 3);
+      // Which way the phone faces, along the ground (looking straight down,
+      // the top of the screen says it).
+      const camera = sceneEl.camera;
+      const facing = camera.getWorldDirection(new THREE.Vector3()).setY(0);
+      if (facing.length() < 0.3) facing.set(0, 1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).setY(0);
+      tank.removeAttribute('quar-hold');
+      tank.setAttribute('position', { x: hit.position[0], y: hit.position[1], z: hit.position[2] });
+      tank.setAttribute('rotation', { x: 0, y: THREE.MathUtils.radToDeg(Math.atan2(-facing.x, -facing.z)), z: 0 });
+      tank.setAttribute('scale', { x: size, y: size, z: size });
+      tank.setAttribute('visible', true);
+      // Kept where it is in the world while the tracking puts itself right.
+      tank.setAttribute('quar-hold', '');
+      placed = true;
+      $('waves-btn').disabled = false;
+      // It has found its surface: no more asking for one.
+      coaching.options = { words: COACHING_WORDS };
+    }
+
+    function makeWaves() {
+      if (placed) tank.components['water-tank'].rippleWhereSeen(sceneEl.camera);
+    }
+
+    function clearTank() {
+      tank.removeAttribute('quar-hold');
+      tank.setAttribute('visible', false);
+      placed = false;
+      $('waves-btn').disabled = true;
+      setText('tank-state', 'Not placed');
+      if (coaching) coaching.options = { surfaces: 'level', words: COACHING_WORDS };
+    }
+
+    /** Whether the tank stands, and how long it is where the world's units say it. */
+    function tankWords() {
+      if (!placed) return 'Not placed';
+      if (session.units !== 'metres') return 'Placed';
+      return `${Math.round(TANK.length * tank.object3D.scale.x * 100)} cm long`;
+    }
+
+    function onFrame() {
+      drawn += 1;
+      const hit = reticle.components['quar-reticle'].hit;
+      $('place-btn').disabled = !hit;
+      setText('aim', hit ? 'Level ground' : 'Nothing level yet');
+      setText('tank-state', tankWords());
+      showTracking(session);
+      showHint(coaching.update(), { aim: placed || hit ? '' : 'Point the camera at a floor or a table.' });
+
+      const now = performance.now();
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      drawn = 0;
+      since = now;
+    }
+
+    const ready = aframeSession(sceneEl).then((made) => {
+      session = made;
+      // A-Frame's inspector comes from another server when it is asked for
+      // (a key press); this site loads nothing from elsewhere.
+      sceneEl.removeAttribute('inspector');
+      // A-Frame draws at the screen's own density; three times over on some
+      // phones is more than the picture needs.
+      sceneEl.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      const prepared = { THREE, renderer: sceneEl.renderer, scene: sceneEl.object3D, camera: sceneEl.camera, session };
+      // For a look from the browser's console, and for the site's tests.
+      window.quarDemo = prepared;
+      wireCapture(session);
+      coaching = new Coaching(session, { surfaces: 'level', words: COACHING_WORDS });
+      session.onFrame(onFrame);
+      // A new world (the engine, when the phone is turned between portrait
+      // and landscape): where the tank stood means nothing in it.
+      session.onReset(clearTank);
+      // Where the browser shows its AR without the page over it, a tap on
+      // the view places the tank, then makes waves.
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        if (placed) makeWaves();
+        else placeTank();
+      });
+      return prepared;
+    });
+
+    wireSessionStart(ready, { started: clearTank, ended: clearTank });
+
+    $('place-btn').addEventListener('click', placeTank);
+    $('waves-btn').addEventListener('click', makeWaves);
+</script>

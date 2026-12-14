@@ -322,8 +322,9 @@ export class WebXRBackend implements Backend {
     if (view) this.unproject = invert4(view.projectionMatrix);
 
     // The camera as the page sees it in its callbacks. (Three.js puts the
-    // views' own poses on it again when it draws.)
-    const { camera } = this.options;
+    // views' own poses on it again when it draws; A-Frame's Three.js puts
+    // them on the camera entity, which is then the pose target.)
+    const camera = this.options.poseTarget ?? this.options.camera;
     camera.position.set(this.viewer.p[0], this.viewer.p[1], this.viewer.p[2]);
     camera.quaternion.set(this.viewer.q[0], this.viewer.q[1], this.viewer.q[2], this.viewer.q[3]);
 

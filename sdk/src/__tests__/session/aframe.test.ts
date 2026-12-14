@@ -52,6 +52,7 @@ function scene({ loaded = true } = {}) {
   cameraEl.object3D.position.set(0, 1.6, 0);
   cameraEl.object3D.rotation.set(0.1, 0.2, 0);
   const camera = new THREE.PerspectiveCamera();
+  camera.position.set(0.01, 0.02, 0.03);
   (camera as any).el = cameraEl;
   cameraEl.object3D.add(camera);
   sceneEl.camera = camera;
@@ -115,11 +116,16 @@ describe('quar-ar', () => {
     expect(given.camera).toBe(camera);
     expect(given.stage).toBe(stage);
     expect(given.engine).toBe(engine);
-    // The session moves the camera: it stands at the origin, and nothing else turns it.
+    // The session moves the camera's entity, as A-Frame's own WebXR does: it
+    // stands at the origin until then, the camera at the entity's origin,
+    // and nothing else turns it.
+    expect(given.poseTarget).toBe(cameraEl.object3D);
     expect(cameraEl.hasAttribute('look-controls')).toBe(false);
     expect(cameraEl.hasAttribute('wasd-controls')).toBe(false);
     expect(cameraEl.object3D.position.toArray()).toEqual([0, 0, 0]);
     expect(cameraEl.object3D.quaternion.toArray()).toEqual([0, 0, 0, 1]);
+    expect(camera.position.toArray()).toEqual([0, 0, 0]);
+    expect(camera.quaternion.toArray()).toEqual([0, 0, 0, 1]);
     // A-Frame's own way into AR, and its dialog for the motion sensors, stay out of it.
     expect(sceneEl.getAttribute('xr-mode-ui')).toBe('enabled: false');
     expect(sceneEl.hasAttribute('device-orientation-permission-ui')).toBe(false);
@@ -275,6 +281,38 @@ describe('quar-hold, quar-reticle and quar-surfaces', () => {
     const aside = component(aframe, 'quar-reticle', thing, { x: 0.25, y: 0.75 });
     aside.tick();
     expect((session as any).hitTest).toHaveBeenLastCalledWith(0.25, 0.75);
+  });
+
+  it('quar-reticle lands on level surfaces only, or upright ones only, where it is told to', async () => {
+    const { aframe, session, thing } = await madeScene();
+    const floor: ARHit = { position: [0, -1.5, -1], normal: [0, 1, 0], upright: false, distance: 1.8, kind: 'surface', surface: 1, points: null };
+    const wall: ARHit = { position: [0, 0, -2], normal: [0, 0, 1], upright: true, distance: 2, kind: 'surface', surface: 2, points: null };
+    let hit: ARHit = floor;
+    running(session, { hitTest: jest.fn(() => hit) });
+    const lands = (reticle: any, on: ARHit) => {
+      hit = on;
+      reticle.tick();
+      return reticle.hit === on && thing.object3D.visible;
+    };
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    const level = component(aframe, 'quar-reticle', thing, { on: 'level' });
+    level.update();
+    expect([lands(level, floor), lands(level, wall)]).toEqual([true, false]);
+    expect(level.hit).toBeNull();
+    const upright = component(aframe, 'quar-reticle', thing, { on: 'upright' });
+    upright.update();
+    expect([lands(upright, floor), lands(upright, wall)]).toEqual([false, true]);
+    const any = component(aframe, 'quar-reticle', thing);
+    any.update();
+    expect([lands(any, floor), lands(any, wall)]).toEqual([true, true]);
+    expect(warn).not.toHaveBeenCalled();
+
+    // A word it does not know: said so, and it lands on anything.
+    const unknown = component(aframe, 'quar-reticle', thing, { on: 'floor' });
+    unknown.update();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("not 'floor'"));
+    expect([lands(unknown, floor), lands(unknown, wall)]).toEqual([true, true]);
   });
 
   it('quar-surfaces draws what was found while the session runs, and forgets it after', async () => {
