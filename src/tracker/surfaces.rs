@@ -154,6 +154,44 @@ const NEAR_ROUGHLY: usize = 10;
 const NEAR_SHARE: f64 = 0.2;
 const NEAR_AT_LEAST: f64 = 0.08;
 
+/// Where the surface a line of sight would meet has no mapped points of its
+/// own about the place it meets it (its plane continued past what is
+/// mapped of it, or its outline drawn across a gap: the floor under a
+/// table, whose top hides it), a few well-placed points at one height,
+/// clearly in front of it, round the place where the line comes down, are
+/// something in the way: this many (`sparse_patch_under`). A bare table top
+/// is mapped on a handful of points spread over it, and was passed through
+/// to the floor continued under it.
+const NEAR_IN_FRONT: usize = 3;
+
+/// The few points are looked for within this share of the distance along
+/// the line; their outline, widened by `SPARSE_MARGIN` of that distance,
+/// must hold the place where the line comes down, and they must spread
+/// both ways by `SPARSE_WIDTH` of it.
+const SPARSE_SHARE: f64 = 0.6;
+const SPARSE_MARGIN: f64 = 0.15;
+const SPARSE_WIDTH: f64 = 0.04;
+
+/// The few points must lie flat, as a table top does: within this of one
+/// another in height (a share of the scene distance), not the looser
+/// `ONE_HEIGHT` of a patch that many points bear out. On an iPhone
+/// recording looking down at a floor with the holder's feet in view, four
+/// points spread over 13 cm of height passed for a ledge in front of the
+/// floor; a simulated table's spread over less than 0.015.
+const SPARSE_ONE_HEIGHT: f64 = 0.045;
+
+/// A surface has points of its own about a place where a line of sight
+/// meets it if one lies within its thickness of its plane and within this
+/// share of the distance along the line (never less than `NEAR_AT_LEAST` of
+/// the scene distance) of the place.
+const OWN_SHARE: f64 = 0.1;
+
+/// Few points have to stand this far in front of the surface the line
+/// meets, along the line, as a share of the scene distance: a table top
+/// stands clear of the floor by more. On an iPhone recording looking down at
+/// a floor, the holder's shoes stood 0.09 to 0.1 of it in front.
+const SPARSE_CLEAR: f64 = 0.15;
+
 /// "At one height" is within this of each other.
 const ONE_HEIGHT: f64 = 0.09;
 
@@ -428,8 +466,15 @@ impl Grid {
 }
 
 /// The outline of points in a plane: their hull, counter-clockwise.
+/// Pairs in order, by their first number and then their second. Every sort
+/// of pairs here goes through this one function: each comparison of its own
+/// would put another copy of the sort into the WebAssembly.
+fn in_order(a: &(f64, f64), b: &(f64, f64)) -> std::cmp::Ordering {
+    a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
+}
+
 fn hull_of(mut places: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
-    places.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    places.sort_by(in_order);
     places.dedup();
     if places.len() < 3 {
         return places;
@@ -531,6 +576,16 @@ pub struct Surface {
     hull: Vec<(f64, f64)>,
 }
 
+impl Surface {
+    /// Whether a point is this surface's to take up: within its own
+    /// thickness of its plane, and no further than `REACH` (of the scene
+    /// distance `scale`) outside its outline.
+    fn takes_up(&self, point: &Vec3, scale: f64) -> bool {
+        self.plane.height_of(point).abs() <= self.thickness
+            && outside_by(&self.hull, self.plane.place_of(point)) <= REACH * scale
+    }
+}
+
 /// What a line of sight lands on.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Landing {
@@ -613,13 +668,7 @@ impl Surfaces {
             let tag = found.len() as u32;
             let mut start = Vec::new();
             for (index, point) in points.iter().enumerate() {
-                if owner[index] != NOBODY
-                    || surface.plane.height_of(&point.position).abs() > surface.thickness
-                {
-                    continue;
-                }
-                let place = surface.plane.place_of(&point.position);
-                if outside_by(&surface.hull, place) <= reach {
+                if owner[index] == NOBODY && surface.takes_up(&point.position, scale) {
                     start.push(index as u32);
                 }
             }
@@ -881,9 +930,10 @@ impl Surfaces {
         up: &Vec3,
         scale: f64,
     ) -> Option<Landing> {
-        // The nearest surface the line meets within its outline.
-        let mut within: Option<Landing> = None;
-        let mut beyond: Option<Landing> = None;
+        // The nearest surface the line meets within its outline, and the
+        // nearest whose plane goes on to meet it.
+        let mut within: Option<(Landing, &Surface)> = None;
+        let mut beyond: Option<(Landing, &Surface)> = None;
         for surface in &self.found {
             let closing = direction.dot(&surface.plane.normal);
             if closing.abs() < 1e-6 {
@@ -905,8 +955,8 @@ impl Surfaces {
                 points: surface.points,
             };
             if outside <= 0.0 {
-                if within.is_none_or(|best| distance < best.distance) {
-                    within = Some(landing);
+                if within.is_none_or(|(best, _)| distance < best.distance) {
+                    within = Some((landing, surface));
                 }
             } else {
                 // A floor goes on past what has been mapped of it, and so
@@ -918,19 +968,45 @@ impl Surfaces {
                 } else {
                     outside <= REACH * scale / 2.0
                 };
-                if goes_on && beyond.is_none_or(|best| distance < best.distance) {
-                    beyond = Some(Landing {
-                        kind: "beyond",
-                        ..landing
-                    });
+                if goes_on && beyond.is_none_or(|(best, _)| distance < best.distance) {
+                    beyond = Some((
+                        Landing {
+                            kind: "beyond",
+                            ..landing
+                        },
+                        surface,
+                    ));
                 }
             }
         }
 
         // A level patch of points about the line, where no surface has
         // formed yet, or one lies nearer than the surface behind it.
-        let patch = patch_under(points, origin, direction, up, scale, true, NEAR)
+        let mut patch = patch_under(points, origin, direction, up, scale, true, NEAR)
             .or_else(|| patch_under(points, origin, direction, up, scale, false, NEAR_ROUGHLY));
+        // Where the surface the line would meet has none of its own points
+        // about the place, fewer points standing clear in front of it will
+        // do: where no patch was found, and before a level surface also
+        // where the patch found lies at that surface's own depth (its points
+        // round a table top that hides it from the camera).
+        if let Some((met, surface)) = within.as_ref().or(beyond.as_ref()) {
+            let in_front =
+                |landing: &Landing| landing.distance < met.distance - SPARSE_CLEAR * scale;
+            let wanted = match &patch {
+                None => true,
+                Some(found) => !surface.upright && !in_front(found),
+            };
+            if wanted && !has_points_about(points, surface, met, scale) {
+                if let Some(sparse) =
+                    sparse_patch_under(points, &self.found, origin, direction, up, scale)
+                        .filter(|patch| in_front(patch))
+                {
+                    patch = Some(sparse);
+                }
+            }
+        }
+        let within = within.map(|(landing, _)| landing);
+        let beyond = beyond.map(|(landing, _)| landing);
         match (within, patch) {
             (Some(surface), Some(patch)) => {
                 if patch.distance < surface.distance - 2.0 * THICKNESS * scale {
@@ -944,6 +1020,20 @@ impl Surfaces {
             (None, None) => beyond,
         }
     }
+}
+
+/// Whether a surface has mapped points of its own about the place where a
+/// line of sight meets it (`met`): within its thickness of its plane, and
+/// within `OWN_SHARE` of the distance along the line of the place.
+fn has_points_about(points: &[SurfacePoint], surface: &Surface, met: &Landing, scale: f64) -> bool {
+    let reach = (OWN_SHARE * met.distance).max(NEAR_AT_LEAST * scale);
+    let thick = surface.thickness.max(THICKNESS * scale);
+    let normal = surface.plane.normal;
+    points.iter().any(|point| {
+        let off = point.position.sub(&met.position);
+        let across = off.dot(&normal);
+        across.abs() <= thick && off.sub(&normal.scale(across)).norm() <= reach
+    })
 }
 
 /// The beginning of a level surface among `near` (points about one point):
@@ -1475,6 +1565,118 @@ fn patch_under(
     })
 }
 
+/// Where a line of sight comes down among a few well-placed points that lie
+/// level together: the nearest run of at least `NEAR_IN_FRONT` of them at
+/// one height, spread both ways, whose outline holds the place where the
+/// line comes down at their height (give or take `SPARSE_MARGIN` of the
+/// distance). Points are taken from further about than `patch_under` takes
+/// them (`SPARSE_SHARE` of the distance), and the outline keeps the landing
+/// to where they are.
+fn sparse_patch_under(
+    points: &[SurfacePoint],
+    surfaces: &[Surface],
+    origin: &Vec3,
+    direction: &Vec3,
+    up: &Vec3,
+    scale: f64,
+) -> Option<Landing> {
+    let descent = direction.dot(up);
+    if descent >= -1e-6 {
+        return None; // not looking down
+    }
+    let any = if up.x.abs() < 0.9 {
+        Vec3::new(1.0, 0.0, 0.0)
+    } else {
+        Vec3::new(0.0, 0.0, 1.0)
+    };
+    let side = any.cross(up).normalize();
+    let ahead = side.cross(up);
+    let eye_height = origin.dot(up);
+
+    // Each point near the line as (how far down it lies, its number).
+    let mut near: Vec<(f64, f64)> = Vec::new();
+    let mut positions: Vec<Vec3> = Vec::new();
+    for point in points {
+        if !point.settled {
+            continue;
+        }
+        let height = point.position.dot(up);
+        if height > -PATCH_BELOW * scale {
+            continue;
+        }
+        let along = (height - eye_height) / descent;
+        if along <= 0.0 {
+            continue;
+        }
+        let off = point.position.sub(origin).sub(&direction.scale(along));
+        // A point that a surface found already takes up is that surface's:
+        // a wall's points at one height lie level in a row.
+        if off.norm() <= SPARSE_SHARE * along
+            && !surfaces
+                .iter()
+                .any(|surface| surface.takes_up(&point.position, scale))
+        {
+            near.push((-height, positions.len() as f64));
+            positions.push(point.position);
+        }
+    }
+    if near.len() < NEAR_IN_FRONT {
+        return None;
+    }
+    // The highest is the first the line passes.
+    near.sort_by(in_order);
+
+    let thick = SPARSE_ONE_HEIGHT * scale;
+    let mut end = 0;
+    for begin in 0..near.len() {
+        while end < near.len() && near[end].0 - near[begin].0 <= thick {
+            end += 1;
+        }
+        let run = &near[begin..end];
+        if run.len() < NEAR_IN_FRONT {
+            continue;
+        }
+        // Where the line comes down at the run's height, and the run's
+        // points about that place, seen from above.
+        let middle = -run[run.len() / 2].0;
+        let distance = (middle - eye_height) / descent;
+        let down = origin.add(&direction.scale(distance));
+        let places: Vec<(f64, f64)> = run
+            .iter()
+            .map(|&(_, number)| {
+                let off = positions[number as usize].sub(&down);
+                (off.dot(&side), off.dot(&ahead))
+            })
+            .collect();
+        let count = places.len() as f64;
+        let mean = |pick: &dyn Fn(&(f64, f64)) -> f64| places.iter().map(pick).sum::<f64>() / count;
+        let (mid_across, mid_away) = (mean(&|p| p.0), mean(&|p| p.1));
+        let across = mean(&|p| (p.0 - mid_across).powi(2));
+        let away = mean(&|p| (p.1 - mid_away).powi(2));
+        let both = mean(&|p| (p.0 - mid_across) * (p.1 - mid_away));
+        let narrow = ((across + away) / 2.0 - ((across - away) / 2.0).hypot(both))
+            .max(0.0)
+            .sqrt();
+        if narrow < SPARSE_WIDTH * distance {
+            continue;
+        }
+        let hull = hull_of(places);
+        if hull.len() < 3 || outside_by(&hull, (0.0, 0.0)) > SPARSE_MARGIN * distance {
+            continue;
+        }
+        return Some(Landing {
+            kind: "points",
+            surface: None,
+            position: down,
+            normal: *up,
+            distance,
+            upright: false,
+            points: run.len() as u32,
+        });
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1634,6 +1836,123 @@ mod tests {
 
         // Up at the ceiling, where nothing is mapped.
         assert!(land(towards(0.0, -1.0, 0.5)).is_none());
+    }
+
+    #[test]
+    fn a_few_things_lying_flat_round_the_place_are_landed_on_and_a_few_at_odd_heights_are_not() {
+        // A floor with nothing mapped about where the line meets it (a low
+        // table top hides it; the floor round it is mapped), and four things
+        // round the place where the line passes 0.2 above the floor: fewer
+        // than any patch of points wants.
+        let mut dice = Dice(5);
+        let mut points: Vec<SurfacePoint> = floor(&mut dice, 400)
+            .into_iter()
+            .filter(|point| point.position.x.hypot(point.position.z - 3.5) > 0.6)
+            .collect();
+        let floor_only = points.len();
+        let round = [(0.25, 2.9), (-0.25, 2.9), (0.0, 2.65), (0.0, 3.15)];
+        let line = towards(0.0, 0.9, 2.9);
+
+        // Lying flat: they are what the line comes down on.
+        points.extend(round.iter().map(|&(x, z)| settled(x, 0.9, z)));
+        let surfaces = looked(&points);
+        let floor_id = surfaces.all().iter().find(|s| s.floor).map(|s| s.id);
+        assert!(floor_id.is_some(), "{:#?}", surfaces.all());
+        let landed = surfaces
+            .landing(&points, &eye(), &line, &UP, SCALE)
+            .expect("the things");
+        assert_eq!(landed.kind, "points", "{landed:?}");
+        assert!((landed.position.y - 0.9).abs() < 0.01, "{landed:?}");
+        assert_eq!(landed.points, 4);
+
+        // At heights 16 cm apart (feet and legs, say): not a table top.
+        points.truncate(floor_only);
+        let heights = [0.82, 0.98, 0.86, 0.94];
+        points.extend(
+            round
+                .iter()
+                .zip(heights)
+                .map(|(&(x, z), y)| settled(x, y, z)),
+        );
+        let surfaces = looked(&points);
+        let landed = surfaces
+            .landing(&points, &eye(), &line, &UP, SCALE)
+            .expect("the floor");
+        assert_eq!(landed.surface, floor_id, "{landed:?}");
+        assert!((landed.position.y - 1.1).abs() < 0.02, "{landed:?}");
+    }
+
+    #[test]
+    fn the_holders_shoes_are_no_table() {
+        // Looking down at the floor between one's feet: the shoes hide the
+        // floor under them, the floor round them is mapped, and their tops
+        // lie flat enough, a little above it.
+        let mut dice = Dice(17);
+        let mut points: Vec<SurfacePoint> = (0..300)
+            .map(|_| {
+                settled(
+                    dice.about(1.0),
+                    1.1 + dice.about(0.01),
+                    0.2 + 2.0 * dice.roll(),
+                )
+            })
+            .filter(|point| point.position.x.hypot(point.position.z - 0.85) > 0.2)
+            .collect();
+        let line = towards(0.0, 1.0, 0.8);
+        // The line passes 0.975 down 0.78 ahead, and meets the floor 0.16
+        // further along.
+        let round = [(0.12, 0.78), (-0.12, 0.78), (0.0, 0.66), (0.0, 0.9)];
+        points.extend(round.iter().map(|&(x, z)| settled(x, 0.975, z)));
+        let surfaces = looked(&points);
+        let floor_id = surfaces.all().iter().find(|s| s.floor).map(|s| s.id);
+        assert!(floor_id.is_some(), "{:#?}", surfaces.all());
+        let landed = surfaces
+            .landing(&points, &eye(), &line, &UP, SCALE)
+            .expect("the floor");
+        assert_eq!(landed.surface, floor_id, "{landed:?}");
+        assert!((landed.position.y - 1.1).abs() < 0.02, "{landed:?}");
+    }
+
+    #[test]
+    fn two_walls_at_a_corner_are_no_table() {
+        // A floor mapped only near the camera, and two walls meeting in a
+        // corner beyond it. The walls' points at any one height lie level
+        // in an L round the bare floor in front of the corner.
+        let mut dice = Dice(13);
+        let mut points: Vec<SurfacePoint> = (0..160)
+            .map(|_| {
+                settled(
+                    dice.about(1.5),
+                    1.1 + dice.about(0.01),
+                    1.5 + 1.5 * dice.roll(),
+                )
+            })
+            .collect();
+        points.extend(wall(&mut dice, 90));
+        points.extend((0..70).map(|_| {
+            settled(
+                1.5 + dice.about(0.012),
+                1.1 - 1.9 * dice.roll(),
+                2.4 + 2.2 * dice.roll(),
+            )
+        }));
+        let surfaces = looked(&points);
+        assert_eq!(
+            surfaces.all().iter().filter(|s| s.upright).count(),
+            2,
+            "{:#?}",
+            surfaces.all()
+        );
+        let floor_id = surfaces.all().iter().find(|s| s.floor).map(|s| s.id);
+        assert!(floor_id.is_some());
+
+        // Down at the bare floor in front of the corner: the floor, continued.
+        let landed = surfaces
+            .landing(&points, &eye(), &towards(1.0, 1.1, 4.0), &UP, SCALE)
+            .expect("the floor");
+        assert_eq!(landed.kind, "beyond", "{landed:?}");
+        assert_eq!(landed.surface, floor_id);
+        assert!((landed.position.y - 1.1).abs() < 0.03, "{landed:?}");
     }
 
     #[test]

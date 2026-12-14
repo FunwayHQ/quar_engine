@@ -44,7 +44,7 @@ export type {
   EngineThread,
   Holdable,
 } from './types';
-export { Levelling, flipYZ, flipYZQuat, wallAxes } from './world';
+export { Levelling, flipYZ, flipYZQuat, outsideOutline, wallAxes } from './world';
 export { intrinsicsFrom, pictureSizeFor, turnedOver } from './picture';
 export { webxrSupported } from './webxr/WebXRBackend';
 export { WAY_UP_KEY, shiftBetween, shiftFromTurn } from './webxr/wayUp';

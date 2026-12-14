@@ -1,5 +1,5 @@
 title: Toy rocket
-lede: Stand a rocket on the floor, launch it, and follow it up with the phone. It comes back down under a parachute.
+lede: Stand a rocket on the floor or a table, launch it, and follow it up with the phone. It comes back down under a parachute.
 note: Uses the camera and the motion sensor. Nothing leaves this device.
 three: yes
 
@@ -35,6 +35,7 @@ three: yes
         <div data-backend="engine"><dt>Engine</dt><dd id="ms">0 ms</dd></div>
         <div data-backend="engine"><dt>Gyroscope</dt><dd id="gyro">None</dd></div>
         <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>The ring is on</dt><dd id="rests-on">Nothing yet</dd></div>
         <div><dt>Floor taken from</dt><dd id="floor-from">The distance set above</dd></div>
         <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
         <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
@@ -42,12 +43,12 @@ three: yes
         <div data-backend="engine"><dt>Motion readings</dt><dd data-engine="readings">None</dd></div>
         <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
       </dl>
-      <p data-backend="engine">Which way is down comes from the motion sensor. Where the engine has found level ground under the ring, the pad goes down on that. The rocket stands 55 cm tall: the engine knows how big that is once it has measured distances from the phone's motion (move the phone side to side for a few seconds), and until then the distance you set above says it. Where no ground has been found, the floor is taken to be that distance below the phone at the moment you start. The engine finds the floor once the phone has travelled a step or so while looking at it.</p>
+      <p data-backend="engine">Which way is down comes from the motion sensor. Where the engine has found level ground under the ring, a floor or a table top, the pad goes down on that. The rocket stands 55 cm tall: the engine knows how big that is once it has measured distances from the phone's motion (move the phone side to side for a few seconds), and until then the floor's distance below the phone, which you set above, says it, on a table top too. Where no ground has been found, the floor is taken to be that distance below the phone at the moment you start, and the ring is drawn dashed. The engine finds the floor once the phone has travelled a step or so while looking at it.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here: it finds the floor and measures it, so the rocket stands 55 cm tall. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
       <p>The shadow shows where the rocket is above the floor. Its light is the demo's own, not the room's.</p>
     </section>
 
-    <p class="hint" id="hint" hidden>Tilt the phone down until the ring appears on the floor.</p>
+    <p class="hint" id="hint" hidden>Aim at the floor or a table top.</p>
 
     <footer class="actions" id="actions" hidden>
       <button class="btn btn-primary" type="button" id="place-btn" disabled>Place the pad</button>
@@ -59,6 +60,7 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      landingOn, dashedRing,
     } from './assets/quar-demo.js?v=0';
     import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=0';
 
@@ -72,8 +74,9 @@ three: yes
       lookBack: 'Point the camera back at the launch pad.',
     };
 
-    let THREE, session, camera, floor, up, reticle, raycaster, parts, flight, coaching;
-    let hit = null;       // where the middle of the screen meets the floor
+    let THREE, session, camera, floor, up, reticle, solid, dashed, raycaster, parts, flight, coaching;
+    let hit = null;       // where the middle of the screen meets level ground
+    let assumed = false;  // nothing found there: a floor taken to be there
     let placed = false;   // the pad is down
     let frames = 0;
     // How many of the session's units make a metre. On WebXR they are
@@ -88,6 +91,7 @@ three: yes
       unitsPerMetre = 1;
       frames = 0;
       setText('floor-from', session.backend === 'engine' ? 'The distance set above' : 'Nothing yet');
+      setText('rests-on', 'Nothing yet');
       reticle.scale.setScalar(1);
       takeUp();
     }
@@ -137,24 +141,35 @@ three: yes
       if (frames % 15 === 0) setText('level', levelLabel(session));
 
       // Where the middle of the screen lands on level ground that has been
-      // found, that is the floor. (A wall under the ring is no place for a
-      // pad.) On the engine, until it has measured distances, its distance
-      // below the phone says how big the tracker's units are; anywhere else
-      // the floor is taken to be the set distance below where the phone
-      // started, in the tracker's units as they stand.
+      // found, the floor or a table top, the pad goes. (A wall under the
+      // ring is no place for a pad.) On the engine, until it has measured
+      // distances, the floor's distance below the phone says how big the
+      // tracker's units are: the floor found, or the ground under the ring
+      // where that lies lower, never a table top's (the rocket is as tall
+      // on a table as on the floor). Anywhere else the floor is taken to be
+      // the set distance below where the phone started, in the tracker's
+      // units as they stand.
       const landing = session.hitTest();
       const ground = landing && !landing.upright ? landing : null;
       const below = ground ? -new THREE.Vector3().fromArray(ground.position).dot(up) : 0;
       const metric = session.units === 'metres';
+      assumed = false;
       if (ground && (metric || below > 0.05)) {
         hit = new THREE.Vector3().fromArray(ground.position);
-        unitsPerMetre = metric ? 1 : below / parseFloat($('floor').value);
+        // On something level above the floor found, the floor's own depth
+        // says what a metre is; anywhere else the ground under the ring.
+        const on = landingOn(session, ground, metric ? 1 : null);
+        const floorBelow = on.what === 'raised' ? below + session.aboveFloor(ground.position) : below;
+        unitsPerMetre = metric ? 1 : floorBelow / parseFloat($('floor').value);
         if (session.backend === 'webxr') setText('floor-from', 'A surface the browser found');
+        else if (on.what === 'raised') setText('floor-from', 'The floor the engine found');
         else setText('floor-from', ground.kind === 'beyond' ? 'The floor, past what is mapped of it' : `The map (${ground.points} points)`);
+        setText('rests-on', landingOn(session, ground, unitsPerMetre).words);
       } else if (session.backend === 'webxr') {
         hit = null;
         unitsPerMetre = 1;
         setText('floor-from', 'Nothing yet');
+        setText('rests-on', 'Nothing level');
       } else {
         camera.updateMatrixWorld();
         raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
@@ -162,8 +177,13 @@ three: yes
         floor.constant = parseFloat($('floor').value);
         unitsPerMetre = 1;
         setText('floor-from', 'The distance set above');
+        setText('rests-on', 'A floor taken to be there');
         hit = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
+        assumed = Boolean(hit);
       }
+      // Dashed where nothing has been found under it.
+      solid.visible = !assumed;
+      dashed.visible = assumed;
       reticle.scale.setScalar(unitsPerMetre);
       reticle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
       if (hit && hit.distanceTo(camera.position) > 8 * unitsPerMetre) hit = null;
@@ -186,7 +206,8 @@ three: yes
         const advice = coaching.update();
         // Nothing to say during a flight.
         showHint(placed && !flight.onPad ? null : advice, placed ? {} : {
-          aim: hit ? '' : 'Tilt the phone down until the ring appears on the floor.',
+          aim: !hit ? 'Aim at the floor or a table top.'
+            : assumed ? 'Move the phone a step to the side to find what is under the ring.' : '',
           otherwise: 'Put the ring where the rocket should stand.',
         });
         reticle.visible = !placed && Boolean(hit);
@@ -226,10 +247,10 @@ three: yes
       const radius = PAD_RADIUS * SIZE;
       reticle = new THREE.Group();
       const drawn = new THREE.MeshBasicMaterial({ color: 0xeef0ff, side: THREE.DoubleSide });
-      reticle.add(
-        new THREE.Mesh(new THREE.RingGeometry(radius * 0.93, radius, 56).rotateX(-Math.PI / 2), drawn),
-        new THREE.Mesh(new THREE.CircleGeometry(radius * 0.07, 24).rotateX(-Math.PI / 2), drawn),
-      );
+      solid = new THREE.Mesh(new THREE.RingGeometry(radius * 0.93, radius, 56).rotateX(-Math.PI / 2), drawn);
+      dashed = dashedRing(THREE, radius * 0.93, radius, { dashes: 24 });
+      dashed.visible = false;
+      reticle.add(solid, dashed, new THREE.Mesh(new THREE.CircleGeometry(radius * 0.07, 24).rotateX(-Math.PI / 2), drawn));
       reticle.visible = false;
 
       // Pad, rocket, smoke, their light and the floor their shadows fall on.

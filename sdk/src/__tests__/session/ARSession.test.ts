@@ -288,6 +288,34 @@ async function sessionOn(backend: ReturnType<typeof fakeBackend>, extra: Partial
   return { session, renderer: made.renderer };
 }
 
+describe('ARSession.aboveFloor', () => {
+  const floor: ARSurface = {
+    id: 3, upright: false, floor: true, centre: [0.4, -1.5, -1.2], normal: [0, 1, 0],
+    outline: [], area: 6, changed: 1, label: null,
+  };
+  const table: ARSurface = { ...floor, id: 4, floor: false, centre: [0, -0.8, -1], area: 0.6 };
+
+  it('says how high a place is above the floor found, along up', async () => {
+    const { session } = await sessionOn(fakeBackend({ surfaces: jest.fn(() => [table, floor]) }));
+    (session as any).isRunning = true;
+    expect(session.aboveFloor([0.1, -0.8, -1.1])).toBeCloseTo(0.7, 10);
+    expect(session.aboveFloor([2, -1.5, -4])).toBeCloseTo(0, 10);
+  });
+
+  it('goes by up where the world is not yet levelled', async () => {
+    const tilted: [number, number, number] = [0, Math.SQRT1_2, Math.SQRT1_2];
+    const { session } = await sessionOn(fakeBackend({ surfaces: jest.fn(() => [floor]), up: jest.fn(() => tilted) }));
+    (session as any).isRunning = true;
+    expect(session.aboveFloor([0.4, -1.5 + Math.SQRT1_2, -1.2 + Math.SQRT1_2])).toBeCloseTo(1, 10);
+  });
+
+  it('is null until a floor has been found', async () => {
+    const { session } = await sessionOn(fakeBackend({ surfaces: jest.fn(() => [table]) }));
+    (session as any).isRunning = true;
+    expect(session.aboveFloor([0, -0.8, -1])).toBeNull();
+  });
+});
+
 describe('the frame loop', () => {
   it('is run by the session unless the page runs it: the page\'s callbacks, then the drawing', async () => {
     const backend = fakeBackend();

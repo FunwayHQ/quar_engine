@@ -221,7 +221,11 @@ export interface ARHit {
    * (engine): a floor or wall continued past what is mapped of it.
    */
   kind: 'surface' | 'points' | 'beyond';
-  /** The surface's number, where the back end says which surface it is. */
+  /**
+   * The number of the surface it lands on (as `ARSession.surfaces` gives
+   * them), or null: on WebXR, where the browser reports no planes, or the
+   * hit is on none it reports; on the engine, a landing on points.
+   */
   surface: number | null;
   /** How many mapped points bear the landing out (engine); null where the back end does not say. */
   points: number | null;

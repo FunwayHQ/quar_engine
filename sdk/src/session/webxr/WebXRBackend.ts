@@ -34,7 +34,7 @@ import type {
 import { ARSessionError } from '../errors';
 import { canRecord } from '../capture';
 import { intrinsicsFrom, pictureSizeFor } from '../picture';
-import { conjugate, multiply, normalizeQuat, rotate, unit, type Quat, type Vec3 } from '../world';
+import { conjugate, multiply, normalizeQuat, outsideOutline, rotate, unit, type Quat, type Vec3 } from '../world';
 import { CameraTextureReader } from './CameraTextureReader';
 import { withoutProjectionLayers } from './layers';
 import { WAY_UP_LONGEST, WayUp, greyOf } from './wayUp';
@@ -104,6 +104,14 @@ const moved = (a: Placement, b: Placement): boolean =>
 
 /** How far below where the phone started a level surface must be to be taken for the floor, in metres. */
 const FLOOR_BELOW = 0.3;
+
+/**
+ * A hit lies on a plane the browser has found if it is this close to the
+ * plane, in metres, and no further than `NEAR_OUTLINE` outside its outline
+ * (the browser's hit tests reach a little past the outlines it reports).
+ */
+const ON_PLANE = 0.03;
+const NEAR_OUTLINE = 0.05;
 
 /** A line of sight that is waited on: its hit test source and what it found last. */
 interface Sight {
@@ -599,9 +607,26 @@ export class WebXRBackend implements Backend {
       // A hit test result's Y axis is the surface's normal.
       const normal = rotate(q, [0, 1, 0]);
       const distance = Math.hypot(p[0] - this.viewer.p[0], p[1] - this.viewer.p[1], p[2] - this.viewer.p[2]);
-      return { position: p, normal, upright: Math.abs(normal[1]) < 0.5, distance, kind: 'surface', surface: null, points: null };
+      return { position: p, normal, upright: Math.abs(normal[1]) < 0.5, distance, kind: 'surface', surface: this.surfaceUnder(p), points: null };
     }
     return null;
+  }
+
+  /**
+   * The plane found that a hit lies on (the nearest, where planes overlap),
+   * or null: the browser's hit tests do not say, and where it reports no
+   * planes there is none to name.
+   */
+  private surfaceUnder(p: Vec3): number | null {
+    let best: { id: number; off: number } | null = null;
+    for (const surface of this.surfaces()) {
+      const [n, c] = [surface.normal, surface.centre];
+      const off = Math.abs((p[0] - c[0]) * n[0] + (p[1] - c[1]) * n[1] + (p[2] - c[2]) * n[2]);
+      if (off > ON_PLANE || (best && off >= best.off)) continue;
+      if (outsideOutline(surface.outline, n, p) > NEAR_OUTLINE) continue;
+      best = { id: surface.id, off };
+    }
+    return best ? best.id : null;
   }
 
   hitTest(x: number, y: number): ARHit | null {

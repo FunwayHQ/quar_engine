@@ -143,27 +143,52 @@ impl Walk {
 /// Whether the table top hides a place of the room from an eye in the room:
 /// the line from one to the other passes through it.
 fn behind_the_table(eye: &Vec3, place: &Vec3) -> bool {
+    behind_a_top(eye, place, TABLE, TABLE_X, TABLE_Z)
+}
+
+/// Whether a table top (at height `top`, spanning `xs` and `zs`) hides a
+/// place of the room from an eye.
+fn behind_a_top(eye: &Vec3, place: &Vec3, top: f64, xs: (f64, f64), zs: (f64, f64)) -> bool {
     let drop = place.y - eye.y;
     if drop.abs() < 1e-9 {
         return false;
     }
-    let along = (TABLE - eye.y) / drop;
+    let along = (top - eye.y) / drop;
     if along <= 0.0 || along >= 0.999 {
         return false; // the table is not between them (or the place is on it)
     }
     let x = eye.x + along * (place.x - eye.x);
     let z = eye.z + along * (place.z - eye.z);
-    x > TABLE_X.0 && x < TABLE_X.1 && z > TABLE_Z.0 && z < TABLE_Z.1
+    x > xs.0 && x < xs.1 && z > zs.0 && z < zs.1
 }
 
 /// Walk the camera through `places` (in the room's axes) and track it. With
 /// `table`, what the table top hides is not drawn.
 fn walk(places: &[Vec3], seed: u64, table: bool) -> Walk {
-    let (r0, c0) = camera_in_room(0.0);
+    walk_along(
+        &camera_in_room,
+        &|eye, place| table && behind_the_table(eye, place),
+        places,
+        seed,
+        &mut |_, _| {},
+    )
+}
+
+/// Walk the camera along `path` (its pose in the room at progress 0 to 1)
+/// through `places`, leaving out what `hides` says is hidden from the eye,
+/// and track it. `watch` is shown the tracker after every frame.
+fn walk_along(
+    path: &dyn Fn(f64) -> (Mat3, Vec3),
+    hides: &dyn Fn(&Vec3, &Vec3) -> bool,
+    places: &[Vec3],
+    seed: u64,
+    watch: &mut dyn FnMut(usize, &Tracker6DoF),
+) -> Walk {
+    let (r0, c0) = path(0.0);
     let to_world = |room: &Vec3| r0.transpose().mul_vec(&room.sub(&c0));
     let scene = Scene::of_points(seed, &places.iter().map(to_world).collect::<Vec<_>>());
     let pose = |s: f64| {
-        let (orientation, centre) = camera_in_room(s);
+        let (orientation, centre) = path(s);
         (r0.transpose().mul(&orientation), to_world(&centre))
     };
     let up = r0.transpose().mul_vec(&Vec3::new(0.0, -1.0, 0.0));
@@ -186,9 +211,8 @@ fn walk(places: &[Vec3], seed: u64, table: bool) -> Walk {
     for i in 0..FRAMES {
         let shown_ms = i as f64 * FRAME_MS;
         let (r_wc, centre) = pose(shown_ms / duration_ms);
-        let eye = camera_in_room(shown_ms / duration_ms).1;
-        let seen = scene
-            .without(&|world: &Vec3| table && behind_the_table(&eye, &r0.mul_vec(world).add(&c0)));
+        let eye = path(shown_ms / duration_ms).1;
+        let seen = scene.without(&|world: &Vec3| hides(&eye, &r0.mul_vec(world).add(&c0)));
         let frame = render(
             &seen,
             &intrinsics,
@@ -228,6 +252,7 @@ fn walk(places: &[Vec3], seed: u64, table: bool) -> Walk {
                 .map(|surface| surface.id)
                 .collect(),
         );
+        watch(i, &tracker);
         last = (r_wc, centre);
         let t = estimate.translation;
         travelled = (
@@ -654,5 +679,279 @@ fn points_scattered_about_a_room_show_no_surface() {
         found.is_empty(),
         "surfaces among scattered points ({} mapped): {found:#?}",
         walk.tracker.map_point_count()
+    );
+}
+
+// Standing at a table. The phone is 1.3 above the floor and the table's top
+// 0.72 above the floor (0.58 below the phone); its near edge is 0.2 ahead.
+const AT_FLOOR: f64 = 1.3;
+const AT_TABLE: f64 = 0.58;
+const AT_TABLE_X: (f64, f64) = (-0.6, 0.6);
+const AT_TABLE_Z: (f64, f64) = (0.2, 1.0);
+const AT_WALL: f64 = 3.2;
+
+/// Someone at a table, looking down at it: swaying side to side and
+/// stepping along it to the right for six seconds, then turning to the
+/// floor beside it.
+fn at_the_table(s: f64) -> (Mat3, Vec3) {
+    let turn = std::f64::consts::TAU;
+    let away = smooth((s - 0.6) / 0.15);
+    let yaw = (6.0 * (turn * 0.8 * s).sin() + 45.0 * away).to_radians();
+    let pitch = -(48.0 + 3.0 * (turn * 1.3 * s).sin() + 14.0 * away).to_radians();
+    let roll = (1.5 * (turn * 2.1 * s).sin()).to_radians();
+    let orientation = rot_y(yaw).mul(&rot_x(pitch)).mul(&rot_z(roll));
+    let centre = Vec3::new(
+        0.5 * s + 0.12 * (turn * 1.5 * s).sin(),
+        0.02 * (turn * 1.1 * s).sin(),
+        0.03 * (turn * 0.9 * s).sin(),
+    );
+    (orientation, centre)
+}
+
+/// What the table's top hides from an eye.
+fn under_the_top(eye: &Vec3, place: &Vec3) -> bool {
+    behind_a_top(eye, place, AT_TABLE, AT_TABLE_X, AT_TABLE_Z)
+}
+
+/// The room at the table: the floor about it, the table's top with
+/// `on_top` things on it to see, and a wall ahead.
+fn table_room_places(on_top: usize) -> Vec<Vec3> {
+    let mut rng = Rng::new(2027);
+    let mut places = Vec::new();
+    for _ in 0..450 {
+        places.push(Vec3::new(
+            rng.symmetric(2.6),
+            AT_FLOOR,
+            -0.4 + 3.6 * rng.uniform(),
+        ));
+    }
+    for _ in 0..on_top {
+        places.push(Vec3::new(
+            AT_TABLE_X.0 + (AT_TABLE_X.1 - AT_TABLE_X.0) * rng.uniform(),
+            AT_TABLE,
+            AT_TABLE_Z.0 + (AT_TABLE_Z.1 - AT_TABLE_Z.0) * rng.uniform(),
+        ));
+    }
+    for _ in 0..200 {
+        places.push(Vec3::new(
+            rng.symmetric(2.6),
+            -1.0 + 2.3 * rng.uniform(),
+            AT_WALL,
+        ));
+    }
+    places
+}
+
+/// What the middle of the picture truly looks at from a camera in the room
+/// at the table: "table", "floor" or "other".
+fn truly_in_the_middle(orientation: &Mat3, centre: &Vec3) -> &'static str {
+    let ahead = orientation.mul_vec(&Vec3::new(0.0, 0.0, 1.0));
+    if ahead.y <= 1e-6 {
+        return "other";
+    }
+    let to_top = (AT_TABLE - centre.y) / ahead.y;
+    let (x, z) = (centre.x + to_top * ahead.x, centre.z + to_top * ahead.z);
+    if x > AT_TABLE_X.0 && x < AT_TABLE_X.1 && z > AT_TABLE_Z.0 && z < AT_TABLE_Z.1 {
+        return "table";
+    }
+    let to_floor = (AT_FLOOR - centre.y) / ahead.y;
+    if centre.z + to_floor * ahead.z < AT_WALL {
+        "floor"
+    } else {
+        "other"
+    }
+}
+
+/// A walk at the table with `on_top` things on its top, and what the
+/// middle of the picture landed on in every frame.
+fn at_a_table(on_top: usize, seed: u64) -> (Walk, Vec<Option<Landing>>) {
+    let (walk, middle, _) = at_a_table_mapping(on_top, seed);
+    (walk, middle)
+}
+
+/// As `at_a_table`, with the map's points (all, and the well-placed ones)
+/// every 20 frames.
+#[allow(clippy::type_complexity)]
+fn at_a_table_mapping(
+    on_top: usize,
+    seed: u64,
+) -> (Walk, Vec<Option<Landing>>, Vec<(Vec<f64>, Vec<f64>)>) {
+    let mut middle = Vec::new();
+    let mut maps = Vec::new();
+    let walk = walk_along(
+        &at_the_table,
+        &under_the_top,
+        &table_room_places(on_top),
+        seed,
+        &mut |i, tracker| {
+            middle.push(tracker.landing_at(WIDTH as f64 / 2.0, HEIGHT as f64 / 2.0));
+            if i % 20 == 0 {
+                maps.push((tracker.get_map_points(), tracker.get_settled_map_points()));
+            }
+        },
+    );
+    (walk, middle, maps)
+}
+
+/// What a landing is, in the room at the table: "table", "floor", "other"
+/// or "nothing".
+fn landed_on(walk: &Walk, landing: &Option<Landing>) -> &'static str {
+    match landing {
+        None => "nothing",
+        Some(landing) => {
+            let height = walk.in_room(&landing.position).y;
+            if (height - AT_TABLE).abs() < 0.06 {
+                "table"
+            } else if (height - AT_FLOOR).abs() < 0.08 {
+                "floor"
+            } else {
+                "other"
+            }
+        }
+    }
+}
+
+/// `cargo test --release --test surfaces_ground_truth -- --ignored --nocapture report_at_the_table`
+#[test]
+#[ignore]
+fn report_at_the_table() {
+    let duration_ms = (FRAMES - 1) as f64 * FRAME_MS;
+    let counts: Vec<usize> = std::env::var("QUAR_ON_TOP")
+        .ok()
+        .map(|v| v.split(",").filter_map(|n| n.trim().parse().ok()).collect())
+        .unwrap_or(vec![30, 60, 120]);
+    for on_top in counts {
+        let (walk, middle, maps) = at_a_table_mapping(on_top, 41);
+        let on_top_of = |flat: &Vec<f64>| {
+            flat.chunks(3)
+                .map(|p| walk.in_room(&Vec3::new(p[0], p[1], p[2])))
+                .filter(|p| {
+                    (p.y - AT_TABLE).abs() < 0.05
+                        && p.x > AT_TABLE_X.0 - 0.05
+                        && p.x < AT_TABLE_X.1 + 0.05
+                        && p.z > AT_TABLE_Z.0 - 0.05
+                        && p.z < AT_TABLE_Z.1 + 0.05
+                })
+                .count()
+        };
+        println!(
+            "{on_top} things on the table: units {:.3}, {} mapped points, {} surfaces",
+            walk.units,
+            walk.tracker.map_point_count(),
+            walk.surfaces().len()
+        );
+        for surface in walk.surfaces() {
+            let centre = walk.in_room(&surface.centre);
+            println!(
+                "  id {} {} {} on {} points, area {:.2}, centre ({:.2},{:.2},{:.2})",
+                surface.id,
+                if surface.upright { "upright" } else { "level" },
+                if surface.floor { "floor" } else { "" },
+                surface.points,
+                surface.area / (walk.units * walk.units),
+                centre.x,
+                centre.y,
+                centre.z
+            );
+        }
+        for start in (0..FRAMES).step_by(20) {
+            let mut counts = std::collections::BTreeMap::new();
+            let mut truth = std::collections::BTreeMap::new();
+            for i in start..(start + 20).min(FRAMES) {
+                let (orientation, centre) = at_the_table(i as f64 * FRAME_MS / duration_ms);
+                *truth
+                    .entry(truly_in_the_middle(&orientation, &centre))
+                    .or_insert(0) += 1;
+                let kind = middle[i].as_ref().map(|l| l.kind).unwrap_or("-");
+                *counts
+                    .entry(format!("{}/{kind}", landed_on(&walk, &middle[i])))
+                    .or_insert(0) += 1;
+            }
+            let (all, settled) = &maps[start / 20];
+            println!(
+                "  frames {start:3}: on the table {} mapped, {} well placed; truly {truth:?}; landed {counts:?}",
+                on_top_of(all),
+                on_top_of(settled)
+            );
+        }
+    }
+}
+
+/// How the middle of the picture landed over some frames of a walk at the
+/// table: on the table, on the floor, elsewhere (neither), or nowhere.
+fn tally(walk: &Walk, middle: &[Option<Landing>], frames: std::ops::Range<usize>) -> [usize; 4] {
+    let mut counts = [0; 4];
+    for landing in &middle[frames] {
+        counts[match landed_on(walk, landing) {
+            "table" => 0,
+            "floor" => 1,
+            "other" => 2,
+            _ => 3,
+        }] += 1;
+    }
+    counts
+}
+
+/// The first frames of the walk look down at the table (to frame 180), the
+/// last ones at the floor beside it (from frame 225).
+const LOOKING_AT_THE_TABLE: std::ops::Range<usize> = 0..180;
+const LOOKING_AT_THE_FLOOR: std::ops::Range<usize> = 225..FRAMES;
+
+#[test]
+fn standing_at_a_table_the_middle_of_the_picture_lands_on_it_then_on_the_floor() {
+    let (walk, middle) = at_a_table(30, 41);
+    let duration_ms = (FRAMES - 1) as f64 * FRAME_MS;
+    for i in LOOKING_AT_THE_TABLE.chain(LOOKING_AT_THE_FLOOR) {
+        let (orientation, centre) = at_the_table(i as f64 * FRAME_MS / duration_ms);
+        assert_eq!(
+            truly_in_the_middle(&orientation, &centre),
+            if i < 180 { "table" } else { "floor" },
+            "the walk itself, frame {i}"
+        );
+    }
+    // From the second third of a second on, the table; the floor at the end.
+    let [table, floor, other, nothing] = tally(&walk, &middle, 10..180);
+    assert!(
+        table >= 165 && other == 0,
+        "looking at the table: {table} on it, {floor} on the floor, {other} elsewhere, {nothing} on nothing"
+    );
+    let [table, floor, other, nothing] = tally(&walk, &middle, LOOKING_AT_THE_FLOOR);
+    assert!(
+        floor == LOOKING_AT_THE_FLOOR.len(),
+        "looking at the floor: {floor} on it, {table} on the table, {other} elsewhere, {nothing} on nothing"
+    );
+    // Each where it is: within 3% of how far away.
+    let table = walk.level_at(AT_TABLE).expect("the table");
+    let floor = walk.floor().expect("the floor");
+    assert_ne!(table.id, floor.id);
+    assert!((walk.in_room(&table.centre).y - AT_TABLE).abs() < 0.03);
+    assert!((walk.in_room(&floor.centre).y - AT_FLOOR).abs() < 0.05);
+}
+
+#[test]
+fn a_table_with_a_few_things_on_it_is_not_seen_through_to_the_floor() {
+    // Twelve things on a table top of a square metre: too few, for most of
+    // the walk, for the table to be a surface (that takes ten), and too far
+    // apart for five of them to lie about the place where the line comes
+    // down. The floor is found, and its plane continued would take the
+    // line, under the table. The few points round the place are taken
+    // instead, once they surround it. (Before they were, the line went
+    // through to the floor until frame 160.)
+    let (walk, middle) = at_a_table(12, 41);
+    let [table, floor, other, nothing] = tally(&walk, &middle, 100..180);
+    assert!(
+        table >= 76 && other == 0,
+        "looking at the table: {table} on it, {floor} on the floor, {other} elsewhere, {nothing} on nothing"
+    );
+    let [table, floor, other, nothing] = tally(&walk, &middle, LOOKING_AT_THE_FLOOR);
+    assert!(
+        floor == LOOKING_AT_THE_FLOOR.len(),
+        "looking at the floor: {floor} on it, {table} on the table, {other} elsewhere, {nothing} on nothing"
+    );
+    // And no landing at all at a height where there is nothing.
+    let [_, _, other, _] = tally(&walk, &middle, 0..FRAMES);
+    assert_eq!(
+        other, 0,
+        "landings at neither the table's height nor the floor's"
     );
 }

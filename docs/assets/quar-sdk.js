@@ -599,6 +599,39 @@ function wallAxes(normal, up) {
         return null;
     return { across: cross(plumb, out), plumb, out };
 }
+/**
+ * How far `point` lies outside an outline, measured in the outline's own
+ * plane: `outline` is its corners in order round it (`[x, y, z, x, y, z,
+ * ...]`, as an `ARSurface` gives them) and `normal` the way the surface
+ * faces. 0 for a point inside it, Infinity for an outline of fewer than
+ * three corners.
+ */
+function outsideOutline(outline, normal, point) {
+    const n = unit([normal[0], normal[1], normal[2]]);
+    const corners = Math.floor(outline.length / 3);
+    if (!n || corners < 3)
+        return Infinity;
+    // Two directions in the plane, and each corner by them.
+    const u = unit(Math.abs(n[0]) < 0.9 ? cross([1, 0, 0], n) : cross([0, 0, 1], n));
+    if (!u)
+        return Infinity;
+    const v = cross(n, u);
+    const flat = (x, y, z) => [x * u[0] + y * u[1] + z * u[2], x * v[0] + y * v[1] + z * v[2]];
+    const [px, py] = flat(point[0], point[1], point[2]);
+    let inside = false;
+    let nearest = Infinity;
+    for (let i = 0, j = corners - 1; i < corners; j = i, i += 1) {
+        const [ax, ay] = flat(outline[3 * i], outline[3 * i + 1], outline[3 * i + 2]);
+        const [bx, by] = flat(outline[3 * j], outline[3 * j + 1], outline[3 * j + 2]);
+        if (ay > py !== by > py && px < ((bx - ax) * (py - ay)) / (by - ay) + ax)
+            inside = !inside;
+        const [ex, ey] = [bx - ax, by - ay];
+        const span = ex * ex + ey * ey;
+        const along = span > 0 ? Math.min(1, Math.max(0, ((px - ax) * ex + (py - ay) * ey) / span)) : 0;
+        nearest = Math.min(nearest, Math.hypot(px - ax - along * ex, py - ay - along * ey));
+    }
+    return inside ? 0 : nearest;
+}
 
 /**
  * Things kept on the engine's anchors, in the session's world.
@@ -3301,6 +3334,13 @@ const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 /** Whether a place has moved by more than a millimetre or a thousandth of a radian. */
 const moved = (a, b) => Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1], a.p[2] - b.p[2]) > 1e-3 ||
     Math.abs(a.q[0] * b.q[0] + a.q[1] * b.q[1] + a.q[2] * b.q[2] + a.q[3] * b.q[3]) < Math.cos(5e-4);
+/**
+ * A hit lies on a plane the browser has found if it is this close to the
+ * plane, in metres, and no further than `NEAR_OUTLINE` outside its outline
+ * (the browser's hit tests reach a little past the outlines it reports).
+ */
+const ON_PLANE = 0.03;
+const NEAR_OUTLINE = 0.05;
 /** Whether this browser offers AR sessions. */
 async function webxrSupported() {
     const xr = typeof navigator !== 'undefined' ? navigator.xr : undefined;
@@ -3793,9 +3833,27 @@ class WebXRBackend {
             // A hit test result's Y axis is the surface's normal.
             const normal = rotate$1(q, [0, 1, 0]);
             const distance = Math.hypot(p[0] - this.viewer.p[0], p[1] - this.viewer.p[1], p[2] - this.viewer.p[2]);
-            return { position: p, normal, upright: Math.abs(normal[1]) < 0.5, distance, kind: 'surface', surface: null, points: null };
+            return { position: p, normal, upright: Math.abs(normal[1]) < 0.5, distance, kind: 'surface', surface: this.surfaceUnder(p), points: null };
         }
         return null;
+    }
+    /**
+     * The plane found that a hit lies on (the nearest, where planes overlap),
+     * or null: the browser's hit tests do not say, and where it reports no
+     * planes there is none to name.
+     */
+    surfaceUnder(p) {
+        let best = null;
+        for (const surface of this.surfaces()) {
+            const [n, c] = [surface.normal, surface.centre];
+            const off = Math.abs((p[0] - c[0]) * n[0] + (p[1] - c[1]) * n[1] + (p[2] - c[2]) * n[2]);
+            if (off > ON_PLANE || (best && off >= best.off))
+                continue;
+            if (outsideOutline(surface.outline, n, p) > NEAR_OUTLINE)
+                continue;
+            best = { id: surface.id, off };
+        }
+        return best ? best.id : null;
     }
     hitTest(x, y) {
         const sight = this.sight(x, y);
@@ -4363,6 +4421,20 @@ class ARSession {
     /** Up, in the session's world: [0, 1, 0] once levelled, as near as the sensor says. */
     get up() {
         return this.backendInUse.up();
+    }
+    /**
+     * How far `position` lies above the floor, along up, in the session's
+     * units (metres where `units` is 'metres'): about 0 on the floor, 0.7 or
+     * so on a table top. Null until a floor has been found. Until the real
+     * floor is in view, the engine may take a table top for it.
+     */
+    aboveFloor(position) {
+        const floor = this.floor;
+        if (!floor)
+            return null;
+        const up = this.up;
+        const c = floor.centre;
+        return (position[0] - c[0]) * up[0] + (position[1] - c[1]) * up[1] + (position[2] - c[2]) * up[2];
     }
     /**
      * Keep `object` where it is now, against the world as the back end puts
@@ -5313,4 +5385,4 @@ function serveTracker(engine, scope = self) {
     });
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, SurfaceOutlines, TrackerWorker, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, SurfaceOutlines, TrackerWorker, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };

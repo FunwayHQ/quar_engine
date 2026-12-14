@@ -446,7 +446,14 @@ test('hit testing: the floor follows gravity, not the screen', async ({ page }) 
   await page.click('#start-btn');
   await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
   await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
-  const aim = parseFloat(await page.locator('#aim').textContent());
+  // Nothing found yet: the ring is dashed, on a floor taken to be there.
+  await expect(page.locator('#aim')).toHaveText('Assumed floor');
+  await expect(page.locator('#rests-on')).toHaveText('A floor taken to be there');
+  const aim = await page.evaluate(() => {
+    const { scene, camera } = window.quarDemo;
+    const ring = scene.getObjectByName('assumed-floor');
+    return ring.visible ? ring.position.distanceTo(camera.position) : null;
+  });
   expect(aim).toBeGreaterThan(1.3);
   expect(aim).toBeLessThan(2.2);
   await page.click('.readout-more');
@@ -467,7 +474,7 @@ test('hit testing: the floor follows gravity, not the screen', async ({ page }) 
  * at that time as RGBA.
  */
 const ROOM = `
-  function roomCamera(sim, width, height, down = 0, sway = 0, still = 0) {
+  function roomCamera(sim, width, height, down = 0, sway = 0, still = 0, table = false) {
     const random = sim.mulberry32(41);
     const room = [];
     const add = (x, y, z) => {
@@ -475,10 +482,28 @@ const ROOM = `
       for (let i = 0; i < cells.length; i += 1) cells[i] = random() < 0.5 ? 40 + random() * 40 : 170 + random() * 80;
       room.push({ p: [x, y, z], cells });
     };
-    for (let i = 0; i < 190; i += 1) add(-2.5 + 5.6 * random(), 1.2, 1.5 + 2.5 * random());
+    // With \`table\`, a table top 75 cm above the floor, a metre wide and
+    // 80 cm deep, just ahead and to the left: nothing lies on the floor
+    // under it, and it hides what lies behind it.
+    const top = table ? { x: [-0.65, 0.35], y: 0.45, z: [0.25, 1.05] } : null;
+    const over = (x, z) => top !== null && x > top.x[0] && x < top.x[1] && z > top.z[0] && z < top.z[1];
+    const onTheFloor = (x, z) => {
+      if (!over(x, z)) add(x, 1.2, z);
+    };
+    for (let i = 0; i < 190; i += 1) onTheFloor(-2.5 + 5.6 * random(), 1.5 + 2.5 * random());
     for (let i = 0; i < 340; i += 1) add(-3 + 6.6 * random(), -2.9 + 4.1 * random(), 4);
     // The floor nearer the camera, which only one that looks down sees.
-    for (let i = 0; i < 90; i += 1) add(-1.5 + 3.6 * random(), 1.2, 0.5 + random());
+    for (let i = 0; i < 90; i += 1) onTheFloor(-1.5 + 3.6 * random(), 0.5 + random());
+    // Things on the table.
+    if (top) {
+      for (let i = 0; i < 30; i += 1) add(top.x[0] + (top.x[1] - top.x[0]) * random(), top.y, top.z[0] + (top.z[1] - top.z[0]) * random());
+    }
+    /** Whether the table top hides a point from a camera at C. */
+    const hidden = (p, C) => {
+      if (top === null || p[1] === top.y) return false;
+      const s = (top.y - C[1]) / (p[1] - C[1]);
+      return s > 0 && s < 1 && over(C[0] + s * (p[0] - C[0]), C[2] + s * (p[2] - C[2]));
+    };
     // A lens of 70 degrees along the longer side, which is what the demos
     // take a phone's camera to have.
     const f = Math.max(width, height) / 2 / Math.tan((35 * Math.PI) / 180);
@@ -503,6 +528,7 @@ const ROOM = `
       },
       render(seconds) {
         const { R, C } = this.pose(seconds);
+        if (top) renderer.room = room.filter((tag) => !hidden(tag.p, C));
         return renderer.render(R, C);
       },
     };
@@ -517,9 +543,9 @@ const ROOM = `
  * sensor says how it moves and turns, 60 times a second, as Chromium gives
  * it: the accelerometer with the standard's sign, the rates named as the
  * standard names them. With `still` (seconds) the camera holds its place
- * that long before it sets off.
+ * that long before it sets off. With `table`, the room has a table in it.
  */
-async function cameraInRoom(page, down = 0, { sway = 0, still = 0 } = {}) {
+async function cameraInRoom(page, down = 0, { sway = 0, still = 0, table = false } = {}) {
   await page.addInitScript(`
     ${ROOM}
     setInterval(() => {
@@ -562,7 +588,7 @@ async function cameraInRoom(page, down = 0, { sway = 0, still = 0 } = {}) {
       canvas.width = width;
       canvas.height = height;
       const ctx = canvas.getContext('2d');
-      const camera = roomCamera(sim, width, height, ${down}, ${sway}, ${still});
+      const camera = roomCamera(sim, width, height, ${down}, ${sway}, ${still}, ${table});
       began = performance.now();
       // Drawn at the stream's 30 frames a second, not at every frame the
       // screen draws: drawing the room takes the page's time, which a page
@@ -744,9 +770,9 @@ test.describe('the accelerometer', () => {
     const session = await page.evaluate(() => ({ units: window.quarDemo.session.units, thread: window.quarDemo.session.details.thread }));
     expect(session).toEqual({ units: 'metres', thread: 'worker' });
     // The wall, 4 m ahead, by the accelerometer's metre this time.
-    await expect(page.locator('#floor-from')).toHaveText(/^A wall/, { timeout: 120_000 });
-    await expect(page.locator('#aim')).toHaveText(/ m, wall$/);
-    const away = parseFloat(await page.locator('#aim').textContent());
+    await expect(page.locator('#rests-on')).toHaveText('A wall', { timeout: 120_000 });
+    await expect(page.locator('#aim')).toHaveText(/^Wall, \d+\.\d m$/);
+    const away = parseFloat((await page.locator('#aim').textContent()).slice('Wall, '.length));
     expect(away).toBeGreaterThan(3.5);
     expect(away).toBeLessThan(4.5);
     await page.click('.readout-more');
@@ -1015,12 +1041,13 @@ for (const { name, address, runs, reads, noVideoFrame } of THREADS) {
     // The floor and the wall show; the middle of the picture is on the wall.
     await expect(page.locator('#surfaces')).toHaveText(/[1-9]\d* level, [1-9]\d* upright/, { timeout: 120_000 });
     await expect(page.locator('#level')).toHaveText('Motion sensor');
-    await expect(page.locator('#floor-from')).toHaveText(/^A wall/);
+    await expect(page.locator('#rests-on')).toHaveText('A wall');
+    await expect(page.locator('#floor-from')).toHaveText(/^A surface the engine found \(\d+ points\)$|^A wall, past what is mapped of it$/);
     // The floor the engine found lies 1.2 m below the camera, as the slider
     // has it, and that says what a metre is: the wall is 4 m away.
     await expect(page.locator('#sizes')).toHaveText(/^The floor the engine found/);
-    await expect(page.locator('#aim')).toHaveText(/ m, wall$/);
-    const away = parseFloat(await page.locator('#aim').textContent());
+    await expect(page.locator('#aim')).toHaveText(/^Wall, \d+\.\d m$/);
+    const away = parseFloat((await page.locator('#aim').textContent()).slice('Wall, '.length));
     expect(away).toBeGreaterThan(3.5);
     expect(away).toBeLessThan(4.5);
     await page.click('.readout-more');
@@ -1032,6 +1059,32 @@ for (const { name, address, runs, reads, noVideoFrame } of THREADS) {
     expect(problems).toEqual([]);
   });
 }
+
+test('hit testing: on a table the ring says how high it is above the floor, and on the floor that it is the floor', async ({ page }, testInfo) => {
+  test.setTimeout(240_000);
+  // A phone 1.2 m above the floor, looking 35 degrees down at a table top
+  // 75 cm high. As it steps 60 cm to the right and back, the middle of the
+  // picture goes off the table's edge onto the floor and back.
+  await cameraInRoom(page, 35, { table: true });
+  const { problems } = watch(page);
+  await page.goto('/hit-testing.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  // Once the engine has found the floor below the table, the table top
+  // says how high it is (the floor, 1.2 m below, as the slider has it,
+  // says what a metre is).
+  await expect(page.locator('#aim')).toHaveText(/^\d+ cm up$/, { timeout: 180_000 });
+  const up = parseInt(await page.locator('#aim').textContent(), 10);
+  console.log(`hit testing at a table: the table top ${up} cm above the floor (75 in the room)`);
+  expect(up).toBeGreaterThan(55);
+  expect(up).toBeLessThan(95);
+  await expect(page.locator('#rests-on')).toHaveText(/^Something level, \d+ cm above the floor$/);
+  await page.screenshot({ path: testInfo.outputPath('hit-testing-table.png') });
+  // Off the table's edge, the floor.
+  await expect(page.locator('#aim')).toHaveText(/^Floor, \d\.\d m$/, { timeout: 30_000 });
+  await expect(page.locator('#rests-on')).toHaveText('The floor');
+  expect(problems).toEqual([]);
+});
 
 test('what the engine finds is drawn where it is: outlines, landings and "up" in the session\'s world', async ({ page }) => {
   test.setTimeout(120_000);
@@ -1697,22 +1750,30 @@ test('on the browser\'s own AR: hit tests in metres, a marker that stays put, an
   for (const wall of surfaces.filter((surface) => surface.upright)) expect(Math.abs(wall.normal[1])).toBeLessThan(0.1);
 
   // Ahead, a wall a metre away.
-  await expect(page.locator('#aim')).toHaveText(/^1\.\d m, wall$/, { timeout: 10_000 });
-  await expect(page.locator('#floor-from')).toHaveText('A wall the browser found');
+  await expect(page.locator('#aim')).toHaveText(/^Wall, 1\.\d m$/, { timeout: 10_000 });
+  await expect(page.locator('#rests-on')).toHaveText('A wall');
+  await expect(page.locator('#floor-from')).toHaveText('A surface the browser found');
 
   // Over open floor, looking straight down: the floor, 1.55 m below.
   await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
-  await expect(page.locator('#floor-from')).toHaveText('A level surface the browser found', { timeout: 10_000 });
-  await expect(page.locator('#aim')).toHaveText(/^1\.[56] m$/);
+  await expect(page.locator('#rests-on')).toHaveText('The floor', { timeout: 10_000 });
+  await expect(page.locator('#aim')).toHaveText(/^Floor, 1\.[56] m$/);
   await press(page, 'place-btn');
   await expect(page.locator('#placed')).toHaveText('1');
+  // The last marker placed: where its cone stands, and whether the session
+  // holds the marker (the cone and what goes with it).
   const marker = () => page.evaluate(() => {
-    const { session, scene, camera } = window.quarDemo;
+    const { session, scene, camera, THREE } = window.quarDemo;
     let cone = null;
     scene.traverse((part) => {
       if (part.geometry && part.geometry.type === 'ConeGeometry') cone = part;
     });
-    return { at: cone.position.toArray(), holds: session.holds(cone), located: session.located(cone), camera: camera.position.toArray() };
+    return {
+      at: cone.getWorldPosition(new THREE.Vector3()).toArray(),
+      holds: session.holds(cone.parent),
+      located: session.located(cone.parent),
+      camera: camera.position.toArray(),
+    };
   });
   const placed = await marker();
   // A 20 cm cone standing on the floor where the ring was.
@@ -1726,6 +1787,49 @@ test('on the browser\'s own AR: hit tests in metres, a marker that stays put, an
   expect(Math.abs(after.camera[0] - placed.camera[0] - 0.5)).toBeLessThan(0.01);
   expect(Math.hypot(after.at[0] - placed.at[0], after.at[1] - placed.at[1], after.at[2] - placed.at[2])).toBeLessThan(0.001);
   expect(after.located).toBe(true);
+  // On the floor, no line down to it.
+  const heightLines = () => page.evaluate(() => {
+    const { scene, THREE } = window.quarDemo;
+    const lines = [];
+    scene.traverse((part) => {
+      if (!part.isLine || !part.material.isLineDashedMaterial) return;
+      const ends = part.geometry.getAttribute('position');
+      const top = new THREE.Vector3().fromBufferAttribute(ends, 0).applyMatrix4(part.matrixWorld);
+      const bottom = new THREE.Vector3().fromBufferAttribute(ends, 1).applyMatrix4(part.matrixWorld);
+      const label = part.parent.children.find((child) => child.isSprite);
+      lines.push({ top: top.toArray(), bottom: bottom.toArray(), labelled: Boolean(label) });
+    });
+    return lines;
+  });
+  expect(await heightLines()).toEqual([]);
+
+  // Over the table, 0.85 m below the start: something level, 70 cm above
+  // the floor, and the table's own plane.
+  await holdPhone(page, { x: 0.8, z: -0.3, down: 90 });
+  await expect(page.locator('#aim')).toHaveText(/^(69|70|71) cm up$/, { timeout: 10_000 });
+  await expect(page.locator('#rests-on')).toHaveText(/^Something level, (69|70|71) cm above the floor$/);
+  const landed = await page.evaluate(() => {
+    const { session } = window.quarDemo;
+    const hit = session.hitTest();
+    const surface = session.surfaces.find((one) => one.id === hit.surface);
+    return { floor: session.floor.id, surface: hit.surface, label: surface ? surface.label : null, above: session.aboveFloor(hit.position) };
+  });
+  expect(landed.surface).not.toBeNull();
+  expect(landed.surface).not.toBe(landed.floor);
+  expect(landed.label).toBe('table');
+  expect(Math.abs(landed.above - 0.7)).toBeLessThan(0.02);
+  // A marker there stands on the table, with a dashed line down to the
+  // floor and its height beside it.
+  await press(page, 'place-btn');
+  await expect(page.locator('#placed')).toHaveText('2');
+  const onTheTable = await marker();
+  expect(Math.abs(onTheTable.at[1] + 0.75)).toBeLessThan(0.02);
+  expect(onTheTable.holds).toBe(true);
+  const [line] = await heightLines();
+  expect(Math.abs(line.top[1] + 0.85)).toBeLessThan(0.02);
+  expect(Math.abs(line.bottom[1] + 1.55)).toBeLessThan(0.02);
+  expect(Math.hypot(line.top[0] - line.bottom[0], line.top[2] - line.bottom[2])).toBeLessThan(0.001);
+  expect(line.labelled).toBe(true);
 
   // Leaving the AR view (the browser ends the session) brings the start
   // screen back, with the page as it was, and it starts again.
@@ -1797,7 +1901,7 @@ test('A-Frame on the engine: the session moves A-Frame\'s camera, the ring lands
 
   // The ring lies on what the middle of the view lands on (the room's wall
   // or floor), and a shape is put there and held.
-  await expect(page.locator('#aim')).toHaveText(/^(A wall|Level ground)$/, { timeout: 120_000 });
+  await expect(page.locator('#aim')).toHaveText(/^(Wall|Floor|Level|Above floor|\d+ cm up)$/, { timeout: 120_000 });
   await expect(page.locator('#place-btn')).toBeEnabled();
   const ring = await page.evaluate(() => document.getElementById('reticle').object3D.position.toArray());
   await page.click('#place-btn');
@@ -1842,7 +1946,7 @@ test('A-Frame on the browser\'s own AR: the ring on the floor in metres, a shape
 
   // Over open floor, looking straight down: the ring on the floor, 1.55 m below.
   await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
-  await expect(page.locator('#aim')).toHaveText('Level ground', { timeout: 10_000 });
+  await expect(page.locator('#aim')).toHaveText('Floor', { timeout: 10_000 });
   const ring = await page.evaluate(() => document.getElementById('reticle').object3D.position.toArray());
   expect(Math.hypot(ring[0] - 0.5, ring[1] + 1.55, ring[2] - 0.5)).toBeLessThan(0.02);
   await press(page, 'place-btn');
@@ -1867,7 +1971,7 @@ test('A-Frame on the browser\'s own AR: the ring on the floor in metres, a shape
   await page.click('#start-btn');
   await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
   await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
-  await expect(page.locator('#aim')).toHaveText('Level ground', { timeout: 10_000 });
+  await expect(page.locator('#aim')).toHaveText('Floor', { timeout: 10_000 });
   expect(problems).toEqual([]);
 });
 
@@ -1943,7 +2047,7 @@ test('toy ship on the engine: the tank on the floor the engine found, sized by d
   await expect(page.locator('#waves-btn')).toBeDisabled();
 
   // Once the camera has travelled a little, the engine finds the floor.
-  await expect(page.locator('#aim')).toHaveText('Level ground', { timeout: 120_000 });
+  await expect(page.locator('#aim')).toHaveText(/^(The floor|Something level)$/, { timeout: 120_000 });
   const hit = await page.evaluate(() => document.getElementById('reticle').components['quar-reticle'].hit);
   await page.click('#place-btn');
   await expect(page.locator('#tank-state')).toHaveText('Placed');
@@ -1983,7 +2087,7 @@ test('toy ship on the browser\'s own AR: a tank 50 cm long on the table, its shi
 
   // Over the table, looking straight down: the ring on its top, 0.85 m below the start.
   await holdPhone(page, { x: 0.8, z: -0.3, down: 90 });
-  await expect(page.locator('#aim')).toHaveText('Level ground', { timeout: 10_000 });
+  await expect(page.locator('#aim')).toHaveText(/^Something level, (69|70|71) cm above the floor$/, { timeout: 10_000 });
   const ring = await page.evaluate(() => document.getElementById('reticle').object3D.position.toArray());
   expect(Math.abs(ring[1] + 0.85)).toBeLessThan(0.02);
   await press(page, 'place-btn');

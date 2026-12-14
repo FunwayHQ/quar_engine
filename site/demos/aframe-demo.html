@@ -53,6 +53,7 @@ aframe: yes
     import { registerAFrame, aframeSession } from './assets/quar-sdk.js?v=0';
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, showHint, levelLabel, Coaching,
+      landingOn,
     } from './assets/quar-demo.js?v=0';
 
     // First, before anything is awaited: A-Frame starts its scene once the
@@ -109,7 +110,7 @@ aframe: yes
       drawn += 1;
       const hit = reticle.components['quar-reticle'].hit;
       $('place-btn').disabled = !hit;
-      setText('aim', hit ? (hit.upright ? 'A wall' : 'Level ground') : 'Nothing yet');
+      setText('aim', hit ? landingOn(session, hit).short : 'Nothing yet');
       showTracking(session);
       showHint(coaching.update(), { aim: hit ? '' : 'Point the camera at a floor, a table or a wall.' });
 

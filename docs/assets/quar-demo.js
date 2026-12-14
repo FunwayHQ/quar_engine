@@ -18,7 +18,7 @@ import {
   preferenceFromAddress,
   threadFromAddress,
   turnedOver,
-} from './quar-sdk.js?v=2db144699e';
+} from './quar-sdk.js?v=837aef8f77';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -49,14 +49,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=2db144699e';
+} from './quar-sdk.js?v=837aef8f77';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=2db144699e', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=2db144699e', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=837aef8f77', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=837aef8f77', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=2db144699e', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=837aef8f77', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -605,6 +605,104 @@ export function levelLabel(session) {
     case 'told': return 'As set';
     default: return 'The screen (hold the phone upright when you start)';
   }
+}
+
+/** On the floor within this height above it, in metres: a rug, a mat, the floor's own unevenness. */
+const ON_THE_FLOOR = 0.08;
+
+/** A height in metres, in words: "72 cm", "1.10 m". */
+export function heightWords(metres) {
+  return metres < 1 ? `${Math.round(metres * 100)} cm` : `${metres.toFixed(2)} m`;
+}
+
+/**
+ * What a hit lands on, for the demos that place things: whether it is the
+ * floor, something level above the floor (a table top, a seat, a shelf),
+ * something level with no floor found yet to say how high it is, or a wall.
+ * `unitsPerMetre` is how many of the session's units make a metre, or null
+ * where that is not known (the height is then not given in centimetres).
+ * Returns `{ what, above, words, short }`: `what` is 'floor', 'raised',
+ * 'level', 'wall' or null (no hit); `above` the height above the floor in
+ * metres where it can be said; `words` for "More" and `short` for the
+ * readout.
+ */
+export function landingOn(session, hit, unitsPerMetre = session.units === 'metres' ? 1 : null) {
+  if (!hit) return { what: null, above: null, words: 'Nothing', short: 'Nothing' };
+  if (hit.upright) return { what: 'wall', above: null, words: 'A wall', short: 'Wall' };
+  const floor = session.floor;
+  const height = session.aboveFloor(hit.position);
+  if (height === null) return { what: 'level', above: null, words: 'Something level', short: 'Level' };
+  const metres = unitsPerMetre ? height / unitsPerMetre : null;
+  const onFloor = (floor && hit.surface === floor.id)
+    || Math.abs(metres !== null ? metres : height / hit.distance) < (metres !== null ? ON_THE_FLOOR : 0.05);
+  if (onFloor) return { what: 'floor', above: 0, words: 'The floor', short: 'Floor' };
+  // Lower than the surface taken for the floor: that was a table top, and
+  // this may be the floor itself, not yet found.
+  if (height < 0) return { what: 'level', above: null, words: 'Something level', short: 'Level' };
+  if (metres === null) return { what: 'raised', above: null, words: 'Something level above the floor', short: 'Above floor' };
+  return { what: 'raised', above: metres, words: `Something level, ${heightWords(metres)} above the floor`, short: `${heightWords(metres)} up` };
+}
+
+/**
+ * A ring of dashes, lying flat (in the X-Z plane), from `inner` to `outer`:
+ * the ring the demos draw where they take the floor to be without having
+ * found it.
+ */
+export function dashedRing(THREE, inner, outer, { dashes = 16, colour = 0xeef0ff } = {}) {
+  const ring = new THREE.Group();
+  const material = new THREE.MeshBasicMaterial({ color: colour, side: THREE.DoubleSide, transparent: true, opacity: 0.75 });
+  for (let i = 0; i < dashes; i += 1) {
+    const geometry = new THREE.RingGeometry(inner, outer, 4, 1, (2 * Math.PI * i) / dashes, (1.1 * Math.PI) / dashes);
+    ring.add(new THREE.Mesh(geometry.rotateX(-Math.PI / 2), material));
+  }
+  return ring;
+}
+
+/**
+ * A line straight down from a place to the floor, dashed, with how far that
+ * is written beside it where it can be said: what a marker on a table top
+ * stands on, against the floor. `down` is the way down (a THREE.Vector3),
+ * `height` how far, both in the session's units; `size` how large a metre's
+ * worth of label is; `words` the label, or null for none. Returns a group to
+ * put at the place.
+ */
+export function heightLine(THREE, down, height, size, words) {
+  const group = new THREE.Group();
+  const geometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), down.clone().normalize().multiplyScalar(height)]);
+  const line = new THREE.Line(geometry, new THREE.LineDashedMaterial({ color: 0xeef0ff, dashSize: 0.025 * size, gapSize: 0.018 * size, transparent: true, opacity: 0.85 }));
+  line.computeLineDistances();
+  group.add(line);
+  // A foot where it meets the floor.
+  const foot = new THREE.Mesh(
+    new THREE.RingGeometry(0.012 * size, 0.02 * size, 24).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xeef0ff, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }),
+  );
+  foot.position.copy(down.clone().normalize().multiplyScalar(height));
+  foot.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), down.clone().normalize().negate());
+  group.add(foot);
+  if (words) {
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [256, 96];
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = 'rgba(14, 10, 30, 0.78)';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(8, 12, 240, 72, 22);
+    else ctx.rect(8, 12, 240, 72);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '600 44px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(words, 128, 50);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, transparent: true }));
+    label.scale.set(0.12 * size, 0.045 * size, 1);
+    label.position.copy(down.clone().normalize().multiplyScalar(height / 2));
+    label.renderOrder = 10;
+    group.add(label);
+  }
+  return group;
 }
 
 const TRACKING_WORDS = {

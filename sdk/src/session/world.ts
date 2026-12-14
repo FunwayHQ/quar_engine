@@ -238,3 +238,34 @@ export function wallAxes(normal: ArrayLike<number>, up: ArrayLike<number>): { ac
   if (!plumb) return null;
   return { across: cross(plumb, out), plumb, out };
 }
+
+/**
+ * How far `point` lies outside an outline, measured in the outline's own
+ * plane: `outline` is its corners in order round it (`[x, y, z, x, y, z,
+ * ...]`, as an `ARSurface` gives them) and `normal` the way the surface
+ * faces. 0 for a point inside it, Infinity for an outline of fewer than
+ * three corners.
+ */
+export function outsideOutline(outline: ArrayLike<number>, normal: ArrayLike<number>, point: ArrayLike<number>): number {
+  const n = unit([normal[0], normal[1], normal[2]]);
+  const corners = Math.floor(outline.length / 3);
+  if (!n || corners < 3) return Infinity;
+  // Two directions in the plane, and each corner by them.
+  const u = unit(Math.abs(n[0]) < 0.9 ? cross([1, 0, 0], n) : cross([0, 0, 1], n));
+  if (!u) return Infinity;
+  const v = cross(n, u);
+  const flat = (x: number, y: number, z: number): [number, number] => [x * u[0] + y * u[1] + z * u[2], x * v[0] + y * v[1] + z * v[2]];
+  const [px, py] = flat(point[0], point[1], point[2]);
+  let inside = false;
+  let nearest = Infinity;
+  for (let i = 0, j = corners - 1; i < corners; j = i, i += 1) {
+    const [ax, ay] = flat(outline[3 * i], outline[3 * i + 1], outline[3 * i + 2]);
+    const [bx, by] = flat(outline[3 * j], outline[3 * j + 1], outline[3 * j + 2]);
+    if (ay > py !== by > py && px < ((bx - ax) * (py - ay)) / (by - ay) + ax) inside = !inside;
+    const [ex, ey] = [bx - ax, by - ay];
+    const span = ex * ex + ey * ey;
+    const along = span > 0 ? Math.min(1, Math.max(0, ((px - ax) * ex + (py - ay) * ey) / span)) : 0;
+    nearest = Math.min(nearest, Math.hypot(px - ax - along * ex, py - ay - along * ey));
+  }
+  return inside ? 0 : nearest;
+}

@@ -8,8 +8,8 @@
   <title>Toy ship | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=2db144699e">
-  <script src="assets/vendor/aframe.min.js?v=2db144699e"></script>
+  <link rel="stylesheet" href="assets/quar.css?v=837aef8f77">
+  <script src="assets/vendor/aframe.min.js?v=837aef8f77"></script>
 </head>
 <body class="demo">
   <script>
@@ -81,11 +81,12 @@
   </div>
 
   <script type="module">
-    import { registerAFrame, aframeSession } from './assets/quar-sdk.js?v=2db144699e';
-    import { registerShipTank, TANK } from './assets/quar-ship.js?v=2db144699e';
+    import { registerAFrame, aframeSession } from './assets/quar-sdk.js?v=837aef8f77';
+    import { registerShipTank, TANK } from './assets/quar-ship.js?v=837aef8f77';
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, showHint, levelLabel, Coaching,
-    } from './assets/quar-demo.js?v=2db144699e';
+      landingOn,
+    } from './assets/quar-demo.js?v=837aef8f77';
 
     // First, before anything is awaited: A-Frame starts its scene once the
     // page has loaded, and needs to know the components by then.
@@ -153,7 +154,7 @@
       drawn += 1;
       const hit = reticle.components['quar-reticle'].hit;
       $('place-btn').disabled = !hit;
-      setText('aim', hit ? 'Level ground' : 'Nothing level yet');
+      setText('aim', hit ? landingOn(session, hit).words : 'Nothing level yet');
       setText('tank-state', tankWords());
       showTracking(session);
       showHint(coaching.update(), { aim: placed || hit ? '' : 'Point the camera at a floor or a table.' });

@@ -385,6 +385,20 @@ export class ARSession {
   }
 
   /**
+   * How far `position` lies above the floor, along up, in the session's
+   * units (metres where `units` is 'metres'): about 0 on the floor, 0.7 or
+   * so on a table top. Null until a floor has been found. Until the real
+   * floor is in view, the engine may take a table top for it.
+   */
+  aboveFloor(position: ArrayLike<number>): number | null {
+    const floor = this.floor;
+    if (!floor) return null;
+    const up = this.up;
+    const c = floor.centre;
+    return (position[0] - c[0]) * up[0] + (position[1] - c[1]) * up[1] + (position[2] - c[2]) * up[2];
+  }
+
+  /**
    * Keep `object` where it is now, against the world as the back end puts
    * it right (on the engine's anchors, or the browser's). Its position and
    * turn are taken for its place in the world, so it has to be in the scene

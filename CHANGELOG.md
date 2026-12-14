@@ -4,6 +4,72 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Tables as well as floors (2026-12-14)
+
+Asked for in these words: "the hit test and related demos (rocket, ship)
+see only the floor, I want to be able to place on the table as well as onto
+the floor and see the difference".
+
+- **The engine lands on a table top with only a few things on it**
+  (`sparse_patch_under` in `src/tracker/surfaces.rs`). A bare table top
+  gives the tracker no points of its own, and until then the line of sight
+  went through to the floor. Now, where the surface the line would meet
+  has none of its own points about the place, 3 well-placed points make a
+  landing ("points") if they:
+  - stand at least 0.15 of the scene distance in front of that surface
+    along the line;
+  - lie flat (within 0.045 of the scene distance in height);
+  - spread both ways round the place where the line comes down;
+  - belong to no surface found.
+  Before a level surface this is tried also where the patch found lies at
+  that surface's own depth: the floor's points round a low table that
+  hides it.
+  - In simulation, a table 1.2 by 0.8 m with 12 things on it is landed on
+    from about frame 85; it went through to the floor until frame 165.
+    With 6 lying in a row it is not.
+  - On the nine recordings (seven from an iPhone, two from the Android
+    phone) not one landing changes. Looser versions of the rule did change
+    some. On the iPhone recording looking down at a floor, the holder's
+    feet passed for a ledge (four points over 13 cm of height), and their
+    shoes stood 0.09 to 0.1 of the scene distance in front of the floor.
+    On the one stepping sideways, a few points in front of a wall passed
+    for a table. In a made-up corner, two walls' points at one height
+    made a table in front of it.
+- **The browser's AR names the plane a hit lies on** (`ARHit.surface`:
+  within 3 cm of it and no more than 5 cm outside its outline, the
+  nearest where planes overlap; `outsideOutline` in `session/world.ts`),
+  as the engine's hits do. It was always null there.
+- **`session.aboveFloor(position)`**: how high a place is above the floor
+  found, along up; null until a floor is found.
+- **The demos say what the ring is on** (`landingOn` in `quar-demo.js`):
+  the floor and how far away it is, something level and how high above the
+  floor ("72 cm up"), something level with no floor found yet, or a wall.
+  - Hit testing: "The ring rests on" and "Known from" under "More"; a
+    marker on something above the floor gets a dashed line down to the
+    floor with its height (`heightLine`); where the engine has found
+    nothing under the ring, the floor taken to be there is drawn dashed
+    (`dashedRing`).
+  - The rocket stands on a floor or a table top, sized by the floor's
+    distance below the phone, never the table's (the rocket is as tall on
+    a table as on the floor). Where nothing has been found, its ring is
+    dashed too.
+  - The toy ship and the A-Frame scene say what the ring lands on.
+- Tests:
+  - Three new unit tests: a few things lying flat round the place are
+    landed on, and at odd heights they are not; two walls at a corner
+    are no table; the holder's shoes are no table. Each fails without
+    the rule it holds.
+  - `tests/surfaces_ground_truth.rs`: a table with 12 things on it and
+    one with 30.
+  - Site tests: a made-up room with a table 75 cm high just ahead, where
+    hit testing says how high it is above the floor ("NN cm up", 55 to
+    95) and, off its edge, "Floor". On IWER, over the office's table,
+    hit testing says "70 cm up", the hit names the table's plane, and a
+    marker's dashed line goes down to the floor 1.55 m below.
+- The engine is 733 KB, 301.6 KB gzipped, 1.6 KB over the README's aim of
+  300 KB.
+- Not yet tried on a phone.
+
 ### The camera's picture on Android (2026-12-14)
 
 - **On Android, in the browser's own AR, the camera's picture was black in

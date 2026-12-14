@@ -3,7 +3,7 @@
  * so that up is +Y and the start's heading, levelled, is -Z.
  */
 
-import { Levelling, angleOf, conjugate, flipYZ, flipYZQuat, multiply, rotate, wallAxes } from '../../session/world';
+import { Levelling, angleOf, conjugate, flipYZ, flipYZQuat, multiply, outsideOutline, rotate, wallAxes } from '../../session/world';
 import type { Quat, Vec3 } from '../../session/world';
 
 const close = (a: ArrayLike<number>, b: ArrayLike<number>, digits = 9) => {
@@ -127,5 +127,35 @@ describe('wallAxes', () => {
 
   it('gives nothing for a normal that is none', () => {
     expect(wallAxes([0, 0, 0], [0, 1, 0])).toBeNull();
+  });
+});
+
+describe('outsideOutline', () => {
+  // A table top a metre by 60 cm, 70 cm above a floor 1.5 below the start.
+  const top = [-0.5, -0.8, -1, 0.5, -0.8, -1, 0.5, -0.8, -1.6, -0.5, -0.8, -1.6];
+  const level: Vec3 = [0, 1, 0];
+
+  it('is 0 inside an outline, and how far outside in its plane otherwise', () => {
+    expect(outsideOutline(top, level, [0, -0.8, -1.3])).toBe(0);
+    expect(outsideOutline(top, level, [0.45, -0.8, -1.05])).toBe(0);
+    expect(outsideOutline(top, level, [0.7, -0.8, -1.3])).toBeCloseTo(0.2, 10);
+    expect(outsideOutline(top, level, [0.8, -0.8, -0.6])).toBeCloseTo(0.5, 10);
+    // Height above the plane does not count: that is for the caller.
+    expect(outsideOutline(top, level, [0, -1.5, -1.3])).toBe(0);
+  });
+
+  it('works the same for an outline the other way round, and for a wall', () => {
+    const reversed = [-0.5, -0.8, -1.6, 0.5, -0.8, -1.6, 0.5, -0.8, -1, -0.5, -0.8, -1];
+    expect(outsideOutline(reversed, level, [0, -0.8, -1.3])).toBe(0);
+    expect(outsideOutline(reversed, level, [0.7, -0.8, -1.3])).toBeCloseTo(0.2, 10);
+    // A wall 3 m ahead, facing the start, from the floor to 2.5 m up.
+    const wall = [-2, -1.5, -3, 2, -1.5, -3, 2, 1, -3, -2, 1, -3];
+    expect(outsideOutline(wall, [0, 0, 1], [1, 0, -3])).toBe(0);
+    expect(outsideOutline(wall, [0, 0, 1], [1, 1.4, -3])).toBeCloseTo(0.4, 10);
+  });
+
+  it('is Infinity for an outline that is no outline', () => {
+    expect(outsideOutline([0, 0, 0, 1, 0, 0], level, [0, 0, 0])).toBe(Infinity);
+    expect(outsideOutline(top, [0, 0, 0], [0, -0.8, -1.3])).toBe(Infinity);
   });
 });

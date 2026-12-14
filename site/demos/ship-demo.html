@@ -55,6 +55,7 @@ aframe: yes
     import { registerShipTank, TANK } from './assets/quar-ship.js?v=0';
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, showHint, levelLabel, Coaching,
+      landingOn,
     } from './assets/quar-demo.js?v=0';
 
     // First, before anything is awaited: A-Frame starts its scene once the
@@ -123,7 +124,7 @@ aframe: yes
       drawn += 1;
       const hit = reticle.components['quar-reticle'].hit;
       $('place-btn').disabled = !hit;
-      setText('aim', hit ? 'Level ground' : 'Nothing level yet');
+      setText('aim', hit ? landingOn(session, hit).words : 'Nothing level yet');
       setText('tank-state', tankWords());
       showTracking(session);
       showHint(coaching.update(), { aim: placed || hit ? '' : 'Point the camera at a floor or a table.' });
