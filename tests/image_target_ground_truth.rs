@@ -19,10 +19,20 @@
 //! them, and no further out at the end of the path than at its start. Taken
 //! out of view, it is no longer reported; back in view, it is found again.
 //!
+//! A picture can also be a label round a bottle or a cup (a cylinder or a
+//! cone), registered as the label unrolled. Here the frames are worked out
+//! the other way about from the detector's: each point of the frame follows
+//! its line of sight to the object (its side and its lids), where the
+//! detector carries the label's points to the frame. Found, the label's
+//! points have to be drawn by the pose found within a few pixels of where
+//! they are; it must not be found printed the other way round, nor in a QR
+//! code; and once found it is followed as the object turns and the camera
+//! moves.
+//!
 //! `cargo test --release --test image_target_ground_truth -- --ignored
 //! --nocapture report` lists every view, how often a QR code is taken for
 //! the picture over many of them, and how following fares on each path and
-//! what it costs against finding afresh.
+//! what it costs against finding afresh; then the same for the labels.
 
 mod common;
 
@@ -277,7 +287,8 @@ fn wall(x: f64, y: f64) -> f64 {
     }
 }
 
-/// What a flat thing shows at a point of it (its own pixels), None off it.
+/// What a thing shows at a point of the frame (as drawn: pixel x covers
+/// [x, x + 1)), None where it is not there.
 type Shows<'a> = &'a dyn Fn(f64, f64) -> Option<f64>;
 
 /// The same, kept.
@@ -293,17 +304,22 @@ type Shown = Vec<(usize, View)>;
 /// followed and how far out its corners were; and the time it took.
 type Said = (Vec<(String, bool, f64)>, f64);
 
-/// A frame: `seen(u, v)` says what a thing shows at its own point `(u, v)`
-/// (None off it), `to_thing` takes frame pixels to the thing's points. Each
-/// pixel is the mean of nine points in it; then a little blur and noise.
+/// A frame: `seen(u, v)` says what a flat thing shows at its own point
+/// `(u, v)` (None off it), `to_thing` takes frame pixels to the thing's
+/// points. Each pixel is the mean of nine points in it; then a little blur
+/// and noise.
 fn frame(to_thing: &M3, seen: impl Fn(f64, f64) -> Option<f64>, seed: u64) -> Vec<u8> {
-    frame_of(&[(*to_thing, &seen)], 3, seed)
+    let shows = |x: f64, y: f64| {
+        let (u, v) = apply3(to_thing, x, y);
+        seen(u, v)
+    };
+    frame_of(&[&shows], 3, seed)
 }
 
-/// A frame of flat things before the wall, each given as `frame`'s are: the
-/// first that shows something at a point is seen there. Each pixel is the
-/// mean of `side` by `side` points in it; then a little blur and noise.
-fn frame_of(things: &[(M3, Shows)], side: usize, seed: u64) -> Vec<u8> {
+/// A frame of things before the wall: the first that shows something at a
+/// point is seen there. Each pixel is the mean of `side` by `side` points in
+/// it; then a little blur and noise.
+fn frame_of(things: &[Shows], side: usize, seed: u64) -> Vec<u8> {
     let mut grey = vec![0.0; WIDTH * HEIGHT];
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
@@ -316,10 +332,7 @@ fn frame_of(things: &[(M3, Shows)], side: usize, seed: u64) -> Vec<u8> {
                     );
                     sum += things
                         .iter()
-                        .find_map(|(to_thing, seen)| {
-                            let (u, v) = apply3(to_thing, px, py);
-                            seen(u, v)
-                        })
+                        .find_map(|shows| shows(px, py))
                         .unwrap_or_else(|| wall(px, py));
                 }
             }
@@ -350,13 +363,15 @@ fn frame_of(things: &[(M3, Shows)], side: usize, seed: u64) -> Vec<u8> {
 fn draw_pictures(pictures: &[(&[f64], View)], seed: u64) -> Vec<u8> {
     let shows: Vec<Showing> = pictures
         .iter()
-        .map(|(picture, _)| Box::new(move |u, v| sample(picture, u, v)) as Showing)
+        .map(|(picture, view)| {
+            let to_picture = inverse3(&view.picture_to_frame());
+            Box::new(move |x, y| {
+                let (u, v) = apply3(&to_picture, x, y);
+                sample(picture, u, v)
+            }) as Showing
+        })
         .collect();
-    let things: Vec<(M3, Shows)> = pictures
-        .iter()
-        .zip(&shows)
-        .map(|((_, view), shows)| (inverse3(&view.picture_to_frame()), shows.as_ref() as Shows))
-        .collect();
+    let things: Vec<Shows> = shows.iter().map(|shows| shows.as_ref() as Shows).collect();
     frame_of(&things, 2, seed)
 }
 
@@ -656,7 +671,7 @@ fn paths() -> Vec<Path> {
         Path {
             name: "swept across fast",
             views: frames(&|s| {
-                View::at(0.65, 5.0, -10.0 + 20.0 * s, 0.0).aside(0.35 * (tau * s).sin() * 0.45, 0.0)
+                View::at(0.65, 5.0, -10.0 + 20.0 * s, 0.0).aside(0.22 * (tau * s).sin(), 0.0)
             }),
         },
         Path {
@@ -942,6 +957,528 @@ fn several_pictures_are_found_in_turn_and_followed_together() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Labels round a bottle and a cup.
+
+/// A label round a cylinder or a cone frustum, its picture (`PICTURE_W` by
+/// `PICTURE_H`) the label unrolled. Its object is solid: the side, between
+/// the label's top and bottom edges, and a lid at each.
+#[derive(Clone, Copy, Debug)]
+struct Label {
+    name: &'static str,
+    /// The radius at the label's top edge and at its bottom edge (metres).
+    top: f64,
+    bottom: f64,
+    /// Its length down the side.
+    side: f64,
+}
+
+/// The grey of the object where the label is not (it goes round most of
+/// the way), and of its lids.
+const BARE: f64 = 60.0;
+const LID: f64 = 200.0;
+
+impl Label {
+    /// A label 9 cm down the side of a bottle 6.6 cm across.
+    fn bottle() -> Self {
+        Label {
+            name: "a bottle",
+            top: 0.033,
+            bottom: 0.033,
+            side: 0.09,
+        }
+    }
+
+    /// A paper cup, 8.4 cm across at the label's top edge, 6.4 at its
+    /// bottom.
+    fn cup() -> Self {
+        Label {
+            name: "a cup",
+            top: 0.042,
+            bottom: 0.032,
+            side: 0.095,
+        }
+    }
+
+    /// Its height along the axis.
+    fn height(&self) -> f64 {
+        (self.side * self.side - (self.bottom - self.top).powi(2)).sqrt()
+    }
+
+    /// How far round it goes (radians): as wide at its middle as its
+    /// picture's shape says.
+    fn arc(&self) -> f64 {
+        PICTURE_W as f64 / PICTURE_H as f64 * self.side / (0.5 * (self.top + self.bottom))
+    }
+
+    /// How much the radius grows down the axis.
+    fn lean(&self) -> f64 {
+        (self.bottom - self.top) / self.height()
+    }
+
+    /// The point of the label's picture `(u, v)` on the object (its axes:
+    /// Y down the axis from the label's middle, Z away from someone facing
+    /// the label's middle), and the way out of the surface there.
+    fn point_and_normal(&self, u: f64, v: f64) -> ([f64; 3], [f64; 3]) {
+        let angle = (u / PICTURE_W as f64 - 0.5) * self.arc();
+        let y = (v / PICTURE_H as f64 - 0.5) * self.height();
+        let radius = 0.5 * (self.top + self.bottom) + self.lean() * y;
+        let across = (1.0 + self.lean() * self.lean()).sqrt();
+        (
+            [radius * angle.sin(), y, -radius * angle.cos()],
+            [
+                angle.sin() / across,
+                -self.lean() / across,
+                -angle.cos() / across,
+            ],
+        )
+    }
+}
+
+/// What the camera sees of `label`'s object held at `view` at the point
+/// `(x, y)` of the frame (as drawn): the picture where its line of sight
+/// first meets the label, the bare object or a lid where it meets those,
+/// None where it misses the object.
+fn label_shows(label: &Label, picture: &[f64], view: &View, x: f64, y: f64) -> Option<f64> {
+    let r = &view.rotation;
+    // From the camera's axes to the object's.
+    let into = |v: [f64; 3]| -> [f64; 3] {
+        [
+            r[0][0] * v[0] + r[1][0] * v[1] + r[2][0] * v[2],
+            r[0][1] * v[0] + r[1][1] * v[1] + r[2][1] * v[2],
+            r[0][2] * v[0] + r[1][2] * v[1] + r[2][2] * v[2],
+        ]
+    };
+    let from = into([-view.centre[0], -view.centre[1], -view.centre[2]]);
+    let along = into([
+        (x - WIDTH as f64 / 2.0) / FOCAL,
+        (y - HEIGHT as f64 / 2.0) / FOCAL,
+        1.0,
+    ]);
+    let at = |l: f64| {
+        [
+            from[0] + l * along[0],
+            from[1] + l * along[1],
+            from[2] + l * along[2],
+        ]
+    };
+    let (half, lean) = (0.5 * label.height(), label.lean());
+    let middle = 0.5 * (label.top + label.bottom);
+    let mut nearest: Option<(f64, f64)> = None;
+    let mut meet = |l: f64, grey: f64| {
+        if l > 0.0 && nearest.is_none_or(|(n, _)| l < n) {
+            nearest = Some((l, grey));
+        }
+    };
+    // The side: x^2 + z^2 = (middle + lean y)^2.
+    let a = along[0] * along[0] + along[2] * along[2] - lean * lean * along[1] * along[1];
+    let b = 2.0
+        * (from[0] * along[0] + from[2] * along[2] - lean * (middle + lean * from[1]) * along[1]);
+    let c = from[0] * from[0] + from[2] * from[2] - (middle + lean * from[1]).powi(2);
+    let disc = b * b - 4.0 * a * c;
+    if a.abs() > 1e-12 && disc >= 0.0 {
+        for sign in [-1.0, 1.0] {
+            let l = (-b + sign * disc.sqrt()) / (2.0 * a);
+            let p = at(l);
+            if p[1].abs() <= half && middle + lean * p[1] > 0.0 {
+                let u = (p[0].atan2(-p[2]) / label.arc() + 0.5) * PICTURE_W as f64;
+                let v = (p[1] / half + 1.0) * 0.5 * PICTURE_H as f64;
+                meet(l, sample(picture, u, v).unwrap_or(BARE));
+            }
+        }
+    }
+    // The lids.
+    if along[1].abs() > 1e-12 {
+        for (lid, radius) in [(-half, label.top), (half, label.bottom)] {
+            let l = (lid - from[1]) / along[1];
+            let p = at(l);
+            if p[0] * p[0] + p[2] * p[2] <= radius * radius {
+                meet(l, LID);
+            }
+        }
+    }
+    nearest.map(|(_, grey)| grey)
+}
+
+/// The label as the camera sees it from `view` (its object's pose), `side`
+/// by `side` points to a pixel.
+fn draw_label(label: &Label, picture: &[f64], view: &View, side: usize, seed: u64) -> Vec<u8> {
+    let shows = |x: f64, y: f64| label_shows(label, picture, view, x, y);
+    frame_of(&[&shows], side, seed)
+}
+
+/// The picture printed the other way round.
+fn mirrored(picture: &[f64]) -> Vec<f64> {
+    picture
+        .chunks(PICTURE_W)
+        .flat_map(|row| row.iter().rev().copied())
+        .collect()
+}
+
+/// A detector with `picture` registered as a label round `label`'s object.
+fn label_detector(label: &Label, picture: &[f64]) -> ImageTargetDetector {
+    let mut detector = ImageTargetDetector::new();
+    let template = ImageTemplate::curved(
+        "label",
+        &rgba_of(picture),
+        PICTURE_W as u32,
+        PICTURE_H as u32,
+        label.top,
+        label.bottom,
+        label.side,
+    )
+    .expect("the measures make a label");
+    assert!(detector.add_template(template), "too little in the label");
+    detector.set_intrinsics_from_params(
+        FOCAL,
+        FOCAL,
+        WIDTH as f64 / 2.0 - 0.5,
+        HEIGHT as f64 / 2.0 - 0.5,
+    );
+    detector
+}
+
+fn find_label(detector: &ImageTargetDetector, rgba: &[u8]) -> Option<DetectedTarget> {
+    detector
+        .detect(rgba, WIDTH as u32, HEIGHT as u32)
+        .into_iter()
+        .find(|d| d.template_id == "label")
+}
+
+/// A rotation from a quaternion `[x, y, z, w]`.
+fn rotation_of(q: [f64; 4]) -> M3 {
+    let [x, y, z, w] = q;
+    [
+        [
+            1.0 - 2.0 * (y * y + z * z),
+            2.0 * (x * y - z * w),
+            2.0 * (x * z + y * w),
+        ],
+        [
+            2.0 * (x * y + z * w),
+            1.0 - 2.0 * (x * x + z * z),
+            2.0 * (y * z - x * w),
+        ],
+        [
+            2.0 * (x * z - y * w),
+            2.0 * (y * z + x * w),
+            1.0 - 2.0 * (x * x + y * y),
+        ],
+    ]
+}
+
+/// How far out the pose found draws the label, at worst (pixels): a grid
+/// of points over the label, those that truly face the camera by more than
+/// 0.3, each drawn by the pose found and by the true one (both where the
+/// detector puts pixels).
+fn label_error(found: &DetectedTarget, label: &Label, view: &View) -> f64 {
+    let pose = found.pose.expect("a pose, the intrinsics being known");
+    let rotation = rotation_of(pose.rotation.map(f64::from));
+    let centre = pose.translation.map(f64::from);
+    let seen = |r: &M3, t: &[f64; 3], p: &[f64; 3]| {
+        let c: Vec<f64> = (0..3)
+            .map(|i| r[i][0] * p[0] + r[i][1] * p[1] + r[i][2] * p[2] + t[i])
+            .collect();
+        (
+            FOCAL * c[0] / c[2] + WIDTH as f64 / 2.0 - 0.5,
+            FOCAL * c[1] / c[2] + HEIGHT as f64 / 2.0 - 0.5,
+        )
+    };
+    let r = &view.rotation;
+    let camera: Vec<f64> = (0..3)
+        .map(|i| -(r[0][i] * view.centre[0] + r[1][i] * view.centre[1] + r[2][i] * view.centre[2]))
+        .collect();
+    let mut worst: f64 = 0.0;
+    for i in 0..=24 {
+        for j in 0..=8 {
+            let (u, v) = (
+                PICTURE_W as f64 * i as f64 / 24.0,
+                PICTURE_H as f64 * j as f64 / 8.0,
+            );
+            let (p, n) = label.point_and_normal(u, v);
+            let towards: Vec<f64> = (0..3).map(|k| camera[k] - p[k]).collect();
+            let length = towards.iter().map(|x| x * x).sum::<f64>().sqrt();
+            let facing = (0..3).map(|k| n[k] * towards[k]).sum::<f64>() / length;
+            if facing <= 0.3 {
+                continue;
+            }
+            let (a, b) = (
+                seen(&rotation, &centre, &p),
+                seen(&view.rotation, &view.centre, &p),
+            );
+            worst = worst.max((a.0 - b.0).hypot(a.1 - b.1));
+        }
+    }
+    worst
+}
+
+/// How far the pose found is turned from the true one (degrees).
+fn turn_error(found: &DetectedTarget, view: &View) -> f64 {
+    let pose = found.pose.expect("a pose");
+    let r = rotation_of(pose.rotation.map(f64::from));
+    let trace: f64 = (0..3)
+        .map(|i| (0..3).map(|k| r[k][i] * view.rotation[k][i]).sum::<f64>())
+        .sum();
+    ((trace - 1.0) / 2.0).clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+/// A label's object held before the camera, with how far out its points
+/// (pixels) and its place (a share of its distance) may be found.
+struct LabelCase {
+    name: &'static str,
+    label: Label,
+    view: View,
+    points: f64,
+    place: f64,
+}
+
+/// A bottle and a cup, 28 to 45 cm away: facing, turned on their axes,
+/// tilted towards and away, leaning, aside, upside down.
+fn label_views() -> Vec<LabelCase> {
+    let (bottle, cup) = (Label::bottle(), Label::cup());
+    let case = |name, label, view, points, place| LabelCase {
+        name,
+        label,
+        view,
+        points,
+        place,
+    };
+    vec![
+        case(
+            "a bottle facing",
+            bottle,
+            View::at(0.3, 0.0, 0.0, 0.0),
+            4.0,
+            0.03,
+        ),
+        case(
+            "a bottle turned on its axis 60 degrees",
+            bottle,
+            View::at(0.3, 0.0, 60.0, 0.0),
+            4.0,
+            0.03,
+        ),
+        case(
+            "a bottle tilted towards the camera 25 degrees",
+            bottle,
+            View::at(0.3, 25.0, 0.0, 0.0),
+            4.0,
+            0.03,
+        ),
+        case(
+            "a bottle leaning 30 degrees",
+            bottle,
+            View::at(0.32, 0.0, 0.0, 30.0),
+            4.0,
+            0.03,
+        ),
+        case(
+            "a bottle aside, tilted away",
+            bottle,
+            View::at(0.34, -15.0, -20.0, 0.0).aside(0.06, 0.03),
+            4.0,
+            0.03,
+        ),
+        case(
+            "a bottle further off",
+            bottle,
+            View::at(0.45, 0.0, 10.0, 0.0),
+            4.0,
+            0.04,
+        ),
+        case(
+            "a cup facing",
+            cup,
+            View::at(0.32, 0.0, 0.0, 0.0),
+            4.0,
+            0.03,
+        ),
+        case(
+            "a cup from above",
+            cup,
+            View::at(0.32, 30.0, 20.0, 0.0),
+            4.0,
+            0.03,
+        ),
+        case(
+            "a cup upside down",
+            cup,
+            View::at(0.32, 0.0, -30.0, 180.0),
+            4.0,
+            0.03,
+        ),
+    ]
+}
+
+#[test]
+fn a_label_round_a_bottle_or_a_cup_is_found_where_it_is() {
+    let picture = picture();
+    for (i, case) in label_views().iter().enumerate() {
+        let name = case.name;
+        let detector = label_detector(&case.label, &picture);
+        let rgba = draw_label(&case.label, &picture, &case.view, 3, 1300 + i as u64);
+        let found = find_label(&detector, &rgba).unwrap_or_else(|| panic!("{name}: not found"));
+        assert!(found.curved, "{name}: not reported as curved");
+        let points = label_error(&found, &case.label, &case.view);
+        let place = place_error(&found, &case.view);
+        assert!(
+            points < case.points,
+            "{name}: the label drawn {points:.1} px out"
+        );
+        assert!(
+            place < case.place,
+            "{name}: placed {:.1}% of its distance out",
+            100.0 * place
+        );
+    }
+}
+
+#[test]
+fn a_label_printed_the_other_way_round_is_not_found() {
+    let picture = picture();
+    let other_way = mirrored(&picture);
+    for (i, case) in label_views().iter().enumerate() {
+        let detector = label_detector(&case.label, &picture);
+        let rgba = draw_label(&case.label, &other_way, &case.view, 3, 1400 + i as u64);
+        let found = find_label(&detector, &rgba);
+        assert!(
+            found.is_none(),
+            "{}: the label printed the other way round was found ({} points)",
+            case.name,
+            found.map_or(0, |f| f.num_inliers)
+        );
+    }
+}
+
+#[test]
+fn a_qr_code_is_not_taken_for_a_label() {
+    let picture = picture();
+    for label in [Label::bottle(), Label::cup()] {
+        let detector = label_detector(&label, &picture);
+        for (i, view) in code_views(8, 6).iter().enumerate() {
+            let found = find_label(&detector, &draw_code(view, 1500 + i as u64));
+            assert!(
+                found.is_none(),
+                "{}: code {i} taken for the label ({} points)",
+                label.name,
+                found.map_or(0, |f| f.num_inliers)
+            );
+        }
+    }
+}
+
+/// Paths of a second about a label's object: a bottle turned on its axis
+/// through 60 degrees, a bottle swept across fast (its label up to 37 px a
+/// frame; at 43 it is lost now and then, and found afresh in the same
+/// frame), and a cup brought in close and back.
+fn label_paths() -> Vec<(Label, Path)> {
+    let frames = |f: &dyn Fn(f64) -> View| (0..30).map(|i| f(i as f64 / 30.0)).collect();
+    let tau = std::f64::consts::TAU;
+    vec![
+        (
+            Label::bottle(),
+            Path {
+                name: "a bottle turned on its axis",
+                views: frames(&|s| {
+                    View::at(
+                        0.32 + 0.02 * (tau * s).sin(),
+                        8.0 * (tau * 1.3 * s).sin(),
+                        -30.0 + 60.0 * s,
+                        5.0 * (tau * 0.7 * s).sin(),
+                    )
+                    .aside(0.02 * (tau * 0.9 * s).sin(), 0.01 * (tau * s).cos())
+                }),
+            },
+        ),
+        (
+            Label::bottle(),
+            Path {
+                name: "a bottle swept across fast",
+                views: frames(&|s| {
+                    View::at(0.36, 5.0, -10.0 + 20.0 * s, 0.0).aside(0.095 * (tau * s).sin(), 0.0)
+                }),
+            },
+        ),
+        (
+            Label::cup(),
+            Path {
+                name: "a cup in close and back",
+                views: frames(&|s| {
+                    View::at(
+                        0.42 - 0.14 * (std::f64::consts::PI * s).sin(),
+                        15.0,
+                        -10.0,
+                        15.0 * s,
+                    )
+                }),
+            },
+        ),
+    ]
+}
+
+fn follow_label(
+    detector: &mut ImageTargetDetector,
+    label: &Label,
+    picture: &[f64],
+    path: &Path,
+    seed: u64,
+) -> Followed {
+    detector.forget();
+    let mut out = Followed {
+        reported: Vec::new(),
+        followed: Vec::new(),
+        corners: Vec::new(),
+        place: Vec::new(),
+        track_ms: Vec::new(),
+    };
+    for (i, view) in path.views.iter().enumerate() {
+        let rgba = draw_label(label, picture, view, 2, seed + i as u64);
+        let began = std::time::Instant::now();
+        let found = detector.track(&rgba, WIDTH as u32, HEIGHT as u32);
+        out.track_ms.push(began.elapsed().as_secs_f64() * 1000.0);
+        let found = found.into_iter().find(|d| d.template_id == "label");
+        out.reported.push(found.is_some());
+        out.followed
+            .push(found.as_ref().is_some_and(|f| f.followed));
+        out.corners.push(
+            found
+                .as_ref()
+                .map_or(f64::NAN, |f| label_error(f, label, view)),
+        );
+        out.place
+            .push(found.as_ref().map_or(f64::NAN, |f| place_error(f, view)));
+    }
+    out
+}
+
+#[test]
+fn a_label_found_is_followed_as_its_object_turns_and_the_camera_moves() {
+    let picture = picture();
+    for (k, (label, path)) in label_paths().iter().enumerate() {
+        let name = path.name;
+        let mut detector = label_detector(label, &picture);
+        let done = follow_label(&mut detector, label, &picture, path, 1600 + 100 * k as u64);
+        assert!(done.reported[0], "{name}: not found in the first frame");
+        for i in 1..path.views.len() {
+            assert!(
+                done.followed[i],
+                "{name}: not followed into frame {i} (reported: {})",
+                done.reported[i]
+            );
+            assert!(
+                done.corners[i] < 1.0,
+                "{name}: frame {i}: the label drawn {:.2} px out",
+                done.corners[i]
+            );
+            assert!(
+                done.place[i] < 0.005,
+                "{name}: frame {i}: placed {:.2}% of its distance out",
+                100.0 * done.place[i]
+            );
+        }
+    }
+}
+
 #[test]
 #[ignore]
 fn report() {
@@ -1091,6 +1628,108 @@ fn report() {
             ms.get(ms.len() / 2).copied().unwrap_or(f64::NAN),
             ms.get(ms.len() * 9 / 10).copied().unwrap_or(f64::NAN),
             worst,
+        );
+    }
+
+    // Labels round a bottle and a cup.
+    let picture = self::picture();
+    let other_way = mirrored(&picture);
+    for (i, case) in label_views().iter().enumerate() {
+        let (name, label, view) = (case.name, &case.label, &case.view);
+        let detector = label_detector(label, &picture);
+        let seen = find_label(
+            &detector,
+            &draw_label(label, &picture, view, 3, 1300 + i as u64),
+        );
+        let mirrored = find_label(
+            &detector,
+            &draw_label(label, &other_way, view, 3, 1400 + i as u64),
+        );
+        match seen {
+            Some(found) => println!(
+                "  {name}: found on {} points, the label drawn {:.2} px out, placed {:.2}% out, turned {:.2} degrees; printed the other way round {}",
+                found.num_inliers,
+                label_error(&found, label, view),
+                100.0 * place_error(&found, view),
+                turn_error(&found, view),
+                mirrored.map_or("not found".to_string(), |m| format!("FOUND on {} points", m.num_inliers)),
+            ),
+            None => println!("  {name}: NOT FOUND"),
+        }
+    }
+    let count: usize = std::env::var("QUAR_CODES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(400)
+        / 4;
+    for label in [Label::bottle(), Label::cup()] {
+        let detector = label_detector(&label, &picture);
+        let taken: Vec<usize> = code_views(count, 10)
+            .iter()
+            .enumerate()
+            .filter_map(|(i, view)| {
+                find_label(&detector, &draw_code(view, 2000 + i as u64)).map(|f| f.num_inliers)
+            })
+            .collect();
+        println!(
+            "QR codes taken for the label round {}: {} of {count} (on {:?} points)",
+            label.name,
+            taken.len(),
+            taken
+        );
+    }
+    for (k, (label, path)) in label_paths().iter().enumerate() {
+        let mut detector = label_detector(label, &picture);
+        let done = follow_label(&mut detector, label, &picture, path, 1600 + 100 * k as u64);
+        if std::env::var("QUAR_FRAMES").is_ok() {
+            for i in 0..path.views.len() {
+                println!(
+                    "    {i}: followed {} {:.2} px {:.3}% {:.1} ms",
+                    done.followed[i],
+                    done.corners[i],
+                    100.0 * done.place[i],
+                    done.track_ms[i]
+                );
+            }
+        }
+        let followed = done.followed.iter().filter(|&&f| f).count();
+        let after: Vec<f64> = done
+            .corners
+            .iter()
+            .skip(1)
+            .copied()
+            .filter(|x| x.is_finite())
+            .collect();
+        let mut ms: Vec<f64> = done.track_ms.iter().skip(1).copied().collect();
+        ms.sort_by(f64::total_cmp);
+        println!(
+            "  {}: followed in {followed} of {} frames; the label drawn {:.2} px out (rms), {:.2} at worst; first frame {:.2} px; {:.1} ms a frame followed (median), first {:.1} ms",
+            path.name,
+            path.views.len() - 1,
+            (after.iter().map(|x| x * x).sum::<f64>() / after.len().max(1) as f64).sqrt(),
+            after.iter().copied().fold(0.0, f64::max),
+            done.corners[0],
+            ms[ms.len() / 2],
+            done.track_ms[0],
+        );
+        let (mut errors, mut times) = (Vec::new(), Vec::new());
+        for (i, view) in path.views.iter().enumerate() {
+            let rgba = draw_label(label, &picture, view, 2, 1600 + 100 * k as u64 + i as u64);
+            let began = std::time::Instant::now();
+            let found = find_label(&detector, &rgba);
+            times.push(began.elapsed().as_secs_f64() * 1000.0);
+            if let Some(found) = found {
+                errors.push(label_error(&found, label, view));
+            }
+        }
+        times.sort_by(f64::total_cmp);
+        println!(
+            "      found afresh: in {} of {} frames; the label drawn {:.2} px out (rms), {:.2} at worst; {:.1} ms a frame (median)",
+            errors.len(),
+            path.views.len(),
+            (errors.iter().map(|x| x * x).sum::<f64>() / errors.len().max(1) as f64).sqrt(),
+            errors.iter().copied().fold(0.0, f64::max),
+            times[times.len() / 2],
         );
     }
 }

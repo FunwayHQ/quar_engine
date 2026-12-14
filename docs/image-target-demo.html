@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Image target | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=a59622880b">
+  <link rel="stylesheet" href="assets/quar.css?v=d8e45524e6">
 </head>
 <body class="demo">
   <script>
@@ -41,6 +41,11 @@
         <input type="range" id="width" min="0" max="200" step="1" value="118">
         <output id="width-value" for="width">15 cm</output>
       </div>
+      <div class="row">
+        <label for="round">Wrapped round a bottle</label>
+        <input type="range" id="round" min="0" max="25" step="1" value="0">
+        <output id="round-value" for="round">Not wrapped</output>
+      </div>
       <dl>
         <div><dt>Looking for</dt><dd id="which">The demo picture</dd></div>
         <div><dt>Features in the picture</dt><dd id="features">n/a</dd></div>
@@ -59,6 +64,7 @@
       </dl>
       <p>The frame fits the picture, and the distance is right, only if the real width is: measure the picture as it is shown or printed. <a href="assets/demo-target.jpg" target="_blank" rel="noopener">Open the demo picture</a>.</p>
       <p>Once found, the picture is followed from one look to the next: its points are carried on from the look before and measured against the picture itself, which costs a fraction of looking for it afresh and places it more exactly.</p>
+      <p>The picture can be wrapped round a bottle or a can, printed or as a label: set how wide the bottle is across, and the picture's real width as printed. It is then found on its curve, and a band is laid round the bottle where the picture is.</p>
       <p>Once laid on the picture, the frame stays: when the picture is out of view or gone, the frame is held where it was last seen, until the picture is seen again.</p>
       <p>With a picture of your own, plenty of detail works best. A plain logo or a blurry photo gives the engine little to hold on to.</p>
       <p data-backend="engine">The 6DoF tracker runs alongside. One camera cannot tell how big its world is, but the picture's real width is known: seen from two places a few centimetres apart, the picture says how many of the tracker's units make a metre. Until then the picture is taken to be as far away as the scene the tracker sees.</p>
@@ -88,13 +94,13 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=a59622880b" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=d8e45524e6" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareSession, wireSessionStart, loadEngine, TargetAnchor, PictureWay, wireTargetSize, DemoError,
-    } from './assets/quar-demo.js?v=a59622880b';
+    } from './assets/quar-demo.js?v=d8e45524e6';
 
     // Longest side of the picture as registered. The engine also describes it
     // at smaller sizes, but not larger: it is found from about a fifth of the
@@ -118,6 +124,9 @@
     let picture = null;       // the picture to look for: an <img> or an ImageBitmap
     let aspect = 1;           // its height over its width
     let lookingFor = 'the demo picture';
+    // The bottle the picture is wrapped round, as registered: its radius in
+    // units of the picture's width; null where the picture lies flat.
+    let wrapped = null;
     const target = { position: null, rotation: null };
     const anchor = new TargetAnchor();
     const way = new PictureWay();
@@ -138,6 +147,42 @@
     // makes every distance to the picture another, so the engine's scale is
     // measured again from the next sightings.
     const pictureWidth = wireTargetSize($('width'), $('width-value'), () => anchor.measureAgain(), { key: 'quar-picture-size', cm: 15 });
+
+    // How wide the bottle the picture is wrapped round is across, in metres,
+    // or 0 where it lies flat (kept on the device). Slider position p, from
+    // 1 up, stands for 2.5 + 0.5 p cm: 3 to 15 cm.
+    const bottleAcross = (() => {
+      const input = $('round');
+      const key = 'quar-picture-round';
+      const acrossAt = (position) => (Number(position) > 0 ? (2.5 + 0.5 * Number(position)) / 100 : 0);
+      try {
+        const kept = Number(localStorage.getItem(key));
+        if (Number.isInteger(kept) && kept >= 0 && kept <= 25) input.value = String(kept);
+      } catch {
+        // No storage here (a private window): each visit starts afresh.
+      }
+      const show = () => {
+        const across = acrossAt(input.value);
+        setText('round-value', across ? `${(100 * across).toFixed(1)} cm across` : 'Not wrapped');
+      };
+      show();
+      input.addEventListener('input', show);
+      // Registered again once the slider is let go, not at every step of it.
+      input.addEventListener('change', () => {
+        try {
+          localStorage.setItem(key, input.value);
+        } catch {
+          // Not kept: it is set again next time.
+        }
+        registerPicture();
+      });
+      return () => acrossAt(input.value);
+    })();
+    // Wrapped round a bottle, the picture's width says how far round it
+    // goes: it is registered again for a new width.
+    $('width').addEventListener('change', () => {
+      if (bottleAcross()) registerPicture();
+    });
 
     async function loadDemoPicture() {
       const image = new Image();
@@ -162,27 +207,41 @@
       ctx.drawImage(picture, 0, 0, canvas.width, canvas.height);
       const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
-      // Registering under the same id replaces the previous picture.
-      const accepted = detector.add_template('picture', pixels.data, canvas.width, canvas.height, REGISTERED_WIDTH);
+      // Registering under the same id replaces the previous picture. Round
+      // a bottle it is registered as a label, in units of its width like a
+      // flat one: the bottle's radius, and the picture's height down its side.
+      const across = bottleAcross();
+      const radius = across / 2 / pictureWidth();
+      const goesRoundTwice = across > 0 && 2 * Math.PI * radius * 1.05 < 1;
+      const accepted = !goesRoundTwice && (across
+        ? detector.add_curved_template('picture', pixels.data, canvas.width, canvas.height, radius, radius, canvas.height / canvas.width)
+        : detector.add_template('picture', pixels.data, canvas.width, canvas.height, REGISTERED_WIDTH));
       if (!accepted) detector.remove_template('picture');
       aspect = canvas.height / canvas.width;
+      wrapped = accepted && across ? { radius } : null;
       if (marker) fitMarker();
+      setText('which', `${lookingFor[0].toUpperCase()}${lookingFor.slice(1)}${wrapped ? ', round a bottle' : ''}`);
       setText('features', accepted ? String(detector.get_template_feature_count('picture')) : 'Too few');
       // Another picture: what was learned of the last one's place goes.
       if (session.running) startAfresh();
       $('hint').hidden = false;
       $('hint').textContent = accepted
         ? `Point the camera at ${lookingFor}.`
-        : 'That picture has too little detail to recognise. Try one with more texture.';
+        : goesRoundTwice
+          ? 'At this width the picture goes round the bottle more than once. Set the bottle wider, or the picture narrower.'
+          : 'That picture has too little detail to recognise. Try one with more texture.';
     }
 
     // What is laid on the picture, in units of its width, standing on it
     // and rising towards the camera (+Z once converted to Three.js axes): a
     // frame round it, a veil over it, its top left corner marked (so its
-    // turn shows), and a light hovering over its middle.
+    // turn shows), and a light hovering over its middle. Round a bottle, a
+    // band goes round it instead (the bottle's axis is the group's Y), and
+    // the light hovers over the bottle.
     function buildMarker() {
       const group = new THREE.Group();
       const violet = new THREE.MeshStandardMaterial({ color: 0x9a4fd8, roughness: 0.45 });
+      group.userData.violet = violet;
       group.userData.sides = [0, 1, 2, 3].map(() => {
         const side = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), violet);
         group.add(side);
@@ -198,17 +257,54 @@
         new THREE.OctahedronGeometry(0.09),
         new THREE.MeshStandardMaterial({ color: 0xcdb2f5, emissive: 0x6a2fb0, emissiveIntensity: 0.6, roughness: 0.3 }),
       );
-      group.add(veil, corner, light);
+      const band = new THREE.Group();
+      group.add(veil, corner, light, band);
       group.userData.veil = veil;
       group.userData.corner = corner;
       group.userData.light = light;
+      group.userData.band = band;
       return group;
     }
 
-    /** The frame and veil to the picture's shape: width 1, height `aspect`. */
+    /** The frame and veil to the picture's shape: width 1, height `aspect`; or the band round its bottle. */
     function fitMarker() {
-      const { sides, veil, corner } = marker.userData;
+      const { sides, veil, corner, band, violet } = marker.userData;
       const bar = 0.025;
+      for (const part of [...sides, veil]) part.visible = !wrapped;
+      band.visible = Boolean(wrapped);
+      for (const part of band.children) {
+        part.geometry.dispose();
+        if (part.material !== veil.material && part.material !== violet) part.material.dispose();
+      }
+      band.clear();
+      if (wrapped) {
+        // The picture goes round 1 / radius radians, about the middle of
+        // the bottle's side that faced the camera when it was found.
+        const radius = wrapped.radius;
+        const arc = 1 / radius;
+        const round = (r, height) => new THREE.CylinderGeometry(r, r, height, 64, 1, true, -arc / 2, arc);
+        const veilBand = new THREE.Mesh(round(radius * 1.01, aspect), veil.material);
+        const top = new THREE.Mesh(round(radius * 1.03, bar), violet);
+        top.position.y = aspect / 2 + bar / 2;
+        const bottom = new THREE.Mesh(round(radius * 1.03, bar), violet);
+        bottom.position.y = -aspect / 2 - bar / 2;
+        const ends = [-arc / 2, arc / 2].map((angle) => {
+          const end = new THREE.Mesh(new THREE.BoxGeometry(bar, aspect, bar), violet);
+          end.position.set(radius * 1.03 * Math.sin(angle), 0, radius * 1.03 * Math.cos(angle));
+          end.rotation.y = angle;
+          return end;
+        });
+        // The bottle itself, drawn into the depth only, so that what lies
+        // round its far side is hidden behind it.
+        const body = new THREE.Mesh(
+          new THREE.CylinderGeometry(radius, radius, aspect + 4 * bar, 64),
+          new THREE.MeshBasicMaterial({ colorWrite: false }),
+        );
+        body.renderOrder = -1;
+        band.add(body, veilBand, top, bottom, ...ends);
+        corner.position.set(radius * 1.03 * Math.sin(-arc / 2), aspect / 2, radius * 1.03 * Math.cos(-arc / 2));
+        return;
+      }
       const half = [0.5, aspect / 2];
       sides[0].scale.set(1 + 2 * bar, bar, bar);
       sides[0].position.set(0, half[1] + bar / 2, bar / 2);
@@ -349,8 +445,11 @@
     function follow(now) {
       marker.visible = placed;
       if (!placed) return;
-      marker.userData.light.position.z = 0.32 + 0.03 * Math.sin(now / 600);
-      marker.userData.light.rotation.z = now / 1500;
+      const { light } = marker.userData;
+      const bob = 0.03 * Math.sin(now / 600);
+      if (wrapped) light.position.set(0, aspect / 2 + 0.25 + bob, 0);
+      else light.position.set(0, 0, 0.32 + bob);
+      light.rotation.z = now / 1500;
       // The picture's width in the world's units (guessed, until measured).
       marker.scale.setScalar(pictureWidth() * anchor.units());
       if (session.holds(marker)) return;
@@ -421,7 +520,6 @@
         return;
       }
       lookingFor = 'your picture';
-      setText('which', 'Your picture');
       registerPicture();
     });
   </script>

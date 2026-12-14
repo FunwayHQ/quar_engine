@@ -4,6 +4,81 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Labels round a bottle or a cup (2026-12-14)
+
+- **A picture wrapped round a cylinder or a cone** (a label round a
+  bottle, a print round a cup) is found and followed like a flat one
+  (`ImageTargetDetector::add_curved_template`; on the handle,
+  `add_curved_template(id, rgba, width, height, radius_top, radius_bottom,
+  side)`; `src/image_target/curved.rs`).
+  - The template is the label as printed, flat. Its shape says where each
+    of its pixels lies on the object: the picture's width goes round, its
+    height runs down the side, and a cone's radius changes from the top
+    edge to the bottom. The lengths are in the units the pose is to be
+    given in. A label that would go round more than once is refused.
+  - Found: the frame's corners are matched with the label's as for a flat
+    picture. The object's pose then comes from where the matches lie on
+    the surface, with no starting guess: P3P in MSAC, the solver that
+    finds the tracker's place again (`pnp::pose_from_points`), refitted on
+    the matches that agree with it and face the camera (`pose_from_map`).
+    At least 12 must agree, and three quarters of them with the size the
+    pose gives the label about them, as for a flat picture.
+  - Followed: as a flat picture, with the object's pose in place of the
+    homography. Each patch is drawn as the camera should see the curved
+    surface there. Points are measured only where the surface faces the
+    camera at least half-way: nearer its edges a patch is too foreshortened
+    to find.
+  - The pose is the object's: its origin on the axis, level with the
+    middle of the label; X to the right as the label reads, Y down the
+    axis, Z into the object through the middle of the label.
+  - A result says whether it is `curved`. Its `outline` (60 points) runs
+    round the part of the label in view, and its four corners are that
+    part's.
+- **The image target demo can wrap its picture round a bottle.**
+  - Under "More", "Wrapped round a bottle" sets how wide the bottle is
+    across (3 to 15 cm, kept on the device). The picture's width as
+    printed says how far round it goes.
+  - A band is drawn round the bottle where the label is, and the bottle
+    hides what lies behind it.
+- **Measured** natively on a laptop (`tests/image_target_ground_truth.rs`).
+  The subjects: a made-up label 480 by 320 round a bottle 6.6 cm across,
+  and round a cup narrowing from 8.4 to 6.4 cm. Each pixel's line of
+  sight is traced to the surface.
+  - Nine views: facing, turned 60 degrees on its axis, tilted towards the
+    camera, leaning, aside, further off, and the cup from above and upside
+    down. All were found, on 20 to 73 points.
+  - In those views the label is drawn 0.8 to 2.5 px out at worst. The
+    object is placed within 0.3 to 1.1% of its distance, and turned 0.6
+    to 3.0 degrees from the truth.
+  - Printed the other way round: never found. Among 100 QR codes drawn at
+    varied poses: no label found.
+  - Three paths of a second each: the bottle turned on its axis, swept
+    across at 37 px a frame, and the cup brought in close and back.
+    - Followed in every frame: the label drawn 0.09 to 0.21 px out (rms,
+      0.40 at worst), at 2.6 to 2.8 ms a frame.
+    - Found afresh in every frame instead: 1.5 to 1.8 px (3.8 at worst),
+      at 5.2 to 5.7 ms.
+  - A label is followed while it moves up to about 39 px a frame, and is
+    lost at 43. A flat picture is followed up to about 45, and lost now
+    and then from 51.
+  - Nothing has been measured on a phone.
+- **Found on the way.** The test path described below as "swept across at
+  up to 45 px a frame" moved 32 px a frame at its fastest. It now moves
+  44.5, and the picture is still followed in every frame. The figures for
+  following given below are the new path's.
+- **Cost**: the engine is 728 KB, 299.6 KB gzipped (was 718 and 295). A
+  point's place on the label is worked out in one function, not inlined
+  wherever it is needed (that saved 1.6 KB).
+- New tests:
+  - `tests/image_target_ground_truth.rs`: a label found in nine views, not
+    found printed the other way round, not found in QR codes, and followed
+    along three paths.
+  - Unit tests of the label's geometry, in `curved.rs`.
+  - The built package: a label round a bottle, traced in JavaScript, found
+    and followed.
+  - The site test: the demo picture wrapped round a bottle, drawn column
+    by column as the page's camera would see it, found and followed.
+
 ### Image targets followed, and several at once (2026-12-14)
 
 - **A picture once found is followed from frame to frame** instead of
@@ -38,11 +113,12 @@ All notable changes to QUAR Engine are documented in this file.
   made-up pictures 480 by 320 registered 30 cm wide, drawn at known poses
   into 640 by 480 frames with blur and noise).
   - Three paths of a second each: drifting about the picture, swept across
-    at up to 45 px a frame, and coming in close and backing away. Followed
-    in every frame, with the corners 0.08 to 0.11 px out (rms, 0.17 at
-    worst) and placed within 0.04% of its distance. Found afresh in every
-    frame instead: 0.73 to 0.94 px (1.65 at worst), 0.17 to 0.25%.
-  - About 3 ms a frame followed, against 7.2 to 7.7 found afresh.
+    at up to 45 px a frame, and coming in close and backing away.
+    - Followed in every frame: the corners 0.08 to 0.12 px out (rms, 0.22
+      at worst), and placed within 0.05% of its distance.
+    - Found afresh in every frame instead: 0.78 to 0.94 px (1.65 at
+      worst), 0.17 to 0.25%.
+  - 2.7 to 3.0 ms a frame followed, against 7.3 to 8.0 found afresh.
   - A picture with a plain sky (detail only at the bottom and in the
     middle), seen at a third of its registered size: followed in every
     frame, corners 0.68 px out (rms, 1.05 at worst). Found afresh: 6.6 px

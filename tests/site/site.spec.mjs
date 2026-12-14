@@ -49,16 +49,52 @@ function siteAssets(requests, baseURL) {
  * Replace the camera with a canvas showing `picture` (a path on the site),
  * drawn `width` pixels wide in a 1280x720 frame, turned by `degrees` and
  * swaying a little so that consecutive frames differ. `window.hideTarget`
- * takes the picture away.
+ * takes the picture away. With `round` (`{ radius, width, distance }`, in
+ * metres) the picture is wrapped round a bottle of that radius instead, the
+ * bottle's axis that far straight ahead and upright, as the page's camera
+ * (70 degrees across the frame) sees it.
  */
-async function cameraShowing(page, picture, { width, degrees }) {
-  await page.addInitScript(({ picture, width, degrees }) => {
+async function cameraShowing(page, picture, { width, degrees, round = null }) {
+  await page.addInitScript(({ picture, width, degrees, round }) => {
     const canvas = document.createElement('canvas');
     canvas.width = 1280;
     canvas.height = 720;
     const ctx = canvas.getContext('2d');
     const image = new Image();
     image.src = picture;
+    // Round a bottle: each column of the frame shows the line down the
+    // bottle seen there, as tall as its distance makes it. The line at
+    // angle a round from the one facing the camera is seen at
+    // x = f r sin a / (d - r cos a); worked out once, by bisection.
+    let columns = null;
+    const columnsRound = () => {
+      const focal = 640 / Math.tan((35 * Math.PI) / 180);
+      const { radius, width: printed, distance } = round;
+      const arc = printed / radius;
+      const height = (printed * image.naturalHeight) / image.naturalWidth;
+      const seenAt = (a) => (focal * radius * Math.sin(a)) / (distance - radius * Math.cos(a));
+      const edge = Math.acos(radius / distance);
+      const out = [];
+      for (let x = Math.ceil(seenAt(-edge)); x <= Math.floor(seenAt(edge)); x += 1) {
+        let [low, high] = [-edge, edge];
+        for (let k = 0; k < 40; k += 1) {
+          const middle = (low + high) / 2;
+          if (seenAt(middle) < x) low = middle;
+          else high = middle;
+        }
+        const a = (low + high) / 2;
+        const near = distance - radius * Math.cos(a);
+        const step = (focal * radius * (distance * Math.cos(a) - radius)) / (near * near);
+        out.push({
+          x,
+          tall: (focal * height) / near,
+          label: Math.abs(a) <= arc / 2,
+          u: (a / arc + 0.5) * image.naturalWidth,
+          du: Math.max(0.5, image.naturalWidth / arc / step),
+        });
+      }
+      return out;
+    };
     const draw = (time) => {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = '#c9c2b6';
@@ -68,19 +104,29 @@ async function cameraShowing(page, picture, { width, degrees }) {
       ctx.fillStyle = '#a0522d'; ctx.fillRect(1080, 520, 140, 90);
       ctx.fillStyle = '#3c6e47'; ctx.fillRect(140, 560, 90, 90);
       if (!window.hideTarget && image.complete && image.naturalWidth) {
-        const height = (width * image.naturalHeight) / image.naturalWidth;
         ctx.translate(640 + 12 * Math.sin(time / 700), 360 + 6 * Math.cos(time / 900));
         ctx.rotate((degrees * Math.PI) / 180);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(-width / 2 - 16, -height / 2 - 16, width + 32, height + 32);
-        ctx.drawImage(image, -width / 2, -height / 2, width, height);
+        if (round) {
+          columns ??= columnsRound();
+          const tallest = Math.max(...columns.map((c) => c.tall));
+          ctx.fillStyle = '#2f3b33';
+          ctx.fillRect(columns[0].x, -tallest / 2 - 60, columns.length, tallest + 120);
+          for (const { x, tall, label, u, du } of columns) {
+            if (label) ctx.drawImage(image, u - du / 2, 0, du, image.naturalHeight, x, -tall / 2, 1, tall);
+          }
+        } else {
+          const height = (width * image.naturalHeight) / image.naturalWidth;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(-width / 2 - 16, -height / 2 - 16, width + 32, height + 32);
+          ctx.drawImage(image, -width / 2, -height / 2, width, height);
+        }
       }
       requestAnimationFrame(draw);
     };
     requestAnimationFrame(draw);
     const stream = canvas.captureStream(30);
     navigator.mediaDevices.getUserMedia = async () => stream;
-  }, { picture, width, degrees });
+  }, { picture, width, degrees, round });
 }
 
 test('landing page: the live tracker runs and holds the cube', async ({ page, baseURL }) => {
@@ -339,6 +385,36 @@ test('image target: finds the demo picture and not something else', async ({ pag
   const distance = parseFloat(await page.locator('#distance').textContent());
   expect(distance).toBeGreaterThan(expected * 0.88);
   expect(distance).toBeLessThan(expected * 1.12);
+  expect(problems).toEqual([]);
+});
+
+test('image target: the picture wrapped round a bottle is found on its curve and followed', async ({ page }, testInfo) => {
+  // The demo picture 15 cm wide round a bottle 8 cm across, 30 cm away.
+  await cameraShowing(page, '/assets/demo-target.jpg', { round: { radius: 0.04, width: 0.15, distance: 0.3 } });
+  const { problems } = watch(page);
+  await page.goto('/image-target-demo.html');
+  await expect(page.locator('#round-value')).toHaveText('Not wrapped');
+  // 8 cm across is position 11 (2.5 + 0.5 x 11 cm).
+  await page.evaluate(() => {
+    const input = document.getElementById('round');
+    input.value = '11';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expect(page.locator('#round-value')).toHaveText('8.0 cm across');
+  await page.click('#start-btn');
+  await expect(page.locator('#which')).toHaveText('The demo picture, round a bottle');
+  await expect(page.locator('#state')).toHaveText('Found', { timeout: 30_000 });
+  await expect(page.locator('#how')).toHaveText('Followed from the look before', { timeout: 10_000 });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: testInfo.outputPath('image-target-bottle.png') });
+  // The distance is the bottle's axis's.
+  const distance = parseFloat(await page.locator('#distance').textContent());
+  expect(distance).toBeGreaterThan(0.3 * 0.9);
+  expect(distance).toBeLessThan(0.3 * 1.1);
+  // Kept for the next visit.
+  await page.reload();
+  await expect(page.locator('#round-value')).toHaveText('8.0 cm across');
   expect(problems).toEqual([]);
 });
 

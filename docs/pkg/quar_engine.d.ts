@@ -220,6 +220,29 @@ export class ImageTargetDetectorHandle {
    */
   set_search_budget(comparisons: number): void;
   /**
+   * Add a label round a cylinder or a cone (a bottle, a can, a cup).
+   *
+   * The picture is the label unrolled: its columns go round the axis, its
+   * rows down the side from the label's top edge to its bottom edge (for
+   * a cone, the label's curved band straightened). It goes round as far
+   * as its shape says: its width at the middle is its length down the
+   * side times its width over its height.
+   *
+   * # Arguments
+   * * `id` - Unique identifier for this template
+   * * `rgba`, `width`, `height` - The picture
+   * * `radius_top` - The radius at the label's top edge, in metres
+   * * `radius_bottom` - The radius at its bottom edge
+   * * `side` - Its length down the side, top edge to bottom edge
+   *
+   * # Returns
+   * False where the measures do not make a label (one not positive, a
+   * side shorter than the radii's difference, or a label going round more
+   * than once) or the picture has too little in it. A curved label is
+   * found only once the camera's intrinsics are set.
+   */
+  add_curved_template(id: string, rgba: Uint8Array, width: number, height: number, radius_top: number, radius_bottom: number, side: number): boolean;
+  /**
    * Get feature count for a template.
    *
    * # Returns
@@ -1132,6 +1155,7 @@ export interface InitOutput {
   readonly get_grayscale: (a: number, b: number) => [number, number];
   readonly get_performance_now: () => number;
   readonly greet: (a: number, b: number) => [number, number];
+  readonly imagetargetdetectorhandle_add_curved_template: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
   readonly imagetargetdetectorhandle_add_template: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
   readonly imagetargetdetectorhandle_detect: (a: number, b: number, c: number, d: number, e: number) => any;
   readonly imagetargetdetectorhandle_following_count: (a: number) => number;

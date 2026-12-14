@@ -1,13 +1,15 @@
 //! Image Target Detection Module
 //!
-//! Provides detection and pose estimation for planar image targets (markers).
+//! Provides detection and pose estimation for image targets: flat pictures,
+//! and labels round a cylinder or a cone (a bottle, a can, a cup).
 //!
 //! ## Features
 //! - Register multiple image templates
 //! - Detect templates in camera frames
 //! - Follow a found template from frame to frame (`track`), measured against
 //!   the picture itself in each frame, and look for the others in turn
-//! - Compute 6DoF pose from homography
+//! - Compute 6DoF pose: from a homography for a flat picture, from three
+//!   matches at a time (P3P) for a curved label
 //! - RANSAC-based robust matching
 //!
 //! ## Usage (JavaScript)
@@ -20,6 +22,10 @@
 //! // Set camera intrinsics for pose
 //! detector.set_intrinsics(500, 500, 320, 240);
 //!
+//! // A label round a bottle: 3.3 cm the radius at its top and bottom edges,
+//! // 9 cm down the side; its picture is the label unrolled
+//! detector.add_curved_template("label", labelRgba, 480, 320, 0.033, 0.033, 0.09);
+//!
 //! // Each frame of the camera, in order: found pictures are followed
 //! const targets = detector.track(frameRgba, 640, 480);
 //! for (const target of targets) {
@@ -27,10 +33,12 @@
 //! }
 //! ```
 
+pub mod curved;
 pub mod detector;
 mod follow;
 pub mod template;
 
+pub use curved::Curved;
 pub use detector::{DetectedTarget, DetectorConfig, ImageTargetDetector, TargetPose};
 pub use template::ImageTemplate;
 
@@ -69,6 +77,13 @@ pub struct JsDetectedTarget {
     pub num_inliers: u32,
     /// Followed from the frame before (`track`), not found afresh.
     pub followed: bool,
+    /// A label round a cylinder or a cone (its pose is its object's: the
+    /// origin on the axis at the height of the label's middle).
+    pub curved: bool,
+    /// The outline in the frame, as x, y pairs round from the top left: the
+    /// four corners of a flat picture, or the edges of the part of a curved
+    /// label in view.
+    pub outline: Vec<f32>,
 }
 
 impl From<&DetectedTarget> for JsDetectedTarget {
@@ -111,6 +126,12 @@ impl From<&DetectedTarget> for JsDetectedTarget {
             confidence: target.confidence,
             num_inliers: target.num_inliers as u32,
             followed: target.followed,
+            curved: target.curved,
+            outline: target
+                .outline
+                .iter()
+                .flat_map(|p| [p.x as f32, p.y as f32])
+                .collect(),
         }
     }
 }
@@ -166,6 +187,42 @@ impl ImageTargetDetectorHandle {
     ) -> bool {
         self.detector
             .add_template_from_image(id, rgba, width, height, physical_width_meters)
+    }
+
+    /// Add a label round a cylinder or a cone (a bottle, a can, a cup).
+    ///
+    /// The picture is the label unrolled: its columns go round the axis, its
+    /// rows down the side from the label's top edge to its bottom edge (for
+    /// a cone, the label's curved band straightened). It goes round as far
+    /// as its shape says: its width at the middle is its length down the
+    /// side times its width over its height.
+    ///
+    /// # Arguments
+    /// * `id` - Unique identifier for this template
+    /// * `rgba`, `width`, `height` - The picture
+    /// * `radius_top` - The radius at the label's top edge, in metres
+    /// * `radius_bottom` - The radius at its bottom edge
+    /// * `side` - Its length down the side, top edge to bottom edge
+    ///
+    /// # Returns
+    /// False where the measures do not make a label (one not positive, a
+    /// side shorter than the radii's difference, or a label going round more
+    /// than once) or the picture has too little in it. A curved label is
+    /// found only once the camera's intrinsics are set.
+    #[wasm_bindgen]
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_curved_template(
+        &mut self,
+        id: &str,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+        radius_top: f64,
+        radius_bottom: f64,
+        side: f64,
+    ) -> bool {
+        ImageTemplate::curved(id, rgba, width, height, radius_top, radius_bottom, side)
+            .is_some_and(|template| self.detector.add_template(template))
     }
 
     /// Set camera intrinsics for pose estimation.
@@ -364,6 +421,14 @@ mod tests {
             num_inliers: 25,
             center: Vec2::new(50.0, 50.0),
             followed: true,
+            outline: vec![
+                Vec2::new(0.0, 0.0),
+                Vec2::new(100.0, 0.0),
+                Vec2::new(100.0, 100.0),
+                Vec2::new(0.0, 100.0),
+            ],
+            curved: false,
+            seen: super::follow::Seen::Flat(Mat3::identity()),
         };
 
         let js_target = JsDetectedTarget::from(&target);
@@ -372,5 +437,10 @@ mod tests {
         assert!((js_target.confidence - 0.95).abs() < 0.01);
         assert_eq!(js_target.num_inliers, 25);
         assert!(js_target.followed);
+        assert!(!js_target.curved);
+        assert_eq!(
+            js_target.outline,
+            vec![0.0, 0.0, 100.0, 0.0, 100.0, 100.0, 0.0, 100.0]
+        );
     }
 }

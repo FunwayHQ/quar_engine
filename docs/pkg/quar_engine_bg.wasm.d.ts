@@ -92,6 +92,7 @@ export const frametiming_new: () => number;
 export const get_grayscale: (a: number, b: number) => [number, number];
 export const get_performance_now: () => number;
 export const greet: (a: number, b: number) => [number, number];
+export const imagetargetdetectorhandle_add_curved_template: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
 export const imagetargetdetectorhandle_add_template: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
 export const imagetargetdetectorhandle_detect: (a: number, b: number, c: number, d: number, e: number) => any;
 export const imagetargetdetectorhandle_following_count: (a: number) => number;

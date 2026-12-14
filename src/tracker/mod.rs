@@ -19,7 +19,7 @@ pub mod imu_preintegration;
 pub mod kalman;
 pub mod linalg;
 mod map;
-mod map_pose;
+pub(crate) mod map_pose;
 pub mod metres;
 mod optical_flow;
 pub mod pnp;

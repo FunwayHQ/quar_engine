@@ -299,6 +299,96 @@ test('a picture is found, then followed from frame to frame, and let go when it 
   detector.free();
 });
 
+test('a label round a bottle is found, with its place, and followed as the bottle turns', () => {
+  // A made-up label 240 x 180 round a bottle 8 cm across, 10 cm down its
+  // side: it goes (240 / 180) x 10 / 4 = 3.33 radians round.
+  const [pw, ph] = [240, 180];
+  const [radius, side] = [0.04, 0.1];
+  const arc = ((pw / ph) * side) / radius;
+  let seed = 4242;
+  const random = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+  const label = new Float64Array(pw * ph).fill(128);
+  for (let k = 0; k < 90; k += 1) {
+    const [x0, y0] = [Math.floor(random() * pw), Math.floor(random() * ph)];
+    const [w, h] = [6 + Math.floor(random() * 40), 6 + Math.floor(random() * 30)];
+    const value = Math.floor(random() * 256);
+    for (let y = y0; y < Math.min(ph, y0 + h); y += 1) label.fill(value, y * pw + x0, y * pw + Math.min(pw, x0 + w));
+  }
+  const rgba = (grey) => {
+    const out = new Uint8ClampedArray(grey.length * 4).fill(255);
+    grey.forEach((g, i) => out.fill(Math.round(g), 4 * i, 4 * i + 3));
+    return out;
+  };
+  const sample = (u, v) => {
+    if (u < 0 || v < 0 || u > pw - 1 || v > ph - 1) return null;
+    const [u0, v0] = [Math.min(Math.floor(u), pw - 2), Math.min(Math.floor(v), ph - 2)];
+    const [fu, fv] = [u - u0, v - v0];
+    const at = (du, dv) => label[(v0 + dv) * pw + u0 + du];
+    return (at(0, 0) * (1 - fu) + at(1, 0) * fu) * (1 - fv) + (at(0, 1) * (1 - fu) + at(1, 1) * fu) * fv;
+  };
+  const detector = new engine.ImageTargetDetectorHandle();
+  assert.equal(detector.add_curved_template('label', rgba(label), pw, ph, radius, radius, side), true);
+  // A label that would go round more than once is refused.
+  assert.equal(detector.add_curved_template('too long', rgba(label), pw, ph, 0.005, 0.005, side), false);
+  const [width, height, focal] = [640, 480, 500];
+  detector.set_intrinsics(focal, focal, width / 2, height / 2);
+
+  // The bottle upright, its axis `distance` ahead and `aside` to the right,
+  // turned `spin` radians on its axis. Each pixel's line of sight is
+  // followed to the bottle's side (four points to a pixel).
+  const drawn = ({ aside, distance, spin }) => {
+    const frame = new Float64Array(width * height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        let sum = 0;
+        for (const [sx, sy] of [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]]) {
+          const [dx, dy] = [(x + sx - width / 2) / focal, (y + sy - height / 2) / focal];
+          const a = dx * dx + 1;
+          const b = -2 * (dx * aside + distance);
+          const c = aside * aside + distance * distance - radius * radius;
+          const disc = b * b - 4 * a * c;
+          let grey = 90; // the wall behind
+          if (disc >= 0) {
+            const l = (-b - Math.sqrt(disc)) / (2 * a);
+            const [px, py, pz] = [l * dx - aside, l * dy, l - distance];
+            if (Math.abs(py) <= side / 2) {
+              const angle = Math.atan2(px, -pz) + spin;
+              grey = sample((angle / arc + 0.5) * pw, (py / side + 0.5) * ph) ?? 40; // the bare bottle
+            }
+          }
+          sum += grey;
+        }
+        frame[y * width + x] = sum / 4;
+      }
+    }
+    return rgba(frame);
+  };
+  const views = [0, 1, 2, 3, 4, 5].map((i) => ({ aside: 0.01 + 0.004 * i, distance: 0.4 - 0.005 * i, spin: 0.1 * i - 0.25 }));
+  const said = views.map((view) => detector.track(drawn(view), width, height));
+  assert.deepEqual(
+    said.map((found) => found.map((f) => [f.template_id, f.followed, f.curved])),
+    [[['label', false, true]], ...views.slice(1).map(() => [['label', true, true]])],
+  );
+  said.forEach(([found], i) => {
+    const { aside, distance, spin } = views[i];
+    // Its pose is the bottle's: on its axis, turned about it.
+    assert.ok(Math.abs(found.pose_tz - distance) < 0.01 * distance, `frame ${i}: ${found.pose_tz} m away, not ${distance}`);
+    assert.ok(Math.abs(found.pose_tx - aside) < 0.003, `frame ${i}: ${found.pose_tx} m aside, not ${aside}`);
+    const turned = 2 * Math.atan2(found.pose_qy, found.pose_qw);
+    assert.ok(Math.abs(turned - spin) < 0.03, `frame ${i}: turned ${turned.toFixed(3)} rad, not ${spin.toFixed(3)}`);
+    // The outline runs round the part in view, within the bottle's outline.
+    assert.equal(found.outline.length, 120);
+    const xs = found.outline.filter((_, k) => k % 2 === 0);
+    const middle = width / 2 + (focal * aside) / distance;
+    const across = (focal * radius) / Math.sqrt(distance * distance - radius * radius);
+    assert.ok(xs.every((x) => Math.abs(x - middle) < across + 2), `frame ${i}: the outline reaches past the bottle`);
+  });
+  detector.free();
+});
+
 /** Rotation vector (axis times angle) of a row-major rotation matrix. */
 function rotationVector(m) {
   const angle = Math.acos(Math.max(-1, Math.min(1, (m[0] + m[4] + m[8] - 1) / 2)));

@@ -10,17 +10,20 @@
 //! - each point is then looked for about where that puts it, by comparing
 //!   the picture itself, drawn as the camera should see it there, with the
 //!   frame (`measure`);
-//! - the homography is fitted to what is found (`measure_and_fit`).
+//! - the homography is fitted to what is found (`measure_and_fit`), or for
+//!   a label round a bottle or a cup, its object's pose (`fit_placed`).
 //!
 //! Every point is measured against the picture, not against the frame
 //! before, so errors do not add up from frame to frame.
 
+use super::curved::Placed;
 use super::template::{ImageTemplate, Mip};
 use crate::tracker::homography::{
     apply_homography, compute_homography, homography_from_four, invert_normalization_transform,
     normalize_points,
 };
-use crate::tracker::linalg::{solve_linear, Mat3, Vec2};
+use crate::tracker::linalg::{solve_linear, Mat3, Vec2, Vec3};
+use crate::tracker::map_pose::pose_from_map;
 use crate::tracker::{build_pyramid, GrayImage, LucasKanadeTracker, Point2};
 
 /// Most points of a picture measured in a frame, and how closely they may
@@ -80,6 +83,23 @@ const FIT_TRIES: usize = 25;
 /// Rounds of refining a homography on the points' distances.
 const REFINE_ROUNDS: usize = 5;
 
+/// A point of a curved label is measured only where its surface faces the
+/// camera this squarely or more (the cosine of the angle between them, here
+/// 60 degrees): further round, the picture is squeezed too thin to compare,
+/// and a point there says little of how the label is turned. Made-up labels
+/// followed along the ground-truth test's three paths came out 0.09 to 0.21
+/// px out (rms) with this, 0.15 to 0.20 at 72 degrees and 0.15 to 0.26 at 46.
+const LEAST_FACING: f64 = 0.5;
+
+/// How many times a curved label's patch is put right on its surface after
+/// it is drawn through the Jacobian (see `measure_and_fit`): on the same
+/// paths, 0.09 to 0.21 px out against 0.13 to 0.26 without.
+const ONTO_THE_SURFACE: usize = 2;
+
+/// How far a measured point may be from where a label's pose puts it, as
+/// the noise the pose is fitted for (pixels).
+const NOISE_PX: f64 = 0.7;
+
 /// A frame as the follower reads it: its grey, and its pyramid for the flow.
 pub(crate) struct Frame {
     pub grey: Vec<u8>,
@@ -89,7 +109,8 @@ pub(crate) struct Frame {
 }
 
 /// Levels of the pyramid the flow runs on: a picture swept 45 px between
-/// frames is still followed (the ground-truth test's fast sweep).
+/// frames is still followed (the ground-truth test's fast sweep; at 51 it is
+/// lost now and then), a label round a bottle 39 px (lost at 43).
 pub(crate) const FLOW_LEVELS: u32 = 4;
 
 /// Side of the window the flow compares, in pixels. The flow need only land
@@ -114,11 +135,97 @@ impl Frame {
     }
 }
 
+/// Where a picture is seen in a frame.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Seen {
+    /// A flat picture: its pixels to the frame's.
+    Flat(Mat3),
+    /// A label round a cylinder or a cone, by its object's pose.
+    Curved(Placed),
+}
+
+impl Seen {
+    /// Where the picture's pixel `p` is seen in the frame: None where it is
+    /// out of sight (behind the camera, or round the far side of its
+    /// object).
+    pub fn at(&self, p: &Vec2) -> Option<Vec2> {
+        match self {
+            Seen::Flat(h) => {
+                let q = apply_homography(h, p);
+                (q.x.is_finite() && q.y.is_finite()).then_some(q)
+            }
+            Seen::Curved(placed) => placed.at(p),
+        }
+    }
+
+    /// Frame pixels per picture pixel about the picture's pixel `p`, row by
+    /// row: [dx/du, dx/dv, dy/du, dy/dv].
+    pub fn jacobian(&self, p: &Vec2) -> Option<[f64; 4]> {
+        match self {
+            Seen::Flat(h) => {
+                let m = &h.data;
+                let w = m[2][0] * p.x + m[2][1] * p.y + m[2][2];
+                if !w.is_finite() || w.abs() < 1e-12 {
+                    return None;
+                }
+                let x = (m[0][0] * p.x + m[0][1] * p.y + m[0][2]) / w;
+                let y = (m[1][0] * p.x + m[1][1] * p.y + m[1][2]) / w;
+                Some([
+                    (m[0][0] - x * m[2][0]) / w,
+                    (m[0][1] - x * m[2][1]) / w,
+                    (m[1][0] - y * m[2][0]) / w,
+                    (m[1][1] - y * m[2][1]) / w,
+                ])
+            }
+            Seen::Curved(placed) => placed.jacobian(p),
+        }
+    }
+
+    /// How much the frame enlarges the picture about its pixel `p` (the
+    /// square root of the Jacobian's determinant there).
+    pub fn scale_at(&self, p: &Vec2) -> f64 {
+        self.jacobian(p)
+            .map_or(f64::NAN, |j| (j[0] * j[3] - j[1] * j[2]).abs().sqrt())
+    }
+
+    /// The pixel of the picture its size in the frame is judged by: the
+    /// middle of a flat picture, the middle of a label's column that faces
+    /// the camera.
+    pub fn reference(&self, template: &ImageTemplate) -> Vec2 {
+        match self {
+            Seen::Flat(_) => template.center(),
+            Seen::Curved(placed) => placed.shape.facing_point(&placed.camera_centre()),
+        }
+    }
+
+    /// The size of the part of the picture that can be in view, in the
+    /// picture's pixels (the square root of its area): all of a flat
+    /// picture, the columns of a curved label that face the camera.
+    fn extent(&self, template: &ImageTemplate) -> f64 {
+        let (width, height) = (template.image_width as f64, template.image_height as f64);
+        match self {
+            Seen::Flat(_) => (width * height).sqrt(),
+            Seen::Curved(placed) => placed
+                .columns_in_view()
+                .map_or(0.0, |(first, last)| ((last - first) * height).sqrt()),
+        }
+    }
+
+    /// Whether the picture's pixel `p` can be measured: on a curved label,
+    /// where its surface faces the camera squarely enough.
+    fn measurable(&self, p: &Vec2) -> bool {
+        match self {
+            Seen::Flat(_) => true,
+            Seen::Curved(placed) => placed.facing(p) >= LEAST_FACING,
+        }
+    }
+}
+
 /// How a picture was followed into a frame.
 #[derive(Debug, Clone)]
 pub(crate) struct Followed {
-    /// Template pixels to frame pixels.
-    pub homography: Mat3,
+    /// Where it is.
+    pub seen: Seen,
     /// Points found and fitting.
     pub inliers: usize,
     /// Points looked for.
@@ -128,19 +235,11 @@ pub(crate) struct Followed {
 /// How much `h` enlarges the picture about the point `p` (the square root
 /// of its Jacobian's determinant there).
 pub(crate) fn local_scale(h: &Mat3, p: &Vec2) -> f64 {
-    let m = &h.data;
-    let w = m[2][0] * p.x + m[2][1] * p.y + m[2][2];
-    let x = (m[0][0] * p.x + m[0][1] * p.y + m[0][2]) / w;
-    let y = (m[1][0] * p.x + m[1][1] * p.y + m[1][2]) / w;
-    let j00 = (m[0][0] - x * m[2][0]) / w;
-    let j01 = (m[0][1] - x * m[2][1]) / w;
-    let j10 = (m[1][0] - y * m[2][0]) / w;
-    let j11 = (m[1][1] - y * m[2][1]) / w;
-    (j00 * j11 - j01 * j10).abs().sqrt()
+    Seen::Flat(*h).scale_at(p)
 }
 
 /// The inverse of a 3x3 matrix, if it has one.
-pub(crate) fn inverse(m: &Mat3) -> Option<Mat3> {
+fn inverse(m: &Mat3) -> Option<Mat3> {
     let a = &m.data;
     let c =
         |r0: usize, c0: usize, r1: usize, c1: usize| a[r0][c0] * a[r1][c1] - a[r0][c1] * a[r1][c0];
@@ -166,20 +265,21 @@ pub(crate) fn inverse(m: &Mat3) -> Option<Mat3> {
         .then_some(inv)
 }
 
-/// The template's keypoints to follow where `h` shows the picture in a frame
-/// `width` by `height`: those found at a level near the size the picture is
-/// seen at (`FINER_LEVELS`, `COARSER_LEVELS`), that fall inside the frame
+/// The template's keypoints to follow where the picture is `seen` in a
+/// frame `width` by `height`, each with where it is seen: those found at a
+/// level near the size the picture is seen at (`FINER_LEVELS`,
+/// `COARSER_LEVELS`), that can be measured there and fall inside the frame
 /// far enough from its edges to be looked for, strongest first and spread
 /// over the picture: no two nearer than `spacing` of the picture's size in
 /// the frame, at most `most`.
 fn points_to_follow(
     template: &ImageTemplate,
-    h: &Mat3,
+    seen: &Seen,
     width: usize,
     height: usize,
     (most, spacing): (usize, f64),
-) -> Vec<usize> {
-    let scale = local_scale(h, &template.center());
+) -> Vec<(usize, Vec2)> {
+    let scale = seen.scale_at(&seen.reference(template));
     if !scale.is_finite() || scale <= 0.0 {
         return Vec::new();
     }
@@ -193,8 +293,9 @@ fn points_to_follow(
             let seen = scale.min(1.0);
             level <= seen * FINER_LEVELS && level >= seen / COARSER_LEVELS
         })
+        .filter(|&i| seen.measurable(&template.positions[i]))
         .filter_map(|i| {
-            let q = apply_homography(h, &template.positions[i]);
+            let q = seen.at(&template.positions[i])?;
             (q.x >= margin
                 && q.y >= margin
                 && q.x <= width as f64 - 1.0 - margin
@@ -220,7 +321,7 @@ fn points_to_follow(
         order.iter().map(|&(_, k)| candidates[k as usize]).collect();
 
     // Spread (the same corner found at two levels is one point).
-    let size_in_frame = scale * (template.image_width as f64 * template.image_height as f64).sqrt();
+    let size_in_frame = scale * seen.extent(template);
     let spacing = (spacing * size_in_frame).max(2.0 * HALF_PATCH as f64);
     let mut chosen: Vec<(usize, Vec2)> = Vec::new();
     for (i, q) in candidates {
@@ -234,28 +335,25 @@ fn points_to_follow(
             chosen.push((i, q));
         }
     }
-    chosen.into_iter().map(|(i, _)| i).collect()
+    chosen
 }
 
 /// Where the flow carries points of the template from the last frame, where
-/// `h_last` showed the picture, to this one: the homography that most of
-/// them agree with. None where too few are carried.
+/// the picture was `seen_last`, to this one: where most of them agree the
+/// picture is now. None where too few are carried.
 pub(crate) fn predict(
     template: &ImageTemplate,
-    h_last: &Mat3,
+    seen_last: &Seen,
     last: &Frame,
     now: &Frame,
-) -> Option<Mat3> {
+) -> Option<Seen> {
     if last.width != now.width || last.height != now.height {
         return None;
     }
-    let points = points_to_follow(template, h_last, last.width, last.height, CARRIED);
+    let points = points_to_follow(template, seen_last, last.width, last.height, CARRIED);
     let from: Vec<Point2> = points
         .iter()
-        .map(|&i| {
-            let q = apply_homography(h_last, &template.positions[i]);
-            Point2::new(q.x as f32, q.y as f32)
-        })
+        .map(|(_, q)| Point2::new(q.x as f32, q.y as f32))
         .collect();
     let flow = LucasKanadeTracker::new(FLOW_WINDOW, FLOW_LEVELS);
     let carried = flow.track_with_pyramids(&last.pyramid, &now.pyramid, &from);
@@ -263,9 +361,9 @@ pub(crate) fn predict(
         .iter()
         .zip(carried.iter())
         .filter(|(_, result)| result.status)
-        .map(|(&i, result)| {
+        .map(|((i, _), result)| {
             (
-                template.positions[i],
+                template.positions[*i],
                 Vec2::new(result.point.x as f64, result.point.y as f64),
             )
         })
@@ -273,14 +371,68 @@ pub(crate) fn predict(
     if src.len() < FEWEST {
         return None;
     }
-    let (h, fits) = fit_homography(&src, &dst, FLOW_FITS_WITHIN)?;
-    (fits >= FEWEST).then_some(h)
+    let (seen, fits) = fit(seen_last, &src, &dst, FLOW_FITS_WITHIN)?;
+    (fits >= FEWEST).then_some(seen)
+}
+
+/// Where the picture is, fitted to its pixels `src` seen at `dst` (within
+/// `within` pixels), starting from `start`: a homography for a flat picture,
+/// a pose for a curved label. With how many points agree with it.
+fn fit(start: &Seen, src: &[Vec2], dst: &[Vec2], within: f64) -> Option<(Seen, usize)> {
+    match start {
+        Seen::Flat(_) => fit_homography(src, dst, within).map(|(h, n)| (Seen::Flat(h), n)),
+        Seen::Curved(placed) => {
+            fit_placed(placed, src, dst, within).map(|(p, n)| (Seen::Curved(p), n))
+        }
+    }
+}
+
+/// The pose of a curved label's object that puts its pixels `src` where
+/// they are seen, `dst`, starting from `start` (which must be roughly
+/// right): robust, then again on the points that fit. With how many fall
+/// within `within` pixels of where they are seen.
+pub(crate) fn fit_placed(
+    start: &Placed,
+    src: &[Vec2],
+    dst: &[Vec2],
+    within: f64,
+) -> Option<(Placed, usize)> {
+    let world: Vec<Vec3> = src.iter().map(|p| start.shape.point(p)).collect();
+    let seen: Vec<Vec2> = dst.iter().map(|q| start.lens.normalised(q)).collect();
+    let focal = 0.5 * (start.lens.fx + start.lens.fy);
+    let fitted = pose_from_map(
+        &world,
+        &seen,
+        None,
+        &start.rotation.transpose(),
+        &start.camera_centre(),
+        None,
+        NOISE_PX / focal,
+        within / focal,
+    )?;
+    let rotation = fitted.rotation.transpose();
+    let placed = Placed {
+        rotation,
+        translation: rotation.mul_vec(&fitted.centre).scale(-1.0),
+        ..*start
+    };
+    let agreeing = src
+        .iter()
+        .zip(dst)
+        .filter(|(p, q)| {
+            placed
+                .at(p)
+                .is_some_and(|at| (at.x - q.x).hypot(at.y - q.y) <= within)
+        })
+        .count();
+    Some((placed, agreeing))
 }
 
 /// The homography that most of the pairs `src` -> `dst` agree with (within
-/// `within` pixels in the frame): fourth after four drawn in a fixed order,
-/// the best fitted again to those that agree with it, by the linear fit and
-/// then on their distances. With how many agree with the result.
+/// `within` pixels in the frame): tried from four pairs at a time, drawn in
+/// a fixed order, the best fitted again to those that agree with it, by the
+/// linear fit and then on their distances. With how many agree with the
+/// result.
 fn fit_homography(src: &[Vec2], dst: &[Vec2], within: f64) -> Option<(Mat3, usize)> {
     let n = src.len().min(dst.len());
     if n < 4 {
@@ -337,22 +489,21 @@ fn fit_homography(src: &[Vec2], dst: &[Vec2], within: f64) -> Option<(Mat3, usiz
     Some((refined, count))
 }
 
-/// The template's point `p`, looked for about where `h` (with its inverse
-/// `h_inv`) puts it in the frame: the picture about it, drawn from `mip` as
-/// the camera should see it there, is compared with the frame at each whole
-/// pixel within `search` of there each way. Returns where it is (to a
-/// fraction of a pixel), or None where the picture says too little there,
-/// the best place is on the edge of the search (the point may lie beyond
-/// it), or nothing there is alike enough.
+/// A point of the template, looked for about `q`, where the picture is
+/// seen to put it in the frame: the picture about it, drawn from `mip` as
+/// the camera should see it there (`source` says which pixel of the
+/// picture each pixel of the frame shows), is compared with the frame at
+/// each whole pixel within `search` of there each way. Returns where it is
+/// (to a fraction of a pixel), or None where the picture says too little
+/// there, the best place is on the edge of the search (the point may lie
+/// beyond it), or nothing there is alike enough.
 fn measure(
     mip: &Mip,
-    h: &Mat3,
-    h_inv: &Mat3,
-    p: &Vec2,
+    source: &dyn Fn(&Vec2) -> Option<Vec2>,
+    q: &Vec2,
     frame: &Frame,
     search: i32,
 ) -> Option<Vec2> {
-    let q = apply_homography(h, p);
     if !q.x.is_finite() || !q.y.is_finite() {
         return None;
     }
@@ -371,7 +522,7 @@ fn measure(
     let mut k = 0;
     for j in -HALF_PATCH..=HALF_PATCH {
         for i in -HALF_PATCH..=HALF_PATCH {
-            let at = apply_homography(h_inv, &Vec2::new((qx + i) as f64, (qy + j) as f64));
+            let at = source(&Vec2::new((qx + i) as f64, (qy + j) as f64))?;
             patch[k] = mip.at(at.x, at.y)?;
             k += 1;
         }
@@ -546,23 +697,64 @@ fn refine(h: &Mat3, src: &[Vec2], dst: &[Vec2]) -> Mat3 {
 }
 
 /// Points of the template, each looked for within `search` pixels of where
-/// `h` puts it in `frame`, and the homography fitted to those found. None
-/// where too few are found and fit it.
+/// the picture is `seen` to put it in `frame`, and where the picture is
+/// fitted to those found. None where too few are found and fit.
 pub(crate) fn measure_and_fit(
     template: &ImageTemplate,
-    h: &Mat3,
+    seen: &Seen,
     frame: &Frame,
     search: i32,
 ) -> Option<Followed> {
-    let points = points_to_follow(template, h, frame.width, frame.height, MEASURED);
-    let h_inv = inverse(h)?;
-    let scale = local_scale(h, &template.center());
-    let mip = template.mip_for(scale)?;
+    let points = points_to_follow(template, seen, frame.width, frame.height, MEASURED);
+    let mip = template.mip_for(seen.scale_at(&seen.reference(template)))?;
+    let h_inv = match seen {
+        Seen::Flat(h) => Some(inverse(h)?),
+        Seen::Curved(_) => None,
+    };
     let mut src = Vec::with_capacity(points.len());
     let mut dst = Vec::with_capacity(points.len());
-    for &i in &points {
-        let p = template.positions[i];
-        if let Some(found) = measure(mip, h, &h_inv, &p, frame, search) {
+    for (i, q) in &points {
+        let p = template.positions[*i];
+        let found = match (seen, &h_inv) {
+            // A flat picture is drawn through the homography's inverse.
+            (Seen::Flat(_), Some(h_inv)) => measure(
+                mip,
+                &|f: &Vec2| Some(apply_homography(h_inv, f)),
+                q,
+                frame,
+                search,
+            ),
+            // A curved label through the inverse of the Jacobian about the
+            // point, put right on the surface: where the label turns away,
+            // its curve bends a patch of nine pixels by a few tenths of a
+            // pixel (see `ONTO_THE_SURFACE`).
+            (Seen::Curved(placed), _) => {
+                let Some(j) = seen.jacobian(&p) else {
+                    continue;
+                };
+                let det = j[0] * j[3] - j[1] * j[2];
+                if !det.is_finite() || det.abs() < 1e-12 {
+                    continue;
+                }
+                let back = [j[3] / det, -j[1] / det, -j[2] / det, j[0] / det];
+                let step = |from: &Vec2, to: &Vec2| {
+                    let (dx, dy) = (to.x - from.x, to.y - from.y);
+                    (back[0] * dx + back[1] * dy, back[2] * dx + back[3] * dy)
+                };
+                let onto_the_surface = |f: &Vec2| -> Option<Vec2> {
+                    let (du, dv) = step(q, f);
+                    let mut at = Vec2::new(p.x + du, p.y + dv);
+                    for _ in 0..ONTO_THE_SURFACE {
+                        let (du, dv) = step(&placed.at_any(&at)?, f);
+                        at = Vec2::new(at.x + du, at.y + dv);
+                    }
+                    Some(at)
+                };
+                measure(mip, &onto_the_surface, q, frame, search)
+            }
+            _ => None,
+        };
+        if let Some(found) = found {
             src.push(p);
             dst.push(found);
         }
@@ -571,12 +763,12 @@ pub(crate) fn measure_and_fit(
     if src.len() < FEWEST {
         return None;
     }
-    let (homography, inliers) = fit_homography(&src, &dst, FITS_WITHIN)?;
+    let (seen, inliers) = fit(seen, &src, &dst, FITS_WITHIN)?;
     if inliers < FEWEST || (inliers as f64) < LEAST_SHARE * looked_for as f64 {
         return None;
     }
     Some(Followed {
-        homography,
+        seen,
         inliers,
         looked_for,
     })

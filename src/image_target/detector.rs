@@ -1,9 +1,11 @@
 //! Image Target Detection
 //!
 //! Detects registered image targets in camera frames using feature matching
-//! and RANSAC-based homography estimation.
+//! and RANSAC: a homography for a flat picture, a pose for a label round a
+//! cylinder or a cone.
 
-use super::follow::{local_scale, measure_and_fit, predict, Frame};
+use super::curved::{Curved, Lens, Placed};
+use super::follow::{fit_placed, local_scale, measure_and_fit, predict, Frame, Seen};
 use super::template::{smooth_for_descriptors, ImageTemplate};
 use crate::camera::CameraIntrinsics;
 use crate::features::{
@@ -11,9 +13,10 @@ use crate::features::{
     KeyPoint, OrbDescriptor, DEFAULT_RATIO,
 };
 use crate::tracker::homography::{
-    compute_homography_ransac, pose_from_planar_homography, project_corners,
+    compute_homography, compute_homography_ransac, pose_from_planar_homography, project_corners,
 };
-use crate::tracker::linalg::{rotation_matrix_to_quaternion, Mat3, Vec2};
+use crate::tracker::linalg::{rotation_matrix_to_quaternion, Mat3, Vec2, Vec3};
+use crate::tracker::pnp::pose_from_points;
 
 /// Side of the grid cells, in pixels, that each keep one corner of the frame.
 const FRAME_CELL_SIZE: u32 = 10;
@@ -42,6 +45,15 @@ const SEARCH_WHILE_FOLLOWING: i32 = 3;
 /// of this many (describing the frame's corners costs more than following
 /// several pictures). With none followed, or one just lost, in every frame.
 const SEARCH_EVERY_WHILE_FOLLOWING: usize = 3;
+
+/// Fewest matches a label round a cylinder or a cone is found on. Its pose
+/// has six unknowns where a homography has eight, so a chance fit finds
+/// more matches to agree with it, and it asks for a few more.
+const CURVED_FEWEST: usize = 12;
+
+/// Confidence wanted of the draws of three matches a curved label's pose is
+/// tried from.
+const CURVED_CONFIDENCE: f64 = 0.999;
 
 /// How many descriptor comparisons one call to `track` spends looking for
 /// pictures it is not following (the frame's descriptors times each
@@ -106,10 +118,20 @@ impl TargetPose {
 pub struct DetectedTarget {
     /// ID of the detected template
     pub template_id: String,
-    /// 3x3 homography matrix (row-major)
+    /// 3x3 homography matrix (row-major): template pixels to frame pixels.
+    /// For a curved label, that of the part in view taken as flat.
     pub homography: Mat3,
-    /// Projected corners in camera frame [TL, TR, BR, BL]
+    /// Projected corners in camera frame [TL, TR, BR, BL]: of the picture,
+    /// or of the part of a curved label in view.
     pub corners: [Vec2; 4],
+    /// The outline in the frame, round from the top left: the four corners
+    /// of a flat picture; the edges of the part of a curved label in view,
+    /// its top and bottom edges as curves.
+    pub outline: Vec<Vec2>,
+    /// Whether it is a label round a cylinder or a cone. Its pose is then
+    /// that of the object: the origin on the axis at the height of the
+    /// label's middle (a flat picture's is its middle).
+    pub curved: bool,
     /// 6DoF pose (if camera intrinsics available)
     pub pose: Option<TargetPose>,
     /// Detection confidence (0-1)
@@ -121,13 +143,15 @@ pub struct DetectedTarget {
     /// Whether it was followed from the frame before (`track`), not found
     /// afresh.
     pub followed: bool,
+    /// Where it is, as following goes on from it.
+    pub(crate) seen: Seen,
 }
 
 /// A picture `track` is following, and where it was in the last frame.
 #[derive(Debug, Clone)]
 struct Following {
     id: String,
-    homography: Mat3,
+    seen: Seen,
 }
 
 /// Image target detector.
@@ -330,9 +354,10 @@ impl ImageTargetDetector {
     /// exactly. Pictures not followed are looked for in turn, as many each
     /// time as the search budget allows (`set_search_budget`), the frame's
     /// corners described once for all of them: in every frame while none is
-    /// followed or one was just lost, otherwise in one frame of three. Give the frames in the order
-    /// they were filmed, at one size; `forget` when the next frame does not
-    /// follow on from the last.
+    /// followed or one was just lost, otherwise in one frame of three. Give
+    /// the frames in the order they were filmed, at one size; `forget` when
+    /// the next frame does not follow on from the last. A curved label needs
+    /// the camera's intrinsics (`set_intrinsics`).
     pub fn track(&mut self, rgba: &[u8], width: u32, height: u32) -> Vec<DetectedTarget> {
         let (w, h) = (width as usize, height as usize);
         if self.templates.is_empty() || w == 0 || h == 0 || rgba.len() < w * h * 4 {
@@ -351,13 +376,14 @@ impl ImageTargetDetector {
                 continue;
             };
             let carried = last.as_ref().and_then(|last| {
-                let predicted = predict(template, &was.homography, last, &frame)?;
+                let was = self.with_lens(&was.seen)?;
+                let predicted = predict(template, &was, last, &frame)?;
                 measure_and_fit(template, &predicted, &frame, SEARCH_WHILE_FOLLOWING)
             });
             let target = carried.and_then(|followed| {
                 self.target_from(
                     template,
-                    followed.homography,
+                    &followed.seen,
                     followed.inliers,
                     followed.looked_for,
                     true,
@@ -369,7 +395,7 @@ impl ImageTargetDetector {
                 Some(target) => {
                     following.push(Following {
                         id: template.id.clone(),
-                        homography: target.homography,
+                        seen: target.seen,
                     });
                     found.push(target);
                 }
@@ -413,27 +439,23 @@ impl ImageTargetDetector {
                     // The find is a few pixels out at its corners: its points
                     // are measured against the picture, and the homography
                     // fitted to them, where enough are found.
-                    let refined = measure_and_fit(
-                        template,
-                        &detection.homography,
-                        &frame,
-                        SEARCH_AFTER_A_FIND,
-                    )
-                    .and_then(|fit| {
-                        self.target_from(
-                            template,
-                            fit.homography,
-                            fit.inliers,
-                            fit.looked_for,
-                            false,
-                            width,
-                            height,
-                        )
-                    });
+                    let refined =
+                        measure_and_fit(template, &detection.seen, &frame, SEARCH_AFTER_A_FIND)
+                            .and_then(|fit| {
+                                self.target_from(
+                                    template,
+                                    &fit.seen,
+                                    fit.inliers,
+                                    fit.looked_for,
+                                    false,
+                                    width,
+                                    height,
+                                )
+                            });
                     let target = refined.unwrap_or(detection);
                     following.push(Following {
                         id: template.id.clone(),
-                        homography: target.homography,
+                        seen: target.seen,
                     });
                     found.push(target);
                 }
@@ -445,37 +467,201 @@ impl ImageTargetDetector {
         found
     }
 
-    /// What is reported of a picture where `homography` shows it, or None
-    /// where that would not be a picture seen from its front.
+    /// `seen` with the detector's lens of the moment, where it is a curved
+    /// label (whose pose needs one). None for a curved label without one.
+    fn with_lens(&self, seen: &Seen) -> Option<Seen> {
+        match seen {
+            Seen::Flat(_) => Some(*seen),
+            Seen::Curved(placed) => Some(Seen::Curved(Placed {
+                lens: self.lens()?,
+                ..*placed
+            })),
+        }
+    }
+
+    /// The camera's lens, where its intrinsics are known.
+    fn lens(&self) -> Option<Lens> {
+        self.intrinsics.as_ref().map(|k| Lens {
+            fx: k.fx,
+            fy: k.fy,
+            cx: k.cx,
+            cy: k.cy,
+        })
+    }
+
+    /// What is reported of a picture where it is `seen`, or None where that
+    /// would not be a picture seen from its front.
     #[allow(clippy::too_many_arguments)]
     fn target_from(
         &self,
         template: &ImageTemplate,
-        homography: Mat3,
+        seen: &Seen,
         inliers: usize,
         looked_for: usize,
         followed: bool,
         width: u32,
         height: u32,
     ) -> Option<DetectedTarget> {
-        let corners = project_corners(&homography, &template.corners);
-        if !is_valid_quadrilateral(&corners, width, height) {
+        let confidence = (inliers as f32 / looked_for.max(1) as f32).min(1.0);
+        match seen {
+            Seen::Flat(homography) => {
+                let corners = project_corners(homography, &template.corners);
+                if !is_valid_quadrilateral(&corners, width, height) {
+                    return None;
+                }
+                Some(DetectedTarget {
+                    template_id: template.id.clone(),
+                    pose: self.compute_pose(homography, template),
+                    homography: *homography,
+                    corners,
+                    outline: corners.to_vec(),
+                    curved: false,
+                    confidence,
+                    num_inliers: inliers,
+                    center: middle_of(&corners),
+                    followed,
+                    seen: *seen,
+                })
+            }
+            Seen::Curved(placed) => {
+                let (first, last) = placed.columns_in_view()?;
+                let picture_height = template.image_height as f64;
+                let in_view = [
+                    Vec2::new(first, 0.0),
+                    Vec2::new(last, 0.0),
+                    Vec2::new(last, picture_height),
+                    Vec2::new(first, picture_height),
+                ];
+                let mut corners = [Vec2::new(0.0, 0.0); 4];
+                for (corner, p) in corners.iter_mut().zip(&in_view) {
+                    *corner = placed.at_any(p)?;
+                }
+                if !is_valid_quadrilateral(&corners, width, height) {
+                    return None;
+                }
+                Some(DetectedTarget {
+                    template_id: template.id.clone(),
+                    pose: Some(TargetPose {
+                        rotation: rotation_matrix_to_quaternion(&placed.rotation),
+                        translation: [
+                            placed.translation.x as f32,
+                            placed.translation.y as f32,
+                            placed.translation.z as f32,
+                        ],
+                    }),
+                    homography: compute_homography(&in_view, &corners)
+                        .unwrap_or_else(Mat3::identity),
+                    corners,
+                    outline: placed.outline(),
+                    curved: true,
+                    confidence,
+                    num_inliers: inliers,
+                    center: placed
+                        .at_any(&Vec2::new(0.5 * (first + last), 0.5 * picture_height))
+                        .unwrap_or_else(|| middle_of(&corners)),
+                    followed,
+                    seen: *seen,
+                })
+            }
+        }
+    }
+
+    /// A label round a cylinder or a cone found among the matches of the
+    /// frame's corners: the pose of its object from three matches at a
+    /// time (P3P, in MSAC), refitted to those that agree with it. Every
+    /// match it rests on must be where the surface faces the camera, and
+    /// three quarters of them, at least `CURVED_FEWEST`, at about the size
+    /// the pose gives the label there.
+    fn detect_curved(
+        &self,
+        template: &ImageTemplate,
+        shape: &Curved,
+        frame_descriptors: &[OrbDescriptor],
+        frame_positions: &[Vec2],
+        frame_width: u32,
+        frame_height: u32,
+    ) -> Option<DetectedTarget> {
+        let lens = self.lens()?;
+        let matches = crate::features::match_with_ratio_test(
+            &template.descriptors,
+            frame_descriptors,
+            self.config.max_descriptor_distance,
+            self.config.ratio_threshold,
+        );
+        if matches.len() < self.config.min_matches.max(CURVED_FEWEST) {
             return None;
         }
-        let center = Vec2::new(
-            (corners[0].x + corners[1].x + corners[2].x + corners[3].x) / 4.0,
-            (corners[0].y + corners[1].y + corners[2].y + corners[3].y) / 4.0,
-        );
-        Some(DetectedTarget {
-            template_id: template.id.clone(),
-            pose: self.compute_pose(&homography, template),
-            homography,
-            corners,
-            confidence: (inliers as f32 / looked_for.max(1) as f32).min(1.0),
-            num_inliers: inliers,
-            center,
-            followed,
-        })
+        let src: Vec<Vec2> = matches
+            .iter()
+            .map(|m| template.positions[m.query_idx])
+            .collect();
+        let dst: Vec<Vec2> = matches
+            .iter()
+            .map(|m| frame_positions[m.train_idx])
+            .collect();
+        let world: Vec<Vec3> = src.iter().map(|p| shape.point(p)).collect();
+        let seen: Vec<Vec2> = dst.iter().map(|q| lens.normalised(q)).collect();
+        let focal = 0.5 * (lens.fx + lens.fy);
+        let fit = pose_from_points(
+            &seen,
+            &world,
+            self.config.ransac_threshold / focal,
+            CURVED_CONFIDENCE,
+            self.config.ransac_iterations,
+            matches.len() as u64,
+        )?;
+        let rotation = fit.rotation.transpose();
+        let placed = Placed {
+            rotation,
+            translation: rotation.mul_vec(&fit.centre).scale(-1.0),
+            shape: *shape,
+            lens,
+        };
+        // Refitted on the matches that agree with it and face the camera.
+        let (some_src, some_dst): (Vec<Vec2>, Vec<Vec2>) = src
+            .iter()
+            .zip(&dst)
+            .zip(&fit.inliers)
+            .filter(|((p, _), &agrees)| agrees && placed.facing(p) > 0.0)
+            .map(|((p, q), _)| (*p, *q))
+            .unzip();
+        let (placed, _) = fit_placed(&placed, &some_src, &some_dst, self.config.ransac_threshold)?;
+        let resting: Vec<usize> = (0..matches.len())
+            .filter(|&k| {
+                placed.at(&src[k]).is_some_and(|at| {
+                    (at.x - dst[k].x).hypot(at.y - dst[k].y) <= self.config.ransac_threshold
+                })
+            })
+            .collect();
+        let fewest = self.config.min_inliers.max(CURVED_FEWEST);
+        if resting.len() < fewest {
+            return None;
+        }
+        let seen_as = Seen::Curved(placed);
+        let agreeing = resting
+            .iter()
+            .filter(|&&k| {
+                template
+                    .scales
+                    .get(matches[k].query_idx)
+                    .is_none_or(|&level| {
+                        let ratio = seen_as.scale_at(&src[k]) / level;
+                        ratio.is_finite() && ratio.ln().abs() <= SCALE_AGREES.ln()
+                    })
+            })
+            .count();
+        if agreeing < fewest || 4 * agreeing < 3 * resting.len() {
+            return None;
+        }
+        self.target_from(
+            template,
+            &seen_as,
+            resting.len(),
+            matches.len(),
+            false,
+            frame_width,
+            frame_height,
+        )
     }
 
     /// Detect a single template in the frame.
@@ -487,6 +673,16 @@ impl ImageTargetDetector {
         frame_width: u32,
         frame_height: u32,
     ) -> Option<DetectedTarget> {
+        if let Some(shape) = &template.shape {
+            return self.detect_curved(
+                template,
+                shape,
+                frame_descriptors,
+                frame_positions,
+                frame_width,
+                frame_height,
+            );
+        }
         // Match descriptors with ratio test for better quality
         let matches = crate::features::match_with_ratio_test(
             &template.descriptors,
@@ -556,11 +752,7 @@ impl ImageTargetDetector {
             return None;
         }
 
-        // Compute center
-        let center = Vec2::new(
-            (corners[0].x + corners[1].x + corners[2].x + corners[3].x) / 4.0,
-            (corners[0].y + corners[1].y + corners[2].y + corners[3].y) / 4.0,
-        );
+        let center = middle_of(&corners);
 
         // Compute confidence based on inlier ratio and match quality
         // Matches are counted against the features of one pyramid level: the
@@ -576,11 +768,14 @@ impl ImageTargetDetector {
             template_id: template.id.clone(),
             homography,
             corners,
+            outline: corners.to_vec(),
+            curved: false,
             pose,
             confidence,
             num_inliers,
             center,
             followed: false,
+            seen: Seen::Flat(homography),
         })
     }
 
@@ -637,6 +832,14 @@ impl Default for ImageTargetDetector {
 // ============================================================================
 // Helper Functions
 // ============================================================================
+
+/// The middle of four corners.
+fn middle_of(corners: &[Vec2; 4]) -> Vec2 {
+    Vec2::new(
+        (corners[0].x + corners[1].x + corners[2].x + corners[3].x) / 4.0,
+        (corners[0].y + corners[1].y + corners[2].y + corners[3].y) / 4.0,
+    )
+}
 
 /// Check if corners form a valid, visible quadrilateral.
 fn is_valid_quadrilateral(corners: &[Vec2; 4], frame_width: u32, frame_height: u32) -> bool {

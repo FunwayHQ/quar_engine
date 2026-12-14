@@ -2,6 +2,7 @@
 //!
 //! Stores reference images with pre-computed features for efficient detection.
 
+use super::curved::Curved;
 use crate::features::{
     compute_descriptors_filtered, non_maximum_suppression, rgba_to_grayscale, FastDetector,
     KeyPoint, OrbDescriptor,
@@ -197,6 +198,9 @@ pub struct ImageTemplate {
     /// The picture itself, at its own size and halved again and again: what
     /// a followed point is compared with (`follow.rs`).
     pub mips: Vec<Mip>,
+    /// For a label round a cylinder or a cone, its shape; None for a flat
+    /// picture.
+    pub shape: Option<Curved>,
 }
 
 impl ImageTemplate {
@@ -331,7 +335,28 @@ impl ImageTemplate {
             levels,
             corners,
             mips,
+            shape: None,
         }
+    }
+
+    /// A template of a label round a cylinder or a cone: `rgba` is the label
+    /// unrolled (see `Curved`), `radius_top` and `radius_bottom` the radii at
+    /// its top and bottom edges and `side` its length down the side, in
+    /// metres. None where those do not make a label.
+    pub fn curved(
+        id: &str,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+        radius_top: f64,
+        radius_bottom: f64,
+        side: f64,
+    ) -> Option<Self> {
+        let shape = Curved::new(radius_top, radius_bottom, side, width, height)?;
+        let mut template = Self::from_image(id, rgba, width, height, shape.width() as f32);
+        template.height_meters = side as f32;
+        template.shape = Some(shape);
+        Some(template)
     }
 
     /// The picture at the size nearest to, and not smaller than, `scale` of

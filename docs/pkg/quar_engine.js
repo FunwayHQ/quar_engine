@@ -906,6 +906,44 @@ export class ImageTargetDetectorHandle {
         wasm.imagetargetdetectorhandle_set_search_budget(this.__wbg_ptr, comparisons);
     }
     /**
+     * Add a label round a cylinder or a cone (a bottle, a can, a cup).
+     *
+     * The picture is the label unrolled: its columns go round the axis, its
+     * rows down the side from the label's top edge to its bottom edge (for
+     * a cone, the label's curved band straightened). It goes round as far
+     * as its shape says: its width at the middle is its length down the
+     * side times its width over its height.
+     *
+     * # Arguments
+     * * `id` - Unique identifier for this template
+     * * `rgba`, `width`, `height` - The picture
+     * * `radius_top` - The radius at the label's top edge, in metres
+     * * `radius_bottom` - The radius at its bottom edge
+     * * `side` - Its length down the side, top edge to bottom edge
+     *
+     * # Returns
+     * False where the measures do not make a label (one not positive, a
+     * side shorter than the radii's difference, or a label going round more
+     * than once) or the picture has too little in it. A curved label is
+     * found only once the camera's intrinsics are set.
+     * @param {string} id
+     * @param {Uint8Array} rgba
+     * @param {number} width
+     * @param {number} height
+     * @param {number} radius_top
+     * @param {number} radius_bottom
+     * @param {number} side
+     * @returns {boolean}
+     */
+    add_curved_template(id, rgba, width, height, radius_top, radius_bottom, side) {
+        const ptr0 = passStringToWasm0(id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArray8ToWasm0(rgba, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.imagetargetdetectorhandle_add_curved_template(this.__wbg_ptr, ptr0, len0, ptr1, len1, width, height, radius_top, radius_bottom, side);
+        return ret !== 0;
+    }
+    /**
      * Get feature count for a template.
      *
      * # Returns
