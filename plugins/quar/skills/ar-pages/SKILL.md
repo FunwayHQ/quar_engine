@@ -1,0 +1,354 @@
+---
+name: ar-pages
+description: Builds augmented reality (AR) web pages with QUAR, which put 3D things on real floors, tables and walls seen through a phone's camera, in the browser, with Three.js or A-Frame. One page runs on the browser's own AR (WebXR) on Android phones and on QUAR's own tracker (WebAssembly) on an iPhone and elsewhere. Use it whenever someone wants web AR or WebAR, an AR page, demo or product viewer that places objects in a room, hit tests, floors and walls found, AR photos or video, A-Frame AR, or AR on an iPhone, where Safari has no WebXR; and whenever a project uses quar-sdk.js, ARSession, registerAFrame, quar-ar or the QUAR engine (Tracker6DoFHandle), even when QUAR is not named.
+allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/scripts/get-quar.mjs" *)
+license: MIT
+---
+
+# AR pages with QUAR
+
+QUAR puts 3D things on real floors, tables and walls, in a phone's browser.
+A page is written once, against QUAR's AR session (`ARSession`), and the
+session runs it on whichever of two back ends the phone has:
+
+- **The browser's own AR (WebXR)**: Chrome and Samsung Internet on Android
+  phones with Google's ARCore. The browser tracks the phone, in metres.
+- **The QUAR engine**: a tracker compiled to WebAssembly that works from the
+  camera picture and the motion sensors. It runs on an iPhone (Safari has no
+  WebXR AR) and on any other phone or browser without AR of its own.
+
+Both report one world: Y up along gravity, the origin where the phone was
+when the session started, -Z the way it faced then. Pages draw with
+Three.js, or with A-Frame through four components.
+
+QUAR is not on npm or any CDN. Its files are copied into the site and
+served from it, beside the page.
+
+## Start from a starter page
+
+There are three tested pages in `${CLAUDE_SKILL_DIR}/assets/`. Copy the one
+that fits into the project and change it, rather than writing a page from
+nothing. Each holds the ordering rules that are easy to get wrong (below),
+and each runs in QUAR's own tests on both back ends: in a made-up room on
+the engine, and in an emulated Android phone on WebXR.
+
+| Starter | For |
+|---|---|
+| `three-page.html` | Three.js on the AR session. The default. |
+| `aframe-page.html` | An A-Frame scene on the AR session, for people who use A-Frame or want markup rather than code. |
+| `engine-page.html` | The engine driven directly: the page's own camera, sensors and tracker, no session. Only when the person needs the engine itself (its map, its anchors, a loop of their own) or wants the engine on every phone. It never uses the browser's AR, which tracks better where there is one. |
+
+Each shows a start screen, a ring where the middle of the view lands, words
+that say what to do next, and a Place button that puts a box there and keeps
+it in place. Keep that skeleton and replace the box with the person's
+content: their model (`GLTFLoader` from Three.js's examples, hosted with the
+site like the rest), their scene, their buttons.
+
+## Get QUAR's files
+
+```bash
+node "${CLAUDE_SKILL_DIR}/scripts/get-quar.mjs" <site folder> [--aframe] [--no-three] [--ref <commit>]
+```
+
+It writes two folders into the site folder and touches nothing else:
+
+- `quar/`: the session (`quar-sdk.js`, its declarations in `quar-sdk.d.ts`),
+  the engine (`pkg/quar_engine.js` and its `.wasm`), a worker that runs the
+  engine off the page (`quar-engine-worker.js`), the licence, and
+  `SOURCE.txt`, which says which commit they came from;
+- `vendor/`: Three.js r160, and A-Frame 1.8 with `--aframe` (an A-Frame page
+  needs no Three.js of its own: `--aframe --no-three`).
+
+The starter pages expect exactly these paths beside them. Without `--ref`
+the files come from the repository's main branch, every one from the same
+commit (the session and the engine must be built together). QUAR changes
+often: once a page works, pin the commit `SOURCE.txt` names with `--ref`.
+The release tags up to v0.5.0 predate the starter pages (no coaching, no
+worker, no A-Frame), so do not pin those.
+
+Read `quar/quar-sdk.d.ts` (the session) and `quar/pkg/quar_engine.d.ts` (the
+engine) when a name or an option is in doubt: they are the build's own
+declarations.
+
+## Serve it over HTTPS
+
+A phone gives a page its camera and motion sensors only over HTTPS. Any
+static host does (GitHub Pages, Netlify, Cloudflare Pages, a server with a
+certificate); `.wasm` should be served as `application/wasm`. On the
+computer itself `http://localhost` counts as secure, which is enough to see
+the page load; the AR is for a phone. Hosting, trying it on phones and
+finding out what went wrong are in [references/hosting.md](references/hosting.md).
+
+Two switches in the address help when trying a page: `?tracking=engine` runs
+the engine where the browser has AR of its own (`?tracking=webxr` insists on
+the browser's, without falling back to the engine when it fails to start),
+and `?thread=page` keeps the engine on the page's thread. The starter pages
+pass them to the session.
+
+## The rules, and why
+
+1. **Make everything before the tap, and call `session.start()` first in
+   the tap's handler.** An iPhone grants the motion sensors, and Android's
+   browser its AR, only from inside a tap; anything awaited before
+   `start()` can use the tap up, and they are then refused. So the
+   renderer, the scene, the camera and the session are made when the page
+   loads, the Start button is enabled only once the session exists, and its
+   handler awaits `session.start()` before anything else.
+2. **The renderer is made with `alpha: true`, and its canvas sits in the
+   stage.** On the engine the camera's picture is put in the stage behind
+   the canvas; a renderer that is not transparent hides it. On WebXR the
+   stage is what the browser shows over its AR view, so the page's buttons
+   and words go in the stage too.
+3. **The session runs the frame loop and draws.** The browser's AR insists
+   on driving the loop. Do per-frame work in `session.onFrame`, and never
+   call `renderer.setAnimationLoop` or `renderer.render` yourself (A-Frame
+   is the exception, through its components).
+4. **What is placed is held.** Add it to the scene itself at the hit, then
+   `session.hold(object)`: the session keeps it in place as tracking puts
+   itself right (on the engine's anchors or the browser's). Its own position
+   and turn are taken for its place, so it must be a child of the scene, or
+   of a group at the origin that is not turned. To move it: `release`, move,
+   `hold` again.
+5. **Units.** WebXR's are metres. The engine's are its own (`units` is
+   `'assumed'`, about metres: the typical point in view is taken to be 1.5
+   units away) until the person has moved the phone side to side for a few
+   seconds; the engine then puts its world in metres, and
+   `session.onRescale(factor)` is called once. Held things grow with the
+   world; any other length the page keeps (a path, a distance, something
+   not held) must be multiplied by `factor`. Do not promise real sizes on
+   the engine before `units` is `'metres'`.
+6. **Tell the person what to do.** `new Coaching(session, options)` and
+   `coaching.update()` in `onFrame` give one sentence at a time, in the
+   order tracking needs it: more detail in view, move a little to one side,
+   look back at what was placed, find a floor or a wall, move side to side
+   to measure. A page that shows nothing leaves people waiting.
+7. **After `start()`, read `session.backend` and `session.can`.** On 'auto'
+   a refused or missing browser AR runs the engine instead. Where the
+   browser cannot show the page over its AR view (`can.overlay` false), a
+   tap on the view arrives as `onSelect`, and it is the only way the person
+   can act.
+8. **The world can start afresh.** On the engine, turning the phone between
+   portrait and landscape begins a new world: `onReset` should clear what
+   was placed (nothing is held any more). `onEnd` (the person left the
+   browser's AR, or `end()`) should bring the start screen back.
+9. **The session's errors are written for people.** Show `err.message` from
+   a failed `start()` as it is: it says what to do (allow the camera, open
+   the page over https, ...).
+
+## Three.js
+
+The parts of `three-page.html` that matter, in order. Before the tap:
+
+<!-- from assets/three-page.html -->
+```js
+const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+```
+
+<!-- from assets/three-page.html -->
+```js
+const session = await ARSession.create({
+  renderer, scene, camera,
+  stage: $('stage'),
+  // The QUAR engine, loaded only where it is the one that runs (an
+  // iPhone, or a browser without AR of its own).
+  engine: async () => {
+    const engine = await import('./quar/pkg/quar_engine.js');
+    await engine.default();
+    return engine;
+  },
+  // On Chrome the engine runs in this worker, which leaves the page free
+  // to be handed the motion sensors' readings.
+  engineWorker: './quar/quar-engine-worker.js',
+  // ?tracking=engine or ?tracking=webxr in the address chooses the back
+  // end; otherwise the browser's own AR where it has one.
+  prefer: preferenceFromAddress(),
+  engineThread: threadFromAddress(),
+});
+```
+
+Every frame, what the middle of the view lands on (`hitTest(x, y)` takes
+other points of the stage, 0 to 1 across and down), and the coaching:
+
+<!-- from assets/three-page.html -->
+```js
+session.onFrame(() => {
+  hit = session.hitTest(); // the middle of the view
+  ring.visible = hit !== null;
+  if (hit) {
+    ring.position.fromArray(hit.position);
+    ring.quaternion.setFromUnitVectors(UP, new THREE.Vector3().fromArray(hit.normal));
+  }
+  $('place-btn').disabled = hit === null;
+  const advice = coaching.update();
+  const words = advice ? advice.words : hit ? '' : 'Point the camera at a floor, a table or a wall.';
+  if ($('hint').textContent !== words) $('hint').textContent = words;
+  $('hint').hidden = words === '';
+});
+```
+
+A hit has `position`, `normal` (a unit vector), `upright` (a wall rather than
+a floor or a table top), `distance`, `kind` and `surface`. Placing, and
+holding:
+
+<!-- from assets/three-page.html -->
+```js
+function place() {
+  if (!session.running || !hit) return;
+  const normal = new THREE.Vector3().fromArray(hit.normal);
+  const box = new THREE.Mesh(
+    new THREE.BoxGeometry(0.12, 0.12, 0.12),
+    new THREE.MeshStandardMaterial({ color: 0x9a4fd8, roughness: 0.5 }),
+  );
+  box.quaternion.setFromUnitVectors(UP, normal);
+  box.position.fromArray(hit.position).addScaledVector(normal, 0.06);
+  // In the scene itself: its own position is its place in the world.
+  scene.add(box);
+  // Kept there while the tracking puts itself right.
+  session.hold(box);
+  placed.push(box);
+}
+```
+
+To stand things only on floors and table tops, place only when
+`!hit.upright` (and ask coaching for `surfaces: 'level'`); for walls,
+`hit.upright`. `session.aboveFloor(hit.position)` says how high a place is
+above the floor once one is found, which tells a table top from the floor.
+
+The tap:
+
+<!-- from assets/three-page.html -->
+```js
+$('start-btn').addEventListener('click', async () => {
+  $('start-btn').disabled = true;
+  $('start-error').hidden = true;
+  try {
+    await session.start(); // first, while the tap still counts
+  } catch (err) {
+    // The session's errors are written for people: show them.
+    $('start-error').textContent = err.message;
+    $('start-error').hidden = false;
+    $('start-btn').disabled = false;
+    return;
+  }
+  $('start').hidden = true;
+  $('place-btn').hidden = false;
+});
+```
+
+Everything else the session offers (surfaces and their outlines, the floor,
+light on WebXR, photos and video, the camera's picture for QR codes, the
+engine's readings for a readout, a loop run by the page) is in
+[references/session.md](references/session.md).
+
+## A-Frame
+
+`aframe-page.html` runs the same session in an A-Frame scene, through four
+components: `quar-ar` on the scene, `quar-hold` on what is placed,
+`quar-reticle` on a ring, `quar-surfaces` for outlines.
+
+<!-- from assets/aframe-page.html -->
+```html
+<a-scene embedded quar-ar xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false" loading-screen="enabled: false" keyboard-shortcuts="enterVR: false" renderer="antialias: true">
+  <a-entity camera="near: 0.01; far: 100"></a-entity>
+  <a-entity light="type: hemisphere; color: #ffffff; groundColor: #445566; intensity: 1.6"></a-entity>
+  <a-entity light="type: directional; color: #ffffff; intensity: 0.8" position="1 3 2"></a-entity>
+  <!-- Outlines of the floors, table tops and walls found. -->
+  <a-entity quar-surfaces></a-entity>
+  <!-- A ring that lies on whatever the middle of the view lands on. -->
+  <a-entity id="reticle" quar-reticle>
+    <a-ring radius-inner="0.07" radius-outer="0.09" rotation="-90 0 0" material="color: #ffffff; shader: flat; side: double"></a-ring>
+  </a-entity>
+</a-scene>
+```
+
+The components are registered at the top of the page's module script,
+before anything is awaited: A-Frame starts its scene once the page has
+loaded, and components it does not know by then are never set up.
+
+<!-- from assets/aframe-page.html -->
+```js
+registerAFrame(AFRAME, {
+  // The QUAR engine, loaded only where it is the one that runs (an
+  // iPhone, or a browser without AR of its own).
+  engine: async () => {
+    const engine = await import('./quar/pkg/quar_engine.js');
+    await engine.default();
+    return engine;
+  },
+  // On Chrome the engine runs in this worker, which leaves the page free
+  // to be handed the motion sensors' readings.
+  engineWorker: './quar/quar-engine-worker.js',
+  // ?tracking=engine or ?tracking=webxr in the address chooses the back
+  // end; otherwise the browser's own AR where it has one.
+  prefer: preferenceFromAddress(),
+  engineThread: threadFromAddress(),
+});
+```
+
+Then `const session = await aframeSession(sceneEl)`, and the Start button as
+for Three.js. The rest (what each component does and takes, the camera
+the session frees, A-Frame's own copy of Three.js, the iPhone's icon) is in
+[references/aframe.md](references/aframe.md).
+
+## The engine by itself
+
+`engine-page.html` drives `Tracker6DoFHandle` directly. Four rules carry
+all the weight there, and the session keeps them for every other page:
+
+- **The motion sensors go to the engine raw.** `devicemotion` and
+  `deviceorientation` readings are handed over exactly as the browser
+  gives them, with the event's time and the screen's angle. The engine
+  works out which axis is which and how late the camera's frames come by
+  weighing the readings against the picture; WebKit and the standard name
+  the gyroscope's axes differently. Converting them in JavaScript breaks
+  this.
+- **Each frame goes in with its capture time** (`process_frame_at`, the
+  time from `requestVideoFrameCallback`), at the camera's own aspect
+  ratio. Without the time the gyroscope is not used.
+- **The engine's axes are not Three.js's.** It reports the camera's pose in
+  the world (camera to world) with X right, Y down, Z ahead; for Three.js,
+  Y and Z change sign: `position.set(t[0], -t[1], -t[2])`,
+  `quaternion.set(q[0], -q[1], -q[2], q[3])`, and the same for hits and
+  anchors.
+- **What is placed goes on an anchor, read again every frame**
+  (`place_anchor`, `anchor_pose`): the engine moves its anchors when it
+  puts its map right, and a thing left at a fixed position drifts off the
+  wall it was hung on.
+
+The code, and the rest of the engine's interface, are in
+[references/engine.md](references/engine.md).
+
+## What QUAR does not do yet
+
+Say so plainly when a request runs into these; do not promise them:
+
+- On the engine, sizes are approximate until the phone has been moved side
+  to side for a few seconds, and the measure has not been checked against
+  anything of known size. Phones that hand the page few sensor readings
+  (seen on a slow Android phone) never measure.
+- A surface is found only where there is something on it to see, and only
+  once the phone has moved a little while looking at it: a bare white wall
+  or a plain floor gives nothing. Until the real floor has been seen, the
+  engine may take a table top for it.
+- Nothing is kept between visits: anchors, maps and placed things go when
+  the page closes. There is no shared AR between phones, no face, hand or
+  sky tracking, and no occlusion of virtual things by real ones.
+- WebXR has been tried on one Android phone, A-Frame and photos on the
+  engine only in a desktop browser, and headsets not at all.
+
+The full list, with what has and has not been tried on phones, is in
+[references/limits.md](references/limits.md).
+
+## Before handing a page over
+
+- Serve the folder locally and load the page: no errors in the console,
+  and the Start button enables (it waits for the session).
+- Leave `window.ar` (the starters set it) or something like it, so that the
+  session can be looked at from a phone's console (remote debugging is in
+  [references/hosting.md](references/hosting.md)).
+- Say what was not tried: a page has to be tried on the phones it is for,
+  an iPhone (the engine) and an Android phone with ARCore (WebXR), over
+  HTTPS.

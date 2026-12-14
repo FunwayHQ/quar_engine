@@ -1,0 +1,2183 @@
+// The declarations of quar-sdk.js, built from sdk/src/session by `npm run build:site` (in sdk/). Do not edit by hand.
+import * as ThreeModule from 'three';
+import { WebGLRenderer, Scene, PerspectiveCamera, Object3D } from 'three';
+
+/**
+ * The session's world, and the arithmetic that puts things into it.
+ *
+ * Both back ends describe one world: Y points up (against gravity), the
+ * origin is where the phone was when the session started, and -Z is the way
+ * it faced then, levelled. On the browser's own AR (WebXR) that is the
+ * "local" reference space as the browser gives it. On the engine it has to
+ * be made: the engine's world is the first camera frame in computer-vision
+ * axes (X right, Y down, Z forward), aligned with the screen however the
+ * phone was held, and the engine learns from the orientation sensor which
+ * way is really up in it. `Levelling` turns the one into the other.
+ *
+ * Vectors are `[x, y, z]`, quaternions `[x, y, z, w]`, as the engine and
+ * WebXR both hand them out. Nothing here needs Three.js.
+ */
+/** A point or a direction, `[x, y, z]`. */
+type Vec3 = [number, number, number];
+/** A rotation, as a unit quaternion `[x, y, z, w]`. */
+type Quat = [number, number, number, number];
+/**
+ * From the engine's axes (X right, Y down, Z forward) to a scene's (X
+ * right, Y up, Z towards the viewer): Y and Z change sign. The same rule
+ * takes a scene's axes back to the engine's.
+ */
+declare function flipYZ(v: ArrayLike<number>): Vec3;
+/** A turn in the engine's axes as the same turn in a scene's, and back. */
+declare function flipYZQuat(q: ArrayLike<number>): Quat;
+/**
+ * How the engine's world is turned to make the session's.
+ *
+ * The engine's world, with Y and Z flipped (`flipYZ`), is a scene aligned
+ * with the screen at the first frame. Turned by `turn`, it is levelled:
+ * the engine's latest idea of up is +Y, and the way the camera faced at the
+ * first frame, taken level, is -Z. Nothing is scaled and the origin stays
+ * where the phone started.
+ *
+ * Up is the engine's to refine (it puts the orientation sensor's readings
+ * of about ten seconds together), so the turn is worked out again whenever
+ * up changes. Everything the session reports goes through the same turn in
+ * the same frame, so what is held in place keeps its place against the
+ * picture; only a thing left at fixed world coordinates turns about the
+ * origin by the (small) change.
+ */
+declare class Levelling {
+    /** Scene axes to the session's world. */
+    turn: Quat;
+    /** The session's world to scene axes. */
+    back: Quat;
+    /** Up, in scene axes, that the turn was made for. */
+    private up;
+    /**
+     * The way taken as straight ahead at the start, in scene axes: where the
+     * first frame's camera looked, or, if that was straight up or down, the
+     * top of its picture. Chosen once, so that the heading cannot jump.
+     */
+    private ahead;
+    /** Start again: a new tracker is a new world. */
+    reset(): void;
+    /**
+     * Level by `upScene` (up in scene axes, as `flipYZ(tracker.get_up())`
+     * gives it). Returns whether the turn changed.
+     */
+    levelBy(upScene: ArrayLike<number>): boolean;
+    /** A point or direction of the engine's world, in the session's world. */
+    fromEngine(v: ArrayLike<number>): Vec3;
+    /** A turn of the engine's world (a pose's rotation), in the session's world. */
+    fromEngineQuat(q: ArrayLike<number>): Quat;
+    /** A point or direction of the session's world, in the engine's. */
+    toEngine(v: Vec3): Vec3;
+    /** A turn in the session's world as the same turn in scene axes. */
+    toScene(q: Quat): Quat;
+    /** A turn in scene axes, in the session's world. */
+    fromScene(q: Quat): Quat;
+}
+/**
+ * How something hangs on a wall: `{ across, plumb, out }`, unit vectors at
+ * right angles to one another. `out` is the way the wall faces (`normal`),
+ * `plumb` is `up` taken along the wall, and `across` runs level along it, to
+ * the right for someone facing the wall. They are the X, Y and Z of whatever
+ * is hung. For a surface that faces straight up or down there is no "up"
+ * along it; the far side of the scene stands in. Null for a normal that is
+ * none.
+ */
+declare function wallAxes(normal: ArrayLike<number>, up: ArrayLike<number>): {
+    across: Vec3;
+    plumb: Vec3;
+    out: Vec3;
+} | null;
+/**
+ * How far `point` lies outside an outline, measured in the outline's own
+ * plane: `outline` is its corners in order round it (`[x, y, z, x, y, z,
+ * ...]`, as an `ARSurface` gives them) and `normal` the way the surface
+ * faces. 0 for a point inside it, Infinity for an outline of fewer than
+ * three corners.
+ */
+declare function outsideOutline(outline: ArrayLike<number>, normal: ArrayLike<number>, point: ArrayLike<number>): number;
+
+/**
+ * The 6DoF tracker, as the engine's `Tracker6DoFHandle` offers it.
+ *
+ * The engine works out the camera's orientation and position from its
+ * picture, with the phone's gyroscope as a witness of rotation where there
+ * is one. This wrapper adds types, a tracking-confidence reading and the
+ * conversion from the engine's axes to Three.js.
+ *
+ * Three things to know:
+ *
+ * - **Axes.** The engine speaks computer vision axes (X right, Y down, Z
+ *   forward). Three.js has Y up and Z towards the viewer, so Y and Z change
+ *   sign on the way: use `applyToCamera` or `getPoseForThreeJS`.
+ * - **Scale.** One camera cannot measure distance. Positions are scaled so
+ *   that the typical scene point is `sceneDistance` units away (1.5 unless
+ *   set). Hand over the accelerometer's readings raw (`pushAcceleration`)
+ *   and the engine measures distances itself once the phone has been moved
+ *   about, side to side say, for five seconds or so: it then puts its world
+ *   in metres (`units`). Otherwise something of known size (a QR code, an
+ *   image target) seen from two places says how many units make a metre.
+ * - **The gyroscope** is given raw, as the browser reports it
+ *   (`pushRotationRate`), and frames must then come with their capture time
+ *   (`processFrame(image, timeMs)`). The engine weighs every way of reading
+ *   the gyroscope against the picture before it uses it; `gyroStatus` says
+ *   where that stands. What it finds is about the device, so it is worth
+ *   keeping from one visit to the next (`gyroReading`, and the `gyroReading`
+ *   option): the check takes the first second or so of a session, and until
+ *   it is done a camera carried past a floor takes its own travel for
+ *   turning.
+ *
+ * And a fourth, for anything that stands on a floor or hangs on a wall:
+ *
+ * - **Which way is up, and surfaces.** The tracker's world starts out
+ *   aligned with the screen, however the phone is held. Hand over the
+ *   orientation sensor's readings raw (`pushOrientation`) and the engine
+ *   learns which way is really up in that world (`up`). With that it finds
+ *   the flat parts of the scene in its map (`getSurfaces`: floors and table
+ *   tops, walls) and says what a line of sight lands on (`hitTest`). A
+ *   surface is found once the camera has travelled a little while looking
+ *   at it, and only where it has something on it to see.
+ *
+ * And a fifth, for anything that is to stay where it was put:
+ *
+ * - **Anchors.** The tracker revises its own past. When it finds its way
+ *   back to a part of its map that it had drifted away from, what it mapped
+ *   in between is moved by the drift that is taken out, and a thing placed
+ *   in between has to move with it or it ends up beside the wall it was
+ *   hung on. Give the engine the place (`placeAnchor`) and read it again
+ *   every frame (`getAnchor`): the engine carries anchors along.
+ */
+
+/**
+ * 6DoF pose: the camera's orientation and position in the world, in the
+ * engine's axes (X right, Y down, Z forward). The world is the first
+ * frame's camera.
+ */
+interface Pose6DoF {
+    /** Rotation as quaternion [x, y, z, w] */
+    rotation: [number, number, number, number];
+    /** Position [x, y, z], in units of the scene distance */
+    translation: [number, number, number];
+}
+/** A point or a direction, `[x, y, z]`. */
+type Triple = [number, number, number];
+/**
+ * A flat part of the scene that the tracker has found in its map, in world
+ * coordinates and the engine's axes (X right, Y down, Z forward).
+ */
+interface Surface {
+    /** Its number, which it keeps for as long as it is found. */
+    id: number;
+    /** Upright (a wall, a door, the front of a cupboard) or level (a floor, a table top). */
+    upright: boolean;
+    /** The floor: the lowest level surface found below the camera. */
+    floor: boolean;
+    /** Its middle. */
+    centre: Triple;
+    /** The way it faces: towards the side it was seen from. A unit vector. */
+    normal: Triple;
+    /** Its outline: the corners in order, flat `[x1, y1, z1, x2, ...]`. It runs round the mapped points, so it reaches as far as what has been looked at. */
+    outline: number[];
+    /** The area inside the outline. */
+    area: number;
+    /** How many mapped points lie on it. */
+    points: number;
+    /** How far those points lie from its plane at most to count as on it. */
+    thickness: number;
+    /** The frame (counted from the tracker's first) in which it last changed; redraw it when this is another number. */
+    changed: number;
+    /** Numbers of surfaces that turned out to be part of this one and are gone. */
+    took_over: number[];
+}
+/**
+ * What a line of sight lands on (`Tracker6DoF.hitTest`), in world
+ * coordinates and the engine's axes.
+ */
+interface Landing {
+    /**
+     * "surface": the line meets a surface within its outline. "points": it
+     * comes down among mapped points that lie level together but are too few
+     * to be a surface yet. "beyond": it meets the plane of a surface outside
+     * its outline (a floor is taken to go on, a wall a little way).
+     */
+    kind: 'surface' | 'points' | 'beyond';
+    /** The surface's number (null for "points"). */
+    surface: number | null;
+    /** Where the line lands. */
+    position: Triple;
+    /** The way the surface faces there. */
+    normal: Triple;
+    /** How far along the line that is. */
+    distance: number;
+    /** Whether what it landed on is upright (a wall) rather than level. */
+    upright: boolean;
+    /** How many mapped points say so. */
+    points: number;
+}
+/**
+ * Where one of the engine's anchors is now (`Tracker6DoF.getAnchor`), in
+ * world coordinates and the engine's axes.
+ */
+interface EngineAnchor {
+    /** Where it is. */
+    position: Triple;
+    /**
+     * How the world has been turned under it since it was placed, as a
+     * quaternion `[x, y, z, w]`: none, as a rule (`[0, 0, 0, 1]`). Turn what
+     * stands on the anchor by the same.
+     */
+    rotation: [number, number, number, number];
+    /**
+     * How many times larger the world has been made under it since it was
+     * placed: 1, as a rule. The engine putting its world in metres changes it
+     * (and so does `sceneDistance` set while tracking). Make what stands on
+     * the anchor as many times larger, and it keeps its size against the
+     * scene.
+     */
+    scale: number;
+    /**
+     * False while the tracker stands on a part of its map that it has not
+     * tied to the part the anchor lies on (after a swing of the arm that
+     * smeared the picture, say). The position is then the tracker's best
+     * guess, and is put right when the anchor's surroundings are seen again.
+     */
+    located: boolean;
+}
+/**
+ * What the tracker made of the last frame.
+ */
+interface FrameReport {
+    /**
+     * How the frame was explained relative to the keyframe: "first", "turned"
+     * (the camera only turned), "travelled", "held" (the estimate had the
+     * camera leap further than a hand can move it in one frame: the position
+     * was kept), "unmatched" (orientation carried forward, position kept) or
+     * "restarted" (new points were detected).
+     */
+    mode: 'first' | 'turned' | 'travelled' | 'held' | 'unmatched' | 'restarted';
+    /** This frame became the new keyframe. */
+    new_keyframe: boolean;
+    /** Points matched with the keyframe. */
+    matches: number;
+    /** How many of them a turn alone explains. */
+    turn_inliers: number;
+    /** How many of them a turn with travel explains. */
+    travel_inliers: number;
+    /** Median parallax of the matches, in degrees (0 when only turned). */
+    parallax_deg: number;
+    /** How much of the measured travel was taken up: 0 to 1. */
+    travel_share: number;
+    /** How far the picture's own turn is from the gyroscope's, in degrees. */
+    gyro_gap_deg: number;
+    /** Whether the gyroscope's turn was used for this frame. */
+    gyro_used: boolean;
+    /**
+     * "matches" if the gyroscope was weighed against this frame's matches
+     * with the keyframe, "" if not (the phone had hardly turned since the
+     * keyframe, or the frame came without a time).
+     */
+    gyro_evidence: 'matches' | '';
+    /** How many mapped points the pose rests on (0: keyframe alone). */
+    map_points: number;
+    /** How many lost map points were found again in this frame. */
+    map_refound: number;
+    /** How many points the map holds. */
+    map_size: number;
+    /**
+     * How many followed points had slipped off their map points (in a picture
+     * smeared by a jolt) and were put back on them in this frame.
+     */
+    map_reseated: number;
+    /** How many were parted from their map points instead. */
+    map_parted: number;
+    /**
+     * The tracker recognised its map in this picture and took its place from
+     * it, after the picture was lost or the pose came adrift. What was
+     * anchored on that part of the map is located again.
+     */
+    relocalized: boolean;
+    /**
+     * Metres per unit by a stretch of two seconds of the accelerometer that
+     * ended with this frame (negative where the browser gives its readings
+     * the other way round), or 0 if none ended.
+     */
+    metres_stretch: number;
+    /** How well that stretch's motion matched the tracker's: -1 to 1. */
+    metres_agreement: number;
+    /**
+     * With this frame the world was put in metres: every position was
+     * multiplied by this. 0 in every other frame.
+     */
+    metres_applied: number;
+}
+/**
+ * The engine's `Tracker6DoFHandle`, as far as this wrapper uses it.
+ */
+interface WasmTracker6DoF {
+    process_frame(rgba: Uint8ClampedArray | Uint8Array, width: number, height: number): Pose6DoF | null | undefined;
+    process_frame_at(rgba: Uint8ClampedArray | Uint8Array, width: number, height: number, timeMs: number): Pose6DoF | null | undefined;
+    push_rotation_rate(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void;
+    push_acceleration(timeMs: number, x: number, y: number, z: number, gx: number, gy: number, gz: number, screenAngle: number): void;
+    units(): string;
+    metres_waiting_for(): string;
+    metres_progress(): number;
+    metres_per_unit(): number;
+    frame_report(): FrameReport;
+    gyro_status(): string;
+    gyro_waiting_for(): string;
+    gyro_agreement(): number;
+    gyro_delay_ms(): number;
+    gyro_axis_order(): string;
+    set_gyro_reading(axisOrder: string, delayMs: number): boolean;
+    reset(): void;
+    tracked_points(): number;
+    get_pose(): Pose6DoF | null | undefined;
+    get_field_of_view(): number;
+    set_field_of_view(degrees: number): boolean;
+    set_intrinsics(fx: number, fy: number, cx: number, cy: number): boolean;
+    get_smoothing(): number;
+    set_smoothing(strength: number): void;
+    get_scale(): number;
+    set_scale(scale: number): void;
+    get_last_parallax(): number;
+    map_point_count(): number;
+    get_map_points(): Float64Array | number[];
+    get_settled_map_points(): Float64Array | number[];
+    clear_map_points(): void;
+    push_orientation(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void;
+    get_up(): Float64Array | number[];
+    set_up(x: number, y: number, z: number): boolean;
+    up_source(): string;
+    surfaces(): Surface[];
+    surface_count(): number;
+    hit_test(x: number, y: number): Landing | null | undefined;
+    hit_test_ray(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): Landing | null | undefined;
+    place_anchor(x: number, y: number, z: number): number | null | undefined;
+    anchor_pose(id: number): EngineAnchor | null | undefined;
+    remove_anchor(id: number): boolean;
+    anchor_count(): number;
+    free?(): void;
+}
+
+/**
+ * The camera, as the engine back end uses it: a visible video behind a
+ * transparent canvas, and a callback for every new frame with the time the
+ * frame was captured.
+ *
+ * This is the path the site's demos proved on an iPhone: a visible, muted,
+ * inline video keeps delivering frames on iOS, letting the browser composite
+ * it costs nothing next to redrawing it on a canvas every frame, and
+ * `requestVideoFrameCallback` gives a steadier capture time than the moment
+ * the page happens to be told.
+ */
+/** A message for the person holding the phone, from what `getUserMedia` threw. */
+declare function cameraErrorMessage(err: unknown): string;
+interface CameraOptions {
+    /** Which camera: the one on the back ('environment', the default) or the front ('user'). */
+    facingMode?: string;
+    /** The size asked for (the camera gives what it has nearest to it). */
+    width?: number;
+    height?: number;
+    /** Class names for the video element ('stage-layer backdrop', which the site's style sheet knows, unless given). */
+    className?: string;
+}
+/**
+ * Start the camera and return a playing `<video>` element with its stream.
+ *
+ * The element is meant to be shown as the backdrop: put it in the page,
+ * behind the canvas that is drawn on. It is styled to cover its container
+ * without being stretched.
+ */
+declare function startCamera(options?: CameraOptions): Promise<{
+    video: HTMLVideoElement;
+    stream: MediaStream;
+}>;
+/** Stop every track of a camera stream. */
+declare function stopCamera(stream: MediaStream | null | undefined): void;
+/**
+ * Call `onChange` whenever the camera's frame changes shape, which happens
+ * when a phone is turned between portrait and landscape. Anything sized from
+ * the video (the frame grabber, the tracker) has to be made again then.
+ * Returns a function that stops listening.
+ */
+declare function onVideoResize(video: HTMLVideoElement, onChange: () => void): () => void;
+/** What the browser says about a video frame (`requestVideoFrameCallback`), as far as it is used here. */
+interface VideoFrameInfo {
+    captureTime?: number;
+    presentedFrames?: number;
+    [more: string]: unknown;
+}
+/**
+ * Call `onFrame(at, metadata)` once per new camera frame, not once per
+ * display refresh. `at` is the time on the page's clock; `metadata` is what
+ * the browser knows about the frame (capture and presentation times), or
+ * null where it does not say. If `onFrame` throws, the frames stop and
+ * `onError` is told. Returns a function that stops the frames.
+ */
+declare function onVideoFrame(video: HTMLVideoElement, onFrame: (at: number, metadata: VideoFrameInfo | null) => void, onError?: (err: unknown) => void): () => void;
+/**
+ * When the camera captured a frame, on the page's clock, as far as the
+ * browser says. `at` and `metadata` are what `onVideoFrame` hands over.
+ * Browsers that report a capture time give a steadier clock than the moment
+ * the page happened to be told (on an iPhone the latter wanders by 10 ms and
+ * more), and the gyroscope has to be lined up with the picture to within a
+ * few milliseconds.
+ */
+declare function frameTime(at: number, metadata: VideoFrameInfo | null | undefined): number;
+
+/** The engine's module, as far as the session uses it. */
+interface EngineModule {
+    Tracker6DoFHandle: new (width: number, height: number) => WasmTracker6DoF;
+    version?: () => string;
+}
+/**
+ * Field of view of a phone's main camera along the longer side of the
+ * frame, in degrees. Measured on an iPhone: its camera and its gyroscope
+ * agree at about 70. It is also the engine's own default.
+ */
+declare const DEFAULT_FIELD_OF_VIEW = 70;
+/** Where the field of view set for this device is kept in `localStorage`. */
+declare const FIELD_OF_VIEW_KEY = "quar.fieldOfView";
+/**
+ * The field of view this device's camera is taken to have. One set with
+ * `setCameraFieldOfView` is remembered on this device. Assuming a lens ten
+ * degrees too narrow makes the pose several times shakier.
+ */
+declare function cameraFieldOfView(): number;
+/** Remember another field of view for this device's camera. */
+declare function setCameraFieldOfView(degrees: number): void;
+/** How a device's gyroscope is read: axis order and delay, as kept between visits. */
+interface KeptGyroReading {
+    order: 'standard' | 'webkit';
+    delay: number;
+}
+/**
+ * How the engine read this device's gyroscope the last time it worked that
+ * out (`{ order, delay }`: which axis each rate belongs to, and how many
+ * milliseconds after the motion it shows a frame is stamped), or null.
+ */
+declare function rememberedGyroReading(): KeptGyroReading | null;
+/** The reading a tracker made by `newTracker` was given to begin with, or null. */
+declare function gyroReadingGiven(tracker: object): KeptGyroReading | null;
+/** What `noteGyroReading` reads of a tracker. */
+interface GyroReadingSource {
+    gyro_status(): string;
+    gyro_axis_order(): string;
+    gyro_delay_ms(): number;
+}
+/**
+ * Keep up with how a tracker reads the gyroscope, so that the next tracker
+ * (on this page or on the next visit) can begin where this one got to. Call
+ * it after a frame; `trackFrame` does. Working out how to read the gyroscope
+ * takes the engine the first second or so of a session, and until it has, a
+ * camera carried past a floor takes its own travel for turning. A reading
+ * the engine has dropped again is forgotten here too.
+ */
+declare function noteGyroReading(tracker: GyroReadingSource): void;
+/**
+ * A 6DoF tracker for frames of this size, told the field of view of this
+ * device's camera (`fieldOfView`, or the one remembered here) and, if the
+ * engine has worked it out on this device before, how to read its
+ * gyroscope. Where the page watches the motion sensors (`watchMotion`,
+ * `watchOrientation`), the new tracker is fed their readings.
+ */
+declare function newTracker(engine: EngineModule, width: number, height: number, fieldOfView?: number): WasmTracker6DoF;
+/** Stop feeding a tracker the sensors' readings (before it is freed). */
+declare function unfeedTracker(tracker: WasmTracker6DoF): void;
+/** A frame as the tracker takes it. */
+interface RgbaFrame {
+    data: Uint8ClampedArray | Uint8Array;
+    width: number;
+    height: number;
+}
+/**
+ * Give a tracker a frame together with the time it was captured, and return
+ * the pose. Use this instead of `tracker.process_frame`: without the time
+ * the engine cannot use the gyroscope.
+ */
+declare function trackFrame(tracker: WasmTracker6DoF, frame: RgbaFrame, at: number, metadata?: VideoFrameInfo | null): Pose6DoF | null | undefined;
+/**
+ * Focal length, in pixels of the processed frame, for a field of view (the
+ * one this device's camera is taken to have, unless given).
+ */
+declare function engineFocal(frameWidth: number, frameHeight: number, fieldOfView?: number): number;
+
+/**
+ * What an AR session reports, the same on both back ends.
+ *
+ * Everything is in the session's world (see `world.ts`): Y up, the origin
+ * where the phone was when the session started, -Z the way it faced then.
+ * On WebXR the units are metres. On the engine they start as the tracker's
+ * own: one camera cannot measure distance, so the typical point of the
+ * scene is taken to be 1.5 units away, which makes them roughly metres. The
+ * engine measures distances with the accelerometer once the phone has been
+ * moved about for a few seconds, and then makes its world larger or smaller
+ * to put it in metres (`ARSession.units`, `onRescale`). Until then a known
+ * length (the floor's distance below the phone, a QR code of known size)
+ * says how many units make a metre.
+ */
+
+/** Which back end runs the session. */
+type ARBackendName = 'engine' | 'webxr';
+/** Which back end to prefer: the browser's own AR where it has it ('auto'), or one in particular. */
+type ARPreference = 'auto' | 'engine' | 'webxr';
+/**
+ * Where the engine's tracker runs: on the page's main thread, in a worker,
+ * or 'auto' (in a worker on Chromium's browsers, where a worker script is
+ * given; on the page elsewhere).
+ */
+type EngineThread = 'auto' | 'page' | 'worker';
+/** The engine's module, or a function that loads it (called only if the engine back end runs). */
+type EngineSource = EngineModule | (() => Promise<EngineModule>);
+interface ARSessionOptions {
+    /** The renderer that draws the scene: made with `alpha: true`, its canvas in `stage`. */
+    renderer: WebGLRenderer;
+    scene: Scene;
+    /** The camera the session moves: the phone's camera, in the session's world. */
+    camera: PerspectiveCamera;
+    /**
+     * What the session puts where the phone's camera is, if not the camera
+     * itself: something that holds the camera, which then stands at its
+     * holder's origin. A-Frame's components give A-Frame's camera entity here,
+     * since A-Frame's Three.js puts the browser's AR pose on that entity
+     * itself; the entity's children then follow the view too.
+     */
+    poseTarget?: Object3D;
+    /**
+     * The element the AR view fills. On the engine the camera picture is put
+     * in it, behind everything else; on WebXR it is shown over the browser's
+     * AR view (its "DOM overlay"), so a page's readout and buttons stay in
+     * sight. The renderer's canvas should fill it.
+     */
+    stage: HTMLElement;
+    /** The engine, for the engine back end (a module as wasm-bindgen gives it, initialised, or a function that loads it). */
+    engine?: EngineSource;
+    /** 'auto' (the default): WebXR where the browser offers AR, the engine elsewhere. */
+    prefer?: ARPreference;
+    /**
+     * Engine: the camera's field of view along the longer side of the picture,
+     * in degrees. Unless given, the one remembered on this device
+     * (`setCameraFieldOfView`), or 70.
+     */
+    fieldOfView?: number;
+    /** Engine: the longer side of the frames given to the tracker, in pixels (640). */
+    processingSize?: number;
+    /**
+     * Engine: a worker script that runs the tracker (one that loads the engine
+     * and calls `serveTracker`), so that it can run off the page's main
+     * thread. On a slow phone the engine takes most of every frame there, and
+     * a browser hands a page that busy next to no motion sensor readings.
+     */
+    engineWorker?: string | URL;
+    /**
+     * Engine: where the tracker runs. 'auto' (the default): in the worker on
+     * Chromium's browsers (Chrome, Samsung Internet, Edge), on the page
+     * elsewhere (Safari, where the engine has always run fast enough on the
+     * page). 'worker' needs `engineWorker`. If the worker cannot run the
+     * tracker, the page does: read `details.thread`.
+     */
+    engineThread?: EngineThread;
+    /**
+     * Whether the page reads the camera's picture (`cameraPicture()`), to look
+     * for QR codes or pictures in it: 'needed' (on 'auto', where the browser's
+     * AR will not hand its picture over, the engine runs instead), 'wanted'
+     * (read where it can be), or false (the default). On WebXR the browser is
+     * asked for camera access, which it may ask the person about.
+     */
+    cameraPicture?: false | 'wanted' | 'needed';
+    /** The longer side of the camera's pictures, in pixels (960 unless given). */
+    pictureSize?: number;
+    /**
+     * On WebXR with camera access: whether the session learns which way up the
+     * browser hands its picture over, by reading a small copy of it now and
+     * then as the phone turns (true unless false). Without it the picture is
+     * read as WebGL draws, and a photo may come out upside down.
+     */
+    learnCameraWayUp?: boolean;
+    /**
+     * On WebXR: whether Three.js may draw through a projection layer where the
+     * browser offers them (not unless true). The older single layer is the one
+     * every browser's AR has offered from the start, and the one Chrome's
+     * camera access was made for; Chrome's projection layers on Android have had
+     * camera bugs of their own (three.js issue 33404). On 2026-12-14 an Android
+     * phone's AR view went black, for any page as it turned out (`layers.ts`).
+     */
+    projectionLayers?: boolean;
+    /**
+     * Whether the page takes photos or recordings of the AR view (`photo()`,
+     * `record()`). The engine can always take them. On WebXR the browser shows
+     * the camera's picture itself and hands it to the page only with camera
+     * access, which `capture` asks for (as an optional feature: the browser may
+     * ask the person). Where it is refused there is nothing to put the scene
+     * on, and `can.photo` is false.
+     */
+    capture?: boolean;
+    /**
+     * Who runs the frame loop and draws. 'session' (the default): the session,
+     * through `renderer.setAnimationLoop`, as the browser's AR requires of
+     * whatever draws. 'page': something else runs it, as A-Frame does, and
+     * calls `beforeDraw` before it draws each frame and `afterDraw` after.
+     */
+    loop?: ARLoop;
+}
+/** Who runs the frame loop: the session, or the page (see `ARSessionOptions.loop`). */
+type ARLoop = 'session' | 'page';
+/** What the session's back end can do. */
+interface ARCapabilities {
+    /** Floors, table tops and walls are reported (`surfaces`). */
+    surfaces: boolean;
+    /** Things held in place (`hold`) are kept on anchors that follow the world as it is put right. */
+    anchors: boolean;
+    /** The light in the room is estimated (`light`). */
+    light: boolean;
+    /**
+     * The camera's picture can be read by the page (`cameraPicture()`): on the
+     * engine when the page asked for it, on WebXR where the browser grants
+     * camera access.
+     */
+    cameraPicture: boolean;
+    /** The page's own elements (`stage`) are shown over the AR view, so its buttons work. */
+    overlay: boolean;
+    /**
+     * A photo of the AR view can be taken (`photo()`): the camera's picture
+     * with the scene drawn over it. On the engine always; on WebXR where the
+     * page asked for the camera's picture (`cameraPicture`) and the browser
+     * granted camera access.
+     */
+    photo: boolean;
+    /** The AR view can be recorded as a video (`record()`): as `photo`, where the browser can record a canvas. */
+    video: boolean;
+}
+/** How a photo is taken (`photo()`). */
+interface ARPhotoOptions {
+    /** 'image/jpeg' (the default), 'image/png' or 'image/webp', where the browser writes it. */
+    type?: string;
+    /** For JPEG and WebP: 0 to 1 (0.92). */
+    quality?: number;
+    /**
+     * Its longer side at most, in pixels (1920). It is never larger than the
+     * view as drawn (engine) or the camera's picture (WebXR).
+     */
+    longest?: number;
+}
+/** How a recording is made (`record()`). */
+interface ARRecordingOptions {
+    /** Its longer side at most, in pixels (1280). */
+    longest?: number;
+    /** Frames a second at most (30). */
+    frameRate?: number;
+    /** Bits a second, where the browser takes a hint (4 million). */
+    bitsPerSecond?: number;
+    /**
+     * The kind of video, where the browser can make it: unless given, MP4
+     * where it can (which phones play and keep in their galleries), else WebM.
+     */
+    type?: string;
+}
+/** A recording being made (`record()`). */
+interface ARRecording {
+    /** The kind of video it makes ('video/mp4', 'video/webm', ...). */
+    readonly type: string;
+    /** Seconds recorded so far. */
+    readonly seconds: number;
+    /** Whether it is still recording (it stops by itself when the session ends). */
+    readonly recording: boolean;
+    /** Stop, and get the video once the browser has finished it. Asking again gives the same video. */
+    stop(): Promise<Blob>;
+}
+/**
+ * How tracking stands: 'tracking'; 'limited' (it goes on, less surely: few
+ * points in view, or only the orientation known); 'lost'; 'starting'
+ * (nothing yet).
+ */
+type ARTrackingState = 'starting' | 'tracking' | 'limited' | 'lost';
+/** What a line of sight lands on. */
+interface ARHit {
+    /** Where, in the session's world. */
+    position: Vec3;
+    /** The way the surface faces there: a unit vector. */
+    normal: Vec3;
+    /** Upright (a wall, a door) rather than level (a floor, a table top). */
+    upright: boolean;
+    /** How far from the camera, in the session's units. */
+    distance: number;
+    /**
+     * 'surface': a surface the back end has found. 'points' (engine): mapped
+     * points that lie level together but are not a surface yet. 'beyond'
+     * (engine): a floor or wall continued past what is mapped of it.
+     */
+    kind: 'surface' | 'points' | 'beyond';
+    /**
+     * The number of the surface it lands on (as `ARSession.surfaces` gives
+     * them), or null: on WebXR, where the browser reports no planes, or the
+     * hit is on none it reports; on the engine, a landing on points.
+     */
+    surface: number | null;
+    /** How many mapped points bear the landing out (engine); null where the back end does not say. */
+    points: number | null;
+}
+/** A floor, a table top or a wall the back end has found. */
+interface ARSurface {
+    /** Its number, which it keeps for as long as it is found. */
+    id: number;
+    /** Upright (a wall) or level (a floor, a table top). */
+    upright: boolean;
+    /** The floor: the lowest level surface found below the phone (or the one the browser calls the floor). */
+    floor: boolean;
+    /** Its middle. */
+    centre: Vec3;
+    /** The way it faces: a unit vector (up, for a floor). */
+    normal: Vec3;
+    /** Its outline: corners in order, flat `[x1, y1, z1, x2, ...]`. */
+    outline: number[];
+    /** The area inside the outline, in square units. */
+    area: number;
+    /** Changes whenever the surface changes in outline: redraw it when this is another number. */
+    changed: number;
+    /** What the browser takes it for ('floor', 'wall', 'table', ...), where it says. */
+    label: string | null;
+}
+/** The light in the room, as the browser's AR estimates it. */
+interface ARLight {
+    /** Towards the strongest light, a unit vector; null if none stands out. */
+    direction: Vec3 | null;
+    /** Its colour and strength (linear RGB). */
+    intensity: Vec3;
+    /** The light from everywhere else, as nine spherical harmonics coefficients of RGB (27 numbers), as Three.js's `LightProbe` takes them. */
+    harmonics: number[] | null;
+}
+/** Passed to `onFrame` callbacks, once per frame that is drawn. */
+interface ARFrame {
+    /** The time, in milliseconds on the page's clock. */
+    time: number;
+    /** Seconds since the last frame drawn (0 for the first). */
+    delta: number;
+    /**
+     * Whether there is news since the last frame drawn: on WebXR every frame
+     * is; on the engine, which tracks the camera's frames (30 a second, as a
+     * rule) while the page draws at the screen's rate, only one after a camera
+     * frame was tracked. Work that follows the tracker can skip the others.
+     */
+    tracked: boolean;
+}
+/** What the engine reports about itself, for a readout (engine back end only). */
+interface EngineDetails {
+    /** Points followed in the last frame. */
+    points: number;
+    /** Milliseconds the engine took per frame, lately. */
+    engineMs: number;
+    /**
+     * Milliseconds reading a frame out of the camera took, lately, and how it
+     * is read: on the page through a canvas or through WebGL, or in the
+     * tracker's worker from the camera's own frame ('worker').
+     */
+    grabMs: number;
+    frameWay: 'canvas' | 'webgl' | 'worker';
+    /** Frames tracked per second, lately. */
+    fps: number;
+    /** Frames the camera delivered per second, where the browser says; else null. */
+    cameraFps: number | null;
+    /** The gyroscope's status in words ('In use', 'Checking: ...', 'Left out', 'None'). */
+    gyro: string;
+    /**
+     * How the gyroscope's readings have come in over the last two seconds:
+     * how many a second, and the longest gap between two in milliseconds; null
+     * if none came. A browser hands a busy page no readings, and the engine
+     * cannot follow a turn across gaps longer than a tenth of a second.
+     */
+    sensorRate: {
+        perSecond: number;
+        longestGap: number;
+    } | null;
+    /** Where up comes from: 'sensor', 'told' or 'assumed' (the top of the first picture). */
+    up: string;
+    /** Points in the map. */
+    mapPoints: number;
+    /** How far the typical point of the scene is, in the world's units: assumed (1.5 unless set) until measured. */
+    scale: number;
+    /** 'metres' once the engine has measured distances with the accelerometer, else 'assumed'. */
+    units: 'metres' | 'assumed';
+    /**
+     * While the world is not in metres: what the measure waits for. 'readings'
+     * (the accelerometer's do not come, or come too far apart), 'times'
+     * (frames without their capture time), 'motion' (the phone has to be moved
+     * about, side to side say, with something near enough in view), 'tracking'
+     * (the pose was interrupted too often); '' while it measures, and once the
+     * world is in metres.
+     */
+    metresWaitingFor: string;
+    /** How far the measure has come: 0 to 1 (1 once the world is in metres). */
+    metresProgress: number;
+    /** Where the tracker runs: on the page's main thread, or in a worker. */
+    thread: 'page' | 'worker';
+    /** The tracker itself, for anything more, where it runs on the page; null where it runs in a worker. */
+    tracker: WasmTracker6DoF | null;
+}
+/**
+ * The camera's picture of a frame, with what it takes to place what is found
+ * in it: where the camera was, and its focal length and middle in the
+ * picture's own pixels (what the engine's detectors' `set_intrinsics` takes).
+ */
+interface ARCameraPicture {
+    /** RGBA, four bytes a pixel, row by row from the top. Valid until the next picture is read. */
+    data: Uint8Array;
+    width: number;
+    height: number;
+    /** Focal lengths, in pixels. */
+    fx: number;
+    fy: number;
+    /** Where the line of sight through the middle of the lens meets the picture, in pixels from its top left. */
+    cx: number;
+    cy: number;
+    /** Where the camera was, in the session's world. */
+    position: Vec3;
+    /**
+     * How it was turned: from the camera's own axes (X right, Y up, looking
+     * along -Z, as a Three.js camera's) to the world's.
+     */
+    rotation: Quat;
+    /**
+     * Whether the picture is known to come the right way up. The engine reads
+     * it from the camera itself: true. A browser's AR does not say which way up
+     * it hands its picture over, so the picture is read as WebGL draws (its
+     * first row the bottom of the picture): false. If nothing can be made out
+     * in it, `turnedOver(picture)` may be the right way up; the focal length,
+     * middle and pose are those of the picture as the camera saw it, whichever
+     * way that is.
+     */
+    orientationKnown: boolean;
+    /** Milliseconds reading it took. */
+    readMs: number;
+}
+/** Anything that can be held in place: a Three.js object in the scene. */
+type Holdable = Object3D;
+
+/**
+ * One AR session, written once, run by whichever back end the phone has.
+ *
+ * - **The engine** (this project's Rust core): the camera through
+ *   `getUserMedia`, the picture behind the page's canvas, the phone's pose
+ *   worked out from the picture and the motion sensors. Runs on an iPhone,
+ *   and anywhere else with a camera.
+ * - **WebXR** (the browser's own AR, `immersive-ar`): Chrome and Samsung
+ *   Internet on an Android phone with Google's ARCore, and headset browsers.
+ *   The browser shows the picture and knows where the phone is, in metres.
+ *
+ * Both describe one world (Y up, the origin where the phone was when the
+ * session started, -Z the way it faced then), and the session owns the
+ * frame loop and the drawing, because the browser's AR insists on that.
+ *
+ * @example
+ * ```typescript
+ * const session = await ARSession.create({ renderer, scene, camera, stage, engine: loadEngine });
+ * session.onFrame(() => {
+ *   const hit = session.hitTest(); // the middle of the screen
+ *   reticle.visible = Boolean(hit);
+ *   if (hit) reticle.position.fromArray(hit.position);
+ * });
+ * button.onclick = () => session.start(); // from a tap
+ * ```
+ */
+
+/** The back end to prefer, from a page's address: `?tracking=engine` or `?tracking=webxr`. */
+declare function preferenceFromAddress(search?: string): ARPreference;
+/** Where the engine's tracker is to run, from a page's address: `?thread=page` or `?thread=worker`. */
+declare function threadFromAddress(search?: string): EngineThread;
+declare class ARSession {
+    private readonly options;
+    private backendInUse;
+    private readonly host;
+    private readonly frames;
+    private readonly ends;
+    private readonly resets;
+    private readonly rescales;
+    private readonly selects;
+    private readonly errors;
+    private isRunning;
+    private starting;
+    private lastTime;
+    /** Whether the frame being drawn is one the session took part in (`beforeDraw` said so). */
+    private drawing;
+    private readonly capture;
+    /**
+     * Whether this browser has AR of its own (`immersive-ar`). Ask before the
+     * tap, to say on the start button what will run.
+     */
+    static supportsWebXR(): Promise<boolean>;
+    /**
+     * A session on the back end the phone offers (`prefer`, 'auto' unless
+     * given: WebXR where the browser has AR of its own, the engine
+     * elsewhere). Nothing starts until `start()`.
+     */
+    static create(options: ARSessionOptions): Promise<ARSession>;
+    private constructor();
+    private makeBackend;
+    /** Which back end runs the session: 'engine' or 'webxr'. */
+    get backend(): ARBackendName;
+    /**
+     * 'metres' (WebXR; the engine once it has measured distances with the
+     * accelerometer, see `onRescale`), or 'assumed' (the engine until then:
+     * the tracker's own units, roughly metres).
+     */
+    get units(): 'metres' | 'assumed';
+    /** What the back end can do. Known for certain once the session has started. */
+    get can(): ARCapabilities;
+    get running(): boolean;
+    /** How tracking stands. */
+    get tracking(): ARTrackingState;
+    /**
+     * Whether the world's up is gravity's: always on WebXR; on the engine once
+     * the orientation sensor has been heard from. Until then the world is
+     * aligned with the screen as it was at the start.
+     */
+    get levelled(): boolean;
+    /**
+     * Start, from a tap: the browser grants AR, the camera and (on an iPhone)
+     * the motion sensors only from inside one. On 'auto', if the browser's
+     * AR does not start (refused, or not there after all), the engine runs
+     * instead: read `backend` afterwards.
+     */
+    start(): Promise<void>;
+    /** Whether the page runs the frame loop (`loop: 'page'`). */
+    private get pageLoop();
+    /** Stop: the camera and the browser's AR are let go. `onEnd` callbacks are called. */
+    end(): Promise<void>;
+    private stopLoop;
+    private fail;
+    private loop;
+    /**
+     * For a page that runs the frame loop itself (`loop: 'page'`, as A-Frame
+     * does): call this every frame before the scene is drawn, with the
+     * browser's frame where the browser's AR runs (Three.js hands it to the
+     * animation loop; A-Frame keeps it as the scene's `frame`). The camera and
+     * what is held are put where they are, and the `onFrame` callbacks are
+     * called. Returns whether the session took part in this frame: false
+     * before it has started, and until there is a pose to draw from.
+     */
+    beforeDraw(time: number, xrFrame?: XRFrame | null): boolean;
+    /**
+     * For a page that runs the frame loop itself: call this every frame once
+     * the scene has been drawn, while the drawing can still be read (A-Frame's
+     * `tock`). Photos and recordings are taken from it.
+     */
+    afterDraw(time: number): void;
+    private mustRunOnPage;
+    private frameBegins;
+    private frameEnds;
+    /** Call `callback` once per frame drawn, before it is drawn. Returns a function that stops the calls. */
+    onFrame(callback: (frame: ARFrame) => void): () => void;
+    /** Call `callback` when the session ends (by `end()`, or the person leaving the browser's AR view). */
+    onEnd(callback: () => void): () => void;
+    /**
+     * Call `callback` when the world starts afresh (engine: the phone was
+     * turned between portrait and landscape). What was placed means nothing
+     * in the new world, and nothing is held any more.
+     */
+    onReset(callback: () => void): () => void;
+    /**
+     * Call `callback(factor)` when the world is made larger or smaller about
+     * its origin: on the engine, once, when it has measured distances with the
+     * accelerometer and puts its world in metres (`units` then reads
+     * 'metres'). The camera, the surfaces and the hit tests are in the new
+     * units from that frame on, and what is held is carried along and made
+     * `factor` times larger with it, so it keeps its place and size against
+     * the scene. Anything else the page keeps in the world's units (a
+     * distance, a path, an object not held) should be multiplied by `factor`
+     * too. Called before that frame's `onFrame` callbacks.
+     */
+    onRescale(callback: (factor: number) => void): () => void;
+    /**
+     * Call `callback` for a tap on the AR view where the page has no control
+     * (WebXR). Where the browser does not show the page over its AR view
+     * (`can.overlay` false), this is the only way a person can act.
+     */
+    onSelect(callback: () => void): () => void;
+    /** Call `callback` with what went wrong when an error stops the session. */
+    onError(callback: (err: unknown) => void): () => void;
+    /**
+     * What the line of sight through a point of the screen lands on, or null.
+     * `x` and `y` run from 0 to 1 across the stage (the middle, 0.5 and 0.5,
+     * unless given). On WebXR a point other than the middle is answered from
+     * the next frame on.
+     */
+    hitTest(x?: number, y?: number): ARHit | null;
+    /** The floors, table tops and walls found so far. */
+    get surfaces(): ARSurface[];
+    /** The surface taken for the floor, if one has been found. */
+    get floor(): ARSurface | null;
+    /** Up, in the session's world: [0, 1, 0] once levelled, as near as the sensor says. */
+    get up(): Vec3;
+    /**
+     * How far `position` lies above the floor, along up, in the session's
+     * units (metres where `units` is 'metres'): about 0 on the floor, 0.7 or
+     * so on a table top. Null until a floor has been found. Until the real
+     * floor is in view, the engine may take a table top for it.
+     */
+    aboveFloor(position: ArrayLike<number>): number | null;
+    /**
+     * Keep `object` where it is now, against the world as the back end puts
+     * it right (on the engine's anchors, or the browser's). Its position and
+     * turn are taken for its place in the world, so it has to be in the scene
+     * itself (or in a group that is at the origin, unturned). Returns whether
+     * it is held.
+     */
+    hold(object: Object3D): boolean;
+    /** Stop keeping `object` in place; it stays where it is. */
+    release(object: Object3D): void;
+    /** Stop keeping anything in place. */
+    releaseAll(): void;
+    holds(object: Object3D): boolean;
+    /** Everything held in place. */
+    get held(): Object3D[];
+    /**
+     * Whether the back end knows where `object` is against what the camera
+     * sees now. On the engine it does not while it stands on a part of its map
+     * that it has not tied to the part the object was placed on (after a fast
+     * swing that smeared the picture): the object is drawn at a best guess and
+     * put right when its surroundings are seen again.
+     */
+    located(object: Object3D): boolean;
+    /** The light in the room, where the back end estimates it (WebXR, where the browser does); else null. */
+    get light(): ARLight | null;
+    /** What the engine reports about itself, for a readout; null on WebXR. */
+    get details(): EngineDetails | null;
+    /**
+     * The camera's picture of the frame being drawn, with where the camera was
+     * and its focal length and middle in the picture's pixels: what QR codes
+     * and pictures are looked for in. Call it from `onFrame`. Null where the
+     * page did not ask for pictures (`cameraPicture` in the options), the
+     * browser's AR does not hand them over (`can.cameraPicture`), or no new
+     * one came with this frame (the engine: one with each camera frame it
+     * tracks). On WebXR every frame has one, and reading it costs a few
+     * milliseconds: ask for one only as often as it is needed.
+     */
+    cameraPicture(): ARCameraPicture | null;
+    /**
+     * A photo of the AR view: the camera's picture with the scene drawn over
+     * it, as the person sees them (the page's own elements left out), taken
+     * from the next frame drawn. JPEG unless asked otherwise. Refused where
+     * there is none to take (`can.photo`): on WebXR the browser keeps its
+     * camera picture to itself unless the page asked for camera access
+     * (`capture: true`) and was given it.
+     */
+    photo(options?: ARPhotoOptions): Promise<Blob>;
+    /**
+     * Start recording the AR view as a video (as `photo`, frame by frame),
+     * until `stop()` on what is returned, or the end of the session. One
+     * recording at a time. Throws where none can be made (`can.video`).
+     */
+    record(options?: ARRecordingOptions): ARRecording;
+    /** The recording being made, or null. */
+    get recording(): ARRecording | null;
+    private noCapture;
+}
+
+/**
+ * An error whose message is written for the person holding the phone: it
+ * says what happened and what to do, and can be shown as it is.
+ */
+declare class ARSessionError extends Error {
+    /** What went wrong underneath, if anything did. */
+    readonly cause?: unknown;
+    constructor(message: string, cause?: unknown);
+}
+
+/**
+ * The AR session in an A-Frame scene (tried with A-Frame 1.8).
+ *
+ * A-Frame draws with Three.js and runs the frame loop itself, so the session
+ * is made with `loop: 'page'` and driven from A-Frame's tick (before the
+ * scene is drawn) and tock (after). Four components:
+ *
+ * - `quar-ar`, on `<a-scene>`: makes the session from the scene's renderer,
+ *   scene and camera, and drives it. The camera stands at the origin,
+ *   without look-controls or wasd-controls: the session moves it.
+ * - `quar-hold`, on an entity that is a child of the scene: keeps it where
+ *   it is in the world while the session runs (`session.hold`).
+ * - `quar-reticle`: puts its entity where the middle of the view lands
+ *   (`session.hitTest`), lying on the surface, and hides it where nothing
+ *   is hit.
+ * - `quar-surfaces`: draws the floors, table tops and walls found.
+ *
+ * Register them once, before A-Frame starts the scene: from a module script,
+ * before anything is awaited (A-Frame starts its scenes once the document
+ * has loaded). Then wait for the session (`aframeSession`), and start it
+ * from a tap.
+ *
+ * @example
+ * ```html
+ * <a-scene embedded quar-ar xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
+ *   <a-entity camera></a-entity>
+ *   <a-entity quar-reticle><a-ring radius-inner="0.08" radius-outer="0.1" rotation="-90 0 0"></a-ring></a-entity>
+ * </a-scene>
+ * <script type="module">
+ *   registerAFrame(AFRAME, { engine: loadEngine });
+ *   const session = await aframeSession(document.querySelector('a-scene'));
+ *   button.onclick = () => session.start(); // from a tap
+ * </script>
+ * ```
+ */
+
+/** What this needs of A-Frame (the `AFRAME` the page has). */
+interface AFrameLike {
+    registerComponent(name: string, definition: object): unknown;
+    /** The components registered so far, by name. */
+    components: Record<string, unknown>;
+    /** The copy of Three.js A-Frame draws with. */
+    THREE: typeof ThreeModule;
+}
+/** An A-Frame entity, as far as the components here use it. */
+interface AFrameEntity extends HTMLElement {
+    object3D: Object3D;
+    sceneEl: AFrameScene;
+    hasLoaded: boolean;
+    setObject3D(type: string, object: Object3D): void;
+    removeObject3D(type: string): void;
+    emit(name: string, detail?: unknown, bubbles?: boolean): void;
+}
+/** `<a-scene>`, as far as the components here use it. */
+interface AFrameScene extends AFrameEntity {
+    renderer: WebGLRenderer;
+    object3D: Scene;
+    /** The camera drawn from; A-Frame puts its entity on it as `el`. */
+    camera: (PerspectiveCamera & {
+        el?: AFrameEntity;
+    }) | null;
+    /** The browser's frame, while its AR draws (A-Frame keeps it here). */
+    frame?: XRFrame | null;
+}
+/**
+ * The session's options, for every scene with `quar-ar`. The renderer, the
+ * scene and the camera are the scene's own; the stage is the scene's parent
+ * element unless given (the element the AR view fills: on the engine the
+ * camera's picture is put in it, behind the scene; on WebXR it is shown
+ * over the browser's AR view, so it should hold the page's buttons).
+ */
+type AFrameSessionOptions = Partial<Omit<ARSessionOptions, 'renderer' | 'scene' | 'camera' | 'loop'>>;
+/** The components' names. */
+declare const AFRAME_COMPONENTS: readonly ["quar-ar", "quar-hold", "quar-reticle", "quar-surfaces"];
+/**
+ * The session of a scene with `quar-ar`, once it is made (A-Frame has
+ * started the scene, and the session has found which back end runs). Wait
+ * for it before the tap, so that the tap can start it at once.
+ */
+declare function aframeSession(scene: Element): Promise<ARSession>;
+/**
+ * Register the components with A-Frame (`AFRAME`), with the session's
+ * options for every scene that has `quar-ar` (its own attributes `prefer`,
+ * `capture`, `cameraPicture` and `stage` come first). Call it once, before
+ * A-Frame starts the scene; a second call changes nothing.
+ */
+declare function registerAFrame(aframe: AFrameLike, options?: AFrameSessionOptions): void;
+
+/**
+ * Draws the surfaces a session has found: each as its outline with a faint
+ * fill, floors and table tops in one colour, walls in another.
+ */
+
+type Three = typeof ThreeModule;
+interface Shape {
+    line: ThreeModule.LineLoop<ThreeModule.BufferGeometry, ThreeModule.LineBasicMaterial>;
+    face: ThreeModule.Mesh<ThreeModule.BufferGeometry, ThreeModule.MeshBasicMaterial>;
+    changed: number;
+    kind: 'level' | 'floor' | 'upright';
+}
+interface SurfaceColours {
+    /** Level surfaces that are not the floor (table tops). */
+    level?: number;
+    floor?: number;
+    /** Walls. */
+    upright?: number;
+    /** How opaque the fill is, 0 to 1. */
+    fill?: number;
+}
+/**
+ * Add `group` to the scene and call `update(session.surfaces)` every few
+ * frames; a surface is drawn again only when it has changed.
+ *
+ * Three.js is passed in (`new SurfaceOutlines(THREE)`), so that the outlines
+ * are made by the same copy of it as the rest of the page's scene.
+ */
+declare class SurfaceOutlines {
+    private readonly THREE;
+    readonly group: ThreeModule.Group;
+    readonly colours: {
+        level: number;
+        floor: number;
+        upright: number;
+    };
+    readonly fill: number;
+    /** What is drawn, by surface id. */
+    readonly shapes: Map<number, Shape>;
+    /** How many surfaces were drawn at the last update. */
+    count: {
+        level: number;
+        upright: number;
+    };
+    /** The surface taken for the floor at the last update, if any: its id, middle and normal (which points up). */
+    floor: {
+        id: number;
+        centre: Vec3;
+        normal: Vec3;
+    } | null;
+    constructor(THREE: Three, { level, floor, upright, fill }?: SurfaceColours);
+    update(surfaces: readonly ARSurface[]): void;
+    /** Forget what was drawn: the world has started afresh. */
+    clear(): void;
+    private remove;
+}
+
+/**
+ * Coaching: what the person holding the phone should do next, from how the
+ * session stands.
+ *
+ * One piece of advice at a time, the most pressing first: the tracker needs
+ * something to hold on to before anything placed can be found again, a map
+ * before surfaces, and surfaces before distances are worth measuring. Advice
+ * is shown only once it has been wanted for a moment, and stays a moment
+ * once shown, so that it neither flickers nor lingers.
+ */
+
+/**
+ * What coaching can ask for.
+ * - `detail`: the tracker has too little to hold on to (a plain wall, the
+ *   dark, a hand over the lens).
+ * - `slowly`: the browser's AR has not found its footing yet.
+ * - `lookBack`: something placed is not located now. On the engine, the
+ *   tracker stands on a part of its map that it has not tied to the part the
+ *   thing was placed on (after the picture was lost, or a swing smeared
+ *   it); on WebXR, the browser has lost the thing's anchor.
+ * - `depth`: the engine has no map yet. One camera sees depth only once it
+ *   has moved, so it takes a little travel to begin one.
+ * - `surfaces`: the page places things on a kind of surface, and none of
+ *   that kind has been found yet.
+ * - `metres`: the engine waits for the phone to be moved side to side, to
+ *   measure distances with the accelerometer, or is measuring them.
+ */
+type CoachingTopic = 'detail' | 'slowly' | 'lookBack' | 'depth' | 'surfaces' | 'metres';
+/** One piece of advice. */
+interface CoachingAdvice {
+    topic: CoachingTopic;
+    /** What to do, as a sentence for the person. */
+    words: string;
+    /** How far it has come, 0 to 1, where that is known (distances being measured); else null. */
+    progress: number | null;
+}
+/** What a page wants coaching to ask for, besides what the tracker needs. */
+interface CoachingOptions {
+    /**
+     * The kind of surface the page places things on: level ones (floors,
+     * table tops), upright ones (walls) or any. Until one of that kind is
+     * found, the person is asked to look for one. None by default.
+     */
+    surfaces?: 'level' | 'upright' | 'any' | null;
+    /**
+     * Whether the page wants distances in metres. On the engine the person is
+     * then asked to move the phone side to side until they are measured. Off
+     * by default.
+     */
+    metres?: boolean;
+    /** Ask for a little travel while the engine has no map. On by default. */
+    depth?: boolean;
+    /** The page's own words for a topic, in place of the usual ones. */
+    words?: Partial<Record<CoachingTopic, string>>;
+}
+/** What coaching goes by: a session as it stands (`coachingState`). */
+interface CoachingState {
+    backend: ARBackendName;
+    tracking: ARTrackingState;
+    /** Points in the engine's map; null on WebXR (the browser maps by itself). */
+    mapPoints: number | null;
+    /** Things held in place, and how many of them are not located now. */
+    held: number;
+    unlocated: number;
+    /**
+     * Whether the back end reports surfaces at all (the browser's AR may not
+     * hand them out, and hit tests then land on walls none of which is
+     * reported), and those found: level ones and upright ones.
+     */
+    surfacesReported: boolean;
+    level: number;
+    upright: number;
+    units: 'metres' | 'assumed';
+    /** On the engine: what the measure of distances waits for ('' while it measures); '' elsewhere. */
+    metresWaitingFor: string;
+    /** How far the measure of distances has come, 0 to 1. */
+    metresProgress: number;
+}
+/** What coaching reads of a session. An `ARSession` has all of it. */
+interface CoachedSession {
+    readonly running: boolean;
+    readonly backend: ARBackendName;
+    readonly tracking: ARTrackingState;
+    readonly can: Pick<ARCapabilities, 'surfaces'>;
+    readonly details: Pick<EngineDetails, 'mapPoints' | 'metresWaitingFor' | 'metresProgress'> | null;
+    readonly units: 'metres' | 'assumed';
+    readonly surfaces: ReadonlyArray<Pick<ARSurface, 'upright'>>;
+    readonly held: readonly Object3D[];
+    located(object: Object3D): boolean;
+}
+/** The usual words for each topic. */
+declare const COACHING_WORDS: Readonly<Record<CoachingTopic, string>>;
+/**
+ * How long each topic must have been wanted, without a break, before it is
+ * shown (ms). A moment of few points is no reason to speak; a map takes the
+ * tracker a moment of looking even when the phone moves; the browser's AR
+ * takes a moment to start.
+ */
+declare const COACHING_SETTLE_MS: Readonly<Record<CoachingTopic, number>>;
+/** Advice once shown stays at least this long (ms)... */
+declare const COACHING_SHOWN_AT_LEAST_MS = 2000;
+/** ...and until it has not been wanted for this long (ms), unless other advice has settled. */
+declare const COACHING_GONE_AFTER_MS = 700;
+/** A session as coaching sees it. */
+declare function coachingState(session: CoachedSession): CoachingState;
+/**
+ * The most pressing advice for a session as it stands, or null where there
+ * is nothing to ask for; with no settling in time (`Coaching` does that).
+ */
+declare function adviceFor(state: CoachingState, options?: CoachingOptions): CoachingAdvice | null;
+/**
+ * Advice for the person holding the phone, settled in time: call `update`
+ * once a frame (from the session's `onFrame`) and show what it gives, or
+ * nothing where it gives null.
+ *
+ * ```ts
+ * const coaching = new Coaching(session, { surfaces: 'level', metres: true });
+ * session.onFrame(() => {
+ *   const advice = coaching.update();
+ *   hint.hidden = !advice;
+ *   if (advice) hint.textContent = advice.words;
+ * });
+ * ```
+ */
+declare class Coaching {
+    private readonly session;
+    options: CoachingOptions;
+    private wantedTopic;
+    private wantedSince;
+    private shownTopic;
+    private shownSince;
+    private shownLastWanted;
+    private shown;
+    /**
+     * `options` says what the page wants besides what the tracker needs. It
+     * may be changed at any time (a page that no longer needs surfaces once
+     * its thing is placed, say).
+     */
+    constructor(session: CoachedSession, options?: CoachingOptions);
+    /** The advice to show now, or null. `now` in milliseconds, as `performance.now()`. */
+    update(now?: number): CoachingAdvice | null;
+    /** The advice the last `update` gave. */
+    get advice(): CoachingAdvice | null;
+    /** Begin afresh, as though nothing had been wanted or shown. */
+    reset(): void;
+    /** From the advice wanted at `now` to the advice shown. */
+    settle(wanted: CoachingAdvice | null, now: number): CoachingAdvice | null;
+}
+
+/**
+ * Photos and recordings of the AR view: the camera's picture with the scene
+ * drawn over it, as the person sees them (the page's own buttons and words
+ * left out).
+ *
+ * Both are taken from frames the session draws, right after the scene is
+ * drawn: a WebGL canvas keeps its drawing only until the browser shows it,
+ * and on WebXR the camera's picture of a frame is valid only during that
+ * frame. The back end puts the picture and the scene together
+ * (`Backend.compose`); this keeps the photos asked for and the recording.
+ */
+
+/** The kinds of video tried, best first: MP4 (H.264), which phones play and keep; WebM where MP4 cannot be made. */
+declare const VIDEO_TYPES: readonly string[];
+/** A photo's longer side at most, unless the page says. */
+declare const PHOTO_LONGEST = 1920;
+/** A recording's longer side at most, unless the page says. */
+declare const VIDEO_LONGEST = 1280;
+/** Frames a second recorded at most, unless the page says. */
+declare const VIDEO_FRAME_RATE = 30;
+/** The first kind of video in `types` that this browser can record, or null. */
+declare function videoTypeFor(types?: readonly string[]): string | null;
+/** Whether this browser can record a canvas: `MediaRecorder`, `captureStream` and a kind of video it can make. */
+declare function canRecord(): boolean;
+
+/**
+ * The camera's pictures as the session hands them over (`cameraPicture()`):
+ * the size they are read at, the camera's focal length and middle in their
+ * pixels, and turning one over.
+ */
+
+/**
+ * The size a picture of `width` x `height` is read at: its longer side
+ * `longest` at most, the same shape, and never larger than it is.
+ */
+declare function pictureSizeFor(width: number, height: number, longest: number): {
+    width: number;
+    height: number;
+};
+/**
+ * The focal lengths and the middle of a picture `width` x `height` that
+ * shows exactly what a view with this projection shows (a WebXR camera
+ * picture is "aligned" with its view: the same pose, the same frustum), in
+ * the picture's pixels from its top left.
+ *
+ * A point in the view's own axes (X right, Y up, looking along -Z) at
+ * `(x, y, z)` lands on the screen at `ndc = (P[0] x / -z - P[8], P[5] y / -z - P[9])`
+ * (column order, `P[8]` and `P[9]` the frustum's lean); the picture's pixels
+ * run from the left and from the top.
+ */
+declare function intrinsicsFrom(projection: ArrayLike<number>, width: number, height: number): {
+    fx: number;
+    fy: number;
+    cx: number;
+    cy: number;
+};
+/**
+ * The picture the other way up, top to bottom: for a browser that hands its
+ * picture over the other way up from the one it is read in. The focal
+ * length, middle and pose stay: they are those of the picture as the camera
+ * saw it.
+ */
+declare function turnedOver(picture: ARCameraPicture): ARCameraPicture;
+
+/**
+ * The WebXR back end: the browser's own AR (`immersive-ar`), where it has
+ * it (Chrome and Samsung Internet on an Android phone with Google's ARCore;
+ * headset browsers).
+ *
+ * The browser shows the camera picture, knows where the phone is, in
+ * metres, and finds surfaces itself; Three.js's own WebXR support draws the
+ * scene over the picture. This back end asks for what the session offers
+ * (hit tests, required; anchors, plane detection, light estimation and the
+ * page shown over the AR view, where the browser has them) and hands each
+ * frame's answers on in the session's common shapes. The browser's "local"
+ * space already is the session's world: Y up, the origin where the phone
+ * was when the session began.
+ *
+ * Where the page reads the camera's picture (to look for QR codes in it),
+ * or takes photos and recordings, the browser is asked for camera access as
+ * well; it then hands the page each frame's picture as a texture, which is
+ * read back scaled down, or drawn behind the scene for a photo. Which way up
+ * the texture comes is told from how it moves as the phone turns (`WayUp`).
+ */
+
+/** Whether this browser offers AR sessions. */
+declare function webxrSupported(): Promise<boolean>;
+
+/**
+ * Which way up the browser's AR hands its camera picture over, told from how
+ * the picture moves as the phone turns.
+ *
+ * The browser does not say which way up its camera texture is. Read as WebGL
+ * draws (its first row the bottom of the picture), the picture is either the
+ * right way up or upside down. When the phone tilts, what is straight ahead
+ * moves down the picture or up it, by as much as the turn between the two
+ * views says (the browser knows the views' poses): in a picture the right way
+ * up it moves the way the turn says, in one upside down the other way. A
+ * small grey copy of the picture is kept, and once the view has turned
+ * enough since it, a new copy is compared with it; each pair in which the
+ * shift is clear counts for one way or the other. Sideways the two ways
+ * agree, which checks the shift was measured right. While the phone is held
+ * still nothing is read.
+ *
+ * What is found is kept on the device, under the key the demos' `PictureWay`
+ * uses for what it finds by reading QR codes and pictures: the same fact.
+ */
+
+/** Where what was found is kept on the device. */
+declare const WAY_UP_KEY = "quar-camera-picture";
+/** A small grey copy of a picture, rows from the top as it was read. */
+interface GreyPicture {
+    data: Uint8Array;
+    width: number;
+    height: number;
+}
+/** A shift of a picture's content, in pixels (x to the right, y down). */
+interface Shift {
+    dx: number;
+    dy: number;
+}
+/**
+ * How far the content of `before` has moved in `after` (two grey pictures of
+ * one size): the shift within `reach` pixels each way that makes them most
+ * alike, found on pictures of half the size first, then to a fraction of a
+ * pixel. `clear` says how clearly it is the one: the least difference over
+ * the least among shifts at least 4 pixels from it. Near 0 where one shift
+ * is clearly right; near 1 where the pictures have nothing to tell shifts
+ * apart (a plain wall), or something that repeats (tiles), which matches
+ * one repeat along as well as where it is. Null where nothing could be
+ * compared.
+ */
+declare function shiftBetween(before: GreyPicture, after: GreyPicture, reach?: number): (Shift & {
+    clear: number;
+}) | null;
+/**
+ * The shift of a picture the right way up between a view turned `before` and
+ * one turned `now` (each from the camera's axes, X right, Y up, looking along
+ * -Z, to the world's), for focal lengths `fx`, `fy` in its pixels: where what
+ * is straight ahead now was in the picture before, seen from where it is now.
+ * Null for a turn of more than 60 degrees.
+ */
+declare function shiftFromTurn(before: Quat, now: Quat, fx: number, fy: number): Shift | null;
+
+/**
+ * Things kept on the engine's anchors, in the session's world.
+ *
+ * The tracker revises its own past. When it finds its way back to a part of
+ * its map that it had drifted away from, what it mapped in between is moved
+ * by the drift that is taken out; a thing placed in between has to move with
+ * it, or it ends up beside the wall it was hung on. The engine does that for
+ * anything placed on an anchor (`place_anchor`) and says where each anchor is
+ * now (`anchor_pose`). This keeps Three.js objects on them.
+ *
+ * When the engine puts its world in metres, it makes the world larger or
+ * smaller about its origin, anchors included, and says by how much under
+ * each (`scale`). A held object is made as much larger with it, so that it
+ * keeps its size against the scene: it was sized for what it stands among.
+ */
+
+/** What of a tracker the anchors use. */
+interface AnchorTracker {
+    place_anchor(x: number, y: number, z: number): number | null | undefined;
+    anchor_pose(id: number): {
+        position: ArrayLike<number>;
+        rotation: ArrayLike<number>;
+        scale?: number;
+        located: boolean;
+    } | null | undefined;
+    remove_anchor(id: number): boolean;
+}
+declare class EngineAnchors {
+    private readonly levelling;
+    private tracker;
+    /**
+     * What is held: its anchor, how it was turned (in scene axes) when it was
+     * put there, and how much larger the world had been made under the anchor
+     * when the object's size was last made to follow it.
+     */
+    private readonly held;
+    /** `levelling` turns the engine's world into the session's; the same one the session uses. */
+    constructor(levelling: Levelling);
+    /** Work with this tracker from here on. A new tracker is a new world: nothing held is in it. */
+    use(tracker: AnchorTracker | null): void;
+    /**
+     * Keep `object` where it is now. Its own position and turn are taken for
+     * its place in the session's world. Returns whether the engine took it.
+     */
+    hold(object: Object3D): boolean;
+    /** Stop keeping `object` in place; it stays where it is. */
+    release(object: Object3D): void;
+    /** Stop keeping anything in place. */
+    releaseAll(): void;
+    holds(object: Object3D): boolean;
+    /** Everything held. */
+    objects(): Object3D[];
+    /**
+     * Whether the tracker knows where `object` is against what it sees now. It
+     * does not while it stands on a part of its map that it has not yet tied
+     * to the part the object was placed on (after a swing of the arm that
+     * smeared the picture, say): the object is then drawn at its best guess,
+     * and put right when its own surroundings are seen again.
+     */
+    located(object: Object3D): boolean;
+    /** Put every held object where its anchor is now. Once a frame, after the tracker has had the frame. */
+    update(): void;
+}
+
+/**
+ * The engine back end: the camera through `getUserMedia`, the picture
+ * behind a transparent canvas, and the Rust engine working out where the
+ * phone is.
+ *
+ * This is the path the site's demos proved on an iPhone, moved here
+ * unchanged in what it does: frames at the camera's own aspect ratio with
+ * their capture time, read through a canvas or through WebGL (whichever is
+ * faster on the phone), the gyroscope and the orientation sensor handed over
+ * raw, the gyroscope's reading remembered between visits, the field of view
+ * kept per device, and what is placed kept on the engine's anchors. What is
+ * new is that everything comes out in the session's world, levelled by the
+ * engine's own idea of up. Where the page reads the camera's picture, it is
+ * read from the same camera frame as the tracker's, at a size of its own.
+ *
+ * The tracker runs in a worker where the page gives a worker script for it
+ * (`engineWorker`) and the browser is one of Chromium's (`engineThread`
+ * 'auto'). On a slow Android phone the engine took most of every frame on
+ * the page's main thread, and the browser then handed the page next to no
+ * sensor readings. The page hands the worker the camera's own frames, unread,
+ * with their capture time, and the worker reads them (`TrackerWorker`,
+ * `videoframe.ts`); where the browser cannot hand a frame over, or the worker
+ * cannot read it, the page reads the frames itself as it does without a
+ * worker and hands over the pixels.
+ */
+
+/** The engine's surfaces, in the session's world. */
+declare function surfacesInWorld(surfaces: Surface[], levelling: Levelling): ARSurface[];
+/** What the engine's line of sight landed on, in the session's world. */
+declare function landingInWorld(landing: Landing, levelling: Levelling): ARHit;
+
+/**
+ * Reading camera frames for the engine: at the camera's own aspect ratio,
+ * scaled down, as RGBA pixels.
+ */
+/** Rectangle that makes a `sw x sh` source cover a `dw x dh` box, centred. */
+declare function coverRect(sw: number, sh: number, dw: number, dh: number): {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    scale: number;
+};
+/**
+ * Size at which frames are handed to the engine: the video's own aspect
+ * ratio, longest side at most `maxSide`. Squashing a 16:9 frame into 640x480
+ * gives the engine non-square pixels it does not expect.
+ */
+declare function processingSize(videoWidth: number, videoHeight: number, maxSide?: number): {
+    width: number;
+    height: number;
+};
+/** How a frame grabber reads the picture. */
+type FrameWay = 'canvas' | 'webgl';
+/**
+ * Grabs camera frames as RGBA at the processing size.
+ *
+ * There are two ways of getting the picture out of the camera, and which is
+ * the faster depends on the phone: through a canvas kept in memory (the
+ * browser fetches the frame and scales it there), or through WebGL (the
+ * frame is scaled on the graphics chip and only the small picture is
+ * fetched). The first frames are read by turns one way and the other, and
+ * the way that proves faster is kept; `way` says which ('canvas' or
+ * 'webgl'). Both give the same picture to within what scaling leaves open.
+ */
+declare class FrameGrabber {
+    readonly video: HTMLVideoElement;
+    /** Each way is tried on this many frames before one is chosen. */
+    static TRIALS: number;
+    readonly width: number;
+    readonly height: number;
+    readonly canvas: HTMLCanvasElement;
+    /** The way frames are read once the trial is over; until then, the way the last frame was read. */
+    way: FrameWay;
+    /** While both ways are on trial: how long each took, frame by frame. */
+    trial: {
+        frames: number;
+        canvas: number[];
+        webgl: number[];
+    } | null;
+    private readonly ctx;
+    private gl;
+    constructor(video: HTMLVideoElement, maxSide?: number);
+    /** The current camera frame as ImageData (`width` x `height`). */
+    grab(): ImageData;
+    /** Keep to one way from here on. */
+    settle(way: FrameWay): void;
+    /** Let go of the graphics context, if one is held. */
+    free(): void;
+    throughCanvas(): ImageData;
+    /** Null, with WebGL given up for good, if the frame could not be read that way. */
+    throughWebgl(): ImageData | null;
+}
+
+/**
+ * The phone's motion sensors, handed to the engine raw.
+ *
+ * Nothing is converted here, on purpose: browsers disagree about which axis
+ * each gyroscope rate belongs to (WebKit names them in another order than
+ * the standard) and about the accelerometer's sign (WebKit's is the
+ * opposite), and the engine works both out itself against the picture.
+ * The orientation sensor tells the engine which way is up; the
+ * accelerometer, how far things are (in metres).
+ *
+ * iOS grants the sensors only from inside a tap, and asks the person: the
+ * first call that needs them (`requestSensorAccess`, which `watchMotion`
+ * and `watchOrientation` make) has to come first thing in the handler of the
+ * tap that starts the session.
+ */
+/**
+ * Takes the gyroscope's readings, and the accelerometer's where it can: the
+ * engine's tracker, or anything that forwards to one.
+ */
+interface MotionSink {
+    push_rotation_rate(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void;
+    push_acceleration?(timeMs: number, x: number, y: number, z: number, gx: number, gy: number, gz: number, screenAngle: number): void;
+}
+/** Takes the orientation sensor's readings. */
+interface OrientationSink {
+    push_orientation(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void;
+}
+/** What a tracker says about its use of the gyroscope, for a readout. */
+interface GyroReporter {
+    gyro_status(): string;
+    gyro_waiting_for?(): string;
+}
+/**
+ * Ask for the motion and orientation sensors, once. iOS grants them only
+ * from inside a tap and asks the person; elsewhere there is nothing to ask.
+ * Resolves to whether the sensors may be used.
+ */
+declare function requestSensorAccess(): Promise<boolean>;
+/** How far the screen is turned from the device's natural position, in degrees. */
+declare function screenAngle(): number;
+/** A reading in the form the engine takes it: time, three angles or rates, screen angle. */
+interface SensorReading {
+    t: number;
+    alpha: number;
+    beta: number;
+    gamma: number;
+    angle: number;
+}
+/**
+ * What a `deviceorientation` event says, in the form the engine takes it
+ * (`push_orientation`): the time, the three angles exactly as the browser
+ * names them (NaN where it gives none) and the screen's angle. Null when
+ * the event has no tilt to report.
+ */
+declare function orientationReading(event: DeviceOrientationEvent, now?: number): SensorReading | null;
+/**
+ * What a `devicemotion` event says about turning, in the form the engine
+ * takes it (`push_rotation_rate`): the time, the three rates exactly as the
+ * browser names them, and the screen's angle. Null when the event carries
+ * no rates.
+ */
+declare function rotationReading(event: DeviceMotionEvent, now?: number): SensorReading | null;
+/** Hands the orientation sensor's readings to every tracker fed. */
+interface OrientationWatcher {
+    /** Number of readings handed on so far. */
+    readings: number;
+    feed(sink: OrientationSink): void;
+    unfeed(sink: OrientationSink): void;
+    /** Call `callback(event, reading, fed)` for every orientation event, after the trackers have had it. */
+    onEvent(callback: (event: DeviceOrientationEvent, reading: SensorReading | null, fed: boolean) => void): void;
+}
+/** What `MotionWatcher.onEvent` calls. */
+type MotionListener = (event: DeviceMotionEvent, reading: SensorReading | null, fed: boolean, handed: {
+    t: number;
+    angle: number;
+} | null) => void;
+/** Hands the gyroscope's readings, and the accelerometer's, to every tracker fed. */
+interface MotionWatcher {
+    /** Number of readings handed on so far. */
+    readings: number;
+    feed(sink: MotionSink): void;
+    unfeed(sink: MotionSink): void;
+    /**
+     * Call `callback(event, reading, fed, handed)` for every motion event,
+     * after the trackers have had it: `reading` is its rates (null if it had
+     * none), `fed` whether any tracker was handed anything of it, and
+     * `handed` the time and screen angle its readings (rates, acceleration or
+     * both) were handed over with, or null if it had neither.
+     */
+    onEvent(callback: MotionListener): void;
+    /** 'none' | 'checking' | 'used' | 'rejected', for a tracker that is being fed. */
+    status(tracker: GyroReporter | null | undefined): string;
+    /** The same in words for a readout, with what the check waits for while it checks. */
+    label(tracker: GyroReporter | null | undefined): string;
+    /**
+     * How the readings have been coming in over the last two seconds:
+     * `{ perSecond, longestGap }` (the gap in milliseconds, counting the time
+     * since the latest one), or null if none came. A page that is busy with a
+     * frame is not handed readings meanwhile, and the engine cannot follow a
+     * turn across gaps of more than a tenth of a second.
+     */
+    rate(now?: number): {
+        perSecond: number;
+        longestGap: number;
+    } | null;
+}
+/**
+ * Hand the phone's orientation sensor to trackers, which learn from it which
+ * way is up. Call this first thing in the handler of the tap that starts
+ * things (iOS grants the sensor only from inside a tap), before making a
+ * tracker. Every tracker made with `newTracker` afterwards gets the
+ * readings, as does anything passed to `feed`.
+ */
+declare function watchOrientation(): Promise<OrientationWatcher>;
+/**
+ * Words for the gyroscope's status in a readout. `waiting` is what the
+ * engine's check is waiting for (`tracker.gyro_waiting_for()`), if anything.
+ */
+declare function gyroLabel(status: string, waiting?: string): string;
+/**
+ * Hand the phone's gyroscope and accelerometer to trackers.
+ *
+ * The camera alone cannot tell a sideways step past a wall from a turn; the
+ * gyroscope can, and it keeps the orientation going when the picture gives
+ * nothing to hold on to. The engine does not take it on trust: it first
+ * checks the readings against the picture, and says how that stands
+ * (`tracker.gyro_status()`). The accelerometer's readings go to trackers
+ * that take them (`push_acceleration`): the engine holds them against the
+ * picture's account of the phone's motion and, once they agree, puts its
+ * world in metres (`tracker.units()`).
+ *
+ * Call this first thing in the handler of the tap that starts things,
+ * before making a tracker. Frames must then be given with their capture
+ * time (`trackFrame`), so that the engine knows when each was taken.
+ */
+declare function watchMotion(): Promise<MotionWatcher>;
+
+/**
+ * The camera's own frames, read in the tracker's worker.
+ *
+ * Reading a frame on the page kept the page busy even with the tracker in a
+ * worker: on a Galaxy A51 a frame took 41 ms to read through WebGL and 77 ms
+ * through a canvas, and a page that busy is handed few sensor readings. The
+ * page wraps the video's frame instead (`new VideoFrame(video)`, which copies
+ * nothing) and hands it over; the worker copies out the camera's own planes
+ * (`copyTo`) and makes the grey picture the tracker takes, at its size and the
+ * way up the video shows it. Where the frame is YUV its luma is that grey,
+ * where it is RGB the engine's own formula makes it.
+ *
+ * A frame can come in the camera's orientation with a note of how to turn it
+ * (`rotation`, `flip`), and browsers have not always noted it. So which way up
+ * a frame is read is not taken on trust: it is checked once per tracker
+ * against a small picture of the video as the page shows it (`Thumbnails`,
+ * `chooseTurn`), and the tracker is given no frame until that check has told.
+ */
+/** How a frame is turned to come the right way up: a turn clockwise, then a mirror left to right. */
+interface Turn {
+    rotation: 0 | 90 | 180 | 270;
+    flip: boolean;
+}
+/** A grey picture, row by row from the top. */
+interface Grey {
+    grey: Uint8Array;
+    width: number;
+    height: number;
+}
+interface Rect {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+/** As much of a `VideoFrame` as is read here. */
+interface FrameLike {
+    readonly format: string | null;
+    readonly codedWidth: number;
+    readonly codedHeight: number;
+    readonly visibleRect: Rect | null;
+    readonly rotation?: number;
+    readonly flip?: boolean;
+    readonly colorSpace?: {
+        fullRange?: boolean | null;
+    } | null;
+    allocationSize(options?: {
+        rect?: Rect;
+    }): number;
+    copyTo(destination: Uint8Array, options?: {
+        rect?: Rect;
+    }): Promise<ReadonlyArray<{
+        offset: number;
+        stride: number;
+    }>>;
+    close(): void;
+}
+
+/**
+ * The engine's tracker in a worker: the part that runs there.
+ *
+ * On a slow phone the engine takes most of every camera frame (55 to 58 ms a
+ * frame on a Galaxy A51), and a browser hands a page whose main thread is
+ * that busy no sensor readings meanwhile: on the A51 the gyroscope's came 5
+ * or 6 times a second, with gaps of up to 380 ms, and the engine could never
+ * check it against the picture. In a worker, the tracker leaves the page free
+ * to be handed the readings, which it passes on, and to draw.
+ *
+ * A worker script loads the engine and hands it over:
+ *
+ * ```js
+ * import init, * as engine from './pkg/quar_engine.js';
+ * import { serveTracker } from './quar-sdk.js';
+ * serveTracker(init().then(() => engine));
+ * ```
+ *
+ * The page's side is `TrackerWorker` (`remote.ts`); the session's engine back
+ * end uses it when it is given such a script (`engineWorker`).
+ *
+ * A frame comes either as RGBA pixels the page has read, or as the camera's
+ * own frame (a `VideoFrame`), which is read here (`videoframe.ts`), so that
+ * the page does no reading at all.
+ *
+ * Everything the page asks comes in one queue, in the order it was asked:
+ * the sensors' readings given before a frame reach the tracker before the
+ * frame, as they do when the tracker runs on the page. While a camera frame
+ * is being copied out, what comes after it waits.
+ */
+
+/** A sensor's reading, as `push_rotation_rate` and `push_orientation` take it. */
+interface SensorMessage {
+    t: number;
+    alpha: number;
+    beta: number;
+    gamma: number;
+    angle: number;
+}
+/** An accelerometer's reading, as `push_acceleration` takes it (NaN where the browser gave none). */
+interface AccelerationMessage {
+    t: number;
+    x: number;
+    y: number;
+    z: number;
+    gx: number;
+    gy: number;
+    gz: number;
+    angle: number;
+}
+/** What the page asks of the worker. */
+type ToWorker = 
+/** A new tracker for frames of this size: a new world. */
+{
+    type: 'begin';
+    generation: number;
+    width: number;
+    height: number;
+    fieldOfView: number;
+    gyroReading: KeptGyroReading | null;
+} | ({
+    type: 'motion';
+} & SensorMessage) | ({
+    type: 'acceleration';
+} & AccelerationMessage) | ({
+    type: 'orientation';
+} & SensorMessage)
+/** A frame (RGBA, the buffer handed over), its capture time, and the pixels to hit-test from the pose found. */
+ | {
+    type: 'frame';
+    generation: number;
+    seq: number;
+    data: ArrayBuffer;
+    width: number;
+    height: number;
+    time: number;
+    hits: number[];
+}
+/**
+ * The camera's own frame, handed over, to be read here at `width` x
+ * `height`; until the way up it comes is known, with the page's small
+ * picture of it to tell that by.
+ */
+ | {
+    type: 'videoframe';
+    generation: number;
+    seq: number;
+    frame: FrameLike;
+    thumbnail: Grey | null;
+    width: number;
+    height: number;
+    time: number;
+    hits: number[];
+}
+/** Keep a place on an anchor; `id` is the page's own number for it. */
+ | {
+    type: 'place';
+    generation: number;
+    id: number;
+    x: number;
+    y: number;
+    z: number;
+} | {
+    type: 'remove';
+    generation: number;
+    id: number;
+}
+/** Let the tracker go. */
+ | {
+    type: 'end';
+};
+/** Where an anchor is after a frame (`anchor_pose`), under the page's number for it. */
+interface AnchorState {
+    id: number;
+    position: number[];
+    rotation: number[];
+    scale: number;
+    located: boolean;
+}
+/** How the measure of metres stands after a frame. */
+interface MetresState {
+    /** 'metres' or 'assumed'. */
+    units: string;
+    /** What the measure waits for (`metres_waiting_for`). */
+    waiting: string;
+    progress: number;
+    /** Every position was multiplied by this with this frame, putting the world in metres; else 0. */
+    applied: number;
+}
+/** What the line of sight through a pixel landed on, from the frame's pose. */
+interface HitState {
+    x: number;
+    y: number;
+    landing: Landing | null;
+}
+/** How the tracker reads the gyroscope, after a frame. */
+interface GyroState {
+    status: string;
+    waiting: string;
+    order: string;
+    delay: number;
+}
+/** What the worker says after each frame. */
+interface FrameResult {
+    type: 'result';
+    generation: number;
+    seq: number;
+    pose: {
+        rotation: number[];
+        translation: number[];
+    } | null;
+    /** Up, in the engine's axes, and where that comes from ('assumed', 'sensor', 'told'). */
+    up: number[];
+    upSource: string;
+    points: number;
+    mapPoints: number;
+    scale: number;
+    metres: MetresState;
+    /** Milliseconds the engine took over the frame itself. */
+    engineMs: number;
+    /** Milliseconds reading the camera's frame took here; 0 for pixels the page read. */
+    readMs: number;
+    /** How the camera's frame was turned to be the right way up; null for pixels the page read. */
+    turned: Turn | null;
+    gyro: GyroState;
+    anchors: AnchorState[];
+    hits: HitState[];
+    /** The surfaces, when any has changed since the last result; else null. */
+    surfaces: Surface[] | null;
+}
+/**
+ * A camera frame not given to the tracker: its format cannot be read here
+ * ('format'; the page then reads frames itself), or which way up it comes has
+ * not been told yet ('turn').
+ */
+interface FrameUnread {
+    type: 'unread';
+    generation: number;
+    seq: number;
+    reason: 'format' | 'turn';
+    message: string;
+}
+/** What the worker tells the page. */
+type FromWorker = {
+    type: 'ready';
+    version: string;
+} | FrameResult | FrameUnread | {
+    type: 'error';
+    message: string;
+};
+/** As much of a worker's global scope as is used here. */
+interface WorkerScope {
+    onmessage: ((event: MessageEvent) => void) | null;
+    postMessage(message: unknown): void;
+}
+/**
+ * Run the tracker for a page, in a worker. `engine` is the engine's module,
+ * initialised, or a promise of it; what is asked before it has loaded waits.
+ */
+declare function serveTracker(engine: EngineModule | Promise<EngineModule>, scope?: WorkerScope): void;
+
+/**
+ * The engine's tracker in a worker: the page's side (the worker's is
+ * `serveTracker`, in `worker.ts`).
+ *
+ * The page hands each camera frame to the worker with its capture time:
+ * where the browser can, as the camera's own frame, unread
+ * (`trackVideoFrame`, read in the worker), and otherwise as pixels it has read
+ * the way that has worked on a phone (`track`: `FrameGrabber`, through the
+ * video it shows). The sensors' readings go the same way, in the order they
+ * come, so the tracker hears of them as it would on the page. One frame is
+ * with the worker at a time: a frame that comes while it is busy is let go,
+ * as a frame that comes while the page is busy is.
+ *
+ * What the session asks of the tracker between frames is answered from what
+ * the worker said after the last one: where each anchor is, which way is up,
+ * the surfaces, how the gyroscope is read, whether the world is in metres. A hit test is answered for the
+ * pixels asked about lately (the middle of the picture, as a rule), from the
+ * pose of each frame; a pixel asked about for the first time is answered
+ * from the next frame on.
+ */
+
+/** What the tracker said about the gyroscope, read as a tracker's own calls (for `noteGyroReading` and a readout). */
+declare class GyroNews implements GyroReporter, GyroReadingSource {
+    state: GyroState;
+    gyro_status(): string;
+    gyro_waiting_for(): string;
+    gyro_axis_order(): string;
+    gyro_delay_ms(): number;
+}
+declare class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink {
+    private readonly worker;
+    readonly version: string;
+    /**
+     * Start a worker from `url` (a script that calls `serveTracker`) and wait
+     * until it has loaded the engine. Rejects if it cannot, or takes too long.
+     */
+    static start(url: string | URL, readyWithinMs?: number): Promise<TrackerWorker>;
+    /** A frame is with the worker. */
+    busy: boolean;
+    /** What the worker said after the last frame of the present tracker, or null before the first. */
+    latest: FrameResult | null;
+    /** The surfaces as last sent (the worker sends them when they change). */
+    surfaces: Surface[];
+    /** How the tracker reads the gyroscope; a new one for every tracker, as every tracker has its own. */
+    gyro: GyroNews;
+    /** Which way up this tracker's camera frames come has been told in the worker (`trackVideoFrame` needs no picture of the page's any more). */
+    turnKnown: boolean;
+    /** Called with what went wrong in the worker. */
+    onError: (err: Error) => void;
+    /** Called when the worker could not give a camera frame to the tracker, and why. */
+    onUnread: (unread: FrameUnread) => void;
+    private generation;
+    private seq;
+    private done;
+    private nextAnchor;
+    private readonly anchors;
+    private readonly wanted;
+    private hits;
+    private constructor();
+    private post;
+    private heard;
+    /** A new tracker, for frames of this size: a new world. What the old one held is gone. */
+    begin(width: number, height: number, fieldOfView: number, gyroReading: KeptGyroReading | null): void;
+    /**
+     * Hand a frame to the tracker, with its capture time. Its pixels are handed
+     * over (the frame's buffer is left empty here). `done` is called with what
+     * the worker says about it.
+     */
+    track(frame: RgbaFrame, time: number, done: (result: FrameResult) => void): void;
+    /**
+     * Hand the camera's own frame to the tracker, to be read in the worker at
+     * `width` x `height`, with its capture time. The frame goes with it (it is
+     * closed here). Until `turnKnown`, `thumbnail` (the page's small picture of
+     * the same frame) has to come with it. `done` is called with what the
+     * worker says about it; if the worker cannot read it, `onUnread` is.
+     * Throws, with the frame closed, where the browser cannot hand it over.
+     */
+    trackVideoFrame(frame: VideoFrame, width: number, height: number, time: number, thumbnail: Grey | null, done: (result: FrameResult) => void): void;
+    /** Let the worker go. */
+    terminate(): void;
+    /** Up, in the engine's axes, as of the last frame. */
+    get up(): number[];
+    get upSource(): string;
+    get mapPoints(): number;
+    get scale(): number;
+    /** How the measure of metres stood after the last frame. */
+    get metres(): MetresState;
+    /**
+     * What the line of sight through a pixel of the frames lands on, from the
+     * pose of the last frame; null for a pixel not asked about before (it is
+     * answered from the next frame on).
+     */
+    landing(x: number, y: number): Landing | null;
+    private hitsWanted;
+    place_anchor(x: number, y: number, z: number): number | undefined;
+    /** Where an anchor was after the last frame; null until the worker has placed it. */
+    anchor_pose(id: number): EngineAnchor | null;
+    remove_anchor(id: number): boolean;
+    push_rotation_rate(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void;
+    push_acceleration(timeMs: number, x: number, y: number, z: number, gx: number, gy: number, gz: number, screenAngle: number): void;
+    push_orientation(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void;
+}
+
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, SurfaceOutlines, TrackerWorker, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };
+export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPreference, ARRecording, ARRecordingOptions, ARSessionOptions, ARSurface, ARTrackingState, AnchorTracker, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, Holdable, KeptGyroReading, MotionWatcher, OrientationWatcher, RgbaFrame, SensorReading, SurfaceColours, ToWorker, VideoFrameInfo, WorkerScope };

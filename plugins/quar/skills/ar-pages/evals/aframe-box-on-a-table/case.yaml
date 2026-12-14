@@ -1,0 +1,14 @@
+schema_version: "1.1"
+name: aframe-box-on-a-table
+description: An A-Frame scene on QUAR's AR session, with a ring for level surfaces and a held box.
+expected_outcome: |
+  site/index.html is an A-Frame scene made from the skill's A-Frame starter,
+  with A-Frame and QUAR fetched by get-quar.mjs --aframe into site/vendor and
+  site/quar (no CDN). registerAFrame(AFRAME, ...) is the first statement of
+  the module script, before any await; the scene is embedded, has quar-ar,
+  and switches off xr-mode-ui and device-orientation-permission-ui; the ring
+  has quar-reticle with on: level; the page waits for aframeSession before
+  enabling Start, awaits session.start() first in the tap, and Place
+  appends a blue a-box with quar-hold directly to the scene where the
+  reticle's hit is. The answer mentions HTTPS for phones, which back end
+  each phone runs, and that A-Frame with QUAR has not been tried on a phone.

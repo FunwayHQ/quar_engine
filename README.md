@@ -228,6 +228,24 @@ The site's placing demos load the session as one file, `docs/assets/quar-sdk.js`
 
 In an A-Frame scene the session comes from components (`registerAFrame`, then `quar-ar` on the scene and `quar-hold` on what is placed); [sdk/README.md](sdk/README.md#a-frame) shows how.
 
+### Building AR pages with Claude Code
+
+This repository is also a plugin marketplace for [Claude Code](https://code.claude.com), with one plugin, `quar`. Its skill, `ar-pages`, teaches Claude to build AR pages with QUAR: it starts from tested starter pages (Three.js, A-Frame, or the engine by itself), copies QUAR's files into the site with a script (no CDN), and knows the rules that are easy to get wrong and what QUAR cannot do yet. In Claude Code:
+
+```text
+/plugin marketplace add FunwayHQ/quar_engine
+/plugin install quar@quar-engine
+```
+
+On Claude Code 2.1.275 or later, `/plugin install quar --marketplace FunwayHQ/quar_engine` does both. From a shell, a checkout of only the plugin's folders:
+
+```bash
+claude plugin marketplace add FunwayHQ/quar_engine --sparse .claude-plugin plugins
+claude plugin install quar@quar-engine
+```
+
+Then ask for an AR page in your own words ("a page where my phone stands a cube on the floor"), or call the skill by name: `/quar:ar-pages`. `claude plugin marketplace update quar-engine`, then `claude plugin update quar@quar-engine`, brings it up to date: it follows this repository's main branch. The plugin lives in [`plugins/quar/`](plugins/quar/).
+
 ## Architecture
 
 Based on [ORB-SLAM3](https://github.com/UZ-SLAMLab/ORB_SLAM3) (Campos et al., IEEE T-RO 2021):
@@ -293,7 +311,9 @@ quar_engine/
 +-- site/                   # Sources of the demo pages (a shared layout and one file per demo)
 +-- scripts/build-site.py   # Builds docs/ from site/, the example copies and the version tags
 +-- examples/               # Three of the demos, with paths that work from this folder
-+-- tests/                  # Ground-truth tests (Rust), tests of the built engine (Node) and of the site (Playwright)
++-- tests/                  # Ground-truth tests (Rust), tests of the built engine (Node), of the site (Playwright) and of the Claude Code plugin (Node)
++-- plugins/quar/           # The Claude Code plugin: the ar-pages skill, its starter pages and get-quar.mjs
++-- .claude-plugin/         # This repository as a Claude Code plugin marketplace
 +-- tools/replay.mjs        # Replays a session recorded on a phone
 +-- benches/                # Performance benchmarks
 ```
@@ -345,6 +365,7 @@ The project has comprehensive test coverage:
 - **Rust**: 541 unit tests, plus 94 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, put the world in metres with a simulated accelerometer, look for the floor, table and walls of a simulated room, check that things hung on a wall or stood on a floor are in their places again after the camera has looked away, been swung about, been carried on a rough walk or had its lens covered on a walk, read QR codes written by an independent encoder, and find a picture where it is drawn and not in a QR code, follow it as it moves, find several in turn, and find and follow a label round a bottle or a cup
 - **SDK**: 569 TypeScript tests with Jest (24 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
 - **Built engine and site**: the WebAssembly package itself in Node (`tests/wasm`), and the landing page and every demo in headless Chromium with a fake camera (`tests/site`, Playwright). The demos that place things run there on both of the AR session's back ends: on the engine with a camera in a made-up room, and on the browser's own AR with IWER as the phone (for the QR anchor, with the browser's camera access emulated: a code drawn where the phone's view sees it)
+- **The Claude Code plugin**: its starter pages, set up as a site would set them up, on both back ends in the same tests; its manifests, the skill's code against those pages and against a compiled contract, and `get-quar.mjs` in Node (`tests/skill`)
 
 ```bash
 # Run all Rust tests
@@ -355,6 +376,9 @@ cargo test -- --nocapture
 
 # Run SDK tests
 cd sdk && npm test
+
+# Test the Claude Code plugin
+node --test tests/skill/get-quar.test.mjs tests/skill/skill.test.mjs
 ```
 
 ## Requirements

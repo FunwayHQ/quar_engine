@@ -1,0 +1,19 @@
+{
+  "name": "quar",
+  "displayName": "QUAR",
+  "description": "Build AR web pages with QUAR: Three.js or A-Frame on QUAR's AR session (the browser's own AR on Android, QUAR's engine on an iPhone), or the engine by itself.",
+  "author": {
+    "name": "FunwayHQ",
+    "url": "https://github.com/FunwayHQ"
+  },
+  "homepage": "https://funwayhq.github.io/quar_engine/",
+  "repository": "https://github.com/FunwayHQ/quar_engine",
+  "license": "MIT",
+  "keywords": ["ar", "augmented-reality", "webxr", "three.js", "a-frame", "webassembly", "slam"],
+  "network": {
+    "hosts": ["api.github.com", "raw.githubusercontent.com"]
+  },
+  "experimental": {
+    "evals": "skills/ar-pages/evals"
+  }
+}

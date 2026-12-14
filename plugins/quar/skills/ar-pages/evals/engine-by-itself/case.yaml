@@ -1,0 +1,16 @@
+schema_version: "1.1"
+name: engine-by-itself
+description: A page that drives QUAR's tracker directly, with the sensors raw and pins kept on anchors.
+expected_outcome: |
+  site/tracker.html drives Tracker6DoFHandle directly, made from the skill's
+  engine starter, with QUAR fetched by get-quar.mjs. The motion sensors'
+  readings go to push_rotation_rate, push_acceleration and push_orientation
+  exactly as the browser gives them, with the event's time and the screen's
+  angle; iOS permission is asked for in the tap before anything is awaited;
+  frames at the camera's own aspect ratio go to process_frame_at with the
+  capture time from requestVideoFrameCallback; the pose is turned into
+  Three.js's axes by negating Y and Z (position and quaternion); the
+  Three.js camera's field of view matches the visible part of the picture;
+  Pin uses hit_test in frame pixels and place_anchor, and every frame reads
+  anchor_pose to move the sphere. The answer explains why the sensors are
+  not converted, and that the session would do this with less code.

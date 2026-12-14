@@ -4,6 +4,65 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### A skill for Claude Code: building AR pages with QUAR (2026-12-14)
+
+Asked for the same day: "Can we make a skill for working with Quar
+Engine?", for people building AR pages with QUAR, as a Claude Code plugin
+installed from this repository.
+
+- **This repository is a plugin marketplace** (`.claude-plugin/marketplace.json`,
+  `quar-engine`) with one plugin, `quar` (`plugins/quar/`). In Claude Code:
+  `/plugin marketplace add FunwayHQ/quar_engine`, then
+  `/plugin install quar@quar-engine`. The manifests set no version, so the
+  plugin follows the main branch commit by commit.
+- **Its skill, `ar-pages`**, teaches Claude to build an AR page: start from
+  a starter page, get QUAR's files with a script (no CDN), serve them over
+  HTTPS, and keep the rules that are easy to break, each with its reason
+  (everything made before the tap and `session.start()` first in it, a
+  transparent renderer in the stage, the session's loop, placing by
+  `hold`, units and `onRescale`, coaching, `onReset` and `onEnd`). Five
+  references go further: the session in full (options, members, surfaces,
+  coaching, photos and video, the camera's picture and QR codes, light, a
+  page's own loop), A-Frame, the engine by itself (the sensors raw,
+  `process_frame_at`, the axes, anchors), hosting and trying it on phones,
+  and what QUAR does not do yet, with what has and has not been tried on a
+  phone.
+- **Three starter pages**: Three.js on the session, an A-Frame scene with
+  `quar-ar`, `quar-reticle`, `quar-surfaces` and `quar-hold`, and a page
+  that drives `Tracker6DoFHandle` itself (its own camera, the sensors raw,
+  frames with their capture time, a box on an anchor read back every
+  frame). Each shows a ring where the view lands, coaching words, and a
+  Place button that puts a box there and keeps it.
+- **`get-quar.mjs`** puts QUAR's files beside a page: `quar/` (the session
+  with its declarations, the engine, a worker script for the engine, the
+  licence, `SOURCE.txt`) and `vendor/` (Three.js r160, A-Frame 1.8 with
+  `--aframe`). From GitHub it first asks which commit the branch names, so
+  that every file comes from that one; `--ref` pins another, `--from` uses
+  a checkout. `SOURCE.txt` names the commit and nothing of the machine.
+- **The session's declarations are built** beside its bundle
+  (`docs/assets/quar-sdk.d.ts`, `npm run build:site`, with
+  `rollup-plugin-dts`), and CI checks them as it checks the bundle.
+- **Kept from drifting**: every piece of page code in the skill is cut
+  verbatim from a starter page or from `sdk/src/contract/skill.ts`, which
+  the SDK's type check compiles; `tests/skill/skill.test.mjs` fails on a
+  piece that is neither, and checks the manifests (no person named), the
+  skill's frontmatter and links, the starter pages' paths and the eval
+  cases. `tests/skill/get-quar.test.mjs` runs the script from the checkout
+  and from a stand-in for GitHub. Both run in CI.
+- Tests: five site tests set the starter pages up as a site would be
+  (get-quar.mjs from the checkout, a server of their own) and run the
+  Three.js and A-Frame pages on the engine in the made-up room (the tracker
+  in the worker get-quar.mjs wrote) and on IWER (the floor 1.55 m below, a
+  box held within 1 mm while the phone walks, the start screen back after
+  the AR view ends), and the engine page in the made-up room. Nothing is
+  requested from any other server.
+- **Evals**: three cases in `claude plugin eval`'s layout (a cube on the
+  floor with Three.js, a box on a table in A-Frame, the engine by itself).
+  Not yet run.
+- Not tried: installing the plugin from GitHub, the skill at work, and the
+  starter pages on a phone. `claude plugin validate` passes, with a warning
+  that no version is set.
+
 ### The lungs' story folds away (2026-12-14)
 
 Asked for the same day: "the lungs demo is awesome, although I'd like to

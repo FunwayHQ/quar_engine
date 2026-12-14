@@ -4,8 +4,9 @@
 // CI checks that the copy in docs/ is what the sources build.
 import resolve from '@rollup/plugin-node-resolve';
 import typescript from '@rollup/plugin-typescript';
+import dts from 'rollup-plugin-dts';
 
-export default {
+export default [{
   input: 'src/session/index.ts',
   output: {
     file: '../docs/assets/quar-sdk.js',
@@ -21,4 +22,15 @@ export default {
   ],
   // Three.js is only ever named for its types.
   external: ['three'],
-};
+}, {
+  // Its declarations beside it (docs/assets/quar-sdk.d.ts), for an editor
+  // and for anyone reading what the bundle offers, exactly.
+  input: 'src/session/index.ts',
+  output: {
+    file: '../docs/assets/quar-sdk.d.ts',
+    format: 'es',
+    banner: '// The declarations of quar-sdk.js, built from sdk/src/session by `npm run build:site` (in sdk/). Do not edit by hand.',
+  },
+  plugins: [dts({ tsconfig: './tsconfig.json' })],
+  external: ['three'],
+}];
