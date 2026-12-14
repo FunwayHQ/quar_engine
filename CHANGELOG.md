@@ -127,6 +127,12 @@ through, the coronary arteries hanging where the wall should be.
   the AMD chip, other AMD chips, and what the extra draws cost on a phone
   (seven for the surface where there was one, and as many for its shadow
   and for its cut face).
+- The site tests counted how far the heart had beaten by adding up the
+  phase's steps between looks, and a step of more than a whole beat (a
+  frame that took longer than one, where the processor draws the shader)
+  counted as a fraction of one: CI once found 1.97 beats where more than
+  2 were wanted. They now count what the page asks of the heart, frame
+  by frame (`delta / period`).
 
 ### The heart sounds on the audio thread (2026-12-14)
 

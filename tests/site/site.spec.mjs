@@ -2656,8 +2656,23 @@ function heartNow(page) {
  * checked on `beatAt` itself (`checkTheBeatShape`).
  */
 async function watchTheBeat(page, seconds) {
+  // How far the beat goes round is counted as the page moves it on, frame
+  // by frame (`delta / period`). The phase alone cannot say: where the
+  // processor draws the shader, a frame can take longer than a beat, and
+  // the phase then comes round past where it was (CI once counted 1.97
+  // beats in 3 s at 68 a minute that way).
+  await page.evaluate(() => {
+    const heart = window.quarDemo.display.story;
+    if (heart.turned !== undefined) return;
+    const update = heart.update.bind(heart);
+    heart.turned = 0;
+    heart.update = (delta, period) => {
+      heart.turned += delta / period;
+      update(delta, period);
+    };
+  });
   const seen = { looks: 0, followed: true, turns: 0 };
-  let last = null;
+  let first = null;
   const until = Date.now() + seconds * 1000;
   while (Date.now() < until) {
     const now = await page.evaluate(() => {
@@ -2667,12 +2682,12 @@ async function watchTheBeat(page, seconds) {
       const u = heart.beatUniforms;
       const drawn = [u.uSqueeze.value, u.uAtrial.value, heart.av.morphTargetInfluences[0], heart.sl.morphTargetInfluences[0]];
       const wanted = [asked.squeeze, asked.atrial, asked.av, asked.sl];
-      return { phase: heart.phase, follows: drawn.every((value, i) => Math.abs(value - wanted[i]) < 1e-9) };
+      return { turned: heart.turned, follows: drawn.every((value, i) => Math.abs(value - wanted[i]) < 1e-9) };
     });
     seen.looks += 1;
     if (!now.follows) seen.followed = false;
-    if (last !== null) seen.turns += (now.phase - last + 1) % 1;
-    last = now.phase;
+    if (first === null) first = now.turned;
+    seen.turns = now.turned - first;
     await page.waitForTimeout(60);
   }
   return seen;
