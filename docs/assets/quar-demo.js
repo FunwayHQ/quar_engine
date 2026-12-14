@@ -18,7 +18,7 @@ import {
   preferenceFromAddress,
   threadFromAddress,
   turnedOver,
-} from './quar-sdk.js?v=71e9f3f7f7';
+} from './quar-sdk.js?v=ddd2aa77c5';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -49,14 +49,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=71e9f3f7f7';
+} from './quar-sdk.js?v=ddd2aa77c5';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=71e9f3f7f7', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=71e9f3f7f7', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=ddd2aa77c5', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=ddd2aa77c5', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=71e9f3f7f7', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=ddd2aa77c5', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -350,13 +350,17 @@ const PROBE_EVERY = 8;
  * picture matched on many points), the picture is looked at one way and the
  * other by turns, and the way that told is kept on the device. With the way
  * kept and nothing found, every eighth look tries the other way. On the
- * engine the picture's way up is known, and it is looked at as it is.
+ * engine the picture's way up is known, and it is looked at as it is; on
+ * the browser's AR the session learns it from how the picture moves as the
+ * phone turns, and from then on hands the picture over the right way up.
  */
 export class PictureWay {
   constructor() {
     this.way = PictureWay.remembered();
     this.looks = 0;
     this.unfound = 0;
+    /** Whether the pictures come the right way up already (the session knows the way). */
+    this.given = false;
   }
 
   static remembered() {
@@ -382,6 +386,7 @@ export class PictureWay {
    */
   look(picture) {
     let turned = false;
+    this.given = picture.orientationKnown;
     if (!picture.orientationKnown) {
       if (!this.way.known) turned = this.looks % 2 === 1;
       else turned = this.unfound > 0 && this.unfound % PROBE_EVERY === 0 ? !this.way.turned : this.way.turned;
@@ -408,7 +413,7 @@ export class PictureWay {
 
   /** The way up in words, for a readout. */
   label() {
-    if (!this.way.known) return 'Not known yet';
+    if (!this.way.known) return this.given ? 'Known from the phone\'s motion' : 'Not known yet';
     return `${this.way.turned ? 'Turned over' : 'As read'}${this.way.remembered ? ' (remembered)' : ''}`;
   }
 }
@@ -746,6 +751,204 @@ export function wireSessionStart(ready, { started, ended } = {}) {
       button.disabled = false;
       button.textContent = label;
     }
+  });
+}
+
+/** A file name for a capture taken now: `quar-photo-20261214-081530.jpg`. */
+function captureName(kind, type) {
+  const now = new Date();
+  const two = (n) => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
+  const ending = type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : type.includes('jpeg') ? 'jpg' : type.includes('mp4') ? 'mp4' : 'webm';
+  return `quar-${kind}-${stamp}.${ending}`;
+}
+
+/** Seconds as minutes and seconds: 0:07. */
+const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+
+/**
+ * Photos and recordings of the AR view (the session's `photo()` and
+ * `record()`): a shutter and a record button down the right edge of the
+ * view, a flash when a photo is taken, and a sheet with what was taken, to
+ * share, save or close. Call once the session is made. The buttons show
+ * while it runs where the back end can take photos (`can.photo`); a row in
+ * "More" says what can be taken, and why not where nothing can.
+ */
+export function wireCapture(session) {
+  const stage = $('stage');
+  const rail = document.createElement('div');
+  rail.className = 'capture-rail';
+  rail.id = 'capture';
+  rail.hidden = true;
+  rail.innerHTML = `
+    <button class="capture-btn capture-photo" type="button" id="photo-btn"><i aria-hidden="true"></i><span>Photo</span></button>
+    <button class="capture-btn capture-record" type="button" id="record-btn" aria-pressed="false"><i aria-hidden="true"></i><span>Record</span></button>`;
+  const flash = document.createElement('div');
+  flash.className = 'capture-flash';
+  flash.setAttribute('aria-hidden', 'true');
+  const sheet = document.createElement('section');
+  sheet.className = 'capture-sheet';
+  sheet.id = 'capture-sheet';
+  sheet.setAttribute('role', 'dialog');
+  sheet.hidden = true;
+  sheet.innerHTML = `
+    <div class="capture-view"></div>
+    <p class="capture-caption" id="capture-caption"></p>
+    <div class="capture-actions">
+      <button class="btn btn-primary" type="button" id="share-btn">Share</button>
+      <a class="btn" id="save-btn" href="#" download>Save</a>
+      <button class="btn" type="button" id="close-btn">Close</button>
+    </div>`;
+  stage.append(flash, rail, sheet);
+  const photoButton = rail.querySelector('#photo-btn');
+  const recordButton = rail.querySelector('#record-btn');
+  const recordLabel = recordButton.querySelector('span');
+  const view = sheet.querySelector('.capture-view');
+  const caption = sheet.querySelector('#capture-caption');
+  const share = sheet.querySelector('#share-btn');
+  const save = sheet.querySelector('#save-btn');
+
+  // A row in "More": what can be taken here.
+  const list = document.querySelector('#details dl');
+  let said = null;
+  if (list) {
+    const row = document.createElement('div');
+    row.innerHTML = '<dt>Photos and video</dt><dd data-capture>Not started</dd>';
+    list.append(row);
+    said = row.querySelector('dd');
+  }
+
+  let recording = null;
+  let url = null;
+  let file = null;
+
+  const close = () => {
+    sheet.hidden = true;
+    view.replaceChildren();
+    if (url) URL.revokeObjectURL(url);
+    url = null;
+    file = null;
+    rail.hidden = !(session.running && session.can.photo);
+  };
+
+  /** The sheet with what was taken, or with why nothing was. */
+  const show = (kind, blob, words) => {
+    close();
+    sheet.hidden = false;
+    rail.hidden = true;
+    if (!blob) {
+      sheet.setAttribute('aria-label', kind === 'photo' ? 'No photo' : 'No video');
+      caption.textContent = words;
+      share.hidden = true;
+      save.hidden = true;
+      return;
+    }
+    url = URL.createObjectURL(blob);
+    file = new File([blob], captureName(kind, blob.type), { type: blob.type });
+    const media = document.createElement(kind === 'photo' ? 'img' : 'video');
+    if (kind === 'photo') {
+      media.alt = 'The photo just taken';
+    } else {
+      Object.assign(media, { controls: true, loop: true, muted: true, playsInline: true, autoplay: true });
+    }
+    media.src = url;
+    view.append(media);
+    sheet.setAttribute('aria-label', kind === 'photo' ? 'Photo' : 'Video');
+    caption.textContent = words;
+    save.href = url;
+    save.download = file.name;
+    save.hidden = false;
+    share.hidden = !(navigator.canShare && navigator.canShare({ files: [file] }));
+    // Where it cannot be shared, saving it is what the sheet is for.
+    save.classList.toggle('btn-primary', share.hidden);
+  };
+
+  const finish = async () => {
+    const made = recording;
+    recording = null;
+    recordButton.setAttribute('aria-pressed', 'false');
+    recordLabel.textContent = 'Record';
+    photoButton.disabled = false;
+    try {
+      const seconds = made.seconds;
+      const video = await made.stop();
+      show('video', video, `Video, ${clock(seconds)}`);
+    } catch (err) {
+      console.error(err);
+      show('video', null, (err && err.message) || 'No video could be made.');
+    }
+  };
+
+  photoButton.addEventListener('click', async () => {
+    photoButton.disabled = true;
+    flash.classList.remove('on');
+    // Again from the start: a second photo flashes too.
+    void flash.offsetWidth;
+    flash.classList.add('on');
+    try {
+      const photo = await session.photo();
+      show('photo', photo, 'Photo');
+    } catch (err) {
+      console.error(err);
+      show('photo', null, (err && err.message) || 'No photo could be taken.');
+    } finally {
+      photoButton.disabled = false;
+    }
+  });
+
+  recordButton.addEventListener('click', () => {
+    if (recording) {
+      finish();
+      return;
+    }
+    try {
+      recording = session.record();
+    } catch (err) {
+      console.error(err);
+      show('video', null, (err && err.message) || 'No video can be made here.');
+      return;
+    }
+    recordButton.setAttribute('aria-pressed', 'true');
+    recordLabel.textContent = 'Stop 0:00';
+    photoButton.disabled = true;
+  });
+
+  share.addEventListener('click', async () => {
+    if (!file) return;
+    try {
+      await navigator.share({ files: [file] });
+    } catch (err) {
+      // Closed without sharing: nothing to say.
+      if (!err || err.name !== 'AbortError') console.error(err);
+    }
+  });
+  sheet.querySelector('#close-btn').addEventListener('click', close);
+
+  let shownTime = '';
+  session.onFrame(() => {
+    if (sheet.hidden) rail.hidden = !session.can.photo;
+    if (said) {
+      const { photo, video } = session.can;
+      const words = video
+        ? 'Photos and video'
+        : photo
+          ? 'Photos (this browser cannot record video)'
+          : session.backend === 'webxr'
+            ? 'Not in the browser\'s AR here: it keeps its camera picture to itself'
+            : 'Not here';
+      if (said.textContent !== words) said.textContent = words;
+    }
+    if (recording) {
+      const time = `Stop ${clock(recording.seconds)}`;
+      if (time !== shownTime) recordLabel.textContent = shownTime = time;
+      // Stopped by itself (an error): what was made is shown.
+      if (!recording.recording) finish();
+    }
+  });
+  session.onEnd(() => {
+    rail.hidden = true;
+    // The AR view closed while recording: the video made so far is shown.
+    if (recording) finish();
   });
 }
 

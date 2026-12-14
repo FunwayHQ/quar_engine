@@ -44,7 +44,7 @@ three: yes
 
 <script>
     import {
-      $, setText, prepareSession, wireSessionStart, showTracking, showHint, Coaching,
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching,
     } from './assets/quar-demo.js?v=0';
 
     let THREE, session, camera, level, cube, coaching;
@@ -123,8 +123,9 @@ three: yes
       setText('heading', `${deg(e.y)} ${deg(e.x)} ${deg(e.z)}`);
     }
 
-    const ready = prepareSession().then((prepared) => {
+    const ready = prepareSession({ capture: true }).then((prepared) => {
       ({ THREE, session, camera } = prepared);
+      wireCapture(session);
       cube = new THREE.Mesh(
         new THREE.BoxGeometry(0.3, 0.3, 0.3),
         new THREE.MeshStandardMaterial({ color: 0x9a4fd8, roughness: 0.45 }),

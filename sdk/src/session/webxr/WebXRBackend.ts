@@ -13,11 +13,13 @@
  * was when the session began.
  *
  * Where the page reads the camera's picture (to look for QR codes in it),
- * the browser is asked for camera access as well; it then hands the page
- * each frame's picture as a texture, which is read back scaled down.
+ * or takes photos and recordings, the browser is asked for camera access as
+ * well; it then hands the page each frame's picture as a texture, which is
+ * read back scaled down, or drawn behind the scene for a photo. Which way up
+ * the texture comes is told from how it moves as the phone turns (`WayUp`).
  */
 
-import type { Object3D } from 'three';
+import type { Object3D, PerspectiveCamera, WebGLRenderTarget } from 'three';
 import type { Backend, BackendHost } from '../backend';
 import type {
   ARCameraPicture,
@@ -30,9 +32,11 @@ import type {
   EngineDetails,
 } from '../types';
 import { ARSessionError } from '../errors';
+import { canRecord } from '../capture';
 import { intrinsicsFrom, pictureSizeFor } from '../picture';
 import { conjugate, multiply, normalizeQuat, rotate, unit, type Quat, type Vec3 } from '../world';
 import { CameraTextureReader } from './CameraTextureReader';
+import { WAY_UP_LONGEST, WayUp, greyOf } from './wayUp';
 
 /** Light estimation, as browsers that have it describe it (not in `@types/webxr`). */
 interface XRLightProbeLike {
@@ -61,6 +65,11 @@ type BindingMaker = new (session: XRSession, context: WebGL2RenderingContext) =>
 const PICTURE_SIZE = 960;
 /** Pictures that could not be read before camera pictures are given up for the session. */
 const PICTURE_FAILURES = 3;
+/** The view's turn is looked at in one frame of this many while the way up is learned (a copy of the picture is read only once it has turned enough). */
+const WAY_UP_EVERY = 2;
+
+/** A render target as Three.js makes one: the class is taken from the one it draws the browser's frames into. */
+type RenderTargetMaker = new (width: number, height: number, options?: Record<string, unknown>) => WebGLRenderTarget;
 
 /** A pose as position and turn. */
 interface Placement {
@@ -74,7 +83,7 @@ const placementOf = (transform: XRRigidTransform): Placement => ({
 });
 
 /** `a` followed by `b`: the placement of something placed at `b` relative to `a`. */
-const compose = (a: Placement, b: Placement): Placement => ({
+const chain = (a: Placement, b: Placement): Placement => ({
   p: add(a.p, rotate(a.q, b.p)),
   q: normalizeQuat(multiply(a.q, b.q)),
 });
@@ -131,7 +140,7 @@ export class WebXRBackend implements Backend {
   readonly name = 'webxr' as const;
   readonly units = 'metres' as const;
   readonly levelled = true;
-  can: ARCapabilities = { surfaces: false, anchors: false, light: false, cameraPicture: false, overlay: false };
+  can: ARCapabilities = { surfaces: false, anchors: false, light: false, cameraPicture: false, overlay: false, photo: false, video: false };
   tracking: ARTrackingState = 'starting';
 
   private session: XRSession | null = null;
@@ -159,6 +168,12 @@ export class WebXRBackend implements Backend {
   private pictureFailures = 0;
   /** The picture read in the frame being drawn (undefined: not read yet). */
   private pictureOfFrame: ARCameraPicture | null | undefined = undefined;
+  /** Which way up the camera's picture comes, where it is handed over at all. */
+  private wayUp: WayUp | null = null;
+  /** What a photo is drawn into, and the camera it is drawn from. */
+  private captureTarget: WebGLRenderTarget | null = null;
+  private captureCamera: PerspectiveCamera | null = null;
+  private capturePixels = new Uint8Array(0);
   private readonly onEnd = () => this.ended();
   private readonly onSelect = () => this.host.select();
   /** Taps on the page's own controls are not taps on the AR view. */
@@ -180,12 +195,14 @@ export class WebXRBackend implements Backend {
     if (!xr) throw new ARSessionError('This browser has no AR of its own.');
     const { renderer, stage } = this.options;
     const picture = this.options.cameraPicture;
+    // Photos need the camera's picture as much as a page that reads it does.
+    const wantsCamera = picture === 'wanted' || (picture !== 'needed' && Boolean(this.options.capture));
     let session: XRSession;
     try {
       // First thing: the browser grants AR only from inside a tap.
       session = await xr.requestSession('immersive-ar', {
         requiredFeatures: picture === 'needed' ? ['hit-test', 'camera-access'] : ['hit-test'],
-        optionalFeatures: ['anchors', 'plane-detection', 'light-estimation', 'dom-overlay', ...(picture === 'wanted' ? ['camera-access'] : [])],
+        optionalFeatures: ['anchors', 'plane-detection', 'light-estimation', 'dom-overlay', ...(wantsCamera ? ['camera-access'] : [])],
         domOverlay: { root: stage },
       });
     } catch (err) {
@@ -207,20 +224,25 @@ export class WebXRBackend implements Backend {
     const enabled = Array.isArray(session.enabledFeatures) ? session.enabledFeatures : null;
     const has = (feature: string, fallback: boolean) => (enabled ? enabled.includes(feature) : fallback);
     const withLight = session as WithLight;
+    // The picture is read back, and drawn behind a photo, through WebGL 2, by
+    // the renderer's context.
+    const readable =
+      Boolean(picture || this.options.capture) &&
+      has('camera-access', false) &&
+      typeof (globalThis as { XRWebGLBinding?: unknown }).XRWebGLBinding === 'function' &&
+      typeof WebGL2RenderingContext !== 'undefined' &&
+      renderer.getContext() instanceof WebGL2RenderingContext;
     this.can = {
       surfaces: has('plane-detection', false),
       anchors: has('anchors', typeof XRFrame !== 'undefined' && 'createAnchor' in XRFrame.prototype),
       light: has('light-estimation', false) && typeof withLight.requestLightProbe === 'function',
-      // The picture is read back through WebGL 2, by the renderer's context.
-      cameraPicture:
-        Boolean(picture) &&
-        has('camera-access', false) &&
-        typeof (globalThis as { XRWebGLBinding?: unknown }).XRWebGLBinding === 'function' &&
-        typeof WebGL2RenderingContext !== 'undefined' &&
-        renderer.getContext() instanceof WebGL2RenderingContext,
+      cameraPicture: Boolean(picture) && readable,
       // The browser says it shows the page over the AR view only once it does.
       overlay: Boolean(session.domOverlayState),
+      photo: readable,
+      video: readable && canRecord(),
     };
+    this.wayUp = readable ? new WayUp() : null;
     if (picture === 'needed' && !this.can.cameraPicture) {
       // Granted, but not to be read here (no WebGL 2): the page cannot do
       // without it, and on 'auto' the engine runs instead.
@@ -272,6 +294,10 @@ export class WebXRBackend implements Backend {
     this.reader = null;
     this.pictureFailures = 0;
     this.pictureOfFrame = undefined;
+    this.wayUp = null;
+    this.captureTarget?.dispose();
+    this.captureTarget = null;
+    this.captureCamera = null;
     this.lightProbe = null;
     this.lastLight = null;
     this.surfacesCache = [];
@@ -304,7 +330,63 @@ export class WebXRBackend implements Backend {
     for (const sight of this.sights.values()) sight.hit = sight.source ? this.hitFrom(xrFrame, sight.source) : null;
     this.updateHeld(xrFrame);
     this.updateLight(xrFrame);
+    if (view && this.wayUp?.learning && this.frameCount % WAY_UP_EVERY === 0) this.learnWayUp(view);
     return true;
+  }
+
+  /**
+   * This frame's camera picture as a texture, with the camera's size, where
+   * the browser hands one over. Throws where it cannot be had.
+   */
+  private cameraTexture(view: XRView): { texture: WebGLTexture; camera: XRCameraLike } | null {
+    const { session } = this;
+    const camera = (view as ViewWithCamera).camera;
+    if (!session || !camera || camera.width <= 0 || camera.height <= 0) return null;
+    if (!this.binding) {
+      const { renderer } = this.options;
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      // Three.js's own, where it draws through WebXR layers; else one of ours.
+      const own = (renderer.xr.getBinding() as unknown as CameraBinding | null) ?? null;
+      const Maker = (globalThis as unknown as { XRWebGLBinding: BindingMaker }).XRWebGLBinding;
+      this.binding = own && typeof own.getCameraImage === 'function' ? own : new Maker(session, gl);
+    }
+    const texture = this.binding.getCameraImage(camera);
+    return texture ? { texture, camera } : null;
+  }
+
+  private textureReader(): CameraTextureReader {
+    this.reader ??= new CameraTextureReader(this.options.renderer.getContext() as WebGL2RenderingContext);
+    return this.reader;
+  }
+
+  /**
+   * A small grey copy of this frame's picture for `WayUp`, read as WebGL
+   * draws, where the view has turned enough since the last.
+   */
+  private learnWayUp(view: XRView): void {
+    const wayUp = this.wayUp;
+    const camera = (view as ViewWithCamera).camera;
+    if (!wayUp || !camera || camera.width <= 0 || camera.height <= 0) return;
+    const size = pictureSizeFor(camera.width, camera.height, WAY_UP_LONGEST);
+    const { fx, fy } = intrinsicsFrom(view.projectionMatrix, size.width, size.height);
+    const rotation = placementOf(view.transform).q;
+    if (!wayUp.wants(rotation, fx, fy)) return;
+    const { renderer } = this.options;
+    const target = renderer.getRenderTarget();
+    try {
+      const found = this.cameraTexture(view);
+      if (!found) return;
+      const data = this.textureReader().read(found.texture, size.width, size.height, true);
+      wayUp.note(greyOf(data, size.width, size.height), rotation, fx, fy);
+    } catch (err) {
+      // Learned another time, or not at all: the picture is then read as
+      // WebGL draws, as before.
+      console.warn('[QUAR] The camera\'s picture could not be read to tell which way up it comes.', err);
+      this.wayUp = null;
+    } finally {
+      renderer.resetState();
+      renderer.setRenderTarget(target);
+    }
   }
 
   afterFrame(): void {
@@ -319,30 +401,111 @@ export class WebXRBackend implements Backend {
     return this.pictureOfFrame;
   }
 
+  compose(canvas: HTMLCanvasElement, longest: number): boolean {
+    const { view } = this;
+    if (!this.can.photo || !view) return false;
+    const { renderer, scene } = this.options;
+    // The frame's render target, which Three.js has drawn this frame into:
+    // the scene is drawn again, into a target of the picture's size.
+    const drawingTo = renderer.getRenderTarget();
+    const xrEnabled = renderer.xr.enabled;
+    const autoClear = renderer.autoClear;
+    let size: { width: number; height: number };
+    let pixels: Uint8Array;
+    try {
+      const found = this.cameraTexture(view);
+      if (!found) return false;
+      size = pictureSizeFor(found.camera.width, found.camera.height, longest);
+      const target = this.captureTargetFor(size.width, size.height, drawingTo);
+      const camera = this.captureCameraFor(view);
+      // Three.js would draw with the browser's views while it presents.
+      renderer.xr.enabled = false;
+      renderer.setRenderTarget(target);
+      // The camera's picture, the right way up as far as that is known, as
+      // the backdrop. The target stores sRGB: the picture is given to it in
+      // linear light, as the scene is.
+      this.textureReader().paint(found.texture, size.width, size.height, !(this.wayUp?.turnedOver ?? false), true);
+      renderer.resetState();
+      renderer.setRenderTarget(target);
+      renderer.autoClear = false;
+      renderer.clearDepth();
+      renderer.render(scene, camera);
+      if (this.capturePixels.length !== size.width * size.height * 4) this.capturePixels = new Uint8Array(size.width * size.height * 4);
+      pixels = this.capturePixels;
+      renderer.readRenderTargetPixels(target, 0, 0, size.width, size.height, pixels);
+    } finally {
+      renderer.xr.enabled = xrEnabled;
+      renderer.autoClear = autoClear;
+      renderer.resetState();
+      renderer.setRenderTarget(drawingTo);
+    }
+    if (canvas.width !== size.width || canvas.height !== size.height) {
+      canvas.width = size.width;
+      canvas.height = size.height;
+    }
+    const context = canvas.getContext('2d');
+    if (!context) return false;
+    // The drawing's first row is its bottom.
+    const image = context.createImageData(size.width, size.height);
+    const row = size.width * 4;
+    for (let y = 0; y < size.height; y += 1) image.data.set(pixels.subarray((size.height - 1 - y) * row, (size.height - y) * row), y * row);
+    context.putImageData(image, 0, 0);
+    return true;
+  }
+
+  /**
+   * The render target a photo is drawn into, `width` x `height`, made again
+   * when the size changes. Its class is Three.js's own, taken from the target
+   * it draws the browser's frames into: the SDK does not load Three.js.
+   */
+  private captureTargetFor(width: number, height: number, drawingTo: WebGLRenderTarget | null): WebGLRenderTarget {
+    const kept = this.captureTarget;
+    if (kept && kept.width === width && kept.height === height) return kept;
+    const Maker = (drawingTo as { constructor?: RenderTargetMaker } | null)?.constructor;
+    if (!drawingTo || typeof Maker !== 'function') throw new ARSessionError('A photo cannot be drawn here: Three.js draws the browser\'s frames in a way this does not know.');
+    kept?.dispose();
+    // sRGB, as the screen: Three.js draws into a target in linear light, and
+    // a target that stores sRGB encodes it as it is written. Smoothed edges,
+    // as the renderer's own.
+    this.captureTarget = new Maker(width, height, { colorSpace: 'srgb', samples: 4, depthBuffer: true });
+    return this.captureTarget;
+  }
+
+  /** A camera with the view's own pose and projection, which the picture is aligned with. */
+  private captureCameraFor(view: XRView): PerspectiveCamera {
+    let camera = this.captureCamera;
+    if (!camera) {
+      camera = this.options.camera.clone(false);
+      camera.matrixAutoUpdate = false;
+      camera.matrixWorldAutoUpdate = false;
+      this.captureCamera = camera;
+    }
+    camera.matrixWorld.fromArray(view.transform.matrix);
+    camera.matrix.copy(camera.matrixWorld);
+    camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    camera.projectionMatrix.fromArray(view.projectionMatrix);
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    return camera;
+  }
+
   private readPicture(): ARCameraPicture | null {
     const { frame, view, session } = this;
     if (!this.can.cameraPicture || !frame || !view || !session) return null;
-    const camera = (view as ViewWithCamera).camera;
-    if (!camera || camera.width <= 0 || camera.height <= 0) return null;
     const { renderer } = this.options;
     const began = performance.now();
     // The frame's render target, which Three.js has set for drawing this frame.
     const target = renderer.getRenderTarget();
     try {
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      if (!this.binding) {
-        // Three.js's own, where it draws through WebXR layers; else one of ours.
-        const own = (renderer.xr.getBinding() as unknown as CameraBinding | null) ?? null;
-        const Maker = (globalThis as unknown as { XRWebGLBinding: BindingMaker }).XRWebGLBinding;
-        this.binding = own && typeof own.getCameraImage === 'function' ? own : new Maker(session, gl);
-      }
-      const texture = this.binding.getCameraImage(camera);
-      if (!texture) return null;
-      const size = pictureSizeFor(camera.width, camera.height, this.options.pictureSize ?? PICTURE_SIZE);
-      if (!this.reader) this.reader = new CameraTextureReader(gl);
-      // The browser does not say which way up its texture is: it is read as
-      // WebGL draws, its first row the bottom of the picture.
-      const data = this.reader.read(texture, size.width, size.height, true);
+      const found = this.cameraTexture(view);
+      if (!found) return null;
+      const size = pictureSizeFor(found.camera.width, found.camera.height, this.options.pictureSize ?? PICTURE_SIZE);
+      // The browser does not say which way up its texture is. Until it is
+      // known (`WayUp`), the picture is read as WebGL draws, its first row
+      // the bottom of the picture.
+      const wayUp = this.wayUp;
+      wayUp?.recall(began);
+      const known = wayUp?.known ?? false;
+      const data = this.textureReader().read(found.texture, size.width, size.height, !(wayUp?.turnedOver ?? false));
       const { fx, fy, cx, cy } = intrinsicsFrom(view.projectionMatrix, size.width, size.height);
       const at = placementOf(view.transform);
       this.pictureFailures = 0;
@@ -356,7 +519,7 @@ export class WebXRBackend implements Backend {
         cy,
         position: at.p,
         rotation: at.q,
-        orientationKnown: false,
+        orientationKnown: known,
         readMs: performance.now() - began,
       };
     } catch (err) {
@@ -567,8 +730,8 @@ export class WebXRBackend implements Backend {
         continue;
       }
       const anchorAt = placementOf(pose.transform);
-      if (!entry.relative) entry.relative = compose(inverse(anchorAt), entry.at);
-      const now = compose(anchorAt, entry.relative);
+      if (!entry.relative) entry.relative = chain(inverse(anchorAt), entry.at);
+      const now = chain(anchorAt, entry.relative);
       object.position.set(now.p[0], now.p[1], now.p[2]);
       object.quaternion.set(now.q[0], now.q[1], now.q[2], now.q[3]);
     }

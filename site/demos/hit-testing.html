@@ -53,7 +53,7 @@ three: yes
 
 <script>
     import {
-      $, setText, prepareSession, wireSessionStart, showTracking, levelLabel, showHint, Coaching,
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
     } from './assets/quar-demo.js?v=0';
     import { SurfaceOutlines } from './assets/quar-sdk.js?v=0';
 
@@ -189,8 +189,9 @@ three: yes
       setText('placed', '0');
     }
 
-    const ready = prepareSession().then((prepared) => {
+    const ready = prepareSession({ capture: true }).then((prepared) => {
       ({ THREE, session, camera } = prepared);
+      wireCapture(session);
       raycaster = new THREE.Raycaster();
       outlines = new SurfaceOutlines(THREE);
       floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), parseFloat($('floor').value));

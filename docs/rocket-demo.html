@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Toy rocket | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=71e9f3f7f7">
+  <link rel="stylesheet" href="assets/quar.css?v=ddd2aa77c5">
   <style>
     /* Three readings share the bar. If they do not all fit, it is the state
        word that gives way: the brackets say the same thing in colour. */
@@ -84,14 +84,14 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=71e9f3f7f7" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ddd2aa77c5" } }
   </script>
 
   <script type="module">
     import {
-      $, setText, prepareSession, wireSessionStart, showTracking, levelLabel, showHint, Coaching,
-    } from './assets/quar-demo.js?v=71e9f3f7f7';
-    import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=71e9f3f7f7';
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+    } from './assets/quar-demo.js?v=ddd2aa77c5';
+    import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=ddd2aa77c5';
 
     // The site is built 0.46 units tall; at this size the rocket stands
     // 55 cm high on a pad 54 cm across, and climbs to about 1.7 m: a toy for
@@ -243,8 +243,9 @@
       }
     }
 
-    const ready = prepareSession().then((prepared) => {
+    const ready = prepareSession({ capture: true }).then((prepared) => {
       ({ THREE, session, camera } = prepared);
+      wireCapture(session);
       // The rocket throws a shadow on the pad and on the floor around it.
       prepared.renderer.shadowMap.enabled = true;
       prepared.renderer.shadowMap.type = THREE.PCFSoftShadowMap;

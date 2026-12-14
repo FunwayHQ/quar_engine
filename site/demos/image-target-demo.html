@@ -70,7 +70,7 @@ three: yes
 
 <script>
     import {
-      $, setState, setText, prepareSession, wireSessionStart, loadEngine, TargetAnchor, PictureWay, wireTargetSize, DemoError,
+      $, setState, setText, prepareSession, wireSessionStart, wireCapture, loadEngine, TargetAnchor, PictureWay, wireTargetSize, DemoError,
       showHint, Coaching,
     } from './assets/quar-demo.js?v=0';
 
@@ -442,12 +442,13 @@ three: yes
     }
 
     const ready = Promise.all([
-      prepareSession({ near: 0.005, cameraPicture: 'needed', pictureSize: TEMPLATE_SIDE }),
+      prepareSession({ near: 0.005, cameraPicture: 'needed', pictureSize: TEMPLATE_SIDE, capture: true }),
       // The picture is looked for by the engine's detector, on either back end.
       loadEngine(),
       loadDemoPicture(),
     ]).then(([prepared, loaded, demoPicture]) => {
       ({ THREE, session, camera } = prepared);
+      wireCapture(session);
       engine = loaded;
       picture = demoPicture;
       target.position = new THREE.Vector3();

@@ -4,6 +4,79 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Photos and video (2026-12-14)
+
+- **The AR session takes photos and makes recordings of what it shows**:
+  the camera's picture and the scene together (`session.photo()`,
+  `session.record()`, `session.recording`; `sdk/src/session/capture.ts`).
+  - A photo comes from the next frame drawn, at the size the page draws
+    at: JPEG, up to 1920 pixels along its longer side unless asked
+    otherwise. It waits up to 30 frames for a picture to put together.
+  - A recording takes the frames as they are drawn, up to 30 a second.
+    Its first frame sets its size (up to 1280 pixels along the longer
+    side). It goes through `MediaRecorder`, as MP4 where the browser makes
+    it, else WebM. One at a time; ending the session stops it, and its
+    video can still be had.
+  - New in the back-end interface: `compose(canvas, longest)`. New in
+    `can`: `photo` and `video`. A new option, `capture: true`, which on the
+    browser's AR asks for its camera picture.
+- **On the engine** the camera's video is drawn as the page shows it
+  (scaled to cover), with the page's drawing of the scene over it.
+- **On the browser's own AR** only where it grants camera access. Its
+  camera texture is drawn into a picture of its own size, and the scene
+  is drawn over it again from the same view (`CameraTextureReader.paint`:
+  the texture's colours taken back to linear light, so that Three.js
+  writes them out as they came). Where the browser keeps its picture to
+  itself, `can.photo` is false, and `photo()` says so in words.
+- **Which way up the browser hands its camera picture over is learned
+  from the phone's motion** (`sdk/src/session/webxr/wayUp.ts`). The
+  browser does not say, and the QR anchor and image target demos found
+  out by reading their picture both ways until something read; a photo
+  has nothing to read.
+  - When the phone tilts, what is ahead moves down the picture or up it,
+    by as much as the turn between the two views says. In a picture the
+    right way up it moves the way the turn says; in one upside down, the
+    other way.
+  - The session keeps a small grey copy of the picture (128 pixels along
+    its longer side). Once the view has turned enough for it to have
+    moved 2 pixels up or down, it measures the shift against a new copy,
+    coarse to fine.
+  - Six clear shifts the same way, with at most one the other way,
+    decide. A shift is clear when it is plainly better than any other 2
+    pixels or more away, so a plain wall or a tiled floor counts for
+    nothing.
+  - A phone held still reads nothing back from the graphics chip.
+  - What is learned is kept under the key the demos' `PictureWay` uses
+    (`quar-camera-picture`). From then on the session hands
+    `cameraPicture()` over the right way up (`orientationKnown` true),
+    and the demos' "Picture way up" says "Known from the phone's motion"
+    where nothing had been read.
+- **The six demos that place things have a shutter and a record button**
+  down the right edge of the view (`wireCapture` in `quar-demo.js`).
+  - A photo flashes the view white for a moment.
+  - What was taken comes up in a sheet, to share (where the browser can
+    share files), save or close.
+  - "More" says what can be taken there, and why not where nothing can.
+- New tests:
+  - 18 in the SDK: the kind of video chosen, photos waiting for a picture
+    and refused when the session ends, a recording paced by its frame rate
+    and sized by its first frame, the shift of a picture measured to a
+    fraction of a pixel and not trusted on a plain or tiled picture, and
+    the way up told by a tilting phone, a slow turn included, and kept.
+  - Site tests on the engine, in the made-up room. A photo, with the
+    camera held still, matches the page as it shows the room and the cube
+    (0.9 grey levels apart on average, 10.6 against the photo turned
+    over). A recording of two seconds holds the room and the cube.
+  - Site tests on the browser's AR, emulated with camera access, the
+    picture handed over either way up. The phone tilts a degree at a time
+    until the way up is learned (one round of tilting down 6 degrees and
+    back). The code in the photo then reads, and the cube stands below
+    the middle.
+  - Without camera access, no photo, and the page says why.
+- Not tried on a phone. How MP4 or WebM recordings play on each phone,
+  and whether ARCore's camera picture comes upside down, are still to be
+  seen.
+
 ### Coaching (2026-12-14)
 
 - **The SDK says what the person holding the phone should do next**

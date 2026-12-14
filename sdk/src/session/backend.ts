@@ -62,4 +62,12 @@ export interface Backend {
    * none to hand over (not asked for, not granted, or no new picture).
    */
   cameraPicture(): ARCameraPicture | null;
+  /**
+   * Called right after a frame was drawn, for a photo or a recording: put
+   * the camera's picture with the scene drawn over it into `canvas`, as the
+   * person sees them, sizing it (its longer side `longest` at most). False
+   * where there is nothing to put together (not started, no picture yet,
+   * or none granted).
+   */
+  compose(canvas: HTMLCanvasElement, longest: number): boolean;
 }

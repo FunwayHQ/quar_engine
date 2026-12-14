@@ -27,6 +27,8 @@ import {
 import type { ARHit, ARSurface, ARFrame, ARCapabilities, ARLight, EngineDetails, ARCameraPicture } from '../index';
 import { turnedOver, Coaching, COACHING_SETTLE_MS, adviceFor, coachingState } from '../index';
 import type { CoachingAdvice, CoachingTopic } from '../index';
+import { VIDEO_TYPES, canRecord, WAY_UP_KEY } from '../index';
+import type { ARPhotoOptions, ARRecording, ARRecordingOptions } from '../index';
 
 declare const wasm: typeof Engine;
 declare const canvas: HTMLCanvasElement;
@@ -45,6 +47,9 @@ declare const viewHeight: number;
 declare const stage: HTMLElement;
 declare const marker: THREE.Object3D;
 declare const hint: HTMLElement;
+declare const shutter: HTMLButtonElement;
+declare const recordButton: HTMLButtonElement;
+declare const preview: HTMLImageElement;
 
 export function coaching(session: ARSession): void {
   const coaching = new Coaching(session, { surfaces: 'level', metres: true });
@@ -188,6 +193,40 @@ export async function theTrackerInAWorker(renderer: THREE.WebGLRenderer, scene: 
     engineWorker: new URL('./tracker-worker.js', location.href),
   });
   void session;
+}
+
+/** "Photos and video". */
+export async function photosAndVideo(): Promise<void> {
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+  const engine = wasm;
+  const session = await ARSession.create({ renderer, scene, camera, stage, engine, capture: true });
+
+  shutter.onclick = async () => {
+    const photo = await session.photo();
+    preview.src = URL.createObjectURL(photo);
+  };
+
+  recordButton.onclick = async () => {
+    if (!session.recording) {
+      session.record();
+      return;
+    }
+    const video = await session.recording.stop();
+    await navigator.share?.({ files: [new File([video], 'ar.mp4', { type: video.type })] });
+  };
+
+  // What the paragraphs after it say.
+  const photoOptions: ARPhotoOptions = { longest: 1920, type: 'image/jpeg', quality: 0.92 };
+  const videoOptions: ARRecordingOptions = { longest: 1280, frameRate: 30, bitsPerSecond: 4_000_000, type: VIDEO_TYPES[0] };
+  const recording: ARRecording = session.record(videoOptions);
+  const seconds: number = recording.seconds;
+  const going: boolean = recording.recording;
+  const type: string = recording.type;
+  const can: boolean = session.can.photo && session.can.video && canRecord();
+  const key: string = WAY_UP_KEY;
+  void [session.photo(photoOptions), seconds, going, type, can, key];
 }
 
 export async function theCameraPicture(): Promise<void> {

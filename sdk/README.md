@@ -116,10 +116,10 @@ running the loop. A page does its per-frame work in `onFrame`.
 
 | Member | What it is |
 |---|---|
-| `ARSession.create(options)` | A session on the back end the phone offers; nothing starts until `start()`. `renderer` has to be made with `alpha: true` and its canvas put in `stage`. `stage` is the element the AR view fills: on the engine the camera picture goes in it behind everything else, and on WebXR it is shown over the browser's AR view where the browser can do that. `engine` is the engine's module, or a function that loads it (called only if the engine runs). `prefer` is `auto` (the default), `engine` or `webxr`. For the engine there are also `fieldOfView` (the lens, in degrees along the longer side: the one set on this device with `setCameraFieldOfView`, or 70), `processingSize` (640), `engineWorker` (a worker script that runs the tracker off the page's main thread, below) and `engineThread` (`auto`, `page` or `worker`). A page that reads the camera's picture says so with `cameraPicture`: `wanted`, or `needed` (on `auto`, where the browser's AR will not hand its picture over, the engine runs instead); `pictureSize` is its longer side (960). |
+| `ARSession.create(options)` | A session on the back end the phone offers; nothing starts until `start()`. `renderer` has to be made with `alpha: true` and its canvas put in `stage`. `stage` is the element the AR view fills: on the engine the camera picture goes in it behind everything else, and on WebXR it is shown over the browser's AR view where the browser can do that. `engine` is the engine's module, or a function that loads it (called only if the engine runs). `prefer` is `auto` (the default), `engine` or `webxr`. For the engine there are also `fieldOfView` (the lens, in degrees along the longer side: the one set on this device with `setCameraFieldOfView`, or 70), `processingSize` (640), `engineWorker` (a worker script that runs the tracker off the page's main thread, below) and `engineThread` (`auto`, `page` or `worker`). A page that reads the camera's picture says so with `cameraPicture`: `wanted`, or `needed` (on `auto`, where the browser's AR will not hand its picture over, the engine runs instead); `pictureSize` is its longer side (960). A page that takes photos or video says so with `capture: true` (on WebXR the camera's picture is then asked for, which photos need). |
 | `ARSession.supportsWebXR()`, `preferenceFromAddress()`, `threadFromAddress()` | Whether the browser has AR of its own (ask before the tap, to say what will run); the back end a page's address asks for (`?tracking=engine` or `?tracking=webxr`); where it asks the engine's tracker to run (`?thread=page` or `?thread=worker`). |
 | `start()`, `end()`, `running` | Start, from a tap; stop. On `auto`, if the browser's AR does not start (refused, or not there after all), the engine runs instead. |
-| `backend`, `units`, `can` | `engine` or `webxr`; `metres` (WebXR, and the engine once it has measured distances from the phone's motion) or `assumed` (the engine's own units until then, below); what this back end offers: `{ surfaces, anchors, light, cameraPicture, overlay }`. |
+| `backend`, `units`, `can` | `engine` or `webxr`; `metres` (WebXR, and the engine once it has measured distances from the phone's motion) or `assumed` (the engine's own units until then, below); what this back end offers: `{ surfaces, anchors, light, cameraPicture, overlay, photo, video }`. |
 | `tracking`, `levelled`, `up` | `starting`, `tracking`, `limited` or `lost`; whether the world's up is gravity's yet; up in the session's world. |
 | `onFrame(callback)` | Called once per frame drawn, before it is drawn, with `{ time, delta, tracked }`. `tracked` is false for a frame with nothing new: the engine tracks the camera's frames (30 a second, as a rule) while the page draws at the screen's rate. |
 | `hitTest(x?, y?)` | What the line of sight through a point of the stage (0 to 1 across it; the middle unless given) lands on: `{ position, normal, upright, distance, kind, surface, points }`, or null. `kind` is `surface` (a surface found), or on the engine `points` (mapped points that lie level together but are no surface yet) or `beyond` (a floor or a wall continued past what is mapped of it). |
@@ -129,6 +129,7 @@ running the loop. A page does its per-frame work in `onFrame`.
 | `light` | The light in the room, where the browser estimates it: `{ direction, intensity, harmonics }`. Null on the engine. |
 | `details` | The engine's readings for a readout: points followed, milliseconds per frame, frames per second, the gyroscope's status in words and how often its readings come (`sensorRate`), mapped points, the scene distance (`scale`), the measure of distances (`units`, `metresWaitingFor`: `motion`, `readings`, `times`, `tracking` or nothing while it measures; `metresProgress`, 0 to 1), where the tracker runs (`thread`: `page` or `worker`), and the tracker itself where it runs on the page (null in a worker). Null on WebXR. |
 | `cameraPicture()` | The camera's picture of the frame being drawn, to look for QR codes or pictures in (below): `{ data, width, height, fx, fy, cx, cy, position, rotation, orientationKnown, readMs }`. Null where the page did not ask for pictures, the browser does not hand them over (`can.cameraPicture`), or none came with this frame. |
+| `photo(options?)`, `record(options?)`, `recording` | A photo of the AR view, or a recording of it (below). |
 | `onEnd`, `onReset`, `onSelect`, `onError` | The session ended; the world started afresh (engine: the phone was turned between portrait and landscape, and nothing is held any more); the person tapped the AR view where the page is not shown over it; an error stopped the session. Each returns a function that removes the callback. |
 | `onRescale(callback)` | The engine has measured distances and made its world larger or smaller about its origin to put it in metres: `callback(factor)`, once, before that frame's `onFrame`. The camera, surfaces, hit tests and held objects are in the new units from then on; anything else the page keeps in the world's units (a distance, a path, an object not held) should be multiplied by `factor` too. |
 
@@ -165,6 +166,53 @@ meanwhile. `words` puts the page's own sentence in place of a topic's usual
 one, and `options` may be changed at any time (a page that no longer needs
 a floor once its thing stands on one). `adviceFor(coachingState(session),
 options)` gives the advice of the moment, unsettled.
+
+### Photos and video
+
+`photo()` puts the camera's picture and the scene together as they are
+drawn, and `record()` does the same for each frame until it is stopped.
+
+```typescript
+const session = await ARSession.create({ renderer, scene, camera, stage, engine, capture: true });
+
+shutter.onclick = async () => {
+  const photo = await session.photo(); // a JPEG Blob, at most 1920 along its longer side
+  preview.src = URL.createObjectURL(photo);
+};
+
+recordButton.onclick = async () => {
+  if (!session.recording) {
+    session.record(); // 30 frames a second, at most 1280 along the longer side
+    return;
+  }
+  const video = await session.recording.stop(); // MP4 where the browser makes it, else WebM
+  await navigator.share?.({ files: [new File([video], 'ar.mp4', { type: video.type })] });
+};
+```
+
+A photo is taken from the next frame drawn, at the size the page draws at
+(`longest`, 1920 unless given; `type` and `quality` as for
+`canvas.toBlob`, JPEG at 0.92 unless given). A recording takes frames as
+they are drawn, up to `frameRate` (30) a second, the first frame setting
+its size (`longest`, 1280); `bitsPerSecond` (4 million) and `type` (the
+first of `VIDEO_TYPES` the browser can make) go to `MediaRecorder`.
+`recording.seconds` is how long it has run, and `stop()` gives the video.
+One recording at a time; ending the session stops it, and its video can
+still be had.
+
+- **On the engine** the camera's video is drawn as the page shows it
+  (scaled to cover) with the scene over it. `can.photo` is always true;
+  `can.video` where the browser has `MediaRecorder` and
+  `canvas.captureStream` (`canRecord()`).
+- **On WebXR** the browser draws its camera picture itself and keeps it
+  from the page unless it grants camera access, which `capture: true` asks
+  for. Where it is granted, the picture is drawn at its own size (up to
+  `longest`) and the scene drawn over it again from the same view; where
+  it is not, `can.photo` and `can.video` are false and `photo()` says why.
+  The browser does not say which way up it hands its picture over. The
+  session learns it from how the picture moves as the phone tilts (a
+  second or two of looking about, once per device: it is kept), and until
+  then takes it as WebGL draws, which may be upside down.
 
 ### QR codes in the camera's picture
 
@@ -232,10 +280,13 @@ What still differs between the two, by design or by what the browser gives:
   frame tracked. On WebXR only where the browser grants camera access
   (`can.cameraPicture`); there it comes with every frame and costs a few
   milliseconds to read, so ask for one only as often as needed. The browser
-  does not say which way up it hands its picture over: it is read as WebGL
-  draws (`orientationKnown` false), and `turnedOver(picture)` gives the
-  other way. The QR anchor demo tries both until a code reads, and
-  remembers which.
+  does not say which way up it hands its picture over. The session learns
+  that from how the picture moves as the phone tilts, and from then on hands
+  it over the right way up (`orientationKnown` true). Until then it is read
+  as WebGL draws (`orientationKnown` false), and `turnedOver(picture)` gives
+  the other way: the QR anchor demo tries both until a code reads. Either
+  way is remembered on the device (`localStorage` key `quar-camera-picture`,
+  `WAY_UP_KEY`).
 - **Light** is estimated on WebXR where the browser does that. The engine
   back end does not estimate it yet.
 

@@ -86,6 +86,15 @@ export interface ARSessionOptions {
   cameraPicture?: false | 'wanted' | 'needed';
   /** The longer side of the camera's pictures, in pixels (960 unless given). */
   pictureSize?: number;
+  /**
+   * Whether the page takes photos or recordings of the AR view (`photo()`,
+   * `record()`). The engine can always take them. On WebXR the browser shows
+   * the camera's picture itself and hands it to the page only with camera
+   * access, which is then asked for (the browser may ask the person about
+   * it); without it there is nothing to put the scene on, and `can.photo`
+   * is false.
+   */
+  capture?: boolean;
 }
 
 /** What the session's back end can do. */
@@ -104,6 +113,54 @@ export interface ARCapabilities {
   cameraPicture: boolean;
   /** The page's own elements (`stage`) are shown over the AR view, so its buttons work. */
   overlay: boolean;
+  /**
+   * A photo of the AR view can be taken (`photo()`): the camera's picture
+   * with the scene drawn over it. On the engine always; on WebXR where the
+   * browser grants camera access.
+   */
+  photo: boolean;
+  /** The AR view can be recorded as a video (`record()`): as `photo`, where the browser can record a canvas. */
+  video: boolean;
+}
+
+/** How a photo is taken (`photo()`). */
+export interface ARPhotoOptions {
+  /** 'image/jpeg' (the default), 'image/png' or 'image/webp', where the browser writes it. */
+  type?: string;
+  /** For JPEG and WebP: 0 to 1 (0.92). */
+  quality?: number;
+  /**
+   * Its longer side at most, in pixels (1920). It is never larger than the
+   * view as drawn (engine) or the camera's picture (WebXR).
+   */
+  longest?: number;
+}
+
+/** How a recording is made (`record()`). */
+export interface ARRecordingOptions {
+  /** Its longer side at most, in pixels (1280). */
+  longest?: number;
+  /** Frames a second at most (30). */
+  frameRate?: number;
+  /** Bits a second, where the browser takes a hint (4 million). */
+  bitsPerSecond?: number;
+  /**
+   * The kind of video, where the browser can make it: unless given, MP4
+   * where it can (which phones play and keep in their galleries), else WebM.
+   */
+  type?: string;
+}
+
+/** A recording being made (`record()`). */
+export interface ARRecording {
+  /** The kind of video it makes ('video/mp4', 'video/webm', ...). */
+  readonly type: string;
+  /** Seconds recorded so far. */
+  readonly seconds: number;
+  /** Whether it is still recording (it stops by itself when the session ends). */
+  readonly recording: boolean;
+  /** Stop, and get the video once the browser has finished it. Asking again gives the same video. */
+  stop(): Promise<Blob>;
 }
 
 /**

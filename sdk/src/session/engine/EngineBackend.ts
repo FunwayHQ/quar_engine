@@ -39,6 +39,8 @@ import type {
   EngineSource,
 } from '../types';
 import { ARSessionError } from '../errors';
+import { canRecord } from '../capture';
+import { pictureSizeFor } from '../picture';
 import { coverFieldOfViewY } from '../../utils/CoordinateSystem';
 import { Levelling, flipYZ, type Vec3 } from '../world';
 import { EngineAnchors } from './anchors';
@@ -235,7 +237,15 @@ export class EngineBackend implements Backend {
   private readonly meter = new Meter();
 
   constructor(private readonly options: ARSessionOptions, private readonly host: BackendHost) {
-    this.can = { surfaces: true, anchors: true, light: false, cameraPicture: Boolean(options.cameraPicture), overlay: true };
+    this.can = {
+      surfaces: true,
+      anchors: true,
+      light: false,
+      cameraPicture: Boolean(options.cameraPicture),
+      overlay: true,
+      photo: true,
+      video: canRecord(),
+    };
   }
 
   /** 'metres' once the tracker has measured distances with the accelerometer. */
@@ -436,6 +446,25 @@ export class EngineBackend implements Backend {
     camera.aspect = width / height;
     camera.fov = coverFieldOfViewY(grabber.width, grabber.height, width, height, this.fieldOfView);
     camera.updateProjectionMatrix();
+  }
+
+  compose(canvas: HTMLCanvasElement, longest: number): boolean {
+    const { video } = this;
+    const drawn = this.options.renderer.domElement;
+    if (!video || !video.videoWidth || !video.videoHeight || !drawn.width || !drawn.height) return false;
+    const size = pictureSizeFor(drawn.width, drawn.height, longest);
+    if (canvas.width !== size.width || canvas.height !== size.height) {
+      canvas.width = size.width;
+      canvas.height = size.height;
+    }
+    const context = canvas.getContext('2d');
+    if (!context) return false;
+    // The camera's picture covers the view, centred, as the stage shows it;
+    // the scene, just drawn, goes over it.
+    const backdrop = coverRect(video.videoWidth, video.videoHeight, size.width, size.height);
+    context.drawImage(video, backdrop.x, backdrop.y, backdrop.w, backdrop.h);
+    context.drawImage(drawn, 0, 0, size.width, size.height);
+    return true;
   }
 
   /** The camera's picture of the frame in hand, at its own size, where the page reads pictures. */

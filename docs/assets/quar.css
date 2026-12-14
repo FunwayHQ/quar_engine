@@ -440,6 +440,162 @@ body.demo {
   flex: 0 1 auto;
 }
 
+/* ---------------------------------------------------------------- capture */
+
+/* Photo and record, down the right edge of the view where a thumb rests: a
+   camera's own controls, the shutter in the frame's colour, the record
+   button's dot in coral. Their words sit under them, shadowed, since the
+   camera's picture behind them can be anything. */
+.capture-rail {
+  position: absolute;
+  top: 50%;
+  right: calc(var(--safe-right) + 22px);
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  z-index: 20;
+}
+
+.capture-btn {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 60px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--frame);
+  font: 700 0.8125rem/1 var(--font);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.capture-btn > i {
+  position: relative;
+  display: block;
+  width: 54px;
+  height: 54px;
+  border: 3px solid var(--frame);
+  border-radius: 50%;
+  background: rgba(19, 12, 34, 0.5);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
+}
+
+.capture-btn > i::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  background: var(--frame);
+  transition: inset 0.15s ease, border-radius 0.15s ease;
+}
+
+.capture-record > i::after {
+  inset: 9px;
+  background: var(--coral);
+}
+
+/* Recording: the dot becomes the square that stops it. */
+.capture-record[aria-pressed="true"] > i::after {
+  inset: 15px;
+  border-radius: 4px;
+}
+
+.capture-btn:active > i {
+  transform: scale(0.94);
+}
+
+.capture-btn:focus-visible {
+  outline: none;
+}
+
+.capture-btn:focus-visible > i {
+  outline: 3px solid var(--lilac);
+  outline-offset: 3px;
+}
+
+.capture-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* A photo taken: the view goes white for a moment, as a camera's does. */
+.capture-flash {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 25;
+}
+
+.capture-flash.on {
+  animation: capture-flash 0.32s ease-out;
+}
+
+@keyframes capture-flash {
+  from {
+    opacity: 0.7;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* What was taken, over the view (and over the start screen, for a video
+   that the end of the AR view finished): to share, save or close. */
+.capture-sheet {
+  position: absolute;
+  left: calc(var(--safe-left) + 10px);
+  right: calc(var(--safe-right) + 10px);
+  bottom: calc(var(--safe-bottom) + 10px);
+  max-height: calc(100% - var(--safe-top) - var(--safe-bottom) - 84px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--ink-line);
+  border-radius: 14px;
+  background: rgba(19, 12, 34, 0.94);
+  z-index: 45;
+}
+
+.capture-view {
+  display: flex;
+  justify-content: center;
+  min-height: 0;
+}
+
+.capture-view > img,
+.capture-view > video {
+  display: block;
+  max-width: 100%;
+  max-height: 52vh;
+  border-radius: 8px;
+  background: #000;
+  object-fit: contain;
+}
+
+.capture-caption {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.capture-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 /* What was read off something in view (a QR code's text): a panel in the
    footer, wide enough for a web address and wrapping where it must. */
 .reading {

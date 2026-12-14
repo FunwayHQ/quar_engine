@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>QR anchor | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=71e9f3f7f7">
+  <link rel="stylesheet" href="assets/quar.css?v=ddd2aa77c5">
 </head>
 <body class="demo">
   <script>
@@ -80,14 +80,14 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=71e9f3f7f7" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ddd2aa77c5" } }
   </script>
 
   <script type="module">
     import {
-      $, setState, setText, prepareSession, wireSessionStart, loadEngine, TargetAnchor, PictureWay, wireCodeSize,
+      $, setState, setText, prepareSession, wireSessionStart, wireCapture, loadEngine, TargetAnchor, PictureWay, wireCodeSize,
       showHint, Coaching,
-    } from './assets/quar-demo.js?v=71e9f3f7f7';
+    } from './assets/quar-demo.js?v=ddd2aa77c5';
 
     // A code not seen for this long is out of view, and the tower is held
     // where it was last seen (sooner, and a missed reading would do it).
@@ -290,11 +290,12 @@
     }
 
     const ready = Promise.all([
-      prepareSession({ near: 0.005, cameraPicture: 'needed', pictureSize: 960 }),
+      prepareSession({ near: 0.005, cameraPicture: 'needed', pictureSize: 960, capture: true }),
       // The code reader is the engine's, on either back end.
       loadEngine(),
     ]).then(([prepared, loaded]) => {
       ({ THREE, session, camera } = prepared);
+      wireCapture(session);
       engine = loaded;
       detector = new engine.QrDetectorHandle();
       detector.set_qr_size(codeSize());

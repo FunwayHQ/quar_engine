@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>AR cube | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=71e9f3f7f7">
+  <link rel="stylesheet" href="assets/quar.css?v=ddd2aa77c5">
 </head>
 <body class="demo">
   <script>
@@ -71,13 +71,13 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=71e9f3f7f7" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ddd2aa77c5" } }
   </script>
 
   <script type="module">
     import {
-      $, setText, prepareSession, wireSessionStart, showTracking, showHint, Coaching,
-    } from './assets/quar-demo.js?v=71e9f3f7f7';
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching,
+    } from './assets/quar-demo.js?v=ddd2aa77c5';
 
     let THREE, session, camera, level, cube, coaching;
     let levelled = false; // the grid and the cube stand level by the world's "up"
@@ -155,8 +155,9 @@
       setText('heading', `${deg(e.y)} ${deg(e.x)} ${deg(e.z)}`);
     }
 
-    const ready = prepareSession().then((prepared) => {
+    const ready = prepareSession({ capture: true }).then((prepared) => {
       ({ THREE, session, camera } = prepared);
+      wireCapture(session);
       cube = new THREE.Mesh(
         new THREE.BoxGeometry(0.3, 0.3, 0.3),
         new THREE.MeshStandardMaterial({ color: 0x9a4fd8, roughness: 0.45 }),

@@ -34,7 +34,10 @@ import type {
   ARFrame,
   ARHit,
   ARLight,
+  ARPhotoOptions,
   ARPreference,
+  ARRecording,
+  ARRecordingOptions,
   ARSessionOptions,
   ARSurface,
   ARTrackingState,
@@ -42,6 +45,8 @@ import type {
   EngineThread,
 } from './types';
 import type { Vec3 } from './world';
+import { SessionCapture } from './capture';
+import { ARSessionError } from './errors';
 import { EngineBackend } from './engine/EngineBackend';
 import { WebXRBackend, webxrSupported } from './webxr/WebXRBackend';
 
@@ -91,6 +96,7 @@ export class ARSession {
   private isRunning = false;
   private starting = false;
   private lastTime: number | null = null;
+  private readonly capture = new SessionCapture();
 
   /**
    * Whether this browser has AR of its own (`immersive-ar`). Ask before the
@@ -210,6 +216,7 @@ export class ARSession {
     const wasRunning = this.isRunning;
     this.isRunning = false;
     this.options.renderer.setAnimationLoop(null);
+    this.capture.ended();
     if (tell && wasRunning) this.ends.call();
   }
 
@@ -229,6 +236,9 @@ export class ARSession {
       this.lastTime = time;
       this.frames.call({ time, delta, tracked });
       this.options.renderer.render(this.options.scene, this.options.camera);
+      // Photos and recordings, while the drawing (and on WebXR the camera's
+      // picture) of this frame can still be read.
+      if (this.capture.wanted) this.capture.drawn((canvas, longest) => backend.compose(canvas, longest), time);
     } catch (err) {
       this.fail(err);
     } finally {
@@ -372,5 +382,41 @@ export class ARSession {
    */
   cameraPicture(): ARCameraPicture | null {
     return this.isRunning ? this.backendInUse.cameraPicture() : null;
+  }
+
+  /**
+   * A photo of the AR view: the camera's picture with the scene drawn over
+   * it, as the person sees them (the page's own elements left out), taken
+   * from the next frame drawn. JPEG unless asked otherwise. Refused where
+   * there is none to take (`can.photo`): on WebXR the browser keeps its
+   * camera picture to itself unless the page asked for camera access
+   * (`capture: true`) and was given it.
+   */
+  photo(options: ARPhotoOptions = {}): Promise<Blob> {
+    if (!this.isRunning) return Promise.reject(new ARSessionError('The AR view has not started: there is nothing to take a photo of.'));
+    if (!this.can.photo) return Promise.reject(new ARSessionError(this.noCapture()));
+    return this.capture.photo(options);
+  }
+
+  /**
+   * Start recording the AR view as a video (as `photo`, frame by frame),
+   * until `stop()` on what is returned, or the end of the session. One
+   * recording at a time. Throws where none can be made (`can.video`).
+   */
+  record(options: ARRecordingOptions = {}): ARRecording {
+    if (!this.isRunning) throw new ARSessionError('The AR view has not started: there is nothing to record.');
+    if (!this.can.video) throw new ARSessionError(this.can.photo ? 'This browser cannot record video.' : this.noCapture());
+    return this.capture.record(options);
+  }
+
+  /** The recording being made, or null. */
+  get recording(): ARRecording | null {
+    return this.capture.recording;
+  }
+
+  private noCapture(): string {
+    return this.backend === 'webxr'
+      ? 'The browser\'s AR does not hand its camera picture to this page, so a photo would show the scene alone.'
+      : 'No photo can be taken here.';
   }
 }

@@ -769,6 +769,166 @@ test('coaching: the engine asks for a little travel until it has a map, then say
   expect(problems).toEqual([]);
 });
 
+/**
+ * A small copy of a picture, `width` wide, as RGBA rows: drawn in the page,
+ * from an image already there (`selector`) or a PNG's bytes (`png`, base64).
+ */
+async function smallCopy(page, { selector = null, png = null }, width) {
+  return page.evaluate(async ({ selector, png, width }) => {
+    let image = selector ? document.querySelector(selector) : null;
+    if (!image) {
+      image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+    }
+    await image.decode();
+    const height = Math.round((width * image.naturalHeight) / image.naturalWidth);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(image, 0, 0, width, height);
+    return { width, height, data: Array.from(ctx.getImageData(0, 0, width, height).data) };
+  }, { selector, png, width });
+}
+
+/** How unlike two copies of one size are: the mean difference of red, green and blue (0 to 255); `flipped` turns the second upside down. */
+function unlikeness(a, b, flipped = false) {
+  let sum = 0;
+  for (let y = 0; y < a.height; y += 1) {
+    const row = flipped ? a.height - 1 - y : y;
+    for (let x = 0; x < a.width; x += 1) {
+      for (let c = 0; c < 3; c += 1) sum += Math.abs(a.data[(y * a.width + x) * 4 + c] - b.data[(row * b.width + x) * 4 + c]);
+    }
+  }
+  return sum / (a.width * a.height * 3);
+}
+
+/** Where the cube's (and the grid's) purples are in a copy: how many pixels, and their mean height as a share of the copy's. */
+function purples(copy) {
+  let count = 0;
+  let ys = 0;
+  for (let i = 0; i < copy.data.length; i += 4) {
+    const [r, g, b] = [copy.data[i], copy.data[i + 1], copy.data[i + 2]];
+    if (b > g + 40 && r > g + 20) {
+      count += 1;
+      ys += Math.floor(i / 4 / copy.width);
+    }
+  }
+  return { count, y: count ? ys / count / copy.height : NaN };
+}
+
+test('photos on the engine: the camera\'s picture with the scene drawn over it, as the page shows them', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  // The camera holds still, so that the page shows the same picture when it
+  // is looked at again after the photo.
+  await cameraInRoom(page, 0, { still: 600 });
+  const { problems } = watch(page);
+  await page.goto('/ar-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#capture')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('[data-capture]')).toHaveText(/^Photos/);
+  await page.waitForFunction(() => window.quarDemo.session.levelled, null, { timeout: 10_000 });
+  await page.waitForTimeout(1000);
+  await page.click('#photo-btn');
+  await expect(page.locator('#capture-sheet')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('#capture-caption')).toHaveText('Photo');
+  await expect(page.locator('#save-btn')).toHaveAttribute('download', /^quar-photo-\d{8}-\d{6}\.jpg$/);
+  await expect(page.locator('#capture')).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath('photo-sheet.png') });
+  const photo = await page.evaluate(async () => {
+    const image = document.querySelector('.capture-view img');
+    await image.decode();
+    const drawn = window.quarDemo.renderer.domElement;
+    const blob = await fetch(image.src).then((response) => response.blob());
+    return { width: image.naturalWidth, height: image.naturalHeight, drawn: [drawn.width, drawn.height], type: blob.type };
+  });
+  // The size of the page's drawing (no more than 1920 along its longer side).
+  expect(photo.type).toBe('image/jpeg');
+  expect([photo.width, photo.height]).toEqual(photo.drawn);
+  const taken = await smallCopy(page, { selector: '.capture-view img' }, 120);
+
+  // The page as it shows the camera and the scene, without its controls.
+  await page.click('#close-btn');
+  await expect(page.locator('#capture-sheet')).toBeHidden();
+  await expect(page.locator('#capture')).toBeVisible();
+  await page.addStyleTag({ content: '#stage > :not(video):not(#scene) { visibility: hidden !important; }' });
+  const shown = await smallCopy(page, { png: (await page.locator('#stage').screenshot()).toString('base64') }, 120);
+  const apart = unlikeness(taken, shown);
+  const upsideDown = unlikeness(taken, shown, true);
+  console.log(`photo against the page: ${apart.toFixed(1)} apart, ${upsideDown.toFixed(1)} turned over`);
+  expect(apart).toBeLessThan(4);
+  expect(apart).toBeLessThan(upsideDown / 4);
+  // The cube and its grid are in it, below the middle, where the page shows them.
+  const cube = purples(taken);
+  expect(cube.count).toBeGreaterThan(40);
+  expect(Math.abs(cube.y - purples(shown).y)).toBeLessThan(0.02);
+  expect(cube.y).toBeGreaterThan(0.55);
+  expect(problems).toEqual([]);
+});
+
+test('video on the engine: a recording of what the page shows, until it is stopped', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  await cameraInRoom(page);
+  const { problems } = watch(page);
+  await page.goto('/ar-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('[data-capture]')).toHaveText('Photos and video');
+  const record = page.locator('#record-btn');
+  await record.click();
+  await expect(record).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#photo-btn')).toBeDisabled();
+  await expect(record).toHaveText('Stop 0:02', { timeout: 10_000 });
+  await page.screenshot({ path: testInfo.outputPath('recording.png') });
+  await record.click();
+  await expect(page.locator('#capture-sheet')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('#capture-caption')).toHaveText(/^Video, 0:0[23]$/);
+  await expect(page.locator('#save-btn')).toHaveAttribute('download', /^quar-video-\d{8}-\d{6}\.(webm|mp4)$/);
+  await expect(record).toHaveText('Record');
+  await expect(record).toHaveAttribute('aria-pressed', 'false');
+  const video = await page.evaluate(async () => {
+    const shown = document.querySelector('.capture-view video');
+    if (shown.readyState < 2) await new Promise((resolve) => shown.addEventListener('loadeddata', resolve, { once: true }));
+    const canvas = document.createElement('canvas');
+    canvas.width = 120;
+    canvas.height = Math.round((120 * shown.videoHeight) / shown.videoWidth);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(shown, 0, 0, canvas.width, canvas.height);
+    const blob = await fetch(shown.src).then((response) => response.blob());
+    const drawn = window.quarDemo.renderer.domElement;
+    return {
+      width: shown.videoWidth,
+      height: shown.videoHeight,
+      drawn: [drawn.width, drawn.height],
+      type: blob.type,
+      bytes: blob.size,
+      frame: { width: canvas.width, height: canvas.height, data: Array.from(ctx.getImageData(0, 0, canvas.width, canvas.height).data) },
+    };
+  });
+  // The page's shape, no more than 1280 along its longer side.
+  expect(video.type).toMatch(/^video\/(webm|mp4)/);
+  expect(Math.max(video.width, video.height)).toBe(Math.min(1280, Math.max(...video.drawn)));
+  expect(video.width / video.height).toBeCloseTo(video.drawn[0] / video.drawn[1], 2);
+  expect(video.bytes).toBeGreaterThan(10_000);
+  // The room's picture (grey walls and floor with the marks the tracker
+  // follows, bright where they are white), and the cube drawn over it.
+  const { data } = video.frame;
+  let wall = 0;
+  let marks = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]) > 20) continue;
+    if (data[i] > 70 && data[i] < 140) wall += 1;
+    else if (data[i] > 170) marks += 1;
+  }
+  const pixels = data.length / 4;
+  expect(wall / pixels).toBeGreaterThan(0.4);
+  expect(marks).toBeGreaterThan(20);
+  expect(purples(video.frame).count).toBeGreaterThan(20);
+  expect(problems).toEqual([]);
+});
+
 test('walls: a wall is found and outlined, and a picture hangs on it', async ({ page }, testInfo) => {
   test.setTimeout(180_000);
   await cameraInRoom(page);
@@ -1779,6 +1939,94 @@ test('on the browser\'s own AR: the picture is found in a camera picture the oth
   test.setTimeout(120_000);
   await pictureOnTheBrowsersAR(page, false, testInfo);
   await expect(page.locator('#way-up')).toHaveText('Turned over');
+});
+
+/**
+ * A photo on the browser's own AR, with camera access: the landing page's
+ * code, 8 cm across, upright 35 cm ahead of where the phone starts and a
+ * little above, clear of the cube (IWER's one view sits 3.2 cm to the left,
+ * where a headset's left eye would be: nearer, the code is cut off at the
+ * right); the browser's picture handed over
+ * `bottomUp` (WebGL's own way) or the other way up. The phone is tilted a
+ * degree at a time, down and back, until the session has told the way up
+ * from how the picture moves; then the code in the photo must read (a
+ * picture upside down shows it mirrored, which does not read), and the cube
+ * must stand below the middle.
+ */
+async function photoOnTheBrowsersAR(page, bottomUp, testInfo) {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 412, height: 915 });
+  await phoneWithWebXR(page, {
+    camera: { picture: '/assets/qr-landing.svg', side: (0.08 * 33) / 29, at: [0, 0.05, -0.35], fovy: 60, longest: 1600, bottomUp },
+  });
+  const { problems } = watch(page);
+  await page.goto('/ar-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+  await expect(page.locator('[data-capture]')).toHaveText(/^Photos/);
+  const way = () => page.evaluate(() => localStorage.getItem('quar-camera-picture'));
+  expect(await way()).toBeNull();
+  for (let round = 0; round < 6 && (await way()) === null; round += 1) {
+    for (const down of [1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1, 0]) {
+      await holdPhone(page, { down });
+      await page.waitForTimeout(60);
+    }
+  }
+  expect(await way()).toBe(bottomUp ? 'as-read' : 'turned-over');
+  await page.waitForTimeout(300);
+  await press(page, 'photo-btn');
+  await expect(page.locator('#capture-sheet')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('#capture-caption')).toHaveText('Photo');
+  const photo = await page.evaluate(async () => {
+    const image = document.querySelector('.capture-view img');
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    // The engine the page loaded, through the page's own (tagged) helpers.
+    const helpers = performance.getEntriesByType('resource').map((entry) => entry.name).find((name) => name.includes('/assets/quar-demo.js'));
+    const engine = await (await import(helpers)).loadEngine();
+    const detector = new engine.QrDetectorHandle();
+    const codes = detector.detect(new Uint8Array(data.buffer), canvas.width, canvas.height) || [];
+    detector.free();
+    return { width: canvas.width, height: canvas.height, texts: codes.map((code) => (code.decoded ? code.text : '')) };
+  });
+  // The camera's picture is 1600 along its longer side, and so is the photo.
+  expect(Math.max(photo.width, photo.height)).toBe(1600);
+  expect(photo.texts).toContain(LANDING_QR_SAYS);
+  const copy = await smallCopy(page, { selector: '.capture-view img' }, 120);
+  const cube = purples(copy);
+  expect(cube.count).toBeGreaterThan(20);
+  expect(cube.y).toBeGreaterThan(0.6);
+  await page.screenshot({ path: testInfo.outputPath(`photo-webxr-${bottomUp ? 'as-read' : 'turned'}.png`) });
+  expect(problems).toEqual([]);
+}
+
+test('on the browser\'s own AR: a photo puts the camera\'s picture and the scene together, the way up told by the phone\'s turning', async ({ page }, testInfo) => {
+  await photoOnTheBrowsersAR(page, true, testInfo);
+});
+
+test('on the browser\'s own AR: a camera picture handed over the other way up is turned for the photo', async ({ page }, testInfo) => {
+  await photoOnTheBrowsersAR(page, false, testInfo);
+});
+
+test('on the browser\'s own AR without its camera picture: no photo, and the page says why', async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 915 });
+  await phoneWithWebXR(page);
+  const { problems } = watch(page);
+  await page.goto('/ar-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+  await expect(page.locator('[data-capture]')).toHaveText('Not in the browser\'s AR here: it keeps its camera picture to itself');
+  await expect(page.locator('#capture')).toBeHidden();
+  const refused = await page.evaluate(() => window.quarDemo.session.photo().then(() => 'taken', (err) => err.message));
+  expect(refused).toBe('The browser\'s AR does not hand its camera picture to this page, so a photo would show the scene alone.');
+  expect(problems).toEqual([]);
 });
 
 test('?tracking=engine runs the QUAR engine where the browser has AR of its own', async ({ page }) => {

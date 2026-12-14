@@ -12,6 +12,331 @@ class ARSessionError extends Error {
 }
 
 /**
+ * Photos and recordings of the AR view: the camera's picture with the scene
+ * drawn over it, as the person sees them (the page's own buttons and words
+ * left out).
+ *
+ * Both are taken from frames the session draws, right after the scene is
+ * drawn: a WebGL canvas keeps its drawing only until the browser shows it,
+ * and on WebXR the camera's picture of a frame is valid only during that
+ * frame. The back end puts the picture and the scene together
+ * (`Backend.compose`); this keeps the photos asked for and the recording.
+ */
+/** The kinds of video tried, best first: MP4 (H.264), which phones play and keep; WebM where MP4 cannot be made. */
+const VIDEO_TYPES = [
+    'video/mp4;codecs=avc1.42E01E',
+    'video/mp4;codecs=avc1',
+    'video/mp4',
+    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp8',
+    'video/webm',
+];
+/** A photo's longer side at most, unless the page says. */
+const PHOTO_LONGEST = 1920;
+/** A recording's longer side at most, unless the page says. */
+const VIDEO_LONGEST = 1280;
+/** Frames a second recorded at most, unless the page says. */
+const VIDEO_FRAME_RATE = 30;
+/** Bits a second a recording is made at, where the browser takes the hint. */
+const VIDEO_BITS = 4000000;
+/** Frames drawn that a photo waits for a picture to be put together before it is given up. */
+const PHOTO_PATIENCE = 30;
+/** The first kind of video in `types` that this browser can record, or null. */
+function videoTypeFor(types = VIDEO_TYPES) {
+    const Recorder = globalThis.MediaRecorder;
+    if (!Recorder || typeof Recorder.isTypeSupported !== 'function')
+        return null;
+    for (const type of types) {
+        try {
+            if (Recorder.isTypeSupported(type))
+                return type;
+        }
+        catch {
+            // A browser that throws on a type it does not know: the next.
+        }
+    }
+    return null;
+}
+/** Whether this browser can record a canvas: `MediaRecorder`, `captureStream` and a kind of video it can make. */
+function canRecord() {
+    return (typeof HTMLCanvasElement !== 'undefined' &&
+        typeof HTMLCanvasElement.prototype.captureStream === 'function' &&
+        videoTypeFor() !== null);
+}
+/** The canvas a capture is put together in. */
+function newCanvas() {
+    return document.createElement('canvas');
+}
+/** Where `source` (`sw` x `sh`) lands drawn whole and centred in `dw` x `dh`, as large as fits. */
+function containRect(sw, sh, dw, dh) {
+    const scale = Math.min(dw / sw, dh / sh);
+    const w = sw * scale;
+    const h = sh * scale;
+    return { x: (dw - w) / 2, y: (dh - h) / 2, w, h };
+}
+/**
+ * A recording being made. It begins with the first frame put together, which
+ * sizes it: frames of another shape later (the phone turned between portrait
+ * and landscape) are fitted into that size, since a video does not change
+ * its size part of the way through.
+ */
+class Recording {
+    constructor(options) {
+        this.scratch = newCanvas();
+        this.canvas = null;
+        this.recorder = null;
+        this.track = null;
+        this.chunks = [];
+        this.began = null;
+        this.ended = null;
+        this.lastFrame = -Infinity;
+        this.finished = null;
+        this.failure = null;
+        const type = options.type ? videoTypeFor([options.type]) : videoTypeFor();
+        if (!type)
+            throw new ARSessionError(options.type ? `This browser cannot record ${options.type} video.` : 'This browser cannot record video.');
+        this.type = type;
+        this.interval = 1000 / (options.frameRate ?? VIDEO_FRAME_RATE);
+        this.longest = options.longest ?? VIDEO_LONGEST;
+        this.bits = options.bitsPerSecond ?? VIDEO_BITS;
+    }
+    get recording() {
+        return this.ended === null && this.failure === null;
+    }
+    get seconds() {
+        if (this.began === null)
+            return 0;
+        return ((this.ended ?? performance.now()) - this.began) / 1000;
+    }
+    /** A frame has been drawn: put it into the recording, as often as the frame rate allows. */
+    frame(compose, time) {
+        if (!this.recording || time - this.lastFrame < this.interval - 4)
+            return;
+        let made = false;
+        try {
+            made = compose(this.scratch, this.longest);
+        }
+        catch (err) {
+            this.fail(err);
+            return;
+        }
+        if (!made)
+            return;
+        this.lastFrame = time;
+        if (!this.canvas)
+            this.begin();
+        const canvas = this.canvas;
+        const context = canvas?.getContext('2d');
+        if (!canvas || !context)
+            return;
+        const { width, height } = this.scratch;
+        if (width === canvas.width && height === canvas.height) {
+            context.drawImage(this.scratch, 0, 0);
+        }
+        else {
+            const at = containRect(width, height, canvas.width, canvas.height);
+            context.fillStyle = '#000';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            context.drawImage(this.scratch, at.x, at.y, at.w, at.h);
+        }
+        this.track?.requestFrame?.();
+    }
+    /** The first frame is in hand: the recording begins, at its size. */
+    begin() {
+        const canvas = newCanvas();
+        canvas.width = this.scratch.width;
+        canvas.height = this.scratch.height;
+        try {
+            // Frames are handed over as they are drawn (`requestFrame`) where the
+            // browser can; otherwise it looks at the canvas at the frame rate.
+            const capture = canvas;
+            let stream = capture.captureStream(0);
+            const track = stream.getVideoTracks()[0];
+            if (!track || typeof track.requestFrame !== 'function') {
+                stream.getTracks().forEach((each) => each.stop());
+                stream = capture.captureStream(1000 / this.interval);
+                this.track = null;
+            }
+            else {
+                this.track = track;
+            }
+            const recorder = new MediaRecorder(stream, { mimeType: this.type, videoBitsPerSecond: this.bits });
+            recorder.ondataavailable = (event) => {
+                if (event.data && event.data.size > 0)
+                    this.chunks.push(event.data);
+            };
+            recorder.onerror = (event) => this.fail(event.error ?? event);
+            // A piece every second: what was recorded is kept if the page goes.
+            recorder.start(1000);
+            this.recorder = recorder;
+            this.canvas = canvas;
+            this.began = performance.now();
+        }
+        catch (err) {
+            this.fail(err);
+        }
+    }
+    fail(err) {
+        if (this.failure !== null)
+            return;
+        this.failure = err;
+        this.ended ?? (this.ended = performance.now());
+        try {
+            if (this.recorder && this.recorder.state !== 'inactive')
+                this.recorder.stop();
+        }
+        catch {
+            // Stopped already.
+        }
+    }
+    stop() {
+        if (this.finished)
+            return this.finished;
+        this.ended ?? (this.ended = performance.now());
+        const recorder = this.recorder;
+        if (this.failure !== null && (!recorder || recorder.state === 'inactive')) {
+            this.finished = Promise.reject(new ARSessionError('The recording could not be made.', this.failure));
+        }
+        else if (!recorder) {
+            this.finished = Promise.reject(new ARSessionError('Nothing was recorded: no frame was drawn while recording.'));
+        }
+        else {
+            this.finished = new Promise((resolve, reject) => {
+                const done = () => {
+                    const type = recorder.mimeType || this.type;
+                    if (this.chunks.length === 0)
+                        reject(new ARSessionError('The browser made no video of the recording.', this.failure ?? undefined));
+                    else
+                        resolve(new Blob(this.chunks, { type }));
+                };
+                if (recorder.state === 'inactive') {
+                    // Stopped already (an error, or the session ended): its last piece
+                    // may still be on its way.
+                    setTimeout(done, 0);
+                    return;
+                }
+                recorder.addEventListener('stop', done, { once: true });
+                recorder.stop();
+            });
+        }
+        this.track = null;
+        return this.finished;
+    }
+}
+/** What the session keeps of the photos asked for and the recording being made. */
+class SessionCapture {
+    constructor() {
+        this.asked = [];
+        this.current = null;
+    }
+    /** A photo from the next frame drawn. */
+    photo(options = {}) {
+        return new Promise((resolve, reject) => {
+            this.asked.push({ options, tries: 0, resolve, reject });
+        });
+    }
+    /** Start recording; one recording at a time. */
+    record(options = {}) {
+        if (this.current?.recording)
+            throw new ARSessionError('A recording is being made already: stop it first.');
+        this.current = new Recording(options);
+        return this.current;
+    }
+    /** The recording being made, or null. */
+    get recording() {
+        return this.current?.recording ? this.current : null;
+    }
+    /** Whether the next frame drawn is wanted, by a photo or a recording. */
+    get wanted() {
+        return this.asked.length > 0 || Boolean(this.current?.recording);
+    }
+    /** A frame has just been drawn: the photos asked for are taken from it, and the recording gets it. */
+    drawn(compose, time) {
+        const asked = this.asked;
+        this.asked = [];
+        for (const photo of asked) {
+            const canvas = newCanvas();
+            let made = false;
+            try {
+                made = compose(canvas, photo.options.longest ?? PHOTO_LONGEST);
+            }
+            catch (err) {
+                photo.reject(new ARSessionError('No photo could be taken.', err));
+                continue;
+            }
+            if (!made) {
+                photo.tries += 1;
+                if (photo.tries < PHOTO_PATIENCE)
+                    this.asked.push(photo);
+                else
+                    photo.reject(new ARSessionError('No photo could be taken: the camera\'s picture did not come.'));
+                continue;
+            }
+            canvas.toBlob((blob) => (blob ? photo.resolve(blob) : photo.reject(new ARSessionError('The browser could not write the photo.'))), photo.options.type ?? 'image/jpeg', photo.options.quality ?? 0.92);
+        }
+        this.current?.frame(compose, time);
+    }
+    /** The session has ended: the photos still waiting are refused, and the recording stops (its video is still to be had). */
+    ended() {
+        const asked = this.asked;
+        this.asked = [];
+        for (const photo of asked)
+            photo.reject(new ARSessionError('The AR view ended before the photo was taken.'));
+        const recording = this.current;
+        if (recording?.recording)
+            recording.stop().catch(() => undefined);
+    }
+}
+
+/**
+ * The camera's pictures as the session hands them over (`cameraPicture()`):
+ * the size they are read at, the camera's focal length and middle in their
+ * pixels, and turning one over.
+ */
+/**
+ * The size a picture of `width` x `height` is read at: its longer side
+ * `longest` at most, the same shape, and never larger than it is.
+ */
+function pictureSizeFor(width, height, longest) {
+    const scale = Math.min(1, longest / Math.max(width, height));
+    return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+/**
+ * The focal lengths and the middle of a picture `width` x `height` that
+ * shows exactly what a view with this projection shows (a WebXR camera
+ * picture is "aligned" with its view: the same pose, the same frustum), in
+ * the picture's pixels from its top left.
+ *
+ * A point in the view's own axes (X right, Y up, looking along -Z) at
+ * `(x, y, z)` lands on the screen at `ndc = (P[0] x / -z - P[8], P[5] y / -z - P[9])`
+ * (column order, `P[8]` and `P[9]` the frustum's lean); the picture's pixels
+ * run from the left and from the top.
+ */
+function intrinsicsFrom(projection, width, height) {
+    return {
+        fx: (projection[0] * width) / 2,
+        fy: (projection[5] * height) / 2,
+        cx: ((1 - projection[8]) * width) / 2,
+        cy: ((1 + projection[9]) * height) / 2,
+    };
+}
+/**
+ * The picture the other way up, top to bottom: for a browser that hands its
+ * picture over the other way up from the one it is read in. The focal
+ * length, middle and pose stay: they are those of the picture as the camera
+ * saw it.
+ */
+function turnedOver(picture) {
+    const { width, height, data } = picture;
+    const row = width * 4;
+    const out = new Uint8Array(row * height);
+    for (let y = 0; y < height; y += 1) {
+        out.set(data.subarray((height - 1 - y) * row, (height - y) * row), y * row);
+    }
+    return { ...picture, data: out };
+}
+
+/**
  * Coordinate System Utilities for QUAR SDK
  *
  * Handles conversions between different coordinate systems:
@@ -87,7 +412,7 @@ function conjugate(q) {
     return [-q[0], -q[1], -q[2], q[3]];
 }
 /** `v` turned by `q`. */
-function rotate(q, v) {
+function rotate$1(q, v) {
     const [x, y, z, w] = q;
     const tx = 2 * (y * v[2] - z * v[1]);
     const ty = 2 * (z * v[0] - x * v[2]);
@@ -227,7 +552,7 @@ class Levelling {
     }
     /** A point or direction of the engine's world, in the session's world. */
     fromEngine(v) {
-        return rotate(this.turn, flipYZ(v));
+        return rotate$1(this.turn, flipYZ(v));
     }
     /** A turn of the engine's world (a pose's rotation), in the session's world. */
     fromEngineQuat(q) {
@@ -235,7 +560,7 @@ class Levelling {
     }
     /** A point or direction of the session's world, in the engine's. */
     toEngine(v) {
-        return flipYZ(rotate(this.back, v));
+        return flipYZ(rotate$1(this.back, v));
     }
     /** A turn in the session's world as the same turn in scene axes. */
     toScene(q) {
@@ -1942,7 +2267,15 @@ class EngineBackend {
         /** The tracker has put its world in metres. */
         this.metric = false;
         this.meter = new Meter();
-        this.can = { surfaces: true, anchors: true, light: false, cameraPicture: Boolean(options.cameraPicture), overlay: true };
+        this.can = {
+            surfaces: true,
+            anchors: true,
+            light: false,
+            cameraPicture: Boolean(options.cameraPicture),
+            overlay: true,
+            photo: true,
+            video: canRecord(),
+        };
     }
     /** 'metres' once the tracker has measured distances with the accelerometer. */
     get units() {
@@ -2134,6 +2467,26 @@ class EngineBackend {
         camera.aspect = width / height;
         camera.fov = coverFieldOfViewY(grabber.width, grabber.height, width, height, this.fieldOfView);
         camera.updateProjectionMatrix();
+    }
+    compose(canvas, longest) {
+        const { video } = this;
+        const drawn = this.options.renderer.domElement;
+        if (!video || !video.videoWidth || !video.videoHeight || !drawn.width || !drawn.height)
+            return false;
+        const size = pictureSizeFor(drawn.width, drawn.height, longest);
+        if (canvas.width !== size.width || canvas.height !== size.height) {
+            canvas.width = size.width;
+            canvas.height = size.height;
+        }
+        const context = canvas.getContext('2d');
+        if (!context)
+            return false;
+        // The camera's picture covers the view, centred, as the stage shows it;
+        // the scene, just drawn, goes over it.
+        const backdrop = coverRect(video.videoWidth, video.videoHeight, size.width, size.height);
+        context.drawImage(video, backdrop.x, backdrop.y, backdrop.w, backdrop.h);
+        context.drawImage(drawn, 0, 0, size.width, size.height);
+        return true;
     }
     /** The camera's picture of the frame in hand, at its own size, where the page reads pictures. */
     readPicture() {
@@ -2382,57 +2735,10 @@ class EngineBackend {
 }
 
 /**
- * The camera's pictures as the session hands them over (`cameraPicture()`):
- * the size they are read at, the camera's focal length and middle in their
- * pixels, and turning one over.
- */
-/**
- * The size a picture of `width` x `height` is read at: its longer side
- * `longest` at most, the same shape, and never larger than it is.
- */
-function pictureSizeFor(width, height, longest) {
-    const scale = Math.min(1, longest / Math.max(width, height));
-    return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
-}
-/**
- * The focal lengths and the middle of a picture `width` x `height` that
- * shows exactly what a view with this projection shows (a WebXR camera
- * picture is "aligned" with its view: the same pose, the same frustum), in
- * the picture's pixels from its top left.
- *
- * A point in the view's own axes (X right, Y up, looking along -Z) at
- * `(x, y, z)` lands on the screen at `ndc = (P[0] x / -z - P[8], P[5] y / -z - P[9])`
- * (column order, `P[8]` and `P[9]` the frustum's lean); the picture's pixels
- * run from the left and from the top.
- */
-function intrinsicsFrom(projection, width, height) {
-    return {
-        fx: (projection[0] * width) / 2,
-        fy: (projection[5] * height) / 2,
-        cx: ((1 - projection[8]) * width) / 2,
-        cy: ((1 + projection[9]) * height) / 2,
-    };
-}
-/**
- * The picture the other way up, top to bottom: for a browser that hands its
- * picture over the other way up from the one it is read in. The focal
- * length, middle and pose stay: they are those of the picture as the camera
- * saw it.
- */
-function turnedOver(picture) {
-    const { width, height, data } = picture;
-    const row = width * 4;
-    const out = new Uint8Array(row * height);
-    for (let y = 0; y < height; y += 1) {
-        out.set(data.subarray((height - 1 - y) * row, (height - y) * row), y * row);
-    }
-    return { ...picture, data: out };
-}
-
-/**
  * Reads the camera's picture that the browser's AR hands over as a WebGL
  * texture (WebXR's camera access): scaled down on the graphics chip, so that
- * only the small picture is fetched from it.
+ * only the small picture is fetched from it. It also draws the picture as
+ * the backdrop of a photo (`paint`).
  *
  * It works in the renderer's own WebGL 2 context, during the browser's frame
  * (the texture is only valid then). It changes WebGL's state as it goes: the
@@ -2452,14 +2758,15 @@ precision highp float;
 uniform sampler2D picture;
 // A quarter of a pixel of the small picture, in the texture's coordinates.
 uniform vec2 spread;
-// 1 where the texture's first row is the bottom of the picture.
-uniform float bottomUp;
+// 1 where the drawing is to be the texture upside down.
+uniform float flip;
+// 1 where the drawing goes to an sRGB target, which encodes what it is given:
+// the picture's colours, already encoded, are decoded first.
+uniform float decode;
 in vec2 at;
 out vec4 colour;
 void main() {
-  // readPixels hands back the drawing's bottom row first, and that row has
-  // to be the top of the picture.
-  vec2 uv = vec2(at.x, mix(at.y, 1.0 - at.y, bottomUp));
+  vec2 uv = vec2(at.x, mix(at.y, 1.0 - at.y, flip));
   // Four samples over each pixel of the small picture, each the mean of the
   // four texels about it: fine detail (a QR code's modules) is averaged, not
   // skipped.
@@ -2467,16 +2774,15 @@ void main() {
     + texture(picture, uv + vec2(spread.x, -spread.y)).rgb
     + texture(picture, uv + vec2(-spread.x, spread.y)).rgb
     + texture(picture, uv + vec2(spread.x, spread.y)).rgb;
-  colour = vec4(sum * 0.25, 1.0);
+  vec3 c = sum * 0.25;
+  c = mix(c, mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)), decode);
+  colour = vec4(c, 1.0);
 }`;
 class CameraTextureReader {
     constructor(gl) {
         this.gl = gl;
-        this.target = null;
-        this.framebuffer = null;
-        this.width = 0;
-        this.height = 0;
-        this.pixels = new Uint8Array(0);
+        /** One for each size read at (a page's picture, the small copy the way up is told from). */
+        this.targets = new Map();
         const shader = (kind, source) => {
             const made = gl.createShader(kind);
             if (!made)
@@ -2499,7 +2805,8 @@ class CameraTextureReader {
         this.at = {
             picture: gl.getUniformLocation(program, 'picture'),
             spread: gl.getUniformLocation(program, 'spread'),
-            bottomUp: gl.getUniformLocation(program, 'bottomUp'),
+            flip: gl.getUniformLocation(program, 'flip'),
+            decode: gl.getUniformLocation(program, 'decode'),
         };
         const vao = gl.createVertexArray();
         const sampler = gl.createSampler();
@@ -2514,12 +2821,16 @@ class CameraTextureReader {
         gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     }
-    /** The small picture's texture and framebuffer, made again when its size changes. */
+    /** The drawing of this size to read back, made the first time it is wanted. */
     prepare(width, height) {
-        if (this.framebuffer && width === this.width && height === this.height)
-            return;
+        const key = `${width}x${height}`;
+        const kept = this.targets.get(key);
+        if (kept)
+            return kept;
         const gl = this.gl;
-        this.release();
+        // A size not read again for a while is let go: at most three are kept.
+        if (this.targets.size >= 3)
+            this.release();
         const target = gl.createTexture();
         const framebuffer = gl.createFramebuffer();
         if (!target || !framebuffer)
@@ -2536,21 +2847,37 @@ class CameraTextureReader {
             gl.deleteTexture(target);
             throw new Error(`The picture could not be drawn for reading (framebuffer status ${status})`);
         }
-        this.target = target;
-        this.framebuffer = framebuffer;
-        this.width = width;
-        this.height = height;
-        this.pixels = new Uint8Array(width * height * 4);
+        const made = { texture: target, framebuffer, pixels: new Uint8Array(width * height * 4) };
+        this.targets.set(key, made);
+        return made;
     }
     /**
      * The texture's picture, `width` x `height`, RGBA rows from the top.
      * `bottomUp`: the texture's first row is the bottom of the picture, as
-     * WebGL draws. The pixels are valid until the next call.
+     * WebGL draws. The pixels are valid until the next read at that size.
      */
     read(texture, width, height, bottomUp) {
         const gl = this.gl;
-        this.prepare(width, height);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
+        const target = this.prepare(width, height);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+        // readPixels hands back the drawing's bottom row first, and that row has
+        // to be the top of the picture.
+        this.draw(texture, width, height, bottomUp, false);
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, target.pixels);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        return target.pixels;
+    }
+    /**
+     * Draw the texture's picture over the whole of the framebuffer that is
+     * bound, `width` x `height`, the right way up as WebGL draws (the top of
+     * the picture at the top of the drawing). `bottomUp` as for `read`.
+     * `srgb`: the framebuffer stores sRGB, encoding what is drawn to it.
+     */
+    paint(texture, width, height, bottomUp, srgb) {
+        this.draw(texture, width, height, !bottomUp, srgb);
+    }
+    draw(texture, width, height, flip, decode) {
+        const gl = this.gl;
         gl.viewport(0, 0, width, height);
         gl.disable(gl.BLEND);
         gl.disable(gl.DEPTH_TEST);
@@ -2565,25 +2892,20 @@ class CameraTextureReader {
         gl.bindSampler(0, this.sampler);
         gl.uniform1i(this.at.picture, 0);
         gl.uniform2f(this.at.spread, 0.25 / width, 0.25 / height);
-        gl.uniform1f(this.at.bottomUp, bottomUp ? 1 : 0);
+        gl.uniform1f(this.at.flip, flip ? 1 : 0);
+        gl.uniform1f(this.at.decode, decode ? 1 : 0);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
-        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, this.pixels);
         gl.bindSampler(0, null);
         gl.bindTexture(gl.TEXTURE_2D, null);
         gl.bindVertexArray(null);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        return this.pixels;
     }
     release() {
         const gl = this.gl;
-        if (this.framebuffer)
-            gl.deleteFramebuffer(this.framebuffer);
-        if (this.target)
-            gl.deleteTexture(this.target);
-        this.framebuffer = null;
-        this.target = null;
-        this.width = 0;
-        this.height = 0;
+        for (const target of this.targets.values()) {
+            gl.deleteFramebuffer(target.framebuffer);
+            gl.deleteTexture(target.texture);
+        }
+        this.targets.clear();
     }
     /** Let go of what it made in the context. */
     dispose() {
@@ -2591,6 +2913,303 @@ class CameraTextureReader {
         this.gl.deleteProgram(this.program);
         this.gl.deleteVertexArray(this.vao);
         this.gl.deleteSampler(this.sampler);
+    }
+}
+
+/**
+ * Which way up the browser's AR hands its camera picture over, told from how
+ * the picture moves as the phone turns.
+ *
+ * The browser does not say which way up its camera texture is. Read as WebGL
+ * draws (its first row the bottom of the picture), the picture is either the
+ * right way up or upside down. When the phone tilts, what is straight ahead
+ * moves down the picture or up it, by as much as the turn between the two
+ * views says (the browser knows the views' poses): in a picture the right way
+ * up it moves the way the turn says, in one upside down the other way. A
+ * small grey copy of the picture is kept, and once the view has turned
+ * enough since it, a new copy is compared with it; each pair in which the
+ * shift is clear counts for one way or the other. Sideways the two ways
+ * agree, which checks the shift was measured right. While the phone is held
+ * still nothing is read.
+ *
+ * What is found is kept on the device, under the key the demos' `PictureWay`
+ * uses for what it finds by reading QR codes and pictures: the same fact.
+ */
+/** Where what was found is kept on the device. */
+const WAY_UP_KEY = 'quar-camera-picture';
+/** The longer side of the small grey copies, in pixels. */
+const WAY_UP_LONGEST = 128;
+/** The largest shift looked for, in the small copy's pixels. */
+const WAY_UP_REACH = 12;
+/** The least shift that the turn has to make up and down for a pair to count, in the small copy's pixels. */
+const WAY_UP_LEAST_SHIFT = 2;
+/** Pairs for one way it takes to decide, with the other way at most a sixth of them. */
+const WAY_UP_VOTES = 6;
+/** How clear a shift has to be to count (`shiftBetween`'s `clear`, at most). */
+const WAY_UP_CLEAR = 0.7;
+/**
+ * Looks for which the copy kept waits for the view to turn enough: about
+ * half a second at the back end's pace. Then it is taken afresh, so that a
+ * phone carried about while turning slowly is not compared over a long walk.
+ */
+const WAY_UP_HOLD = 15;
+/** The small grey copy of an RGBA picture (the mean of red, green and blue). */
+function greyOf(rgba, width, height) {
+    const data = new Uint8Array(width * height);
+    for (let i = 0, j = 0; i < data.length; i += 1, j += 4)
+        data[i] = (rgba[j] + rgba[j + 1] + rgba[j + 2]) / 3;
+    return { data, width, height };
+}
+/** Half the size, each pixel the mean of four. */
+function halved(picture) {
+    const width = picture.width >> 1;
+    const height = picture.height >> 1;
+    const data = new Uint8Array(width * height);
+    const from = picture.data;
+    const row = picture.width;
+    for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+            const i = 2 * y * row + 2 * x;
+            data[y * width + x] = (from[i] + from[i + 1] + from[i + row] + from[i + row + 1]) / 4;
+        }
+    }
+    return { data, width, height };
+}
+/**
+ * How unlike `before` is to `after` with its content shifted by (dx, dy): the
+ * mean difference where the two overlap, or Infinity where they overlap in
+ * less than half the picture.
+ */
+function unlikeness(before, after, dx, dy) {
+    const { width, height } = before;
+    const x0 = Math.max(0, -dx);
+    const x1 = Math.min(width, width - dx);
+    const y0 = Math.max(0, -dy);
+    const y1 = Math.min(height, height - dy);
+    const area = (x1 - x0) * (y1 - y0);
+    if (x1 <= x0 || y1 <= y0 || area < (width * height) / 2)
+        return Infinity;
+    let sum = 0;
+    for (let y = y0; y < y1; y += 1) {
+        const a = y * width;
+        const b = (y + dy) * width + dx;
+        for (let x = x0; x < x1; x += 1)
+            sum += Math.abs(before.data[a + x] - after.data[b + x]);
+    }
+    return sum / area;
+}
+/** The minimum of a parabola through three values at -1, 0 and 1, within half a step either way. */
+function between(left, middle, right) {
+    const curve = left - 2 * middle + right;
+    if (!(curve > 0) || !Number.isFinite(left) || !Number.isFinite(right))
+        return 0;
+    return Math.max(-0.5, Math.min(0.5, (left - right) / (2 * curve)));
+}
+/**
+ * How far the content of `before` has moved in `after` (two grey pictures of
+ * one size): the shift within `reach` pixels each way that makes them most
+ * alike, found on pictures of half the size first, then to a fraction of a
+ * pixel. `clear` says how clearly it is the one: the least difference over
+ * the least among shifts at least 4 pixels from it. Near 0 where one shift
+ * is clearly right; near 1 where the pictures have nothing to tell shifts
+ * apart (a plain wall), or something that repeats (tiles), which matches
+ * one repeat along as well as where it is. Null where nothing could be
+ * compared.
+ */
+function shiftBetween(before, after, reach = WAY_UP_REACH) {
+    if (before.width !== after.width || before.height !== after.height || before.width < 8 || before.height < 8)
+        return null;
+    const smallBefore = halved(before);
+    const smallAfter = halved(after);
+    const half = Math.ceil(reach / 2);
+    const tried = [];
+    let best = { dx: 0, dy: 0, cost: Infinity };
+    for (let dy = -half; dy <= half; dy += 1) {
+        for (let dx = -half; dx <= half; dx += 1) {
+            const cost = unlikeness(smallBefore, smallAfter, dx, dy);
+            if (!Number.isFinite(cost))
+                continue;
+            tried.push({ dx, dy, cost });
+            if (cost < best.cost)
+                best = { dx, dy, cost };
+        }
+    }
+    if (!Number.isFinite(best.cost) || tried.length < 9)
+        return null;
+    // The best elsewhere: two pixels or more from it at half size.
+    let elsewhere = Infinity;
+    for (const other of tried) {
+        if (Math.max(Math.abs(other.dx - best.dx), Math.abs(other.dy - best.dy)) >= 2)
+            elsewhere = Math.min(elsewhere, other.cost);
+    }
+    const clear = elsewhere > 0 && Number.isFinite(elsewhere) ? best.cost / elsewhere : 1;
+    // At full size, about twice the shift found at half size.
+    let fine = { dx: 2 * best.dx, dy: 2 * best.dy, cost: Infinity };
+    for (let dy = 2 * best.dy - 2; dy <= 2 * best.dy + 2; dy += 1) {
+        for (let dx = 2 * best.dx - 2; dx <= 2 * best.dx + 2; dx += 1) {
+            const cost = unlikeness(before, after, dx, dy);
+            if (cost < fine.cost)
+                fine = { dx, dy, cost };
+        }
+    }
+    if (!Number.isFinite(fine.cost))
+        return null;
+    const across = between(unlikeness(before, after, fine.dx - 1, fine.dy), fine.cost, unlikeness(before, after, fine.dx + 1, fine.dy));
+    const down = between(unlikeness(before, after, fine.dx, fine.dy - 1), fine.cost, unlikeness(before, after, fine.dx, fine.dy + 1));
+    return { dx: fine.dx + across, dy: fine.dy + down, clear };
+}
+/** `v` turned by the unit quaternion `q` ([x, y, z, w]). */
+function rotate(q, v) {
+    const [x, y, z, w] = q;
+    // t = 2 (q.xyz × v); v' = v + w t + q.xyz × t
+    const tx = 2 * (y * v[2] - z * v[1]);
+    const ty = 2 * (z * v[0] - x * v[2]);
+    const tz = 2 * (x * v[1] - y * v[0]);
+    return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
+}
+/**
+ * The shift of a picture the right way up between a view turned `before` and
+ * one turned `now` (each from the camera's axes, X right, Y up, looking along
+ * -Z, to the world's), for focal lengths `fx`, `fy` in its pixels: where what
+ * is straight ahead now was in the picture before, seen from where it is now.
+ * Null for a turn of more than 60 degrees.
+ */
+function shiftFromTurn(before, now, fx, fy) {
+    // The turn from the view now to the view before: conj(before) * now.
+    const [bx, by, bz, bw] = before;
+    const [nx, ny, nz, nw] = now;
+    const relative = [
+        bw * nx - bx * nw - by * nz + bz * ny,
+        bw * ny + bx * nz - by * nw - bz * nx,
+        bw * nz - bx * ny + by * nx - bz * nw,
+        bw * nw + bx * nx + by * ny + bz * nz,
+    ];
+    // Straight ahead now, in the view before.
+    const [x, y, z] = rotate(relative, [0, 0, -1]);
+    if (z > -0.5)
+        return null;
+    // It was (fx x / -z) right of the middle and (fy y / -z) above it; it is
+    // in the middle now, so the picture moved the other way (and down is +y).
+    return { dx: -(fx * x) / -z, dy: (fy * y) / -z };
+}
+/** How a pair of pictures counts: for the picture as read, for it turned over, or not at all. */
+function vote(measured, turn) {
+    if (!measured || !turn || measured.clear > WAY_UP_CLEAR)
+        return null;
+    if (Math.abs(turn.dy) < WAY_UP_LEAST_SHIFT)
+        return null;
+    const within = (a, b) => Math.abs(a - b) <= 1 + 0.35 * Math.abs(b);
+    // Sideways, either way up moves alike: the shift has to be the turn's.
+    if (!within(measured.dx, turn.dx))
+        return null;
+    if (within(measured.dy, turn.dy))
+        return 'as-read';
+    if (within(measured.dy, -turn.dy))
+        return 'turned-over';
+    return null;
+}
+function remembered() {
+    try {
+        const kept = typeof localStorage !== 'undefined' ? localStorage.getItem(WAY_UP_KEY) : null;
+        return kept === 'as-read' || kept === 'turned-over' ? kept : null;
+    }
+    catch {
+        return null;
+    }
+}
+/** The way up of the browser's camera picture, as far as it is known, and what is being learned of it. */
+class WayUp {
+    constructor() {
+        this.votes = { 'as-read': 0, 'turned-over': 0 };
+        this.last = null;
+        this.lookedAt = -Infinity;
+        this.way = remembered();
+        this.source = this.way ? 'remembered' : null;
+    }
+    /** Whether the way up is known (from the motion, or remembered on this device). */
+    get known() {
+        return this.way !== null;
+    }
+    /** Whether the picture, read as WebGL draws, is upside down (false while not known: read as WebGL draws). */
+    get turnedOver() {
+        return this.way === 'turned-over';
+    }
+    /** Whether the motion is still to be watched: until it has told the way up in this session. */
+    get learning() {
+        return this.source !== 'motion';
+    }
+    /** Where the way up known came from: 'motion', 'remembered', or null. */
+    get from() {
+        return this.source;
+    }
+    /**
+     * Look on the device again for what something else has found (the demos
+     * read QR codes and pictures both ways up while the way is not known), at
+     * most once a second.
+     */
+    recall(now) {
+        if (this.way !== null || now - this.lookedAt < 1000)
+            return;
+        this.lookedAt = now;
+        this.way = remembered();
+        if (this.way)
+            this.source = 'remembered';
+    }
+    /**
+     * Whether this frame's picture is worth a copy, given the view's turn and
+     * its focal lengths in the copy's pixels: there is no copy kept, the one
+     * kept has waited long enough, or the view has turned since it far enough
+     * for the picture to have moved `WAY_UP_LEAST_SHIFT` up or down. A copy is
+     * read back from the graphics chip, which holds the page up, so a phone
+     * held still costs nothing.
+     */
+    wants(rotation, fx, fy) {
+        if (!this.learning)
+            return false;
+        const last = this.last;
+        if (!last)
+            return true;
+        last.looks += 1;
+        if (last.looks >= WAY_UP_HOLD)
+            return true;
+        const turn = shiftFromTurn(last.rotation, rotation, fx, fy);
+        return !turn || Math.abs(turn.dy) >= WAY_UP_LEAST_SHIFT;
+    }
+    /**
+     * A small grey copy of this frame's picture, read as WebGL draws, with the
+     * view's turn and its focal lengths in the copy's pixels: compared with
+     * the copy kept, and kept in its place.
+     */
+    note(picture, rotation, fx, fy) {
+        const last = this.last;
+        this.last = { picture, rotation, looks: 0 };
+        if (!this.learning || !last || last.picture.width !== picture.width || last.picture.height !== picture.height)
+            return;
+        const turn = shiftFromTurn(last.rotation, rotation, fx, fy);
+        // Too little to tell, or too far for the shift to be found within reach.
+        if (!turn || Math.abs(turn.dy) < WAY_UP_LEAST_SHIFT || Math.max(Math.abs(turn.dx), Math.abs(turn.dy)) > WAY_UP_REACH - 2)
+            return;
+        const counted = vote(shiftBetween(last.picture, picture), turn);
+        if (!counted)
+            return;
+        this.votes[counted] += 1;
+        const other = counted === 'as-read' ? 'turned-over' : 'as-read';
+        if (this.votes[counted] < WAY_UP_VOTES || this.votes[other] > this.votes[counted] / 6)
+            return;
+        this.way = counted;
+        this.source = 'motion';
+        this.last = null;
+        try {
+            if (typeof localStorage !== 'undefined')
+                localStorage.setItem(WAY_UP_KEY, counted);
+        }
+        catch {
+            // Not kept between visits, then.
+        }
+    }
+    /** The pairs counted so far, for a readout. */
+    get counted() {
+        return { asRead: this.votes['as-read'], turnedOver: this.votes['turned-over'] };
     }
 }
 
@@ -2609,25 +3228,29 @@ class CameraTextureReader {
  * was when the session began.
  *
  * Where the page reads the camera's picture (to look for QR codes in it),
- * the browser is asked for camera access as well; it then hands the page
- * each frame's picture as a texture, which is read back scaled down.
+ * or takes photos and recordings, the browser is asked for camera access as
+ * well; it then hands the page each frame's picture as a texture, which is
+ * read back scaled down, or drawn behind the scene for a photo. Which way up
+ * the texture comes is told from how it moves as the phone turns (`WayUp`).
  */
 /** The longer side of the camera's pictures, unless the page says. */
 const PICTURE_SIZE = 960;
 /** Pictures that could not be read before camera pictures are given up for the session. */
 const PICTURE_FAILURES = 3;
+/** The view's turn is looked at in one frame of this many while the way up is learned (a copy of the picture is read only once it has turned enough). */
+const WAY_UP_EVERY = 2;
 const placementOf = (transform) => ({
     p: [transform.position.x, transform.position.y, transform.position.z],
     q: normalizeQuat([transform.orientation.x, transform.orientation.y, transform.orientation.z, transform.orientation.w]),
 });
 /** `a` followed by `b`: the placement of something placed at `b` relative to `a`. */
-const compose = (a, b) => ({
-    p: add(a.p, rotate(a.q, b.p)),
+const chain = (a, b) => ({
+    p: add(a.p, rotate$1(a.q, b.p)),
     q: normalizeQuat(multiply(a.q, b.q)),
 });
 const inverse = (a) => {
     const q = conjugate(a.q);
-    const p = rotate(q, a.p);
+    const p = rotate$1(q, a.p);
     return { p: [-p[0], -p[1], -p[2]], q };
 };
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -2653,7 +3276,7 @@ class WebXRBackend {
         this.name = 'webxr';
         this.units = 'metres';
         this.levelled = true;
-        this.can = { surfaces: false, anchors: false, light: false, cameraPicture: false, overlay: false };
+        this.can = { surfaces: false, anchors: false, light: false, cameraPicture: false, overlay: false, photo: false, video: false };
         this.tracking = 'starting';
         this.session = null;
         this.space = null;
@@ -2680,6 +3303,12 @@ class WebXRBackend {
         this.pictureFailures = 0;
         /** The picture read in the frame being drawn (undefined: not read yet). */
         this.pictureOfFrame = undefined;
+        /** Which way up the camera's picture comes, where it is handed over at all. */
+        this.wayUp = null;
+        /** What a photo is drawn into, and the camera it is drawn from. */
+        this.captureTarget = null;
+        this.captureCamera = null;
+        this.capturePixels = new Uint8Array(0);
         this.onEnd = () => this.ended();
         this.onSelect = () => this.host.select();
         /** Taps on the page's own controls are not taps on the AR view. */
@@ -2699,12 +3328,14 @@ class WebXRBackend {
             throw new ARSessionError('This browser has no AR of its own.');
         const { renderer, stage } = this.options;
         const picture = this.options.cameraPicture;
+        // Photos need the camera's picture as much as a page that reads it does.
+        const wantsCamera = picture === 'wanted' || (picture !== 'needed' && Boolean(this.options.capture));
         let session;
         try {
             // First thing: the browser grants AR only from inside a tap.
             session = await xr.requestSession('immersive-ar', {
                 requiredFeatures: picture === 'needed' ? ['hit-test', 'camera-access'] : ['hit-test'],
-                optionalFeatures: ['anchors', 'plane-detection', 'light-estimation', 'dom-overlay', ...(picture === 'wanted' ? ['camera-access'] : [])],
+                optionalFeatures: ['anchors', 'plane-detection', 'light-estimation', 'dom-overlay', ...(wantsCamera ? ['camera-access'] : [])],
                 domOverlay: { root: stage },
             });
         }
@@ -2727,19 +3358,24 @@ class WebXRBackend {
         const enabled = Array.isArray(session.enabledFeatures) ? session.enabledFeatures : null;
         const has = (feature, fallback) => (enabled ? enabled.includes(feature) : fallback);
         const withLight = session;
+        // The picture is read back, and drawn behind a photo, through WebGL 2, by
+        // the renderer's context.
+        const readable = Boolean(picture || this.options.capture) &&
+            has('camera-access', false) &&
+            typeof globalThis.XRWebGLBinding === 'function' &&
+            typeof WebGL2RenderingContext !== 'undefined' &&
+            renderer.getContext() instanceof WebGL2RenderingContext;
         this.can = {
             surfaces: has('plane-detection', false),
             anchors: has('anchors', typeof XRFrame !== 'undefined' && 'createAnchor' in XRFrame.prototype),
             light: has('light-estimation', false) && typeof withLight.requestLightProbe === 'function',
-            // The picture is read back through WebGL 2, by the renderer's context.
-            cameraPicture: Boolean(picture) &&
-                has('camera-access', false) &&
-                typeof globalThis.XRWebGLBinding === 'function' &&
-                typeof WebGL2RenderingContext !== 'undefined' &&
-                renderer.getContext() instanceof WebGL2RenderingContext,
+            cameraPicture: Boolean(picture) && readable,
             // The browser says it shows the page over the AR view only once it does.
             overlay: Boolean(session.domOverlayState),
+            photo: readable,
+            video: readable && canRecord(),
         };
+        this.wayUp = readable ? new WayUp() : null;
         if (picture === 'needed' && !this.can.cameraPicture) {
             // Granted, but not to be read here (no WebGL 2): the page cannot do
             // without it, and on 'auto' the engine runs instead.
@@ -2794,6 +3430,10 @@ class WebXRBackend {
         this.reader = null;
         this.pictureFailures = 0;
         this.pictureOfFrame = undefined;
+        this.wayUp = null;
+        this.captureTarget?.dispose();
+        this.captureTarget = null;
+        this.captureCamera = null;
         this.lightProbe = null;
         this.lastLight = null;
         this.surfacesCache = [];
@@ -2826,7 +3466,67 @@ class WebXRBackend {
             sight.hit = sight.source ? this.hitFrom(xrFrame, sight.source) : null;
         this.updateHeld(xrFrame);
         this.updateLight(xrFrame);
+        if (view && this.wayUp?.learning && this.frameCount % WAY_UP_EVERY === 0)
+            this.learnWayUp(view);
         return true;
+    }
+    /**
+     * This frame's camera picture as a texture, with the camera's size, where
+     * the browser hands one over. Throws where it cannot be had.
+     */
+    cameraTexture(view) {
+        const { session } = this;
+        const camera = view.camera;
+        if (!session || !camera || camera.width <= 0 || camera.height <= 0)
+            return null;
+        if (!this.binding) {
+            const { renderer } = this.options;
+            const gl = renderer.getContext();
+            // Three.js's own, where it draws through WebXR layers; else one of ours.
+            const own = renderer.xr.getBinding() ?? null;
+            const Maker = globalThis.XRWebGLBinding;
+            this.binding = own && typeof own.getCameraImage === 'function' ? own : new Maker(session, gl);
+        }
+        const texture = this.binding.getCameraImage(camera);
+        return texture ? { texture, camera } : null;
+    }
+    textureReader() {
+        this.reader ?? (this.reader = new CameraTextureReader(this.options.renderer.getContext()));
+        return this.reader;
+    }
+    /**
+     * A small grey copy of this frame's picture for `WayUp`, read as WebGL
+     * draws, where the view has turned enough since the last.
+     */
+    learnWayUp(view) {
+        const wayUp = this.wayUp;
+        const camera = view.camera;
+        if (!wayUp || !camera || camera.width <= 0 || camera.height <= 0)
+            return;
+        const size = pictureSizeFor(camera.width, camera.height, WAY_UP_LONGEST);
+        const { fx, fy } = intrinsicsFrom(view.projectionMatrix, size.width, size.height);
+        const rotation = placementOf(view.transform).q;
+        if (!wayUp.wants(rotation, fx, fy))
+            return;
+        const { renderer } = this.options;
+        const target = renderer.getRenderTarget();
+        try {
+            const found = this.cameraTexture(view);
+            if (!found)
+                return;
+            const data = this.textureReader().read(found.texture, size.width, size.height, true);
+            wayUp.note(greyOf(data, size.width, size.height), rotation, fx, fy);
+        }
+        catch (err) {
+            // Learned another time, or not at all: the picture is then read as
+            // WebGL draws, as before.
+            console.warn('[QUAR] The camera\'s picture could not be read to tell which way up it comes.', err);
+            this.wayUp = null;
+        }
+        finally {
+            renderer.resetState();
+            renderer.setRenderTarget(target);
+        }
     }
     afterFrame() {
         this.frame = null;
@@ -2839,34 +3539,118 @@ class WebXRBackend {
             this.pictureOfFrame = this.readPicture();
         return this.pictureOfFrame;
     }
+    compose(canvas, longest) {
+        const { view } = this;
+        if (!this.can.photo || !view)
+            return false;
+        const { renderer, scene } = this.options;
+        // The frame's render target, which Three.js has drawn this frame into:
+        // the scene is drawn again, into a target of the picture's size.
+        const drawingTo = renderer.getRenderTarget();
+        const xrEnabled = renderer.xr.enabled;
+        const autoClear = renderer.autoClear;
+        let size;
+        let pixels;
+        try {
+            const found = this.cameraTexture(view);
+            if (!found)
+                return false;
+            size = pictureSizeFor(found.camera.width, found.camera.height, longest);
+            const target = this.captureTargetFor(size.width, size.height, drawingTo);
+            const camera = this.captureCameraFor(view);
+            // Three.js would draw with the browser's views while it presents.
+            renderer.xr.enabled = false;
+            renderer.setRenderTarget(target);
+            // The camera's picture, the right way up as far as that is known, as
+            // the backdrop. The target stores sRGB: the picture is given to it in
+            // linear light, as the scene is.
+            this.textureReader().paint(found.texture, size.width, size.height, !(this.wayUp?.turnedOver ?? false), true);
+            renderer.resetState();
+            renderer.setRenderTarget(target);
+            renderer.autoClear = false;
+            renderer.clearDepth();
+            renderer.render(scene, camera);
+            if (this.capturePixels.length !== size.width * size.height * 4)
+                this.capturePixels = new Uint8Array(size.width * size.height * 4);
+            pixels = this.capturePixels;
+            renderer.readRenderTargetPixels(target, 0, 0, size.width, size.height, pixels);
+        }
+        finally {
+            renderer.xr.enabled = xrEnabled;
+            renderer.autoClear = autoClear;
+            renderer.resetState();
+            renderer.setRenderTarget(drawingTo);
+        }
+        if (canvas.width !== size.width || canvas.height !== size.height) {
+            canvas.width = size.width;
+            canvas.height = size.height;
+        }
+        const context = canvas.getContext('2d');
+        if (!context)
+            return false;
+        // The drawing's first row is its bottom.
+        const image = context.createImageData(size.width, size.height);
+        const row = size.width * 4;
+        for (let y = 0; y < size.height; y += 1)
+            image.data.set(pixels.subarray((size.height - 1 - y) * row, (size.height - y) * row), y * row);
+        context.putImageData(image, 0, 0);
+        return true;
+    }
+    /**
+     * The render target a photo is drawn into, `width` x `height`, made again
+     * when the size changes. Its class is Three.js's own, taken from the target
+     * it draws the browser's frames into: the SDK does not load Three.js.
+     */
+    captureTargetFor(width, height, drawingTo) {
+        const kept = this.captureTarget;
+        if (kept && kept.width === width && kept.height === height)
+            return kept;
+        const Maker = drawingTo?.constructor;
+        if (!drawingTo || typeof Maker !== 'function')
+            throw new ARSessionError('A photo cannot be drawn here: Three.js draws the browser\'s frames in a way this does not know.');
+        kept?.dispose();
+        // sRGB, as the screen: Three.js draws into a target in linear light, and
+        // a target that stores sRGB encodes it as it is written. Smoothed edges,
+        // as the renderer's own.
+        this.captureTarget = new Maker(width, height, { colorSpace: 'srgb', samples: 4, depthBuffer: true });
+        return this.captureTarget;
+    }
+    /** A camera with the view's own pose and projection, which the picture is aligned with. */
+    captureCameraFor(view) {
+        let camera = this.captureCamera;
+        if (!camera) {
+            camera = this.options.camera.clone(false);
+            camera.matrixAutoUpdate = false;
+            camera.matrixWorldAutoUpdate = false;
+            this.captureCamera = camera;
+        }
+        camera.matrixWorld.fromArray(view.transform.matrix);
+        camera.matrix.copy(camera.matrixWorld);
+        camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+        camera.projectionMatrix.fromArray(view.projectionMatrix);
+        camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+        return camera;
+    }
     readPicture() {
         const { frame, view, session } = this;
         if (!this.can.cameraPicture || !frame || !view || !session)
-            return null;
-        const camera = view.camera;
-        if (!camera || camera.width <= 0 || camera.height <= 0)
             return null;
         const { renderer } = this.options;
         const began = performance.now();
         // The frame's render target, which Three.js has set for drawing this frame.
         const target = renderer.getRenderTarget();
         try {
-            const gl = renderer.getContext();
-            if (!this.binding) {
-                // Three.js's own, where it draws through WebXR layers; else one of ours.
-                const own = renderer.xr.getBinding() ?? null;
-                const Maker = globalThis.XRWebGLBinding;
-                this.binding = own && typeof own.getCameraImage === 'function' ? own : new Maker(session, gl);
-            }
-            const texture = this.binding.getCameraImage(camera);
-            if (!texture)
+            const found = this.cameraTexture(view);
+            if (!found)
                 return null;
-            const size = pictureSizeFor(camera.width, camera.height, this.options.pictureSize ?? PICTURE_SIZE);
-            if (!this.reader)
-                this.reader = new CameraTextureReader(gl);
-            // The browser does not say which way up its texture is: it is read as
-            // WebGL draws, its first row the bottom of the picture.
-            const data = this.reader.read(texture, size.width, size.height, true);
+            const size = pictureSizeFor(found.camera.width, found.camera.height, this.options.pictureSize ?? PICTURE_SIZE);
+            // The browser does not say which way up its texture is. Until it is
+            // known (`WayUp`), the picture is read as WebGL draws, its first row
+            // the bottom of the picture.
+            const wayUp = this.wayUp;
+            wayUp?.recall(began);
+            const known = wayUp?.known ?? false;
+            const data = this.textureReader().read(found.texture, size.width, size.height, !(wayUp?.turnedOver ?? false));
             const { fx, fy, cx, cy } = intrinsicsFrom(view.projectionMatrix, size.width, size.height);
             const at = placementOf(view.transform);
             this.pictureFailures = 0;
@@ -2880,7 +3664,7 @@ class WebXRBackend {
                 cy,
                 position: at.p,
                 rotation: at.q,
-                orientationKnown: false,
+                orientationKnown: known,
                 readMs: performance.now() - began,
             };
         }
@@ -2955,7 +3739,7 @@ class WebXRBackend {
                 continue;
             const { p, q } = placementOf(pose.transform);
             // A hit test result's Y axis is the surface's normal.
-            const normal = rotate(q, [0, 1, 0]);
+            const normal = rotate$1(q, [0, 1, 0]);
             const distance = Math.hypot(p[0] - this.viewer.p[0], p[1] - this.viewer.p[1], p[2] - this.viewer.p[2]);
             return { position: p, normal, upright: Math.abs(normal[1]) < 0.5, distance, kind: 'surface', surface: null, points: null };
         }
@@ -3011,7 +3795,7 @@ class WebXRBackend {
             const outline = [];
             const centre = [0, 0, 0];
             for (const corner of corners) {
-                const p = add(at.p, rotate(at.q, corner));
+                const p = add(at.p, rotate$1(at.q, corner));
                 outline.push(p[0], p[1], p[2]);
                 centre[0] += p[0] / corners.length;
                 centre[1] += p[1] / corners.length;
@@ -3022,7 +3806,7 @@ class WebXRBackend {
                 const [a, b] = [corners[i], corners[(i + 1) % corners.length]];
                 area += a[0] * b[2] - b[0] * a[2];
             }
-            const normal = rotate(at.q, [0, 1, 0]);
+            const normal = rotate$1(at.q, [0, 1, 0]);
             found.push({
                 id,
                 upright: plane.orientation ? plane.orientation === 'vertical' : Math.abs(normal[1]) < 0.5,
@@ -3103,8 +3887,8 @@ class WebXRBackend {
             }
             const anchorAt = placementOf(pose.transform);
             if (!entry.relative)
-                entry.relative = compose(inverse(anchorAt), entry.at);
-            const now = compose(anchorAt, entry.relative);
+                entry.relative = chain(inverse(anchorAt), entry.at);
+            const now = chain(anchorAt, entry.relative);
             object.position.set(now.p[0], now.p[1], now.p[2]);
             object.quaternion.set(now.q[0], now.q[1], now.q[2], now.q[3]);
         }
@@ -3145,7 +3929,7 @@ class WebXRBackend {
         const turn = pose ? placementOf(pose.transform).q : [0, 0, 0, 1];
         const d = estimate.primaryLightDirection;
         const i = estimate.primaryLightIntensity;
-        const direction = d ? unit(rotate(turn, [d.x, d.y, d.z])) : null;
+        const direction = d ? unit(rotate$1(turn, [d.x, d.y, d.z])) : null;
         this.lastLight = {
             direction,
             intensity: i ? [i.x, i.y, i.z] : [0, 0, 0],
@@ -3275,6 +4059,7 @@ class ARSession {
         this.isRunning = false;
         this.starting = false;
         this.lastTime = null;
+        this.capture = new SessionCapture();
         this.host = {
             reset: () => this.resets.call(),
             rescaled: (factor) => this.rescales.call(factor),
@@ -3365,6 +4150,7 @@ class ARSession {
         const wasRunning = this.isRunning;
         this.isRunning = false;
         this.options.renderer.setAnimationLoop(null);
+        this.capture.ended();
         if (tell && wasRunning)
             this.ends.call();
     }
@@ -3386,6 +4172,10 @@ class ARSession {
             this.lastTime = time;
             this.frames.call({ time, delta, tracked });
             this.options.renderer.render(this.options.scene, this.options.camera);
+            // Photos and recordings, while the drawing (and on WebXR the camera's
+            // picture) of this frame can still be read.
+            if (this.capture.wanted)
+                this.capture.drawn((canvas, longest) => backend.compose(canvas, longest), time);
         }
         catch (err) {
             this.fail(err);
@@ -3512,6 +4302,42 @@ class ARSession {
      */
     cameraPicture() {
         return this.isRunning ? this.backendInUse.cameraPicture() : null;
+    }
+    /**
+     * A photo of the AR view: the camera's picture with the scene drawn over
+     * it, as the person sees them (the page's own elements left out), taken
+     * from the next frame drawn. JPEG unless asked otherwise. Refused where
+     * there is none to take (`can.photo`): on WebXR the browser keeps its
+     * camera picture to itself unless the page asked for camera access
+     * (`capture: true`) and was given it.
+     */
+    photo(options = {}) {
+        if (!this.isRunning)
+            return Promise.reject(new ARSessionError('The AR view has not started: there is nothing to take a photo of.'));
+        if (!this.can.photo)
+            return Promise.reject(new ARSessionError(this.noCapture()));
+        return this.capture.photo(options);
+    }
+    /**
+     * Start recording the AR view as a video (as `photo`, frame by frame),
+     * until `stop()` on what is returned, or the end of the session. One
+     * recording at a time. Throws where none can be made (`can.video`).
+     */
+    record(options = {}) {
+        if (!this.isRunning)
+            throw new ARSessionError('The AR view has not started: there is nothing to record.');
+        if (!this.can.video)
+            throw new ARSessionError(this.can.photo ? 'This browser cannot record video.' : this.noCapture());
+        return this.capture.record(options);
+    }
+    /** The recording being made, or null. */
+    get recording() {
+        return this.capture.recording;
+    }
+    noCapture() {
+        return this.backend === 'webxr'
+            ? 'The browser\'s AR does not hand its camera picture to this page, so a photo would show the scene alone.'
+            : 'No photo can be taken here.';
     }
 }
 
@@ -4061,4 +4887,4 @@ function serveTracker(engine, scope = self) {
     });
 }
 
-export { ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, SurfaceOutlines, TrackerWorker, adviceFor, cameraErrorMessage, cameraFieldOfView, coachingState, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, pictureSizeFor, preferenceFromAddress, processingSize, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, wallAxes, watchMotion, watchOrientation, webxrSupported };
+export { ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, SurfaceOutlines, TrackerWorker, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, pictureSizeFor, preferenceFromAddress, processingSize, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };

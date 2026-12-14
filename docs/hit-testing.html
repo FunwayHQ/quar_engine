@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Hit testing | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=71e9f3f7f7">
+  <link rel="stylesheet" href="assets/quar.css?v=ddd2aa77c5">
 </head>
 <body class="demo">
   <script>
@@ -80,14 +80,14 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=71e9f3f7f7" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ddd2aa77c5" } }
   </script>
 
   <script type="module">
     import {
-      $, setText, prepareSession, wireSessionStart, showTracking, levelLabel, showHint, Coaching,
-    } from './assets/quar-demo.js?v=71e9f3f7f7';
-    import { SurfaceOutlines } from './assets/quar-sdk.js?v=71e9f3f7f7';
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+    } from './assets/quar-demo.js?v=ddd2aa77c5';
+    import { SurfaceOutlines } from './assets/quar-sdk.js?v=ddd2aa77c5';
 
     let THREE, session, camera, floor, reticle, raycaster, markers, outlines, coaching, hit = null;
     let frames = 0;
@@ -221,8 +221,9 @@
       setText('placed', '0');
     }
 
-    const ready = prepareSession().then((prepared) => {
+    const ready = prepareSession({ capture: true }).then((prepared) => {
       ({ THREE, session, camera } = prepared);
+      wireCapture(session);
       raycaster = new THREE.Raycaster();
       outlines = new SurfaceOutlines(THREE);
       floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), parseFloat($('floor').value));

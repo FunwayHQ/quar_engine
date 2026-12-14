@@ -127,6 +127,17 @@ describe('ARSession.create', () => {
     expect(session.light).toBeNull();
     expect(session.details).toBeNull();
     expect(session.hold(new THREE.Object3D())).toBe(false);
+    expect(session.held).toEqual([]);
+    expect(session.recording).toBeNull();
+  });
+
+  it('takes no photo and makes no recording before it starts', async () => {
+    browserWithoutAR();
+    const session = await ARSession.create(options().options);
+    await expect(session.photo()).rejects.toThrow('has not started');
+    expect(() => session.record()).toThrow('has not started');
+    // The engine can take photos of what it shows.
+    expect(session.can.photo).toBe(true);
   });
 });
 

@@ -19,6 +19,7 @@ export {
   coachingState,
 } from './coaching';
 export type { CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic } from './coaching';
+export { PHOTO_LONGEST, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, canRecord, videoTypeFor } from './capture';
 export type { SurfaceColours } from './SurfaceOutlines';
 export type {
   ARBackendName,
@@ -27,7 +28,10 @@ export type {
   ARFrame,
   ARHit,
   ARLight,
+  ARPhotoOptions,
   ARPreference,
+  ARRecording,
+  ARRecordingOptions,
   ARSessionOptions,
   ARSurface,
   ARTrackingState,
@@ -40,6 +44,7 @@ export type {
 export { Levelling, flipYZ, flipYZQuat, wallAxes } from './world';
 export { intrinsicsFrom, pictureSizeFor, turnedOver } from './picture';
 export { webxrSupported } from './webxr/WebXRBackend';
+export { WAY_UP_KEY, shiftBetween, shiftFromTurn } from './webxr/wayUp';
 
 // The engine's path, for pages that drive the engine themselves.
 export { EngineAnchors } from './engine/anchors';
