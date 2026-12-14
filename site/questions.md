@@ -1,0 +1,39 @@
+### Does it need an app?
+
+No. A page made with QUAR runs in the phone's own browser: Safari on an iPhone, Chrome on Android. Like any page that uses the camera and the motion sensors, it has to be served over HTTPS, and it starts from a tap.
+
+### Does it work on an iPhone?
+
+Yes. On an iPhone, QUAR's own engine does the tracking, in Safari. As of December 2026, hit testing, walls, the toy rocket and the QR anchor have been tried on one iPhone, and the engine is measured on seven recordings made with it.
+
+### And on Android?
+
+On an Android phone whose browser has AR of its own (Chrome or Samsung Internet, with Google's ARCore), the pages that place things run on that, in real metres; elsewhere they run on QUAR's engine. The same page does both. As of December 2026, the toy rocket, walls, hit testing, photos and video have been tried on one Android phone, a Samsung Galaxy A51 in Chrome.
+
+### Does it need markers?
+
+No. The engine follows the camera from its picture, helped by the gyroscope, and finds floors, table tops and walls as the phone moves. It can also stand things on QR codes, and on pictures it has been given, such as a poster or a label round a bottle.
+
+### How large is it?
+
+The engine is about 300 KB of WebAssembly, gzipped as the site sends it. A page that places things also loads the AR session of QUAR's SDK (about 85 KB) and Three.js (about 185 KB). There is no server to call: everything runs on the phone.
+
+### Is the camera picture sent anywhere?
+
+No. QUAR works on the picture on the phone itself and sends nothing anywhere.
+
+### What does it cost?
+
+Nothing. QUAR is open source under the MIT licence: no account, no key, no fee per view.
+
+### Which 3D libraries does it work with?
+
+Three.js, and A-Frame 1.8 through components of its own (A-Frame has not yet been tried on a phone). Babylon.js and PlayCanvas are not supported yet. The engine can also be driven by any page directly: it takes camera frames and gives back the camera's pose.
+
+### How do I start?
+
+The [tutorials](tutorials/) go step by step from a first page to things on floors, walls, QR codes and pictures, and their starter download has everything a page needs. QUAR is not on npm yet.
+
+### What does it not do yet?
+
+Faces, the sky and hands, and AR tied to places on a map. Distances in metres, which the engine measures with the accelerometer, have not yet been checked on a phone; a surface needs something on it to be found; what was mapped is not recognised from the other side of the room; and headsets have been tried only in an emulator. [What works, and what does not yet](#status) has the details.

@@ -6,11 +6,23 @@
   <meta name="theme-color" content="#130c22">
   <title>The engine by itself: QUAR tutorials</title>
   <meta name="description" content="The QUAR engine without the session, for a page that draws with another library or wants every step in its own hands. And how to record a session on a phone to report a tracking problem.">
+  <link rel="canonical" href="https://funwayhq.github.io/quar_engine/tutorials/engine.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="The engine by itself: QUAR tutorials">
+  <meta property="og:description" content="The QUAR engine without the session, for a page that draws with another library or wants every step in its own hands. And how to record a session on a phone to report a tracking problem.">
+  <meta property="og:url" content="https://funwayhq.github.io/quar_engine/tutorials/engine.html">
+  <meta property="og:image" content="https://funwayhq.github.io/quar_engine/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "The engine by itself", "description": "The QUAR engine without the session, for a page that draws with another library or wants every step in its own hands. And how to record a session on a phone to report a tracking problem.", "url": "https://funwayhq.github.io/quar_engine/tutorials/engine.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 9, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://funwayhq.github.io/quar_engine/tutorials/"}}</script>
   <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../assets/quar.css?v=64c69b4dd4">
-  <link rel="stylesheet" href="../assets/quar-site.css?v=64c69b4dd4">
-  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=64c69b4dd4">
+  <link rel="stylesheet" href="../assets/quar.css?v=ca02b00dff">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=ca02b00dff">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=ca02b00dff">
 </head>
 <body class="site tutorials">
   <a class="skip" href="#text">Skip to the text</a>
@@ -346,22 +358,24 @@ function clear() {
   &lt;/style&gt;
 &lt;/head&gt;
 &lt;body&gt;
-  &lt;div id="stage"&gt;
-    &lt;video id="camera" muted playsinline&gt;&lt;/video&gt;
-    &lt;canvas id="scene"&gt;&lt;/canvas&gt;
-    &lt;p id="hint" hidden&gt;&lt;/p&gt;
-    &lt;div id="actions" hidden&gt;
-      &lt;button id="place-btn" type="button" disabled&gt;Place&lt;/button&gt;
+  &lt;main&gt;
+    &lt;div id="stage"&gt;
+      &lt;video id="camera" muted playsinline&gt;&lt;/video&gt;
+      &lt;canvas id="scene"&gt;&lt;/canvas&gt;
+      &lt;p id="hint" hidden&gt;&lt;/p&gt;
+      &lt;div id="actions" hidden&gt;
+        &lt;button id="place-btn" type="button" disabled&gt;Place&lt;/button&gt;
+      &lt;/div&gt;
     &lt;/div&gt;
-  &lt;/div&gt;
 
-  &lt;div id="start"&gt;
-    &lt;h1&gt;The engine by itself&lt;/h1&gt;
-    &lt;p&gt;Point the phone at a floor, a table or a wall, then tap
-      Place.&lt;/p&gt;
-    &lt;button id="start-btn" type="button" disabled&gt;Start&lt;/button&gt;
-    &lt;p id="start-error" hidden&gt;&lt;/p&gt;
-  &lt;/div&gt;
+    &lt;div id="start"&gt;
+      &lt;h1&gt;The engine by itself&lt;/h1&gt;
+      &lt;p&gt;Point the phone at a floor, a table or a wall, then tap
+        Place.&lt;/p&gt;
+      &lt;button id="start-btn" type="button" disabled&gt;Start&lt;/button&gt;
+      &lt;p id="start-error" hidden&gt;&lt;/p&gt;
+    &lt;/div&gt;
+  &lt;/main&gt;
 
   &lt;script type="module"&gt;
     import * as THREE from 'three';

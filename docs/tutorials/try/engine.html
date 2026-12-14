@@ -1,12 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <meta name="robots" content="noindex">
   <meta charset="utf-8">
   <meta name="viewport"
     content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>The engine by itself</title>
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=64c69b4dd4" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=ca02b00dff" } }
   </script>
   <style>
     html, body {
@@ -49,26 +50,28 @@
   </style>
 </head>
 <body>
-  <div id="stage">
-    <video id="camera" muted playsinline></video>
-    <canvas id="scene"></canvas>
-    <p id="hint" hidden></p>
-    <div id="actions" hidden>
-      <button id="place-btn" type="button" disabled>Place</button>
+  <main>
+    <div id="stage">
+      <video id="camera" muted playsinline></video>
+      <canvas id="scene"></canvas>
+      <p id="hint" hidden></p>
+      <div id="actions" hidden>
+        <button id="place-btn" type="button" disabled>Place</button>
+      </div>
     </div>
-  </div>
 
-  <div id="start">
-    <h1>The engine by itself</h1>
-    <p>Point the phone at a floor, a table or a wall, then tap
-      Place.</p>
-    <button id="start-btn" type="button" disabled>Start</button>
-    <p id="start-error" hidden></p>
-  </div>
+    <div id="start">
+      <h1>The engine by itself</h1>
+      <p>Point the phone at a floor, a table or a wall, then tap
+        Place.</p>
+      <button id="start-btn" type="button" disabled>Start</button>
+      <p id="start-error" hidden></p>
+    </div>
+  </main>
 
   <script type="module">
     import * as THREE from 'three';
-    import init, { Tracker6DoFHandle } from '../../pkg/quar_engine.js?v=64c69b4dd4';
+    import init, { Tracker6DoFHandle } from '../../pkg/quar_engine.js?v=ca02b00dff';
 
     const $ = (id) => document.getElementById(id);
     const video = $('camera');
@@ -82,7 +85,7 @@
     const LONGEST = 640;
 
     // The engine is loaded before the tap, so the tap can start at once.
-    await init({ module_or_path: '../../pkg/quar_engine_bg.wasm?v=64c69b4dd4' });
+    await init({ module_or_path: '../../pkg/quar_engine_bg.wasm?v=ca02b00dff' });
 
     const renderer = new THREE.WebGLRenderer({
       canvas: $('scene'), alpha: true, antialias: true,

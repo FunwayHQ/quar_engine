@@ -41,18 +41,20 @@
   </style>
 </head>
 <body>
-  <div id="stage">
-    <canvas id="scene"></canvas>
-    <p id="hint" hidden></p>
-  </div>
+  <main>
+    <div id="stage">
+      <canvas id="scene"></canvas>
+      <p id="hint" hidden></p>
+    </div>
 
-  <div id="start">
-    <h1>A frame on a picture</h1>
-    <p>Show the picture on another screen, or print it, then point the
-      phone at it.</p>
-    <button id="start-btn" type="button" disabled>Start</button>
-    <p id="start-error" hidden></p>
-  </div>
+    <div id="start">
+      <h1>A frame on a picture</h1>
+      <p>Show the picture on another screen, or print it, then point the
+        phone at it.</p>
+      <button id="start-btn" type="button" disabled>Start</button>
+      <p id="start-error" hidden></p>
+    </div>
+  </main>
 
   <script type="module">
     import * as THREE from 'three';

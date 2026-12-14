@@ -51,24 +51,26 @@
   </style>
 </head>
 <body>
-  <!-- [body] -->
-  <div id="stage">
-    <video id="camera" muted playsinline></video>
-    <canvas id="scene"></canvas>
-    <p id="hint" hidden></p>
-    <div id="actions" hidden>
-      <button id="place-btn" type="button" disabled>Place</button>
+  <main>
+    <!-- [body] -->
+    <div id="stage">
+      <video id="camera" muted playsinline></video>
+      <canvas id="scene"></canvas>
+      <p id="hint" hidden></p>
+      <div id="actions" hidden>
+        <button id="place-btn" type="button" disabled>Place</button>
+      </div>
     </div>
-  </div>
-  <!-- [/body] -->
+    <!-- [/body] -->
 
-  <div id="start">
-    <h1>The engine by itself</h1>
-    <p>Point the phone at a floor, a table or a wall, then tap
-      Place.</p>
-    <button id="start-btn" type="button" disabled>Start</button>
-    <p id="start-error" hidden></p>
-  </div>
+    <div id="start">
+      <h1>The engine by itself</h1>
+      <p>Point the phone at a floor, a table or a wall, then tap
+        Place.</p>
+      <button id="start-btn" type="button" disabled>Start</button>
+      <p id="start-error" hidden></p>
+    </div>
+  </main>
 
   <script type="module">
     // [imports]

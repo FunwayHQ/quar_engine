@@ -48,23 +48,25 @@
   </style>
 </head>
 <body>
-  <!-- [body] -->
-  <div id="stage">
-    <canvas id="scene"></canvas>
-    <p id="hint" hidden></p>
-    <div id="actions" hidden>
-      <button id="place-btn" type="button" disabled>Place</button>
-      <button id="clear-btn" type="button">Clear</button>
+  <main>
+    <!-- [body] -->
+    <div id="stage">
+      <canvas id="scene"></canvas>
+      <p id="hint" hidden></p>
+      <div id="actions" hidden>
+        <button id="place-btn" type="button" disabled>Place</button>
+        <button id="clear-btn" type="button">Clear</button>
+      </div>
     </div>
-  </div>
-  <!-- [/body] -->
+    <!-- [/body] -->
 
-  <div id="start">
-    <h1>Floors and tables</h1>
-    <p>Point the phone at a floor or a table, then tap Place.</p>
-    <button id="start-btn" type="button" disabled>Start</button>
-    <p id="start-error" hidden></p>
-  </div>
+    <div id="start">
+      <h1>Floors and tables</h1>
+      <p>Point the phone at a floor or a table, then tap Place.</p>
+      <button id="start-btn" type="button" disabled>Start</button>
+      <p id="start-error" hidden></p>
+    </div>
+  </main>
 
   <script type="module">
     import * as THREE from 'three';

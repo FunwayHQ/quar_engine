@@ -4,7 +4,7 @@
     python3 scripts/build-site.py           # write whatever is out of date
     python3 scripts/build-site.py --check   # exit 1 if anything is out of date (CI)
 
-Three things are kept in step here, in this order.
+Five things are kept in step here, in this order.
 
 1. The demo pages. Every demo in docs/ has the same shell: the head, the
    message for a page that did not load completely, the start screen, the
@@ -21,7 +21,13 @@ Three things are kept in step here, in this order.
    texts, their finished pages as the site serves them, and the list of what
    the starter zip holds (docs/assets/quar-starter-files.js).
 
-4. Version tags. GitHub Pages lets browsers reuse a file for ten minutes
+4. What the pages say about themselves (scripts/site_found.py): each page's
+   description, its address, its link preview and its structured data;
+   docs/sitemap.xml; and docs/llms.txt, from site/llms.md. The landing page's
+   share is written between its `<!-- [found] -->` lines, and its questions
+   (site/questions.md) between its `<!-- [questions] -->` lines.
+
+5. Version tags. GitHub Pages lets browsers reuse a file for ten minutes
    without asking again. After an update, a visitor can therefore get a new
    page together with the old copy of a script or of the engine that it
    loads, and the two do not fit: a button that does nothing, or
@@ -35,10 +41,12 @@ Run this after rebuilding docs/pkg or changing anything in docs/ or site/
 (`make site` does both).
 """
 import hashlib
+import html
 import pathlib
 import re
 import sys
 
+import site_found
 import site_tutorials
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -112,7 +120,7 @@ def read_demo(path):
     for name in ("stage", "script"):
         if name not in blocks:
             raise SourceError(f"{path.name}: no <{name}> block")
-    unknown = set(fields) - {"title", "heading", "lede", "note", "button", "three", "aframe"}
+    unknown = set(fields) - {"title", "heading", "lede", "description", "note", "button", "three", "aframe"}
     if unknown:
         raise SourceError(f"{path.name}: unknown field(s) {', '.join(sorted(unknown))}")
     return fields, {name: "".join(line + "\n" for line in lines) for name, lines in blocks.items()}
@@ -133,6 +141,7 @@ def demo_page(layout, name, fields, blocks):
         "importmap": IMPORT_MAP if fields.get("three", "no") == "yes" else "",
         "head": AFRAME_SCRIPT if fields.get("aframe", "no") == "yes" else "",
         "script": blocks["script"],
+        "found": site_found.demo_tags(name, fields["title"], fields.get("description", fields["lede"])),
     }
     page = re.sub(r"\{\{(\w+)\}\}", lambda m: parts[m.group(1)], layout)
     return page
@@ -186,6 +195,79 @@ def current_tag(generated):
     return digest.hexdigest()[:10]
 
 
+def marked(text, name, content):
+    """`text` (the landing page) with `content` between its lines `<!-- [name] -->` and `<!-- [/name] -->`."""
+    block = re.compile(rf"(^[ \t]*<!-- \[{name}\][^\n]*-->\n).*?(^[ \t]*<!-- \[/{name}\] -->\n)", re.S | re.M)
+    if not block.search(text):
+        raise SourceError(f"docs/index.html: no <!-- [{name}] --> ... <!-- [/{name}] --> lines")
+    return block.sub(lambda m: m.group(1) + content + m.group(2), text, count=1)
+
+
+def read_questions():
+    """site/questions.md: each `### ` line a question, the paragraphs under it its answer."""
+    questions = []
+    paragraph = []
+
+    def close():
+        if paragraph:
+            if not questions:
+                raise SourceError("site/questions.md: text before the first `### ` question")
+            questions[-1][1].append(" ".join(paragraph))
+            paragraph.clear()
+
+    for number, line in enumerate((SITE / "questions.md").read_text(encoding="utf-8").split("\n"), 1):
+        if line.startswith("### "):
+            close()
+            questions.append((line[4:].strip(), []))
+        elif line.startswith("#"):
+            raise SourceError(f"site/questions.md:{number}: only `### ` headings, one to a question")
+        elif not line.strip():
+            close()
+        else:
+            paragraph.append(line.strip())
+    close()
+    for question, answer in questions:
+        if not answer:
+            raise SourceError(f"site/questions.md: {question!r} has no answer")
+    return questions
+
+
+def landing_page(text):
+    """The landing page with what it says about itself, and its questions, written between its markers."""
+    title = re.search(r"<title>(.*?)</title>", text)
+    if not title:
+        raise SourceError("docs/index.html: no <title>")
+    questions = read_questions()
+    plain = [
+        (site_tutorials.plain(question), " ".join(site_tutorials.plain(part) for part in answer))
+        for question, answer in questions
+    ]
+    shown = "".join(
+        f'          <div class="question"><h3 class="question-title">{site_tutorials.inline(question)}</h3>'
+        + "".join(f"<p>{site_tutorials.inline(part)}</p>" for part in answer)
+        + "</div>\n"
+        for question, answer in questions
+    )
+    text = marked(text, "found", site_found.landing_tags(html.unescape(title.group(1)), plain))
+    return marked(text, "questions", '        <div class="questions">\n' + shown + "        </div>\n")
+
+
+def found_files():
+    """docs/sitemap.xml and docs/llms.txt, by path."""
+    demos = []
+    for source in sorted((SITE / "demos").glob("*.html")):
+        fields, _ = read_demo(source)
+        demos.append((source.name, fields["title"], fields.get("description", fields["lede"])))
+    demos.sort(key=lambda demo: demo[1].lower())
+    tutorials = [(f"tutorials/{name}.html", title, summary) for name, title, summary in site_tutorials.listing(ROOT)]
+    paths = ["", "tutorials/"] + [path for path, _, _ in tutorials] + [name for name, _, _ in demos]
+    intro = (SITE / "llms.md").read_text(encoding="utf-8")
+    return {
+        DOCS / "sitemap.xml": site_found.sitemap(paths),
+        DOCS / "llms.txt": site_found.llms_txt(intro, tutorials, demos),
+    }
+
+
 def count_texts(tutorials):
     """How many tutorials there are: their texts, the index aside."""
     return sum(1 for path in tutorials if path.parent == DOCS / "tutorials" and path.name != "index.html")
@@ -195,7 +277,7 @@ def main():
     check_only = "--check" in sys.argv[1:]
     try:
         generated = demo_pages()
-    except SourceError as error:
+    except (SourceError, site_found.FoundError) as error:
         print(f"site/demos: {error}")
         return 1
     if not generated:
@@ -205,6 +287,9 @@ def main():
         tutorials = site_tutorials.build(ROOT)
     except site_tutorials.TutorialError as error:
         print(f"site/tutorials: {error}")
+        return 1
+    except site_found.FoundError as error:
+        print(f"site: {error}")
         return 1
 
     # A page in docs/ with the demos' shell but no source would quietly stay
@@ -224,8 +309,14 @@ def main():
     wanted = dict(generated)
     for name in EXAMPLES:
         wanted[ROOT / "examples" / name] = example_copy(generated[DOCS / name], name)
-    for path in [DOCS / "index.html", *sorted((DOCS / "assets").glob("*.js"))]:
+    for path in sorted((DOCS / "assets").glob("*.js")):
         wanted[path] = path.read_text(encoding="utf-8")
+    try:
+        wanted[DOCS / "index.html"] = landing_page((DOCS / "index.html").read_text(encoding="utf-8"))
+        wanted.update(found_files())
+    except (SourceError, site_found.FoundError) as error:
+        print(error)
+        return 1
     wanted.update(tutorials)
 
     tag = current_tag({path: text for path, text in tutorials.items() if path.parent == DOCS / "assets"})

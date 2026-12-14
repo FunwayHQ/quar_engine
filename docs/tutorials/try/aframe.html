@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <meta name="robots" content="noindex">
   <meta charset="utf-8">
   <meta name="viewport"
     content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -8,7 +9,7 @@
   <!-- On an iPhone, A-Frame links a home-screen icon from its own
        server unless the page has one. -->
   <link rel="apple-touch-icon" href="data:,">
-  <script src="../../assets/vendor/aframe.min.js?v=64c69b4dd4"></script>
+  <script src="../../assets/vendor/aframe.min.js?v=ca02b00dff"></script>
   <style>
     html, body {
       margin: 0; height: 100%;
@@ -45,63 +46,65 @@
   </style>
 </head>
 <body>
-  <div id="stage">
-    <!-- quar-ar runs the session in this scene. A-Frame's own button
-         into VR and its question about the motion sensors are off:
-         the session asks for what it needs when Start is tapped. -->
-    <a-scene embedded quar-ar quar-pointer
-      xr-mode-ui="enabled: false"
-      device-orientation-permission-ui="enabled: false"
-      loading-screen="enabled: false"
-      keyboard-shortcuts="enterVR: false"
-      renderer="antialias: true">
-      <a-entity camera="near: 0.01; far: 100"></a-entity>
-      <a-light type="hemisphere" ground-color="#445566"
-        intensity="1.6"></a-light>
-      <a-light type="directional" intensity="0.8"
-        position="1 3 2"></a-light>
-      <!-- Outlines of the floors, table tops and walls found. -->
-      <a-entity quar-surfaces></a-entity>
-      <!-- A ring that lies where the middle of the view lands on
-           something level. -->
-      <a-entity id="reticle" quar-reticle="on: level">
-        <a-ring radius-inner="0.07" radius-outer="0.09"
-          rotation="-90 0 0"
-          material="color: #ffffff; shader: flat; side: double">
-        </a-ring>
-      </a-entity>
-    </a-scene>
-    <p id="hint" hidden></p>
-    <div id="actions" hidden>
-      <button id="place-btn" type="button" disabled>Place</button>
-      <button id="clear-btn" type="button">Clear</button>
+  <main>
+    <div id="stage">
+      <!-- quar-ar runs the session in this scene. A-Frame's own button
+           into VR and its question about the motion sensors are off:
+           the session asks for what it needs when Start is tapped. -->
+      <a-scene embedded quar-ar quar-pointer
+        xr-mode-ui="enabled: false"
+        device-orientation-permission-ui="enabled: false"
+        loading-screen="enabled: false"
+        keyboard-shortcuts="enterVR: false"
+        renderer="antialias: true">
+        <a-entity camera="near: 0.01; far: 100"></a-entity>
+        <a-light type="hemisphere" ground-color="#445566"
+          intensity="1.6"></a-light>
+        <a-light type="directional" intensity="0.8"
+          position="1 3 2"></a-light>
+        <!-- Outlines of the floors, table tops and walls found. -->
+        <a-entity quar-surfaces></a-entity>
+        <!-- A ring that lies where the middle of the view lands on
+             something level. -->
+        <a-entity id="reticle" quar-reticle="on: level">
+          <a-ring radius-inner="0.07" radius-outer="0.09"
+            rotation="-90 0 0"
+            material="color: #ffffff; shader: flat; side: double">
+          </a-ring>
+        </a-entity>
+      </a-scene>
+      <p id="hint" hidden></p>
+      <div id="actions" hidden>
+        <button id="place-btn" type="button" disabled>Place</button>
+        <button id="clear-btn" type="button">Clear</button>
+      </div>
     </div>
-  </div>
 
-  <div id="start">
-    <h1>Floors and tables in A-Frame</h1>
-    <p>Point the phone at the floor or a table, then tap Place.</p>
-    <button id="start-btn" type="button" disabled>Start</button>
-    <p id="start-error" hidden></p>
-  </div>
+    <div id="start">
+      <h1>Floors and tables in A-Frame</h1>
+      <p>Point the phone at the floor or a table, then tap Place.</p>
+      <button id="start-btn" type="button" disabled>Start</button>
+      <p id="start-error" hidden></p>
+    </div>
+  </main>
 
   <script type="module">
     import {
       registerAFrame, aframeSession, Coaching,
       preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=64c69b4dd4';
+    } from '../../assets/quar-sdk.js?v=ca02b00dff';
 
     // First, before anything is awaited: A-Frame starts its scene once
     // the page has loaded, and must know the components by then.
     registerAFrame(AFRAME, {
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=64c69b4dd4');
+        const engine = await import('../../pkg/quar_engine.js?v=ca02b00dff');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=64c69b4dd4',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=ca02b00dff',
         });
         return engine;
       },
-      engineWorker: '../../assets/quar-engine-worker.js?v=64c69b4dd4',
+      engineWorker: '../../assets/quar-engine-worker.js?v=ca02b00dff',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
     });

@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#130c22">
   <title>{{title}} | QUAR Engine</title>
-  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+{{found}}  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
   <link rel="stylesheet" href="assets/quar.css?v=0">
 {{head}}{{style}}</head>
@@ -22,7 +22,7 @@
       box.hidden = false;
     });
   </script>
-  <div class="stage" id="stage" data-state="idle">
+  <main class="stage" id="stage" data-state="idle">
 {{stage}}
     <section class="start" id="start">
       <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
@@ -33,7 +33,7 @@
       <p class="start-note">{{note}}</p>
       <a class="start-back" href="index.html">All demos</a>
     </section>
-  </div>
+  </main>
 
 {{importmap}}  <script type="module">
 {{script}}  </script>

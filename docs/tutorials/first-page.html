@@ -6,11 +6,23 @@
   <meta name="theme-color" content="#130c22">
   <title>Your first AR page: QUAR tutorials</title>
   <meta name="description" content="A page with a Start button and a cube that floats in the room, on an iPhone and on Android. Along the way, how to get a page onto a phone.">
+  <link rel="canonical" href="https://funwayhq.github.io/quar_engine/tutorials/first-page.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Your first AR page: QUAR tutorials">
+  <meta property="og:description" content="A page with a Start button and a cube that floats in the room, on an iPhone and on Android. Along the way, how to get a page onto a phone.">
+  <meta property="og:url" content="https://funwayhq.github.io/quar_engine/tutorials/first-page.html">
+  <meta property="og:image" content="https://funwayhq.github.io/quar_engine/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Your first AR page", "description": "A page with a Start button and a cube that floats in the room, on an iPhone and on Android. Along the way, how to get a page onto a phone.", "url": "https://funwayhq.github.io/quar_engine/tutorials/first-page.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 1, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://funwayhq.github.io/quar_engine/tutorials/"}}</script>
   <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../assets/quar.css?v=64c69b4dd4">
-  <link rel="stylesheet" href="../assets/quar-site.css?v=64c69b4dd4">
-  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=64c69b4dd4">
+  <link rel="stylesheet" href="../assets/quar.css?v=ca02b00dff">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=ca02b00dff">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=ca02b00dff">
 </head>
 <body class="site tutorials">
   <a class="skip" href="#text">Skip to the text</a>
@@ -45,17 +57,19 @@
   { "imports": { "three": "./vendor/three.module.min.js" } }
 &lt;/script&gt;</code></pre></figure>
 <p>The page has two parts: the stage, which is what you see during AR, and a start screen over it with a button. The canvas in the stage is where Three.js draws.</p>
-<figure class="cut"><figcaption>first-page.html</figcaption><pre class="code" tabindex="0"><code>&lt;div id="stage"&gt;
-  &lt;canvas id="scene"&gt;&lt;/canvas&gt;
-  &lt;p id="tracking"&gt;&lt;/p&gt;
-&lt;/div&gt;
+<figure class="cut"><figcaption>first-page.html</figcaption><pre class="code" tabindex="0"><code>&lt;main&gt;
+  &lt;div id="stage"&gt;
+    &lt;canvas id="scene"&gt;&lt;/canvas&gt;
+    &lt;p id="tracking"&gt;&lt;/p&gt;
+  &lt;/div&gt;
 
-&lt;div id="start"&gt;
-  &lt;h1&gt;My first AR page&lt;/h1&gt;
-  &lt;p&gt;A cube will float a metre ahead of the phone.&lt;/p&gt;
-  &lt;button id="start-btn" type="button" disabled&gt;Start&lt;/button&gt;
-  &lt;p id="start-error" hidden&gt;&lt;/p&gt;
-&lt;/div&gt;</code></pre></figure>
+  &lt;div id="start"&gt;
+    &lt;h1&gt;My first AR page&lt;/h1&gt;
+    &lt;p&gt;A cube will float a metre ahead of the phone.&lt;/p&gt;
+    &lt;button id="start-btn" type="button" disabled&gt;Start&lt;/button&gt;
+    &lt;p id="start-error" hidden&gt;&lt;/p&gt;
+  &lt;/div&gt;
+&lt;/main&gt;</code></pre></figure>
 <p>The stage fills the screen, and so does the canvas in it. The start screen covers both until it is hidden; its style, and the label's, are in the whole page at the end.</p>
 <figure class="cut"><figcaption>first-page.html</figcaption><pre class="code" tabindex="0"><code><span class="note">/* The stage holds what is seen during AR. The session puts the
    camera's picture in it, behind the scene; on Android's own AR
@@ -218,17 +232,19 @@ session.onError((err) =&gt; {
   &lt;/style&gt;
 &lt;/head&gt;
 &lt;body&gt;
-  &lt;div id="stage"&gt;
-    &lt;canvas id="scene"&gt;&lt;/canvas&gt;
-    &lt;p id="tracking"&gt;&lt;/p&gt;
-  &lt;/div&gt;
+  &lt;main&gt;
+    &lt;div id="stage"&gt;
+      &lt;canvas id="scene"&gt;&lt;/canvas&gt;
+      &lt;p id="tracking"&gt;&lt;/p&gt;
+    &lt;/div&gt;
 
-  &lt;div id="start"&gt;
-    &lt;h1&gt;My first AR page&lt;/h1&gt;
-    &lt;p&gt;A cube will float a metre ahead of the phone.&lt;/p&gt;
-    &lt;button id="start-btn" type="button" disabled&gt;Start&lt;/button&gt;
-    &lt;p id="start-error" hidden&gt;&lt;/p&gt;
-  &lt;/div&gt;
+    &lt;div id="start"&gt;
+      &lt;h1&gt;My first AR page&lt;/h1&gt;
+      &lt;p&gt;A cube will float a metre ahead of the phone.&lt;/p&gt;
+      &lt;button id="start-btn" type="button" disabled&gt;Start&lt;/button&gt;
+      &lt;p id="start-error" hidden&gt;&lt;/p&gt;
+    &lt;/div&gt;
+  &lt;/main&gt;
 
   &lt;script type="module"&gt;
     import * as THREE from 'three';
@@ -334,6 +350,6 @@ session.onError((err) =&gt; {
       </nav>
     </div>
   </footer>
-  <script type="module" src="../assets/quar-starter.js?v=64c69b4dd4"></script>
+  <script type="module" src="../assets/quar-starter.js?v=ca02b00dff"></script>
 </body>
 </html>

@@ -60,33 +60,35 @@
   </style>
 </head>
 <body>
-  <!-- [body] -->
-  <div id="stage">
-    <canvas id="scene"></canvas>
-    <p id="note" hidden></p>
-    <div id="capture" hidden>
-      <button id="photo-btn" type="button">Photo</button>
-      <button id="record-btn" type="button">Record</button>
-    </div>
-    <section id="sheet" role="dialog" aria-label="What was taken"
-      hidden>
-      <div id="taken"></div>
-      <div class="actions">
-        <button id="share-btn" type="button">Share</button>
-        <a id="save-btn" class="button" href="#">Save</a>
-        <button id="close-btn" type="button">Close</button>
+  <main>
+    <!-- [body] -->
+    <div id="stage">
+      <canvas id="scene"></canvas>
+      <p id="note" hidden></p>
+      <div id="capture" hidden>
+        <button id="photo-btn" type="button">Photo</button>
+        <button id="record-btn" type="button">Record</button>
       </div>
-    </section>
-  </div>
-  <!-- [/body] -->
+      <section id="sheet" role="dialog" aria-label="What was taken"
+        hidden>
+        <div id="taken"></div>
+        <div class="actions">
+          <button id="share-btn" type="button">Share</button>
+          <a id="save-btn" class="button" href="#">Save</a>
+          <button id="close-btn" type="button">Close</button>
+        </div>
+      </section>
+    </div>
+    <!-- [/body] -->
 
-  <div id="start">
-    <h1>Photos and video</h1>
-    <p>A cube ahead of the phone, and buttons to take a photo or a
-      video of it in the room.</p>
-    <button id="start-btn" type="button" disabled>Start</button>
-    <p id="start-error" hidden></p>
-  </div>
+    <div id="start">
+      <h1>Photos and video</h1>
+      <p>A cube ahead of the phone, and buttons to take a photo or a
+        video of it in the room.</p>
+      <button id="start-btn" type="button" disabled>Start</button>
+      <p id="start-error" hidden></p>
+    </div>
+  </main>
 
   <script type="module">
     import * as THREE from 'three';

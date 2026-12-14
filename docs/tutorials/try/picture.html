@@ -1,12 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <meta name="robots" content="noindex">
   <meta charset="utf-8">
   <meta name="viewport"
     content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>A frame on a picture</title>
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=64c69b4dd4" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=ca02b00dff" } }
   </script>
   <style>
     html, body {
@@ -41,25 +42,27 @@
   </style>
 </head>
 <body>
-  <div id="stage">
-    <canvas id="scene"></canvas>
-    <p id="hint" hidden></p>
-  </div>
+  <main>
+    <div id="stage">
+      <canvas id="scene"></canvas>
+      <p id="hint" hidden></p>
+    </div>
 
-  <div id="start">
-    <h1>A frame on a picture</h1>
-    <p>Show the picture on another screen, or print it, then point the
-      phone at it.</p>
-    <button id="start-btn" type="button" disabled>Start</button>
-    <p id="start-error" hidden></p>
-  </div>
+    <div id="start">
+      <h1>A frame on a picture</h1>
+      <p>Show the picture on another screen, or print it, then point the
+        phone at it.</p>
+      <button id="start-btn" type="button" disabled>Start</button>
+      <p id="start-error" hidden></p>
+    </div>
+  </main>
 
   <script type="module">
     import * as THREE from 'three';
     import {
       ARSession, Coaching, PictureWay, TargetAnchor,
       preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=64c69b4dd4';
+    } from '../../assets/quar-sdk.js?v=ca02b00dff';
 
     const $ = (id) => document.getElementById(id);
 
@@ -73,9 +76,9 @@
     let loading = null;
     function loadEngine() {
       loading ??= (async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=64c69b4dd4');
+        const engine = await import('../../pkg/quar_engine.js?v=ca02b00dff');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=64c69b4dd4',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=ca02b00dff',
         });
         return engine;
       })();
@@ -186,7 +189,7 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: loadEngine,
-      engineWorker: '../../assets/quar-engine-worker.js?v=64c69b4dd4',
+      engineWorker: '../../assets/quar-engine-worker.js?v=ca02b00dff',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
       cameraPicture: 'needed',

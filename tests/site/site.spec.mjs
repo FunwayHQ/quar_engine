@@ -4,6 +4,7 @@
  *   cd tests/site && npm ci && npx playwright install chromium && npx playwright test
  */
 import { test, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -178,6 +179,208 @@ test('landing page: every demo is linked', async ({ page }) => {
   await page.goto('/index.html');
   const links = await page.locator('a.demo-row').evaluateAll((rows) => rows.map((row) => row.getAttribute('href')));
   expect([...links].sort()).toEqual([...DEMOS].sort());
+});
+
+// ------------------------------------------- read by anyone, quick to load
+
+test.describe('read by anyone, quick to load', () => {
+  const order = fs.readFileSync(path.join(repo, 'site', 'tutorials', 'index.md'), 'utf8').match(/^order: (.+)$/m)[1].split(',').map((name) => name.trim());
+  const finished = fs.readdirSync(path.join(repo, 'site', 'tutorials', 'pages')).filter((name) => name.endsWith('.html')).sort();
+  /** The pages, by kind: the demos as their start screens show them. */
+  const KINDS = {
+    'the landing page and the tutorials': ['index.html', 'tutorials/', ...order.map((name) => `tutorials/${name}.html`)],
+    'the demos': DEMOS,
+    'the tutorials\' finished pages': finished.map((name) => `tutorials/try/${name}`),
+  };
+
+  /** What axe finds against WCAG 2.1 A and AA and its best practices, in words. */
+  async function accessibilityProblems(page) {
+    const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+    return result.violations.map((violation) => `${violation.id}: ${violation.help} (${violation.nodes.map((node) => node.target.join(' ')).join(', ')})`);
+  }
+
+  for (const [width, viewport] of [['a phone\'s width', null], ['a laptop\'s width', { width: 1366, height: 900 }]]) {
+    test.describe(`at ${width}`, () => {
+      if (viewport) test.use({ viewport, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
+      for (const [kind, addresses] of Object.entries(KINDS)) {
+        test(`${kind}: nothing for the accessibility checks to find`, async ({ page }) => {
+          test.setTimeout(180_000);
+          for (const address of addresses) {
+            await page.goto(`/${address}`);
+            await page.waitForLoadState('load');
+            await page.waitForTimeout(300);
+            expect(await accessibilityProblems(page), address).toEqual([]);
+          }
+        });
+      }
+    });
+  }
+
+  test('landing page: its first view comes in a little over 100 KB, and the live tracker brings the rest', async ({ page, baseURL }) => {
+    const sizes = new Map();
+    page.on('response', async (response) => {
+      const url = response.url();
+      if (!url.startsWith(baseURL)) return;
+      try {
+        sizes.set(url.slice(baseURL.length).replace(/\?.*$/, ''), (await response.body()).length);
+      } catch {
+        // A response whose body went with its page.
+      }
+    });
+    await page.goto('/index.html');
+    await expect(page.locator('#live-state')).not.toHaveText('Loading', { timeout: 30_000 });
+    await page.waitForTimeout(1000);
+    const total = (names) => names.reduce((sum, name) => sum + (sizes.get(name) || 0), 0);
+    // The page, its styles, its font and its pictures: what it shows before any script.
+    const first = [...sizes.keys()].filter((name) => /\.(html|css|woff2|svg|png|jpg)$/.test(name));
+    expect(first).toEqual(expect.arrayContaining(['/index.html', '/assets/quar.css', '/assets/quar-site.css']));
+    expect(total(first)).toBeLessThan(160_000);
+    // With the engine for the live tracker: under 1.25 MB as sent here, unzipped (GitHub Pages sends it gzipped, about 40% of that).
+    expect(total([...sizes.keys()])).toBeLessThan(1_250_000);
+  });
+});
+
+// ------------------------------------- what the pages say about themselves
+
+test.describe('being found', () => {
+  /** Where the site lives: every address it gives of itself starts so. */
+  const SITE = LANDING_QR_SAYS;
+  const order = fs.readFileSync(path.join(repo, 'site', 'tutorials', 'index.md'), 'utf8').match(/^order: (.+)$/m)[1].split(',').map((name) => name.trim());
+  /** The pages to be found, as addresses from the site's root. */
+  const PAGES = ['', 'tutorials/', ...order.map((name) => `tutorials/${name}.html`), ...DEMOS];
+
+  /** The tags and structured data of the page `text`, read as a browser reads them (no script runs). */
+  function readHead(page, text) {
+    return page.evaluate((html) => {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const meta = (selector) => {
+        const found = doc.querySelector(selector);
+        return found ? found.getAttribute('content') : null;
+      };
+      const canonical = doc.querySelector('link[rel="canonical"]');
+      return {
+        lang: doc.documentElement.lang,
+        title: doc.title,
+        description: meta('meta[name="description"]'),
+        canonical: canonical ? canonical.getAttribute('href') : null,
+        og: Object.fromEntries([...doc.querySelectorAll('meta[property^="og:"]')].map((tag) => [tag.getAttribute('property'), tag.getAttribute('content')])),
+        card: meta('meta[name="twitter:card"]'),
+        robots: meta('meta[name="robots"]'),
+        headings: doc.querySelectorAll('h1').length,
+        data: [...doc.querySelectorAll('script[type="application/ld+json"]')].map((script) => script.textContent),
+      };
+    }, text);
+  }
+
+  test('every page says what it is: its title, a description, its address, a link preview, structured data, one heading', async ({ page, request }) => {
+    await page.goto('/index.html');
+    // The link preview's picture is there, at the size link previews show.
+    const preview = `${SITE}assets/quar-preview.jpg`;
+    const size = await page.evaluate(async (src) => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      return [image.naturalWidth, image.naturalHeight];
+    }, `/${preview.slice(SITE.length)}`);
+    expect(size).toEqual([1200, 630]);
+
+    for (const address of PAGES) {
+      const response = await request.get(`/${address}`);
+      expect(response.ok(), address).toBe(true);
+      const head = await readHead(page, await response.text());
+      const where = address || 'the landing page';
+      expect(head.lang, where).toBe('en');
+      expect(head.title.length, where).toBeGreaterThan(10);
+      expect(head.title.length, where).toBeLessThanOrEqual(75);
+      expect(head.description.length, where).toBeGreaterThanOrEqual(50);
+      expect(head.description.length, where).toBeLessThanOrEqual(200);
+      expect(head.canonical, where).toBe(SITE + address);
+      expect(head.og, where).toEqual(expect.objectContaining({
+        'og:title': head.title,
+        'og:description': head.description,
+        'og:url': head.canonical,
+        'og:image': preview,
+        'og:image:width': '1200',
+        'og:image:height': '630',
+      }));
+      expect(head.og['og:image:alt'].length, where).toBeGreaterThan(20);
+      expect(head.card, where).toBe('summary_large_image');
+      expect(head.robots, where).toBeNull();
+      expect(head.headings, where).toBe(1);
+      // Its structured data parses, and the first block is the page itself.
+      expect(head.data.length, where).toBeGreaterThan(0);
+      const data = head.data.map((text) => JSON.parse(text));
+      for (const block of data) {
+        expect(block['@context'], where).toBe('https://schema.org');
+        expect(typeof block['@type'], where).toBe('string');
+      }
+      expect(data[0].url, where).toBe(head.canonical);
+    }
+  });
+
+  test('the sitemap lists every page to be found, and only those', async ({ page, request }) => {
+    const response = await request.get('/sitemap.xml');
+    expect(response.ok()).toBe(true);
+    const text = await response.text();
+    await page.goto('/index.html');
+    const parsed = await page.evaluate((xml) => {
+      const doc = new DOMParser().parseFromString(xml, 'application/xml');
+      return {
+        broken: doc.querySelector('parsererror') !== null,
+        root: doc.documentElement.namespaceURI,
+        listed: [...doc.getElementsByTagName('loc')].map((loc) => loc.textContent),
+      };
+    }, text);
+    expect(parsed.broken).toBe(false);
+    expect(parsed.root).toBe('http://www.sitemaps.org/schemas/sitemap/0.9');
+    expect([...parsed.listed].sort()).toEqual(PAGES.map((address) => SITE + address).sort());
+  });
+
+  test('the tutorials\' finished pages are kept out of search results', async ({ request }) => {
+    const finished = fs.readdirSync(path.join(repo, 'site', 'tutorials', 'pages')).filter((name) => name.endsWith('.html'));
+    expect(finished.length).toBe(order.length);
+    for (const name of finished) {
+      const text = await (await request.get(`/tutorials/try/${name}`)).text();
+      expect(text, name).toContain('<meta name="robots" content="noindex">');
+    }
+  });
+
+  test('landing page: its questions are answered on the page, and in its structured data in the same words', async ({ page }) => {
+    await page.goto('/index.html');
+    const shown = await page.locator('#questions .question').evaluateAll((items) => items.map((item) => ({
+      question: item.querySelector('h3').textContent,
+      answer: [...item.querySelectorAll('p')].map((part) => part.textContent).join(' '),
+    })));
+    expect(shown.length).toBeGreaterThan(5);
+    const faq = await page.evaluate(() => [...document.querySelectorAll('script[type="application/ld+json"]')]
+      .map((script) => JSON.parse(script.textContent)).find((data) => data['@type'] === 'FAQPage'));
+    expect(faq.mainEntity.map((entry) => ({ question: entry.name, answer: entry.acceptedAnswer.text }))).toEqual(shown);
+    // The answers' links lead somewhere.
+    const links = await page.locator('#questions a').evaluateAll((anchors) => anchors.map((anchor) => anchor.getAttribute('href')));
+    for (const link of links) {
+      if (link.startsWith('#')) await expect(page.locator(link)).toHaveCount(1);
+      else expect((await page.request.get(new URL(link, page.url()).href)).ok(), link).toBe(true);
+    }
+  });
+
+  test('llms.txt says what QUAR is for AI assistants, and its links lead somewhere', async ({ request }) => {
+    const response = await request.get('/llms.txt');
+    expect(response.ok()).toBe(true);
+    const text = await response.text();
+    expect(text.startsWith('# QUAR Engine\n\n> ')).toBe(true);
+    const links = [...text.matchAll(/\]\((https:[^)\s]+)\)/g)].map((match) => match[1]);
+    for (const address of PAGES.slice(2)) expect(links, address).toContain(SITE + address);
+    for (const link of links) {
+      if (link.startsWith(SITE)) {
+        expect((await request.get(`/${link.slice(SITE.length).replace(/#.*$/, '')}`)).ok(), link).toBe(true);
+        continue;
+      }
+      // The repository's own files, as the checkout has them.
+      const file = link.match(/^https:\/\/github\.com\/FunwayHQ\/quar_engine(?:\/(?:blob|tree)\/main\/([^#]+))?(?:#[\w-]+)?$/);
+      expect(file, link).not.toBeNull();
+      if (file[1]) expect(fs.existsSync(path.join(repo, file[1])), link).toBe(true);
+    }
+  });
 });
 
 for (const demo of DEMOS) {

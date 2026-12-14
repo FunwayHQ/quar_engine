@@ -33,6 +33,7 @@ import pathlib
 import re
 import zlib
 
+import site_found
 from qr_svg import qr_svg
 
 # Where the site is published: the finished pages' addresses in their QR codes.
@@ -176,8 +177,11 @@ class FinishedPage:
         return self.parts[name]
 
     def on_the_site(self):
-        """The page as the site serves it, from docs/tutorials/try/."""
-        text = self.text
+        """The page as the site serves it, from docs/tutorials/try/: kept out of
+        search results (the tutorial is the page to find), with the site's paths."""
+        if "<head>\n" not in self.text:
+            raise TutorialError(f"pages/{self.name}: no <head> line to mark the page not to be indexed")
+        text = self.text.replace("<head>\n", "<head>\n" + site_found.NOT_INDEXED, 1)
         for reader, site, tagged in READER_FILES:
             target = f"../../{site}" + ("?v=0" if tagged else "")
             text = re.sub(rf"""(["'])\./{re.escape(reader)}(["'])""", rf"\g<1>{target}\g<2>", text)
@@ -185,6 +189,12 @@ class FinishedPage:
         if left:
             raise TutorialError(f"pages/{self.name}: a path into ./{left.group(1)}/ the site does not have")
         return text
+
+
+def plain(text):
+    """Text of the Markdown subset as plain words, for a description."""
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    return re.sub(r"`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*", lambda m: next(g for g in m.groups() if g), text)
 
 
 def highlight(code):
@@ -312,8 +322,8 @@ def render(name, lines, pages, directives):
     return "\n".join(out)
 
 
-def page_layout(layout, title, description, content, scripts=""):
-    parts = {"title": escape(title), "description": attribute(description), "content": content, "scripts": scripts}
+def page_layout(layout, title, found, content, scripts=""):
+    parts = {"title": escape(title), "found": found, "content": content, "scripts": scripts}
     return re.sub(r"\{\{(\w+)\}\}", lambda m: parts[m.group(1)], layout)
 
 
@@ -349,6 +359,17 @@ STARTER_PANEL = """<div class="starter">
 </div>"""
 
 STARTER_SCRIPT = '  <script type="module" src="../assets/quar-starter.js?v=0"></script>\n'
+
+
+def listing(root):
+    """The tutorials in order: (name, title, summary as plain words)."""
+    source = root / "site" / "tutorials"
+    index_fields, _ = read_front(source / "index.md")
+    out = []
+    for name in (part.strip() for part in index_fields.get("order", "").split(",")):
+        fields, _ = read_front(source / f"{name}.md")
+        out.append((name, plain(fields["title"]), plain(fields["summary"])))
+    return out
 
 
 def build(root):
@@ -431,8 +452,12 @@ def build(root):
             f'<nav class="lesson-steps" aria-label="Tutorials before and after">{"".join(neighbours)}</nav>'
             "</article>"
         )
+        title = f"{fields['title']}: QUAR tutorials"
+        found = site_found.tutorial_tags(
+            f"{t['name']}.html", title, plain(fields["title"]), plain(fields["summary"]), t["number"]
+        )
         out[docs / "tutorials" / f"{t['name']}.html"] = page_layout(
-            layout, f"{fields['title']}: QUAR tutorials", fields["summary"], content,
+            layout, title, found, content,
             STARTER_SCRIPT if starter_used else "",
         )
 
@@ -447,8 +472,13 @@ def build(root):
         f'<div class="lesson-text">{body}</div>'
         "</article>"
     )
+    title = "QUAR tutorials: AR pages in the browser, step by step"
+    found = site_found.tutorials_index_tags(
+        title, plain(index_fields["summary"]),
+        [(f"{t['name']}.html", plain(t["fields"]["title"])) for t in tutorials],
+    )
     out[docs / "tutorials" / "index.html"] = page_layout(
-        layout, "QUAR tutorials: AR pages in the browser, step by step", index_fields["summary"], content,
+        layout, title, found, content,
         STARTER_SCRIPT if starter_used else "",
     )
     if not starter_used:

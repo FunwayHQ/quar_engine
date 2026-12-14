@@ -1,0 +1,60 @@
+# QUAR Engine
+
+> Markerless AR for web pages, with no app. A camera tracker written in Rust and compiled to WebAssembly (about 300 KB gzipped), and a TypeScript SDK whose AR session runs a page on that engine on an iPhone, and on the browser's own AR (WebXR) on Android phones that have Google's ARCore. Open source under the MIT licence. Everything runs on the device: nothing is uploaded.
+
+What it does, as of 2026-12-14:
+
+- Follows the camera in six degrees of freedom (turning and moving) from the camera's picture, helped by the gyroscope where the browser gives it. No markers are needed.
+- Finds floors, table tops and walls, answers hit tests on them, and keeps placed things on anchors that move with the map when it is put right.
+- Measures distances in metres from the accelerometer once the phone has been moved side to side for a few seconds.
+- Reads QR codes (versions 1 to 6) and places things on them; finds and follows registered pictures, and labels round bottles and cups.
+- Coaches the person holding the phone, takes photos and videos of what is shown, and runs in A-Frame scenes and on headsets' browsers (tried only in an emulator).
+
+Where it has been tried, as of 2026-12-14:
+
+- On an iPhone in Safari: hit testing, walls, the toy rocket and the QR anchor. Seven recordings from that iPhone have been replayed through the engine on a laptop, to measure it.
+- On a Samsung Galaxy A51 in Chrome, on the browser's own AR: the rocket, walls, hit testing, and photos and video.
+- Everything else, including finding its place again after the picture is lost, metres from the accelerometer, image targets and A-Frame, has been measured in simulated rooms, on replays of the recordings, and in headless browsers, not yet on a phone.
+
+What it does not do yet: faces, the sky and hands; AR tied to places on a map; it is not published on npm (the tutorials' starter download has everything).
+
+## Docs
+
+- [Questions](https://funwayhq.github.io/quar_engine/#questions): does it need an app, does it work on an iPhone and on Android, how large is it, what it does not do yet
+- [README](https://github.com/FunwayHQ/quar_engine#readme): what QUAR is, how to build it, its limits
+- [SDK reference](https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md): the AR session and the engine's wrappers
+- [Changelog](https://github.com/FunwayHQ/quar_engine/blob/main/CHANGELOG.md): what changed, with measurements
+- [Claude Code plugin](https://github.com/FunwayHQ/quar_engine/tree/main/plugins/quar): a skill for building AR pages with QUAR
+
+## Tutorials
+
+- [Your first AR page](https://funwayhq.github.io/quar_engine/tutorials/first-page.html): A page with a Start button and a cube that floats in the room, on an iPhone and on Android. Along the way, how to get a page onto a phone.
+- [Floors and tables](https://funwayhq.github.io/quar_engine/tutorials/floors-and-tables.html): A ring that lies on the floor or a table where the phone points, and a button that leaves a box standing there. The box stays put while you walk round it.
+- [Walls](https://funwayhq.github.io/quar_engine/tutorials/walls.html): The surfaces found, outlined as they are found, and a photo hung on a wall where the phone points, plumb whichever way the phone is held.
+- [Coaching, and real sizes](https://funwayhq.github.io/quar_engine/tutorials/coaching-and-measuring.html): A measuring tape. QUAR's coaching tells the person how to move the phone, and the page learns when its world is in metres.
+- [A tower on a QR code](https://funwayhq.github.io/quar_engine/tutorials/qr-code.html): The camera's picture, the engine's QR code reader, and a tower standing on the code at its real size, which stays when the code is gone.
+- [A picture, or a label round a bottle](https://funwayhq.github.io/quar_engine/tutorials/picture.html): The engine finds a picture of your choice in the camera's picture and follows it. A frame is laid on it, or a band round a bottle it is wrapped round.
+- [Photos and video](https://funwayhq.github.io/quar_engine/tutorials/photos-and-video.html): A photo or a video of what the person sees, the room and the scene together, and a sheet to share or save it.
+- [The same in A-Frame](https://funwayhq.github.io/quar_engine/tutorials/aframe.html): Tutorials 1 and 2 as an A-Frame scene, written in HTML: QUAR's components start the session, follow the aim, outline the surfaces and hold what is placed.
+- [The engine by itself](https://funwayhq.github.io/quar_engine/tutorials/engine.html): The QUAR engine without the session, for a page that draws with another library or wants every step in its own hands. And how to record a session on a phone to report a tracking problem.
+
+## Demos
+
+- [6DoF tracking](https://funwayhq.github.io/quar_engine/6dof-demo.html): Markerless 6DoF tracking in the phone's browser: shapes stay where they are in the room as you walk, with the QUAR engine's map and settings to see.
+- [A-Frame scene](https://funwayhq.github.io/quar_engine/aframe-demo.html): Web AR in an A-Frame scene: put shapes on floors, tables and walls with QUAR's A-Frame components, then walk round them. In the phone's browser.
+- [AR cube](https://funwayhq.github.io/quar_engine/ar-demo.html): A cube that stays where it was put in the room, in the phone's browser with no app to install: the simplest page made with QUAR's AR session.
+- [Basic tracking](https://funwayhq.github.io/quar_engine/basic-tracking.html): The shortest complete web AR page: one cube held in place by the QUAR engine, with no markers, in the browser. Its source shows how little it takes.
+- [Camera and gyroscope](https://funwayhq.github.io/quar_engine/advanced-demo.html): How fast the camera tracker says the phone is turning, beside what its gyroscope measures, live in the browser: a look inside the QUAR engine.
+- [Feature detection](https://funwayhq.github.io/quar_engine/feature-demo.html): The corners the QUAR engine follows from frame to frame, found live in the phone's camera picture by its FAST detector, in the browser.
+- [Hit testing](https://funwayhq.github.io/quar_engine/hit-testing.html): Web AR hit testing in the phone's browser: aim at a floor, a table top or a wall and place markers on it. Surfaces are found as you move.
+- [Image target](https://funwayhq.github.io/quar_engine/image-target-demo.html): Image tracking in the browser: point the phone at a picture and a frame is laid on it, and stays when the picture goes. It follows a label round a bottle too.
+- [Lighting estimation](https://funwayhq.github.io/quar_engine/lighting-estimation.html): A grey ball lit the way the phone's camera sees the room, in the browser: the QUAR engine estimates the light's brightness, colour and direction.
+- [Lungs and smoking](https://funwayhq.github.io/quar_engine/lungs-demo.html): A pair of lungs in AR, in the phone's browser: what forty years of smoking does to them, and what stopping does and does not undo. A teaching sketch.
+- [QR anchor](https://funwayhq.github.io/quar_engine/qr-tracking-demo.html): AR anchored to a QR code, in the phone's browser: a small tower stands on the code, tilted as the code is, and stays where it was when the code is gone.
+- [QR detection](https://funwayhq.github.io/quar_engine/qr-target-demo.html): QR codes found and read live in the phone's camera picture, in the browser: the QUAR engine outlines each code, reads it and says how far away it is.
+- [Record a session](https://funwayhq.github.io/quar_engine/record.html): Record a few seconds of what a phone's camera and motion sensors saw, as a file, to report a tracking problem with the QUAR engine so it can be replayed.
+- [The beating heart](https://funwayhq.github.io/quar_engine/heart-demo.html): A beating heart in AR, in the phone's browser: look inside it, watch its valves, and see how smoking leads to a heart attack. A teaching sketch.
+- [Toy rocket](https://funwayhq.github.io/quar_engine/rocket-demo.html): A toy rocket in AR, in the phone's browser: stand it on the floor or a table, launch it, follow it up, and watch it come down under a parachute.
+- [Toy ship](https://funwayhq.github.io/quar_engine/ship-demo.html): A tank of water in AR, in the phone's browser: a toy steamer sails round an island in it and rocks on the waves you make. Built with A-Frame.
+- [Walls](https://funwayhq.github.io/quar_engine/wall-demo.html): Walls found in web AR, in the phone's browser: hang a picture on one, plumb, where the ring lands. A wall needs something on it to be found.
+- [Worker thread](https://funwayhq.github.io/quar_engine/worker-demo.html): The QUAR engine's tracker run on the page's own thread or in a Web Worker, in the browser: switch between them and watch the page's frame rate.

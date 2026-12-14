@@ -52,22 +52,24 @@
   </style>
 </head>
 <body>
-  <div id="stage">
-    <canvas id="scene"></canvas>
-    <p id="length"></p>
-    <p id="hint" hidden></p>
-    <div id="actions" hidden>
-      <button id="mark-btn" type="button" disabled>Mark</button>
-      <button id="clear-btn" type="button">Clear</button>
+  <main>
+    <div id="stage">
+      <canvas id="scene"></canvas>
+      <p id="length"></p>
+      <p id="hint" hidden></p>
+      <div id="actions" hidden>
+        <button id="mark-btn" type="button" disabled>Mark</button>
+        <button id="clear-btn" type="button">Clear</button>
+      </div>
     </div>
-  </div>
 
-  <div id="start">
-    <h1>A measuring tape</h1>
-    <p>Mark two places, and read how far apart they are.</p>
-    <button id="start-btn" type="button" disabled>Start</button>
-    <p id="start-error" hidden></p>
-  </div>
+    <div id="start">
+      <h1>A measuring tape</h1>
+      <p>Mark two places, and read how far apart they are.</p>
+      <button id="start-btn" type="button" disabled>Start</button>
+      <p id="start-error" hidden></p>
+    </div>
+  </main>
 
   <script type="module">
     // [imports]

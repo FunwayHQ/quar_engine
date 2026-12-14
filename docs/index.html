@@ -4,12 +4,27 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#130c22">
-  <title>QUAR Engine: AR camera tracking in the browser</title>
-  <meta name="description" content="QUAR Engine works out how a phone is moving from its camera picture alone. Rust compiled to WebAssembly, about 300 KB, running entirely on the device.">
+  <title>QUAR Engine: markerless AR in the phone's browser</title>
+  <!-- [found]: written by scripts/build-site.py (site_found.py) -->
+  <meta name="description" content="Markerless AR in the phone&#x27;s browser, with no app: QUAR Engine follows the camera from its picture and motion sensors, in Rust compiled to WebAssembly (about 300 KB).">
+  <link rel="canonical" href="https://funwayhq.github.io/quar_engine/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="QUAR Engine: markerless AR in the phone&#x27;s browser">
+  <meta property="og:description" content="Markerless AR in the phone&#x27;s browser, with no app: QUAR Engine follows the camera from its picture and motion sensors, in Rust compiled to WebAssembly (about 300 KB).">
+  <meta property="og:url" content="https://funwayhq.github.io/quar_engine/">
+  <meta property="og:image" content="https://funwayhq.github.io/quar_engine/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": "QUAR Engine", "description": "Markerless AR in the phone's browser, with no app: QUAR Engine follows the camera from its picture and motion sensors, in Rust compiled to WebAssembly (about 300 KB).", "url": "https://funwayhq.github.io/quar_engine/", "codeRepository": "https://github.com/FunwayHQ/quar_engine", "programmingLanguage": ["Rust", "TypeScript", "JavaScript"], "runtimePlatform": "Web browsers, through WebAssembly", "license": "https://opensource.org/licenses/MIT", "copyrightHolder": {"@type": "Organization", "name": "Funway Interactive SRL"}, "isAccessibleForFree": true}</script>
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Does it need an app?", "acceptedAnswer": {"@type": "Answer", "text": "No. A page made with QUAR runs in the phone's own browser: Safari on an iPhone, Chrome on Android. Like any page that uses the camera and the motion sensors, it has to be served over HTTPS, and it starts from a tap."}}, {"@type": "Question", "name": "Does it work on an iPhone?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. On an iPhone, QUAR's own engine does the tracking, in Safari. As of December 2026, hit testing, walls, the toy rocket and the QR anchor have been tried on one iPhone, and the engine is measured on seven recordings made with it."}}, {"@type": "Question", "name": "And on Android?", "acceptedAnswer": {"@type": "Answer", "text": "On an Android phone whose browser has AR of its own (Chrome or Samsung Internet, with Google's ARCore), the pages that place things run on that, in real metres; elsewhere they run on QUAR's engine. The same page does both. As of December 2026, the toy rocket, walls, hit testing, photos and video have been tried on one Android phone, a Samsung Galaxy A51 in Chrome."}}, {"@type": "Question", "name": "Does it need markers?", "acceptedAnswer": {"@type": "Answer", "text": "No. The engine follows the camera from its picture, helped by the gyroscope, and finds floors, table tops and walls as the phone moves. It can also stand things on QR codes, and on pictures it has been given, such as a poster or a label round a bottle."}}, {"@type": "Question", "name": "How large is it?", "acceptedAnswer": {"@type": "Answer", "text": "The engine is about 300 KB of WebAssembly, gzipped as the site sends it. A page that places things also loads the AR session of QUAR's SDK (about 85 KB) and Three.js (about 185 KB). There is no server to call: everything runs on the phone."}}, {"@type": "Question", "name": "Is the camera picture sent anywhere?", "acceptedAnswer": {"@type": "Answer", "text": "No. QUAR works on the picture on the phone itself and sends nothing anywhere."}}, {"@type": "Question", "name": "What does it cost?", "acceptedAnswer": {"@type": "Answer", "text": "Nothing. QUAR is open source under the MIT licence: no account, no key, no fee per view."}}, {"@type": "Question", "name": "Which 3D libraries does it work with?", "acceptedAnswer": {"@type": "Answer", "text": "Three.js, and A-Frame 1.8 through components of its own (A-Frame has not yet been tried on a phone). Babylon.js and PlayCanvas are not supported yet. The engine can also be driven by any page directly: it takes camera frames and gives back the camera's pose."}}, {"@type": "Question", "name": "How do I start?", "acceptedAnswer": {"@type": "Answer", "text": "The tutorials go step by step from a first page to things on floors, walls, QR codes and pictures, and their starter download has everything a page needs. QUAR is not on npm yet."}}, {"@type": "Question", "name": "What does it not do yet?", "acceptedAnswer": {"@type": "Answer", "text": "Faces, the sky and hands, and AR tied to places on a map. Distances in metres, which the engine measures with the accelerometer, have not yet been checked on a phone; a surface needs something on it to be found; what was mapped is not recognised from the other side of the room; and headsets have been tried only in an emulator. What works, and what does not yet has the details."}}]}</script>
+  <!-- [/found] -->
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=64c69b4dd4">
-  <link rel="stylesheet" href="assets/quar-site.css?v=64c69b4dd4">
+  <link rel="stylesheet" href="assets/quar.css?v=ca02b00dff">
+  <link rel="stylesheet" href="assets/quar-site.css?v=ca02b00dff">
 </head>
 <body class="site">
   <a class="skip" href="#demos">Skip to the demos</a>
@@ -213,7 +228,7 @@
           <div>
             <h3 class="status-title">Works today</h3>
             <ul class="status-list">
-              <li><strong>Rotation and position from the camera,</strong> with the gyroscope's help where there is one, checked against simulated scenes with known answers by 69 automated tests and on recordings from a phone.</li>
+              <li><strong>Rotation and position from the camera,</strong> with the gyroscope's help where there is one, checked by automated tests against simulated scenes with known answers, and on recordings from a phone.</li>
               <li><strong>Things that stay where they were put.</strong> A place handed to the engine as an anchor is carried along when the tracker corrects its map: after the phone has looked elsewhere, been swung away fast enough to smear the picture, or walked round the room, what was placed is back on its spot. Checked in simulated rooms; the demos that rely on it work on an iPhone.</li>
               <li><strong>Finding its place again.</strong> After a hand has covered the lens, or the phone was put down and picked up a step away, the tracker recognises what it mapped wherever the camera now is, and what was placed is back in its place. Checked in simulated rooms; not yet tried on a phone.</li>
               <li><strong>Floors, table tops and walls,</strong> found in the tracker's map as the phone moves past them, each with an outline, and what a line of sight lands on. Checked in a simulated room and on replays of the recordings; the demos that use them work on an iPhone.</li>
@@ -245,7 +260,7 @@
         <h2 class="section-title">Use it in a page</h2>
         <p class="section-intro">The engine is one WebAssembly module with no dependencies. Give it camera frames and it gives back the camera's pose.</p>
 
-<pre class="code"><code>import init, { Tracker6DoFHandle } from './pkg/quar_engine.js';
+<pre class="code" tabindex="0"><code>import init, { Tracker6DoFHandle } from './pkg/quar_engine.js';
 
 await init();
 const tracker = new Tracker6DoFHandle(640, 480);
@@ -264,6 +279,26 @@ if (pose) {
         <p class="code-after">New to AR? The <a href="tutorials/">tutorials</a> go step by step from a first page to things standing on floors and tables, hung on walls, and placed on QR codes and pictures, with a starter folder to download. The <a href="https://github.com/FunwayHQ/quar_engine/blob/main/docs/basic-tracking.html">Basic tracking demo</a> is the code above, complete, in one short page. The <a href="https://github.com/FunwayHQ/quar_engine#readme">README</a> covers building the module from source. For a page that places things and should also use Android's own AR, the <a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">SDK's AR session</a> picks whichever the phone has.</p>
       </div>
     </section>
+
+    <section class="section" id="questions">
+      <div class="wrap">
+        <h2 class="section-title">Questions</h2>
+        <!-- [questions]: written by scripts/build-site.py from site/questions.md -->
+        <div class="questions">
+          <div class="question"><h3 class="question-title">Does it need an app?</h3><p>No. A page made with QUAR runs in the phone's own browser: Safari on an iPhone, Chrome on Android. Like any page that uses the camera and the motion sensors, it has to be served over HTTPS, and it starts from a tap.</p></div>
+          <div class="question"><h3 class="question-title">Does it work on an iPhone?</h3><p>Yes. On an iPhone, QUAR's own engine does the tracking, in Safari. As of December 2026, hit testing, walls, the toy rocket and the QR anchor have been tried on one iPhone, and the engine is measured on seven recordings made with it.</p></div>
+          <div class="question"><h3 class="question-title">And on Android?</h3><p>On an Android phone whose browser has AR of its own (Chrome or Samsung Internet, with Google's ARCore), the pages that place things run on that, in real metres; elsewhere they run on QUAR's engine. The same page does both. As of December 2026, the toy rocket, walls, hit testing, photos and video have been tried on one Android phone, a Samsung Galaxy A51 in Chrome.</p></div>
+          <div class="question"><h3 class="question-title">Does it need markers?</h3><p>No. The engine follows the camera from its picture, helped by the gyroscope, and finds floors, table tops and walls as the phone moves. It can also stand things on QR codes, and on pictures it has been given, such as a poster or a label round a bottle.</p></div>
+          <div class="question"><h3 class="question-title">How large is it?</h3><p>The engine is about 300 KB of WebAssembly, gzipped as the site sends it. A page that places things also loads the AR session of QUAR's SDK (about 85 KB) and Three.js (about 185 KB). There is no server to call: everything runs on the phone.</p></div>
+          <div class="question"><h3 class="question-title">Is the camera picture sent anywhere?</h3><p>No. QUAR works on the picture on the phone itself and sends nothing anywhere.</p></div>
+          <div class="question"><h3 class="question-title">What does it cost?</h3><p>Nothing. QUAR is open source under the MIT licence: no account, no key, no fee per view.</p></div>
+          <div class="question"><h3 class="question-title">Which 3D libraries does it work with?</h3><p>Three.js, and A-Frame 1.8 through components of its own (A-Frame has not yet been tried on a phone). Babylon.js and PlayCanvas are not supported yet. The engine can also be driven by any page directly: it takes camera frames and gives back the camera's pose.</p></div>
+          <div class="question"><h3 class="question-title">How do I start?</h3><p>The <a href="tutorials/">tutorials</a> go step by step from a first page to things on floors, walls, QR codes and pictures, and their starter download has everything a page needs. QUAR is not on npm yet.</p></div>
+          <div class="question"><h3 class="question-title">What does it not do yet?</h3><p>Faces, the sky and hands, and AR tied to places on a map. Distances in metres, which the engine measures with the accelerometer, have not yet been checked on a phone; a surface needs something on it to be found; what was mapped is not recognised from the other side of the room; and headsets have been tried only in an emulator. <a href="#status">What works, and what does not yet</a> has the details.</p></div>
+        </div>
+        <!-- [/questions] -->
+      </div>
+    </section>
   </main>
 
   <footer class="site-footer">
@@ -278,6 +313,6 @@ if (pose) {
   </footer>
 
   <noscript><p class="wrap">The live tracker above and the camera demos need JavaScript.</p></noscript>
-  <script type="module" src="assets/quar-hero.js?v=64c69b4dd4"></script>
+  <script type="module" src="assets/quar-hero.js?v=ca02b00dff"></script>
 </body>
 </html>

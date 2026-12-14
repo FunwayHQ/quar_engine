@@ -456,3 +456,34 @@ body.site {
     scroll-behavior: auto;
   }
 }
+
+/* -------------------------------------------------------------- questions */
+
+.questions {
+  display: grid;
+  gap: 2rem;
+  margin-top: 2.5rem;
+}
+
+.question-title {
+  font-size: 1.1875rem;
+  font-weight: 700;
+}
+
+.question p {
+  max-width: 36rem;
+  margin-top: 0.45rem;
+  color: #d9d3e8;
+}
+
+.question code {
+  color: var(--frame);
+  font: 0.875em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@media (min-width: 50rem) {
+  .questions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2.5rem 4rem;
+  }
+}

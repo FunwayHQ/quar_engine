@@ -20,6 +20,7 @@ const types = {
   '.woff2': 'font/woff2',
   '.md': 'text/markdown; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
 };
 
 /** Serve `folder` on `port` (0: any port that is free); resolves to the server once it listens. */

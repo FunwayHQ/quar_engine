@@ -4,6 +4,41 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Being found (2026-12-14)
+
+Phase 8 of the plan. Search engines, apps that show a preview of a shared link, and AI assistants are now told what each page is, and what QUAR is.
+
+- **What each page says about itself**, written by the build (`scripts/site_found.py`):
+  - a description of its own: a demo's new `description:` line in its source, a tutorial's summary;
+  - its address on the site (canonical);
+  - a link preview (Open Graph, and Twitter's card): its title, its description, and one picture for the whole site. The picture is the toy rocket standing on the made-up room's table, beside the logo (`docs/assets/quar-preview.jpg`, 1200 by 630). It is made by `tests/site/make-preview.mjs` from the desktop preview, never from a camera;
+  - structured data (JSON-LD): the landing page as source code (MIT, the repository, its languages) with its questions and answers, each demo as a web application, each tutorial as a technical article in a series, and their index as a collection.
+- **Questions on the landing page** (`site/questions.md`, built into the page between `<!-- [questions] -->` lines, and into its structured data in the same words): does it need an app, does it work on an iPhone and on Android, markers, size, the camera's picture, cost, libraries, how to start, what it does not do yet. The answers say what has been tried on a phone, and when.
+- **`docs/sitemap.xml`** lists the landing page, the tutorials and the demos.
+  - The tutorials' finished pages are marked not to be indexed (`noindex`): the tutorial is the page to find.
+  - The sitemap has no dates. A page's last change is the commit that holds the sitemap, which the sitemap cannot name.
+  - There is no `robots.txt`: crawlers read it only at the root of a host, and the root of `funwayhq.github.io` is not this site's. The sitemap has to be handed to Google and Bing by hand.
+- **`docs/llms.txt`** (llmstxt.org), from `site/llms.md` and the pages. It says what QUAR is, what it does and where it has been tried, with dates, and what it does not do yet. It links the questions, the README, the SDK reference, the changelog, the Claude Code plugin, every tutorial and every demo.
+- **The landing page**: its title is now "QUAR Engine: markerless AR in the phone's browser", and its "Works today" list no longer gives a test count that had gone stale. The README's test counts were stale too (541 and 94 Rust tests, 474 SDK tests on the badge): now 544, 96 and 621.
+- **Accessibility**:
+  - the demos' stage is now the page's `<main>`, and the tutorials' finished pages wrap their stage and start screen in one;
+  - the landing page's code can be reached with the keyboard where it scrolls sideways;
+  - axe (`@axe-core/playwright` 4.14.1, a devDependency of `tests/site`) finds nothing on any page, at a phone's width or a laptop's. It checks WCAG 2.1 A and AA and its best practices, on the demos as their start screens show them.
+- **Site tests** (12 new):
+  - every page's title, description, address, preview, structured data and heading;
+  - the sitemap against the demos and the tutorials, and `noindex` on the finished pages;
+  - the questions against their structured data;
+  - `llms.txt`'s links: the site's own fetched, the repository's checked against the checkout;
+  - axe on every page, at both widths;
+  - the landing page's weight. Its first view must stay under 160 KB (about 115 now). Everything it loads in its first seconds, the engine for the live tracker included, must stay under 1.25 MB unzipped (about 0.96 now; GitHub Pages sends about 40% of that).
+
+Not done, because it needs the owner of the site:
+
+- a domain of its own, best decided before search engines have learned the current address;
+- the searches that matter most;
+- proving to Google Search Console and Bing Webmaster Tools that the site is theirs (a tag in the landing page's head, or a file);
+- the repository's description, topics and preview picture, which are set in GitHub's settings.
+
 ### Tutorials (2026-12-14)
 
 Asked for on 2026-12-14: "I want to add some tutorials pages to the site".

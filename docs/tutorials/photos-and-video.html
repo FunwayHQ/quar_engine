@@ -6,11 +6,23 @@
   <meta name="theme-color" content="#130c22">
   <title>Photos and video: QUAR tutorials</title>
   <meta name="description" content="A photo or a video of what the person sees, the room and the scene together, and a sheet to share or save it.">
+  <link rel="canonical" href="https://funwayhq.github.io/quar_engine/tutorials/photos-and-video.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Photos and video: QUAR tutorials">
+  <meta property="og:description" content="A photo or a video of what the person sees, the room and the scene together, and a sheet to share or save it.">
+  <meta property="og:url" content="https://funwayhq.github.io/quar_engine/tutorials/photos-and-video.html">
+  <meta property="og:image" content="https://funwayhq.github.io/quar_engine/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Photos and video", "description": "A photo or a video of what the person sees, the room and the scene together, and a sheet to share or save it.", "url": "https://funwayhq.github.io/quar_engine/tutorials/photos-and-video.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 7, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://funwayhq.github.io/quar_engine/tutorials/"}}</script>
   <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../assets/quar.css?v=64c69b4dd4">
-  <link rel="stylesheet" href="../assets/quar-site.css?v=64c69b4dd4">
-  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=64c69b4dd4">
+  <link rel="stylesheet" href="../assets/quar.css?v=ca02b00dff">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=ca02b00dff">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=ca02b00dff">
 </head>
 <body class="site tutorials">
   <a class="skip" href="#text">Skip to the text</a>
@@ -264,31 +276,33 @@ session.onEnd(() =&gt; {
   &lt;/style&gt;
 &lt;/head&gt;
 &lt;body&gt;
-  &lt;div id="stage"&gt;
-    &lt;canvas id="scene"&gt;&lt;/canvas&gt;
-    &lt;p id="note" hidden&gt;&lt;/p&gt;
-    &lt;div id="capture" hidden&gt;
-      &lt;button id="photo-btn" type="button"&gt;Photo&lt;/button&gt;
-      &lt;button id="record-btn" type="button"&gt;Record&lt;/button&gt;
-    &lt;/div&gt;
-    &lt;section id="sheet" role="dialog" aria-label="What was taken"
-      hidden&gt;
-      &lt;div id="taken"&gt;&lt;/div&gt;
-      &lt;div class="actions"&gt;
-        &lt;button id="share-btn" type="button"&gt;Share&lt;/button&gt;
-        &lt;a id="save-btn" class="button" href="#"&gt;Save&lt;/a&gt;
-        &lt;button id="close-btn" type="button"&gt;Close&lt;/button&gt;
+  &lt;main&gt;
+    &lt;div id="stage"&gt;
+      &lt;canvas id="scene"&gt;&lt;/canvas&gt;
+      &lt;p id="note" hidden&gt;&lt;/p&gt;
+      &lt;div id="capture" hidden&gt;
+        &lt;button id="photo-btn" type="button"&gt;Photo&lt;/button&gt;
+        &lt;button id="record-btn" type="button"&gt;Record&lt;/button&gt;
       &lt;/div&gt;
-    &lt;/section&gt;
-  &lt;/div&gt;
+      &lt;section id="sheet" role="dialog" aria-label="What was taken"
+        hidden&gt;
+        &lt;div id="taken"&gt;&lt;/div&gt;
+        &lt;div class="actions"&gt;
+          &lt;button id="share-btn" type="button"&gt;Share&lt;/button&gt;
+          &lt;a id="save-btn" class="button" href="#"&gt;Save&lt;/a&gt;
+          &lt;button id="close-btn" type="button"&gt;Close&lt;/button&gt;
+        &lt;/div&gt;
+      &lt;/section&gt;
+    &lt;/div&gt;
 
-  &lt;div id="start"&gt;
-    &lt;h1&gt;Photos and video&lt;/h1&gt;
-    &lt;p&gt;A cube ahead of the phone, and buttons to take a photo or a
-      video of it in the room.&lt;/p&gt;
-    &lt;button id="start-btn" type="button" disabled&gt;Start&lt;/button&gt;
-    &lt;p id="start-error" hidden&gt;&lt;/p&gt;
-  &lt;/div&gt;
+    &lt;div id="start"&gt;
+      &lt;h1&gt;Photos and video&lt;/h1&gt;
+      &lt;p&gt;A cube ahead of the phone, and buttons to take a photo or a
+        video of it in the room.&lt;/p&gt;
+      &lt;button id="start-btn" type="button" disabled&gt;Start&lt;/button&gt;
+      &lt;p id="start-error" hidden&gt;&lt;/p&gt;
+    &lt;/div&gt;
+  &lt;/main&gt;
 
   &lt;script type="module"&gt;
     import * as THREE from 'three';
