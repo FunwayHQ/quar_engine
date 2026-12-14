@@ -1397,6 +1397,110 @@ const CAP_FRAGMENT_NORMAL = /* glsl */ `
 }
 `;
 
+/** How many wisps of smoke: one draw, a few hundred triangles. */
+const SMOKE_WISPS = 150;
+/** The share of them drawn in with each breath; the rest are breathed out. */
+const SMOKE_IN = 0.72;
+
+/**
+ * Smoke, while the story is smoking: on each breath in a faint cloud above
+ * the open windpipe is drawn down into it, faster as it nears the opening;
+ * on each breath out a little of it comes back up and spreads. Each wisp is
+ * a square turned to face the viewer, placed here from the breath's phase.
+ */
+const SMOKE_VERTEX = /* glsl */ `
+attribute vec4 aSeed;
+attribute vec2 aCorner;
+uniform float uPhase;
+uniform float uTime;
+uniform float uAmount;
+uniform vec3 uTop;
+varying vec2 vCorner;
+varying vec2 vSeed;
+varying float vAlpha;
+#include <common>
+#include <clipping_planes_pars_vertex>
+void main() {
+  vec4 s = aSeed;
+  float angle = 6.2831853 * s.y;
+  vec3 centre;
+  float size;
+  float alpha;
+  if (s.w < ${SMOKE_IN}) {
+    // Drawn in: from a funnel above the opening (wider higher up) along
+    // the lines of the flow into it, the last part inside the windpipe.
+    float t = clamp(uPhase * 2.0 * 1.6 - s.x * 0.6, 0.0, 1.0);
+    float u = 1.0 - 1.4 * t * t * (1.5 - 0.5 * t);
+    float high = 0.018 + 0.05 * s.z;
+    float wide = 0.004 + 0.45 * high;
+    float spread = wide * pow(max(u, 0.0), 1.3);
+    centre = uTop + vec3(cos(angle) * spread, high * u, sin(angle) * spread);
+    size = (0.006 + 0.01 * s.z) * (0.45 + 0.55 * clamp(u, 0.0, 1.0));
+    alpha = smoothstep(0.0, 0.1, uPhase) * smoothstep(-0.12, 0.08, u) * step(uPhase, 0.5);
+  } else {
+    // Breathed out: up from the opening, spreading and slowing as it goes.
+    float q = clamp((uPhase - 0.5) * 2.0 * 1.4 - s.x * 0.4, 0.0, 1.0);
+    float rise = 1.0 - (1.0 - q) * (1.0 - q);
+    float spread = 0.003 + 0.028 * q * s.z;
+    centre = uTop + vec3(cos(angle) * spread, (0.035 + 0.045 * s.z) * rise, sin(angle) * spread);
+    size = (0.006 + 0.008 * s.z) * (1.0 + 1.8 * q);
+    alpha = 0.55 * pow(sin(3.1415927 * q), 0.7) * step(0.5, uPhase);
+  }
+  // Curling as smoke does.
+  float h = centre.y - uTop.y;
+  centre.x += 0.0035 * sin(uTime * 1.3 + 6.2831853 * s.z + h * 70.0);
+  centre.z += 0.0035 * cos(uTime * 1.1 + 6.2831853 * s.x + h * 55.0);
+  vec4 mvPosition = modelViewMatrix * vec4(centre, 1.0);
+  float turn = angle + 0.4 * uTime * (s.z - 0.5);
+  vec2 corner = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * aCorner;
+  mvPosition.xy += corner * size * length(modelViewMatrix[0].xyz);
+  gl_Position = projectionMatrix * mvPosition;
+  vCorner = aCorner;
+  vSeed = s.xy;
+  vAlpha = alpha * uAmount * (0.1 + 0.08 * s.x);
+  #include <clipping_planes_vertex>
+}
+`;
+const SMOKE_FRAGMENT = /* glsl */ `
+varying vec2 vCorner;
+varying vec2 vSeed;
+varying float vAlpha;
+#include <clipping_planes_pars_fragment>
+void main() {
+  #include <clipping_planes_fragment>
+  float r2 = dot(vCorner, vCorner);
+  if (r2 > 1.0 || vAlpha < 0.002) discard;
+  float puff = (1.0 - r2) * (1.0 - r2);
+  // Uneven, as smoke is: a few soft folds across each wisp.
+  float folds = 0.6 + 0.4 * sin(vCorner.x * 2.6 + vSeed.x * 23.0) * sin(vCorner.y * 3.1 + vSeed.y * 19.0);
+  gl_FragColor = vec4(0.62, 0.64, 0.7, vAlpha * puff * folds);
+  #include <colorspace_fragment>
+}
+`;
+
+/** The wisps' squares: four corners each, every corner with its wisp's numbers. */
+function smokeGeometry(THREE) {
+  const random = numbers(97);
+  const seeds = new Float32Array(SMOKE_WISPS * 4 * 4);
+  const corners = new Float32Array(SMOKE_WISPS * 4 * 2);
+  const index = [];
+  const square = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  for (let w = 0; w < SMOKE_WISPS; w += 1) {
+    const seed = [random(), random(), random(), (w + 0.5) / SMOKE_WISPS];
+    for (let c = 0; c < 4; c += 1) {
+      seeds.set(seed, (w * 4 + c) * 4);
+      corners.set(square[c], (w * 4 + c) * 2);
+    }
+    index.push(w * 4, w * 4 + 1, w * 4 + 2, w * 4, w * 4 + 2, w * 4 + 3);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SMOKE_WISPS * 4 * 3), 3));
+  geometry.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 4));
+  geometry.setAttribute('aCorner', new THREE.BufferAttribute(corners, 2));
+  geometry.setIndex(index);
+  return geometry;
+}
+
 // The airways: swollen by `uSwell` (inflammation), as much as they are thick.
 const AIRWAY_VERTEX_HEAD = /* glsl */ `
 attribute float aRadius;
@@ -1593,6 +1697,30 @@ export class Lungs {
     };
     const tube = new THREE.Mesh(kit.tube, this.windpipeMaterial);
     tube.castShadow = true;
+
+    // Smoke above the open windpipe, for the pair whose story is smoking.
+    this.smokeAmount = 0;
+    this.smokeTime = 0;
+    this.smoke = null;
+    if (!clean) {
+      this.smokeUniforms = {
+        uPhase: { value: 0 },
+        uTime: { value: 0 },
+        uAmount: { value: 0 },
+        uTop: { value: new THREE.Vector3(0, TRACHEA_TOP, CARINA[2]) },
+      };
+      this.smoke = new THREE.Mesh(smokeGeometry(THREE), new THREE.ShaderMaterial({
+        uniforms: this.smokeUniforms,
+        vertexShader: SMOKE_VERTEX,
+        fragmentShader: SMOKE_FRAGMENT,
+        transparent: true,
+        depthWrite: false,
+      }));
+      this.smoke.frustumCulled = false;
+      this.smoke.visible = false;
+      this.smoke.renderOrder = 2;
+      inner.add(this.smoke);
+    }
     // The roots of the lungs, where the heart was taken away.
     const roots = new THREE.Mesh(kit.roots, this.vesselMaterial);
     roots.castShadow = true;
@@ -1710,6 +1838,18 @@ export class Lungs {
     this.seeThrough += (this.seeThroughWanted - this.seeThrough) * step;
     if (Math.abs(this.seeThroughWanted - this.seeThrough) < 0.01) this.seeThrough = this.seeThroughWanted;
     if (this.seeThrough !== before || this.seeThrough !== this.drawnSeeThrough) this.drawSeeThrough();
+
+    // Smoke while the story is smoking: it comes and goes in a second or so.
+    if (this.smoke) {
+      const wanted = this.state.phase === 'smoking' ? 1 : 0;
+      this.smokeAmount = Math.min(1, Math.max(0, this.smokeAmount + (wanted ? delta : -delta) * 1.5));
+      this.smokeTime = (this.smokeTime + delta) % 1000;
+      this.smoke.visible = this.smokeAmount > 0;
+      const u = this.smokeUniforms;
+      u.uAmount.value = this.smokeAmount;
+      u.uPhase.value = this.phase;
+      u.uTime.value = this.smokeTime;
+    }
 
     // The cut sweeps in from the front in a second or so, and back out.
     const cutting = this.cutWanted && this.seeThrough === 0;

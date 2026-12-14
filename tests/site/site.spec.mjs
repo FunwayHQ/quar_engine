@@ -2069,6 +2069,8 @@ function lungsState(page) {
         ? lungs.kit.cut.texture.image.data.reduce((sum, value, i) => sum + (i % 4 < 3 && value > 90 ? 1 : 0), 0)
         : 0,
       comparing: display.healthy.group.visible,
+      smoke: lungs.smokeAmount,
+      smokeShown: Boolean(lungs.smoke && lungs.smoke.visible),
     };
   });
 }
@@ -2085,6 +2087,8 @@ async function checkTheStory(page) {
   expect(healthy.pigment).toBe(0);
   expect(healthy.blisters).toEqual([0, 0]);
   expect(healthy.swell).toBe(0);
+  expect(healthy.smoke).toBe(0);
+  expect(healthy.smokeShown).toBe(false);
 
   await slideTo(page, 150);
   await expect(page.locator('#stage-name')).toHaveText('Smoking for 10 years');
@@ -2093,6 +2097,9 @@ async function checkTheStory(page) {
   expect(ten.pigment).toBeGreaterThan(0.4);
   expect(ten.swell).toBeGreaterThan(0.2);
   expect(ten.blisters).toEqual([0, 0]);
+  // While smoking, smoke is drawn in with each breath.
+  await expect.poll(async () => (await lungsState(page)).smoke, { timeout: 15_000 }).toBe(1);
+  expect((await lungsState(page)).smokeShown).toBe(true);
 
   await slideTo(page, 600);
   await expect(page.locator('#stage-name')).toHaveText('Smoking for 40 years');
@@ -2112,6 +2119,9 @@ async function checkTheStory(page) {
   expect(stopped.soot).toBeLessThan(forty.soot * 0.6);
   expect(stopped.pigment).toBe(forty.pigment);
   expect(stopped.blisters).toEqual(forty.blisters);
+  // No more smoke.
+  await expect.poll(async () => (await lungsState(page)).smoke, { timeout: 15_000 }).toBe(0);
+  expect((await lungsState(page)).smokeShown).toBe(false);
 
   // Played from the start, the years go by of themselves, and stop when asked.
   await expect(page.locator('#play-btn')).toHaveText('Play again');
