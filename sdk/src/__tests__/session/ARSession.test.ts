@@ -225,14 +225,16 @@ describe('the layer Three.js draws through on the browser\'s AR', () => {
     return offered;
   }
 
-  it('is the older single layer where camera access is asked for', async () => {
+  it('is the older single layer, with camera access asked for or not', async () => {
+    expect(await offeredWith({})).toEqual({ layers: false, projection: false });
+    expect(await offeredWith({ capture: true })).toEqual({ layers: false, projection: false });
     expect(await offeredWith({ cameraPicture: 'wanted' })).toEqual({ layers: false, projection: false });
     expect(await offeredWith({ cameraPicture: 'needed', capture: true })).toEqual({ layers: false, projection: false });
+    expect(await offeredWith({ projectionLayers: false })).toEqual({ layers: false, projection: false });
   });
 
-  it('is left to Three.js otherwise, and where the page says so', async () => {
-    expect(await offeredWith({})).toEqual({ layers: true, projection: true });
-    expect(await offeredWith({ capture: true })).toEqual({ layers: true, projection: true });
+  it('is left to Three.js where the page asks for projection layers', async () => {
+    expect(await offeredWith({ projectionLayers: true })).toEqual({ layers: true, projection: true });
     expect(await offeredWith({ cameraPicture: 'wanted', projectionLayers: true })).toEqual({ layers: true, projection: true });
   });
 

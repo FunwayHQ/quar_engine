@@ -224,11 +224,10 @@ export class WebXRBackend implements Backend {
     try {
       renderer.xr.enabled = true;
       renderer.xr.setReferenceSpaceType('local');
-      // Where camera access is asked for, Three.js is given the older single
-      // layer, which Chrome's camera access was made for (`layers.ts`).
-      const projection = this.options.projectionLayers ?? !(wantsCamera || picture === 'needed');
+      // Three.js is given the older single layer unless the page asks for
+      // projection layers (`layers.ts`).
       const draw = () => renderer.xr.setSession(session as unknown as Parameters<typeof renderer.xr.setSession>[0]);
-      await (projection ? draw() : withoutProjectionLayers(draw));
+      await (this.options.projectionLayers === true ? draw() : withoutProjectionLayers(draw));
       this.space = renderer.xr.getReferenceSpace();
       this.viewerSpace = await session.requestReferenceSpace('viewer');
     } catch (err) {

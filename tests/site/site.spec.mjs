@@ -257,6 +257,8 @@ test('QR anchor: an object is placed on the code, and stays when the code is gon
   await page.click('.readout-more');
   await expect(page.locator('#says')).toHaveText(LANDING_QR_SAYS);
   await expect(page.locator('#backend')).toHaveText('The QUAR engine');
+  // The browser's rows are for its own AR only.
+  await expect(page.locator('#xr-layer')).toBeHidden();
   await expect(page.locator('#picture')).toHaveText(/^960 × 540, read in \d+\.\d ms$/);
 
   const tower = () => page.evaluate(() => {
@@ -1741,6 +1743,11 @@ test('on the browser\'s own AR: hit tests in metres, a marker that stays put, an
   await page.click('#start-btn');
   await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
   await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+  // What ran, for a screenshot from a phone: the browser, and the layer
+  // Three.js draws through (the older one: IWER offers no layers, and the
+  // session gives Three.js the older one where a browser does).
+  await expect(page.locator('#xr-browser')).toHaveText(/^Chrome \d+$/);
+  await expect(page.locator('#xr-layer')).toHaveText('The older single layer');
   await expect(page.locator('#level')).toHaveText('The browser\'s AR');
   await expect(page.locator('#sizes')).toHaveText('Metres, as the browser measures them');
   // The browser has no floor slider to be told.

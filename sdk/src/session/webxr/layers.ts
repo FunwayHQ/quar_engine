@@ -4,13 +4,25 @@
  * Three.js takes a WebXR projection layer wherever the browser offers layers
  * (release 160, which the site hosts: where the session's render state has
  * `layers`; release 184, which A-Frame 1.8 bundles: where `XRWebGLBinding`
- * can make one), and the older single layer (`XRWebGLLayer`) elsewhere.
- * Chrome's camera access was made for the older layer. With a projection
- * layer it crashed the page in Chrome 147 and 148 (three.js issue 33404),
- * and Chrome 149 reworked it; on 2026-12-14 an Android phone (a Galaxy A51,
- * Chrome 159) showed a black camera picture in every demo that asked for
- * camera access, on a projection layer. The older layer is the path
- * Chrome's own camera access example takes.
+ * can make one), and the older single layer (`XRWebGLLayer`) elsewhere. The
+ * session gives it the older layer unless the page asks for projection
+ * layers (`projectionLayers`).
+ *
+ * - The older layer is the one every browser's AR has offered from the
+ *   start, the one Chrome's camera access was made for (its own example
+ *   takes it), and the one the site's tests draw through (IWER, the emulated
+ *   phone, offers no layers).
+ * - With a projection layer, camera access crashed the page in Chrome 147
+ *   and 148 (three.js issue 33404, put down by Chrome's developers to the
+ *   projection layer), and Chrome 149 reworked it.
+ * - On 2026-12-14 an Android phone (a Galaxy A51, with Chrome 159 the day
+ *   before) showed a black camera picture in every demo on the browser's
+ *   AR: first in those that asked for camera access, and once they no longer
+ *   did, in all of them, while the demos on the engine showed the camera.
+ *   The pages without camera access started their sessions as they had the
+ *   day before, when the camera showed, so the phone may have changed
+ *   overnight; whether the layer is to blame was not known when the older
+ *   layer was made the rule.
  */
 
 type WithPrototype = { prototype?: object } | undefined;

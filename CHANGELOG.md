@@ -4,6 +4,36 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### The browser's AR draws through the older layer (2026-12-14)
+
+After the fix below ("The camera's picture on Android") went live, the
+Android phone's AR view was still black: "The camera feed on Android is
+still black", then "i think only 6dof demo works on Android, the rest are
+black" and "with ?tracking=engine it works". So the phone's camera works,
+and the engine, its tracker in a worker reading the camera's own frames as
+it does on Chrome, ran there. Only the browser's own AR (WebXR) showed
+black.
+
+- Without camera access, the pages had started their sessions exactly as
+  on 12-13, when the phone showed the camera. Either the phone changed
+  overnight (Chrome, or Google's AR service), or the cause is somewhere not
+  yet found.
+- **Three.js is now given the older single layer on the browser's AR for
+  every session** (`withoutProjectionLayers`), not only where camera access
+  is asked for. It is the layer every browser's AR has offered from the
+  start, and the one Chrome's camera access was made for. Chrome's
+  developers put a camera bug on Android down to projection layers (three.js
+  issue 33404). It is also the layer the site's tests draw through (IWER
+  offers no layers). `projectionLayers: true` lets Three.js take a
+  projection layer, and `?layers=projection` does so in the demos.
+- **"More" says what ran on the browser's AR**: "Browser" (its name and
+  version) and "Drawn through" (the older single layer or a projection
+  layer, from the browser's own render state), so that a screenshot tells.
+- Tests: the session gives Three.js the older layer with camera access
+  asked for or not, and a projection layer only where the page asks for
+  one. On IWER, "More" names the browser and the older layer.
+- Whether this brings the camera back on that phone is not known yet.
+
 ### Tables as well as floors (2026-12-14)
 
 Asked for in these words: "the hit test and related demos (rocket, ship)

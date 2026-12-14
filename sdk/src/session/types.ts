@@ -103,10 +103,11 @@ export interface ARSessionOptions {
   learnCameraWayUp?: boolean;
   /**
    * On WebXR: whether Three.js may draw through a projection layer where the
-   * browser offers them. Unless given, not where camera access is asked for
-   * (`cameraPicture`): Chrome's camera access was made for the older single
-   * layer, and with a projection layer an Android phone showed a black camera
-   * picture (2026-12-14). Elsewhere Three.js chooses.
+   * browser offers them (not unless true). The older single layer is the one
+   * every browser's AR has offered from the start, and the one Chrome's
+   * camera access was made for; Chrome's projection layers on Android have had
+   * camera bugs of their own (three.js issue 33404). On 2026-12-14 an Android
+   * phone's AR view went black in every demo (`layers.ts`).
    */
   projectionLayers?: boolean;
   /**

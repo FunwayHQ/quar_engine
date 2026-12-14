@@ -18,7 +18,7 @@ import {
   preferenceFromAddress,
   threadFromAddress,
   turnedOver,
-} from './quar-sdk.js?v=837aef8f77';
+} from './quar-sdk.js?v=1f50b248c6';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -49,14 +49,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=837aef8f77';
+} from './quar-sdk.js?v=1f50b248c6';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=837aef8f77', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=837aef8f77', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=1f50b248c6', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=1f50b248c6', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=837aef8f77', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=1f50b248c6', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -567,8 +567,19 @@ export async function prepareSession({ near = 0.01, far = 100, ...options } = {}
 export function sessionOptions(options = {}) {
   return {
     engine: loadEngine, prefer: preferenceFromAddress(), engineWorker: TRACKER_WORKER_URL,
-    engineThread: threadFromAddress(), ...cameraFromAddress(), ...options,
+    engineThread: threadFromAddress(), ...cameraFromAddress(), ...layersFromAddress(), ...options,
   };
+}
+
+/**
+ * `?layers=projection` in the address lets Three.js draw the browser's AR
+ * through a projection layer where the browser offers them, as the demos
+ * did until 2026-12-14; otherwise the session gives it the older single
+ * layer. To compare the two on a phone: "Drawn through" in "More" says which
+ * was used.
+ */
+function layersFromAddress() {
+  return new URLSearchParams(location.search).get('layers') === 'projection' ? { projectionLayers: true } : {};
 }
 
 /**
@@ -803,8 +814,54 @@ function showEngineDetails(session) {
 
 /** Show what belongs to the back end that runs (`data-backend="engine"` or `"webxr"`), and name it (`#backend`). */
 function showBackend(session) {
+  addBrowserRows();
   for (const el of document.querySelectorAll('[data-backend]')) el.hidden = el.dataset.backend !== session.backend;
   setText('backend', backendLabel(session));
+}
+
+/**
+ * Two rows of "More" after "Tracking by", on the browser's AR only: the
+ * browser and its version (`#xr-browser`), and the layer Three.js draws
+ * the scene through (`#xr-layer`). On 2026-12-14 an Android phone's AR view
+ * went black in every demo; a screenshot of these says what ran.
+ */
+function addBrowserRows() {
+  const backend = $('backend');
+  const row = backend && backend.closest('div');
+  if (!row || $('xr-layer')) return;
+  const rowOf = (term, id) => {
+    const div = document.createElement('div');
+    div.dataset.backend = 'webxr';
+    div.hidden = true;
+    div.innerHTML = `<dt>${term}</dt><dd id="${id}">Not started</dd>`;
+    return div;
+  };
+  row.after(rowOf('Browser', 'xr-browser'), rowOf('Drawn through', 'xr-layer'));
+}
+
+/** The browser and its version, in words: "Chrome 159", "Samsung Internet 27". */
+function browserWords() {
+  const agent = navigator.userAgent;
+  const named = [['Samsung Internet', /SamsungBrowser\/(\d+)/], ['Meta Quest Browser', /OculusBrowser\/(\d+)/], ['Chrome', /(?:Chrome|CriOS)\/(\d+)/]];
+  for (const [name, pattern] of named) {
+    const found = agent.match(pattern);
+    if (found) return `${name} ${found[1]}`;
+  }
+  return 'Not known';
+}
+
+/**
+ * Fills the browser's rows of "More" (`addBrowserRows`). The layer is read
+ * from the browser's own account of what it draws (the session's render
+ * state), which takes in what Three.js gave it from the next frame on.
+ */
+function showBrowserDetails(prepared) {
+  if (prepared.session.backend !== 'webxr' || !$('xr-layer')) return;
+  const xr = prepared.renderer.xr.getSession();
+  if (!xr) return;
+  const { layers, baseLayer } = xr.renderState;
+  setText('xr-browser', browserWords());
+  setText('xr-layer', layers && layers.length > 0 ? 'A projection layer' : baseLayer ? 'The older single layer' : 'Nothing yet');
 }
 
 /**
@@ -872,7 +929,10 @@ export function wireSessionStart(ready, { started, ended } = {}) {
       showBackend(prepared.session);
       showRunning();
       clearInterval(readings);
-      readings = setInterval(() => showEngineDetails(prepared.session), 500);
+      readings = setInterval(() => {
+        showEngineDetails(prepared.session);
+        showBrowserDetails(prepared);
+      }, 500);
       if (started) started(prepared);
     } catch (err) {
       showError(err);
