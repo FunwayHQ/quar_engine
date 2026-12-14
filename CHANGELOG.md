@@ -70,10 +70,14 @@ can generate it once and just replay it".
   and none late. Played offline by the same module, each sound begins at
   its moment of the beat (within 2 ms before to 12 ms after), with silence
   between, and the fourth sound only where it is asked for.
-- Not heard on a phone, nor through a phone's speaker. On Safari the
-  page asks for the sound to play as a video's does
+- **On a phone.** With the version before, the user heard nothing ("On
+  the heartbeat demo I hear no sound"). With this one, live as `712f2e6`,
+  they reloaded the demo, placed the heart, turned "Sound" on, and "More"
+  said "Playing on the audio thread": "1-3 passed, all good". Which phone,
+  and whether through its speaker or headphones, was not said. On Safari
+  the page asks for the sound to play as a video's does
   (`navigator.audioSession.type = 'playback'`, heard with the phone on
-  silent), which has not been tried either.
+  silent); whether that works has not been seen.
 
 ### The beating heart (2026-12-14)
 
