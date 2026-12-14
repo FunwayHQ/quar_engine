@@ -29,19 +29,28 @@ All notable changes to QUAR Engine are documented in this file.
   not go through one), and the script says what to try when neither GitHub
   nor a proxy answers.
 - **Run again with these fixes** (one run of each case, as before): 1.0,
-  1.0 and 0.75 with the plugin, 0 without. In every run that fetched, the
-  script went through the sandbox's proxy on its first try. The engine
-  case lost its answer's point for not saying what driving the engine by
-  itself costs, so the skill now has the hand-over say it once, even when
-  the person asked for it: the AR session would do the same with less code
-  and would use the browser's own AR on Android. Two more runs of that
-  case: one passed every grader; in the other the evaluator refused a
-  command that joined the download to copying the starter page, so the
-  files never came, and its answer did not say why the readings go to the
-  engine raw.
-- The skill now says to run `get-quar.mjs` as a command of its own: the
-  skill lets that run without asking, and commands joined to it are not
-  covered.
+  1.0 and 0.75 with the plugin, 0 without. Where the script ran, it went
+  through the sandbox's proxy on its first try. But the cube's 1.0 was too
+  kind: that run copied the starter page out of the skill's folder with
+  `cp` in the same command as the download, the evaluator refused the
+  whole command (the skill's folder lies outside the project), and the
+  files never came; its grader asked only that the command be tried. The
+  engine case lost its answer's point for not saying what driving the
+  engine by itself costs.
+- **The skill now** has a starter page copied by reading it and writing
+  it, and `get-quar.mjs` run as a command of its own, which the skill lets
+  run without asking; has the hand-over of an engine-only page say once
+  what the choice costs (the AR session would do the same with less code,
+  and would use the browser's own AR on Android); and has every hand-over
+  say what runs where. **The graders** that say QUAR's files came now look
+  for the engine among the files the run created.
+- **Checked** with four more runs. The engine case twice, before the skill
+  said how to copy: one passed every grader; the other was refused again
+  for a `cp` joined to the download. Then the A-Frame and cube cases with
+  the new graders: both fetched through the proxy on the first try, and
+  neither used `cp`; they scored 1.0 and 0.83, the cube's answer not
+  saying that the iPhone runs QUAR's own engine (the line asking for that
+  came after, and has not been run).
 
 ### Three.js r187 (2026-12-14)
 

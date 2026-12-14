@@ -70,10 +70,12 @@ often: once a page works, pin the commit `SOURCE.txt` names with `--ref`.
 The release tags up to v0.5.0 predate the starter pages (no coaching, no
 worker, no A-Frame), so do not pin those.
 
-Run it as a command of its own: the skill lets that run without asking.
-Commands joined to it (`mkdir … && cp … && node …`) are not covered, so
-the person may be asked first, and where no one can be asked (an automated
-run) the whole command can be refused. The files come from GitHub. Where the machine names a proxy
+Run it as a command of its own, as written above: the skill lets that run
+without asking. Copy a starter page by reading it and writing it into the
+project, not with `cp`: the skill's folder lies outside the project, so a
+command that copies from it may need the person's leave, and where no one
+can be asked (an automated run) it is refused whole, a download joined to
+it included. The files come from GitHub. Where the machine names a proxy
 (`HTTPS_PROXY`, as a sandbox may), the script goes through it on Node 22.21
 or later. If GitHub cannot be reached it says why; a checkout of the QUAR
 repository on the machine can stand in for it: `--from <checkout>`.
@@ -388,9 +390,10 @@ The full list, with what has and has not been tried on phones, is in
 - Leave `window.ar` (the starters set it) or something like it, so that the
   session can be looked at from a phone's console (remote debugging is in
   [references/hosting.md](references/hosting.md)).
-- Say what was not tried: a page has to be tried on the phones it is for,
-  an iPhone (the engine) and an Android phone with ARCore (WebXR), over
-  HTTPS.
+- Say what was not tried, and what runs where: a page has to be tried on
+  the phones it is for, over HTTPS. On an iPhone QUAR's own engine tracks
+  (sizes approximate until it has measured them); on an Android phone with
+  ARCore, the browser's own AR (in metres).
 - For a page that drives the engine by itself, say once what the choice
   costs, even when the person asked for it: the AR session would do the
   same with less code, and would use the browser's own AR on Android,
