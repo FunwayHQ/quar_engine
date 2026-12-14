@@ -328,6 +328,9 @@ test('image target: finds the demo picture and not something else', async ({ pag
   await expect(page.locator('#state')).toHaveText('Found', { timeout: 30_000 });
   const matches = parseInt(await page.locator('#matches').textContent(), 10);
   expect(matches).toBeGreaterThan(15);
+  // Once found, followed from one look to the next (the picture sways a
+  // little in every frame), not looked for afresh.
+  await expect(page.locator('#how')).toHaveText('Followed from the look before', { timeout: 10_000 });
   await page.waitForTimeout(500);
   await page.screenshot({ path: testInfo.outputPath('image-target-engine.png') });
 

@@ -5,6 +5,8 @@
 //! ## Features
 //! - Register multiple image templates
 //! - Detect templates in camera frames
+//! - Follow a found template from frame to frame (`track`), measured against
+//!   the picture itself in each frame, and look for the others in turn
 //! - Compute 6DoF pose from homography
 //! - RANSAC-based robust matching
 //!
@@ -18,14 +20,15 @@
 //! // Set camera intrinsics for pose
 //! detector.set_intrinsics(500, 500, 320, 240);
 //!
-//! // Detect in frame
-//! const targets = detector.detect(frameRgba, 640, 480);
+//! // Each frame of the camera, in order: found pictures are followed
+//! const targets = detector.track(frameRgba, 640, 480);
 //! for (const target of targets) {
-//!   console.log(target.template_id, target.corners, target.pose);
+//!   console.log(target.template_id, target.followed, target.pose_tz);
 //! }
 //! ```
 
 pub mod detector;
+mod follow;
 pub mod template;
 
 pub use detector::{DetectedTarget, DetectorConfig, ImageTargetDetector, TargetPose};
@@ -64,6 +67,8 @@ pub struct JsDetectedTarget {
     pub pose_tz: f32,
     pub confidence: f32,
     pub num_inliers: u32,
+    /// Followed from the frame before (`track`), not found afresh.
+    pub followed: bool,
 }
 
 impl From<&DetectedTarget> for JsDetectedTarget {
@@ -105,6 +110,7 @@ impl From<&DetectedTarget> for JsDetectedTarget {
             pose_tz: tz,
             confidence: target.confidence,
             num_inliers: target.num_inliers as u32,
+            followed: target.followed,
         }
     }
 }
@@ -189,6 +195,46 @@ impl ImageTargetDetectorHandle {
         let js_detections: Vec<JsDetectedTarget> =
             detections.iter().map(JsDetectedTarget::from).collect();
         serde_wasm_bindgen::to_value(&js_detections).unwrap_or(JsValue::NULL)
+    }
+
+    /// Find the registered pictures in a frame of a camera that films on,
+    /// following those found in the frames before (far cheaper, and more
+    /// exact, than looking afresh). Pictures not followed are looked for in
+    /// turn, as many each frame as the search budget allows. Give the frames
+    /// in the order they were filmed, at one size; `forget()` when the next
+    /// frame does not follow on from the last.
+    ///
+    /// # Returns
+    /// The pictures found or followed, as `detect` gives them, each with
+    /// `followed` (true where followed from the frame before).
+    #[wasm_bindgen]
+    pub fn track(&mut self, rgba: &[u8], width: u32, height: u32) -> JsValue {
+        let found = self.detector.track(rgba, width, height);
+        let js: Vec<JsDetectedTarget> = found.iter().map(JsDetectedTarget::from).collect();
+        serde_wasm_bindgen::to_value(&js).unwrap_or(JsValue::NULL)
+    }
+
+    /// Stop following every picture (the next frame does not follow on from
+    /// the last: another camera, the picture turned another way).
+    #[wasm_bindgen]
+    pub fn forget(&mut self) {
+        self.detector.forget();
+    }
+
+    /// How many pictures `track` is following.
+    #[wasm_bindgen]
+    pub fn following_count(&self) -> usize {
+        self.detector.following_count()
+    }
+
+    /// How many descriptor comparisons `track` may spend in a frame looking
+    /// for the pictures it is not following: each picture's descriptors
+    /// times the frame's (up to 400), summed. One picture is always looked
+    /// for. The default (1.5 million) looks for one or two pictures of 640
+    /// pixels a frame.
+    #[wasm_bindgen]
+    pub fn set_search_budget(&mut self, comparisons: usize) {
+        self.detector.set_search_budget(comparisons);
     }
 
     /// Get the number of registered templates.
@@ -317,6 +363,7 @@ mod tests {
             confidence: 0.95,
             num_inliers: 25,
             center: Vec2::new(50.0, 50.0),
+            followed: true,
         };
 
         let js_target = JsDetectedTarget::from(&target);
@@ -324,5 +371,6 @@ mod tests {
         assert!(js_target.has_pose);
         assert!((js_target.confidence - 0.95).abs() < 0.01);
         assert_eq!(js_target.num_inliers, 25);
+        assert!(js_target.followed);
     }
 }

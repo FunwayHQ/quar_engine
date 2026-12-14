@@ -224,6 +224,81 @@ test('a QR code is found, read and located', () => {
   detector.free();
 });
 
+test('a picture is found, then followed from frame to frame, and let go when it is gone', () => {
+  // A made-up picture 240 x 180: rectangles of many greys on a mid grey.
+  const [pw, ph] = [240, 180];
+  let seed = 12345;
+  const random = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+  const picture = new Float64Array(pw * ph).fill(128);
+  for (let k = 0; k < 90; k += 1) {
+    const [x0, y0] = [Math.floor(random() * pw), Math.floor(random() * ph)];
+    const [w, h] = [6 + Math.floor(random() * 40), 6 + Math.floor(random() * 30)];
+    const value = Math.floor(random() * 256);
+    for (let y = y0; y < Math.min(ph, y0 + h); y += 1) picture.fill(value, y * pw + x0, y * pw + Math.min(pw, x0 + w));
+  }
+  const rgba = (grey) => {
+    const out = new Uint8ClampedArray(grey.length * 4).fill(255);
+    grey.forEach((g, i) => out.fill(Math.round(g), 4 * i, 4 * i + 3));
+    return out;
+  };
+  const detector = new engine.ImageTargetDetectorHandle();
+  assert.equal(detector.add_template('made up', rgba(picture), pw, ph, 0.2), true);
+  const [width, height, focal] = [640, 480, 500];
+  detector.set_intrinsics(focal, focal, width / 2, height / 2);
+
+  // The picture facing the camera, moved a few pixels a frame and growing a
+  // little: picture pixel (u, v) is seen at (ox + s u, oy + s v).
+  const drawn = ({ ox, oy, s }) => {
+    const frame = new Float64Array(width * height).fill(90);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const [u, v] = [(x - ox) / s, (y - oy) / s];
+        if (u < 0 || v < 0 || u > pw - 1 || v > ph - 1) continue;
+        const [u0, v0] = [Math.min(Math.floor(u), pw - 2), Math.min(Math.floor(v), ph - 2)];
+        const [fu, fv] = [u - u0, v - v0];
+        const at = (du, dv) => picture[(v0 + dv) * pw + u0 + du];
+        frame[y * width + x] = (at(0, 0) * (1 - fu) + at(1, 0) * fu) * (1 - fv) + (at(0, 1) * (1 - fu) + at(1, 1) * fu) * fv;
+      }
+    }
+    return rgba(frame);
+  };
+  const views = [0, 1, 2, 3, 4, 5].map((i) => ({ ox: 180 + 5.3 * i, oy: 140 + 2.1 * i, s: 1 + 0.02 * i }));
+  const said = views.map((view) => detector.track(drawn(view), width, height));
+  assert.deepEqual(
+    said.map((found) => found.map((f) => [f.template_id, f.followed])),
+    [[['made up', false]], ...views.slice(1).map(() => [['made up', true]])],
+  );
+  assert.equal(detector.following_count(), 1);
+  said.forEach(([found], i) => {
+    const { ox, oy, s } = views[i];
+    const corners = [
+      [found.corner_tl_x, found.corner_tl_y, ox, oy],
+      [found.corner_tr_x, found.corner_tr_y, ox + s * pw, oy],
+      [found.corner_br_x, found.corner_br_y, ox + s * pw, oy + s * ph],
+      [found.corner_bl_x, found.corner_bl_y, ox, oy + s * ph],
+    ];
+    const worst = Math.max(...corners.map(([x, y, tx, ty]) => Math.hypot(x - tx, y - ty)));
+    // Found afresh, then measured against the picture itself.
+    assert.ok(worst < (found.followed ? 0.5 : 1.5), `frame ${i}: corners ${worst.toFixed(2)} px out`);
+    // 20 cm wide, seen s * 240 px wide through a 500 px focal length.
+    const distance = (0.2 * focal) / (s * pw);
+    assert.ok(Math.abs(found.pose_tz - distance) < 0.01 * distance, `frame ${i}: ${found.pose_tz} m away, not ${distance}`);
+  });
+
+  // Gone: let go. Forgotten: found afresh.
+  const wall = rgba(new Float64Array(width * height).fill(90));
+  assert.deepEqual(detector.track(wall, width, height), []);
+  assert.equal(detector.following_count(), 0);
+  assert.equal(detector.track(drawn(views[0]), width, height)[0].followed, false);
+  detector.forget();
+  assert.equal(detector.following_count(), 0);
+  assert.equal(detector.track(drawn(views[0]), width, height)[0].followed, false);
+  detector.free();
+});
+
 /** Rotation vector (axis times angle) of a row-major rotation matrix. */
 function rotationVector(m) {
   const angle = Math.acos(Math.max(-1, Math.min(1, (m[0] + m[4] + m[8] - 1) / 2)));

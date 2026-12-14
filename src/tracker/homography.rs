@@ -5,7 +5,7 @@
 //! - RANSAC-based robust homography estimation
 //! - Homography decomposition into rotation, translation, and plane normal
 
-use super::linalg::{smallest_eigenvector_9x9, svd_3x3, Mat3, Matrix9x9, Vec2, Vec3};
+use super::linalg::{smallest_eigenvector_9x9, solve_linear, svd_3x3, Mat3, Matrix9x9, Vec2, Vec3};
 
 /// Compute 3x3 homography from 4+ point correspondences using DLT algorithm.
 ///
@@ -78,6 +78,33 @@ pub fn compute_homography(src_points: &[Vec2], dst_points: &[Vec2]) -> Option<Ma
     Some(h.scale(1.0 / scale))
 }
 
+/// The homography of exactly four point pairs, solved directly: eight
+/// equations in the eight unknowns left once its last entry is 1, each
+/// side's points brought about the origin first. It is the homography
+/// `compute_homography` gives four pairs, without the eigenvector of a 9x9
+/// matrix that that finds, which is what RANSAC's samples of four need.
+/// None where three of the four lie in a line.
+pub fn homography_from_four(src: &[Vec2; 4], dst: &[Vec2; 4]) -> Option<Mat3> {
+    let (s, ts) = normalize_points(src);
+    let (d, td) = normalize_points(dst);
+    let mut a = [[0.0f64; 8]; 8];
+    let mut b = [0.0f64; 8];
+    for k in 0..4 {
+        let (x, y, u, v) = (s[k].x, s[k].y, d[k].x, d[k].y);
+        a[2 * k] = [x, y, 1.0, 0.0, 0.0, 0.0, -u * x, -u * y];
+        b[2 * k] = u;
+        a[2 * k + 1] = [0.0, 0.0, 0.0, x, y, 1.0, -v * x, -v * y];
+        b[2 * k + 1] = v;
+    }
+    let h = solve_linear(&a, &b)?;
+    let g = Mat3::new(h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1.0);
+    let found = invert_normalization_transform(&td).mul(&g).mul(&ts);
+    let corner = found.get(2, 2);
+    (corner.is_finite() && corner.abs() > 1e-12)
+        .then(|| found.scale(1.0 / corner))
+        .filter(|h| h.data.iter().flatten().all(|v| v.is_finite()))
+}
+
 /// Compute homography with RANSAC for robust outlier rejection.
 ///
 /// # Arguments
@@ -113,11 +140,11 @@ pub fn compute_homography_ransac(
             None => continue,
         };
 
-        let sample_src: Vec<Vec2> = indices.iter().map(|&i| src_points[i]).collect();
-        let sample_dst: Vec<Vec2> = indices.iter().map(|&i| dst_points[i]).collect();
+        let sample_src = indices.map(|i| src_points[i]);
+        let sample_dst = indices.map(|i| dst_points[i]);
 
         // Compute homography from minimal sample
-        if let Some(h) = compute_homography(&sample_src, &sample_dst) {
+        if let Some(h) = homography_from_four(&sample_src, &sample_dst) {
             // Count inliers
             let mut inlier_mask = vec![false; n];
             let mut inlier_count = 0;
@@ -426,7 +453,7 @@ pub fn project_corners(h: &Mat3, corners: &[Vec2; 4]) -> [Vec2; 4] {
 // ============================================================================
 
 /// Normalize points to have centroid at origin and average distance sqrt(2).
-fn normalize_points(points: &[Vec2]) -> (Vec<Vec2>, Mat3) {
+pub(crate) fn normalize_points(points: &[Vec2]) -> (Vec<Vec2>, Mat3) {
     let n = points.len() as f64;
 
     // Compute centroid
@@ -478,7 +505,7 @@ fn normalize_points(points: &[Vec2]) -> (Vec<Vec2>, Mat3) {
 }
 
 /// Invert a normalization transform.
-fn invert_normalization_transform(t: &Mat3) -> Mat3 {
+pub(crate) fn invert_normalization_transform(t: &Mat3) -> Mat3 {
     let s = t.get(0, 0);
     let tx = t.get(0, 2);
     let ty = t.get(1, 2);

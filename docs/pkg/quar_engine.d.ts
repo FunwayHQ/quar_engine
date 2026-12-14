@@ -201,12 +201,24 @@ export class ImageTargetDetectorHandle {
    */
   template_count(): number;
   /**
+   * How many pictures `track` is following.
+   */
+  following_count(): number;
+  /**
    * Remove a template by ID.
    *
    * # Returns
    * True if template was found and removed
    */
   remove_template(id: string): boolean;
+  /**
+   * How many descriptor comparisons `track` may spend in a frame looking
+   * for the pictures it is not following: each picture's descriptors
+   * times the frame's (up to 400), summed. One picture is always looked
+   * for. The default (1.5 million) looks for one or two pictures of 640
+   * pixels a frame.
+   */
+  set_search_budget(comparisons: number): void;
   /**
    * Get feature count for a template.
    *
@@ -219,6 +231,19 @@ export class ImageTargetDetectorHandle {
    */
   constructor();
   /**
+   * Find the registered pictures in a frame of a camera that films on,
+   * following those found in the frames before (far cheaper, and more
+   * exact, than looking afresh). Pictures not followed are looked for in
+   * turn, as many each frame as the search budget allows. Give the frames
+   * in the order they were filmed, at one size; `forget()` when the next
+   * frame does not follow on from the last.
+   *
+   * # Returns
+   * The pictures found or followed, as `detect` gives them, each with
+   * `followed` (true where followed from the frame before).
+   */
+  track(rgba: Uint8Array, width: number, height: number): any;
+  /**
    * Detect all registered templates in a camera frame.
    *
    * # Arguments
@@ -230,6 +255,11 @@ export class ImageTargetDetectorHandle {
    * Array of detected targets as JSON
    */
   detect(rgba: Uint8Array, width: number, height: number): any;
+  /**
+   * Stop following every picture (the next frame does not follow on from
+   * the last: another camera, the picture turned another way).
+   */
+  forget(): void;
 }
 
 export class LightingEstimatorHandle {
@@ -1104,11 +1134,15 @@ export interface InitOutput {
   readonly greet: (a: number, b: number) => [number, number];
   readonly imagetargetdetectorhandle_add_template: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => number;
   readonly imagetargetdetectorhandle_detect: (a: number, b: number, c: number, d: number, e: number) => any;
+  readonly imagetargetdetectorhandle_following_count: (a: number) => number;
+  readonly imagetargetdetectorhandle_forget: (a: number) => void;
   readonly imagetargetdetectorhandle_get_template_feature_count: (a: number, b: number, c: number) => number;
   readonly imagetargetdetectorhandle_new: () => number;
   readonly imagetargetdetectorhandle_remove_template: (a: number, b: number, c: number) => number;
   readonly imagetargetdetectorhandle_set_intrinsics: (a: number, b: number, c: number, d: number, e: number) => void;
+  readonly imagetargetdetectorhandle_set_search_budget: (a: number, b: number) => void;
   readonly imagetargetdetectorhandle_template_count: (a: number) => number;
+  readonly imagetargetdetectorhandle_track: (a: number, b: number, c: number, d: number, e: number) => any;
   readonly imagetargetdetectorhandle_with_config: (a: number, b: number, c: number) => number;
   readonly lightingestimatorhandle_ambient_color: (a: number) => [number, number];
   readonly lightingestimatorhandle_ambient_intensity: (a: number) => number;

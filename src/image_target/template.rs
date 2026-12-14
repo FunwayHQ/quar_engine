@@ -94,6 +94,76 @@ fn shrink(
     out
 }
 
+/// The template's picture at one size: grey, `width` by `height`, this
+/// `scale` of the template's own size (1, 1/2, 1/4, ...).
+#[derive(Debug, Clone)]
+pub struct Mip {
+    pub grey: Vec<u8>,
+    pub width: usize,
+    pub height: usize,
+    pub scale: f64,
+}
+
+impl Mip {
+    /// The grey at a point of the template (pixels of the template's own
+    /// size), bilinear; `None` off the picture.
+    pub fn at(&self, u: f64, v: f64) -> Option<f64> {
+        let x = (u + 0.5) * self.scale - 0.5;
+        let y = (v + 0.5) * self.scale - 0.5;
+        if x < 0.0 || y < 0.0 || x > (self.width - 1) as f64 || y > (self.height - 1) as f64 {
+            return None;
+        }
+        let (x0, y0) = (x as usize, y as usize);
+        let (x1, y1) = ((x0 + 1).min(self.width - 1), (y0 + 1).min(self.height - 1));
+        let (fx, fy) = (x - x0 as f64, y - y0 as f64);
+        let at = |x: usize, y: usize| self.grey[y * self.width + x] as f64;
+        Some(
+            (1.0 - fy) * ((1.0 - fx) * at(x0, y0) + fx * at(x1, y0))
+                + fy * ((1.0 - fx) * at(x0, y1) + fx * at(x1, y1)),
+        )
+    }
+}
+
+/// Smallest side a halved picture is kept at.
+const MIN_MIP_SIDE: usize = 8;
+
+/// The picture at its own size and halved again and again (each pixel the
+/// mean of four), down to `MIN_MIP_SIDE`: a picture seen small is drawn from
+/// the size nearest it, not from fine detail the camera cannot show.
+fn mips_of(grey: Vec<u8>, width: usize, height: usize) -> Vec<Mip> {
+    let mut mips = vec![Mip {
+        grey,
+        width,
+        height,
+        scale: 1.0,
+    }];
+    loop {
+        let last = mips.last().expect("one at least");
+        let (w, h) = (last.width / 2, last.height / 2);
+        if w.min(h) < MIN_MIP_SIDE {
+            break;
+        }
+        let mut grey = vec![0u8; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                let at =
+                    |dx: usize, dy: usize| last.grey[(2 * y + dy) * last.width + 2 * x + dx] as u32;
+                grey[y * w + x] = ((at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) / 4) as u8;
+            }
+        }
+        // Each pixel covers two of the last one's each way (an odd last row
+        // or column is left out), so the scale halves exactly.
+        let scale = last.scale / 2.0;
+        mips.push(Mip {
+            grey,
+            width: w,
+            height: h,
+            scale,
+        });
+    }
+    mips
+}
+
 /// A reference image template for detection.
 #[derive(Debug, Clone)]
 pub struct ImageTemplate {
@@ -124,6 +194,9 @@ pub struct ImageTemplate {
     /// Template corners in pixels of the template image
     /// Order: top-left, top-right, bottom-right, bottom-left
     pub corners: [Vec2; 4],
+    /// The picture itself, at its own size and halved again and again: what
+    /// a followed point is compared with (`follow.rs`).
+    pub mips: Vec<Mip>,
 }
 
 impl ImageTemplate {
@@ -156,6 +229,11 @@ impl ImageTemplate {
         fast_threshold: u8,
     ) -> Self {
         let base = rgba_to_grayscale(rgba);
+        let mips = if base.len() >= width as usize * height as usize && width > 0 && height > 0 {
+            mips_of(base.clone(), width as usize, height as usize)
+        } else {
+            Vec::new()
+        };
         let detector = FastDetector::new(fast_threshold);
 
         let mut keypoints = Vec::new();
@@ -252,7 +330,18 @@ impl ImageTemplate {
             base_feature_count,
             levels,
             corners,
+            mips,
         }
+    }
+
+    /// The picture at the size nearest to, and not smaller than, `scale` of
+    /// its own (the smallest there is, for a scale smaller than that).
+    pub fn mip_for(&self, scale: f64) -> Option<&Mip> {
+        self.mips
+            .iter()
+            .take_while(|mip| mip.scale >= scale * 0.999)
+            .last()
+            .or_else(|| self.mips.first())
     }
 
     /// Get keypoint positions as Vec2 for homography computation.

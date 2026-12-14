@@ -3,6 +3,7 @@
 //! Detects registered image targets in camera frames using feature matching
 //! and RANSAC-based homography estimation.
 
+use super::follow::{local_scale, measure_and_fit, predict, Frame};
 use super::template::{smooth_for_descriptors, ImageTemplate};
 use crate::camera::CameraIntrinsics;
 use crate::features::{
@@ -28,6 +29,25 @@ const MAX_FRAME_FEATURES: usize = 400;
 /// the demo picture, 3 did. The demo picture drawn at 144 views was found in
 /// 87 with this check and 88 without; the one find it took away was 82 px out.
 const SCALE_AGREES: f64 = 2.0;
+
+/// How far a point may be from where a fresh find puts it and still be
+/// found by `follow::measure_and_fit`, in whole pixels: a find is a few
+/// pixels out at its corners.
+const SEARCH_AFTER_A_FIND: i32 = 5;
+
+/// How far a followed point may be from where the flow puts it.
+const SEARCH_WHILE_FOLLOWING: i32 = 3;
+
+/// While some picture is followed, the others are looked for in one frame
+/// of this many (describing the frame's corners costs more than following
+/// several pictures). With none followed, or one just lost, in every frame.
+const SEARCH_EVERY_WHILE_FOLLOWING: usize = 3;
+
+/// How many descriptor comparisons one call to `track` spends looking for
+/// pictures it is not following (the frame's descriptors times each
+/// template's, summed over the templates looked for; at least one template
+/// is always looked for). Each picture not followed is looked for in turn.
+pub const DEFAULT_SEARCH_BUDGET: usize = 1_500_000;
 
 /// Configuration for image target detection.
 #[derive(Debug, Clone)]
@@ -98,6 +118,16 @@ pub struct DetectedTarget {
     pub num_inliers: usize,
     /// Center point in camera frame
     pub center: Vec2,
+    /// Whether it was followed from the frame before (`track`), not found
+    /// afresh.
+    pub followed: bool,
+}
+
+/// A picture `track` is following, and where it was in the last frame.
+#[derive(Debug, Clone)]
+struct Following {
+    id: String,
+    homography: Mat3,
 }
 
 /// Image target detector.
@@ -110,6 +140,16 @@ pub struct ImageTargetDetector {
     fast_detector: FastDetector,
     /// Camera intrinsics (optional, for pose estimation)
     intrinsics: Option<CameraIntrinsics>,
+    /// The pictures `track` follows.
+    following: Vec<Following>,
+    /// The last frame `track` was given.
+    last_frame: Option<Frame>,
+    /// Which template `track` looks for first next time.
+    next_search: usize,
+    /// See `DEFAULT_SEARCH_BUDGET`.
+    search_budget: usize,
+    /// Frames `track` has been given since it last looked for pictures.
+    since_search: usize,
 }
 
 impl ImageTargetDetector {
@@ -125,7 +165,30 @@ impl ImageTargetDetector {
             fast_detector: FastDetector::new(config.fast_threshold),
             intrinsics: None,
             config,
+            following: Vec::new(),
+            last_frame: None,
+            next_search: 0,
+            search_budget: DEFAULT_SEARCH_BUDGET,
+            since_search: 0,
         }
+    }
+
+    /// How many descriptor comparisons `track` may spend in a frame looking
+    /// for pictures it is not following (see `DEFAULT_SEARCH_BUDGET`).
+    pub fn set_search_budget(&mut self, comparisons: usize) {
+        self.search_budget = comparisons;
+    }
+
+    /// Stop following every picture: the next frames given to `track` are
+    /// not taken to follow on from the last.
+    pub fn forget(&mut self) {
+        self.following.clear();
+        self.last_frame = None;
+    }
+
+    /// How many pictures `track` is following.
+    pub fn following_count(&self) -> usize {
+        self.following.len()
     }
 
     /// Set camera intrinsics for pose estimation.
@@ -148,6 +211,7 @@ impl ImageTargetDetector {
         if !template.is_valid() {
             return false;
         }
+        self.following.retain(|f| f.id != template.id);
         self.templates.retain(|existing| existing.id != template.id);
         self.templates.push(template);
         true
@@ -180,6 +244,7 @@ impl ImageTargetDetector {
     pub fn remove_template(&mut self, id: &str) -> bool {
         if let Some(pos) = self.templates.iter().position(|t| t.id == id) {
             self.templates.remove(pos);
+            self.following.retain(|f| f.id != id);
             true
         } else {
             false
@@ -202,35 +267,10 @@ impl ImageTargetDetector {
 
         // Convert frame to grayscale
         let gray = rgba_to_grayscale(rgba);
-
-        // Detect features in frame: the strongest corner of each small cell,
-        // then the strongest of those. The grid keeps the cost linear in the
-        // number of corners, which a detailed frame has thousands of.
-        let keypoints = self.fast_detector.detect(&gray, width, height);
-        let mut filtered = non_maximum_suppression_grid(&keypoints, width, height, FRAME_CELL_SIZE);
-        filtered.sort();
-
-        // Limit features for performance
-        let limited: Vec<KeyPoint> = filtered.into_iter().take(MAX_FRAME_FEATURES).collect();
-
-        if limited.len() < self.config.min_matches {
+        let Some((frame_descriptors, frame_positions)) = self.describe_frame(&gray, width, height)
+        else {
             return Vec::new();
-        }
-
-        // Compute descriptors on a smoothed copy, as the templates do.
-        let smoothed = smooth_for_descriptors(&gray, width as usize, height as usize);
-        let (frame_descriptors, frame_keypoints) =
-            compute_descriptors_filtered(&smoothed, width as usize, height as usize, &limited);
-
-        if frame_descriptors.len() < self.config.min_matches {
-            return Vec::new();
-        }
-
-        // Convert keypoints to Vec2
-        let frame_positions: Vec<Vec2> = frame_keypoints
-            .iter()
-            .map(|kp| Vec2::new(kp.x as f64, kp.y as f64))
-            .collect();
+        };
 
         // Try to detect each template
         let mut detections = Vec::new();
@@ -248,6 +288,194 @@ impl ImageTargetDetector {
         }
 
         detections
+    }
+
+    /// The frame's corners, described: the strongest corner of each small
+    /// cell, then the strongest of those (the grid keeps the cost linear in
+    /// the number of corners, which a detailed frame has thousands of),
+    /// described on a smoothed copy, as the templates are. None where there
+    /// are too few to match.
+    fn describe_frame(
+        &self,
+        gray: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Option<(Vec<OrbDescriptor>, Vec<Vec2>)> {
+        let keypoints = self.fast_detector.detect(gray, width, height);
+        let mut filtered = non_maximum_suppression_grid(&keypoints, width, height, FRAME_CELL_SIZE);
+        filtered.sort();
+        let limited: Vec<KeyPoint> = filtered.into_iter().take(MAX_FRAME_FEATURES).collect();
+        if limited.len() < self.config.min_matches {
+            return None;
+        }
+        let smoothed = smooth_for_descriptors(gray, width as usize, height as usize);
+        let (descriptors, keypoints) =
+            compute_descriptors_filtered(&smoothed, width as usize, height as usize, &limited);
+        if descriptors.len() < self.config.min_matches {
+            return None;
+        }
+        let positions = keypoints
+            .iter()
+            .map(|kp| Vec2::new(kp.x as f64, kp.y as f64))
+            .collect();
+        Some((descriptors, positions))
+    }
+
+    /// Find the registered pictures in a frame of a camera that films on,
+    /// following those found in the frames before.
+    ///
+    /// A picture found is followed from then on (`follow.rs`): carried on by
+    /// optical flow and measured against the picture itself in each frame,
+    /// which costs far less than looking for it afresh and places it more
+    /// exactly. Pictures not followed are looked for in turn, as many each
+    /// time as the search budget allows (`set_search_budget`), the frame's
+    /// corners described once for all of them: in every frame while none is
+    /// followed or one was just lost, otherwise in one frame of three. Give the frames in the order
+    /// they were filmed, at one size; `forget` when the next frame does not
+    /// follow on from the last.
+    pub fn track(&mut self, rgba: &[u8], width: u32, height: u32) -> Vec<DetectedTarget> {
+        let (w, h) = (width as usize, height as usize);
+        if self.templates.is_empty() || w == 0 || h == 0 || rgba.len() < w * h * 4 {
+            self.forget();
+            return Vec::new();
+        }
+        let frame = Frame::new(rgba_to_grayscale(&rgba[..w * h * 4]), w, h);
+        let last = self.last_frame.take();
+        let mut found = Vec::new();
+        let mut following = Vec::new();
+        let mut lost = Vec::new();
+
+        // Those followed into the last frame are followed into this one.
+        for was in std::mem::take(&mut self.following) {
+            let Some(template) = self.templates.iter().find(|t| t.id == was.id) else {
+                continue;
+            };
+            let carried = last.as_ref().and_then(|last| {
+                let predicted = predict(template, &was.homography, last, &frame)?;
+                measure_and_fit(template, &predicted, &frame, SEARCH_WHILE_FOLLOWING)
+            });
+            let target = carried.and_then(|followed| {
+                self.target_from(
+                    template,
+                    followed.homography,
+                    followed.inliers,
+                    followed.looked_for,
+                    true,
+                    width,
+                    height,
+                )
+            });
+            match target {
+                Some(target) => {
+                    following.push(Following {
+                        id: template.id.clone(),
+                        homography: target.homography,
+                    });
+                    found.push(target);
+                }
+                None => lost.push(template.id.clone()),
+            }
+        }
+
+        // The rest are looked for: those just lost first, then in turn.
+        let unfollowed: Vec<usize> = {
+            let count = self.templates.len();
+            let start = self.next_search % count;
+            let (mut order, rest): (Vec<usize>, Vec<usize>) = (0..count)
+                .map(|k| (start + k) % count)
+                .filter(|&i| following.iter().all(|f| f.id != self.templates[i].id))
+                .partition(|&i| lost.contains(&self.templates[i].id));
+            order.extend(rest);
+            order
+        };
+        let due = following.is_empty()
+            || !lost.is_empty()
+            || self.since_search + 1 >= SEARCH_EVERY_WHILE_FOLLOWING;
+        self.since_search += 1;
+        if !unfollowed.is_empty() && due {
+            self.since_search = 0;
+            if let Some((descriptors, positions)) = self.describe_frame(&frame.grey, width, height)
+            {
+                let mut spent = 0usize;
+                for (k, &i) in unfollowed.iter().enumerate() {
+                    let template = &self.templates[i];
+                    let cost = template.feature_count() * descriptors.len();
+                    if k > 0 && spent + cost > self.search_budget {
+                        break;
+                    }
+                    spent += cost;
+                    self.next_search = i + 1;
+                    let Some(detection) =
+                        self.detect_template(template, &descriptors, &positions, width, height)
+                    else {
+                        continue;
+                    };
+                    // The find is a few pixels out at its corners: its points
+                    // are measured against the picture, and the homography
+                    // fitted to them, where enough are found.
+                    let refined = measure_and_fit(
+                        template,
+                        &detection.homography,
+                        &frame,
+                        SEARCH_AFTER_A_FIND,
+                    )
+                    .and_then(|fit| {
+                        self.target_from(
+                            template,
+                            fit.homography,
+                            fit.inliers,
+                            fit.looked_for,
+                            false,
+                            width,
+                            height,
+                        )
+                    });
+                    let target = refined.unwrap_or(detection);
+                    following.push(Following {
+                        id: template.id.clone(),
+                        homography: target.homography,
+                    });
+                    found.push(target);
+                }
+            }
+        }
+
+        self.following = following;
+        self.last_frame = Some(frame);
+        found
+    }
+
+    /// What is reported of a picture where `homography` shows it, or None
+    /// where that would not be a picture seen from its front.
+    #[allow(clippy::too_many_arguments)]
+    fn target_from(
+        &self,
+        template: &ImageTemplate,
+        homography: Mat3,
+        inliers: usize,
+        looked_for: usize,
+        followed: bool,
+        width: u32,
+        height: u32,
+    ) -> Option<DetectedTarget> {
+        let corners = project_corners(&homography, &template.corners);
+        if !is_valid_quadrilateral(&corners, width, height) {
+            return None;
+        }
+        let center = Vec2::new(
+            (corners[0].x + corners[1].x + corners[2].x + corners[3].x) / 4.0,
+            (corners[0].y + corners[1].y + corners[2].y + corners[3].y) / 4.0,
+        );
+        Some(DetectedTarget {
+            template_id: template.id.clone(),
+            pose: self.compute_pose(&homography, template),
+            homography,
+            corners,
+            confidence: (inliers as f32 / looked_for.max(1) as f32).min(1.0),
+            num_inliers: inliers,
+            center,
+            followed,
+        })
     }
 
     /// Detect a single template in the frame.
@@ -352,6 +580,7 @@ impl ImageTargetDetector {
             confidence,
             num_inliers,
             center,
+            followed: false,
         })
     }
 
@@ -442,20 +671,6 @@ fn is_valid_quadrilateral(corners: &[Vec2; 4], frame_width: u32, frame_height: u
         let p2 = &corners[(i + 2) % 4];
         (p1.x - p0.x) * (p2.y - p1.y) - (p1.y - p0.y) * (p2.x - p1.x) > 0.0
     })
-}
-
-/// How much `h` enlarges the picture about the point `p` (the square root
-/// of its Jacobian's determinant there).
-fn local_scale(h: &Mat3, p: &Vec2) -> f64 {
-    let m = &h.data;
-    let w = m[2][0] * p.x + m[2][1] * p.y + m[2][2];
-    let x = (m[0][0] * p.x + m[0][1] * p.y + m[0][2]) / w;
-    let y = (m[1][0] * p.x + m[1][1] * p.y + m[1][2]) / w;
-    let j00 = (m[0][0] - x * m[2][0]) / w;
-    let j01 = (m[0][1] - x * m[2][1]) / w;
-    let j10 = (m[1][0] - y * m[2][0]) / w;
-    let j11 = (m[1][1] - y * m[2][1]) / w;
-    (j00 * j11 - j01 * j10).abs().sqrt()
 }
 
 /// Compute area of quadrilateral using shoelace formula.

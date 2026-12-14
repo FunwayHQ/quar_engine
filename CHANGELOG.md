@@ -4,6 +4,88 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Image targets followed, and several at once (2026-12-14)
+
+- **A picture once found is followed from frame to frame** instead of
+  being looked for afresh in every frame (`ImageTargetDetector::track`; on
+  the handle, `track(rgba, width, height)`; `src/image_target/follow.rs`).
+  - Its points are carried on from the frame before by optical flow, which
+    says roughly where the picture is now.
+  - Then up to 64 of its points are measured against the registered
+    picture itself. A 9 by 9 patch of it, drawn as the camera should see
+    it there (from a halving pyramid of the picture, `Mip`), is looked for
+    within 3 px by normalised cross-correlation, to a fraction of a pixel.
+  - The picture's outline in the frame (a homography) is fitted to the
+    points measured: four at a time, the best refitted to every point that
+    agrees with it, then to their distances. Measured against the picture
+    and not against the frame before, the place does not drift.
+  - A fresh find is put right the same way, within 5 px.
+  - Each picture reported says whether it was followed (`followed`).
+- **Several at once.** Any number of pictures can be registered. Those not
+  followed are looked for in turn.
+  - The frame's corners are described once, and as many pictures are
+    compared with them as 1.5 million comparisons of descriptions allow
+    (`set_search_budget`): about four of 850 features each. A picture just
+    lost is looked for first.
+  - While some picture is followed, the rest are looked for in one frame of
+    three. Describing the frame (7 ms on a laptop) costs more than
+    following three pictures.
+  - `forget()` lets go of what is followed (a new world, or another
+    picture), and `following_count()` says how many are.
+- **The image target demo follows its picture.** "More" says whether the
+  last look followed it or found it afresh ("In the last look").
+- **Measured** natively on a laptop (`tests/image_target_ground_truth.rs`:
+  made-up pictures 480 by 320 registered 30 cm wide, drawn at known poses
+  into 640 by 480 frames with blur and noise).
+  - Three paths of a second each: drifting about the picture, swept across
+    at up to 45 px a frame, and coming in close and backing away. Followed
+    in every frame, with the corners 0.08 to 0.11 px out (rms, 0.17 at
+    worst) and placed within 0.04% of its distance. Found afresh in every
+    frame instead: 0.73 to 0.94 px (1.65 at worst), 0.17 to 0.25%.
+  - About 3 ms a frame followed, against 7.2 to 7.7 found afresh.
+  - A picture with a plain sky (detail only at the bottom and in the
+    middle), seen at a third of its registered size: followed in every
+    frame, corners 0.68 px out (rms, 1.05 at worst). Found afresh: 6.6 px
+    (rms, 16.6 at worst).
+  - Three shown together, of 3, 8, 16 or 32 registered: all three found by
+    frame 0, 3, 9 and 21; no wrong finds. Then 6.3 to 6.9 ms a frame with
+    all three followed, and 17.7 to 18.7 ms in the frames in which the rest
+    are looked for (a tenth of them).
+  - So with pictures of about 850 features, one newly in view among 32
+    registered is found within 24 frames (0.8 s) while another is followed,
+    and within 8 when none is. A picture with more features takes a larger
+    share of a look (the demo's photograph has 1070: three to a look).
+    Nothing has been measured on a phone.
+- **Found on the way.**
+  - In the site test, the demo's own photograph was found afresh in every
+    frame and followed in none. Points to follow were taken from the
+    picture's pyramid levels near the size it was seen at, and spaced a
+    tenth of its size apart. A photograph's corners gather where it has
+    detail, and at a third of its registered size that left 19 points to
+    measure and 9 for the flow, which needs 12. Corners of finer levels are
+    now taken too (most of a picture's corners are of its finest levels),
+    and the points may lie closer together. The new ground-truth test of a
+    picture with a plain sky failed the same way before the change.
+  - The ground-truth test measured the corners half a pixel from where the
+    detector means them: the detector puts a pixel at its middle, the
+    test's drawing at its corner. With that put right, the single views
+    come out up to 0.8 px better than the figures given on 2026-12-13
+    (facing, near: 0.44 px; a fifth of the frame wide: 5.4 px).
+  - The demo trusted a find in the browser's camera picture, whose way up
+    it does not know, only on 20 points or more. A fresh find put right by
+    measuring reports the points measured: on the photograph seen small,
+    19 before the change above, 50 after.
+- **RANSAC for homographies** solves its samples of four points directly
+  (`homography_from_four`), not through the eigenvector of a 9 by 9
+  matrix. The finds are the same to the last digit.
+- **Cost**: the engine is 718 KB, 295 KB gzipped (was 690 and 283). A sort
+  the new code would have compiled twice more now shares the map's.
+- New tests: following along the three paths and the picture with a sky,
+  a picture taken away and brought back, and three pictures of eight
+  registered (`tests/image_target_ground_truth.rs`); a picture found and
+  followed in the built package; the demo's own picture followed in the
+  site test.
+
 ### Real distances from the accelerometer (2026-12-14)
 
 - **The engine puts its world in metres by itself** once the phone has been

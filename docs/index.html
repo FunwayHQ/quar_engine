@@ -7,8 +7,8 @@
   <title>QUAR Engine: AR camera tracking in the browser</title>
   <meta name="description" content="QUAR Engine works out how a phone is moving from its camera picture alone. Rust compiled to WebAssembly, about 260 KB, running entirely on the device.">
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=7db2b6d06d">
-  <link rel="stylesheet" href="assets/quar-site.css?v=7db2b6d06d">
+  <link rel="stylesheet" href="assets/quar.css?v=a59622880b">
+  <link rel="stylesheet" href="assets/quar-site.css?v=a59622880b">
 </head>
 <body class="site">
   <a class="skip" href="#demos">Skip to the demos</a>
@@ -198,7 +198,7 @@
               <li><strong>One page for iPhone and Android.</strong> The demos that place things are written once, on the AR session of the project's TypeScript SDK. It runs on this engine, or on the browser's own AR where the phone has it, and both describe the same level world. The walls and the toy rocket work on an iPhone, on this engine, and on an Android phone, on the browser's own AR.</li>
               <li><strong>Distances in metres,</strong> from the phone's accelerometer, once the phone has been moved side to side for a few seconds: the demos that place things ask for it. Checked in simulated rooms and on replays of the iPhone recordings; not yet tried live on a phone.</li>
               <li><strong>QR codes,</strong> found on light or dark backgrounds, turned or tilted, and read (up to 41 modules a side), with their distance and tilt. A code of known size also tells the tracker how big its world is.</li>
-              <li><strong>Known pictures,</strong> recognised and outlined, with distance and orientation.</li>
+              <li><strong>Known pictures,</strong> recognised and outlined, with distance and orientation, then followed from frame to frame, which places them more exactly at less than half the cost; several can be registered at once. Checked on drawn pictures.</li>
               <li><strong>The building blocks:</strong> corner detection, optical flow and lighting estimation, each with its own demo.</li>
             </ul>
           </div>
@@ -256,6 +256,6 @@ if (pose) {
   </footer>
 
   <noscript><p class="wrap">The live tracker above and the camera demos need JavaScript.</p></noscript>
-  <script type="module" src="assets/quar-hero.js?v=7db2b6d06d"></script>
+  <script type="module" src="assets/quar-hero.js?v=a59622880b"></script>
 </body>
 </html>

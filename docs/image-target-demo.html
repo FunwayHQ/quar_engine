@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Image target | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=7db2b6d06d">
+  <link rel="stylesheet" href="assets/quar.css?v=a59622880b">
 </head>
 <body class="demo">
   <script>
@@ -48,6 +48,7 @@
         <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
         <div><dt>Camera picture</dt><dd id="picture">n/a</dd></div>
         <div><dt>Looking for the picture</dt><dd id="looking">0 ms</dd></div>
+        <div><dt>In the last look</dt><dd id="how">Nothing yet</dd></div>
         <div data-backend="webxr" hidden><dt>Picture way up</dt><dd id="way-up">Not known yet</dd></div>
         <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
         <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
@@ -57,6 +58,7 @@
         <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
       </dl>
       <p>The frame fits the picture, and the distance is right, only if the real width is: measure the picture as it is shown or printed. <a href="assets/demo-target.jpg" target="_blank" rel="noopener">Open the demo picture</a>.</p>
+      <p>Once found, the picture is followed from one look to the next: its points are carried on from the look before and measured against the picture itself, which costs a fraction of looking for it afresh and places it more exactly.</p>
       <p>Once laid on the picture, the frame stays: when the picture is out of view or gone, the frame is held where it was last seen, until the picture is seen again.</p>
       <p>With a picture of your own, plenty of detail works best. A plain logo or a blurry photo gives the engine little to hold on to.</p>
       <p data-backend="engine">The 6DoF tracker runs alongside. One camera cannot tell how big its world is, but the picture's real width is known: seen from two places a few centimetres apart, the picture says how many of the tracker's units make a metre. Until then the picture is taken to be as far away as the scene the tracker sees.</p>
@@ -86,13 +88,13 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7db2b6d06d" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=a59622880b" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareSession, wireSessionStart, loadEngine, TargetAnchor, PictureWay, wireTargetSize, DemoError,
-    } from './assets/quar-demo.js?v=7db2b6d06d';
+    } from './assets/quar-demo.js?v=a59622880b';
 
     // Longest side of the picture as registered. The engine also describes it
     // at smaller sizes, but not larger: it is found from about a fifth of the
@@ -128,6 +130,9 @@
     let lookMs = 0;
     let lookCount = 0;
     let lastPicture = null;
+    // Whether the last look turned the camera's picture over: a look the
+    // other way does not follow on from it.
+    let lastTurned = null;
 
     // The picture's real width, in metres (kept on the device). A new width
     // makes every distance to the picture another, so the engine's scale is
@@ -221,6 +226,9 @@
     function startAfresh() {
       anchor.knowScale(session.units === 'metres' ? 1 : null);
       anchor.forget();
+      // What the detector followed belongs to the world before.
+      if (detector) detector.forget();
+      lastTurned = null;
       session.release(marker);
       placed = false;
       marker.visible = false;
@@ -240,8 +248,12 @@
     function lookIn(cameraPicture) {
       const { seen, turned, trusted } = way.look(cameraPicture);
       detector.set_intrinsics(cameraPicture.fx, cameraPicture.fy, cameraPicture.cx, cameraPicture.cy);
+      if (lastTurned !== null && turned !== lastTurned) detector.forget();
+      lastTurned = turned;
       const began = performance.now();
-      const found = detector.detect(seen.data, seen.width, seen.height) || [];
+      // Followed from the last look where it was found there; looked for
+      // afresh otherwise.
+      const found = detector.track(seen.data, seen.width, seen.height) || [];
       lookMs += performance.now() - began;
       lookCount += 1;
       const best = found.find((f) => f.has_pose && (trusted || f.num_inliers >= TELLS_THE_WAY)) || null;
@@ -304,10 +316,12 @@
           placed = true;
         }
         lastSeen = now;
+        setText('how', best.followed ? 'Followed from the look before' : 'Found afresh');
         setState('tracking', 'Found');
         setText('matches', String(best.num_inliers));
         setText('distance', `${away[2].toFixed(2)} m`);
       } else if (placed && now - lastSeen > HOLD_MS) {
+        setText('how', 'Not seen');
         // Out of view, or gone: the frame stays where the picture was last
         // seen, kept there as the tracking puts itself right.
         if (!session.holds(marker)) {

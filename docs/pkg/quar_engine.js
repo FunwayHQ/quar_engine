@@ -873,6 +873,14 @@ export class ImageTargetDetectorHandle {
         return ret >>> 0;
     }
     /**
+     * How many pictures `track` is following.
+     * @returns {number}
+     */
+    following_count() {
+        const ret = wasm.imagetargetdetectorhandle_following_count(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
      * Remove a template by ID.
      *
      * # Returns
@@ -885,6 +893,17 @@ export class ImageTargetDetectorHandle {
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.imagetargetdetectorhandle_remove_template(this.__wbg_ptr, ptr0, len0);
         return ret !== 0;
+    }
+    /**
+     * How many descriptor comparisons `track` may spend in a frame looking
+     * for the pictures it is not following: each picture's descriptors
+     * times the frame's (up to 400), summed. One picture is always looked
+     * for. The default (1.5 million) looks for one or two pictures of 640
+     * pixels a frame.
+     * @param {number} comparisons
+     */
+    set_search_budget(comparisons) {
+        wasm.imagetargetdetectorhandle_set_search_budget(this.__wbg_ptr, comparisons);
     }
     /**
      * Get feature count for a template.
@@ -910,6 +929,28 @@ export class ImageTargetDetectorHandle {
         return this;
     }
     /**
+     * Find the registered pictures in a frame of a camera that films on,
+     * following those found in the frames before (far cheaper, and more
+     * exact, than looking afresh). Pictures not followed are looked for in
+     * turn, as many each frame as the search budget allows. Give the frames
+     * in the order they were filmed, at one size; `forget()` when the next
+     * frame does not follow on from the last.
+     *
+     * # Returns
+     * The pictures found or followed, as `detect` gives them, each with
+     * `followed` (true where followed from the frame before).
+     * @param {Uint8Array} rgba
+     * @param {number} width
+     * @param {number} height
+     * @returns {any}
+     */
+    track(rgba, width, height) {
+        const ptr0 = passArray8ToWasm0(rgba, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.imagetargetdetectorhandle_track(this.__wbg_ptr, ptr0, len0, width, height);
+        return ret;
+    }
+    /**
      * Detect all registered templates in a camera frame.
      *
      * # Arguments
@@ -929,6 +970,13 @@ export class ImageTargetDetectorHandle {
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.imagetargetdetectorhandle_detect(this.__wbg_ptr, ptr0, len0, width, height);
         return ret;
+    }
+    /**
+     * Stop following every picture (the next frame does not follow on from
+     * the last: another camera, the picture turned another way).
+     */
+    forget() {
+        wasm.imagetargetdetectorhandle_forget(this.__wbg_ptr);
     }
 }
 if (Symbol.dispose) ImageTargetDetectorHandle.prototype[Symbol.dispose] = ImageTargetDetectorHandle.prototype.free;
