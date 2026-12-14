@@ -8,7 +8,7 @@
   <title>The beating heart | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=94cc5cf892">
+  <link rel="stylesheet" href="assets/quar.css?v=3b796dbf30">
   <style>
     /* The story: where it is, in words, and the years on a slider, above
        the buttons once the heart is placed. It and the photo and record
@@ -322,6 +322,7 @@
         <div><dt>Size</dt><dd id="size">Not placed</dd></div>
         <div><dt>Detail</dt><dd id="detail">Full</dd></div>
         <div><dt>Beat</dt><dd id="rate">Not placed</dd></div>
+        <div><dt>Sound</dt><dd id="sound">Off</dd></div>
         <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
         <div data-backend="engine"><dt>Points</dt><dd id="points">0</dd></div>
         <div data-backend="engine"><dt>Engine</dt><dd id="ms">0 ms</dd></div>
@@ -333,7 +334,8 @@
         <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
       </dl>
       <p>A teaching sketch: the heart's shape, its vessels and the pace of the changes are drawn to show the idea, not measured from anyone's heart. How a heart attack runs, and what it leaves behind, differs a great deal from one person to the next.</p>
-      <p>The beat: the atria squeeze first, then the ventricles, which shorten and twist as they squeeze. The valves between the atria and the ventricles shut as the ventricles begin to squeeze (the first heart sound); the valves out of the ventricles open once the pressure has risen, and shut as the ventricles relax (the second heart sound). "Slow beat" draws one beat over four seconds. "Sound" plays the two heart sounds, made on this phone, and is off until you turn it on.</p>
+      <p>The beat: the atria squeeze first, then the ventricles, which shorten and twist as they squeeze. The valves between the atria and the ventricles shut as the ventricles begin to squeeze (the first heart sound); the valves out of the ventricles open once the pressure has risen, and shut as the ventricles relax (the second heart sound). "Slow beat" draws one beat over four seconds.</p>
+      <p>"Sound" plays the heart sounds, and is off until you turn it on. They are made on this phone, not recorded: each sound once, then played at every beat by the browser's audio thread, which keeps the beat's time itself, so that nothing else the page does can hold them up. During the heart attack the first sound is softer, and a fourth sound comes in just before it, low and soft: the atria pushing blood into a ventricle stiffened by the starved muscle (an atrial gallop, often heard in a heart attack). Here it fades as the scar forms. The sounds are low, and a phone's own speaker plays only their overtones: they are heard best with headphones.</p>
       <p>The story: years of smoking build up plaque in the artery that runs down the front of the heart (the left anterior descending artery) until a clot closes it. The muscle it feeds goes pale and stops moving while the rest of the heart beats on, then dies and darkens. In hospital the artery is opened and held open with a stent; over the weeks that follow, the dead muscle becomes a thin, pale scar that does not squeeze. After stopping smoking the risk of another heart attack falls, but the scar and the plaque already there stay. The colours show the order of these changes, not how the muscle looks hour by hour: in the first hours of a real heart attack, dying muscle shows little to the eye.</p>
       <p>"See-through" shows the chambers and the valves, and blood moving through them: red where it carries oxygen, blue where it does not. "Cut open" cuts the heart through its four chambers, in the plane of an echocardiogram's four-chamber view, and takes the front away: the chambers, the wall between the ventricles, the valves, how thick the walls are, and the scar through the wall. "Compare" stands a heart that never smoked beside it.</p>
       <p>The great vessels are coloured as anatomical models colour them: red where the blood carries oxygen (the aorta and the pulmonary veins), blue where it does not (the venae cavae and the pulmonary arteries). The coronary arteries are red, the cardiac veins dark blue, the fat along the grooves yellow.</p>
@@ -387,17 +389,17 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=94cc5cf892" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=3b796dbf30" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-    } from './assets/quar-demo.js?v=94cc5cf892';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=94cc5cf892';
+    } from './assets/quar-demo.js?v=3b796dbf30';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=3b796dbf30';
     import {
       buildHeartKit, HeartDisplay, HeartSound, heartState, stageWords, beatAt, FOOT_RADIUS, SLOW_BEAT,
-    } from './assets/quar-heart.js?v=94cc5cf892';
+    } from './assets/quar-heart.js?v=3b796dbf30';
 
     /** How long the story takes to play from start to end, in seconds. */
     const PLAY_SECONDS = 30;
@@ -431,6 +433,14 @@
     let view = 'outside';
     let folded = false;
     const sound = new HeartSound();
+    /** What the sound is doing, in "More". */
+    const SOUND_WORDS = {
+      off: 'Off',
+      starting: 'Starting',
+      on: 'Playing on the audio thread',
+      unavailable: 'Not in this browser',
+      failed: 'Could not start',
+    };
     // How fast the heart is drawn, measured once while it first stands
     // (from 0.6 s to 3.6 s after placing), unless the address says.
     let watchingFrames = false;
@@ -568,6 +578,8 @@
 
     function takeUp() {
       placed = false;
+      // Quiet until the heart beats in the room again.
+      sound.rest();
       if (display) {
         session.release(display.root);
         display.root.visible = false;
@@ -622,6 +634,12 @@
       $('sound-btn').setAttribute('aria-pressed', String(Boolean(heard)));
     }
 
+    // Said in "More"; a sound that could not be started is switched off.
+    sound.onStatus = (status) => {
+      setText('sound', SOUND_WORDS[status]);
+      if (status === 'failed') setSound(false);
+    };
+
     /** A new world has begun, or the session ended: back to aiming, the story from its start. */
     function forget() {
       frames = 0;
@@ -648,7 +666,7 @@
       reticle.visible = Boolean(hit);
     }
 
-    function onFrame({ delta, tracked }) {
+    function onFrame({ time, delta, tracked }) {
       // What follows the tracker, once per tracked frame (the engine tracks
       // the camera's frames, fewer than the screen draws).
       if (tracked) {
@@ -683,7 +701,7 @@
         if (at >= 1) setPlaying(false);
       }
       if (placed && watchingFrames) watchDrawing(delta);
-      if (placed) display.update(delta);
+      if (placed) display.update(delta, time);
     }
 
     /** The hearts, once their shapes are made (in a worker, a second or two after the page opens). */
@@ -699,7 +717,7 @@
       display.setView(view);
       display.setSlow($('slow-btn').getAttribute('aria-pressed') === 'true');
       display.setSound($('sound-btn').getAttribute('aria-pressed') === 'true' ? sound : null);
-      Object.assign(window.quarDemo, { display, heartState, beatAt, story: () => ({ at, playing, placed, metric, view, folded }) });
+      Object.assign(window.quarDemo, { display, sound, heartState, beatAt, story: () => ({ at, playing, placed, metric, view, folded }) });
       show(at);
     }
 

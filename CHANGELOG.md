@@ -4,6 +4,77 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### The heart sounds on the audio thread (2026-12-14)
+
+Asked for the same evening: "Heart demo: can we add the sound of the
+heart beating? Should be generated and played in a separate thread", and,
+while it was being made, "the sound is one and the same on every beat, we
+can generate it once and just replay it".
+
+- The heart had a sound already, made on the page's own thread: a frame
+  that crossed a valve's moment built oscillators and a buffer of noise
+  for it. A sound came only with the next frame drawn (on a phone tracking
+  at 8 to 30 frames a second, up to a frame late), and a page held up
+  dropped the sounds or bunched them together.
+- **Now each sound is made once and played at every beat on the
+  browser's audio thread** (`docs/assets/quar-heart-sound.js`, a module
+  for an AudioWorklet). The audio thread makes the three sounds when it
+  starts the module (10 to 16 ms in Node), and plays the same
+  samples again at every beat, as loud as the story asks. Nothing is
+  recorded.
+- **The audio thread keeps the beat's clock.** The page tells it a few
+  times a second where the beat it draws is: the phase, the beat's length,
+  and the audio time at which that frame is seen (`getOutputTimestamp`).
+  The clock is drawn in to the page's over 0.4 s, or put right at once if
+  it is out by more than 0.12 of a beat (nothing it jumps over sounds).
+  The beat is stamped with the time of the frame it was drawn in, not
+  the moment the page gets round to saying so. Between the page's words
+  it beats on by itself, so a page held up for a second or two (a new
+  view's shaders being compiled, on a phone) still sounds on time. After
+  4 s without a word it falls silent until the page is back; a heart
+  taken up rests it at once, and a hidden page suspends the sound. (At
+  2.5 s, the site test caught it falling silent: in headless Chromium
+  the full heart takes about a second a frame, and a page held up for
+  1.5 s had last spoken a second before.)
+- **The sounds.** The first ("lub"): two closings 25 ms apart (mitral,
+  then tricuspid), each a tone falling from 70 to 42 Hz. The second
+  ("dub"): two closings 22 ms apart (aortic, then pulmonary), from 115 to
+  72 Hz, shorter. The fourth: low and soft, from 55 to 38 Hz. Each tone
+  has overtones at whole multiples of it that die sooner, and the valves'
+  closings a short snap of noise. Measured in Node: the first sound's peak
+  0.8, about 75 ms within a tenth of its loudest, and the second's peak
+  0.6, about 65 ms.
+- **On a phone's speaker.** It plays little below 200 Hz: the overtones
+  are what it plays of the thud. With a first try, only 0.4 to 0.6% of
+  the sounds' energy lay above 200 Hz. With the overtones now used, 8%
+  lies above 200 Hz for the first sound and 11% for the second, and a
+  rough model of such a speaker (two high-passes at 250 Hz) keeps -12 dB
+  of the first, -9 dB of the second and -20 dB of the fourth. They are heard best with headphones,
+  and the page says so.
+- **The story.** During the heart attack the first sound is softer (0.7)
+  and the fourth comes in 75 ms before it (an atrial gallop: the atria
+  pushing blood into a ventricle stiffened by the starved muscle); the
+  fourth fades as the scar forms, and the first stays a little softer
+  (0.85). "More" has a row for the sound: "Playing on the audio thread"
+  while it plays.
+- Measured on the module in Node, with the page's word every 50 ms, 8 ms
+  noisy, and its clock 0.2% fast: every sound within about 6 ms of the
+  page's own moment for it. Four sounds came on time through a stall of
+  1.5 s. After a jump of the slider, no sound was made twice. Playing
+  them costs next to nothing: 570 times faster than real time.
+- Tests: in the heart's engine test the sound is turned on from a tap.
+  The audio thread's sounds come first and second in turn, a beat apart,
+  with its clock within 0.03 of a beat of the beat drawn. The page's own
+  thread is then held up for 1.5 s: from the last sound before the hold
+  to the first after it they go on in turn and a beat apart, none missed
+  and none late. Played offline by the same module, each sound begins at
+  its moment of the beat (within 2 ms before to 12 ms after), with silence
+  between, and the fourth sound only where it is asked for.
+- Not heard on a phone, nor through a phone's speaker. On Safari the
+  page asks for the sound to play as a video's does
+  (`navigator.audioSession.type = 'playback'`, heard with the phone on
+  silent), which has not been tried either.
+
 ### The beating heart (2026-12-14)
 
 Asked for the same day, as the next demo for the professor the lungs were

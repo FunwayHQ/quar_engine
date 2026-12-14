@@ -1501,8 +1501,12 @@ export function beatAt(phase) {
     sl: smooth(0.19, 0.225, f) * (1 - smooth(0.48, 0.515, f)),
   };
 }
-/** Where in a beat the two heart sounds come. */
-export const SOUNDS = [0.14, 0.5];
+/**
+ * Where in a beat the heart sounds come: the first and the second as their
+ * valves shut, and, where it is heard, the fourth, as the atria push blood
+ * into a stiffened ventricle.
+ */
+export const SOUNDS = { fourth: 0.025, first: 0.14, second: 0.5 };
 
 // ---------------------------------------------------------------------------
 // The kit: the arrays made in a worker (they take a second or more), then
@@ -2875,8 +2879,10 @@ export class HeartDisplay {
   }
 
   setState(state) {
+    this.state = state;
     this.story.setState(state);
     this.story.setLabel(stageWords(state).short);
+    if (this.sound) this.sound.setState(state);
   }
 
   /** 'outside', 'through' (see-through) or 'cut' (cut open), for both hearts. */
@@ -2897,9 +2903,11 @@ export class HeartDisplay {
     this.slow = on;
   }
 
-  /** A sound for each heart sound of the story's heart (a `HeartSound`), or null. */
+  /** The heart sounds (a `HeartSound`), following the story's heart, or null. */
   setSound(sound) {
+    if (this.sound && this.sound !== sound) this.sound.rest();
     this.sound = sound;
+    if (sound && this.state) sound.setState(this.state);
   }
 
   /**
@@ -2926,21 +2934,17 @@ export class HeartDisplay {
     if (this.comparing) this.healthy.reveal();
   }
 
-  update(delta) {
+  /** A frame: `delta` seconds since the last, drawn at `time` (`performance.now()`'s clock). */
+  update(delta, time) {
     const x = this.story.group.position;
     const wanted = this.comparing ? SIDE_BY_SIDE / 2 : 0;
     x.x += (wanted - x.x) * Math.min(1, delta * 7);
     if (Math.abs(wanted - x.x) < 0.0005) x.x = wanted;
     const period = (heart) => (this.slow ? SLOW_BEAT : 60 / heart.rate);
-    const before = this.story.phase;
     this.story.update(delta, period(this.story));
-    if (this.sound) {
-      const after = this.story.phase;
-      for (const at of SOUNDS) {
-        const crossed = after >= before ? before < at && after >= at : before < at || after >= at;
-        if (crossed) this.sound.play(at === SOUNDS[0] ? 'first' : 'second', this.slow);
-      }
-    }
+    // The sounds are played on the audio thread, by a clock of its own: it
+    // is told where the beat drawn is.
+    if (this.sound) this.sound.follow(this.story.phase, period(this.story), time);
     if (this.comparing) this.healthy.update(delta, period(this.healthy));
     else {
       this.healthy.cutAmount = this.story.cutAmount;
@@ -2965,89 +2969,181 @@ export class HeartDisplay {
   }
 }
 
+/** The module that plays the heart sounds, on the browser's audio thread. */
+const SOUND_MODULE = './quar-heart-sound.js?v=3b796dbf30';
+/** About how long after a frame is drawn it is seen: one frame at 60 a second (ms). */
+const SEEN_AFTER = 16;
+/** How often the audio thread is told where the beat is, at most (ms), unless the beat's length changes. */
+const TELL_EVERY = 50;
+
 /**
- * The heart sounds, made as they are heard: a low thud as the valves
- * between atria and ventricles shut ("lub"), a shorter, higher one as
- * those out of the ventricles shut ("dub"). Off until asked for; the
- * browser lets a page make sound only from a tap, so `start` must be
- * called from one.
+ * On Safari: how the page's sound goes with the phone's other sounds.
+ * 'playback' is a video's way (heard with the phone on silent), 'auto' the
+ * browser's own choice.
+ */
+function setAudioSession(type) {
+  try {
+    if (globalThis.navigator && navigator.audioSession) navigator.audioSession.type = type;
+  } catch {
+    // Not settable in this browser.
+  }
+}
+
+/**
+ * The heart sounds: the first ("lub") as the valves between the atria and
+ * the ventricles shut, the second ("dub") as those out of the ventricles
+ * shut, and, in a heart attack, the fourth, low and soft, just before the
+ * first. Each is made once and played at every beat on the browser's audio
+ * thread (`quar-heart-sound.js`, an AudioWorklet), by a clock of its own
+ * that follows the beat drawn (`follow`): nothing the page does can hold
+ * them up. Off until asked for; the browser lets a page make sound only
+ * from a tap, so `start` must be called from one.
  */
 export class HeartSound {
   constructor() {
     this.context = null;
+    this.node = null;
     this.on = false;
+    /** 'off', 'starting', 'on', 'unavailable' (this browser cannot play them on its audio thread) or 'failed'. */
+    this.status = 'off';
+    /** Called when `status` changes. */
+    this.onStatus = null;
+    /** The sounds played lately, as the audio thread tells of them: `{ sound, at, beat, error }`, `at` in the audio's time. */
+    this.heard = [];
+    /** Where in a beat each sound comes, and how loud each is (0 to 1). */
+    this.phases = SOUNDS;
+    this.loud = { first: 1, second: 1, fourth: 0 };
+    /** The module's address, version tag and all. */
+    this.module = new URL(SOUND_MODULE, import.meta.url).href;
+    this.told = -Infinity;
+    this.toldPeriod = 0;
   }
 
-  /** Begin (from a tap). */
+  /** Whether this browser can play the sounds on its audio thread. */
+  static get possible() {
+    return typeof AudioContext === 'function' && typeof AudioWorkletNode === 'function' && 'audioWorklet' in AudioContext.prototype;
+  }
+
+  setStatus(status) {
+    if (status === this.status) return;
+    this.status = status;
+    if (this.onStatus) this.onStatus(status);
+  }
+
+  /** Begin (from a tap). False where this browser cannot play them. */
   start() {
-    const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
-    if (!Context) return false;
-    if (!this.context) {
-      this.context = new Context();
-      this.output = this.context.createGain();
-      this.output.gain.value = 0.8;
-      // Heart sounds are low, lower than a phone's small speaker can play:
-      // their overtones are let through, the edge taken off above them.
-      const filter = this.context.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = 560;
-      filter.Q.value = 0.7;
-      this.output.connect(filter);
-      filter.connect(this.context.destination);
+    if (this.status === 'failed') return false;
+    if (!HeartSound.possible) {
+      this.setStatus('unavailable');
+      return false;
     }
-    if (this.context.state === 'suspended') this.context.resume();
+    // The person asked for the sound: on an iPhone, played as a video's is.
+    setAudioSession('playback');
+    if (!this.context) {
+      this.context = new AudioContext();
+      // Nothing to hear while the page is hidden.
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) this.context.suspend().catch(() => {});
+        else if (this.on) this.context.resume().catch(() => {});
+      });
+    }
+    this.context.resume().catch(() => {});
     this.on = true;
+    clearTimeout(this.quieting);
+    if (this.node) this.setStatus('on');
+    else this.load();
     return true;
   }
 
-  stop() {
-    this.on = false;
-    if (this.context && this.context.state === 'running') this.context.suspend();
+  async load() {
+    if (this.loading) return;
+    this.loading = true;
+    this.setStatus('starting');
+    try {
+      await this.context.audioWorklet.addModule(this.module);
+      this.node = new AudioWorkletNode(this.context, 'quar-heart-sound', {
+        numberOfInputs: 0,
+        numberOfOutputs: 1,
+        outputChannelCount: [1],
+        processorOptions: { sounds: this.phases, voices: this.loud },
+      });
+      this.node.port.onmessage = (event) => this.hear(event.data);
+      this.node.connect(this.context.destination);
+      this.setStatus(this.on ? 'on' : 'off');
+    } catch (error) {
+      console.error('The heart sounds could not be started', error);
+      this.on = false;
+      this.setStatus('failed');
+    }
   }
 
-  /** One heart sound: 'first' or 'second'. */
-  play(which, slow = false) {
-    if (!this.on || !this.context || this.context.state !== 'running') return;
+  /** Stop: faded out on the audio thread, then the audio let go. */
+  stop() {
+    this.on = false;
+    this.rest();
+    if (this.status === 'on' || this.status === 'starting') this.setStatus('off');
+    if (!this.context) return;
+    setAudioSession('auto');
+    clearTimeout(this.quieting);
+    this.quieting = setTimeout(() => {
+      if (!this.on && this.context.state === 'running') this.context.suspend().catch(() => {});
+    }, 150);
+  }
+
+  /** The heart is not shown: faded out until it is followed again. */
+  rest() {
+    if (this.node) this.node.port.postMessage({ type: 'rest' });
+  }
+
+  /**
+   * The beat drawn: at `phase` (0 to 1) of a beat `period` seconds long, in
+   * the frame of time `time` (`performance.now()`'s clock, as the frame
+   * loop gives it; now if not given). Called with every frame drawn; the
+   * audio thread is told a few times a second, and at once when the beat's
+   * length changes.
+   */
+  follow(phase, period, time) {
+    if (!this.on || !this.node || this.context.state !== 'running') return;
+    const now = performance.now();
+    if (now - this.told < TELL_EVERY && Math.abs(period - this.toldPeriod) < 0.01 * period) return;
+    this.told = now;
+    this.toldPeriod = period;
+    // The frame's own time: the phase was worked out for it. The first frame
+    // after the page was held up carries the time it was due, from before
+    // the hold, and the phase goes with that time, not with now. Only a time
+    // on another clock altogether is put aside.
+    const frame = Number.isFinite(time) && Math.abs(now - time) < 60_000 ? time : now;
+    this.node.port.postMessage({ type: 'beat', phase, period, at: this.heardAt(frame + SEEN_AFTER) });
+  }
+
+  /** The audio's time that is heard at `ms` (in `performance.now()`'s time). */
+  heardAt(ms) {
     const c = this.context;
-    const now = c.currentTime + 0.01;
-    const first = which === 'first';
-    const length = first ? 0.16 : 0.11;
-    const pitch = first ? 52 : 68;
-    const loud = (first ? 1 : 0.8) * (slow ? 0.8 : 1);
-    // A thud that drops in pitch: a pure low tone, and a buzzier one for
-    // the overtones that a phone's speaker can play.
-    for (const [type, share] of [['sine', 1], ['sawtooth', 0.28]]) {
-      const tone = c.createOscillator();
-      tone.type = type;
-      tone.frequency.setValueAtTime(pitch * 1.6, now);
-      tone.frequency.exponentialRampToValueAtTime(pitch, now + 0.04);
-      const envelope = c.createGain();
-      envelope.gain.setValueAtTime(0.0001, now);
-      envelope.gain.exponentialRampToValueAtTime(loud * share, now + 0.012);
-      envelope.gain.exponentialRampToValueAtTime(0.0001, now + length);
-      tone.connect(envelope);
-      envelope.connect(this.output);
-      tone.start(now);
-      tone.stop(now + length + 0.02);
+    if (typeof c.getOutputTimestamp === 'function') {
+      const stamp = c.getOutputTimestamp();
+      if (stamp.performanceTime > 0) return stamp.contextTime + (ms - stamp.performanceTime) / 1000;
     }
-    // A short rustle of noise for the valves' snap.
-    const samples = Math.floor(c.sampleRate * 0.05);
-    const buffer = c.createBuffer(1, samples, c.sampleRate);
-    const data = buffer.getChannelData(0);
-    const random = numbers(first ? 3 : 7);
-    for (let i = 0; i < samples; i += 1) data[i] = (random() * 2 - 1) * (1 - i / samples) ** 2;
-    const snap = c.createBufferSource();
-    snap.buffer = buffer;
-    const band = c.createBiquadFilter();
-    band.type = 'bandpass';
-    band.frequency.value = first ? 240 : 320;
-    band.Q.value = 0.9;
-    const snapGain = c.createGain();
-    snapGain.gain.value = 0.5 * loud;
-    snap.connect(band);
-    band.connect(snapGain);
-    snapGain.connect(this.output);
-    snap.start(now);
+    return c.currentTime - (c.outputLatency || 0) - (c.baseLatency || 0) + (ms - performance.now()) / 1000;
+  }
+
+  /**
+   * How loud each sound is at this point of the story. In a heart attack
+   * the starved muscle squeezes weakly (a softer first sound) and is stiff
+   * (the fourth sound), until the scar has formed; the scar does not
+   * squeeze, and the first sound stays a little softer.
+   */
+  setState(state) {
+    const attack = state.ischaemia * (1 - state.scar);
+    const loud = { first: 1 - 0.3 * attack - 0.15 * state.scar, second: 1, fourth: 0.55 * attack };
+    if (['first', 'second', 'fourth'].every((kind) => Math.abs(loud[kind] - this.loud[kind]) < 0.005)) return;
+    this.loud = loud;
+    if (this.node) this.node.port.postMessage({ type: 'voice', ...loud });
+  }
+
+  hear(data) {
+    if (!data || data.type !== 'sound') return;
+    this.heard.push(data);
+    if (this.heard.length > 40) this.heard.shift();
   }
 }
 

@@ -2714,6 +2714,139 @@ async function checkTheBeatShape(page) {
   expect(shape.avOpens).toBeLessThan(1);
 }
 
+/**
+ * The heart sounds as the audio thread plays them, the heart beating `rate`
+ * times a minute: the first and the second in turn, a beat apart, its clock
+ * with the beat drawn; on time while the page's own thread is held up; and,
+ * played by the same module into an offline recording, each sound where
+ * its moment of the beat puts it, silence between, and the fourth sound
+ * only where it is asked for.
+ */
+async function checkTheHeartSounds(page, rate) {
+  const period = 60 / rate;
+  const heard = () => page.evaluate(() => window.quarDemo.sound.heard.map(({ sound, at, error }) => ({ sound, at, error })));
+  await expect.poll(async () => (await heard()).length, { timeout: 20_000 }).toBeGreaterThanOrEqual(6);
+  // Drawn in to the beat drawn within a couple of seconds of starting.
+  await page.waitForTimeout(2500);
+  const inTurn = (sounds) => {
+    for (let i = 1; i < sounds.length; i++) {
+      expect(sounds[i].sound).not.toBe(sounds[i - 1].sound);
+      // First to second: from 0.14 to 0.5 of a beat; second to first: the rest of it.
+      const gap = (sounds[i].sound === 'second' ? 0.36 : 0.64) * period;
+      expect(Math.abs(sounds[i].at - sounds[i - 1].at - gap)).toBeLessThan(0.05 * period);
+    }
+  };
+  const lately = (await heard()).slice(-6);
+  expect(lately.every((s) => s.sound === 'first' || s.sound === 'second')).toBe(true);
+  inTurn(lately);
+  // The audio thread's clock against the beat drawn, in beats.
+  for (const s of lately.slice(-3)) expect(Math.abs(s.error)).toBeLessThan(0.03);
+
+  // The page's own thread held up for a second and a half: the sounds go on
+  // through it, none missed and none late.
+  const held = await page.evaluate(async (beat) => {
+    const { sound } = window.quarDemo;
+    // How long ago the page last told the audio thread where the beat is.
+    const wordAge = performance.now() - sound.told;
+    const from = sound.context.currentTime;
+    const until = performance.now() + 1500;
+    while (performance.now() < until) {
+      // Held up.
+    }
+    const to = sound.context.currentTime;
+    // The audio thread's word on each sound comes in order: once one that
+    // began after the hold has come, every one during it has.
+    const giveUp = performance.now() + 10_000;
+    while (!sound.heard.some((s) => s.at >= to) && performance.now() < giveUp) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const after = sound.heard.find((s) => s.at >= to);
+    const brief = ({ sound: kind, at, error }) => ({ sound: kind, at: +at.toFixed(4), error: +error.toFixed(3) });
+    return {
+      from, to, wordAge,
+      during: sound.heard.filter((s) => s.at > from && s.at < to).map(brief),
+      // From the last sound before the hold to the first after it.
+      around: after ? sound.heard.filter((s) => s.at > from - beat && s.at <= after.at).map(brief) : [],
+      state: sound.context.state,
+    };
+  }, period);
+  try {
+    expect(held.to - held.from).toBeGreaterThan(1.3);
+    expect(held.during.length).toBeGreaterThanOrEqual(2);
+    expect(held.around.length).toBeGreaterThanOrEqual(held.during.length + 2);
+    inTurn(held.around);
+  } catch (error) {
+    console.log(`heart sounds while held up: ${JSON.stringify(held)}`);
+    throw error;
+  }
+
+  // Played offline by the same module, from the start of a beat.
+  const played = await page.evaluate(async (beat) => {
+    const { sound } = window.quarDemo;
+    const rate = 48000;
+    const seconds = 2;
+    const play = async (voices) => {
+      const offline = new OfflineAudioContext(1, seconds * rate, rate);
+      await offline.audioWorklet.addModule(sound.module);
+      const node = new AudioWorkletNode(offline, 'quar-heart-sound', {
+        numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1],
+        processorOptions: { sounds: sound.phases, voices, beat: { phase: 0, period: beat, at: 0 } },
+      });
+      node.connect(offline.destination);
+      return (await offline.startRendering()).getChannelData(0);
+    };
+    const level = (x, from, to) => {
+      let sum = 0;
+      const a = Math.round(from * rate), b = Math.round(to * rate);
+      for (let i = a; i < b; i++) sum += x[i] * x[i];
+      return Math.sqrt(sum / Math.max(1, b - a));
+    };
+    const peakOf = (x, from, to) => {
+      let most = 0;
+      for (let i = Math.round(from * rate); i < Math.round(to * rate); i++) most = Math.max(most, Math.abs(x[i]));
+      return most;
+    };
+    const healthy = await play({ first: 1, second: 1, fourth: 0 });
+    const attack = await play({ first: 0.7, second: 1, fourth: 0.55 });
+    let finite = true;
+    for (const x of [healthy, attack]) for (const v of x) if (!Number.isFinite(v)) finite = false;
+    const peak = peakOf(healthy, 0, seconds);
+    // Where each sound begins: the first sample above a tenth of the peak
+    // after 60 ms of nothing as loud.
+    const begins = [];
+    let lastLoud = -rate;
+    healthy.forEach((v, i) => {
+      if (Math.abs(v) <= 0.1 * peak) return;
+      if (i - lastLoud > 0.06 * rate) begins.push(i / rate);
+      lastLoud = i;
+    });
+    const { first, second, fourth } = sound.phases;
+    return {
+      finite, peak, begins,
+      // Between the second sound and the next first.
+      between: level(healthy, (second * beat) + 0.25, (1 + first) * beat - 0.01),
+      // The fourth sound's moment, with it and without.
+      fourth: level(attack, fourth * beat, fourth * beat + 0.06) / Math.max(1e-9, level(healthy, fourth * beat, fourth * beat + 0.06)),
+      // The first sound, softer in the heart attack.
+      softer: peakOf(attack, first * beat, first * beat + 0.12) / peakOf(healthy, first * beat, first * beat + 0.12),
+      moments: [first, second, 1 + first, 1 + second, 2 + first].map((m) => m * beat).filter((t) => t < seconds),
+    };
+  }, period);
+  expect(played.finite).toBe(true);
+  expect(played.peak).toBeGreaterThan(0.3);
+  expect(played.peak).toBeLessThan(1);
+  expect(played.begins.length).toBe(played.moments.length);
+  played.begins.forEach((t, i) => {
+    expect(t).toBeGreaterThan(played.moments[i] - 0.002);
+    expect(t).toBeLessThan(played.moments[i] + 0.012);
+  });
+  expect(played.between).toBeLessThan(0.002);
+  expect(played.fourth).toBeGreaterThan(20);
+  expect(played.softer).toBeGreaterThan(0.6);
+  expect(played.softer).toBeLessThan(0.8);
+  console.log(`heart sounds: ${played.begins.map((t) => t.toFixed(3)).join(', ')} s; peak ${played.peak.toFixed(2)}; ${held.during.length} heard while the page was held up, ${held.around.length} in turn across it, the page's last word ${Math.round(held.wordAge)} ms before`);
+}
+
 /** What smoking, a heart attack, then stopping, does to the heart, read through the slider. */
 async function checkTheHeartStory(page) {
   await expect(page.locator('#stage-name')).toHaveText('Never smoked');
@@ -2860,12 +2993,16 @@ test('heart on the engine: placed in the made-up room, beating, through a heart 
   await press(page, 'slow-btn');
   await expect(page.locator('#rate')).toHaveText('70 a minute');
 
-  // The heart sounds, from a tap, and off again.
+  // The heart sounds, from a tap: played on the audio thread in step with
+  // the beat drawn, on time while the page is held up, and off again.
   await page.click('#sound-btn');
   await expect(page.locator('#sound-btn')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#sound')).toHaveText('Playing on the audio thread', { timeout: 15_000 });
   expect((await heartNow(page)).sound).toBe(true);
+  await checkTheHeartSounds(page, 70);
   await page.click('#sound-btn');
   await expect(page.locator('#sound-btn')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#sound')).toHaveText('Off');
   expect((await heartNow(page)).sound).toBe(false);
 
   // Inside it, the valves and the blood going through; beside it, a heart
