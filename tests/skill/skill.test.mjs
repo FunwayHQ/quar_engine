@@ -58,7 +58,10 @@ test('the marketplace and the plugin agree, and name no person', () => {
   // as get-quar.mjs does; one set in both places would fight.
   assert.equal(manifest.version, undefined);
   assert.equal(entry.version, undefined);
-  assert.equal(manifest.experimental.evals, 'skills/ar-pages/evals');
+  // At the plugin's root: Claude Code refuses eval cases inside a skill's
+  // folder, which ships to everyone who installs the plugin and which the
+  // skill under test could read, graders and all.
+  assert.equal(manifest.experimental.evals, 'evals');
   assert.ok(fs.statSync(path.join(plugin, manifest.experimental.evals)).isDirectory());
   // The hosts the manifest says the plugin reaches are the ones get-quar.mjs
   // does (claude plugin validate lists them to whoever installs it).
@@ -150,7 +153,8 @@ test('the starter pages load nothing from another server, only quar/ and vendor/
 });
 
 test('the eval cases are laid out as claude plugin eval reads them', () => {
-  const evals = path.join(skill, 'evals');
+  const evals = path.join(plugin, 'evals');
+  assert.ok(!fs.existsSync(path.join(skill, 'evals')), 'no eval cases inside the skill');
   const cases = fs.readdirSync(evals).filter((name) => fs.statSync(path.join(evals, name)).isDirectory() && name !== 'results');
   assert.ok(cases.length >= 2, `${cases.length} cases`);
   for (const name of cases) {

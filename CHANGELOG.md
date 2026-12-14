@@ -91,11 +91,17 @@ installed from this repository.
   - "Try it at a desk" tells how to see a page work without a phone
     (`?tracking=preview`), and what that does not show.
 - **Evals**: three cases in `claude plugin eval`'s layout (a cube on the
-  floor with Three.js, a box on a table in A-Frame, the engine by itself).
-  Not yet run.
-- Not tried: installing the plugin from GitHub, the skill at work, and the
-  starter pages on a phone. `claude plugin validate` passes, with a warning
-  that no version is set.
+  floor with Three.js, a box on a table in A-Frame, the engine by itself),
+  in `plugins/quar/evals/`. They were first written inside the skill's
+  folder, which Claude Code refuses for eval cases: that folder ships to
+  everyone who installs the plugin, and the skill under test could read
+  its graders. A run may take 60 turns and 25 minutes.
+- **Installed from GitHub** into a throwaway Claude Code configuration (the
+  user's own left untouched): the plugin installs at the pushed commit,
+  enabled, with a skill identical to the repository's.
+- Not tried: the starter pages on a phone. `claude plugin validate` passes,
+  with a warning that no version is set (on purpose: the plugin follows
+  main).
 
 ### At a desk: a made-up room (2026-12-14)
 

@@ -43,7 +43,7 @@ to serve the page over HTTPS and open it on a phone.
   engine by itself).
 - `skills/ar-pages/scripts/get-quar.mjs`: copies QUAR into a site, from
   GitHub at one commit, or from a checkout (`--from`).
-- `skills/ar-pages/evals/`: cases for `claude plugin eval`.
+- `evals/`: cases for `claude plugin eval`, outside the skill's folder so that the skill under test cannot read its graders.
 
 The plugin has no version of its own: it follows the main branch of the
 repository, as get-quar.mjs does. MIT licence, as QUAR.

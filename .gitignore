@@ -44,4 +44,4 @@ coverage/
 .dev-key.pem
 
 # Results of claude plugin eval (the QUAR skill's evals)
-plugins/quar/skills/ar-pages/evals/results/
+plugins/quar/evals/results/
