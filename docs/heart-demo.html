@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<!-- Built by scripts/build-site.py from site/layout.html and site/demos/heart-demo.html: edit those, not this file. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>The beating heart | QUAR Engine</title>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
+  <link rel="stylesheet" href="assets/quar.css?v=94cc5cf892">
+  <style>
+    /* The story: where it is, in words, and the years on a slider, above
+       the buttons once the heart is placed. It and the photo and record
+       buttons share the view without meeting. Held upright, they stand in
+       one column (the dock, below): the buttons on the story's top right
+       corner, rising and falling with it as it folds. On its side, the dock
+       is no box at all, the buttons keep to the right edge as on every
+       demo, and the story is kept narrow enough to stay off them. */
+    .story {
+      position: absolute;
+      left: calc(var(--safe-left) + 10px);
+      right: calc(var(--safe-right) + 10px);
+      bottom: calc(var(--safe-bottom) + 74px);
+      max-width: min(34rem, calc(100% - 2 * (var(--safe-right) + 96px)));
+      margin: 0 auto;
+      padding: 10px 14px 8px;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.82);
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
+      z-index: 20;
+    }
+
+    .story-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .story h2 {
+      flex: 1;
+      margin: 0;
+      font-size: 1.0625rem;
+      line-height: 1.25;
+    }
+
+    .story-play {
+      min-height: 40px;
+      min-width: 6.5rem;
+      padding: 0 1rem;
+    }
+
+    /* The fold: the panel down to its first line, the stage of the story
+       and Play, so that it leaves the heart in view; and open again. Open,
+       its chevron points down, the way the panel folds; folded, up. */
+    .story-fold {
+      flex: none;
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      margin: -2px -4px -2px -4px;
+      padding: 0;
+      border: 0;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--frame);
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .story-fold:hover {
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    .story-fold svg {
+      width: 24px;
+      height: 24px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2.25;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: transform 0.2s;
+    }
+
+    .story-fold[aria-expanded="false"] svg {
+      transform: rotate(180deg);
+    }
+
+    .story.folded {
+      padding-bottom: 10px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .story-fold svg {
+        transition: none;
+      }
+    }
+
+    /* Three lines' room, so the panel does not jump as the words change. */
+    .story p {
+      min-height: calc(3 * 1.4em);
+      margin: 6px 0 4px;
+      color: var(--frame);
+      font-size: 0.875rem;
+      line-height: 1.4;
+    }
+
+    .story input[type="range"] {
+      display: block;
+      width: 100%;
+      margin: 8px 0 2px;
+      accent-color: var(--violet);
+    }
+
+    /* The three parts of the story under the slider: thirty years of
+       smoking, the heart attack and the weeks after, twenty years after
+       stopping. */
+    .story-phases {
+      display: grid;
+      grid-template-columns: 50fr 20fr 30fr;
+      color: var(--muted);
+      font-size: 0.8125rem;
+      line-height: 1.2;
+    }
+
+    .story-phases span {
+      padding-top: 5px;
+      border-top: 3px solid var(--amber);
+      text-align: center;
+    }
+
+    .story-phases span + span {
+      border-top-color: #e2445c;
+    }
+
+    .story-phases span + span + span {
+      border-top-color: var(--lilac);
+    }
+
+    /* How the heart is shown: three choices in a row, one chosen. Each
+       is a radio button laid over its own words, so that it is pressed
+       wherever the words are. */
+    .views {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      min-width: 0;
+      margin: 10px 0 2px;
+      padding: 3px;
+      border: 0;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .views legend {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .views label {
+      position: relative;
+      display: block;
+    }
+
+    .views input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .views span {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 40px;
+      padding: 0 6px;
+      border-radius: 9px;
+      color: var(--frame);
+      font-size: 0.875rem;
+      font-weight: 600;
+      line-height: 1.15;
+      text-align: center;
+      transition: background-color 0.2s, color 0.2s;
+    }
+
+    .views input:checked + span {
+      background: var(--frame);
+      color: #130c22;
+    }
+
+    .views input:focus-visible + span {
+      outline: 3px solid var(--lilac);
+      outline-offset: 2px;
+    }
+
+    /* The beat: slowed down to one beat in four seconds, and heard. Two
+       switches side by side. */
+    .beat {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin: 8px 0 2px;
+    }
+
+    .beat button {
+      min-height: 40px;
+      padding: 0 10px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 10px;
+      background: transparent;
+      color: var(--frame);
+      font: inherit;
+      font-size: 0.875rem;
+      font-weight: 600;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .beat button[aria-pressed="true"] {
+      border-color: var(--frame);
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    .beat button:focus-visible {
+      outline: 3px solid var(--lilac);
+      outline-offset: 2px;
+    }
+
+    .dock {
+      display: contents;
+    }
+
+    @media (orientation: portrait) {
+      .dock {
+        position: absolute;
+        left: calc(var(--safe-left) + 10px);
+        right: calc(var(--safe-right) + 10px);
+        bottom: calc(var(--safe-bottom) + 74px);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 14px;
+        /* A tap beside the buttons still reaches the view. */
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .dock > * {
+        pointer-events: auto;
+      }
+
+      .dock > .story {
+        position: static;
+        align-self: center;
+        width: 100%;
+        max-width: 34rem;
+      }
+
+      .dock > .capture-rail {
+        position: static;
+        transform: none;
+        margin-right: 12px;
+      }
+    }
+
+    /* Upright but short (a small phone, the browser's bars shown): the
+       buttons side by side, so that they and the story fit under the
+       readout. */
+    @media (orientation: portrait) and (max-height: 620px) {
+      .dock > .capture-rail {
+        flex-direction: row;
+      }
+    }
+
+    /* A short screen (a phone on its side): the words give way to the heart. */
+    @media (max-height: 520px) {
+      .story p {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body class="demo">
+  <script>
+    // If this page's code does not load completely, say so on the start
+    // screen instead of leaving a button that does nothing.
+    window.addEventListener('error', function () {
+      var start = document.getElementById('start');
+      var box = document.getElementById('start-error');
+      if (!start || start.hidden || !box || !box.hidden) return;
+      box.textContent = 'This page did not load completely. Reload it. If that does not help, wait a few minutes and try again.';
+      box.hidden = false;
+    });
+  </script>
+  <div class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Heart</dt><dd id="heart">Not placed</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Size</dt><dd id="size">Not placed</dd></div>
+        <div><dt>Detail</dt><dd id="detail">Full</dd></div>
+        <div><dt>Beat</dt><dd id="rate">Not placed</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div data-backend="engine"><dt>Points</dt><dd id="points">0</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd id="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd id="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Reading the picture</dt><dd data-engine="grab">0 ms</dd></div>
+        <div data-backend="engine"><dt>Motion readings</dt><dd data-engine="readings">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>A teaching sketch: the heart's shape, its vessels and the pace of the changes are drawn to show the idea, not measured from anyone's heart. How a heart attack runs, and what it leaves behind, differs a great deal from one person to the next.</p>
+      <p>The beat: the atria squeeze first, then the ventricles, which shorten and twist as they squeeze. The valves between the atria and the ventricles shut as the ventricles begin to squeeze (the first heart sound); the valves out of the ventricles open once the pressure has risen, and shut as the ventricles relax (the second heart sound). "Slow beat" draws one beat over four seconds. "Sound" plays the two heart sounds, made on this phone, and is off until you turn it on.</p>
+      <p>The story: years of smoking build up plaque in the artery that runs down the front of the heart (the left anterior descending artery) until a clot closes it. The muscle it feeds goes pale and stops moving while the rest of the heart beats on, then dies and darkens. In hospital the artery is opened and held open with a stent; over the weeks that follow, the dead muscle becomes a thin, pale scar that does not squeeze. After stopping smoking the risk of another heart attack falls, but the scar and the plaque already there stay. The colours show the order of these changes, not how the muscle looks hour by hour: in the first hours of a real heart attack, dying muscle shows little to the eye.</p>
+      <p>"See-through" shows the chambers and the valves, and blood moving through them: red where it carries oxygen, blue where it does not. "Cut open" cuts the heart through its four chambers, in the plane of an echocardiogram's four-chamber view, and takes the front away: the chambers, the wall between the ventricles, the valves, how thick the walls are, and the scar through the wall. "Compare" stands a heart that never smoked beside it.</p>
+      <p>The great vessels are coloured as anatomical models colour them: red where the blood carries oxygen (the aorta and the pulmonary veins), blue where it does not (the venae cavae and the pulmonary arteries). The coronary arteries are red, the cardiac veins dark blue, the fat along the grooves yellow.</p>
+      <p>If this phone draws the heart slowly (fewer than about 22 frames a second, measured over the first seconds after it is placed), it is drawn with less detail in the tissue and without its shadow, and the phone remembers it: from the next visit its surfaces are coarser as well. Nothing moves or changes size. Add <code>?detail=full</code> to the address for full detail, or <code>?detail=lite</code> for less.</p>
+      <p data-backend="engine">The heart stands on level ground the engine has found under the ring. It is life size once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds); until then its size is guessed from how far away the ring is. Where nothing has been found, it is put in front of you.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the heart is life size. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at a table.</p>
+
+    <div class="dock" id="dock">
+      <section class="story" id="story" aria-label="Smoking, a heart attack and stopping" hidden>
+        <div class="story-head">
+          <h2 id="stage-name">Never smoked</h2>
+          <button class="btn story-play" type="button" id="play-btn">Play</button>
+          <button class="story-fold" type="button" id="fold-btn" aria-expanded="true" aria-controls="story-body" aria-label="Years, views and the beat"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9.5l6 6 6-6"/></svg></button>
+        </div>
+        <div id="story-body">
+          <p id="stage-words" aria-live="polite"></p>
+          <input type="range" id="years" min="0" max="1000" step="1" value="0" aria-label="Years of smoking, the heart attack, then years after stopping">
+          <div class="story-phases" aria-hidden="true"><span>Smoking, 30 years</span><span>Heart attack</span><span>Stopped, 20 years</span></div>
+          <fieldset class="views" id="views">
+            <legend>How the heart is shown</legend>
+            <label><input type="radio" name="view" id="view-outside" value="outside" checked><span>Outside</span></label>
+            <label><input type="radio" name="view" id="view-through" value="through"><span>See-through</span></label>
+            <label><input type="radio" name="view" id="view-cut" value="cut"><span>Cut open</span></label>
+          </fieldset>
+          <div class="beat">
+            <button type="button" id="slow-btn" aria-pressed="false">Slow beat</button>
+            <button type="button" id="sound-btn" aria-pressed="false">Sound</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="actions" id="actions" hidden>
+      <button class="btn btn-primary" type="button" id="place-btn" disabled>Place the heart</button>
+      <button class="btn" type="button" id="move-btn" hidden>Move</button>
+      <button class="btn" type="button" id="compare-btn" aria-pressed="false" hidden>Compare</button>
+    </footer>
+
+    <section class="start" id="start">
+      <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>The beating heart</h1>
+      <p class="start-lede">Stand a beating heart on a table, look inside it, and see how years of smoking lead to a heart attack, and what stopping does and does not undo.</p>
+      <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">A teaching sketch, not measured from anyone's heart. Uses the camera and the motion sensor. Nothing leaves this device.</p>
+      <a class="start-back" href="index.html">All demos</a>
+    </section>
+  </div>
+
+  <script type="importmap">
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=94cc5cf892" } }
+  </script>
+
+  <script type="module">
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+    } from './assets/quar-demo.js?v=94cc5cf892';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=94cc5cf892';
+    import {
+      buildHeartKit, HeartDisplay, HeartSound, heartState, stageWords, FOOT_RADIUS, SLOW_BEAT,
+    } from './assets/quar-heart.js?v=94cc5cf892';
+
+    /** How long the story takes to play from start to end, in seconds. */
+    const PLAY_SECONDS = 30;
+    /** How far ahead the heart is put where no level ground is under the ring, in metres. */
+    const AHEAD = 0.5;
+    /**
+     * On the engine, before it has measured distances: how far away a table
+     * being looked at is taken to be, in metres, which sizes the heart.
+     */
+    const TABLE_DISTANCE = 0.85;
+    /** Where a phone that draws the heart slowly is remembered. */
+    const DETAIL_KEY = 'quar-heart-detail';
+    /** Frames drawn more slowly than this, typically, while the heart first stands: a lighter drawing. */
+    const SLOW_FRAME = 0.045;
+    /** How much is drawn as the address asks it (?detail=full or ?detail=lite), if it does. */
+    const askedDetail = ['full', 'lite'].find((d) => d === new URLSearchParams(window.location.search).get('detail')) || null;
+    /** The demo's own words for what coaching asks. */
+    const COACHING_WORDS = {
+      detail: 'The tracking needs detail to hold on to. Keep a table or some furniture in view.',
+      lookBack: 'Point the camera back at the heart.',
+    };
+
+    let THREE, session, camera, display, reticle, coaching;
+    let light;             // lights the heart with its soft room, the first time it is placed
+    let hit = null;        // what the middle of the screen lands on, where it is level
+    let placed = false;    // the heart is in the room
+    let metric = false;    // and was placed at life size
+    let at = 0;            // where the story is, from 0 (never smoked) to 1 (stopped 20 years ago)
+    let playing = false;
+    let frames = 0;
+    let view = 'outside';
+    let folded = false;
+    const sound = new HeartSound();
+    // How fast the heart is drawn, measured once while it first stands
+    // (from 0.6 s to 3.6 s after placing), unless the address says.
+    let watchingFrames = false;
+    let standing = 0;
+    const frameTimes = [];
+
+    /** Full, unless the address says otherwise or this phone was found to draw the heart slowly. */
+    function chooseDetail() {
+      try {
+        if (askedDetail === 'full') localStorage.removeItem(DETAIL_KEY);
+        if (askedDetail) return askedDetail;
+        return localStorage.getItem(DETAIL_KEY) === 'lite' ? 'lite' : 'full';
+      } catch {
+        return askedDetail || 'full';
+      }
+    }
+
+    function showDetail() {
+      if (display.detail === 'full') setText('detail', 'Full');
+      else setText('detail', askedDetail ? 'Lighter, as the address asks' : 'Lighter, for this phone');
+    }
+
+    /** Once, while the heart first stands: a phone that draws it slowly gets a lighter drawing, now and on its next visits. */
+    function watchDrawing(delta) {
+      standing += delta;
+      if (standing < 0.6) return;
+      if (standing < 3.6) {
+        frameTimes.push(delta);
+        return;
+      }
+      watchingFrames = false;
+      if (frameTimes.length < 8) return;
+      frameTimes.sort((a, b) => a - b);
+      if (frameTimes[Math.floor(frameTimes.length / 2)] <= SLOW_FRAME) return;
+      display.setDetail('lite');
+      try {
+        localStorage.setItem(DETAIL_KEY, 'lite');
+      } catch {
+        // Not kept (private browsing): lighter for this visit only.
+      }
+      showDetail();
+    }
+
+    /** Whether the session knows where the phone is well enough to put something in the room, and the heart is made. */
+    function canPlace() {
+      return Boolean(display) && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    /** How many of the session's units make a metre: known, or guessed from how far off the ring is. */
+    function unitsPerMetre(landing) {
+      if (session.units === 'metres' || !landing) return 1;
+      return Math.min(3, Math.max(0.35, landing.distance / TABLE_DISTANCE));
+    }
+
+    /** Show a point of the story, on the heart and in words. */
+    function show(value) {
+      at = Math.min(1, Math.max(0, value));
+      const state = heartState(at);
+      if (display) display.setState(state);
+      const words = stageWords(state);
+      setText('stage-name', words.title);
+      setText('stage-words', words.words);
+      setText('heart', placed ? words.short : display ? 'Not placed' : 'Being made');
+      showRate(state);
+      const years = $('years');
+      const step = String(Math.round(at * 1000));
+      if (years.value !== step) years.value = step;
+      if (years.getAttribute('aria-valuetext') !== words.title) years.setAttribute('aria-valuetext', words.title);
+    }
+
+    /** How fast the heart beats, in words. */
+    function showRate(state) {
+      if (!placed) setText('rate', 'Not placed');
+      else if (display.slow) setText('rate', `Slowed down: one beat in ${SLOW_BEAT} seconds`);
+      else setText('rate', `${Math.round(state.rate)} a minute`);
+    }
+
+    function setPlaying(on) {
+      playing = on;
+      setText('play-btn', on ? 'Pause' : at >= 1 ? 'Play again' : 'Play');
+    }
+
+    function sizeLabel() {
+      if (!placed) return 'Not placed';
+      if (metric) return 'Life size';
+      return session.units === 'metres'
+        ? 'Guessed. Move the heart for life size'
+        : 'Guessed from the distance';
+    }
+
+    // Stand the heart where the ring is, facing the phone; where there is no
+    // ring, put it in front of the phone, without its stand.
+    function place() {
+      if (placed || !canPlace()) return;
+      const up = new THREE.Vector3().fromArray(session.up);
+      camera.updateMatrixWorld();
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      let foot, size;
+      if (hit) {
+        size = unitsPerMetre(hit);
+        foot = new THREE.Vector3().fromArray(hit.position);
+      } else {
+        size = 1;
+        const ahead = camera.getWorldDirection(new THREE.Vector3()).projectOnPlane(up);
+        if (ahead.lengthSq() < 1e-6) ahead.set(0, 0, -1).projectOnPlane(up);
+        ahead.normalize();
+        foot = eye.clone().addScaledVector(ahead, AHEAD * size).addScaledVector(up, -0.12 * size);
+      }
+      // Facing the phone; seen from straight above, facing the bottom of
+      // the screen, where the person holding the phone stands.
+      const towards = eye.clone().sub(foot).projectOnPlane(up);
+      if (towards.length() < 0.2 * eye.distanceTo(foot)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      towards.normalize();
+      const right = new THREE.Vector3().crossVectors(up, towards);
+      display.root.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+      display.root.position.copy(foot);
+      display.root.scale.setScalar(size);
+      display.setStand(Boolean(hit));
+      light();
+      display.root.visible = true;
+      // Growing up from the stand.
+      display.reveal();
+      metric = session.units === 'metres';
+      // Kept in place against the world as the tracking puts itself right.
+      session.hold(display.root);
+      placed = true;
+      reticle.visible = false;
+      if (watchingFrames) standing = 0;
+      showPlaced();
+    }
+
+    function takeUp() {
+      placed = false;
+      if (display) {
+        session.release(display.root);
+        display.root.visible = false;
+      }
+      showPlaced();
+    }
+
+    function showPlaced() {
+      $('place-btn').hidden = placed;
+      $('move-btn').hidden = !placed;
+      $('compare-btn').hidden = !placed;
+      $('story').hidden = !placed;
+      setText('size', sizeLabel());
+      show(at);
+    }
+
+    /** How the heart is shown: 'outside', 'through' (see-through) or 'cut' (cut open). */
+    function setView(wanted) {
+      view = wanted;
+      if (display) display.setView(view);
+      for (const input of document.querySelectorAll('input[name="view"]')) input.checked = input.value === view;
+    }
+
+    /**
+     * The story's panel folded down to its first line (the stage of the
+     * story and Play), to leave the heart in view, or open again. It stays
+     * as the person left it when the heart is moved and placed again.
+     */
+    function setFolded(on) {
+      folded = on;
+      $('story').classList.toggle('folded', on);
+      $('story-body').hidden = on;
+      $('fold-btn').setAttribute('aria-expanded', String(!on));
+    }
+
+    function setCompare(on) {
+      if (display) display.setCompare(on);
+      $('compare-btn').setAttribute('aria-pressed', String(on));
+    }
+
+    function setSlow(on) {
+      if (display) display.setSlow(on);
+      $('slow-btn').setAttribute('aria-pressed', String(on));
+      show(at);
+    }
+
+    /** The heart sounds, on or off. Begun only from a tap: the browser allows no sound before one. */
+    function setSound(on) {
+      const heard = on && sound.start();
+      if (!heard) sound.stop();
+      if (display) display.setSound(heard ? sound : null);
+      $('sound-btn').setAttribute('aria-pressed', String(Boolean(heard)));
+    }
+
+    /** A new world has begun, or the session ended: back to aiming, the story from its start. */
+    function forget() {
+      frames = 0;
+      hit = null;
+      if (reticle) reticle.visible = false;
+      setPlaying(false);
+      setView('outside');
+      setCompare(false);
+      setSound(false);
+      takeUp();
+      show(0);
+    }
+
+    /** Where the ring is: on level ground the session has found under the middle of the screen. */
+    function aim() {
+      const landing = session.hitTest();
+      hit = landing && !landing.upright ? landing : null;
+      if (hit) {
+        const up = new THREE.Vector3().fromArray(session.up);
+        reticle.position.fromArray(hit.position).addScaledVector(up, 0.002);
+        reticle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+        reticle.scale.setScalar(unitsPerMetre(hit));
+      }
+      reticle.visible = Boolean(hit);
+    }
+
+    function onFrame({ delta, tracked }) {
+      // What follows the tracker, once per tracked frame (the engine tracks
+      // the camera's frames, fewer than the screen draws).
+      if (tracked) {
+        showTracking(session);
+        frames += 1;
+        if (!placed) aim();
+        // Until the heart is placed: what the tracking needs, a table found,
+        // where to aim, distances measured. Once it is placed, only what
+        // keeps it in its place.
+        coaching.options = placed
+          ? { depth: false, words: COACHING_WORDS }
+          : { surfaces: 'level', metres: true, words: COACHING_WORDS };
+        showHint(coaching.update(), placed ? {} : {
+          aim: hit ? '' : 'Point the camera at a table, or place the heart in front of you.',
+          otherwise: 'Put the ring where the heart should stand.',
+        });
+        $('place-btn').disabled = !canPlace();
+        if (frames % 15 === 0) {
+          setText('level', levelLabel(session));
+          setText('size', sizeLabel());
+          const details = session.details;
+          if (details) {
+            setText('points', String(details.points));
+            setText('ms', `${details.engineMs.toFixed(1)} ms`);
+            setText('gyro', details.gyro);
+          }
+        }
+      }
+
+      if (playing) {
+        show(at + delta / PLAY_SECONDS);
+        if (at >= 1) setPlaying(false);
+      }
+      if (placed && watchingFrames) watchDrawing(delta);
+      if (placed) display.update(delta);
+    }
+
+    /** The hearts, once their shapes are made (in a worker, a second or two after the page opens). */
+    function made(kit, scene) {
+      const detail = kit.detail;
+      display = new HeartDisplay(THREE, kit);
+      display.setDetail(detail);
+      watchingFrames = detail === 'full' && !askedDetail;
+      showDetail();
+      display.root.visible = false;
+      scene.add(display.root);
+      // What was chosen before the hearts were made.
+      display.setView(view);
+      display.setSlow($('slow-btn').getAttribute('aria-pressed') === 'true');
+      display.setSound($('sound-btn').getAttribute('aria-pressed') === 'true' ? sound : null);
+      Object.assign(window.quarDemo, { display, heartState, story: () => ({ at, playing, placed, metric, view, folded }) });
+      show(at);
+    }
+
+    const ready = prepareSession({ capture: true }).then((prepared) => {
+      ({ THREE, session, camera } = prepared);
+      wireCapture(session, { dock: $('dock') });
+      const { renderer, scene } = prepared;
+      // The heart throws a shadow on the table, can be cut open, and its
+      // wet surface reflects a soft room of the demo's own, made when it is
+      // first placed.
+      light = prepareRenderer(THREE, renderer, scene);
+
+      // The ring to aim with: the size of the stand's foot.
+      reticle = new THREE.Group();
+      const drawn = new THREE.MeshBasicMaterial({ color: 0xeef0ff, side: THREE.DoubleSide });
+      reticle.add(
+        new THREE.Mesh(new THREE.RingGeometry(FOOT_RADIUS * 0.9, FOOT_RADIUS, 56).rotateX(-Math.PI / 2), drawn),
+        new THREE.Mesh(new THREE.CircleGeometry(FOOT_RADIUS * 0.08, 24).rotateX(-Math.PI / 2), drawn),
+      );
+      reticle.visible = false;
+      scene.add(reticle);
+
+      // The hearts' shapes take a second or two to make: begun now, while
+      // the start screen is read, and not waited for before the start.
+      const detail = chooseDetail();
+      buildHeartKit(THREE, { detail }).then((kit) => made(Object.assign(kit, { detail }), scene), (error) => {
+        console.error('The heart could not be made', error);
+        setText('heart', 'Could not be made');
+      });
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      // Where the browser shows its AR without the page over it, a tap on
+      // the view places the heart, and then plays or pauses the story.
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        if (!placed) place();
+        else $('play-btn').click();
+      });
+      show(0);
+      return prepared;
+    });
+
+    wireSessionStart(ready, { started: forget, ended: forget });
+
+    $('place-btn').addEventListener('click', place);
+    $('move-btn').addEventListener('click', () => {
+      if (display) takeUp();
+    });
+    $('views').addEventListener('change', (event) => {
+      if (event.target.name === 'view') setView(event.target.value);
+    });
+    $('fold-btn').addEventListener('click', () => {
+      setFolded($('fold-btn').getAttribute('aria-expanded') === 'true');
+    });
+    $('compare-btn').addEventListener('click', () => {
+      setCompare($('compare-btn').getAttribute('aria-pressed') !== 'true');
+    });
+    $('slow-btn').addEventListener('click', () => {
+      setSlow($('slow-btn').getAttribute('aria-pressed') !== 'true');
+    });
+    $('sound-btn').addEventListener('click', () => {
+      setSound($('sound-btn').getAttribute('aria-pressed') !== 'true');
+    });
+    $('play-btn').addEventListener('click', () => {
+      if (!display) return;
+      if (playing) {
+        setPlaying(false);
+        return;
+      }
+      if (at >= 1) show(0);
+      setPlaying(true);
+    });
+    $('years').addEventListener('input', (event) => {
+      show(Number(event.target.value) / 1000);
+      setPlaying(false);
+    });
+  </script>
+</body>
+</html>

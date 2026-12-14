@@ -19,7 +19,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'lungs-demo.html',
-  'basic-tracking.html',
+  'heart-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'record.html',
 ];
@@ -2230,12 +2230,12 @@ async function slideTo(page, value) {
 }
 
 /**
- * The story's panel folded down to its first line, out of the lungs' way:
- * the stage of the story and Play stay, at the same place above the
- * buttons, and Play still plays. Then open again. `shot`, if given, is
- * where a screenshot of it folded goes.
+ * The story's panel folded down to its first line, out of the lungs' (or
+ * the heart's) way: the stage of the story and Play stay, at the same place
+ * above the buttons, and Play still plays. Then open again. `shot`, if
+ * given, is where a screenshot of it folded goes; `state` reads the demo.
  */
-async function checkTheFold(page, shot) {
+async function checkTheFold(page, shot, state = lungsState) {
   const story = page.locator('#story');
   const fold = page.locator('#fold-btn');
   const open = await story.boundingBox();
@@ -2252,10 +2252,10 @@ async function checkTheFold(page, shot) {
   expect(folded.height).toBeLessThan(open.height / 2);
   expect(Math.abs(folded.y + folded.height - (open.y + open.height))).toBeLessThan(1);
   if (shot) await page.screenshot({ path: shot });
-  const before = (await lungsState(page)).at;
+  const before = (await state(page)).at;
   await press(page, 'play-btn');
   await expect(page.locator('#play-btn')).toHaveText('Pause');
-  await expect.poll(async () => (await lungsState(page)).at, { timeout: 15_000 }).toBeGreaterThan(before);
+  await expect.poll(async () => (await state(page)).at, { timeout: 15_000 }).toBeGreaterThan(before);
   await press(page, 'play-btn');
   await expect(page.locator('#play-btn')).not.toHaveText('Pause');
   await press(page, 'fold-btn');
@@ -2543,6 +2543,457 @@ test('lungs at a desk: the photo and record buttons never meet the story, uprigh
   await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 30_000 });
   await page.click('#place-btn');
   await expect(page.locator('#story')).toBeVisible({ timeout: 30_000 });
+  const boxes = () => page.evaluate(() => {
+    const box = (id) => {
+      const el = document.getElementById(id);
+      if (!el || !el.getClientRects().length) return null;
+      const { top, bottom, left, right } = el.getBoundingClientRect();
+      return { top, bottom, left, right };
+    };
+    return {
+      buttons: [box('photo-btn'), box('record-btn')],
+      others: { story: box('story'), readout: box('readout'), actions: box('actions'), fold: box('fold-btn'), play: box('play-btn') },
+    };
+  });
+  const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  // Upright: an iPhone with Safari's bars, the same without, the A51 in
+  // Chrome, a small iPhone with its bars. On its side: three phones.
+  const sizes = [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]];
+  for (const folded of [false, true]) {
+    if (folded) await page.click('#fold-btn');
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(async () => {
+        const { buttons, others } = await boxes();
+        const clashes = [];
+        buttons.forEach((button, i) => {
+          const name = i ? 'record' : 'photo';
+          if (!button) { clashes.push(`${name} not shown`); return; }
+          if (button.left < 0 || button.top < 0 || button.right > width || button.bottom > height) clashes.push(`${name} off the screen`);
+          for (const [what, other] of Object.entries(others)) if (other && meet(button, other)) clashes.push(`${name} on the ${what}`);
+        });
+        return clashes;
+      }, { message: `${folded ? 'folded' : 'open'} at ${width} by ${height}` }).toEqual([]);
+    }
+  }
+  // Held upright, the buttons stand on the story and move with it as it
+  // folds and opens.
+  await page.setViewportSize({ width: 390, height: 746 });
+  const folded = await boxes();
+  await page.click('#fold-btn');
+  await expect.poll(async () => (await boxes()).others.story.top).toBeLessThan(folded.others.story.top - 100);
+  const open = await boxes();
+  expect(open.buttons[1].bottom).toBeLessThanOrEqual(open.others.story.top);
+  expect(open.others.story.top - open.buttons[1].bottom).toBeLessThan(40);
+  expect(folded.buttons[1].bottom - open.buttons[1].bottom).toBeGreaterThan(100);
+  expect(problems).toEqual([]);
+});
+
+/** The heart demo as it stands: where the heart is, how big, how it beats, and what the story has done to it. */
+function heartNow(page) {
+  return page.evaluate(() => {
+    const { display, story, THREE, session } = window.quarDemo;
+    const heart = display.story;
+    display.root.updateMatrixWorld(true);
+    // The heart's own surface, vertex by vertex (it lies turned in its
+    // frame), without the stand or the label above it.
+    const box = new THREE.Box3().setFromObject(heart.surface, true);
+    const foot = display.root.position;
+    return {
+      ...story(),
+      root: foot.toArray(),
+      scale: display.root.scale.x,
+      visible: display.root.visible,
+      holds: session.holds(display.root),
+      located: session.located(display.root),
+      onStand: display.onStand,
+      // From the stand's foot, in the heart's own measure (metres at life size).
+      top: (box.max.y - foot.y) / display.root.scale.x,
+      bottom: (box.min.y - foot.y) / display.root.scale.x,
+      phase: heart.phase,
+      squeeze: heart.beatUniforms.uSqueeze.value,
+      atrial: heart.beatUniforms.uAtrial.value,
+      dead: heart.beatUniforms.uDead.value,
+      healthyDead: display.healthy.beatUniforms.uDead.value,
+      av: heart.av.morphTargetInfluences[0],
+      sl: heart.sl.morphTargetInfluences[0],
+      plaque: heart.storyUniforms.uPlaque.value,
+      clot: heart.storyUniforms.uClot.value,
+      stent: heart.storyUniforms.uStent.value,
+      ischaemia: heart.storyUniforms.uIschaemia.value,
+      necrosis: heart.storyUniforms.uNecrosis.value,
+      scar: heart.storyUniforms.uScar.value,
+      rate: heart.rate,
+      slow: display.slow,
+      sound: Boolean(display.sound),
+      seeThrough: heart.seeThrough,
+      blood: heart.blood.points.visible,
+      valves: heart.av.visible && heart.sl.visible,
+      view: heart.view,
+      cut: heart.cutAmount,
+      cap: heart.cap.visible,
+      comparing: display.healthy.group.visible,
+      revealed: heart.revealAt,
+      detail: display.detail,
+      surfacePoints: heart.surface.geometry.attributes.position.count,
+    };
+  });
+}
+
+/**
+ * The heart's beat as it goes on for `seconds`: the most and least the
+ * ventricles and the atria squeeze, how often the valves are seen open and
+ * shut, and how far the beat has gone round.
+ */
+async function watchTheBeat(page, seconds) {
+  const seen = { squeeze: [], atrial: [], avShut: false, avOpen: false, slOpen: false, slShut: false, turns: 0 };
+  let last = null;
+  const until = Date.now() + seconds * 1000;
+  while (Date.now() < until) {
+    const now = await heartNow(page);
+    seen.squeeze.push(now.squeeze);
+    seen.atrial.push(now.atrial);
+    if (now.av < 0.05) seen.avShut = true;
+    if (now.av > 0.95) seen.avOpen = true;
+    if (now.sl > 0.95) seen.slOpen = true;
+    if (now.sl < 0.05) seen.slShut = true;
+    if (last !== null) seen.turns += (now.phase - last + 1) % 1;
+    last = now.phase;
+    await page.waitForTimeout(60);
+  }
+  return {
+    ...seen,
+    most: Math.max(...seen.squeeze),
+    least: Math.min(...seen.squeeze),
+    atriaMost: Math.max(...seen.atrial),
+  };
+}
+
+/** What smoking, a heart attack, then stopping, does to the heart, read through the slider. */
+async function checkTheHeartStory(page) {
+  await expect(page.locator('#stage-name')).toHaveText('Never smoked');
+  const healthy = await heartNow(page);
+  expect(healthy.plaque).toBe(0);
+  expect(healthy.clot).toBe(0);
+  expect(healthy.dead).toBe(0);
+  expect(healthy.scar).toBe(0);
+
+  await slideTo(page, 250);
+  await expect(page.locator('#stage-name')).toHaveText('Smoking for 15 years');
+  await expect(page.locator('#stage-words')).toContainText('narrows the artery');
+  const fifteen = await heartNow(page);
+  expect(fifteen.plaque).toBeGreaterThan(0.2);
+  expect(fifteen.clot).toBe(0);
+  expect(fifteen.dead).toBe(0);
+
+  await slideTo(page, 500);
+  await expect(page.locator('#stage-name')).toHaveText('Smoking for 30 years');
+  await expect(page.locator('#stage-words')).toContainText('angina');
+  const thirty = await heartNow(page);
+  expect(thirty.plaque).toBeGreaterThan(fifteen.plaque);
+
+  // The artery closes: the muscle it feeds goes pale and stops moving, and
+  // the heart beats faster; hours later the muscle dies.
+  await slideTo(page, 545);
+  await expect(page.locator('#stage-name')).toHaveText('A heart attack');
+  await expect(page.locator('#stage-words')).toContainText('the rest of the heart beats on');
+  const attack = await heartNow(page);
+  expect(attack.clot).toBe(1);
+  expect(attack.dead).toBe(1);
+  expect(attack.ischaemia).toBe(1);
+  expect(attack.necrosis).toBe(0);
+  expect(attack.rate).toBe(92);
+  await expect(page.locator('#rate')).toHaveText('92 a minute');
+  await slideTo(page, 600);
+  await expect(page.locator('#stage-name')).toHaveText('A heart attack, hours later');
+  await expect(page.locator('#stage-words')).toContainText('every minute counts');
+  expect((await heartNow(page)).necrosis).toBeGreaterThan(0.8);
+
+  // In hospital the artery is opened and kept open; weeks later, a scar.
+  await slideTo(page, 640);
+  await expect(page.locator('#stage-name')).toHaveText('In hospital');
+  await expect(page.locator('#stage-words')).toContainText('stent');
+  const opened = await heartNow(page);
+  expect(opened.stent).toBe(1);
+  expect(opened.clot).toBe(0);
+  await slideTo(page, 690);
+  await expect(page.locator('#stage-name')).toHaveText('The weeks after');
+  await expect(page.locator('#stage-words')).toContainText('scar');
+
+  // Twenty years after stopping: the scar and the plaque stay, and the
+  // scarred muscle still does not squeeze.
+  await slideTo(page, 1000);
+  await expect(page.locator('#stage-name')).toHaveText('Stopped 20 years ago');
+  await expect(page.locator('#stage-words')).toContainText('The scar and the plaque already there stay');
+  const stopped = await heartNow(page);
+  expect(stopped.scar).toBe(1);
+  expect(stopped.plaque).toBe(thirty.plaque);
+  expect(stopped.stent).toBe(1);
+  expect(stopped.dead).toBe(1);
+  expect(stopped.healthyDead).toBe(0);
+  await expect(page.locator('#rate')).toHaveText('70 a minute');
+
+  // Played from the start, the years go by of themselves, and stop when asked.
+  await expect(page.locator('#play-btn')).toHaveText('Play again');
+  await slideTo(page, 0);
+  await press(page, 'play-btn');
+  await expect(page.locator('#play-btn')).toHaveText('Pause');
+  await expect(page.locator('#stage-name')).toHaveText(/^Smoking for ([2-9]|\d\d) years$/, { timeout: 15_000 });
+  await press(page, 'play-btn');
+  const paused = await heartNow(page);
+  expect(paused.playing).toBe(false);
+  await page.waitForTimeout(500);
+  expect((await heartNow(page)).at).toBe(paused.at);
+}
+
+test('heart on the engine: placed in the made-up room, beating, through a heart attack and years after, seen through and cut open', async ({ page }, testInfo) => {
+  // Long: the tissue's shader is drawn by the processor here (no graphics chip).
+  test.setTimeout(480_000);
+  await cameraInRoom(page, 35);
+  const { problems } = watch(page);
+  // Full detail, as the address asks: this browser draws without a
+  // graphics chip, slowly enough to be given the lighter drawing otherwise.
+  await page.goto('/heart-demo.html?detail=full');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#story')).toBeHidden();
+  // The heart's shapes are made in a worker while the start screen shows.
+  await expect(page.locator('#heart')).toHaveText('Not placed', { timeout: 30_000 });
+  await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 30_000 });
+  await page.click('#place-btn');
+  await expect(page.locator('#heart')).toHaveText('Never smoked');
+  await expect(page.locator('#story')).toBeVisible();
+  await expect(page.locator('#move-btn')).toBeVisible();
+  const placed = await heartNow(page);
+  expect(placed.holds).toBe(true);
+  expect(placed.visible).toBe(true);
+  expect(placed.detail).toBe('full');
+  await expect(page.locator('#detail')).toHaveText('Full');
+  // It grows up from the stand in a second or so.
+  await expect.poll(async () => (await heartNow(page)).revealed, { timeout: 15_000 }).toBe(1);
+  // On the stand: the top of the aorta's arch about 24 cm above its foot,
+  // the heart clear of the plate. In front of the phone, without the stand:
+  // the ball it rests on where it was put, its top 17 cm above it.
+  if (placed.onStand) {
+    expect(placed.top).toBeGreaterThan(0.22);
+    expect(placed.top).toBeLessThan(0.26);
+    expect(placed.bottom).toBeGreaterThan(0.03);
+  } else {
+    expect(Math.abs(placed.top - 0.166)).toBeLessThan(0.012);
+    const ahead = await page.evaluate(() => {
+      const { camera, display } = window.quarDemo;
+      return camera.position.distanceTo(display.root.position);
+    });
+    expect(ahead).toBeGreaterThan(0.4);
+    expect(ahead).toBeLessThan(0.65);
+  }
+  console.log(`heart on the engine: placed ${placed.onStand ? 'on the floor' : 'in front of the phone'}, ${placed.scale.toFixed(2)} units a metre, top ${placed.top.toFixed(3)}, bottom ${placed.bottom.toFixed(3)}`);
+
+  // It beats: the atria squeeze, then the ventricles; the valves open and shut.
+  const beating = await watchTheBeat(page, 3);
+  expect(beating.most).toBeGreaterThan(0.8);
+  expect(beating.least).toBeLessThan(0.05);
+  expect(beating.atriaMost).toBeGreaterThan(0.5);
+  expect(beating.avShut && beating.avOpen && beating.slOpen && beating.slShut).toBe(true);
+  expect(beating.turns).toBeGreaterThan(2);
+  await expect(page.locator('#rate')).toHaveText('68 a minute');
+
+  await checkTheHeartStory(page);
+  await slideTo(page, 600);
+  await checkTheFold(page, testInfo.outputPath('heart-engine-folded.png'), heartNow);
+  await slideTo(page, 1000);
+  await page.screenshot({ path: testInfo.outputPath('heart-engine-scar.png') });
+
+  // Slowed down: one beat in four seconds, said in "More".
+  await press(page, 'slow-btn');
+  await expect(page.locator('#slow-btn')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#rate')).toHaveText('Slowed down: one beat in 4 seconds');
+  const slowly = await watchTheBeat(page, 2);
+  expect((await heartNow(page)).slow).toBe(true);
+  expect(slowly.turns).toBeGreaterThan(0.3);
+  expect(slowly.turns).toBeLessThan(0.75);
+  await press(page, 'slow-btn');
+  await expect(page.locator('#rate')).toHaveText('70 a minute');
+
+  // The heart sounds, from a tap, and off again.
+  await page.click('#sound-btn');
+  await expect(page.locator('#sound-btn')).toHaveAttribute('aria-pressed', 'true');
+  expect((await heartNow(page)).sound).toBe(true);
+  await page.click('#sound-btn');
+  await expect(page.locator('#sound-btn')).toHaveAttribute('aria-pressed', 'false');
+  expect((await heartNow(page)).sound).toBe(false);
+
+  // Inside it, the valves and the blood going through; beside it, a heart
+  // that never smoked.
+  await page.click('#view-through');
+  await expect(page.locator('#view-through')).toBeChecked();
+  await expect.poll(async () => (await heartNow(page)).seeThrough, { timeout: 15_000 }).toBe(1);
+  const through = await heartNow(page);
+  expect(through.blood).toBe(true);
+  expect(through.valves).toBe(true);
+  await page.click('#compare-btn');
+  await expect(page.locator('#compare-btn')).toHaveAttribute('aria-pressed', 'true');
+  expect((await heartNow(page)).comparing).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('heart-engine-inside.png') });
+
+  // Cut open through its four chambers: the cut face is drawn, the valves
+  // show, the blood does not.
+  await page.click('#view-cut');
+  await expect(page.locator('#view-cut')).toBeChecked();
+  await expect.poll(async () => (await heartNow(page)).cut, { timeout: 15_000 }).toBe(1);
+  const cut = await heartNow(page);
+  expect(cut.view).toBe('cut');
+  expect(cut.cap).toBe(true);
+  expect(cut.valves).toBe(true);
+  expect(cut.blood).toBe(false);
+  await page.screenshot({ path: testInfo.outputPath('heart-engine-cut.png') });
+  await page.click('#view-outside');
+  await expect.poll(async () => (await heartNow(page)).cap, { timeout: 15_000 }).toBe(false);
+  expect((await heartNow(page)).valves).toBe(false);
+
+  // Moving it goes back to aiming; the story stays where it was.
+  await page.click('#move-btn');
+  await expect(page.locator('#heart')).toHaveText('Not placed');
+  await expect(page.locator('#story')).toBeHidden();
+  await expect(page.locator('#place-btn')).toBeVisible();
+  const moved = await heartNow(page);
+  expect(moved.holds).toBe(false);
+  expect(moved.visible).toBe(false);
+  expect(moved.at).toBeCloseTo(1, 3);
+  expect(problems).toEqual([]);
+});
+
+test('heart on the browser\'s own AR: life size on the table, held while the phone walks, gone when the AR view ends', async ({ page }, testInfo) => {
+  test.setTimeout(240_000);
+  await phoneWithWebXR(page);
+  const { problems } = watch(page);
+  // The lighter drawing, as the address asks: a coarser surface, the heart
+  // the same size and in the same place.
+  await page.goto('/heart-demo.html?detail=lite');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+  await expect(page.locator('#detail')).toHaveText('Lighter, as the address asks', { timeout: 30_000 });
+
+  // Over the table, looking straight down: the ring on its top, 0.85 m below the start.
+  await holdPhone(page, { x: 0.8, z: -0.3, down: 90 });
+  const ringAt = () => page.evaluate(() => {
+    let ring = null;
+    window.quarDemo.scene.traverse((part) => {
+      if (part.geometry && part.geometry.type === 'RingGeometry') ring = part.parent;
+    });
+    return ring && ring.visible ? ring.position.toArray() : null;
+  });
+  await expect.poll(ringAt, { timeout: 10_000 }).not.toBeNull();
+  const ring = await ringAt();
+  expect(Math.abs(ring[1] + 0.85)).toBeLessThan(0.02);
+  await expect.poll(() => page.locator('#place-btn').isEnabled(), { timeout: 30_000 }).toBe(true);
+  await press(page, 'place-btn');
+  await expect(page.locator('#heart')).toHaveText('Never smoked');
+  await expect(page.locator('#size')).toHaveText('Life size');
+  const placed = await heartNow(page);
+  expect(placed.holds).toBe(true);
+  expect(placed.onStand).toBe(true);
+  expect(placed.detail).toBe('lite');
+  expect(placed.scale).toBe(1);
+  expect(placed.metric).toBe(true);
+  expect(placed.top).toBeGreaterThan(0.22);
+  expect(placed.top).toBeLessThan(0.26);
+  expect(placed.bottom).toBeGreaterThan(0.03);
+  expect(Math.hypot(placed.root[0] - ring[0], placed.root[1] - ring[1], placed.root[2] - ring[2])).toBeLessThan(0.01);
+  console.log(`heart on WebXR: ${placed.surfacePoints} points on its surface (lite), top ${placed.top.toFixed(3)}`);
+
+  // A look from the front, 45 cm away and a little above, for the pictures.
+  const lookFromTheFront = (distance) => page.evaluate((distance) => {
+    const { THREE, display } = window.quarDemo;
+    const foot = display.root.position.clone();
+    const front = new THREE.Vector3(0, 0, 1).applyQuaternion(display.root.quaternion);
+    const eye = foot.clone().addScaledVector(front, distance).add(new THREE.Vector3(0, 0.22, 0));
+    const target = foot.clone().add(new THREE.Vector3(0, 0.15, 0));
+    const look = new THREE.Matrix4().lookAt(eye, target, new THREE.Vector3(0, 1, 0));
+    const turn = new THREE.Quaternion().setFromRotationMatrix(look);
+    // The session's origin is where the phone stood at the start, at its
+    // height then (which holdPhone keeps).
+    window.heartStartHeight ??= window.xrDevice.position.y;
+    window.xrDevice.position.set(eye.x, eye.y + window.heartStartHeight, eye.z);
+    window.xrDevice.quaternion.set(turn.x, turn.y, turn.z, turn.w);
+  }, distance);
+  await lookFromTheFront(0.45);
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: testInfo.outputPath('heart-webxr-healthy.png') });
+
+  const beating = await watchTheBeat(page, 3);
+  expect(beating.most).toBeGreaterThan(0.8);
+  expect(beating.avShut && beating.avOpen && beating.slOpen && beating.slShut).toBe(true);
+
+  await checkTheHeartStory(page);
+  await checkTheFold(page, null, heartNow);
+  await slideTo(page, 600);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: testInfo.outputPath('heart-webxr-attack.png') });
+  await slideTo(page, 1000);
+  await press(page, 'view-through');
+  await expect.poll(async () => (await heartNow(page)).seeThrough, { timeout: 15_000 }).toBe(1);
+  expect((await heartNow(page)).blood).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('heart-webxr-inside.png') });
+  await press(page, 'view-cut');
+  await expect.poll(async () => (await heartNow(page)).cut, { timeout: 15_000 }).toBe(1);
+  const cut = await heartNow(page);
+  expect(cut.cap).toBe(true);
+  expect(cut.seeThrough).toBe(0);
+  await page.screenshot({ path: testInfo.outputPath('heart-webxr-cut.png') });
+  await press(page, 'view-outside');
+  await expect.poll(async () => (await heartNow(page)).cap, { timeout: 15_000 }).toBe(false);
+  await press(page, 'compare-btn');
+  await lookFromTheFront(0.7);
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: testInfo.outputPath('heart-webxr-compare.png') });
+
+  // Walk round it: it stays where it was put.
+  await holdPhone(page, { x: 1.3, z: 0.2, down: 50 });
+  await page.waitForTimeout(800);
+  const walked = await heartNow(page);
+  expect(Math.hypot(walked.root[0] - placed.root[0], walked.root[1] - placed.root[1], walked.root[2] - placed.root[2])).toBeLessThan(0.001);
+  expect(walked.located).toBe(true);
+
+  // Leaving the AR view brings the start screen back, and the heart goes.
+  await page.evaluate(() => window.xrSession.end());
+  await expect(page.locator('#start')).toBeVisible();
+  await expect(page.locator('#heart')).toHaveText('Not placed');
+  const ended = await heartNow(page);
+  expect(ended.visible).toBe(false);
+  expect(ended.holds).toBe(false);
+  expect(ended.at).toBe(0);
+  expect(problems).toEqual([]);
+});
+
+test('heart at a desk: placed on the table, and the photo and record buttons never meet the story, upright or on its side, open or folded', async ({ page }, testInfo) => {
+  test.setTimeout(150_000);
+  const { problems } = watch(page);
+  await page.setViewportSize({ width: 390, height: 746 });
+  await page.goto('/heart-demo.html?tracking=preview&detail=lite');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 30_000 });
+  // The room dragged up: the view looks down at the table ahead (about 21
+  // degrees, the field of view being 70 degrees along the stage's height
+  // here), and the ring lands on its top, 75 cm up.
+  await dragTheRoom(page, 0, -230);
+  await expect.poll(() => page.evaluate(() => {
+    let ring = null;
+    window.quarDemo.scene.traverse((part) => {
+      if (part.geometry && part.geometry.type === 'RingGeometry') ring = part.parent;
+    });
+    return ring && ring.visible ? Number(ring.position.y.toFixed(2)) : null;
+  }), { timeout: 10_000 }).toBe(-0.75);
+  await page.click('#place-btn');
+  await expect(page.locator('#story')).toBeVisible({ timeout: 30_000 });
+  const placed = await heartNow(page);
+  expect(placed.onStand).toBe(true);
+  expect(placed.scale).toBe(1);
+  expect(Math.abs(placed.root[1] + 0.75)).toBeLessThan(0.01);
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: testInfo.outputPath('heart-desk.png') });
   const boxes = () => page.evaluate(() => {
     const box = (id) => {
       const el = document.getElementById(id);
