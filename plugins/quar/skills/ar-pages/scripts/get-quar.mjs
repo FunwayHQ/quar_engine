@@ -10,7 +10,7 @@
 //            WebAssembly and its declarations), a worker script that runs
 //            the engine off the page (quar-engine-worker.js), the licence,
 //            and SOURCE.txt, which says where all this came from
-//   vendor/  Three.js r160, and with --aframe A-Frame 1.8, as the QUAR site
+//   vendor/  Three.js r187, and with --aframe A-Frame 1.8, as the QUAR site
 //            hosts them, with their licences (--no-three leaves Three.js out)
 //
 // The files come from the QUAR repository on GitHub, at the branch main

@@ -8,7 +8,7 @@
   <title>Toy rocket | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=e335be2904">
+  <link rel="stylesheet" href="assets/quar.css?v=be59d948e5">
   <style>
     /* Three readings share the bar. If they do not all fit, it is the state
        word that gives way: the brackets say the same thing in colour. */
@@ -86,15 +86,15 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=e335be2904" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=be59d948e5" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, dashedRing,
-    } from './assets/quar-demo.js?v=e335be2904';
-    import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=e335be2904';
+    } from './assets/quar-demo.js?v=be59d948e5';
+    import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=be59d948e5';
 
     // The site is built 0.46 units tall; at this size the rocket stands
     // 55 cm high on a pad 54 cm across, and climbs to about 1.7 m: a toy for
@@ -269,9 +269,10 @@
     const ready = prepareSession({ capture: true }).then((prepared) => {
       ({ THREE, session, camera } = prepared);
       wireCapture(session);
-      // The rocket throws a shadow on the pad and on the floor around it.
+      // The rocket throws a shadow on the pad and on the floor around it,
+      // soft at its edges (Three's PCF shadows are blurred over a small disk).
       prepared.renderer.shadowMap.enabled = true;
-      prepared.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      prepared.renderer.shadowMap.type = THREE.PCFShadowMap;
       raycaster = new THREE.Raycaster();
       up = new THREE.Vector3(0, 1, 0);
       floor = new THREE.Plane(up.clone(), parseFloat($('floor').value));

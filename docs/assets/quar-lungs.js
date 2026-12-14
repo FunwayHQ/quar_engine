@@ -1581,7 +1581,14 @@ const AIRWAY_VERTEX_BODY = /* glsl */ `
 transformed += normal * aRadius * uSwell;
 `;
 
-/** How much of the soft room's light the model's surfaces take (its own lights do the rest). */
+/**
+ * How much of the soft room's light the model's surfaces take (its own
+ * lights do the rest): the scene's `environmentIntensity`. Three.js takes
+ * the room's strength from the scene, not from each material, wherever the
+ * room is the scene's environment (since r163). r160 took each material's
+ * `envMapIntensity`, which r187 ignores there: the lungs then took the room
+ * at full strength and came out a fifth brighter and flatter.
+ */
 const ROOM_LIGHT = 0.5;
 
 const AIRWAY_HEALTHY = 0xedcfc5;
@@ -1632,7 +1639,6 @@ export class Lungs {
       sheen: 1,
       sheenRoughness: 0.45,
       sheenColor: new THREE.Color(0.78, 0.3, 0.27),
-      envMapIntensity: ROOM_LIGHT,
     });
     // A pair that never smoked is drawn without what smoking does.
     // (Added to the material's own defines, which make it the physical one.)
@@ -1658,7 +1664,7 @@ export class Lungs {
     const airways = this.airwayUniforms;
     // Both sides: the open top of the windpipe shows its inside.
     this.airwayMaterial = new THREE.MeshPhysicalMaterial({
-      color: AIRWAY_HEALTHY, roughness: 0.4, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide, envMapIntensity: ROOM_LIGHT,
+      color: AIRWAY_HEALTHY, roughness: 0.4, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide,
     });
     this.airwayMaterial.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, airways);
@@ -1668,7 +1674,7 @@ export class Lungs {
     };
     // The vessels, wet and smooth, coloured per vertex: arteries blue, veins red.
     this.vesselMaterial = new THREE.MeshPhysicalMaterial({
-      vertexColors: true, roughness: 0.42, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.25, envMapIntensity: ROOM_LIGHT,
+      vertexColors: true, roughness: 0.42, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.25,
     });
     this.healthyAirway = new THREE.Color(AIRWAY_HEALTHY);
     this.inflamedAirway = new THREE.Color(AIRWAY_INFLAMED);
@@ -1731,7 +1737,6 @@ export class Lungs {
       metalness: 0,
       clearcoat: 0.7,
       clearcoatRoughness: 0.2,
-      envMapIntensity: ROOM_LIGHT,
       side: THREE.BackSide,
     });
     this.capMaterial.clippingPlanes = [this.cutPlane, this.revealPlane];
@@ -1763,7 +1768,7 @@ export class Lungs {
     // The windpipe's outside: bronchitis inflames the lining inside, so it
     // darkens only a little.
     this.windpipeMaterial = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff, vertexColors: true, roughness: 0.4, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide, envMapIntensity: ROOM_LIGHT,
+      color: 0xffffff, vertexColors: true, roughness: 0.4, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.3, side: THREE.DoubleSide,
     });
     // Seen through the open top, the inside of the windpipe is in shadow.
     this.windpipeMaterial.onBeforeCompile = (shader) => {
@@ -1805,9 +1810,11 @@ export class Lungs {
 
     // The stand: black lacquer, and brushed steel.
     const lacquer = new THREE.MeshPhysicalMaterial({
-      color: 0x16131b, roughness: 0.38, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: ROOM_LIGHT,
+      color: 0x16131b, roughness: 0.38, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08,
     });
-    const steel = new THREE.MeshStandardMaterial({ color: 0xc4c6ce, roughness: 0.3, metalness: 1, envMapIntensity: 1.3 * ROOM_LIGHT });
+    // A metal shows little but the room it reflects, at the scene's strength:
+    // its colour carries the 1.3 times as much it is meant to reflect.
+    const steel = new THREE.MeshStandardMaterial({ color: new THREE.Color(0xc4c6ce).multiplyScalar(1.3), roughness: 0.3, metalness: 1 });
     this.stand = new THREE.Group();
     const foot = new THREE.Mesh(kit.foot, lacquer);
     const rod = new THREE.Mesh(kit.steel, steel);
@@ -2179,12 +2186,15 @@ export class LungDisplay {
  */
 export function prepareRenderer(THREE, renderer, scene) {
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // Soft at the edges: Three's PCF shadows are blurred over a small disk (as
+  // soft as r160's PCFSoftShadowMap, which r187 no longer has).
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.localClippingEnabled = true;
   let lit = false;
   const light = () => {
     if (scene.environment) scene.environment.dispose();
     scene.environment = softRoom(THREE, renderer);
+    scene.environmentIntensity = ROOM_LIGHT;
   };
   renderer.domElement.addEventListener('webglcontextrestored', () => {
     if (lit) light();

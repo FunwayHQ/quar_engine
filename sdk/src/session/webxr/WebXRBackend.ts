@@ -535,7 +535,12 @@ export class WebXRBackend implements Backend {
   private captureCameraFor(view: XRView): PerspectiveCamera {
     let camera = this.captureCamera;
     if (!camera) {
-      camera = this.options.camera.clone(false);
+      // The page's camera without what hangs on it. Its own class, since the
+      // SDK does not load Three.js; `copy` and not `clone`, since a camera's
+      // `clone` copies its children whatever it is given (only `copy` takes
+      // the choice).
+      const Camera = this.options.camera.constructor as new () => PerspectiveCamera;
+      camera = new Camera().copy(this.options.camera, false);
       camera.matrixAutoUpdate = false;
       camera.matrixWorldAutoUpdate = false;
       this.captureCamera = camera;

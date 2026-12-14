@@ -25,8 +25,9 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   how tracking does: it never loses its place and is in metres from the
   start.
 - **Not at all**: browsers other than Chrome, Samsung Internet and
-  Safari; A-Frame other than 1.8.0; Three.js other than r160 (and A-Frame's
-  own r184).
+  Safari; A-Frame other than 1.8.0; Three.js other than r187, which the
+  site hosts, and r160, which it hosted until 2026-12-14 (and A-Frame's own
+  r184).
 
 ## The engine (iPhone, and phones without the browser's AR)
 

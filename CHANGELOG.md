@@ -4,6 +4,59 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Three.js r187 (2026-12-14)
+
+Asked for the same day: "why are we using such an old three.js?", then
+"Update three, ensure that all still works". The site had hosted r160
+(December 2023) since the first AR demo loaded it from a CDN, and kept that
+release when its copy came onto the site.
+
+- **The site hosts r187** (October 2026), the newest release, with its
+  licence. Three.js no longer publishes a minified build, and its module
+  build now imports its core from a second file: `npm run vendor:three` in
+  `sdk/` bundles the two into the one file the pages' import maps name
+  (`docs/assets/vendor/three.module.min.js`) and minifies it, from the
+  `three` of `sdk/package.json`. 757 KB, 186 KB gzipped (r160: 671 and 166).
+- **What r187 does differently, and what was done about it**:
+  - The lungs took their soft room at full strength. Under r187 a material
+    lit by the scene's environment takes its strength from the scene
+    (`scene.environmentIntensity`), never from its own `envMapIntensity`,
+    which the lungs had set to half: they came out a fifth brighter and
+    flatter, and the tar on the cut face paler. The room's strength is now
+    set on the scene. Measured on the left lung against r160, in the
+    made-up room: 4% brighter outside and 3% on the cut face, from r187's
+    reworked reflections (with only the lungs' own lights, the two releases
+    draw the cut face alike to a grey level).
+  - `PCFSoftShadowMap` is gone (r187 warns and draws plain PCF shadows).
+    The lungs and the rocket ask for PCF, which r187 blurs over a small
+    disk: on the rocket's pad the shadows come out within a grey level of
+    r160's soft ones.
+  - The lungs' shader is spliced into Three's own at eleven places: each is
+    still there, once, in r187, and none of the parts next to them changed
+    in a way the splices depend on.
+  - The session's photo on the browser's AR copies the page's camera without
+    what hangs on it (`copy`, since a camera's `clone` copies its children
+    whatever it is given; r187's type declarations no longer let it be
+    asked otherwise).
+  - The SDK's tests ran on r182 (npm had installed it as a peer); they run on
+    r187, whose CommonJS entry only hands its ES module on: Jest compiles
+    Three's files like the SDK's own.
+- **Checked**: every demo that draws with the site's Three.js photographed in
+  the made-up room with r160 and with r187, at the same moments: the AR
+  cube, hit testing, the wall and the rocket alike to 0.2 grey levels on
+  average; the lungs (outside, see-through, cut open, the lighter drawing)
+  within 1.7 to 2.5, from r187's reworked reflections of the soft room. The
+  site's tests now fail on any warning from Three.js, except two that the
+  emulated browser AR causes: IWER's synthetic room brings a Three.js of its
+  own, and A-Frame's renderer refuses a resize while IWER's session runs.
+  The browser's AR path of r187 decides on projection layers as r184 does,
+  which the session already hides; with camera access granted, r187 reads
+  the camera's image itself every frame, beside the session's own reading.
+  The A-Frame pages draw with A-Frame's own r184 and are untouched.
+- The skill hands out r187 (`get-quar.mjs`), and its note on glTF models
+  names the three files r187's loader needs.
+- Not tried on a phone: the lungs, the rocket and the browser's AR on r187.
+
 ### The lungs' buttons stand clear of the story (2026-12-14)
 
 Seen on the iPhone the same day: "On the lungs demo the play popup

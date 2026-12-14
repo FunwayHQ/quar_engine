@@ -2960,9 +2960,10 @@ class CameraTextureReader {
  * Which kind of layer Three.js draws the scene through on the browser's AR.
  *
  * Three.js takes a WebXR projection layer wherever the browser offers layers
- * (release 160, which the site hosts: where the session's render state has
- * `layers`; release 184, which A-Frame 1.8 bundles: where `XRWebGLBinding`
- * can make one), and the older single layer (`XRWebGLLayer`) elsewhere. The
+ * (release 160, which the site hosted until 2026-12-14: where the session's
+ * render state has `layers`; releases 184, which A-Frame 1.8 bundles, and
+ * 187, which the site hosts: where `XRWebGLBinding` can make one), and the
+ * older single layer (`XRWebGLLayer`) elsewhere. The
  * session gives it the older layer unless the page asks for projection
  * layers (`projectionLayers`).
  *
@@ -3767,7 +3768,12 @@ class WebXRBackend {
     captureCameraFor(view) {
         let camera = this.captureCamera;
         if (!camera) {
-            camera = this.options.camera.clone(false);
+            // The page's camera without what hangs on it. Its own class, since the
+            // SDK does not load Three.js; `copy` and not `clone`, since a camera's
+            // `clone` copies its children whatever it is given (only `copy` takes
+            // the choice).
+            const Camera = this.options.camera.constructor;
+            camera = new Camera().copy(this.options.camera, false);
             camera.matrixAutoUpdate = false;
             camera.matrixWorldAutoUpdate = false;
             this.captureCamera = camera;

@@ -2,9 +2,10 @@
  * Which kind of layer Three.js draws the scene through on the browser's AR.
  *
  * Three.js takes a WebXR projection layer wherever the browser offers layers
- * (release 160, which the site hosts: where the session's render state has
- * `layers`; release 184, which A-Frame 1.8 bundles: where `XRWebGLBinding`
- * can make one), and the older single layer (`XRWebGLLayer`) elsewhere. The
+ * (release 160, which the site hosted until 2026-12-14: where the session's
+ * render state has `layers`; releases 184, which A-Frame 1.8 bundles, and
+ * 187, which the site hosts: where `XRWebGLBinding` can make one), and the
+ * older single layer (`XRWebGLLayer`) elsewhere. The
  * session gives it the older layer unless the page asks for projection
  * layers (`projectionLayers`).
  *

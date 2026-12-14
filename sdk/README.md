@@ -339,7 +339,7 @@ placeButton.onclick = () => {
 
 `registerAFrame` changes nothing when called again, and `AFRAME_COMPONENTS`
 names the components. A-Frame 1.8 draws with its own copy of Three.js
-(r184), and the session works with it as with the r160 the site hosts. The
+(r184), and the session works with it as with the r187 the site hosts. The
 site's A-Frame demo runs in the site's tests on the engine and on the
 browser's AR through IWER. It has not been tried on a phone.
 
@@ -781,7 +781,7 @@ and WebXR need HTTPS (or localhost).
 
 - Node.js 18 or newer to build and test
 - Three.js 0.150 or newer (a peer dependency; only its types are used at
-  build time). The site runs release 160.
+  build time). The site runs release 187 (160 until 2026-12-14).
 
 ## License
 

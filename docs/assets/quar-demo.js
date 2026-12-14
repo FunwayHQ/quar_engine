@@ -19,7 +19,7 @@ import {
   preferenceFromAddress,
   threadFromAddress,
   turnedOver,
-} from './quar-sdk.js?v=e335be2904';
+} from './quar-sdk.js?v=be59d948e5';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -50,14 +50,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=e335be2904';
+} from './quar-sdk.js?v=be59d948e5';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=e335be2904', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=e335be2904', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=be59d948e5', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=be59d948e5', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=e335be2904', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=be59d948e5', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -81,7 +81,7 @@ export async function loadEngine() {
 
 /**
  * Load Three.js through the page's import map: a copy hosted with the site
- * (`assets/vendor/`, release 160, MIT), so the demos depend on no one
+ * (`assets/vendor/`, release 187, MIT), so the demos depend on no one
  * else's server. Loaded on demand so that a failure produces a message on
  * the start screen instead of a page whose button silently does nothing.
  */

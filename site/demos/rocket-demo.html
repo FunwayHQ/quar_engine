@@ -237,9 +237,10 @@ three: yes
     const ready = prepareSession({ capture: true }).then((prepared) => {
       ({ THREE, session, camera } = prepared);
       wireCapture(session);
-      // The rocket throws a shadow on the pad and on the floor around it.
+      // The rocket throws a shadow on the pad and on the floor around it,
+      // soft at its edges (Three's PCF shadows are blurred over a small disk).
       prepared.renderer.shadowMap.enabled = true;
-      prepared.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      prepared.renderer.shadowMap.type = THREE.PCFShadowMap;
       raycaster = new THREE.Raycaster();
       up = new THREE.Vector3(0, 1, 0);
       floor = new THREE.Plane(up.clone(), parseFloat($('floor').value));

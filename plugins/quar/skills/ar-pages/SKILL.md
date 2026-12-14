@@ -60,7 +60,7 @@ It writes two folders into the site folder and touches nothing else:
   the engine (`pkg/quar_engine.js` and its `.wasm`), a worker that runs the
   engine off the page (`quar-engine-worker.js`), the licence, and
   `SOURCE.txt`, which says which commit they came from;
-- `vendor/`: Three.js r160, and A-Frame 1.8 with `--aframe` (an A-Frame page
+- `vendor/`: Three.js r187, and A-Frame 1.8 with `--aframe` (an A-Frame page
   needs no Three.js of its own: `--aframe --no-three`).
 
 The starter pages expect exactly these paths beside them. Without `--ref`

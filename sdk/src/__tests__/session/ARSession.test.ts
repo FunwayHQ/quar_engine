@@ -206,7 +206,7 @@ describe('ARSession.start', () => {
 describe('the layer Three.js draws through on the browser\'s AR', () => {
   // Stand-ins for the browser's classes. Three.js takes a projection layer
   // where they offer one: release 160 where the render state has `layers`,
-  // release 184 where the binding can make one.
+  // releases 184 and 187 where the binding can make one.
   class RenderState {
     get layers(): unknown[] {
       return [];

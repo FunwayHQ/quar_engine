@@ -27,6 +27,23 @@ const DEMOS = [
 /** What the QR code on the landing page says: where the site lives. */
 const LANDING_QR_SAYS = 'https://funwayhq.github.io/quar_engine/';
 
+/** Pages on which the tests install IWER, the emulated browser AR (see `phoneWithWebXR`). */
+const EMULATED = new WeakSet();
+
+/**
+ * Warnings of Three.js that are not the page's doing. IWER's synthetic room
+ * (`@iwer/sem`) bundles a Three.js of its own, so the page's copy finds
+ * another loaded before it. A-Frame resizes its renderer when the window
+ * changes size during an AR session that it did not start itself (IWER
+ * moves the canvas), and its Three.js refuses, as it should.
+ */
+function notThePages(page, message) {
+  const text = message.text();
+  if (text === 'THREE.WARNING: Multiple instances of Three.js being imported.') return EMULATED.has(page);
+  if (text === 'THREE.WebGLRenderer: Can\'t change size while VR device is presenting.') return /\/vendor\/aframe\.min\.js(\?|$)/.test(message.location().url);
+  return false;
+}
+
 /** Collect what must not happen on a healthy page. */
 function watch(page) {
   const problems = [];
@@ -34,6 +51,9 @@ function watch(page) {
   page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
   page.on('console', (message) => {
     if (message.type() === 'error') problems.push(`console error: ${message.text()}`);
+    // Three.js warns where a page asks for something it no longer has, and
+    // goes on without it (r187 dropped PCFSoftShadowMap so): none may.
+    else if (message.type() === 'warning' && message.text().startsWith('THREE.') && !notThePages(page, message)) problems.push(`three.js warning: ${message.text()}`);
   });
   page.on('response', (response) => {
     if (response.status() >= 400) problems.push(`${response.status()} ${response.url()}`);
@@ -629,6 +649,7 @@ async function cameraInRoom(page, down = 0, { sway = 0, still = 0, table = false
  */
 const IWER_FILES = path.join(repo, 'tests', 'site', 'node_modules');
 async function phoneWithWebXR(page, { refuse = false, camera = null } = {}) {
+  EMULATED.add(page);
   await page.addInitScript({ path: path.join(IWER_FILES, 'iwer', 'build', 'iwer.min.js') });
   await page.addInitScript({ path: path.join(IWER_FILES, '@iwer', 'sem', 'build', 'iwer-sem.min.js') });
   const room = JSON.parse(fs.readFileSync(path.join(IWER_FILES, '@iwer', 'sem', 'captures', 'office_small.json'), 'utf8'));
@@ -2928,6 +2949,7 @@ test('the engine runs when the browser\'s AR is refused', async ({ page }) => {
  * view (the headset's browser has none). `window.xrDevice` is the headset.
  */
 async function headsetWithWebXR(page) {
+  EMULATED.add(page);
   await page.addInitScript({ path: path.join(IWER_FILES, 'iwer', 'build', 'iwer.min.js') });
   await page.addInitScript({ path: path.join(IWER_FILES, '@iwer', 'sem', 'build', 'iwer-sem.min.js') });
   const room = JSON.parse(fs.readFileSync(path.join(IWER_FILES, '@iwer', 'sem', 'captures', 'office_small.json'), 'utf8'));

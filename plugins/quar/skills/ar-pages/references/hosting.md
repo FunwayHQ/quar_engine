@@ -6,7 +6,7 @@
 site/
   index.html     a starter page, made the person's own
   quar/          from get-quar.mjs: the session, the engine, the worker
-  vendor/        from get-quar.mjs: Three.js r160, A-Frame 1.8 with --aframe
+  vendor/        from get-quar.mjs: Three.js r187, A-Frame 1.8 with --aframe
   models/ ...    the page's own files
 ```
 
@@ -93,13 +93,14 @@ The starter pages pass these to the session (`preferenceFromAddress()`,
 ## Models
 
 Three.js's glTF loader is not in `vendor/`. It has to come from the same
-Three.js release as `vendor/three.module.min.js`, r160, with the one file
+Three.js release as `vendor/three.module.min.js`, r187, with the two files
 it imports, into `vendor/addons/`:
 
 ```bash
 mkdir -p vendor/addons/loaders vendor/addons/utils
-curl -fsSL -o vendor/addons/loaders/GLTFLoader.js https://raw.githubusercontent.com/mrdoob/three.js/r160/examples/jsm/loaders/GLTFLoader.js
-curl -fsSL -o vendor/addons/utils/BufferGeometryUtils.js https://raw.githubusercontent.com/mrdoob/three.js/r160/examples/jsm/utils/BufferGeometryUtils.js
+curl -fsSL -o vendor/addons/loaders/GLTFLoader.js https://raw.githubusercontent.com/mrdoob/three.js/r187/examples/jsm/loaders/GLTFLoader.js
+curl -fsSL -o vendor/addons/utils/BufferGeometryUtils.js https://raw.githubusercontent.com/mrdoob/three.js/r187/examples/jsm/utils/BufferGeometryUtils.js
+curl -fsSL -o vendor/addons/utils/SkeletonUtils.js https://raw.githubusercontent.com/mrdoob/three.js/r187/examples/jsm/utils/SkeletonUtils.js
 ```
 
 The page's import map then reads
