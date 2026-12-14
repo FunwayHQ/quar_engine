@@ -481,7 +481,9 @@ export class ARSession {
 
   private noCapture(): string {
     return this.backend === 'webxr'
-      ? 'The browser\'s AR does not hand its camera picture to this page, so a photo would show the scene alone.'
+      ? this.options.cameraPicture
+        ? 'The browser\'s AR does not hand its camera picture to this page, so a photo would show the scene alone.'
+        : 'A photo here needs the browser\'s camera picture, which this page does not ask for (cameraPicture).'
       : 'No photo can be taken here.';
   }
 }

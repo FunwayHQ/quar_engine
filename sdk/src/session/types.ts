@@ -95,12 +95,28 @@ export interface ARSessionOptions {
   /** The longer side of the camera's pictures, in pixels (960 unless given). */
   pictureSize?: number;
   /**
+   * On WebXR with camera access: whether the session learns which way up the
+   * browser hands its picture over, by reading a small copy of it now and
+   * then as the phone turns (true unless false). Without it the picture is
+   * read as WebGL draws, and a photo may come out upside down.
+   */
+  learnCameraWayUp?: boolean;
+  /**
+   * On WebXR: whether Three.js may draw through a projection layer where the
+   * browser offers them. Unless given, not where camera access is asked for
+   * (`cameraPicture`): Chrome's camera access was made for the older single
+   * layer, and with a projection layer an Android phone showed a black camera
+   * picture (2026-12-14). Elsewhere Three.js chooses.
+   */
+  projectionLayers?: boolean;
+  /**
    * Whether the page takes photos or recordings of the AR view (`photo()`,
    * `record()`). The engine can always take them. On WebXR the browser shows
    * the camera's picture itself and hands it to the page only with camera
-   * access, which is then asked for (the browser may ask the person about
-   * it); without it there is nothing to put the scene on, and `can.photo`
-   * is false.
+   * access, which `capture` does not ask for: ask for the picture as well
+   * (`cameraPicture: 'wanted'`). Asked for by every demo on 2026-12-14, it
+   * left an Android phone's AR view with a black camera picture. Without
+   * it there is nothing to put the scene on, and `can.photo` is false.
    */
   capture?: boolean;
   /**
@@ -134,7 +150,8 @@ export interface ARCapabilities {
   /**
    * A photo of the AR view can be taken (`photo()`): the camera's picture
    * with the scene drawn over it. On the engine always; on WebXR where the
-   * browser grants camera access.
+   * page asked for the camera's picture (`cameraPicture`) and the browser
+   * granted camera access.
    */
   photo: boolean;
   /** The AR view can be recorded as a video (`record()`): as `photo`, where the browser can record a canvas. */

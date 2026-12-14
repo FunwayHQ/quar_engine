@@ -4,6 +4,40 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### The camera's picture on Android (2026-12-14)
+
+- **On Android, in the browser's own AR, the camera's picture was black in
+  every demo** (a Galaxy A51 in Chrome 159; the day before it had shown).
+  That morning's photos and video had every placing demo ask the browser
+  for camera access, which photos there need, and Three.js draws through
+  a WebXR projection layer on Chrome 147 and later. Chrome's camera access
+  was made for the older single layer: with a projection layer it crashed
+  the page in Chrome 147 and 148 (three.js issue 33404), and Chrome 149
+  reworked it. So:
+  - `capture: true` no longer asks the browser's AR for camera access by
+    itself. A page asks with `cameraPicture`, as the QR anchor and the
+    image target do; photos and video on the browser's AR work where it
+    has been granted.
+  - Wherever camera access is asked for, Three.js is given the older
+    single layer (`XRWebGLLayer`): the browser's offer of projection
+    layers is hidden while the renderer is handed the session, then put
+    back (`webxr/layers.ts`). `projectionLayers: true` overrides it. The
+    QR anchor and the image target take that layer too.
+  - The demos ask for camera access only with `?camera=on`. Two more
+    switches tell on a phone what darkened the view: `?camera=layers`
+    asks for it with a projection layer, as that morning, and
+    `?camera=quiet` asks for it but reads nothing until a photo is taken
+    (`learnCameraWayUp: false`, a new session option).
+  - Without camera access the photo and record buttons are not shown on
+    the browser's AR, and "More" says why. On the engine (an iPhone)
+    nothing changes.
+  - None of this has been tried on the phone yet: which of these was the
+    cause, and whether the older layer brings photos back, is still to
+    be seen.
+  - Tests: the session hands Three.js the older layer where camera access
+    is asked for and puts the browser's classes back afterwards; a
+    placing demo asks for camera access only when told to.
+
 ### Lungs and smoking (2026-12-14)
 
 - **A new demo, "Lungs and smoking"** (`lungs-demo.html`, with the model

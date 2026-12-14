@@ -36,6 +36,7 @@ import { canRecord } from '../capture';
 import { intrinsicsFrom, pictureSizeFor } from '../picture';
 import { conjugate, multiply, normalizeQuat, rotate, unit, type Quat, type Vec3 } from '../world';
 import { CameraTextureReader } from './CameraTextureReader';
+import { withoutProjectionLayers } from './layers';
 import { WAY_UP_LONGEST, WayUp, greyOf } from './wayUp';
 
 /** Light estimation, as browsers that have it describe it (not in `@types/webxr`). */
@@ -195,8 +196,11 @@ export class WebXRBackend implements Backend {
     if (!xr) throw new ARSessionError('This browser has no AR of its own.');
     const { renderer, stage } = this.options;
     const picture = this.options.cameraPicture;
-    // Photos need the camera's picture as much as a page that reads it does.
-    const wantsCamera = picture === 'wanted' || (picture !== 'needed' && Boolean(this.options.capture));
+    // Camera access is asked for only where the page reads the picture.
+    // Photos need it too, but `capture` alone does not ask: with every demo
+    // asking for it (2026-12-14), the AR view on an Android phone (a Galaxy
+    // A51, Chrome) showed a black camera picture the same day.
+    const wantsCamera = picture === 'wanted';
     let session: XRSession;
     try {
       // First thing: the browser grants AR only from inside a tap.
@@ -212,7 +216,11 @@ export class WebXRBackend implements Backend {
     try {
       renderer.xr.enabled = true;
       renderer.xr.setReferenceSpaceType('local');
-      await renderer.xr.setSession(session as unknown as Parameters<typeof renderer.xr.setSession>[0]);
+      // Where camera access is asked for, Three.js is given the older single
+      // layer, which Chrome's camera access was made for (`layers.ts`).
+      const projection = this.options.projectionLayers ?? !(wantsCamera || picture === 'needed');
+      const draw = () => renderer.xr.setSession(session as unknown as Parameters<typeof renderer.xr.setSession>[0]);
+      await (projection ? draw() : withoutProjectionLayers(draw));
       this.space = renderer.xr.getReferenceSpace();
       this.viewerSpace = await session.requestReferenceSpace('viewer');
     } catch (err) {
@@ -242,7 +250,7 @@ export class WebXRBackend implements Backend {
       photo: readable,
       video: readable && canRecord(),
     };
-    this.wayUp = readable ? new WayUp() : null;
+    this.wayUp = readable && this.options.learnCameraWayUp !== false ? new WayUp() : null;
     if (picture === 'needed' && !this.can.cameraPicture) {
       // Granted, but not to be read here (no WebGL 2): the page cannot do
       // without it, and on 'auto' the engine runs instead.

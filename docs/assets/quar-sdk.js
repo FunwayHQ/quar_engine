@@ -2917,6 +2917,50 @@ class CameraTextureReader {
 }
 
 /**
+ * Which kind of layer Three.js draws the scene through on the browser's AR.
+ *
+ * Three.js takes a WebXR projection layer wherever the browser offers layers
+ * (release 160, which the site hosts: where the session's render state has
+ * `layers`; release 184, which A-Frame 1.8 bundles: where `XRWebGLBinding`
+ * can make one), and the older single layer (`XRWebGLLayer`) elsewhere.
+ * Chrome's camera access was made for the older layer. With a projection
+ * layer it crashed the page in Chrome 147 and 148 (three.js issue 33404),
+ * and Chrome 149 reworked it; on 2026-12-14 an Android phone (a Galaxy A51,
+ * Chrome 159) showed a black camera picture in every demo that asked for
+ * camera access, on a projection layer. The older layer is the path
+ * Chrome's own camera access example takes.
+ */
+/**
+ * Runs `act` (the renderer being handed the session) with the browser's
+ * offer of projection layers hidden, so that Three.js takes the older single
+ * layer, and puts the offer back afterwards, whatever happens. Three.js reads
+ * the offer only while it is handed a session.
+ */
+async function withoutProjectionLayers(act) {
+    const hidden = [];
+    const hide = (owner, key) => {
+        const prototype = owner?.prototype;
+        if (!prototype)
+            return;
+        const descriptor = Object.getOwnPropertyDescriptor(prototype, key);
+        if (!descriptor?.configurable)
+            return;
+        delete prototype[key];
+        hidden.push([prototype, key, descriptor]);
+    };
+    const browser = globalThis;
+    hide(browser.XRRenderState, 'layers');
+    hide(browser.XRWebGLBinding, 'createProjectionLayer');
+    try {
+        return await act();
+    }
+    finally {
+        for (const [prototype, key, descriptor] of hidden)
+            Object.defineProperty(prototype, key, descriptor);
+    }
+}
+
+/**
  * Which way up the browser's AR hands its camera picture over, told from how
  * the picture moves as the phone turns.
  *
@@ -3328,8 +3372,11 @@ class WebXRBackend {
             throw new ARSessionError('This browser has no AR of its own.');
         const { renderer, stage } = this.options;
         const picture = this.options.cameraPicture;
-        // Photos need the camera's picture as much as a page that reads it does.
-        const wantsCamera = picture === 'wanted' || (picture !== 'needed' && Boolean(this.options.capture));
+        // Camera access is asked for only where the page reads the picture.
+        // Photos need it too, but `capture` alone does not ask: with every demo
+        // asking for it (2026-12-14), the AR view on an Android phone (a Galaxy
+        // A51, Chrome) showed a black camera picture the same day.
+        const wantsCamera = picture === 'wanted';
         let session;
         try {
             // First thing: the browser grants AR only from inside a tap.
@@ -3346,7 +3393,11 @@ class WebXRBackend {
         try {
             renderer.xr.enabled = true;
             renderer.xr.setReferenceSpaceType('local');
-            await renderer.xr.setSession(session);
+            // Where camera access is asked for, Three.js is given the older single
+            // layer, which Chrome's camera access was made for (`layers.ts`).
+            const projection = this.options.projectionLayers ?? !(wantsCamera || picture === 'needed');
+            const draw = () => renderer.xr.setSession(session);
+            await (projection ? draw() : withoutProjectionLayers(draw));
             this.space = renderer.xr.getReferenceSpace();
             this.viewerSpace = await session.requestReferenceSpace('viewer');
         }
@@ -3375,7 +3426,7 @@ class WebXRBackend {
             photo: readable,
             video: readable && canRecord(),
         };
-        this.wayUp = readable ? new WayUp() : null;
+        this.wayUp = readable && this.options.learnCameraWayUp !== false ? new WayUp() : null;
         if (picture === 'needed' && !this.can.cameraPicture) {
             // Granted, but not to be read here (no WebGL 2): the page cannot do
             // without it, and on 'auto' the engine runs instead.
@@ -4402,7 +4453,9 @@ class ARSession {
     }
     noCapture() {
         return this.backend === 'webxr'
-            ? 'The browser\'s AR does not hand its camera picture to this page, so a photo would show the scene alone.'
+            ? this.options.cameraPicture
+                ? 'The browser\'s AR does not hand its camera picture to this page, so a photo would show the scene alone.'
+                : 'A photo here needs the browser\'s camera picture, which this page does not ask for (cameraPicture).'
             : 'No photo can be taken here.';
     }
 }

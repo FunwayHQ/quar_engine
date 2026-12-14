@@ -123,7 +123,7 @@ on which A-Frame's own Three.js puts the browser's AR pose).
 
 | Member | What it is |
 |---|---|
-| `ARSession.create(options)` | A session on the back end the phone offers; nothing starts until `start()`. `renderer` has to be made with `alpha: true` and its canvas put in `stage`. `stage` is the element the AR view fills: on the engine the camera picture goes in it behind everything else, and on WebXR it is shown over the browser's AR view where the browser can do that. `engine` is the engine's module, or a function that loads it (called only if the engine runs). `prefer` is `auto` (the default), `engine` or `webxr`. For the engine there are also `fieldOfView` (the lens, in degrees along the longer side: the one set on this device with `setCameraFieldOfView`, or 70), `processingSize` (640), `engineWorker` (a worker script that runs the tracker off the page's main thread, below) and `engineThread` (`auto`, `page` or `worker`). A page that reads the camera's picture says so with `cameraPicture`: `wanted`, or `needed` (on `auto`, where the browser's AR will not hand its picture over, the engine runs instead); `pictureSize` is its longer side (960). A page that takes photos or video says so with `capture: true` (on WebXR the camera's picture is then asked for, which photos need). |
+| `ARSession.create(options)` | A session on the back end the phone offers; nothing starts until `start()`. `renderer` has to be made with `alpha: true` and its canvas put in `stage`. `stage` is the element the AR view fills: on the engine the camera picture goes in it behind everything else, and on WebXR it is shown over the browser's AR view where the browser can do that. `engine` is the engine's module, or a function that loads it (called only if the engine runs). `prefer` is `auto` (the default), `engine` or `webxr`. For the engine there are also `fieldOfView` (the lens, in degrees along the longer side: the one set on this device with `setCameraFieldOfView`, or 70), `processingSize` (640), `engineWorker` (a worker script that runs the tracker off the page's main thread, below) and `engineThread` (`auto`, `page` or `worker`). A page that reads the camera's picture says so with `cameraPicture`: `wanted`, or `needed` (on `auto`, where the browser's AR will not hand its picture over, the engine runs instead); `pictureSize` is its longer side (960). A page that takes photos or video says so with `capture: true` (on WebXR photos also need the camera's picture, which only `cameraPicture` asks for: see below). |
 | `ARSession.supportsWebXR()`, `preferenceFromAddress()`, `threadFromAddress()` | Whether the browser has AR of its own (ask before the tap, to say what will run); the back end a page's address asks for (`?tracking=engine` or `?tracking=webxr`); where it asks the engine's tracker to run (`?thread=page` or `?thread=worker`). |
 | `start()`, `end()`, `running` | Start, from a tap; stop. On `auto`, if the browser's AR does not start (refused, or not there after all), the engine runs instead. |
 | `backend`, `units`, `can` | `engine` or `webxr`; `metres` (WebXR, and the engine once it has measured distances from the phone's motion) or `assumed` (the engine's own units until then, below); what this back end offers: `{ surfaces, anchors, light, cameraPicture, overlay, photo, video }`. |
@@ -213,10 +213,20 @@ still be had.
   `can.video` where the browser has `MediaRecorder` and
   `canvas.captureStream` (`canRecord()`).
 - **On WebXR** the browser draws its camera picture itself and keeps it
-  from the page unless it grants camera access, which `capture: true` asks
-  for. Where it is granted, the picture is drawn at its own size (up to
+  from the page unless it grants camera access, which `capture: true` does
+  not ask for by itself: add `cameraPicture: 'wanted'`. (Asked for by every
+  demo on 2026-12-14, with Three.js drawing through a projection layer, it
+  left the AR view of an Android phone, a Galaxy A51 in Chrome, with a
+  black camera picture. Wherever camera access is asked for, Three.js is
+  now given the older single layer, which Chrome's camera access was made
+  for; `projectionLayers: true` overrides that. Until that is seen to work
+  on the phone, ask for camera access only where the page needs it.)
+  Where it is granted, the picture is drawn at its own size (up to
   `longest`) and the scene drawn over it again from the same view; where
   it is not, `can.photo` and `can.video` are false and `photo()` says why.
+  `learnCameraWayUp: false` leaves the picture unread until a photo is
+  taken (the way up it comes is then not learned, and a photo may be
+  upside down).
   The browser does not say which way up it hands its picture over. The
   session learns it from how the picture moves as the phone tilts (a
   second or two of looking about, once per device: it is kept), and until

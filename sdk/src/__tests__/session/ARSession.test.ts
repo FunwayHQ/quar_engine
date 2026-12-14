@@ -179,6 +179,73 @@ describe('ARSession.start', () => {
   });
 });
 
+describe('the layer Three.js draws through on the browser\'s AR', () => {
+  // Stand-ins for the browser's classes. Three.js takes a projection layer
+  // where they offer one: release 160 where the render state has `layers`,
+  // release 184 where the binding can make one.
+  class RenderState {
+    get layers(): unknown[] {
+      return [];
+    }
+  }
+  class Binding {
+    createProjectionLayer(): unknown {
+      return {};
+    }
+  }
+  const browser = globalThis as unknown as Record<string, unknown>;
+
+  beforeEach(() => {
+    browser.XRRenderState = RenderState;
+    browser.XRWebGLBinding = Binding;
+  });
+
+  afterEach(() => {
+    delete browser.XRRenderState;
+    delete browser.XRWebGLBinding;
+  });
+
+  /** What the browser offered Three.js while it was handed the session (which then fails here). */
+  async function offeredWith(extra: Partial<ARSessionOptions>) {
+    const end = jest.fn(() => Promise.resolve());
+    browserWithAR(true, () => Promise.resolve({ end }));
+    const { renderer, options: given } = options({ prefer: 'webxr', ...extra });
+    let offered: { layers: boolean; projection: boolean } | null = null;
+    renderer.xr.setSession = jest.fn(() => {
+      offered = { layers: 'layers' in RenderState.prototype, projection: 'createProjectionLayer' in Binding.prototype };
+      return Promise.reject(new Error('not drawn here'));
+    });
+    const session = await ARSession.create(given);
+    await expect(session.start()).rejects.toThrow('could not be drawn');
+    expect(end).toHaveBeenCalled();
+    // The browser's classes are as they were, though the handover failed.
+    expect('layers' in RenderState.prototype).toBe(true);
+    expect('createProjectionLayer' in Binding.prototype).toBe(true);
+    expect(new RenderState().layers).toEqual([]);
+    return offered;
+  }
+
+  it('is the older single layer where camera access is asked for', async () => {
+    expect(await offeredWith({ cameraPicture: 'wanted' })).toEqual({ layers: false, projection: false });
+    expect(await offeredWith({ cameraPicture: 'needed', capture: true })).toEqual({ layers: false, projection: false });
+  });
+
+  it('is left to Three.js otherwise, and where the page says so', async () => {
+    expect(await offeredWith({})).toEqual({ layers: true, projection: true });
+    expect(await offeredWith({ capture: true })).toEqual({ layers: true, projection: true });
+    expect(await offeredWith({ cameraPicture: 'wanted', projectionLayers: true })).toEqual({ layers: true, projection: true });
+  });
+
+  it('does not ask for camera access for photos alone', async () => {
+    const xr = browserWithAR(true, () => Promise.reject(new DOMException('No', 'NotAllowedError')));
+    const session = await ARSession.create(options({ prefer: 'webxr', capture: true }).options);
+    await expect(session.start()).rejects.toThrow('did not start');
+    const asked = xr.requestSession.mock.calls[0][1] as { requiredFeatures: string[]; optionalFeatures: string[] };
+    expect(asked.requiredFeatures).not.toContain('camera-access');
+    expect(asked.optionalFeatures).not.toContain('camera-access');
+  });
+});
+
 /** A back end that starts at once and always has a pose: for what the session does around it. */
 function fakeBackend(extra: Record<string, unknown> = {}) {
   return {
