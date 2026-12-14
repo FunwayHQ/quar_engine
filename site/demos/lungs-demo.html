@@ -167,6 +167,7 @@ three: yes
       <dl>
         <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
         <div><dt>Size</dt><dd id="size">Not placed</dd></div>
+        <div><dt>Detail</dt><dd id="detail">Full</dd></div>
         <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
         <div data-backend="engine"><dt>Points</dt><dd id="points">0</dd></div>
         <div data-backend="engine"><dt>Engine</dt><dd id="ms">0 ms</dd></div>
@@ -181,6 +182,7 @@ three: yes
       <p>Smoking: with each breath in, faint smoke is drawn down the windpipe, and a little comes back out. Tar settles in the tissue as black specks and lines, the airways become inflamed, and later the walls between the air sacs break down (emphysema), leaving blisters on the surface and lungs that stay overinflated and breathe shallowly. After stopping: no more smoke comes in, the airways calm down and some of the grime is cleared, but the tar the smoke left in the tissue and the lost air sacs stay.</p>
       <p>"See-through" shows the airways and the blood vessels beside them. "Cut open" cuts the lungs from top to bottom through the roots and takes the front half away: spongy tissue with the airways and vessels cut across; in a smoker, black tar along the walls between the lobules and about the airways, holes in the upper lungs where air sacs have broken down, and blisters cut open. After stopping, the holes and the tar are still there.</p>
       <p>Where the heart was taken away, the vessels at the roots of the lungs are cut across: the pulmonary arteries, which bring blood from the heart, in blue, and the pulmonary veins, which take it back, in red, as anatomical models colour them.</p>
+      <p>If this phone draws the lungs slowly (fewer than about 22 frames a second, measured over the first seconds after they are placed), they are drawn with less detail in the tissue and without their shadow, and the phone remembers it: from the next visit their surfaces are coarser as well. Nothing moves or changes size. Add <code>?detail=full</code> to the address for full detail, or <code>?detail=lite</code> for less.</p>
       <p data-backend="engine">The lungs stand on level ground the engine has found under the ring. They are life size once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds); until then their size is guessed from how far away the ring is. Where nothing has been found, they are put in front of you.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the lungs are life size. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
     </section>
@@ -229,6 +231,12 @@ three: yes
      * being looked at is taken to be, in metres, which sizes the lungs.
      */
     const TABLE_DISTANCE = 0.85;
+    /** Where a phone that draws the lungs slowly is remembered. */
+    const DETAIL_KEY = 'quar-lungs-detail';
+    /** Frames drawn more slowly than this, typically, while the lungs first stand: a lighter drawing. */
+    const SLOW_FRAME = 0.045;
+    /** How much is drawn as the address asks it (?detail=full or ?detail=lite), if it does. */
+    const askedDetail = ['full', 'lite'].find((d) => d === new URLSearchParams(window.location.search).get('detail')) || null;
     /** The demo's own words for what coaching asks. */
     const COACHING_WORDS = {
       detail: 'The tracking needs detail to hold on to. Keep a table or some furniture in view.',
@@ -243,6 +251,48 @@ three: yes
     let at = 0;            // where the story is, from 0 (never smoked) to 1 (stopped 20 years ago)
     let playing = false;
     let frames = 0;
+    // How fast the lungs are drawn, measured once while they first stand
+    // (from 0.6 s to 3.6 s after placing), unless the address says.
+    let watchingFrames = false;
+    let standing = 0;
+    const frameTimes = [];
+
+    /** Full, unless the address says otherwise or this phone was found to draw the lungs slowly. */
+    function chooseDetail() {
+      try {
+        if (askedDetail === 'full') localStorage.removeItem(DETAIL_KEY);
+        if (askedDetail) return askedDetail;
+        return localStorage.getItem(DETAIL_KEY) === 'lite' ? 'lite' : 'full';
+      } catch {
+        return askedDetail || 'full';
+      }
+    }
+
+    function showDetail() {
+      if (display.detail === 'full') setText('detail', 'Full');
+      else setText('detail', askedDetail ? 'Lighter, as the address asks' : 'Lighter, for this phone');
+    }
+
+    /** Once, while the lungs first stand: a phone that draws them slowly gets a lighter drawing, now and on its next visits. */
+    function watchDrawing(delta) {
+      standing += delta;
+      if (standing < 0.6) return;
+      if (standing < 3.6) {
+        frameTimes.push(delta);
+        return;
+      }
+      watchingFrames = false;
+      if (frameTimes.length < 8) return;
+      frameTimes.sort((a, b) => a - b);
+      if (frameTimes[Math.floor(frameTimes.length / 2)] <= SLOW_FRAME) return;
+      display.setDetail('lite');
+      try {
+        localStorage.setItem(DETAIL_KEY, 'lite');
+      } catch {
+        // Not kept (private browsing): lighter for this visit only.
+      }
+      showDetail();
+    }
 
     /** Whether the session knows where the phone is well enough to put something in the room. */
     function canPlace() {
@@ -317,6 +367,8 @@ three: yes
       display.setStand(Boolean(hit));
       light();
       display.root.visible = true;
+      // Growing up from the stand.
+      display.reveal();
       metric = session.units === 'metres';
       // Kept in place against the world as the tracking puts itself right.
       session.hold(display.root);
@@ -411,6 +463,7 @@ three: yes
         show(at + delta / PLAY_SECONDS);
         if (at >= 1) setPlaying(false);
       }
+      if (placed && watchingFrames) watchDrawing(delta);
       if (placed) display.update(delta);
     }
 
@@ -432,7 +485,11 @@ three: yes
       );
       reticle.visible = false;
 
-      display = new LungDisplay(THREE, buildLungKit(THREE));
+      const detail = chooseDetail();
+      display = new LungDisplay(THREE, buildLungKit(THREE, { detail }));
+      display.setDetail(detail);
+      watchingFrames = detail === 'full' && !askedDetail;
+      showDetail();
       display.root.visible = false;
       scene.add(reticle, display.root);
       Object.assign(window.quarDemo, { display, lungState, story: () => ({ at, playing, placed, metric }) });

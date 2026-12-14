@@ -2071,6 +2071,9 @@ function lungsState(page) {
       comparing: display.healthy.group.visible,
       smoke: lungs.smokeAmount,
       smokeShown: Boolean(lungs.smoke && lungs.smoke.visible),
+      revealed: lungs.revealAt,
+      detail: display.detail,
+      surfacePoints: lungs.right.surface.geometry.attributes.position.count,
     };
   });
 }
@@ -2141,7 +2144,9 @@ test('lungs on the engine: put in front of the phone, breathing, through forty y
   test.setTimeout(420_000);
   await cameraInRoom(page, 35);
   const { problems } = watch(page);
-  await page.goto('/lungs-demo.html');
+  // Full detail, as the address asks: this browser draws without a
+  // graphics chip, slowly enough to be given the lighter drawing otherwise.
+  await page.goto('/lungs-demo.html?detail=full');
   await page.click('#start-btn');
   await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
   await expect(page.locator('#lungs')).toHaveText('Not placed');
@@ -2158,6 +2163,10 @@ test('lungs on the engine: put in front of the phone, breathing, through forty y
   const placed = await lungsState(page);
   expect(placed.holds).toBe(true);
   expect(placed.visible).toBe(true);
+  expect(placed.detail).toBe('full');
+  await expect(page.locator('#detail')).toHaveText('Full');
+  // They grow up from the stand in a second or so.
+  await expect.poll(async () => (await lungsState(page)).revealed, { timeout: 15_000 }).toBe(1);
   // On the stand: the windpipe's top 43 cm above its foot, the lungs clear
   // of its plate. In front of the phone, without the stand: the lungs'
   // middle where they were put, the windpipe's top 18 cm above it.
@@ -2231,10 +2240,13 @@ test('lungs on the browser\'s own AR: life size on the table, held while the pho
   test.setTimeout(240_000);
   await phoneWithWebXR(page);
   const { problems } = watch(page);
-  await page.goto('/lungs-demo.html');
+  // The lighter drawing, as the address asks: a coarser surface, the
+  // lungs the same size and in the same place.
+  await page.goto('/lungs-demo.html?detail=lite');
   await page.click('#start-btn');
   await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
   await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+  await expect(page.locator('#detail')).toHaveText('Lighter, as the address asks');
 
   // Over the table, looking straight down: the ring on its top, 0.85 m below the start.
   await holdPhone(page, { x: 0.8, z: -0.3, down: 90 });
@@ -2259,6 +2271,8 @@ test('lungs on the browser\'s own AR: life size on the table, held while the pho
   const placed = await lungsState(page);
   expect(placed.holds).toBe(true);
   expect(placed.onStand).toBe(true);
+  expect(placed.detail).toBe('lite');
+  expect(placed.surfacePoints).toBe(97 * 73);
   expect(placed.scale).toBe(1);
   expect(placed.metric).toBe(true);
   expect(placed.top).toBeGreaterThan(0.41);
