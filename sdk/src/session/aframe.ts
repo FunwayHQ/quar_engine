@@ -3,17 +3,20 @@
  *
  * A-Frame draws with Three.js and runs the frame loop itself, so the session
  * is made with `loop: 'page'` and driven from A-Frame's tick (before the
- * scene is drawn) and tock (after). Four components:
+ * scene is drawn) and tock (after). Five components:
  *
  * - `quar-ar`, on `<a-scene>`: makes the session from the scene's renderer,
  *   scene and camera, and drives it. The camera stands at the origin,
  *   without look-controls or wasd-controls: the session moves it.
  * - `quar-hold`, on an entity that is a child of the scene: keeps it where
  *   it is in the world while the session runs (`session.hold`).
- * - `quar-reticle`: puts its entity where the middle of the view lands
- *   (`session.hitTest`), lying on the surface, and hides it where nothing
- *   is hit.
+ * - `quar-reticle`: puts its entity where the person aims (`session.hitTest`:
+ *   the middle of the view on a phone, a controller's or hand's ray on a
+ *   headset), lying on the surface, and hides it where nothing is hit.
  * - `quar-surfaces`: draws the floors, table tops and walls found.
+ * - `quar-pointer`, on the scene: draws the ray of the controller or hand
+ *   the person aims with, on a headset (`session.pointer`); nothing on a
+ *   phone.
  *
  * Register them once, before A-Frame starts the scene: from a module script,
  * before anything is awaited (A-Frame starts its scenes once the document
@@ -38,6 +41,7 @@ import type * as ThreeModule from 'three';
 import type { Object3D, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import { ARSession } from './ARSession';
 import { ARSessionError } from './errors';
+import { PointerRay } from './PointerRay';
 import { SurfaceOutlines } from './SurfaceOutlines';
 import type { ARHit, ARPreference, ARSessionOptions } from './types';
 
@@ -80,7 +84,7 @@ export interface AFrameScene extends AFrameEntity {
 export type AFrameSessionOptions = Partial<Omit<ARSessionOptions, 'renderer' | 'scene' | 'camera' | 'loop'>>;
 
 /** The components' names. */
-export const AFRAME_COMPONENTS = ['quar-ar', 'quar-hold', 'quar-reticle', 'quar-surfaces'] as const;
+export const AFRAME_COMPONENTS = ['quar-ar', 'quar-hold', 'quar-reticle', 'quar-surfaces', 'quar-pointer'] as const;
 
 interface Waiting {
   promise: Promise<ARSession>;
@@ -159,6 +163,12 @@ interface QuarReticle {
   data: { x: number; y: number; on: string };
   /** What the line of sight landed on in this frame, or null. */
   hit: ARHit | null;
+}
+
+interface QuarPointer {
+  el: AFrameEntity;
+  data: { colour: string; opacity: number };
+  ray: PointerRay | null;
 }
 
 interface QuarSurfaces {
@@ -322,9 +332,11 @@ export function registerAFrame(aframe: AFrameLike, options: AFrameSessionOptions
 
   const reticle: Definition<QuarReticle> = {
     schema: {
-      // Where on the view the line of sight goes through, 0 to 1 across and down.
-      x: { type: 'number', default: 0.5 },
-      y: { type: 'number', default: 0.5 },
+      // Where on the view the line of sight goes through, 0 to 1 across and
+      // down. Unless given, where the person aims: the middle of the view on
+      // a phone, the ray of a controller or hand on a headset.
+      x: { type: 'number', default: NaN },
+      y: { type: 'number', default: NaN },
       // What it may land on: any surface, level ones only, or upright ones only.
       on: { type: 'string', default: 'any' },
     },
@@ -340,7 +352,11 @@ export function registerAFrame(aframe: AFrameLike, options: AFrameSessionOptions
     },
     tick() {
       const session = sessionOf(this.el);
-      const found = session && session.running ? session.hitTest(this.data.x, this.data.y) : null;
+      const { x, y } = this.data;
+      const given = Number.isFinite(x) || Number.isFinite(y);
+      const found = session && session.running
+        ? given ? session.hitTest(Number.isFinite(x) ? x : 0.5, Number.isFinite(y) ? y : 0.5) : session.hitTest()
+        : null;
       const on = this.data.on;
       const hit = found && (on === 'level' ? !found.upright : on === 'upright' ? found.upright : true) ? found : null;
       this.hit = hit;
@@ -393,8 +409,34 @@ export function registerAFrame(aframe: AFrameLike, options: AFrameSessionOptions
     },
   };
 
+  const pointer: Definition<QuarPointer> = {
+    schema: {
+      colour: { type: 'color', default: '#ffffff' },
+      opacity: { type: 'number', default: 0.65 },
+    },
+    after: ['quar-ar'],
+    init() {
+      const { THREE } = aframe;
+      this.ray = new PointerRay(THREE, { colour: new THREE.Color(this.data.colour).getHex(), opacity: this.data.opacity });
+      this.el.setObject3D('quar-pointer', this.ray.object);
+    },
+    tick() {
+      const ray = this.ray;
+      if (!ray) return;
+      const session = sessionOf(this.el);
+      if (session && session.running) ray.update(session);
+      else ray.object.visible = false;
+    },
+    remove() {
+      this.el.removeObject3D('quar-pointer');
+      this.ray?.dispose();
+      this.ray = null;
+    },
+  };
+
   aframe.registerComponent('quar-ar', ar);
   aframe.registerComponent('quar-hold', hold);
   aframe.registerComponent('quar-reticle', reticle);
   aframe.registerComponent('quar-surfaces', surfaces);
+  aframe.registerComponent('quar-pointer', pointer);
 }

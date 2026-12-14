@@ -4,7 +4,7 @@
  */
 
 import type { Object3D } from 'three';
-import type { ARBackendName, ARCameraPicture, ARCapabilities, ARHit, ARLight, ARSurface, ARTrackingState, EngineDetails } from './types';
+import type { ARBackendName, ARCameraPicture, ARCapabilities, ARHit, ARLight, ARPointer, ARSurface, ARTrackingState, EngineDetails } from './types';
 import type { Vec3 } from './world';
 
 /** What a back end tells the session. */
@@ -46,6 +46,14 @@ export interface Backend {
   afterFrame(): void;
 
   hitTest(x: number, y: number): ARHit | null;
+  /**
+   * What the line of sight the person aims with lands on: the middle of the
+   * screen on a phone; on a headset the ray of the controller or hand that
+   * last acted (`pointer`), the middle of the view where there is none.
+   */
+  aim(): ARHit | null;
+  /** The controller or hand the person aims with, or null (a phone; a headset without one). */
+  pointer(): ARPointer | null;
   surfaces(): ARSurface[];
   up(): Vec3;
   hold(object: Object3D): boolean;

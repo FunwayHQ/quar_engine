@@ -8,8 +8,8 @@
   <title>A-Frame scene | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=0b41ca87a0">
-  <script src="assets/vendor/aframe.min.js?v=0b41ca87a0"></script>
+  <link rel="stylesheet" href="assets/quar.css?v=919ebfae40">
+  <script src="assets/vendor/aframe.min.js?v=919ebfae40"></script>
 </head>
 <body class="demo">
   <script>
@@ -24,7 +24,7 @@
     });
   </script>
   <div class="stage" id="stage" data-state="idle">
-    <a-scene class="stage-layer passive" embedded quar-ar="capture: true" xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false" loading-screen="enabled: false" keyboard-shortcuts="enterVR: false" renderer="antialias: true">
+    <a-scene class="stage-layer passive" embedded quar-ar="capture: true" quar-pointer xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false" loading-screen="enabled: false" keyboard-shortcuts="enterVR: false" renderer="antialias: true">
       <a-entity camera="near: 0.01; far: 100"></a-entity>
       <a-entity light="type: hemisphere; color: #ffffff; groundColor: #6a5a8a; intensity: 1.6"></a-entity>
       <a-entity light="type: directional; color: #ffffff; intensity: 0.9" position="1 3 2"></a-entity>
@@ -80,11 +80,11 @@
   </div>
 
   <script type="module">
-    import { registerAFrame, aframeSession } from './assets/quar-sdk.js?v=0b41ca87a0';
+    import { registerAFrame, aframeSession } from './assets/quar-sdk.js?v=919ebfae40';
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, showHint, levelLabel, Coaching,
       landingOn,
-    } from './assets/quar-demo.js?v=0b41ca87a0';
+    } from './assets/quar-demo.js?v=919ebfae40';
 
     // First, before anything is awaited: A-Frame starts its scene once the
     // page has loaded, and needs to know the components by then.

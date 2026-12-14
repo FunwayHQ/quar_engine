@@ -625,6 +625,15 @@ export class EngineBackend implements Backend {
     else this.tracking = 'lost';
   }
 
+  /** On a phone the person aims with the middle of the screen. */
+  aim(): ARHit | null {
+    return this.hitTest(0.5, 0.5);
+  }
+
+  pointer(): null {
+    return null;
+  }
+
   hitTest(x: number, y: number): ARHit | null {
     const { grabber, tracker, remote } = this;
     if (!grabber || !this.made || !this.posed) return null;

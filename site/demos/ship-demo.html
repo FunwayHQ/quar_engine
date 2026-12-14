@@ -4,7 +4,7 @@ note: Uses the camera and the motion sensor. Nothing leaves this device.
 aframe: yes
 
 <stage>
-    <a-scene class="stage-layer passive" embedded quar-ar="capture: true" xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false" loading-screen="enabled: false" keyboard-shortcuts="enterVR: false" renderer="antialias: true">
+    <a-scene class="stage-layer passive" embedded quar-ar="capture: true" quar-pointer xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false" loading-screen="enabled: false" keyboard-shortcuts="enterVR: false" renderer="antialias: true">
       <a-entity camera="near: 0.01; far: 100"></a-entity>
       <a-entity light="type: hemisphere; color: #ffffff; groundColor: #6a5a8a; intensity: 1.4"></a-entity>
       <a-entity id="reticle" quar-reticle="on: level">

@@ -12,6 +12,11 @@
  * space already is the session's world: Y up, the origin where the phone
  * was when the session began.
  *
+ * On a headset the person aims with a controller or a hand: each one's ray
+ * has a hit test source of its own, and the one that last acted (the
+ * trigger, a pinch) is the line `aim()` answers for. A phone's taps are not
+ * pointers: there the middle of the view is the aim.
+ *
  * Where the page reads the camera's picture (to look for QR codes in it),
  * or takes photos and recordings, the browser is asked for camera access as
  * well; it then hands the page each frame's picture as a texture, which is
@@ -26,6 +31,7 @@ import type {
   ARCapabilities,
   ARHit,
   ARLight,
+  ARPointer,
   ARSessionOptions,
   ARSurface,
   ARTrackingState,
@@ -120,6 +126,13 @@ interface Sight {
   hit: ARHit | null;
 }
 
+/** A controller or a hand the person may aim with, and what its ray lands on. */
+interface Pointer {
+  sight: Sight;
+  /** Its ray in the world, in the frame last drawn. */
+  ray: ARPointer | null;
+}
+
 interface HeldInXR {
   /** Where it was put, in the world. */
   at: Placement;
@@ -161,6 +174,10 @@ export class WebXRBackend implements Backend {
   /** The inverse of the first view's projection, for lines of sight through other points of the screen. */
   private unproject: Float32Array | null = null;
   private readonly sights = new Map<string, Sight>();
+  /** The controllers and hands (a headset's), each with its line of sight. */
+  private readonly pointers = new Map<XRInputSource, Pointer>();
+  /** The one the person aims with: the one that last acted, or the first found (the right hand's, if any). */
+  private aiming: XRInputSource | null = null;
   /** Each plane's number, and how it stood when it was last reported. */
   private readonly planes = new WeakMap<XRPlane, { id: number; time: number; at: Placement; version: number }>();
   private nextPlaneId = 1;
@@ -184,7 +201,13 @@ export class WebXRBackend implements Backend {
   private captureCamera: PerspectiveCamera | null = null;
   private capturePixels = new Uint8Array(0);
   private readonly onEnd = () => this.ended();
-  private readonly onSelect = () => this.host.select();
+  private readonly onInputs = (event: XRInputSourcesChangeEvent) => this.inputsChanged(event.added, event.removed);
+  /** A controller or a hand that acts becomes the one aimed with, before the page hears of it. */
+  private readonly onSelectStart = (event: XRInputSourceEvent) => this.aimWith(event.inputSource);
+  private readonly onSelect = (event: XRInputSourceEvent) => {
+    this.aimWith(event.inputSource);
+    this.host.select();
+  };
   /** Taps on the page's own controls are not taps on the AR view. */
   private readonly onBeforeSelect = (event: Event) => {
     const target = event.target as Element | null;
@@ -275,9 +298,13 @@ export class WebXRBackend implements Backend {
     }
     session.addEventListener('end', this.onEnd);
     session.addEventListener('select', this.onSelect);
+    session.addEventListener('selectstart', this.onSelectStart);
+    session.addEventListener('inputsourceschange', this.onInputs);
     stage.addEventListener('beforexrselect', this.onBeforeSelect);
-    // The middle of the view is what pages aim with: ask for it at once.
+    // The middle of the view is what a phone aims with: ask for it at once.
+    // So are the controllers and hands there are already.
     this.sight(0.5, 0.5);
+    this.inputsChanged(session.inputSources ? [...session.inputSources] : [], []);
   }
 
   async end(): Promise<void> {
@@ -294,9 +321,14 @@ export class WebXRBackend implements Backend {
     if (!session) return;
     session.removeEventListener('end', this.onEnd);
     session.removeEventListener('select', this.onSelect);
+    session.removeEventListener('selectstart', this.onSelectStart);
+    session.removeEventListener('inputsourceschange', this.onInputs);
     this.options.stage.removeEventListener('beforexrselect', this.onBeforeSelect);
     for (const sight of this.sights.values()) sight.source?.cancel();
     this.sights.clear();
+    for (const pointer of this.pointers.values()) pointer.sight.source?.cancel();
+    this.pointers.clear();
+    this.aiming = null;
     for (const entry of this.held.values()) entry.anchor?.delete();
     this.held.clear();
     this.session = null;
@@ -345,6 +377,17 @@ export class WebXRBackend implements Backend {
     camera.quaternion.set(this.viewer.q[0], this.viewer.q[1], this.viewer.q[2], this.viewer.q[3]);
 
     for (const sight of this.sights.values()) sight.hit = sight.source ? this.hitFrom(xrFrame, sight.source) : null;
+    for (const [source, pointer] of this.pointers) {
+      pointer.sight.hit = pointer.sight.source ? this.hitFrom(xrFrame, pointer.sight.source) : null;
+      const ray = xrFrame.getPose(source.targetRaySpace, this.space);
+      if (!ray) {
+        pointer.ray = null;
+        continue;
+      }
+      const at = placementOf(ray.transform);
+      // A target ray points along its space's -Z (the turn is of unit length).
+      pointer.ray = { origin: at.p, direction: rotate(at.q, [0, 0, -1]), hand: source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none' };
+    }
     this.updateHeld(xrFrame);
     this.updateLight(xrFrame);
     if (view && this.wayUp?.learning && this.frameCount % WAY_UP_EVERY === 0) this.learnWayUp(view);
@@ -632,6 +675,52 @@ export class WebXRBackend implements Backend {
   hitTest(x: number, y: number): ARHit | null {
     const sight = this.sight(x, y);
     return sight ? sight.hit : null;
+  }
+
+  aim(): ARHit | null {
+    const pointer = this.aiming ? this.pointers.get(this.aiming) : undefined;
+    return pointer ? pointer.sight.hit : this.hitTest(0.5, 0.5);
+  }
+
+  pointer(): ARPointer | null {
+    const pointer = this.aiming ? this.pointers.get(this.aiming) : undefined;
+    return pointer ? pointer.ray : null;
+  }
+
+  /**
+   * Controllers and hands come and go (put down, picked up, hands seen or
+   * not). Each one that points ('tracked-pointer': not a phone's taps, nor
+   * a look) gets a hit test source along its ray.
+   */
+  private inputsChanged(added: readonly XRInputSource[], removed: readonly XRInputSource[]): void {
+    for (const source of removed) {
+      this.pointers.get(source)?.sight.source?.cancel();
+      this.pointers.delete(source);
+      if (this.aiming === source) this.aiming = null;
+    }
+    const session = this.session;
+    for (const source of added) {
+      if (source.targetRayMode !== 'tracked-pointer' || this.pointers.has(source) || !session || typeof session.requestHitTestSource !== 'function') continue;
+      const pointer: Pointer = { sight: { source: null, asked: true, hit: null }, ray: null };
+      this.pointers.set(source, pointer);
+      const request = session.requestHitTestSource({ space: source.targetRaySpace });
+      request?.then(
+        (made) => {
+          if (this.pointers.get(source) === pointer) pointer.sight.source = made;
+          else made.cancel();
+        },
+        (err: unknown) => console.warn('A hit test along a controller\'s ray could not be set up', err)
+      );
+    }
+    if (!this.aiming || !this.pointers.has(this.aiming)) {
+      const all = [...this.pointers.keys()];
+      this.aiming = all.find((source) => source.handedness === 'right') ?? all[0] ?? null;
+    }
+  }
+
+  /** Aim with `source` from now on, if it is a controller or a hand. */
+  private aimWith(source: XRInputSource | undefined): void {
+    if (source && this.pointers.has(source)) this.aiming = source;
   }
 
   surfaces(): ARSurface[] {

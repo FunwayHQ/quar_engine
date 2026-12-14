@@ -13,7 +13,7 @@ import { ARSession, preferenceFromAddress } from '../../session/ARSession';
 import { ARSessionError } from '../../session/errors';
 import { SurfaceOutlines } from '../../session/SurfaceOutlines';
 import { webxrSupported } from '../../session/webxr/WebXRBackend';
-import type { ARFrame, ARSessionOptions, ARSurface } from '../../session/types';
+import type { ARFrame, ARHit, ARPointer, ARSessionOptions, ARSurface } from '../../session/types';
 
 type XRStandIn = {
   isSessionSupported: jest.Mock;
@@ -282,6 +282,8 @@ function fakeBackend(extra: Record<string, unknown> = {}) {
       return true;
     }),
     hitTest: jest.fn(() => null),
+    aim: jest.fn(() => null),
+    pointer: jest.fn(() => null),
     surfaces: jest.fn(() => []),
     up: jest.fn(() => [0, 1, 0]),
     hold: jest.fn(() => true),
@@ -304,6 +306,33 @@ async function sessionOn(backend: ReturnType<typeof fakeBackend>, extra: Partial
   (session as any).backendInUse = backend;
   return { session, renderer: made.renderer };
 }
+
+describe('ARSession.hitTest and pointer', () => {
+  const ahead: ARHit = { position: [0, -1.5, -2], normal: [0, 1, 0], upright: false, distance: 2.5, kind: 'surface', surface: 1, points: null };
+  const aside: ARHit = { ...ahead, position: [1, -1.5, -2] };
+  const right: ARPointer = { origin: [0.2, -0.3, -0.2], direction: [0, -0.6, -0.8], hand: 'right' };
+
+  it('asks where the person aims without arguments, and through a point of the stage with them', async () => {
+    const backend = fakeBackend({ aim: jest.fn(() => ahead), hitTest: jest.fn(() => aside), pointer: jest.fn(() => right) });
+    const { session } = await sessionOn(backend);
+    // Not running: nothing is hit, and nothing points.
+    expect(session.hitTest()).toBeNull();
+    expect(session.pointer()).toBeNull();
+    (session as any).isRunning = true;
+    expect(session.hitTest()).toBe(ahead);
+    expect(backend.aim).toHaveBeenCalledTimes(1);
+    expect(backend.hitTest).not.toHaveBeenCalled();
+    expect(session.hitTest(0.25, 0.75)).toBe(aside);
+    expect(backend.hitTest).toHaveBeenLastCalledWith(0.25, 0.75);
+    // One given: the other in the middle.
+    session.hitTest(0.25);
+    expect(backend.hitTest).toHaveBeenLastCalledWith(0.25, 0.5);
+    session.hitTest(undefined, 0.75);
+    expect(backend.hitTest).toHaveBeenLastCalledWith(0.5, 0.75);
+    expect(backend.aim).toHaveBeenCalledTimes(1);
+    expect(session.pointer()).toBe(right);
+  });
+});
 
 describe('ARSession.aboveFloor', () => {
   const floor: ARSurface = {

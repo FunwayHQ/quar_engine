@@ -12,13 +12,14 @@
 import {
   ARSession,
   ARSessionError,
+  PointerRay,
   coverRect,
   engineFocal,
   onVideoFrame as onEachVideoFrame,
   preferenceFromAddress,
   threadFromAddress,
   turnedOver,
-} from './quar-sdk.js?v=0b41ca87a0';
+} from './quar-sdk.js?v=919ebfae40';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -49,14 +50,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=0b41ca87a0';
+} from './quar-sdk.js?v=919ebfae40';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=0b41ca87a0', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=0b41ca87a0', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=919ebfae40', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=919ebfae40', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=0b41ca87a0', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=919ebfae40', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -552,6 +553,12 @@ export async function prepareSession({ near = 0.01, far = 100, ...options } = {}
   const camera = new THREE.PerspectiveCamera(60, 1, near, far);
   // `options`: the session's own (`cameraPicture`, `pictureSize`, ...).
   const session = await ARSession.create({ renderer, scene, camera, stage: $('stage'), ...sessionOptions(options) });
+  // On a headset, the ray of the controller or hand the person aims with,
+  // to where it lands: the headset's browser draws none for the page.
+  // Nothing on a phone.
+  const pointer = new PointerRay(THREE);
+  scene.add(pointer.object);
+  session.onFrame(() => pointer.update(session));
   const prepared = { THREE, renderer, scene, camera, session };
   // For a look from the browser's console, and for the site's tests.
   window.quarDemo = prepared;

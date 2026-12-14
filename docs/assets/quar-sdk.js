@@ -2686,6 +2686,13 @@ class EngineBackend {
         else
             this.tracking = 'lost';
     }
+    /** On a phone the person aims with the middle of the screen. */
+    aim() {
+        return this.hitTest(0.5, 0.5);
+    }
+    pointer() {
+        return null;
+    }
     hitTest(x, y) {
         const { grabber, tracker, remote } = this;
         if (!grabber || !this.made || !this.posed)
@@ -3317,6 +3324,11 @@ class WayUp {
  * space already is the session's world: Y up, the origin where the phone
  * was when the session began.
  *
+ * On a headset the person aims with a controller or a hand: each one's ray
+ * has a hit test source of its own, and the one that last acted (the
+ * trigger, a pinch) is the line `aim()` answers for. A phone's taps are not
+ * pointers: there the middle of the view is the aim.
+ *
  * Where the page reads the camera's picture (to look for QR codes in it),
  * or takes photos and recordings, the browser is asked for camera access as
  * well; it then hands the page each frame's picture as a texture, which is
@@ -3384,6 +3396,10 @@ class WebXRBackend {
         /** The inverse of the first view's projection, for lines of sight through other points of the screen. */
         this.unproject = null;
         this.sights = new Map();
+        /** The controllers and hands (a headset's), each with its line of sight. */
+        this.pointers = new Map();
+        /** The one the person aims with: the one that last acted, or the first found (the right hand's, if any). */
+        this.aiming = null;
         /** Each plane's number, and how it stood when it was last reported. */
         this.planes = new WeakMap();
         this.nextPlaneId = 1;
@@ -3407,7 +3423,13 @@ class WebXRBackend {
         this.captureCamera = null;
         this.capturePixels = new Uint8Array(0);
         this.onEnd = () => this.ended();
-        this.onSelect = () => this.host.select();
+        this.onInputs = (event) => this.inputsChanged(event.added, event.removed);
+        /** A controller or a hand that acts becomes the one aimed with, before the page hears of it. */
+        this.onSelectStart = (event) => this.aimWith(event.inputSource);
+        this.onSelect = (event) => {
+            this.aimWith(event.inputSource);
+            this.host.select();
+        };
         /** Taps on the page's own controls are not taps on the AR view. */
         this.onBeforeSelect = (event) => {
             const target = event.target;
@@ -3497,9 +3519,13 @@ class WebXRBackend {
         }
         session.addEventListener('end', this.onEnd);
         session.addEventListener('select', this.onSelect);
+        session.addEventListener('selectstart', this.onSelectStart);
+        session.addEventListener('inputsourceschange', this.onInputs);
         stage.addEventListener('beforexrselect', this.onBeforeSelect);
-        // The middle of the view is what pages aim with: ask for it at once.
+        // The middle of the view is what a phone aims with: ask for it at once.
+        // So are the controllers and hands there are already.
         this.sight(0.5, 0.5);
+        this.inputsChanged(session.inputSources ? [...session.inputSources] : [], []);
     }
     async end() {
         const session = this.session;
@@ -3516,10 +3542,16 @@ class WebXRBackend {
             return;
         session.removeEventListener('end', this.onEnd);
         session.removeEventListener('select', this.onSelect);
+        session.removeEventListener('selectstart', this.onSelectStart);
+        session.removeEventListener('inputsourceschange', this.onInputs);
         this.options.stage.removeEventListener('beforexrselect', this.onBeforeSelect);
         for (const sight of this.sights.values())
             sight.source?.cancel();
         this.sights.clear();
+        for (const pointer of this.pointers.values())
+            pointer.sight.source?.cancel();
+        this.pointers.clear();
+        this.aiming = null;
         for (const entry of this.held.values())
             entry.anchor?.delete();
         this.held.clear();
@@ -3569,6 +3601,17 @@ class WebXRBackend {
         camera.quaternion.set(this.viewer.q[0], this.viewer.q[1], this.viewer.q[2], this.viewer.q[3]);
         for (const sight of this.sights.values())
             sight.hit = sight.source ? this.hitFrom(xrFrame, sight.source) : null;
+        for (const [source, pointer] of this.pointers) {
+            pointer.sight.hit = pointer.sight.source ? this.hitFrom(xrFrame, pointer.sight.source) : null;
+            const ray = xrFrame.getPose(source.targetRaySpace, this.space);
+            if (!ray) {
+                pointer.ray = null;
+                continue;
+            }
+            const at = placementOf(ray.transform);
+            // A target ray points along its space's -Z (the turn is of unit length).
+            pointer.ray = { origin: at.p, direction: rotate$1(at.q, [0, 0, -1]), hand: source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none' };
+        }
         this.updateHeld(xrFrame);
         this.updateLight(xrFrame);
         if (view && this.wayUp?.learning && this.frameCount % WAY_UP_EVERY === 0)
@@ -3871,6 +3914,50 @@ class WebXRBackend {
     hitTest(x, y) {
         const sight = this.sight(x, y);
         return sight ? sight.hit : null;
+    }
+    aim() {
+        const pointer = this.aiming ? this.pointers.get(this.aiming) : undefined;
+        return pointer ? pointer.sight.hit : this.hitTest(0.5, 0.5);
+    }
+    pointer() {
+        const pointer = this.aiming ? this.pointers.get(this.aiming) : undefined;
+        return pointer ? pointer.ray : null;
+    }
+    /**
+     * Controllers and hands come and go (put down, picked up, hands seen or
+     * not). Each one that points ('tracked-pointer': not a phone's taps, nor
+     * a look) gets a hit test source along its ray.
+     */
+    inputsChanged(added, removed) {
+        for (const source of removed) {
+            this.pointers.get(source)?.sight.source?.cancel();
+            this.pointers.delete(source);
+            if (this.aiming === source)
+                this.aiming = null;
+        }
+        const session = this.session;
+        for (const source of added) {
+            if (source.targetRayMode !== 'tracked-pointer' || this.pointers.has(source) || !session || typeof session.requestHitTestSource !== 'function')
+                continue;
+            const pointer = { sight: { source: null, asked: true, hit: null }, ray: null };
+            this.pointers.set(source, pointer);
+            const request = session.requestHitTestSource({ space: source.targetRaySpace });
+            request?.then((made) => {
+                if (this.pointers.get(source) === pointer)
+                    pointer.sight.source = made;
+                else
+                    made.cancel();
+            }, (err) => console.warn('A hit test along a controller\'s ray could not be set up', err));
+        }
+        if (!this.aiming || !this.pointers.has(this.aiming)) {
+            const all = [...this.pointers.keys()];
+            this.aiming = all.find((source) => source.handedness === 'right') ?? all[0] ?? null;
+        }
+    }
+    /** Aim with `source` from now on, if it is a controller or a hand. */
+    aimWith(source) {
+        if (source && this.pointers.has(source))
+            this.aiming = source;
     }
     surfaces() {
         const frame = this.frame;
@@ -4415,13 +4502,32 @@ class ARSession {
         return this.errors.add(callback);
     }
     /**
-     * What the line of sight through a point of the screen lands on, or null.
-     * `x` and `y` run from 0 to 1 across the stage (the middle, 0.5 and 0.5,
-     * unless given). On WebXR a point other than the middle is answered from
-     * the next frame on.
+     * What a line of sight lands on, or null.
+     *
+     * With no arguments, the line the person aims with: the middle of the
+     * screen on a phone; on a headset, in the browser's AR, the ray of the
+     * controller or hand that last acted (the trigger pulled, the fingers
+     * pinched), or the middle of the view where there is none (`pointer`).
+     *
+     * With `x` and `y`, the line through that point of the stage, each from 0
+     * to 1 across and down (the other 0.5 where one is left out). On WebXR a
+     * point other than the middle is answered from the next frame on.
      */
-    hitTest(x = 0.5, y = 0.5) {
-        return this.isRunning ? this.backendInUse.hitTest(x, y) : null;
+    hitTest(x, y) {
+        if (!this.isRunning)
+            return null;
+        if (x === undefined && y === undefined)
+            return this.backendInUse.aim();
+        return this.backendInUse.hitTest(x ?? 0.5, y ?? 0.5);
+    }
+    /**
+     * Where the controller or hand the person aims with points, in the
+     * session's world: on a headset, in the browser's AR. Null on a phone, and
+     * on a headset with neither. Draw it as a ray to where `hitTest()` lands:
+     * a headset's browser draws nothing of the kind for the page.
+     */
+    pointer() {
+        return this.isRunning ? this.backendInUse.pointer() : null;
     }
     /** The floors, table tops and walls found so far. */
     get surfaces() {
@@ -4546,6 +4652,57 @@ class ARSession {
 }
 
 /**
+ * The ray of the controller or hand the person aims with, drawn from it to
+ * where it lands: on a headset, in the browser's AR, whose browser draws
+ * nothing of the kind for the page. Hidden wherever there is no pointer (a
+ * phone, the engine).
+ */
+/**
+ * Add `object` to the scene (at its origin, unturned) and call
+ * `update(session)` in every frame, from `onFrame`.
+ *
+ * Three.js is passed in (`new PointerRay(THREE)`), so that the ray is made by
+ * the same copy of it as the rest of the page's scene.
+ */
+class PointerRay {
+    constructor(THREE, { colour = 0xffffff, opacity = 0.65, reach = 3, thickness = 0.003 } = {}) {
+        // A thin tube a unit long from its foot up +Y, turned and stretched to
+        // the ray in every frame.
+        const geometry = new THREE.CylinderGeometry(thickness / 2, thickness / 2, 1, 8, 1, true);
+        geometry.translate(0, 0.5, 0);
+        const material = new THREE.MeshBasicMaterial({ color: colour, transparent: opacity < 1, opacity, depthWrite: false });
+        this.beam = new THREE.Mesh(geometry, material);
+        this.beam.frustumCulled = false;
+        this.object = new THREE.Group();
+        this.object.add(this.beam);
+        this.object.visible = false;
+        this.reach = reach;
+        this.along = new THREE.Vector3();
+        this.up = new THREE.Vector3(0, 1, 0);
+    }
+    /** Follow the pointer the session aims with, to where `hitTest()` lands; hidden where there is none. */
+    update(session) {
+        const ray = session.pointer();
+        if (!ray) {
+            this.object.visible = false;
+            return;
+        }
+        const hit = session.hitTest();
+        const [ox, oy, oz] = ray.origin;
+        const length = hit ? Math.hypot(hit.position[0] - ox, hit.position[1] - oy, hit.position[2] - oz) : this.reach;
+        this.beam.position.set(ox, oy, oz);
+        this.beam.quaternion.setFromUnitVectors(this.up, this.along.set(ray.direction[0], ray.direction[1], ray.direction[2]).normalize());
+        this.beam.scale.set(1, Math.max(length, 1e-3), 1);
+        this.object.visible = true;
+    }
+    dispose() {
+        this.object.removeFromParent();
+        this.beam.geometry.dispose();
+        this.beam.material.dispose();
+    }
+}
+
+/**
  * Draws the surfaces a session has found: each as its outline with a faint
  * fill, floors and table tops in one colour, walls in another.
  */
@@ -4635,17 +4792,20 @@ class SurfaceOutlines {
  *
  * A-Frame draws with Three.js and runs the frame loop itself, so the session
  * is made with `loop: 'page'` and driven from A-Frame's tick (before the
- * scene is drawn) and tock (after). Four components:
+ * scene is drawn) and tock (after). Five components:
  *
  * - `quar-ar`, on `<a-scene>`: makes the session from the scene's renderer,
  *   scene and camera, and drives it. The camera stands at the origin,
  *   without look-controls or wasd-controls: the session moves it.
  * - `quar-hold`, on an entity that is a child of the scene: keeps it where
  *   it is in the world while the session runs (`session.hold`).
- * - `quar-reticle`: puts its entity where the middle of the view lands
- *   (`session.hitTest`), lying on the surface, and hides it where nothing
- *   is hit.
+ * - `quar-reticle`: puts its entity where the person aims (`session.hitTest`:
+ *   the middle of the view on a phone, a controller's or hand's ray on a
+ *   headset), lying on the surface, and hides it where nothing is hit.
  * - `quar-surfaces`: draws the floors, table tops and walls found.
+ * - `quar-pointer`, on the scene: draws the ray of the controller or hand
+ *   the person aims with, on a headset (`session.pointer`); nothing on a
+ *   phone.
  *
  * Register them once, before A-Frame starts the scene: from a module script,
  * before anything is awaited (A-Frame starts its scenes once the document
@@ -4666,7 +4826,7 @@ class SurfaceOutlines {
  * ```
  */
 /** The components' names. */
-const AFRAME_COMPONENTS = ['quar-ar', 'quar-hold', 'quar-reticle', 'quar-surfaces'];
+const AFRAME_COMPONENTS = ['quar-ar', 'quar-hold', 'quar-reticle', 'quar-surfaces', 'quar-pointer'];
 /** The session of each scene, once made. */
 const made = new WeakMap();
 const waiting = new WeakMap();
@@ -4856,9 +5016,11 @@ function registerAFrame(aframe, options = {}) {
     };
     const reticle = {
         schema: {
-            // Where on the view the line of sight goes through, 0 to 1 across and down.
-            x: { type: 'number', default: 0.5 },
-            y: { type: 'number', default: 0.5 },
+            // Where on the view the line of sight goes through, 0 to 1 across and
+            // down. Unless given, where the person aims: the middle of the view on
+            // a phone, the ray of a controller or hand on a headset.
+            x: { type: 'number', default: NaN },
+            y: { type: 'number', default: NaN },
             // What it may land on: any surface, level ones only, or upright ones only.
             on: { type: 'string', default: 'any' },
         },
@@ -4874,7 +5036,11 @@ function registerAFrame(aframe, options = {}) {
         },
         tick() {
             const session = sessionOf(this.el);
-            const found = session && session.running ? session.hitTest(this.data.x, this.data.y) : null;
+            const { x, y } = this.data;
+            const given = Number.isFinite(x) || Number.isFinite(y);
+            const found = session && session.running
+                ? given ? session.hitTest(Number.isFinite(x) ? x : 0.5, Number.isFinite(y) ? y : 0.5) : session.hitTest()
+                : null;
             const on = this.data.on;
             const hit = found && (on === 'level' ? !found.upright : on === 'upright' ? found.upright : true) ? found : null;
             this.hit = hit;
@@ -4931,10 +5097,38 @@ function registerAFrame(aframe, options = {}) {
             this.outlines = null;
         },
     };
+    const pointer = {
+        schema: {
+            colour: { type: 'color', default: '#ffffff' },
+            opacity: { type: 'number', default: 0.65 },
+        },
+        after: ['quar-ar'],
+        init() {
+            const { THREE } = aframe;
+            this.ray = new PointerRay(THREE, { colour: new THREE.Color(this.data.colour).getHex(), opacity: this.data.opacity });
+            this.el.setObject3D('quar-pointer', this.ray.object);
+        },
+        tick() {
+            const ray = this.ray;
+            if (!ray)
+                return;
+            const session = sessionOf(this.el);
+            if (session && session.running)
+                ray.update(session);
+            else
+                ray.object.visible = false;
+        },
+        remove() {
+            this.el.removeObject3D('quar-pointer');
+            this.ray?.dispose();
+            this.ray = null;
+        },
+    };
     aframe.registerComponent('quar-ar', ar);
     aframe.registerComponent('quar-hold', hold);
     aframe.registerComponent('quar-reticle', reticle);
     aframe.registerComponent('quar-surfaces', surfaces);
+    aframe.registerComponent('quar-pointer', pointer);
 }
 
 /**
@@ -5398,4 +5592,4 @@ function serveTracker(engine, scope = self) {
     });
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, SurfaceOutlines, TrackerWorker, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, PointerRay, SurfaceOutlines, TrackerWorker, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };

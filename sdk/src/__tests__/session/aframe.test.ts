@@ -87,14 +87,14 @@ afterEach(() => {
 });
 
 describe('registerAFrame', () => {
-  it('registers the four components, once', () => {
+  it('registers the five components, once', () => {
     const aframe = aframeStandIn();
     registerAFrame(aframe);
     expect(Object.keys(aframe.components)).toEqual([...AFRAME_COMPONENTS]);
     registerAFrame(aframe);
-    expect(aframe.registerComponent).toHaveBeenCalledTimes(4);
+    expect(aframe.registerComponent).toHaveBeenCalledTimes(5);
     // The session moves first in every frame, so the others see where things are now.
-    for (const name of ['quar-hold', 'quar-reticle', 'quar-surfaces']) expect(aframe.components[name].after).toEqual(['quar-ar']);
+    for (const name of ['quar-hold', 'quar-reticle', 'quar-surfaces', 'quar-pointer']) expect(aframe.components[name].after).toEqual(['quar-ar']);
   });
 });
 
@@ -270,7 +270,9 @@ describe('quar-hold, quar-reticle and quar-surfaces', () => {
       expect(upAlong()).toEqual(normal);
       expect(reticle.hit).toBe(hit);
     }
-    expect((session as any).hitTest).toHaveBeenLastCalledWith(0.5, 0.5);
+    // Where the person aims: the middle of the view on a phone, a
+    // controller's ray on a headset (the session's to say).
+    expect((session as any).hitTest).toHaveBeenLastCalledWith();
 
     hit = null;
     reticle.tick();
@@ -281,6 +283,10 @@ describe('quar-hold, quar-reticle and quar-surfaces', () => {
     const aside = component(aframe, 'quar-reticle', thing, { x: 0.25, y: 0.75 });
     aside.tick();
     expect((session as any).hitTest).toHaveBeenLastCalledWith(0.25, 0.75);
+    // One given: the other in the middle.
+    const across = component(aframe, 'quar-reticle', thing, { x: 0.25 });
+    across.tick();
+    expect((session as any).hitTest).toHaveBeenLastCalledWith(0.25, 0.5);
   });
 
   it('quar-reticle lands on level surfaces only, or upright ones only, where it is told to', async () => {
@@ -313,6 +319,43 @@ describe('quar-hold, quar-reticle and quar-surfaces', () => {
     unknown.update();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("not 'floor'"));
     expect([lands(unknown, floor), lands(unknown, wall)]).toEqual([true, true]);
+  });
+
+  it('quar-pointer draws the ray the person aims with to where it lands, and nothing without one', async () => {
+    const { aframe, sceneEl, session } = await madeScene();
+    const pointer = component(aframe, 'quar-pointer', sceneEl, { colour: '#00ff00' });
+    expect(sceneEl.setObject3D).toHaveBeenCalledWith('quar-pointer', pointer.ray.object);
+    const beam = pointer.ray.object.children[0];
+    expect(beam.material.color.getHex()).toBe(0x00ff00);
+    // Not running: nothing.
+    pointer.tick();
+    expect(pointer.ray.object.visible).toBe(false);
+
+    let ray: { origin: [number, number, number]; direction: [number, number, number]; hand: 'right' } | null = null;
+    let hit: ARHit | null = null;
+    running(session, { pointer: jest.fn(() => ray), hitTest: jest.fn(() => hit) });
+    // A phone: no pointer, no ray.
+    pointer.tick();
+    expect(pointer.ray.object.visible).toBe(false);
+    // A controller at hand height pointing straight down at a table 0.85 m below the start.
+    ray = { origin: [0.8, -0.45, -0.3], direction: [0, -1, 0], hand: 'right' };
+    hit = { position: [0.8, -0.85, -0.3], normal: [0, 1, 0], upright: false, distance: 1, kind: 'surface', surface: 1, points: null };
+    pointer.tick();
+    expect(pointer.ray.object.visible).toBe(true);
+    beam.updateMatrixWorld(true);
+    const foot = new THREE.Vector3(0, 0, 0).applyMatrix4(beam.matrixWorld).toArray();
+    const tip = new THREE.Vector3(0, 1, 0).applyMatrix4(beam.matrixWorld).toArray();
+    expect(foot.map((v: number) => Number(v.toFixed(6)) + 0)).toEqual([0.8, -0.45, -0.3]);
+    expect(tip.map((v: number) => Number(v.toFixed(6)) + 0)).toEqual([0.8, -0.85, -0.3]);
+    // Landing on nothing: three metres of it.
+    hit = null;
+    pointer.tick();
+    beam.updateMatrixWorld(true);
+    const far = new THREE.Vector3(0, 1, 0).applyMatrix4(beam.matrixWorld).toArray();
+    expect(far.map((v: number) => Number(v.toFixed(6)) + 0)).toEqual([0.8, -3.45, -0.3]);
+    pointer.remove();
+    expect(sceneEl.removeObject3D).toHaveBeenCalledWith('quar-pointer');
+    expect(pointer.ray).toBeNull();
   });
 
   it('quar-surfaces draws what was found while the session runs, and forgets it after', async () => {

@@ -31,6 +31,8 @@ import { VIDEO_TYPES, canRecord, WAY_UP_KEY } from '../index';
 import type { ARPhotoOptions, ARRecording, ARRecordingOptions } from '../index';
 import { AFRAME_COMPONENTS, aframeSession, registerAFrame } from '../index';
 import type { AFrameLike, EngineModule } from '../index';
+import { PointerRay } from '../index';
+import type { ARPointer, PointerRayOptions } from '../index';
 
 declare const wasm: typeof Engine;
 declare const canvas: HTMLCanvasElement;
@@ -54,6 +56,7 @@ declare const recordButton: HTMLButtonElement;
 declare const preview: HTMLImageElement;
 declare const AFRAME: AFrameLike;
 declare const loadEngine: () => Promise<EngineModule>;
+declare const placeMarker: (hit: ARHit) => void;
 
 export function coaching(session: ARSession): void {
   const coaching = new Coaching(session, { surfaces: 'level', metres: true });
@@ -231,6 +234,26 @@ export async function photosAndVideo(): Promise<void> {
   const can: boolean = session.can.photo && session.can.video && canRecord();
   const key: string = WAY_UP_KEY;
   void [session.photo(photoOptions), seconds, going, type, can, key];
+}
+
+/** "Headsets". */
+export function headsets(session: ARSession, scene: THREE.Scene): void {
+  const ray = new PointerRay(THREE);
+  scene.add(ray.object);
+  session.onFrame(() => ray.update(session));
+  session.onSelect(() => {
+    if (session.can.overlay) return;
+    const hit = session.hitTest();
+    if (hit) placeMarker(hit);
+  });
+
+  // What the table says.
+  const pointer: ARPointer | null = session.pointer();
+  const hand: 'left' | 'right' | 'none' | undefined = pointer?.hand;
+  const options: PointerRayOptions = { colour: 0xffffff, opacity: 0.65, reach: 3, thickness: 0.003 };
+  const aside: ARHit | null = session.hitTest(0.25);
+  ray.dispose();
+  void [hand, options, aside, pointer?.origin, pointer?.direction];
 }
 
 /** "A-Frame". */

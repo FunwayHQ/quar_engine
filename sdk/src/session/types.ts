@@ -231,6 +231,19 @@ export interface ARHit {
   points: number | null;
 }
 
+/**
+ * Where a controller or a hand points: on a headset, in the browser's AR,
+ * the one the person aims with (`ARSession.pointer`).
+ */
+export interface ARPointer {
+  /** Where its ray starts, in the session's world. */
+  origin: Vec3;
+  /** The way it points: a unit vector in the world. */
+  direction: Vec3;
+  /** The hand it is held in or is: 'left', 'right', or 'none' where the browser does not say. */
+  hand: 'left' | 'right' | 'none';
+}
+
 /** A floor, a table top or a wall the back end has found. */
 export interface ARSurface {
   /** Its number, which it keeps for as long as it is found. */

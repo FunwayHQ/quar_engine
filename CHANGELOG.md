@@ -4,6 +4,48 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Headsets (2026-12-14)
+
+The fourth step of the layer round the tracker (phase 6 of the plan), its
+first half: the browser's AR on a headset. Asked for the same day: "lets
+continue through the rest of phase 6 - but we skip Babylon and PlayCanvas
+for now".
+
+- **Aiming with a controller or a hand.** `session.hitTest()` without
+  arguments is now where the person aims: the middle of the view on a
+  phone, as before, and on a headset the ray of the controller or hand last
+  used (its trigger, or a pinch, makes it the one; the right hand at
+  first). `hitTest(x, y)` is still a point of the view. `session.pointer()`
+  gives the ray itself (`{ origin, direction, hand }`), null on a phone and
+  on the engine.
+- **The ray drawn.** A headset's browser draws nothing along a pointer for
+  the page: `PointerRay` (new in the SDK) draws a thin line from the
+  controller to where it lands. Every demo on the session has one, through
+  `prepareSession`, and A-Frame has it as `quar-pointer`, on the scene.
+- **A-Frame's ring follows the aim.** `quar-reticle` asks `hitTest()`
+  unless it is given `x` or `y`.
+- **A trigger pull or a pinch is `onSelect`**, which the demos already took
+  as their main action wherever the page is not shown over the AR view, as
+  on a headset.
+- Three.js draws a view for each eye itself, as it always did: nothing in
+  the session had to change for that.
+- Tests: on IWER's Meta Quest 3, in the same emulated room as the phone,
+  hit testing draws both eyes, puts its ring on the table where the right
+  controller points while the headset looks at the wall, draws the ray to
+  it, places a marker with the trigger, takes the left controller's aim
+  after its trigger, and keeps both markers within 1 mm while the headset
+  walks and turns. The A-Frame demo puts its ring where the controller
+  points and places a shape with the trigger. In the SDK's unit tests,
+  `hitTest()` with and without a point, and the ray drawn to its landing.
+- Not tried on a headset: everything above is IWER's. Hands are taken as
+  controllers are and have not been tried, and gaze and pinch (Apple Vision
+  Pro) is not followed: the middle of the view stays the aim there. On a
+  headset nothing of the page shows over the AR view, so the demos'
+  buttons, readouts, coaching and photo buttons are not seen.
+- The SDK README said that photos on the browser's AR need `cameraPicture`
+  as well; since this morning's fix `capture: true` asks for the camera
+  itself. Put right.
+
 ### The lungs' story folds away (2026-12-14)
 
 Asked for the same day: "the lungs demo is awesome, although I'd like to

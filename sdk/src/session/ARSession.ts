@@ -35,6 +35,7 @@ import type {
   ARHit,
   ARLight,
   ARPhotoOptions,
+  ARPointer,
   ARPreference,
   ARRecording,
   ARRecordingOptions,
@@ -360,13 +361,31 @@ export class ARSession {
   }
 
   /**
-   * What the line of sight through a point of the screen lands on, or null.
-   * `x` and `y` run from 0 to 1 across the stage (the middle, 0.5 and 0.5,
-   * unless given). On WebXR a point other than the middle is answered from
-   * the next frame on.
+   * What a line of sight lands on, or null.
+   *
+   * With no arguments, the line the person aims with: the middle of the
+   * screen on a phone; on a headset, in the browser's AR, the ray of the
+   * controller or hand that last acted (the trigger pulled, the fingers
+   * pinched), or the middle of the view where there is none (`pointer`).
+   *
+   * With `x` and `y`, the line through that point of the stage, each from 0
+   * to 1 across and down (the other 0.5 where one is left out). On WebXR a
+   * point other than the middle is answered from the next frame on.
    */
-  hitTest(x = 0.5, y = 0.5): ARHit | null {
-    return this.isRunning ? this.backendInUse.hitTest(x, y) : null;
+  hitTest(x?: number, y?: number): ARHit | null {
+    if (!this.isRunning) return null;
+    if (x === undefined && y === undefined) return this.backendInUse.aim();
+    return this.backendInUse.hitTest(x ?? 0.5, y ?? 0.5);
+  }
+
+  /**
+   * Where the controller or hand the person aims with points, in the
+   * session's world: on a headset, in the browser's AR. Null on a phone, and
+   * on a headset with neither. Draw it as a ray to where `hitTest()` lands:
+   * a headset's browser draws nothing of the kind for the page.
+   */
+  pointer(): ARPointer | null {
+    return this.isRunning ? this.backendInUse.pointer() : null;
   }
 
   /** The floors, table tops and walls found so far. */

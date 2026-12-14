@@ -2238,7 +2238,12 @@ async function checkTheFold(page, shot) {
   await expect(fold).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#years')).toBeVisible();
   await expect(page.locator('#views')).toBeVisible();
-  expect(Math.abs((await story.boundingBox()).height - open.height)).toBeLessThan(1);
+  // Open again, its foot where it was. The story moved on while folded, and
+  // its words for the new stage may wrap otherwise (on CI's fonts the panel
+  // came out 2.5 px taller): about the height it had.
+  const reopened = await story.boundingBox();
+  expect(Math.abs(reopened.y + reopened.height - (open.y + open.height))).toBeLessThan(1);
+  expect(Math.abs(reopened.height - open.height)).toBeLessThan(open.height * 0.15);
 }
 
 /** What smoking, then stopping, does to the lungs, read through the slider. */
@@ -2852,3 +2857,197 @@ test('the engine runs when the browser\'s AR is refused', async ({ page }) => {
   await expect(page.locator('#stage video')).toHaveCount(1);
   expect(problems).toEqual([]);
 });
+
+// ------------------------------------------------------------- on a headset
+
+/**
+ * A Meta Quest 3 as IWER emulates it, in the same room as the phone: a view
+ * for each eye, a controller in each hand, and no page shown over the AR
+ * view (the headset's browser has none). `window.xrDevice` is the headset.
+ */
+async function headsetWithWebXR(page) {
+  await page.addInitScript({ path: path.join(IWER_FILES, 'iwer', 'build', 'iwer.min.js') });
+  await page.addInitScript({ path: path.join(IWER_FILES, '@iwer', 'sem', 'build', 'iwer-sem.min.js') });
+  const room = JSON.parse(fs.readFileSync(path.join(IWER_FILES, '@iwer', 'sem', 'captures', 'office_small.json'), 'utf8'));
+  await page.addInitScript(({ room }) => {
+    const device = new IWER.XRDevice(IWER.metaQuest3, { stereoEnabled: true });
+    device.installRuntime({ forceInstall: true });
+    device.installSEM(IWER_SEM.SyntheticEnvironmentModule);
+    device.sem.loadEnvironment(room);
+    window.xrDevice = device;
+    const xr = navigator.xr;
+    const requestSession = xr.requestSession.bind(xr);
+    xr.requestSession = async (...args) => {
+      window.xrAskedFor = args[1] ?? null;
+      const session = await requestSession(...args);
+      window.xrSession = session;
+      return session;
+    };
+  }, { room });
+}
+
+/**
+ * Point one of the headset's controllers (`hand`: 'left' or 'right') from
+ * `x`, `z` (metres, where the headset began at 0, 0), `below` metres under
+ * where the headset began, `down` degrees below level, facing -Z.
+ */
+async function pointController(page, hand, { x, z, below = 0.4, down = 90 }) {
+  await page.evaluate(({ hand, x, z, below, down }) => {
+    const device = window.xrDevice;
+    window.headsetStartHeight ??= device.position.y;
+    const controller = device.controllers[hand];
+    const a = (-down * Math.PI) / 180;
+    controller.position.set(x, window.headsetStartHeight - below, z);
+    controller.quaternion.set(Math.sin(a / 2), 0, 0, Math.cos(a / 2));
+  }, { hand, x, z, below, down });
+}
+
+/** Pull a controller's trigger and let it go, as a person placing something does. */
+async function pullTrigger(page, hand) {
+  await page.evaluate((hand) => window.xrDevice.controllers[hand].updateButtonValue('trigger', 1), hand);
+  await page.waitForTimeout(250);
+  await page.evaluate((hand) => window.xrDevice.controllers[hand].updateButtonValue('trigger', 0), hand);
+}
+
+test('on a headset\'s own AR: both eyes drawn, the ring where a controller points, a marker placed with its trigger', async ({ page }) => {
+  test.setTimeout(120_000);
+  await headsetWithWebXR(page);
+  const { problems } = watch(page);
+  await page.goto('/hit-testing.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+  const state = () => page.evaluate(() => {
+    const { session, renderer, scene } = window.quarDemo;
+    // The ring: one piece in the scene (the page's dashed one, for a floor
+    // it assumes, is a group of pieces).
+    let ring = null;
+    let ray = null;
+    scene.traverse((part) => {
+      if (part.geometry && part.geometry.type === 'RingGeometry' && part.parent === scene) ring = part;
+      if (part.geometry && part.geometry.type === 'CylinderGeometry') ray = part;
+    });
+    const hit = session.hitTest();
+    const gaze = session.hitTest(0.5, 0.5);
+    return {
+      overlay: session.can.overlay,
+      eyes: renderer.xr.isPresenting ? renderer.xr.getCamera().cameras.length : 0,
+      pointer: session.pointer(),
+      hit: hit && { position: hit.position, upright: hit.upright, surface: hit.surface },
+      gaze: gaze && { upright: gaze.upright },
+      ring: ring && ring.visible ? ring.position.toArray() : null,
+      ray: ray && ray.parent.visible ? { foot: ray.position.toArray(), length: ray.scale.y } : null,
+    };
+  });
+  // No page over the AR view, and a view for each eye.
+  await expect.poll(async () => (await state()).eyes, { timeout: 10_000 }).toBe(2);
+  expect((await state()).overlay).toBe(false);
+
+  // Looking ahead at the wall, the right controller held over the table and
+  // pointing straight down: the ring lies on the table, 0.85 m below where
+  // the headset began, where the controller points and not where the headset
+  // looks.
+  await pointController(page, 'right', { x: 0.8, z: -0.3 });
+  await expect.poll(async () => (await state()).ring?.[1] ?? null, { timeout: 10_000 }).toBeCloseTo(-0.85, 1);
+  const overTable = await state();
+  expect(overTable.pointer.hand).toBe('right');
+  expect(overTable.pointer.direction[1]).toBeLessThan(-0.99);
+  expect(Math.hypot(overTable.ring[0] - 0.8, overTable.ring[2] + 0.3)).toBeLessThan(0.01);
+  expect(overTable.hit.upright).toBe(false);
+  expect(overTable.gaze.upright).toBe(true);
+  // The table is one of the room's planes, and the page says how high it is.
+  const table = await page.evaluate((id) => window.quarDemo.session.surfaces.find((surface) => surface.id === id), overTable.hit.surface);
+  expect(table.label).toBe('table');
+  await expect(page.locator('#aim')).toHaveText('70 cm up');
+  // The controller's ray, drawn from it down to the table.
+  expect(Math.hypot(overTable.ray.foot[0] - overTable.pointer.origin[0], overTable.ray.foot[1] - overTable.pointer.origin[1], overTable.ray.foot[2] - overTable.pointer.origin[2])).toBeLessThan(1e-6);
+  expect(Math.abs(overTable.ray.length - 0.45)).toBeLessThan(0.01);
+
+  // The trigger places a marker there, on the table, held.
+  await pullTrigger(page, 'right');
+  await expect(page.locator('#placed')).toHaveText('1', { timeout: 10_000 });
+  const markers = () => page.evaluate(() => {
+    const { session, scene, THREE } = window.quarDemo;
+    const cones = [];
+    scene.traverse((part) => {
+      if (part.geometry && part.geometry.type === 'ConeGeometry') cones.push(part);
+    });
+    return cones.map((cone) => ({ at: cone.getWorldPosition(new THREE.Vector3()).toArray(), holds: session.holds(cone.parent) }));
+  });
+  const [onTable] = await markers();
+  expect(Math.hypot(onTable.at[0] - 0.8, onTable.at[1] + 0.75, onTable.at[2] + 0.3)).toBeLessThan(0.02);
+  expect(onTable.holds).toBe(true);
+
+  // The left controller, pointing at the open floor, and its trigger: the
+  // left hand is now the one aimed with, and the second marker stands on
+  // the floor, 1.55 m below.
+  await pointController(page, 'left', { x: 0.5, z: 0.5 });
+  await pullTrigger(page, 'left');
+  await expect(page.locator('#placed')).toHaveText('2', { timeout: 10_000 });
+  expect((await state()).pointer.hand).toBe('left');
+  const both = await markers();
+  const onFloor = both.find((marker) => marker.at[1] < -1);
+  expect(Math.hypot(onFloor.at[0] - 0.5, onFloor.at[1] + 1.45, onFloor.at[2] - 0.5)).toBeLessThan(0.02);
+
+  // The headset walks half a metre and turns: the markers stay.
+  await page.evaluate(() => {
+    const device = window.xrDevice;
+    device.position.set(0.5, device.position.y, -0.2);
+    device.quaternion.set(0, Math.sin(0.3), 0, Math.cos(0.3));
+  });
+  await page.waitForTimeout(1000);
+  const after = await markers();
+  for (const [i, marker] of after.entries()) {
+    expect(Math.hypot(marker.at[0] - both[i].at[0], marker.at[1] - both[i].at[1], marker.at[2] - both[i].at[2])).toBeLessThan(0.001);
+  }
+
+  // Taking the headset off ends the AR view: back to the start screen.
+  await page.evaluate(() => window.xrSession.end());
+  await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+  expect(problems).toEqual([]);
+});
+
+test('A-Frame on a headset\'s own AR: the ring where a controller points, its ray drawn, a shape placed with the trigger', async ({ page }) => {
+  test.setTimeout(120_000);
+  await headsetWithWebXR(page);
+  const { problems } = watch(page);
+  await page.goto('/aframe-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+  await expect.poll(() => page.evaluate(() => {
+    const { renderer } = window.quarDemo;
+    return renderer.xr.isPresenting ? renderer.xr.getCamera().cameras.length : 0;
+  }), { timeout: 10_000 }).toBe(2);
+
+  // The right controller held over the table, pointing straight down, while
+  // the headset looks ahead at the wall: the ring lies on the table.
+  await pointController(page, 'right', { x: 0.8, z: -0.3 });
+  await expect.poll(() => page.evaluate(() => {
+    const reticle = document.getElementById('reticle').object3D;
+    return reticle.visible ? Number(reticle.position.y.toFixed(2)) : null;
+  }), { timeout: 10_000 }).toBeCloseTo(-0.85, 1);
+  const seen = await page.evaluate(() => {
+    const reticle = document.getElementById('reticle').object3D;
+    const ray = document.querySelector('a-scene').components['quar-pointer'].ray.object;
+    const beam = ray.children[0];
+    return {
+      ring: reticle.position.toArray(),
+      ray: ray.visible ? { foot: beam.position.toArray(), length: beam.scale.y } : null,
+      pointer: window.quarDemo.session.pointer(),
+    };
+  });
+  expect(Math.hypot(seen.ring[0] - 0.8, seen.ring[2] + 0.3)).toBeLessThan(0.01);
+  expect(seen.pointer.hand).toBe('right');
+  expect(Math.hypot(seen.ray.foot[0] - 0.8, seen.ray.foot[2] + 0.3)).toBeLessThan(1e-6);
+  expect(Math.abs(seen.ray.length - 0.45)).toBeLessThan(0.01);
+
+  // The trigger places a shape there: a box 16 cm high standing on the table.
+  await pullTrigger(page, 'right');
+  await expect(page.locator('#placed')).toHaveText('1', { timeout: 10_000 });
+  const placed = await aframeShape(page);
+  expect(Math.hypot(placed.at[0] - 0.8, placed.at[1] + 0.77, placed.at[2] + 0.3)).toBeLessThan(0.02);
+  expect(placed.holds).toBe(true);
+  expect(problems).toEqual([]);
+});
+

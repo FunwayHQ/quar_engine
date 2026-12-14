@@ -11,6 +11,7 @@ export { ARSessionError } from './errors';
 export { AFRAME_COMPONENTS, aframeSession, registerAFrame } from './aframe';
 export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions } from './aframe';
 export { SurfaceOutlines } from './SurfaceOutlines';
+export { PointerRay } from './PointerRay';
 export {
   Coaching,
   COACHING_GONE_AFTER_MS,
@@ -23,6 +24,7 @@ export {
 export type { CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic } from './coaching';
 export { PHOTO_LONGEST, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, canRecord, videoTypeFor } from './capture';
 export type { SurfaceColours } from './SurfaceOutlines';
+export type { PointerRayOptions, PointerSource } from './PointerRay';
 export type {
   ARBackendName,
   ARCameraPicture,
@@ -32,6 +34,7 @@ export type {
   ARLight,
   ARLoop,
   ARPhotoOptions,
+  ARPointer,
   ARPreference,
   ARRecording,
   ARRecordingOptions,
