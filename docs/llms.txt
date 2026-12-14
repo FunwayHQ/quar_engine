@@ -1,6 +1,6 @@
 # QUAR Engine
 
-> Markerless AR for web pages, with no app. A camera tracker written in Rust and compiled to WebAssembly (about 300 KB gzipped), and a TypeScript SDK whose AR session runs a page on that engine on an iPhone, and on the browser's own AR (WebXR) on Android phones that have Google's ARCore. Open source under the MIT licence. Everything runs on the device: nothing is uploaded.
+> An open-source WebAR SDK: markerless AR in the browser, with no app. A camera tracker written in Rust and compiled to WebAssembly (about 300 KB gzipped), and a TypeScript SDK whose AR session runs a page on that engine on an iPhone, and on the browser's own AR (WebXR) on Android phones that have Google's ARCore. Open source under the MIT licence. Everything runs on the device: nothing is uploaded.
 
 What it does, as of 2026-12-14:
 
@@ -37,6 +37,10 @@ What it does not do yet: faces, the sky and hands; AR tied to places on a map; i
 - [Photos and video](https://funwayhq.github.io/quar_engine/tutorials/photos-and-video.html): A photo or a video of what the person sees, the room and the scene together, and a sheet to share or save it.
 - [The same in A-Frame](https://funwayhq.github.io/quar_engine/tutorials/aframe.html): Tutorials 1 and 2 as an A-Frame scene, written in HTML: QUAR's components start the session, follow the aim, outline the surfaces and hold what is placed.
 - [The engine by itself](https://funwayhq.github.io/quar_engine/tutorials/engine.html): The QUAR engine without the session, for a page that draws with another library or wants every step in its own hands. And how to record a session on a phone to report a tracking problem.
+
+## Comparisons
+
+- [An 8th Wall alternative? QUAR Engine and 8th Wall compared](https://funwayhq.github.io/quar_engine/compare/8th-wall.html): 8th Wall's hosted platform closed in February 2026 and its world tracking is now a closed binary. How QUAR Engine, open source throughout, compares, from each one's own pages.
 
 ## Demos
 

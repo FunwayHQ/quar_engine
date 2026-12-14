@@ -4,7 +4,7 @@ No. A page made with QUAR runs in the phone's own browser: Safari on an iPhone, 
 
 ### Does it work on an iPhone?
 
-Yes. On an iPhone, QUAR's own engine does the tracking, in Safari. As of December 2026, hit testing, walls, the toy rocket and the QR anchor have been tried on one iPhone, and the engine is measured on seven recordings made with it.
+Yes. A WebAR page made with QUAR runs in Safari on an iPhone, where QUAR's own engine does the tracking. As of December 2026, hit testing, walls, the toy rocket and the QR anchor have been tried on one iPhone, and the engine is measured on seven recordings made with it.
 
 ### And on Android?
 
@@ -29,6 +29,10 @@ Nothing. QUAR is open source under the MIT licence: no account, no key, no fee p
 ### Which 3D libraries does it work with?
 
 Three.js, and A-Frame 1.8 through components of its own (A-Frame has not yet been tried on a phone). Babylon.js and PlayCanvas are not supported yet. The engine can also be driven by any page directly: it takes camera frames and gives back the camera's pose.
+
+### Is QUAR an alternative to 8th Wall?
+
+For pages that place things in a room or on a picture, it can be. QUAR is open source throughout, its world tracking included. 8th Wall's hosted platform closed in February 2026, and its world tracking is now distributed as a closed binary. 8th Wall has face and sky effects, which QUAR does not have yet, and a much longer record. [QUAR Engine and 8th Wall, compared](compare/8th-wall.html) sets them side by side, from each one's own pages.
 
 ### How do I start?
 

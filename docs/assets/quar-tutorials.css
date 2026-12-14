@@ -16,8 +16,12 @@
   padding-block: 2rem 4.5rem;
 }
 
+/* On a wide screen a tutorial has its finished page beside the text. The
+   index and the comparisons stay one column: the areas are named only where
+   they exist, since an area a grid lacks puts everything named for it in one
+   cell, on top of each other. */
 @media (min-width: 64rem) {
-  .lesson:not(.index) {
+  .lesson:not(.index, .compare) {
     grid-template-columns: minmax(0, 40rem) 16.5rem;
     grid-template-areas:
       "head try"
@@ -26,21 +30,21 @@
     align-items: start;
   }
 
-  .lesson-head {
+  .lesson:not(.index, .compare) > .lesson-head {
     grid-area: head;
   }
 
-  .lesson .try {
+  .lesson:not(.index, .compare) > .try {
     grid-area: try;
     position: sticky;
     top: 1.5rem;
   }
 
-  .lesson-text {
+  .lesson:not(.index, .compare) > .lesson-text {
     grid-area: text;
   }
 
-  .lesson-steps {
+  .lesson:not(.index, .compare) > .lesson-steps {
     grid-area: steps;
   }
 }
@@ -289,9 +293,51 @@
   color: var(--frame);
 }
 
-/* ------------------------------------------------------------- the index */
+/* ---------------------------------------------------------------- tables */
 
-.index .lesson-text {
+/* Columns of a set width, so that a table keeps to the column of text on a
+   phone: a cell wraps its words rather than widening the page. Each row is
+   named by its first cell. */
+.lesson-text table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.lesson-text tr > :first-child {
+  width: 27%;
+}
+
+.lesson-text th,
+.lesson-text td {
+  padding: 0.7rem 0.75rem 0.7rem 0;
+  border-bottom: 1px solid var(--ink-line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+
+.lesson-text tr > :last-child {
+  padding-right: 0;
+}
+
+.lesson-text thead th {
+  border-bottom: 2px solid var(--violet);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.lesson-text tbody th {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+/* ------------------------------------------------- the index, comparisons */
+
+.index .lesson-text,
+.compare .lesson-text {
   max-width: 46rem;
 }
 

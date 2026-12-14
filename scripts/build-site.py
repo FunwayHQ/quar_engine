@@ -19,7 +19,9 @@ Five things are kept in step here, in this order.
 
 3. The tutorials (site/tutorials/, built by scripts/site_tutorials.py): their
    texts, their finished pages as the site serves them, and the list of what
-   the starter zip holds (docs/assets/quar-starter-files.js).
+   the starter zip holds (docs/assets/quar-starter-files.js). With them, in
+   the same reading layout, the comparisons with other engines (site/compare/,
+   built by scripts/site_compare.py).
 
 4. What the pages say about themselves (scripts/site_found.py): each page's
    description, its address, its link preview and its structured data;
@@ -46,6 +48,7 @@ import pathlib
 import re
 import sys
 
+import site_compare
 import site_found
 import site_tutorials
 
@@ -260,11 +263,12 @@ def found_files():
         demos.append((source.name, fields["title"], fields.get("description", fields["lede"])))
     demos.sort(key=lambda demo: demo[1].lower())
     tutorials = [(f"tutorials/{name}.html", title, summary) for name, title, summary in site_tutorials.listing(ROOT)]
-    paths = ["", "tutorials/"] + [path for path, _, _ in tutorials] + [name for name, _, _ in demos]
+    compared = [(f"compare/{name}.html", title, about) for name, title, about in site_compare.listing(ROOT)]
+    paths = ["", "tutorials/"] + [path for path, _, _ in tutorials + compared] + [name for name, _, _ in demos]
     intro = (SITE / "llms.md").read_text(encoding="utf-8")
     return {
         DOCS / "sitemap.xml": site_found.sitemap(paths),
-        DOCS / "llms.txt": site_found.llms_txt(intro, tutorials, demos),
+        DOCS / "llms.txt": site_found.llms_txt(intro, tutorials, compared, demos),
     }
 
 
@@ -291,6 +295,11 @@ def main():
     except site_found.FoundError as error:
         print(f"site: {error}")
         return 1
+    try:
+        compared = site_compare.build(ROOT)
+    except (site_tutorials.TutorialError, site_found.FoundError) as error:
+        print(f"site/compare: {error}")
+        return 1
 
     # A page in docs/ with the demos' shell but no source would quietly stay
     # as it is for ever.
@@ -298,10 +307,11 @@ def main():
         if path.name != "index.html" and path not in generated:
             print(f"docs/{path.name} has no source in site/demos. Add one, or remove the page.")
             return 1
-    for path in sorted((DOCS / "tutorials").rglob("*.html")):
-        if path not in tutorials:
-            print(f"docs/{path.relative_to(DOCS)} has no source in site/tutorials. Add one, or remove the page.")
-            return 1
+    for folder, made, source in (("tutorials", tutorials, "site/tutorials"), ("compare", compared, "site/compare")):
+        for path in sorted((DOCS / folder).rglob("*.html")):
+            if path not in made:
+                print(f"docs/{path.relative_to(DOCS)} has no source in {source}. Add one, or remove the page.")
+                return 1
 
     # What each file should hold before its tags are stamped: a demo is what
     # its source says, an example what its demo says, anything else what it
@@ -318,6 +328,7 @@ def main():
         print(error)
         return 1
     wanted.update(tutorials)
+    wanted.update(compared)
 
     tag = current_tag({path: text for path, text in tutorials.items() if path.parent == DOCS / "assets"})
     stale = []
@@ -338,10 +349,16 @@ def main():
                 print(f"  {path}")
             print("Run: python3 scripts/build-site.py")
             return 1
-        print(f"The site is up to date: {len(generated)} demos, {count_texts(tutorials)} tutorials, tag {tag} ({references} references)")
+        print(
+            f"The site is up to date: {len(generated)} demos, {count_texts(tutorials)} tutorials, "
+            f"{len(compared)} comparison{'' if len(compared) == 1 else 's'}, tag {tag} ({references} references)"
+        )
         return 0
 
-    print(f"{len(generated)} demos, {count_texts(tutorials)} tutorials, tag {tag}: {references} references, {len(stale)} files written")
+    print(
+        f"{len(generated)} demos, {count_texts(tutorials)} tutorials, {len(compared)} comparison{'' if len(compared) == 1 else 's'}, "
+        f"tag {tag}: {references} references, {len(stale)} files written"
+    )
     return 0
 
 

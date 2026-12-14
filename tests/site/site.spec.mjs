@@ -26,6 +26,9 @@ const DEMOS = [
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'record.html',
 ];
 
+/** The comparisons with other engines, by name: site/compare/<name>.md, served as compare/<name>.html. */
+const COMPARISONS = fs.readdirSync(path.join(repo, 'site', 'compare')).filter((name) => name.endsWith('.md')).map((name) => name.slice(0, -3)).sort();
+
 /** What the QR code on the landing page says: where the site lives. */
 const LANDING_QR_SAYS = 'https://funwayhq.github.io/quar_engine/';
 
@@ -186,12 +189,34 @@ test('landing page: every demo is linked', async ({ page }) => {
 test.describe('read by anyone, quick to load', () => {
   const order = fs.readFileSync(path.join(repo, 'site', 'tutorials', 'index.md'), 'utf8').match(/^order: (.+)$/m)[1].split(',').map((name) => name.trim());
   const finished = fs.readdirSync(path.join(repo, 'site', 'tutorials', 'pages')).filter((name) => name.endsWith('.html')).sort();
+  const compared = COMPARISONS.map((name) => `compare/${name}.html`);
   /** The pages, by kind: the demos as their start screens show them. */
   const KINDS = {
     'the landing page and the tutorials': ['index.html', 'tutorials/', ...order.map((name) => `tutorials/${name}.html`)],
+    'the comparisons': compared,
     'the demos': DEMOS,
     'the tutorials\' finished pages': finished.map((name) => `tutorials/try/${name}`),
   };
+
+  test.describe('at a laptop\'s width, pages of text', () => {
+    test.use({ viewport: { width: 1366, height: 900 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
+
+    // A grid area named where the grid has none put the tutorials' index
+    // heading on top of its text, and no other check could see it.
+    test('stand their heading above their text, and a tutorial\'s finished page beside it', async ({ page }) => {
+      for (const address of ['tutorials/', `tutorials/${order[0]}.html`, ...compared]) {
+        await page.goto(`/${address}`);
+        const head = await page.locator('.lesson-head').boundingBox();
+        const text = await page.locator('.lesson-text').boundingBox();
+        expect(head.y + head.height, address).toBeLessThanOrEqual(text.y);
+        expect(Math.abs(head.x - text.x), address).toBeLessThan(1);
+        if (address.startsWith('tutorials/') && address.endsWith('.html')) {
+          const finishedPage = await page.locator('.try').boundingBox();
+          expect(finishedPage.x, address).toBeGreaterThanOrEqual(text.x + text.width);
+        }
+      }
+    });
+  });
 
   /** What axe finds against WCAG 2.1 A and AA and its best practices, in words. */
   async function accessibilityProblems(page) {
@@ -247,7 +272,7 @@ test.describe('being found', () => {
   const SITE = LANDING_QR_SAYS;
   const order = fs.readFileSync(path.join(repo, 'site', 'tutorials', 'index.md'), 'utf8').match(/^order: (.+)$/m)[1].split(',').map((name) => name.trim());
   /** The pages to be found, as addresses from the site's root. */
-  const PAGES = ['', 'tutorials/', ...order.map((name) => `tutorials/${name}.html`), ...DEMOS];
+  const PAGES = ['', 'tutorials/', ...order.map((name) => `tutorials/${name}.html`), ...COMPARISONS.map((name) => `compare/${name}.html`), ...DEMOS];
 
   /** The tags and structured data of the page `text`, read as a browser reads them (no script runs). */
   function readHead(page, text) {
@@ -381,6 +406,58 @@ test.describe('being found', () => {
       if (file[1]) expect(fs.existsSync(path.join(repo, file[1])), link).toBe(true);
     }
   });
+});
+
+// ------------------------------------------------ QUAR beside other engines
+
+test.describe('the comparisons', () => {
+  test('the landing page links the comparison with 8th Wall, from its questions and its foot', async ({ page }) => {
+    expect(COMPARISONS).toContain('8th-wall');
+    await page.goto('/index.html');
+    await expect(page.locator('#questions a[href="compare/8th-wall.html"]')).toHaveCount(1);
+    await expect(page.locator('.site-footer a[href="compare/8th-wall.html"]')).toHaveCount(1);
+  });
+
+  for (const name of COMPARISONS) {
+    test(`comparison ${name}: dated, every page elsewhere it links is among its sources, reads at a phone's width`, async ({ page, baseURL }) => {
+      const { problems, requests } = watch(page);
+      const checked = fs.readFileSync(path.join(repo, 'site', 'compare', `${name}.md`), 'utf8').match(/^checked: (\d{4}-\d{2}-\d{2})$/m)[1];
+      await page.goto(`/compare/${name}.html`);
+      await expect(page.locator('h1')).toHaveCount(1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+
+      // The day what it says was checked: under its heading, and in its structured data.
+      await expect(page.locator('.lesson-head time')).toHaveAttribute('datetime', checked);
+      const data = JSON.parse(await page.locator('script[type="application/ld+json"]').first().textContent());
+      expect(data['@type']).toBe('Article');
+      expect(data.dateModified).toBe(checked);
+
+      // Side by side: every row named, under a heading for each engine.
+      await expect(page.locator('.lesson-text table thead th[scope="col"]')).toHaveCount(2);
+      const named = await page.locator('.lesson-text table tbody tr').evaluateAll((rows) => rows.map((row) => (row.querySelector('th[scope="row"]') || {}).textContent || null));
+      expect(named.length).toBeGreaterThan(4);
+      expect(named).not.toContain(null);
+
+      // What it says of the other engine is taken from its sources: every
+      // page elsewhere it links to is one of them, but the project's own.
+      const sources = await page.locator('h2#sources ~ ul a').evaluateAll((links) => links.map((link) => link.href));
+      const elsewhere = await page.locator('main a[href]').evaluateAll((links, site) => links.map((link) => link.href).filter((href) => !href.startsWith(site)), baseURL);
+      expect(sources.filter((href) => !href.startsWith(baseURL)).length).toBeGreaterThan(2);
+      for (const link of elsewhere) {
+        expect(link.startsWith('https://'), link).toBe(true);
+        if (!link.startsWith('https://github.com/FunwayHQ/quar_engine')) expect(sources, link).toContain(link);
+      }
+
+      // Its links on the site lead somewhere; its styles carry their tags; nothing comes from elsewhere.
+      const links = await page.locator('a[href]').evaluateAll((all) => all.map((link) => link.href));
+      for (const link of new Set(links.filter((href) => href.startsWith(baseURL)))) {
+        expect((await page.request.get(link)).status(), link).toBe(200);
+      }
+      expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v='))).toEqual([]);
+      expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+      expect(problems).toEqual([]);
+    });
+  }
 });
 
 for (const demo of DEMOS) {

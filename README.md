@@ -6,7 +6,7 @@
 
 # QUAR Engine
 
-**Markerless AR camera tracking for the browser, in Rust and WebAssembly**
+**An open-source WebAR SDK: markerless AR in the browser on iPhone and Android, with camera tracking in Rust and WebAssembly**
 
 **Landing page, with a live tracker and all the demos: [funwayhq.github.io/quar_engine](https://funwayhq.github.io/quar_engine/)**
 
@@ -20,6 +20,8 @@
 QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 300 KB gzipped), and runs entirely on the device.
 
 Its TypeScript SDK puts the engine and the browser's own AR (WebXR) behind one AR session. A page written on it runs on the engine on an iPhone, and on the browser's AR on an Android phone that has Google's ARCore.
+
+Coming from 8th Wall? [QUAR Engine and 8th Wall, compared](https://funwayhq.github.io/quar_engine/compare/8th-wall.html) sets the two side by side, from each one's own pages.
 
 ## Features
 

@@ -13,8 +13,10 @@ What is written (each with `?v=0` references, stamped by build-site.py):
     docs/assets/quar-starter-files.js                       what the starter zip holds
 
 A tutorial's text is a small subset of Markdown: `##` and `###` headings,
-paragraphs, `-` and `1.` lists, `>` notes, inline code, `**bold**`,
-`*emphasis*` and `[links](...)`. Code is never written in the text: a line
+paragraphs, `-` and `1.` lists, `>` notes, tables (`| a | b |` lines: a
+header, a `|---|---|` line, then rows each named by its first cell), inline
+code, `**bold**`, `*emphasis*` and `[links](...)`. Code is never written in
+the text: a line
 `<!-- code: page.html#name -->` shows the part of a finished page between
 the markers `[name]` and `[/name]` (in a `//`, `<!-- -->` or `/* */`
 comment of a line of their own; nested parts may overlap), and
@@ -211,15 +213,53 @@ def code_block(page, lines, label):
     )
 
 
+def table(name, rows):
+    """A table as HTML: a header row, a `|---|---|` line, then the rows, each named by its first cell.
+
+    `rows` are (line number, line). An empty header cell (the corner) is a
+    plain cell; every other header cell heads its column.
+    """
+    def cells(line):
+        text = line.strip()
+        text = text[1:] if text.startswith("|") else text
+        text = text[:-1] if text.endswith("|") else text
+        return [cell.strip() for cell in text.split("|")]
+
+    where = f"{name}.md, line {rows[0][0]} of the text"
+    if len(rows) < 3 or not re.fullmatch(r"\|(\s*:?-{3,}:?\s*\|)+", rows[1][1].strip()):
+        raise TutorialError(f"{where}: a table is a header row, a `|---|---|` line, then its rows")
+    head = cells(rows[0][1])
+    if len(cells(rows[1][1])) != len(head):
+        raise TutorialError(f"{where}: the `|---|` line has {len(cells(rows[1][1]))} cells where the header has {len(head)}")
+    body = []
+    for number, line in rows[2:]:
+        row = cells(line)
+        if len(row) != len(head):
+            raise TutorialError(f"{name}.md, line {number} of the text: {len(row)} cells where the header has {len(head)}")
+        if not row[0]:
+            raise TutorialError(f"{name}.md, line {number} of the text: a row's first cell names it, and is empty")
+        body.append(row)
+    header = "".join(f'<th scope="col">{inline(cell)}</th>' if cell else "<td></td>" for cell in head)
+    rows_html = "".join(
+        f'<tr><th scope="row">{inline(row[0])}</th>' + "".join(f"<td>{inline(cell)}</td>" for cell in row[1:]) + "</tr>"
+        for row in body
+    )
+    return f"<table><thead><tr>{header}</tr></thead><tbody>{rows_html}</tbody></table>"
+
+
 def render(name, lines, pages, directives):
     """A body of Markdown as HTML. `directives` turns `<!-- name -->` lines into HTML."""
     out = []
     paragraph = []
     items = None  # (kind, [item lines])
     note = None  # [paragraphs of lines]
+    rows = None  # a table's [(line number, line)]
 
     def flush():
-        nonlocal paragraph, items, note
+        nonlocal paragraph, items, note, rows
+        if rows:
+            out.append(table(name, rows))
+            rows = None
         if paragraph:
             out.append(f"<p>{inline(' '.join(paragraph))}</p>")
             paragraph = []
@@ -245,6 +285,15 @@ def render(name, lines, pages, directives):
             else:
                 fence.append(line)
             continue
+        # A table runs while its lines begin with `|`.
+        if line.startswith("|"):
+            if rows is None:
+                flush()
+                rows = []
+            rows.append((number, line))
+            continue
+        if rows is not None:
+            flush()
         if line.startswith("```"):
             flush()
             if line != "```sh":
@@ -322,8 +371,9 @@ def render(name, lines, pages, directives):
     return "\n".join(out)
 
 
-def page_layout(layout, title, found, content, scripts=""):
-    parts = {"title": escape(title), "found": found, "content": content, "scripts": scripts}
+def page_layout(layout, title, found, content, scripts="", tutorials="./"):
+    """The reading layout filled in. `tutorials`: the tutorials' index, from the page's folder."""
+    parts = {"title": escape(title), "found": found, "content": content, "scripts": scripts, "tutorials": tutorials}
     return re.sub(r"\{\{(\w+)\}\}", lambda m: parts[m.group(1)], layout)
 
 

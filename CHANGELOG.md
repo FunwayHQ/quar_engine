@@ -4,6 +4,37 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### The words searched for, and QUAR beside 8th Wall (2026-12-14)
+
+The rest of phase 8.
+
+- **The words people search with.** They are "web AR SDK", "markerless AR in the browser", "WebAR on iPhone" and "8th Wall alternative".
+  - The landing page's title is now "QUAR Engine: an open-source WebAR SDK for markerless AR in the browser", and its heading "Markerless AR in the browser".
+  - Its lede and its description for search results name the WebAR SDK, the iPhone and Android.
+  - The iPhone question's answer says that a WebAR page made with QUAR runs in Safari on an iPhone.
+  - A new question asks "Is QUAR an alternative to 8th Wall?".
+  - `llms.txt` and the README's first lines say the same.
+- **QUAR Engine and 8th Wall, compared** (`docs/compare/8th-wall.html`, from `site/compare/8th-wall.md`):
+  - What it covers. A table sets the two side by side: licence, history, image targets, faces, the sky, hands, AR tied to places on a map, distances in metres, and the hosted platform and editor. Then come sections on 8th Wall's world tracking and its binary's licence, where 8th Wall is ahead, what QUAR brings, what QUAR does not have, and coming from 8th Wall.
+  - Its sources. The page says that QUAR's makers wrote it. Everything it says of 8th Wall is taken from five of 8th Wall's own pages and one article in Road to VR. Each is listed with its link, as it read on 14 December 2026.
+  - Its date. The page shows that date, and gives it in its structured data (an `Article`, with `dateModified`).
+  - What it leaves out. Where 8th Wall's pages say nothing (which browsers it supports, whether it uses WebXR, its size), the table has no row, rather than a guess.
+  - Where it is linked: the landing page's questions and its foot, the README, the sitemap, and a "Comparisons" section of `llms.txt`.
+- **How it is built.** `scripts/site_compare.py` builds a comparison with the tutorials' Markdown and reading layout.
+  - That Markdown now has tables: a header row, a `|---|` line, then rows each named by its first cell, with `<th scope>` throughout.
+  - A comparison must have a `## Sources` heading and the day it was `checked`.
+  - A page in `docs/compare/` without a source fails the build.
+- **Fixed: the tutorials' index on a wide screen.** From 64rem up, its heading and lede lay on top of its text, as the comparison's did at first. A tutorial's two columns were laid out by grid areas named on every page of text, and a grid without those areas puts everything named for them in the same cell. The areas are now named only on the pages that have them. The accessibility checks at a laptop's width could not see this; a test now does.
+- **Site tests** (5 new, 133 in all):
+  - the comparison's checks:
+    - it is dated under its heading and in its structured data;
+    - every row of its table is named;
+    - every page elsewhere that it links to is one of its sources, or the project's own;
+    - its links on the site lead somewhere, and nothing is loaded from elsewhere;
+  - the landing page links it from its questions and its foot;
+  - axe on it at both widths. It is also in the sitemap, in `llms.txt` and in every page's being-found checks;
+  - at a laptop's width, each page of text has its heading above its text, and a tutorial has its finished page beside the text.
+
 ### The project's documents in a folder of their own (2026-12-14)
 
 - The product requirements, the sprint plans, the notes on ORB-SLAM3 and how to record a session moved from `docs/` to `documentation/`. GitHub Pages publishes everything in `docs/`, Markdown included, so they were pages of the website; `docs/` is now the website alone. The repository is public, so they are still public there. `CONTRIBUTING.md` links the new place.

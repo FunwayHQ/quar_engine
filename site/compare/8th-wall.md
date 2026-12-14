@@ -1,0 +1,72 @@
+---
+title: An 8th Wall alternative? QUAR Engine and 8th Wall compared
+heading: QUAR Engine and 8th Wall, compared
+summary: 8th Wall's hosted platform closed in February 2026, and its world tracking is now a closed binary. QUAR Engine is open source throughout, world tracking included, and much younger. Here are the two side by side.
+description: 8th Wall's hosted platform closed in February 2026 and its world tracking is now a closed binary. How QUAR Engine, open source throughout, compares, from each one's own pages.
+published: 2026-12-14
+checked: 2026-12-14
+---
+
+QUAR's makers wrote this page. What it says of 8th Wall is taken from 8th Wall's own pages and one news article, listed under [Sources](#sources) as they read on the day shown above. If something here is out of date, or unfair to 8th Wall, please [open an issue](https://github.com/FunwayHQ/quar_engine/issues).
+
+## Side by side
+
+| | QUAR Engine | 8th Wall |
+|---|---|---|
+| Licence | MIT, all of it, world tracking included | MIT, except world tracking (SLAM): a closed binary under a licence of its own, released in January 2026 |
+| History | Young: version 0.5.0, December 2026 | Previously a paid service; Niantic bought it in 2022 |
+| Image targets | Flat, and wrapped round cylinders and cones | Flat, cylindrical and conical |
+| Faces | Not yet | Face effects |
+| The sky | Not yet | Sky effects |
+| Hands | Not yet | Not included |
+| AR tied to places on a map | No | Not included (VPS and Maps) |
+| Distances in metres | On the browser's own AR. On QUAR's engine, measured with the accelerometer; not yet checked on a phone | With its scale set to `absolute`, once the scale has been estimated; the default is `responsive` |
+| Hosted platform and editor | None: a page is plain files on any HTTPS host | The hosted platform, its cloud editor and the web Studio closed on 28 February 2026. There is a desktop app |
+
+8th Wall's README says it "is now community-driven".
+
+## 8th Wall's world tracking
+
+8th Wall's open-source release leaves out SLAM, the part that follows the phone through the room. Its licence page says SLAM "is not included in the open source package directly", and that the closed-source module can be added to the open-source engine. That module comes in the Distributed Engine Binary, released in January 2026 under the XR Engine License Agreement.
+
+Under that licence you may not reverse engineer, decompile or disassemble the engine, modify it or make derivative works, or redistribute altered versions. Commercial use is allowed "as long as the value of your product does not derive entirely or substantially from the engine itself", and the engine itself, or a toolkit built on it, may not be sold. A compiled or packaged app has to show the engine's copyright notice and a link to its licence; in a web page the notice can already be seen.
+
+QUAR's world tracking is in its repository with everything else, under the same MIT licence: it can be read, changed and shipped, in a product built on it too. How it is tested, against simulated rooms with known answers and on recordings from a phone, is in the [README](https://github.com/FunwayHQ/quar_engine#readme).
+
+## Where 8th Wall is ahead
+
+- **Faces and the sky.** Face effects and sky effects are in its open-source engine. QUAR has neither yet.
+- **A long record.** 8th Wall was a paid service before it was opened up, and Niantic bought it in 2022. QUAR is young: version 0.5.0 came out in December 2026, and its demos have been tried by eye on one iPhone and one Android phone.
+- **An app to build in.** 8th Wall has a desktop app. QUAR has no editor: a page is HTML and JavaScript, written in whatever editor you use.
+
+## What QUAR brings
+
+- **All of it is open source.** The engine, world tracking included, and the SDK are under the MIT licence.
+- **One page, two ways of tracking.** On an iPhone a page runs on QUAR's own engine. On an Android phone with Google's ARCore it runs on the browser's own AR (WebXR), in real metres, and on other phones on QUAR's engine again. The page is written once.
+- **Small.** The engine is about 300 KB of WebAssembly, gzipped. A page that places things also loads QUAR's AR session (about 85 KB) and Three.js (about 185 KB).
+- **QR codes and pictures.** A QR code is read and located, so that something can stand on it at its real size; a picture is found and followed, flat or wrapped round a bottle or a cup.
+- **Three.js and A-Frame**, or the engine by itself, driven by any page: it takes camera frames and gives back the camera's pose.
+- **Nothing leaves the phone.** The camera's picture is worked on in the page and sent nowhere.
+
+## What QUAR does not have
+
+- Faces, the sky and hands.
+- AR tied to places on a map.
+- An editor, a hosted platform or a package on npm. The [tutorials' starter](../tutorials/) is a download with everything a page needs.
+- Much time on phones. As of December 2026 its demos have been tried by eye on one iPhone and one Android phone; most of what it does has been measured in simulated rooms and on recordings from a phone. [What works, and what does not yet](../#status) has the details.
+
+## Coming from 8th Wall
+
+QUAR's interface is its own, so a page is rewritten rather than converted. If it is a Three.js or A-Frame scene, what it shows can stay; the AR around it changes. The tutorials begin with [Your first AR page](../tutorials/first-page.html) and go on to floors and tables, walls, [a tower on a QR code](../tutorials/qr-code.html) and [a label round a bottle](../tutorials/picture.html); [The same in A-Frame](../tutorials/aframe.html) builds the first two again as an A-Frame scene. Every [demo](../#demos) runs in the phone's browser.
+
+## Sources
+
+Each was read on the day this page was checked.
+
+- [8th Wall's licence page](https://8thwall.org/docs/engine/license): what is under the MIT licence, and the engine binary: what it holds, what it leaves out, its licence.
+- [8th Wall's blog post of 2 March 2026](https://8thwall.org/blog/8th-wall-open-source): the hosted platform closed on 28 February 2026; SLAM only in the binary.
+- [8th Wall's repository](https://github.com/8thwall/8thwall), its README: "now community-driven", the MIT licence, the desktop app.
+- [8th Wall's guide to image targets](https://8thwall.org/docs/engine/guides/image-targets): flat, cylindrical and conical targets.
+- [8th Wall's reference for configuring its tracking](https://8thwall.org/docs/api/engine/xrcontroller/configure): the `absolute` and `responsive` scales.
+- [Road to VR, 10 March 2026](https://www.roadtovr.com/niantic-webar-platform-8th-wall-open-source/): the hosted services shut down; 8th Wall previously a paid service; Niantic bought it in 2022.
+- For QUAR: [What works, and what does not yet](../#status) on the landing page, the [README](https://github.com/FunwayHQ/quar_engine#readme) and the [changelog](https://github.com/FunwayHQ/quar_engine/blob/main/CHANGELOG.md).

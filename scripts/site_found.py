@@ -9,14 +9,16 @@ Called by scripts/build-site.py. It writes, for every page:
 - structured data (JSON-LD): the landing page as source code, with its
   questions and answers (site/questions.md, also shown on the page), a demo
   as a web application, a tutorial as a technical article, the tutorials'
-  index as a collection;
+  index as a collection, a comparison with another engine as an article
+  with the day it was checked;
 
 and for the site:
 
     docs/sitemap.xml   every page worth finding (not the tutorials' finished
                        pages, which are marked not to be indexed)
     docs/llms.txt      what QUAR is, for AI assistants (llmstxt.org): the
-                       text of site/llms.md, then the tutorials and demos
+                       text of site/llms.md, then the tutorials, the
+                       comparisons and the demos
 
 The site's address is SITE_URL, in this one place. A sitemap has no dates:
 a page's last change would be the commit that holds the sitemap, which the
@@ -31,6 +33,8 @@ import json
 SITE_URL = "https://funwayhq.github.io/quar_engine/"
 REPOSITORY = "https://github.com/FunwayHQ/quar_engine"
 SITE_NAME = "QUAR Engine"
+# Who holds the copyright (LICENSE), and so who speaks on the site's pages.
+HOLDER = {"@type": "Organization", "name": "Funway Interactive SRL"}
 
 # The link preview's picture: one for the whole site, 1200 x 630 as link
 # previews show them, made by tests/site/make-preview.mjs (its words are
@@ -42,8 +46,8 @@ PREVIEW_ALT = (
 )
 
 LANDING_DESCRIPTION = (
-    "Markerless AR in the phone's browser, with no app: QUAR Engine follows the camera "
-    "from its picture and motion sensors, in Rust compiled to WebAssembly (about 300 KB)."
+    "An open-source WebAR SDK for markerless AR in the phone's browser, on iPhone and Android, "
+    "with no app. Its engine is Rust compiled to WebAssembly, about 300 KB."
 )
 
 
@@ -103,7 +107,7 @@ def landing_tags(title, questions):
         "programmingLanguage": ["Rust", "TypeScript", "JavaScript"],
         "runtimePlatform": "Web browsers, through WebAssembly",
         "license": "https://opensource.org/licenses/MIT",
-        "copyrightHolder": {"@type": "Organization", "name": "Funway Interactive SRL"},
+        "copyrightHolder": HOLDER,
         "isAccessibleForFree": True,
     }
     tags = head_tags("", title, LANDING_DESCRIPTION, "website", data)
@@ -165,6 +169,24 @@ def tutorials_index_tags(page_title, description, tutorials):
     return head_tags("tutorials/", page_title, description, "website", data)
 
 
+def comparison_tags(path, page_title, headline, description, published, checked):
+    """A comparison with another engine. `page_title`: its <title>; `headline`: its h1;
+    `published` and `checked`: days as YYYY-MM-DD, the second when what it says of the
+    other was last checked against its sources."""
+    data = {
+        "@type": "Article",
+        "headline": headline,
+        "description": description,
+        "url": SITE_URL + path,
+        "inLanguage": "en",
+        "datePublished": published,
+        "dateModified": checked,
+        "author": HOLDER,
+        "isPartOf": site(),
+    }
+    return head_tags(path, page_title, description, "article", data)
+
+
 NOT_INDEXED = '  <meta name="robots" content="noindex">\n'
 
 
@@ -176,12 +198,13 @@ def sitemap(paths):
     return "\n".join(lines) + "\n"
 
 
-def llms_txt(intro, tutorials, demos):
-    """`intro`: site/llms.md as it stands; `tutorials` and `demos`: (path, title, description)."""
+def llms_txt(intro, tutorials, compared, demos):
+    """`intro`: site/llms.md as it stands; the rest: (path, title, description), listed under their headings."""
     if not intro.startswith("# "):
         raise FoundError("site/llms.md: it should open with `# ` and the site's name")
-    parts = [intro.rstrip("\n"), "", "## Tutorials", ""]
-    parts += [f"- [{title}]({SITE_URL}{path}): {description}" for path, title, description in tutorials]
-    parts += ["", "## Demos", ""]
-    parts += [f"- [{title}]({SITE_URL}{path}): {description}" for path, title, description in demos]
+    parts = [intro.rstrip("\n")]
+    for heading, pages in (("Tutorials", tutorials), ("Comparisons", compared), ("Demos", demos)):
+        if pages:
+            parts += ["", f"## {heading}", ""]
+            parts += [f"- [{title}]({SITE_URL}{path}): {description}" for path, title, description in pages]
     return "\n".join(parts) + "\n"
