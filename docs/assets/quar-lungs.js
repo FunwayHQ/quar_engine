@@ -375,6 +375,9 @@ function lungGeometry(THREE, spec) {
   geometry.computeBoundingBox();
   // The morph targets stand out further than the base: room for them.
   geometry.boundingSphere.radius += 0.02;
+  geometry.userData.bullae = bullae.map(({ centre, r, stage }) => ({
+    centre: centre.map((x, a) => x - spec.hilum[a]), r, stage,
+  }));
   return { geometry, targets };
 }
 
@@ -450,6 +453,7 @@ function mergePieces(THREE, pieces, swells = true) {
  */
 function airwayTree(THREE, spec, targets) {
   const pieces = [];
+  const lines = [];
   const centreOf = (points) => [0, 1, 2].map((a) => points.reduce((sum, q) => sum + q[a], 0) / points.length);
   const spreadOf = (points, centre) => {
     // The direction of longest spread: a few rounds of power iteration.
@@ -471,10 +475,12 @@ function airwayTree(THREE, spec, targets) {
     const segments = radius > 0.003 ? 10 : radius > 0.0016 ? 7 : 5;
     if (points.length <= 2 || depth >= 8) {
       pieces.push(...tubePieces(THREE, start, centre, radius, radius * 0.6, segments, depth > 0));
+      lines.push([start, centre, radius, radius * 0.6, 0]);
       return;
     }
     const end = [0, 1, 2].map((a) => start[a] + (centre[a] - start[a]) * 0.45);
     pieces.push(...tubePieces(THREE, start, end, radius, radius * 0.93, segments, depth > 0));
+    lines.push([start, end, radius, radius * 0.93, 0]);
     const axis = spreadOf(points, centre);
     const sorted = [...points].sort((p, q) => (
       (p[0] - q[0]) * axis[0] + (p[1] - q[1]) * axis[1] + (p[2] - q[2]) * axis[2]
@@ -486,7 +492,17 @@ function airwayTree(THREE, spec, targets) {
   grow(spec.hilum, spec.bronchus * 0.92, targets, 0);
   const tree = mergePieces(THREE, pieces);
   tree.translate(-spec.hilum[0], -spec.hilum[1], -spec.hilum[2]);
+  tree.userData.lines = aboutTheHilum(lines, spec);
   return tree;
+}
+
+/** Lines of tubes, `[from, to, thickness at each end, kind]`, as seen from the hilum. */
+function aboutTheHilum(lines, spec) {
+  return lines.map(([a, b, ra, rb, kind]) => [
+    a.map((x, i) => x - spec.hilum[i]),
+    b.map((x, i) => x - spec.hilum[i]),
+    ra, rb, kind,
+  ]);
 }
 
 /**
@@ -710,8 +726,10 @@ function vesselTrees(THREE, spec, targets) {
     else o = o.map((x) => x / ol);
     return [0, 1, 2].map((a) => o[a] * by);
   };
+  const lines = [];
   const tube = (a, b, ra, rb, colour, ball) => {
     for (const piece of tubePieces(THREE, a, b, ra, rb, 6, ball)) pieces.push({ geometry: piece.geometry, colour });
+    lines.push([a, b, ra, rb, colour === ARTERY ? 1 : 2]);
   };
   // The arteries: alongside each bronchus.
   const arteries = (start, radius, points, depth) => {
@@ -753,6 +771,7 @@ function vesselTrees(THREE, spec, targets) {
   veins([spec.hilum[0], spec.hilum[1] - 0.012, spec.hilum[2] + 0.014], 0.0042, targets.filter((t) => t[1] >= spec.hilum[1] + 0.02), 0);
   const tree = colouredGeometry(THREE, pieces);
   tree.translate(-spec.hilum[0], -spec.hilum[1], -spec.hilum[2]);
+  tree.userData.lines = aboutTheHilum(lines, spec);
   return tree;
 }
 
@@ -1061,6 +1080,323 @@ const LUNG_FRAGMENT_SHADE = /* glsl */ `
 }
 `;
 
+/** Texels across and up for each lung in the cut map: about a millimetre each. */
+const CUT_TEXELS = [128, 256];
+/** How far from its edge the cut map measures, in metres. */
+const CUT_EDGE_REACH = 0.03;
+/** Where the cut begins (in front of the lungs) and where it stops (through both hila). */
+const CUT_FROM = 0.11;
+const CUT_AT = RIGHT.hilum[2];
+
+/**
+ * What a cut through the lungs from top to bottom, through both hila,
+ * shows besides the tissue, drawn once, at the first cut: the bronchi and
+ * the vessels cut across or along (red: airways, green: arteries, blue:
+ * veins; each 1 on its middle line, 0.29 at its outer wall, 0 beyond),
+ * and how far each point is from the lung's outline (alpha: 0.5 on it,
+ * more inside, less outside, where only blisters reach). The right lung on
+ * the left half of the picture, the left lung on the right. Also the
+ * blisters the cut passes through.
+ */
+function cutMap(THREE, kit) {
+  const [w, h] = CUT_TEXELS;
+  const data = new Uint8Array(2 * w * h * 4);
+  const rects = [];
+  const bullae = [];
+  const lungs = [
+    { geometry: kit.right, lines: [...kit.rightTree.userData.lines, ...kit.rightVessels.userData.lines] },
+    { geometry: kit.left, lines: [...kit.leftTree.userData.lines, ...kit.leftVessels.userData.lines] },
+  ];
+  lungs.forEach(({ geometry, lines }, side) => {
+    const box = geometry.boundingBox;
+    const margin = 0.008;
+    const x0 = box.min.x - margin, y0 = box.min.y - margin;
+    const sx = box.max.x - box.min.x + 2 * margin, sy = box.max.y - box.min.y + 2 * margin;
+    rects.push([x0, y0, sx, sy]);
+    const texel = (i, j) => (j * 2 * w + side * w + i) * 4;
+    const xAt = (i) => x0 + ((i + 0.5) / w) * sx;
+    const yAt = (j) => y0 + ((j + 0.5) / h) * sy;
+
+    // The outline: where the lung's surface (without blisters) meets the cut.
+    const p = geometry.attributes.position.array;
+    const index = geometry.index.array;
+    const edges = [];
+    for (let t = 0; t < index.length; t += 3) {
+      const corners = [index[t], index[t + 1], index[t + 2]].map((v) => [p[v * 3], p[v * 3 + 1], p[v * 3 + 2]]);
+      const crossings = [];
+      for (let k = 0; k < 3; k += 1) {
+        const a = corners[k], b = corners[(k + 1) % 3];
+        if ((a[2] < 0) === (b[2] < 0)) continue;
+        const f = a[2] / (a[2] - b[2]);
+        crossings.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+      }
+      if (crossings.length === 2) edges.push([...crossings[0], ...crossings[1]]);
+    }
+    // How far each texel is from the outline, as far as that is measured:
+    // each piece of the outline reaches the texels about it.
+    const nearest = new Float32Array(w * h).fill(CUT_EDGE_REACH * CUT_EDGE_REACH);
+    for (const [ax, ay, bx, by] of edges) {
+      const i0 = Math.max(0, Math.floor(((Math.min(ax, bx) - CUT_EDGE_REACH - x0) / sx) * w));
+      const i1 = Math.min(w - 1, Math.ceil(((Math.max(ax, bx) + CUT_EDGE_REACH - x0) / sx) * w));
+      const j0 = Math.max(0, Math.floor(((Math.min(ay, by) - CUT_EDGE_REACH - y0) / sy) * h));
+      const j1 = Math.min(h - 1, Math.ceil(((Math.max(ay, by) + CUT_EDGE_REACH - y0) / sy) * h));
+      const dx = bx - ax, dy = by - ay;
+      const length2 = dx * dx + dy * dy;
+      for (let j = j0; j <= j1; j += 1) {
+        const y = yAt(j);
+        for (let i = i0; i <= i1; i += 1) {
+          const x = xAt(i);
+          const f = length2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / length2)) : 0;
+          const ex = ax + dx * f - x, ey = ay + dy * f - y;
+          const d2 = ex * ex + ey * ey;
+          if (d2 < nearest[j * w + i]) nearest[j * w + i] = d2;
+        }
+      }
+    }
+    // Inside or out: along each row, the outline crossed an odd number of
+    // times on the way from the left.
+    for (let j = 0; j < h; j += 1) {
+      const y = yAt(j);
+      const crossings = [];
+      for (const [ax, ay, bx, by] of edges) {
+        if ((ay <= y) !== (by <= y)) crossings.push(ax + ((y - ay) / (by - ay)) * (bx - ax));
+      }
+      crossings.sort((m, n) => m - n);
+      let crossed = 0;
+      for (let i = 0; i < w; i += 1) {
+        const x = xAt(i);
+        while (crossed < crossings.length && crossings[crossed] <= x) crossed += 1;
+        const reach = Math.sqrt(nearest[j * w + i]) / CUT_EDGE_REACH;
+        data[texel(i, j) + 3] = Math.round(255 * (0.5 + 0.5 * (crossed % 2 ? reach : -reach)));
+      }
+    }
+
+    // The bronchi and the vessels the cut passes through.
+    for (const [a, b, ra, rb, kind] of lines) {
+      const r = Math.max(ra, rb);
+      if (Math.min(Math.abs(a[2]), Math.abs(b[2])) > r && (a[2] > 0) === (b[2] > 0)) continue;
+      const i0 = Math.max(0, Math.floor(((Math.min(a[0], b[0]) - r - x0) / sx) * w));
+      const i1 = Math.min(w - 1, Math.ceil(((Math.max(a[0], b[0]) + r - x0) / sx) * w));
+      const j0 = Math.max(0, Math.floor(((Math.min(a[1], b[1]) - r - y0) / sy) * h));
+      const j1 = Math.min(h - 1, Math.ceil(((Math.max(a[1], b[1]) + r - y0) / sy) * h));
+      const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const length2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+      for (let j = j0; j <= j1; j += 1) {
+        for (let i = i0; i <= i1; i += 1) {
+          const q = [xAt(i) - a[0], yAt(j) - a[1], -a[2]];
+          const f = length2 > 0 ? Math.min(1, Math.max(0, (q[0] * d[0] + q[1] * d[1] + q[2] * d[2]) / length2)) : 0;
+          const off = Math.hypot(q[0] - d[0] * f, q[1] - d[1] * f, q[2] - d[2] * f);
+          const near = Math.max(0, 1 - off / (ra + (rb - ra) * f) / 1.4);
+          const at = texel(i, j) + kind;
+          data[at] = Math.max(data[at], Math.round(255 * near));
+        }
+      }
+    }
+
+    // The blisters the cut passes through, largest first.
+    const cut = geometry.userData.bullae
+      .filter(({ centre, r }) => Math.abs(centre[2]) < r)
+      .map(({ centre, r, stage }) => [centre[0], centre[1], Math.sqrt(r * r - centre[2] * centre[2]), stage])
+      .sort((m, n) => n[2] - m[2])
+      .slice(0, CUT_BULLAE);
+    while (cut.length < CUT_BULLAE) cut.push([0, 0, 0, 0]);
+    bullae.push(cut);
+  });
+  const texture = new THREE.DataTexture(data, 2 * w, h, THREE.RGBAFormat, THREE.UnsignedByteType);
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return { texture, rects, bullae };
+}
+
+/** How many of the blisters a cut passes through are drawn, for each lung. */
+const CUT_BULLAE = 6;
+
+// The cut face. Where a line of sight goes in through the cut, the first
+// thing it meets is the inside of the lung's far wall: that is drawn (the
+// lung's surface again, its inner side), shaded as the cut face would be
+// where the line of sight crossed the cut. Spongy tissue with its lobules;
+// in a smoker, black pigment along the septa and about the airways, holes
+// in the middle of the lobules of the upper lungs (emphysema) and blisters
+// cut open; the bronchi and vessels cut across, drawn from the cut map once
+// the cut is through.
+const CAP_VERTEX_HEAD = /* glsl */ `
+varying vec3 vCapWorld;
+`;
+const CAP_VERTEX_BODY = /* glsl */ `
+vCapWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+`;
+const CAP_FRAGMENT_HEAD = /* glsl */ `
+uniform sampler2D uCutMap;
+uniform vec4 uRects[2];
+uniform vec3 uHila[2];
+uniform vec2 uSpans[2];
+uniform vec4 uBullae[${2 * CUT_BULLAE}];
+uniform float uPivotScale;
+uniform float uOverlay;
+uniform float uPigment;
+uniform float uSoot;
+uniform float uInflammation;
+uniform float uEmphysema;
+uniform float uBullaA;
+uniform float uBullaB;
+uniform float uModelScale;
+// The cut in the world (its normal towards what is kept) and the lungs' own frame.
+uniform vec4 uPlane;
+uniform mat4 uWorldToInner;
+varying vec3 vCapWorld;
+float lungRelief;
+vec3 capView;
+${TISSUE_COMMON}
+// Pores: the small air spaces, about a millimetre and a half apart.
+float lungPores(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  float nearest = 9.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 g = vec2(float(x), float(y));
+      vec2 r = g + 0.15 + 0.7 * lungHash3(vec3(i + g, 7.0)).xy - f;
+      nearest = min(nearest, dot(r, r));
+    }
+  }
+  return sqrt(nearest);
+}
+`;
+const CAP_FRAGMENT_BODY = /* glsl */ `
+{
+  // Where the line of sight crossed the cut.
+  vec3 sight = vCapWorld - cameraPosition;
+  vec3 capWorld = cameraPosition - sight * (dot(uPlane.xyz, cameraPosition) + uPlane.w) / dot(uPlane.xyz, sight);
+  vec3 capPlace = (uWorldToInner * vec4(capWorld, 1.0)).xyz;
+  capView = (viewMatrix * vec4(capWorld, 1.0)).xyz;
+  bool rightLung = capPlace.x < 0.0;
+  vec3 hilum = rightLung ? uHila[0] : uHila[1];
+  vec2 span = rightLung ? uSpans[0] : uSpans[1];
+  // Where in the lung, as seen from its hilum (the lungs swell about it).
+  vec3 local = (capPlace - hilum) / uPivotScale;
+  vec4 rect = rightLung ? uRects[0] : uRects[1];
+  vec2 uv = clamp((local.xy - rect.xy) / rect.zw, 0.002, 0.998);
+  uv.x = 0.5 * uv.x + (rightLung ? 0.0 : 0.5);
+  vec4 cut = texture2D(uCutMap, uv);
+  float overlay = uOverlay;
+  float fromEdge = (cut.a - 0.5) * 2.0 * ${CUT_EDGE_REACH};
+  float upper = smoothstep(span.x + 0.3 * span.y, span.x + 0.85 * span.y, capPlace.y);
+  // The septa between the lobules are plainest under the pleura.
+  float outer = mix(0.75, 1.0 - 0.45 * smoothstep(0.01, 0.028, fromEdge), overlay);
+
+  // The lobules, as on the surface.
+  vec3 noise = vec3(lungNoise(local * 14.0), lungNoise(local * 46.0 + 3.1), lungNoise(local * 9.0 + 11.3));
+  vec4 cells = lungCells((local + (noise - 0.5) * 0.007) * 64.0);
+  float edge = cells.y - cells.x;
+  float aa = max(1.3 * fwidth(edge), 0.016);
+  float septum = (1.0 - smoothstep(0.01, 0.01 + aa, edge)) * outer;
+  // The air spaces, about a millimetre and a half apart, faded to their
+  // average once finer than the pixels.
+#ifdef LUNG_LITE
+  float pore = 0.22;
+#else
+  vec2 porePlace = local.xy * 650.0;
+  float poreFade = 1.0 - smoothstep(0.25, 0.6, length(fwidth(porePlace)));
+  float pore = (1.0 - smoothstep(0.18, 0.34, lungPores(porePlace))) * poreFade + 0.22 * (1.0 - poreFade);
+#endif
+
+  // Healthy: pink and spongy, the air spaces darker, the septa faintly paler.
+  vec3 tissue = mix(lungLinear(vec3(0.8, 0.44, 0.44)), lungLinear(vec3(0.93, 0.63, 0.6)), clamp(0.3 + 0.5 * noise.x + 0.25 * noise.y, 0.0, 1.0));
+  tissue = mix(tissue, lungLinear(vec3(0.55, 0.2, 0.22)), 0.5 * pore);
+  tissue = mix(tissue, lungLinear(vec3(0.97, 0.84, 0.8)), 0.14 * septum);
+  // Inflammation reddens it a little; grime greys it, most at the top.
+  tissue = mix(tissue, lungLinear(vec3(0.78, 0.3, 0.3)), 0.2 * uInflammation);
+  tissue = mix(tissue, lungLinear(vec3(0.5, 0.45, 0.43)) * (0.85 + 0.3 * noise.x), 0.7 * uSoot * (0.65 + 0.35 * upper));
+
+  // Tar: black, in thin broken lines along the septa, in blotches, about
+  // the airways and vessels and under the pleura; worst at the top.
+  float reach = uPigment * (0.35 + 0.85 * upper);
+  float bundle = max(max(cut.r, cut.g), cut.b);
+  float about = smoothstep(0.02, 0.2, bundle) * (1.0 - smoothstep(0.24, 0.3, bundle)) * overlay;
+  float under = (1.0 - smoothstep(0.0005, 0.003, fromEdge)) * step(0.0, fromEdge) * overlay;
+  float broken = lungNoise(local * 110.0 + 7.7);
+  float line = (1.0 - smoothstep(0.009, 0.009 + aa, edge)) * outer;
+  float tar = 0.92 * line * smoothstep(0.1, 0.6, reach) * smoothstep(0.62 - 0.32 * reach, 0.8 - 0.25 * reach, 0.6 * broken + 0.4 * noise.y);
+  tar = max(tar, 0.7 * smoothstep(0.78 - 0.22 * reach, 0.92 - 0.2 * reach, noise.z) * smoothstep(0.15, 0.7, reach) * (0.6 + 0.4 * broken));
+  tar = max(tar, about * smoothstep(0.1, 0.6, reach) * (0.5 + 0.5 * broken));
+  tar = max(tar, under * smoothstep(0.1, 0.7, reach) * (0.6 + 0.4 * broken));
+  // Pigment in the middle of the lobules, about the smallest airways.
+  float specks = (1.0 - smoothstep(0.05, 0.1, cells.x + 0.04 * (broken - 0.5))) * step(1.0 - 0.65 * reach, fract(cells.w * 13.7));
+  tar = max(tar, specks * smoothstep(0.15, 0.6, reach));
+
+  // Emphysema in the middle of the lobules, in the upper lungs: holes
+  // with blackened rims, darkest under their edge.
+  float holeSize = uEmphysema * upper * (0.08 + 0.24 * fract(cells.w * 9.1)) * step(0.3, fract(cells.w * 4.7));
+  float holeEdge = max(1.3 * fwidth(cells.x), 0.012);
+  float hole = (1.0 - smoothstep(holeSize - holeEdge, holeSize + holeEdge, cells.x)) * step(0.0005, holeSize);
+  float holeDepth = clamp(cells.x / max(holeSize, 0.001), 0.0, 1.0);
+  float rim = (1.0 - smoothstep(holeSize, holeSize + 0.07, cells.x)) * (1.0 - hole) * step(0.0005, holeSize);
+  tar = max(tar, rim * smoothstep(0.2, 0.8, reach));
+
+  // Blisters cut open: near the edge, and wherever the cut is outside the
+  // lung as it is without them.
+  float bulla = overlay * (1.0 - smoothstep(-0.0012, 0.0, fromEdge));
+  float bullaDepth = 1.0;
+  for (int b = 0; b < ${CUT_BULLAE}; b++) {
+    vec4 blister = rightLung ? uBullae[b] : uBullae[b + ${CUT_BULLAE}];
+    float grown = blister.z * (blister.w < 0.5 ? uBullaA : uBullaB);
+    float away = length(local.xy - blister.xy) / max(grown, 0.0005);
+    float inside = (1.0 - smoothstep(0.88, 1.0, away)) * step(0.0005, grown) * overlay;
+    bulla = max(bulla, inside);
+    bullaDepth = min(bullaDepth, mix(1.0, away, inside));
+  }
+
+  vec3 colour = mix(tissue, lungLinear(vec3(0.07, 0.065, 0.08)), clamp(tar, 0.0, 1.0) * 0.88);
+  // Inside a hole or a blister: the far wall, lit less under the near edge.
+  float depth = hole > bulla ? holeDepth : bullaDepth;
+  vec3 cavity = mix(lungLinear(vec3(0.36, 0.2, 0.2)), lungLinear(vec3(0.1, 0.05, 0.06)), depth * depth);
+  colour = mix(colour, cavity, max(hole, bulla));
+
+  // The pleura: a thin pale line along the outline.
+  float pleura = (1.0 - smoothstep(0.0004, 0.0011, abs(fromEdge))) * overlay * (1.0 - bulla);
+  colour = mix(colour, lungLinear(vec3(0.94, 0.84, 0.82)), pleura * 0.8);
+
+  // The bronchi and the vessels, cut across or along: their walls, and
+  // what is inside them.
+  float near = max(cut.r, max(cut.g, cut.b));
+  float wallOut = 1.0 - smoothstep(0.27, 0.3, near);
+  float airway = step(max(cut.g, cut.b), cut.r);
+  float artery = (1.0 - airway) * step(cut.b, cut.g);
+  // Inflamed airways: a thicker, redder wall and mucus inside.
+  float lumenAt = mix(0.5, mix(0.5, 0.6, uInflammation), airway);
+  float wall = (1.0 - wallOut) * (1.0 - smoothstep(lumenAt - 0.02, lumenAt + 0.02, near));
+  float lumen = smoothstep(lumenAt - 0.02, lumenAt + 0.02, near);
+  float middle = smoothstep(lumenAt, 1.0, near);
+  vec3 wallColour = airway > 0.5
+    ? mix(lungLinear(vec3(0.95, 0.9, 0.84)), lungLinear(vec3(0.88, 0.46, 0.4)), uInflammation)
+    : artery > 0.5 ? lungLinear(vec3(0.32, 0.44, 0.8)) : lungLinear(vec3(0.76, 0.2, 0.22));
+  vec3 lumenColour = airway > 0.5
+    ? mix(mix(lungLinear(vec3(0.5, 0.3, 0.31)), lungLinear(vec3(0.22, 0.12, 0.13)), middle), lungLinear(vec3(0.86, 0.8, 0.6)), 0.6 * uInflammation * smoothstep(0.75, 0.9, near))
+    : artery > 0.5 ? lungLinear(vec3(0.2, 0.06, 0.12)) : lungLinear(vec3(0.3, 0.04, 0.06));
+  float shown = overlay * (1.0 - wallOut);
+  colour = mix(colour, wallColour, wall * overlay);
+  colour = mix(colour, lumenColour, lumen * overlay);
+
+  diffuseColor.rgb = colour;
+  roughnessFactor = mix(0.55, 0.32, shown);
+  // Relief: air spaces and holes go in, walls stand a little.
+  lungRelief = -0.00012 * pore - 0.002 * max(hole, bulla) * (1.0 - 0.5 * depth) - 0.0012 * lumen * overlay * (0.4 + 0.6 * middle) + 0.00015 * wall * overlay + 0.00004 * septum;
+}
+`;
+// The cut face faces where the cut was made from, whatever the wall behind it does.
+const CAP_FRAGMENT_FACING = /* glsl */ `
+normal = normalize((viewMatrix * vec4(-uPlane.xyz, 0.0)).xyz);
+nonPerturbedNormal = normal;
+`;
+const CAP_FRAGMENT_NORMAL = /* glsl */ `
+{
+  vec2 slope = vec2(dFdx(lungRelief), dFdy(lungRelief)) * uModelScale * 1000.0;
+  normal = lungPerturb(capView * 1000.0, normal, slope, 1.0);
+}
+`;
+
 // The airways: swollen by `uSwell` (inflammation), as much as they are thick.
 const AIRWAY_VERTEX_HEAD = /* glsl */ `
 attribute float aRadius;
@@ -1097,6 +1433,11 @@ export class Lungs {
       uModelScale: { value: 1 },
     };
     this.airwayUniforms = { uSwell: { value: 0 } };
+    this.kit = kit;
+    // The cut: a plane that keeps what lies behind it (in the lungs' own
+    // frame, z less than the cut's), in the world's frame for the renderer.
+    this.cutPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 10);
+    this.innerPlane = new THREE.Plane();
 
     const lungs = this.lungUniforms;
     // A wet film over the tissue (the clearcoat) and light scattered back
@@ -1113,7 +1454,12 @@ export class Lungs {
       envMapIntensity: ROOM_LIGHT,
     });
     // A pair that never smoked is drawn without what smoking does.
-    this.lungMaterial.defines = clean ? { LUNG_CLEAN: '' } : {};
+    // (Added to the material's own defines, which make it the physical one.)
+    if (clean) this.lungMaterial.defines.LUNG_CLEAN = '';
+    // Always clipped (far in front of the lungs when not cut), so that the
+    // cut needs no new shader.
+    this.lungMaterial.clippingPlanes = [this.cutPlane];
+    this.lungMaterial.clipShadows = true;
     this.lungMaterial.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, lungs);
       shader.vertexShader = shader.vertexShader
@@ -1177,6 +1523,62 @@ export class Lungs {
     };
     this.right = lung(kit.right, kit.rightTree, kit.rightVessels, RIGHT);
     this.left = lung(kit.left, kit.leftTree, kit.leftVessels, LEFT);
+    this.inner = inner;
+
+    this.capUniforms = {
+      uPlane: { value: new THREE.Vector4() },
+      uWorldToInner: { value: new THREE.Matrix4() },
+      uCutMap: { value: null },
+      uRects: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+      uHila: { value: [new THREE.Vector3().fromArray(RIGHT.hilum), new THREE.Vector3().fromArray(LEFT.hilum)] },
+      uSpans: { value: [new THREE.Vector2(RIGHT.lift, RIGHT.height), new THREE.Vector2(LEFT.lift, LEFT.height)] },
+      uBullae: { value: Array.from({ length: 2 * CUT_BULLAE }, () => new THREE.Vector4()) },
+      uPivotScale: { value: 1 },
+      uOverlay: { value: 0 },
+      uPigment: this.lungUniforms.uPigment,
+      uSoot: this.lungUniforms.uSoot,
+      uInflammation: { value: 0 },
+      uEmphysema: { value: 0 },
+      uBullaA: this.lungUniforms.uBullaA,
+      uBullaB: this.lungUniforms.uBullaB,
+      uModelScale: this.lungUniforms.uModelScale,
+    };
+    const capUniforms = this.capUniforms;
+    this.capMaterial = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      roughness: 0.5,
+      metalness: 0,
+      clearcoat: 0.7,
+      clearcoatRoughness: 0.2,
+      envMapIntensity: ROOM_LIGHT,
+      side: THREE.BackSide,
+    });
+    this.capMaterial.clippingPlanes = [this.cutPlane];
+    this.capMaterial.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, capUniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${CAP_VERTEX_HEAD}`)
+        .replace('#include <project_vertex>', `#include <project_vertex>\n${CAP_VERTEX_BODY}`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\n${CAP_FRAGMENT_HEAD}`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${CAP_FRAGMENT_BODY}`)
+        .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\n${CAP_FRAGMENT_FACING}`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${CAP_FRAGMENT_NORMAL}`)
+        .replace('#include <opaque_fragment>', `${SOFT_HIGHLIGHTS}\n#include <opaque_fragment>`);
+    };
+    // Each lung's surface again, its inner side, after the surface itself
+    // (whatever the surface hides is then not shaded at all).
+    this.caps = [this.right, this.left].map(({ pivot, surface }) => {
+      const cap = new THREE.Mesh(surface.geometry, this.capMaterial);
+      cap.morphTargetInfluences = surface.morphTargetInfluences;
+      cap.renderOrder = 3;
+      cap.visible = false;
+      pivot.add(cap);
+      return cap;
+    });
+    this.view = 'outside';
+    this.cutWanted = 0;
+    this.cutAmount = 0;
     // The windpipe's outside: bronchitis inflames the lining inside, so it
     // darkens only a little.
     this.windpipeMaterial = new THREE.MeshPhysicalMaterial({
@@ -1235,13 +1637,37 @@ export class Lungs {
       pivot.scale.setScalar(1 + 0.06 * e);
     }
     this.airwayUniforms.uSwell.value = 0.28 * state.inflammation;
+    this.capUniforms.uInflammation.value = state.inflammation;
+    this.capUniforms.uEmphysema.value = e;
+    this.capUniforms.uPivotScale.value = 1 + 0.06 * e;
     this.airwayMaterial.color.lerpColors(this.healthyAirway, this.inflamedAirway, state.inflammation);
     this.windpipeMaterial.color.lerpColors(this.white, this.inflamedTint, 0.25 * state.inflammation);
   }
 
+  /**
+   * How the lungs are shown: 'outside'; 'through', see-through with the
+   * airways and the vessels inside them; or 'cut', cut from top to bottom
+   * through both hila, the front half taken away.
+   */
+  setView(view) {
+    this.view = view === 'through' || view === 'cut' ? view : 'outside';
+    this.seeThroughWanted = this.view === 'through' ? 1 : 0;
+    this.cutWanted = this.view === 'cut' ? 1 : 0;
+    if (this.cutWanted && !this.kit.cut) this.kit.cut = cutMap(this.THREE, this.kit);
+  }
+
   /** Whether the lungs are drawn see-through, the airways inside them shown. */
   setInside(on) {
-    this.seeThroughWanted = on ? 1 : 0;
+    this.setView(on ? 'through' : 'outside');
+  }
+
+  /** The cut face with less detail too, where the tissue has it. */
+  liteCut(lite) {
+    const m = this.capMaterial;
+    if (lite === 'LUNG_LITE' in m.defines) return;
+    if (lite) m.defines.LUNG_LITE = '';
+    else delete m.defines.LUNG_LITE;
+    m.needsUpdate = true;
   }
 
   /** Whether the stand is shown; without it the model's middle is at the group's origin. */
@@ -1261,6 +1687,7 @@ export class Lungs {
     else delete m.defines.LUNG_LITE;
     m.sheen = lite ? 0 : 1;
     m.needsUpdate = true;
+    this.liteCut(lite);
   }
 
   /** A new title on the label, where there is one. */
@@ -1277,11 +1704,42 @@ export class Lungs {
     const b = (0.5 - 0.5 * Math.cos(2 * Math.PI * this.phase)) * depth;
     this.breath.scale.set(1 + 0.025 * b, 1 + 0.045 * b, 1 + 0.025 * b);
 
-    const step = Math.min(1, delta * 4);
+    // Faster out of see-through on the way to the cut, which waits for it.
+    const step = Math.min(1, delta * (this.cutWanted ? 8 : 4));
     const before = this.seeThrough;
     this.seeThrough += (this.seeThroughWanted - this.seeThrough) * step;
     if (Math.abs(this.seeThroughWanted - this.seeThrough) < 0.01) this.seeThrough = this.seeThroughWanted;
     if (this.seeThrough !== before || this.seeThrough !== this.drawnSeeThrough) this.drawSeeThrough();
+
+    // The cut sweeps in from the front in a second or so, and back out.
+    const cutting = this.cutWanted && this.seeThrough === 0;
+    this.cutAmount = Math.min(1, Math.max(0, this.cutAmount + (cutting ? delta / 1.2 : -delta / 0.7)));
+    this.drawCut();
+  }
+
+  drawCut() {
+    const t = this.cutAmount;
+    const on = t > 0;
+    for (const cap of this.caps) cap.visible = on;
+    const eased = t * t * (3 - 2 * t);
+    const z = on ? CUT_FROM + (CUT_AT - CUT_FROM) * eased : 10;
+    const u = this.capUniforms;
+    // The bronchi and the vessels, the outline and the blisters are known
+    // only where the cut stops: they come in as it gets there.
+    u.uOverlay.value = smooth(0.82, 1, t);
+    const cut = this.kit.cut;
+    if (cut && u.uCutMap.value !== cut.texture) {
+      u.uCutMap.value = cut.texture;
+      cut.rects.forEach((rect, k) => u.uRects.value[k].fromArray(rect));
+      cut.bullae.forEach((list, k) => list.forEach((b, i) => u.uBullae.value[k * CUT_BULLAE + i].fromArray(b)));
+    }
+    // The plane in the world's frame: the lungs' own frame moves with the
+    // breath and wherever the session holds them.
+    this.inner.updateWorldMatrix(true, false);
+    this.innerPlane.set(this.innerPlane.normal.set(0, 0, -1), z);
+    this.cutPlane.copy(this.innerPlane).applyMatrix4(this.inner.matrixWorld);
+    u.uPlane.value.set(this.cutPlane.normal.x, this.cutPlane.normal.y, this.cutPlane.normal.z, this.cutPlane.constant);
+    u.uWorldToInner.value.copy(this.inner.matrixWorld).invert();
   }
 
   drawSeeThrough() {
@@ -1393,8 +1851,13 @@ export class LungDisplay {
   }
 
   setInside(on) {
-    this.story.setInside(on);
-    this.healthy.setInside(on);
+    this.setView(on ? 'through' : 'outside');
+  }
+
+  /** 'outside', 'through' (see-through) or 'cut' (cut open), for both pairs. */
+  setView(view) {
+    this.story.setView(view);
+    this.healthy.setView(view);
   }
 
   setStand(on) {
@@ -1416,6 +1879,7 @@ export class LungDisplay {
   update(delta) {
     this.story.update(delta);
     if (this.comparing) this.healthy.update(delta);
+    else this.healthy.cutAmount = this.story.cutAmount;
     // The shadow's reach, and the relief drawn on the tissue, follow the
     // size the model is drawn at.
     const scale = this.root.getWorldScale(new this.THREE.Vector3()).x;
@@ -1437,21 +1901,31 @@ export class LungDisplay {
 
 /**
  * The renderer as the lungs want it: soft shadows on the table, cut faces
- * (local clipping planes), and a soft room for the wet surfaces to reflect,
- * made again if the browser takes the graphics context away and gives it
- * back (a phone does this to a page in the background; the room is drawn
- * on the graphics chip and does not survive it).
+ * (local clipping planes), and a soft room for the wet surfaces to reflect.
+ * Gives back the function that lights the scene with that room: call it
+ * when the lungs are first shown. The room is drawn on the graphics chip
+ * then, not while the page starts, when the browser may still take the
+ * graphics context away (headless Chromium does, and a room drawn then
+ * fails), and it is drawn again whenever the context is given back (a
+ * phone takes it from a page in the background).
  */
 export function prepareRenderer(THREE, renderer, scene) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.localClippingEnabled = true;
+  let lit = false;
   const light = () => {
     if (scene.environment) scene.environment.dispose();
     scene.environment = softRoom(THREE, renderer);
   };
-  light();
-  renderer.domElement.addEventListener('webglcontextrestored', light);
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    if (lit) light();
+  });
+  return () => {
+    if (lit) return;
+    lit = true;
+    light();
+  };
 }
 
 /**

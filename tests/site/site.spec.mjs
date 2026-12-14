@@ -2059,6 +2059,15 @@ function lungsState(page) {
       breath: lungs.breath.scale.y,
       seeThrough: lungs.seeThrough,
       airways: lungs.right.airway.visible,
+      vessels: lungs.right.vessels.visible,
+      view: lungs.view,
+      cut: lungs.cutAmount,
+      cap: lungs.caps[0].visible && lungs.caps[1].visible,
+      // How much of the cut map shows bronchi and vessels cut through (texels
+      // inside their walls), once it has been drawn.
+      cutThrough: lungs.kit.cut
+        ? lungs.kit.cut.texture.image.data.reduce((sum, value, i) => sum + (i % 4 < 3 && value > 90 ? 1 : 0), 0)
+        : 0,
       comparing: display.healthy.group.visible,
     };
   });
@@ -2169,17 +2178,32 @@ test('lungs on the engine: put in front of the phone, breathing, through forty y
   await slideTo(page, 600);
   await page.screenshot({ path: testInfo.outputPath('lungs-engine-forty-years.png') });
 
-  // Inside them, the airways; beside them, a healthy pair.
-  await page.click('#inside-btn');
-  await expect(page.locator('#inside-btn')).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(async () => (await lungsState(page)).seeThrough, { timeout: 5_000 }).toBe(1);
-  expect((await lungsState(page)).airways).toBe(true);
+  // Inside them, the airways and the vessels; beside them, a healthy pair.
+  await page.click('#view-through');
+  await expect(page.locator('#view-through')).toBeChecked();
+  await expect.poll(async () => (await lungsState(page)).seeThrough, { timeout: 15_000 }).toBe(1);
+  const through = await lungsState(page);
+  expect(through.airways).toBe(true);
+  expect(through.vessels).toBe(true);
   await page.click('#compare-btn');
   await expect(page.locator('#compare-btn')).toHaveAttribute('aria-pressed', 'true');
   expect((await lungsState(page)).comparing).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('lungs-engine-inside.png') });
-  await page.click('#inside-btn');
-  await expect.poll(async () => (await lungsState(page)).airways, { timeout: 5_000 }).toBe(false);
+
+  // Cut open: the front half goes, and the cut face is drawn, with the
+  // bronchi and the vessels cut through it; the see-through goes.
+  await page.click('#view-cut');
+  await expect(page.locator('#view-cut')).toBeChecked();
+  await expect.poll(async () => (await lungsState(page)).cut, { timeout: 15_000 }).toBe(1);
+  const cut = await lungsState(page);
+  expect(cut.view).toBe('cut');
+  expect(cut.cap).toBe(true);
+  expect(cut.airways).toBe(false);
+  expect(cut.cutThrough).toBeGreaterThan(200);
+  await page.screenshot({ path: testInfo.outputPath('lungs-engine-cut.png') });
+  await page.click('#view-outside');
+  await expect.poll(async () => (await lungsState(page)).cap, { timeout: 15_000 }).toBe(false);
+  expect((await lungsState(page)).airways).toBe(false);
 
   // Moving them goes back to aiming; the story stays where it was.
   await page.click('#move-btn');
@@ -2255,10 +2279,20 @@ test('lungs on the browser\'s own AR: life size on the table, held while the pho
   await slideTo(page, 600);
   await page.waitForTimeout(300);
   await page.screenshot({ path: testInfo.outputPath('lungs-webxr-forty-years.png') });
-  await press(page, 'inside-btn');
-  await page.waitForTimeout(800);
+  await press(page, 'view-through');
+  await expect.poll(async () => (await lungsState(page)).seeThrough, { timeout: 15_000 }).toBe(1);
   await page.screenshot({ path: testInfo.outputPath('lungs-webxr-inside.png') });
-  await press(page, 'inside-btn');
+  await press(page, 'view-cut');
+  await expect.poll(async () => (await lungsState(page)).cut, { timeout: 15_000 }).toBe(1);
+  const cut = await lungsState(page);
+  expect(cut.cap).toBe(true);
+  expect(cut.seeThrough).toBe(0);
+  // The cut at life size: through both hila, the windpipe's top still 43 cm up.
+  expect(cut.top).toBeGreaterThan(0.41);
+  expect(cut.top).toBeLessThan(0.45);
+  await page.screenshot({ path: testInfo.outputPath('lungs-webxr-cut.png') });
+  await press(page, 'view-outside');
+  await expect.poll(async () => (await lungsState(page)).cap, { timeout: 15_000 }).toBe(false);
   await press(page, 'compare-btn');
   await lookFromTheFront(1.1);
   await page.waitForTimeout(600);
