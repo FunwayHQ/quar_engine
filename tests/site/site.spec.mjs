@@ -2205,6 +2205,42 @@ async function slideTo(page, value) {
   await page.locator('#years').fill(String(value));
 }
 
+/**
+ * The story's panel folded down to its first line, out of the lungs' way:
+ * the stage of the story and Play stay, at the same place above the
+ * buttons, and Play still plays. Then open again. `shot`, if given, is
+ * where a screenshot of it folded goes.
+ */
+async function checkTheFold(page, shot) {
+  const story = page.locator('#story');
+  const fold = page.locator('#fold-btn');
+  const open = await story.boundingBox();
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  await press(page, 'fold-btn');
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#years')).toBeHidden();
+  await expect(page.locator('#views')).toBeHidden();
+  await expect(page.locator('#stage-words')).toBeHidden();
+  await expect(page.locator('#stage-name')).toBeVisible();
+  await expect(page.locator('#play-btn')).toBeVisible();
+  const folded = await story.boundingBox();
+  expect(folded.height).toBeLessThan(70);
+  expect(folded.height).toBeLessThan(open.height / 2);
+  expect(Math.abs(folded.y + folded.height - (open.y + open.height))).toBeLessThan(1);
+  if (shot) await page.screenshot({ path: shot });
+  const before = (await lungsState(page)).at;
+  await press(page, 'play-btn');
+  await expect(page.locator('#play-btn')).toHaveText('Pause');
+  await expect.poll(async () => (await lungsState(page)).at, { timeout: 15_000 }).toBeGreaterThan(before);
+  await press(page, 'play-btn');
+  await expect(page.locator('#play-btn')).not.toHaveText('Pause');
+  await press(page, 'fold-btn');
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#years')).toBeVisible();
+  await expect(page.locator('#views')).toBeVisible();
+  expect(Math.abs((await story.boundingBox()).height - open.height)).toBeLessThan(1);
+}
+
 /** What smoking, then stopping, does to the lungs, read through the slider. */
 async function checkTheStory(page) {
   await expect(page.locator('#stage-name')).toHaveText('Never smoked');
@@ -2317,6 +2353,8 @@ test('lungs on the engine: put in front of the phone, breathing, through forty y
 
   await checkTheStory(page);
   await slideTo(page, 600);
+  await checkTheFold(page, testInfo.outputPath('lungs-engine-folded.png'));
+  await slideTo(page, 600);
   await page.screenshot({ path: testInfo.outputPath('lungs-engine-forty-years.png') });
 
   // Inside them, the airways and the vessels; beside them, a healthy pair.
@@ -2422,6 +2460,7 @@ test('lungs on the browser\'s own AR: life size on the table, held while the pho
   await page.screenshot({ path: testInfo.outputPath('lungs-webxr-healthy.png') });
 
   await checkTheStory(page);
+  await checkTheFold(page);
   await slideTo(page, 600);
   await page.waitForTimeout(300);
   await page.screenshot({ path: testInfo.outputPath('lungs-webxr-forty-years.png') });

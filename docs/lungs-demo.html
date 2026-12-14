@@ -48,6 +48,54 @@
       padding: 0 1rem;
     }
 
+    /* The fold: the panel down to its first line, the stage of the story
+       and Play, so that it leaves the lungs in view; and open again. Open,
+       its chevron points down, the way the panel folds; folded, up. */
+    .story-fold {
+      flex: none;
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      margin: -2px -4px -2px -4px;
+      padding: 0;
+      border: 0;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--frame);
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .story-fold:hover {
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    .story-fold svg {
+      width: 24px;
+      height: 24px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2.25;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transition: transform 0.2s;
+    }
+
+    .story-fold[aria-expanded="false"] svg {
+      transform: rotate(180deg);
+    }
+
+    .story.folded {
+      padding-bottom: 10px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .story-fold svg {
+        transition: none;
+      }
+    }
+
     /* Three lines' room, so the panel does not jump as the words change. */
     .story p {
       min-height: calc(3 * 1.4em);
@@ -211,16 +259,19 @@
       <div class="story-head">
         <h2 id="stage-name">Never smoked</h2>
         <button class="btn story-play" type="button" id="play-btn">Play</button>
+        <button class="story-fold" type="button" id="fold-btn" aria-expanded="true" aria-controls="story-body" aria-label="Years and views"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9.5l6 6 6-6"/></svg></button>
       </div>
-      <p id="stage-words" aria-live="polite"></p>
-      <input type="range" id="years" min="0" max="1000" step="1" value="0" aria-label="Years of smoking, then years after stopping">
-      <div class="story-phases" aria-hidden="true"><span>Smoking, 40 years</span><span>Stopped, 20 years</span></div>
-      <fieldset class="views" id="views">
-        <legend>How the lungs are shown</legend>
-        <label><input type="radio" name="view" id="view-outside" value="outside" checked><span>Outside</span></label>
-        <label><input type="radio" name="view" id="view-through" value="through"><span>See-through</span></label>
-        <label><input type="radio" name="view" id="view-cut" value="cut"><span>Cut open</span></label>
-      </fieldset>
+      <div id="story-body">
+        <p id="stage-words" aria-live="polite"></p>
+        <input type="range" id="years" min="0" max="1000" step="1" value="0" aria-label="Years of smoking, then years after stopping">
+        <div class="story-phases" aria-hidden="true"><span>Smoking, 40 years</span><span>Stopped, 20 years</span></div>
+        <fieldset class="views" id="views">
+          <legend>How the lungs are shown</legend>
+          <label><input type="radio" name="view" id="view-outside" value="outside" checked><span>Outside</span></label>
+          <label><input type="radio" name="view" id="view-through" value="through"><span>See-through</span></label>
+          <label><input type="radio" name="view" id="view-cut" value="cut"><span>Cut open</span></label>
+        </fieldset>
+      </div>
     </section>
 
     <footer class="actions" id="actions" hidden>
@@ -431,6 +482,17 @@
       for (const input of document.querySelectorAll('input[name="view"]')) input.checked = input.value === view;
     }
 
+    /**
+     * The story's panel folded down to its first line (the stage of the
+     * story and Play), to leave the lungs in view, or open again. It stays
+     * as the person left it when the lungs are moved and placed again.
+     */
+    function setFolded(folded) {
+      $('story').classList.toggle('folded', folded);
+      $('story-body').hidden = folded;
+      $('fold-btn').setAttribute('aria-expanded', String(!folded));
+    }
+
     function setCompare(on) {
       display.setCompare(on);
       $('compare-btn').setAttribute('aria-pressed', String(on));
@@ -548,6 +610,9 @@
     });
     $('views').addEventListener('change', (event) => {
       if (display && event.target.name === 'view') setView(event.target.value);
+    });
+    $('fold-btn').addEventListener('click', () => {
+      setFolded($('fold-btn').getAttribute('aria-expanded') === 'true');
     });
     $('compare-btn').addEventListener('click', () => {
       if (display) setCompare($('compare-btn').getAttribute('aria-pressed') !== 'true');

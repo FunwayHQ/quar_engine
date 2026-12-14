@@ -4,6 +4,22 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### The lungs' story folds away (2026-12-14)
+
+Asked for the same day: "the lungs demo is awesome, although I'd like to
+make the main demo popup minimizeable", "because it covers the lungs".
+
+- **The story's panel folds down to its first line**: a chevron at the
+  right of that line leaves the stage of the story and Play, and folds the
+  words, the years and the views away, so that the lungs are in view. The
+  line stays where the foot of the panel was, above the buttons. Pressed
+  again, the panel opens. It stays as it was left when the lungs are moved
+  and placed again.
+- Tests: both lungs tests (on the engine and on the browser's AR) fold the
+  panel, check that its line stays in place and that Play still plays, and
+  open it again.
+- Not tried on a phone.
+
 ### Photos and video on Android again (2026-12-14)
 
 The hotfix of the morning ("The camera's picture on Android", below)
