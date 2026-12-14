@@ -57,6 +57,11 @@ When project patterns or technologies change, update the relevant agent files to
 
 ## Related Documentation
 
-- `/docs/SPRINTS.md` - Sprint plan with detailed LLM prompts for each sprint
-- `/docs/PRD.md` - Product requirements and technical architecture
+- `/documentation/SPRINTS.md` - Sprint plan with detailed LLM prompts for each sprint
+- `/documentation/ADDITIONAL_SPRINTS.md` - The sprints added for 6DoF tracking
+- `/documentation/PRD.md` - Product requirements and technical architecture
+- `/documentation/ORB-SLAM3-REFERENCE.md` - Notes on ORB-SLAM3, the design the tracker follows
+- `/documentation/RECORDING.md` - Recording a tracking session on a phone, and replaying it
+- `/documentation/OPTIONAL-MODULES.md` - Phase 9's decisions: faces, hands and the sky as optional modules
+- `/documentation/DOMAIN.md` - Moving the site to engine.quar.pro
 - `/CLAUDE.md` - General project guidance for Claude Code

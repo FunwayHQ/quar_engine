@@ -418,7 +418,7 @@ Handle edge cases: backgrounding, sensor unavailable, permission denied.
 **Duration:** 1 sprint
 **Objective:** Implement Visual-Inertial Odometry fusion using ORB-SLAM3's approach.
 
-**Reference:** See `docs/ORB-SLAM3-REFERENCE.md` for detailed algorithms.
+**Reference:** See `documentation/ORB-SLAM3-REFERENCE.md` for detailed algorithms.
 
 **Deliverables:**
 - IMU Preintegration module in Rust

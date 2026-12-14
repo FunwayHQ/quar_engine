@@ -4,6 +4,12 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### The project's documents in a folder of their own (2026-12-14)
+
+- The product requirements, the sprint plans, the notes on ORB-SLAM3 and how to record a session moved from `docs/` to `documentation/`. GitHub Pages publishes everything in `docs/`, Markdown included, so they were pages of the website; `docs/` is now the website alone. The repository is public, so they are still public there. `CONTRIBUTING.md` links the new place.
+- Phase 9's decisions are recorded in `documentation/OPTIONAL-MODULES.md`: faces, hands and the sky as optional modules outside the core, run by Google's MediaPipe, faces first. Nothing of it is built yet.
+- How the site moves to a domain of its own, `engine.quar.pro`, once its DNS record is in: `documentation/DOMAIN.md`. Nothing is switched yet.
+
 ### Being found (2026-12-14)
 
 Phase 8 of the plan. Search engines, apps that show a preview of a shared link, and AI assistants are now told what each page is, and what QUAR is.

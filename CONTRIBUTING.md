@@ -27,7 +27,7 @@ issue with what you saw. Please include:
   of a few seconds as a zip file, and `node tools/replay.mjs recording.zip`
   replays it through the engine exactly as it ran on your phone. Mind what is
   in view before you share it: the file contains the pictures. Step-by-step
-  instructions are in [docs/RECORDING.md](docs/RECORDING.md).
+  instructions are in [documentation/RECORDING.md](documentation/RECORDING.md).
 
 **Report a bug.** Open an issue. For a tracking problem, say what the camera was
 doing (turning, walking sideways, standing still) and how the virtual object
@@ -41,13 +41,14 @@ does not fit the direction of the project.
 work yet. The larger items:
 
 - trying the tracker on more phones, Android above all, and sending
-  [recordings](docs/RECORDING.md) of what goes wrong;
+  [recordings](documentation/RECORDING.md) of what goes wrong;
 - trying the demos that place things on an Android phone with Google's
   ARCore, where they run on the browser's own AR (WebXR), and saying what
   works and what does not;
 - checking the distances the engine measures with the accelerometer on a
-  phone, against something of known size ([a recording](docs/RECORDING.md)
-  with a printed QR code in view says how far off they are);
+  phone, against something of known size
+  ([a recording](documentation/RECORDING.md) with a printed QR code in view
+  says how far off they are);
 - recognising what was mapped when it is seen from the other side, or from
   much further off than it was mapped from, so that drift is taken out
   however the camera comes back to it;

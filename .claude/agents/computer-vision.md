@@ -329,7 +329,7 @@ fn merge_maps(active_map: &mut Map, stored_map: &Map, T_ma: &Transform) {
 **Primary Reference:**
 - ORB-SLAM3: An Accurate Open-Source Library for Visual, Visual-Inertial and Multi-Map SLAM
   (Campos et al., IEEE T-RO 2021, DOI: 10.1109/TRO.2021.3075644)
-  - See `docs/ORB-SLAM3-REFERENCE.md` for detailed implementation notes
+  - See `documentation/ORB-SLAM3-REFERENCE.md` for detailed implementation notes
 
 **Algorithm References:**
 - IMU Preintegration: Forster et al., "On-Manifold Preintegration for Real-Time Visual-Inertial Odometry" (T-RO 2017)
