@@ -34,6 +34,7 @@ export type {
   IMUEvents,
   GyroAxisOrder,
   RawRotationRate,
+  RawAcceleration,
   RawOrientation,
 } from './types';
 

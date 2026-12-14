@@ -127,7 +127,8 @@ export async function theSession(): Promise<void> {
     const thread: 'page' | 'worker' = details.thread;
     const rate = details.sensorRate;
     if (rate) void [rate.perSecond, rate.longestGap];
-    void [details.points, details.engineMs, details.fps, details.gyro, details.mapPoints, details.scale, thread, details.tracker?.get_scale()];
+    const metric: 'metres' | 'assumed' = details.units;
+    void [details.points, details.engineMs, details.fps, details.gyro, details.mapPoints, details.scale, thread, details.tracker?.get_scale(), metric, details.metresWaitingFor, details.metresProgress];
   }
   const picture: ARCameraPicture | null = another.cameraPicture();
   if (picture) {
@@ -138,6 +139,7 @@ export async function theSession(): Promise<void> {
     another.onFrame((frame: ARFrame) => void [frame.time, frame.delta, frame.tracked]),
     another.onEnd(() => undefined),
     another.onReset(() => undefined),
+    another.onRescale((factor: number) => void factor),
     another.onSelect(() => undefined),
     another.onError((err: unknown) => console.error(err)),
   ];
@@ -193,6 +195,14 @@ export function theTrackerByItself(): void {
     if (r && r.alpha !== null && r.beta !== null && r.gamma !== null) {
       tracker.pushRotationRate(event.timeStamp, r.alpha, r.beta, r.gamma, screen.orientation.angle);
     }
+    const a = event.acceleration;
+    const g = event.accelerationIncludingGravity;
+    tracker.pushAcceleration(
+      event.timeStamp,
+      a?.x ?? NaN, a?.y ?? NaN, a?.z ?? NaN,
+      g?.x ?? NaN, g?.y ?? NaN, g?.z ?? NaN,
+      screen.orientation.angle,
+    );
   });
 
   window.addEventListener('deviceorientation', (event) => {
@@ -233,7 +243,8 @@ export function theTrackerByItself(): void {
     const where: [number, number, number] = kept.position;
     const turn: [number, number, number, number] = kept.rotation;
     const located: boolean = kept.located;
-    void [where, turn, located];
+    const larger: number = kept.scale;
+    void [where, turn, located, larger];
   }
 
   // What the table says a surface and a landing hold.
@@ -251,7 +262,15 @@ export function theTrackerByItself(): void {
   void held;
 
   // The members the README's table lists.
+  const units: 'assumed' | 'metres' = tracker.units;
+  const waiting: 'readings' | 'times' | 'motion' | 'tracking' | null = tracker.metresWaitingFor;
+  const metresPerUnit: number | null = tracker.metresPerUnit;
   const members = [
+    tracker.pushAcceleration(0, 0.1, NaN, 0, 0, -9.8, 0, 0),
+    units,
+    waiting,
+    tracker.metresProgress,
+    metresPerUnit,
     tracker.gyroStatus,
     tracker.gyroAgreement,
     tracker.gyroDelayMs,
@@ -320,6 +339,10 @@ export async function theMotionSensors(): Promise<void> {
     tracker.pushOrientation(raw.timeMs, raw.alpha, raw.beta, raw.gamma, raw.screenAngle);
   });
   stopListening();
+  const stopAcceleration = imu.onRawAcceleration((raw) => {
+    tracker.pushAcceleration(raw.timeMs, raw.x, raw.y, raw.z, raw.gx, raw.gy, raw.gz, raw.screenAngle);
+  });
+  stopAcceleration();
 }
 
 export function lighting(scene: THREE.Scene): void {

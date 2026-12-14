@@ -3,11 +3,14 @@
  *
  * Everything is in the session's world (see `world.ts`): Y up, the origin
  * where the phone was when the session started, -Z the way it faced then.
- * On WebXR the units are metres. On the engine they are the tracker's own:
- * one camera cannot measure distance, so the typical point of the scene is
- * taken to be 1.5 units away, which makes them roughly metres, and a known
+ * On WebXR the units are metres. On the engine they start as the tracker's
+ * own: one camera cannot measure distance, so the typical point of the
+ * scene is taken to be 1.5 units away, which makes them roughly metres. The
+ * engine measures distances with the accelerometer once the phone has been
+ * moved about for a few seconds, and then makes its world larger or smaller
+ * to put it in metres (`ARSession.units`, `onRescale`). Until then a known
  * length (the floor's distance below the phone, a QR code of known size)
- * says how many make a metre.
+ * says how many units make a metre.
  */
 
 import type { Object3D, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
@@ -209,8 +212,21 @@ export interface EngineDetails {
   up: string;
   /** Points in the map. */
   mapPoints: number;
-  /** How far the typical point of the scene is taken to be, in the tracker's units (`set_scale`; 1.5 unless set). */
+  /** How far the typical point of the scene is, in the world's units: assumed (1.5 unless set) until measured. */
   scale: number;
+  /** 'metres' once the engine has measured distances with the accelerometer, else 'assumed'. */
+  units: 'metres' | 'assumed';
+  /**
+   * While the world is not in metres: what the measure waits for. 'readings'
+   * (the accelerometer's do not come, or come too far apart), 'times'
+   * (frames without their capture time), 'motion' (the phone has to be moved
+   * about, side to side say, with something near enough in view), 'tracking'
+   * (the pose was interrupted too often); '' while it measures, and once the
+   * world is in metres.
+   */
+  metresWaitingFor: string;
+  /** How far the measure has come: 0 to 1 (1 once the world is in metres). */
+  metresProgress: number;
   /** Where the tracker runs: on the page's main thread, or in a worker. */
   thread: 'page' | 'worker';
   /** The tracker itself, for anything more, where it runs on the page; null where it runs in a worker. */

@@ -4,6 +4,140 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Real distances from the accelerometer (2026-12-14)
+
+- **The engine puts its world in metres by itself** once the phone has been
+  moved side to side for a few seconds. One camera cannot measure distance,
+  but the accelerometer can say how far the phone moved. The engine is
+  handed its readings raw, `acceleration` and `accelerationIncludingGravity`
+  exactly as the browser gives them, with the gyroscope's time
+  (`push_acceleration(time_ms, x, y, z, gx, gy, gz, screen_angle)`). It
+  compares them with its own account of the motion (`src/tracker/metres.rs`).
+- **How.**
+  - Stretches of two seconds are compared, one beginning every second: the
+    tracker's positions against the accelerometer's readings integrated
+    twice in the tracker's world (turned there with the tracker's own
+    orientation).
+  - Some things neither account can know: where the phone was and how fast
+    it went when the stretch began, the accelerometer's bias, and gravity
+    in the reading that includes it. Together they make a quadratic in
+    time, so the quadratic that fits each account best is taken out of
+    both, and what is left (the sway of a hand) is compared. The ratio of
+    the two is metres per unit.
+  - A stretch counts where the two agree closely (a correlation of 0.9) and
+    the phone moved at least 1.5 mm by the accelerometer. Browsers disagree
+    about the readings' sign (WebKit's is the reverse of the standard's), so
+    the sign is taken from the stretches themselves.
+  - Once four stretches agree, within 10% of each other and with their ratio
+    known to 4%, the world is made larger or smaller about its origin, once:
+    poses, map, surfaces and anchors together, as `set_scale` does.
+  - This is simpler than the plan said (scale, gravity and speed solved
+    together from preintegrated readings): what neither account can know is
+    taken out of both rather than solved for, and `imu_preintegration.rs`
+    is not used. `scale_estimator.rs` (which compared an acceleration with a
+    velocity) and `accelerometer.rs` (which took gravity off without turning
+    it into the device's axes) are removed.
+- **What the engine says.**
+  - `units()`: "assumed", then "metres".
+  - `metres_waiting_for()`, while not in metres: "motion" (move the phone
+    side to side, with something near enough in view), "readings" (none, or
+    more than 100 ms apart), "times" (frames without their capture time),
+    "tracking" (the pose was interrupted too often); "" while it measures.
+  - `metres_progress()` (0 to 1) and `metres_per_unit()` (by the stretches
+    so far).
+  - `frame_report()`: the latest stretch (`metres_stretch`,
+    `metres_agreement`), and in the one frame where the world was put in
+    metres, the factor (`metres_applied`).
+  - An anchor says how many times larger the world was made under it
+    (`anchor_pose(id).scale`): what stands on it is made as many times
+    larger and keeps its size against the scene. Every surface counts as
+    changed in that frame, so outlines are redrawn.
+  - A page's `set_scale` afterwards takes the world out of metres again.
+- **The SDK.**
+  - The session hands the accelerometer to the engine with the gyroscope,
+    in the worker too.
+  - On the engine, `units` becomes "metres", and `onRescale(factor)` is
+    called once, in that frame. Held objects are carried and scaled with
+    the world; anything else a page keeps in the world's units it multiplies
+    by `factor`.
+  - `details` says how the measure stands (`units`, `metresWaitingFor`,
+    `metresProgress`).
+  - `Tracker6DoF` has `pushAcceleration`, `units`, `metresWaitingFor`,
+    `metresProgress` and `metresPerUnit`, and an anchor's `scale`.
+    `IMUManager.feedTracker` hands the accelerometer over too
+    (`onRawAcceleration` for anything else).
+- **The demos.**
+  - "More" says how distances stand (the new "Distances" row), and
+    "Gyroscope readings" is now "Motion readings".
+  - Hit testing, walls and the rocket ask: "Move the phone side to side for
+    a few seconds to measure distances."
+  - Once measured, hit testing gives distances in metres from the phone's
+    motion, the rocket stands at its real size, and the wall's picture is
+    40 cm wide.
+  - The QR anchor and the image target carry their own measures over. The
+    6DoF demo shows the measured scene distance on its slider.
+- **Recordings** (format version 4) note that the accelerometer was handed
+  over (`settings.acceleration`). Its readings go with the rates' time, and
+  replay exactly. `tools/replay.mjs --metres on|off` gives or withholds
+  them and says when the world was put in metres (`QUAR_STRETCHES=1` lists
+  each stretch).
+- **Measured.**
+  - Simulated (`tests/metres_ground_truth.rs`): a phone swayed about 15 cm
+    either way in a room in metres, with an iPhone-like accelerometer
+    (WebKit's sign, noise, bias, 5 cm from the camera). The world was put in
+    metres at 5.2 s, and a metre of travel then came out as 0.999 (the test
+    allows 7%). The same with the standard's sign, and with only the reading
+    that includes gravity. With five readings a second, held still, or
+    turned on the spot: never measured, and the engine says why.
+  - The built package, in a room of the same kind: put in metres at 5.9 s,
+    every position multiplied by 1.70; a true metre then comes out as
+    1.043.
+  - In Chromium, on the AR session with the tracker in a worker: the
+    made-up room's wall, 4 m away, reads 3.9 m by the accelerometer alone.
+  - On the seven iPhone recordings, replayed with the accelerometer as it
+    was recorded:
+    - stepping sideways: in metres at 6.2 s, every position multiplied by
+      1.007 (the typical scene point was 1.51 m away when the map began);
+    - over a floor: at 6.4 s, by 0.725 (1.09 m);
+    - round a shelf: at 5.8 s, by 1.114 (1.67 m). A later stretch said
+      0.949 m per unit: the map's scale and the accelerometer had come 5%
+      apart;
+    - held still, and turned on the spot: not measured. Nothing travelled,
+      and no stretch agreed;
+    - tilted down to a floor: 2 of the 4 stretches needed agreed;
+    - past a desk: 3 agreed before the recording ended, at 0.08 to 0.10 m
+      per unit. By those, the camera travelled about 12 cm, and the typical
+      scene point was 13 cm away when the map began. That looks too near,
+      and nothing in the recording says whether it is.
+    - What a person sees does not change: the slide measure is the same to
+      the last digit with and without the accelerometer (stepping sideways,
+      over a floor, round a shelf).
+  - The two Android recordings: not measured. The engine says it is waiting
+    for steady tracking (camera only, at 8.5 frames a second, 27 degrees
+    from the gyroscope by the end), and the readings came 5 or 6 a second,
+    too few in any case. Both still replay exactly.
+  - **Whether the measure is right on a phone is not known.** No recording
+    yet has something of known size in view to check it against.
+- **Cost**: nothing measurable. In Node on a laptop, the least of three
+  replays with and without the measure: 11.6 against 12.0 ms a frame
+  stepping sideways, 13.3 against 13.8 round the shelf, 9.8 against 9.8
+  over a floor. The engine is 690 KB, 283 KB gzipped (was 674 and 276).
+- **Limits.**
+  - Measured once, at the start. The map's scale can drift afterwards (5%
+    round the shelf), and the world is not measured again.
+  - The phone has to be moved side to side, with something near enough in
+    view to show it. Held still or turned on the spot it is never measured,
+    and the page keeps asking.
+  - Readings have to come at least ten times a second. On the A51 the page
+    was handed 5 or 6 a second.
+  - Not tried on a phone.
+- New ground-truth test, `tests/metres_ground_truth.rs`: a phone swayed in
+  a room, with an iPhone-like accelerometer (WebKit's sign, noise, bias,
+  5 cm from the camera); either sign and either reading; readings too far
+  apart; a phone held still or turned on the spot (never measured); what
+  was anchored before keeps its place and its size. The built package's
+  tests and the site's have a session of their own.
+
 ### Coming back round a room (2026-12-14)
 
 - **After a walk round a room, what was hung at the start is back in its

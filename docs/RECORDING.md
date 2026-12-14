@@ -66,6 +66,16 @@ only while the phone moves past it.
 - **A corner of a room**, where two walls and the floor meet, swept in one
   go without turning right away from what you began with.
 
+For distances in metres, which the engine measures with the accelerometer,
+one more:
+
+- **Something of known size, swayed past.** Lay a printed QR code (or
+  anything whose size you know: a sheet of A4 paper, a book) where the
+  camera sees it from about a metre, and sway the phone side to side, about
+  a hand's width either way, for the whole 8 seconds. Note the code's size.
+  The code says how far away things really are, which is what the
+  accelerometer's answer is checked against.
+
 Smooth, unhurried movement is best. Very fast movement blurs the picture and
 tells us little.
 
@@ -123,6 +133,18 @@ on a level patch of points that is no surface yet, or on a floor or wall
 continued past what is mapped of it. With `QUAR_SURFACE_FRAMES=1` in front
 of the command it says so frame by frame. (`--floor` is the older name for
 this report.)
+
+To see when the engine put its world in metres, and by how much:
+
+```bash
+node tools/replay.mjs recording.zip --metres on
+```
+
+A recording made from 2026-12-14 on (format version 4) notes that the
+accelerometer's readings went to the engine, and they are given to it again
+in the replay unless `--metres off`. With `QUAR_STRETCHES=1` in front of the
+command it lists every stretch of two seconds compared with the
+accelerometer.
 
 A recording made from 2026-12-13 on (format version 3) also says which
 readings of the orientation sensor the engine had been given before each

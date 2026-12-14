@@ -569,9 +569,14 @@ impl Surfaces {
         self.found.clear();
     }
 
-    /// The world in other units: every length times `factor`.
-    pub fn rescale(&mut self, factor: f64) {
+    /// The world in other units: every length times `factor`, after frame
+    /// `frame` was processed. Every surface now lies elsewhere in the
+    /// world's numbers, so each counts as changed (a page redraws by
+    /// `changed`): in this frame, or in the next where it had changed in
+    /// this one already, so that the number is one no page has seen yet.
+    pub fn rescale(&mut self, factor: f64, frame: u32) {
         for surface in &mut self.found {
+            surface.changed = frame.max(surface.changed + 1);
             surface.centre = surface.centre.scale(factor);
             surface.plane.centre = surface.plane.centre.scale(factor);
             for corner in &mut surface.outline {
@@ -1883,8 +1888,10 @@ mod tests {
         let points = floor(&mut dice, 160);
         let mut surfaces = looked(&points);
         let before = surfaces.all()[0].clone();
-        surfaces.rescale(2.0);
+        surfaces.rescale(2.0, 5);
         let after = &surfaces.all()[0];
+        // It lies elsewhere in the world's numbers: a page has to redraw it.
+        assert_eq!(after.changed, 5);
         assert!((after.centre.y - 2.0 * before.centre.y).abs() < 1e-9);
         assert!((after.area - 4.0 * before.area).abs() < 1e-6);
         assert!((after.outline[0].sub(&before.outline[0].scale(2.0))).norm() < 1e-9);

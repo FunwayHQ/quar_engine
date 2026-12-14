@@ -690,6 +690,8 @@ impl Tracker6DoF {
             self.carry_anchors(Some(self.island), other, &turn, size, &shift);
             self.scene_depth_lately *= size;
             self.recent_step *= size;
+            // The tracker's units are now the older part's.
+            self.metres.rescaled(Some(size));
             self.island = other;
             self.current_pose.rotation = rotation_matrix_to_quaternion(&fit.rotation);
             self.current_pose.translation = [

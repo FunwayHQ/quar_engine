@@ -251,6 +251,24 @@ function gyroscopeAt(t, order) {
 }
 
 /**
+ * What a phone's accelerometer would report at `t` (ms) for the simulated
+ * camera, the room taken to be in metres: `acceleration` and
+ * `accelerationIncludingGravity` in the device's axes, with WebKit's sign
+ * (`[x, y, z, gx, gy, gz]`).
+ */
+function accelerometerAt(t) {
+  const at = (ms) => truePose(phaseAt(ms)).C;
+  const [ahead, now, behind] = [at(t + 2), at(t), at(t - 2)];
+  const a = [0, 1, 2].map((i) => ((ahead[i] - 2 * now[i] + behind[i]) * 1e6) / 4);
+  const { R } = truePose(phaseAt(t));
+  const device = (v) => {
+    const c = [0, 1, 2].map((i) => R[i] * v[0] + R[3 + i] * v[1] + R[6 + i] * v[2]);
+    return [-c[0], c[1], c[2]];
+  };
+  return [...device(a), ...device([a[0], a[1] - 9.81, a[2]])];
+}
+
+/**
  * Run the simulated room past a tracker for `frames` frames, with a
  * gyroscope that names its axes in `order` and frames stamped `delay` ms
  * after the motion they show. `remembered` is what the page hands the
@@ -485,7 +503,7 @@ test('a floor and a wall are found in the map, and a line of sight lands on them
   // Something hung where the middle of the picture lands is kept there.
   const hung = tracker.place_anchor(...ahead.position);
   assert.ok(Number.isInteger(hung));
-  assert.deepEqual(tracker.anchor_pose(hung), { position: ahead.position, rotation: [0, 0, 0, 1], located: true });
+  assert.deepEqual(tracker.anchor_pose(hung), { position: ahead.position, rotation: [0, 0, 0, 1], scale: 1, located: true });
 
   // The world in other units takes the surfaces along, and what is anchored.
   tracker.set_scale(2 * far);
@@ -493,6 +511,8 @@ test('a floor and a wall are found in the map, and a line of sight lands on them
   assert.ok(Math.abs(doubled.centre[1] - 2 * floor.centre[1]) < 1e-6);
   assert.ok(Math.abs(doubled.area - 4 * floor.area) < 1e-6 * floor.area);
   tracker.anchor_pose(hung).position.forEach((value, i) => assert.ok(Math.abs(value - 2 * ahead.position[i]) < 1e-6));
+  // What stands on the anchor is to be made as much larger.
+  assert.ok(Math.abs(tracker.anchor_pose(hung).scale - 2) < 1e-6);
   tracker.clear_map_points();
   assert.equal(tracker.surface_count(), 0);
   tracker.free();
@@ -509,9 +529,9 @@ test('anchors are kept until they are let go or tracking starts afresh', () => {
   const second = tracker.place_anchor(-1, 0, 2);
   assert.ok(Number.isInteger(first) && Number.isInteger(second) && first !== second);
   assert.equal(tracker.anchor_count(), 2);
-  // Where it was put, the world not turned under it, and on the part of
-  // the map the tracker stands on.
-  assert.deepEqual(tracker.anchor_pose(first), { position: [0.25, 0.125, 1.5], rotation: [0, 0, 0, 1], located: true });
+  // Where it was put, the world neither turned nor made larger under it,
+  // and on the part of the map the tracker stands on.
+  assert.deepEqual(tracker.anchor_pose(first), { position: [0.25, 0.125, 1.5], rotation: [0, 0, 0, 1], scale: 1, located: true });
 
   // They stay where they are while the camera goes about the room.
   const renderer = new sim.FrameRenderer(sim.makeRoom(), intrinsics());
@@ -573,7 +593,11 @@ test('the map says which of its points are well placed', () => {
  * The room's up is -Y (Y points down).
  */
 function orientationAt(ms) {
-  const { R } = truePose(phaseAt(ms));
+  return orientationOf(truePose(phaseAt(ms)).R);
+}
+
+/** The same for a camera turned by `R` (camera to world) in a room whose up is -Y. */
+function orientationOf(R) {
   // Up as the camera sees it (X right, Y down, Z forward), then in the
   // device's own axes (X right, Y to its top edge, Z out of the screen).
   const [x, y, z] = [-R[3], R[4], R[5]];
@@ -809,10 +833,224 @@ test('a recording made with a remembered gyroscope reading replays exactly', asy
   }
 });
 
+/**
+ * A room in metres, as `tests/metres_ground_truth.rs` has it: a floor 1.3
+ * below the camera, a wall 2.6 ahead and one 1.6 to the left, each with
+ * things on it to see, and a few things standing about.
+ */
+const metreRoom = (() => {
+  const random = sim.mulberry32(2027);
+  const room = [];
+  const add = (x, y, z) => {
+    const cells = new Float32Array(SIM.tagCells * SIM.tagCells);
+    for (let i = 0; i < cells.length; i += 1) cells[i] = random() < 0.5 ? 40 + random() * 40 : 170 + random() * 80;
+    room.push({ p: [x, y, z], cells });
+  };
+  const across = (half) => (random() - 0.5) * 2 * half;
+  for (let i = 0; i < 450; i += 1) add(across(1.6), 1.3, 0.5 + 2.1 * random());
+  for (let i = 0; i < 450; i += 1) add(across(1.6), -1.2 + 2.5 * random(), 2.6);
+  for (let i = 0; i < 200; i += 1) add(-1.6, -1.2 + 2.5 * random(), 0.8 + 1.8 * random());
+  for (let i = 0; i < 120; i += 1) add(across(1.2), -0.3 + 1.5 * random(), 1.2 + 1.2 * random());
+  return room;
+})();
+
+const rotationZ = (angle) => [Math.cos(angle), -Math.sin(angle), 0, Math.sin(angle), Math.cos(angle), 0, 0, 0, 1];
+
+/**
+ * A phone held out at the room and swayed side to side, about 15 cm either
+ * way, a little up and down and to and fro, turning a few degrees as a hand
+ * does: the camera's pose (camera to world) `t` seconds in.
+ */
+function swayed(t) {
+  const turn = (degrees) => (degrees * Math.PI) / 180;
+  const yaw = 4 * Math.sin(2 * Math.PI * 0.3 * t);
+  const pitch = -(14 + 2 * Math.sin(2 * Math.PI * 0.5 * t));
+  const roll = 1.5 * Math.sin(2 * Math.PI * 0.6 * t + 0.3);
+  const R = multiply(multiply(sim.rotationY(turn(yaw)), sim.rotationX(turn(pitch))), rotationZ(turn(roll)));
+  const C = [
+    0.15 * Math.sin(2 * Math.PI * 0.45 * t) + 0.02 * Math.sin(2 * Math.PI * 1.7 * t + 1) + 0.002 * Math.sin(2 * Math.PI * 1.3 * t),
+    0.03 * Math.sin(2 * Math.PI * 0.9 * t + 0.5) + 0.0015 * Math.sin(2 * Math.PI * 0.8 * t + 1),
+    0.04 * Math.sin(2 * Math.PI * 0.35 * t + 2) + 0.001 * Math.sin(2 * Math.PI * 1.1 * t + 2),
+  ];
+  return { R, C };
+}
+
+/**
+ * The swayed phone recorded as the record page records it, its sensors as
+ * an iPhone gives them: the gyroscope's rates about X, Y and Z, and the
+ * accelerometer's readings with the sign reversed, a little noise and bias
+ * on them, from a few centimetres beside the camera; both 60 times a
+ * second, together, as one `devicemotion` event. Frames are stamped 40 ms
+ * after the motion they show. Gives what the tracker said along the way,
+ * and the true poses.
+ */
+async function swayedRecording(file, { seconds }) {
+  const k = intrinsics();
+  const renderer = new sim.FrameRenderer(metreRoom, k);
+  const tracker = new engine.Tracker6DoFHandle(SIM.width, SIM.height);
+  tracker.set_field_of_view(sim.SIM_FIELD_OF_VIEW);
+  const settings = {
+    scale: tracker.get_scale(), smoothing: tracker.get_smoothing(), fieldOfView: tracker.get_field_of_view(),
+    gyro: true, gyroReading: null, acceleration: true,
+  };
+  const poseAt = (ms) => swayed((ms - 1000) / 1000);
+  const random = sim.mulberry32(5);
+  const bias = [0.02, -0.03, 0.015];
+  const lever = [0.02, 0.05, 0]; // where the accelerometer sits from the camera, in the camera's axes
+  const placeAt = (ms) => {
+    const { R, C } = poseAt(ms);
+    return [0, 1, 2].map((i) => C[i] + R[i * 3] * lever[0] + R[i * 3 + 1] * lever[1] + R[i * 3 + 2] * lever[2]);
+  };
+
+  const motion = [];
+  for (let t = 400; t < 1000 + seconds * 1000 + 300; t += 1000 / 60) {
+    const [ahead, now, behind] = [placeAt(t + 2), placeAt(t), placeAt(t - 2)];
+    const acceleration = [0, 1, 2].map((i) => ((ahead[i] - 2 * now[i] + behind[i]) * 1e6) / 4);
+    const { R } = poseAt(t);
+    const device = (world) => {
+      const camera = [0, 1, 2].map((i) => R[i] * world[0] + R[3 + i] * world[1] + R[6 + i] * world[2]);
+      return [camera[0], -camera[1], -camera[2]].map((v, i) => -(v + bias[i] + (random() - 0.5) * 0.06));
+    };
+    const linear = device(acceleration);
+    // What it feels besides: the push that holds it up against gravity (up is -Y).
+    const withGravity = device([acceleration[0], acceleration[1] - 9.81, acceleration[2]]);
+    const turned = rotationVector(multiply(transpose(poseAt(t - 5).R), poseAt(t + 5).R)).map((v) => (v / 0.01) * (180 / Math.PI));
+    const rates = [turned[0], -turned[1], -turned[2]];
+    // eventTime, receivedAt, rates, acceleration, with gravity, interval (s), seq, fedTime, screenAngle
+    motion.push([t, t + 2, ...rates, ...linear, ...withGravity, 1 / 60, motion.length + 1, null, 0]);
+  }
+  const orientation = [];
+  for (let t = 400; t < 1000 + seconds * 1000 + 300; t += 1000 / 60) {
+    const [beta, gamma] = orientationOf(poseAt(t).R);
+    orientation.push([t, t + 3, null, beta, gamma, false, null, orientation.length + 1, null, 0]);
+  }
+
+  const grey = [];
+  const log = [];
+  const truth = [];
+  const said = [];
+  let given = 0;
+  let tilted = 0;
+  const frames = Math.round(seconds * 30);
+  for (let i = 0; i < frames; i += 1) {
+    const captured = 1000 + (i * 1000) / 30;
+    const at = captured + 40;
+    const { R, C } = poseAt(captured);
+    const rgba = renderer.render(R, C);
+    while (given < motion.length && motion[given][1] <= at) {
+      const sample = motion[given];
+      tracker.push_rotation_rate(sample[0], sample[2], sample[3], sample[4], 0);
+      tracker.push_acceleration(sample[0], sample[5], sample[6], sample[7], sample[8], sample[9], sample[10], 0);
+      sample[13] = sample[0];
+      given += 1;
+    }
+    while (tilted < orientation.length && orientation[tilted][1] <= at) {
+      const reading = orientation[tilted];
+      tracker.push_orientation(reading[0], Number.NaN, reading[3], reading[4], 0);
+      reading[8] = reading[0];
+      tilted += 1;
+    }
+    const pose = tracker.process_frame_at(rgba, SIM.width, SIM.height, at);
+    grey.push(recording.greyFromRgba(rgba));
+    log.push({
+      at, time: at, motionSeq: given, orientationSeq: tilted,
+      pose: pose ? { rotation: Array.from(pose.rotation), translation: Array.from(pose.translation) } : null,
+      points: tracker.tracked_points(), ms: 1, up: Array.from(tracker.get_up()), surfaces: tracker.surface_count(),
+    });
+    truth.push({ R, C });
+    said.push({ units: tracker.units(), applied: tracker.frame_report().metres_applied, waiting: tracker.metres_waiting_for(), scale: tracker.get_scale() });
+  }
+  const gyro = tracker.gyro_status();
+  tracker.free();
+
+  const session = {
+    format: recording.RECORDING_FORMAT,
+    version: recording.RECORDING_VERSION,
+    created: new Date().toISOString(),
+    engine: engine.version(),
+    processing: { width: SIM.width, height: SIM.height },
+    settings,
+    camera: null,
+    device: { userAgent: 'synthetic' },
+    frames: log,
+    motionSeqAtStart: 0,
+    orientationSeqAtStart: 0,
+    sensors: {
+      motionFields: ['eventTime', 'receivedAt', 'rateAlpha', 'rateBeta', 'rateGamma', 'accelX', 'accelY', 'accelZ',
+        'gravityAccelX', 'gravityAccelY', 'gravityAccelZ', 'interval', 'seq', 'fedTime', 'screenAngle'],
+      motion,
+      orientationFields: ['eventTime', 'receivedAt', 'alpha', 'beta', 'gamma', 'absolute', 'compassHeading', 'seq', 'fedTime', 'screenAngle'],
+      orientation,
+      screenFields: ['at', 'angle'],
+      screen: [[0, 0]],
+    },
+  };
+  const blob = await recording.packRecording(session, grey);
+  writeFileSync(file, Buffer.from(await blob.arrayBuffer()));
+  return { gyro, log, truth, said };
+}
+
+test('a phone swayed side to side puts the world in metres, and a recording of it replays exactly', async (t) => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'quar-recording-'));
+  const file = path.join(folder, 'synthetic-metres.zip');
+  try {
+    const { gyro, log, truth, said } = await swayedRecording(file, { seconds: 9 });
+    assert.equal(gyro, 'used');
+    // Put in metres once, within seven seconds, and in metres from then on.
+    const applied = said.findIndex((s) => s.applied > 0);
+    assert.ok(applied > 0 && applied < 7 * 30, `put in metres at frame ${applied}`);
+    assert.equal(said.filter((s) => s.applied > 0).length, 1);
+    assert.ok(said.slice(0, applied).every((s) => s.units === 'assumed'));
+    assert.ok(said.slice(applied).every((s) => s.units === 'metres' && s.waiting === ''));
+    // The room is further off than the 1.5 units the tracker takes it to be
+    // at first: the change is one a test can see.
+    const factor = said[applied].applied;
+    assert.ok(factor > 1.15, `every position multiplied by ${factor}`);
+
+    // From then on the camera is where it truly is, in metres: the true
+    // places in the first frame's camera axes against the tracker's.
+    const first = truth[0];
+    let along = 0;
+    let squared = 0;
+    for (let i = applied; i < log.length; i += 1) {
+      if (!log[i].pose) continue;
+      const moved = [0, 1, 2].map((j) => truth[i].C[j] - first.C[j]);
+      const place = [0, 1, 2].map((j) => first.R[j] * moved[0] + first.R[3 + j] * moved[1] + first.R[6 + j] * moved[2]);
+      const told = log[i].pose.translation;
+      along += told[0] * place[0] + told[1] * place[1] + told[2] * place[2];
+      squared += place[0] * place[0] + place[1] * place[1] + place[2] * place[2];
+    }
+    const metresPerMetre = along / squared;
+    t.diagnostic(`put in metres at frame ${applied}, every position multiplied by ${factor.toFixed(3)}; then a true metre comes out as ${metresPerMetre.toFixed(3)}`);
+    assert.ok(Math.abs(metresPerMetre - 1) < 0.1, `a true metre comes out as ${metresPerMetre.toFixed(3)}`);
+
+    // The recording replays exactly, the accelerometer reading by reading.
+    const lines = [];
+    const result = await replay(replayOptions(file), (line) => lines.push(line));
+    const report = lines.join('\n');
+    assert.ok(result.asRecorded);
+    assert.match(report, /accelerometer given/);
+    assert.match(report, /Matches the poses recorded on the device exactly/);
+    assert.match(report, new RegExp(`the world was put in metres at frame ${applied} `));
+    assert.equal(result.shown.metresUse.units, 'metres');
+
+    // Without the accelerometer the replay says that it differs, and nothing is measured.
+    const without = [];
+    const off = await replay(replayOptions(file, { metres: false }), (line) => without.push(line));
+    assert.equal(off.asRecorded, false);
+    assert.match(without.join('\n'), /Settings differ from the recording/);
+    assert.equal(off.shown.metresUse, null);
+    assert.ok(off.shown.results.every((r) => r.units === 'assumed'));
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
 test('the tracker in a worker sees what it would on the page, and says the same', async () => {
   // The SDK's worker side (`serveTracker`, as the session's worker script
-  // runs it), given messages as the page's side posts them: the gyroscope's
-  // and the orientation sensor's readings as they come, each frame with its
+  // runs it), given messages as the page's side posts them: the gyroscope's,
+  // the accelerometer's and the orientation sensor's readings as they come,
+  // each frame with its
   // capture time and the pixels to hit-test, an anchor placed on the way.
   // A tracker driven directly is given the same, in the same order. Every
   // answer has to be the same to the last digit.
@@ -839,6 +1077,9 @@ test('the tracker in a worker sees what it would on the page, and says the same'
       const [alpha, beta, gamma] = gyroscopeAt(nextReading, 'webkit');
       direct.push_rotation_rate(nextReading, alpha, beta, gamma, 0);
       give({ type: 'motion', t: nextReading, alpha, beta, gamma, angle: 0 });
+      const [x, y, z, gx, gy, gz] = accelerometerAt(nextReading);
+      direct.push_acceleration(nextReading, x, y, z, gx, gy, gz, 0);
+      give({ type: 'acceleration', t: nextReading, x, y, z, gx, gy, gz, angle: 0 });
       if (nextReading % 40 === 0) {
         const [b, g] = orientationAt(nextReading);
         direct.push_orientation(nextReading, Number.NaN, b, g, 0);
@@ -867,9 +1108,12 @@ test('the tracker in a worker sees what it would on the page, and says the same'
     assert.equal(said.mapPoints, direct.map_point_count());
     assert.deepEqual(said.gyro, { status: direct.gyro_status(), waiting: direct.gyro_waiting_for(), order: direct.gyro_axis_order(), delay: direct.gyro_delay_ms() });
     assert.deepEqual(said.hits, [{ x: middle[0], y: middle[1], landing: direct.hit_test(...middle) ?? null }]);
+    assert.deepEqual(said.metres, {
+      units: direct.units(), waiting: direct.metres_waiting_for(), progress: direct.metres_progress(), applied: direct.frame_report().metres_applied,
+    });
     if (anchor !== null && i > 120) {
       const kept = direct.anchor_pose(anchor);
-      assert.deepEqual(said.anchors, [{ id: 7, position: Array.from(kept.position), rotation: Array.from(kept.rotation), located: kept.located }]);
+      assert.deepEqual(said.anchors, [{ id: 7, position: Array.from(kept.position), rotation: Array.from(kept.rotation), scale: kept.scale, located: kept.located }]);
     }
     compared += 1;
   }

@@ -3,8 +3,10 @@
  *
  * Nothing is converted here, on purpose: browsers disagree about which axis
  * each gyroscope rate belongs to (WebKit names them in another order than
- * the standard), and the engine works that out itself against the picture.
- * The orientation sensor tells the engine which way is up.
+ * the standard) and about the accelerometer's sign (WebKit's is the
+ * opposite), and the engine works both out itself against the picture.
+ * The orientation sensor tells the engine which way is up; the
+ * accelerometer, how far things are (in metres).
  *
  * iOS grants the sensors only from inside a tap, and asks the person: the
  * first call that needs them (`requestSensorAccess`, which `watchMotion`
@@ -12,9 +14,13 @@
  * tap that starts the session.
  */
 
-/** Takes the gyroscope's readings: the engine's tracker, or anything that forwards to one. */
+/**
+ * Takes the gyroscope's readings, and the accelerometer's where it can: the
+ * engine's tracker, or anything that forwards to one.
+ */
 export interface MotionSink {
   push_rotation_rate(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void;
+  push_acceleration?(timeMs: number, x: number, y: number, z: number, gx: number, gy: number, gz: number, screenAngle: number): void;
 }
 
 /** Takes the orientation sensor's readings. */
@@ -107,6 +113,42 @@ export function rotationReading(event: DeviceMotionEvent, now = performance.now(
   return { t, alpha: rate.alpha, beta: rate.beta, gamma: rate.gamma, angle: screenAngle() };
 }
 
+/**
+ * What a `devicemotion` event says about acceleration, in the form the
+ * engine takes it (`push_acceleration`): the time, `acceleration` and
+ * `accelerationIncludingGravity` exactly as the browser gives them (NaN
+ * where it gives none), and the screen's angle. Null when the event carries
+ * neither.
+ */
+export interface AccelerationReading {
+  t: number;
+  x: number;
+  y: number;
+  z: number;
+  gx: number;
+  gy: number;
+  gz: number;
+  angle: number;
+}
+
+export function accelerationReading(event: DeviceMotionEvent, now = performance.now()): AccelerationReading | null {
+  const number = (value: number | null | undefined) => (typeof value === 'number' ? value : Number.NaN);
+  const linear = event.acceleration;
+  const whole = event.accelerationIncludingGravity;
+  const reading = {
+    t: Math.abs(event.timeStamp - now) < 1000 ? event.timeStamp : now,
+    x: number(linear?.x),
+    y: number(linear?.y),
+    z: number(linear?.z),
+    gx: number(whole?.x),
+    gy: number(whole?.y),
+    gz: number(whole?.z),
+    angle: screenAngle(),
+  };
+  const some = [reading.x, reading.y, reading.z, reading.gx, reading.gy, reading.gz].some((value) => !Number.isNaN(value));
+  return some ? reading : null;
+}
+
 /** Hands the orientation sensor's readings to every tracker fed. */
 export interface OrientationWatcher {
   /** Number of readings handed on so far. */
@@ -117,14 +159,28 @@ export interface OrientationWatcher {
   onEvent(callback: (event: DeviceOrientationEvent, reading: SensorReading | null, fed: boolean) => void): void;
 }
 
-/** Hands the gyroscope's readings to every tracker fed. */
+/** What `MotionWatcher.onEvent` calls. */
+export type MotionListener = (
+  event: DeviceMotionEvent,
+  reading: SensorReading | null,
+  fed: boolean,
+  handed: { t: number; angle: number } | null
+) => void;
+
+/** Hands the gyroscope's readings, and the accelerometer's, to every tracker fed. */
 export interface MotionWatcher {
   /** Number of readings handed on so far. */
   readings: number;
   feed(sink: MotionSink): void;
   unfeed(sink: MotionSink): void;
-  /** Call `callback(event, reading, fed)` for every motion event, after the trackers have had it. */
-  onEvent(callback: (event: DeviceMotionEvent, reading: SensorReading | null, fed: boolean) => void): void;
+  /**
+   * Call `callback(event, reading, fed, handed)` for every motion event,
+   * after the trackers have had it: `reading` is its rates (null if it had
+   * none), `fed` whether any tracker was handed anything of it, and
+   * `handed` the time and screen angle its readings (rates, acceleration or
+   * both) were handed over with, or null if it had neither.
+   */
+  onEvent(callback: MotionListener): void;
   /** 'none' | 'checking' | 'used' | 'rejected', for a tracker that is being fed. */
   status(tracker: GyroReporter | null | undefined): string;
   /** The same in words for a readout, with what the check waits for while it checks. */
@@ -226,13 +282,16 @@ export function gyroLabel(status: string, waiting = ''): string {
 }
 
 /**
- * Hand the phone's gyroscope to trackers.
+ * Hand the phone's gyroscope and accelerometer to trackers.
  *
  * The camera alone cannot tell a sideways step past a wall from a turn; the
  * gyroscope can, and it keeps the orientation going when the picture gives
  * nothing to hold on to. The engine does not take it on trust: it first
  * checks the readings against the picture, and says how that stands
- * (`tracker.gyro_status()`).
+ * (`tracker.gyro_status()`). The accelerometer's readings go to trackers
+ * that take them (`push_acceleration`): the engine holds them against the
+ * picture's account of the phone's motion and, once they agree, puts its
+ * world in metres (`tracker.units()`).
  *
  * Call this first thing in the handler of the tap that starts things,
  * before making a tracker. Frames must then be given with their capture
@@ -241,7 +300,7 @@ export function gyroLabel(status: string, waiting = ''): string {
 export async function watchMotion(): Promise<MotionWatcher> {
   if (motionWatcher) return motionWatcher;
   const sinks = new Set<MotionSink>();
-  const listeners: Array<(event: DeviceMotionEvent, reading: SensorReading | null, fed: boolean) => void> = [];
+  const listeners: MotionListener[] = [];
   const arrivals: number[] = []; // when the last readings were handed on, on the page's clock
   let firstArrival: number | null = null;
   const watcher: MotionWatcher = {
@@ -281,13 +340,25 @@ export async function watchMotion(): Promise<MotionWatcher> {
   if (typeof window === 'undefined' || !window.DeviceMotionEvent || !(await requestSensorAccess())) return watcher;
 
   window.addEventListener('devicemotion', (event) => {
-    const reading = rotationReading(event);
+    // One time and one screen angle for everything the event says.
+    const now = performance.now();
+    const reading = rotationReading(event, now);
+    const acceleration = accelerationReading(event, now);
+    if (reading && acceleration) acceleration.angle = reading.angle;
+    const handed = reading ?? acceleration;
     let fed = false;
-    if (reading) {
+    if (reading || acceleration) {
       for (const sink of sinks) {
         try {
-          sink.push_rotation_rate(reading.t, reading.alpha, reading.beta, reading.gamma, reading.angle);
-          fed = true;
+          if (reading) {
+            sink.push_rotation_rate(reading.t, reading.alpha, reading.beta, reading.gamma, reading.angle);
+            fed = true;
+          }
+          if (acceleration && typeof sink.push_acceleration === 'function') {
+            const a = acceleration;
+            sink.push_acceleration(a.t, a.x, a.y, a.z, a.gx, a.gy, a.gz, a.angle);
+            fed = true;
+          }
         } catch {
           sinks.delete(sink); // a tracker that has been freed
         }
@@ -300,7 +371,7 @@ export async function watchMotion(): Promise<MotionWatcher> {
         if (arrivals.length > 400) arrivals.shift();
       }
     }
-    for (const callback of listeners) callback(event, reading, fed);
+    for (const callback of listeners) callback(event, reading, fed, handed ? { t: handed.t, angle: handed.angle } : null);
   });
   return watcher;
 }

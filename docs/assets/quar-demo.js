@@ -18,7 +18,7 @@ import {
   preferenceFromAddress,
   threadFromAddress,
   turnedOver,
-} from './quar-sdk.js?v=39d0a93e16';
+} from './quar-sdk.js?v=7db2b6d06d';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -48,14 +48,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=39d0a93e16';
+} from './quar-sdk.js?v=7db2b6d06d';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=39d0a93e16', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=39d0a93e16', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=7db2b6d06d', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=7db2b6d06d', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=39d0a93e16', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=7db2b6d06d', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -256,6 +256,20 @@ export class TargetAnchor {
   measureAgain() {
     this.sightings = [];
     this.unitsPerMetre = this.known;
+  }
+
+  /**
+   * The tracker's world was made `factor` times larger about its origin (the
+   * engine put it in metres: the session's `onRescale`). What was measured
+   * and placed in its units goes with it. The target's own measure is kept:
+   * it agrees with the target's size as set, and a size set wrong is then
+   * still drawn right.
+   */
+  rescaled(factor) {
+    for (const sighting of this.sightings) sighting.camera = sighting.camera.map((v) => v * factor);
+    if (this.unitsPerMetre !== null && this.known === null) this.unitsPerMetre *= factor;
+    if (this.guess !== null) this.guess *= factor;
+    if (this.position) this.position = this.position.map((v) => v * factor);
   }
 
   /** The units per metre the target is placed with: measured or known, else the guess, else 1. */
@@ -562,6 +576,45 @@ const TRACKING_WORDS = {
   webxr: { tracking: 'Tracking', limited: 'Limited', lost: 'Lost', starting: 'Starting' },
 };
 
+/**
+ * How the measure of distances stands, in words for a readout: the browser's
+ * AR measures them; the engine does once the phone has been moved about,
+ * and says what it waits for until then.
+ */
+export function distancesLabel(session) {
+  if (session.backend === 'webxr') return 'In metres, by the browser\'s AR';
+  const details = session.details;
+  if (!details) return 'Not started';
+  return metresWords(details.units, details.metresWaitingFor, Boolean(details.sensorRate));
+}
+
+/**
+ * The engine's measure of distances in words, from what the tracker says of
+ * it (`units()`, `metres_waiting_for()`) and whether motion readings come.
+ */
+export function metresWords(units, waiting, readingsCome) {
+  if (units === 'metres') return 'In metres, from the phone\'s motion';
+  switch (waiting) {
+    case 'motion': return 'Move the phone side to side';
+    case 'readings': return readingsCome ? 'Motion readings come too far apart' : 'No motion readings';
+    case 'times': return 'Frames come without their times';
+    case 'tracking': return 'Waiting for steady tracking';
+    default: return 'Measuring: keep moving the phone';
+  }
+}
+
+/**
+ * A prompt to move the phone side to side, while the engine waits for that
+ * motion to measure distances or is measuring them; null where that would
+ * not help (the browser's AR, distances measured, no motion readings).
+ */
+export function distancePrompt(session) {
+  if (session.backend !== 'engine' || session.units === 'metres') return null;
+  const details = session.details;
+  if (!details || (details.metresWaitingFor !== 'motion' && details.metresWaitingFor !== '')) return null;
+  return 'Move the phone side to side for a few seconds to measure distances.';
+}
+
 /** Colour the brackets by how the session's tracking stands, and say it. */
 export function showTracking(session) {
   const state = session.tracking;
@@ -572,8 +625,9 @@ export function showTracking(session) {
  * The engine's own readings in a demo's "More" panel, in the elements marked
  * `data-engine`: where the tracker runs (`thread`), its time per frame
  * (`ms`), frames tracked per second (`frames`), reading the picture
- * (`grab`), the gyroscope (`gyro`) and how often its readings come
- * (`readings`). On a slow phone these say where the time goes.
+ * (`grab`), the gyroscope (`gyro`), how often its readings come
+ * (`readings`) and how the measure of distances stands (`distances`). On a
+ * slow phone these say where the time goes.
  */
 function showEngineDetails(session) {
   const details = session.details;
@@ -586,6 +640,7 @@ function showEngineDetails(session) {
     grab: `${details.grabMs.toFixed(1)} ms, ${{ webgl: 'through WebGL', worker: 'in the worker' }[details.frameWay] ?? 'through a canvas'}`,
     gyro: details.gyro,
     readings: rate ? `${rate.perSecond.toFixed(0)} a second, up to ${rate.longestGap.toFixed(0)} ms apart` : 'None',
+    distances: distancesLabel(session),
   };
   for (const el of document.querySelectorAll('[data-engine]')) {
     const text = words[el.dataset.engine];

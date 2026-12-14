@@ -3,14 +3,12 @@
 //!
 //! Connected to the tracker: optical flow on image pyramids, the relative
 //! pose solvers (`five_point`, `essential_pure`, `rotation_fit`),
-//! triangulation, the gyroscope (`gyro`) and output smoothing
-//! (`pose_filter`).
+//! triangulation, the gyroscope (`gyro`), the accelerometer's measure of
+//! metres (`metres`) and output smoothing (`pose_filter`).
 //!
 //! Present as modules with their own unit tests, but not used by the
-//! tracker: `accelerometer`, `imu_preintegration`, `kalman`,
-//! `scale_estimator`, `stabilization`, `robust`.
+//! tracker: `imu_preintegration`, `kalman`, `stabilization`, `robust`.
 
-pub mod accelerometer;
 mod describe;
 pub mod essential;
 pub mod essential_pure;
@@ -22,13 +20,13 @@ pub mod kalman;
 pub mod linalg;
 mod map;
 mod map_pose;
+pub mod metres;
 mod optical_flow;
 pub mod pnp;
 pub mod pose_filter;
 mod pyramid;
 pub mod robust;
 pub mod rotation_fit;
-pub mod scale_estimator;
 pub mod stabilization;
 mod surfaces;
 mod track;
@@ -37,9 +35,6 @@ pub mod triangulation;
 mod types;
 mod up;
 
-pub use accelerometer::{
-    AccelIntegrator, AccelerometerProcessor, FusedTranslation, TranslationFusion, ZuptDetector,
-};
 pub use five_point::{compute_essential_5pt, compute_essential_5pt_ransac, FivePointResult};
 pub use homography::{
     apply_homography, compute_homography, compute_homography_ransac, decompose_homography,
@@ -56,7 +51,6 @@ pub use robust::{
     ransac_flow_filter, AffineModel, FeatureGrid, FeatureQuality, RobustTracker,
     TrackingConfidence, TrackingThresholds,
 };
-pub use scale_estimator::{GravityEstimator, ScaleEstimate, ScaleEstimator};
 pub use stabilization::{
     AnchorManager, DriftDecay, PositionAnchor, PositionStabilizer, StationaryDetector, VisualAnchor,
 };
@@ -157,11 +151,81 @@ impl Tracker6DoFHandle {
             .push_rotation_rate(time_ms, alpha, beta, gamma, screen_angle);
     }
 
+    /// Give the tracker an accelerometer reading exactly as the browser
+    /// reports it in a `devicemotion` event: `event.timeStamp`, then
+    /// `event.acceleration.x`, `.y`, `.z`, then
+    /// `event.accelerationIncludingGravity.x`, `.y`, `.z` (metres per second
+    /// squared; pass `NaN` for any the browser gives as null), then
+    /// `screen.orientation.angle`.
+    ///
+    /// Do not convert anything: browsers disagree about the readings' sign
+    /// (WebKit gives the opposite of the standard). The tracker holds
+    /// stretches of two seconds of them against its own account of how the
+    /// phone moved, and once four agree it puts its world in metres
+    /// (`units()`). That takes the phone being moved, side to side say, for
+    /// five seconds or so. Frames must be given with `process_frame_at`.
+    #[wasm_bindgen]
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_acceleration(
+        &mut self,
+        time_ms: f64,
+        x: f64,
+        y: f64,
+        z: f64,
+        gx: f64,
+        gy: f64,
+        gz: f64,
+        screen_angle: f64,
+    ) {
+        self.tracker
+            .push_acceleration(time_ms, [x, y, z], [gx, gy, gz], screen_angle);
+    }
+
+    /// What the world's units are: "assumed" (the tracker's own: the
+    /// typical scene point is `get_scale()` units away) or "metres" (once
+    /// measured with the accelerometer; `get_scale()` is then that distance
+    /// in metres).
+    #[wasm_bindgen]
+    pub fn units(&self) -> String {
+        self.tracker.units().name().to_string()
+    }
+
+    /// While the world is not in metres: what the measure is waiting for.
+    /// "readings" (no accelerometer readings, or they reach the engine more
+    /// than a tenth of a second apart), "times" (frames come without their
+    /// capture time), "motion" (the phone has to be moved, side to side say,
+    /// with something near enough in view for the picture to show it: no map
+    /// has formed yet, or the last two seconds showed too little motion, or
+    /// the picture and the accelerometer did not agree on it), or "tracking"
+    /// (the pose was held back, lost or put right too often for two seconds
+    /// of it to be compared). Empty while stretches are being compared, and
+    /// once the world is in metres.
+    #[wasm_bindgen]
+    pub fn metres_waiting_for(&self) -> String {
+        self.tracker.metres_waiting_for().name().to_string()
+    }
+
+    /// How far the measure of metres has come: 0 to 1 (1 once the world is
+    /// in metres).
+    #[wasm_bindgen]
+    pub fn metres_progress(&self) -> f64 {
+        self.tracker.metres_progress()
+    }
+
+    /// Metres per unit of the world, by the accelerometer so far: before the
+    /// world is put in metres, the factor it would be multiplied by; after,
+    /// close to 1 for as long as the map keeps its scale. NaN before any
+    /// stretch of motion has agreed.
+    #[wasm_bindgen]
+    pub fn metres_per_unit(&self) -> f64 {
+        self.tracker.metres_per_unit().unwrap_or(f64::NAN)
+    }
+
     /// What the tracker made of the frame last processed, for looking inside
     /// it: `{ mode, new_keyframe, matches, turn_inliers, travel_inliers,
     /// parallax_deg, travel_share, gyro_gap_deg, gyro_used, gyro_evidence,
     /// map_points, map_refound, map_size, map_reseated, map_parted,
-    /// relocalized }`.
+    /// relocalized, metres_stretch, metres_agreement, metres_applied }`.
     ///
     /// `mode` is how the frame was explained relative to the keyframe:
     /// "first", "turned" (the camera only turned since the keyframe),
@@ -180,6 +244,12 @@ impl Tracker6DoFHandle {
     /// keyframe, or the frame came without a time). `relocalized` is true
     /// when the tracker recognised its map in this picture and took its
     /// place from it, after the picture was lost or the pose came adrift.
+    /// `metres_stretch` and `metres_agreement` are, where two seconds of the
+    /// accelerometer's readings were held against the tracker's motion in
+    /// this frame, the metres per unit they came to (with the readings'
+    /// sign) and how closely they agreed (a correlation; 0 otherwise);
+    /// `metres_applied` is the factor every position was multiplied by when
+    /// the world was put in metres in this frame (0 otherwise).
     #[wasm_bindgen]
     pub fn frame_report(&self) -> JsValue {
         serde_wasm_bindgen::to_value(&self.tracker.frame_report()).unwrap_or(JsValue::NULL)
@@ -302,20 +372,25 @@ impl Tracker6DoFHandle {
         self.tracker.set_smoothing(strength);
     }
 
-    /// Get the translation scale: the assumed distance (world units,
-    /// nominally metres) from the camera to the typical tracked scene point.
+    /// Get the translation scale: the distance (world units) from the camera
+    /// to the typical tracked scene point. Assumed unless `units()` is
+    /// "metres", when it is that distance as measured, in metres.
     #[wasm_bindgen]
     pub fn get_scale(&self) -> f32 {
         self.tracker.get_scale()
     }
 
-    /// Set the translation scale: how far (world units, nominally metres)
-    /// the scene is from the camera. A single camera cannot measure absolute
-    /// distance; translation is reported relative to this. Default 1.5.
+    /// Set the translation scale: how far (world units) the scene is from
+    /// the camera. A single camera cannot measure absolute distance;
+    /// translation is reported relative to this. Default 1.5.
     ///
     /// Changing it while tracking rescales the world about its origin: the
     /// camera's position and every map point move with it, so anything
-    /// placed by position has to be rescaled the same way.
+    /// placed by position has to be rescaled the same way. With the
+    /// accelerometer's readings given, the tracker measures the scale and
+    /// puts the world in metres itself: a scale set before that is a guess
+    /// it replaces, one set after it takes the world out of metres until
+    /// tracking starts afresh.
     #[wasm_bindgen]
     pub fn set_scale(&mut self, scale: f32) {
         self.tracker.set_scale(scale);
@@ -499,22 +574,26 @@ impl Tracker6DoFHandle {
     }
 
     /// Where an anchor is now: `{ position: [x, y, z], rotation: [x, y, z,
-    /// w], located }` in world coordinates, or null for a number that is
-    /// not in use. `rotation` is how the world has been turned under the
-    /// anchor since it was placed (none, as a rule: `[0, 0, 0, 1]`); turn
-    /// what stands on it by the same. `located` is false while the tracker
-    /// stands on a part of its map that it has not tied to the part the
-    /// anchor lies on (after a swing of the arm that smeared the picture,
-    /// say): the position is then its best guess, and is put right when
-    /// the anchor's own part is seen again.
+    /// w], scale, located }` in world coordinates, or null for a number
+    /// that is not in use. `rotation` is how the world has been turned under
+    /// the anchor since it was placed (none, as a rule: `[0, 0, 0, 1]`);
+    /// turn what stands on it by the same. `scale` is how many times larger
+    /// the world has been made under it since (1 as a rule; the tracker
+    /// putting its world in metres changes it): make what stands on it as
+    /// many times larger, and it keeps its size on the scene. `located` is
+    /// false while the tracker stands on a part of its map that it has not
+    /// tied to the part the anchor lies on (after a swing of the arm that
+    /// smeared the picture, say): the position is then its best guess, and
+    /// is put right when the anchor's own part is seen again.
     #[wasm_bindgen]
     pub fn anchor_pose(&self, id: u32) -> JsValue {
         match self.tracker.anchor(id) {
-            Some((position, turned)) => {
+            Some((position, turned, scaled)) => {
                 let q = linalg::rotation_matrix_to_quaternion(&turned);
                 serde_wasm_bindgen::to_value(&AnchorInfo {
                     position: position.to_array(),
                     rotation: [q[0] as f64, q[1] as f64, q[2] as f64, q[3] as f64],
+                    scale: scaled,
                     located: self.tracker.anchor_is_located(id),
                 })
                 .unwrap_or(JsValue::NULL)
@@ -561,6 +640,7 @@ impl Tracker6DoFHandle {
 struct AnchorInfo {
     position: [f64; 3],
     rotation: [f64; 4],
+    scale: f64,
     located: bool,
 }
 

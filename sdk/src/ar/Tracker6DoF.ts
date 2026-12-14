@@ -13,8 +13,11 @@
  *   sign on the way: use `applyToCamera` or `getPoseForThreeJS`.
  * - **Scale.** One camera cannot measure distance. Positions are scaled so
  *   that the typical scene point is `sceneDistance` units away (1.5 unless
- *   set). Something of known size (a QR code, an image target) seen from two
- *   places says how many of those units make a metre.
+ *   set). Hand over the accelerometer's readings raw (`pushAcceleration`)
+ *   and the engine measures distances itself once the phone has been moved
+ *   about, side to side say, for five seconds or so: it then puts its world
+ *   in metres (`units`). Otherwise something of known size (a QR code, an
+ *   image target) seen from two places says how many units make a metre.
  * - **The gyroscope** is given raw, as the browser reports it
  *   (`pushRotationRate`), and frames must then come with their capture time
  *   (`processFrame(image, timeMs)`). The engine weighs every way of reading
@@ -75,6 +78,16 @@ export type GyroStatus = 'none' | 'checking' | 'used' | 'rejected';
 
 /** What the check of the gyroscope is waiting for (`Tracker6DoF.gyroWaitingFor`). */
 export type GyroWaitingFor = 'turning' | 'readings' | 'matches' | 'times';
+
+/**
+ * What the world's units are: "assumed" (the tracker's own: the typical
+ * scene point is `sceneDistance` units away) or "metres" (measured with the
+ * accelerometer).
+ */
+export type Units = 'assumed' | 'metres';
+
+/** What the measure of metres is waiting for (`Tracker6DoF.metresWaitingFor`). */
+export type MetresWaitingFor = 'readings' | 'times' | 'motion' | 'tracking';
 
 /**
  * How a device's gyroscope is read: which axis each of the browser's three
@@ -166,6 +179,14 @@ export interface EngineAnchor {
    */
   rotation: [number, number, number, number];
   /**
+   * How many times larger the world has been made under it since it was
+   * placed: 1, as a rule. The engine putting its world in metres changes it
+   * (and so does `sceneDistance` set while tracking). Make what stands on
+   * the anchor as many times larger, and it keeps its size against the
+   * scene.
+   */
+  scale: number;
+  /**
    * False while the tracker stands on a part of its map that it has not
    * tied to the part the anchor lies on (after a swing of the arm that
    * smeared the picture, say). The position is then the tracker's best
@@ -227,6 +248,19 @@ export interface FrameReport {
    * anchored on that part of the map is located again.
    */
   relocalized: boolean;
+  /**
+   * Metres per unit by a stretch of two seconds of the accelerometer that
+   * ended with this frame (negative where the browser gives its readings
+   * the other way round), or 0 if none ended.
+   */
+  metres_stretch: number;
+  /** How well that stretch's motion matched the tracker's: -1 to 1. */
+  metres_agreement: number;
+  /**
+   * With this frame the world was put in metres: every position was
+   * multiplied by this. 0 in every other frame.
+   */
+  metres_applied: number;
 }
 
 /**
@@ -241,8 +275,10 @@ export interface TrackerStats {
   mapPointsInUse: number;
   /** How the last frame was explained */
   mode: FrameReport['mode'];
-  /** Assumed distance to the typical scene point */
+  /** Distance to the typical scene point, in `units` */
   sceneDistance: number;
+  /** What the world's units are */
+  units: Units;
   /** Whether the gyroscope is in use */
   gyroStatus: GyroStatus;
 }
@@ -269,6 +305,20 @@ export interface WasmTracker6DoF {
     gamma: number,
     screenAngle: number
   ): void;
+  push_acceleration(
+    timeMs: number,
+    x: number,
+    y: number,
+    z: number,
+    gx: number,
+    gy: number,
+    gz: number,
+    screenAngle: number
+  ): void;
+  units(): string;
+  metres_waiting_for(): string;
+  metres_progress(): number;
+  metres_per_unit(): number;
   frame_report(): FrameReport;
   gyro_status(): string;
   gyro_waiting_for(): string;
@@ -470,6 +520,74 @@ export class Tracker6DoF {
   }
 
   /**
+   * Hand over an accelerometer reading exactly as the browser reports it:
+   * the event's `timeStamp`, `acceleration.x`, `.y` and `.z`, then
+   * `accelerationIncludingGravity.x`, `.y` and `.z` (metres per second
+   * squared; NaN for any the browser gives as null), and the screen's
+   * angle. Do not convert them: browsers disagree about their sign, and the
+   * engine finds out for itself. Frames must come with their capture time.
+   */
+  pushAcceleration(
+    timeMs: number,
+    x: number,
+    y: number,
+    z: number,
+    gx: number,
+    gy: number,
+    gz: number,
+    screenAngle = 0
+  ): void {
+    this.ensureNotDisposed().push_acceleration(timeMs, x, y, z, gx, gy, gz, screenAngle);
+  }
+
+  /**
+   * What the world's units are. "assumed" until the engine has measured
+   * distances with the accelerometer (`pushAcceleration`), "metres" after:
+   * the world was then made larger or smaller about its origin, poses, map
+   * and anchors together (`getAnchor` says by how much under each anchor).
+   * Setting `sceneDistance` after that takes the world out of metres again
+   * until tracking starts afresh.
+   */
+  get units(): Units {
+    return this.ensureNotDisposed().units() === 'metres' ? 'metres' : 'assumed';
+  }
+
+  /**
+   * While the world is not in metres: what the measure is waiting for, or
+   * null while it is measuring (and once the world is in metres).
+   *
+   * - `readings`: no accelerometer readings, or they reach the engine more
+   *   than a tenth of a second apart.
+   * - `times`: frames are given without their capture time.
+   * - `motion`: the phone has to be moved, side to side say, with something
+   *   near enough in view for the picture to show the motion.
+   * - `tracking`: the pose was held back, lost or put right too often for
+   *   two seconds of it to be compared.
+   */
+  get metresWaitingFor(): MetresWaitingFor | null {
+    const waiting = this.ensureNotDisposed().metres_waiting_for();
+    return waiting === 'readings' || waiting === 'times' || waiting === 'motion' || waiting === 'tracking'
+      ? waiting
+      : null;
+  }
+
+  /** How far the measure of metres has come: 0 to 1 (1 once the world is in metres). */
+  get metresProgress(): number {
+    return this.ensureNotDisposed().metres_progress();
+  }
+
+  /**
+   * Metres per unit of the world by the accelerometer so far, or null
+   * before any stretch of motion has agreed. Before the world is put in
+   * metres it is the factor it would be made larger by; after, it stays
+   * near 1 for as long as the map keeps its scale.
+   */
+  get metresPerUnit(): number | null {
+    const perUnit = this.ensureNotDisposed().metres_per_unit();
+    return Number.isFinite(perUnit) ? perUnit : null;
+  }
+
+  /**
    * Whether the gyroscope is in use.
    */
   get gyroStatus(): GyroStatus {
@@ -586,8 +704,8 @@ export class Tracker6DoF {
   // ==================== Settings ====================
 
   /**
-   * Assumed distance to the typical scene point: the unit positions are
-   * reported in.
+   * Distance to the typical scene point, in the world's units: assumed
+   * (1.5 unless set) until the engine has measured it (`units`).
    */
   get sceneDistance(): number {
     return this.ensureNotDisposed().get_scale();
@@ -595,8 +713,11 @@ export class Tracker6DoF {
 
   /**
    * Changing it while tracking rescales the world about its origin: the
-   * camera's position and the map move together, so anything placed by
-   * position has to be rescaled the same way.
+   * camera's position, the map and the anchors move together, so anything
+   * placed by position and not on an anchor has to be rescaled the same
+   * way. Once the world is in metres, setting it takes the world out of
+   * them until tracking starts afresh; before, the engine's own measure
+   * replaces it when it comes.
    */
   set sceneDistance(distance: number) {
     this.ensureNotDisposed().set_scale(distance);
@@ -935,6 +1056,7 @@ export class Tracker6DoF {
       mapPointsInUse: report.map_points,
       mode: report.mode,
       sceneDistance: h.get_scale(),
+      units: this.units,
       gyroStatus: this.gyroStatus,
     };
   }

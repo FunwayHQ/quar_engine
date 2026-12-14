@@ -36,6 +36,9 @@ const REPORT: FrameReport = {
   map_reseated: 0,
   map_parted: 0,
   relocalized: false,
+  metres_stretch: 0,
+  metres_agreement: 0,
+  metres_applied: 0,
 };
 
 // A floor 1.2 below the camera and a wall 3 ahead, as the engine gives them
@@ -80,6 +83,8 @@ const ANCHOR: EngineAnchor = {
   position: [0.1, -0.2, 3],
   // A quarter turn about the engine's Y axis (which points down).
   rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2],
+  // The world was made 0.8 as large under it (put in metres).
+  scale: 0.8,
   located: true,
 };
 
@@ -89,6 +94,11 @@ const createMockWasmTracker = () => {
     process_frame: jest.fn().mockReturnValue(POSE),
     process_frame_at: jest.fn().mockReturnValue(POSE),
     push_rotation_rate: jest.fn(),
+    push_acceleration: jest.fn(),
+    units: jest.fn().mockReturnValue('assumed'),
+    metres_waiting_for: jest.fn().mockReturnValue('motion'),
+    metres_progress: jest.fn().mockReturnValue(0.25),
+    metres_per_unit: jest.fn().mockReturnValue(NaN),
     frame_report: jest.fn().mockReturnValue(REPORT),
     gyro_status: jest.fn().mockReturnValue('checking'),
     gyro_waiting_for: jest.fn().mockReturnValue(''),
@@ -237,6 +247,52 @@ describe('Tracker6DoF', () => {
         tracker.processFrame(createFrame());
         expect(tracker.confidence).toBe(confidence);
       }
+    });
+  });
+
+  describe('the accelerometer and distances in metres', () => {
+    it('hands readings over exactly as given', () => {
+      const handle = createMockWasmTracker();
+      const tracker = new Tracker6DoF(handle);
+
+      tracker.pushAcceleration(1000.25, 0.1, NaN, -0.3, 0.2, -9.7, 0.8, 90);
+      expect(handle.push_acceleration).toHaveBeenCalledWith(1000.25, 0.1, NaN, -0.3, 0.2, -9.7, 0.8, 90);
+      tracker.pushAcceleration(1, 2, 3, 4, 5, 6, 7);
+      expect(handle.push_acceleration).toHaveBeenLastCalledWith(1, 2, 3, 4, 5, 6, 7, 0);
+    });
+
+    it('says how the measure stands before the world is in metres', () => {
+      const tracker = new Tracker6DoF(createMockWasmTracker());
+
+      expect(tracker.units).toBe('assumed');
+      expect(tracker.metresWaitingFor).toBe('motion');
+      expect(tracker.metresProgress).toBe(0.25);
+      expect(tracker.metresPerUnit).toBeNull(); // no stretch has agreed
+    });
+
+    it('and once it is', () => {
+      const handle = createMockWasmTracker();
+      handle.units.mockReturnValue('metres');
+      handle.metres_waiting_for.mockReturnValue('');
+      handle.metres_progress.mockReturnValue(1);
+      handle.metres_per_unit.mockReturnValue(1.02);
+      const tracker = new Tracker6DoF(handle);
+
+      expect(tracker.units).toBe('metres');
+      expect(tracker.metresWaitingFor).toBeNull();
+      expect(tracker.metresProgress).toBe(1);
+      expect(tracker.metresPerUnit).toBe(1.02);
+      expect(tracker.getStats().units).toBe('metres');
+    });
+
+    it('takes anything else the engine might say for no units of its own', () => {
+      const handle = createMockWasmTracker();
+      handle.units.mockReturnValue('furlongs');
+      handle.metres_waiting_for.mockReturnValue('something new');
+
+      const tracker = new Tracker6DoF(handle);
+      expect(tracker.units).toBe('assumed');
+      expect(tracker.metresWaitingFor).toBeNull();
     });
   });
 
@@ -594,6 +650,8 @@ describe('Tracker6DoF', () => {
       // The same turn about Three.js's Y axis, which points up, runs the other way.
       expect(there?.rotation.map((v) => v + 0)).toEqual([0, -Math.SQRT1_2, 0, Math.SQRT1_2]);
       expect(there?.located).toBe(true);
+      // How much larger the world was made under it is the same in either axes.
+      expect(there?.scale).toBe(0.8);
       // The engine's own answer is untouched.
       expect(ANCHOR.position).toEqual([0.1, -0.2, 3]);
     });
@@ -625,6 +683,7 @@ describe('Tracker6DoF', () => {
         mapPointsInUse: 80,
         mode: 'travelled',
         sceneDistance: 1.5,
+        units: 'assumed',
         gyroStatus: 'checking',
       });
     });

@@ -46,3 +46,68 @@ describe('the rate of gyroscope readings', () => {
     expect(rate!.longestGap).toBeCloseTo(960, 5);
   });
 });
+
+describe('the accelerometer\'s readings', () => {
+  let clock = 0;
+
+  beforeAll(() => {
+    (window as unknown as { DeviceMotionEvent: unknown }).DeviceMotionEvent = class extends Event {};
+    jest.spyOn(performance, 'now').mockImplementation(() => clock);
+  });
+
+  afterAll(() => {
+    jest.restoreAllMocks();
+  });
+
+  /** A motion event at `at` on the page's clock, stamped 2 ms later by the browser. */
+  function motion(at: number, fields: Record<string, unknown>): void {
+    clock = at;
+    const event = Object.assign(new Event('devicemotion'), fields);
+    Object.defineProperty(event, 'timeStamp', { value: at + 2 });
+    window.dispatchEvent(event);
+  }
+
+  it('go raw to the trackers that take them, with the time and screen angle of the rates', async () => {
+    const watcher = await watchMotion();
+    const rates: number[][] = [];
+    const accelerations: number[][] = [];
+    const ratesOnly: number[][] = [];
+    const told: Array<{ fed: boolean; handed: { t: number; angle: number } | null; rates: boolean }> = [];
+    watcher.feed({
+      push_rotation_rate: (...args: number[]) => rates.push(args),
+      push_acceleration: (...args: number[]) => accelerations.push(args),
+    });
+    // A tracker that takes no accelerometer readings is handed the rates alone.
+    watcher.feed({ push_rotation_rate: (...args: number[]) => ratesOnly.push(args) });
+    watcher.onEvent((_event, reading, fed, handed) => told.push({ fed, handed, rates: reading !== null }));
+    const before = watcher.readings;
+
+    motion(10000, {
+      rotationRate: { alpha: 1, beta: 2, gamma: 3 },
+      acceleration: { x: 0.1, y: null, z: -0.2 },
+      accelerationIncludingGravity: { x: 0.3, y: -9.6, z: 0.5 },
+    });
+    expect(rates).toEqual([[10002, 1, 2, 3, 0]]);
+    expect(ratesOnly).toEqual([[10002, 1, 2, 3, 0]]);
+    // Nothing converted: a value the browser did not give is NaN.
+    expect(accelerations).toEqual([[10002, 0.1, NaN, -0.2, 0.3, -9.6, 0.5, 0]]);
+
+    // An event with acceleration and no rates (a phone without a gyroscope).
+    motion(10016, { rotationRate: null, acceleration: null, accelerationIncludingGravity: { x: 0, y: -9.8, z: 0 } });
+    expect(rates).toHaveLength(1);
+    expect(accelerations[1]).toEqual([10018, NaN, NaN, NaN, 0, -9.8, 0, 0]);
+
+    // An event with neither.
+    motion(10032, { rotationRate: null, acceleration: null, accelerationIncludingGravity: null });
+    expect(accelerations).toHaveLength(2);
+
+    // What a recording notes: each event, whether a tracker took anything of
+    // it, and the time it was handed over with.
+    expect(told).toEqual([
+      { fed: true, handed: { t: 10002, angle: 0 }, rates: true },
+      { fed: true, handed: { t: 10018, angle: 0 }, rates: false },
+      { fed: false, handed: null, rates: false },
+    ]);
+    expect(watcher.readings - before).toBe(2);
+  });
+});

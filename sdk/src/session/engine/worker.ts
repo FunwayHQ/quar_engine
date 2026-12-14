@@ -42,11 +42,24 @@ export interface SensorMessage {
   angle: number;
 }
 
+/** An accelerometer's reading, as `push_acceleration` takes it (NaN where the browser gave none). */
+export interface AccelerationMessage {
+  t: number;
+  x: number;
+  y: number;
+  z: number;
+  gx: number;
+  gy: number;
+  gz: number;
+  angle: number;
+}
+
 /** What the page asks of the worker. */
 export type ToWorker =
   /** A new tracker for frames of this size: a new world. */
   | { type: 'begin'; generation: number; width: number; height: number; fieldOfView: number; gyroReading: KeptGyroReading | null }
   | ({ type: 'motion' } & SensorMessage)
+  | ({ type: 'acceleration' } & AccelerationMessage)
   | ({ type: 'orientation' } & SensorMessage)
   /** A frame (RGBA, the buffer handed over), its capture time, and the pixels to hit-test from the pose found. */
   | { type: 'frame'; generation: number; seq: number; data: ArrayBuffer; width: number; height: number; time: number; hits: number[] }
@@ -67,7 +80,19 @@ export interface AnchorState {
   id: number;
   position: number[];
   rotation: number[];
+  scale: number;
   located: boolean;
+}
+
+/** How the measure of metres stands after a frame. */
+export interface MetresState {
+  /** 'metres' or 'assumed'. */
+  units: string;
+  /** What the measure waits for (`metres_waiting_for`). */
+  waiting: string;
+  progress: number;
+  /** Every position was multiplied by this with this frame, putting the world in metres; else 0. */
+  applied: number;
 }
 
 /** What the line of sight through a pixel landed on, from the frame's pose. */
@@ -97,6 +122,7 @@ export interface FrameResult {
   points: number;
   mapPoints: number;
   scale: number;
+  metres: MetresState;
   /** Milliseconds the engine took over the frame itself. */
   engineMs: number;
   /** Milliseconds reading the camera's frame took here; 0 for pixels the page read. */
@@ -189,7 +215,15 @@ export function serveTracker(engine: EngineModule | Promise<EngineModule>, scope
     const placed: AnchorState[] = [];
     for (const [id, engineId] of anchors) {
       const where = live.anchor_pose(engineId);
-      if (where) placed.push({ id, position: Array.from(where.position), rotation: Array.from(where.rotation), located: where.located });
+      if (where) {
+        placed.push({
+          id,
+          position: Array.from(where.position),
+          rotation: Array.from(where.rotation),
+          scale: typeof where.scale === 'number' ? where.scale : 1,
+          located: where.located,
+        });
+      }
     }
     const surfaces = live.surfaces();
     const signature = surfacesSignature(surfaces);
@@ -206,6 +240,12 @@ export function serveTracker(engine: EngineModule | Promise<EngineModule>, scope
       points: live.tracked_points(),
       mapPoints: live.map_point_count(),
       scale: live.get_scale(),
+      metres: {
+        units: live.units(),
+        waiting: live.metres_waiting_for(),
+        progress: live.metres_progress(),
+        applied: live.frame_report().metres_applied,
+      },
       engineMs,
       readMs,
       turned: turnedBy,
@@ -276,6 +316,9 @@ export function serveTracker(engine: EngineModule | Promise<EngineModule>, scope
       }
       case 'motion':
         tracker?.push_rotation_rate(message.t, message.alpha, message.beta, message.gamma, message.angle);
+        return;
+      case 'acceleration':
+        tracker?.push_acceleration(message.t, message.x, message.y, message.z, message.gx, message.gy, message.gz, message.angle);
         return;
       case 'orientation':
         tracker?.push_orientation(message.t, message.alpha, message.beta, message.gamma, message.angle);

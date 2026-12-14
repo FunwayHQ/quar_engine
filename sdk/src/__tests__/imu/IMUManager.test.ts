@@ -375,6 +375,33 @@ describe('IMUManager readings', () => {
     expect(tracker.pushRotationRate).toHaveBeenCalledTimes(1);
   });
 
+  it('feeds a tracker that takes them the accelerometer\'s readings, raw, with the sign the browser gave them', () => {
+    const tracker = { pushRotationRate: jest.fn(), pushAcceleration: jest.fn() };
+    const stop = manager.feedTracker(tracker);
+    // The manager's own readings take WebKit's sign off; the tracker's do not.
+    manager.setAxisOrder('webkit');
+
+    const stamp = performance.now();
+    handler(motion({ alpha: 10, beta: 20, gamma: 30 }, { timeStamp: stamp, gravity: { x: 0.2, y: -9.7, z: 0.4 } }));
+    expect(tracker.pushAcceleration).toHaveBeenCalledWith(stamp, 0, 0, 0, 0.2, -9.7, 0.4, 0);
+    // One without rates is still a reading of the accelerometer.
+    handler(motion(null, { timeStamp: stamp + 16 }));
+    expect(tracker.pushAcceleration).toHaveBeenCalledTimes(2);
+    expect(tracker.pushRotationRate).toHaveBeenCalledTimes(1);
+
+    stop();
+    handler(motion({ alpha: 1, beta: 2, gamma: 3 }));
+    expect(tracker.pushAcceleration).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives NaN for what the browser left out of an accelerometer reading', () => {
+    const seen = jest.fn();
+    manager.onRawAcceleration(seen);
+    const stamp = performance.now();
+    handler({ acceleration: null, accelerationIncludingGravity: { x: 1, y: null, z: 3 }, rotationRate: null, interval: 16, timeStamp: stamp } as unknown as DeviceMotionEvent);
+    expect(seen).toHaveBeenCalledWith({ timeMs: stamp, x: NaN, y: NaN, z: NaN, gx: 1, gy: NaN, gz: 3, screenAngle: 0 });
+  });
+
   describe('the orientation sensor', () => {
     let tilt: (event: DeviceOrientationEvent) => void;
     const orientation = (

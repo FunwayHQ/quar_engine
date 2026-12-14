@@ -18,6 +18,11 @@
  *                       "webkit:38" gives it an axis order and a delay
  *                       (default: as the page did, which gives it what it
  *                       remembered from an earlier session, if anything)
+ *   --metres <on|off>   give the engine the recorded accelerometer readings,
+ *                       with which it puts its world in metres, or withhold
+ *                       them (default: as on the device; recordings made
+ *                       before the engine took them did not give them)
+ *                       (QUAR_STRETCHES=1 lists every two seconds compared)
  *   --slide             measure how far a virtual object would slide against
  *                       the picture (takes a few seconds)
  *   --surfaces          list the floors, table tops and walls the engine
@@ -160,15 +165,18 @@ function correlation(a, b) {
 // ----------------------------------------------------------------- replay
 
 /**
- * Which gyroscope readings the engine is to be given before each frame, and
- * the time each frame is to be given with.
+ * Which motion readings (gyroscope and accelerometer, one `devicemotion`
+ * event each) the engine is to be given before each frame, and the time each
+ * frame is to be given with.
  *
  * A recording made with the gyroscope in use says exactly which readings the
  * engine had received before each frame (`motionSeq`), and that is repeated.
  * For older recordings the readings are given as they would have arrived:
  * every reading the page had received by the time it processed the frame.
+ * A reading's rates are null where the browser gave none, and its
+ * accelerations NaN.
  */
-function gyroPlan(session) {
+function motionPlan(session) {
   const sensors = session.sensors;
   if (!sensors || !sensors.motion || !sensors.motion.length) return null;
   const f = Object.fromEntries(sensors.motionFields.map((name, i) => [name, i]));
@@ -179,17 +187,20 @@ function gyroPlan(session) {
     for (const [time, value] of screen) if (time <= at) angle = value;
     return angle;
   };
+  const number = (value) => (typeof value === 'number' ? value : Number.NaN);
   const readings = [];
   for (const sample of sensors.motion) {
     const [alpha, beta, gamma] = [sample[f.rateAlpha], sample[f.rateBeta], sample[f.rateGamma]];
-    if (alpha === null || beta === null || gamma === null) continue;
+    const rates = alpha !== null && beta !== null && gamma !== null;
+    const acceleration = ['accelX', 'accelY', 'accelZ', 'gravityAccelX', 'gravityAccelY', 'gravityAccelZ']
+      .map((name) => (name in f ? number(sample[f[name]]) : Number.NaN));
     if (exact) {
       if (sample[f.fedTime] === null) continue;
-      readings.push({ seq: sample[f.seq], t: sample[f.fedTime], alpha, beta, gamma, angle: sample[f.screenAngle] });
+      readings.push({ seq: sample[f.seq], t: sample[f.fedTime], rates, alpha, beta, gamma, acceleration, angle: sample[f.screenAngle] });
     } else {
       // The event's own time where it is on the page's clock, as the demos decide it.
       const t = Math.abs(sample[f.eventTime] - sample[f.receivedAt]) < 1000 ? sample[f.eventTime] : sample[f.receivedAt];
-      readings.push({ arrived: sample[f.receivedAt], t, alpha, beta, gamma, angle: angleAt(sample[f.receivedAt]) });
+      readings.push({ arrived: sample[f.receivedAt], t, rates, alpha, beta, gamma, acceleration, angle: angleAt(sample[f.receivedAt]) });
     }
   }
   const before = [];
@@ -262,20 +273,23 @@ function orientationPlan(session) {
 }
 
 /** Run the frames of a recording through a fresh tracker. */
-function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro = false, gyroReading = null, each = null }) {
+function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro = false, gyroReading = null, metres = false, each = null }) {
   const { width, height } = session.processing;
   const tracker = new engine.Tracker6DoFHandle(width, height);
-  const plan = gyro ? gyroPlan(session) : null;
+  const plan = gyro || metres ? motionPlan(session) : null;
+  if (metres && typeof tracker.push_acceleration !== 'function') {
+    throw new Error('This engine build does not take accelerometer readings. Use --metres off, or a newer build (--pkg).');
+  }
   // Which way is up never changes a pose, so the orientation sensor's
   // readings are handed over whenever the recording has them and the engine
   // takes them.
   const tilt = typeof tracker.push_orientation === 'function' ? orientationPlan(session) : null;
-  if (plan && typeof tracker.push_rotation_rate !== 'function') {
+  if (plan && gyro && typeof tracker.push_rotation_rate !== 'function') {
     throw new Error('This engine build does not take gyroscope readings. Use --gyro off, or a newer build (--pkg).');
   }
   // A reading of the gyroscope remembered from an earlier session, as the
   // page gave it to the tracker it made.
-  if (plan && gyroReading) {
+  if (plan && gyro && gyroReading) {
     if (typeof tracker.set_gyro_reading !== 'function' || !tracker.set_gyro_reading(gyroReading.order, gyroReading.delay)) {
       throw new Error('This engine build does not take a remembered gyroscope reading (or not this one). Use --gyro-reading none, or a newer build (--pkg).');
     }
@@ -292,6 +306,9 @@ function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro 
   const rgba = new Uint8ClampedArray(width * height * 4).fill(255);
   const results = [];
   let total = 0;
+  // How many times larger the world has been made since the first frame
+  // (the engine putting it in metres).
+  let worldScale = 1;
   for (const file of frameFiles) {
     const { grey } = readPgm(file());
     for (let i = 0, o = 0; i < grey.length; i += 1, o += 4) {
@@ -302,7 +319,11 @@ function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro 
     const index = results.length;
     const began = performance.now();
     if (plan) {
-      for (const r of plan.before[index]) tracker.push_rotation_rate(r.t, r.alpha, r.beta, r.gamma, r.angle);
+      for (const r of plan.before[index]) {
+        if (gyro && r.rates) tracker.push_rotation_rate(r.t, r.alpha, r.beta, r.gamma, r.angle);
+        // As the pages do: an event with nothing of the accelerometer in it is not handed over.
+        if (metres && r.acceleration.some((v) => !Number.isNaN(v))) tracker.push_acceleration(r.t, ...r.acceleration, r.angle);
+      }
     }
     if (tilt) {
       for (const r of tilt.before[index]) tracker.push_orientation(r.t, r.alpha, r.beta, r.gamma, r.angle);
@@ -312,16 +333,27 @@ function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro 
       : tracker.process_frame(rgba, width, height);
     total += performance.now() - began;
     if (each) each(tracker, index);
+    const report = typeof tracker.frame_report === 'function' ? tracker.frame_report() : null;
+    if (report && report.metres_applied > 0) worldScale *= report.metres_applied;
     results.push({
       pose: pose ? { rotation: Array.from(pose.rotation), translation: Array.from(pose.translation) } : null,
       points: tracker.tracked_points(),
       gyro: plan ? tracker.gyro_status() : 'none',
-      report: typeof tracker.frame_report === 'function' ? tracker.frame_report() : null,
+      report,
+      worldScale,
       up: typeof tracker.get_up === 'function' ? Array.from(tracker.get_up()) : null,
       surfaces: typeof tracker.surface_count === 'function' ? tracker.surface_count() : null,
+      units: typeof tracker.units === 'function' ? tracker.units() : 'assumed',
+      scale: tracker.get_scale(),
     });
   }
-  const gyroUse = plan ? {
+  const metresUse = metres ? {
+    units: tracker.units(),
+    waiting: tracker.metres_waiting_for(),
+    progress: tracker.metres_progress(),
+    perUnit: tracker.metres_per_unit(),
+  } : null;
+  const gyroUse = plan && gyro ? {
     status: tracker.gyro_status(),
     order: tracker.gyro_axis_order(),
     delay: tracker.gyro_delay_ms(),
@@ -331,7 +363,7 @@ function run(engine, session, frameFiles, { smoothing, scale, fieldOfView, gyro 
     exact: plan.exact,
   } : null;
   tracker.free();
-  return { results, msPerFrame: total / Math.max(1, frameFiles.length), gyroUse, tiltExact: tilt ? tilt.exact : false };
+  return { results, msPerFrame: total / Math.max(1, frameFiles.length), gyroUse, metresUse, tiltExact: tilt ? tilt.exact : false };
 }
 
 /**
@@ -935,8 +967,16 @@ const applyTransposed = (m, v) => [m[0] * v[0] + m[3] * v[1] + m[6] * v[2], m[1]
  * so every distance is tried and the kindest one is taken). `drift` is how
  * far the object is from its point afterwards; `shake` is how much that
  * changes from one frame to the next, which is what the eye catches.
+ *
+ * Where the engine made its world larger or smaller during the recording
+ * (putting it in metres), positions are taken back to the first frame's
+ * units: an object kept on an anchor is made larger with the world, which
+ * comes to the same.
  */
 export function slideOf(tracks, results, lens) {
+  results = results.map((r) => (r.pose && r.worldScale && r.worldScale !== 1
+    ? { ...r, pose: { ...r.pose, translation: r.pose.translation.map((v) => v / r.worldScale) } }
+    : r));
   // An object for every followed point that can have one, and how far it is
   // from its point frame by frame.
   const objects = [];
@@ -1161,10 +1201,36 @@ function reportSurfaces(engine, session, frameFiles, settings, log) {
   return { surfaces: last, landed, onto, seen: seen.size, most, frames };
 }
 
+/**
+ * What the accelerometer made of the recording: when the world was put in
+ * metres and by how much, or what the measure was waiting for, and the
+ * stretches compared (`QUAR_STRETCHES=1` lists them).
+ */
+function reportMetres(shown, frames, log) {
+  const m = shown.metresUse;
+  const stretches = [];
+  shown.results.forEach((r, i) => {
+    if (r.report && r.report.metres_stretch) stretches.push({ i, perUnit: r.report.metres_stretch, agreement: r.report.metres_agreement });
+  });
+  const agreed = stretches.filter((s) => Math.abs(s.agreement) >= 0.9);
+  const applied = shown.results.findIndex((r) => r.report && r.report.metres_applied > 0);
+  const seconds = (i) => ((frames[i].at - frames[0].at) / 1000).toFixed(1);
+  if (applied >= 0) {
+    const factor = shown.results[applied].report.metres_applied;
+    log(`  Distances: the world was put in metres at frame ${applied} (${seconds(applied)} s), every position multiplied by ${factor.toFixed(3)}: the typical scene point was ${shown.results[applied].scale.toFixed(2)} m away when the map began. Since then ${Number.isNaN(m.perUnit) ? 'no stretch has agreed' : `the accelerometer makes a unit ${m.perUnit.toFixed(3)} m`}.`);
+  } else {
+    log(`  Distances: not put in metres (waiting for ${m.waiting || 'nothing'}; ${Math.round(m.progress * 4)} of the 4 stretches needed agreed${Number.isNaN(m.perUnit) ? '' : `, at ${m.perUnit.toFixed(3)} m per unit`}).`);
+  }
+  log(`  ${stretches.length} stretches of two seconds compared with the accelerometer, ${agreed.length} agreeing (correlation 0.9 or more).`);
+  if (process.env.QUAR_STRETCHES) {
+    for (const s of stretches) log(`    frame ${String(s.i).padStart(3)} (${seconds(s.i).padStart(5)} s): ${s.perUnit.toFixed(3).padStart(7)} m per unit, agreement ${s.agreement.toFixed(3)}`);
+  }
+}
+
 // ------------------------------------------------------------------- main
 
 function parseArguments(argv) {
-  const options = { pkg: null, smoothing: null, scale: null, fov: null, fovSearch: false, gyro: null, slide: false, surfaces: false, csv: null, file: null };
+  const options = { pkg: null, smoothing: null, scale: null, fov: null, fovSearch: false, gyro: null, metres: null, slide: false, surfaces: false, csv: null, file: null };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--pkg') options.pkg = argv[++i];
@@ -1176,6 +1242,10 @@ function parseArguments(argv) {
       const value = argv[++i];
       if (value !== 'on' && value !== 'off') throw new Error('--gyro takes "on" or "off".');
       options.gyro = value === 'on';
+    } else if (arg === '--metres') {
+      const value = argv[++i];
+      if (value !== 'on' && value !== 'off') throw new Error('--metres takes "on" or "off".');
+      options.metres = value === 'on';
     } else if (arg === '--gyro-reading') {
       const value = argv[++i] || '';
       const [order, delay] = value.split(':');
@@ -1188,7 +1258,7 @@ function parseArguments(argv) {
     else if (!arg.startsWith('--') && !options.file) options.file = arg;
     else throw new Error(`Unknown option ${arg}`);
   }
-  if (!options.file) throw new Error('Usage: node tools/replay.mjs <recording.zip> [--pkg dir] [--smoothing 0..1] [--scale x] [--fov degrees] [--fov-search] [--gyro on|off] [--gyro-reading none|order:ms] [--slide] [--surfaces] [--csv file]');
+  if (!options.file) throw new Error('Usage: node tools/replay.mjs <recording.zip> [--pkg dir] [--smoothing 0..1] [--scale x] [--fov degrees] [--fov-search] [--gyro on|off] [--gyro-reading none|order:ms] [--metres on|off] [--slide] [--surfaces] [--csv file]');
   return options;
 }
 
@@ -1230,8 +1300,10 @@ export async function replay(options, log = console.log) {
   // that setting it again gives the very same focal length. Recordings made
   // before the field of view was stored were made at the old default of 60.
   const snap = (degrees) => (Math.abs(degrees * 2 - Math.round(degrees * 2)) < 1e-6 ? Math.round(degrees * 2) / 2 : degrees);
-  // Whether the engine was given the gyroscope on the device.
+  // Whether the engine was given the gyroscope, and the accelerometer, on the
+  // device.
   const recordedGyro = recorded.gyro === true;
+  const recordedMetres = recorded.acceleration === true;
   const settings = {
     smoothing: options.smoothing ?? recorded.smoothing ?? 0.5,
     scale: options.scale ?? recorded.scale ?? 1.5,
@@ -1240,19 +1312,21 @@ export async function replay(options, log = console.log) {
     // How the tracker was told to read the gyroscope from the start, if the
     // page remembered that from an earlier session.
     gyroReading: options.gyroReading === undefined ? (recorded.gyroReading ?? null) : options.gyroReading,
+    metres: options.metres ?? recordedMetres,
   };
   if (!settings.gyro) settings.gyroReading = null;
   const sameReading = (a, b) => (a === null || b === null ? a === b : a.order === b.order && a.delay === b.delay);
   const asRecorded = settings.smoothing === recorded.smoothing && settings.scale === recorded.scale
     && Math.abs(settings.fieldOfView - snap(recorded.fieldOfView ?? 60)) < 1e-6
     && settings.gyro === recordedGyro
+    && settings.metres === recordedMetres
     && sameReading(settings.gyroReading, recordedGyro ? (recorded.gyroReading ?? null) : null);
 
   const shown = run(engine, session, frameFiles, settings);
   const unsmoothed = settings.smoothing === 0 ? shown : run(engine, session, frameFiles, { ...settings, smoothing: 0 });
   // The camera's own idea of its turning, for comparing with the gyroscope.
-  const cameraOnly = settings.gyro ? run(engine, session, frameFiles, { ...settings, smoothing: 0, gyro: false }) : unsmoothed;
-  log(`\nReplay: smoothing ${settings.smoothing}, scene distance ${settings.scale}, field of view ${settings.fieldOfView.toFixed(1)}, gyroscope ${settings.gyro ? 'given to the engine' : 'not given to the engine'}${settings.gyroReading ? ` (read from the start as remembered: ${settings.gyroReading.order} order, ${settings.gyroReading.delay} ms)` : ''}; ${shown.msPerFrame.toFixed(1)} ms per frame on this machine.`);
+  const cameraOnly = settings.gyro ? run(engine, session, frameFiles, { ...settings, smoothing: 0, gyro: false, metres: false }) : unsmoothed;
+  log(`\nReplay: smoothing ${settings.smoothing}, scene distance ${settings.scale}, field of view ${settings.fieldOfView.toFixed(1)}, gyroscope ${settings.gyro ? 'given to the engine' : 'not given to the engine'}${settings.gyroReading ? ` (read from the start as remembered: ${settings.gyroReading.order} order, ${settings.gyroReading.delay} ms)` : ''}, accelerometer ${settings.metres ? 'given' : 'not given'}; ${shown.msPerFrame.toFixed(1)} ms per frame on this machine.`);
 
   const live = frames.map((f) => ({ pose: f.pose }));
   if (frames.some((f) => f.pose)) {
@@ -1290,6 +1364,8 @@ export async function replay(options, log = console.log) {
     }
   }
 
+  if (shown.metresUse) reportMetres(shown, frames, log);
+
   const fromMap = shown.results.filter((r) => r.report && r.report.map_points > 0);
   if (fromMap.length) {
     const sizes = fromMap.map((r) => r.report.map_points);
@@ -1304,10 +1380,10 @@ export async function replay(options, log = console.log) {
   const gyro = session.sensors && session.sensors.motion ? gyroscopeComparison(session, cameraOnly.results) : null;
   if (settings.gyro && gyro) log('\nThe comparison below is of the camera alone (a replay without the gyroscope) with the gyroscope.');
   reportGyroscope(session, gyro, settings.fieldOfView, log);
-  const search = options.fovSearch ? searchFieldOfView(engine, session, frameFiles, { ...settings, gyro: false }, log) : null;
+  const search = options.fovSearch ? searchFieldOfView(engine, session, frameFiles, { ...settings, gyro: false, metres: false }, log) : null;
 
   if (options.csv) {
-    const rows = ['frame,at_ms,points,device_ms,gyro,mode,new_keyframe,matches,turn_inliers,travel_inliers,parallax_deg,travel_share,gyro_gap_deg,map_points,map_refound,map_size,gyro_evidence,slide_px,qx,qy,qz,qw,x,y,z,raw_qx,raw_qy,raw_qz,raw_qw,raw_x,raw_y,raw_z,map_reseated,map_parted,relocalized'];
+    const rows = ['frame,at_ms,points,device_ms,gyro,mode,new_keyframe,matches,turn_inliers,travel_inliers,parallax_deg,travel_share,gyro_gap_deg,map_points,map_refound,map_size,gyro_evidence,slide_px,qx,qy,qz,qw,x,y,z,raw_qx,raw_qy,raw_qz,raw_qw,raw_x,raw_y,raw_z,map_reseated,map_parted,relocalized,metres_stretch,metres_agreement,metres_applied,units,scale'];
     const cells = (pose) => (pose ? [...pose.rotation, ...pose.translation].join(',') : ',,,,,,');
     const told = (report) => (report
       ? [report.mode, report.new_keyframe ? 1 : 0, report.matches, report.turn_inliers, report.travel_inliers, report.parallax_deg, report.travel_share, report.gyro_gap_deg, report.map_points ?? '', report.map_refound ?? '', report.map_size ?? '', report.gyro_evidence ?? ''].join(',')
@@ -1319,7 +1395,10 @@ export async function replay(options, log = console.log) {
       const held = r.report
         ? `${r.report.map_reseated ?? ''},${r.report.map_parted ?? ''},${r.report.relocalized === undefined ? '' : r.report.relocalized ? 1 : 0}`
         : ',,';
-      rows.push(`${i},${frames[i].at},${r.points},${frames[i].ms ?? ''},${r.gyro},${told(r.report)},${slid},${cells(r.pose)},${cells(unsmoothed.results[i].pose)},${held}`);
+      const metres = r.report
+        ? `${r.report.metres_stretch ?? ''},${r.report.metres_agreement ?? ''},${r.report.metres_applied ?? ''},${r.units},${r.scale}`
+        : `,,,${r.units},${r.scale}`;
+      rows.push(`${i},${frames[i].at},${r.points},${frames[i].ms ?? ''},${r.gyro},${told(r.report)},${slid},${cells(r.pose)},${cells(unsmoothed.results[i].pose)},${held},${metres}`);
     });
     writeFileSync(options.csv, `${rows.join('\n')}\n`);
     log(`\nWrote ${options.csv}`);

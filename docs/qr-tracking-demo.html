@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>QR anchor | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=39d0a93e16">
+  <link rel="stylesheet" href="assets/quar.css?v=7db2b6d06d">
 </head>
 <body class="demo">
   <script>
@@ -53,7 +53,8 @@
         <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
         <div data-backend="engine"><dt>Reading the picture</dt><dd data-engine="grab">0 ms</dd></div>
         <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
-        <div data-backend="engine"><dt>Gyroscope readings</dt><dd data-engine="readings">None</dd></div>
+        <div data-backend="engine"><dt>Motion readings</dt><dd data-engine="readings">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
       </dl>
       <p>The tower is in the right place, and of the right size, only if the printed size of the code is right: on a screen, measure the code as it is shown (the dark square, not the white around it).</p>
       <p>The tower stands on the code and tilts with it. (A code that cannot be read, one too small in the picture or with too many modules, is taken to face the camera.) Once placed it stays: when the code is out of view or gone, the tower is held where the code was last seen, until the code is seen again. Another code moves it there.</p>
@@ -79,13 +80,13 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=39d0a93e16" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7db2b6d06d" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareSession, wireSessionStart, loadEngine, TargetAnchor, PictureWay, wireCodeSize,
-    } from './assets/quar-demo.js?v=39d0a93e16';
+    } from './assets/quar-demo.js?v=7db2b6d06d';
 
     // A code not seen for this long is out of view, and the tower is held
     // where it was last seen (sooner, and a missed reading would do it).
@@ -310,6 +311,16 @@
       // A new world (the engine, when the phone is turned between portrait
       // and landscape): the code is looked for afresh.
       session.onReset(startAfresh);
+      // The engine has measured distances and put its world in metres,
+      // every position this many times larger: what was measured and placed
+      // in its units goes with it (the tower, where it is held, goes by
+      // itself).
+      session.onRescale((factor) => {
+        anchor.rescaled(factor);
+        sceneDistance *= factor;
+        target.position.multiplyScalar(factor);
+        if (placed && !session.holds(tower)) tower.position.multiplyScalar(factor);
+      });
       return prepared;
     });
 

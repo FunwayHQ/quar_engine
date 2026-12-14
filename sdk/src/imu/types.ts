@@ -56,6 +56,26 @@ export interface RawRotationRate {
 }
 
 /**
+ * An accelerometer reading exactly as the browser reported it, which is the
+ * form the tracker wants (`Tracker6DoF.pushAcceleration`): with these it
+ * measures distances and puts its world in metres.
+ */
+export interface RawAcceleration {
+  /** The event's own time stamp in milliseconds (the clock of `performance.now()`) */
+  timeMs: number;
+  /** `acceleration`, metres per second squared, as reported; NaN where the browser gives none */
+  x: number;
+  y: number;
+  z: number;
+  /** `accelerationIncludingGravity`, as reported; NaN where the browser gives none */
+  gx: number;
+  gy: number;
+  gz: number;
+  /** The screen's angle (0, 90, 180 or 270) when the event arrived */
+  screenAngle: number;
+}
+
+/**
  * A reading of the orientation sensor exactly as the browser reported it
  * (`deviceorientation`), which is the form the tracker wants
  * (`Tracker6DoF.pushOrientation`): it learns from these which way is up.

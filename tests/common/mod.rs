@@ -639,3 +639,82 @@ pub fn orientation_reading(r_wc: &Mat3, up: &Vec3, noise: f64, rng: &mut Rng) ->
         gamma.to_degrees() + rng.symmetric(noise),
     )
 }
+
+// ----- a simulated accelerometer ---------------------------------------------
+
+/// How a simulated browser reports its accelerometer.
+#[derive(Clone, Copy)]
+pub struct AccelModel {
+    /// Report the readings with their sign reversed, as WebKit does.
+    pub reversed: bool,
+    /// Give only `accelerationIncludingGravity` (`acceleration` is null).
+    pub gravity_only: bool,
+    /// Noise on each axis of each reading (metres per second squared,
+    /// uniform, this amplitude).
+    pub noise: f64,
+    /// A constant error on each of the device's axes (metres per second
+    /// squared).
+    pub bias: [f64; 3],
+    /// Where the accelerometer sits from the camera, in the camera's axes
+    /// (metres): it moves on an arc of its own when the phone turns.
+    pub lever: Vec3,
+}
+
+impl AccelModel {
+    /// An iPhone-like accelerometer: WebKit's sign, a little noise and
+    /// bias, some centimetres from the camera.
+    pub fn iphone() -> Self {
+        AccelModel {
+            reversed: true,
+            gravity_only: false,
+            noise: 0.03,
+            bias: [0.02, -0.03, 0.015],
+            lever: Vec3::new(0.02, 0.05, 0.0),
+        }
+    }
+}
+
+/// The readings an accelerometer gives at `t_ms` for a camera whose pose
+/// (orientation camera-to-world, and centre in metres) at any time is
+/// `pose(t_ms)`, where `up` is the direction opposite to gravity in that
+/// world: `(acceleration, accelerationIncludingGravity)` in the device's
+/// axes (X right, Y to the top edge, Z out of the screen), as a browser
+/// reports them with the screen upright; NaN where it gives none.
+pub fn acceleration_reading(
+    pose: &dyn Fn(f64) -> (Mat3, Vec3),
+    t_ms: f64,
+    up: &Vec3,
+    model: &AccelModel,
+    rng: &mut Rng,
+) -> ([f64; 3], [f64; 3]) {
+    // Where the accelerometer is, and its acceleration by a central
+    // difference (times in milliseconds).
+    let place = |t: f64| {
+        let (r, c) = pose(t);
+        c.add(&r.mul_vec(&model.lever))
+    };
+    let h = 2.0;
+    let acceleration = place(t_ms + h)
+        .add(&place(t_ms - h))
+        .sub(&place(t_ms).scale(2.0))
+        .scale(1.0e6 / (h * h));
+    let r = pose(t_ms).0;
+    let device = |world: &Vec3, rng: &mut Rng| {
+        let camera = r.transpose().mul_vec(world);
+        let sign = if model.reversed { -1.0 } else { 1.0 };
+        [
+            sign * (camera.x + model.bias[0] + rng.symmetric(model.noise)),
+            sign * (-camera.y + model.bias[1] + rng.symmetric(model.noise)),
+            sign * (-camera.z + model.bias[2] + rng.symmetric(model.noise)),
+        ]
+    };
+    // What an accelerometer feels is its acceleration and the push that
+    // holds it up against gravity.
+    let with_gravity = device(&acceleration.add(&up.scale(9.81)), rng);
+    let linear = if model.gravity_only {
+        [f64::NAN; 3]
+    } else {
+        device(&acceleration, rng)
+    };
+    (linear, with_gravity)
+}

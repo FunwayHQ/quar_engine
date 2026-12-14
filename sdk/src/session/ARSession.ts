@@ -85,6 +85,7 @@ export class ARSession {
   private readonly frames = new Callbacks<[ARFrame]>();
   private readonly ends = new Callbacks<[]>();
   private readonly resets = new Callbacks<[]>();
+  private readonly rescales = new Callbacks<[number]>();
   private readonly selects = new Callbacks<[]>();
   private readonly errors = new Callbacks<[unknown]>();
   private isRunning = false;
@@ -117,6 +118,7 @@ export class ARSession {
   private constructor(private readonly options: ARSessionOptions, backend: ARBackendName) {
     this.host = {
       reset: () => this.resets.call(),
+      rescaled: (factor) => this.rescales.call(factor),
       ended: () => this.stopLoop(true),
       select: () => this.selects.call(),
       error: (err) => this.fail(err),
@@ -133,7 +135,11 @@ export class ARSession {
     return this.backendInUse.name;
   }
 
-  /** 'metres' (WebXR), or 'assumed' (the engine: the tracker's own units, roughly metres). */
+  /**
+   * 'metres' (WebXR; the engine once it has measured distances with the
+   * accelerometer, see `onRescale`), or 'assumed' (the engine until then:
+   * the tracker's own units, roughly metres).
+   */
   get units(): 'metres' | 'assumed' {
     return this.backendInUse.units;
   }
@@ -247,6 +253,21 @@ export class ARSession {
    */
   onReset(callback: () => void): () => void {
     return this.resets.add(callback);
+  }
+
+  /**
+   * Call `callback(factor)` when the world is made larger or smaller about
+   * its origin: on the engine, once, when it has measured distances with the
+   * accelerometer and puts its world in metres (`units` then reads
+   * 'metres'). The camera, the surfaces and the hit tests are in the new
+   * units from that frame on, and what is held is carried along and made
+   * `factor` times larger with it, so it keeps its place and size against
+   * the scene. Anything else the page keeps in the world's units (a
+   * distance, a path, an object not held) should be multiplied by `factor`
+   * too. Called before that frame's `onFrame` callbacks.
+   */
+  onRescale(callback: (factor: number) => void): () => void {
+    return this.rescales.add(callback);
   }
 
   /**

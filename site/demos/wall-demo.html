@@ -28,11 +28,12 @@ three: yes
         <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
         <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
         <div data-backend="engine"><dt>Reading the picture</dt><dd data-engine="grab">0 ms</dd></div>
-        <div data-backend="engine"><dt>Gyroscope readings</dt><dd data-engine="readings">None</dd></div>
+        <div data-backend="engine"><dt>Motion readings</dt><dd data-engine="readings">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
       </dl>
       <p>Upright surfaces are found as you move: a wall, a door, the front of a cupboard. They are outlined in amber; floors and table tops in green. A picture hangs where the middle of the screen lands on an upright one, plumb, whichever way the phone is held.</p>
       <p data-backend="engine">The engine finds a wall once the phone has travelled a step or so sideways while looking at it, and only where there is something on it to see: pictures, shelves, a door, a patterned paper. A bare white wall gives it nothing to hold on to. A wall is taken to go on a little past what has been mapped of it, so a picture can hang above the things that showed it.</p>
-      <p data-backend="engine">One camera cannot measure distance, so a picture is sized by how far away the wall looks: it comes out about a quarter as wide as the wall is far.</p>
+      <p data-backend="engine">One camera cannot measure distance, so until the engine has measured distances from the phone's motion (move the phone side to side for a few seconds), a picture is sized by how far away the wall looks: it comes out about a quarter as wide as the wall is far. After that it is 40 cm wide.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here: it finds the walls and measures them, so a picture is 40 cm wide. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
     </section>
 
@@ -46,7 +47,7 @@ three: yes
 
 <script>
     import {
-      $, setText, prepareSession, wireSessionStart, showTracking, levelLabel, wallAxes,
+      $, setText, prepareSession, wireSessionStart, showTracking, levelLabel, wallAxes, distancePrompt,
     } from './assets/quar-demo.js?v=0';
     import { SurfaceOutlines } from './assets/quar-sdk.js?v=0';
 
@@ -109,7 +110,7 @@ three: yes
       $('hang-btn').disabled = !hit;
       let hint = '';
       if (session.tracking !== 'tracking') hint = 'The tracking needs detail to hold on to. Point at something with pattern or objects on it.';
-      else if (hit) hint = '';
+      else if (hit) hint = distancePrompt(session) ?? '';
       else if (landing) hint = 'That is a floor or a table top. Raise the phone to a wall.';
       else if (outlines.count.upright > 0) hint = 'Bring the ring onto a wall outlined in amber.';
       else hint = 'Point at a wall with something on it and take a step sideways.';

@@ -627,7 +627,7 @@ fn run(take: &Take) -> Session {
         }
         if let Some((anchor, first_put, truly)) = &second_thing {
             located.push((shown_ms / 1000.0, tracker.anchor_is_located(*anchor)));
-            let (now, _) = tracker.anchor(*anchor).expect("the anchor is kept");
+            let (now, _, _) = tracker.anchor(*anchor).expect("the anchor is kept");
             if let (Some(anchored), Some(left)) = (off_by(&now, truly), off_by(first_put, truly)) {
                 second.push((shown_ms / 1000.0, anchored, left));
             }

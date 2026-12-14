@@ -15,7 +15,7 @@
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Tests](https://img.shields.io/badge/Tests-659%20Rust%20%7C%20474%20SDK-brightgreen.svg)](#testing)
 
-QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 276 KB gzipped), and runs entirely on the device.
+QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 283 KB gzipped), and runs entirely on the device.
 
 Its TypeScript SDK puts the engine and the browser's own AR (WebXR) behind one AR session. A page written on it runs on the engine on an iPhone, and on the browser's AR on an Android phone that has Google's ARCore.
 
@@ -28,6 +28,7 @@ Working, and checked against simulated scenes with known answers:
 - **Gyroscope for rotation** - tells a turn from a step sideways, which a camera alone often cannot, and keeps the orientation going when the picture gives nothing to hold on to. Browsers disagree about the gyroscope's axes and timing, so the engine weighs every way of reading it against the picture (which of them explains how the tracked points moved, as a turn or as a turn and a step) before using one, and leaves the gyroscope out if none does. A page can hand back what was found last time (`set_gyro_reading`), and the gyroscope is then in use from the first frame
 - **Checked on recordings from a phone** - a session can be recorded on the device and replayed bit for bit on a laptop, where a tool measures how far virtual objects would slide against the picture
 - **QR codes** - found on light or dark backgrounds, turned or tilted; read up to version 6 (41 modules a side: digits, capitals, bytes, with error correction); located with their distance and tilt. Checked against codes written by an independent encoder
+- **Distances in metres from the accelerometer** - one camera cannot measure distance, but the phone's accelerometer can say how far the phone moved. Given its readings raw (`push_acceleration`), the engine compares them with its own account of the motion over stretches of two seconds, and once four agree it puts its world in metres (`units()`), anchors and surfaces included. It takes a few seconds of moving the phone side to side. In two simulated rooms a metre of travel then comes out as 0.999 and 1.043; on the iPhone recordings in which the phone travelled, it measured after 6 seconds or so. Not yet checked against anything of known size, nor tried live on a phone
 - **Scale from a known target** - a QR code or image target of known size, seen from two places, tells the tracker how many of its units make a metre
 - **Image targets** - ORB matching, RANSAC homography, planar pose
 - **Floors, table tops and walls** - the engine finds the flat parts of the scene in its map, level ones and upright ones, each with an outline and a number that it keeps, and says what a line of sight lands on (`surfaces()`, `hit_test(x, y)`). Which way is up it learns from the phone's orientation sensor, given raw like the gyroscope. In a simulated room the floor, a table and two walls come out within 2 degrees of how they lie and 2% of where they are; on the recordings from a phone it finds the floors, a desk top, a shelf front and a monitor
@@ -39,13 +40,13 @@ Working, and checked against simulated scenes with known answers:
 
 In the repository as modules with unit tests, but not yet connected to the tracker or the demos:
 
-- **Accelerometer fusion** - IMU preintegration and scale estimation
+- **IMU preintegration** - the accelerometer and gyroscope integrated between keyframes (the measure of metres does without it)
 - **Bundle adjustment** - Levenberg-Marquardt optimization (a local adjustment was tried in the tracker and brought no measurable gain; see the changelog)
 
 ### Limits to know about
 
 - **The field of view must be about right.** The tracker assumes 70 degrees along the longer side of the frame, which is what an iPhone's main camera measures. Assuming a lens 10 degrees too narrow makes the pose several times shakier (too wide costs little); set it with `set_field_of_view`. `tools/replay.mjs --fov-search` finds it from a recording.
-- **Scale is relative.** One camera cannot measure distance, so positions are scaled so that the typical scene point is `scale` units away (1.5 by default; `set_scale` changes it).
+- **Scale is relative until the accelerometer has measured it.** One camera cannot measure distance, so positions are scaled so that the typical scene point is `scale` units away (1.5 by default; `set_scale` changes it). Given the accelerometer, the engine puts its world in metres once the phone has been moved side to side for a few seconds; held still, or turned on the spot, it never does, and on a phone whose page is handed fewer than about ten readings a second it cannot. It measures once: the map's scale can drift afterwards (5% on one recording).
 - **Drift is held down, not removed.** The map keeps the error from growing while the camera stays near what it has mapped, and when the camera comes back to a part of the map it had looked away from, the drift picked up meanwhile is taken out again, wherever in the picture that part appears, provided it is seen from about the side and from a distance not too unlike the one it was mapped from. After the picture is lost, or while the pose rests on nothing it mapped, the map is recognised anywhere in the picture (see above), if it is seen from about the side and from between half and twice the distance it was mapped from. After a walk round a room, what was mapped at the start is found again wherever it appears in the picture, and the drift gathered on the way is taken out (its scale too, where that has drifted). Coming back from the other side, the map is not recognised, and tracking goes on from wherever it thinks it is. A rough walk, with footfalls that smear the picture, costs a few pixels while it lasts.
 - **What is placed has to be put on an anchor.** A thing left at a fixed position stays there while the map around it is corrected, and ends up beside its place. Parts of the map that were never seen together (the floor before a fast swing of the arm, the wall after it) stay apart, and a thing anchored on one is drawn at a best guess while the tracker is in the other.
 - **Anchors and the newest repairs of the map have been tried on a phone only by eye** (finding a part of the map again anywhere in the picture, putting slipped points back): on an iPhone the wall and rocket demos, which keep what they place on anchors, work. Taking out the drift of a walk round a room has not been tried on a phone at all. They are measured in simulated rooms and on replays of the recordings.
@@ -109,7 +110,7 @@ console.log('QUAR Engine:', version());
 
 // Create 6DoF tracker
 const tracker = new Tracker6DoFHandle(640, 480);
-tracker.set_scale(1.5);          // how far away the scene is, in metres (a single camera cannot measure it)
+tracker.set_scale(1.5);          // how far away the scene is, in metres (a camera cannot measure it; the accelerometer can, below)
 tracker.set_field_of_view(70);   // the camera's field of view along the frame's longer side, in degrees (70 is the default)
 
 // The gyroscope, exactly as the browser reports it. Nothing is converted:
@@ -122,6 +123,13 @@ window.addEventListener('devicemotion', (event) => {
   if (r && r.alpha !== null) {
     tracker.push_rotation_rate(event.timeStamp, r.alpha, r.beta, r.gamma, screen.orientation.angle);
   }
+  // The accelerometer, raw too. Once the phone has been moved side to side
+  // for a few seconds, the engine puts its world in metres
+  // (tracker.units() === 'metres').
+  const a = event.acceleration;
+  const g = event.accelerationIncludingGravity;
+  tracker.push_acceleration(event.timeStamp, a?.x ?? NaN, a?.y ?? NaN, a?.z ?? NaN,
+    g?.x ?? NaN, g?.y ?? NaN, g?.z ?? NaN, screen.orientation.angle);
 });
 
 // The orientation sensor, raw as well: the engine learns from it which way
@@ -287,7 +295,7 @@ quar_engine/
 | Metric | Target | Current |
 |--------|--------|---------|
 | Tracking loop | <16 ms (60 FPS) | 7-16 ms per frame on a laptop (480x360 to 640x480); typically 3-5 ms on an iPhone at 360x640 (three recordings made with version 0.4.0, gyroscope and map in use) |
-| WASM binary | <300 KB gzipped | 674 KB / 276 KB gzipped |
+| WASM binary | <300 KB gzipped | 690 KB / 283 KB gzipped |
 | JS bindings | - | 91 KB |
 | Feature detection | <5 ms (640x480) | 2-3 ms on a laptop |
 | Motion-to-photon | <30 ms | Not measured |
@@ -326,8 +334,8 @@ cargo clippy -- -D warnings
 
 The project has comprehensive test coverage:
 
-- **Rust**: 535 unit tests, plus 80 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, look for the floor, table and walls of a simulated room, check that things hung on a wall or stood on a floor are in their places again after the camera has looked away, been swung about, been carried on a rough walk or had its lens covered on a walk, read QR codes written by an independent encoder, and find a picture where it is drawn and not in a QR code
-- **SDK**: 527 TypeScript tests with Jest (22 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
+- **Rust**: 535 unit tests, plus 86 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, put the world in metres with a simulated accelerometer, look for the floor, table and walls of a simulated room, check that things hung on a wall or stood on a floor are in their places again after the camera has looked away, been swung about, been carried on a rough walk or had its lens covered on a walk, read QR codes written by an independent encoder, and find a picture where it is drawn and not in a QR code
+- **SDK**: 536 TypeScript tests with Jest (22 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
 - **Built engine and site**: the WebAssembly package itself in Node (`tests/wasm`), and the landing page and every demo in headless Chromium with a fake camera (`tests/site`, Playwright). The demos that place things run there on both of the AR session's back ends: on the engine with a camera in a made-up room, and on the browser's own AR with IWER as the phone (for the QR anchor, with the browser's camera access emulated: a code drawn where the phone's view sees it)
 
 ```bash

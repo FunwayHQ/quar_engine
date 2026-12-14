@@ -101,7 +101,7 @@ describe('landingInWorld', () => {
 class StandIn implements AnchorTracker {
   placed: { id: number; at: Vec3 }[] = [];
   removed: number[] = [];
-  poses = new Map<number, { position: Vec3; rotation: Quat; located: boolean }>();
+  poses = new Map<number, { position: Vec3; rotation: Quat; scale?: number; located: boolean }>();
   refuse = false;
   private next = 0;
 
@@ -212,6 +212,36 @@ describe('EngineAnchors', () => {
     anchors.hold(a);
     anchors.use(new StandIn());
     expect(anchors.holds(a)).toBe(false);
+  });
+
+  it('makes a thing larger with the world under its anchor, and leaves the rest of its size to the page', () => {
+    const tracker = new StandIn();
+    const anchors = new EngineAnchors(new Levelling());
+    anchors.use(tracker);
+    const rocket = thing([0, -1.2, -2]);
+    rocket.scale.set(1, 2, 1);
+    anchors.hold(rocket);
+
+    // The engine puts its world in metres: everything 0.8 as large.
+    tracker.poses.set(0, { position: [0, 0.96, 1.6], rotation: [0, 0, 0, 1], scale: 0.8, located: true });
+    anchors.update();
+    close(rocket.position.toArray(), [0, -0.96, -1.6]);
+    close(rocket.scale.toArray(), [0.8, 1.6, 0.8]);
+    // Not again while the world stays as it is.
+    anchors.update();
+    close(rocket.scale.toArray(), [0.8, 1.6, 0.8]);
+
+    // The page sizes it meanwhile; a later change of the world's size
+    // applies only that change.
+    rocket.scale.setScalar(2);
+    tracker.poses.set(0, { position: [0, 1.2, 2], rotation: [0, 0, 0, 1], scale: 1, located: true });
+    anchors.update();
+    close(rocket.scale.toArray(), [2.5, 2.5, 2.5]);
+
+    // An engine that says nothing of size leaves it alone.
+    tracker.poses.set(0, { position: [0, 1.2, 2], rotation: [0, 0, 0, 1], located: true });
+    anchors.update();
+    close(rocket.scale.toArray(), [2.5, 2.5, 2.5]);
   });
 
   it('leaves a thing where it is if its anchor is gone', () => {

@@ -32,6 +32,7 @@ use super::gyro::{rotation_vector, AxisOrder, Gyro, GyroStatus, Weighing};
 use super::linalg::{rotation_matrix_to_quaternion, Mat3, Vec2, Vec3};
 use super::map::{meeting_point, turned_about, Glance, Looks, Map, MapPoint, Patch};
 use super::map_pose::{pose_from_map, MapFit, RotationPrior};
+use super::metres::{Metres, Units, Waiting, USUAL_DELAY_MS};
 use super::pose_filter::PoseSmoother;
 use super::pyramid::build_pyramid;
 use super::rotation_fit::{fit_rotation_ransac, RotationFit};
@@ -170,6 +171,10 @@ struct Anchor {
     /// How the world has been turned under it since it was placed: the
     /// product of the turns of every move it has been carried through.
     turned: Mat3,
+    /// How many times larger the world has been made under it since it was
+    /// placed: put in metres, or its part of the map carried into an older
+    /// one that has the scene at another size.
+    scaled: f64,
     /// The part of the map the tracker stood on when it was placed.
     island: u32,
     /// The frame in which it was placed.
@@ -239,6 +244,15 @@ pub struct FrameReport {
     /// or the pose rested on nothing mapped for a while): the pose was set
     /// to where the map says the camera is.
     pub relocalized: bool,
+    /// Where a stretch of the accelerometer's readings was compared with
+    /// the tracker's motion in this frame: metres per unit of the world,
+    /// with the sign the readings came with, and how closely the two
+    /// accounts agreed (a correlation). 0 for both otherwise.
+    pub metres_stretch: f32,
+    pub metres_agreement: f32,
+    /// The world was put in metres in this frame: every position was
+    /// multiplied by this. 0 otherwise.
+    pub metres_applied: f32,
 }
 
 impl Default for FrameReport {
@@ -260,6 +274,9 @@ impl Default for FrameReport {
             map_reseated: 0,
             map_parted: 0,
             relocalized: false,
+            metres_stretch: 0.0,
+            metres_agreement: 0.0,
+            metres_applied: 0.0,
         }
     }
 }
@@ -334,6 +351,12 @@ pub struct Tracker6DoF {
     current_pose: Pose3D,
     /// The phone's gyroscope: its readings, and whether they are believed
     gyro: Gyro,
+    /// The accelerometer, and what it says the world's units are in metres
+    metres: Metres,
+    /// The pose in the frame being processed does not run on from the one
+    /// before: it was found again, carried onto another part of the map, or
+    /// put right as the gyroscope came into use
+    pose_jumped: bool,
     /// When the camera captured the frame being processed, if the caller
     /// said (milliseconds on the page's clock)
     frame_time_ms: Option<f64>,
@@ -442,6 +465,8 @@ impl Tracker6DoF {
             fast_detector: FastDetector::new(config.base.fast_threshold),
             current_pose: Pose3D::identity(),
             gyro: Gyro::new(),
+            metres: Metres::new(),
+            pose_jumped: false,
             frame_time_ms: None,
             previous_frame_time_ms: None,
             gyro_since_keyframe: None,
@@ -528,7 +553,12 @@ impl Tracker6DoF {
     /// world (camera-to-world), expressed in the frame of the first camera:
     /// X right, Y down, Z forward.
     pub fn process_frame(&mut self, rgba: &[u8], width: u32, height: u32) -> Option<Pose3D> {
-        let estimate = self.estimate_frame(rgba, width, height)?;
+        self.estimate_frame(rgba, width, height)?;
+        // The accelerometer's account of the motion is held against the
+        // picture's, and once the two agree well enough the world is put in
+        // metres.
+        self.measure_metres();
+        let estimate = self.current_pose;
         // Smoothing is applied to what is handed out only. Feeding smoothed
         // poses back into the estimate would make its errors persist. Where
         // the gyroscope says how the camera turned into this frame, the
@@ -537,6 +567,37 @@ impl Tracker6DoF {
             .smoother
             .update_with(&estimate, self.scale, self.gyro_turn.as_ref());
         Some(self.shown_pose)
+    }
+
+    /// Hand the frame just placed to the measure of metres, and put the
+    /// world in metres when it says. Only a pose that runs on from the one
+    /// before, and rests on a map (whose scale the world's units are), is
+    /// compared with the accelerometer.
+    fn measure_metres(&mut self) {
+        let steady = matches!(self.frame_report.mode, "turned" | "travelled") && !self.pose_jumped;
+        let delay_ms = self
+            .gyro
+            .chosen()
+            .map_or(USUAL_DELAY_MS, |(_, delay_ms)| delay_ms);
+        let rotation = quaternion_to_mat3(&self.current_pose.rotation);
+        let centre = pose_position(&self.current_pose);
+        // (`previous_frame_time_ms` is this frame's time by now.)
+        let factor = self.metres.note_frame(
+            self.previous_frame_time_ms,
+            delay_ms,
+            &rotation,
+            &centre,
+            self.map.len() > 0,
+            steady,
+        );
+        if let Some(stretch) = self.metres.last_stretch() {
+            self.frame_report.metres_stretch = stretch.per_unit as f32;
+            self.frame_report.metres_agreement = stretch.agreement as f32;
+        }
+        if let Some(factor) = factor {
+            self.rescale_world(self.scale * factor as f32);
+            self.frame_report.metres_applied = factor as f32;
+        }
     }
 
     /// Process a frame, saying when the camera captured it: milliseconds on
@@ -575,6 +636,60 @@ impl Tracker6DoF {
     ) {
         self.gyro
             .push(time_ms, alpha, beta, gamma, screen_angle_deg);
+    }
+
+    /// Give the tracker an accelerometer reading exactly as a browser
+    /// reports it in a `devicemotion` event: the event's time in
+    /// milliseconds, `acceleration` (`linear`: x, y, z) and
+    /// `accelerationIncludingGravity` (`with_gravity`), in metres per second
+    /// squared, with anything the browser gives as null passed as not a
+    /// number, and the screen's angle in degrees.
+    ///
+    /// Browsers disagree about the readings' sign, so they are not trusted
+    /// on arrival either: the tracker holds stretches of them against its
+    /// own account of the motion, and once enough agree it puts the world
+    /// in metres (see `units`). Frames must come with their times.
+    pub fn push_acceleration(
+        &mut self,
+        time_ms: f64,
+        linear: [f64; 3],
+        with_gravity: [f64; 3],
+        screen_angle_deg: f64,
+    ) {
+        self.metres
+            .push(time_ms, linear, with_gravity, screen_angle_deg);
+    }
+
+    /// What the world's units are: the tracker's own (the typical scene
+    /// point `get_scale()` units away) or metres, once measured with the
+    /// accelerometer.
+    pub fn units(&self) -> Units {
+        self.metres.units()
+    }
+
+    /// What the measure of metres is waiting for, while the world is not in
+    /// metres (see `Waiting`).
+    pub fn metres_waiting_for(&self) -> Waiting {
+        self.metres.waiting_for()
+    }
+
+    /// How far the measure of metres has come: 0 to 1.
+    pub fn metres_progress(&self) -> f64 {
+        self.metres.progress()
+    }
+
+    /// Metres per unit of the world by the accelerometer so far: before the
+    /// world is put in metres, what it would be multiplied by; after, close
+    /// to 1 for as long as the map keeps its scale. `None` before any
+    /// stretch of motion has agreed.
+    pub fn metres_per_unit(&self) -> Option<f64> {
+        self.metres.per_unit()
+    }
+
+    /// Whether this browser reports the accelerometer with the opposite
+    /// sign to the standard (as WebKit does), once that is known.
+    pub fn acceleration_reversed(&self) -> Option<bool> {
+        self.metres.reversed()
     }
 
     /// Give the tracker a reading of the orientation sensor exactly as a
@@ -684,20 +799,23 @@ impl Tracker6DoF {
         self.anchors.push(Some(Anchor {
             position,
             turned: Mat3::identity(),
+            scaled: 1.0,
             island: self.island,
             placed: self.frame_count,
         }));
         Some((self.anchors.len() - 1) as u32)
     }
 
-    /// Where an anchor is now, and how the world has been turned under it
-    /// since it was placed (turn what stands on it by the same). `None` for
-    /// a number that is not in use.
-    pub fn anchor(&self, id: u32) -> Option<(Vec3, Mat3)> {
+    /// Where an anchor is now, how the world has been turned under it since
+    /// it was placed (turn what stands on it by the same), and how many
+    /// times larger the world has been made under it (make what stands on
+    /// it as many times larger, and it keeps its size on the scene). `None`
+    /// for a number that is not in use.
+    pub fn anchor(&self, id: u32) -> Option<(Vec3, Mat3, f64)> {
         self.anchors
             .get(id as usize)
             .and_then(|anchor| anchor.as_ref())
-            .map(|anchor| (anchor.position, anchor.turned))
+            .map(|anchor| (anchor.position, anchor.turned, anchor.scaled))
     }
 
     /// Whether an anchor lies on the part of the map the tracker stands on
@@ -743,6 +861,7 @@ impl Tracker6DoF {
         {
             anchor.position = turn.mul_vec(&anchor.position).scale(size).add(shift);
             anchor.turned = turn.mul(&anchor.turned);
+            anchor.scaled *= size;
             anchor.island = into;
         }
     }
@@ -891,6 +1010,7 @@ impl Tracker6DoF {
             _ => None,
         };
         self.frame_report = FrameReport::default();
+        self.pose_jumped = false;
         self.gyro_turn = gyro_turn.map(|turn| {
             let q = rotation_matrix_to_quaternion(&turn);
             [q[0] as f64, q[1] as f64, q[2] as f64, q[3] as f64]
@@ -1170,9 +1290,12 @@ impl Tracker6DoF {
                                 self.current_pose.rotation = rotation_matrix_to_quaternion(&turn);
                                 self.current_pose.translation =
                                     [position.x as f32, position.y as f32, position.z as f32];
+                                self.pose_jumped = true;
                             }
                         }
                         if self.map.len() > 0 {
+                            // The next map sets a scale of its own.
+                            self.metres.rescaled(None);
                             self.map.clear();
                             self.forget_surfaces();
                             self.scene_depth_lately = self.scale as f64;
@@ -1226,6 +1349,7 @@ impl Tracker6DoF {
                     self.finding_the_map = false;
                 }
                 if found_again {
+                    self.pose_jumped = true;
                     // The pose has come back onto the map from somewhere
                     // else. Sightings noted from the mistaken pose would put
                     // points in the wrong place, and the keyframe carries
@@ -1441,6 +1565,9 @@ impl Tracker6DoF {
         self.keyframe_pose = Pose3D::identity();
         self.current_pose = Pose3D::identity();
         self.frame_report = FrameReport::default();
+        // The new world is in units of its own until measured again.
+        self.metres.reset();
+        self.pose_jumped = false;
         self.smoother.reset();
         self.shown_pose = Pose3D::identity();
         // The verdict on how to read the gyroscope is about the device, not
@@ -1516,7 +1643,25 @@ impl Tracker6DoF {
     /// restates everything worked out so far in the new units: the map, the
     /// camera's position and the keyframe all scale about the world's
     /// origin, so reported positions change in proportion.
+    ///
+    /// With the accelerometer's readings given (`push_acceleration`), the
+    /// tracker measures the scale itself and puts the world in metres; a
+    /// scale set before that is a guess the measure replaces, and one set
+    /// after it takes the world out of metres for good (until `reset`).
     pub fn set_scale(&mut self, scale: f32) {
+        if !scale.is_finite() || scale <= 0.0 {
+            return;
+        }
+        // The page's word on the scale: it replaces a guess, and once the
+        // world is in metres it takes the world out of them.
+        self.metres.told((scale / self.scale) as f64);
+        self.rescale_world(scale);
+    }
+
+    /// Rescale the world about its origin so that the typical scene point
+    /// is `scale` units away: the map, the surfaces, the anchors, the poses
+    /// and the sightings together. The picture of it stays the same.
+    fn rescale_world(&mut self, scale: f32) {
         if !scale.is_finite() || scale <= 0.0 {
             return;
         }
@@ -1526,7 +1671,7 @@ impl Tracker6DoF {
             return;
         }
         self.map.rescale(factor);
-        self.surfaces.rescale(factor);
+        self.surfaces.rescale(factor, self.frame_count);
         for point in &mut self.surface_points {
             point.position = point.position.scale(factor);
         }
@@ -1534,6 +1679,7 @@ impl Tracker6DoF {
         self.recent_step *= factor;
         for anchor in self.anchors.iter_mut().flatten() {
             anchor.position = anchor.position.scale(factor);
+            anchor.scaled *= factor;
         }
         for pose in [
             &mut self.current_pose,
@@ -1765,26 +1911,32 @@ mod tests {
         let turn = Mat3::new(0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0);
         tracker.carry_anchors(Some(4), 0, &turn, 1.0, &Vec3::new(0.5, 0.0, 0.0));
         tracker.island = 0;
-        let (stayed, unturned) = tracker.anchor(first).unwrap();
+        let (stayed, unturned, unscaled) = tracker.anchor(first).unwrap();
         assert!(stayed.sub(&Vec3::new(0.2, 0.1, 1.5)).norm() < 1e-12);
         assert!(same(&unturned, &Mat3::identity()));
-        let (moved, turned) = tracker.anchor(second).unwrap();
+        assert_eq!(unscaled, 1.0);
+        let (moved, turned, _) = tracker.anchor(second).unwrap();
         // (1, 0, 2) turned is (2, 0, -1); with the step, (2.5, 0, -1).
         assert!(moved.sub(&Vec3::new(2.5, 0.0, -1.0)).norm() < 1e-12);
         assert!(same(&turned, &turn));
         assert!(tracker.anchor_is_located(first) && tracker.anchor_is_located(second));
 
+        // A part of the map carried over at another size takes its anchors
+        // along at that size.
+        tracker.island = 5;
+        let third = tracker.place_anchor(Vec3::new(0.0, 0.0, 1.0)).unwrap();
+        tracker.carry_anchors(Some(5), 0, &Mat3::identity(), 0.8, &Vec3::zero());
+        tracker.island = 0;
+        let (shrunk, _, smaller) = tracker.anchor(third).unwrap();
+        assert!(shrunk.sub(&Vec3::new(0.0, 0.0, 0.8)).norm() < 1e-12);
+        assert!((smaller - 0.8).abs() < 1e-12);
+        assert!(tracker.remove_anchor(third));
+
         // The world in other units takes them along.
         tracker.set_scale(3.0);
-        assert!(
-            tracker
-                .anchor(first)
-                .unwrap()
-                .0
-                .sub(&Vec3::new(0.4, 0.2, 3.0))
-                .norm()
-                < 1e-6
-        );
+        let (rescaled, _, scaled) = tracker.anchor(first).unwrap();
+        assert!(rescaled.sub(&Vec3::new(0.4, 0.2, 3.0)).norm() < 1e-6);
+        assert!((scaled - 2.0).abs() < 1e-6);
 
         // Let go, once; and a new world holds none of them.
         assert!(tracker.remove_anchor(first));
@@ -1795,8 +1947,8 @@ mod tests {
         assert_eq!(tracker.anchor_count(), 0);
         assert!(tracker.anchor(second).is_none());
         // And its numbers are new ones.
-        let third = tracker.place_anchor(Vec3::new(0.0, 0.0, 1.0)).unwrap();
-        assert!(third != first && third != second);
+        let fourth = tracker.place_anchor(Vec3::new(0.0, 0.0, 1.0)).unwrap();
+        assert!(fourth != first && fourth != second && fourth != third);
     }
 
     #[test]

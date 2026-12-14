@@ -15,7 +15,7 @@
  */
 
 export const RECORDING_FORMAT = 'quar-recording';
-export const RECORDING_VERSION = 3;
+export const RECORDING_VERSION = 4;
 
 /**
  * The grey level the engine computes for each RGBA pixel:
@@ -179,11 +179,12 @@ export class SensorLog {
     /** The same for orientation events. */
     this.orientationSeq = 0;
     /**
-     * Log a motion event. `reading` and `fed` are what the page's gyroscope
-     * watcher made of it: the values handed to the engine, and whether a
-     * tracker took them.
+     * Log a motion event. `reading`, `fed` and `handed` are what the page's
+     * motion watcher made of it: the rates handed to the engine, whether a
+     * tracker took anything of it, and the time and screen angle its rates
+     * and acceleration were handed over with.
      */
-    this.onMotion = (event, reading = null, fed = false) => {
+    this.onMotion = (event, reading = null, fed = false, handed = reading) => {
       const a = event.acceleration || {};
       const g = event.accelerationIncludingGravity || {};
       const r = event.rotationRate || {};
@@ -194,7 +195,7 @@ export class SensorLog {
         num(a.x), num(a.y), num(a.z),
         num(g.x), num(g.y), num(g.z),
         num(event.interval),
-        this.seq, fed && reading ? reading.t : null, reading ? reading.angle : SensorLog.screenAngle(),
+        this.seq, fed && handed ? handed.t : null, handed ? handed.angle : SensorLog.screenAngle(),
       ]);
     };
     /**
@@ -255,7 +256,9 @@ export class SensorLog {
     return {
       // `seq` numbers the motion events; `fedTime` is the time a reading was
       // given to the engine with (null if it was not given), `screenAngle`
-      // the screen's angle it was given with.
+      // the screen's angle it was given with. Its rates and its acceleration
+      // were given with the same (the acceleration only where the settings
+      // say `acceleration`).
       motionFields: ['eventTime', 'receivedAt', 'rateAlpha', 'rateBeta', 'rateGamma',
         'accelX', 'accelY', 'accelZ', 'gravityAccelX', 'gravityAccelY', 'gravityAccelZ', 'interval',
         'seq', 'fedTime', 'screenAngle'],

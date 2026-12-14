@@ -120,6 +120,8 @@ three: yes
           smoothing: tracker.get_smoothing(),
           fieldOfView: tracker.get_field_of_view(),
           gyro: true, // the tracker is handed the gyroscope's readings
+          // and the accelerometer's, with the same times (version 4)
+          acceleration: typeof tracker.push_acceleration === 'function',
           // How it was told to read them from the start, if this device's
           // reading was remembered from an earlier session.
           gyroReading: gyroReadingGiven(tracker),

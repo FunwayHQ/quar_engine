@@ -29,6 +29,9 @@ class StandInTracker {
   frames = 0;
   upSource = 'assumed';
   surfacesChanged = 1;
+  /** With the fourth frame the stand-in puts its world in metres, every position made 0.8 as large. */
+  metric = false;
+  applied = 0;
 
   constructor(readonly width: number, readonly height: number) {
     heard.push(`made ${width}x${height}`);
@@ -53,6 +56,26 @@ class StandInTracker {
     this.upSource = 'sensor';
   }
 
+  push_acceleration(t: number, x: number, _y: number, _z: number, gx: number): void {
+    heard.push(`acceleration ${t} ${x} ${gx}`);
+  }
+
+  units(): string {
+    return this.metric ? 'metres' : 'assumed';
+  }
+
+  metres_waiting_for(): string {
+    return this.metric ? '' : 'motion';
+  }
+
+  metres_progress(): number {
+    return this.metric ? 1 : 0.5;
+  }
+
+  frame_report() {
+    return { metres_applied: this.applied };
+  }
+
   process_frame_at(rgba: Uint8Array, width: number, height: number, t: number) {
     if (breakNextFrame) {
       breakNextFrame = false;
@@ -61,6 +84,11 @@ class StandInTracker {
     heard.push(`frame ${t} ${rgba.length} ${width}x${height}`);
     lastPixels = rgba.slice();
     this.frames += 1;
+    this.applied = 0;
+    if (this.frames === 4) {
+      this.metric = true;
+      this.applied = 0.8;
+    }
     return this.frames === 1 ? null : { rotation: [0, 0, 0, 1], translation: [0.1 * this.frames, 0, 0] };
   }
 
@@ -78,7 +106,9 @@ class StandInTracker {
   anchor_pose(id: number) {
     const place = engineAnchors[id];
     // Each frame the engine puts its map right by a centimetre.
-    return place ? { position: [place[0] + 0.01 * this.frames, place[1], place[2]], rotation: [0, 0, 0, 1], located: id % 2 === 0 } : null;
+    return place
+      ? { position: [place[0] + 0.01 * this.frames, place[1], place[2]], rotation: [0, 0, 0, 1], scale: this.metric ? 0.8 : 1, located: id % 2 === 0 }
+      : null;
   }
 
   remove_anchor(id: number): boolean {
@@ -230,6 +260,7 @@ describe('TrackerWorker with serveTracker', () => {
     remote.push_rotation_rate(5, 1, 2, 3, 0); // before there is a tracker: let go, as on the page
     remote.begin(4, 2, 68, { order: 'webkit', delay: 40 });
     remote.push_rotation_rate(10, 1, 2, 3, 0);
+    remote.push_acceleration(10, 0.5, 0, 0, Number.NaN, 0, 0, 0);
     remote.push_orientation(12, 0, 80, 0, 0);
     remote.push_rotation_rate(15, 1, 2, 3, 0);
     await track(remote, 20);
@@ -240,6 +271,7 @@ describe('TrackerWorker with serveTracker', () => {
       'lens 68',
       'reading webkit 40',
       'motion 10',
+      'acceleration 10 0.5 NaN',
       'orientation 12',
       'motion 15',
       'frame 20 32 4x2',
@@ -286,6 +318,25 @@ describe('TrackerWorker with serveTracker', () => {
     expect(remote.gyro.gyro_status()).toBe('used');
     expect(remote.gyro.gyro_axis_order()).toBe('webkit');
     expect(remote.gyro.gyro_delay_ms()).toBe(41.5);
+  });
+
+  it('says how the measure of metres stands, and the frame in which the world was put in metres', async () => {
+    const remote = await TrackerWorker.start('tracker-worker.js');
+    expect(remote.metres).toEqual({ units: 'assumed', waiting: 'readings', progress: 0, applied: 0 }); // before any frame
+    remote.begin(4, 2, 70, null);
+    await track(remote, 10);
+    remote.place_anchor(1, 2, 3);
+    const before = await track(remote, 20);
+    expect(before.metres).toEqual({ units: 'assumed', waiting: 'motion', progress: 0.5, applied: 0 });
+    expect(remote.anchor_pose(0)?.scale).toBe(1);
+    await track(remote, 30);
+    const measured = await track(remote, 40);
+    expect(measured.metres).toEqual({ units: 'metres', waiting: '', progress: 1, applied: 0.8 });
+    expect(remote.metres.units).toBe('metres');
+    // The anchor was made smaller with the world.
+    expect(remote.anchor_pose(0)?.scale).toBe(0.8);
+    // Only in that frame.
+    expect((await track(remote, 50)).metres.applied).toBe(0);
   });
 
   it('sends the surfaces when they change, and not otherwise', async () => {

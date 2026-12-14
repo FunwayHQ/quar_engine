@@ -45,7 +45,9 @@ work yet. The larger items:
 - trying the demos that place things on an Android phone with Google's
   ARCore, where they run on the browser's own AR (WebXR), and saying what
   works and what does not;
-- using the accelerometer, so that distances come out in metres;
+- checking the distances the engine measures with the accelerometer on a
+  phone, against something of known size ([a recording](docs/RECORDING.md)
+  with a printed QR code in view says how far off they are);
 - recognising what was mapped when it is seen from the other side, or from
   much further off than it was mapped from, so that drift is taken out
   however the camera comes back to it;

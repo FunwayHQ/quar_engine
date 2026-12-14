@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Hit testing | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=39d0a93e16">
+  <link rel="stylesheet" href="assets/quar.css?v=7db2b6d06d">
 </head>
 <body class="demo">
   <script>
@@ -52,11 +52,12 @@
         <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
         <div data-backend="engine"><dt>Reading the picture</dt><dd data-engine="grab">0 ms</dd></div>
         <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
-        <div data-backend="engine"><dt>Gyroscope readings</dt><dd data-engine="readings">None</dd></div>
+        <div data-backend="engine"><dt>Motion readings</dt><dd data-engine="readings">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
       </dl>
       <p>Flat parts of the scene are found as you move: level ones (a floor, a table top), outlined in green, and upright ones (a wall, the front of a cupboard), outlined in amber. The ring lies on whichever the middle of the picture lands on, and markers stay there as you move.</p>
       <p data-backend="engine">The engine finds a surface once the phone has travelled a step or so while looking at it, and only where there is something on it to see: a bare white wall gives it nothing to hold on to. Until a surface shows, the floor is taken to be level, the distance you set above below the phone. Which way is down comes from the phone's motion sensor.</p>
-      <p data-backend="engine">One camera cannot measure distance. Once the engine has found the floor, the distance you set above says how big its world is, and the readout gives distances in metres; until then a surface it lands on is named without one. The engine takes the lowest level surface it has found for the floor: if that is a table top, with the real floor out of view, the metres are out until the floor has been seen too.</p>
+      <p data-backend="engine">One camera cannot measure distance, but the phone's motion sensor can tell how far the phone moves. Move it side to side for a few seconds with something near enough in view, and the engine compares the two and gives distances in metres from then on. Until then, once the engine has found the floor, the distance you set above says how big its world is; before that a surface it lands on is named without a distance. The engine takes the lowest level surface it has found for the floor: if that is a table top, with the real floor out of view, those metres are out until the floor has been seen too.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here: it measures distances in metres, finds the surfaces and keeps the markers in place. Where it does not outline surfaces, the ring still lands on them. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
     </section>
 
@@ -79,23 +80,30 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=39d0a93e16" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7db2b6d06d" } }
   </script>
 
   <script type="module">
     import {
-      $, setText, prepareSession, wireSessionStart, showTracking, levelLabel,
-    } from './assets/quar-demo.js?v=39d0a93e16';
-    import { SurfaceOutlines } from './assets/quar-sdk.js?v=39d0a93e16';
+      $, setText, prepareSession, wireSessionStart, showTracking, levelLabel, distancePrompt,
+    } from './assets/quar-demo.js?v=7db2b6d06d';
+    import { SurfaceOutlines } from './assets/quar-sdk.js?v=7db2b6d06d';
 
     let THREE, session, camera, floor, reticle, raycaster, markers, outlines, hit = null;
     let frames = 0;
     // How many of the session's units make a metre. On WebXR they are
-    // metres. The engine cannot know: once it has found the floor, the
+    // metres, and on the engine once it has measured distances from the
+    // phone's motion. Until then, once the engine has found the floor, the
     // floor says (it lies as far below where the phone started as the
-    // slider is set to). Null until then, and the units are taken for
+    // slider is set to). Null until either, and the units are taken for
     // metres as they stand.
     let unitsPerMetre = null;
+
+    /** What sizes and distances go by, in words. */
+    function sizesWords() {
+      if (session.units === 'metres') return session.backend === 'webxr' ? 'Metres, as the browser measures them' : 'Metres, measured from the phone\'s motion';
+      return unitsPerMetre ? 'The floor the engine found, and the distance set above' : 'The tracker\'s own units, taken for metres';
+    }
 
     /** Everything found and placed belonged to the world before: a new one has begun. */
     function forget() {
@@ -104,7 +112,7 @@
       unitsPerMetre = session.units === 'metres' ? 1 : null;
       frames = 0;
       setText('surfaces', session.can.surfaces ? 'None yet' : 'Not outlined by this browser');
-      setText('sizes', session.units === 'metres' ? 'Metres, as the browser measures them' : 'The tracker\'s own units, taken for metres');
+      setText('sizes', sizesWords());
       setText('floor-from', session.backend === 'engine' ? 'The distance set above' : 'Nothing yet');
     }
 
@@ -136,8 +144,8 @@
           const found = outlines.floor;
           const below = found ? -(found.centre[0] * found.normal[0] + found.centre[1] * found.normal[1] + found.centre[2] * found.normal[2]) : 0;
           unitsPerMetre = below > 0.05 ? below / parseFloat($('floor').value) : null;
-          setText('sizes', unitsPerMetre ? 'The floor the engine found, and the distance set above' : 'The tracker\'s own units, taken for metres');
         }
+        setText('sizes', sizesWords());
       }
 
       // Where the middle of the picture lands: on a surface that has been
@@ -181,7 +189,11 @@
         reticle.scale.setScalar(far);
       }
       $('place-btn').disabled = !hit;
-      $('hint').hidden = Boolean(hit);
+      // Without a surface to aim at, how to find one; with one, how to have
+      // its distance measured, until it is.
+      const hint = hit ? distancePrompt(session) : 'Tilt the phone down until the ring appears on the floor.';
+      $('hint').hidden = !hint;
+      if (hint) setText('hint', hint);
       const what = hit && hit.upright ? 'wall' : '';
       if (!hit) setText('aim', 'No surface');
       else if (hit.metres !== null) setText('aim', `${hit.metres.toFixed(1)} m${what ? `, ${what}` : ''}`);
@@ -227,6 +239,12 @@
 
       session.onFrame(onFrame);
       session.onReset(forget);
+      // The engine has measured distances and put its world in metres. The
+      // markers go with it; what is worked out here every frame follows.
+      session.onRescale(() => {
+        unitsPerMetre = 1;
+        setText('sizes', sizesWords());
+      });
       // Where the browser shows its AR without the page over it, a tap on
       // the view places a marker.
       session.onSelect(() => {

@@ -119,17 +119,18 @@ running the loop. A page does its per-frame work in `onFrame`.
 | `ARSession.create(options)` | A session on the back end the phone offers; nothing starts until `start()`. `renderer` has to be made with `alpha: true` and its canvas put in `stage`. `stage` is the element the AR view fills: on the engine the camera picture goes in it behind everything else, and on WebXR it is shown over the browser's AR view where the browser can do that. `engine` is the engine's module, or a function that loads it (called only if the engine runs). `prefer` is `auto` (the default), `engine` or `webxr`. For the engine there are also `fieldOfView` (the lens, in degrees along the longer side: the one set on this device with `setCameraFieldOfView`, or 70), `processingSize` (640), `engineWorker` (a worker script that runs the tracker off the page's main thread, below) and `engineThread` (`auto`, `page` or `worker`). A page that reads the camera's picture says so with `cameraPicture`: `wanted`, or `needed` (on `auto`, where the browser's AR will not hand its picture over, the engine runs instead); `pictureSize` is its longer side (960). |
 | `ARSession.supportsWebXR()`, `preferenceFromAddress()`, `threadFromAddress()` | Whether the browser has AR of its own (ask before the tap, to say what will run); the back end a page's address asks for (`?tracking=engine` or `?tracking=webxr`); where it asks the engine's tracker to run (`?thread=page` or `?thread=worker`). |
 | `start()`, `end()`, `running` | Start, from a tap; stop. On `auto`, if the browser's AR does not start (refused, or not there after all), the engine runs instead. |
-| `backend`, `units`, `can` | `engine` or `webxr`; `metres` (WebXR) or `assumed` (the engine's own units, below); what this back end offers: `{ surfaces, anchors, light, cameraPicture, overlay }`. |
+| `backend`, `units`, `can` | `engine` or `webxr`; `metres` (WebXR, and the engine once it has measured distances from the phone's motion) or `assumed` (the engine's own units until then, below); what this back end offers: `{ surfaces, anchors, light, cameraPicture, overlay }`. |
 | `tracking`, `levelled`, `up` | `starting`, `tracking`, `limited` or `lost`; whether the world's up is gravity's yet; up in the session's world. |
 | `onFrame(callback)` | Called once per frame drawn, before it is drawn, with `{ time, delta, tracked }`. `tracked` is false for a frame with nothing new: the engine tracks the camera's frames (30 a second, as a rule) while the page draws at the screen's rate. |
 | `hitTest(x?, y?)` | What the line of sight through a point of the stage (0 to 1 across it; the middle unless given) lands on: `{ position, normal, upright, distance, kind, surface, points }`, or null. `kind` is `surface` (a surface found), or on the engine `points` (mapped points that lie level together but are no surface yet) or `beyond` (a floor or a wall continued past what is mapped of it). |
 | `surfaces`, `floor` | The floors, table tops and walls found: `{ id, upright, floor, centre, normal, outline, area, changed, label }`. `outline` is the corners in order, flat. `changed` is another number whenever the outline is: redraw by it. `label` is what the browser takes the surface for (`floor`, `wall`, `table`, ...), where it says. |
-| `hold(object)`, `release(object)`, `releaseAll()`, `holds(object)` | Keep an object of the scene where it is now, while the back end puts its world right (on the engine's anchors, or the browser's). The object's own position and turn are taken for its place, so it has to sit in the scene itself. |
+| `hold(object)`, `release(object)`, `releaseAll()`, `holds(object)` | Keep an object of the scene where it is now, while the back end puts its world right (on the engine's anchors, or the browser's). The object's own position and turn are taken for its place, so it has to sit in the scene itself. When the engine puts its world in metres, a held object is made larger or smaller with it, so it keeps its size against the scene. |
 | `located(object)` | Whether the back end knows where a held object is against what the camera sees now. On the engine it does not while the tracker stands on a part of its map that it has not tied to the object's (after a swing that smeared the picture): the object is drawn at a best guess until its surroundings are seen again. |
 | `light` | The light in the room, where the browser estimates it: `{ direction, intensity, harmonics }`. Null on the engine. |
-| `details` | The engine's readings for a readout: points followed, milliseconds per frame, frames per second, the gyroscope's status in words and how often its readings come (`sensorRate`), mapped points, the scene distance (`scale`), where the tracker runs (`thread`: `page` or `worker`), and the tracker itself where it runs on the page (null in a worker). Null on WebXR. |
+| `details` | The engine's readings for a readout: points followed, milliseconds per frame, frames per second, the gyroscope's status in words and how often its readings come (`sensorRate`), mapped points, the scene distance (`scale`), the measure of distances (`units`, `metresWaitingFor`: `motion`, `readings`, `times`, `tracking` or nothing while it measures; `metresProgress`, 0 to 1), where the tracker runs (`thread`: `page` or `worker`), and the tracker itself where it runs on the page (null in a worker). Null on WebXR. |
 | `cameraPicture()` | The camera's picture of the frame being drawn, to look for QR codes or pictures in (below): `{ data, width, height, fx, fy, cx, cy, position, rotation, orientationKnown, readMs }`. Null where the page did not ask for pictures, the browser does not hand them over (`can.cameraPicture`), or none came with this frame. |
 | `onEnd`, `onReset`, `onSelect`, `onError` | The session ended; the world started afresh (engine: the phone was turned between portrait and landscape, and nothing is held any more); the person tapped the AR view where the page is not shown over it; an error stopped the session. Each returns a function that removes the callback. |
+| `onRescale(callback)` | The engine has measured distances and made its world larger or smaller about its origin to put it in metres: `callback(factor)`, once, before that frame's `onFrame`. The camera, surfaces, hit tests and held objects are in the new units from then on; anything else the page keeps in the world's units (a distance, a path, an object not held) should be multiplied by `factor` too. |
 
 ### QR codes in the camera's picture
 
@@ -170,11 +171,17 @@ session.onFrame(({ tracked }) => {
 
 What still differs between the two, by design or by what the browser gives:
 
-- **Units.** WebXR's are metres. The engine's are its own (`units` is
+- **Units.** WebXR's are metres. The engine's start as its own (`units` is
   `assumed`): one camera cannot measure distance, so the typical point of
   the scene is taken to be 1.5 units away, which makes them roughly metres.
-  A known length says how many make a metre: the floor's height below the
-  phone, or a QR code of known size.
+  The phone's accelerometer can tell how far the phone moves, and once the
+  phone has been moved about for a few seconds (side to side, with
+  something near enough in view), the engine compares that with the
+  picture's account of the motion and puts its world in metres (`units`
+  becomes `metres`, and `onRescale` is called). Until then a known length
+  says how many units make a metre: the floor's height below the phone, or
+  a QR code of known size. The measure has been checked on recordings from
+  an iPhone, not yet live on a phone.
 - **Level.** WebXR's world is level from the start. The engine's is
   levelled once the orientation sensor has been heard from (`levelled`).
   Before that, up is the screen's up as it was at the start.
@@ -273,7 +280,11 @@ Where a page drives the engine's tracker itself, without the session.
   world is also levelled by the engine's up.)
 - **Scale.** One camera cannot measure distance. Positions are in units in
   which the typical scene point is `sceneDistance` away (1.5 unless set), not
-  in metres.
+  in metres, until the engine has measured distances with the accelerometer
+  (`tracker.pushAcceleration`, raw like the gyroscope's): after a few
+  seconds of the phone being moved side to side it puts its world in metres
+  (`tracker.units`), poses, map and anchors together, and `getAnchor` says
+  how much larger the world was made under each anchor (`scale`).
 - **The gyroscope** is given to the engine exactly as the browser reports it,
   and frames then have to come with their capture time. Browsers disagree
   about the axes and devices about the timing, so the engine weighs every
@@ -316,12 +327,20 @@ import { createTracker6DoF } from '@quar/sdk';
 await init();
 const tracker = createTracker6DoF(wasm, { width: 640, height: 360 });
 
-// The gyroscope, raw. Do not convert or reorder the rates.
+// The gyroscope and the accelerometer, raw. Do not convert or reorder them.
 window.addEventListener('devicemotion', (event) => {
   const r = event.rotationRate;
   if (r && r.alpha !== null && r.beta !== null && r.gamma !== null) {
     tracker.pushRotationRate(event.timeStamp, r.alpha, r.beta, r.gamma, screen.orientation.angle);
   }
+  const a = event.acceleration;
+  const g = event.accelerationIncludingGravity;
+  tracker.pushAcceleration(
+    event.timeStamp,
+    a?.x ?? NaN, a?.y ?? NaN, a?.z ?? NaN,
+    g?.x ?? NaN, g?.y ?? NaN, g?.z ?? NaN,
+    screen.orientation.angle,
+  );
 });
 
 // The orientation sensor, raw too: it tells the engine which way is up.
@@ -375,6 +394,8 @@ asking and the feeding, and so does the session.
 |---|---|
 | `processFrame(frame, timeMs?)` | The camera's pose in the world, or null. Without a time the gyroscope is not used. |
 | `pushRotationRate(timeMs, alpha, beta, gamma, screenAngle)` | A `devicemotion` reading, as reported. |
+| `pushAcceleration(timeMs, x, y, z, gx, gy, gz, screenAngle)` | The same event's `acceleration` and `accelerationIncludingGravity`, as reported (NaN where the browser gives none). |
+| `units`, `metresWaitingFor`, `metresProgress`, `metresPerUnit` | `assumed` or `metres`; while not in metres, what the measure waits for (`motion`: move the phone side to side with something near enough in view; `readings`: none, or too far apart; `times`: frames without their capture time; `tracking`: the pose was interrupted too often), or null while it measures; how far it has come, 0 to 1; metres per unit by the accelerometer so far, or null. Setting `sceneDistance` after the world is in metres takes it out of them again until tracking starts afresh. |
 | `gyroStatus`, `gyroAgreement`, `gyroDelayMs`, `gyroAxisOrder` | Where the check of the gyroscope stands and what it found. |
 | `gyroWaitingFor` | While it is being checked, what the check is waiting for: `turning` (the phone has to turn a little), `readings` (they reach the engine more than a tenth of a second apart, as on a page too busy with each frame), `matches` (too few points in view), `times` (frames come without their capture time); null otherwise. |
 | `gyroReading`, `setGyroReading(reading)` | How the gyroscope is read once it is in use (`{ axisOrder, delayMs }`), and handing a reading kept from an earlier session to a new tracker. |
@@ -387,7 +408,7 @@ asking and the feeding, and so does the session.
 | `getSurfaces()`, `getSurfacesForThreeJS()`, `getSurfaceCount()` | The flat parts of the scene found in the map: `{ id, upright, floor, centre, normal, outline, area, points, thickness, changed, took_over }`. `floor` marks the lowest level surface below the camera; `changed` is another number whenever the surface is; `took_over` lists surfaces that turned out to be part of this one. |
 | `hitTest(x, y)`, `hitTestForThreeJS(x, y)`, `hitTestRay(origin, direction)` | What a line of sight lands on (`x`, `y` in pixels of the frames given): `{ kind, surface, position, normal, distance, upright, points }` or null. `kind` is `surface` (within a surface's outline), `points` (mapped points that lie level together but are no surface yet) or `beyond` (a floor or a wall continued past what is mapped of it). |
 | `placeAnchor(position)`, `placeAnchorForThreeJS(position)` | Ask the engine to keep a place of the world where it is; gives the anchor's number, or null for a position that is not one. |
-| `getAnchor(id)`, `getAnchorForThreeJS(id)` | Where the anchor is now: `{ position, rotation, located }` or null. `rotation` is how the world has been turned under it since it was placed (none, as a rule): turn what stands on it by the same. `located` is false while the tracker stands on a part of its map that it has not tied to the anchor's (the position is then its best guess). |
+| `getAnchor(id)`, `getAnchorForThreeJS(id)` | Where the anchor is now: `{ position, rotation, scale, located }` or null. `rotation` is how the world has been turned under it since it was placed (none, as a rule): turn what stands on it by the same. `scale` is how many times larger the world has been made under it (1, as a rule; putting the world in metres changes it): make what stands on it as many times larger. `located` is false while the tracker stands on a part of its map that it has not tied to the anchor's (the position is then its best guess). |
 | `removeAnchor(id)`, `getAnchorCount()` | Let an anchor go; how many are kept. They last until removed or until tracking starts afresh. |
 | `getStats()`, `confidence`, `getTrackedPointCount()` | Readings for a status display. |
 | `applyToCamera(camera, pose?)`, `getPoseForThreeJS(pose?)` | The pose in Three.js axes. |
@@ -411,8 +432,9 @@ if (await imu.requestPermission()) {
   await imu.start();
 }
 
-// For the tracker: the gyroscope as the browser reports it, and the
-// orientation sensor, from which it learns which way is up.
+// For the tracker: the gyroscope and the accelerometer as the browser
+// reports them, and the orientation sensor, from which it learns which way
+// is up.
 const stopFeed = imu.feedTracker(tracker);
 
 // For anything else: device axes, SI units, filtered, bias taken off.
@@ -432,7 +454,7 @@ with what the tracker found (`tracker.gyroAxisOrder`).
 the orientation sensor; what it returns is about the motion sensor.
 
 - `IMUManager` - `requestPermission`, `start`, `stop`, `calibrate`,
-  `onReading`, `onRawRotationRate`, `onRawOrientation`, `feedTracker`,
+  `onReading`, `onRawRotationRate`, `onRawAcceleration`, `onRawOrientation`, `feedTracker`,
   `setAxisOrder`, `getLatestReading`, `getBuffer`, `destroy`
 - `LowPassFilter`, `Vector3Filter`, `IMUFilter`, `ComplementaryFilter`,
   `RingBuffer`, `IMURingBuffer`

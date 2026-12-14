@@ -13,7 +13,7 @@
  *
  * What the session asks of the tracker between frames is answered from what
  * the worker said after the last one: where each anchor is, which way is up,
- * the surfaces, how the gyroscope is read. A hit test is answered for the
+ * the surfaces, how the gyroscope is read, whether the world is in metres. A hit test is answered for the
  * pixels asked about lately (the middle of the picture, as a rule), from the
  * pose of each frame; a pixel asked about for the first time is answered
  * from the next frame on.
@@ -24,7 +24,7 @@ import type { AnchorTracker } from './anchors';
 import type { GyroReporter, MotionSink, OrientationSink } from './sensors';
 import type { GyroReadingSource, KeptGyroReading, RgbaFrame } from './tracker';
 import type { Grey } from './videoframe';
-import type { FrameResult, FrameUnread, FromWorker, GyroState, ToWorker } from './worker';
+import type { FrameResult, FrameUnread, FromWorker, GyroState, MetresState, ToWorker } from './worker';
 
 /** How long the worker may take to load the engine before the page runs the tracker itself. */
 const READY_WITHIN_MS = 15000;
@@ -153,6 +153,7 @@ export class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink
       this.anchors.set(anchor.id, {
         position: [anchor.position[0], anchor.position[1], anchor.position[2]],
         rotation: [anchor.rotation[0], anchor.rotation[1], anchor.rotation[2], anchor.rotation[3]],
+        scale: anchor.scale,
         located: anchor.located,
       });
     }
@@ -245,6 +246,11 @@ export class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink
     return this.latest ? this.latest.scale : 1.5;
   }
 
+  /** How the measure of metres stood after the last frame. */
+  get metres(): MetresState {
+    return this.latest ? this.latest.metres : { units: 'assumed', waiting: 'readings', progress: 0, applied: 0 };
+  }
+
   /**
    * What the line of sight through a pixel of the frames lands on, from the
    * pose of the last frame; null for a pixel not asked about before (it is
@@ -295,6 +301,10 @@ export class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink
 
   push_rotation_rate(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void {
     this.post({ type: 'motion', t: timeMs, alpha, beta, gamma, angle: screenAngle });
+  }
+
+  push_acceleration(timeMs: number, x: number, y: number, z: number, gx: number, gy: number, gz: number, screenAngle: number): void {
+    this.post({ type: 'acceleration', t: timeMs, x, y, z, gx, gy, gz, angle: screenAngle });
   }
 
   push_orientation(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void {

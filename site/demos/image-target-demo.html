@@ -35,7 +35,8 @@ three: yes
         <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
         <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
         <div data-backend="engine"><dt>Reading the picture</dt><dd data-engine="grab">0 ms</dd></div>
-        <div data-backend="engine"><dt>Gyroscope readings</dt><dd data-engine="readings">None</dd></div>
+        <div data-backend="engine"><dt>Motion readings</dt><dd data-engine="readings">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
       </dl>
       <p>The frame fits the picture, and the distance is right, only if the real width is: measure the picture as it is shown or printed. <a href="assets/demo-target.jpg" target="_blank" rel="noopener">Open the demo picture</a>.</p>
       <p>Once laid on the picture, the frame stays: when the picture is out of view or gone, the frame is held where it was last seen, until the picture is seen again.</p>
@@ -351,6 +352,16 @@ three: yes
       // A new world (the engine, when the phone is turned between portrait
       // and landscape): the picture is looked for afresh.
       session.onReset(startAfresh);
+      // The engine has measured distances and put its world in metres,
+      // every position this many times larger: what was measured and placed
+      // in its units goes with it (the marker, where it is held, goes by
+      // itself).
+      session.onRescale((factor) => {
+        anchor.rescaled(factor);
+        sceneDistance *= factor;
+        target.position.multiplyScalar(factor);
+        if (placed && !session.holds(marker)) marker.position.multiplyScalar(factor);
+      });
       return prepared;
     });
 

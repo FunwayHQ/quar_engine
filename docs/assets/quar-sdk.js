@@ -284,13 +284,22 @@ function wallAxes(normal, up) {
  * it, or it ends up beside the wall it was hung on. The engine does that for
  * anything placed on an anchor (`place_anchor`) and says where each anchor is
  * now (`anchor_pose`). This keeps Three.js objects on them.
+ *
+ * When the engine puts its world in metres, it makes the world larger or
+ * smaller about its origin, anchors included, and says by how much under
+ * each (`scale`). A held object is made as much larger with it, so that it
+ * keeps its size against the scene: it was sized for what it stands among.
  */
 class EngineAnchors {
     /** `levelling` turns the engine's world into the session's; the same one the session uses. */
     constructor(levelling) {
         this.levelling = levelling;
         this.tracker = null;
-        /** What is held: its anchor, and how it was turned (in scene axes) when it was put there. */
+        /**
+         * What is held: its anchor, how it was turned (in scene axes) when it was
+         * put there, and how much larger the world had been made under the anchor
+         * when the object's size was last made to follow it.
+         */
         this.held = new Map();
     }
     /** Work with this tracker from here on. A new tracker is a new world: nothing held is in it. */
@@ -313,7 +322,7 @@ class EngineAnchors {
         if (id === undefined || id === null)
             return false;
         const q = object.quaternion;
-        this.held.set(object, { id, turned: this.levelling.toScene([q.x, q.y, q.z, q.w]) });
+        this.held.set(object, { id, turned: this.levelling.toScene([q.x, q.y, q.z, q.w]), scaled: 1 });
         return true;
     }
     /** Stop keeping `object` in place; it stays where it is. */
@@ -360,6 +369,14 @@ class EngineAnchors {
             // rule), and then the object's own turn.
             const q = this.levelling.fromScene(multiply(flipYZQuat(pose.rotation), entry.turned));
             object.quaternion.set(q[0], q[1], q[2], q[3]);
+            // The world made larger under the anchor since: the object with it.
+            // Only the change is applied, so that a page may size the object
+            // meanwhile.
+            const scale = typeof pose.scale === 'number' && pose.scale > 0 ? pose.scale : 1;
+            if (scale !== entry.scaled) {
+                object.scale.multiplyScalar(scale / entry.scaled);
+                entry.scaled = scale;
+            }
         }
     }
 }
@@ -742,7 +759,7 @@ FrameGrabber.TRIALS = 6;
  *
  * What the session asks of the tracker between frames is answered from what
  * the worker said after the last one: where each anchor is, which way is up,
- * the surfaces, how the gyroscope is read. A hit test is answered for the
+ * the surfaces, how the gyroscope is read, whether the world is in metres. A hit test is answered for the
  * pixels asked about lately (the middle of the picture, as a rule), from the
  * pose of each frame; a pixel asked about for the first time is answered
  * from the next frame on.
@@ -874,6 +891,7 @@ class TrackerWorker {
             this.anchors.set(anchor.id, {
                 position: [anchor.position[0], anchor.position[1], anchor.position[2]],
                 rotation: [anchor.rotation[0], anchor.rotation[1], anchor.rotation[2], anchor.rotation[3]],
+                scale: anchor.scale,
                 located: anchor.located,
             });
         }
@@ -952,6 +970,10 @@ class TrackerWorker {
     get scale() {
         return this.latest ? this.latest.scale : 1.5;
     }
+    /** How the measure of metres stood after the last frame. */
+    get metres() {
+        return this.latest ? this.latest.metres : { units: 'assumed', waiting: 'readings', progress: 0, applied: 0 };
+    }
     /**
      * What the line of sight through a pixel of the frames lands on, from the
      * pose of the last frame; null for a pixel not asked about before (it is
@@ -999,6 +1021,9 @@ class TrackerWorker {
     // ------------------------------------------- the sensors, passed on as they come
     push_rotation_rate(timeMs, alpha, beta, gamma, screenAngle) {
         this.post({ type: 'motion', t: timeMs, alpha, beta, gamma, angle: screenAngle });
+    }
+    push_acceleration(timeMs, x, y, z, gx, gy, gz, screenAngle) {
+        this.post({ type: 'acceleration', t: timeMs, x, y, z, gx, gy, gz, angle: screenAngle });
     }
     push_orientation(timeMs, alpha, beta, gamma, screenAngle) {
         this.post({ type: 'orientation', t: timeMs, alpha, beta, gamma, angle: screenAngle });
@@ -1301,8 +1326,10 @@ class Thumbnails {
  *
  * Nothing is converted here, on purpose: browsers disagree about which axis
  * each gyroscope rate belongs to (WebKit names them in another order than
- * the standard), and the engine works that out itself against the picture.
- * The orientation sensor tells the engine which way is up.
+ * the standard) and about the accelerometer's sign (WebKit's is the
+ * opposite), and the engine works both out itself against the picture.
+ * The orientation sensor tells the engine which way is up; the
+ * accelerometer, how far things are (in metres).
  *
  * iOS grants the sensors only from inside a tap, and asks the person: the
  * first call that needs them (`requestSensorAccess`, which `watchMotion`
@@ -1373,6 +1400,23 @@ function rotationReading(event, now = performance.now()) {
     // have stamped these events with the time of day instead).
     const t = Math.abs(event.timeStamp - now) < 1000 ? event.timeStamp : now;
     return { t, alpha: rate.alpha, beta: rate.beta, gamma: rate.gamma, angle: screenAngle() };
+}
+function accelerationReading(event, now = performance.now()) {
+    const number = (value) => (typeof value === 'number' ? value : Number.NaN);
+    const linear = event.acceleration;
+    const whole = event.accelerationIncludingGravity;
+    const reading = {
+        t: Math.abs(event.timeStamp - now) < 1000 ? event.timeStamp : now,
+        x: number(linear?.x),
+        y: number(linear?.y),
+        z: number(linear?.z),
+        gx: number(whole?.x),
+        gy: number(whole?.y),
+        gz: number(whole?.z),
+        angle: screenAngle(),
+    };
+    const some = [reading.x, reading.y, reading.z, reading.gx, reading.gy, reading.gz].some((value) => !Number.isNaN(value));
+    return some ? reading : null;
 }
 let orientationWatcher = null;
 let motionWatcher = null;
@@ -1460,13 +1504,16 @@ function gyroLabel(status, waiting = '') {
     }
 }
 /**
- * Hand the phone's gyroscope to trackers.
+ * Hand the phone's gyroscope and accelerometer to trackers.
  *
  * The camera alone cannot tell a sideways step past a wall from a turn; the
  * gyroscope can, and it keeps the orientation going when the picture gives
  * nothing to hold on to. The engine does not take it on trust: it first
  * checks the readings against the picture, and says how that stands
- * (`tracker.gyro_status()`).
+ * (`tracker.gyro_status()`). The accelerometer's readings go to trackers
+ * that take them (`push_acceleration`): the engine holds them against the
+ * picture's account of the phone's motion and, once they agree, puts its
+ * world in metres (`tracker.units()`).
  *
  * Call this first thing in the handler of the tap that starts things,
  * before making a tracker. Frames must then be given with their capture
@@ -1519,13 +1566,26 @@ async function watchMotion() {
     if (typeof window === 'undefined' || !window.DeviceMotionEvent || !(await requestSensorAccess()))
         return watcher;
     window.addEventListener('devicemotion', (event) => {
-        const reading = rotationReading(event);
+        // One time and one screen angle for everything the event says.
+        const now = performance.now();
+        const reading = rotationReading(event, now);
+        const acceleration = accelerationReading(event, now);
+        if (reading && acceleration)
+            acceleration.angle = reading.angle;
+        const handed = reading ?? acceleration;
         let fed = false;
-        if (reading) {
+        if (reading || acceleration) {
             for (const sink of sinks) {
                 try {
-                    sink.push_rotation_rate(reading.t, reading.alpha, reading.beta, reading.gamma, reading.angle);
-                    fed = true;
+                    if (reading) {
+                        sink.push_rotation_rate(reading.t, reading.alpha, reading.beta, reading.gamma, reading.angle);
+                        fed = true;
+                    }
+                    if (acceleration && typeof sink.push_acceleration === 'function') {
+                        const a = acceleration;
+                        sink.push_acceleration(a.t, a.x, a.y, a.z, a.gx, a.gy, a.gz, a.angle);
+                        fed = true;
+                    }
                 }
                 catch {
                     sinks.delete(sink); // a tracker that has been freed
@@ -1542,7 +1602,7 @@ async function watchMotion() {
             }
         }
         for (const callback of listeners)
-            callback(event, reading, fed);
+            callback(event, reading, fed, handed ? { t: handed.t, angle: handed.angle } : null);
     });
     return watcher;
 }
@@ -1765,6 +1825,16 @@ function landingInWorld(landing, levelling) {
 function chromium() {
     return typeof navigator !== 'undefined' && 'userAgentData' in navigator;
 }
+/** What the worker said after a frame, as the page's own tracker would have said it. */
+function remoteOutcome(result) {
+    return {
+        pose: result.pose,
+        up: result.upSource !== 'assumed' ? result.up : null,
+        points: result.points,
+        units: result.metres.units,
+        rescaled: result.metres.applied,
+    };
+}
 async function loadEngine(source) {
     if (!source)
         throw new ARSessionError('This page has no tracking engine to run.');
@@ -1820,7 +1890,6 @@ class EngineBackend {
         this.options = options;
         this.host = host;
         this.name = 'engine';
-        this.units = 'assumed';
         this.tracking = 'starting';
         this.engine = null;
         /** The tracker's worker, where the tracker runs in one; null where it runs on the page. */
@@ -1866,8 +1935,14 @@ class EngineBackend {
         /** A camera frame has been tracked since the last frame drawn. */
         this.fresh = false;
         this.points = 0;
+        /** The tracker has put its world in metres. */
+        this.metric = false;
         this.meter = new Meter();
         this.can = { surfaces: true, anchors: true, light: false, cameraPicture: Boolean(options.cameraPicture), overlay: true };
+    }
+    /** 'metres' once the tracker has measured distances with the accelerometer. */
+    get units() {
+        return this.metric ? 'metres' : 'assumed';
     }
     get levelled() {
         if (this.tracker)
@@ -2034,6 +2109,7 @@ class EngineBackend {
         this.picture = null;
         this.pictureNow = null;
         this.points = 0;
+        this.metric = false;
         this.tracking = 'starting';
         if (this.tracker) {
             unfeedTracker(this.tracker);
@@ -2086,7 +2162,7 @@ class EngineBackend {
             remote.track(frame, frameTime(at, metadata), (result) => {
                 this.meter.tick(result.engineMs, grabMs, metadata);
                 noteGyroReading(remote.gyro);
-                this.apply({ pose: result.pose, up: result.upSource !== 'assumed' ? result.up : null, points: result.points }, () => picture);
+                this.apply(remoteOutcome(result), () => picture);
             });
             return;
         }
@@ -2098,8 +2174,15 @@ class EngineBackend {
         const pose = trackFrame(tracker, frame, at, metadata);
         this.meter.tick(performance.now() - began, began - grabStart, metadata);
         const up = tracker.up_source() !== 'assumed' ? tracker.get_up() : null;
+        const outcome = {
+            pose: pose ?? null,
+            up,
+            points: tracker.tracked_points(),
+            units: tracker.units(),
+            rescaled: tracker.frame_report().metres_applied,
+        };
         // The picture is read only once there is a pose to give it.
-        this.apply({ pose: pose ?? null, up, points: tracker.tracked_points() }, () => this.readPicture());
+        this.apply(outcome, () => this.readPicture());
     }
     /**
      * Hand the camera's own frame to the worker, unread. False where the page
@@ -2138,7 +2221,7 @@ class EngineBackend {
             remote.trackVideoFrame(frame, grabber.width, grabber.height, frameTime(at, metadata), thumbnail, (result) => {
                 this.meter.tick(result.engineMs, handMs + result.readMs, metadata);
                 noteGyroReading(remote.gyro);
-                this.apply({ pose: result.pose, up: result.upSource !== 'assumed' ? result.up : null, points: result.points }, () => picture);
+                this.apply(remoteOutcome(result), () => picture);
             });
         }
         catch (err) {
@@ -2197,6 +2280,12 @@ class EngineBackend {
         }
         this.fresh = true;
         this.anchors.update();
+        this.metric = outcome.units === 'metres';
+        // The world was made larger or smaller with this frame (put in metres):
+        // what is held has been carried along; the page hears of it to carry
+        // anything else it keeps in the world's units.
+        if (outcome.rescaled > 0)
+            this.host.rescaled(outcome.rescaled);
         this.points = outcome.points;
         if (!this.posed)
             this.tracking = 'starting';
@@ -2276,6 +2365,9 @@ class EngineBackend {
             up: tracker ? tracker.up_source() : remote ? remote.upSource : 'assumed',
             mapPoints: tracker ? tracker.map_point_count() : remote ? remote.mapPoints : 0,
             scale: tracker ? tracker.get_scale() : remote ? remote.scale : 1.5,
+            units: this.units,
+            metresWaitingFor: tracker ? tracker.metres_waiting_for() : remote ? remote.metres.waiting : '',
+            metresProgress: tracker ? tracker.metres_progress() : remote ? remote.metres.progress : 0,
             thread: remote ? 'worker' : 'page',
             tracker,
         };
@@ -3167,6 +3259,7 @@ class ARSession {
         this.frames = new Callbacks();
         this.ends = new Callbacks();
         this.resets = new Callbacks();
+        this.rescales = new Callbacks();
         this.selects = new Callbacks();
         this.errors = new Callbacks();
         this.isRunning = false;
@@ -3174,6 +3267,7 @@ class ARSession {
         this.lastTime = null;
         this.host = {
             reset: () => this.resets.call(),
+            rescaled: (factor) => this.rescales.call(factor),
             ended: () => this.stopLoop(true),
             select: () => this.selects.call(),
             error: (err) => this.fail(err),
@@ -3187,7 +3281,11 @@ class ARSession {
     get backend() {
         return this.backendInUse.name;
     }
-    /** 'metres' (WebXR), or 'assumed' (the engine: the tracker's own units, roughly metres). */
+    /**
+     * 'metres' (WebXR; the engine once it has measured distances with the
+     * accelerometer, see `onRescale`), or 'assumed' (the engine until then:
+     * the tracker's own units, roughly metres).
+     */
     get units() {
         return this.backendInUse.units;
     }
@@ -3301,6 +3399,20 @@ class ARSession {
      */
     onReset(callback) {
         return this.resets.add(callback);
+    }
+    /**
+     * Call `callback(factor)` when the world is made larger or smaller about
+     * its origin: on the engine, once, when it has measured distances with the
+     * accelerometer and puts its world in metres (`units` then reads
+     * 'metres'). The camera, the surfaces and the hit tests are in the new
+     * units from that frame on, and what is held is carried along and made
+     * `factor` times larger with it, so it keeps its place and size against
+     * the scene. Anything else the page keeps in the world's units (a
+     * distance, a path, an object not held) should be multiplied by `factor`
+     * too. Called before that frame's `onFrame` callbacks.
+     */
+    onRescale(callback) {
+        return this.rescales.add(callback);
     }
     /**
      * Call `callback` for a tap on the AR view where the page has no control
@@ -3554,8 +3666,15 @@ function serveTracker(engine, scope = self) {
         const placed = [];
         for (const [id, engineId] of anchors) {
             const where = live.anchor_pose(engineId);
-            if (where)
-                placed.push({ id, position: Array.from(where.position), rotation: Array.from(where.rotation), located: where.located });
+            if (where) {
+                placed.push({
+                    id,
+                    position: Array.from(where.position),
+                    rotation: Array.from(where.rotation),
+                    scale: typeof where.scale === 'number' ? where.scale : 1,
+                    located: where.located,
+                });
+            }
         }
         const surfaces = live.surfaces();
         const signature = surfacesSignature(surfaces);
@@ -3571,6 +3690,12 @@ function serveTracker(engine, scope = self) {
             points: live.tracked_points(),
             mapPoints: live.map_point_count(),
             scale: live.get_scale(),
+            metres: {
+                units: live.units(),
+                waiting: live.metres_waiting_for(),
+                progress: live.metres_progress(),
+                applied: live.frame_report().metres_applied,
+            },
             engineMs,
             readMs,
             turned: turnedBy,
@@ -3641,6 +3766,9 @@ function serveTracker(engine, scope = self) {
             }
             case 'motion':
                 tracker?.push_rotation_rate(message.t, message.alpha, message.beta, message.gamma, message.angle);
+                return;
+            case 'acceleration':
+                tracker?.push_acceleration(message.t, message.x, message.y, message.z, message.gx, message.gy, message.gz, message.angle);
                 return;
             case 'orientation':
                 tracker?.push_orientation(message.t, message.alpha, message.beta, message.gamma, message.angle);

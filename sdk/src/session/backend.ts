@@ -11,6 +11,8 @@ import type { Vec3 } from './world';
 export interface BackendHost {
   /** The world has started afresh: what was placed means nothing in it now. */
   reset(): void;
+  /** The world has been made `factor` times larger about its origin (the engine put it in metres). */
+  rescaled(factor: number): void;
   /** The session has ended by itself (the person left the browser's AR view). */
   ended(): void;
   /** A tap on the AR view where the page has no control (WebXR's "select"). */
@@ -21,6 +23,7 @@ export interface BackendHost {
 
 export interface Backend {
   readonly name: ARBackendName;
+  /** 'metres', or 'assumed' (the engine, until it has measured distances). */
   readonly units: 'metres' | 'assumed';
   /** What it can do; known for certain only once started. */
   readonly can: ARCapabilities;

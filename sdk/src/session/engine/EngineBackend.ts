@@ -46,7 +46,7 @@ import { frameTime, onVideoFrame, onVideoResize, startCamera, stopCamera, type V
 import { FrameGrabber, coverRect } from './frames';
 import { TrackerWorker } from './remote';
 import { Thumbnails, type Grey } from './videoframe';
-import type { FrameUnread } from './worker';
+import type { FrameResult, FrameUnread } from './worker';
 import { watchMotion, watchOrientation, type MotionWatcher, type OrientationWatcher } from './sensors';
 import {
   cameraFieldOfView,
@@ -113,6 +113,21 @@ interface Outcome {
   /** Up in the engine's axes, once it is known from more than the first picture; else null. */
   up: ArrayLike<number> | null;
   points: number;
+  /** The world's units after the frame ('metres' or 'assumed'). */
+  units: string;
+  /** With this frame the world was made this many times larger (put in metres); else 0. */
+  rescaled: number;
+}
+
+/** What the worker said after a frame, as the page's own tracker would have said it. */
+function remoteOutcome(result: FrameResult): Outcome {
+  return {
+    pose: result.pose,
+    up: result.upSource !== 'assumed' ? result.up : null,
+    points: result.points,
+    units: result.metres.units,
+    rescaled: result.metres.applied,
+  };
 }
 
 /** A camera picture as read, before it is given its pose. */
@@ -168,7 +183,6 @@ class Meter {
 
 export class EngineBackend implements Backend {
   readonly name = 'engine' as const;
-  readonly units = 'assumed' as const;
   readonly can: ARCapabilities;
   tracking: ARTrackingState = 'starting';
 
@@ -216,10 +230,17 @@ export class EngineBackend implements Backend {
   /** A camera frame has been tracked since the last frame drawn. */
   private fresh = false;
   private points = 0;
+  /** The tracker has put its world in metres. */
+  private metric = false;
   private readonly meter = new Meter();
 
   constructor(private readonly options: ARSessionOptions, private readonly host: BackendHost) {
     this.can = { surfaces: true, anchors: true, light: false, cameraPicture: Boolean(options.cameraPicture), overlay: true };
+  }
+
+  /** 'metres' once the tracker has measured distances with the accelerometer. */
+  get units(): 'metres' | 'assumed' {
+    return this.metric ? 'metres' : 'assumed';
   }
 
   get levelled(): boolean {
@@ -395,6 +416,7 @@ export class EngineBackend implements Backend {
     this.picture = null;
     this.pictureNow = null;
     this.points = 0;
+    this.metric = false;
     this.tracking = 'starting';
     if (this.tracker) {
       unfeedTracker(this.tracker);
@@ -444,7 +466,7 @@ export class EngineBackend implements Backend {
       remote.track(frame, frameTime(at, metadata), (result) => {
         this.meter.tick(result.engineMs, grabMs, metadata);
         noteGyroReading(remote.gyro);
-        this.apply({ pose: result.pose, up: result.upSource !== 'assumed' ? result.up : null, points: result.points }, () => picture);
+        this.apply(remoteOutcome(result), () => picture);
       });
       return;
     }
@@ -455,8 +477,15 @@ export class EngineBackend implements Backend {
     const pose = trackFrame(tracker, frame, at, metadata);
     this.meter.tick(performance.now() - began, began - grabStart, metadata);
     const up = tracker.up_source() !== 'assumed' ? tracker.get_up() : null;
+    const outcome: Outcome = {
+      pose: pose ?? null,
+      up,
+      points: tracker.tracked_points(),
+      units: tracker.units(),
+      rescaled: tracker.frame_report().metres_applied,
+    };
     // The picture is read only once there is a pose to give it.
-    this.apply({ pose: pose ?? null, up, points: tracker.tracked_points() }, () => this.readPicture());
+    this.apply(outcome, () => this.readPicture());
   }
 
   /**
@@ -493,7 +522,7 @@ export class EngineBackend implements Backend {
       remote.trackVideoFrame(frame, grabber.width, grabber.height, frameTime(at, metadata), thumbnail, (result) => {
         this.meter.tick(result.engineMs, handMs + result.readMs, metadata);
         noteGyroReading(remote.gyro);
-        this.apply({ pose: result.pose, up: result.upSource !== 'assumed' ? result.up : null, points: result.points }, () => picture);
+        this.apply(remoteOutcome(result), () => picture);
       });
     } catch (err) {
       return this.readOnPage('The camera\'s frame could not be handed to the worker.', err);
@@ -554,6 +583,11 @@ export class EngineBackend implements Backend {
     }
     this.fresh = true;
     this.anchors.update();
+    this.metric = outcome.units === 'metres';
+    // The world was made larger or smaller with this frame (put in metres):
+    // what is held has been carried along; the page hears of it to carry
+    // anything else it keeps in the world's units.
+    if (outcome.rescaled > 0) this.host.rescaled(outcome.rescaled);
 
     this.points = outcome.points;
     if (!this.posed) this.tracking = 'starting';
@@ -634,6 +668,9 @@ export class EngineBackend implements Backend {
       up: tracker ? tracker.up_source() : remote ? remote.upSource : 'assumed',
       mapPoints: tracker ? tracker.map_point_count() : remote ? remote.mapPoints : 0,
       scale: tracker ? tracker.get_scale() : remote ? remote.scale : 1.5,
+      units: this.units,
+      metresWaitingFor: tracker ? tracker.metres_waiting_for() : remote ? remote.metres.waiting : '',
+      metresProgress: tracker ? tracker.metres_progress() : remote ? remote.metres.progress : 0,
       thread: remote ? 'worker' : 'page',
       tracker,
     };

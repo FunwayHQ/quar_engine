@@ -7,7 +7,8 @@
  * gyroscope exactly as the browser reports it (`feedTracker`): it works out
  * for itself which axis each rate is about and how late the camera's frames
  * are stamped. It wants the orientation sensor the same way, to learn which
- * way is up, and `feedTracker` hands that over too. Everything else gets
+ * way is up, and the accelerometer, to measure distances in metres, and
+ * `feedTracker` hands those over too. Everything else gets
  * readings in the device's axes, in SI units, filtered and with the bias
  * taken off (`onReading`).
  *
@@ -25,6 +26,7 @@ import {
   Orientation,
   GyroAxisOrder,
   RawRotationRate,
+  RawAcceleration,
   RawOrientation,
   isDeviceMotionSupported,
   requiresPermission,
@@ -51,8 +53,8 @@ const DEFAULT_CONFIG: Required<IMUConfig> = {
 };
 
 /**
- * What takes raw gyroscope readings, and raw orientation readings if it
- * has a use for them: `Tracker6DoF` takes both.
+ * What takes raw gyroscope readings, and raw orientation and accelerometer
+ * readings if it has a use for them: `Tracker6DoF` takes all three.
  */
 export interface RotationRateSink {
   pushRotationRate(
@@ -60,6 +62,16 @@ export interface RotationRateSink {
     alpha: number,
     beta: number,
     gamma: number,
+    screenAngle?: number
+  ): void;
+  pushAcceleration?(
+    timeMs: number,
+    x: number,
+    y: number,
+    z: number,
+    gx: number,
+    gy: number,
+    gz: number,
     screenAngle?: number
   ): void;
   pushOrientation?(
@@ -131,6 +143,7 @@ export class IMUManager {
   private onErrorCallbacks: ((error: Error) => void)[] = [];
   private onRawRotationCallbacks: ((raw: RawRotationRate) => void)[] = [];
   private onRawOrientationCallbacks: ((raw: RawOrientation) => void)[] = [];
+  private onRawAccelerationCallbacks: ((raw: RawAcceleration) => void)[] = [];
 
   constructor(config: IMUConfig = {}) {
     this.config = { ...DEFAULT_CONFIG, ...config };
@@ -421,6 +434,19 @@ export class IMUManager {
   }
 
   /**
+   * Register callback for accelerometer readings as the browser reports
+   * them (`acceleration` and `accelerationIncludingGravity`, unfiltered,
+   * with the sign the browser gives them and the event's own time stamp).
+   * @returns Unsubscribe function
+   */
+  onRawAcceleration(callback: (raw: RawAcceleration) => void): () => void {
+    this.onRawAccelerationCallbacks.push(callback);
+    return () => {
+      this.onRawAccelerationCallbacks = this.onRawAccelerationCallbacks.filter(cb => cb !== callback);
+    };
+  }
+
+  /**
    * Register callback for orientation readings as the browser reports them
    * (`deviceorientation`: degrees, with the event's own time stamp).
    * @returns Unsubscribe function
@@ -434,9 +460,10 @@ export class IMUManager {
 
   /**
    * Hand every gyroscope reading to a tracker, raw, and every orientation
-   * reading too if the tracker takes them (`pushOrientation`: which way is
-   * up). Frames must then go to the tracker with their capture time, on the
-   * same clock.
+   * and accelerometer reading too if the tracker takes them
+   * (`pushOrientation`: which way is up; `pushAcceleration`: distances in
+   * metres). Frames must then go to the tracker with their capture time, on
+   * the same clock.
    * @returns A function that stops the feed
    */
   feedTracker(tracker: RotationRateSink): () => void {
@@ -448,9 +475,15 @@ export class IMUManager {
         tracker.pushOrientation(raw.timeMs, raw.alpha, raw.beta, raw.gamma, raw.screenAngle);
       }
     });
+    const stopAcceleration = this.onRawAcceleration((raw) => {
+      if (tracker.pushAcceleration) {
+        tracker.pushAcceleration(raw.timeMs, raw.x, raw.y, raw.z, raw.gx, raw.gy, raw.gz, raw.screenAngle);
+      }
+    });
     return () => {
       stopRates();
       stopOrientation();
+      stopAcceleration();
     };
   }
 
@@ -488,6 +521,7 @@ export class IMUManager {
     this.onErrorCallbacks = [];
     this.onRawRotationCallbacks = [];
     this.onRawOrientationCallbacks = [];
+    this.onRawAccelerationCallbacks = [];
   }
 
   /**
@@ -591,6 +625,22 @@ export class IMUManager {
     if (rawRotationRate) {
       for (const callback of this.onRawRotationCallbacks) {
         callback(rawRotationRate);
+      }
+    }
+    if (event.acceleration || event.accelerationIncludingGravity) {
+      const reported = (value: number | null | undefined) => (typeof value === 'number' ? value : Number.NaN);
+      const rawAcceleration: RawAcceleration = {
+        timeMs: timestamp,
+        x: reported(event.acceleration?.x),
+        y: reported(event.acceleration?.y),
+        z: reported(event.acceleration?.z),
+        gx: reported(event.accelerationIncludingGravity?.x),
+        gy: reported(event.accelerationIncludingGravity?.y),
+        gz: reported(event.accelerationIncludingGravity?.z),
+        screenAngle: currentScreenAngle(),
+      };
+      for (const callback of this.onRawAccelerationCallbacks) {
+        callback(rawAcceleration);
       }
     }
 

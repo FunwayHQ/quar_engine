@@ -382,7 +382,7 @@ test('hit testing: the floor follows gravity, not the screen', async ({ page }) 
  * at that time as RGBA.
  */
 const ROOM = `
-  function roomCamera(sim, width, height, down = 0) {
+  function roomCamera(sim, width, height, down = 0, sway = 0) {
     const random = sim.mulberry32(41);
     const room = [];
     const add = (x, y, z) => {
@@ -399,11 +399,20 @@ const ROOM = `
     const f = Math.max(width, height) / 2 / Math.tan((35 * Math.PI) / 180);
     const renderer = new sim.FrameRenderer(room, { fx: f, fy: f, cx: width / 2, cy: height / 2 }, width, height);
     return {
-      /** Where the camera is after so many seconds: there and back in twelve. */
+      /**
+       * Where the camera is after so many seconds: there and back in twelve,
+       * and with \`sway\` swayed side to side that far either way, once in
+       * two seconds, and a little up and down.
+       */
       pose(seconds) {
         const phase = (2 * Math.PI * seconds) / 12;
         const turned = sim.rotationY((2 * Math.PI / 180) * Math.sin(2 * phase));
-        return { R: sim.multiply(turned, sim.rotationX((-down * Math.PI) / 180)), C: [0.3 * (1 - Math.cos(phase)), 0, 0] };
+        const C = [
+          0.3 * (1 - Math.cos(phase)) + sway * Math.sin(Math.PI * seconds),
+          0.2 * sway * Math.sin(1.6 * Math.PI * seconds + 0.5),
+          0,
+        ];
+        return { R: sim.multiply(turned, sim.rotationX((-down * Math.PI) / 180)), C };
       },
       render(seconds) {
         const { R, C } = this.pose(seconds);
@@ -416,14 +425,48 @@ const ROOM = `
 /**
  * Replace the camera with one in the made-up room (see `ROOM`), 360x640 as
  * a phone held upright gives it, looking `down` degrees below level, and
- * have the orientation sensor say how the phone is held.
+ * have the orientation sensor say how the phone is held. With `sway` (metres
+ * either way) the phone is swayed side to side as well, and the motion
+ * sensor says how it moves and turns, 60 times a second, as Chromium gives
+ * it: the accelerometer with the standard's sign, the rates named as the
+ * standard names them.
  */
-async function cameraInRoom(page, down = 0) {
+async function cameraInRoom(page, down = 0, { sway = 0 } = {}) {
   await page.addInitScript(`
     ${ROOM}
     setInterval(() => {
       window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: ${90 - down}, gamma: 0 }));
     }, 40);
+    let began = null;
+    if (${sway} > 0) {
+      import('/assets/quar-sim.js').then((sim) => {
+        const path = roomCamera(sim, 2, 2, ${down}, ${sway});
+        // In the device's axes (X right, Y to the top edge, Z out of the
+        // screen), for a camera turned by R (camera to world, Y down).
+        const device = (R, v) => {
+          const c = [0, 1, 2].map((i) => R[i] * v[0] + R[3 + i] * v[1] + R[6 + i] * v[2]);
+          return [c[0], -c[1], -c[2]];
+        };
+        setInterval(() => {
+          if (began === null) return;
+          const s = (performance.now() - began) / 1000;
+          const [ahead, now, behind] = [path.pose(s + 0.002), path.pose(s), path.pose(s - 0.002)];
+          const a = [0, 1, 2].map((i) => (ahead.C[i] - 2 * now.C[i] + behind.C[i]) / 0.000004);
+          const linear = device(now.R, a);
+          const lifted = device(now.R, [a[0], a[1] - 9.81, a[2]]); // up is -Y
+          // The turn over the 4 ms about now, in the camera's axes.
+          const turn = sim.multiply(sim.transpose(behind.R), ahead.R);
+          const camera = [(turn[7] - turn[5]) / 2, (turn[2] - turn[6]) / 2, (turn[3] - turn[1]) / 2].map((v) => (v / 0.004) * (180 / Math.PI));
+          const rates = [camera[0], -camera[1], -camera[2]];
+          window.dispatchEvent(new DeviceMotionEvent('devicemotion', {
+            acceleration: { x: linear[0], y: linear[1], z: linear[2] },
+            accelerationIncludingGravity: { x: lifted[0], y: lifted[1], z: lifted[2] },
+            rotationRate: { alpha: rates[2], beta: rates[0], gamma: rates[1] },
+            interval: 16,
+          }));
+        }, 1000 / 60);
+      });
+    }
     navigator.mediaDevices.getUserMedia = async () => {
       const sim = await import('/assets/quar-sim.js');
       const [width, height] = [360, 640];
@@ -431,13 +474,20 @@ async function cameraInRoom(page, down = 0) {
       canvas.width = width;
       canvas.height = height;
       const ctx = canvas.getContext('2d');
-      const camera = roomCamera(sim, width, height, ${down});
-      const began = performance.now();
-      const draw = () => {
-        ctx.putImageData(new ImageData(camera.render((performance.now() - began) / 1000), width, height), 0, 0);
+      const camera = roomCamera(sim, width, height, ${down}, ${sway});
+      began = performance.now();
+      // Drawn at the stream's 30 frames a second, not at every frame the
+      // screen draws: drawing the room takes the page's time, which a page
+      // needs for the sensors' readings as well.
+      let drawn = -Infinity;
+      const draw = (now) => {
+        if (now - drawn >= 1000 / 30 - 2) {
+          drawn = now;
+          ctx.putImageData(new ImageData(camera.render((performance.now() - began) / 1000), width, height), 0, 0);
+        }
         requestAnimationFrame(draw);
       };
-      draw();
+      draw(performance.now());
       return canvas.captureStream(30);
     };
   `);
@@ -579,6 +629,41 @@ async function holdPhone(page, { x = 0, z = 0, down = 0 } = {}) {
 async function press(page, id) {
   await page.evaluate((id) => document.getElementById(id).click(), id);
 }
+
+test.describe('the accelerometer', () => {
+  // Drawn at one pixel per pixel: this browser draws without a graphics
+  // chip, and at twice that each frame held the page for 70 ms alone, 145
+  // with another test beside it, so that the motion readings, which the
+  // page is handed between frames, came too far apart to measure with (as
+  // they do on a slow phone, which the engine then says).
+  test.use({ deviceScaleFactor: 1 });
+
+  test('hit testing: once the phone has been swayed side to side, distances are metres by its motion', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 0, { sway: 0.12 });
+    const { problems } = watch(page);
+    await page.goto('/hit-testing.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await page.click('.readout-more');
+    // The engine's tracker, in a worker, is handed the accelerometer's
+    // readings with the gyroscope's, and measures.
+    await expect(page.locator('[data-engine="distances"]')).toHaveText(/^(Move the phone side to side|Measuring: keep moving the phone|Waiting for steady tracking|Motion readings come too far apart)$/, { timeout: 10_000 });
+    await expect(page.locator('#sizes')).toHaveText('Metres, measured from the phone\'s motion', { timeout: 120_000 });
+    await expect(page.locator('[data-engine="distances"]')).toHaveText('In metres, from the phone\'s motion');
+    const session = await page.evaluate(() => ({ units: window.quarDemo.session.units, thread: window.quarDemo.session.details.thread }));
+    expect(session).toEqual({ units: 'metres', thread: 'worker' });
+    // The wall, 4 m ahead, by the accelerometer's metre this time.
+    await expect(page.locator('#floor-from')).toHaveText(/^A wall/, { timeout: 120_000 });
+    await expect(page.locator('#aim')).toHaveText(/ m, wall$/);
+    const away = parseFloat(await page.locator('#aim').textContent());
+    expect(away).toBeGreaterThan(3.5);
+    expect(away).toBeLessThan(4.5);
+    await page.click('.readout-more');
+    await page.screenshot({ path: testInfo.outputPath('hit-testing-in-metres.png') });
+    expect(problems).toEqual([]);
+  });
+});
 
 test('walls: a wall is found and outlined, and a picture hangs on it', async ({ page }, testInfo) => {
   test.setTimeout(180_000);
@@ -843,7 +928,7 @@ test('what is placed is kept on the engine\'s anchors, and moves when the engine
     const tracker = new engine.Tracker6DoFHandle(360, 640);
     const levelling = new sdk.Levelling();
     const anchors = new sdk.EngineAnchors(levelling);
-    const at = (object) => ({ position: object.position.toArray(), quaternion: object.quaternion.toArray() });
+    const at = (object) => ({ position: object.position.toArray(), quaternion: object.quaternion.toArray(), scale: object.scale.toArray() });
 
     // Before there is a tracker, nothing can be held; and nothing breaks.
     const thing = new THREE.Object3D();
@@ -866,7 +951,8 @@ test('what is placed is kept on the engine\'s anchors, and moves when the engine
     result.unmoved = JSON.stringify(at(thing)) === JSON.stringify(placed);
 
     // The engine moves its anchors when its world changes: here, when the
-    // world is put into other units. What is held goes along.
+    // world is put into other units. What is held goes along, and is made
+    // as much larger, so that it keeps its size against the scene.
     tracker.set_scale(2 * tracker.get_scale());
     anchors.update();
     result.doubled = at(thing);
@@ -934,11 +1020,12 @@ test('what is placed is kept on the engine\'s anchors, and moves when the engine
   expect(kept.holds).toBe(true);
   expect(kept.located).toBe(true);
   expect(kept.count).toBe(1);
-  expect(kept.engine).toEqual({ position: [0.5, 0.25, 1.5], rotation: [0, 0, 0, 1], located: true });
+  expect(kept.engine).toEqual({ position: [0.5, 0.25, 1.5], rotation: [0, 0, 0, 1], scale: 1, located: true });
   expect(kept.unmoved).toBe(true);
   const close = (a, b, within = 1e-6) => a.every((v, k) => Math.abs(v - b[k]) < within);
   expect(close(kept.doubled.position, [1, -0.5, -3])).toBe(true);
   expect(close(kept.doubled.quaternion, [0, Math.sin(0.25), 0, Math.cos(0.25)])).toBe(true);
+  expect(close(kept.doubled.scale, [2, 2, 2])).toBe(true);
   expect(kept.countAfterHoldingAgain).toBe(1);
   expect(kept.two).toBe(2);
   expect(kept.one).toEqual([1, false, true]);
@@ -1130,7 +1217,10 @@ test('record a session: the file replays to exactly the poses that were shown', 
   // The same for the orientation sensor, from which the engine learns
   // which way is up: every frame says which readings had been handed over,
   // and what the engine then took to be up.
-  expect(result.session.version).toBe(3);
+  expect(result.session.version).toBe(4);
+  // The accelerometer's readings went to the engine with the gyroscope's,
+  // and are given again in the replay.
+  expect(result.session.settings.acceleration).toBe(true);
   const tilt = result.session.sensors.orientationFields;
   expect(tilt.slice(-3)).toEqual(['seq', 'fedTime', 'screenAngle']);
   expect(result.session.sensors.orientation.filter((reading) => reading[tilt.indexOf('fedTime')] !== null).length).toBeGreaterThan(10);

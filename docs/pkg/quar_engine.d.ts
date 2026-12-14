@@ -524,14 +524,17 @@ export class Tracker6DoFHandle {
   [Symbol.dispose](): void;
   /**
    * Where an anchor is now: `{ position: [x, y, z], rotation: [x, y, z,
-   * w], located }` in world coordinates, or null for a number that is
-   * not in use. `rotation` is how the world has been turned under the
-   * anchor since it was placed (none, as a rule: `[0, 0, 0, 1]`); turn
-   * what stands on it by the same. `located` is false while the tracker
-   * stands on a part of its map that it has not tied to the part the
-   * anchor lies on (after a swing of the arm that smeared the picture,
-   * say): the position is then its best guess, and is put right when
-   * the anchor's own part is seen again.
+   * w], scale, located }` in world coordinates, or null for a number
+   * that is not in use. `rotation` is how the world has been turned under
+   * the anchor since it was placed (none, as a rule: `[0, 0, 0, 1]`);
+   * turn what stands on it by the same. `scale` is how many times larger
+   * the world has been made under it since (1 as a rule; the tracker
+   * putting its world in metres changes it): make what stands on it as
+   * many times larger, and it keeps its size on the scene. `located` is
+   * false while the tracker stands on a part of its map that it has not
+   * tied to the part the anchor lies on (after a swing of the arm that
+   * smeared the picture, say): the position is then its best guess, and
+   * is put right when the anchor's own part is seen again.
    */
   anchor_pose(id: number): any;
   /**
@@ -551,7 +554,7 @@ export class Tracker6DoFHandle {
    * it: `{ mode, new_keyframe, matches, turn_inliers, travel_inliers,
    * parallax_deg, travel_share, gyro_gap_deg, gyro_used, gyro_evidence,
    * map_points, map_refound, map_size, map_reseated, map_parted,
-   * relocalized }`.
+   * relocalized, metres_stretch, metres_agreement, metres_applied }`.
    *
    * `mode` is how the frame was explained relative to the keyframe:
    * "first", "turned" (the camera only turned since the keyframe),
@@ -570,6 +573,12 @@ export class Tracker6DoFHandle {
    * keyframe, or the frame came without a time). `relocalized` is true
    * when the tracker recognised its map in this picture and took its
    * place from it, after the picture was lost or the pose came adrift.
+   * `metres_stretch` and `metres_agreement` are, where two seconds of the
+   * accelerometer's readings were held against the tracker's motion in
+   * this frame, the metres per unit they came to (with the readings'
+   * sign) and how closely they agreed (a correlation; 0 otherwise);
+   * `metres_applied` is the factor every position was multiplied by when
+   * the world was put in metres in this frame (0 otherwise).
    */
   frame_report(): any;
   /**
@@ -661,6 +670,18 @@ export class Tracker6DoFHandle {
    */
   map_point_count(): number;
   /**
+   * Metres per unit of the world, by the accelerometer so far: before the
+   * world is put in metres, the factor it would be multiplied by; after,
+   * close to 1 for as long as the map keeps its scale. NaN before any
+   * stretch of motion has agreed.
+   */
+  metres_per_unit(): number;
+  /**
+   * How far the measure of metres has come: 0 to 1 (1 once the world is
+   * in metres).
+   */
+  metres_progress(): number;
+  /**
    * Empty the map. The pose is then worked out from the keyframe alone
    * until a new map has formed.
    */
@@ -723,12 +744,41 @@ export class Tracker6DoFHandle {
    */
   get_last_parallax(): number;
   /**
+   * Give the tracker an accelerometer reading exactly as the browser
+   * reports it in a `devicemotion` event: `event.timeStamp`, then
+   * `event.acceleration.x`, `.y`, `.z`, then
+   * `event.accelerationIncludingGravity.x`, `.y`, `.z` (metres per second
+   * squared; pass `NaN` for any the browser gives as null), then
+   * `screen.orientation.angle`.
+   *
+   * Do not convert anything: browsers disagree about the readings' sign
+   * (WebKit gives the opposite of the standard). The tracker holds
+   * stretches of two seconds of them against its own account of how the
+   * phone moved, and once four agree it puts its world in metres
+   * (`units()`). That takes the phone being moved, side to side say, for
+   * five seconds or so. Frames must be given with `process_frame_at`.
+   */
+  push_acceleration(time_ms: number, x: number, y: number, z: number, gx: number, gy: number, gz: number, screen_angle: number): void;
+  /**
    * Tell the tracker the camera's field of view along the longer side of
    * the frame, in degrees. Returns false, changing nothing, for a value
    * outside 10..170. Worth getting right: a camera 10 degrees wider than
    * assumed makes the pose several times shakier. Tracking restarts.
    */
   set_field_of_view(degrees: number): boolean;
+  /**
+   * While the world is not in metres: what the measure is waiting for.
+   * "readings" (no accelerometer readings, or they reach the engine more
+   * than a tenth of a second apart), "times" (frames come without their
+   * capture time), "motion" (the phone has to be moved, side to side say,
+   * with something near enough in view for the picture to show it: no map
+   * has formed yet, or the last two seconds showed too little motion, or
+   * the picture and the accelerometer did not agree on it), or "tracking"
+   * (the pose was held back, lost or put right too often for two seconds
+   * of it to be compared). Empty while stretches are being compared, and
+   * once the world is in metres.
+   */
+  metres_waiting_for(): string;
   /**
    * Give the tracker a gyroscope reading exactly as the browser reports
    * it in a `devicemotion` event: `event.timeStamp`, then
@@ -762,6 +812,13 @@ export class Tracker6DoFHandle {
    * Reset the tracker.
    */
   reset(): void;
+  /**
+   * What the world's units are: "assumed" (the tracker's own: the
+   * typical scene point is `get_scale()` units away) or "metres" (once
+   * measured with the accelerometer; `get_scale()` is then that distance
+   * in metres).
+   */
+  units(): string;
   /**
    * The direction opposite to gravity in the tracker's world, `[x, y,
    * z]`, a unit vector. See `up_source` for where it comes from.
@@ -822,18 +879,23 @@ export class Tracker6DoFHandle {
    */
   surfaces(): any;
   /**
-   * Get the translation scale: the assumed distance (world units,
-   * nominally metres) from the camera to the typical tracked scene point.
+   * Get the translation scale: the distance (world units) from the camera
+   * to the typical tracked scene point. Assumed unless `units()` is
+   * "metres", when it is that distance as measured, in metres.
    */
   get_scale(): number;
   /**
-   * Set the translation scale: how far (world units, nominally metres)
-   * the scene is from the camera. A single camera cannot measure absolute
-   * distance; translation is reported relative to this. Default 1.5.
+   * Set the translation scale: how far (world units) the scene is from
+   * the camera. A single camera cannot measure absolute distance;
+   * translation is reported relative to this. Default 1.5.
    *
    * Changing it while tracking rescales the world about its origin: the
    * camera's position and every map point move with it, so anything
-   * placed by position has to be rescaled the same way.
+   * placed by position has to be rescaled the same way. With the
+   * accelerometer's readings given, the tracker measures the scale and
+   * puts the world in metres itself: a scale set before that is a guess
+   * it replaces, one set after it takes the world out of metres until
+   * tracking starts afresh.
    */
   set_scale(scale: number): void;
   /**
@@ -1101,10 +1163,14 @@ export interface InitOutput {
   readonly tracker6dofhandle_hit_test: (a: number, b: number, c: number) => any;
   readonly tracker6dofhandle_hit_test_ray: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => any;
   readonly tracker6dofhandle_map_point_count: (a: number) => number;
+  readonly tracker6dofhandle_metres_per_unit: (a: number) => number;
+  readonly tracker6dofhandle_metres_progress: (a: number) => number;
+  readonly tracker6dofhandle_metres_waiting_for: (a: number) => [number, number];
   readonly tracker6dofhandle_new: (a: number, b: number) => number;
   readonly tracker6dofhandle_place_anchor: (a: number, b: number, c: number, d: number) => number;
   readonly tracker6dofhandle_process_frame: (a: number, b: number, c: number, d: number, e: number) => any;
   readonly tracker6dofhandle_process_frame_at: (a: number, b: number, c: number, d: number, e: number, f: number) => any;
+  readonly tracker6dofhandle_push_acceleration: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
   readonly tracker6dofhandle_push_orientation: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
   readonly tracker6dofhandle_push_rotation_rate: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
   readonly tracker6dofhandle_remove_anchor: (a: number, b: number) => number;
@@ -1118,6 +1184,7 @@ export interface InitOutput {
   readonly tracker6dofhandle_surface_count: (a: number) => number;
   readonly tracker6dofhandle_surfaces: (a: number) => any;
   readonly tracker6dofhandle_tracked_points: (a: number) => number;
+  readonly tracker6dofhandle_units: (a: number) => [number, number];
   readonly tracker6dofhandle_up_source: (a: number) => [number, number];
   readonly version: () => [number, number];
   readonly init: () => void;

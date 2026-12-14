@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>6DoF tracking | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=39d0a93e16">
+  <link rel="stylesheet" href="assets/quar.css?v=7db2b6d06d">
 </head>
 <body class="demo">
   <script>
@@ -44,7 +44,8 @@
         <div><dt>Yaw, pitch, roll</dt><dd id="heading">0° 0° 0°</dd></div>
         <div><dt>Parallax</dt><dd id="parallax">0.0°</dd></div>
         <div><dt>Gyroscope</dt><dd id="gyro">None</dd></div>
-        <div><dt>Gyroscope readings</dt><dd id="gyro-readings">None</dd></div>
+        <div><dt>Motion readings</dt><dd id="gyro-readings">None</dd></div>
+        <div><dt>Distances</dt><dd id="distances">Not started</dd></div>
         <div><dt>Map points</dt><dd id="map-points">0</dd></div>
       </dl>
       <div class="row">
@@ -66,7 +67,7 @@
         <label for="show-map">Show map points</label>
         <input type="checkbox" id="show-map" checked>
       </div>
-      <p>One camera cannot measure distance. Set how far away the scene is and positions come out in metres.</p>
+      <p>One camera cannot measure distance, but the motion sensor can tell how far the phone moves. Move it side to side for a few seconds with something near enough in view, and the engine measures how far away the scene is (the slider then shows it). Until then, set how far away the scene is and positions come out in metres. Moving the slider after the engine has measured puts your distance in place of its own.</p>
       <p>Smoothing is off, because the shapes follow the picture most closely without it. If they tremble in poor light, a little smoothing calms them, and makes them trail behind when you move.</p>
       <p>The gyroscope tells a turn from a step to the side, which the camera alone often cannot. The first time on a phone, the engine checks it against the picture before using it, so move the phone about for a second; after that it remembers. While it is checking, the line above says what it is waiting for.</p>
       <p>On a slow phone the three figures at the top say where the time goes: how many frames the camera delivers, how many of them get tracked, and how long reading each picture out of the camera takes, besides the engine's own time. The picture can be read two ways; the page tries both on the first frames and keeps the faster.</p>
@@ -91,19 +92,21 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=39d0a93e16" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7db2b6d06d" } }
   </script>
 
   <script type="module">
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker, cameraFieldOfView, setCameraFieldOfView,
-      watchMotion, trackFrame, gyroLabel,
-    } from './assets/quar-demo.js?v=39d0a93e16';
+      watchMotion, trackFrame, gyroLabel, metresWords,
+    } from './assets/quar-demo.js?v=7db2b6d06d';
 
     const MAX_MAP_POINTS = 500;
 
     let THREE, engine, video, grabber, tracker, motion;
+    // The engine has measured the scene's distance from the phone's motion.
+    let measured = false;
     let renderer, scene, camera, mapCloud;
     const meter = new Meter();
 
@@ -172,6 +175,7 @@
       tracker = newTracker(engine, grabber.width, grabber.height);
       tracker.set_scale(parseFloat($('depth').value));
       tracker.set_smoothing(parseInt($('smoothing').value, 10) / 100);
+      measured = false;
       camera.position.set(0, 0, 0);
       camera.quaternion.identity();
       mapCloud.geometry.setDrawRange(0, 0);
@@ -200,6 +204,14 @@
       const elapsed = performance.now() - began;
 
       if (pose) applyPose(camera, pose);
+      // Once the engine has measured how far away the scene is, the slider
+      // shows it.
+      if (!measured && tracker.units() === 'metres') {
+        measured = true;
+        const distance = tracker.get_scale();
+        $('depth').value = String(distance);
+        $('depth-value').textContent = `${distance.toFixed(2)} m, measured`;
+      }
 
       const points = tracker.tracked_points();
       if (points >= 40) setState('tracking', 'Tracking');
@@ -218,6 +230,9 @@
       setText('grab', `${meter.grab.toFixed(1)} ms${grabber.trial ? '' : grabber.way === 'webgl' ? ', through WebGL' : ', through a canvas'}`);
       const readings = motion.rate();
       setText('gyro-readings', readings ? `${readings.perSecond.toFixed(0)} a second, up to ${readings.longestGap.toFixed(0)} ms apart` : 'None');
+      setText('distances', tracker.units() === 'metres' || !measured
+        ? metresWords(tracker.units(), tracker.metres_waiting_for(), Boolean(readings))
+        : 'As set');
       setText('parallax', `${tracker.get_last_parallax().toFixed(1)}°`);
       setText('gyro', motion.label(tracker));
       setText('map-points', String(updateMapCloud()));
