@@ -4,6 +4,30 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### The lungs' buttons stand clear of the story (2026-12-14)
+
+Seen on the iPhone the same day: "On the lungs demo the play popup
+intersects the photo and video buttons", with a screenshot. With Safari's
+bars the view there is 746 px tall, the story's panel reached above the
+middle of it, and the photo and record buttons, centred on the right edge,
+sat on the panel's fold button beside Play.
+
+- **Held upright, the buttons stand on the panel's top right corner** and
+  rise and fall with it as it folds and opens (the panel and the buttons
+  share one column at the foot of the view, the page's "dock"). On a short
+  screen held upright (620 px or less) they stand side by side.
+- **On its side**, the buttons keep to the right edge as on every demo, and
+  the panel is kept narrow enough to stay clear of them (on a phone 667 px
+  wide it reached under them).
+- The shared capture buttons can be handed an element of the page's own to
+  stand in (`wireCapture(session, { dock })`); every other demo keeps them
+  on the right edge, as before.
+- Tests: the lungs demo in the made-up room, at seven phone sizes upright
+  and on their sides, with the panel open and folded: neither button meets
+  the panel, its fold button, Play, the readout or the buttons below, or
+  leaves the screen; upright, the buttons move with the panel as it folds.
+- Not tried on a phone.
+
 ### A skill for Claude Code: building AR pages with QUAR (2026-12-14)
 
 Asked for the same day: "Can we make a skill for working with Quar

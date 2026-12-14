@@ -19,7 +19,7 @@ import {
   preferenceFromAddress,
   threadFromAddress,
   turnedOver,
-} from './quar-sdk.js?v=e5755cd037';
+} from './quar-sdk.js?v=e335be2904';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -50,14 +50,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=e5755cd037';
+} from './quar-sdk.js?v=e335be2904';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=e5755cd037', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=e5755cd037', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=e335be2904', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=e335be2904', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=e5755cd037', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=e335be2904', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -1006,8 +1006,12 @@ const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seco
  * share, save or close. Call once the session is made. The buttons show
  * while it runs where the back end can take photos (`can.photo`); a row in
  * "More" says what can be taken, and why not where nothing can.
+ *
+ * `dock`: an element of the page's own to hold the buttons, first in it,
+ * instead of the right edge of the view; the page then places them (the
+ * lungs demo stands them on its story's panel, so the two never meet).
  */
-export function wireCapture(session) {
+export function wireCapture(session, { dock = null } = {}) {
   const stage = $('stage');
   const rail = document.createElement('div');
   rail.className = 'capture-rail';
@@ -1032,7 +1036,12 @@ export function wireCapture(session) {
       <a class="btn" id="save-btn" href="#" download>Save</a>
       <button class="btn" type="button" id="close-btn">Close</button>
     </div>`;
-  stage.append(flash, rail, sheet);
+  if (dock) {
+    stage.append(flash, sheet);
+    dock.prepend(rail);
+  } else {
+    stage.append(flash, rail, sheet);
+  }
   const photoButton = rail.querySelector('#photo-btn');
   const recordButton = rail.querySelector('#record-btn');
   const recordLabel = recordButton.querySelector('span');

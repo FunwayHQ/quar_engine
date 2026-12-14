@@ -8,18 +8,21 @@
   <title>Lungs and smoking | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=e5755cd037">
+  <link rel="stylesheet" href="assets/quar.css?v=e335be2904">
   <style>
     /* The story: where it is, in words, and the years on a slider, above
-       the buttons once the lungs are placed. It stays clear of the photo
-       and record buttons on the right edge: in portrait they sit above it,
-       in landscape it is narrow enough to keep off them. */
+       the buttons once the lungs are placed. It and the photo and record
+       buttons share the view without meeting. Held upright, they stand in
+       one column (the dock, below): the buttons on the story's top right
+       corner, rising and falling with it as it folds. On its side, the dock
+       is no box at all, the buttons keep to the right edge as on every
+       demo, and the story is kept narrow enough to stay off them. */
     .story {
       position: absolute;
       left: calc(var(--safe-left) + 10px);
       right: calc(var(--safe-right) + 10px);
       bottom: calc(var(--safe-bottom) + 74px);
-      max-width: 34rem;
+      max-width: min(34rem, calc(100% - 2 * (var(--safe-right) + 96px)));
       margin: 0 auto;
       padding: 10px 14px 8px;
       border-radius: 14px;
@@ -196,6 +199,52 @@
       outline-offset: 2px;
     }
 
+    .dock {
+      display: contents;
+    }
+
+    @media (orientation: portrait) {
+      .dock {
+        position: absolute;
+        left: calc(var(--safe-left) + 10px);
+        right: calc(var(--safe-right) + 10px);
+        bottom: calc(var(--safe-bottom) + 74px);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 14px;
+        /* A tap beside the buttons still reaches the view. */
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .dock > * {
+        pointer-events: auto;
+      }
+
+      .dock > .story {
+        position: static;
+        align-self: center;
+        width: 100%;
+        max-width: 34rem;
+      }
+
+      .dock > .capture-rail {
+        position: static;
+        transform: none;
+        margin-right: 12px;
+      }
+    }
+
+    /* Upright but short (a small phone, the browser's bars shown): the
+       buttons side by side, so that they and the story fit under the
+       readout. */
+    @media (orientation: portrait) and (max-height: 620px) {
+      .dock > .capture-rail {
+        flex-direction: row;
+      }
+    }
+
     /* A short screen (a phone on its side): the words give way to the lungs. */
     @media (max-height: 520px) {
       .story p {
@@ -255,24 +304,26 @@
 
     <p class="hint" id="hint" hidden>Point the camera at a table.</p>
 
-    <section class="story" id="story" aria-label="Smoking and stopping" hidden>
-      <div class="story-head">
-        <h2 id="stage-name">Never smoked</h2>
-        <button class="btn story-play" type="button" id="play-btn">Play</button>
-        <button class="story-fold" type="button" id="fold-btn" aria-expanded="true" aria-controls="story-body" aria-label="Years and views"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9.5l6 6 6-6"/></svg></button>
-      </div>
-      <div id="story-body">
-        <p id="stage-words" aria-live="polite"></p>
-        <input type="range" id="years" min="0" max="1000" step="1" value="0" aria-label="Years of smoking, then years after stopping">
-        <div class="story-phases" aria-hidden="true"><span>Smoking, 40 years</span><span>Stopped, 20 years</span></div>
-        <fieldset class="views" id="views">
-          <legend>How the lungs are shown</legend>
-          <label><input type="radio" name="view" id="view-outside" value="outside" checked><span>Outside</span></label>
-          <label><input type="radio" name="view" id="view-through" value="through"><span>See-through</span></label>
-          <label><input type="radio" name="view" id="view-cut" value="cut"><span>Cut open</span></label>
-        </fieldset>
-      </div>
-    </section>
+    <div class="dock" id="dock">
+      <section class="story" id="story" aria-label="Smoking and stopping" hidden>
+        <div class="story-head">
+          <h2 id="stage-name">Never smoked</h2>
+          <button class="btn story-play" type="button" id="play-btn">Play</button>
+          <button class="story-fold" type="button" id="fold-btn" aria-expanded="true" aria-controls="story-body" aria-label="Years and views"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9.5l6 6 6-6"/></svg></button>
+        </div>
+        <div id="story-body">
+          <p id="stage-words" aria-live="polite"></p>
+          <input type="range" id="years" min="0" max="1000" step="1" value="0" aria-label="Years of smoking, then years after stopping">
+          <div class="story-phases" aria-hidden="true"><span>Smoking, 40 years</span><span>Stopped, 20 years</span></div>
+          <fieldset class="views" id="views">
+            <legend>How the lungs are shown</legend>
+            <label><input type="radio" name="view" id="view-outside" value="outside" checked><span>Outside</span></label>
+            <label><input type="radio" name="view" id="view-through" value="through"><span>See-through</span></label>
+            <label><input type="radio" name="view" id="view-cut" value="cut"><span>Cut open</span></label>
+          </fieldset>
+        </div>
+      </section>
+    </div>
 
     <footer class="actions" id="actions" hidden>
       <button class="btn btn-primary" type="button" id="place-btn" disabled>Place the lungs</button>
@@ -292,16 +343,16 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=e5755cd037" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=e335be2904" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-    } from './assets/quar-demo.js?v=e5755cd037';
+    } from './assets/quar-demo.js?v=e335be2904';
     import {
       buildLungKit, LungDisplay, lungState, stageWords, prepareRenderer,
-    } from './assets/quar-lungs.js?v=e5755cd037';
+    } from './assets/quar-lungs.js?v=e335be2904';
 
     /** How long the story takes to play from start to end, in seconds. */
     const PLAY_SECONDS = 25;
@@ -563,7 +614,7 @@
 
     const ready = prepareSession({ capture: true }).then((prepared) => {
       ({ THREE, session, camera } = prepared);
-      wireCapture(session);
+      wireCapture(session, { dock: $('dock') });
       const { renderer, scene } = prepared;
       // The lungs throw a shadow on the table, can be cut open, and their
       // wet surface reflects a soft room of the demo's own, made when they

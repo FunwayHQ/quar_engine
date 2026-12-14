@@ -2509,6 +2509,65 @@ test('lungs on the browser\'s own AR: life size on the table, held while the pho
   expect(problems).toEqual([]);
 });
 
+test('lungs at a desk: the photo and record buttons never meet the story, upright or on its side, open or folded', async ({ page }) => {
+  // Seen on an iPhone (2026-12-14): with Safari's bars the view is 746 px
+  // tall, the story reached above the middle, and Record sat on its fold
+  // button beside Play.
+  test.setTimeout(120_000);
+  const { problems } = watch(page);
+  await page.setViewportSize({ width: 390, height: 746 });
+  await page.goto('/lungs-demo.html?tracking=preview&detail=lite');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 30_000 });
+  await page.click('#place-btn');
+  await expect(page.locator('#story')).toBeVisible({ timeout: 30_000 });
+  const boxes = () => page.evaluate(() => {
+    const box = (id) => {
+      const el = document.getElementById(id);
+      if (!el || !el.getClientRects().length) return null;
+      const { top, bottom, left, right } = el.getBoundingClientRect();
+      return { top, bottom, left, right };
+    };
+    return {
+      buttons: [box('photo-btn'), box('record-btn')],
+      others: { story: box('story'), readout: box('readout'), actions: box('actions'), fold: box('fold-btn'), play: box('play-btn') },
+    };
+  });
+  const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  // Upright: an iPhone with Safari's bars, the same without, the A51 in
+  // Chrome, a small iPhone with its bars. On its side: three phones.
+  const sizes = [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]];
+  for (const folded of [false, true]) {
+    if (folded) await page.click('#fold-btn');
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(async () => {
+        const { buttons, others } = await boxes();
+        const clashes = [];
+        buttons.forEach((button, i) => {
+          const name = i ? 'record' : 'photo';
+          if (!button) { clashes.push(`${name} not shown`); return; }
+          if (button.left < 0 || button.top < 0 || button.right > width || button.bottom > height) clashes.push(`${name} off the screen`);
+          for (const [what, other] of Object.entries(others)) if (other && meet(button, other)) clashes.push(`${name} on the ${what}`);
+        });
+        return clashes;
+      }, { message: `${folded ? 'folded' : 'open'} at ${width} by ${height}` }).toEqual([]);
+    }
+  }
+  // Held upright, the buttons stand on the story and move with it as it
+  // folds and opens.
+  await page.setViewportSize({ width: 390, height: 746 });
+  const folded = await boxes();
+  await page.click('#fold-btn');
+  await expect.poll(async () => (await boxes()).others.story.top).toBeLessThan(folded.others.story.top - 100);
+  const open = await boxes();
+  expect(open.buttons[1].bottom).toBeLessThanOrEqual(open.others.story.top);
+  expect(open.others.story.top - open.buttons[1].bottom).toBeLessThan(40);
+  expect(folded.buttons[1].bottom - open.buttons[1].bottom).toBeGreaterThan(100);
+  expect(problems).toEqual([]);
+});
+
 test('on the browser\'s own AR: a picture 40 cm wide hangs on a wall, and the cube stands ahead', async ({ page }) => {
   test.setTimeout(120_000);
   await phoneWithWebXR(page);
