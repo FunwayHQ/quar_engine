@@ -18,7 +18,7 @@ import {
   preferenceFromAddress,
   threadFromAddress,
   turnedOver,
-} from './quar-sdk.js?v=6258187e1e';
+} from './quar-sdk.js?v=7862e0fc94';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -49,14 +49,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=6258187e1e';
+} from './quar-sdk.js?v=7862e0fc94';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=6258187e1e', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=6258187e1e', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=7862e0fc94', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=7862e0fc94', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=6258187e1e', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=7862e0fc94', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -939,13 +939,14 @@ export function wireCapture(session) {
     if (sheet.hidden) rail.hidden = !session.can.photo;
     if (said) {
       const { photo, video } = session.can;
+      // The row is "Photos and video": which of them can be taken here.
       const words = video
-        ? 'Photos and video'
+        ? 'Both'
         : photo
-          ? 'Photos (this browser cannot record video)'
+          ? 'Photos only: this browser cannot record video'
           : session.backend === 'webxr'
-            ? 'Not in the browser\'s AR here: it keeps its camera picture to itself'
-            : 'Not here';
+            ? 'Neither: the browser\'s AR keeps its camera picture to itself'
+            : 'Neither here';
       if (said.textContent !== words) said.textContent = words;
     }
     if (recording) {

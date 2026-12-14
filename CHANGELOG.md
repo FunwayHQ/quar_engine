@@ -4,6 +4,20 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Fixed (2026-12-14)
+
+- **"More" lies over the photo and record buttons once opened.** The
+  buttons down the right edge of the view were drawn over the panel, on
+  every demo that has them. A site test now opens "More" over them and
+  checks which is on top.
+- The "Photos and video" row of "More" answers its own question ("Both",
+  "Photos only: ...", "Neither: ..."), where it said "Photos and video"
+  again.
+- The 6DoF demo's site test asked for the gyroscope's readings to be at
+  least 150 ms apart, where they are sent 200 ms apart; a busy CI runner's
+  timer made it 147. It now asks for more than the 100 ms the engine can
+  bridge, which is what the readout's "too far apart" means.
+
 ### Toy ship (2026-12-14)
 
 - **A new demo, "Toy ship"** (`ship-demo.html`, with its scene in

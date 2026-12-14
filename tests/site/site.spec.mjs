@@ -831,7 +831,23 @@ test('photos on the engine: the camera\'s picture with the scene drawn over it, 
   await page.click('#start-btn');
   await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
   await expect(page.locator('#capture')).toBeVisible({ timeout: 10_000 });
-  await expect(page.locator('[data-capture]')).toHaveText(/^Photos/);
+  await expect(page.locator('[data-capture]')).toHaveText('Both');
+  // "More", once opened, lies over the photo and record buttons where the
+  // two meet (until 2026-12-14 the buttons lay over it).
+  await page.click('.readout-more');
+  const covered = await page.evaluate(() => {
+    const panel = document.getElementById('details');
+    const around = panel.getBoundingClientRect();
+    const button = document.getElementById('photo-btn').getBoundingClientRect();
+    const [x, y] = [button.left + button.width / 2, button.top + button.height / 2];
+    return {
+      meet: x > around.left && x < around.right && y > around.top && y < around.bottom,
+      onTop: panel.contains(document.elementFromPoint(x, y)),
+    };
+  });
+  expect(covered).toEqual({ meet: true, onTop: true });
+  await page.screenshot({ path: testInfo.outputPath('more-over-capture.png') });
+  await page.click('.readout-more');
   await page.waitForFunction(() => window.quarDemo.session.levelled, null, { timeout: 10_000 });
   await page.waitForTimeout(1000);
   await page.click('#photo-btn');
@@ -878,7 +894,7 @@ test('video on the engine: a recording of what the page shows, until it is stopp
   await page.goto('/ar-demo.html');
   await page.click('#start-btn');
   await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
-  await expect(page.locator('[data-capture]')).toHaveText('Photos and video');
+  await expect(page.locator('[data-capture]')).toHaveText('Both');
   const record = page.locator('#record-btn');
   await record.click();
   await expect(record).toHaveAttribute('aria-pressed', 'true');
@@ -1562,7 +1578,11 @@ test('6DoF demo: the readout says where the time of a frame goes and what the gy
   await expect.poll(async () => Number((await told())?.[1] ?? NaN), { timeout: 10_000 }).toBeLessThanOrEqual(7);
   const settled = await told();
   expect(settled).not.toBeNull();
-  expect(Number(settled[2])).toBeGreaterThanOrEqual(150);
+  // Beyond the tenth of a second the engine can bridge (HOLE_MS), which is
+  // what "too far apart" means. The readings are sent 200 ms apart, but a
+  // busy runner's timer makes that less (147 ms at the furthest on CI,
+  // 2026-12-14).
+  expect(Number(settled[2])).toBeGreaterThan(100);
   // How long reading the picture out of the camera takes, how many frames
   // are tracked, and how many the camera delivered (where the browser says).
   await expect(page.locator('#grab')).toHaveText(/^\d+\.\d ms(, through (WebGL|a canvas))?$/);
@@ -2258,7 +2278,7 @@ async function photoOnTheBrowsersAR(page, bottomUp, testInfo) {
   await page.click('#start-btn');
   await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
   await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
-  await expect(page.locator('[data-capture]')).toHaveText(/^Photos/);
+  await expect(page.locator('[data-capture]')).toHaveText(/^(Both|Photos only)/);
   const way = () => page.evaluate(() => localStorage.getItem('quar-camera-picture'));
   expect(await way()).toBeNull();
   for (let round = 0; round < 6 && (await way()) === null; round += 1) {
@@ -2316,7 +2336,7 @@ test('on the browser\'s own AR without its camera picture: no photo, and the pag
   await page.click('#start-btn');
   await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
   await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
-  await expect(page.locator('[data-capture]')).toHaveText('Not in the browser\'s AR here: it keeps its camera picture to itself');
+  await expect(page.locator('[data-capture]')).toHaveText('Neither: the browser\'s AR keeps its camera picture to itself');
   await expect(page.locator('#capture')).toBeHidden();
   const refused = await page.evaluate(() => window.quarDemo.session.photo().then(() => 'taken', (err) => err.message));
   expect(refused).toBe('The browser\'s AR does not hand its camera picture to this page, so a photo would show the scene alone.');

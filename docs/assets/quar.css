@@ -346,7 +346,9 @@ body.demo {
   background: rgba(154, 79, 216, 0.3);
 }
 
-/* Secondary values and settings, opened from the readout. */
+/* Secondary values and settings, opened from the readout. Once opened it
+   lies over everything in the view (the photo and record buttons
+   included), but the flash and the sheet of what was taken. */
 .details {
   position: absolute;
   top: calc(var(--safe-top) + 70px);
@@ -360,7 +362,7 @@ body.demo {
   background: rgba(19, 12, 34, 0.9);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
-  z-index: 19;
+  z-index: 21;
 }
 
 .details > dl > div,
