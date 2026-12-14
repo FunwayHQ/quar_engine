@@ -19,7 +19,7 @@ import {
   preferenceFromAddress,
   threadFromAddress,
   turnedOver,
-} from './quar-sdk.js?v=3b796dbf30';
+} from './quar-sdk.js?v=eb5ab6e526';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -50,14 +50,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=3b796dbf30';
+} from './quar-sdk.js?v=eb5ab6e526';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=3b796dbf30', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=3b796dbf30', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=eb5ab6e526', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=eb5ab6e526', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=3b796dbf30', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=eb5ab6e526', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 

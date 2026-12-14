@@ -2635,7 +2635,13 @@ function heartNow(page) {
       comparing: display.healthy.group.visible,
       revealed: heart.revealAt,
       detail: display.detail,
-      surfacePoints: heart.surface.geometry.attributes.position.count,
+      // The surface is drawn in pieces (`PIECE_MOST`): their vertices, those on
+      // the edges between pieces counted in each.
+      surfacePoints: heart.surface.children.reduce((sum, piece) => sum + piece.geometry.attributes.position.count, 0),
+      pieces: heart.surface.children.length,
+      largestBuffer: Math.max(...heart.surface.children.flatMap((piece) => [
+        ...Object.values(piece.geometry.attributes).map((a) => a.array.byteLength), piece.geometry.index.array.byteLength,
+      ])),
     };
   });
 }
@@ -2947,6 +2953,10 @@ test('heart on the engine: placed in the made-up room, beating, through a heart 
   expect(placed.visible).toBe(true);
   expect(placed.detail).toBe('full');
   await expect(page.locator('#detail')).toHaveText('Full');
+  // The surface in pieces, no buffer of it over 16,384 vertices' worth (an
+  // AMD Radeon Pro 5300M through Metal drew it torn in one piece).
+  expect(placed.pieces).toBeGreaterThan(5);
+  expect(placed.largestBuffer).toBeLessThanOrEqual(16384 * 16);
   // It grows up from the stand in a second or so.
   await expect.poll(async () => (await heartNow(page)).revealed, { timeout: 15_000 }).toBe(1);
   // On the stand: the top of the aorta's arch about 24 cm above its foot,
@@ -3175,6 +3185,9 @@ test('heart at a desk: placed on the table, and the photo and record buttons nev
   expect(placed.onStand).toBe(true);
   expect(placed.scale).toBe(1);
   expect(Math.abs(placed.root[1] + 0.75)).toBeLessThan(0.01);
+  // The lighter surface in pieces too.
+  expect(placed.pieces).toBeGreaterThan(2);
+  expect(placed.largestBuffer).toBeLessThanOrEqual(16384 * 16);
   await page.waitForTimeout(1500);
   await page.screenshot({ path: testInfo.outputPath('heart-desk.png') });
   const boxes = () => page.evaluate(() => {

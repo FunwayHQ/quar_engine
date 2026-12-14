@@ -4,6 +4,59 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### The heart drawn whole on an AMD graphics chip (2026-12-14)
+
+Reported the same evening with a screenshot: "the heart example in the
+desktop mode is broken". In the made-up room, with "Outside" chosen, the
+heart looked cut open: dark splinters over the muscle, the chambers showing
+through, the coronary arteries hanging where the wall should be.
+
+- **What it was.** The Mac it was seen on has two graphics chips, an Intel
+  UHD 630 and an AMD Radeon Pro 5300M. Headless Chromium drawing through
+  Metal on the AMD chip shows the same picture; on the Intel chip, and in
+  SwiftShader (which the site tests use), the heart is whole.
+  - The page's own state was right on the AMD chip: no cut, no turn, the
+    reveal finished, the clipping planes far away.
+  - With the heart's shaders replaced by a plain Three.js material the
+    surface was still torn, so the shaders were not at fault.
+  - The same surface without an index drew far worse, though it is the
+    same triangles.
+  - A plain Three.js page with no QUAR in it does the same: a sphere of
+    73,453 vertices draws whole, one of 84,693 loses its last rows, one of
+    130,333 keeps only its top. Waiting ten seconds changes nothing. With
+    the large sphere's triangles listed in reverse order its bottom is
+    drawn and its top is torn; with its vertices numbered from the last it
+    is torn all over.
+  - So on that chip, as far as these tries show, what lies far enough into
+    a large buffer comes out wrong when drawn. It is not the 32-bit
+    indices: the large sphere drawn in parts of 32,000 vertices comes out
+    whole with 32-bit indices as with 16-bit.
+  - Where it begins depends on the page: in the heart's page the lighter
+    surface (55,184 vertices, largest buffer 1.33 MB) broke as well, while
+    its vessels (buffers of 252 KB at most) drew rightly.
+- **The fix.** The heart's surface is handed over by its worker in pieces
+  of at most 16,384 vertices (`inPieces`, `PIECE_MOST` in
+  `docs/assets/quar-heart.js`), each with buffers of its own (262 KB at
+  most) and 16-bit indices, and drawn as a group of meshes; so is its cut
+  face. A vertex on the edge between two pieces is in both: 7 pieces and
+  110,316 vertices for the 104,878 of one mesh (4 and 57,192 for the
+  lighter drawing), the same 210,216 triangles. Cutting takes 18 ms (7 for
+  the lighter drawing) in Node on a laptop.
+- On the AMD chip the heart is now whole outside, see-through and cut
+  open, at both levels of detail, and beside the healthy one in "Compare";
+  it looks as it does on the Intel chip and in SwiftShader, where it was
+  whole before as well. The lungs (189 KB at most to a buffer), the AR
+  cube and the rocket drew whole on the AMD chip without any change; the
+  other placing demos have no buffer over 32 KB.
+- Tests: the heart's engine and desk tests check that the surface comes in
+  pieces and that no buffer of it is larger than 16,384 vertices' worth.
+  The site tests draw with SwiftShader, which never showed the fault, so
+  they cannot see it come back; the size check is what guards it.
+- Not tried: the user's own browser (which one is not known), Safari on
+  the AMD chip, other AMD chips, and what the extra draws cost on a phone
+  (seven for the surface where there was one, and as many for its shadow
+  and for its cut face).
+
 ### The heart sounds on the audio thread (2026-12-14)
 
 Asked for the same evening: "Heart demo: can we add the sound of the

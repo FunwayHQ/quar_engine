@@ -1344,7 +1344,9 @@ export function buildHeartData({ detail = 'full' } = {}) {
   return {
     detail,
     cell: d.cell,
-    heart: { position: mesh.positions, normal, tissue, side, shade, index: mesh.index },
+    heart: {
+      pieces: inPieces({ position: [mesh.positions, 3], normal: [normal, 3], tissue: [tissue, 4], side: [side, 1], shade: [shade, 1] }, mesh.index),
+    },
     coronaries: packTubes(tubes),
     lumen: packTubes(lumen),
     valves: valveMeshes(made),
@@ -1359,6 +1361,59 @@ export function buildHeartData({ detail = 'full' } = {}) {
     ladLength,
     milliseconds: Date.now() - started,
   };
+}
+
+/**
+ * How many vertices a piece of the heart's surface has at most. A few
+ * graphics chips draw a mesh wrongly once its buffers grow large: on an AMD
+ * Radeon Pro 5300M through Metal (Chromium, 2026-12-14) the surface came
+ * out torn, splintered and open, at 104,878 vertices and at the lighter
+ * drawing's 55,184 alike, while meshes with buffers of a quarter of a
+ * megabyte drew rightly. Pieces of 16,384 vertices keep every buffer to
+ * 262 KB at most (the tissue's, four numbers a vertex, is the largest).
+ */
+export const PIECE_MOST = 16384;
+
+/**
+ * A mesh cut into pieces of at most `most` vertices, each with arrays of its
+ * own and 16-bit indices, its triangles taken in order. A vertex on the edge
+ * between two pieces is in both, so nothing moves apart: the beat moves each
+ * by where it is. `attributes`: name to [array, numbers per vertex].
+ */
+export function inPieces(attributes, index, most = PIECE_MOST) {
+  const [position, size] = attributes.position;
+  const local = new Int32Array(position.length / size).fill(-1);
+  const pieces = [];
+  let begun = 0;
+  while (begun < index.length) {
+    const taken = [];
+    let end = begun;
+    for (; end < index.length; end += 3) {
+      let fresh = 0;
+      for (let k = 0; k < 3; k += 1) if (local[index[end + k]] < 0) fresh += 1;
+      if (taken.length + fresh > most) break;
+      for (let k = 0; k < 3; k += 1) {
+        const v = index[end + k];
+        if (local[v] < 0) {
+          local[v] = taken.length;
+          taken.push(v);
+        }
+      }
+    }
+    const piece = { index: new Uint16Array(end - begun) };
+    for (let i = begun; i < end; i += 1) piece.index[i - begun] = local[index[i]];
+    for (const [name, [array, width]] of Object.entries(attributes)) {
+      const out = new array.constructor(taken.length * width);
+      for (let i = 0; i < taken.length; i += 1) {
+        for (let c = 0; c < width; c += 1) out[i * width + c] = array[taken[i] * width + c];
+      }
+      piece[name] = out;
+    }
+    for (const v of taken) local[v] = -1;
+    pieces.push(piece);
+    begun = end;
+  }
+  return pieces;
 }
 
 /** The typed arrays in what `buildHeartData` gives, to hand them over without copying. */
@@ -1551,13 +1606,18 @@ function heartData(detail) {
 export async function buildHeartKit(THREE, { detail = 'full' } = {}) {
   const data = await heartData(detail === 'lite' ? 'lite' : 'full');
   const attribute = (array, size) => new THREE.BufferAttribute(array, size);
-  const heart = new THREE.BufferGeometry();
-  heart.setAttribute('position', attribute(data.heart.position, 3));
-  heart.setAttribute('normal', attribute(data.heart.normal, 3));
-  heart.setAttribute('aTissue', attribute(data.heart.tissue, 4));
-  heart.setAttribute('aSide', attribute(data.heart.side, 1));
-  heart.setAttribute('aShade', attribute(data.heart.shade, 1));
-  heart.setIndex(attribute(data.heart.index, 1));
+  // The surface in pieces (see PIECE_MOST), drawn together.
+  const heart = data.heart.pieces.map((piece) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', attribute(piece.position, 3));
+    g.setAttribute('normal', attribute(piece.normal, 3));
+    g.setAttribute('aTissue', attribute(piece.tissue, 4));
+    g.setAttribute('aSide', attribute(piece.side, 1));
+    g.setAttribute('aShade', attribute(piece.shade, 1));
+    g.setIndex(attribute(piece.index, 1));
+    g.computeBoundingSphere();
+    return g;
+  });
   const tubes = (t) => {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', attribute(t.position, 3));
@@ -1583,7 +1643,6 @@ export async function buildHeartKit(THREE, { detail = 'full' } = {}) {
   cut.magFilter = THREE.LinearFilter;
   cut.minFilter = THREE.LinearFilter;
   cut.needsUpdate = true;
-  for (const g of [heart]) g.computeBoundingSphere();
   return {
     detail: data.detail,
     heart,
@@ -2486,11 +2545,15 @@ export class Heart {
         ['#include <begin_vertex>', 'vec3 transformed = heartBeat(position);'],
       ]);
     };
-    this.surface = new THREE.Mesh(kit.heart, this.heartMaterial);
-    this.surface.castShadow = true;
-    this.surface.customDepthMaterial = this.depthMaterial;
-    this.surface.renderOrder = 2;
-    this.surface.frustumCulled = false;
+    this.surface = new THREE.Group();
+    for (const piece of kit.heart) {
+      const mesh = new THREE.Mesh(piece, this.heartMaterial);
+      mesh.castShadow = true;
+      mesh.customDepthMaterial = this.depthMaterial;
+      mesh.renderOrder = 2;
+      mesh.frustumCulled = false;
+      this.surface.add(mesh);
+    }
     this.body.add(this.surface);
 
     // The cut face: the heart's surface again, its inner side, after it.
@@ -2523,10 +2586,14 @@ export class Heart {
         ['#include <opaque_fragment>', `${SOFT_HIGHLIGHTS}\n#include <opaque_fragment>`],
       ]);
     };
-    this.cap = new THREE.Mesh(kit.heart, this.capMaterial);
-    this.cap.renderOrder = 3;
+    this.cap = new THREE.Group();
+    for (const piece of kit.heart) {
+      const mesh = new THREE.Mesh(piece, this.capMaterial);
+      mesh.renderOrder = 3;
+      mesh.frustumCulled = false;
+      this.cap.add(mesh);
+    }
     this.cap.visible = false;
-    this.cap.frustumCulled = false;
     this.body.add(this.cap);
 
     // The coronary vessels, and the blood inside the narrowed one.
@@ -2698,7 +2765,7 @@ export class Heart {
       m.needsUpdate = true;
     }
     this.heartMaterial.sheen = lite ? 0 : 1;
-    this.surface.castShadow = !lite;
+    for (const piece of this.surface.children) piece.castShadow = !lite;
   }
 
   /** A new title on the label, where there is one. */
@@ -2970,7 +3037,7 @@ export class HeartDisplay {
 }
 
 /** The module that plays the heart sounds, on the browser's audio thread. */
-const SOUND_MODULE = './quar-heart-sound.js?v=3b796dbf30';
+const SOUND_MODULE = './quar-heart-sound.js?v=eb5ab6e526';
 /** About how long after a frame is drawn it is seen: one frame at 60 a second (ms). */
 const SEEN_AFTER = 16;
 /** How often the audio thread is told where the beat is, at most (ms), unless the beat's length changes. */
