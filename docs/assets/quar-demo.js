@@ -18,12 +18,13 @@ import {
   preferenceFromAddress,
   threadFromAddress,
   turnedOver,
-} from './quar-sdk.js?v=d8e45524e6';
+} from './quar-sdk.js?v=71e9f3f7f7';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
 // show the engine's insides run the same code as the AR session does.
 export {
+  Coaching,
   DEFAULT_FIELD_OF_VIEW,
   FrameGrabber,
   cameraFieldOfView,
@@ -48,14 +49,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=d8e45524e6';
+} from './quar-sdk.js?v=71e9f3f7f7';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=d8e45524e6', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=d8e45524e6', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=71e9f3f7f7', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=71e9f3f7f7', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=d8e45524e6', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=71e9f3f7f7', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -604,15 +605,34 @@ export function metresWords(units, waiting, readingsCome) {
 }
 
 /**
- * A prompt to move the phone side to side, while the engine waits for that
- * motion to measure distances or is measuring them; null where that would
- * not help (the browser's AR, distances measured, no motion readings).
+ * The hint over the view (`#hint`), from the session's coaching (`advice`,
+ * what `Coaching.update()` gave for this frame) and the page's own words.
+ * Coaching comes first where the tracker needs something done (more detail,
+ * a look back at what was placed, a little travel, a surface); then what the
+ * page says about where to aim (`aim`); then coaching's asking for the
+ * motion that measures distances, with how far the measure has come; then
+ * the page's last word (`otherwise`). The hint carries the topic of the
+ * coaching it shows (`data-coaching`), which draws a small phone making the
+ * motion asked for.
  */
-export function distancePrompt(session) {
-  if (session.backend !== 'engine' || session.units === 'metres') return null;
-  const details = session.details;
-  if (!details || (details.metresWaitingFor !== 'motion' && details.metresWaitingFor !== '')) return null;
-  return 'Move the phone side to side for a few seconds to measure distances.';
+export function showHint(advice, { aim = '', otherwise = '' } = {}) {
+  const el = $('hint');
+  if (!el) return;
+  const first = advice && advice.topic !== 'metres' ? advice : null;
+  const shown = first
+    ?? (aim ? { topic: null, words: aim, progress: null } : null)
+    ?? advice
+    ?? (otherwise ? { topic: null, words: otherwise, progress: null } : null);
+  el.hidden = !shown;
+  if (!shown) return;
+  setText(el, shown.words);
+  if (shown.topic) {
+    if (el.dataset.coaching !== shown.topic) el.dataset.coaching = shown.topic;
+  } else if (el.dataset.coaching) {
+    delete el.dataset.coaching;
+  }
+  if (shown.progress !== null) el.style.setProperty('--progress', shown.progress.toFixed(3));
+  else el.style.removeProperty('--progress');
 }
 
 /** Colour the brackets by how the session's tracking stands, and say it. */

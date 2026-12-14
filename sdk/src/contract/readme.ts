@@ -25,7 +25,8 @@ import {
   setCameraFieldOfView,
 } from '../index';
 import type { ARHit, ARSurface, ARFrame, ARCapabilities, ARLight, EngineDetails, ARCameraPicture } from '../index';
-import { turnedOver } from '../index';
+import { turnedOver, Coaching, COACHING_SETTLE_MS, adviceFor, coachingState } from '../index';
+import type { CoachingAdvice, CoachingTopic } from '../index';
 
 declare const wasm: typeof Engine;
 declare const canvas: HTMLCanvasElement;
@@ -43,6 +44,29 @@ declare const viewWidth: number;
 declare const viewHeight: number;
 declare const stage: HTMLElement;
 declare const marker: THREE.Object3D;
+declare const hint: HTMLElement;
+
+export function coaching(session: ARSession): void {
+  const coaching = new Coaching(session, { surfaces: 'level', metres: true });
+  session.onFrame(() => {
+    const advice = coaching.update();
+    hint.hidden = !advice;
+    if (advice) hint.textContent = advice.words;
+  });
+  // What the table and the paragraph after it say.
+  const advice: CoachingAdvice | null = coaching.advice;
+  if (advice) {
+    const topic: CoachingTopic = advice.topic;
+    const progress: number | null = advice.progress;
+    void [topic, progress];
+  }
+  const topics: CoachingTopic[] = ['detail', 'slowly', 'lookBack', 'depth', 'surfaces', 'metres'];
+  const settle: number = COACHING_SETTLE_MS.lookBack;
+  coaching.options = { depth: false, surfaces: 'upright', words: { lookBack: 'Point the camera back at the picture.' } };
+  coaching.options.surfaces = 'any';
+  const now: CoachingAdvice | null = adviceFor(coachingState(session), coaching.options);
+  void [topics, settle, now];
+}
 
 export async function theSession(): Promise<void> {
   const stage = document.getElementById('stage')!;
@@ -119,6 +143,7 @@ export async function theSession(): Promise<void> {
   another.release(ring);
   another.releaseAll();
   const holds: boolean = another.holds(ring);
+  const everything: THREE.Object3D[] = another.held;
   const located: boolean = another.located(ring);
   const lit: ARLight | null = another.light;
   if (lit) void [lit.direction, lit.intensity, lit.harmonics];
@@ -149,7 +174,7 @@ export async function theSession(): Promise<void> {
   await another.start();
   await another.end();
   setCameraFieldOfView(70);
-  void [webxr, backend, units, surfaces, anchors, light, cameraPicture, overlay, tracking, up, floor, held, holds, located, running, levelled];
+  void [webxr, backend, units, surfaces, anchors, light, cameraPicture, overlay, tracking, up, floor, held, holds, everything, located, running, levelled];
 }
 
 /** "The engine off the page's main thread": the worker script, and the session given it. */

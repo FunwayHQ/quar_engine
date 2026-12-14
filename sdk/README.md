@@ -124,13 +124,47 @@ running the loop. A page does its per-frame work in `onFrame`.
 | `onFrame(callback)` | Called once per frame drawn, before it is drawn, with `{ time, delta, tracked }`. `tracked` is false for a frame with nothing new: the engine tracks the camera's frames (30 a second, as a rule) while the page draws at the screen's rate. |
 | `hitTest(x?, y?)` | What the line of sight through a point of the stage (0 to 1 across it; the middle unless given) lands on: `{ position, normal, upright, distance, kind, surface, points }`, or null. `kind` is `surface` (a surface found), or on the engine `points` (mapped points that lie level together but are no surface yet) or `beyond` (a floor or a wall continued past what is mapped of it). |
 | `surfaces`, `floor` | The floors, table tops and walls found: `{ id, upright, floor, centre, normal, outline, area, changed, label }`. `outline` is the corners in order, flat. `changed` is another number whenever the outline is: redraw by it. `label` is what the browser takes the surface for (`floor`, `wall`, `table`, ...), where it says. |
-| `hold(object)`, `release(object)`, `releaseAll()`, `holds(object)` | Keep an object of the scene where it is now, while the back end puts its world right (on the engine's anchors, or the browser's). The object's own position and turn are taken for its place, so it has to sit in the scene itself. When the engine puts its world in metres, a held object is made larger or smaller with it, so it keeps its size against the scene. |
+| `hold(object)`, `release(object)`, `releaseAll()`, `holds(object)`, `held` | Keep an object of the scene where it is now, while the back end puts its world right (on the engine's anchors, or the browser's). The object's own position and turn are taken for its place, so it has to sit in the scene itself. When the engine puts its world in metres, a held object is made larger or smaller with it, so it keeps its size against the scene. `held` lists what is held. |
 | `located(object)` | Whether the back end knows where a held object is against what the camera sees now. On the engine it does not while the tracker stands on a part of its map that it has not tied to the object's (after a swing that smeared the picture): the object is drawn at a best guess until its surroundings are seen again. |
 | `light` | The light in the room, where the browser estimates it: `{ direction, intensity, harmonics }`. Null on the engine. |
 | `details` | The engine's readings for a readout: points followed, milliseconds per frame, frames per second, the gyroscope's status in words and how often its readings come (`sensorRate`), mapped points, the scene distance (`scale`), the measure of distances (`units`, `metresWaitingFor`: `motion`, `readings`, `times`, `tracking` or nothing while it measures; `metresProgress`, 0 to 1), where the tracker runs (`thread`: `page` or `worker`), and the tracker itself where it runs on the page (null in a worker). Null on WebXR. |
 | `cameraPicture()` | The camera's picture of the frame being drawn, to look for QR codes or pictures in (below): `{ data, width, height, fx, fy, cx, cy, position, rotation, orientationKnown, readMs }`. Null where the page did not ask for pictures, the browser does not hand them over (`can.cameraPicture`), or none came with this frame. |
 | `onEnd`, `onReset`, `onSelect`, `onError` | The session ended; the world started afresh (engine: the phone was turned between portrait and landscape, and nothing is held any more); the person tapped the AR view where the page is not shown over it; an error stopped the session. Each returns a function that removes the callback. |
 | `onRescale(callback)` | The engine has measured distances and made its world larger or smaller about its origin to put it in metres: `callback(factor)`, once, before that frame's `onFrame`. The camera, surfaces, hit tests and held objects are in the new units from then on; anything else the page keeps in the world's units (a distance, a path, an object not held) should be multiplied by `factor` too. |
+
+### Coaching
+
+`Coaching` says what the person holding the phone should do next, from how
+the session stands: one piece of advice at a time, the most pressing first.
+
+```typescript
+import { Coaching } from '@quar/sdk';
+
+// A page that stands things on floors and tables, at their real size.
+const coaching = new Coaching(session, { surfaces: 'level', metres: true });
+session.onFrame(() => {
+  const advice = coaching.update();
+  hint.hidden = !advice;
+  if (advice) hint.textContent = advice.words; // advice.topic, advice.progress
+});
+```
+
+| Topic | When | Usual words |
+|---|---|---|
+| `detail` | The engine follows fewer than 40 points; the browser's AR knows only its turn (`limited`) | "Point the camera at something with more detail, in good light." |
+| `slowly` | The browser's AR has no pose yet, or lost it | "Move the phone slowly to look around the room." |
+| `lookBack` | Something held is not `located` | "Point the camera back at where you placed things." |
+| `depth` | The engine has no map yet: one camera sees depth only once it has moved (off with `depth: false`) | "Move the phone a little to one side, keeping the same things in view." |
+| `surfaces` | The page wants surfaces (`surfaces`: `level`, `upright` or `any`), the back end reports them, and none of that kind is found | "Point at the floor or a table, and move the phone a little to one side." (and the like for walls) |
+| `metres` | The page wants metres (`metres: true`), and the engine waits for the motion that measures them, or is measuring (`progress`, 0 to 1) | "Move the phone side to side for a few seconds to measure distances." |
+
+Advice is shown once it has been wanted for a moment (`COACHING_SETTLE_MS`:
+from 0.8 s for `lookBack` to 2.5 s for `surfaces`), and stays at least 2 s,
+and until it has not been wanted for 0.7 s, unless other advice has settled
+meanwhile. `words` puts the page's own sentence in place of a topic's usual
+one, and `options` may be changed at any time (a page that no longer needs
+a floor once its thing stands on one). `adviceFor(coachingState(session),
+options)` gives the advice of the moment, unsettled.
 
 ### QR codes in the camera's picture
 

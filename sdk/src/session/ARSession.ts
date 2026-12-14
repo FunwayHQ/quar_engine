@@ -334,6 +334,11 @@ export class ARSession {
     return this.backendInUse.holds(object);
   }
 
+  /** Everything held in place. */
+  get held(): Object3D[] {
+    return this.isRunning ? this.backendInUse.heldObjects() : [];
+  }
+
   /**
    * Whether the back end knows where `object` is against what the camera
    * sees now. On the engine it does not while it stands on a part of its map

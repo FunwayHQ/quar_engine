@@ -1,0 +1,243 @@
+/**
+ * Coaching: which advice a session as it stands calls for, the most
+ * pressing first, and how advice is settled in time so that it neither
+ * flickers nor lingers.
+ */
+
+import { Object3D } from 'three';
+import {
+  Coaching,
+  COACHING_GONE_AFTER_MS,
+  COACHING_SETTLE_MS,
+  COACHING_SHOWN_AT_LEAST_MS,
+  COACHING_WORDS,
+  adviceFor,
+  coachingState,
+} from '../../session/coaching';
+import type { CoachedSession, CoachingAdvice, CoachingState } from '../../session/coaching';
+
+/** An engine session tracking well, with a map, nothing held, nothing found. */
+function engine(extra: Partial<CoachingState> = {}): CoachingState {
+  return {
+    backend: 'engine',
+    tracking: 'tracking',
+    mapPoints: 120,
+    held: 0,
+    unlocated: 0,
+    surfacesReported: true,
+    level: 0,
+    upright: 0,
+    units: 'assumed',
+    metresWaitingFor: 'motion',
+    metresProgress: 0,
+    ...extra,
+  };
+}
+
+function webxr(extra: Partial<CoachingState> = {}): CoachingState {
+  return engine({ backend: 'webxr', mapPoints: null, units: 'metres', metresWaitingFor: '', ...extra });
+}
+
+const topic = (advice: CoachingAdvice | null) => (advice ? advice.topic : null);
+
+describe('the advice a session calls for', () => {
+  it('asks for detail while the engine has too few points', () => {
+    expect(topic(adviceFor(engine({ tracking: 'lost' })))).toBe('detail');
+    expect(topic(adviceFor(engine({ tracking: 'limited' })))).toBe('detail');
+    expect(adviceFor(engine({ tracking: 'lost' }))?.words).toBe(COACHING_WORDS.detail);
+    expect(adviceFor(engine())).toBeNull();
+  });
+
+  it('asks for a little travel while the engine has no map, unless the page says not to', () => {
+    expect(topic(adviceFor(engine({ mapPoints: 0 })))).toBe('depth');
+    expect(adviceFor(engine({ mapPoints: 0 }), { depth: false })).toBeNull();
+    // The browser maps by itself.
+    expect(adviceFor(webxr({ mapPoints: 0 }))).toBeNull();
+  });
+
+  it('asks to look back while something placed is not located, before anything but the tracker itself', () => {
+    expect(topic(adviceFor(engine({ held: 2, unlocated: 1, mapPoints: 0 })))).toBe('lookBack');
+    expect(topic(adviceFor(engine({ held: 2, unlocated: 1, tracking: 'lost' })))).toBe('detail');
+    expect(adviceFor(engine({ held: 2, unlocated: 0 }))).toBeNull();
+    expect(topic(adviceFor(webxr({ held: 1, unlocated: 1 })))).toBe('lookBack');
+  });
+
+  it('asks for the kind of surface the page places things on, until one is found', () => {
+    const level = adviceFor(engine(), { surfaces: 'level' });
+    expect(topic(level)).toBe('surfaces');
+    expect(level?.words).toMatch(/floor or a table/);
+    expect(adviceFor(engine({ level: 1 }), { surfaces: 'level' })).toBeNull();
+    // A wall is not what a page of level surfaces wants, nor a floor what a page of walls wants.
+    expect(topic(adviceFor(engine({ upright: 2 }), { surfaces: 'level' }))).toBe('surfaces');
+    expect(adviceFor(engine({ level: 3 }), { surfaces: 'upright' })?.words).toMatch(/wall/);
+    expect(adviceFor(engine({ upright: 1 }), { surfaces: 'any' })).toBeNull();
+    expect(adviceFor(webxr(), { surfaces: 'any' })?.words).toBe(COACHING_WORDS.surfaces);
+    // Not where the browser's AR does not report surfaces: its hit tests land on them all the same.
+    expect(adviceFor(webxr({ surfacesReported: false }), { surfaces: 'upright' })).toBeNull();
+    // Surfaces are found in the map: the map is asked for first.
+    expect(topic(adviceFor(engine({ mapPoints: 0 }), { surfaces: 'level' }))).toBe('depth');
+  });
+
+  it('asks for the motion that measures distances, with how far the measure has come', () => {
+    const waiting = adviceFor(engine({ level: 1 }), { surfaces: 'level', metres: true });
+    expect(waiting).toEqual({ topic: 'metres', words: COACHING_WORDS.metres, progress: 0 });
+    const measuring = adviceFor(engine({ metresWaitingFor: '', metresProgress: 0.5 }), { metres: true });
+    expect(measuring?.progress).toBe(0.5);
+    // Not where nothing the person does would help, nor once measured, nor on WebXR.
+    expect(adviceFor(engine({ metresWaitingFor: 'readings' }), { metres: true })).toBeNull();
+    expect(adviceFor(engine({ metresWaitingFor: 'times' }), { metres: true })).toBeNull();
+    expect(adviceFor(engine({ units: 'metres', metresWaitingFor: '' }), { metres: true })).toBeNull();
+    expect(adviceFor(webxr(), { metres: true })).toBeNull();
+    // Not unless the page wants distances.
+    expect(adviceFor(engine())).toBeNull();
+  });
+
+  it('asks the browser\'s AR to be moved slowly until it tracks', () => {
+    expect(topic(adviceFor(webxr({ tracking: 'starting' })))).toBe('slowly');
+    expect(topic(adviceFor(webxr({ tracking: 'lost' })))).toBe('slowly');
+    const limited = adviceFor(webxr({ tracking: 'limited' }));
+    expect(topic(limited)).toBe('detail');
+    expect(limited?.words).toMatch(/slowly/);
+    expect(adviceFor(webxr())).toBeNull();
+  });
+
+  it('uses the page\'s own words where it gives them', () => {
+    const advice = adviceFor(engine({ held: 1, unlocated: 1 }), { words: { lookBack: 'Point the camera back at the picture.' } });
+    expect(advice?.words).toBe('Point the camera back at the picture.');
+  });
+});
+
+describe('a session as coaching reads it', () => {
+  it('counts surfaces by kind and what is held but not located', () => {
+    const [a, b, c] = [new Object3D(), new Object3D(), new Object3D()];
+    const session: CoachedSession = {
+      running: true,
+      backend: 'engine',
+      tracking: 'tracking',
+      can: { surfaces: true },
+      details: { mapPoints: 40, metresWaitingFor: 'motion', metresProgress: 0.25 },
+      units: 'assumed',
+      surfaces: [{ upright: false }, { upright: true }, { upright: true }],
+      held: [a, b, c],
+      located: (object) => object !== b,
+    };
+    expect(coachingState(session)).toEqual({
+      backend: 'engine',
+      tracking: 'tracking',
+      mapPoints: 40,
+      held: 3,
+      unlocated: 1,
+      surfacesReported: true,
+      level: 1,
+      upright: 2,
+      units: 'assumed',
+      metresWaitingFor: 'motion',
+      metresProgress: 0.25,
+    });
+  });
+});
+
+describe('advice settled in time', () => {
+  const detail: CoachingAdvice = { topic: 'detail', words: COACHING_WORDS.detail, progress: null };
+  const lookBack: CoachingAdvice = { topic: 'lookBack', words: COACHING_WORDS.lookBack, progress: null };
+  const metres = (progress: number): CoachingAdvice => ({ topic: 'metres', words: COACHING_WORDS.metres, progress });
+  const idle: CoachedSession = {
+    running: true,
+    backend: 'engine',
+    tracking: 'tracking',
+    can: { surfaces: true },
+    details: null,
+    units: 'assumed',
+    surfaces: [],
+    held: [],
+    located: () => true,
+  };
+
+  it('shows advice only once it has been wanted for a moment', () => {
+    const coaching = new Coaching(idle);
+    expect(coaching.settle(detail, 0)).toBeNull();
+    expect(coaching.settle(detail, COACHING_SETTLE_MS.detail - 1)).toBeNull();
+    expect(coaching.settle(detail, COACHING_SETTLE_MS.detail)).toEqual(detail);
+    expect(coaching.advice).toEqual(detail);
+  });
+
+  it('starts the wait again after a break', () => {
+    const coaching = new Coaching(idle);
+    coaching.settle(detail, 0);
+    coaching.settle(null, 500);
+    // Wanted again from here.
+    const back = 600;
+    expect(coaching.settle(detail, back)).toBeNull();
+    expect(coaching.settle(detail, back + COACHING_SETTLE_MS.detail - 1)).toBeNull();
+    expect(coaching.settle(detail, back + COACHING_SETTLE_MS.detail)).toEqual(detail);
+  });
+
+  it('keeps advice shown for a while, and through a brief break', () => {
+    const coaching = new Coaching(idle);
+    const shownAt = COACHING_SETTLE_MS.detail;
+    coaching.settle(detail, 0);
+    coaching.settle(detail, shownAt);
+    // No longer wanted, but shown only a moment ago.
+    expect(coaching.settle(null, shownAt + 100)).toEqual(detail);
+    expect(coaching.settle(null, shownAt + COACHING_SHOWN_AT_LEAST_MS - 1)).toEqual(detail);
+    expect(coaching.settle(null, shownAt + COACHING_SHOWN_AT_LEAST_MS)).toBeNull();
+
+    // Shown long ago and wanted until a moment ago: a brief break does not hide it.
+    const later = new Coaching(idle);
+    later.settle(detail, 0);
+    later.settle(detail, shownAt);
+    later.settle(detail, 10_000);
+    expect(later.settle(null, 10_000 + COACHING_GONE_AFTER_MS - 1)).toEqual(detail);
+    expect(later.settle(detail, 10_000 + COACHING_GONE_AFTER_MS)).toEqual(detail);
+    expect(later.settle(null, 20_000)).toBeNull();
+  });
+
+  it('puts other advice in its place once that has settled', () => {
+    const coaching = new Coaching(idle);
+    coaching.settle(lookBack, 0);
+    coaching.settle(lookBack, COACHING_SETTLE_MS.lookBack);
+    // Still wanted a frame ago; then the tracker loses its points, and for a
+    // moment the old advice stands.
+    const lost = 5000;
+    coaching.settle(lookBack, lost - 16);
+    expect(coaching.settle(detail, lost)).toEqual(lookBack);
+    expect(coaching.settle(detail, lost + COACHING_SETTLE_MS.detail)).toEqual(detail);
+  });
+
+  it('gives the advice shown as it now stands', () => {
+    const coaching = new Coaching(idle);
+    coaching.settle(metres(0), 0);
+    expect(coaching.settle(metres(0.25), COACHING_SETTLE_MS.metres)?.progress).toBe(0.25);
+    expect(coaching.settle(metres(0.5), COACHING_SETTLE_MS.metres + 100)?.progress).toBe(0.5);
+  });
+
+  it('reads the session in each update, and says nothing while it does not run', () => {
+    const held = new Object3D();
+    let located = false;
+    let running = true;
+    const session: CoachedSession = {
+      get running() {
+        return running;
+      },
+      backend: 'engine',
+      tracking: 'tracking',
+      can: { surfaces: true },
+      details: { mapPoints: 80, metresWaitingFor: 'readings', metresProgress: 0 },
+      units: 'assumed',
+      surfaces: [],
+      held: [held],
+      located: () => located,
+    };
+    const coaching = new Coaching(session, { words: { lookBack: 'Point the camera back at the picture.' } });
+    expect(coaching.update(0)).toBeNull();
+    expect(coaching.update(COACHING_SETTLE_MS.lookBack)?.words).toBe('Point the camera back at the picture.');
+    located = true;
+    expect(coaching.update(COACHING_SETTLE_MS.lookBack + 100)).not.toBeNull();
+    expect(coaching.update(60_000)).toBeNull();
+    located = false;
+    coaching.update(70_000);
+    running = false;
+    expect(coaching.update(70_000 + COACHING_SETTLE_MS.lookBack)).toBeNull();
+    expect(coaching.advice).toBeNull();
+  });
+});

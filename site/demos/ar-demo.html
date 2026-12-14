@@ -44,10 +44,10 @@ three: yes
 
 <script>
     import {
-      $, setText, prepareSession, wireSessionStart, showTracking,
+      $, setText, prepareSession, wireSessionStart, showTracking, showHint, Coaching,
     } from './assets/quar-demo.js?v=0';
 
-    let THREE, session, camera, level, cube;
+    let THREE, session, camera, level, cube, coaching;
     let levelled = false; // the grid and the cube stand level by the world's "up"
     // Frames drawn, counted over half a second.
     let drawn = 0;
@@ -101,7 +101,7 @@ three: yes
       }
 
       showTracking(session);
-      $('hint').hidden = session.tracking === 'tracking';
+      showHint(coaching.update());
 
       const now = performance.now();
       if (now - since < 500) return;
@@ -143,6 +143,8 @@ three: yes
       level.add(cube, grid, new THREE.HemisphereLight(0xffffff, 0x6a5a8a, 1.8));
       prepared.scene.add(level);
 
+      // What to do with the phone, where the tracking needs something of it.
+      coaching = new Coaching(session, { words: { lookBack: 'Point the camera back towards the cube.' } });
       session.onFrame(onFrame);
       // A new world (the engine, when the phone is turned between portrait
       // and landscape): the cube goes back in front.

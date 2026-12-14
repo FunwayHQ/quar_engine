@@ -590,6 +590,10 @@ export class WebXRBackend implements Backend {
     return this.held.has(object);
   }
 
+  heldObjects(): Object3D[] {
+    return [...this.held.keys()];
+  }
+
   located(object: Object3D): boolean {
     const entry = this.held.get(object);
     if (!entry) return false;

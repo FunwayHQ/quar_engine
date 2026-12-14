@@ -342,6 +342,10 @@ class EngineAnchors {
     holds(object) {
         return this.held.has(object);
     }
+    /** Everything held. */
+    objects() {
+        return [...this.held.keys()];
+    }
     /**
      * Whether the tracker knows where `object` is against what it sees now. It
      * does not while it stands on a part of its map that it has not yet tied
@@ -2343,6 +2347,9 @@ class EngineBackend {
     holds(object) {
         return this.anchors.holds(object);
     }
+    heldObjects() {
+        return this.anchors.objects();
+    }
     located(object) {
         return this.anchors.located(object);
     }
@@ -3117,6 +3124,9 @@ class WebXRBackend {
     holds(object) {
         return this.held.has(object);
     }
+    heldObjects() {
+        return [...this.held.keys()];
+    }
     located(object) {
         const entry = this.held.get(object);
         if (!entry)
@@ -3468,6 +3478,10 @@ class ARSession {
     holds(object) {
         return this.backendInUse.holds(object);
     }
+    /** Everything held in place. */
+    get held() {
+        return this.isRunning ? this.backendInUse.heldObjects() : [];
+    }
     /**
      * Whether the back end knows where `object` is against what the camera
      * sees now. On the engine it does not while it stands on a part of its map
@@ -3583,6 +3597,204 @@ class SurfaceOutlines {
             part.material.dispose();
         }
         this.shapes.delete(id);
+    }
+}
+
+/**
+ * Coaching: what the person holding the phone should do next, from how the
+ * session stands.
+ *
+ * One piece of advice at a time, the most pressing first: the tracker needs
+ * something to hold on to before anything placed can be found again, a map
+ * before surfaces, and surfaces before distances are worth measuring. Advice
+ * is shown only once it has been wanted for a moment, and stays a moment
+ * once shown, so that it neither flickers nor lingers.
+ */
+/** The usual words for each topic. */
+const COACHING_WORDS = {
+    detail: 'Point the camera at something with more detail, in good light.',
+    slowly: 'Move the phone slowly to look around the room.',
+    lookBack: 'Point the camera back at where you placed things.',
+    depth: 'Move the phone a little to one side, keeping the same things in view.',
+    surfaces: 'Point at a floor, a table or a wall, and move the phone a little to one side.',
+    metres: 'Move the phone side to side for a few seconds to measure distances.',
+};
+/** The usual words for the surfaces wanted, by kind. */
+const SURFACE_WORDS = {
+    level: 'Point at the floor or a table, and move the phone a little to one side.',
+    upright: 'Point at a wall with something on it, and take a step sideways.',
+    any: COACHING_WORDS.surfaces,
+};
+/** On WebXR the browser's AR finds its footing by being moved slowly over something with detail. */
+const LIMITED_IN_XR = 'Point the camera at something with more detail, and move the phone slowly.';
+/**
+ * How long each topic must have been wanted, without a break, before it is
+ * shown (ms). A moment of few points is no reason to speak; a map takes the
+ * tracker a moment of looking even when the phone moves; the browser's AR
+ * takes a moment to start.
+ */
+const COACHING_SETTLE_MS = {
+    detail: 1000,
+    slowly: 1500,
+    lookBack: 800,
+    depth: 2000,
+    surfaces: 2500,
+    metres: 1000,
+};
+/** Advice once shown stays at least this long (ms)... */
+const COACHING_SHOWN_AT_LEAST_MS = 2000;
+/** ...and until it has not been wanted for this long (ms), unless other advice has settled. */
+const COACHING_GONE_AFTER_MS = 700;
+/** A session as coaching sees it. */
+function coachingState(session) {
+    const { details, held } = session;
+    let level = 0;
+    let upright = 0;
+    for (const surface of session.surfaces) {
+        if (surface.upright)
+            upright += 1;
+        else
+            level += 1;
+    }
+    let unlocated = 0;
+    for (const object of held)
+        if (!session.located(object))
+            unlocated += 1;
+    return {
+        backend: session.backend,
+        tracking: session.tracking,
+        mapPoints: details ? details.mapPoints : null,
+        held: held.length,
+        unlocated,
+        surfacesReported: session.can.surfaces,
+        level,
+        upright,
+        units: session.units,
+        metresWaitingFor: details ? details.metresWaitingFor : '',
+        metresProgress: details ? details.metresProgress : 0,
+    };
+}
+/**
+ * The most pressing advice for a session as it stands, or null where there
+ * is nothing to ask for; with no settling in time (`Coaching` does that).
+ */
+function adviceFor(state, options = {}) {
+    const advice = (topic, usual, progress = null) => ({
+        topic,
+        words: options.words?.[topic] ?? usual,
+        progress,
+    });
+    const engine = state.backend === 'engine';
+    // The tracker first: without something to hold on to, nothing else holds.
+    if (engine) {
+        if (state.tracking === 'lost' || state.tracking === 'limited')
+            return advice('detail', COACHING_WORDS.detail);
+    }
+    else if (state.tracking === 'starting' || state.tracking === 'lost') {
+        return advice('slowly', COACHING_WORDS.slowly);
+    }
+    else if (state.tracking === 'limited') {
+        return advice('detail', LIMITED_IN_XR);
+    }
+    // Something placed is drawn at a best guess until its surroundings are seen again.
+    if (state.unlocated > 0)
+        return advice('lookBack', COACHING_WORDS.lookBack);
+    // The engine's map: what surfaces and distances are found in.
+    if (engine && options.depth !== false && state.mapPoints === 0)
+        return advice('depth', COACHING_WORDS.depth);
+    const kind = options.surfaces;
+    if (kind && state.surfacesReported) {
+        const found = kind === 'level' ? state.level : kind === 'upright' ? state.upright : state.level + state.upright;
+        if (found === 0)
+            return advice('surfaces', SURFACE_WORDS[kind]);
+    }
+    // Distances: only while the engine waits for the motion or measures. Where
+    // its readings do not come at all, nothing the person does will help.
+    if (engine &&
+        options.metres &&
+        state.units !== 'metres' &&
+        (state.metresWaitingFor === 'motion' || state.metresWaitingFor === '')) {
+        return advice('metres', COACHING_WORDS.metres, Math.max(0, Math.min(1, state.metresProgress)));
+    }
+    return null;
+}
+/**
+ * Advice for the person holding the phone, settled in time: call `update`
+ * once a frame (from the session's `onFrame`) and show what it gives, or
+ * nothing where it gives null.
+ *
+ * ```ts
+ * const coaching = new Coaching(session, { surfaces: 'level', metres: true });
+ * session.onFrame(() => {
+ *   const advice = coaching.update();
+ *   hint.hidden = !advice;
+ *   if (advice) hint.textContent = advice.words;
+ * });
+ * ```
+ */
+class Coaching {
+    /**
+     * `options` says what the page wants besides what the tracker needs. It
+     * may be changed at any time (a page that no longer needs surfaces once
+     * its thing is placed, say).
+     */
+    constructor(session, options = {}) {
+        this.session = session;
+        this.options = options;
+        this.wantedTopic = null;
+        this.wantedSince = 0;
+        this.shownTopic = null;
+        this.shownSince = 0;
+        this.shownLastWanted = 0;
+        this.shown = null;
+    }
+    /** The advice to show now, or null. `now` in milliseconds, as `performance.now()`. */
+    update(now = performance.now()) {
+        if (!this.session.running) {
+            this.reset();
+            return null;
+        }
+        return this.settle(adviceFor(coachingState(this.session), this.options), now);
+    }
+    /** The advice the last `update` gave. */
+    get advice() {
+        return this.shown;
+    }
+    /** Begin afresh, as though nothing had been wanted or shown. */
+    reset() {
+        this.wantedTopic = null;
+        this.shownTopic = null;
+        this.shown = null;
+    }
+    /** From the advice wanted at `now` to the advice shown. */
+    settle(wanted, now) {
+        const topic = wanted ? wanted.topic : null;
+        if (topic !== this.wantedTopic) {
+            this.wantedTopic = topic;
+            this.wantedSince = now;
+        }
+        // What is shown and still wanted stays, as it now stands (its progress).
+        if (wanted && topic === this.shownTopic) {
+            this.shownLastWanted = now;
+            this.shown = wanted;
+            return wanted;
+        }
+        // Other advice that has been wanted long enough takes its place.
+        if (wanted && now - this.wantedSince >= COACHING_SETTLE_MS[wanted.topic]) {
+            this.shownTopic = wanted.topic;
+            this.shownSince = now;
+            this.shownLastWanted = now;
+            this.shown = wanted;
+            return wanted;
+        }
+        // Otherwise what is shown stays a moment, then goes.
+        if (this.shown &&
+            (now - this.shownSince < COACHING_SHOWN_AT_LEAST_MS || now - this.shownLastWanted < COACHING_GONE_AFTER_MS)) {
+            return this.shown;
+        }
+        this.shownTopic = null;
+        this.shown = null;
+        return null;
     }
 }
 
@@ -3849,4 +4061,4 @@ function serveTracker(engine, scope = self) {
     });
 }
 
-export { ARSession, ARSessionError, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, SurfaceOutlines, TrackerWorker, cameraErrorMessage, cameraFieldOfView, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, pictureSizeFor, preferenceFromAddress, processingSize, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, wallAxes, watchMotion, watchOrientation, webxrSupported };
+export { ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, SurfaceOutlines, TrackerWorker, adviceFor, cameraErrorMessage, cameraFieldOfView, coachingState, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, pictureSizeFor, preferenceFromAddress, processingSize, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, wallAxes, watchMotion, watchOrientation, webxrSupported };

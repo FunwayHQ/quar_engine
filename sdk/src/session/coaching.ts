@@ -1,0 +1,296 @@
+/**
+ * Coaching: what the person holding the phone should do next, from how the
+ * session stands.
+ *
+ * One piece of advice at a time, the most pressing first: the tracker needs
+ * something to hold on to before anything placed can be found again, a map
+ * before surfaces, and surfaces before distances are worth measuring. Advice
+ * is shown only once it has been wanted for a moment, and stays a moment
+ * once shown, so that it neither flickers nor lingers.
+ */
+
+import type { Object3D } from 'three';
+import type { ARBackendName, ARCapabilities, ARSurface, ARTrackingState, EngineDetails } from './types';
+
+/**
+ * What coaching can ask for.
+ * - `detail`: the tracker has too little to hold on to (a plain wall, the
+ *   dark, a hand over the lens).
+ * - `slowly`: the browser's AR has not found its footing yet.
+ * - `lookBack`: something placed is not located now. On the engine, the
+ *   tracker stands on a part of its map that it has not tied to the part the
+ *   thing was placed on (after the picture was lost, or a swing smeared
+ *   it); on WebXR, the browser has lost the thing's anchor.
+ * - `depth`: the engine has no map yet. One camera sees depth only once it
+ *   has moved, so it takes a little travel to begin one.
+ * - `surfaces`: the page places things on a kind of surface, and none of
+ *   that kind has been found yet.
+ * - `metres`: the engine waits for the phone to be moved side to side, to
+ *   measure distances with the accelerometer, or is measuring them.
+ */
+export type CoachingTopic = 'detail' | 'slowly' | 'lookBack' | 'depth' | 'surfaces' | 'metres';
+
+/** One piece of advice. */
+export interface CoachingAdvice {
+  topic: CoachingTopic;
+  /** What to do, as a sentence for the person. */
+  words: string;
+  /** How far it has come, 0 to 1, where that is known (distances being measured); else null. */
+  progress: number | null;
+}
+
+/** What a page wants coaching to ask for, besides what the tracker needs. */
+export interface CoachingOptions {
+  /**
+   * The kind of surface the page places things on: level ones (floors,
+   * table tops), upright ones (walls) or any. Until one of that kind is
+   * found, the person is asked to look for one. None by default.
+   */
+  surfaces?: 'level' | 'upright' | 'any' | null;
+  /**
+   * Whether the page wants distances in metres. On the engine the person is
+   * then asked to move the phone side to side until they are measured. Off
+   * by default.
+   */
+  metres?: boolean;
+  /** Ask for a little travel while the engine has no map. On by default. */
+  depth?: boolean;
+  /** The page's own words for a topic, in place of the usual ones. */
+  words?: Partial<Record<CoachingTopic, string>>;
+}
+
+/** What coaching goes by: a session as it stands (`coachingState`). */
+export interface CoachingState {
+  backend: ARBackendName;
+  tracking: ARTrackingState;
+  /** Points in the engine's map; null on WebXR (the browser maps by itself). */
+  mapPoints: number | null;
+  /** Things held in place, and how many of them are not located now. */
+  held: number;
+  unlocated: number;
+  /**
+   * Whether the back end reports surfaces at all (the browser's AR may not
+   * hand them out, and hit tests then land on walls none of which is
+   * reported), and those found: level ones and upright ones.
+   */
+  surfacesReported: boolean;
+  level: number;
+  upright: number;
+  units: 'metres' | 'assumed';
+  /** On the engine: what the measure of distances waits for ('' while it measures); '' elsewhere. */
+  metresWaitingFor: string;
+  /** How far the measure of distances has come, 0 to 1. */
+  metresProgress: number;
+}
+
+/** What coaching reads of a session. An `ARSession` has all of it. */
+export interface CoachedSession {
+  readonly running: boolean;
+  readonly backend: ARBackendName;
+  readonly tracking: ARTrackingState;
+  readonly can: Pick<ARCapabilities, 'surfaces'>;
+  readonly details: Pick<EngineDetails, 'mapPoints' | 'metresWaitingFor' | 'metresProgress'> | null;
+  readonly units: 'metres' | 'assumed';
+  readonly surfaces: ReadonlyArray<Pick<ARSurface, 'upright'>>;
+  readonly held: readonly Object3D[];
+  located(object: Object3D): boolean;
+}
+
+/** The usual words for each topic. */
+export const COACHING_WORDS: Readonly<Record<CoachingTopic, string>> = {
+  detail: 'Point the camera at something with more detail, in good light.',
+  slowly: 'Move the phone slowly to look around the room.',
+  lookBack: 'Point the camera back at where you placed things.',
+  depth: 'Move the phone a little to one side, keeping the same things in view.',
+  surfaces: 'Point at a floor, a table or a wall, and move the phone a little to one side.',
+  metres: 'Move the phone side to side for a few seconds to measure distances.',
+};
+
+/** The usual words for the surfaces wanted, by kind. */
+const SURFACE_WORDS = {
+  level: 'Point at the floor or a table, and move the phone a little to one side.',
+  upright: 'Point at a wall with something on it, and take a step sideways.',
+  any: COACHING_WORDS.surfaces,
+} as const;
+
+/** On WebXR the browser's AR finds its footing by being moved slowly over something with detail. */
+const LIMITED_IN_XR = 'Point the camera at something with more detail, and move the phone slowly.';
+
+/**
+ * How long each topic must have been wanted, without a break, before it is
+ * shown (ms). A moment of few points is no reason to speak; a map takes the
+ * tracker a moment of looking even when the phone moves; the browser's AR
+ * takes a moment to start.
+ */
+export const COACHING_SETTLE_MS: Readonly<Record<CoachingTopic, number>> = {
+  detail: 1000,
+  slowly: 1500,
+  lookBack: 800,
+  depth: 2000,
+  surfaces: 2500,
+  metres: 1000,
+};
+
+/** Advice once shown stays at least this long (ms)... */
+export const COACHING_SHOWN_AT_LEAST_MS = 2000;
+/** ...and until it has not been wanted for this long (ms), unless other advice has settled. */
+export const COACHING_GONE_AFTER_MS = 700;
+
+/** A session as coaching sees it. */
+export function coachingState(session: CoachedSession): CoachingState {
+  const { details, held } = session;
+  let level = 0;
+  let upright = 0;
+  for (const surface of session.surfaces) {
+    if (surface.upright) upright += 1;
+    else level += 1;
+  }
+  let unlocated = 0;
+  for (const object of held) if (!session.located(object)) unlocated += 1;
+  return {
+    backend: session.backend,
+    tracking: session.tracking,
+    mapPoints: details ? details.mapPoints : null,
+    held: held.length,
+    unlocated,
+    surfacesReported: session.can.surfaces,
+    level,
+    upright,
+    units: session.units,
+    metresWaitingFor: details ? details.metresWaitingFor : '',
+    metresProgress: details ? details.metresProgress : 0,
+  };
+}
+
+/**
+ * The most pressing advice for a session as it stands, or null where there
+ * is nothing to ask for; with no settling in time (`Coaching` does that).
+ */
+export function adviceFor(state: CoachingState, options: CoachingOptions = {}): CoachingAdvice | null {
+  const advice = (topic: CoachingTopic, usual: string, progress: number | null = null): CoachingAdvice => ({
+    topic,
+    words: options.words?.[topic] ?? usual,
+    progress,
+  });
+  const engine = state.backend === 'engine';
+
+  // The tracker first: without something to hold on to, nothing else holds.
+  if (engine) {
+    if (state.tracking === 'lost' || state.tracking === 'limited') return advice('detail', COACHING_WORDS.detail);
+  } else if (state.tracking === 'starting' || state.tracking === 'lost') {
+    return advice('slowly', COACHING_WORDS.slowly);
+  } else if (state.tracking === 'limited') {
+    return advice('detail', LIMITED_IN_XR);
+  }
+
+  // Something placed is drawn at a best guess until its surroundings are seen again.
+  if (state.unlocated > 0) return advice('lookBack', COACHING_WORDS.lookBack);
+
+  // The engine's map: what surfaces and distances are found in.
+  if (engine && options.depth !== false && state.mapPoints === 0) return advice('depth', COACHING_WORDS.depth);
+
+  const kind = options.surfaces;
+  if (kind && state.surfacesReported) {
+    const found = kind === 'level' ? state.level : kind === 'upright' ? state.upright : state.level + state.upright;
+    if (found === 0) return advice('surfaces', SURFACE_WORDS[kind]);
+  }
+
+  // Distances: only while the engine waits for the motion or measures. Where
+  // its readings do not come at all, nothing the person does will help.
+  if (
+    engine &&
+    options.metres &&
+    state.units !== 'metres' &&
+    (state.metresWaitingFor === 'motion' || state.metresWaitingFor === '')
+  ) {
+    return advice('metres', COACHING_WORDS.metres, Math.max(0, Math.min(1, state.metresProgress)));
+  }
+  return null;
+}
+
+/**
+ * Advice for the person holding the phone, settled in time: call `update`
+ * once a frame (from the session's `onFrame`) and show what it gives, or
+ * nothing where it gives null.
+ *
+ * ```ts
+ * const coaching = new Coaching(session, { surfaces: 'level', metres: true });
+ * session.onFrame(() => {
+ *   const advice = coaching.update();
+ *   hint.hidden = !advice;
+ *   if (advice) hint.textContent = advice.words;
+ * });
+ * ```
+ */
+export class Coaching {
+  private wantedTopic: CoachingTopic | null = null;
+  private wantedSince = 0;
+  private shownTopic: CoachingTopic | null = null;
+  private shownSince = 0;
+  private shownLastWanted = 0;
+  private shown: CoachingAdvice | null = null;
+
+  /**
+   * `options` says what the page wants besides what the tracker needs. It
+   * may be changed at any time (a page that no longer needs surfaces once
+   * its thing is placed, say).
+   */
+  constructor(
+    private readonly session: CoachedSession,
+    public options: CoachingOptions = {},
+  ) {}
+
+  /** The advice to show now, or null. `now` in milliseconds, as `performance.now()`. */
+  update(now: number = performance.now()): CoachingAdvice | null {
+    if (!this.session.running) {
+      this.reset();
+      return null;
+    }
+    return this.settle(adviceFor(coachingState(this.session), this.options), now);
+  }
+
+  /** The advice the last `update` gave. */
+  get advice(): CoachingAdvice | null {
+    return this.shown;
+  }
+
+  /** Begin afresh, as though nothing had been wanted or shown. */
+  reset(): void {
+    this.wantedTopic = null;
+    this.shownTopic = null;
+    this.shown = null;
+  }
+
+  /** From the advice wanted at `now` to the advice shown. */
+  settle(wanted: CoachingAdvice | null, now: number): CoachingAdvice | null {
+    const topic = wanted ? wanted.topic : null;
+    if (topic !== this.wantedTopic) {
+      this.wantedTopic = topic;
+      this.wantedSince = now;
+    }
+    // What is shown and still wanted stays, as it now stands (its progress).
+    if (wanted && topic === this.shownTopic) {
+      this.shownLastWanted = now;
+      this.shown = wanted;
+      return wanted;
+    }
+    // Other advice that has been wanted long enough takes its place.
+    if (wanted && now - this.wantedSince >= COACHING_SETTLE_MS[wanted.topic]) {
+      this.shownTopic = wanted.topic;
+      this.shownSince = now;
+      this.shownLastWanted = now;
+      this.shown = wanted;
+      return wanted;
+    }
+    // Otherwise what is shown stays a moment, then goes.
+    if (
+      this.shown &&
+      (now - this.shownSince < COACHING_SHOWN_AT_LEAST_MS || now - this.shownLastWanted < COACHING_GONE_AFTER_MS)
+    ) {
+      return this.shown;
+    }
+    this.shownTopic = null;
+    this.shown = null;
+    return null;
+  }
+}

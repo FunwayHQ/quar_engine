@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Hit testing | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=d8e45524e6">
+  <link rel="stylesheet" href="assets/quar.css?v=71e9f3f7f7">
 </head>
 <body class="demo">
   <script>
@@ -80,16 +80,16 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=d8e45524e6" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=71e9f3f7f7" } }
   </script>
 
   <script type="module">
     import {
-      $, setText, prepareSession, wireSessionStart, showTracking, levelLabel, distancePrompt,
-    } from './assets/quar-demo.js?v=d8e45524e6';
-    import { SurfaceOutlines } from './assets/quar-sdk.js?v=d8e45524e6';
+      $, setText, prepareSession, wireSessionStart, showTracking, levelLabel, showHint, Coaching,
+    } from './assets/quar-demo.js?v=71e9f3f7f7';
+    import { SurfaceOutlines } from './assets/quar-sdk.js?v=71e9f3f7f7';
 
-    let THREE, session, camera, floor, reticle, raycaster, markers, outlines, hit = null;
+    let THREE, session, camera, floor, reticle, raycaster, markers, outlines, coaching, hit = null;
     let frames = 0;
     // How many of the session's units make a metre. On WebXR they are
     // metres, and on the engine once it has measured distances from the
@@ -189,11 +189,9 @@
         reticle.scale.setScalar(far);
       }
       $('place-btn').disabled = !hit;
-      // Without a surface to aim at, how to find one; with one, how to have
-      // its distance measured, until it is.
-      const hint = hit ? distancePrompt(session) : 'Tilt the phone down until the ring appears on the floor.';
-      $('hint').hidden = !hint;
-      if (hint) setText('hint', hint);
+      // What the tracking needs first; without a surface to aim at, how to
+      // find one; with one, how to have its distance measured, until it is.
+      showHint(coaching.update(), { aim: hit ? '' : 'Tilt the phone down until the ring appears on the floor.' });
       const what = hit && hit.upright ? 'wall' : '';
       if (!hit) setText('aim', 'No surface');
       else if (hit.metres !== null) setText('aim', `${hit.metres.toFixed(1)} m${what ? `, ${what}` : ''}`);
@@ -237,6 +235,11 @@
       // Lit from above.
       prepared.scene.add(outlines.group, reticle, markers, new THREE.HemisphereLight(0xffffff, 0x6a5a8a, 1.6));
 
+      coaching = new Coaching(session, {
+        surfaces: 'any',
+        metres: true,
+        words: { lookBack: 'Point the camera back at where you placed markers.' },
+      });
       session.onFrame(onFrame);
       session.onReset(forget);
       // The engine has measured distances and put its world in metres. The

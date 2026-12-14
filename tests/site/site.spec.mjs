@@ -288,7 +288,10 @@ test('QR anchor: an object is placed on the code, and stays when the code is gon
   const distance = parseFloat(await page.locator('#distance').textContent());
   expect(distance).toBeGreaterThan(0.05);
   expect(distance).toBeLessThan(0.5);
-  await expect(page.locator('#hint')).toContainText('to one side');
+  // With the code gone, the desk here has too little on it for the tracker
+  // to hold the tower by, and the page says what would help (coaching).
+  await expect(page.locator('#hint')).toHaveAttribute('data-coaching', 'detail');
+  await expect(page.locator('#hint')).toContainText('more detail');
 
   // The code comes back: followed again.
   await page.evaluate(() => {
@@ -461,7 +464,7 @@ test('hit testing: the floor follows gravity, not the screen', async ({ page }) 
  * at that time as RGBA.
  */
 const ROOM = `
-  function roomCamera(sim, width, height, down = 0, sway = 0) {
+  function roomCamera(sim, width, height, down = 0, sway = 0, still = 0) {
     const random = sim.mulberry32(41);
     const room = [];
     const add = (x, y, z) => {
@@ -481,9 +484,11 @@ const ROOM = `
       /**
        * Where the camera is after so many seconds: there and back in twelve,
        * and with \`sway\` swayed side to side that far either way, once in
-       * two seconds, and a little up and down.
+       * two seconds, and a little up and down; held where it starts for
+       * the first \`still\` seconds.
        */
       pose(seconds) {
+        seconds = Math.max(0, seconds - still);
         const phase = (2 * Math.PI * seconds) / 12;
         const turned = sim.rotationY((2 * Math.PI / 180) * Math.sin(2 * phase));
         const C = [
@@ -508,9 +513,10 @@ const ROOM = `
  * either way) the phone is swayed side to side as well, and the motion
  * sensor says how it moves and turns, 60 times a second, as Chromium gives
  * it: the accelerometer with the standard's sign, the rates named as the
- * standard names them.
+ * standard names them. With `still` (seconds) the camera holds its place
+ * that long before it sets off.
  */
-async function cameraInRoom(page, down = 0, { sway = 0 } = {}) {
+async function cameraInRoom(page, down = 0, { sway = 0, still = 0 } = {}) {
   await page.addInitScript(`
     ${ROOM}
     setInterval(() => {
@@ -519,7 +525,7 @@ async function cameraInRoom(page, down = 0, { sway = 0 } = {}) {
     let began = null;
     if (${sway} > 0) {
       import('/assets/quar-sim.js').then((sim) => {
-        const path = roomCamera(sim, 2, 2, ${down}, ${sway});
+        const path = roomCamera(sim, 2, 2, ${down}, ${sway}, ${still});
         // In the device's axes (X right, Y to the top edge, Z out of the
         // screen), for a camera turned by R (camera to world, Y down).
         const device = (R, v) => {
@@ -553,7 +559,7 @@ async function cameraInRoom(page, down = 0, { sway = 0 } = {}) {
       canvas.width = width;
       canvas.height = height;
       const ctx = canvas.getContext('2d');
-      const camera = roomCamera(sim, width, height, ${down}, ${sway});
+      const camera = roomCamera(sim, width, height, ${down}, ${sway}, ${still});
       began = performance.now();
       // Drawn at the stream's 30 frames a second, not at every frame the
       // screen draws: drawing the room takes the page's time, which a page
@@ -742,6 +748,25 @@ test.describe('the accelerometer', () => {
     await page.screenshot({ path: testInfo.outputPath('hit-testing-in-metres.png') });
     expect(problems).toEqual([]);
   });
+});
+
+test('coaching: the engine asks for a little travel until it has a map, then says nothing', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  // The camera holds its place for eight seconds, then sets off.
+  await cameraInRoom(page, 0, { still: 8 });
+  const { problems } = watch(page);
+  await page.goto('/ar-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  const hint = page.locator('#hint');
+  await expect(hint).toHaveAttribute('data-coaching', 'depth', { timeout: 10_000 });
+  await expect(hint).toHaveText('Move the phone a little to one side, keeping the same things in view.');
+  await expect(hint).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('coaching-depth.png') });
+  // Once the camera has travelled a little, the map begins and the advice goes.
+  await expect(hint).toBeHidden({ timeout: 30_000 });
+  expect(await page.evaluate(() => window.quarDemo.session.details.mapPoints)).toBeGreaterThan(0);
+  expect(problems).toEqual([]);
 });
 
 test('walls: a wall is found and outlined, and a picture hangs on it', async ({ page }, testInfo) => {

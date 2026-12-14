@@ -9,6 +9,16 @@
 export { ARSession, preferenceFromAddress, threadFromAddress } from './ARSession';
 export { ARSessionError } from './errors';
 export { SurfaceOutlines } from './SurfaceOutlines';
+export {
+  Coaching,
+  COACHING_GONE_AFTER_MS,
+  COACHING_SETTLE_MS,
+  COACHING_SHOWN_AT_LEAST_MS,
+  COACHING_WORDS,
+  adviceFor,
+  coachingState,
+} from './coaching';
+export type { CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic } from './coaching';
 export type { SurfaceColours } from './SurfaceOutlines';
 export type {
   ARBackendName,

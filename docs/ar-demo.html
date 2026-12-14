@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>AR cube | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=d8e45524e6">
+  <link rel="stylesheet" href="assets/quar.css?v=71e9f3f7f7">
 </head>
 <body class="demo">
   <script>
@@ -71,15 +71,15 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=d8e45524e6" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=71e9f3f7f7" } }
   </script>
 
   <script type="module">
     import {
-      $, setText, prepareSession, wireSessionStart, showTracking,
-    } from './assets/quar-demo.js?v=d8e45524e6';
+      $, setText, prepareSession, wireSessionStart, showTracking, showHint, Coaching,
+    } from './assets/quar-demo.js?v=71e9f3f7f7';
 
-    let THREE, session, camera, level, cube;
+    let THREE, session, camera, level, cube, coaching;
     let levelled = false; // the grid and the cube stand level by the world's "up"
     // Frames drawn, counted over half a second.
     let drawn = 0;
@@ -133,7 +133,7 @@
       }
 
       showTracking(session);
-      $('hint').hidden = session.tracking === 'tracking';
+      showHint(coaching.update());
 
       const now = performance.now();
       if (now - since < 500) return;
@@ -175,6 +175,8 @@
       level.add(cube, grid, new THREE.HemisphereLight(0xffffff, 0x6a5a8a, 1.8));
       prepared.scene.add(level);
 
+      // What to do with the phone, where the tracking needs something of it.
+      coaching = new Coaching(session, { words: { lookBack: 'Point the camera back towards the cube.' } });
       session.onFrame(onFrame);
       // A new world (the engine, when the phone is turned between portrait
       // and landscape): the cube goes back in front.

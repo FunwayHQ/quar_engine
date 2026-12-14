@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>QR anchor | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=d8e45524e6">
+  <link rel="stylesheet" href="assets/quar.css?v=71e9f3f7f7">
 </head>
 <body class="demo">
   <script>
@@ -80,13 +80,14 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=d8e45524e6" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=71e9f3f7f7" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareSession, wireSessionStart, loadEngine, TargetAnchor, PictureWay, wireCodeSize,
-    } from './assets/quar-demo.js?v=d8e45524e6';
+      showHint, Coaching,
+    } from './assets/quar-demo.js?v=71e9f3f7f7';
 
     // A code not seen for this long is out of view, and the tower is held
     // where it was last seen (sooner, and a missed reading would do it).
@@ -95,7 +96,7 @@
     // a few milliseconds, so it is looked at ten times a second.
     const LOOK_EVERY_MS = 100;
 
-    let THREE, session, camera, engine, detector, tower;
+    let THREE, session, camera, engine, detector, tower, coaching;
     const target = { position: null, rotation: null };
     const anchor = new TargetAnchor();
     let placed = false;
@@ -253,11 +254,13 @@
         setState('searching', 'Looking');
         setText('distance', 'n/a');
       }
-      // What to do next, until the code has a place in the world.
+      // What to do next, until the code has a place in the world. Once the
+      // tower stands, what the tracking needs to keep it there comes first.
       const scaleKnown = anchor.unitsPerMetre !== null;
-      const hint = !placed ? 'Point the camera at a QR code.' : scaleKnown ? '' : 'Now move the phone a little to one side, with the code in view.';
-      $('hint').hidden = !hint;
-      if (hint) setText('hint', hint);
+      const advice = coaching.update();
+      showHint(placed ? advice : null, {
+        aim: !placed ? 'Point the camera at a QR code.' : scaleKnown ? '' : 'Now move the phone a little to one side, with the code in view.',
+      });
       setText('scale', session.units === 'metres' ? 'In metres' : scaleKnown ? 'Measured' : placed ? 'Not yet' : 'n/a');
     }
 
@@ -307,6 +310,7 @@
       camera.add(sun); // lit from the viewer's side, wherever the viewer goes
       prepared.scene.add(camera);
 
+      coaching = new Coaching(session, { depth: false, words: { lookBack: 'Point the camera back at the code.' } });
       session.onFrame(onFrame);
       // A new world (the engine, when the phone is turned between portrait
       // and landscape): the code is looked for afresh.

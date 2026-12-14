@@ -71,6 +71,7 @@ three: yes
 <script>
     import {
       $, setState, setText, prepareSession, wireSessionStart, loadEngine, TargetAnchor, PictureWay, wireTargetSize, DemoError,
+      showHint, Coaching,
     } from './assets/quar-demo.js?v=0';
 
     // Longest side of the picture as registered. The engine also describes it
@@ -91,7 +92,7 @@ three: yes
     // a few milliseconds, so it is looked at ten times a second.
     const LOOK_EVERY_MS = 100;
 
-    let THREE, session, camera, engine, detector, marker;
+    let THREE, session, camera, engine, detector, marker, coaching;
     let picture = null;       // the picture to look for: an <img> or an ImageBitmap
     let aspect = 1;           // its height over its width
     let lookingFor = 'the demo picture';
@@ -404,11 +405,14 @@ three: yes
         setText('matches', '0');
         setText('distance', 'n/a');
       }
-      // What to do next, until the picture has a place in the world.
+      // What to do next, until the picture has a place in the world. Once
+      // the frame is on it, what the tracking needs to keep it there comes
+      // first.
       const scaleKnown = anchor.unitsPerMetre !== null;
-      const hint = !placed ? `Point the camera at ${lookingFor}.` : scaleKnown ? '' : 'Now move the phone a little to one side, with the picture in view.';
-      $('hint').hidden = !hint;
-      if (hint) setText('hint', hint);
+      const advice = coaching.update();
+      showHint(placed ? advice : null, {
+        aim: !placed ? `Point the camera at ${lookingFor}.` : scaleKnown ? '' : 'Now move the phone a little to one side, with the picture in view.',
+      });
       setText('scale', session.units === 'metres' ? 'In metres' : scaleKnown ? 'Measured' : placed ? 'Not yet' : 'n/a');
     }
 
@@ -461,6 +465,7 @@ three: yes
       detector = new engine.ImageTargetDetectorHandle();
       registerPicture();
 
+      coaching = new Coaching(session, { depth: false, words: { lookBack: 'Point the camera back at the picture.' } });
       session.onFrame(onFrame);
       // A new world (the engine, when the phone is turned between portrait
       // and landscape): the picture is looked for afresh.

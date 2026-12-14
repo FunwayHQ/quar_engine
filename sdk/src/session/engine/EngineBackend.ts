@@ -645,6 +645,10 @@ export class EngineBackend implements Backend {
     return this.anchors.holds(object);
   }
 
+  heldObjects(): Object3D[] {
+    return this.anchors.objects();
+  }
+
   located(object: Object3D): boolean {
     return this.anchors.located(object);
   }

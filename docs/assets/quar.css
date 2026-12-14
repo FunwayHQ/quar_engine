@@ -483,6 +483,73 @@ body.demo {
   display: none;
 }
 
+/*
+ * Coaching: where the hint says what to do with the phone, a small phone
+ * drawn in the brackets' line makes the motion asked for. It is the one
+ * thing on the screen that moves by itself, and it moves only while it is
+ * asking.
+ */
+.hint[data-coaching] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+}
+
+.hint[data-coaching]::before {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 23px;
+  border: 2px solid var(--lilac);
+  border-radius: 4px;
+}
+
+.hint[data-coaching="depth"]::before,
+.hint[data-coaching="metres"]::before {
+  animation: coach-aside 1.4s ease-in-out infinite alternate;
+}
+
+.hint[data-coaching="slowly"]::before {
+  animation: coach-aside 2.8s ease-in-out infinite alternate;
+}
+
+.hint[data-coaching="surfaces"]::before {
+  animation: coach-tilt 2.2s ease-in-out infinite alternate;
+}
+
+.hint[data-coaching="lookBack"]::before {
+  animation: coach-turn 2.2s ease-in-out infinite alternate;
+}
+
+.hint[data-coaching="detail"]::before {
+  border-style: dashed;
+}
+
+/* How far the measure of distances has come, along the hint's foot. */
+.hint[data-coaching="metres"] {
+  padding-bottom: 11px;
+  background-image: linear-gradient(var(--lilac), var(--lilac));
+  background-repeat: no-repeat;
+  background-position: 14px calc(100% - 5px);
+  background-size: calc((100% - 28px) * var(--progress, 0)) 2px;
+}
+
+@keyframes coach-aside {
+  from { transform: translateX(-4px); }
+  to { transform: translateX(4px); }
+}
+
+@keyframes coach-tilt {
+  from { transform: perspective(48px) rotateX(0deg); }
+  to { transform: perspective(48px) rotateX(45deg); }
+}
+
+@keyframes coach-turn {
+  from { transform: perspective(48px) rotateY(-40deg); }
+  to { transform: perspective(48px) rotateY(40deg); }
+}
+
 /* ---------------------------------------------------------- start screen */
 
 .start {

@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#130c22">
   <title>Walls | QUAR Engine</title>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=d8e45524e6">
+  <link rel="stylesheet" href="assets/quar.css?v=71e9f3f7f7">
 </head>
 <body class="demo">
   <script>
@@ -74,16 +74,16 @@
   </div>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=d8e45524e6" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=71e9f3f7f7" } }
   </script>
 
   <script type="module">
     import {
-      $, setText, prepareSession, wireSessionStart, showTracking, levelLabel, wallAxes, distancePrompt,
-    } from './assets/quar-demo.js?v=d8e45524e6';
-    import { SurfaceOutlines } from './assets/quar-sdk.js?v=d8e45524e6';
+      $, setText, prepareSession, wireSessionStart, showTracking, levelLabel, wallAxes, showHint, Coaching,
+    } from './assets/quar-demo.js?v=71e9f3f7f7';
+    import { SurfaceOutlines } from './assets/quar-sdk.js?v=71e9f3f7f7';
 
-    let THREE, session, reticle, pictures, outlines, hit = null;
+    let THREE, session, reticle, pictures, outlines, coaching, hit = null;
     let frames = 0;
 
     /** Everything found and hung belonged to the world before: a new one has begun. */
@@ -140,14 +140,15 @@
         reticle.scale.setScalar(0.05 * hit.distance);
       }
       $('hang-btn').disabled = !hit;
-      let hint = '';
-      if (session.tracking !== 'tracking') hint = 'The tracking needs detail to hold on to. Point at something with pattern or objects on it.';
-      else if (hit) hint = distancePrompt(session) ?? '';
-      else if (landing) hint = 'That is a floor or a table top. Raise the phone to a wall.';
-      else if (outlines.count.upright > 0) hint = 'Bring the ring onto a wall outlined in amber.';
-      else hint = 'Point at a wall with something on it and take a step sideways.';
-      $('hint').hidden = !hint;
-      if (hint) setText('hint', hint);
+      // What the tracking needs first (detail, a little travel, a wall
+      // found); then where to aim the ring; then the motion that measures
+      // distances, until they are.
+      let aim = '';
+      if (hit) aim = '';
+      else if (landing) aim = 'That is a floor or a table top. Raise the phone to a wall.';
+      else if (outlines.count.upright > 0) aim = 'Bring the ring onto a wall outlined in amber.';
+      else aim = 'Point at a wall with something on it and take a step sideways.';
+      showHint(coaching.update(), { aim });
     }
 
     // A small painting, drawn here: a sky, a sun and two ranges of hills, in
@@ -242,6 +243,11 @@
       pictures = new THREE.Group();
       prepared.scene.add(outlines.group, reticle, pictures, new THREE.HemisphereLight(0xffffff, 0x6a5a8a, 1.6));
 
+      coaching = new Coaching(session, {
+        surfaces: 'upright',
+        metres: true,
+        words: { lookBack: 'Point the camera back at the pictures you hung.' },
+      });
       session.onFrame(onFrame);
       session.onReset(forget);
       // Where the browser shows its AR without the page over it, a tap on

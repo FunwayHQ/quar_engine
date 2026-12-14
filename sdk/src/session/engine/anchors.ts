@@ -79,6 +79,11 @@ export class EngineAnchors {
     return this.held.has(object);
   }
 
+  /** Everything held. */
+  objects(): Object3D[] {
+    return [...this.held.keys()];
+  }
+
   /**
    * Whether the tracker knows where `object` is against what it sees now. It
    * does not while it stands on a part of its map that it has not yet tied

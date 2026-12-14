@@ -7,8 +7,8 @@
   <title>QUAR Engine: AR camera tracking in the browser</title>
   <meta name="description" content="QUAR Engine works out how a phone is moving from its camera picture alone. Rust compiled to WebAssembly, about 300 KB, running entirely on the device.">
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/quar.css?v=d8e45524e6">
-  <link rel="stylesheet" href="assets/quar-site.css?v=d8e45524e6">
+  <link rel="stylesheet" href="assets/quar.css?v=71e9f3f7f7">
+  <link rel="stylesheet" href="assets/quar-site.css?v=71e9f3f7f7">
 </head>
 <body class="site">
   <a class="skip" href="#demos">Skip to the demos</a>
@@ -195,7 +195,7 @@
               <li><strong>Things that stay where they were put.</strong> A place handed to the engine as an anchor is carried along when the tracker corrects its map: after the phone has looked elsewhere, been swung away fast enough to smear the picture, or walked round the room, what was placed is back on its spot. Checked in simulated rooms; the demos that rely on it work on an iPhone.</li>
               <li><strong>Finding its place again.</strong> After a hand has covered the lens, or the phone was put down and picked up a step away, the tracker recognises what it mapped wherever the camera now is, and what was placed is back in its place. Checked in simulated rooms; not yet tried on a phone.</li>
               <li><strong>Floors, table tops and walls,</strong> found in the tracker's map as the phone moves past them, each with an outline, and what a line of sight lands on. Checked in a simulated room and on replays of the recordings; the demos that use them work on an iPhone.</li>
-              <li><strong>One page for iPhone and Android.</strong> The demos that place things are written once, on the AR session of the project's TypeScript SDK. It runs on this engine, or on the browser's own AR where the phone has it, and both describe the same level world. The walls and the toy rocket work on an iPhone, on this engine, and on an Android phone, on the browser's own AR.</li>
+              <li><strong>One page for iPhone and Android.</strong> The demos that place things are written once, on the AR session of the project's TypeScript SDK. It runs on this engine, or on the browser's own AR where the phone has it, and both describe the same level world. The walls and the toy rocket work on an iPhone, on this engine, and on an Android phone, on the browser's own AR. The demos say what to do next, one thing at a time: point at something with more detail, move a little to one side, find a floor or a wall.</li>
               <li><strong>Distances in metres,</strong> from the phone's accelerometer, once the phone has been moved side to side for a few seconds: the demos that place things ask for it. Checked in simulated rooms and on replays of the iPhone recordings; not yet tried live on a phone.</li>
               <li><strong>QR codes,</strong> found on light or dark backgrounds, turned or tilted, and read (up to 41 modules a side), with their distance and tilt. A code of known size also tells the tracker how big its world is.</li>
               <li><strong>Known pictures,</strong> recognised and outlined, with distance and orientation, then followed from frame to frame, which places them more exactly at less than half the cost; several can be registered at once, and a picture can be a label round a bottle or a cup. Checked on drawn pictures.</li>
@@ -256,6 +256,6 @@ if (pose) {
   </footer>
 
   <noscript><p class="wrap">The live tracker above and the camera demos need JavaScript.</p></noscript>
-  <script type="module" src="assets/quar-hero.js?v=d8e45524e6"></script>
+  <script type="module" src="assets/quar-hero.js?v=71e9f3f7f7"></script>
 </body>
 </html>

@@ -52,6 +52,8 @@ export interface Backend {
   release(object: Object3D): void;
   releaseAll(): void;
   holds(object: Object3D): boolean;
+  /** Everything held. */
+  heldObjects(): Object3D[];
   located(object: Object3D): boolean;
   light(): ARLight | null;
   details(): EngineDetails | null;

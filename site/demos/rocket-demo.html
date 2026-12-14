@@ -58,7 +58,7 @@ three: yes
 
 <script>
     import {
-      $, setText, prepareSession, wireSessionStart, showTracking, levelLabel, distancePrompt,
+      $, setText, prepareSession, wireSessionStart, showTracking, levelLabel, showHint, Coaching,
     } from './assets/quar-demo.js?v=0';
     import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=0';
 
@@ -66,8 +66,13 @@ three: yes
     // 55 cm high on a pad 54 cm across, and climbs to about 1.7 m: a toy for
     // a living-room floor, with the ceiling out of its way.
     const SIZE = 1.2;
+    /** The rocket's own words for what coaching asks. */
+    const COACHING_WORDS_ON_THE_PAD = {
+      detail: 'The tracking needs detail to hold on to. Keep some furniture or a rug in view.',
+      lookBack: 'Point the camera back at the launch pad.',
+    };
 
-    let THREE, session, camera, floor, up, reticle, raycaster, parts, flight;
+    let THREE, session, camera, floor, up, reticle, raycaster, parts, flight, coaching;
     let hit = null;       // where the middle of the screen meets the floor
     let placed = false;   // the pad is down
     let frames = 0;
@@ -171,19 +176,21 @@ three: yes
       if (tracked) {
         showTracking(session);
         frames += 1;
-        let hint = '';
-        if (!placed) {
-          aim();
-          hint = hit
-            ? distancePrompt(session) ?? 'Put the ring where the rocket should stand.'
-            : 'Tilt the phone down until the ring appears on the floor.';
-        } else if (flight.onPad && session.tracking !== 'tracking') {
-          hint = 'The tracking needs detail to hold on to. Keep some furniture or a rug in view.';
-        }
+        if (!placed) aim();
+        // Until the pad is down: what the tracking needs, a floor found,
+        // where to aim, distances measured. Once it is down, only what keeps
+        // it in its place.
+        coaching.options = placed
+          ? { depth: false, words: COACHING_WORDS_ON_THE_PAD }
+          : { surfaces: 'level', metres: true, words: COACHING_WORDS_ON_THE_PAD };
+        const advice = coaching.update();
+        // Nothing to say during a flight.
+        showHint(placed && !flight.onPad ? null : advice, placed ? {} : {
+          aim: hit ? '' : 'Tilt the phone down until the ring appears on the floor.',
+          otherwise: 'Put the ring where the rocket should stand.',
+        });
         reticle.visible = !placed && Boolean(hit);
         $('place-btn').disabled = !hit;
-        $('hint').hidden = !hint;
-        if (hint) setText('hint', hint);
 
         const details = session.details;
         if (details && frames % 15 === 0) {
@@ -230,6 +237,7 @@ three: yes
       flight = new Flight(THREE, parts);
       prepared.scene.add(reticle, parts.site);
 
+      coaching = new Coaching(session);
       session.onFrame(onFrame);
       session.onReset(forget);
       // Where the browser shows its AR without the page over it, a tap on

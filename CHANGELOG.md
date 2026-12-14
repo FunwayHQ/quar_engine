@@ -4,6 +4,57 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Coaching (2026-12-14)
+
+- **The SDK says what the person holding the phone should do next**
+  (`Coaching`, `sdk/src/session/coaching.ts`). It goes by how the session
+  stands, and gives one piece of advice at a time, the most pressing
+  first:
+  - `detail`: the engine follows fewer than 40 points, or the browser's AR
+    knows only its turn.
+  - `slowly`: the browser's AR has no pose yet.
+  - `lookBack`: something held is not located (on the engine, the tracker
+    stands on a part of its map not tied to the one the thing was placed
+    on).
+  - `depth`: the engine has no map yet. One camera sees depth only once it
+    has moved.
+  - `surfaces`: the page wants a kind of surface (level, upright or any)
+    and none is found. Only where the back end reports surfaces: the
+    browser's AR may not, and its hit tests land on walls all the same.
+  - `metres`: the page wants metres, and the engine waits for the side to
+    side motion that measures them, or is measuring (with its progress).
+- Advice shows once it has been wanted for a moment (0.8 s for `lookBack`
+  up to 2.5 s for `surfaces`). Once shown it stays at least 2 s, and until
+  it has not been wanted for 0.7 s, unless other advice has settled
+  meanwhile. It neither flickers as the number of points crosses 40 nor
+  lingers.
+- A page can give its own words for a topic, turn `depth` off, and change
+  what it wants at any time: the rocket stops asking for a floor once its
+  pad is down.
+- `session.held` lists what is held (new in the back-end interface:
+  `heldObjects`).
+- **The demos that place things coach** through their hint, with a small
+  phone drawn beside it making the motion asked for (`showHint` in
+  `quar-demo.js`, in place of `distancePrompt`).
+  - Their order: coaching where the tracking needs something first, then
+    the page's own word on where to aim, then the measure of distances,
+    then the page's last word.
+  - The QR anchor and the image target coach only once their thing stands:
+    until then, the target is what to point at.
+  - Each says "look back" in its own words: "Point the camera back at the
+    code", "...at the picture", "...towards the cube".
+- Found on the way: with the QR code taken away, the anchor's page asked
+  for a step to one side "with the code in view". Coaching now asks for
+  something with more detail: the desk in the site test has too little on
+  it to hold the tower by.
+- New tests:
+  - 14 in the SDK: the advice for each state, its order, the page's own
+    words, and settling in time.
+  - The site test: the AR cube in the made-up room, the camera held still
+    for eight seconds. It asks for a little travel, then says nothing once
+    the camera has moved and the map has begun.
+- Not tried on a phone.
+
 ### Labels round a bottle or a cup (2026-12-14)
 
 - **A picture wrapped round a cylinder or a cone** (a label round a
