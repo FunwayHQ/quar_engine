@@ -174,6 +174,7 @@ What it does, and how it differs from the plan above:
 - **On the page, not in a worker**, as for faces. The engine's worker reads its frames grey and small, for the tracker; the hands are looked for in the video at its own size and colour.
 - **The engine reads the camera's picture only while the page asks for it** (it used to read one with every tracked frame for any page that asked for pictures at all; about 41 ms a read on the Galaxy A51). The hands demo asks for pictures on the AR session, which only the browser's AR needs.
 - **The demo** (`docs/hands-demo.html`, with `docs/assets/quar-hands-looks.js`) has the three looks decided above: a watch on the wrist (made more high end at the user's request: "Let's make the watch more high end for this demo"), a little flame over an open palm that goes out with a puff when the hand closes or turns, and sparks from the fingertips with a burst at a pinch. The back camera comes first, and at a computer the front one. Photos and video, "More", and the model's progress on the start screen, as for faces.
+- **A fourth look, "Points"** (added 2026-12-15 at the user's request, "I want to see what it detects"): the model's 21 points and the lines between them; an arrow out of the palm; the forearm as placed, with a band where the watch goes. The hint gives each hand's distance and facing. On the user's palm-up photo, run on this machine, the forearm as placed came out about two thirds as wide as the arm in the picture, on a wrist the user says is of ordinary size.
 
 The checks, as done:
 
@@ -184,7 +185,7 @@ The checks, as done:
 - On the browser's own AR, emulated by IWER with a picture of the drawn hand as the camera's picture: nothing is looked for until the way up is learned; then the points lie 5.5% of the palm's length from the lines of sight through the picture.
 - MediaPipe takes 82 to 116 ms a frame on the processor in headless Chromium.
 
-Seen on a phone: once (2026-12-15), the watch off the wrist and too small; placed afresh the same day, which has not yet been seen on a phone.
+Seen on a phone: once (2026-12-15), the watch off the wrist and too small; placed afresh the same day. A second photo followed, on a hand held palm up, taken with the new placing (where the strap was drawn says so): the strap was on the wrist, but narrower than the wrist.
 
 ## Sources (as read on 2026-12-14)
 

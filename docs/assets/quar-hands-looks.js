@@ -1,7 +1,8 @@
 /**
  * The hands demo's looks, drawn on the hands the hands module
  * (quar-hands.js) finds: a watch on the wrist, a little flame over an open
- * palm, and sparks from the fingertips. Each is made once; `show(name)`
+ * palm, sparks from the fingertips, and the points the model finds with
+ * the hand as it is placed from them. Each is made once; `show(name)`
  * switches between them, and `update(hands, ms)` lays them on the hands in
  * every frame.
  *
@@ -12,11 +13,11 @@
  * the back camera, the picture's up on the front one.
  */
 
-import { FINGERTIPS, HandOccluder } from './quar-hands.js?v=108c85d3c1';
-import { LoadingDots } from './quar-demo.js?v=108c85d3c1';
+import { FINGERTIPS, HandOccluder } from './quar-hands.js?v=7f1118512b';
+import { LoadingDots } from './quar-demo.js?v=7f1118512b';
 
 /** The looks, in the order the page offers them. */
-export const LOOKS = ['watch', 'flame', 'sparks'];
+export const LOOKS = ['watch', 'flame', 'sparks', 'points'];
 
 /** The site's colours, as the sparks have them: amber, coral, lilac, violet. */
 const SPARK_COLOURS = [0xffb84d, 0xff7a7a, 0xcdb2f5, 0x9a4fd8];
@@ -1205,6 +1206,153 @@ function anyWay() {
   return [r * Math.cos(a), r * Math.sin(a), z];
 }
 
+// ------------------------------------------------------------------ what the model finds
+
+/**
+ * The lines between the 21 points, as MediaPipe draws a hand, each with
+ * its part: 0 the palm, 1 the thumb, 2 to 5 the fingers from the index.
+ */
+const SKELETON = [
+  [0, 1, 1], [1, 2, 1], [2, 3, 1], [3, 4, 1],
+  [0, 5, 0], [5, 6, 2], [6, 7, 2], [7, 8, 2],
+  [5, 9, 0], [9, 10, 3], [10, 11, 3], [11, 12, 3],
+  [9, 13, 0], [13, 14, 4], [14, 15, 4], [15, 16, 4],
+  [13, 17, 0], [0, 17, 0], [17, 18, 5], [18, 19, 5], [19, 20, 5],
+];
+
+/** Each point's part, as for the lines. */
+const POINT_PART = [0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5];
+
+/** The parts in the site's colours: the palm grey, the thumb amber, then coral, lilac, violet and white. */
+const PART_COLOURS = [0xa99fbe, 0xffb84d, 0xff7a7a, 0xcdb2f5, 0x9a4fd8, 0xeef0ff];
+
+/** How far back from the wrist the forearm is drawn, in metres. */
+const ARM_SHOWN = 0.12;
+
+/**
+ * A hand as the hands module finds and places it: the model's 21 points
+ * and the lines between them, the way it takes the palm to face (an arrow
+ * out of the palm), and the forearm the watch is laid round, with a band
+ * where the watch goes. The points and lines are drawn over everything,
+ * at a size that stays the same on the screen whatever the distance.
+ */
+class HandPoints {
+  constructor(THREE) {
+    this.THREE = THREE;
+    this.object = new THREE.Group();
+    this.object.name = 'hand-points';
+    this.object.visible = false;
+    // Drawn among the see-through things, in this order, so that each lies over the last.
+    const flat = (colour, order) => {
+      const material = new THREE.MeshBasicMaterial({ color: colour, transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
+      return { material, order };
+    };
+    const add = (mesh, order) => {
+      mesh.renderOrder = order;
+      mesh.frustumCulled = false;
+      this.object.add(mesh);
+      return mesh;
+    };
+    const line = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true);
+    const ball = new THREE.SphereGeometry(1, 16, 10);
+    const dark = 0x130c22;
+    let { material, order } = flat(dark, 10);
+    this.lineRims = add(new THREE.InstancedMesh(line, material, SKELETON.length), order);
+    ({ material, order } = flat(0xffffff, 11));
+    this.lines = add(new THREE.InstancedMesh(line, material, SKELETON.length), order);
+    ({ material, order } = flat(dark, 13));
+    this.dotRims = add(new THREE.InstancedMesh(ball, material, POINT_PART.length), order);
+    ({ material, order } = flat(0xffffff, 14));
+    this.dots = add(new THREE.InstancedMesh(ball, material, POINT_PART.length), order);
+    const colour = new THREE.Color();
+    SKELETON.forEach(([, , part], i) => this.lines.setColorAt(i, colour.setHex(PART_COLOURS[part])));
+    POINT_PART.forEach((part, i) => this.dots.setColorAt(i, colour.setHex(PART_COLOURS[part])));
+
+    // Which way the palm faces: an arrow out of its middle.
+    this.arrow = new THREE.Group();
+    const shaft = new THREE.CylinderGeometry(1, 1, 1, 10);
+    shaft.translate(0, 0.5, 0);
+    const head = new THREE.ConeGeometry(1, 1, 14);
+    head.translate(0, 0.5, 0);
+    ({ material } = flat(0xffb84d, 12));
+    this.shaft = new THREE.Mesh(shaft, material);
+    this.head = new THREE.Mesh(head, material);
+    for (const part of [this.shaft, this.head]) {
+      part.renderOrder = 12;
+      this.arrow.add(part);
+    }
+    add(this.arrow, 12);
+    // The arrow is made along +y; the palm faces along the hand's +z.
+    this.yToZ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+
+    // The forearm as placed, and the band where the watch's strap goes round it.
+    const tube = new THREE.CylinderGeometry(1, 1, 1, 40, 1, true);
+    this.arm = add(new THREE.Mesh(tube, new THREE.MeshBasicMaterial({
+      color: 0x9a4fd8, transparent: true, opacity: 0.38, depthWrite: false, toneMapped: false,
+    })), 5);
+    this.band = add(new THREE.Mesh(tube, new THREE.MeshBasicMaterial({
+      color: 0xeef0ff, transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false,
+    })), 6);
+
+    this.matrix = new THREE.Matrix4();
+    this.turn = new THREE.Quaternion();
+    this.at = new THREE.Vector3();
+    this.from = new THREE.Vector3();
+    this.along = new THREE.Vector3();
+    this.size = new THREE.Vector3();
+    this.up = new THREE.Vector3(0, 1, 0);
+  }
+
+  /** Lay it on `hand` (hidden if it is null). */
+  update(hand) {
+    this.object.visible = Boolean(hand);
+    if (!hand) return;
+    const { joints } = hand;
+    const { matrix, turn, at, from, along, size, up } = this;
+    // Sizes in shares of the hand's distance, so the same on the screen near or far.
+    const reach = Math.max(0.05, hand.distance);
+    const line = 0.0034 * reach;
+    const dot = 0.0085 * reach;
+    const rim = 1.5;
+    SKELETON.forEach(([a, b], i) => {
+      from.fromArray(joints, a * 3);
+      along.fromArray(joints, b * 3).sub(from);
+      const length = along.length();
+      at.copy(from).addScaledVector(along, 0.5);
+      if (length > 1e-6) turn.setFromUnitVectors(up, along.multiplyScalar(1 / length));
+      else turn.identity();
+      this.lines.setMatrixAt(i, matrix.compose(at, turn, size.set(line, Math.max(length, 1e-6), line)));
+      this.lineRims.setMatrixAt(i, matrix.compose(at, turn, size.set(line * rim, Math.max(length, 1e-6), line * rim)));
+    });
+    turn.identity();
+    POINT_PART.forEach((part, i) => {
+      at.fromArray(joints, i * 3);
+      // The wrist larger: the watch hangs from it.
+      const r = i === 0 ? dot * 1.4 : dot;
+      this.dots.setMatrixAt(i, matrix.compose(at, turn, size.setScalar(r)));
+      this.dotRims.setMatrixAt(i, matrix.compose(at, turn, size.setScalar(r * 1.3)));
+    });
+    for (const mesh of [this.lines, this.lineRims, this.dots, this.dotRims]) mesh.instanceMatrix.needsUpdate = true;
+
+    turn.fromArray(hand.palm.rotation);
+    // 4.5 cm out of the middle of the palm.
+    this.arrow.position.fromArray(hand.palm.position);
+    this.arrow.quaternion.copy(turn).multiply(this.yToZ);
+    const shaft = 0.0028 * reach;
+    this.shaft.scale.set(shaft, 0.034, shaft);
+    this.head.scale.set(shaft * 2.8, 0.011, shaft * 2.8);
+    this.head.position.y = 0.034;
+
+    // The forearm from the wrist back, and the band 2.7 cm back from the wrist, as the watch has them.
+    this.arm.quaternion.copy(turn);
+    this.arm.position.fromArray(hand.wrist.position).add(along.set(0, -ARM_SHOWN / 2, 0).applyQuaternion(turn));
+    this.arm.scale.set(FOREARM[0], ARM_SHOWN, FOREARM[1]);
+    this.band.quaternion.copy(turn);
+    this.band.position.fromArray(hand.wrist.position).add(along.set(0, STRAP_AT, 0).applyQuaternion(turn));
+    this.band.scale.set(FOREARM[0] + STRAP_OFF, 0.018, FOREARM[1] + STRAP_OFF);
+  }
+}
+
 // ------------------------------------------------------------------ the looks together
 
 export class HandLooks {
@@ -1263,6 +1411,10 @@ export class HandLooks {
     this.sparks = new Specks(THREE, 1800);
     this.smoke = new Specks(THREE, 160, { shine: false });
     scene.add(this.sparks.object, this.smoke.object);
+
+    // What the model finds, on each hand.
+    this.points = { left: new HandPoints(THREE), right: new HandPoints(THREE) };
+    for (const points of Object.values(this.points)) scene.add(points.object);
     // Where each fingertip was a frame ago, by hand: for how fast it moves.
     this.tips = new Map();
     this.carry = new Map();
@@ -1285,6 +1437,7 @@ export class HandLooks {
       flame.palmLight.visible = look === 'flame';
       if (look !== 'flame') flame.strength = 0;
     }
+    if (look !== 'points') for (const points of Object.values(this.points)) points.object.visible = false;
   }
 
   /** How strong each hand's flame is, 0 to 1 (for the tests and the hint). */
@@ -1299,7 +1452,15 @@ export class HandLooks {
     const dt = clamp(ms / 1000, 0, 0.1);
     this.time += dt;
     this.lastDt = dt;
-    for (const side of ['left', 'right']) this.occluders[side].update(this.hands.hand(side));
+    for (const side of ['left', 'right']) {
+      const hand = this.hands.hand(side);
+      this.occluders[side].update(hand);
+      // Nothing hides behind a hand drawn as points: the forearm drawn see-through has to show.
+      if (this.look === 'points') {
+        this.occluders[side].object.visible = false;
+        this.points[side].update(hand);
+      }
+    }
     const now = new Date();
     for (const watch of Object.values(this.watches)) watch.tick(now);
 

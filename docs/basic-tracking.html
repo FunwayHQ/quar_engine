@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Basic tracking", "description": "The shortest complete web AR page: one cube held in place by the QUAR engine, with no markers, in the browser. Its source shows how little it takes.", "url": "https://engine.quar.pro/basic-tracking.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=108c85d3c1">
+  <link rel="stylesheet" href="assets/quar.css?v=7f1118512b">
 </head>
 <body class="demo">
   <script>
@@ -62,7 +62,7 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=108c85d3c1" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7f1118512b" } }
   </script>
 
   <script type="module">
@@ -70,7 +70,7 @@
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
       watchMotion, trackFrame,
-    } from './assets/quar-demo.js?v=108c85d3c1';
+    } from './assets/quar-demo.js?v=7f1118512b';
 
     let THREE, engine, video, grabber, tracker, renderer, scene, camera;
     const meter = new Meter();

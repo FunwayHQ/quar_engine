@@ -4,6 +4,28 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### The hands demo shows what it finds (2026-12-15)
+
+- **Asked for from a phone**: "Can we make a version with the detected hand visible? I want to see what it detects". The request came after a second photo of the watch, on a left hand held palm up.
+  - The photo was taken with the hands placed afresh (below). Run here, the strap's ring as the new placing puts it spans 580 to 792 px of the photo's height, and the phone's strap 567 to 815 px with its own thickness. The placing before would have put it at 539 to 832.
+  - The strap was on the wrist now, with its buckle on the inside, but narrower than the wrist.
+- **A fourth look, "Points"** (`HandPoints` in `docs/assets/quar-hands-looks.js`), shows:
+  - **The points**: MediaPipe's 21 points and the lines between them, coloured by finger. They are drawn over everything, at a size that stays the same on the screen near or far.
+  - **The palm's facing**: an arrow out of the palm, the way the hands module takes it to face.
+  - **The forearm**: the arm the watch is laid round, as it is placed, see-through, 12 cm back from the wrist. A band marks where the watch's strap goes.
+  - **The hint**: where the hand is, in numbers: "Right hand, 46 cm away, its palm 10° from facing the camera."
+- **Run on the two photos from the phone**, on this machine only:
+  - On the palm-up photo the forearm as placed is about two thirds as wide as the arm in the picture. The user says the wrist is of ordinary size, so the hand is placed further off than it is, and everything drawn on it comes out smaller.
+  - On a drawn hand in the site tests the forearm as placed matches the drawn one.
+- **What the site says**: the README, the landing page, `llms.txt`, the questions and the comparison with 8th Wall said the new placing had not been seen on a phone. They now say hands were tried twice: off the wrist the first time, on the wrist but drawn narrower than it the second.
+- **Tests**: the main hands site test (still 145 in all) now also checks the new look:
+  - every dot on its point;
+  - the arrow out of the palm;
+  - the band 2.7 cm back from the wrist;
+  - the dots' size, in shares of the distance;
+  - the hint's distance against the hand's;
+  - nothing else of the other looks shown, and the hider off.
+
 ### Hands placed afresh: the watch on the wrist, at its size (2026-12-15)
 
 - **From a phone**, the first report on hands (which phone and browser were not said): a photo of the hands demo's watch on a left hand lying back up, seen at a slant, and the words "Watches are not on the wrist and the size is inadequate".

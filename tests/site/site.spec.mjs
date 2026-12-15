@@ -4913,6 +4913,57 @@ test.describe('hands', () => {
     expect(bursts).toBe(2);
     await page.screenshot({ path: testInfo.outputPath('sparks.png') });
 
+    // The points: the model's 21 points with the lines between them, an
+    // arrow out of the palm, the forearm as placed and the band where the
+    // watch goes; the hint says where the hand is, in the numbers "Distance"
+    // gives.
+    await page.check('#look-points');
+    await expect(page.locator('#hint')).toHaveText(/^The 21 points the model finds\./);
+    await expect(page.locator('#hint')).toHaveText(/^Right hand, \d+ cm away, its palm \d+° from facing the camera\.$/, { timeout: 10_000 });
+    const points = await page.evaluate(() => {
+      const { looks, hands, camera, THREE } = window.quarDemo;
+      const hand = hands.hand('right');
+      const shown = looks.points.right;
+      const matrix = new THREE.Matrix4();
+      const at = new THREE.Vector3();
+      let off = 0;
+      for (let i = 0; i < 21; i += 1) {
+        shown.dots.getMatrixAt(i, matrix);
+        off = Math.max(off, at.setFromMatrixPosition(matrix).distanceTo(new THREE.Vector3().fromArray(hand.joints, i * 3)));
+      }
+      const turn = new THREE.Quaternion().fromArray(hand.palm.rotation);
+      const arrow = new THREE.Vector3(0, 1, 0).applyQuaternion(shown.arrow.quaternion);
+      const band = new THREE.Vector3(0, -0.027, 0).applyQuaternion(turn).add(new THREE.Vector3().fromArray(hand.wrist.position));
+      // The dots stay about as large on the screen near or far: their radius in shares of the distance to them.
+      shown.dots.getMatrixAt(8, matrix);
+      const dot = new THREE.Vector3().setFromMatrixScale(matrix).x;
+      return {
+        shown: shown.object.visible,
+        other: looks.points.left.object.visible,
+        watch: looks.watches.right.object.children.some((child) => child.visible),
+        hider: looks.occluders.right.object.visible,
+        dotsOff: off,
+        arrowOut: arrow.dot(new THREE.Vector3(0, 0, 1).applyQuaternion(turn)),
+        arrowFrom: shown.arrow.position.distanceTo(new THREE.Vector3().fromArray(hand.palm.position)),
+        bandOff: shown.band.position.distanceTo(band),
+        armFromWrist: shown.arm.position.distanceTo(new THREE.Vector3().fromArray(hand.wrist.position)),
+        dotShare: dot / camera.position.distanceTo(at.fromArray(hand.joints, 8 * 3)),
+        distanceWords: Math.round(hand.distance * 100),
+      };
+    });
+    console.log(`the points: ${rounded(points)}`);
+    expect(points).toMatchObject({ shown: true, other: false, watch: false, hider: false });
+    expect(points.dotsOff).toBeLessThan(1e-6);
+    expect(points.arrowOut).toBeGreaterThan(0.999);
+    expect(points.arrowFrom).toBeLessThan(1e-6);
+    expect(points.bandOff).toBeLessThan(1e-6);
+    expect(points.armFromWrist).toBeCloseTo(0.06, 6);
+    expect(points.dotShare).toBeGreaterThan(0.006);
+    expect(points.dotShare).toBeLessThan(0.012);
+    const inWords = Number((await page.locator('#hint').textContent()).match(/(\d+) cm away/)[1]);
+    expect(Math.abs(inWords - points.distanceWords)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath('points.png') });
+
     // The front camera, which the drawn hand is now seen by (63 degrees
     // across its height, as MediaPipe takes a camera to be): found there,
     // and "More" says so.

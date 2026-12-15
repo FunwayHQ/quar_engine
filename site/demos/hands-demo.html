@@ -7,11 +7,11 @@ button: Start the camera
 three: yes
 
 <style>
-    /* Which look: three choices in a row, one chosen, as on the face
+    /* Which look: four choices in a row, one chosen, as on the face
        demo. Each is a radio button laid over its own words. */
     .looks {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       gap: 4px;
       width: min(100%, 420px);
       min-width: 0;
@@ -194,6 +194,7 @@ three: yes
         <label><input type="radio" name="look" id="look-watch" value="watch" checked><span>Watch</span></label>
         <label><input type="radio" name="look" id="look-flame" value="flame"><span>Flame</span></label>
         <label><input type="radio" name="look" id="look-sparks" value="sparks"><span>Sparks</span></label>
+        <label><input type="radio" name="look" id="look-points" value="points"><span>Points</span></label>
       </fieldset>
     </footer>
 </stage>
@@ -215,6 +216,7 @@ three: yes
       watch: 'The watch tells the time. Turn your wrist to see it.',
       flame: 'Open your hand, palm up, to light the flame. Close it to put it out.',
       sparks: 'Move your fingers. Touch thumb and finger for a burst.',
+      points: 'The 21 points the model finds. The arrow is the way it takes your palm to face; the pale arm and its band are where the watch goes.',
     };
     let tipUntil = 0;
     // A computer's camera faces the person at it: there the front camera comes first.
@@ -291,7 +293,23 @@ three: yes
       if (looks.look === 'flame' && looks.flameStrength(hand.side) < 0.2) {
         return [hand.openness < 0.5 ? 'Open your hand to light the flame.' : 'Turn your palm up to light the flame.'];
       }
+      if (looks.look === 'points') return [found.map(placedWords).join(' ')];
       return [''];
+    }
+
+    /**
+     * Where a hand is placed, in words: "Left hand, 34 cm away, its palm
+     * 40° from facing the camera." The angle is rounded to 5 degrees, so
+     * that the words do not flicker.
+     */
+    function placedWords(hand) {
+      const { THREE, camera } = prepared;
+      const out = new THREE.Vector3(0, 0, 1).applyQuaternion(new THREE.Quaternion().fromArray(hand.palm.rotation));
+      const toCamera = new THREE.Vector3().subVectors(camera.position, new THREE.Vector3().fromArray(hand.palm.position)).normalize();
+      const angle = (Math.acos(Math.max(-1, Math.min(1, out.dot(toCamera)))) * 180) / Math.PI;
+      const facing = angle <= 90 ? `its palm ${Math.round(angle / 5) * 5}°` : `its back ${Math.round((180 - angle) / 5) * 5}°`;
+      const side = hand.side === 'left' ? 'Left' : 'Right';
+      return `${side} hand, ${Math.round(hand.distance * 100)} cm away, ${facing} from facing the camera.`;
     }
 
     /** A side and how sure the model is of it, in words: "right, 96% sure". */

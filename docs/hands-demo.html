@@ -21,13 +21,13 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Hand effects", "description": "A watch on your wrist, a flame in your palm or sparks from your fingertips, in the browser, with either camera: QUAR's hands module, on Google's MediaPipe. Nothing is sent anywhere.", "url": "https://engine.quar.pro/hands-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=108c85d3c1">
+  <link rel="stylesheet" href="assets/quar.css?v=7f1118512b">
   <style>
-    /* Which look: three choices in a row, one chosen, as on the face
+    /* Which look: four choices in a row, one chosen, as on the face
        demo. Each is a radio button laid over its own words. */
     .looks {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       gap: 4px;
       width: min(100%, 420px);
       min-width: 0;
@@ -212,6 +212,7 @@
         <label><input type="radio" name="look" id="look-watch" value="watch" checked><span>Watch</span></label>
         <label><input type="radio" name="look" id="look-flame" value="flame"><span>Flame</span></label>
         <label><input type="radio" name="look" id="look-sparks" value="sparks"><span>Sparks</span></label>
+        <label><input type="radio" name="look" id="look-points" value="points"><span>Points</span></label>
       </fieldset>
     </footer>
 
@@ -234,14 +235,14 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=108c85d3c1" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7f1118512b" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareHands, wireSessionStart, wireCapture, backendLabel,
-    } from './assets/quar-demo.js?v=108c85d3c1';
-    import { HandLooks, LoadingHand } from './assets/quar-hands-looks.js?v=108c85d3c1';
+    } from './assets/quar-demo.js?v=7f1118512b';
+    import { HandLooks, LoadingHand } from './assets/quar-hands-looks.js?v=7f1118512b';
 
     let prepared = null;
     let looks = null;
@@ -254,6 +255,7 @@
       watch: 'The watch tells the time. Turn your wrist to see it.',
       flame: 'Open your hand, palm up, to light the flame. Close it to put it out.',
       sparks: 'Move your fingers. Touch thumb and finger for a burst.',
+      points: 'The 21 points the model finds. The arrow is the way it takes your palm to face; the pale arm and its band are where the watch goes.',
     };
     let tipUntil = 0;
     // A computer's camera faces the person at it: there the front camera comes first.
@@ -330,7 +332,23 @@
       if (looks.look === 'flame' && looks.flameStrength(hand.side) < 0.2) {
         return [hand.openness < 0.5 ? 'Open your hand to light the flame.' : 'Turn your palm up to light the flame.'];
       }
+      if (looks.look === 'points') return [found.map(placedWords).join(' ')];
       return [''];
+    }
+
+    /**
+     * Where a hand is placed, in words: "Left hand, 34 cm away, its palm
+     * 40° from facing the camera." The angle is rounded to 5 degrees, so
+     * that the words do not flicker.
+     */
+    function placedWords(hand) {
+      const { THREE, camera } = prepared;
+      const out = new THREE.Vector3(0, 0, 1).applyQuaternion(new THREE.Quaternion().fromArray(hand.palm.rotation));
+      const toCamera = new THREE.Vector3().subVectors(camera.position, new THREE.Vector3().fromArray(hand.palm.position)).normalize();
+      const angle = (Math.acos(Math.max(-1, Math.min(1, out.dot(toCamera)))) * 180) / Math.PI;
+      const facing = angle <= 90 ? `its palm ${Math.round(angle / 5) * 5}°` : `its back ${Math.round((180 - angle) / 5) * 5}°`;
+      const side = hand.side === 'left' ? 'Left' : 'Right';
+      return `${side} hand, ${Math.round(hand.distance * 100)} cm away, ${facing} from facing the camera.`;
     }
 
     /** A side and how sure the model is of it, in words: "right, 96% sure". */

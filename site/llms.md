@@ -17,7 +17,7 @@ Where it has been tried, as of 2026-12-15:
 - On an iPhone in Safari: hit testing, walls, the toy rocket, the QR anchor, and the face demo (2026-12-15). Seven recordings from that iPhone have been replayed through the engine on a laptop, to measure it.
 - On a Samsung Galaxy A51 in Chrome, on the browser's own AR: the rocket, walls, hit testing, and photos and video.
 - On an Android phone (which, and in which browser, was not said): the face demo (2026-12-15).
-- On a phone (which, and in which browser, was not said): the hands demo once (2026-12-15), where a watch sat off the wrist and too small. How a hand is placed was redone the same day (how far it is tilted and how far off it is now come from where the wrist and knuckles are seen, on an average palm), and that has not yet been seen on a phone.
+- On a phone (which, and in which browser, was not said): the hands demo twice (2026-12-15). First a watch sat off the wrist and too small. How a hand is placed was then redone (how far it is tilted and how far off it is now come from where the wrist and knuckles are seen, on an average palm); on the second try, on a hand held palm up, the watch's strap sat on the wrist but was drawn narrower than the wrist.
 - Everything else, including finding its place again after the picture is lost, metres from the accelerometer, image targets, A-Frame, faces (which have only been seen working on phones) and hands (above), has been measured in simulated rooms, on replays of the recordings, and in headless browsers, not yet on a phone.
 
 What it does not do yet: the sky; AR tied to places on a map; it is not published on npm (the tutorials' starter download has everything).

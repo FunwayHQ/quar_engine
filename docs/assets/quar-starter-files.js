@@ -56,7 +56,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=108c85d3c1"
+  "url": "../assets/quar-sdk.js?v=7f1118512b"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -64,11 +64,11 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=108c85d3c1"
+  "url": "../pkg/quar_engine.js?v=7f1118512b"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=108c85d3c1"
+  "url": "../pkg/quar_engine_bg.wasm?v=7f1118512b"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -76,7 +76,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=108c85d3c1"
+  "url": "../assets/vendor/three.module.min.js?v=7f1118512b"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -84,7 +84,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/aframe.min.js",
-  "url": "../assets/vendor/aframe.min.js?v=108c85d3c1"
+  "url": "../assets/vendor/aframe.min.js?v=7f1118512b"
  },
  {
   "path": "vendor/LICENSE-aframe.txt",
