@@ -23,8 +23,8 @@
   <!-- [/found] -->
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=907238b174">
-  <link rel="stylesheet" href="assets/quar-site.css?v=907238b174">
+  <link rel="stylesheet" href="assets/quar.css?v=84e77f1925">
+  <link rel="stylesheet" href="assets/quar-site.css?v=84e77f1925">
 </head>
 <body class="site">
   <a class="skip" href="#demos">Skip to the demos</a>
@@ -52,7 +52,10 @@
           <a class="btn" href="https://github.com/FunwayHQ/quar_engine">Source on GitHub</a>
         </div>
         <div class="hero-phone">
-          <img src="assets/qr-landing.svg" alt="QR code linking to this page" width="132" height="132">
+          <div class="hero-code">
+            <img src="assets/qr-landing.svg" alt="QR code linking to this page" width="132" height="132">
+            <span class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          </div>
           <p>The demos use a camera, so they are best on a phone. Scan to open this page there.</p>
         </div>
       </div>
@@ -253,7 +256,7 @@
           </div>
           <div>
             <h3 class="status-title">Not yet</h3>
-            <ul class="status-list">
+            <ul class="status-list not-yet">
               <li><strong>Distances checked on a phone.</strong> The engine measures metres with the accelerometer, but that has been checked only in simulated rooms and on recordings, where nothing of known size was in view. Held still or turned on the spot, the phone is never measured, and the scene stays as far away as you say it is (1.5 metres unless you set it).</li>
               <li><strong>Coming back from the other side.</strong> What the tracker mapped is found again wherever it appears in the picture, after a walk round the room as well, if it is seen from about the side it was mapped from and from between half and twice the distance. Seen from the other side, it is not recognised, and tracking goes on from wherever the tracker thinks it is.</li>
               <li><strong>The sky.</strong> Planned as an optional module beside faces and hands; not begun.</li>
@@ -328,6 +331,6 @@ if (pose) {
   </footer>
 
   <noscript><p class="wrap">The live tracker above and the camera demos need JavaScript.</p></noscript>
-  <script type="module" src="assets/quar-hero.js?v=907238b174"></script>
+  <script type="module" src="assets/quar-hero.js?v=84e77f1925"></script>
 </body>
 </html>

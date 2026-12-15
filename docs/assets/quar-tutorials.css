@@ -1,10 +1,13 @@
 /*
- * QUAR Engine: the tutorials. Tokens, type, buttons and the viewfinder
- * brackets come from quar.css, the header and footer from quar-site.css.
+ * QUAR Engine: the tutorials and the comparisons. Tokens, type, buttons and
+ * the viewfinder brackets come from quar.css, the header and footer from
+ * quar-site.css.
  *
  * A column of text to read at a desk, and beside it one thing: the finished
  * page as a QR code, framed by the logo's viewfinder brackets, for the phone
  * in the reader's other hand. On a phone the code gives way to a button.
+ * Text to read is set in the text colour, headings in the frame colour, and
+ * code in the mono, so that what is to be copied is plain at a glance.
  */
 
 /* One column that never grows past the screen: a wide line of code scrolls
@@ -12,21 +15,22 @@
 .lesson {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 2rem 4rem;
-  padding-block: 2rem 4.5rem;
+  gap: 2.25rem 4.5rem;
+  padding-block: 2.25rem 5rem;
 }
 
-/* On a wide screen a tutorial has its finished page beside the text. The
-   index and the comparisons stay one column: the areas are named only where
-   they exist, since an area a grid lacks puts everything named for it in one
-   cell, on top of each other. */
+/* On a wide screen a tutorial has its finished page beside the text, flush
+   with the right edge of the header. The index and the comparisons stay one
+   column: the areas are named only where they exist, since an area a grid
+   lacks puts everything named for it in one cell, on top of each other. */
 @media (min-width: 64rem) {
   .lesson:not(.index, .compare) {
-    grid-template-columns: minmax(0, 40rem) 16.5rem;
+    grid-template-columns: minmax(0, 40rem) 17rem;
     grid-template-areas:
       "head try"
       "text try"
       "steps steps";
+    justify-content: space-between;
     align-items: start;
   }
 
@@ -51,9 +55,12 @@
 
 /* ------------------------------------------------------------------- head */
 
+/* Where the page stands: "Tutorials, 2 of 9", or the day a comparison was
+   checked. */
 .lesson-place {
   color: var(--muted);
   font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .lesson-place a {
@@ -61,47 +68,56 @@
 }
 
 .lesson-head h1 {
-  max-width: 20ch;
-  margin-top: 0.6rem;
-  font-size: clamp(2.125rem, 1.6rem + 2.4vw, 3.25rem);
-  font-weight: 700;
-  line-height: 1.04;
-  letter-spacing: -0.02em;
+  max-width: 18ch;
+  margin-top: 0.7rem;
+  font-size: clamp(2.375rem, 1.6rem + 3vw, 3.625rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
   text-wrap: balance;
 }
 
 .lesson-lede {
   max-width: 36rem;
-  margin-top: 1rem;
-  color: #d9d3e8;
-  font-size: 1.1875rem;
-  line-height: 1.5;
+  margin-top: 1.1rem;
+  color: var(--text);
+  font-size: clamp(1.125rem, 1.05rem + 0.3vw, 1.25rem);
+  line-height: 1.55;
 }
 
 /* ------------------------------------------------------------------- text */
 
 .lesson-text {
   max-width: 40rem;
+  color: var(--text);
+  line-height: 1.65;
 }
 
 .lesson-text > * + * {
-  margin-top: 1rem;
+  margin-top: 1.1rem;
 }
 
 .lesson-text h2 {
-  margin-top: 2.75rem;
-  font-size: 1.625rem;
+  margin-top: 3.25rem;
+  color: var(--frame);
+  font-size: clamp(1.5rem, 1.3rem + 0.8vw, 1.875rem);
   font-weight: 700;
   line-height: 1.15;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.018em;
   scroll-margin-top: 1.5rem;
 }
 
 .lesson-text h3 {
-  margin-top: 2rem;
-  font-size: 1.1875rem;
+  margin-top: 2.25rem;
+  color: var(--frame);
+  font-size: 1.25rem;
   font-weight: 700;
+  line-height: 1.3;
   scroll-margin-top: 1.5rem;
+}
+
+.lesson-text strong {
+  color: var(--frame);
 }
 
 .lesson-text ul,
@@ -110,26 +126,26 @@
 }
 
 .lesson-text li + li {
-  margin-top: 0.4rem;
+  margin-top: 0.45rem;
 }
 
 .lesson-text li::marker {
-  color: var(--violet);
+  color: var(--muted);
 }
 
 .lesson-text code {
-  padding: 0.08em 0.32em;
-  border-radius: 4px;
+  padding: 0.1em 0.34em;
+  border-radius: 5px;
   background: var(--ink-raised);
   color: var(--frame);
-  font: 0.875em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font: 0.875em var(--mono);
   overflow-wrap: anywhere;
 }
 
+/* An aside: a rule down its side, in the colour of action. */
 .lesson-note {
-  padding: 0.15rem 0 0.15rem 1.1rem;
+  padding: 0.1rem 0 0.1rem 1.15rem;
   border-left: 3px solid var(--violet);
-  color: #d9d3e8;
 }
 
 .lesson-note p + p {
@@ -138,19 +154,21 @@
 
 /* Code cut from the finished page: its file named above it. */
 .cut {
-  margin: 1.5rem 0 0;
+  margin: 1.75rem 0 0;
 }
 
 .cut figcaption {
   color: var(--muted);
-  font: 0.8125rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font: 0.8125rem/1.4 var(--mono);
 }
 
+/* The mono is a little wider than most: a line of the longest the build
+   allows (70 characters) still fits the column on a laptop. */
 .lesson-text .code {
-  margin: 0.45rem 0 0;
-  padding: 1rem 1.15rem;
-  font-size: 0.875rem;
-  line-height: 1.55;
+  margin: 0.5rem 0 0;
+  padding: 1rem;
+  font-size: 0.84375rem;
+  line-height: 1.6;
 }
 
 .lesson-text .code code {
@@ -161,17 +179,18 @@
 }
 
 .lesson-text .shell {
-  margin-top: 1rem;
+  margin-top: 1.1rem;
 }
 
 .whole-page {
-  margin-top: 1.5rem;
+  margin-top: 1.75rem;
   border: 1px solid var(--ink-line);
-  border-radius: 10px;
+  border-radius: 12px;
 }
 
 .whole-page summary {
-  padding: 0.85rem 1.1rem;
+  padding: 0.9rem 1.1rem;
+  color: var(--frame);
   font-weight: 600;
   cursor: pointer;
 }
@@ -180,24 +199,32 @@
   margin: 0;
   border: 0;
   border-top: 1px solid var(--ink-line);
-  border-radius: 0 0 10px 10px;
+  border-radius: 0 0 12px 12px;
+}
+
+/* A whole page has lines of up to 75 characters (its markup and its
+   comments), which fit the column on a laptop a size smaller. */
+@media (min-width: 64rem) {
+  .lesson-text .whole-page .code {
+    font-size: 0.78125rem;
+  }
 }
 
 /* --------------------------------------------------- the finished page */
 
 .try {
   display: grid;
-  gap: 1.25rem;
-  padding: 1.5rem;
+  gap: 1.4rem;
+  padding: 1.6rem 1.5rem 1.5rem;
   border: 1px solid var(--ink-line);
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--ink-raised);
 }
 
 .try-code {
   position: relative;
   width: min(100%, 12rem);
-  margin: 0.5rem auto 0.25rem;
+  margin: 0.6rem auto 0.35rem;
   --bracket-arm: 26px;
   --bracket-weight: 4px;
 }
@@ -215,17 +242,26 @@
 }
 
 .try-title {
-  font-size: 1.1875rem;
+  font-size: 1.25rem;
   font-weight: 700;
+  line-height: 1.25;
 }
 
 .try-text > * + * {
-  margin-top: 0.7rem;
+  margin-top: 0.75rem;
 }
 
 .try-text p {
-  color: #d9d3e8;
+  color: var(--text);
   font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.try-text .btn {
+  width: 100%;
+  min-height: 52px;
+  line-height: 1.2;
+  text-align: center;
 }
 
 .try-room {
@@ -234,7 +270,7 @@
 
 .try-address {
   color: var(--muted) !important;
-  font: 0.75rem/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+  font: 0.75rem/1.45 var(--mono) !important;
   overflow-wrap: anywhere;
 }
 
@@ -272,13 +308,14 @@
 
 .lesson-step-link {
   display: grid;
-  gap: 0.2rem;
-  margin-inline: -0.75rem;
-  padding: 0.9rem 0.75rem;
-  border-radius: 8px;
+  gap: 0.25rem;
+  margin-inline: -0.9rem;
+  padding: 0.9rem;
+  border-radius: 12px;
   color: var(--frame);
-  font-size: 1.125rem;
+  font-size: 1.1875rem;
   font-weight: 700;
+  line-height: 1.3;
   text-decoration: none;
 }
 
@@ -297,13 +334,13 @@
 
 /* Columns of a set width, so that a table keeps to the column of text on a
    phone: a cell wraps its words rather than widening the page. Each row is
-   named by its first cell. */
+   named by its first cell. The columns compared are set alike. */
 .lesson-text table {
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
   font-size: 0.9375rem;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
 .lesson-text tr > :first-child {
@@ -312,7 +349,7 @@
 
 .lesson-text th,
 .lesson-text td {
-  padding: 0.7rem 0.75rem 0.7rem 0;
+  padding: 0.8rem 0.9rem 0.8rem 0;
   border-bottom: 1px solid var(--ink-line);
   text-align: left;
   vertical-align: top;
@@ -324,14 +361,20 @@
 }
 
 .lesson-text thead th {
-  border-bottom: 2px solid var(--violet);
-  font-size: 1rem;
+  padding-bottom: 0.6rem;
+  border-bottom: 2px solid var(--frame);
+  color: var(--frame);
+  font-size: 1.0625rem;
   font-weight: 700;
 }
 
+.lesson-text thead td {
+  border-bottom: 2px solid var(--frame);
+}
+
 .lesson-text tbody th {
-  color: var(--muted);
-  font-weight: 700;
+  color: var(--frame);
+  font-weight: 600;
 }
 
 /* ------------------------------------------------- the index, comparisons */
@@ -341,53 +384,69 @@
   max-width: 46rem;
 }
 
+/* On a wide screen the comparison's table, which is what the page is for,
+   takes the page's whole width, so that its cells wrap less; the text about
+   it keeps the measure. */
+@media (min-width: 64rem) {
+  .compare .lesson-text {
+    max-width: none;
+  }
+
+  .compare .lesson-text > :not(table) {
+    max-width: 46rem;
+  }
+
+  .compare .lesson-text tr > :first-child {
+    width: 20%;
+  }
+}
+
+/* The tutorials in their order: the numbers are the sequence. */
 .lesson-list {
+  display: grid;
+  gap: 0.15rem;
   margin-top: 1.25rem !important;
   padding: 0 !important;
-  border-top: 1px solid var(--ink-line);
   list-style: none;
   counter-reset: lesson;
 }
 
 .lesson-list li {
   margin: 0 !important;
-  border-bottom: 1px solid var(--ink-line);
   counter-increment: lesson;
 }
 
 .lesson-row {
   display: grid;
-  grid-template-columns: 2.25rem 1fr;
-  gap: 0.15rem 0.75rem;
-  margin-inline: -0.75rem;
-  padding: 1rem 0.75rem;
-  border-radius: 8px;
-  color: var(--frame);
+  grid-template-columns: 3rem minmax(0, 1fr);
+  gap: 0.2rem 0.6rem;
+  margin-inline: -0.9rem;
+  padding: 0.9rem;
+  border-radius: 12px;
+  color: var(--text);
   text-decoration: none;
 }
 
 .lesson-row::before {
   content: counter(lesson);
   grid-row: span 2;
-  color: var(--violet);
-  font-size: 1.375rem;
-  font-weight: 700;
+  color: var(--muted);
+  font-size: 2rem;
+  font-weight: 200;
   font-variant-numeric: tabular-nums;
-  line-height: 1.2;
+  line-height: 1;
 }
 
 .lesson-row-title {
+  color: var(--frame);
   font-size: 1.1875rem;
   font-weight: 700;
-}
-
-.lesson-row-about {
-  color: #d9d3e8;
+  line-height: 1.3;
 }
 
 .lesson-row:hover {
   background: var(--ink-raised);
-  color: var(--frame);
+  color: var(--text);
 }
 
 .lesson-row:hover .lesson-row-title {
@@ -399,14 +458,18 @@
 
 .starter {
   margin-top: 1.5rem !important;
-  padding: 1.25rem 1.5rem;
+  padding: 1.4rem 1.5rem;
   border: 1px solid var(--ink-line);
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--ink-raised);
 }
 
+.starter .btn {
+  min-height: 52px;
+}
+
 .starter-status {
-  margin-top: 0.75rem;
+  margin-top: 0.8rem;
   color: var(--muted);
   font-size: 0.9375rem;
 }

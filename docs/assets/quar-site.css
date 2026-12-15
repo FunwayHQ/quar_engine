@@ -2,8 +2,11 @@
  * QUAR Engine — the landing page. Tokens, type, buttons and the viewfinder
  * brackets come from quar.css; this file only lays the page out.
  *
- * One thing on the page moves: the live tracker at the top. Everything else
- * is plain text on the page colour, separated by space and hairlines.
+ * The page is the engine's own readout: one live view, measurements, plain
+ * words. The live tracker at the top is the one bold thing on it and the one
+ * thing that moves: its brackets close in on it once the engine is tracking.
+ * Everything else is text on the page colour, set apart by space; rules are
+ * kept for the edges of sections and between readings.
  */
 
 html {
@@ -13,7 +16,7 @@ html {
 
 body.site {
   font-size: 1.0625rem;
-  line-height: 1.55;
+  line-height: 1.6;
 }
 
 .wrap {
@@ -69,7 +72,7 @@ body.site {
 .site-nav a {
   padding-block: 0.6rem;
   color: var(--frame);
-  font-weight: 500;
+  font-weight: 600;
   text-decoration: none;
 }
 
@@ -88,24 +91,25 @@ body.site {
 
 .hero {
   display: grid;
-  gap: 3rem;
-  padding-block: 2rem 4rem;
+  gap: 2.5rem;
+  padding-block: 1.75rem 4.5rem;
 }
 
 .hero-title {
   max-width: 13ch;
-  font-size: clamp(2.5rem, 1.6rem + 4.4vw, 4.25rem);
-  font-weight: 700;
-  line-height: 1.02;
-  letter-spacing: -0.022em;
+  font-size: clamp(2.625rem, 1.55rem + 4.9vw, 4.75rem);
+  font-weight: 800;
+  line-height: 0.98;
+  letter-spacing: -0.032em;
   text-wrap: balance;
 }
 
 .hero-lede {
   max-width: 33rem;
   margin-top: 1.5rem;
-  font-size: 1.1875rem;
-  line-height: 1.5;
+  color: var(--text);
+  font-size: clamp(1.0625rem, 1rem + 0.35vw, 1.1875rem);
+  line-height: 1.55;
 }
 
 .hero-actions {
@@ -115,30 +119,68 @@ body.site {
   margin-top: 2rem;
 }
 
-/* Shown only where there is likely no camera to point: wide screens with a mouse. */
+.hero-actions .btn {
+  min-height: 52px;
+  padding-inline: 1.4rem;
+}
+
+/* Shown only where there is likely no camera to point: wide screens with a
+   mouse. The code is framed by the logo's brackets: the place to aim at. */
 .hero-phone {
   display: none;
 }
 
-.hero-phone img {
+.hero-code {
+  position: relative;
   flex: none;
-  width: 104px;
-  height: 104px;
-  border-radius: 8px;
+  width: 96px;
+  --bracket-arm: 18px;
+  --bracket-weight: 3px;
+}
+
+.hero-code img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 3px;
+}
+
+.hero-code .viewfinder {
+  inset: -9px;
 }
 
 .hero-phone p {
   max-width: 17rem;
   color: var(--muted);
   font-size: 0.9375rem;
+  line-height: 1.5;
 }
 
+/* On a wide screen the text keeps to the page's grid, and the live view's
+   column runs on into the right-hand margin, short of the window's edge:
+   the view is the larger share of the first screen. */
 @media (min-width: 62rem) {
-  .hero {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-    gap: 4.5rem;
-    align-items: center;
-    padding-block: 3.5rem 6rem;
+  .wrap.hero {
+    width: 100%;
+    grid-template-columns:
+      [full-start] minmax(1.25rem, 1fr)
+      [text-start] minmax(0, 26rem) [text-end]
+      4.5rem
+      [view-start] minmax(0, 39.5rem)
+      minmax(1.25rem, 1fr) [full-end];
+    gap: 0;
+    align-items: start;
+    padding-block: 2.25rem 6rem;
+  }
+
+  .hero > :first-child {
+    grid-column: text;
+    padding-top: 1.75rem;
+  }
+
+  .hero .live {
+    grid-column: view-start / full-end;
+    margin-right: 2.5rem;
   }
 }
 
@@ -146,17 +188,18 @@ body.site {
   .hero-phone {
     display: flex;
     align-items: center;
-    gap: 1.25rem;
-    margin-top: 3rem;
+    gap: 1.6rem;
+    margin-top: 3.25rem;
+    padding-left: 9px;
   }
 }
 
 /* The live tracker. The brackets sit outside the picture, as in the logo.
-   Never wider than reads well, and never taller than the screen: on a phone
-   held sideways the whole picture stays in view. */
+   Never taller than the screen leaves room for with its readings: on a
+   laptop or a phone held sideways the picture and its numbers stay in view. */
 .live {
   min-width: 0;
-  max-width: min(36rem, calc((100vh - 5rem) * 4 / 3));
+  max-width: min(48rem, calc((100vh - 15rem) * 4 / 3));
   margin: 0;
 }
 
@@ -172,113 +215,186 @@ body.site {
   background: var(--ink-raised);
 }
 
+/* Until the engine is tracking the brackets stand off the picture, muted
+   while it loads, in the state's colour while it starts or loses its way;
+   tracking, they close in on it, as a camera's do once it has a subject. */
 .live-view .viewfinder {
   inset: -16px;
   --bracket-arm: 36px;
   --bracket-weight: 5px;
+  transition: inset 0.9s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+.live:not([data-state="tracking"]) .live-view .viewfinder {
+  inset: -25px;
+}
+
+.live[data-state="idle"] {
+  --bracket: var(--muted);
+}
+
+/* The readings, aligned with the picture's edges: each a measurement, set
+   apart from the next by a rule, with its number large and tabular. */
 .live-readout {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
-  gap: 1rem 1.5rem;
-  margin-top: 1.75rem;
+  gap: 1.25rem 1.5rem;
+  margin: 1.6rem 16px 0;
 }
 
 .live-values {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem 1.75rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, auto));
+  gap: 1rem 0;
+}
+
+.live-values > div {
+  min-width: 0;
+  padding-right: 1.25rem;
+}
+
+.live-values > div:nth-child(even) {
+  padding-left: 1.25rem;
+  border-left: 1px solid var(--ink-line);
 }
 
 .live-values dt {
   color: var(--muted);
   font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
 }
 
 .live-values dd {
   min-width: 4.5ch;
-  font-size: 1.3125rem;
+  margin-top: 0.2rem;
+  font-size: clamp(1.25rem, 1rem + 1.1vw, 1.625rem);
   font-weight: 700;
-  line-height: 1.25;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.live-readout .btn {
+  min-height: 44px;
+  padding-inline: 1.1rem;
+  font-size: 0.9375rem;
+}
+
+@media (min-width: 36rem) {
+  .live-values {
+    grid-auto-flow: column;
+    grid-template-columns: none;
+  }
+
+  .live-values > div + div {
+    padding-left: 1.25rem;
+    border-left: 1px solid var(--ink-line);
+  }
+
+  .live-values > div:last-child {
+    padding-right: 0;
+  }
 }
 
 .live-caption {
-  max-width: 38rem;
-  margin-top: 1.25rem;
+  max-width: 40rem;
+  margin: 1.1rem 16px 0;
   color: var(--muted);
   font-size: 0.9375rem;
+  line-height: 1.55;
 }
 
 /* --------------------------------------------------------------- sections */
 
 .section {
-  padding-block: 4.5rem;
+  padding-block: 5rem;
   border-top: 1px solid var(--ink-line);
 }
 
 .section-title {
-  font-size: clamp(1.875rem, 1.5rem + 1.6vw, 2.5rem);
-  font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: -0.015em;
+  font-size: clamp(2rem, 1.4rem + 2.3vw, 3rem);
+  font-weight: 800;
+  line-height: 1.04;
+  letter-spacing: -0.026em;
+  text-wrap: balance;
 }
 
 .section-intro {
-  max-width: 40rem;
-  margin-top: 0.9rem;
-  color: var(--muted);
+  max-width: 42rem;
+  margin-top: 1rem;
+  color: var(--text);
 }
 
-.section-intro code {
+/* An address part such as ?tracking=engine stays whole: a browser would break
+   it after the question mark. */
+.section-intro code,
+.code-after code,
+.question code {
   color: var(--frame);
-  font: 0.875em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font: 0.9em var(--mono);
+  white-space: nowrap;
 }
 
 /* ------------------------------------------------------------------ demos */
 
+/* A catalogue in two columns on a wide screen: each demo its name, what it
+   does, and what it needs where it needs something. A demo is added by one
+   entry in its group's list, with an empty `demo-needs` where it needs
+   nothing. */
 .demo-group {
-  margin-top: 3rem;
+  margin-top: 3.5rem;
 }
 
 .demo-group-title {
-  color: var(--lilac);
-  font-size: 1.0625rem;
-  font-weight: 600;
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.012em;
 }
 
 .demo-list {
-  margin-top: 0.75rem;
+  display: grid;
+  gap: 0.25rem 3rem;
+  margin-top: 1.1rem;
   padding: 0;
-  border-top: 1px solid var(--ink-line);
   list-style: none;
 }
 
 .demo-item {
-  border-bottom: 1px solid var(--ink-line);
+  display: flex;
+  min-width: 0;
 }
 
 .demo-row {
-  display: grid;
-  gap: 0.2rem 2rem;
-  margin-inline: -0.75rem;
-  padding: 1.05rem 0.75rem;
-  border-radius: 8px;
-  color: var(--frame);
+  flex: 1;
+  display: block;
+  min-width: 0;
+  margin-inline: -0.9rem;
+  padding: 0.85rem 0.9rem 0.95rem;
+  border-radius: 12px;
+  color: var(--text);
   text-decoration: none;
 }
 
 .demo-row:hover {
   background: var(--ink-raised);
-  color: var(--frame);
+  color: var(--text);
+}
+
+.demo-row > span {
+  display: block;
 }
 
 .demo-name {
+  color: var(--frame);
   font-size: 1.1875rem;
   font-weight: 700;
+  line-height: 1.3;
 }
 
 .demo-row:hover .demo-name {
@@ -289,30 +405,31 @@ body.site {
 }
 
 .demo-about {
-  color: #d9d3e8;
+  margin-top: 0.3rem;
 }
 
 .demo-needs {
+  margin-top: 0.4rem;
   color: var(--muted);
   font-size: 0.9375rem;
 }
 
-@media (min-width: 50rem) {
-  .demo-row {
-    grid-template-columns: 14rem minmax(0, 1fr) 13rem;
-    align-items: baseline;
-  }
+.demo-needs:empty {
+  display: none;
+}
 
-  .demo-needs {
-    text-align: right;
+@media (min-width: 50rem) {
+  .demo-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 /* ------------------------------------------------------------------ steps */
 
+/* Four steps in their order: the numbers are the sequence, nothing more. */
 .steps {
   display: grid;
-  gap: 2.25rem;
+  gap: 2.5rem;
   margin-top: 3rem;
   padding: 0;
   list-style: none;
@@ -326,26 +443,28 @@ body.site {
 .step::before {
   content: counter(step);
   display: block;
-  margin-bottom: 0.6rem;
-  color: var(--violet);
-  font-size: 2.75rem;
-  font-weight: 300;
+  margin-bottom: 0.7rem;
+  color: var(--muted);
+  font-size: 3.25rem;
+  font-weight: 200;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .step-title {
   font-size: 1.1875rem;
   font-weight: 700;
+  line-height: 1.3;
 }
 
 .step-text {
-  margin-top: 0.4rem;
-  color: #d9d3e8;
+  margin-top: 0.45rem;
+  color: var(--text);
 }
 
 .steps-terms {
-  max-width: 44rem;
-  margin-top: 2.75rem;
+  max-width: 46rem;
+  margin-top: 3rem;
   color: var(--muted);
   font-size: 0.9375rem;
 }
@@ -365,27 +484,38 @@ body.site {
 
 /* ----------------------------------------------------------------- status */
 
+/* What works is marked solid; what does not yet, hollow. */
 .status {
   display: grid;
-  gap: 3rem;
+  gap: 3.25rem;
   margin-top: 3rem;
 }
 
 .status-title {
-  font-size: 1.1875rem;
+  font-size: 1.375rem;
   font-weight: 700;
+  line-height: 1.25;
 }
 
 .status-list {
   display: grid;
-  gap: 0.9rem;
-  margin-top: 1rem;
-  padding-left: 1.1rem;
-  color: #d9d3e8;
+  gap: 1rem;
+  margin-top: 1.25rem;
+  padding-left: 1.25rem;
+  color: var(--text);
+  list-style-type: disc;
 }
 
 .status-list ::marker {
-  color: var(--violet);
+  color: var(--frame);
+}
+
+.status-list.not-yet {
+  list-style-type: circle;
+}
+
+.status-list.not-yet ::marker {
+  color: var(--muted);
 }
 
 .status-list strong {
@@ -407,10 +537,10 @@ body.site {
   padding: 1.25rem 1.5rem;
   overflow-x: auto;
   border: 1px solid var(--ink-line);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--ink-raised);
   color: var(--frame);
-  font: 0.9375rem/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font: 0.9375rem/1.65 var(--mono);
   tab-size: 2;
 }
 
@@ -419,9 +549,9 @@ body.site {
 }
 
 .code-after {
-  max-width: 40rem;
-  margin-top: 1.25rem;
-  color: var(--muted);
+  max-width: 42rem;
+  margin-top: 1.5rem;
+  color: var(--text);
 }
 
 /* ----------------------------------------------------------------- footer */
@@ -461,29 +591,25 @@ body.site {
 
 .questions {
   display: grid;
-  gap: 2rem;
-  margin-top: 2.5rem;
+  gap: 2.25rem;
+  margin-top: 2.75rem;
 }
 
 .question-title {
   font-size: 1.1875rem;
   font-weight: 700;
+  line-height: 1.3;
 }
 
 .question p {
   max-width: 36rem;
-  margin-top: 0.45rem;
-  color: #d9d3e8;
-}
-
-.question code {
-  color: var(--frame);
-  font: 0.875em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  margin-top: 0.5rem;
+  color: var(--text);
 }
 
 @media (min-width: 50rem) {
   .questions {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 2.5rem 4rem;
+    gap: 2.75rem 4rem;
   }
 }
