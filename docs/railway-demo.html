@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<!-- Built by scripts/build-site.py from site/layout.html and site/demos/railway-demo.html: edit those, not this file. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Toy railway | QUAR Engine</title>
+  <meta name="description" content="A wooden toy railway in AR, in the phone&#x27;s browser: two trains run round their loops, through a tunnel, past a station and over a level crossing.">
+  <link rel="canonical" href="https://engine.quar.pro/railway-demo.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Toy railway | QUAR Engine">
+  <meta property="og:description" content="A wooden toy railway in AR, in the phone&#x27;s browser: two trains run round their loops, through a tunnel, past a station and over a level crossing.">
+  <meta property="og:url" content="https://engine.quar.pro/railway-demo.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Toy railway", "description": "A wooden toy railway in AR, in the phone's browser: two trains run round their loops, through a tunnel, past a station and over a level crossing.", "url": "https://engine.quar.pro/railway-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
+  <link rel="stylesheet" href="assets/quar.css?v=0b0c95fcb4">
+  <style>
+    /* Three readings share the bar. If they do not all fit, it is the state
+       word that gives way: the brackets say the same thing in colour. */
+    .readout-values > div:not(:first-child) { flex: none; }
+
+    /* The photo and record buttons. Held upright, they stand at the foot of
+       the view on the right, above the buttons, where they keep off the
+       railway; on its side they keep to the right edge as on every demo. */
+    .dock {
+      display: contents;
+    }
+
+    @media (orientation: portrait) {
+      .dock {
+        position: absolute;
+        left: calc(var(--safe-left) + 10px);
+        right: calc(var(--safe-right) + 10px);
+        bottom: calc(var(--safe-bottom) + 74px);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 14px;
+        /* A tap beside the buttons still reaches the view. */
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .dock > * {
+        pointer-events: auto;
+      }
+
+      .dock > .capture-rail {
+        position: static;
+        transform: none;
+        margin-right: 12px;
+      }
+    }
+
+    /* Upright but short (a small phone, the browser's bars shown): the
+       buttons side by side. */
+    @media (orientation: portrait) and (max-height: 620px) {
+      .dock > .capture-rail {
+        flex-direction: row;
+      }
+    }
+  </style>
+</head>
+<body class="demo">
+  <script>
+    // If this page's code does not load completely, say so on the start
+    // screen instead of leaving a button that does nothing.
+    window.addEventListener('error', function () {
+      var start = document.getElementById('start');
+      var box = document.getElementById('start-error');
+      if (!start || start.hidden || !box || !box.hidden) return;
+      box.textContent = 'This page did not load completely. Reload it. If that does not help, wait a few minutes and try again.';
+      box.hidden = false;
+    });
+  </script>
+  <main class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Railway</dt><dd id="railway">Not placed</dd></div>
+        <div><dt>Trains</dt><dd id="trains">Not placed</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>The outline lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt>Size</dt><dd id="size">Not placed</dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div><dt>Whistle</dt><dd id="sound">Not blown</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>A wooden railway of this demo's own design, drawn on this phone from simple shapes: nothing is downloaded for it. Two loops of beech track that never meet. On the outer one an engine with its tender and two carriages stops at the station on every round; the barriers of the level crossing come down as it comes, and the signal at the end of the platform is raised to let it go. On the inner one a small tank engine pulls two wagons round the water tower.</p>
+      <p>It has not yet been tried on a phone: how smoothly it runs there is not known.</p>
+      <p data-backend="engine">The railway goes down on level ground the engine has found under the outline, a floor or a table top. Where nothing has been found, the floor is taken to be 1.2 m below where the phone was when you started, and the outline is drawn dashed: move the phone a step to the side while it looks at the floor, and the engine finds it. The railway is its real size, about 90 by 57 cm, once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds); until then it is drawn as large as a railway of that size would look from where you stand.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the railway is its real size, about 90 by 57 cm. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+      <p>The whistle is made on this phone by the browser, not recorded, and sounds only when you tap it. The light and the shadows are the railway's own, not the room's.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at the floor or a table.</p>
+
+    <div class="dock" id="dock"></div>
+
+    <footer class="actions" id="actions" hidden>
+      <button class="btn btn-primary" type="button" id="place-btn" disabled>Place the railway</button>
+      <button class="btn btn-primary" type="button" id="run-btn" hidden>Stop</button>
+      <button class="btn" type="button" id="whistle-btn" hidden>Whistle</button>
+      <button class="btn" type="button" id="move-btn" hidden>Move</button>
+    </footer>
+
+    <section class="start" id="start">
+      <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>Toy railway</h1>
+      <p class="start-lede">Lay a wooden toy railway on the floor or a table. Two trains run round their own loops: through a tunnel, past a station and over a level crossing.</p>
+      <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">Not yet tried on a phone. Uses the camera and the motion sensor. Nothing leaves this device.</p>
+      <a class="start-back" href="index.html">All demos</a>
+    </section>
+  </main>
+
+  <script type="importmap">
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=0b0c95fcb4" } }
+  </script>
+
+  <script type="module">
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      landingOn,
+    } from './assets/quar-demo.js?v=0b0c95fcb4';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=0b0c95fcb4';
+    import { Railway, Whistle, footprintOutline, VIEW_DISTANCE } from './assets/quar-railway.js?v=0b0c95fcb4';
+
+    /**
+     * On the engine, where no level ground has been found under the
+     * outline: the floor is taken to be this far below where the phone was
+     * at the start, in the session's units.
+     */
+    const ASSUMED_FLOOR = 1.2;
+    /** The demo's own words for what coaching asks. */
+    const COACHING_WORDS = {
+      detail: 'The tracking needs detail to hold on to. Keep a rug or some furniture in view.',
+      lookBack: 'Point the camera back at the railway.',
+    };
+    /** What the whistle did, in "More". */
+    const WHISTLE_WORDS = { blown: 'Made on this phone', none: 'Not in this browser' };
+
+    let THREE, session, camera, railway, reticle, solid, dashed, coaching, raycaster, floor, up;
+    let light;            // lights the railway with its soft room, the first time it is placed
+    let hit = null;       // where the outline is: { position, distance }
+    let assumed = false;  // on a floor taken to be there, not found
+    let placed = false;   // the railway is in the room
+    let metric = false;   // and was placed at its real size
+    let placedFrom = null; // how far away it was placed, in the session's units
+    let frames = 0;
+    let drawn = 0;
+    let since = performance.now();
+    const whistle = new Whistle();
+
+    /** Whether the session knows where the phone is well enough to put something in the room, and where. */
+    function canPlace() {
+      return Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    /** How large to draw it: its real size where the world is in metres, else as large as that would look from `distance` away. */
+    function sizeFor(distance) {
+      if (session.units === 'metres') return 1;
+      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
+    }
+
+    /**
+     * Which way the railway faces where it stands, at `at`: its front, the
+     * level crossing, towards the phone; seen from straight above, towards
+     * the bottom of the screen, where the person holding the phone stands.
+     */
+    function facing(at) {
+      camera.updateMatrixWorld();
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const towards = eye.clone().sub(at).projectOnPlane(up);
+      if (towards.length() < 0.2 * eye.distanceTo(at)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      towards.normalize();
+      const right = new THREE.Vector3().crossVectors(up, towards);
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+    }
+
+    /** Where the outline is: on level ground under the middle of the screen, or on the engine a floor taken to be there. */
+    function aim() {
+      // The session's world is levelled by gravity once the motion sensor
+      // has been heard from (on WebXR, from the start).
+      up.fromArray(session.up);
+      const landing = session.hitTest();
+      const ground = landing && !landing.upright ? landing : null;
+      hit = null;
+      assumed = false;
+      if (ground) {
+        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
+        setText('aim', landingOn(session, ground).words);
+      } else if (session.backend === 'engine') {
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        floor.normal.copy(up);
+        floor.constant = ASSUMED_FLOOR;
+        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
+        if (at && at.distanceTo(raycaster.ray.origin) < 8) {
+          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin) };
+          assumed = true;
+          setText('aim', 'A floor taken to be there');
+        } else {
+          setText('aim', 'Nothing level yet');
+        }
+      } else {
+        setText('aim', 'Nothing level yet');
+      }
+      if (hit) {
+        const size = sizeFor(hit.distance);
+        reticle.position.copy(hit.position).addScaledVector(up, 0.002 * size);
+        reticle.quaternion.copy(facing(hit.position));
+        reticle.scale.setScalar(size);
+      }
+      solid.visible = !assumed;
+      dashed.visible = assumed;
+      reticle.visible = Boolean(hit);
+    }
+
+    // The railway where the outline is, its front towards the phone, held
+    // there as the tracking puts itself right; the trains set off from the
+    // station.
+    function place() {
+      if (placed || !canPlace()) return;
+      railway.root.position.copy(hit.position);
+      railway.root.quaternion.copy(facing(hit.position));
+      railway.root.scale.setScalar(sizeFor(hit.distance));
+      light();
+      railway.reset();
+      setRunning(true);
+      railway.root.visible = true;
+      metric = session.units === 'metres';
+      placedFrom = hit.distance;
+      session.hold(railway.root);
+      placed = true;
+      reticle.visible = false;
+      showPlaced();
+    }
+
+    function takeUp() {
+      placed = false;
+      if (railway) {
+        session.release(railway.root);
+        railway.root.visible = false;
+      }
+      showPlaced();
+    }
+
+    function setRunning(on) {
+      if (railway) railway.setRunning(on);
+      setText('run-btn', on ? 'Stop' : 'Go');
+    }
+
+    /** Whether it is placed, and how long it is where the world's units say. */
+    function railwayWords() {
+      if (!placed) return 'Not placed';
+      if (session.units !== 'metres') return 'Placed';
+      return `${Math.round(railway.footprint.width * railway.root.scale.x * 100)} cm long`;
+    }
+
+    function sizeWords() {
+      if (!placed) return 'Not placed';
+      const { width, depth } = railway.footprint;
+      if (metric) return `Real size, about ${Math.round(width * 100)} by ${Math.round(depth * 100)} cm`;
+      return session.units === 'metres' ? 'Guessed. Place it again for its real size' : 'Guessed from the distance';
+    }
+
+    function showPlaced() {
+      $('place-btn').hidden = placed;
+      $('run-btn').hidden = !placed;
+      $('whistle-btn').hidden = !placed;
+      $('move-btn').hidden = !placed;
+      showWords();
+    }
+
+    function showWords() {
+      setText('railway', railwayWords());
+      setText('size', sizeWords());
+      setText('trains', placed ? railway.doing : 'Not placed');
+    }
+
+    /** A new world has begun, or the session ended: back to aiming. */
+    function forget() {
+      frames = 0;
+      hit = null;
+      if (reticle) reticle.visible = false;
+      takeUp();
+      setRunning(true);
+    }
+
+    function onFrame({ delta, tracked }) {
+      drawn += 1;
+      // What follows the tracker, once per tracked frame (the engine tracks
+      // the camera's frames, fewer than the screen draws).
+      if (tracked) {
+        showTracking(session);
+        frames += 1;
+        if (!placed) aim();
+        // Until it is placed: what the tracking needs, the floor or a table
+        // found, where to aim, distances measured. Once it is placed, only
+        // what keeps it in its place.
+        coaching.options = placed
+          ? { depth: false, words: COACHING_WORDS }
+          : { surfaces: 'level', metres: true, words: COACHING_WORDS };
+        showHint(coaching.update(), placed ? {} : {
+          aim: !hit ? 'Point the camera at the floor or a table.'
+            : assumed ? 'Move the phone a step to the side to find what is under the outline.' : '',
+          otherwise: 'Put the outline where the railway should go.',
+        });
+        $('place-btn').disabled = !canPlace();
+      }
+      // The trains keep real time, whatever the frame rate.
+      if (placed) railway.update(delta);
+
+      const now = performance.now();
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showWords();
+      drawn = 0;
+      since = now;
+    }
+
+    const ready = prepareSession({ capture: true }).then((prepared) => {
+      ({ THREE, session, camera } = prepared);
+      const { renderer, scene } = prepared;
+      wireCapture(session, { dock: $('dock') });
+      // The railway throws soft shadows on itself and on the floor, and its
+      // lacquer reflects a soft room of the demo's own, made when it is
+      // first placed.
+      light = prepareRenderer(THREE, renderer, scene);
+      raycaster = new THREE.Raycaster();
+      up = new THREE.Vector3(0, 1, 0);
+      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
+
+      railway = new Railway(THREE);
+      railway.root.visible = false;
+      scene.add(railway.root);
+
+      // The outline to aim with: the railway's own footprint, dashed where
+      // the floor under it is only assumed.
+      reticle = new THREE.Group();
+      solid = footprintOutline(THREE, railway.footprint);
+      dashed = footprintOutline(THREE, railway.footprint, { dashed: true });
+      dashed.visible = false;
+      reticle.add(solid, dashed);
+      reticle.visible = false;
+      scene.add(reticle);
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      // Where the browser shows its AR without the page over it, a tap on
+      // the view places the railway, then stops and starts the trains.
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        if (!placed) place();
+        else setRunning(!railway.running);
+      });
+      Object.assign(window.quarDemo, {
+        railway,
+        railwayNow: () => ({
+          placed,
+          metric,
+          holds: session.holds(railway.root),
+          located: session.located(railway.root),
+          visible: railway.root.visible,
+          root: railway.root.position.toArray(),
+          scale: railway.root.scale.x,
+          placedFrom,
+          ring: reticle.visible ? reticle.position.toArray() : null,
+          assumed,
+          ...railway.state(),
+        }),
+      });
+      return prepared;
+    });
+
+    wireSessionStart(ready, { started: forget, ended: forget });
+
+    $('place-btn').addEventListener('click', place);
+    $('move-btn').addEventListener('click', () => {
+      if (railway) takeUp();
+    });
+    $('run-btn').addEventListener('click', () => {
+      if (railway) setRunning(!railway.running);
+    });
+    $('whistle-btn').addEventListener('click', () => {
+      if (!railway || !placed) return;
+      // Sounded from this tap, which a browser needs before it plays one.
+      setText('sound', WHISTLE_WORDS[whistle.blow() ? 'blown' : 'none']);
+      railway.whistle();
+    });
+  </script>
+</body>
+</html>

@@ -52,6 +52,58 @@ All notable changes to QUAR Engine are documented in this file.
     - Starting each pose afresh showed that the drawn hand lying palm up never had its arm measured. Its forearm leaves the wrist at a sharp angle to the hand's axis in the picture, and the arm is looked for straight behind the wrist along the hand: every reading was empty. It had passed by taking over the width the right hand of the pose before had been given, remembered for 10 s, and failed when that ran out under load. The test now lets that hand's watch go round an average arm, and says why.
 - **Not tried on a phone yet.** The forearm is still taken to go straight on from the hand: where a bent wrist turns the arm away in the picture, the arm is not found or is read wider, and the watch lies along the hand rather than the arm.
 
+### Toy railway (2026-12-15)
+
+Asked for the same day: "a new demo with placing the toy - a kids small
+railway with the trains running around. Stylish and high end."
+
+- **`railway-demo.html`**, on the AR session in Three.js, as the rocket,
+  the lungs and the heart are: a wooden railway of the demo's own design,
+  about 90 by 57 cm, put down on level ground under an outline of its own
+  footprint (dashed on the engine where the floor is only assumed), its
+  front, the level crossing, towards the phone, and held by the session.
+  Its real size where the world is in metres; on the engine before then,
+  sized by how far away it is put, as if that were 1.6 m (put 1.6 units
+  away it is drawn at its real size, twice as far twice as large; 0.3 to
+  3 times). "Stop" and "Go", "Whistle" (made by Web Audio on the phone,
+  only from the tap), "Move"; a tap on the view where the page is not
+  shown over it places the railway, then stops and starts the trains.
+  Held upright, the photo and record buttons stand low on the right, above
+  the page's buttons.
+- **The railway** (`docs/assets/quar-railway.js`): two loops of beech
+  track that never meet, with routed grooves, the grain drawn once on a
+  canvas and each piece a slightly different board. On the outer loop an
+  engine with its tender and two carriages (navy and cream, lined in
+  brass, the windows lit) runs round at 11 cm a second, through a tunnel
+  in a hill stacked from six painted layers, over a level crossing whose
+  barriers come down as it comes (their lamps flashing) and go up once it
+  has passed, and stops at the station for about three seconds on every
+  round;
+  the signal at the end of the platform is raised just before it leaves.
+  On the inner loop a small tank engine pulls a wagon of logs and one of
+  blocks round the water tower, the other way. Wheels turn, the coupling
+  rods move with them, steam puffs from the chimneys as they go (soft at
+  its edges, one draw for all of it), and the trains keep real time where
+  frames come seldom (steps of at most a twentieth of a second, up to half
+  a second between frames). Its own
+  light, the soft room the lungs and the heart reflect, and a shadow on
+  the real floor or table. Static parts are merged by material, the wheels
+  and rods are instanced: 35 meshes in all, none over 15,000
+  vertices.
+- Tests: on the engine in the made-up room (the dashed outline before the
+  floor is found, then put down on the floor the engine found, sized by
+  its distance, both trains running with every car within 1 mm of the
+  middle of its track (0.024 mm at worst), stopped and started, the
+  whistle, taken up),
+  on IWER (nothing on a wall; on the table 0.85 m below at its real size,
+  90 cm long, held within 1 mm while the phone walks, gone when the AR
+  view ends), and at a desk in the made-up room (on the table, the signal
+  raised as the train leaves and the barriers down as it comes and up
+  again, the photo and record buttons clear of the readout and the page's
+  buttons at seven phone sizes).
+- Not tried on a phone: not how it draws there, nor its frame time, nor
+  how the whistle sounds from a phone's speaker. The page says so.
+
 ### A-Frame and the toy ship on both phones (2026-12-15)
 
 - **The A-Frame scene and the toy ship work on both phones**, the iPhone and the Galaxy A51, by the user's word ("It works on a phone. I've tried before.", then "A-frame example and the ship demo both on both of the phones"). The browsers, and on the A51 which AR ran, were not said; nothing was measured there.

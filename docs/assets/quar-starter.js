@@ -9,7 +9,7 @@
  * the button downloads quar-starter.zip.
  */
 
-import { STARTER_FILES } from './quar-starter-files.js?v=7fcb978970';
+import { STARTER_FILES } from './quar-starter-files.js?v=0b0c95fcb4';
 
 /** The folder the zip unpacks into. */
 export const STARTER_FOLDER = 'quar-starter';
