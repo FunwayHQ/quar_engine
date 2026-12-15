@@ -4,6 +4,15 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### MediaPipe's WebAssembly, left out of the commit (2026-12-15)
+
+- **What happened.** Opened on an iPhone, the published face demo said "The face model did not start (Aborted(both async and sync fetching of the wasm failed)...)". The site had no `vision_wasm_internal.wasm`: `.gitignore`'s `*.wasm` rule had left it out of the commit, and the live address gave a 404. Every test had passed, on the copy in the working folder.
+- **Fixed.** `.gitignore` lets the WebAssembly the site serves through (`!docs/assets/vendor/**/*.wasm`), and the file is committed.
+- **So that it cannot happen unseen again**:
+  - the site tests' server (`tests/site/serve.mjs`) serves `docs/` as a commit carries it, and does not serve files git ignores (`ignoredByGit`), saying which;
+  - a new test fails if any file in `docs/` is ignored by git.
+- Site tests: 1 new (137 in all).
+
 ### Faces: the first optional module (2026-12-15)
 
 Phase 9 of the plan, its first module. A page that uses no module loads nothing more than before: the engine and `quar-sdk.js` are unchanged and gain no tracking.

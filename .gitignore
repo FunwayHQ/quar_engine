@@ -11,6 +11,12 @@ dist/
 *.wasm
 *.js.map
 
+# ...but the WebAssembly the site serves goes in: GitHub Pages publishes
+# docs/ as committed, and a file left out here is missing there (MediaPipe's
+# was, on 2026-12-15, and the face demo could not start). The engine's own,
+# docs/pkg/quar_engine_bg.wasm, is tracked already.
+!docs/assets/vendor/**/*.wasm
+
 # IDE
 .idea/
 .vscode/

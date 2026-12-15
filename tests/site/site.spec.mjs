@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
-import { serveFolder } from './serve.mjs';
+import { ignoredByGit, serveFolder } from './serve.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -484,6 +484,18 @@ test('landing page: the live tracker runs and holds the cube', async ({ page, ba
   expect(assets.length).toBeGreaterThan(4);
   expect(assets.filter((url) => !url.includes('?v='))).toEqual([]);
   expect(problems).toEqual([]);
+});
+
+// GitHub Pages publishes docs/ as committed. A file there that git ignores
+// is left out of every commit and missing from the live site, while a test
+// run on the working folder would find it: MediaPipe's WebAssembly, on
+// 2026-12-15, under a `*.wasm` rule. (The server behind these tests does not
+// serve such files either.)
+test('every file in docs/ goes into a commit: git ignores none of them', () => {
+  const docs = path.join(repo, 'docs');
+  const ignored = ignoredByGit(docs);
+  test.skip(ignored === null, 'not in a git checkout');
+  expect([...ignored].map((file) => path.relative(docs, file))).toEqual([]);
 });
 
 test('landing page: every demo is linked', async ({ page }) => {
