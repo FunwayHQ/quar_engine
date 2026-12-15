@@ -13,7 +13,7 @@
  * expression.
  */
 
-import { FaceMesh, FaceOccluder, FACE_PARTS, FACE_TRIANGLES, canonicalPoint, canonicalUv } from './quar-face.js?v=6993bc1a61';
+import { FaceMesh, FaceOccluder, FACE_PARTS, FACE_TRIANGLES, canonicalPoint, canonicalUv } from './quar-face.js?v=a6978e6a05';
 
 /** The looks, in the order the page offers them. */
 export const LOOKS = ['glasses', 'mask', 'makeup'];
@@ -505,5 +505,202 @@ export class FaceLooks {
     this.lift += (wanted - this.lift) * (1 - Math.exp(-Math.max(0, ms) / 90));
     this.hat.position.set(0, 0.087 + 0.026 * this.lift, -0.048);
     this.hat.rotation.set(-0.09 - 0.16 * this.lift, 0, 0);
+  }
+}
+
+/**
+ * MediaPipe's mean face in dots, drawn on a canvas of its own while the face
+ * model loads (`show(loading)`, with the face session's `loading`). The dots
+ * light from the brow down as the files come, with a line along where they
+ * have reached; while the model is being started a line runs down the face
+ * again and again. A face that turns (`turn`) does so a little from side to
+ * side while it waits. Once the model is ready it turns to face out and
+ * stands still, or fades away (`fade`). Where the visitor asks for less
+ * motion it neither turns nor runs a line.
+ */
+export class LoadingFace {
+  /**
+   * `height`: the face's height as a share of the canvas's (less where the
+   * canvas is narrow); `middle`: where its middle stands, as a share of the
+   * canvas's height down; `halo`: a dark rim round each dot, for drawing
+   * over the camera's picture; `dots`: their size, as a share of the face's
+   * height.
+   */
+  constructor(canvas, { fade = false, halo = false, turn = true, height = 0.86, middle = 0.5, dots = 0.0065 } = {}) {
+    this.canvas = canvas;
+    this.context = canvas.getContext('2d');
+    this.fade = fade;
+    this.halo = halo;
+    this.turn = turn;
+    this.dots = dots;
+    this.height = height;
+    this.middle = middle;
+    this.points = [];
+    for (let i = 0; i < 468; i += 1) this.points.push(canonicalPoint(i).map((v) => v * 100));
+    const ys = this.points.map((p) => p[1]);
+    const xs = this.points.map((p) => p[0]);
+    const zs = this.points.map((p) => p[2]);
+    this.top = Math.max(...ys);
+    this.bottom = Math.min(...ys);
+    this.across = Math.max(...xs) - Math.min(...xs);
+    this.deep = [Math.min(...zs), Math.max(...zs)];
+    // The order the dots light in: from the brow down.
+    const order = this.points.map((_, i) => i).sort((a, b) => this.points[b][1] - this.points[a][1]);
+    this.rank = new Float32Array(468);
+    order.forEach((i, k) => {
+      this.rank[i] = (k + 0.5) / 468;
+    });
+    this.heightAt = order.map((i) => this.points[i][1]);
+    this.loading = { stage: 'fetching', share: 0 };
+    this.still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    this.began = performance.now();
+    this.readyAt = null;
+    this.frame = 0;
+  }
+
+  /** How loading stands: the face session's `loading`. */
+  show(loading) {
+    if (loading.stage === 'ready' && this.loading.stage !== 'ready') this.readyAt = performance.now();
+    if (loading.stage !== 'ready') this.readyAt = null;
+    this.loading = loading;
+    this.wake();
+  }
+
+  /** Whether it is drawn at all (its canvas is hidden otherwise). */
+  set visible(on) {
+    this.canvas.hidden = !on;
+    if (on) {
+      this.wake();
+    } else if (this.frame) {
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+    }
+  }
+
+  get visible() {
+    return !this.canvas.hidden;
+  }
+
+  wake() {
+    if (!this.frame && this.visible) this.frame = requestAnimationFrame((now) => this.draw(now));
+  }
+
+  /** The height on the face, in centimetres, that a share of the dots has reached from the brow down. */
+  reached(share) {
+    const k = Math.min(467, Math.max(0, share * 468 - 0.5));
+    const below = Math.floor(k);
+    const above = Math.min(467, below + 1);
+    return this.heightAt[below] + (this.heightAt[above] - this.heightAt[below]) * (k - below);
+  }
+
+  draw(now) {
+    this.frame = 0;
+    const canvas = this.canvas;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2.5);
+    const width = Math.round(canvas.clientWidth * ratio);
+    const height = Math.round(canvas.clientHeight * ratio);
+    if (!width || !height || !this.context) return;
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    const context = this.context;
+    context.clearRect(0, 0, width, height);
+
+    const { stage, share } = this.loading;
+    const since = now - this.began;
+    // Settling once ready: the turn eases out, and a face that fades goes.
+    const settled = this.readyAt === null ? 0 : Math.min(1, (now - this.readyAt) / 700);
+    const ease = settled * settled * (3 - 2 * settled);
+    const opacity = this.fade ? 1 - ease : 1;
+    if (opacity <= 0) {
+      this.visible = false;
+      return;
+    }
+    const swing = this.still || !this.turn ? 0 : 1 - ease;
+    const yaw = 0.42 * swing * Math.sin((2 * Math.PI * since) / 6500);
+    const pitch = 0.07 * swing * Math.sin((2 * Math.PI * since) / 9100);
+
+    // How far the dots are lit, and where the line runs.
+    const fetching = stage === 'fetching';
+    const lit = fetching ? (share ?? 0) : 1;
+    let line = null;
+    if (fetching && share !== null && share > 0 && share < 1) line = share;
+    else if (!this.still && (stage === 'starting' || (fetching && share === null))) line = ((since / 1900) % 1.25) - 0.1;
+
+    const faceHeight = this.top - this.bottom;
+    const scale = Math.min((this.height * height) / faceHeight, (0.86 * width) / this.across);
+    const ox = width / 2;
+    const oy = this.middle * height;
+    const mid = (this.top + this.bottom) / 2;
+    const radius = Math.max(1.1 * ratio, faceHeight * scale * this.dots);
+    const cy = Math.cos(yaw);
+    const sy = Math.sin(yaw);
+    const cp = Math.cos(pitch);
+    const sp = Math.sin(pitch);
+    const [near, far] = [this.deep[1], this.deep[0]];
+
+    const dim = new Path2D();
+    const halo = new Path2D();
+    const bright = new Path2D();
+    const depth = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+    this.points.forEach((p, i) => {
+      const x = p[0] * cy + p[2] * sy;
+      const z = -p[0] * sy + p[2] * cy;
+      const y = p[1] - mid;
+      const y2 = y * cp - z * sp;
+      const z2 = y * sp + z * cp;
+      const sx = ox + x * scale;
+      const syy = oy - y2 * scale;
+      const rank = this.rank[i];
+      if (this.halo) {
+        halo.moveTo(sx + radius + 0.5 * ratio, syy);
+        halo.arc(sx, syy, radius + 0.5 * ratio, 0, 2 * Math.PI);
+      }
+      if (line !== null && Math.abs(rank - line) < 0.025) {
+        bright.moveTo(sx + radius * 1.35, syy);
+        bright.arc(sx, syy, radius * 1.35, 0, 2 * Math.PI);
+      } else if (rank < lit) {
+        const nearness = (z2 - far) / (near - far);
+        const bucket = depth[Math.max(0, Math.min(3, Math.floor(nearness * 4)))];
+        bucket.moveTo(sx + radius, syy);
+        bucket.arc(sx, syy, radius, 0, 2 * Math.PI);
+      } else {
+        dim.moveTo(sx + radius, syy);
+        dim.arc(sx, syy, radius, 0, 2 * Math.PI);
+      }
+    });
+
+    context.globalAlpha = opacity;
+    if (this.halo) {
+      context.fillStyle = 'rgba(19, 12, 34, 0.5)';
+      context.fill(halo);
+    }
+    context.fillStyle = 'rgba(205, 178, 245, 0.2)';
+    context.fill(dim);
+    // Nearer dots brighter; over the camera's picture, all of them bright enough to see.
+    const [faint, step] = this.halo ? [0.72, 0.09] : [0.45, 0.18];
+    depth.forEach((path, k) => {
+      context.fillStyle = `rgba(205, 178, 245, ${faint + step * k})`;
+      context.fill(path);
+    });
+    if (line !== null && line > 0 && line < 1) {
+      // Along where the dots have reached, a little wider than the face.
+      const at = oy - (this.reached(line) - mid) * cp * scale;
+      const half = (this.across / 2 + 1.2) * scale;
+      context.strokeStyle = 'rgba(238, 240, 255, 0.55)';
+      context.lineWidth = Math.max(1, 0.6 * ratio);
+      context.beginPath();
+      context.moveTo(ox - half, at);
+      context.lineTo(ox + half, at);
+      context.stroke();
+    }
+    context.fillStyle = '#eef0ff';
+    context.fill(bright);
+    context.globalAlpha = 1;
+
+    // Moving while it waits; still once settled, or where less motion is asked for.
+    const moving = !this.still && (stage === 'fetching' || stage === 'starting');
+    if (moving || (this.readyAt !== null && settled < 1)) this.wake();
   }
 }

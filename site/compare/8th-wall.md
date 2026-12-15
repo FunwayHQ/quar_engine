@@ -16,7 +16,7 @@ QUAR's makers wrote this page. What it says of 8th Wall is taken from 8th Wall's
 | Licence | MIT, all of it, world tracking included | MIT, except world tracking (SLAM): a closed binary under a licence of its own, released in January 2026 |
 | History | Young: version 0.5.0, December 2026 | Previously a paid service; Niantic bought it in 2022 |
 | Image targets | Flat, and wrapped round cylinders and cones | Flat, cylindrical and conical |
-| Faces | New in December 2026, as an optional module on Google's MediaPipe; not yet tried on a phone | Face effects |
+| Faces | New in December 2026, as an optional module on Google's MediaPipe; seen working on an iPhone, not yet on Android | Face effects |
 | The sky | Not yet | Sky effects |
 | Hands | Not yet | Not included |
 | AR tied to places on a map | No | Not included (VPS and Maps) |
@@ -35,7 +35,7 @@ QUAR's world tracking is in its repository with everything else, under the same 
 
 ## Where 8th Wall is ahead
 
-- **The sky, and faces with a record.** Sky effects and face effects are in its open-source engine. QUAR has no sky effects yet, and its face module, new in December 2026, has not yet been tried on a phone.
+- **The sky, and faces with a record.** Sky effects and face effects are in its open-source engine. QUAR has no sky effects yet, and its face module, new in December 2026, has been seen working only on an iPhone.
 - **A long record.** 8th Wall was a paid service before it was opened up, and Niantic bought it in 2022. QUAR is young: version 0.5.0 came out in December 2026, and its demos have been tried by eye on one iPhone and one Android phone.
 - **An app to build in.** 8th Wall has a desktop app. QUAR has no editor: a page is HTML and JavaScript, written in whatever editor you use.
 
@@ -50,7 +50,7 @@ QUAR's world tracking is in its repository with everything else, under the same 
 
 ## What QUAR does not have
 
-- The sky and hands. Its face module is new, and has not yet been tried on a phone.
+- The sky and hands. Its face module is new, and has been seen working only on an iPhone.
 - AR tied to places on a map.
 - An editor, a hosted platform or a package on npm. The [tutorials' starter](../tutorials/) is a download with everything a page needs.
 - Much time on phones. As of December 2026 its demos have been tried by eye on one iPhone and one Android phone; most of what it does has been measured in simulated rooms and on recordings from a phone. [What works, and what does not yet](../#status) has the details.

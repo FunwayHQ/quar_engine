@@ -703,18 +703,77 @@ function visionModule(address) {
     }
     return loading;
 }
-/** Fetch the model's bytes. */
-async function fetchModel(address) {
+/**
+ * The length of what the page will read from `response`, where the server
+ * says it: not where it compressed what it sent, since its length is then
+ * the compressed one.
+ */
+function lengthToRead(response) {
+    const headers = response.headers;
+    if (!headers || typeof headers.get !== 'function')
+        return null;
+    const encoding = headers.get('content-encoding');
+    if (encoding && encoding.trim().toLowerCase() !== 'identity')
+        return null;
+    const length = Number(headers.get('content-length'));
+    return Number.isFinite(length) && length > 0 ? length : null;
+}
+/**
+ * Fetch a file's bytes, telling `progress` as they come. `what` names the
+ * file in the message for people where it cannot be fetched; `size` is its
+ * length where the page knows it (see `MediaPipeFiles.wasmSize`).
+ */
+async function fetchBytes(address, what, { size, progress } = {}) {
+    const failed = (err) => new ARSessionError(`${what} could not be fetched. Check the connection and reload the page.`, err);
     let response;
     try {
         response = await fetch(address);
     }
     catch (err) {
-        throw new ARSessionError('The face model could not be fetched. Check the connection and reload the page.', err);
+        throw failed(err);
     }
     if (!response.ok)
-        throw new ARSessionError(`The face model could not be fetched (${response.status} for ${address}).`);
-    return new Uint8Array(await response.arrayBuffer());
+        throw new ARSessionError(`${what} could not be fetched (${response.status} for ${address}).`);
+    const total = size && size > 0 ? size : lengthToRead(response);
+    const reader = response.body && typeof response.body.getReader === 'function' ? response.body.getReader() : null;
+    if (!reader) {
+        let bytes;
+        try {
+            bytes = new Uint8Array(await response.arrayBuffer());
+        }
+        catch (err) {
+            throw failed(err);
+        }
+        progress?.(bytes.length, Math.max(total ?? 0, bytes.length));
+        return bytes;
+    }
+    progress?.(0, total);
+    const chunks = [];
+    let received = 0;
+    for (;;) {
+        let chunk;
+        try {
+            chunk = await reader.read();
+        }
+        catch (err) {
+            throw failed(err);
+        }
+        if (chunk.done)
+            break;
+        chunks.push(chunk.value);
+        received += chunk.value.length;
+        // A total that was wrong is not let stand below what has come.
+        progress?.(received, total === null ? null : Math.max(total, received));
+    }
+    if (chunks.length === 1)
+        return chunks[0];
+    const bytes = new Uint8Array(received);
+    let at = 0;
+    for (const chunk of chunks) {
+        bytes.set(chunk, at);
+        at += chunk.length;
+    }
+    return bytes;
 }
 /** An address the page gave, as the page means it (an import from this module would otherwise read it against the module's own address). */
 function fromThePage(address) {
@@ -723,19 +782,28 @@ function fromThePage(address) {
 /** MediaPipe's face landmarker, made from the page's copy of MediaPipe. */
 const loadMediaPipe = async (options) => {
     const vision = await visionModule(fromThePage(options.files.bundle));
-    const landmarker = await vision.FaceLandmarker.createFromOptions({ wasmLoaderPath: fromThePage(options.files.loader), wasmBinaryPath: fromThePage(options.files.wasm) }, {
-        // A copy each time: the bytes are needed again if the graphics chip fails and the processor is tried.
-        baseOptions: { modelAssetBuffer: options.model.slice(), delegate: options.delegate === 'gpu' ? 'GPU' : 'CPU' },
-        runningMode: 'VIDEO',
-        numFaces: options.faces,
-        outputFaceBlendshapes: options.expressions,
-        outputFacialTransformationMatrixes: true,
-    });
-    return {
-        delegate: options.delegate,
-        detect: (source, timeMs) => landmarker.detectForVideo(source, timeMs),
-        close: () => landmarker.close(),
-    };
+    // WebAssembly fetched already is handed over from memory: MediaPipe takes
+    // it from whatever address it is given, and would fetch it again.
+    const fetched = options.wasm ? URL.createObjectURL(new Blob([options.wasm], { type: 'application/wasm' })) : null;
+    try {
+        const landmarker = await vision.FaceLandmarker.createFromOptions({ wasmLoaderPath: fromThePage(options.files.loader), wasmBinaryPath: fetched ?? fromThePage(options.files.wasm) }, {
+            // A copy each time: the bytes are needed again if the graphics chip fails and the processor is tried.
+            baseOptions: { modelAssetBuffer: options.model.slice(), delegate: options.delegate === 'gpu' ? 'GPU' : 'CPU' },
+            runningMode: 'VIDEO',
+            numFaces: options.faces,
+            outputFaceBlendshapes: options.expressions,
+            outputFacialTransformationMatrixes: true,
+        });
+        return {
+            delegate: options.delegate,
+            detect: (source, timeMs) => landmarker.detectForVideo(source, timeMs),
+            close: () => landmarker.close(),
+        };
+    }
+    finally {
+        if (fetched)
+            URL.revokeObjectURL(fetched);
+    }
 };
 
 /**
@@ -772,6 +840,17 @@ class Callbacks {
     call(...args) {
         for (const callback of [...this.list])
             callback(...args);
+    }
+    /** As `call`, but a callback that throws keeps neither the others nor the caller from going on. */
+    callSafely(...args) {
+        for (const callback of [...this.list]) {
+            try {
+                callback(...args);
+            }
+            catch (err) {
+                console.error(err);
+            }
+        }
     }
     get size() {
         return this.list.size;
@@ -826,9 +905,18 @@ class FaceSession {
         this.starting = false;
         this.found = [];
         this.landmarker = null;
-        this.loading = null;
+        /** The landmarker on its way, from when `prepare` began it. */
+        this.coming = null;
         this.loadError = null;
         this.model = null;
+        /** The WebAssembly's bytes, from when they have come until the model has started. */
+        this.wasm = null;
+        this.loadStage = 'fetching';
+        /** Bytes of each file so far, and of how many where known. */
+        this.bytes = {
+            wasm: { received: 0, total: null },
+            model: { received: 0, total: null },
+        };
         /** While the processor is being tried after the graphics chip failed. */
         this.switching = false;
         this.video = null;
@@ -849,6 +937,7 @@ class FaceSession {
         this.frames = new Callbacks();
         this.ends = new Callbacks();
         this.errors = new Callbacks();
+        this.loadings = new Callbacks();
         /** The drawing as it stands, straight after it was drawn, scaled to `longest` at most. */
         this.compose = (canvas, longest) => {
             const source = this.renderer.domElement;
@@ -891,19 +980,21 @@ class FaceSession {
      * begins it). Resolves once the model is ready to look at faces.
      */
     prepare() {
-        if (!this.loading) {
-            this.loading = this.load();
-            this.loading.then((landmarker) => {
+        if (!this.coming) {
+            this.coming = this.load();
+            this.coming.then((landmarker) => {
                 this.landmarker = landmarker;
                 if (this.isRunning && this.current === 'loading')
                     this.current = 'searching';
+                this.loadingIs('ready');
             }, (err) => {
                 this.loadError = err;
+                this.loadingIs('failed');
                 if (this.isRunning)
                     this.fail(err);
             });
         }
-        return this.loading.then(() => undefined);
+        return this.coming.then(() => undefined);
     }
     /** Whether the model is ready. */
     get loaded() {
@@ -913,19 +1004,75 @@ class FaceSession {
         if (!(await hasWasmSimd())) {
             throw new ARSessionError('This browser cannot run the face model: it needs WebAssembly with SIMD (Safari 16.4 or later, Chrome 91 or later).');
         }
-        this.model = await fetchModel(this.options.model);
-        const asked = this.options.delegate ?? 'auto';
-        if (asked !== 'auto')
-            return this.make(asked);
-        if (hasWebGL2()) {
-            try {
-                return await this.make('gpu');
+        // Both at once, counted as they come. The WebAssembly is fetched here,
+        // rather than by MediaPipe, so that it can be counted; MediaPipe is then
+        // handed these bytes.
+        const files = this.options.mediapipe;
+        const [model, wasm] = await Promise.all([
+            fetchBytes(this.options.model, 'The face model', { size: this.options.modelSize, progress: (received, total) => this.came('model', received, total) }),
+            fetchBytes(files.wasm, 'What runs the face model', { size: files.wasmSize, progress: (received, total) => this.came('wasm', received, total) }),
+        ]);
+        this.model = model;
+        this.wasm = wasm;
+        this.loadingIs('starting');
+        try {
+            const asked = this.options.delegate ?? 'auto';
+            if (asked !== 'auto')
+                return await this.make(asked);
+            if (hasWebGL2()) {
+                try {
+                    return await this.make('gpu');
+                }
+                catch (err) {
+                    console.warn('The face model did not start on the graphics chip, so it runs on the processor.', err);
+                }
             }
-            catch (err) {
-                console.warn('The face model did not start on the graphics chip, so it runs on the processor.', err);
-            }
+            return await this.make('cpu');
         }
-        return this.make('cpu');
+        finally {
+            // Not kept: if the graphics chip fails later on, MediaPipe fetches the
+            // WebAssembly for the processor itself (the browser has it by then).
+            this.wasm = null;
+        }
+    }
+    came(file, received, total) {
+        this.bytes[file] = { received, total };
+        if (this.loadings.size)
+            this.loadings.callSafely(this.loading);
+    }
+    loadingIs(stage) {
+        this.loadStage = stage;
+        if (this.loadings.size)
+            this.loadings.callSafely(this.loading);
+    }
+    /**
+     * How far MediaPipe's runtime and the model have come: they begin to load
+     * when the session is made, and the camera can be started before they are
+     * here (the state is then 'loading').
+     */
+    get loading() {
+        const { wasm, model } = this.bytes;
+        const received = wasm.received + model.received;
+        const stage = this.loadStage;
+        if (stage === 'starting' || stage === 'ready')
+            return { stage, received, total: received, share: 1 };
+        const total = wasm.total !== null && model.total !== null ? wasm.total + model.total : null;
+        return { stage, received, total, share: total ? Math.min(1, received / total) : null };
+    }
+    /**
+     * Called at once with how loading stands (`loading`), then whenever that
+     * changes, until it is 'ready' or 'failed': for a page that shows how far
+     * it has come. Returns a function that stops it.
+     */
+    onLoading(callback) {
+        const stop = this.loadings.add(callback);
+        try {
+            callback(this.loading);
+        }
+        catch (err) {
+            console.error(err);
+        }
+        return stop;
     }
     async make(delegate) {
         if (!this.model)
@@ -934,6 +1081,7 @@ class FaceSession {
             return await this.factory({
                 files: this.options.mediapipe,
                 model: this.model,
+                wasm: this.wasm ?? undefined,
                 delegate,
                 faces: this.most,
                 expressions: this.options.expressions ?? true,

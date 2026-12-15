@@ -752,6 +752,11 @@ session.onFrame(({ faces }) => {
   if (face) nose.scale.setScalar(1 + face.expressions.jawOpen);
 });
 
+// How far MediaPipe and the model have come, while they come.
+session.onLoading(({ share }) => {
+  progress.value = share ?? 0;
+});
+
 startButton.onclick = () => session.start(); // from a tap: the camera first
 ```
 
@@ -782,6 +787,15 @@ startButton.onclick = () => session.start(); // from a tap: the camera first
   has not or where the graphics chip fails; `details.delegate` says which.
   `details` also gives the model's time a frame and how many frames a
   second it looks at.
+- **While it loads**: MediaPipe and the model begin to load when the
+  session is made, and the camera may be started before they have come
+  (`state` is then 'loading'). `loading` says how far they have come:
+  `stage` ('fetching', 'starting', 'ready' or 'failed'), `received` and
+  `total` in bytes, and `share`, 0 to 1. `onLoading(callback)` is told at
+  once and then as it changes. Where the server compresses the files (GitHub
+  Pages does), give their sizes, `mediapipe.wasmSize` and `modelSize`: the
+  length a server gives for a compressed file is not what the page reads,
+  and without them `total` and `share` stay null while the files come.
 - **What it needs**: WebAssembly with SIMD (Safari 16.4 or later, Chrome 91
   or later). Elsewhere `start()` rejects with a message for the person
   holding the phone, as it does where the camera is refused.

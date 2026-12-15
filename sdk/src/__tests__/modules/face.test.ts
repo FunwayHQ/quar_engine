@@ -21,9 +21,9 @@ import {
 import { FACE_AFRAME_COMPONENTS, aframeFaceSession, registerFaceAFrame } from '../../modules/face/aframe';
 import { FaceSession } from '../../modules/face/FaceSession';
 import { canonicalPoint, canonicalUv, coverCrop, facePoints, MEDIAPIPE_FIELD_OF_VIEW, poseFromMatrix, stageFieldOfView } from '../../modules/face/geometry';
-import type { Landmarker, LandmarkerOptions, ModelPoint, ModelResult } from '../../modules/face/landmarker';
+import { lengthToRead, type Landmarker, type LandmarkerOptions, type ModelPoint, type ModelResult } from '../../modules/face/landmarker';
 import { FaceMesh, FaceOccluder, HEAD_SHAPE } from '../../modules/face/paint';
-import type { Face } from '../../modules/face/types';
+import type { Face, FaceLoading } from '../../modules/face/types';
 import type { AFrameLike } from '../../session/aframeScene';
 import { ARSessionError } from '../../session/errors';
 
@@ -244,6 +244,45 @@ async function sessionWith(factory: ReturnType<typeof standIn>['factory'], extra
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+/** Wait (a little) until `check` holds: the browser's own steps, such as compiling WebAssembly, take more than a turn. */
+async function until(check: () => boolean): Promise<void> {
+  for (let i = 0; i < 500 && !check(); i += 1) await new Promise((resolve) => setTimeout(resolve, 1));
+}
+
+/** A response whose body comes when the test sends it, with the server's headers as given. */
+function arriving(headers: Record<string, string> = {}) {
+  type Read = { done: boolean; value?: Uint8Array };
+  const waiting: Array<(read: Read) => void> = [];
+  const queued: Read[] = [];
+  const give = (read: Read) => {
+    const reader = waiting.shift();
+    if (reader) reader(read);
+    else queued.push(read);
+  };
+  const response = {
+    ok: true,
+    status: 200,
+    headers: { get: (name: string) => headers[name.toLowerCase()] ?? null },
+    body: {
+      getReader: () => ({
+        read: () => new Promise<Read>((resolve) => {
+          const next = queued.shift();
+          if (next) resolve(next);
+          else waiting.push(resolve);
+        }),
+      }),
+    },
+  };
+  return { response, send: (bytes: number[]) => give({ done: false, value: new Uint8Array(bytes) }), finish: () => give({ done: true }) };
+}
+
+/** Fetch answered by `model` for the model and `wasm` for the WebAssembly. */
+function serving(model: { response: unknown }, wasm: { response: unknown }): jest.Mock {
+  const fetch = jest.fn(async (address: string) => (address.endsWith('.task') ? model.response : wasm.response));
+  (globalThis as unknown as { fetch: unknown }).fetch = fetch;
+  return fetch;
+}
+
 describe('FaceSession', () => {
   it('finds the face in each new camera frame and puts it in the world', async () => {
     const mediapipe = standIn(() => FOUND);
@@ -392,6 +431,90 @@ describe('FaceSession', () => {
     expect(tracks[0].stop).toHaveBeenCalled();
     expect(stage.querySelector('video')).toBeNull();
     expect(mediapipe.factory).not.toHaveBeenCalled();
+  });
+
+  it('says how far loading has come: both files at once, counted as they come, then the model started', async () => {
+    const model = arriving();
+    const wasm = arriving({ 'content-encoding': 'gzip', 'content-length': '2' });
+    const fetch = serving(model, wasm);
+    const mediapipe = standIn(() => FOUND);
+    const { session } = await sessionWith(mediapipe.factory, { modelSize: 4, mediapipe: { ...FILES, wasmSize: 6 } });
+    const told: FaceLoading[] = [];
+    session.onLoading((loading) => told.push(loading));
+    // Told at once, before anything has come.
+    expect(told).toEqual([{ stage: 'fetching', received: 0, total: null, share: null }]);
+    // A page's callback that throws does not stop the loading.
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    session.onLoading((loading) => {
+      if (loading.received) throw new Error('The page tripped');
+    });
+
+    // Both are asked for before either has come.
+    await until(() => fetch.mock.calls.length === 2);
+    expect(fetch.mock.calls.map(([address]) => address)).toEqual(['models/face.task', 'mp/vision_wasm_internal.wasm']);
+    await until(() => session.loading.total === 10);
+    // The sizes given are taken: the server's length for the compressed WebAssembly is not what the page reads.
+    expect(session.loading).toEqual({ stage: 'fetching', received: 0, total: 10, share: 0 });
+    model.send([1, 2]);
+    await until(() => session.loading.received === 2);
+    expect(session.loading).toEqual({ stage: 'fetching', received: 2, total: 10, share: 0.2 });
+    wasm.send([5, 6, 7]);
+    wasm.send([8, 9, 10]);
+    model.send([3, 4]);
+    await until(() => session.loading.received === 10);
+    expect(session.loading.share).toBe(1);
+    expect(session.loading.stage).toBe('fetching');
+    expect(mediapipe.factory).not.toHaveBeenCalled();
+
+    model.finish();
+    wasm.finish();
+    await session.prepare();
+    expect(session.loading).toEqual({ stage: 'ready', received: 10, total: 10, share: 1 });
+    expect(told.map((loading) => loading.stage).filter((stage, i, all) => stage !== all[i - 1])).toEqual(['fetching', 'starting', 'ready']);
+    expect(told.map((loading) => loading.received)).toEqual([...told.map((loading) => loading.received)].sort((a, b) => a - b));
+    expect(error).toHaveBeenCalled();
+    // MediaPipe is handed the bytes as they came, and does not fetch them again.
+    expect(Array.from(mediapipe.made[0].model)).toEqual([1, 2, 3, 4]);
+    expect(Array.from(mediapipe.made[0].wasm ?? [])).toEqual([5, 6, 7, 8, 9, 10]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes a file\'s size from the server where it sends the file as it is, and guesses none where it compresses it', async () => {
+    expect(lengthToRead({ headers: { get: (name: string) => ({ 'content-length': '4' })[name] ?? null } } as unknown as Response)).toBe(4);
+    expect(lengthToRead({ headers: { get: (name: string) => ({ 'content-length': '4', 'content-encoding': 'identity' })[name] ?? null } } as unknown as Response)).toBe(4);
+    expect(lengthToRead({ headers: { get: (name: string) => ({ 'content-length': '2', 'content-encoding': 'br' })[name] ?? null } } as unknown as Response)).toBeNull();
+    expect(lengthToRead({ headers: { get: () => null } } as unknown as Response)).toBeNull();
+
+    const model = arriving({ 'content-length': '4' });
+    const wasm = arriving({ 'content-encoding': 'gzip', 'content-length': '2' });
+    serving(model, wasm);
+    const mediapipe = standIn(() => FOUND);
+    const { session } = await sessionWith(mediapipe.factory);
+    model.send([1, 2, 3, 4]);
+    wasm.send([5, 6, 7]);
+    await until(() => session.loading.received === 7);
+    // How much is to come is not known while the WebAssembly comes compressed.
+    expect(session.loading).toEqual({ stage: 'fetching', received: 7, total: null, share: null });
+    model.finish();
+    wasm.finish();
+    await session.prepare();
+    expect(session.loading).toEqual({ stage: 'ready', received: 7, total: 7, share: 1 });
+  });
+
+  it('says which file could not be fetched, and that loading failed', async () => {
+    const model = arriving();
+    const fetch = serving(model, { response: { ok: false, status: 404 } });
+    const mediapipe = standIn(() => FOUND);
+    const { session } = await sessionWith(mediapipe.factory);
+    model.send([1]);
+    model.finish();
+    await expect(session.prepare()).rejects.toThrow('What runs the face model could not be fetched (404 for mp/vision_wasm_internal.wasm).');
+    expect(session.loading.stage).toBe('failed');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(mediapipe.factory).not.toHaveBeenCalled();
+    // And the camera is not left running when the page starts the session.
+    await expect(session.start()).rejects.toBeInstanceOf(ARSessionError);
+    expect(tracks[0].stop).toHaveBeenCalled();
   });
 
   it('puts the page back as it was when it ends', async () => {

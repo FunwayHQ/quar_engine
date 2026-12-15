@@ -19,6 +19,13 @@ export interface MediaPipeFiles {
   loader: string;
   /** The WebAssembly, `vision_wasm_internal.wasm` (the build that needs WebAssembly's SIMD). */
   wasm: string;
+  /**
+   * The WebAssembly's size in bytes, for telling how far loading has come
+   * (`FaceSession.loading`) where the server compresses it: the length a
+   * server gives for a compressed file is the compressed one, and what the
+   * page reads cannot be measured against it. 11,153,617 at 0.10.35.
+   */
+  wasmSize?: number;
 }
 
 /** Where the model runs: on the graphics chip ('gpu') or the processor ('cpu'). */
@@ -51,6 +58,8 @@ export interface LandmarkerOptions {
   files: MediaPipeFiles;
   /** The model's bytes. */
   model: Uint8Array;
+  /** The WebAssembly's bytes, where they were fetched already (MediaPipe fetches `files.wasm` itself otherwise). */
+  wasm?: Uint8Array;
   delegate: FaceDelegate;
   /** How many faces to follow at most. */
   faces: number;
@@ -121,16 +130,77 @@ function visionModule(address: string): Promise<VisionModule> {
   return loading;
 }
 
-/** Fetch the model's bytes. */
-export async function fetchModel(address: string): Promise<Uint8Array> {
+/** Told as the bytes of a file come in: how many so far, and of how many where that is known. */
+export type BytesProgress = (received: number, total: number | null) => void;
+
+/**
+ * The length of what the page will read from `response`, where the server
+ * says it: not where it compressed what it sent, since its length is then
+ * the compressed one.
+ */
+export function lengthToRead(response: Response): number | null {
+  const headers = response.headers;
+  if (!headers || typeof headers.get !== 'function') return null;
+  const encoding = headers.get('content-encoding');
+  if (encoding && encoding.trim().toLowerCase() !== 'identity') return null;
+  const length = Number(headers.get('content-length'));
+  return Number.isFinite(length) && length > 0 ? length : null;
+}
+
+/**
+ * Fetch a file's bytes, telling `progress` as they come. `what` names the
+ * file in the message for people where it cannot be fetched; `size` is its
+ * length where the page knows it (see `MediaPipeFiles.wasmSize`).
+ */
+export async function fetchBytes(
+  address: string,
+  what: string,
+  { size, progress }: { size?: number; progress?: BytesProgress } = {}
+): Promise<Uint8Array> {
+  const failed = (err?: unknown) => new ARSessionError(`${what} could not be fetched. Check the connection and reload the page.`, err);
   let response: Response;
   try {
     response = await fetch(address);
   } catch (err) {
-    throw new ARSessionError('The face model could not be fetched. Check the connection and reload the page.', err);
+    throw failed(err);
   }
-  if (!response.ok) throw new ARSessionError(`The face model could not be fetched (${response.status} for ${address}).`);
-  return new Uint8Array(await response.arrayBuffer());
+  if (!response.ok) throw new ARSessionError(`${what} could not be fetched (${response.status} for ${address}).`);
+  const total = size && size > 0 ? size : lengthToRead(response);
+  const reader = response.body && typeof response.body.getReader === 'function' ? response.body.getReader() : null;
+  if (!reader) {
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await response.arrayBuffer());
+    } catch (err) {
+      throw failed(err);
+    }
+    progress?.(bytes.length, Math.max(total ?? 0, bytes.length));
+    return bytes;
+  }
+  progress?.(0, total);
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  for (;;) {
+    let chunk: ReadableStreamReadResult<Uint8Array>;
+    try {
+      chunk = await reader.read();
+    } catch (err) {
+      throw failed(err);
+    }
+    if (chunk.done) break;
+    chunks.push(chunk.value);
+    received += chunk.value.length;
+    // A total that was wrong is not let stand below what has come.
+    progress?.(received, total === null ? null : Math.max(total, received));
+  }
+  if (chunks.length === 1) return chunks[0];
+  const bytes = new Uint8Array(received);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.length;
+  }
+  return bytes;
 }
 
 /** An address the page gave, as the page means it (an import from this module would otherwise read it against the module's own address). */
@@ -141,20 +211,27 @@ function fromThePage(address: string): string {
 /** MediaPipe's face landmarker, made from the page's copy of MediaPipe. */
 export const loadMediaPipe: LandmarkerFactory = async (options) => {
   const vision = await visionModule(fromThePage(options.files.bundle));
-  const landmarker = await vision.FaceLandmarker.createFromOptions(
-    { wasmLoaderPath: fromThePage(options.files.loader), wasmBinaryPath: fromThePage(options.files.wasm) },
-    {
-      // A copy each time: the bytes are needed again if the graphics chip fails and the processor is tried.
-      baseOptions: { modelAssetBuffer: options.model.slice(), delegate: options.delegate === 'gpu' ? 'GPU' : 'CPU' },
-      runningMode: 'VIDEO',
-      numFaces: options.faces,
-      outputFaceBlendshapes: options.expressions,
-      outputFacialTransformationMatrixes: true,
-    }
-  );
-  return {
-    delegate: options.delegate,
-    detect: (source, timeMs) => landmarker.detectForVideo(source, timeMs),
-    close: () => landmarker.close(),
-  };
+  // WebAssembly fetched already is handed over from memory: MediaPipe takes
+  // it from whatever address it is given, and would fetch it again.
+  const fetched = options.wasm ? URL.createObjectURL(new Blob([options.wasm as Uint8Array<ArrayBuffer>], { type: 'application/wasm' })) : null;
+  try {
+    const landmarker = await vision.FaceLandmarker.createFromOptions(
+      { wasmLoaderPath: fromThePage(options.files.loader), wasmBinaryPath: fetched ?? fromThePage(options.files.wasm) },
+      {
+        // A copy each time: the bytes are needed again if the graphics chip fails and the processor is tried.
+        baseOptions: { modelAssetBuffer: options.model.slice(), delegate: options.delegate === 'gpu' ? 'GPU' : 'CPU' },
+        runningMode: 'VIDEO',
+        numFaces: options.faces,
+        outputFaceBlendshapes: options.expressions,
+        outputFacialTransformationMatrixes: true,
+      }
+    );
+    return {
+      delegate: options.delegate,
+      detect: (source, timeMs) => landmarker.detectForVideo(source, timeMs),
+      close: () => landmarker.close(),
+    };
+  } finally {
+    if (fetched) URL.revokeObjectURL(fetched);
+  }
 };

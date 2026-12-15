@@ -4,6 +4,17 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Faces on an iPhone, and how far the face model has come (2026-12-15)
+
+- **On an iPhone**: with MediaPipe's WebAssembly in place (the entry below), the face demo works, in the user's words "it works now". Which looks were tried, where the model ran and its time a frame were not said. Not yet tried on Android.
+- **Asked for then**: "Would be good if the face demo would have a preloader. It's boring to wait with a static page."
+- **The demo**: while MediaPipe's runtime and the face model come (15 MB, about 7 over the wire, on a first visit), the start screen says how far they have come, in words and on a bar. Beside them, MediaPipe's own mean face is drawn in dots that light from the brow down as the bytes arrive, with a line where they have reached. It turns a little from side to side while it waits, and stands still facing out once the model is ready. While the model is being started, a line runs down the face. A camera started before the model has come shows the same over its view: the face in dots, still, where a face held at arm's length is seen, and the hint's foot filling; the dots fade once the model is ready. Where the visitor asks for less motion, nothing turns or runs.
+- **The face module says how far loading has come**: `FaceSession.loading` (`stage`: fetching, starting, ready or failed; `received` and `total` bytes; `share`) and `onLoading(callback)`.
+  - The session now fetches the WebAssembly itself, at the same time as the model, counting both, and hands it to MediaPipe from memory, so it is fetched once. Before, the model and then the WebAssembly were fetched one after the other.
+  - A file that cannot be fetched is named: "What runs the face model could not be fetched (404 for ...)", where MediaPipe's own message said "both async and sync fetching of the wasm failed".
+  - A server that compresses a file gives its compressed length, which is not what the page reads, so the page may give the sizes (`mediapipe.wasmSize`, `modelSize`); the site's demo does. Without them, from a compressing server, `total` and `share` stay null while the files come, and the demo says how many megabytes have come.
+- Tests: SDK 3 new (646); site 1 new (138). On a network slowed to 1.5 MB a second the start screen counted 0, 3, 5, ... 21% in steps with the dots drawn; a camera started meanwhile shows them and the progress, and both go once the model is ready.
+
 ### MediaPipe's WebAssembly, left out of the commit (2026-12-15)
 
 - **What happened.** Opened on an iPhone, the published face demo said "The face model did not start (Aborted(both async and sync fetching of the wasm failed)...)". The site had no `vision_wasm_internal.wasm`: `.gitignore`'s `*.wasm` rule had left it out of the commit, and the live address gave a 404. Every test had passed, on the copy in the working folder.

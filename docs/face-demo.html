@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Face effects", "description": "Glasses and a top hat, a painted mask or make-up on your face in the browser, with the front camera: QUAR's face module, on Google's MediaPipe. Nothing is sent anywhere.", "url": "https://funwayhq.github.io/quar_engine/face-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://funwayhq.github.io/quar_engine/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=6993bc1a61">
+  <link rel="stylesheet" href="assets/quar.css?v=a6978e6a05">
   <style>
     /* Which look: three choices in a row, one chosen, as in the lungs'
        views. Each is a radio button laid over its own words. */
@@ -91,6 +91,77 @@
       flex-direction: column;
       align-items: center;
     }
+
+    /* While the face model loads: MediaPipe's mean face in dots, lit from
+       the brow down as the files come, beside how far they have come. */
+    .start-loading {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      width: min(100%, 24rem);
+    }
+
+    .loading-face {
+      flex: none;
+      width: 84px;
+      height: 96px;
+    }
+
+    .loading-words {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .loading-words p {
+      margin: 0 0 10px;
+      font-size: 1rem;
+      line-height: 1.35;
+    }
+
+    .loading-bar {
+      position: relative;
+      height: 4px;
+      overflow: hidden;
+      border-radius: 2px;
+      background: var(--ink-line);
+    }
+
+    .loading-bar > i {
+      position: absolute;
+      inset: 0;
+      border-radius: 2px;
+      background: var(--lilac);
+      transform: scaleX(var(--progress, 0));
+      transform-origin: left;
+      transition: transform 0.2s linear;
+    }
+
+    /* How much is to come is not known: a short piece runs along instead. */
+    .loading-bar[data-known="no"] > i {
+      right: auto;
+      width: 30%;
+      transform: none;
+      animation: loading-runs 1.4s ease-in-out infinite;
+    }
+
+    @keyframes loading-runs {
+      from { left: -30%; }
+      to { left: 100%; }
+    }
+
+    /* The same over the camera's view, if it was started before the model
+       came: the face where a face should be, and the hint's foot filling. */
+    #loading-view {
+      z-index: 2;
+    }
+
+    .hint[data-loading] {
+      padding-bottom: 11px;
+      background-image: linear-gradient(var(--lilac), var(--lilac));
+      background-repeat: no-repeat;
+      background-position: 14px calc(100% - 5px);
+      background-size: calc((100% - 28px) * var(--progress, 0)) 2px;
+    }
   </style>
 </head>
 <body class="demo">
@@ -107,6 +178,7 @@
   </script>
   <main class="stage" id="stage" data-state="idle">
     <canvas class="stage-layer passive" id="scene"></canvas>
+    <canvas class="stage-layer passive" id="loading-view" aria-hidden="true" hidden></canvas>
     <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 
     <header class="readout" id="readout" hidden>
@@ -148,6 +220,13 @@
       <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
       <h1>Try on glasses, a mask or make-up</h1>
       <p class="start-lede">Glasses and a top hat, a painted mask with feathers, or make-up, on your face, with the front camera. Raise your eyebrows in the hat.</p>
+      <div class="start-loading" id="loading" hidden>
+        <canvas class="loading-face" id="loading-face" aria-hidden="true"></canvas>
+        <div class="loading-words">
+          <p id="loading-words">Getting the face model ready</p>
+          <div class="loading-bar" id="loading-bar" role="progressbar" aria-label="The face model" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+        </div>
+      </div>
       <button class="btn btn-primary" type="button" id="start-btn">Start the front camera</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
       <p class="start-note">Uses the front camera. The picture is looked at on this device and sent nowhere. The face model and what runs it, about 7 MB, come the first time.</p>
@@ -156,14 +235,14 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=6993bc1a61" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=a6978e6a05" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareFaceSession, wireSessionStart, wireCapture,
-    } from './assets/quar-demo.js?v=6993bc1a61';
-    import { FaceLooks } from './assets/quar-face-looks.js?v=6993bc1a61';
+    } from './assets/quar-demo.js?v=a6978e6a05';
+    import { FaceLooks, LoadingFace } from './assets/quar-face-looks.js?v=a6978e6a05';
 
     let session = null;
     let looks = null;
@@ -182,10 +261,44 @@
       tipUntil = performance.now() + 4000;
     }
 
-    function hint(text) {
+    function hint(text, progress = null) {
       const box = $('hint');
       box.hidden = !text;
       if (text) setText(box, text);
+      // A line along its foot, while the model's files come.
+      if (progress === null) {
+        delete box.dataset.loading;
+      } else {
+        box.dataset.loading = '';
+        box.style.setProperty('--progress', String(progress));
+      }
+    }
+
+    // How far the face model has come: on the start screen, beside a face in
+    // dots that lights up as it comes, and over the camera's view if the
+    // camera was started first.
+    const waitingFace = new LoadingFace($('loading-face'));
+    // Over the view it stands still, where a face held at arm's length is seen.
+    const viewFace = new LoadingFace($('loading-view'), { fade: true, halo: true, turn: false, height: 0.34, middle: 0.46, dots: 0.0055 });
+
+    function loadingWords({ stage, share, received }) {
+      if (stage === 'starting') return 'Starting the face model';
+      if (stage === 'ready') return 'The face model is ready';
+      if (share !== null) return `Getting the face model ready: ${Math.floor(share * 100)}%`;
+      return `Getting the face model ready: ${(received / 1e6).toFixed(1)} MB`;
+    }
+
+    function showLoading(loading) {
+      // Where it failed, the start screen says why (start() rejects with it).
+      $('loading').hidden = loading.stage === 'failed';
+      setText('loading-words', loadingWords(loading));
+      const bar = $('loading-bar');
+      if (loading.share === null) bar.removeAttribute('aria-valuenow');
+      else bar.setAttribute('aria-valuenow', String(Math.floor(loading.share * 100)));
+      bar.dataset.known = loading.share === null ? 'no' : 'yes';
+      bar.style.setProperty('--progress', String(loading.share ?? 0));
+      waitingFace.show(loading);
+      viewFace.show(loading);
     }
 
     /** An expression's name in words: jawOpen, "jaw open". */
@@ -197,7 +310,7 @@
       const state = session.state;
       if (state === 'found') setState('tracking', 'Face found');
       else setState('searching', state === 'loading' ? 'Getting ready' : 'Looking');
-      if (state === 'loading') hint('Getting the face model ready.');
+      if (state === 'loading') hint(loadingWords(session.loading), session.loading.share ?? 0);
       else if (!face) hint('Look at the screen, with your whole face in view.');
       else hint(performance.now() < tipUntil ? TIPS[looks.look] : '');
 
@@ -233,12 +346,17 @@
       prepared.looks = looks;
       wireCapture(session);
       session.onFrame(onFrame);
+      session.onLoading(showLoading);
+      session.onEnd(() => {
+        viewFace.visible = false;
+      });
       return prepared;
     });
 
     wireSessionStart(ready, {
       started: () => {
         since = performance.now();
+        viewFace.visible = !session.loaded;
         choose(document.querySelector('input[name="look"]:checked').value);
       },
     });

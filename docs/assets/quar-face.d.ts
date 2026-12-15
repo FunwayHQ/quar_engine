@@ -149,6 +149,13 @@ interface MediaPipeFiles {
     loader: string;
     /** The WebAssembly, `vision_wasm_internal.wasm` (the build that needs WebAssembly's SIMD). */
     wasm: string;
+    /**
+     * The WebAssembly's size in bytes, for telling how far loading has come
+     * (`FaceSession.loading`) where the server compresses it: the length a
+     * server gives for a compressed file is the compressed one, and what the
+     * page reads cannot be measured against it. 11,153,617 at 0.10.35.
+     */
+    wasmSize?: number;
 }
 /** Where the model runs: on the graphics chip ('gpu') or the processor ('cpu'). */
 type FaceDelegate = 'gpu' | 'cpu';
@@ -183,6 +190,8 @@ interface LandmarkerOptions {
     files: MediaPipeFiles;
     /** The model's bytes. */
     model: Uint8Array;
+    /** The WebAssembly's bytes, where they were fetched already (MediaPipe fetches `files.wasm` itself otherwise). */
+    wasm?: Uint8Array;
     delegate: FaceDelegate;
     /** How many faces to follow at most. */
     faces: number;
@@ -195,6 +204,8 @@ type LandmarkerFactory = (options: LandmarkerOptions) => Promise<Landmarker>;
 declare function hasWasmSimd(): Promise<boolean>;
 /** Whether this browser draws with WebGL 2, which MediaPipe's graphics-chip path needs. */
 declare function hasWebGL2(): boolean;
+/** Told as the bytes of a file come in: how many so far, and of how many where that is known. */
+type BytesProgress = (received: number, total: number | null) => void;
 /** MediaPipe's face landmarker, made from the page's copy of MediaPipe. */
 declare const loadMediaPipe: LandmarkerFactory;
 
@@ -281,6 +292,29 @@ interface FaceDetails {
         height: number;
     } | null;
 }
+/**
+ * How far MediaPipe's runtime and the face model have come (`FaceSession.loading`,
+ * `onLoading`). They begin to load when the session is made.
+ */
+interface FaceLoading {
+    /**
+     * 'fetching': the runtime's WebAssembly and the model are on their way;
+     * 'starting': both are here, and the model is being started;
+     * 'ready': it looks at pictures;
+     * 'failed': it cannot run here (`start()` says why).
+     */
+    stage: 'fetching' | 'starting' | 'ready' | 'failed';
+    /** Bytes received so far, of the WebAssembly and the model together (15 MB in all at 0.10.35). */
+    received: number;
+    /**
+     * How many bytes they come to, where that is known: given by the page
+     * (`MediaPipeFiles.wasmSize`, `modelSize`), or said by a server that does
+     * not compress them. Null otherwise.
+     */
+    total: number | null;
+    /** How much of them has come, 0 to 1, where the total is known; null otherwise. 1 from 'starting' on. */
+    share: number | null;
+}
 /** What a face session can do here. */
 interface FaceCapabilities {
     /** Photos (`photo()`). */
@@ -303,6 +337,8 @@ interface FaceSessionOptions {
     mediapipe: MediaPipeFiles;
     /** Where the page hosts the face model (`face_landmarker.task`). */
     model: string;
+    /** The model's size in bytes, for `loading` where the server compresses it (as `MediaPipeFiles.wasmSize`). 3,758,596 for `face_landmarker.task`, float16, version 1. */
+    modelSize?: number;
     /** How many faces to follow at most (1 to 4; 1 unless given). */
     faces?: number;
     /**
@@ -391,9 +427,15 @@ declare class FaceSession {
     private starting;
     private found;
     private landmarker;
-    private loading;
+    /** The landmarker on its way, from when `prepare` began it. */
+    private coming;
     private loadError;
     private model;
+    /** The WebAssembly's bytes, from when they have come until the model has started. */
+    private wasm;
+    private loadStage;
+    /** Bytes of each file so far, and of how many where known. */
+    private readonly bytes;
     /** While the processor is being tried after the graphics chip failed. */
     private switching;
     private video;
@@ -414,6 +456,7 @@ declare class FaceSession {
     private readonly frames;
     private readonly ends;
     private readonly errors;
+    private readonly loadings;
     private constructor();
     /**
      * Load MediaPipe and the model, if that has not begun yet (`create`
@@ -423,6 +466,20 @@ declare class FaceSession {
     /** Whether the model is ready. */
     get loaded(): boolean;
     private load;
+    private came;
+    private loadingIs;
+    /**
+     * How far MediaPipe's runtime and the model have come: they begin to load
+     * when the session is made, and the camera can be started before they are
+     * here (the state is then 'loading').
+     */
+    get loading(): FaceLoading;
+    /**
+     * Called at once with how loading stands (`loading`), then whenever that
+     * changes, until it is 'ready' or 'failed': for a page that shows how far
+     * it has come. Returns a function that stops it.
+     */
+    onLoading(callback: (loading: FaceLoading) => void): () => void;
     private make;
     /** The model failed on a frame: on the graphics chip, chosen by the session, the processor is tried; otherwise the session stops. */
     private modelFailed;
@@ -700,4 +757,4 @@ declare class ARSessionError extends Error {
 }
 
 export { ARSessionError, EYE_TRIANGLES, FACE_AFRAME_COMPONENTS, FACE_PARTS, FACE_POINTS, FACE_POINTS_WITH_IRISES, FACE_TRIANGLES, FaceMesh, FaceOccluder, FaceSession, HEAD_SHAPE, MEDIAPIPE_FIELD_OF_VIEW, MOST_FACES, MOUTH_TRIANGLES, aframeFaceSession, canonicalPoint, canonicalUv, coverCrop, facePoints, hasWasmSimd, hasWebGL2, loadMediaPipe, poseFromMatrix, registerFaceAFrame, stageFieldOfView };
-export type { AFrameFaceOptions, ARPhotoOptions, ARRecording, ARRecordingOptions, Face, FaceAttachment, FaceCapabilities, FaceDelegate, FaceDetails, FaceFrame, FaceMeshOptions, FaceOccluderOptions, FaceSessionOptions, FaceState, Landmarker, LandmarkerFactory, LandmarkerOptions, MediaPipeFiles, ModelPoint, ModelResult, PicturePoint, Quat, Vec3 };
+export type { AFrameFaceOptions, ARPhotoOptions, ARRecording, ARRecordingOptions, BytesProgress, Face, FaceAttachment, FaceCapabilities, FaceDelegate, FaceDetails, FaceFrame, FaceLoading, FaceMeshOptions, FaceOccluderOptions, FaceSessionOptions, FaceState, Landmarker, LandmarkerFactory, LandmarkerOptions, MediaPipeFiles, ModelPoint, ModelResult, PicturePoint, Quat, Vec3 };

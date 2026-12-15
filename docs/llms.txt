@@ -13,9 +13,9 @@ What it does, as of 2026-12-15:
 
 Where it has been tried, as of 2026-12-15:
 
-- On an iPhone in Safari: hit testing, walls, the toy rocket and the QR anchor. Seven recordings from that iPhone have been replayed through the engine on a laptop, to measure it.
+- On an iPhone in Safari: hit testing, walls, the toy rocket, the QR anchor, and the face demo (2026-12-15). Seven recordings from that iPhone have been replayed through the engine on a laptop, to measure it.
 - On a Samsung Galaxy A51 in Chrome, on the browser's own AR: the rocket, walls, hit testing, and photos and video.
-- Everything else, including finding its place again after the picture is lost, metres from the accelerometer, image targets, A-Frame and faces, has been measured in simulated rooms, on replays of the recordings, and in headless browsers, not yet on a phone.
+- Everything else, including finding its place again after the picture is lost, metres from the accelerometer, image targets, A-Frame and faces (which have only been seen working on a phone), has been measured in simulated rooms, on replays of the recordings, and in headless browsers, not yet on a phone.
 
 What it does not do yet: the sky and hands; AR tied to places on a map; it is not published on npm (the tutorials' starter download has everything).
 

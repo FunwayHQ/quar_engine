@@ -29,7 +29,7 @@ import type { ARPhotoOptions, ARRecording, ARRecordingOptions } from '../../sess
 import { FACE_POINTS } from './canonical';
 import { coverCrop, facePoints, poseFromMatrix, stageFieldOfView } from './geometry';
 import {
-  fetchModel,
+  fetchBytes,
   hasWasmSimd,
   hasWebGL2,
   loadMediaPipe,
@@ -38,7 +38,7 @@ import {
   type LandmarkerFactory,
   type ModelResult,
 } from './landmarker';
-import type { Face, FaceCapabilities, FaceDetails, FaceFrame, FaceSessionOptions, FaceState } from './types';
+import type { Face, FaceCapabilities, FaceDetails, FaceFrame, FaceLoading, FaceSessionOptions, FaceState } from './types';
 
 type Listener<T extends unknown[]> = (...args: T) => void;
 
@@ -54,6 +54,17 @@ class Callbacks<T extends unknown[]> {
 
   call(...args: T): void {
     for (const callback of [...this.list]) callback(...args);
+  }
+
+  /** As `call`, but a callback that throws keeps neither the others nor the caller from going on. */
+  callSafely(...args: T): void {
+    for (const callback of [...this.list]) {
+      try {
+        callback(...args);
+      } catch (err) {
+        console.error(err);
+      }
+    }
   }
 
   get size(): number {
@@ -138,9 +149,18 @@ export class FaceSession {
   private starting = false;
   private found: Face[] = [];
   private landmarker: Landmarker | null = null;
-  private loading: Promise<Landmarker> | null = null;
+  /** The landmarker on its way, from when `prepare` began it. */
+  private coming: Promise<Landmarker> | null = null;
   private loadError: unknown = null;
   private model: Uint8Array | null = null;
+  /** The WebAssembly's bytes, from when they have come until the model has started. */
+  private wasm: Uint8Array | null = null;
+  private loadStage: FaceLoading['stage'] = 'fetching';
+  /** Bytes of each file so far, and of how many where known. */
+  private readonly bytes = {
+    wasm: { received: 0, total: null as number | null },
+    model: { received: 0, total: null as number | null },
+  };
   /** While the processor is being tried after the graphics chip failed. */
   private switching = false;
 
@@ -164,6 +184,7 @@ export class FaceSession {
   private readonly frames = new Callbacks<[FaceFrame]>();
   private readonly ends = new Callbacks<[]>();
   private readonly errors = new Callbacks<[unknown]>();
+  private readonly loadings = new Callbacks<[FaceLoading]>();
 
   private constructor(options: FaceSessionOptions) {
     const { THREE, renderer, scene, camera } = options;
@@ -192,20 +213,22 @@ export class FaceSession {
    * begins it). Resolves once the model is ready to look at faces.
    */
   prepare(): Promise<void> {
-    if (!this.loading) {
-      this.loading = this.load();
-      this.loading.then(
+    if (!this.coming) {
+      this.coming = this.load();
+      this.coming.then(
         (landmarker) => {
           this.landmarker = landmarker;
           if (this.isRunning && this.current === 'loading') this.current = 'searching';
+          this.loadingIs('ready');
         },
         (err) => {
           this.loadError = err;
+          this.loadingIs('failed');
           if (this.isRunning) this.fail(err);
         }
       );
     }
-    return this.loading.then(() => undefined);
+    return this.coming.then(() => undefined);
   }
 
   /** Whether the model is ready. */
@@ -217,17 +240,72 @@ export class FaceSession {
     if (!(await hasWasmSimd())) {
       throw new ARSessionError('This browser cannot run the face model: it needs WebAssembly with SIMD (Safari 16.4 or later, Chrome 91 or later).');
     }
-    this.model = await fetchModel(this.options.model);
-    const asked = this.options.delegate ?? 'auto';
-    if (asked !== 'auto') return this.make(asked);
-    if (hasWebGL2()) {
-      try {
-        return await this.make('gpu');
-      } catch (err) {
-        console.warn('The face model did not start on the graphics chip, so it runs on the processor.', err);
+    // Both at once, counted as they come. The WebAssembly is fetched here,
+    // rather than by MediaPipe, so that it can be counted; MediaPipe is then
+    // handed these bytes.
+    const files = this.options.mediapipe;
+    const [model, wasm] = await Promise.all([
+      fetchBytes(this.options.model, 'The face model', { size: this.options.modelSize, progress: (received, total) => this.came('model', received, total) }),
+      fetchBytes(files.wasm, 'What runs the face model', { size: files.wasmSize, progress: (received, total) => this.came('wasm', received, total) }),
+    ]);
+    this.model = model;
+    this.wasm = wasm;
+    this.loadingIs('starting');
+    try {
+      const asked = this.options.delegate ?? 'auto';
+      if (asked !== 'auto') return await this.make(asked);
+      if (hasWebGL2()) {
+        try {
+          return await this.make('gpu');
+        } catch (err) {
+          console.warn('The face model did not start on the graphics chip, so it runs on the processor.', err);
+        }
       }
+      return await this.make('cpu');
+    } finally {
+      // Not kept: if the graphics chip fails later on, MediaPipe fetches the
+      // WebAssembly for the processor itself (the browser has it by then).
+      this.wasm = null;
     }
-    return this.make('cpu');
+  }
+
+  private came(file: 'wasm' | 'model', received: number, total: number | null): void {
+    this.bytes[file] = { received, total };
+    if (this.loadings.size) this.loadings.callSafely(this.loading);
+  }
+
+  private loadingIs(stage: FaceLoading['stage']): void {
+    this.loadStage = stage;
+    if (this.loadings.size) this.loadings.callSafely(this.loading);
+  }
+
+  /**
+   * How far MediaPipe's runtime and the model have come: they begin to load
+   * when the session is made, and the camera can be started before they are
+   * here (the state is then 'loading').
+   */
+  get loading(): FaceLoading {
+    const { wasm, model } = this.bytes;
+    const received = wasm.received + model.received;
+    const stage = this.loadStage;
+    if (stage === 'starting' || stage === 'ready') return { stage, received, total: received, share: 1 };
+    const total = wasm.total !== null && model.total !== null ? wasm.total + model.total : null;
+    return { stage, received, total, share: total ? Math.min(1, received / total) : null };
+  }
+
+  /**
+   * Called at once with how loading stands (`loading`), then whenever that
+   * changes, until it is 'ready' or 'failed': for a page that shows how far
+   * it has come. Returns a function that stops it.
+   */
+  onLoading(callback: (loading: FaceLoading) => void): () => void {
+    const stop = this.loadings.add(callback);
+    try {
+      callback(this.loading);
+    } catch (err) {
+      console.error(err);
+    }
+    return stop;
   }
 
   private async make(delegate: FaceDelegate): Promise<Landmarker> {
@@ -236,6 +314,7 @@ export class FaceSession {
       return await this.factory({
         files: this.options.mediapipe,
         model: this.model,
+        wasm: this.wasm ?? undefined,
         delegate,
         faces: this.most,
         expressions: this.options.expressions ?? true,

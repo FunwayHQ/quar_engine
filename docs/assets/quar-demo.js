@@ -18,7 +18,7 @@ import {
   onVideoFrame as onEachVideoFrame,
   preferenceFromAddress,
   threadFromAddress,
-} from './quar-sdk.js?v=6993bc1a61';
+} from './quar-sdk.js?v=a6978e6a05';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -49,14 +49,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=6993bc1a61';
+} from './quar-sdk.js?v=a6978e6a05';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=6993bc1a61', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=6993bc1a61', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=a6978e6a05', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=a6978e6a05', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=6993bc1a61', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=a6978e6a05', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -187,7 +187,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=6993bc1a61';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=a6978e6a05';
 
 // ------------------------------------------------------ a target's size
 
@@ -340,15 +340,20 @@ export async function prepareSession({ near = 0.01, far = 100, ...options } = {}
 /**
  * Where the site hosts what the face module (`quar-face.js`) runs: Google's
  * MediaPipe 0.10.35 and its face model, named by their versions and so
- * without the site's version tag (see `sdk/vendor-mediapipe.mjs`).
+ * without the site's version tag (see `sdk/vendor-mediapipe.mjs`). With the
+ * two large files' sizes in bytes, so that the demo can say how far they
+ * have come: GitHub Pages compresses them, and the length it gives is then
+ * the compressed one.
  */
 export const FACE_FILES = {
   mediapipe: {
     bundle: 'assets/vendor/mediapipe/0.10.35/vision_bundle.js',
     loader: 'assets/vendor/mediapipe/0.10.35/vision_wasm_internal.js',
     wasm: 'assets/vendor/mediapipe/0.10.35/vision_wasm_internal.wasm',
+    wasmSize: 11153617,
   },
   model: 'assets/models/face_landmarker-float16-1.task',
+  modelSize: 3758596,
 };
 
 /**
@@ -372,7 +377,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=6993bc1a61');
+    face = await import('./quar-face.js?v=a6978e6a05');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }

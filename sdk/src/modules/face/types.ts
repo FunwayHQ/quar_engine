@@ -90,6 +90,30 @@ export interface FaceDetails {
   frame: { width: number; height: number } | null;
 }
 
+/**
+ * How far MediaPipe's runtime and the face model have come (`FaceSession.loading`,
+ * `onLoading`). They begin to load when the session is made.
+ */
+export interface FaceLoading {
+  /**
+   * 'fetching': the runtime's WebAssembly and the model are on their way;
+   * 'starting': both are here, and the model is being started;
+   * 'ready': it looks at pictures;
+   * 'failed': it cannot run here (`start()` says why).
+   */
+  stage: 'fetching' | 'starting' | 'ready' | 'failed';
+  /** Bytes received so far, of the WebAssembly and the model together (15 MB in all at 0.10.35). */
+  received: number;
+  /**
+   * How many bytes they come to, where that is known: given by the page
+   * (`MediaPipeFiles.wasmSize`, `modelSize`), or said by a server that does
+   * not compress them. Null otherwise.
+   */
+  total: number | null;
+  /** How much of them has come, 0 to 1, where the total is known; null otherwise. 1 from 'starting' on. */
+  share: number | null;
+}
+
 /** What a face session can do here. */
 export interface FaceCapabilities {
   /** Photos (`photo()`). */
@@ -113,6 +137,8 @@ export interface FaceSessionOptions {
   mediapipe: MediaPipeFiles;
   /** Where the page hosts the face model (`face_landmarker.task`). */
   model: string;
+  /** The model's size in bytes, for `loading` where the server compresses it (as `MediaPipeFiles.wasmSize`). 3,758,596 for `face_landmarker.task`, float16, version 1. */
+  modelSize?: number;
   /** How many faces to follow at most (1 to 4; 1 unless given). */
   faces?: number;
   /**

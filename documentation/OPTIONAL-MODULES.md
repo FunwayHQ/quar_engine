@@ -1,6 +1,6 @@
 # Phase 9: faces, hands and the sky, as optional modules
 
-Decided on 2026-12-14, in answers to questions. Faces were built on 2026-12-15 ("Faces, as built", below), with two more decisions taken on the way; hands and the sky are not begun.
+Decided on 2026-12-14, in answers to questions. Faces were built on 2026-12-15 ("Faces, as built", below), with two more decisions taken on the way, and seen working on an iPhone the same day; hands and the sky are not begun.
 
 The user's instruction: phase 9 is made of optional modules, not part of the core. The core is the engine (`quar_engine`, the WebAssembly tracker) and the SDK's AR session (`quar-sdk.js`). A page that uses no module downloads nothing more than it does today.
 
@@ -150,7 +150,9 @@ The checks, as done:
 - A photo shows the face on the side the camera saw it, where the page shows it on the other.
 - MediaPipe takes 27 to 29 ms a frame on the processor in headless Chromium.
 
-Not yet seen: any phone, the graphics chip path, Safari, the frame times on the iPhone and the Galaxy A51, and how the looks sit on a real face.
+Seen on a phone: on an iPhone the demo works, by the user's eye (2026-12-15: "it works now", once MediaPipe's WebAssembly, left out of the first commit by `.gitignore`, was in place). Which looks were tried, where the model ran and its time a frame were not said. Not yet seen: Android (the Galaxy A51), and anything measured on a phone.
+
+Asked for then: "Would be good if the face demo would have a preloader. It's boring to wait with a static page." The session says how far loading has come (`loading`, `onLoading`), fetching the WebAssembly itself beside the model and handing it to MediaPipe from memory. The demo shows it on the start screen and over the view, beside MediaPipe's mean face in dots that light from the brow down.
 
 ## Sources (as read on 2026-12-14)
 

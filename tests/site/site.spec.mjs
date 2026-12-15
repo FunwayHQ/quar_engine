@@ -4047,6 +4047,61 @@ test.describe('faces', () => {
     expect(problems).toEqual([]);
   });
 
+  // MediaPipe's runtime and the face model come to 15 MB (about 7 over the
+  // wire): while they come, the start screen says how far they have come,
+  // beside MediaPipe's mean face in dots that lights up from the brow down
+  // as they do, and so does the view where the camera is started first.
+  // The network is slowed here, so that they take some seconds.
+  test('face effects: how far the face model has come, on the start screen and over the view started meanwhile', async ({ page, context }) => {
+    test.setTimeout(150_000);
+    const { problems } = watch(page);
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Network.enable');
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: 1_500_000, uploadThroughput: 1_000_000 });
+    await page.goto('/face-demo.html?delegate=cpu');
+    await expect(page.locator('#loading')).toBeVisible({ timeout: 30_000 });
+
+    // Counted up as the files come, in words and on the bar.
+    const bar = page.locator('#loading-bar');
+    const counted = [];
+    await expect.poll(async () => {
+      const now = Number(await bar.getAttribute('aria-valuenow'));
+      counted.push(now);
+      return now;
+    }, { timeout: 40_000, intervals: [250] }).toBeGreaterThanOrEqual(20);
+    console.log(`counted on the start screen: ${counted.join(', ')}`);
+    expect(counted.some((share) => share > 0 && share < 20)).toBe(true);
+    expect(counted).toEqual([...counted].sort((a, b) => a - b));
+    await expect(page.locator('#loading-words')).toHaveText(/^Getting the face model ready: \d+%$/);
+    // The face in dots is drawn beside it.
+    const dotted = await page.locator('#loading-face').evaluate((canvas) => {
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      let lit = 0;
+      for (let i = 3; i < data.length; i += 4) if (data[i] > 0) lit += 1;
+      return { lit, of: canvas.width * canvas.height };
+    });
+    expect(dotted.lit).toBeGreaterThan(dotted.of * 0.03);
+
+    // The camera started before the model has come: the view says how far it has come too.
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#loading-view')).toBeVisible();
+    await expect(page.locator('#hint')).toHaveText(/^(Getting the face model ready: \d+%|Starting the face model)$/, { timeout: 10_000 });
+    await expect(page.locator('#hint')).toHaveAttribute('data-loading', '');
+
+    // Once it is ready, the dots go and the hint says what to do.
+    await page.waitForFunction(() => window.quarDemo.session.loading.stage === 'ready', null, { timeout: 90_000 });
+    await expect(page.locator('#loading-view')).toBeHidden({ timeout: 5_000 });
+    await expect(page.locator('#state')).toHaveText('Looking');
+    await expect(page.locator('#hint')).not.toHaveAttribute('data-loading');
+    // And the start screen, back after the camera is stopped, says it is ready.
+    await page.evaluate(() => window.quarDemo.session.end());
+    await expect(page.locator('#start')).toBeVisible();
+    await expect(page.locator('#loading-words')).toHaveText('The face model is ready');
+    await expect(bar).toHaveAttribute('aria-valuenow', '100');
+    expect(problems).toEqual([]);
+  });
+
   // The face module's A-Frame components, on a page of the test's own
   // (the site has one face demo, in Three.js), served beside the site's
   // pages so that it loads A-Frame and the module from there.

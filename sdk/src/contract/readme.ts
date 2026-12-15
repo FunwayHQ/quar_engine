@@ -57,6 +57,7 @@ declare const hint: HTMLElement;
 declare const shutter: HTMLButtonElement;
 declare const recordButton: HTMLButtonElement;
 declare const preview: HTMLImageElement;
+declare const progress: HTMLProgressElement;
 declare const AFRAME: AFrameLike;
 declare const loadEngine: () => Promise<EngineModule>;
 declare const placeMarker: (hit: ARHit) => void;
@@ -604,9 +605,16 @@ export async function theFaceModule(): Promise<void> {
     if (face) nose.scale.setScalar(1 + face.expressions.jawOpen);
   });
 
+  session.onLoading(({ share }) => {
+    progress.value = share ?? 0;
+  });
+
   startButton.onclick = () => session.start();
 
   // What the paragraphs after it say.
+  const { stage: loadingStage, received, total, share } = session.loading;
+  const sized = await FaceSession.create({ THREE, renderer, scene, camera, mediapipe: { ...mediapipe, wasmSize: 11153617 }, model, modelSize: 3758596 });
+  void [loadingStage === 'fetching' || loadingStage === 'starting' || loadingStage === 'ready' || loadingStage === 'failed', received, total, share, sized];
   const first = session.face(0);
   void [first?.position, first?.rotation, first?.points, first?.landmarks, first?.expressions.browInnerUp];
   const mirrored: boolean = session.mirrored;

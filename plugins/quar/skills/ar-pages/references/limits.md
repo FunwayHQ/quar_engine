@@ -91,8 +91,9 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
 - Faces are an optional module, apart from the AR session: `quar-face.js`,
   which runs Google's MediaPipe (0.10.35) on the front camera's picture,
   with a session of its own (`FaceSession`) and A-Frame components
-  (`registerFaceAFrame`). It is new (2026-12-15) and has been tried only in
-  a desktop browser with a drawn head, never on a phone. get-quar.mjs does
+  (`registerFaceAFrame`). It is new (2026-12-15): its demo has been seen
+  working on an iPhone, and it has been measured only in a desktop browser
+  with a drawn head. get-quar.mjs does
   not fetch it, MediaPipe or the face model yet, and this skill has no
   starter page for it: point the person to the site's face demo
   (`face-demo.html`) and to the SDK's README ("Faces: an optional module"),
