@@ -21,7 +21,7 @@ Where it has been tried, as of 2026-12-15:
 - On a phone (which, and in which browser, was not said): the hands demo three times (2026-12-15). First a watch sat off the wrist and too small. How a hand is placed was then redone (how far it is tilted and how far off it is now come from where the wrist and knuckles are seen, on an average palm); on the second try, on a hand held palm up, the watch's strap sat on the wrist but was drawn narrower than the wrist. The forearm was then measured in the camera's picture and the watch sized by it; on the third try the watch sat on the wrist but was at times too large, and shook. Since then a hand's pose is filtered, the arm's width is set once (between 0.8 and 1.25 times an average arm), and the watch's case is drawn at a real watch's size with its strap round the arm. That has been run on one person's video on a laptop, not yet on a phone.
 - Everything else, including finding its place again after the picture is lost, metres from the accelerometer, image targets, faces (which have only been seen working on phones) and hands (above), has been measured in simulated rooms, on replays of the recordings, and in headless browsers, not yet on a phone.
 
-What it does not do yet: the sky; AR tied to places on a map; it is not published on npm (the tutorials' starter download has everything).
+What it does not do yet: the sky; AR tied to places on a map; it is not published on npm (the tutorials' starter download has everything, and faces and hands come in a download of their own with MediaPipe and its models).
 
 ## Docs
 

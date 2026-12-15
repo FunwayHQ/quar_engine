@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>A light on a fingertip</title>
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js" } }
+  </script>
+  <style>
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #note {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      top: calc(env(safe-area-inset-top) + 16px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    #loading { width: min(320px, 80vw); }
+    [hidden] { display: none !important; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  </style>
+</head>
+<body>
+  <main>
+    <div id="stage">
+      <canvas id="scene"></canvas>
+      <p id="note" role="status" hidden></p>
+    </div>
+
+    <div id="start">
+      <h1>A light on a fingertip</h1>
+      <p>A light on your index finger and a band round your wrist,
+        through the front camera. Pinch to change the light's colour.
+        The camera's picture stays on this device.</p>
+      <p id="loading-words">Loading the hand model.</p>
+      <progress id="loading" max="1" aria-labelledby="loading-words">
+      </progress>
+      <button id="start-btn" type="button" disabled>Start</button>
+      <p id="start-error" hidden></p>
+    </div>
+  </main>
+
+  <script type="module">
+    // [imports]
+    import * as THREE from 'three';
+    import { FaceSession } from './quar/quar-face.js';
+    import { Hands, HandOccluder } from './quar/quar-hands.js';
+    // [/imports]
+
+    const $ = (id) => document.getElementById(id);
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true,
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 10);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+    sun.position.set(0.3, 1, 1);
+    scene.add(sun);
+
+    // [session]
+    // The front camera: a face session that looks for no faces.
+    const front = await FaceSession.create({
+      THREE, renderer, scene, camera,
+      stage: $('stage'),
+      faces: 0,
+    });
+    // [/session]
+
+    // [hands]
+    // The hands, looked for in that camera's picture, with MediaPipe and
+    // its hand model from this folder.
+    const hands = await Hands.create({
+      session: front,
+      mediapipe: {
+        bundle: './vendor/mediapipe/0.10.35/vision_bundle.js',
+        loader: './vendor/mediapipe/0.10.35/vision_wasm_internal.js',
+        wasm: './vendor/mediapipe/0.10.35/vision_wasm_internal.wasm',
+        wasmSize: 11153617,
+      },
+      model: './models/hand_landmarker-float16-1.task',
+      modelSize: 7819105,
+    });
+    // [/hands]
+
+    // MediaPipe and the model began to load when the hands were set up.
+    const LOADED = {
+      ready: 'The hand model is ready.',
+      failed: 'The hand model cannot run here.',
+    };
+    hands.onLoading(({ stage, share }) => {
+      if (share !== null) $('loading').value = share;
+      if (LOADED[stage]) $('loading-words').textContent = LOADED[stage];
+    });
+
+    // [tip]
+    // A light just past the tip of the index finger. What is in the
+    // group is in the hand's own axes, in metres: y along the hand
+    // towards the fingers, z out of the palm.
+    const tip = new THREE.Group();
+    const light = new THREE.Mesh(
+      new THREE.SphereGeometry(0.008, 24, 12),
+      new THREE.MeshBasicMaterial({ color: 0x9a4fd8 }),
+    );
+    light.position.y = 0.018;
+    tip.add(light);
+    scene.add(tip);
+    hands.attach(tip, { at: 'indexTip' });
+    // [/tip]
+
+    // [band]
+    // A band round the arm, 3 cm behind the wrist, and a stone on it.
+    // The band is an open cylinder one metre across, made as wide and
+    // as deep as the arm in each frame; the stone keeps its own size.
+    const wrist = new THREE.Group();
+    const band = new THREE.Mesh(
+      new THREE.CylinderGeometry(1, 1, 0.012, 48, 1, true),
+      new THREE.MeshStandardMaterial({
+        color: 0xc9a24c, metalness: 0.8, roughness: 0.3,
+        side: THREE.DoubleSide,
+      }),
+    );
+    band.position.y = -0.03;
+    const stone = new THREE.Mesh(
+      new THREE.SphereGeometry(0.0055, 20, 10),
+      new THREE.MeshStandardMaterial({ color: 0x3fb8c9, roughness: 0.1 }),
+    );
+    wrist.add(band, stone);
+    scene.add(wrist);
+    hands.attach(wrist, { at: 'wrist' });
+    // [/band]
+
+    // [hider]
+    // The hand and its forearm, drawn into the depth only, so that what
+    // is behind them in the picture is hidden: the far side of the band.
+    const hider = new HandOccluder(THREE);
+    scene.add(hider.object);
+    // [/hider]
+
+    window.ar = {
+      THREE, renderer, scene, camera, session: front, hands,
+      tip, light, wrist, band, stone, hider,
+    };
+
+    // [each-frame]
+    hands.onFrame(() => {
+      // The hand followed longest, as `attach` takes it; null if none.
+      const hand = hands.hand();
+      hider.update(hand);
+      if (!hand) return;
+      // Half the arm's width across the hand and half its depth, in
+      // metres: an average arm's until the arm has been measured in the
+      // picture, which takes a moment of holding still.
+      const [across, deep] = hand.forearm.radii;
+      band.scale.set(across + 0.002, 1, deep + 0.002);
+      // The stone on the back of the arm: the palm faces +z.
+      stone.position.set(0, -0.03, -(deep + 0.006));
+    });
+    // [/each-frame]
+
+    // [pinch]
+    // The tips of the thumb and the index finger together: the light
+    // turns gold. Apart only beyond 3.5 cm, so that it does not
+    // flicker between the two.
+    let pinched = false;
+    hands.onFrame(() => {
+      const hand = hands.hand();
+      if (!hand) return;
+      pinched = hand.pinch < (pinched ? 0.035 : 0.022);
+      light.material.color.set(pinched ? 0xffc23a : 0x9a4fd8);
+    });
+    // [/pinch]
+
+    // What the person should know, said only when it changes.
+    let said = null;
+    hands.onFrame(({ hands: found }) => {
+      let words = '';
+      if (!hands.ready) words = 'Loading the hand model.';
+      else if (!found.length) words = 'Hold a hand up to the camera.';
+      if (words === said) return;
+      said = words;
+      $('note').textContent = words;
+      $('note').hidden = !words;
+    });
+
+    $('start-btn').addEventListener('click', async () => {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        // The camera is asked for first, while the tap still counts.
+        await front.start();
+      } catch (err) {
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+    });
+    $('start-btn').disabled = false;
+
+    hands.onError((err) => {
+      $('note').textContent = err.message;
+      $('note').hidden = false;
+    });
+    front.onEnd(() => {
+      $('start').hidden = false;
+      $('start-btn').disabled = false;
+    });
+  </script>
+</body>
+</html>

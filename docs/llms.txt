@@ -21,7 +21,7 @@ Where it has been tried, as of 2026-12-15:
 - On a phone (which, and in which browser, was not said): the hands demo three times (2026-12-15). First a watch sat off the wrist and too small. How a hand is placed was then redone (how far it is tilted and how far off it is now come from where the wrist and knuckles are seen, on an average palm); on the second try, on a hand held palm up, the watch's strap sat on the wrist but was drawn narrower than the wrist. The forearm was then measured in the camera's picture and the watch sized by it; on the third try the watch sat on the wrist but was at times too large, and shook. Since then a hand's pose is filtered, the arm's width is set once (between 0.8 and 1.25 times an average arm), and the watch's case is drawn at a real watch's size with its strap round the arm. That has been run on one person's video on a laptop, not yet on a phone.
 - Everything else, including finding its place again after the picture is lost, metres from the accelerometer, image targets, faces (which have only been seen working on phones) and hands (above), has been measured in simulated rooms, on replays of the recordings, and in headless browsers, not yet on a phone.
 
-What it does not do yet: the sky; AR tied to places on a map; it is not published on npm (the tutorials' starter download has everything).
+What it does not do yet: the sky; AR tied to places on a map; it is not published on npm (the tutorials' starter download has everything, and faces and hands come in a download of their own with MediaPipe and its models).
 
 ## Docs
 
@@ -40,6 +40,8 @@ What it does not do yet: the sky; AR tied to places on a map; it is not publishe
 - [A tower on a QR code](https://engine.quar.pro/tutorials/qr-code.html): The camera's picture, the engine's QR code reader, and a tower standing on the code at its real size, which stays when the code is gone.
 - [A picture, or a label round a bottle](https://engine.quar.pro/tutorials/picture.html): The engine finds a picture of your choice in the camera's picture and follows it. A frame is laid on it, or a band round a bottle it is wrapped round.
 - [Photos and video](https://engine.quar.pro/tutorials/photos-and-video.html): A photo or a video of what the person sees, the room and the scene together, and a sheet to share or save it.
+- [Glasses on a face](https://engine.quar.pro/tutorials/faces.html): The front camera, Google's MediaPipe looking for a face in its picture, and glasses and a red nose kept on the face, with the head hiding what goes behind it.
+- [A light on a fingertip](https://engine.quar.pro/tutorials/hands.html): Hands found in the front camera's picture: a light on the tip of the index finger that changes colour at a pinch, and a band round the wrist sized to the arm.
 - [The same in A-Frame](https://engine.quar.pro/tutorials/aframe.html): Tutorials 1 and 2 as an A-Frame scene, written in HTML: QUAR's components start the session, follow the aim, outline the surfaces and hold what is placed.
 - [The engine by itself](https://engine.quar.pro/tutorials/engine.html): The QUAR engine without the session, for a page that draws with another library or wants every step in its own hands. And how to record a session on a phone to report a tracking problem.
 

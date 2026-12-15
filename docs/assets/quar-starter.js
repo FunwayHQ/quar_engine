@@ -1,18 +1,47 @@
 /**
- * The QUAR starter: a zip put together in the browser from this site's own
- * files, so that what a reader downloads is always what the tutorials run.
- * What goes in it is listed by scripts/build-site.py (quar-starter-files.js):
- * the tutorials' finished pages as a reader writes them, QUAR, Three.js and
- * A-Frame. This file fetches what is not written there, and packs it all.
+ * The tutorials' zips, put together in the browser from this site's own
+ * files, so that what a reader downloads is always what the tutorials run:
+ * the QUAR starter (QUAR, Three.js, A-Frame and most finished pages), and
+ * faces and hands (their two pages, the face and hands modules, MediaPipe
+ * and its models, Three.js). What goes in each is listed by
+ * scripts/build-site.py (quar-starter-files.js), the finished pages as a
+ * reader writes them. This file fetches what is not written there, and
+ * packs it all.
  *
  * On a page with a `#starter-btn` button (and `#starter-status` beside it),
- * the button downloads quar-starter.zip.
+ * the button downloads quar-starter.zip; `#faces-and-hands-btn` (and
+ * `#faces-and-hands-status`), quar-faces-and-hands.zip.
  */
 
-import { STARTER_FILES } from './quar-starter-files.js?v=0b0c95fcb4';
+import { FACES_AND_HANDS_FILES, STARTER_FILES } from './quar-starter-files.js?v=6bcbbb9bac';
 
-/** The folder the zip unpacks into. */
-export const STARTER_FOLDER = 'quar-starter';
+/**
+ * The zips, by name: the folder each unpacks into, what it holds, and its
+ * own SOURCE and README files. The two are laid out alike, and a file both
+ * hold is the same file, so either can be unpacked over the other; these
+ * two files are named apart for that.
+ */
+export const DOWNLOADS = {
+  starter: {
+    folder: 'quar-starter',
+    files: STARTER_FILES,
+    source: 'quar/SOURCE.txt',
+    readme: 'README.txt',
+    what: 'QUAR as the tutorials there use it',
+    again: 'download the starter again and copy its quar/\nand vendor/ folders over these.',
+  },
+  'faces-and-hands': {
+    folder: 'quar-faces-and-hands',
+    files: FACES_AND_HANDS_FILES,
+    source: 'quar/SOURCE-faces-and-hands.txt',
+    readme: 'README-faces-and-hands.txt',
+    what: "QUAR's faces and hands as the tutorials there\nuse them, with MediaPipe and its models",
+    again: 'download the zip again and copy its quar/,\nvendor/ and models/ folders over these.',
+  },
+};
+
+/** The folder the starter unpacks into. */
+export const STARTER_FOLDER = DOWNLOADS.starter.folder;
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -101,27 +130,28 @@ export async function zip(entries, date = new Date()) {
   return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
 }
 
-/** Where the starter's files came from, in words, for SOURCE.txt. */
-function sourceText(date) {
+/** Where a zip's files came from, in words, for its SOURCE file. */
+function sourceText(download, date) {
   const site = new URL('../', import.meta.url).href;
   const build = new URL(import.meta.url).searchParams.get('v') || 'unknown';
   return [
     `These files were put together on ${date.toISOString().slice(0, 10)} from ${site}`,
-    `(the site's build ${build}): QUAR as the tutorials there use it.`,
+    `(the site's build ${build}): ${download.what}.`,
     '',
-    'To bring them up to date, download the starter again and copy its quar/',
-    'and vendor/ folders over these.',
+    `To bring them up to date, ${download.again}`,
     '',
   ].join('\n');
 }
 
 /**
- * The starter as a zip. `onProgress(done, all)` is told as the files come.
- * Throws if a file cannot be fetched.
+ * A zip (`name`: 'starter' unless given, or 'faces-and-hands').
+ * `onProgress(done, all)` is told as the files come. Throws if a file
+ * cannot be fetched.
  */
-export async function makeStarter({ onProgress = () => {}, date = new Date() } = {}) {
+export async function makeStarter({ name = 'starter', onProgress = () => {}, date = new Date() } = {}) {
+  const download = DOWNLOADS[name];
   const encoder = new TextEncoder();
-  const files = [...STARTER_FILES, { path: 'quar/SOURCE.txt', text: sourceText(date) }];
+  const files = [...download.files, { path: download.source, text: sourceText(download, date) }];
   let done = 0;
   const entries = await Promise.all(files.map(async (file) => {
     let bytes;
@@ -134,7 +164,7 @@ export async function makeStarter({ onProgress = () => {}, date = new Date() } =
     }
     done += 1;
     onProgress(done, files.length);
-    return { name: `${STARTER_FOLDER}/${file.path}`, bytes };
+    return { name: `${download.folder}/${file.path}`, bytes };
   }));
   return zip(entries, date);
 }
@@ -143,35 +173,37 @@ function megabytes(bytes) {
   return `${(bytes / 1e6).toFixed(1)} MB`;
 }
 
-/** The download button, where the page has one. */
-function wireButton() {
-  const button = document.getElementById('starter-btn');
-  const status = document.getElementById('starter-status');
+/** The button that downloads zip `name`, where the page has one (`#<name>-btn`, and `#<name>-status` beside it). */
+function wireButton(name) {
+  const { folder, readme } = DOWNLOADS[name];
+  const button = document.getElementById(`${name}-btn`);
+  const status = document.getElementById(`${name}-status`);
   if (!button) return;
   button.disabled = false;
   button.addEventListener('click', async () => {
     button.disabled = true;
-    if (status) status.textContent = 'Putting the starter together.';
+    if (status) status.textContent = `Putting ${folder}.zip together.`;
     try {
       const blob = await makeStarter({
+        name,
         onProgress: (done, all) => {
-          if (status) status.textContent = `Putting the starter together: ${done} of ${all} files.`;
+          if (status) status.textContent = `Putting ${folder}.zip together: ${done} of ${all} files.`;
         },
       });
       const link = document.createElement('a');
       link.href = URL.createObjectURL(blob);
-      link.download = `${STARTER_FOLDER}.zip`;
+      link.download = `${folder}.zip`;
       document.body.append(link);
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-      if (status) status.textContent = `Downloaded ${STARTER_FOLDER}.zip (${megabytes(blob.size)}). Unpack it and read README.txt.`;
+      if (status) status.textContent = `Downloaded ${folder}.zip (${megabytes(blob.size)}). Unpack it and read ${readme}.`;
     } catch (err) {
-      if (status) status.textContent = `The starter could not be put together: ${err.message}. Check the connection, then try again.`;
+      if (status) status.textContent = `${folder}.zip could not be put together: ${err.message}. Check the connection, then try again.`;
     } finally {
       button.disabled = false;
     }
   });
 }
 
-wireButton();
+for (const name of Object.keys(DOWNLOADS)) wireButton(name);

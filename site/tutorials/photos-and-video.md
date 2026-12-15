@@ -60,4 +60,4 @@ What has been tried: on one Android phone, on its own AR, a photo taken after tu
 
 <!-- page: photos-and-video.html -->
 
-Next: the same pages as an A-Frame scene.
+Next: glasses on a face, through the front camera.

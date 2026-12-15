@@ -1,6 +1,7 @@
-// Written by scripts/build-site.py from site/tutorials/: what the QUAR starter
-// zip holds. A file with `text` is put in as it is; one with `url` is fetched
-// from the site (relative to this module). Do not edit: run the script.
+// Written by scripts/build-site.py from site/tutorials/: what the zips of
+// the tutorials hold, the starter and faces and hands. A file with `text`
+// is put in as it is; one with `url` is fetched from the site (relative to
+// this module). Do not edit: run the script.
 export const STARTER_FILES = [
  {
   "path": "index.html",
@@ -44,7 +45,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "README.txt",
-  "text": "QUAR starter\n============\n\nA folder to build AR pages in, with QUAR in it. It is a web site of its\nown: serve it as it is, and open its pages in a browser.\n\nWhat is in it\n\n  index.html             a list of the pages below\n  first-page.html ...    the finished page of each tutorial\n  quar/                  QUAR: the AR session (quar-sdk.js), the engine\n                         (pkg/), the worker that runs the engine off the\n                         page's main thread, and the licence\n  vendor/                Three.js and A-Frame, with their licences\n  picture.jpg            the picture the picture tutorial looks for\n  qr-code.svg            a QR code for the QR code tutorial\n\nTrying a page on this computer\n\n  In a terminal, in this folder:\n\n    python3 -m http.server 8000\n\n  (or `npx serve`, or any server of static files), then open\n  http://localhost:8000/ in Chrome, Edge, Firefox or Safari.\n\n  A browser lets a page use the camera on localhost. A laptop's camera\n  faces you, not the room, so add ?tracking=preview to a page's address to\n  try it in a made-up room instead: drag to look round, W A S D to walk.\n\nTrying a page on a phone\n\n  A phone gives the camera and the motion sensors only to a page served\n  over HTTPS. Two ways:\n\n  - Put the folder on an HTTPS host. GitHub Pages is free: push the folder\n    to a repository, and in its settings choose Pages, then the branch.\n  - Android, with Chrome, over a USB cable: on the computer open\n    chrome://inspect/#devices, choose \"Port forwarding\", forward port 8000\n    to localhost:8000, then open http://localhost:8000/ on the phone.\n\nOn an iPhone a page runs on the QUAR engine. On an Android phone with\nGoogle's ARCore, Chrome runs it on its own AR, and ?tracking=engine runs it\non the engine instead, to compare the two.\n\nThe tutorials: https://engine.quar.pro/tutorials/\nQUAR: https://github.com/FunwayHQ/quar_engine (MIT licence, quar/LICENSE.txt)\n"
+  "text": "QUAR starter\n============\n\nA folder to build AR pages in, with QUAR in it. It is a web site of its\nown: serve it as it is, and open its pages in a browser.\n\nWhat is in it\n\n  index.html             a list of the pages below\n  first-page.html ...    the finished page of each tutorial\n  quar/                  QUAR: the AR session (quar-sdk.js), the engine\n                         (pkg/), the worker that runs the engine off the\n                         page's main thread, and the licence\n  vendor/                Three.js and A-Frame, with their licences\n  picture.jpg            the picture the picture tutorial looks for\n  qr-code.svg            a QR code for the QR code tutorial\n\nThe tutorials on faces and hands are not in it: their pages, QUAR's face\nand hands modules and Google's MediaPipe come in a zip of their own\n(quar-faces-and-hands.zip), laid out as this one is.\n\nTrying a page on this computer\n\n  In a terminal, in this folder:\n\n    python3 -m http.server 8000\n\n  (or `npx serve`, or any server of static files), then open\n  http://localhost:8000/ in Chrome, Edge, Firefox or Safari.\n\n  A browser lets a page use the camera on localhost. A laptop's camera\n  faces you, not the room, so add ?tracking=preview to a page's address to\n  try it in a made-up room instead: drag to look round, W A S D to walk.\n\nTrying a page on a phone\n\n  A phone gives the camera and the motion sensors only to a page served\n  over HTTPS. Two ways:\n\n  - Put the folder on an HTTPS host. GitHub Pages is free: push the folder\n    to a repository, and in its settings choose Pages, then the branch.\n  - Android, with Chrome, over a USB cable: on the computer open\n    chrome://inspect/#devices, choose \"Port forwarding\", forward port 8000\n    to localhost:8000, then open http://localhost:8000/ on the phone.\n\nOn an iPhone a page runs on the QUAR engine. On an Android phone with\nGoogle's ARCore, Chrome runs it on its own AR, and ?tracking=engine runs it\non the engine instead, to compare the two.\n\nThe tutorials: https://engine.quar.pro/tutorials/\nQUAR: https://github.com/FunwayHQ/quar_engine (MIT licence, quar/LICENSE.txt)\n"
  },
  {
   "path": "quar/LICENSE.txt",
@@ -56,7 +57,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=0b0c95fcb4"
+  "url": "../assets/quar-sdk.js?v=6bcbbb9bac"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -64,11 +65,11 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=0b0c95fcb4"
+  "url": "../pkg/quar_engine.js?v=6bcbbb9bac"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=0b0c95fcb4"
+  "url": "../pkg/quar_engine_bg.wasm?v=6bcbbb9bac"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -76,7 +77,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=0b0c95fcb4"
+  "url": "../assets/vendor/three.module.min.js?v=6bcbbb9bac"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -84,7 +85,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/aframe.min.js",
-  "url": "../assets/vendor/aframe.min.js?v=0b0c95fcb4"
+  "url": "../assets/vendor/aframe.min.js?v=6bcbbb9bac"
  },
  {
   "path": "vendor/LICENSE-aframe.txt",
@@ -97,5 +98,83 @@ export const STARTER_FILES = [
  {
   "path": "qr-code.svg",
   "url": "../assets/demo-qr.svg"
+ }
+];
+export const FACES_AND_HANDS_FILES = [
+ {
+  "path": "faces.html",
+  "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\"\n    content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n  <title>Glasses on a face</title>\n  <script type=\"importmap\">\n    { \"imports\": { \"three\": \"./vendor/three.module.min.js\" } }\n  </script>\n  <style>\n    html, body {\n      margin: 0; height: 100%;\n      background: #000; color: #fff;\n      font: 16px/1.4 system-ui, sans-serif;\n    }\n    #stage { position: fixed; inset: 0; overflow: hidden; }\n    #scene {\n      position: absolute; inset: 0;\n      width: 100%; height: 100%; display: block;\n    }\n    #note {\n      position: absolute; left: 16px; right: 16px; margin: 0 auto;\n      top: calc(env(safe-area-inset-top) + 16px);\n      max-width: 420px; padding: 10px 14px; border-radius: 12px;\n      background: rgba(0, 0, 0, 0.6); text-align: center;\n    }\n    button {\n      font: inherit; padding: 12px 28px; border: 0;\n      border-radius: 999px; background: #fff; color: #000;\n    }\n    button:disabled { opacity: 0.45; }\n    #start {\n      position: fixed; inset: 0; padding: 24px;\n      display: flex; flex-direction: column; gap: 12px;\n      align-items: center; justify-content: center;\n      background: #111; text-align: center;\n    }\n    #loading { width: min(320px, 80vw); }\n    [hidden] { display: none !important; }\n    #start-error { color: #ff9a8a; max-width: 30em; }\n  </style>\n</head>\n<body>\n  <main>\n    <div id=\"stage\">\n      <canvas id=\"scene\"></canvas>\n      <p id=\"note\" role=\"status\" hidden></p>\n    </div>\n\n    <div id=\"start\">\n      <h1>Glasses on a face</h1>\n      <p>Glasses and a red nose, on your face, through the front camera.\n        The camera's picture stays on this device.</p>\n      <p id=\"loading-words\">Loading the face model.</p>\n      <progress id=\"loading\" max=\"1\" aria-labelledby=\"loading-words\">\n      </progress>\n      <button id=\"start-btn\" type=\"button\" disabled>Start</button>\n      <p id=\"start-error\" hidden></p>\n    </div>\n  </main>\n\n  <script type=\"module\">\n    import * as THREE from 'three';\n    import { FaceSession, FaceOccluder } from './quar/quar-face.js';\n\n    const $ = (id) => document.getElementById(id);\n\n    const renderer = new THREE.WebGLRenderer({\n      canvas: $('scene'), alpha: true, antialias: true,\n    });\n    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));\n    const scene = new THREE.Scene();\n    // The session stands the camera where the phone's camera is, and\n    // gives it the camera's view.\n    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 10);\n    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2));\n    const sun = new THREE.DirectionalLight(0xffffff, 1.5);\n    sun.position.set(0.3, 1, 1);\n    scene.add(sun);\n\n    const session = await FaceSession.create({\n      THREE, renderer, scene, camera,\n      stage: $('stage'),\n      // Where this folder keeps MediaPipe and its face model. Their\n      // sizes, in bytes, are for the progress bar: a server that\n      // compresses a file does not say how large it is.\n      mediapipe: {\n        bundle: './vendor/mediapipe/0.10.35/vision_bundle.js',\n        loader: './vendor/mediapipe/0.10.35/vision_wasm_internal.js',\n        wasm: './vendor/mediapipe/0.10.35/vision_wasm_internal.wasm',\n        wasmSize: 11153617,\n      },\n      model: './models/face_landmarker-float16-1.task',\n      modelSize: 3758596,\n    });\n\n    // MediaPipe and the model began to load when the session was made:\n    // about 15 MB the first time. The camera can start meanwhile.\n    const LOADED = {\n      ready: 'The face model is ready.',\n      failed: 'The face model cannot run here.',\n    };\n    session.onLoading(({ stage, share }) => {\n      if (share !== null) $('loading').value = share;\n      if (LOADED[stage]) $('loading-words').textContent = LOADED[stage];\n    });\n\n    // The glasses go on point 168, between the eyes, where glasses rest\n    // on the nose. What is in the group is in the face's own axes, in\n    // metres, from that point: x towards the face's left, y up, z out of\n    // the face.\n    const glasses = makeGlasses();\n    scene.add(glasses);\n    session.attach(glasses, { point: 168 });\n\n    // A red nose on point 4, the tip of the nose, standing a little out\n    // of the face.\n    const nose = new THREE.Group();\n    const ball = new THREE.Mesh(\n      new THREE.SphereGeometry(0.014, 32, 16),\n      new THREE.MeshStandardMaterial({ color: 0xd8202a, roughness: 0.3 }),\n    );\n    ball.position.z = 0.006;\n    nose.add(ball);\n    scene.add(nose);\n    session.attach(nose, { point: 4 });\n\n    // What hides the parts of things that are behind the head: the\n    // face's own surface and an average head, drawn into the depth only\n    // and before everything else. It is laid on the face in each frame.\n    const hider = new FaceOccluder(THREE);\n    scene.add(hider.object);\n    session.onFrame(() => hider.update(session.face()));\n\n    // The glasses, from Three.js's shapes: two rims with tinted lenses,\n    // a bridge, and arms that run back past the temples to the ears.\n    function makeGlasses() {\n      const group = new THREE.Group();\n      const frame = new THREE.MeshStandardMaterial({\n        color: 0x2a2433, metalness: 0.4, roughness: 0.35,\n      });\n      const tint = new THREE.MeshStandardMaterial({\n        color: 0x6b4fa8, transparent: true, opacity: 0.35,\n        depthWrite: false,\n      });\n      for (const side of [-1, 1]) {\n        const rim = new THREE.Mesh(\n          new THREE.TorusGeometry(0.023, 0.0022, 12, 48), frame,\n        );\n        rim.position.set(side * 0.032, -0.006, 0.003);\n        const lens = new THREE.Mesh(\n          new THREE.CircleGeometry(0.023, 48), tint,\n        );\n        lens.position.copy(rim.position);\n        const arm = rod(\n          [side * 0.055, -0.004, 0.002], [side * 0.076, -0.012, -0.11],\n          frame,\n        );\n        group.add(rim, lens, arm);\n      }\n      group.add(rod([-0.0092, -0.002, 0.005], [0.0092, -0.002, 0.005],\n        frame));\n      return group;\n    }\n\n    // A thin rod from a to b ([x, y, z], in metres).\n    function rod(a, b, material) {\n      const from = new THREE.Vector3(...a);\n      const to = new THREE.Vector3(...b);\n      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(\n        0.0018, 0.0018, from.distanceTo(to), 10,\n      ), material);\n      mesh.position.addVectors(from, to).multiplyScalar(0.5);\n      mesh.quaternion.setFromUnitVectors(\n        new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize(),\n      );\n      return mesh;\n    }\n\n    window.ar = {\n      THREE, renderer, scene, camera, session, glasses, nose, hider,\n    };\n\n    // What the person should know, said only when it changes.\n    const WORDS = {\n      loading: 'Loading the face model.',\n      searching: 'Looking for a face. Hold the phone at arm\\'s length.',\n    };\n    let said = null;\n    session.onFrame(() => {\n      const words = WORDS[session.state] ?? '';\n      if (words === said) return;\n      said = words;\n      $('note').textContent = words;\n      $('note').hidden = !words;\n    });\n\n    $('start-btn').addEventListener('click', async () => {\n      $('start-btn').disabled = true;\n      $('start-error').hidden = true;\n      try {\n        // The camera is asked for first, while the tap still counts.\n        await session.start();\n      } catch (err) {\n        $('start-error').textContent = err.message;\n        $('start-error').hidden = false;\n        $('start-btn').disabled = false;\n        return;\n      }\n      $('start').hidden = true;\n    });\n    $('start-btn').disabled = false;\n\n    session.onEnd(() => {\n      $('start').hidden = false;\n      $('start-btn').disabled = false;\n    });\n    session.onError((err) => {\n      console.error(err);\n      $('note').textContent = 'The camera stopped. Reload to start.';\n      $('note').hidden = false;\n    });\n  </script>\n</body>\n</html>\n"
+ },
+ {
+  "path": "hands.html",
+  "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\"\n    content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n  <title>A light on a fingertip</title>\n  <script type=\"importmap\">\n    { \"imports\": { \"three\": \"./vendor/three.module.min.js\" } }\n  </script>\n  <style>\n    html, body {\n      margin: 0; height: 100%;\n      background: #000; color: #fff;\n      font: 16px/1.4 system-ui, sans-serif;\n    }\n    #stage { position: fixed; inset: 0; overflow: hidden; }\n    #scene {\n      position: absolute; inset: 0;\n      width: 100%; height: 100%; display: block;\n    }\n    #note {\n      position: absolute; left: 16px; right: 16px; margin: 0 auto;\n      top: calc(env(safe-area-inset-top) + 16px);\n      max-width: 420px; padding: 10px 14px; border-radius: 12px;\n      background: rgba(0, 0, 0, 0.6); text-align: center;\n    }\n    button {\n      font: inherit; padding: 12px 28px; border: 0;\n      border-radius: 999px; background: #fff; color: #000;\n    }\n    button:disabled { opacity: 0.45; }\n    #start {\n      position: fixed; inset: 0; padding: 24px;\n      display: flex; flex-direction: column; gap: 12px;\n      align-items: center; justify-content: center;\n      background: #111; text-align: center;\n    }\n    #loading { width: min(320px, 80vw); }\n    [hidden] { display: none !important; }\n    #start-error { color: #ff9a8a; max-width: 30em; }\n  </style>\n</head>\n<body>\n  <main>\n    <div id=\"stage\">\n      <canvas id=\"scene\"></canvas>\n      <p id=\"note\" role=\"status\" hidden></p>\n    </div>\n\n    <div id=\"start\">\n      <h1>A light on a fingertip</h1>\n      <p>A light on your index finger and a band round your wrist,\n        through the front camera. Pinch to change the light's colour.\n        The camera's picture stays on this device.</p>\n      <p id=\"loading-words\">Loading the hand model.</p>\n      <progress id=\"loading\" max=\"1\" aria-labelledby=\"loading-words\">\n      </progress>\n      <button id=\"start-btn\" type=\"button\" disabled>Start</button>\n      <p id=\"start-error\" hidden></p>\n    </div>\n  </main>\n\n  <script type=\"module\">\n    import * as THREE from 'three';\n    import { FaceSession } from './quar/quar-face.js';\n    import { Hands, HandOccluder } from './quar/quar-hands.js';\n\n    const $ = (id) => document.getElementById(id);\n\n    const renderer = new THREE.WebGLRenderer({\n      canvas: $('scene'), alpha: true, antialias: true,\n    });\n    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));\n    const scene = new THREE.Scene();\n    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 10);\n    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2));\n    const sun = new THREE.DirectionalLight(0xffffff, 1.5);\n    sun.position.set(0.3, 1, 1);\n    scene.add(sun);\n\n    // The front camera: a face session that looks for no faces.\n    const front = await FaceSession.create({\n      THREE, renderer, scene, camera,\n      stage: $('stage'),\n      faces: 0,\n    });\n\n    // The hands, looked for in that camera's picture, with MediaPipe and\n    // its hand model from this folder.\n    const hands = await Hands.create({\n      session: front,\n      mediapipe: {\n        bundle: './vendor/mediapipe/0.10.35/vision_bundle.js',\n        loader: './vendor/mediapipe/0.10.35/vision_wasm_internal.js',\n        wasm: './vendor/mediapipe/0.10.35/vision_wasm_internal.wasm',\n        wasmSize: 11153617,\n      },\n      model: './models/hand_landmarker-float16-1.task',\n      modelSize: 7819105,\n    });\n\n    // MediaPipe and the model began to load when the hands were set up.\n    const LOADED = {\n      ready: 'The hand model is ready.',\n      failed: 'The hand model cannot run here.',\n    };\n    hands.onLoading(({ stage, share }) => {\n      if (share !== null) $('loading').value = share;\n      if (LOADED[stage]) $('loading-words').textContent = LOADED[stage];\n    });\n\n    // A light just past the tip of the index finger. What is in the\n    // group is in the hand's own axes, in metres: y along the hand\n    // towards the fingers, z out of the palm.\n    const tip = new THREE.Group();\n    const light = new THREE.Mesh(\n      new THREE.SphereGeometry(0.008, 24, 12),\n      new THREE.MeshBasicMaterial({ color: 0x9a4fd8 }),\n    );\n    light.position.y = 0.018;\n    tip.add(light);\n    scene.add(tip);\n    hands.attach(tip, { at: 'indexTip' });\n\n    // A band round the arm, 3 cm behind the wrist, and a stone on it.\n    // The band is an open cylinder one metre across, made as wide and\n    // as deep as the arm in each frame; the stone keeps its own size.\n    const wrist = new THREE.Group();\n    const band = new THREE.Mesh(\n      new THREE.CylinderGeometry(1, 1, 0.012, 48, 1, true),\n      new THREE.MeshStandardMaterial({\n        color: 0xc9a24c, metalness: 0.8, roughness: 0.3,\n        side: THREE.DoubleSide,\n      }),\n    );\n    band.position.y = -0.03;\n    const stone = new THREE.Mesh(\n      new THREE.SphereGeometry(0.0055, 20, 10),\n      new THREE.MeshStandardMaterial({ color: 0x3fb8c9, roughness: 0.1 }),\n    );\n    wrist.add(band, stone);\n    scene.add(wrist);\n    hands.attach(wrist, { at: 'wrist' });\n\n    // The hand and its forearm, drawn into the depth only, so that what\n    // is behind them in the picture is hidden: the far side of the band.\n    const hider = new HandOccluder(THREE);\n    scene.add(hider.object);\n\n    window.ar = {\n      THREE, renderer, scene, camera, session: front, hands,\n      tip, light, wrist, band, stone, hider,\n    };\n\n    hands.onFrame(() => {\n      // The hand followed longest, as `attach` takes it; null if none.\n      const hand = hands.hand();\n      hider.update(hand);\n      if (!hand) return;\n      // Half the arm's width across the hand and half its depth, in\n      // metres: an average arm's until the arm has been measured in the\n      // picture, which takes a moment of holding still.\n      const [across, deep] = hand.forearm.radii;\n      band.scale.set(across + 0.002, 1, deep + 0.002);\n      // The stone on the back of the arm: the palm faces +z.\n      stone.position.set(0, -0.03, -(deep + 0.006));\n    });\n\n    // The tips of the thumb and the index finger together: the light\n    // turns gold. Apart only beyond 3.5 cm, so that it does not\n    // flicker between the two.\n    let pinched = false;\n    hands.onFrame(() => {\n      const hand = hands.hand();\n      if (!hand) return;\n      pinched = hand.pinch < (pinched ? 0.035 : 0.022);\n      light.material.color.set(pinched ? 0xffc23a : 0x9a4fd8);\n    });\n\n    // What the person should know, said only when it changes.\n    let said = null;\n    hands.onFrame(({ hands: found }) => {\n      let words = '';\n      if (!hands.ready) words = 'Loading the hand model.';\n      else if (!found.length) words = 'Hold a hand up to the camera.';\n      if (words === said) return;\n      said = words;\n      $('note').textContent = words;\n      $('note').hidden = !words;\n    });\n\n    $('start-btn').addEventListener('click', async () => {\n      $('start-btn').disabled = true;\n      $('start-error').hidden = true;\n      try {\n        // The camera is asked for first, while the tap still counts.\n        await front.start();\n      } catch (err) {\n        $('start-error').textContent = err.message;\n        $('start-error').hidden = false;\n        $('start-btn').disabled = false;\n        return;\n      }\n      $('start').hidden = true;\n    });\n    $('start-btn').disabled = false;\n\n    hands.onError((err) => {\n      $('note').textContent = err.message;\n      $('note').hidden = false;\n    });\n    front.onEnd(() => {\n      $('start').hidden = false;\n      $('start-btn').disabled = false;\n    });\n  </script>\n</body>\n</html>\n"
+ },
+ {
+  "path": "README-faces-and-hands.txt",
+  "text": "QUAR faces and hands\n====================\n\nThe finished pages of QUAR's tutorials on faces and hands, with what they\nneed. It is a web site of its own: serve it as it is, and open its pages\nin a browser.\n\nWhat is in it\n\n  faces.html             glasses and a red nose on a face\n  hands.html             a light on a fingertip, and a band round the wrist\n  quar/                  QUAR's face module (quar-face.js) and hands module\n                         (quar-hands.js), their types (.d.ts), and QUAR's\n                         licence\n  vendor/                Three.js, and Google's MediaPipe 0.10.35\n                         (mediapipe/), each with its licence\n  models/                MediaPipe's face and hand models, a note on where\n                         each came from and what it is for, and their\n                         licence (Apache 2.0)\n\nIt is laid out as the QUAR starter is, and every file the two share is the\nsame file: copy this folder's contents into the starter's folder to have\nthem all in one.\n\nTrying a page on this computer\n\n  In a terminal, in this folder:\n\n    python3 -m http.server 8000\n\n  (or `npx serve`, or any server of static files), then open\n  http://localhost:8000/faces.html or http://localhost:8000/hands.html in\n  Chrome, Edge, Firefox or Safari. A browser lets a page use the camera on\n  localhost. A laptop's camera looks at you, as a phone's front camera\n  does, and both pages use that camera.\n\nTrying a page on a phone\n\n  A phone gives the camera only to a page served over HTTPS. Two ways:\n\n  - Put the folder on an HTTPS host. GitHub Pages is free: push the folder\n    to a repository, and in its settings choose Pages, then the branch.\n  - Android, with Chrome, over a USB cable: on the computer open\n    chrome://inspect/#devices, choose \"Port forwarding\", forward port 8000\n    to localhost:8000, then open http://localhost:8000/faces.html on the\n    phone.\n\nWhat runs where\n\n  The camera's picture is looked at by MediaPipe, in the page: it goes\n  nowhere. A first visit downloads about 15 MB for faces and 19 MB for\n  hands (MediaPipe's WebAssembly, 11 MB, and a model), or about a third of\n  the WebAssembly where the server compresses it. The browser needs\n  WebAssembly with SIMD: Safari 16.4, Chrome 91, or later.\n\n  This is MediaPipe 0.10.35, not a later one: from 1.0 on, MediaPipe's\n  tasks send Google usage metrics from the visitor's browser, and Google\n  asks pages to get their visitors' consent. 0.10.35 sends none.\n\n  The models' makers say what they are for: AR entertainment, not telling\n  who anyone is (see the notes in models/).\n\nThe tutorials: https://engine.quar.pro/tutorials/\nQUAR: https://github.com/FunwayHQ/quar_engine (MIT licence, quar/LICENSE.txt)\nMediaPipe: Google's, Apache 2.0 (vendor/mediapipe/0.10.35/LICENSE.txt)\n"
+ },
+ {
+  "path": "quar/LICENSE.txt",
+  "text": "MIT License\n\nCopyright (c) 2026 Funway Interactive SRL\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n"
+ },
+ {
+  "path": "vendor/three.module.min.js",
+  "url": "../assets/vendor/three.module.min.js?v=6bcbbb9bac"
+ },
+ {
+  "path": "vendor/LICENSE-three.txt",
+  "url": "../assets/vendor/LICENSE-three.txt"
+ },
+ {
+  "path": "quar/quar-face.js",
+  "url": "../assets/quar-face.js?v=6bcbbb9bac"
+ },
+ {
+  "path": "quar/quar-face.d.ts",
+  "url": "../assets/quar-face.d.ts"
+ },
+ {
+  "path": "quar/quar-hands.js",
+  "url": "../assets/quar-hands.js?v=6bcbbb9bac"
+ },
+ {
+  "path": "quar/quar-hands.d.ts",
+  "url": "../assets/quar-hands.d.ts"
+ },
+ {
+  "path": "vendor/mediapipe/0.10.35/vision_bundle.js",
+  "url": "../assets/vendor/mediapipe/0.10.35/vision_bundle.js"
+ },
+ {
+  "path": "vendor/mediapipe/0.10.35/vision_wasm_internal.js",
+  "url": "../assets/vendor/mediapipe/0.10.35/vision_wasm_internal.js"
+ },
+ {
+  "path": "vendor/mediapipe/0.10.35/vision_wasm_internal.wasm",
+  "url": "../assets/vendor/mediapipe/0.10.35/vision_wasm_internal.wasm"
+ },
+ {
+  "path": "vendor/mediapipe/0.10.35/LICENSE.txt",
+  "url": "../assets/vendor/mediapipe/0.10.35/LICENSE.txt"
+ },
+ {
+  "path": "models/face_landmarker-float16-1.task",
+  "url": "../assets/models/face_landmarker-float16-1.task"
+ },
+ {
+  "path": "models/face_landmarker-float16-1.txt",
+  "url": "../assets/models/face_landmarker-float16-1.txt"
+ },
+ {
+  "path": "models/hand_landmarker-float16-1.task",
+  "url": "../assets/models/hand_landmarker-float16-1.task"
+ },
+ {
+  "path": "models/hand_landmarker-float16-1.txt",
+  "url": "../assets/models/hand_landmarker-float16-1.txt"
+ },
+ {
+  "path": "models/LICENSE-Apache-2.0.txt",
+  "url": "../assets/models/LICENSE-Apache-2.0.txt"
  }
 ];

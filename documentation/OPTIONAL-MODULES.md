@@ -19,7 +19,7 @@ The user's instruction: phase 9 is made of optional modules, not part of the cor
 | The face demo | Glasses and a hat, a mask that moves with the face's expressions, and make-up, with a switch between them |
 | The hands demo | A watch on the wrist, something held in the palm, and sparks from the fingertips |
 | The sky demo | A night sky, something flying in the sky, and weather |
-| Tutorials | One per module, written once that module has been tried on the user's phones |
+| Tutorials | One per module, written once that module has been tried on the user's phones. Faces and hands were written on 2026-12-15 at the user's word ("let's add tutorials for face effects and hands effects to the roster"), after faces were seen working on two phones but before the hands' latest changes (the pose held steady, the arm set once) were tried on one. Their finished pages come in a zip of their own, with MediaPipe and the models ("Maybe hands and faces in a separate zip?"), so the starter stays 1.2 MB |
 
 Decided on 2026-12-15, while faces were built:
 
