@@ -4,6 +4,10 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### CI: the Rust tests on Ubuntu only (2026-12-15)
+
+- CI no longer runs the Rust job on macOS. GitHub never assigned that job a machine in five of the eight runs marked failed before this change ("The job was not acquired by Runner of type hosted even after multiple attempts", with GitHub's notice of a shortage of macOS runners), while every test job passed. The engine is pure Rust with nothing platform-specific, and what ships is the WebAssembly, which CI builds on Ubuntu.
+
 ### The watch steady on the wrist, its case its own size (2026-12-15)
 
 - **From the phone.** With the strap fitted to the arm (below), the user wrote: "the watch is on the wrist now, but sometimes it gets too big. Once it is set, it's scale should not change. It shouldn't also shake so much, maybe a Calman filter?", with a screenshot of the watch too large on a fist. Then: "The points are good. The wrist is not always correct. When we placed watch and are moving the phone closer to the wrist, the watch should stay "immovable" if the wrist doesn't move". Their video was played through the whole pipeline on this machine to see why:

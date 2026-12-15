@@ -18,7 +18,12 @@ jobs:
     timeout-minutes: 30
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Ubuntu only. On 2026-12-15 GitHub's macOS runners had not taken
+        # up the macOS leg in five of the eight red runs before (a capacity
+        # shortage: "The job was not acquired by Runner of type hosted even
+        # after multiple attempts"), and the code is pure Rust with nothing
+        # platform-specific; what ships is the WebAssembly, built below.
+        os: [ubuntu-latest]
 
     steps:
       - uses: actions/checkout@v4
