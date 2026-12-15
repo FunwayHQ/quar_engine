@@ -25,7 +25,8 @@ Five things are kept in step here, in this order.
 
 4. What the pages say about themselves (scripts/site_found.py): each page's
    description, its address, its link preview and its structured data;
-   docs/sitemap.xml; and docs/llms.txt, from site/llms.md. The landing page's
+   docs/sitemap.xml; docs/llms.txt, from site/llms.md; docs/robots.txt; and
+   docs/CNAME, the site's host for GitHub Pages. The landing page's
    share is written between its `<!-- [found] -->` lines, and its questions
    (site/questions.md) between its `<!-- [questions] -->` lines.
 
@@ -256,7 +257,7 @@ def landing_page(text):
 
 
 def found_files():
-    """docs/sitemap.xml and docs/llms.txt, by path."""
+    """docs/sitemap.xml, docs/llms.txt, docs/robots.txt and docs/CNAME, by path."""
     demos = []
     for source in sorted((SITE / "demos").glob("*.html")):
         fields, _ = read_demo(source)
@@ -269,6 +270,8 @@ def found_files():
     return {
         DOCS / "sitemap.xml": site_found.sitemap(paths),
         DOCS / "llms.txt": site_found.llms_txt(intro, tutorials, compared, demos),
+        DOCS / "robots.txt": site_found.robots_txt(),
+        DOCS / "CNAME": site_found.cname(),
     }
 
 

@@ -4,6 +4,13 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### The site moves to engine.quar.pro (2026-12-15)
+
+- The site is at `https://engine.quar.pro/`, a domain of its own, decided on 2026-12-14 and switched once its DNS record was in. GitHub Pages forwards the old address, `https://funwayhq.github.io/quar_engine/`, to it. Every page's canonical address, link preview and structured data, the sitemap, `llms.txt`, the tutorials' QR codes, the README, the SDK's README, the plugin's manifest and the starter name the new address.
+- The QR code of the address, on the landing page and offered by the QR demos, is drawn again by the site's own encoder. The shorter address makes a version 2 code, 25 modules across, where the old one was version 3, 29; the site tests take the count from one constant and size the drawn code by it.
+- **`robots.txt`**, written by the build: every page is open to crawlers (the tutorials' finished pages say for themselves that they are not to be indexed, which a crawler barred from them could not read), and it names the sitemap. A site at `funwayhq.github.io/quar_engine/` could not have one, since crawlers read it only at the root of a host. The build writes `docs/CNAME` from the site's address too, and a new site test checks both (144 in all).
+- `documentation/DOMAIN.md` records what was done and what is left: "Enforce HTTPS" in the repository's Pages settings once GitHub has issued the certificate, the organization's verification of quar.pro, the repository's website in "About", and Search Console and Bing.
+
 ### Hands: the second optional module (2026-12-15)
 
 Phase 9's second module, begun at the user's word "continue to the next topic". As with faces, a page that uses no module loads nothing more than before.

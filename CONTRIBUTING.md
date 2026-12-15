@@ -13,7 +13,7 @@ Everyone taking part is expected to follow the
 **Try the demos on a real phone.** This is the most useful thing you can do
 right now. The tracker is verified against simulated scenes and in desktop
 Chrome, and has had little testing on real devices. Open the
-[landing page](https://funwayhq.github.io/quar_engine/), run a demo, and open an
+[landing page](https://engine.quar.pro/), run a demo, and open an
 issue with what you saw. Please include:
 
 - the phone model, operating system version and browser;
@@ -22,7 +22,7 @@ issue with what you saw. Please include:
 - the readings in the bar at the top of the demo (state, points, engine time);
 - a screen recording if you can make one;
 - best of all, a recording made with the
-  [Record a session](https://funwayhq.github.io/quar_engine/record.html) page:
+  [Record a session](https://engine.quar.pro/record.html) page:
   it saves the camera frames (black and white) and the motion sensor readings
   of a few seconds as a zip file, and `node tools/replay.mjs recording.zip`
   replays it through the engine exactly as it ran on your phone. Mind what is

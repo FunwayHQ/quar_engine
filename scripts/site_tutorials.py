@@ -39,7 +39,7 @@ import site_found
 from qr_svg import qr_svg
 
 # Where the site is published: the finished pages' addresses in their QR codes.
-SITE_URL = "https://funwayhq.github.io/quar_engine/"
+SITE_URL = "https://engine.quar.pro/"
 
 # A reader's path, and the site's file it stands for. The starter zip holds
 # each of these at the reader's path; a finished page on the site loads the

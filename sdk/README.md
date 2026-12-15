@@ -21,7 +21,7 @@ The package is **not published on npm**. It is built from this repository,
 and it does not contain the engine itself: the engine is a WebAssembly module
 built separately, and the SDK is handed it.
 
-On the [project site](https://funwayhq.github.io/quar_engine/), the demos
+On the [project site](https://engine.quar.pro/), the demos
 that place things (the AR cube, hit testing, the wall, the toy rocket, the
 QR anchor, the image target, and in A-Frame the shapes and the toy ship) run
 on this session, through a bundle of it (`docs/assets/quar-sdk.js`).
@@ -430,7 +430,7 @@ session.onFrame(({ tracked }) => {
 ```
 
 The QR anchor and image target demos use them as they are here; the
-[tutorials](https://funwayhq.github.io/quar_engine/tutorials/) build a page
+[tutorials](https://engine.quar.pro/tutorials/) build a page
 with each step by step.
 
 ### What runs where

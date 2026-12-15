@@ -6,7 +6,7 @@
     "name": "FunwayHQ",
     "url": "https://github.com/FunwayHQ"
   },
-  "homepage": "https://funwayhq.github.io/quar_engine/",
+  "homepage": "https://engine.quar.pro/",
   "repository": "https://github.com/FunwayHQ/quar_engine",
   "license": "MIT",
   "keywords": ["ar", "augmented-reality", "webxr", "three.js", "a-frame", "webassembly", "slam"],

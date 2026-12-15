@@ -30,7 +30,13 @@ const DEMOS = [
 const COMPARISONS = fs.readdirSync(path.join(repo, 'site', 'compare')).filter((name) => name.endsWith('.md')).map((name) => name.slice(0, -3)).sort();
 
 /** What the QR code on the landing page says: where the site lives. */
-const LANDING_QR_SAYS = 'https://funwayhq.github.io/quar_engine/';
+const LANDING_QR_SAYS = 'https://engine.quar.pro/';
+/**
+ * How many modules wide that code is (a version 2 code). Its drawing on the
+ * landing page, assets/qr-landing.svg, has two modules of white about it;
+ * the demos' drawing of the same code, assets/demo-qr.svg, four.
+ */
+const LANDING_QR_MODULES = 25;
 
 /** Pages on which the tests install IWER, the emulated browser AR (see `phoneWithWebXR`). */
 const EMULATED = new WeakSet();
@@ -1001,6 +1007,21 @@ test.describe('being found', () => {
     expect([...parsed.listed].sort()).toEqual(PAGES.map((address) => SITE + address).sort());
   });
 
+  test('the site is the whole of its host: robots.txt names the sitemap, CNAME the host', async ({ request }) => {
+    // Crawlers read robots.txt only at the root of a host, and GitHub Pages
+    // serves the site at the host CNAME names.
+    const robots = await request.get('/robots.txt');
+    expect(robots.ok()).toBe(true);
+    const lines = (await robots.text()).split('\n');
+    expect(lines).toContain(`Sitemap: ${SITE}sitemap.xml`);
+    // Nothing is barred: a finished page that says it is not to be indexed
+    // has to be read to be heard.
+    expect(lines.filter((line) => /^disallow:\s*\S/i.test(line))).toEqual([]);
+    const cname = await request.get('/CNAME');
+    expect(cname.ok()).toBe(true);
+    expect(`https://${(await cname.text()).trim()}/`).toBe(SITE);
+  });
+
   test('the tutorials\' finished pages are kept out of search results', async ({ request }) => {
     const finished = fs.readdirSync(path.join(repo, 'site', 'tutorials', 'pages')).filter((name) => name.endsWith('.html'));
     expect(finished.length).toBe(order.length);
@@ -1137,9 +1158,9 @@ test('a page whose script is stale says so instead of doing nothing', async ({ p
 
 test('QR detection: finds a real code, its size and its distance', async ({ page }) => {
   // The site's demo QR code (the landing page's, with the white about it
-  // four modules wide): 29 modules plus 8, drawn 370 px wide, so the code
-  // itself is 290 px of the 1280 px frame.
-  await cameraShowing(page, '/assets/demo-qr.svg', { width: 370, degrees: 12 });
+  // four modules wide), drawn so that the code itself is 290 px of the
+  // 1280 px frame.
+  await cameraShowing(page, '/assets/demo-qr.svg', { width: (290 * (LANDING_QR_MODULES + 8)) / LANDING_QR_MODULES, degrees: 12 });
   const { problems } = watch(page);
   await page.goto('/qr-target-demo.html');
   // The start screen offers the code, to be shown on another screen.
@@ -1150,7 +1171,7 @@ test('QR detection: finds a real code, its size and its distance', async ({ page
   await expect(page.locator('#says')).toHaveText(LANDING_QR_SAYS);
   await expect(page.locator('#open')).toHaveAttribute('href', LANDING_QR_SAYS);
   await page.click('.readout-more');
-  await expect(page.locator('#modules')).toHaveText('29');
+  await expect(page.locator('#modules')).toHaveText(String(LANDING_QR_MODULES));
   await expect(page.locator('#level')).toHaveText(/^[LMQH]$/);
 
   // A 5 cm code seen through the 70 degree lens the demos assume:
@@ -5135,15 +5156,15 @@ test('on the browser\'s own AR: the rocket stands on the floor at its real size 
 
 /**
  * The QR anchor on the browser's own AR, with camera access: the landing
- * page's code, 5 cm across (its drawing 33 modules with the margin, the
- * code 29), standing upright 25 cm ahead of where the phone starts. Held
+ * page's code, 5 cm across (its drawing has two modules of white about it),
+ * standing upright 25 cm ahead of where the phone starts. Held
  * like a phone (portrait), with a 60 degree view.
  */
 async function qrOnTheBrowsersAR(page, bottomUp, testInfo) {
   await page.setViewportSize({ width: 412, height: 915 });
   const code = { at: [0, 0, -0.25], size: 0.05 };
   await phoneWithWebXR(page, {
-    camera: { picture: '/assets/qr-landing.svg', side: (code.size * 33) / 29, at: code.at, fovy: 60, longest: 1600, bottomUp },
+    camera: { picture: '/assets/qr-landing.svg', side: (code.size * (LANDING_QR_MODULES + 4)) / LANDING_QR_MODULES, at: code.at, fovy: 60, longest: 1600, bottomUp },
   });
   const { problems } = watch(page);
   await page.goto('/qr-tracking-demo.html');
@@ -5309,7 +5330,7 @@ async function photoOnTheBrowsersAR(page, bottomUp, testInfo) {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 412, height: 915 });
   await phoneWithWebXR(page, {
-    camera: { picture: '/assets/qr-landing.svg', side: (0.08 * 33) / 29, at: [0, 0.05, -0.35], fovy: 60, longest: 1600, bottomUp },
+    camera: { picture: '/assets/qr-landing.svg', side: (0.08 * (LANDING_QR_MODULES + 4)) / LANDING_QR_MODULES, at: [0, 0.05, -0.35], fovy: 60, longest: 1600, bottomUp },
   });
   const { problems } = watch(page);
   // No switch in the address: the demo asks for camera access for its photos.
@@ -6453,10 +6474,10 @@ test.describe('the tutorials: codes and pictures', () => {
   test('a tower on a QR code, on the browser\'s own AR: on the code, at its size in metres, held when the phone looks away', async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 412, height: 915 });
-    // The landing page's code, 5 cm across (its drawing 33 modules with the margin, the code 29), 25 cm ahead.
+    // The landing page's code, 5 cm across (its drawing has two modules of white about it), 25 cm ahead.
     const code = { at: [0, 0, -0.25], size: 0.05 };
     await phoneWithWebXR(page, {
-      camera: { picture: '/assets/qr-landing.svg', side: (code.size * 33) / 29, at: code.at, fovy: 60, longest: 1600, bottomUp: true },
+      camera: { picture: '/assets/qr-landing.svg', side: (code.size * (LANDING_QR_MODULES + 4)) / LANDING_QR_MODULES, at: code.at, fovy: 60, longest: 1600, bottomUp: true },
     });
     const { problems } = watch(page);
     await page.goto('/tutorials/try/qr-code.html?size=5');

@@ -21,7 +21,7 @@ so a tracking problem can be studied, and a fix checked, without the phone.
 
 ## Making a recording
 
-1. Open <https://funwayhq.github.io/quar_engine/record.html> on the phone.
+1. Open <https://engine.quar.pro/record.html> on the phone.
 2. Tap **Start camera**. Allow the camera. On an iPhone, also allow
    "Motion & Orientation Access" when asked; without it the recording has no
    sensor readings.

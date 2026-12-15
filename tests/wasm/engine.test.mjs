@@ -259,7 +259,7 @@ test('each tutorial\'s QR code reads as the address of its finished page', () =>
     const found = detector.detect(rgba, width, height);
     assert.equal(found.length, 1, name);
     assert.equal(found[0].decoded, true, name);
-    assert.equal(found[0].text, `https://funwayhq.github.io/quar_engine/tutorials/try/${finished}`, name);
+    assert.equal(found[0].text, `https://engine.quar.pro/tutorials/try/${finished}`, name);
   }
   detector.free();
 });

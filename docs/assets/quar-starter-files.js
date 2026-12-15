@@ -4,7 +4,7 @@
 export const STARTER_FILES = [
  {
   "path": "index.html",
-  "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>QUAR starter</title>\n  <style>\n    html { background: #130c22; color: #eef0ff; font: 17px/1.55 system-ui, sans-serif; }\n    body { max-width: 38rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; }\n    h1 { font-size: 1.75rem; margin: 0 0 0.75rem; }\n    a { color: #cdb2f5; }\n    li { margin: 0.4rem 0; }\n    li a { display: inline-block; padding: 0.3rem 0; }\n    p { color: #d9d3e8; }\n    code { font: 0.9em ui-monospace, Menlo, Consolas, monospace; color: #eef0ff; }\n  </style>\n</head>\n<body>\n  <h1>QUAR starter</h1>\n  <p>The finished page of each of the QUAR tutorials. Open one on a phone over HTTPS, or on this computer with <code>?tracking=preview</code> after its address to try it in a made-up room. README.txt says how to serve this folder.</p>\n  <ol>\n      <li><a href=\"first-page.html\">Your first AR page</a></li>\n      <li><a href=\"floors-and-tables.html\">Floors and tables</a></li>\n      <li><a href=\"walls.html\">Walls</a></li>\n      <li><a href=\"coaching-and-measuring.html\">Coaching, and real sizes</a></li>\n      <li><a href=\"qr-code.html\">A tower on a QR code</a></li>\n      <li><a href=\"picture.html\">A picture, or a label round a bottle</a></li>\n      <li><a href=\"photos-and-video.html\">Photos and video</a></li>\n      <li><a href=\"aframe.html\">The same in A-Frame</a></li>\n      <li><a href=\"engine.html\">The engine by itself</a></li>\n  </ol>\n  <p>The tutorials themselves: <a href=\"https://funwayhq.github.io/quar_engine/tutorials/\">funwayhq.github.io/quar_engine/tutorials</a></p>\n</body>\n</html>\n"
+  "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>QUAR starter</title>\n  <style>\n    html { background: #130c22; color: #eef0ff; font: 17px/1.55 system-ui, sans-serif; }\n    body { max-width: 38rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; }\n    h1 { font-size: 1.75rem; margin: 0 0 0.75rem; }\n    a { color: #cdb2f5; }\n    li { margin: 0.4rem 0; }\n    li a { display: inline-block; padding: 0.3rem 0; }\n    p { color: #d9d3e8; }\n    code { font: 0.9em ui-monospace, Menlo, Consolas, monospace; color: #eef0ff; }\n  </style>\n</head>\n<body>\n  <h1>QUAR starter</h1>\n  <p>The finished page of each of the QUAR tutorials. Open one on a phone over HTTPS, or on this computer with <code>?tracking=preview</code> after its address to try it in a made-up room. README.txt says how to serve this folder.</p>\n  <ol>\n      <li><a href=\"first-page.html\">Your first AR page</a></li>\n      <li><a href=\"floors-and-tables.html\">Floors and tables</a></li>\n      <li><a href=\"walls.html\">Walls</a></li>\n      <li><a href=\"coaching-and-measuring.html\">Coaching, and real sizes</a></li>\n      <li><a href=\"qr-code.html\">A tower on a QR code</a></li>\n      <li><a href=\"picture.html\">A picture, or a label round a bottle</a></li>\n      <li><a href=\"photos-and-video.html\">Photos and video</a></li>\n      <li><a href=\"aframe.html\">The same in A-Frame</a></li>\n      <li><a href=\"engine.html\">The engine by itself</a></li>\n  </ol>\n  <p>The tutorials themselves: <a href=\"https://engine.quar.pro/tutorials/\">engine.quar.pro/tutorials</a></p>\n</body>\n</html>\n"
  },
  {
   "path": "first-page.html",
@@ -44,7 +44,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "README.txt",
-  "text": "QUAR starter\n============\n\nA folder to build AR pages in, with QUAR in it. It is a web site of its\nown: serve it as it is, and open its pages in a browser.\n\nWhat is in it\n\n  index.html             a list of the pages below\n  first-page.html ...    the finished page of each tutorial\n  quar/                  QUAR: the AR session (quar-sdk.js), the engine\n                         (pkg/), the worker that runs the engine off the\n                         page's main thread, and the licence\n  vendor/                Three.js and A-Frame, with their licences\n  picture.jpg            the picture the picture tutorial looks for\n  qr-code.svg            a QR code for the QR code tutorial\n\nTrying a page on this computer\n\n  In a terminal, in this folder:\n\n    python3 -m http.server 8000\n\n  (or `npx serve`, or any server of static files), then open\n  http://localhost:8000/ in Chrome, Edge, Firefox or Safari.\n\n  A browser lets a page use the camera on localhost. A laptop's camera\n  faces you, not the room, so add ?tracking=preview to a page's address to\n  try it in a made-up room instead: drag to look round, W A S D to walk.\n\nTrying a page on a phone\n\n  A phone gives the camera and the motion sensors only to a page served\n  over HTTPS. Two ways:\n\n  - Put the folder on an HTTPS host. GitHub Pages is free: push the folder\n    to a repository, and in its settings choose Pages, then the branch.\n  - Android, with Chrome, over a USB cable: on the computer open\n    chrome://inspect/#devices, choose \"Port forwarding\", forward port 8000\n    to localhost:8000, then open http://localhost:8000/ on the phone.\n\nOn an iPhone a page runs on the QUAR engine. On an Android phone with\nGoogle's ARCore, Chrome runs it on its own AR, and ?tracking=engine runs it\non the engine instead, to compare the two.\n\nThe tutorials: https://funwayhq.github.io/quar_engine/tutorials/\nQUAR: https://github.com/FunwayHQ/quar_engine (MIT licence, quar/LICENSE.txt)\n"
+  "text": "QUAR starter\n============\n\nA folder to build AR pages in, with QUAR in it. It is a web site of its\nown: serve it as it is, and open its pages in a browser.\n\nWhat is in it\n\n  index.html             a list of the pages below\n  first-page.html ...    the finished page of each tutorial\n  quar/                  QUAR: the AR session (quar-sdk.js), the engine\n                         (pkg/), the worker that runs the engine off the\n                         page's main thread, and the licence\n  vendor/                Three.js and A-Frame, with their licences\n  picture.jpg            the picture the picture tutorial looks for\n  qr-code.svg            a QR code for the QR code tutorial\n\nTrying a page on this computer\n\n  In a terminal, in this folder:\n\n    python3 -m http.server 8000\n\n  (or `npx serve`, or any server of static files), then open\n  http://localhost:8000/ in Chrome, Edge, Firefox or Safari.\n\n  A browser lets a page use the camera on localhost. A laptop's camera\n  faces you, not the room, so add ?tracking=preview to a page's address to\n  try it in a made-up room instead: drag to look round, W A S D to walk.\n\nTrying a page on a phone\n\n  A phone gives the camera and the motion sensors only to a page served\n  over HTTPS. Two ways:\n\n  - Put the folder on an HTTPS host. GitHub Pages is free: push the folder\n    to a repository, and in its settings choose Pages, then the branch.\n  - Android, with Chrome, over a USB cable: on the computer open\n    chrome://inspect/#devices, choose \"Port forwarding\", forward port 8000\n    to localhost:8000, then open http://localhost:8000/ on the phone.\n\nOn an iPhone a page runs on the QUAR engine. On an Android phone with\nGoogle's ARCore, Chrome runs it on its own AR, and ?tracking=engine runs it\non the engine instead, to compare the two.\n\nThe tutorials: https://engine.quar.pro/tutorials/\nQUAR: https://github.com/FunwayHQ/quar_engine (MIT licence, quar/LICENSE.txt)\n"
  },
  {
   "path": "quar/LICENSE.txt",
@@ -56,7 +56,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=2561410a59"
+  "url": "../assets/quar-sdk.js?v=04e54bc1b2"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -64,11 +64,11 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=2561410a59"
+  "url": "../pkg/quar_engine.js?v=04e54bc1b2"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=2561410a59"
+  "url": "../pkg/quar_engine_bg.wasm?v=04e54bc1b2"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -76,7 +76,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=2561410a59"
+  "url": "../assets/vendor/three.module.min.js?v=04e54bc1b2"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -84,7 +84,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/aframe.min.js",
-  "url": "../assets/vendor/aframe.min.js?v=2561410a59"
+  "url": "../assets/vendor/aframe.min.js?v=04e54bc1b2"
  },
  {
   "path": "vendor/LICENSE-aframe.txt",

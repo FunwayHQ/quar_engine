@@ -7,21 +7,21 @@
   <meta name="theme-color" content="#130c22">
   <title>6DoF tracking | QUAR Engine</title>
   <meta name="description" content="Markerless 6DoF tracking in the phone&#x27;s browser: shapes stay where they are in the room as you walk, with the QUAR engine&#x27;s map and settings to see.">
-  <link rel="canonical" href="https://funwayhq.github.io/quar_engine/6dof-demo.html">
+  <link rel="canonical" href="https://engine.quar.pro/6dof-demo.html">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="QUAR Engine">
   <meta property="og:title" content="6DoF tracking | QUAR Engine">
   <meta property="og:description" content="Markerless 6DoF tracking in the phone&#x27;s browser: shapes stay where they are in the room as you walk, with the QUAR engine&#x27;s map and settings to see.">
-  <meta property="og:url" content="https://funwayhq.github.io/quar_engine/6dof-demo.html">
-  <meta property="og:image" content="https://funwayhq.github.io/quar_engine/assets/quar-preview.jpg">
+  <meta property="og:url" content="https://engine.quar.pro/6dof-demo.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
   <meta name="twitter:card" content="summary_large_image">
-  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "6DoF tracking", "description": "Markerless 6DoF tracking in the phone's browser: shapes stay where they are in the room as you walk, with the QUAR engine's map and settings to see.", "url": "https://funwayhq.github.io/quar_engine/6dof-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://funwayhq.github.io/quar_engine/"}}</script>
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "6DoF tracking", "description": "Markerless 6DoF tracking in the phone's browser: shapes stay where they are in the room as you walk, with the QUAR engine's map and settings to see.", "url": "https://engine.quar.pro/6dof-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=2561410a59">
+  <link rel="stylesheet" href="assets/quar.css?v=04e54bc1b2">
 </head>
 <body class="demo">
   <script>
@@ -106,7 +106,7 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=2561410a59" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=04e54bc1b2" } }
   </script>
 
   <script type="module">
@@ -114,7 +114,7 @@
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker, cameraFieldOfView, setCameraFieldOfView,
       watchMotion, trackFrame, gyroLabel, metresWords,
-    } from './assets/quar-demo.js?v=2561410a59';
+    } from './assets/quar-demo.js?v=04e54bc1b2';
 
     const MAX_MAP_POINTS = 500;
 

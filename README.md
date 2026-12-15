@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://funwayhq.github.io/quar_engine/">
+  <a href="https://engine.quar.pro/">
     <img src="docs/assets/quar-logo-card.svg" alt="QUAR Engine" width="420">
   </a>
 </p>
@@ -8,9 +8,9 @@
 
 **An open-source WebAR SDK: markerless AR in the browser on iPhone and Android, with camera tracking in Rust and WebAssembly**
 
-**Landing page, with a live tracker and all the demos: [funwayhq.github.io/quar_engine](https://funwayhq.github.io/quar_engine/)**
+**Landing page, with a live tracker and all the demos: [engine.quar.pro](https://engine.quar.pro/)**
 
-**New to AR? The [tutorials](https://funwayhq.github.io/quar_engine/tutorials/) go from a first page to things on floors, walls, QR codes and pictures, with a starter folder to download**
+**New to AR? The [tutorials](https://engine.quar.pro/tutorials/) go from a first page to things on floors, walls, QR codes and pictures, with a starter folder to download**
 
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![WASM](https://img.shields.io/badge/WebAssembly-Ready-blueviolet.svg)](https://webassembly.org/)
@@ -23,7 +23,7 @@ Its TypeScript SDK puts the engine and the browser's own AR (WebXR) behind one A
 
 Optional modules sit beside the core, each a file of its own that a page loads only if it needs it. The first is for faces: glasses, hats, masks and make-up on the front camera's picture. The second is for hands, with either camera: a watch on the wrist, a flame in the palm, sparks from the fingertips. Both are found by Google's MediaPipe in the page itself.
 
-Coming from 8th Wall? [QUAR Engine and 8th Wall, compared](https://funwayhq.github.io/quar_engine/compare/8th-wall.html) sets the two side by side, from each one's own pages.
+Coming from 8th Wall? [QUAR Engine and 8th Wall, compared](https://engine.quar.pro/compare/8th-wall.html) sets the two side by side, from each one's own pages.
 
 ## Features
 
@@ -71,37 +71,37 @@ In the repository as modules with unit tests, but not yet connected to the track
 
 ## Live Demos
 
-Start at the **[landing page](https://funwayhq.github.io/quar_engine/)**: it runs the tracker on a simulated room in your browser, no camera needed, and links to every demo. The demos themselves use the camera, so they are best opened on a phone:
+Start at the **[landing page](https://engine.quar.pro/)**: it runs the tracker on a simulated room in your browser, no camera needed, and links to every demo. The demos themselves use the camera, so they are best opened on a phone:
 
 | Demo | What it shows |
 |------|---------------|
-| [6DoF tracking](https://funwayhq.github.io/quar_engine/6dof-demo.html) | The full tracker: a world-locked cube, position, heading and map points |
-| [AR cube](https://funwayhq.github.io/quar_engine/ar-demo.html) | A cube on a level grid |
-| [Hit testing](https://funwayhq.github.io/quar_engine/hit-testing.html) | The floors, table tops and walls the engine finds, outlined; markers placed on whichever the ring lands on (an assumed floor until one is found) |
-| [Walls](https://funwayhq.github.io/quar_engine/wall-demo.html) | Point at a wall with something on it, step sideways, and hang a picture on it |
-| [Toy rocket](https://funwayhq.github.io/quar_engine/rocket-demo.html) | Stand a rocket on the floor, launch it, follow it up; it lands by parachute |
-| [A-Frame scene](https://funwayhq.github.io/quar_engine/aframe-demo.html) | The same session in a scene written in A-Frame: put shapes on a floor, a table or a wall |
-| [Toy ship](https://funwayhq.github.io/quar_engine/ship-demo.html) | A small tank of water on a table or the floor, with a toy steamer sailing round an island in it; make waves and watch it rock. Written in A-Frame |
-| [Lungs and smoking](https://funwayhq.github.io/quar_engine/lungs-demo.html) | A pair of lungs on a table, through forty years of smoking and twenty after stopping, with the airways inside and a healthy pair beside them for comparison. A teaching sketch, not measured from anyone's lungs |
-| [Basic tracking](https://funwayhq.github.io/quar_engine/basic-tracking.html) | The shortest complete example |
-| [QR detection](https://funwayhq.github.io/quar_engine/qr-target-demo.html) | Outline a QR code, read what it says and estimate its distance |
-| [QR anchor](https://funwayhq.github.io/quar_engine/qr-tracking-demo.html) | A 3D object that stands on a QR code, tilts with it, and stays in place when the code leaves the view or is taken away |
-| [Image target](https://funwayhq.github.io/quar_engine/image-target-demo.html) | Lay a frame on a picture you choose, flat or wrapped round a bottle, and keep it there when the picture leaves the view |
-| [Face effects](https://funwayhq.github.io/quar_engine/face-demo.html) | Glasses and a top hat, a painted mask or make-up on your face, with the front camera; the hat lifts when you raise your eyebrows. Google's MediaPipe finds the face on the phone itself |
-| [Hand effects](https://funwayhq.github.io/quar_engine/hands-demo.html) | A watch that tells the time on your wrist, a little flame over an open palm, or sparks from your fingertips, with the back camera or the front one |
-| [Lighting estimation](https://funwayhq.github.io/quar_engine/lighting-estimation.html) | A sphere lit the way the camera sees the room |
-| [Feature detection](https://funwayhq.github.io/quar_engine/feature-demo.html) | FAST corners, drawn live |
-| [Camera and gyroscope](https://funwayhq.github.io/quar_engine/advanced-demo.html) | The tracker's turn rate against the gyroscope's |
-| [Worker thread](https://funwayhq.github.io/quar_engine/worker-demo.html) | The tracker in a Web Worker, compared with the main thread |
-| [Record a session](https://funwayhq.github.io/quar_engine/record.html) | Save a few seconds of frames and sensor readings to a file that `tools/replay.mjs` replays exactly |
+| [6DoF tracking](https://engine.quar.pro/6dof-demo.html) | The full tracker: a world-locked cube, position, heading and map points |
+| [AR cube](https://engine.quar.pro/ar-demo.html) | A cube on a level grid |
+| [Hit testing](https://engine.quar.pro/hit-testing.html) | The floors, table tops and walls the engine finds, outlined; markers placed on whichever the ring lands on (an assumed floor until one is found) |
+| [Walls](https://engine.quar.pro/wall-demo.html) | Point at a wall with something on it, step sideways, and hang a picture on it |
+| [Toy rocket](https://engine.quar.pro/rocket-demo.html) | Stand a rocket on the floor, launch it, follow it up; it lands by parachute |
+| [A-Frame scene](https://engine.quar.pro/aframe-demo.html) | The same session in a scene written in A-Frame: put shapes on a floor, a table or a wall |
+| [Toy ship](https://engine.quar.pro/ship-demo.html) | A small tank of water on a table or the floor, with a toy steamer sailing round an island in it; make waves and watch it rock. Written in A-Frame |
+| [Lungs and smoking](https://engine.quar.pro/lungs-demo.html) | A pair of lungs on a table, through forty years of smoking and twenty after stopping, with the airways inside and a healthy pair beside them for comparison. A teaching sketch, not measured from anyone's lungs |
+| [Basic tracking](https://engine.quar.pro/basic-tracking.html) | The shortest complete example |
+| [QR detection](https://engine.quar.pro/qr-target-demo.html) | Outline a QR code, read what it says and estimate its distance |
+| [QR anchor](https://engine.quar.pro/qr-tracking-demo.html) | A 3D object that stands on a QR code, tilts with it, and stays in place when the code leaves the view or is taken away |
+| [Image target](https://engine.quar.pro/image-target-demo.html) | Lay a frame on a picture you choose, flat or wrapped round a bottle, and keep it there when the picture leaves the view |
+| [Face effects](https://engine.quar.pro/face-demo.html) | Glasses and a top hat, a painted mask or make-up on your face, with the front camera; the hat lifts when you raise your eyebrows. Google's MediaPipe finds the face on the phone itself |
+| [Hand effects](https://engine.quar.pro/hands-demo.html) | A watch that tells the time on your wrist, a little flame over an open palm, or sparks from your fingertips, with the back camera or the front one |
+| [Lighting estimation](https://engine.quar.pro/lighting-estimation.html) | A sphere lit the way the camera sees the room |
+| [Feature detection](https://engine.quar.pro/feature-demo.html) | FAST corners, drawn live |
+| [Camera and gyroscope](https://engine.quar.pro/advanced-demo.html) | The tracker's turn rate against the gyroscope's |
+| [Worker thread](https://engine.quar.pro/worker-demo.html) | The tracker in a Web Worker, compared with the main thread |
+| [Record a session](https://engine.quar.pro/record.html) | Save a few seconds of frames and sensor readings to a file that `tools/replay.mjs` replays exactly |
 
 On an Android phone whose browser has AR of its own (Chrome or Samsung Internet, with Google's ARCore), the AR cube, hit testing, walls, toy rocket, A-Frame scene and toy ship run on that, in metres, and so do the QR anchor and the image target where the browser hands the page its camera picture; each says under "More" what it runs on. Add `?tracking=engine` to the address to run this engine there instead. On a computer, `?tracking=preview` runs those that need no camera picture in a made-up room, to try a page without a phone (it shows nothing of how tracking does). Headsets' browsers run the same pages on their own AR, aimed with a controller; that has been tried only in an emulator. The other demos show the engine's insides and run on it everywhere.
 
-For the QR demos, open the [demo QR code](https://funwayhq.github.io/quar_engine/assets/demo-qr.svg) on another screen and point the phone at it; for the image target demo, the [demo picture](https://funwayhq.github.io/quar_engine/assets/demo-target.jpg). Set the code's size under "More" to its size as shown.
+For the QR demos, open the [demo QR code](https://engine.quar.pro/assets/demo-qr.svg) on another screen and point the phone at it; for the image target demo, the [demo picture](https://engine.quar.pro/assets/demo-target.jpg). Set the code's size under "More" to its size as shown.
 
 ## Tutorials
 
-Nine [tutorials](https://funwayhq.github.io/quar_engine/tutorials/), for web developers making their first AR page: a cube in the room; things on floors and tables; a photo hung on a wall; coaching and real sizes (a measuring tape); a tower on a QR code; a frame on a picture, or a label round a bottle; photos and video; the same in A-Frame; and the engine by itself, with recording a session to report a tracking problem. Each ends in a finished page, with a QR code of its address to open it on a phone. The index's "Download the starter" puts a folder together in the browser from the site's own files: the SDK, the engine, Three.js, A-Frame and every finished page, ready to serve.
+Nine [tutorials](https://engine.quar.pro/tutorials/), for web developers making their first AR page: a cube in the room; things on floors and tables; a photo hung on a wall; coaching and real sizes (a measuring tape); a tower on a QR code; a frame on a picture, or a label round a bottle; photos and video; the same in A-Frame; and the engine by itself, with recording a session to report a tracking problem. Each ends in a finished page, with a QR code of its address to open it on a phone. The index's "Download the starter" puts a folder together in the browser from the site's own files: the SDK, the engine, Three.js, A-Frame and every finished page, ready to serve.
 
 Every piece of code a tutorial shows is cut from its finished page when the site is built (`scripts/site_tutorials.py`, sources in `site/tutorials/`), and the site tests run each finished page in a made-up room and, where it places things, on an emulated phone. The finished pages have not been tried on a phone.
 

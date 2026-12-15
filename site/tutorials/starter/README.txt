@@ -43,5 +43,5 @@ On an iPhone a page runs on the QUAR engine. On an Android phone with
 Google's ARCore, Chrome runs it on its own AR, and ?tracking=engine runs it
 on the engine instead, to compare the two.
 
-The tutorials: https://funwayhq.github.io/quar_engine/tutorials/
+The tutorials: https://engine.quar.pro/tutorials/
 QUAR: https://github.com/FunwayHQ/quar_engine (MIT licence, quar/LICENSE.txt)

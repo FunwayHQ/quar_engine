@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://funwayhq.github.io/quar_engine/">
+  <a href="https://engine.quar.pro/">
     <img src="docs/assets/quar-logo-card.svg" alt="QUAR Engine" width="420">
   </a>
 </p>
@@ -8,7 +8,7 @@
 
 **Markerless AR camera tracking for the browser, in Rust and WebAssembly**
 
-**Landing page, with a live tracker and all the demos: [funwayhq.github.io/quar_engine](https://funwayhq.github.io/quar_engine/)**
+**Landing page, with a live tracker and all the demos: [engine.quar.pro](https://engine.quar.pro/)**
 
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![WASM](https://img.shields.io/badge/WebAssembly-Ready-blueviolet.svg)](https://webassembly.org/)
@@ -57,28 +57,28 @@ In the repository as modules with unit tests, but not yet connected to the track
 
 ## Live Demos
 
-Start at the **[landing page](https://funwayhq.github.io/quar_engine/)**: it runs the tracker on a simulated room in your browser, no camera needed, and links to every demo. The demos themselves use the camera, so they are best opened on a phone:
+Start at the **[landing page](https://engine.quar.pro/)**: it runs the tracker on a simulated room in your browser, no camera needed, and links to every demo. The demos themselves use the camera, so they are best opened on a phone:
 
 | Demo | What it shows |
 |------|---------------|
-| [6DoF tracking](https://funwayhq.github.io/quar_engine/6dof-demo.html) | The full tracker: a world-locked cube, position, heading and map points |
-| [AR cube](https://funwayhq.github.io/quar_engine/ar-demo.html) | A cube on a level grid |
-| [Hit testing](https://funwayhq.github.io/quar_engine/hit-testing.html) | The floors, table tops and walls the engine finds, outlined; markers placed on whichever the ring lands on (an assumed floor until one is found) |
-| [Walls](https://funwayhq.github.io/quar_engine/wall-demo.html) | Point at a wall with something on it, step sideways, and hang a picture on it |
-| [Toy rocket](https://funwayhq.github.io/quar_engine/rocket-demo.html) | Stand a rocket on the floor, launch it, follow it up; it lands by parachute |
-| [Basic tracking](https://funwayhq.github.io/quar_engine/basic-tracking.html) | The shortest complete example |
-| [QR detection](https://funwayhq.github.io/quar_engine/qr-target-demo.html) | Outline a QR code, read what it says and estimate its distance |
-| [QR anchor](https://funwayhq.github.io/quar_engine/qr-tracking-demo.html) | A 3D object that stands on a QR code, tilts with it, and stays in place when the code leaves the view or is taken away |
-| [Image target](https://funwayhq.github.io/quar_engine/image-target-demo.html) | Lay a frame on a picture you choose, and keep it there when the picture leaves the view |
-| [Lighting estimation](https://funwayhq.github.io/quar_engine/lighting-estimation.html) | A sphere lit the way the camera sees the room |
-| [Feature detection](https://funwayhq.github.io/quar_engine/feature-demo.html) | FAST corners, drawn live |
-| [Camera and gyroscope](https://funwayhq.github.io/quar_engine/advanced-demo.html) | The tracker's turn rate against the gyroscope's |
-| [Worker thread](https://funwayhq.github.io/quar_engine/worker-demo.html) | The tracker in a Web Worker, compared with the main thread |
-| [Record a session](https://funwayhq.github.io/quar_engine/record.html) | Save a few seconds of frames and sensor readings to a file that `tools/replay.mjs` replays exactly |
+| [6DoF tracking](https://engine.quar.pro/6dof-demo.html) | The full tracker: a world-locked cube, position, heading and map points |
+| [AR cube](https://engine.quar.pro/ar-demo.html) | A cube on a level grid |
+| [Hit testing](https://engine.quar.pro/hit-testing.html) | The floors, table tops and walls the engine finds, outlined; markers placed on whichever the ring lands on (an assumed floor until one is found) |
+| [Walls](https://engine.quar.pro/wall-demo.html) | Point at a wall with something on it, step sideways, and hang a picture on it |
+| [Toy rocket](https://engine.quar.pro/rocket-demo.html) | Stand a rocket on the floor, launch it, follow it up; it lands by parachute |
+| [Basic tracking](https://engine.quar.pro/basic-tracking.html) | The shortest complete example |
+| [QR detection](https://engine.quar.pro/qr-target-demo.html) | Outline a QR code, read what it says and estimate its distance |
+| [QR anchor](https://engine.quar.pro/qr-tracking-demo.html) | A 3D object that stands on a QR code, tilts with it, and stays in place when the code leaves the view or is taken away |
+| [Image target](https://engine.quar.pro/image-target-demo.html) | Lay a frame on a picture you choose, and keep it there when the picture leaves the view |
+| [Lighting estimation](https://engine.quar.pro/lighting-estimation.html) | A sphere lit the way the camera sees the room |
+| [Feature detection](https://engine.quar.pro/feature-demo.html) | FAST corners, drawn live |
+| [Camera and gyroscope](https://engine.quar.pro/advanced-demo.html) | The tracker's turn rate against the gyroscope's |
+| [Worker thread](https://engine.quar.pro/worker-demo.html) | The tracker in a Web Worker, compared with the main thread |
+| [Record a session](https://engine.quar.pro/record.html) | Save a few seconds of frames and sensor readings to a file that `tools/replay.mjs` replays exactly |
 
 On an Android phone whose browser has AR of its own (Chrome or Samsung Internet, with Google's ARCore), the AR cube, hit testing, walls and toy rocket run on that, in metres, and so do the QR anchor and the image target where the browser hands the page its camera picture; each says under "More" what it runs on. Add `?tracking=engine` to the address to run this engine there instead. The other demos show the engine's insides and run on it everywhere.
 
-For the QR demos, open the [demo QR code](https://funwayhq.github.io/quar_engine/assets/demo-qr.svg) on another screen and point the phone at it; for the image target demo, the [demo picture](https://funwayhq.github.io/quar_engine/assets/demo-target.jpg). Set the code's size under "More" to its size as shown.
+For the QR demos, open the [demo QR code](https://engine.quar.pro/assets/demo-qr.svg) on another screen and point the phone at it; for the image target demo, the [demo picture](https://engine.quar.pro/assets/demo-target.jpg). Set the code's size under "More" to its size as shown.
 
 ## Quick Start
 

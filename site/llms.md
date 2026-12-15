@@ -23,7 +23,7 @@ What it does not do yet: the sky; AR tied to places on a map; it is not publishe
 
 ## Docs
 
-- [Questions](https://funwayhq.github.io/quar_engine/#questions): does it need an app, does it work on an iPhone and on Android, how large is it, what it does not do yet
+- [Questions](https://engine.quar.pro/#questions): does it need an app, does it work on an iPhone and on Android, how large is it, what it does not do yet
 - [README](https://github.com/FunwayHQ/quar_engine#readme): what QUAR is, how to build it, its limits
 - [SDK reference](https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md): the AR session and the engine's wrappers
 - [Changelog](https://github.com/FunwayHQ/quar_engine/blob/main/CHANGELOG.md): what changed, with measurements

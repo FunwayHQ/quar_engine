@@ -19,18 +19,25 @@ and for the site:
     docs/llms.txt      what QUAR is, for AI assistants (llmstxt.org): the
                        text of site/llms.md, then the tutorials, the
                        comparisons and the demos
+    docs/robots.txt    every page open to crawlers, and where the sitemap is
+                       (the tutorials' finished pages say for themselves that
+                       they are not to be indexed, which a crawler barred
+                       from them could not read)
+    docs/CNAME         the site's host, which GitHub Pages serves it at
 
 The site's address is SITE_URL, in this one place. A sitemap has no dates:
 a page's last change would be the commit that holds the sitemap, which the
 sitemap cannot name, and a date that is not right is worse than none.
 
-robots.txt is not written: crawlers read it only at the root of a host,
-and on funwayhq.github.io that root is not this site's.
+The site is the whole of its host (engine.quar.pro, since 2026-12-15), so
+robots.txt and llms.txt are at the host's root, where crawlers and
+assistants look for them. Until then it lived at funwayhq.github.io/quar_engine/,
+where the root is not this site's, and there was no robots.txt.
 """
 import html
 import json
 
-SITE_URL = "https://funwayhq.github.io/quar_engine/"
+SITE_URL = "https://engine.quar.pro/"
 REPOSITORY = "https://github.com/FunwayHQ/quar_engine"
 SITE_NAME = "QUAR Engine"
 # Who holds the copyright (LICENSE), and so who speaks on the site's pages.
@@ -196,6 +203,23 @@ def sitemap(paths):
     lines += [f"  <url><loc>{html.escape(SITE_URL + path)}</loc></url>" for path in paths]
     lines.append("</urlset>")
     return "\n".join(lines) + "\n"
+
+
+def robots_txt():
+    """Every page may be crawled; the sitemap is named in full, as robots.txt wants it."""
+    return f"User-agent: *\nAllow: /\n\nSitemap: {SITE_URL}sitemap.xml\n"
+
+
+def cname():
+    """The host of SITE_URL, as GitHub Pages reads it from the site's root (a site at a path of a host cannot have one).
+
+    Written as GitHub writes it when the domain is set in the repository's
+    settings (without a line's end), so that the two never differ.
+    """
+    host = SITE_URL.split("://", 1)[1]
+    if not host.endswith("/") or "/" in host[:-1]:
+        raise FoundError(f"SITE_URL {SITE_URL}: a site with a CNAME is the whole of its host")
+    return host[:-1]
 
 
 def llms_txt(intro, tutorials, compared, demos):

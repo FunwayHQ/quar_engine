@@ -7,21 +7,21 @@
   <meta name="theme-color" content="#130c22">
   <title>Basic tracking | QUAR Engine</title>
   <meta name="description" content="The shortest complete web AR page: one cube held in place by the QUAR engine, with no markers, in the browser. Its source shows how little it takes.">
-  <link rel="canonical" href="https://funwayhq.github.io/quar_engine/basic-tracking.html">
+  <link rel="canonical" href="https://engine.quar.pro/basic-tracking.html">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="QUAR Engine">
   <meta property="og:title" content="Basic tracking | QUAR Engine">
   <meta property="og:description" content="The shortest complete web AR page: one cube held in place by the QUAR engine, with no markers, in the browser. Its source shows how little it takes.">
-  <meta property="og:url" content="https://funwayhq.github.io/quar_engine/basic-tracking.html">
-  <meta property="og:image" content="https://funwayhq.github.io/quar_engine/assets/quar-preview.jpg">
+  <meta property="og:url" content="https://engine.quar.pro/basic-tracking.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
   <meta name="twitter:card" content="summary_large_image">
-  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Basic tracking", "description": "The shortest complete web AR page: one cube held in place by the QUAR engine, with no markers, in the browser. Its source shows how little it takes.", "url": "https://funwayhq.github.io/quar_engine/basic-tracking.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://funwayhq.github.io/quar_engine/"}}</script>
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Basic tracking", "description": "The shortest complete web AR page: one cube held in place by the QUAR engine, with no markers, in the browser. Its source shows how little it takes.", "url": "https://engine.quar.pro/basic-tracking.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=2561410a59">
+  <link rel="stylesheet" href="assets/quar.css?v=04e54bc1b2">
 </head>
 <body class="demo">
   <script>
@@ -62,7 +62,7 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=2561410a59" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=04e54bc1b2" } }
   </script>
 
   <script type="module">
@@ -70,7 +70,7 @@
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
       watchMotion, trackFrame,
-    } from './assets/quar-demo.js?v=2561410a59';
+    } from './assets/quar-demo.js?v=04e54bc1b2';
 
     let THREE, engine, video, grabber, tracker, renderer, scene, camera;
     const meter = new Meter();
