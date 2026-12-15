@@ -922,18 +922,31 @@ startButton.onclick = () => session.start(); // the hands follow it
   stretched out), `pinch` (between the tips of the thumb and the index
   finger, in metres), `forearm` (below), and the model's own `landmarks`
   and `worldLandmarks`. `id` stays with a hand while it is followed.
-- **The forearm is measured in the picture**: its two edges are looked for
-  1.5 to 4.5 cm behind the wrist, and where they are clear (skin the colour
-  of the palm between them, not a sleeve), `forearm.radii` is an average
-  arm's half-width and half-thickness (`FOREARM_RADII`, 29 and 21 mm) made
-  as many times larger as the arm is seen wider than an average arm would
-  be where the hand is placed; `forearm.measured` says whether it was. It
-  is set once, when four measures over half a second agree, kept between
-  0.8 and 1.25 times an average arm, and then stays while the hand is
-  followed. Make what goes round the wrist (a strap, a bracelet) round
-  it: as many times wider as `radii[0]` is than `FOREARM_RADII[0]`, which
-  also makes up for a hand placed too far or too near. A watch's case
-  keeps its own size. `forearm: false` in the options measures nothing.
+- **The forearm is measured in the picture, and followed where it runs**:
+  its two edges are looked for 1.5 to 4.5 cm behind the wrist, and where
+  they are clear (skin the colour of the palm between them, not a sleeve),
+  `forearm.radii` is an average arm's half-width and half-thickness
+  (`FOREARM_RADII`, 29 and 21 mm) made as many times larger as the arm is
+  seen wider than an average arm would be where the hand is placed;
+  `forearm.measured` says whether it was. It is set once, when four
+  measures over half a second agree, kept between 0.8 and 1.25 times an
+  average arm, and then stays while the hand is followed. Make what goes
+  round the wrist (a strap, a bracelet) round it: as many times wider as
+  `radii[0]` is than `FOREARM_RADII[0]`, which also makes up for a hand
+  placed too far or too near. A watch's case keeps its own size.
+  Where the arm runs is found in the picture as well, so a bent wrist is
+  followed: `forearm.position` is where the arm's middle passes the wrist,
+  and `forearm.rotation` turns the arm's axes into the world's (y along
+  the arm towards the hand, z out on the palm's side, x across).
+  `forearm.seen` says whether the arm was seen in the last two seconds.
+  Until it has been, the arm is taken to go straight on from the hand,
+  from the wrist, and it goes back to that over a second once it has not
+  been seen for two. A new line is taken once two looks, a fifth of a
+  second apart, agree on it, and the arm goes over to it in a quarter of a
+  second, so a bend is followed about half a second late. One picture does
+  not show a bend towards the camera or away from it: the arm is taken to
+  bend no more than the picture says. `forearm: false` in the options
+  measures nothing.
 - **Sizes are an average hand's**: every hand is taken to have an average
   palm, 9.8 cm from the wrist to each knuckle (`HAND_SIZE`) and shaped as
   `PALM_SHAPE`, so a child's hand is taken to be further off than it is.
@@ -945,14 +958,16 @@ startButton.onclick = () => session.start(); // the hands follow it
   drawn on a hand lies over the picture of it all the same: each point is
   put on its own line of sight.
 - **`attach(object, { hand, at })`** keeps an object on a hand (`left`,
-  `right` or `any`), at its `wrist`, its `palm` (the default) or one of its
-  21 points, by name or number, turned as the hand is and shown only while
-  that hand is found. Its children are in the hand's axes, in metres. It
-  must be a child of the scene itself.
+  `right` or `any`), at its `wrist`, its `forearm` (on the arm as it runs,
+  for what goes round the arm), its `palm` (the default) or one of its 21
+  points, by name or number, turned as the hand is (on the forearm, as the
+  arm is) and shown only while that hand is found. Its children are in the
+  hand's axes (or the arm's), in metres. It must be a child of the scene
+  itself.
 - **`HandOccluder`** draws nothing and hides what lies behind the hand and
-  the forearm, as wide as it was measured (`update(hand)` each frame; `grow`
-  adds to every radius, `forearm` is how far the forearm reaches, 0.25 m
-  unless given).
+  the forearm, as wide as it was measured and along the arm where the wrist
+  is bent (`update(hand)` each frame; `grow` adds to every radius,
+  `forearm` is how far the forearm reaches, 0.25 m unless given).
 - **A hand is kept steady**: a nearly flat palm's picture can be read two
   ways, tilted one way or the other about the line of sight. The reading
   kept is the one the hand's turn so far expects, until the picture
@@ -999,13 +1014,14 @@ found.onFrame(({ hands }) => console.log(hands.length, 'hands'));
 | Component | On | What it does |
 |---|---|---|
 | `quar-hands` | `<a-scene>`, beside `quar-ar` or `quar-face` | Looks for hands in the camera of the scene's session. Attributes `hands`, `delegate` and `smoothing` come before the options given to `registerHandsAFrame`. |
-| `quar-hand` | an entity | Kept on a hand (`hand`: `left`, `right` or `any`), at `at`: `wrist`, `palm` or one of its 21 points by name or number; turned as the hand is, and shown only while that hand is found. Its children are in the hand's axes, in metres. |
+| `quar-hand` | an entity | Kept on a hand (`hand`: `left`, `right` or `any`), at `at`: `wrist`, `forearm` (the arm as it runs), `palm` or one of its 21 points by name or number; turned as the hand is (on the forearm, as the arm is), and shown only while that hand is found. Its children are in the hand's axes (or the arm's), in metres. |
 | `quar-hand-occluder` | an entity at the origin | Hides what is behind the hand (`hand`) and its forearm (`grow`, `forearm`). |
 
 `HANDS_AFRAME_COMPONENTS` names them. The site's hands demo
 (`docs/hands-demo.html`) and these components run in the site's tests in
 headless Chromium, with a drawn hand as the camera's picture and MediaPipe
-on the processor. None of it has been tried on a phone.
+on the processor. The demo has been tried on a phone three times (the main
+README says how it went); these components have not been.
 
 ## Modules
 

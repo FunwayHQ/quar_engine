@@ -7,7 +7,7 @@
     content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>A light on a fingertip</title>
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=527613ae35" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=08b93a49a8" } }
   </script>
   <style>
     html, body {
@@ -64,8 +64,8 @@
 
   <script type="module">
     import * as THREE from 'three';
-    import { FaceSession } from '../../assets/quar-face.js?v=527613ae35';
-    import { Hands, HandOccluder } from '../../assets/quar-hands.js?v=527613ae35';
+    import { FaceSession } from '../../assets/quar-face.js?v=08b93a49a8';
+    import { Hands, HandOccluder } from '../../assets/quar-hands.js?v=08b93a49a8';
 
     const $ = (id) => document.getElementById(id);
 
@@ -127,7 +127,7 @@
     // A band round the arm, 3 cm behind the wrist, and a stone on it.
     // The band is an open cylinder one metre across, made as wide and
     // as deep as the arm in each frame; the stone keeps its own size.
-    const wrist = new THREE.Group();
+    const arm = new THREE.Group();
     const band = new THREE.Mesh(
       new THREE.CylinderGeometry(1, 1, 0.012, 48, 1, true),
       new THREE.MeshStandardMaterial({
@@ -140,9 +140,10 @@
       new THREE.SphereGeometry(0.0055, 20, 10),
       new THREE.MeshStandardMaterial({ color: 0x3fb8c9, roughness: 0.1 }),
     );
-    wrist.add(band, stone);
-    scene.add(wrist);
-    hands.attach(wrist, { at: 'wrist' });
+    arm.add(band, stone);
+    scene.add(arm);
+    // On the forearm as it runs: Y along the arm, towards the hand.
+    hands.attach(arm, { at: 'forearm' });
 
     // The hand and its forearm, drawn into the depth only, so that what
     // is behind them in the picture is hidden: the far side of the band.
@@ -151,7 +152,7 @@
 
     window.ar = {
       THREE, renderer, scene, camera, session: front, hands,
-      tip, light, wrist, band, stone, hider,
+      tip, light, arm, band, stone, hider,
     };
 
     hands.onFrame(() => {

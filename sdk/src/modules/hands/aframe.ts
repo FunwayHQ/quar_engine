@@ -110,11 +110,11 @@ function sideOf(value: string, component: string): HandSide | 'any' {
   return 'any';
 }
 
-/** `at` as an attribute gives it: 'wrist', 'palm', a point's name or its number. */
+/** `at` as an attribute gives it: 'wrist', 'palm', 'forearm', a point's name or its number. */
 function placeOf(value: string): HandAttachment['at'] {
   const trimmed = value.trim();
   if (/^\d+$/.test(trimmed)) return Number(trimmed);
-  if (trimmed === 'wrist' || trimmed === 'palm') return trimmed;
+  if (trimmed === 'wrist' || trimmed === 'palm' || trimmed === 'forearm') return trimmed;
   return trimmed as HandJointName;
 }
 
@@ -201,7 +201,7 @@ export function registerHandsAFrame(aframe: AFrameLike, options: AFrameHandsOpti
   const hand: Definition<QuarHand> = {
     schema: {
       hand: { type: 'string', default: 'any' },
-      // 'wrist', 'palm', one of the 21 points by name (as HAND_JOINT_NAMES has them) or by number.
+      // 'wrist', 'palm', 'forearm', one of the 21 points by name (as HAND_JOINT_NAMES has them) or by number.
       at: { type: 'string', default: 'palm' },
     },
     init() {

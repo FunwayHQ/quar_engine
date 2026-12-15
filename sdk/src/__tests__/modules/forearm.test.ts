@@ -9,8 +9,23 @@
  */
 
 import * as THREE from 'three';
-import { FOREARM_RADII, ForearmGauge, forearmLines, measureEvery, measureForearm, skinColour, type ForearmLine, type Pixels } from '../../modules/hands/forearm';
-import { PALM_SHAPE, type Lens, type Vec3 } from '../../modules/hands/geometry';
+import {
+  ArmFollower,
+  armInHand,
+  bendOf,
+  findForearm,
+  FOREARM_RADII,
+  forearmFrom,
+  ForearmGauge,
+  forearmLines,
+  measureEvery,
+  measureForearm,
+  skinColour,
+  straightArm,
+  type ForearmLine,
+  type Pixels,
+} from '../../modules/hands/forearm';
+import { handAxes, PALM_SHAPE, turn, type Lens, type Quat, type Vec3 } from '../../modules/hands/geometry';
 import { armAlong, drawArm, grain, type Colour } from './drawnArm';
 
 const LENS: Lens = { width: 640, height: 480, fx: 500, fy: 500, cx: 320, cy: 240 };
@@ -153,6 +168,218 @@ describe('how wide the forearm is seen', () => {
     const skin = skinColour(pixels, [nearEdge + 5, moved[3].centre[1]], 4);
     if (!skin) throw new Error('No skin');
     expect(measureForearm(pixels, moved, skin)).toBeNull();
+  });
+});
+
+describe('where the forearm runs', () => {
+  const points = palmAt([0.01, -0.06, 0.42]);
+  const handTurn = handAxes(points, 'right') as Quat;
+  const wrist: Vec3 = [points[0], points[1], points[2]];
+  const straight = straightArm(wrist, handTurn);
+  const lines = forearmLines(points, LENS, 'right') as ForearmLine[];
+  const disc = handDisc(points);
+  const hand = { centre: disc.centre, radius: disc.radius };
+  const wristSeen = seen(points, 0);
+  const half = lines[0].half;
+  const skinOf = (pixels: Pixels) => {
+    const skin = skinColour(pixels, disc.palm, disc.palmRadius);
+    if (!skin) throw new Error('No skin');
+    return skin;
+  };
+  const project = (p: Vec3): [number, number] => [LENS.cx + (LENS.fx * p[0]) / p[2], LENS.cy + (LENS.fy * p[1]) / p[2]];
+  const degrees = (radians: number) => (radians * 180) / Math.PI;
+
+  /** An arm 1.2 times as wide as an average one, turned `angle` degrees in the picture from straight on, its middle `offset` half-widths to one side of the wrist. */
+  function bent(angle: number, offset: number, background?: (x: number, y: number) => Colour) {
+    const a = (angle * Math.PI) / 180;
+    const along: [number, number] = [Math.sin(a), Math.cos(a)];
+    const across: [number, number] = [along[1], -along[0]];
+    const centre: [number, number] = [wristSeen[0] + across[0] * offset * half, wristSeen[1] + across[1] * offset * half];
+    return { arm: { centre, along, half: 1.2 * half, from: 0, hand, background }, along, centre };
+  }
+
+  it('is found turned in the picture, and to one side of the wrist, and measured across its own width', () => {
+    for (const angle of [0, 20, -20, 40, -40]) {
+      for (const offset of [0, 0.6, -0.6]) {
+        const { arm, along, centre } = bent(angle, offset);
+        const pixels = drawArm(640, 480, arm);
+        const found = findForearm(pixels, LENS, straight, skinOf(pixels));
+        if (!found) throw new Error(`not found at ${angle} degrees, ${offset} to the side`);
+        // Its line as seen runs along the drawn arm's middle.
+        const from = project(found.axis.origin);
+        const to = project([found.axis.origin[0] + found.axis.direction[0] * 0.03, found.axis.origin[1] + found.axis.direction[1] * 0.03, found.axis.origin[2] + found.axis.direction[2] * 0.03]);
+        const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+        const seenAlong = [(to[0] - from[0]) / length, (to[1] - from[1]) / length];
+        expect(degrees(Math.acos(Math.min(1, seenAlong[0] * along[0] + seenAlong[1] * along[1])))).toBeLessThan(2);
+        const off = (from[0] - centre[0]) * along[1] - (from[1] - centre[1]) * along[0];
+        expect(Math.abs(off) / half).toBeLessThan(0.1);
+        // Bent from the hand's length as far as it is turned in the picture (the hand faces the camera).
+        expect(Math.abs(degrees(Math.acos(Math.min(1, found.axis.direction[0] * straight.direction[0] + found.axis.direction[1] * straight.direction[1] + found.axis.direction[2] * straight.direction[2]))) - Math.abs(angle))).toBeLessThan(3);
+        // As wide as it is drawn, measured square to it.
+        expect(Math.abs(found.ratio / 1.2 - 1)).toBeLessThan(0.05);
+        // Its cross-section turned with it: still square to it.
+        expect(Math.abs(found.axis.x[0] * found.axis.direction[0] + found.axis.x[1] * found.axis.direction[1] + found.axis.x[2] * found.axis.direction[2])).toBeLessThan(1e-9);
+        expect(Math.abs(found.axis.z[0] * found.axis.direction[0] + found.axis.z[1] * found.axis.direction[1] + found.axis.z[2] * found.axis.direction[2])).toBeLessThan(1e-9);
+      }
+    }
+  });
+
+  it('is found on a background with a grain', () => {
+    const background = (x: number, y: number): Colour => [70 + 60 * grain(x, y), 80 + 60 * grain(y, x), 95 + 50 * grain(x + 3, y)];
+    for (const [angle, offset] of [[30, 0.5], [-25, -0.4]]) {
+      const { arm, along } = bent(angle, offset, background);
+      const pixels = drawArm(640, 480, arm);
+      const found = findForearm(pixels, LENS, straight, skinOf(pixels));
+      if (!found) throw new Error(`not found at ${angle} degrees`);
+      const from = project(found.axis.origin);
+      const to = project(found.axis.origin.map((v, i) => v + found.axis.direction[i] * 0.03) as Vec3);
+      const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+      expect(degrees(Math.acos(Math.min(1, ((to[0] - from[0]) * along[0] + (to[1] - from[1]) * along[1]) / length)))).toBeLessThan(3);
+      expect(Math.abs(found.ratio / 1.2 - 1)).toBeLessThan(0.06);
+    }
+  });
+
+  it('is not found in a sleeve, nor where no arm is', () => {
+    const { arm } = bent(25, 0.3);
+    const sleeved = drawArm(640, 480, { ...arm, sleeve: { from: 0, colour: [38, 40, 48], wider: 1.4 } });
+    expect(findForearm(sleeved, LENS, straight, skinOf(sleeved))).toBeNull();
+    const none = drawArm(640, 480, { ...arm, from: 1e6 });
+    expect(findForearm(none, LENS, straight, skinOf(none))).toBeNull();
+  });
+});
+
+describe('the arm\'s line in the hand\'s axes', () => {
+  const handTurn = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.3, -0.5, 0.8)).toArray() as Quat;
+  const wrist: Vec3 = [0.05, -0.02, 0.4];
+
+  it('is straight on from the hand where the arm runs so', () => {
+    const line = armInHand(straightArm(wrist, handTurn), wrist, handTurn);
+    expect(line.offset.map((v) => Math.abs(v)).every((v) => v < 1e-12)).toBe(true);
+    expect(line.along[0]).toBeCloseTo(0, 12);
+    expect(line.along[1]).toBeCloseTo(-1, 12);
+    expect(line.along[2]).toBeCloseTo(0, 12);
+  });
+
+  it('turns the hand\'s axes the least way onto the arm', () => {
+    expect(bendOf([0, -1, 0])).toEqual([0, 0, 0, 1]);
+    for (const along of [[0.3, -0.9, 0.1], [-0.5, -0.5, 0.4], [0, -0.2, 0.9]] as Vec3[]) {
+      const length = Math.hypot(...along);
+      const u = along.map((v) => v / length);
+      const q = bendOf(along);
+      const turned = turn(q, [0, -1, 0]);
+      for (let i = 0; i < 3; i += 1) expect(turned[i]).toBeCloseTo(u[i], 12);
+      // About an axis square to both: the hand's y is turned no more than it must be.
+      const angle = 2 * Math.acos(Math.min(1, Math.abs(q[3])));
+      expect(angle).toBeCloseTo(Math.acos(-u[1]), 12);
+    }
+  });
+
+  it('gives the forearm its place and turn in the world', () => {
+    const width = { radii: [0.03, 0.022] as [number, number], measured: true };
+    const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.2, 0.9, 0.1)).toArray() as Quat;
+    const at: Vec3 = [1, 2, 3];
+    // Straight on: the wrist, and the hand's own axes.
+    expect(forearmFrom(width, null, at, rotation)).toEqual({ radii: [0.03, 0.022], measured: true, position: [1, 2, 3], rotation, seen: false });
+    const line = { offset: [0.01, 0, -0.005] as Vec3, along: [0.5, -0.86, 0] as Vec3, seen: true };
+    const forearm = forearmFrom(width, line, at, rotation);
+    const offset = turn(rotation, line.offset);
+    for (let i = 0; i < 3; i += 1) expect(forearm.position[i]).toBeCloseTo(at[i] + offset[i], 12);
+    // The arm's -y runs along the arm, as the line says, turned into the world.
+    const along = turn(forearm.rotation, [0, -1, 0]);
+    const length = Math.hypot(...line.along);
+    const want = turn(rotation, line.along.map((v) => v / length) as Vec3);
+    for (let i = 0; i < 3; i += 1) expect(along[i]).toBeCloseTo(want[i], 12);
+    expect(forearm.seen).toBe(true);
+  });
+});
+
+describe('the arm\'s line followed from look to look', () => {
+  const line = (degrees: number, offset = 0) => {
+    const a = (degrees * Math.PI) / 180;
+    return { offset: [offset, 0, 0] as Vec3, along: [Math.sin(a), -Math.cos(a), 0] as Vec3 };
+  };
+  const angleOf = (along: Vec3) => (Math.atan2(along[0], -along[1]) * 180) / Math.PI;
+
+  it('is straight on until the arm is seen twice alike, then follows it by halves, going over to each reading in a quarter of a second', () => {
+    const arm = new ArmFollower();
+    expect(arm.line(0)).toBeNull();
+    expect(arm.due(0)).toBe(true);
+    arm.note(null, 0);
+    expect(arm.due(100)).toBe(false);
+    expect(arm.due(200)).toBe(true);
+    expect(arm.line(200)).toBeNull();
+    // One reading alone is not believed: anything that looks like an arm once could give it.
+    arm.note(line(20, 0.01), 200);
+    expect(arm.line(200)).toBeNull();
+    arm.note(line(22, 0.01), 400);
+    // Believed now: the two together, gone over to from straight on.
+    const setting = arm.line(400);
+    expect(setting?.seen).toBe(true);
+    expect(angleOf(setting?.along as Vec3)).toBeCloseTo(0, 9);
+    expect(angleOf(arm.line(525)?.along as Vec3)).toBeCloseTo(10.5, 9);
+    expect(arm.line(525)?.offset[0]).toBeCloseTo(0.005, 12);
+    const first = arm.line(650);
+    expect(angleOf(first?.along as Vec3)).toBeCloseTo(21, 9);
+    expect(first?.offset[0]).toBeCloseTo(0.01, 12);
+    // The next, with the one before it that agrees, taken in by half, and
+    // gone over to from where the line stood.
+    arm.note(line(15, 0.006), 800);
+    expect(angleOf(arm.line(800)?.along as Vec3)).toBeCloseTo(21, 9);
+    const second = arm.line(1050);
+    expect(angleOf(second?.along as Vec3)).toBeGreaterThan(19);
+    expect(angleOf(second?.along as Vec3)).toBeLessThan(20.5);
+    expect(second?.offset[0]).toBeCloseTo(0.009, 12);
+    // One that neither of the last two agrees with is not taken.
+    arm.note(line(45, 0.009), 1200);
+    expect(angleOf(arm.line(1450)?.along as Vec3)).toBeCloseTo(angleOf(second?.along as Vec3), 9);
+    // A reading while the line is going over: from where it is shown, with no step.
+    arm.note(line(16, 0.008), 1400);
+    const before = angleOf(arm.line(1500)?.along as Vec3);
+    expect(before).toBeLessThan(angleOf(second?.along as Vec3));
+    arm.note(line(16, 0.008), 1500);
+    expect(angleOf(arm.line(1500)?.along as Vec3)).toBeCloseTo(before, 9);
+  });
+
+  it('takes no reading that none of the last two agrees with, and goes over whole to a far one that two agree on', () => {
+    const arm = new ArmFollower();
+    arm.note(line(0), 0);
+    arm.note(line(0), 200);
+    // Far, and alone: not taken.
+    arm.note(line(40), 400);
+    expect(angleOf(arm.line(400)?.along as Vec3)).toBeCloseTo(0, 9);
+    // Another that agrees with neither of the last two: still not.
+    arm.note(line(-35), 600);
+    expect(angleOf(arm.line(600)?.along as Vec3)).toBeCloseTo(0, 9);
+    // Two alike, far from the line kept: taken whole.
+    arm.note(line(-38), 800);
+    expect(angleOf(arm.line(1050)?.along as Vec3)).toBeCloseTo(-36.5, 9);
+    // A step of 3 cm to the side, alone, is not taken either.
+    arm.note(line(-36.5, 0.03), 1200);
+    expect(arm.line(1200)?.offset[0]).toBeCloseTo(0, 12);
+    // Nor are two alike a second and more apart.
+    arm.note(line(10), 1400);
+    arm.note(line(10), 2500);
+    expect(angleOf(arm.line(2500)?.along as Vec3)).toBeCloseTo(-36.5, 9);
+  });
+
+  it('is kept two seconds after it was last seen, then goes back to straight on over a second', () => {
+    const arm = new ArmFollower();
+    arm.note(line(30, 0.02), 0);
+    arm.note(line(30, 0.02), 200);
+    arm.note(null, 1200);
+    expect(arm.line(2200)).toMatchObject({ seen: true });
+    expect(angleOf(arm.line(2200)?.along as Vec3)).toBeCloseTo(30, 9);
+    const fading = arm.line(2700);
+    expect(fading?.seen).toBe(false);
+    expect(angleOf(fading?.along as Vec3)).toBeGreaterThan(10);
+    expect(angleOf(fading?.along as Vec3)).toBeLessThan(20);
+    expect(fading?.offset[0]).toBeCloseTo(0.01, 12);
+    expect(arm.line(3200)).toBeNull();
+    // Seen again: twice alike, and gone over to from straight on.
+    arm.note(line(-10), 3400);
+    expect(arm.line(3400)).toBeNull();
+    arm.note(line(-10), 3600);
+    expect(angleOf(arm.line(3850)?.along as Vec3)).toBeCloseTo(-10, 9);
   });
 });
 

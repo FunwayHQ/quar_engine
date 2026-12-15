@@ -9,7 +9,9 @@
  * Sizes are those of a hand of usual size, in metres, as the hands module
  * places a hand. The watch's case is a real watch's size; its strap goes
  * round the forearm as wide as it was measured (`hand.forearm`), so that it
- * goes round the arm in the picture. The strap is fitted once for each hand
+ * goes round the arm in the picture, and the watch sits on the arm as it
+ * runs from the wrist (`at: 'forearm'`), along it where the wrist is bent.
+ * The strap is fitted once for each hand
  * followed, and the watch is shown from then on: once the arm is measured,
  * or round an average arm if it has not been in a second and a half. A
  * hand's own axes: y along the hand
@@ -18,8 +20,8 @@
  * along gravity on the back camera, the picture's up on the front one.
  */
 
-import { FINGERTIPS, FOREARM_RADII, HandOccluder } from './quar-hands.js?v=527613ae35';
-import { LoadingDots } from './quar-demo.js?v=527613ae35';
+import { FINGERTIPS, FOREARM_RADII, HandOccluder } from './quar-hands.js?v=08b93a49a8';
+import { LoadingDots } from './quar-demo.js?v=08b93a49a8';
 
 /** The looks, in the order the page offers them. */
 export const LOOKS = ['watch', 'flame', 'sparks', 'points'];
@@ -1408,14 +1410,18 @@ class HandPoints {
     this.head.scale.set(shaft * 2.8, 0.011, shaft * 2.8);
     this.head.position.y = 0.034;
 
-    // The forearm from the wrist back, as wide as it was measured, and the band where the watch has its strap (2.7 cm back from the wrist), round it.
+    // The forearm back from the wrist, along the arm as it was seen (else
+    // straight on from the hand), as wide as it was measured, and the band
+    // where the watch has its strap (2.7 cm back from the wrist), round it.
     const grown = armScale(hand);
     const [across, thick] = hand.forearm?.radii ?? FOREARM;
+    turn.fromArray(hand.forearm?.rotation ?? hand.palm.rotation);
+    const armFrom = hand.forearm?.position ?? hand.wrist.position;
     this.arm.quaternion.copy(turn);
-    this.arm.position.fromArray(hand.wrist.position).add(along.set(0, -ARM_SHOWN / 2, 0).applyQuaternion(turn));
+    this.arm.position.fromArray(armFrom).add(along.set(0, -ARM_SHOWN / 2, 0).applyQuaternion(turn));
     this.arm.scale.set(across, ARM_SHOWN, thick);
     this.band.quaternion.copy(turn);
-    this.band.position.fromArray(hand.wrist.position).add(along.set(0, STRAP_AT, 0).applyQuaternion(turn));
+    this.band.position.fromArray(armFrom).add(along.set(0, STRAP_AT, 0).applyQuaternion(turn));
     this.band.scale.set(FOREARM[0] * grown + STRAP_OFF, 0.018, FOREARM[1] * grown + STRAP_OFF);
   }
 }
@@ -1453,14 +1459,14 @@ export class HandLooks {
     this.occluders = { left: new HandOccluder(THREE, { grow: 0.001 }), right: new HandOccluder(THREE, { grow: 0.001 }) };
     for (const occluder of Object.values(this.occluders)) scene.add(occluder.object);
 
-    // A watch on each wrist: the hands module keeps them there.
+    // A watch on each wrist, on the forearm as it runs: the hands module keeps them there.
     this.watches = {};
     // Each watch's strap, fitted once for the hand wearing it: { id, arm (null until set), measured, since, looks }.
     this.fitted = { left: null, right: null };
     for (const side of ['left', 'right']) {
       const watch = makeWatch(THREE, side);
       scene.add(watch.object);
-      hands.attach(watch.object, { hand: side, at: 'wrist' });
+      hands.attach(watch.object, { hand: side, at: 'forearm' });
       this.watches[side] = watch;
     }
 

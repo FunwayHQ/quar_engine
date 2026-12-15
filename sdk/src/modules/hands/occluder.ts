@@ -180,11 +180,13 @@ export class HandOccluder {
     this.palmPositions.needsUpdate = true;
     (this.palm.geometry as BufferGeometry).computeBoundingSphere();
 
-    // The forearm: from the wrist back along the hand's length, as wide as a wrist across and thinner out of the palm.
+    // The forearm: from the wrist back along the arm (as seen, else the hand's length), as wide as a wrist across and thinner out of the palm.
     if (this.forearm) {
-      const [across, thick] = hand.forearm?.radii ?? FOREARM_RADII;
+      const arm = hand.forearm;
+      const [across, thick] = arm?.radii ?? FOREARM_RADII;
+      if (arm?.rotation) turn.fromArray(arm.rotation);
       along.set(0, -this.reach / 2, 0).applyQuaternion(turn);
-      at.fromArray(hand.wrist.position).add(along);
+      at.fromArray(arm?.position ?? hand.wrist.position).add(along);
       this.forearm.position.copy(at);
       this.forearm.quaternion.copy(turn);
       this.forearm.scale.set(across + grow, this.reach, thick + grow);

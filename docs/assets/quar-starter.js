@@ -13,7 +13,7 @@
  * `#faces-and-hands-status`), quar-faces-and-hands.zip.
  */
 
-import { FACES_AND_HANDS_FILES, STARTER_FILES } from './quar-starter-files.js?v=527613ae35';
+import { FACES_AND_HANDS_FILES, STARTER_FILES } from './quar-starter-files.js?v=08b93a49a8';
 
 /**
  * The zips, by name: the folder each unpacks into, what it holds, and its

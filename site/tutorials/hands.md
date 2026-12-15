@@ -40,7 +40,7 @@ The model begins to load at once, like the face model: `hands.onLoading` says ho
 
 ## A light on the index finger
 
-`hands.attach` keeps an object on a hand, turned as the hand is, and shows it only while that hand is found. `at` is `'wrist'`, `'palm'` (the middle of the palm, the default) or one of the hand's 21 points, by name or by number: `thumbTip`, `indexTip`, `middleKnuckle` and so on, in MediaPipe's order, which `HAND_JOINT_NAMES` lists. `hand` is `'left'`, `'right'` or `'any'` (the default: the hand followed longest):
+`hands.attach` keeps an object on a hand, turned as the hand is, and shows it only while that hand is found. `at` is `'wrist'`, `'forearm'` (the arm as it runs from the wrist, below), `'palm'` (the middle of the palm, the default) or one of the hand's 21 points, by name or by number: `thumbTip`, `indexTip`, `middleKnuckle` and so on, in MediaPipe's order, which `HAND_JOINT_NAMES` lists. `hand` is `'left'`, `'right'` or `'any'` (the default: the hand followed longest):
 
 <!-- code: hands.html#tip -->
 
@@ -48,7 +48,7 @@ The object's children are in the hand's own axes, in metres: Y along the hand to
 
 ## A band round the wrist
 
-The wrist's Y runs along the hand, so the arm runs the other way, down minus Y. The band is a cylinder 3 cm down it:
+`at: 'forearm'` keeps the band on the arm as it runs, not on the hand: where the arm's middle passes the wrist, turned so that Y runs along the arm towards the hand and Z out on the palm's side. The arm runs the other way, down minus Y. The band is a cylinder 3 cm down it:
 
 <!-- code: hands.html#band -->
 
@@ -82,7 +82,7 @@ Like a face, every hand is taken to be an average hand's size, so a child's hand
 
 Which hand it is, left or right, is the model's word, weighed over a second and a half, so the other hand put where the first one was a moment ago is called by the first one's side for about a second.
 
-The arm is taken to go straight on from the hand. Where the wrist is bent, so that the arm leaves it at an angle in the picture, the band lies along the hand rather than the arm. A sleeve down to the wrist, or a background the colour of skin, leaves the arm an average one.
+Where the arm runs is found in the picture as well, and followed: where the wrist is bent, the band goes round the arm, not along the hand. Until the arm has been seen, and from two seconds after it was last seen, it is taken to go straight on from the hand. One picture does not show a bend towards the camera or away from it, so the arm is taken to bend no more than the picture says. A sleeve down to the wrist, or a background the colour of skin, leaves the arm an average one, straight on from the hand.
 
 The model needs WebAssembly with SIMD (Safari 16.4 or later, Chrome 91 or later), and about 19 MB the first time, or 11 MB from a server that compresses what it sends.
 
@@ -94,7 +94,7 @@ The model needs WebAssembly with SIMD (Safari 16.4 or later, Chrome 91 or later)
 
 Open the page on a phone, or on a laptop with a camera. Hold your hand up with its palm to the camera, a little way off, then turn it over, and pinch.
 
-What has been tried: QUAR's hands demo, on the same module, has been tried on a phone three times. The third time its watch sat on the wrist, but at times it grew too large, and it shook. What was changed after that, the hand's pose held steadier and the arm measured once, has not yet been tried on a phone, and nor has this finished page. The site's tests run it in a desktop browser, before drawn hands whose points are known, and check that the light is drawn on the point the model found.
+What has been tried: QUAR's hands demo, on the same module, has been tried on a phone three times. The third time its watch sat on the wrist, but at times it grew too large, and it shook. What was changed after that, the hand's pose held steadier, the arm measured once and followed where the wrist bends, has not yet been tried on a phone, and nor has this finished page. The site's tests run it in a desktop browser, before drawn hands whose points are known, and check that the light is drawn on the point the model found.
 
 <!-- page: hands.html -->
 

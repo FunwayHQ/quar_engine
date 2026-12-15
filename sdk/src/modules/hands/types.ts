@@ -59,14 +59,17 @@ export interface Hand {
   /** How far apart the tips of the thumb and the index finger are, in metres, as on an average hand. */
   pinch: number;
   /**
-   * The forearm, at the hand's distance as placed: as wide as the arm seen
+   * The forearm, at the hand's distance as placed. How wide: as the arm seen
    * in the picture behind the wrist, once it has been measured (`measured`),
-   * otherwise an average arm's (`FOREARM_RADII`). It is measured once and
-   * then stays as it is while the hand is followed (and when it is found
+   * otherwise an average arm's (`FOREARM_RADII`). Its width is measured once
+   * and then stays as it is while the hand is followed (and when it is found
    * again where it was lost, within three seconds), and it is kept between
-   * 0.8 and 1.25 times an average arm's width. Make what goes round the
-   * wrist (a strap, a bracelet) round it: as many times wider as `radii[0]`
-   * is than `FOREARM_RADII[0]`. A watch's case stays its own size.
+   * 0.8 and 1.25 times an average arm's width. Where it runs: as seen in the
+   * picture lately (`seen`), followed as the wrist bends, otherwise straight
+   * on from the hand. Make what goes round the wrist (a strap, a bracelet)
+   * round it, on `position` and `rotation` (or attach it `at: 'forearm'`): as
+   * many times wider as `radii[0]` is than `FOREARM_RADII[0]`. A watch's case
+   * stays its own size.
    */
   forearm: Forearm;
   /** Where the model saw each point: 0 to 1 across and down the picture it looked at. */
@@ -143,8 +146,12 @@ export interface HandsOptions {
 export interface HandAttachment {
   /** Which hand: 'left', 'right', or 'any' (the first found; unless given). */
   hand?: HandSide | 'any';
-  /** Where on it: 'wrist', 'palm' (unless given), or one of its 21 points (by name or number). */
-  at?: 'wrist' | 'palm' | HandJointName | number;
+  /**
+   * Where on it: 'wrist', 'palm' (unless given), 'forearm' (where the arm's
+   * middle line passes the wrist, turned as the arm runs: see
+   * `Hand.forearm`), or one of its 21 points (by name or number).
+   */
+  at?: 'wrist' | 'palm' | 'forearm' | HandJointName | number;
 }
 
 export type { Forearm, HandJointName, HandModelPoint, HandSide, ModelLoading as HandsLoading };

@@ -23,8 +23,8 @@
   <!-- [/found] -->
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=527613ae35">
-  <link rel="stylesheet" href="assets/quar-site.css?v=527613ae35">
+  <link rel="stylesheet" href="assets/quar.css?v=08b93a49a8">
+  <link rel="stylesheet" href="assets/quar-site.css?v=08b93a49a8">
 </head>
 <body class="site">
   <a class="skip" href="#demos">Skip to the demos</a>
@@ -255,7 +255,7 @@
               <li><strong>QR codes,</strong> found on light or dark backgrounds, turned or tilted, and read (up to 41 modules a side), with their distance and tilt. A code of known size also tells the tracker how big its world is.</li>
               <li><strong>Known pictures,</strong> recognised and outlined, with distance and orientation, then followed from frame to frame, which places them more exactly at less than half the cost; several can be registered at once, and a picture can be a label round a bottle or a cup. Checked on drawn pictures.</li>
               <li><strong>Faces, as an optional module.</strong> Glasses, a hat, a painted mask or make-up on the face in the front camera's picture, following it as it turns and changes expression. Google's MediaPipe finds the face on the phone itself, and a page that shows no faces loads none of it. Checked in a headless browser against a drawn head whose every point is known, and seen working on an iPhone and on an Android phone.</li>
-              <li><strong>Hands, as a second optional module.</strong> A watch on the wrist, a little flame over an open palm, or sparks from the fingertips, with the back camera or the front one: each hand's 21 points, placed in the same world as everything else. Google's MediaPipe finds the hands on the phone itself. Checked in a headless browser against drawn hands whose every point is known, and on an emulated phone with the browser's own AR. On their first try on a phone a watch sat off the wrist and too small; once how a hand is placed was redone, it sat on the wrist, but drawn narrower than the wrist, and then at times too large, and shaking. The demo's &ldquo;Points&rdquo; view shows what the model finds, and the hand as it is placed from it. A hand is now held steady, its arm measured once in the camera's picture, and the watch's strap fitted round the arm with the case at a real watch's size; that has been run on one person's phone video on a laptop, not yet on a phone.</li>
+              <li><strong>Hands, as a second optional module.</strong> A watch on the wrist, a little flame over an open palm, or sparks from the fingertips, with the back camera or the front one: each hand's 21 points, placed in the same world as everything else. Google's MediaPipe finds the hands on the phone itself. Checked in a headless browser against drawn hands whose every point is known, and on an emulated phone with the browser's own AR. On their first try on a phone a watch sat off the wrist and too small; once how a hand is placed was redone, it sat on the wrist, but drawn narrower than the wrist, and then at times too large, and shaking. The demo's &ldquo;Points&rdquo; view shows what the model finds, and the hand as it is placed from it. A hand is now held steady, its arm measured once in the camera's picture and followed where the wrist bends, and the watch's strap fitted round the arm with the case at a real watch's size; that has been run on one person's phone video on a laptop, not yet on a phone.</li>
               <li><strong>The building blocks:</strong> corner detection, optical flow and lighting estimation, each with its own demo.</li>
             </ul>
           </div>
@@ -336,6 +336,6 @@ if (pose) {
   </footer>
 
   <noscript><p class="wrap">The live tracker above and the camera demos need JavaScript.</p></noscript>
-  <script type="module" src="assets/quar-hero.js?v=527613ae35"></script>
+  <script type="module" src="assets/quar-hero.js?v=08b93a49a8"></script>
 </body>
 </html>

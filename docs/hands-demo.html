@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Hand effects", "description": "A watch on your wrist, a flame in your palm or sparks from your fingertips, in the browser, with either camera: QUAR's hands module, on Google's MediaPipe. Nothing is sent anywhere.", "url": "https://engine.quar.pro/hands-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=527613ae35">
+  <link rel="stylesheet" href="assets/quar.css?v=08b93a49a8">
   <style>
     /* Which look: four choices in a row, one chosen, as on the face
        demo. Each is a radio button laid over its own words. */
@@ -236,14 +236,14 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=527613ae35" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=08b93a49a8" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareHands, wireSessionStart, wireCapture, backendLabel,
-    } from './assets/quar-demo.js?v=527613ae35';
-    import { HandLooks, LoadingHand, armScale } from './assets/quar-hands-looks.js?v=527613ae35';
+    } from './assets/quar-demo.js?v=08b93a49a8';
+    import { HandLooks, LoadingHand, armScale } from './assets/quar-hands-looks.js?v=08b93a49a8';
 
     let prepared = null;
     let looks = null;
@@ -341,8 +341,9 @@
     /**
      * Where a hand is placed, in words: "Left hand, 34 cm away, its palm
      * 40° from facing the camera, its arm 1.3 times as wide as an average
-     * one." The angle is rounded to 5 degrees, so that the words do not
-     * flicker.
+     * one, bent 15° at the wrist." The angles are rounded to 5 degrees, so
+     * that the words do not flicker; the bend is said once the arm has been
+     * seen.
      */
     function placedWords(hand) {
       const { THREE, camera } = prepared;
@@ -351,7 +352,17 @@
       const angle = (Math.acos(Math.max(-1, Math.min(1, out.dot(toCamera)))) * 180) / Math.PI;
       const facing = angle <= 90 ? `its palm ${Math.round(angle / 5) * 5}°` : `its back ${Math.round((180 - angle) / 5) * 5}°`;
       const side = hand.side === 'left' ? 'Left' : 'Right';
-      return `${side} hand, ${Math.round(hand.distance * 100)} cm away, ${facing} from facing the camera, ${armWords(hand)}.`;
+      return `${side} hand, ${Math.round(hand.distance * 100)} cm away, ${facing} from facing the camera, ${armWords(hand)}${bendWords(hand)}.`;
+    }
+
+    /** How far the forearm runs from straight on from the hand, as it was seen: ", bent 15° at the wrist"; nothing until it has been seen. */
+    function bendWords(hand) {
+      if (!hand.forearm.seen) return '';
+      const { THREE } = prepared;
+      const arm = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion().fromArray(hand.forearm.rotation));
+      const along = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion().fromArray(hand.wrist.rotation));
+      const bend = Math.round((arm.angleTo(along) * 180) / Math.PI / 5) * 5;
+      return bend ? `, bent ${bend}° at the wrist` : ', straight at the wrist';
     }
 
     /** How wide the forearm was measured, in words: "its arm 1.3 times as wide as an average one". */

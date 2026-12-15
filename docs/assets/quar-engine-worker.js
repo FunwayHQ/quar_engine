@@ -6,7 +6,7 @@
  * page free. What the worker does is the SDK's (`serveTracker`, built into
  * quar-sdk.js); this file only says where the engine is.
  */
-import init, * as engine from '../pkg/quar_engine.js?v=527613ae35';
-import { serveTracker } from './quar-sdk.js?v=527613ae35';
+import init, * as engine from '../pkg/quar_engine.js?v=08b93a49a8';
+import { serveTracker } from './quar-sdk.js?v=08b93a49a8';
 
-serveTracker(init({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=527613ae35', import.meta.url) }).then(() => engine));
+serveTracker(init({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=08b93a49a8', import.meta.url) }).then(() => engine));

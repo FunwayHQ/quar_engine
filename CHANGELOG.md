@@ -4,6 +4,47 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### The forearm followed where the wrist bends (2026-12-15)
+
+- **Asked for** after the watch's last round: "you've told something about wrist bend as the next step". Until now the forearm was taken to go straight on from the hand, along the line from the middle knuckle through the wrist. Where a bent wrist turned the arm away in the picture, the arm was not found, or was cut at a slant and read wider, and the watch lay along the hand rather than the arm.
+- **Where the arm runs** (`findForearm`, `locateForearm` and `axisThrough` in `sdk/src/modules/hands/forearm.ts`):
+  - It is looked for straight on from the hand, then turned 35 degrees either way in the picture, along seven lines across each guess.
+  - On each line, the run of the palm's colour at least 0.8 of an average arm's width that holds the line's middle, or lies nearest it, with both its ends in view. A run's middle lies on the arm's middle line whatever the slant at which a line crosses it.
+  - The straight line through the middles that most agree, at least four, is where the arm runs in the picture.
+  - In space, the arm is put on the plane through the camera and that line, at the wrist's depth, bent from straight on as little as the picture allows: one camera cannot see a bend towards it or away from it. A bend of more than 80 degrees is not believed.
+  - The width is measured along that line, and again along the middle of the edges found there, up to three rounds. Failing all three guesses, it is measured straight on, as before.
+- **Followed from look to look** (`ArmFollower`), in the hand's own axes, so that the hand moving or turning does not move it:
+  - A reading is taken only where one of the two before it, from the last second, agrees with it within 10 degrees and 1 cm. One alone could be anything that looks like an arm once: the first frame of the user's video gave one 65 degrees off.
+  - The two together are taken in by half, or whole where they are 12 degrees or 2 cm from the line kept, and the arm goes over to the new line in a quarter of a second. Readings come five times a second, and stepping at each showed: 12 degrees at once, on the video.
+  - The line is kept 2 s after it was last taken, then goes back to straight on over a second. It goes on being read after the arm's width is set.
+- **What a hand reports** (`Hand.forearm`): besides `radii` and `measured`, `position` (where the arm's middle line passes the wrist), `rotation` (the arm's axes: y along the arm towards the hand, z out on the palm's side, x across) and `seen` (whether the line was taken in the last 2 s). Until the arm has been seen they are the wrist and the hand's own axes.
+- **What follows the arm**:
+  - `attach(object, { at: 'forearm' })`, and `quar-hand`'s `at` in A-Frame;
+  - `HandOccluder`'s forearm;
+  - the demo's watch, now on `at: 'forearm'`, and Points' arm and band. Points' hint adds ", bent 15° at the wrist" or ", straight at the wrist" once the arm's line has been seen;
+  - the band of the hands tutorial, on `at: 'forearm'`.
+- **On the user's video** (an iPhone 13 Pro, the left hand palm up, turned over and back), through the module on this machine at 30 looks a second (403 frames, a hand in 400):
+  - Found afresh in single frames in 301, bent 4.4 degrees typically (178 within 5 degrees, 4 over 25).
+  - Followed in 330, the first 0.37 s in. Within 2.4 degrees in the picture of a fresh find typically, 7.5 at the 90th percentile. Bent 5.1 degrees typically, 24.8 at most.
+  - The largest change from one frame to the next is 4.8 degrees (12.1 before the glide). A change of the bend is followed about half a second late.
+  - With the back of the hand up and the sleeve at the wrist the arm is seldom found, and it goes back to straight on.
+  - Drawn over the frames, the line followed runs down the middle of the arm palm up and with the hand on its side, where straight on misses the arm. The renders stay on this machine.
+  - Finding where the arm runs and measuring it took 5.8 ms a look typically, 9.6 at worst; measuring alone took 0.6 to 2 ms.
+- **The hands module** comes to 164 KB (46 KB gzipped), from 139 (39).
+- **Tests**:
+  - SDK: 10 new, 725 in all.
+    - The arm found turned in the picture and to one side of the wrist, and measured across its own width; on a background with a grain; not in a sleeve, nor where no arm is.
+    - The arm's line in the hand's axes: straight on where the arm runs so; the hand's axes turned the least way onto the arm; the forearm's place and turn in the world.
+    - The follower: nothing until two readings agree; then by halves, going over to each in a quarter of a second, from where the line is shown; a far reading taken whole only once two agree on it, and never alone; kept 2 s, then back to straight on over a second.
+    - The hands module follows the forearm where the wrist is bent and puts what is attached to it there.
+  - Site tests (still 155):
+    - The three drawn hands lying tilted away with their backs up have the arm's line seen (`forearm.seen`), within 10 degrees of the drawn arm in the picture (0.6 to 5.0 over two runs) and within a tenth of the palm's length of its middle line, across it (0.016 to 0.053).
+    - The watch is on `hand.forearm`'s position and axes exactly, in the hands test and while the camera comes nearer a still hand. Only the arm's width is held from step to step there, since its line moves with the hand.
+    - Points' arm and band lie on the arm's line, and its hint may end ", bent 15° at the wrist" or ", straight at the wrist".
+    - The hands tutorial's band is on the forearm's place and axes, within a millionth.
+    - The drawn hand lying palm up still has no arm found, and the test still allows it. That had been put down to its bent wrist; it is not the bend, since straight on runs within 4.5 degrees of the drawn arm in the picture there. Why is not known yet. Each pose now saves its picture before it is checked.
+- **Not tried on a phone.**
+
 ### The site's look: the landing page, the tutorials and the comparison (2026-12-15)
 
 - **A design pass, at the user's request**, over the pages people read: the landing page, the tutorials' index and pages, and the comparison with 8th Wall. The demos' chrome (the start screen, the readout, the brackets, the buttons, the hint, "More", the photo and record buttons) is as it was, at the user's word ("the demos chrome can stay without significant redesign, it's good"); only the shared tokens reach it.

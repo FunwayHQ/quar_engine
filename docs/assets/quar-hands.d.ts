@@ -304,12 +304,25 @@ declare function quaternionFromAxes(x: Vec3, y: Vec3, z: Vec3): Quat;
  *
  * So the arm's two edges are looked for in the picture, along seven lines
  * across it from 1.5 to 4.5 cm behind the wrist, where an average arm would
- * be seen (`forearmLines`). Each edge has to run straight through at least
- * four of the lines, the two have to run nearly side by side, and what lies
- * between them has to be the colour of the palm: a sleeve is not an arm
- * (`measureForearm`). How far apart they are, against the average arm's
- * width, says how much wider or narrower to make the arm. A hand's readings
- * are weighed over the last two seconds (`ForearmGauge`).
+ * be seen (`forearmLines`, `linesAlong`). Each edge has to run straight
+ * through at least four of the lines, the two have to run nearly side by
+ * side, and what lies between them has to be the colour of the palm: a
+ * sleeve is not an arm (`measureForearm`). How far apart they are, against
+ * the average arm's width, says how much wider or narrower to make the arm.
+ * A hand's readings are weighed over the last two seconds (`ForearmGauge`).
+ *
+ * The arm need not go straight on from the hand: a wrist bends, and the
+ * model's wrist point need not lie on the arm's middle line (on a drawn hand
+ * lying palm up, the arm in the picture ran a half-width beside it). So
+ * where the arm runs is found in the picture first (`findForearm`): the run
+ * of the palm's colour on each line, a straight line through the middles of
+ * the runs that agree (`locateForearm`), turned either way where nothing is
+ * found straight on; the arm's line in space is then the one on the plane
+ * through the camera and that line, bent from the hand's length as little
+ * as the picture allows (`axisThrough`). The arm is measured along it, and
+ * its line is taken again from the middle of its two edges. A hand's arm
+ * line is followed in the hand's own axes from look to look (`ArmFollower`),
+ * also once its width is set.
  */
 
 /**
@@ -336,6 +349,11 @@ interface Pixels {
     width: number;
     height: number;
 }
+/** A straight line in a picture: a point on it, and the way along it (a unit vector), in its pixels. */
+interface PictureLine {
+    point: [number, number];
+    direction: [number, number];
+}
 /** What `measureForearm` found. */
 interface ForearmReading {
     /** How wide the arm is seen, against an average arm where the hand is placed: the mean of its two half-widths over the average's. */
@@ -344,6 +362,30 @@ interface ForearmReading {
     edges: [number, number];
     /** How many of the lines each edge runs through. */
     lines: [number, number];
+    /** The arm's middle line in the picture, halfway between its two edges as fitted, running away from the hand (null where it cannot be drawn). */
+    middle: PictureLine | null;
+}
+/**
+ * The forearm's own line, in the camera's axes (x right, y down, z ahead),
+ * in metres, and its cross-section's axes: the hand's own x and z, turned
+ * as the arm is turned from the hand's length.
+ */
+interface ArmAxis {
+    /** On the arm's middle line, where it passes the wrist joint as seen, at the wrist's depth. */
+    origin: Vec3;
+    /** Along the arm, away from the hand: a unit vector. */
+    direction: Vec3;
+    /** Across the arm, as the hand's x runs across the hand (a unit vector). */
+    x: Vec3;
+    /** Out of the arm on the palm's side, as the hand's z runs out of the palm (a unit vector). */
+    z: Vec3;
+}
+/** How wide a forearm is drawn (`ForearmGauge.forearm`). */
+interface ForearmWidth {
+    /** Its half-width across the hand and half-thickness out of the palm, in metres. */
+    radii: [number, number];
+    /** Whether `radii` come from the arm seen in the picture rather than an average arm. */
+    measured: boolean;
 }
 /** The forearm as a hand reports it. */
 interface Forearm {
@@ -354,10 +396,34 @@ interface Forearm {
      * (`FOREARM_RADII`).
      */
     radii: [number, number];
-    /** Whether `radii` come from the arm seen in the picture (this hand's, or lately the same side's) rather than an average arm. */
+    /** Whether `radii` come from this hand's arm seen in the picture rather than an average arm. */
     measured: boolean;
+    /**
+     * Where the arm's middle line passes the wrist, in the session's world: the
+     * wrist itself until the arm has been seen in the picture (`seen`).
+     */
+    position: Vec3;
+    /**
+     * The arm's own axes, as a quaternion [x, y, z, w] from them to the
+     * world's: y along the arm towards the hand, z out of it on the palm's
+     * side, x across, as the hand's axes are on the hand. They are the hand's
+     * own (`Hand.wrist.rotation`) until the arm has been seen running another
+     * way: a bent wrist. Put what goes round the arm on these.
+     */
+    rotation: Quat;
+    /**
+     * Whether `position` and `rotation` come from the arm seen in the picture,
+     * lately (the last two seconds), rather than straight on from the hand.
+     */
+    seen: boolean;
 }
 type Vec2 = [number, number];
+/**
+ * The forearm taken to run straight on from a hand, along its length: from
+ * its wrist joint at `wrist`, the hand's own axes (in the camera's) being
+ * `handTurn`.
+ */
+declare function straightArm(wrist: Vec3, handTurn: Quat): ArmAxis;
 /**
  * Lines across the forearm, where an arm of `radii` (an average arm unless
  * given) would be seen behind the wrist of a hand at `points` (in the
@@ -367,6 +433,13 @@ type Vec2 = [number, number];
  * camera, or that look along the arm, are left out.
  */
 declare function forearmLines(points: ArrayLike<number>, lens: Lens, side: HandSide, radii?: readonly [number, number]): ForearmLine[] | null;
+/**
+ * Lines across a forearm of `radii` (an average arm unless given) running
+ * along `axis`, where they would be seen through `lens`: seven, from 1.5 to
+ * 4.5 cm along it from where it passes the wrist. Lines that would lie
+ * behind the camera, or that look along the arm, are left out.
+ */
+declare function linesAlong(axis: ArmAxis, lens: Lens, radii?: readonly [number, number]): ForearmLine[];
 /**
  * The palm's colour: what `feature` makes of the average colour in a disc
  * about `centre` of `radius` pixels. Null where the disc is out of the
@@ -381,6 +454,79 @@ declare function skinColour(pixels: Pixels, centre: Vec2, radius: number): [numb
  * the middle, with skin between them.
  */
 declare function measureForearm(pixels: Pixels, lines: readonly ForearmLine[], skin: readonly number[]): ForearmReading | null;
+/**
+ * Where the forearm runs in the picture, roughly, looked for along `lines`
+ * (laid across where an arm might be, in the pixels of `pixels`), the
+ * palm's colour being `skin`: on each line, the run of the palm's colour
+ * at least an arm's width that holds the line's middle, or else lies
+ * nearest it, both its ends inside the line; then the straight line
+ * through the middles of the runs that most agree, at least four. Null
+ * where fewer agree. A run's middle lies on the arm's middle line whatever
+ * the slant at which the line crosses it.
+ */
+declare function locateForearm(pixels: Pixels, lines: readonly ForearmLine[], skin: readonly number[]): PictureLine | null;
+/** What `findForearm` found: how wide the arm is, and where it runs. */
+interface ForearmFound extends ForearmReading {
+    /** The forearm's own line, in the camera's axes, along which it was measured. */
+    axis: ArmAxis;
+}
+/**
+ * The forearm in `pixels` (seen through `lens`), for a hand whose arm
+ * would run as `straight` has it straight on, the palm's colour being
+ * `skin`: where it runs (`locateForearm`), looked for straight on from the
+ * hand, then turned 35 degrees either way in the picture, each line found
+ * measured along (`measureForearm`) until one is, then measured once more
+ * along its middle as its edges have it, where that differs; failing all
+ * of them, measured straight on from the hand. Null where it cannot be
+ * measured.
+ */
+declare function findForearm(pixels: Pixels, lens: Lens, straight: ArmAxis, skin: readonly number[], radii?: readonly [number, number]): ForearmFound | null;
+/** Where a forearm runs, in the hand's own axes: its middle line. */
+interface ArmLine {
+    /** Where the arm's middle line passes the wrist, from the wrist joint, in metres. */
+    offset: Vec3;
+    /** Along the arm, away from the hand (a unit vector; straight on is [0, -1, 0]). */
+    along: Vec3;
+}
+/**
+ * Where one hand's forearm runs, followed in the hand's own axes from
+ * reading to reading (a wrist bends, and the arm with it). A reading is
+ * taken only where one of the two before it, from the last second, agrees
+ * with it (10 degrees, 1 cm): one alone could be anything that looks like
+ * an arm once, such as a stretch of skin and a rug the colour of skin.
+ * The two together are then taken in by half, or whole where they are far
+ * from the line kept (12 degrees, or 2 cm), and the line goes over to it
+ * in a quarter of a second rather than at once. Kept two seconds after
+ * the arm was last seen, then let go back to straight on from the hand
+ * over a second. It goes on being read once the arm's width is set.
+ */
+declare class ArmFollower {
+    private kept;
+    /** The line as it was shown when `kept` last changed: it goes over from there to `kept` (null: straight on). */
+    private from;
+    /** The last readings, with their times, which the next is compared with. */
+    private recent;
+    private seenAt;
+    private lastTry;
+    /** Whether it is time to look for the arm again (`every` ms after the last try). */
+    due(time: number, every?: number): boolean;
+    /** A look for the arm at `time` ms: where it was found (in the hand's axes), or null where it was not. */
+    note(line: ArmLine | null, time: number): void;
+    /**
+     * The arm's line at `time` ms, in the hand's axes, and whether it was seen
+     * lately (rather than going back to straight on); null where it is taken
+     * to go straight on from the hand.
+     */
+    line(time: number): (ArmLine & {
+        seen: boolean;
+    }) | null;
+    /** A new line kept from `time` on, gone over to from the line shown then. */
+    private keep;
+    /** The line shown: going over from where it was to the line kept, and faded back towards straight on once it has not been seen for a while. */
+    private shown;
+    /** The line kept, faded back towards straight on once it has not been seen for a while; null once it has gone. */
+    private faded;
+}
 
 /**
  * Google's MediaPipe hand landmarker, loaded from wherever the page hosts
@@ -485,14 +631,17 @@ interface Hand {
     /** How far apart the tips of the thumb and the index finger are, in metres, as on an average hand. */
     pinch: number;
     /**
-     * The forearm, at the hand's distance as placed: as wide as the arm seen
+     * The forearm, at the hand's distance as placed. How wide: as the arm seen
      * in the picture behind the wrist, once it has been measured (`measured`),
-     * otherwise an average arm's (`FOREARM_RADII`). It is measured once and
-     * then stays as it is while the hand is followed (and when it is found
+     * otherwise an average arm's (`FOREARM_RADII`). Its width is measured once
+     * and then stays as it is while the hand is followed (and when it is found
      * again where it was lost, within three seconds), and it is kept between
-     * 0.8 and 1.25 times an average arm's width. Make what goes round the
-     * wrist (a strap, a bracelet) round it: as many times wider as `radii[0]`
-     * is than `FOREARM_RADII[0]`. A watch's case stays its own size.
+     * 0.8 and 1.25 times an average arm's width. Where it runs: as seen in the
+     * picture lately (`seen`), followed as the wrist bends, otherwise straight
+     * on from the hand. Make what goes round the wrist (a strap, a bracelet)
+     * round it, on `position` and `rotation` (or attach it `at: 'forearm'`): as
+     * many times wider as `radii[0]` is than `FOREARM_RADII[0]`. A watch's case
+     * stays its own size.
      */
     forearm: Forearm;
     /** Where the model saw each point: 0 to 1 across and down the picture it looked at. */
@@ -565,8 +714,12 @@ interface HandsOptions {
 interface HandAttachment {
     /** Which hand: 'left', 'right', or 'any' (the first found; unless given). */
     hand?: HandSide | 'any';
-    /** Where on it: 'wrist', 'palm' (unless given), or one of its 21 points (by name or number). */
-    at?: 'wrist' | 'palm' | HandJointName | number;
+    /**
+     * Where on it: 'wrist', 'palm' (unless given), 'forearm' (where the arm's
+     * middle line passes the wrist, turned as the arm runs: see
+     * `Hand.forearm`), or one of its 21 points (by name or number).
+     */
+    at?: 'wrist' | 'palm' | 'forearm' | HandJointName | number;
 }
 
 /**
@@ -793,5 +946,5 @@ declare class ARSessionError extends Error {
     constructor(message: string, cause?: unknown);
 }
 
-export { ARSessionError, FINGERTIPS, FOREARM_RADII, HANDS_AFRAME_COMPONENTS, HAND_JOINT_NAMES, HAND_POINTS, HAND_SIZE, HandOccluder, Hands, MOST_HANDS, PALM_SHAPE, aframeHands, fetchBytes, forearmLines, handAxes, handInCamera, handInWorld, handSize, hasWasmSimd, hasWebGL2, lengthToRead, loadHandLandmarker, measureForearm, opennessOf, palmLength, palmMiddle, pointsApart, quaternionFromAxes, registerHandsAFrame, skinColour, turn };
-export type { AFrameHandsOptions, ARCameraFrame, BytesProgress, Forearm, ForearmLine, ForearmReading, Hand, HandAttachment, HandCategory, HandInCamera, HandJointName, HandLandmarker, HandLandmarkerFactory, HandLandmarkerOptions, HandModelPoint, HandModelResult, HandOccluderOptions, HandSide, HandsCamera, HandsDetails, HandsFrame, ModelLoading as HandsLoading, HandsOptions, Lens, MediaPipeFiles, ModelDelegate, ModelLoading, Pixels, Quat, Vec3 };
+export { ARSessionError, ArmFollower, FINGERTIPS, FOREARM_RADII, HANDS_AFRAME_COMPONENTS, HAND_JOINT_NAMES, HAND_POINTS, HAND_SIZE, HandOccluder, Hands, MOST_HANDS, PALM_SHAPE, aframeHands, fetchBytes, findForearm, forearmLines, handAxes, handInCamera, handInWorld, handSize, hasWasmSimd, hasWebGL2, lengthToRead, linesAlong, loadHandLandmarker, locateForearm, measureForearm, opennessOf, palmLength, palmMiddle, pointsApart, quaternionFromAxes, registerHandsAFrame, skinColour, straightArm, turn };
+export type { AFrameHandsOptions, ARCameraFrame, ArmAxis, ArmLine, BytesProgress, Forearm, ForearmFound, ForearmLine, ForearmReading, ForearmWidth, Hand, HandAttachment, HandCategory, HandInCamera, HandJointName, HandLandmarker, HandLandmarkerFactory, HandLandmarkerOptions, HandModelPoint, HandModelResult, HandOccluderOptions, HandSide, HandsCamera, HandsDetails, HandsFrame, ModelLoading as HandsLoading, HandsOptions, Lens, MediaPipeFiles, ModelDelegate, ModelLoading, PictureLine, Pixels, Quat, Vec3 };
