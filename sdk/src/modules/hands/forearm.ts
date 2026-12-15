@@ -436,72 +436,86 @@ export function measureForearm(pixels: Pixels, lines: readonly ForearmLine[], sk
 
 /** A hand's arm is measured once in this long at most. */
 export const MEASURE_EVERY_MS = 200;
+/**
+ * ...or 20 times as long as the last measure took, where that is longer,
+ * up to this: four readings must fit in the two seconds kept, or a device
+ * on which a measure takes over 33 ms would never set the arm.
+ */
+const MEASURE_LONGEST_MS = 600;
 /** Readings are weighed over the last this long. */
 const READINGS_KEPT_MS = 2000;
-/** A width is taken once this many readings agree... */
-const AGREE = 3;
-/** ...within this share of their middle. */
-const AGREE_WITHIN = 0.12;
-/** The arm drawn takes about two thirds of the way to a new width in this long. */
-const EASE_MS = 300;
+/** A width is set once this many readings agree... */
+const AGREE = 4;
+/** ...within this share of their middle... */
+const AGREE_WITHIN = 0.1;
+/** ...taken over this long at least (milliseconds). */
+const AGREE_OVER_MS = 500;
+/**
+ * The width set is kept between these, against an average arm's. On the
+ * phone's video (2026-12-15) the arm read 1.19 to 1.33 times an average
+ * one with the palm to the camera, and 1.47 to 1.73 with its back, where
+ * a card of known size in a photo of the same wrist made it about 1.1: the
+ * lines nearest the hand caught the wrist widening into it, and a loose
+ * sleeve over the rest of the arm left only those. A watch made for the
+ * wider reading stood off the wrist.
+ */
+const SET_LEAST = 0.8;
+const SET_MOST = 1.25;
+
+/** How long to wait between measures of an arm, when the last took `costMs` (milliseconds). */
+export function measureEvery(costMs: number): number {
+  return Math.min(MEASURE_LONGEST_MS, Math.max(MEASURE_EVERY_MS, 20 * (Number.isFinite(costMs) ? costMs : 0)));
+}
 
 /**
- * One hand's forearm as it is measured from look to look: the middle of
- * the readings of the last two seconds once three of them agree, eased
- * towards; until then what it started from (an average arm, or what was
- * lately measured on the same side). A width once measured stays while the
- * hand is followed, when the arm can no longer be seen.
+ * One hand's forearm, measured in the picture and then set: the middle of
+ * the readings that agree, once four of the last two seconds, taken over
+ * half a second at least, agree within a tenth of their middle, kept
+ * between 0.8 and 1.25 times an average arm's width; until then an
+ * average arm. Once set it stays while the hand is followed, and is not
+ * measured again (asked for on 2026-12-15, "Once it is set, it's scale
+ * should not change": a watch made as wide as the arm grew and shrank with
+ * each new measure, and on the phone's video the measures went from 1.2 to
+ * 1.7 times an average arm as the hand turned over, since how far off the
+ * hand is placed changes with its turn).
  */
 export class ForearmGauge {
   private readings: Array<{ time: number; ratio: number }> = [];
-  private shown: number;
-  private measured: boolean;
+  private setRatio: number | null = null;
   private lastTry = -Infinity;
-  private lastShown: number | null = null;
-  private settledRatio: number | null = null;
 
-  constructor(start: number | null = null) {
-    this.shown = start ?? 1;
-    this.measured = start !== null;
-  }
-
-  /** Whether it is time to measure again (`every` ms after the last try). */
+  /** Whether it is time to measure (`every` ms after the last try, and not yet set). */
   due(time: number, every = MEASURE_EVERY_MS): boolean {
-    return time - this.lastTry >= every || time < this.lastTry;
+    return this.setRatio === null && (time - this.lastTry >= every || time < this.lastTry);
   }
 
   /** A reading (a ratio, or null where the arm was not found), at `time` ms. */
   note(ratio: number | null, time: number): void {
+    if (this.setRatio !== null) return;
     this.lastTry = time;
     if (ratio !== null && Number.isFinite(ratio)) this.readings.push({ time, ratio });
     this.readings = this.readings.filter((reading) => time - reading.time <= READINGS_KEPT_MS && reading.time <= time);
+    if (this.readings.length < AGREE) return;
     const sorted = this.readings.map((reading) => reading.ratio).sort((a, b) => a - b);
-    if (sorted.length < AGREE) return;
     const middle = sorted[Math.floor(sorted.length / 2)];
-    const agreeing = sorted.filter((ratio) => Math.abs(ratio - middle) <= AGREE_WITHIN * middle);
+    const agreeing = this.readings.filter((reading) => Math.abs(reading.ratio - middle) <= AGREE_WITHIN * middle);
     if (agreeing.length < AGREE) return;
-    this.settledRatio = agreeing[Math.floor(agreeing.length / 2)];
+    const times = agreeing.map((reading) => reading.time);
+    if (Math.max(...times) - Math.min(...times) < AGREE_OVER_MS) return;
+    const ratios = agreeing.map((reading) => reading.ratio).sort((a, b) => a - b);
+    this.setRatio = Math.min(SET_MOST, Math.max(SET_LEAST, ratios[Math.floor(ratios.length / 2)]));
+    this.readings = [];
   }
 
-  /** The width measured, against an average arm's, once readings have agreed; else null. */
+  /** The width set, against an average arm's, once readings have agreed; else null. */
   get settled(): number | null {
-    return this.settledRatio;
+    return this.setRatio;
   }
 
-  /** The forearm to draw at `time` ms, eased towards what was measured. */
-  forearm(time: number): Forearm {
-    if (this.settledRatio !== null) {
-      if (!this.measured) {
-        // The first width measured is taken at once: an average arm was only a stand-in.
-        this.shown = this.settledRatio;
-        this.measured = true;
-      } else {
-        const dt = this.lastShown === null ? 0 : Math.max(0, time - this.lastShown);
-        this.shown += (this.settledRatio - this.shown) * (1 - Math.exp(-dt / EASE_MS));
-      }
-    }
-    this.lastShown = time;
-    return { radii: [FOREARM_RADII[0] * this.shown, FOREARM_RADII[1] * this.shown], measured: this.measured };
+  /** The forearm to draw: as wide as it was set, an average arm until then. */
+  forearm(): Forearm {
+    const ratio = this.setRatio ?? 1;
+    return { radii: [FOREARM_RADII[0] * ratio, FOREARM_RADII[1] * ratio], measured: this.setRatio !== null };
   }
 }
 

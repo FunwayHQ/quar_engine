@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Hand effects", "description": "A watch on your wrist, a flame in your palm or sparks from your fingertips, in the browser, with either camera: QUAR's hands module, on Google's MediaPipe. Nothing is sent anywhere.", "url": "https://engine.quar.pro/hands-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=84e77f1925">
+  <link rel="stylesheet" href="assets/quar.css?v=d189d0f937">
   <style>
     /* Which look: four choices in a row, one chosen, as on the face
        demo. Each is a radio button laid over its own words. */
@@ -236,14 +236,14 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=84e77f1925" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=d189d0f937" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareHands, wireSessionStart, wireCapture, backendLabel,
-    } from './assets/quar-demo.js?v=84e77f1925';
-    import { HandLooks, LoadingHand, armScale } from './assets/quar-hands-looks.js?v=84e77f1925';
+    } from './assets/quar-demo.js?v=d189d0f937';
+    import { HandLooks, LoadingHand, armScale } from './assets/quar-hands-looks.js?v=d189d0f937';
 
     let prepared = null;
     let looks = null;
@@ -327,8 +327,9 @@
         if (!picture.orientationKnown) return ['Turn the phone a little, so that the page can tell which way up the camera\'s picture comes.'];
       }
       if (!found.length) return [front.running ? 'Show a hand to the camera, fingers spread.' : 'Hold a hand up in front of the camera, fingers spread.'];
-      if (performance.now() < tipUntil) return [TIPS[looks.look]];
       const hand = found[0];
+      if (looks.look === 'watch' && looks.watchWaits(hand.side)) return ['Measuring your wrist for the watch. Hold your hand still a moment.'];
+      if (performance.now() < tipUntil) return [TIPS[looks.look]];
       if (looks.look === 'watch' && palmToTheCamera(hand)) return ['Turn your hand over to see the watch.'];
       if (looks.look === 'flame' && looks.flameStrength(hand.side) < 0.2) {
         return [hand.openness < 0.5 ? 'Open your hand to light the flame.' : 'Turn your palm up to light the flame.'];
@@ -362,10 +363,10 @@
     /** A side and how sure the model is of it, in words: "right, 96% sure". */
     const sideWords = (hand) => `${hand.side}, ${Math.round(hand.sideScore * 100)}% sure`;
 
-    function onHands({ hands: found, time }) {
+    function onHands({ hands: found, time, looked }) {
       const ms = time - last;
       last = time;
-      looks.update(found, ms);
+      looks.update(found, ms, looked);
       const { hands } = prepared;
       if (!hands.ready) setState('searching', 'Getting ready');
       else if (found.length) setState('tracking', found.length > 1 ? 'Two hands' : 'Hand found');

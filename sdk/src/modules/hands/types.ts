@@ -60,9 +60,13 @@ export interface Hand {
   pinch: number;
   /**
    * The forearm, at the hand's distance as placed: as wide as the arm seen
-   * in the picture behind the wrist, where it has been measured (`measured`),
-   * otherwise an average arm's (`FOREARM_RADII`). Make what goes round the
-   * wrist as many times larger as `radii[0]` is than `FOREARM_RADII[0]`.
+   * in the picture behind the wrist, once it has been measured (`measured`),
+   * otherwise an average arm's (`FOREARM_RADII`). It is measured once and
+   * then stays as it is while the hand is followed (and when it is found
+   * again where it was lost, within three seconds), and it is kept between
+   * 0.8 and 1.25 times an average arm's width. Make what goes round the
+   * wrist (a strap, a bracelet) round it: as many times wider as `radii[0]`
+   * is than `FOREARM_RADII[0]`. A watch's case stays its own size.
    */
   forearm: Forearm;
   /** Where the model saw each point: 0 to 1 across and down the picture it looked at. */
@@ -115,16 +119,20 @@ export interface HandsOptions {
   /** Where the model runs: 'auto' (the graphics chip where the browser has WebGL 2, else the processor, and the processor if the graphics chip fails), 'gpu' or 'cpu'. */
   delegate?: 'auto' | ModelDelegate;
   /**
-   * How much the points are smoothed from frame to frame, 0 to 1 (0.5
-   * unless given): a speed-adaptive low-pass ("1 euro"), which takes out the
-   * model's jitter while a hand is still and little of its motion. 0 gives
-   * the points as the model finds them.
+   * How much a hand is steadied from look to look, 0 to 1 (0.5 unless
+   * given): its wrist and its turn by a Kalman filter that trusts where the
+   * wrist is seen across the picture far more than how far off it is and
+   * how it is tilted, and most while the hand is still; its other points by
+   * a speed-adaptive low-pass ("1 euro"). 0 gives each look as it is placed.
+   * Whatever it is, a hand is kept to the reading of its picture it has been
+   * placed by (see `steady.ts`).
    */
   smoothing?: number;
   /**
    * Whether each hand's forearm is measured in the camera's picture (`Hand.forearm`;
    * true unless given). It reads a small part of the picture about five
-   * times a second for each hand, less often where that is slow.
+   * times a second for each hand, less often where that is slow, until the
+   * width is set.
    */
   forearm?: boolean;
   /** Instead of MediaPipe's landmarker (tests). */

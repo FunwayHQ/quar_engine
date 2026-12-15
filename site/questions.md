@@ -32,7 +32,7 @@ Three.js, and A-Frame 1.8 through components of its own; both have been tried on
 
 ### Is QUAR an alternative to 8th Wall?
 
-For pages that place things in a room or on a picture, it can be. QUAR is open source throughout, its world tracking included. 8th Wall's hosted platform closed in February 2026, and its world tracking is now distributed as a closed binary. 8th Wall has sky effects, which QUAR does not have yet, and a much longer record; QUAR's face effects are new, and have been seen working on two phones; its hand effects, which 8th Wall does not include, are newer still: on a phone a watch first sat off the wrist, and once how a hand is placed was redone, on the wrist but drawn too small. [QUAR Engine and 8th Wall, compared](compare/8th-wall.html) sets them side by side, from each one's own pages.
+For pages that place things in a room or on a picture, it can be. QUAR is open source throughout, its world tracking included. 8th Wall's hosted platform closed in February 2026, and its world tracking is now distributed as a closed binary. 8th Wall has sky effects, which QUAR does not have yet, and a much longer record; QUAR's face effects are new, and have been seen working on two phones; its hand effects, which 8th Wall does not include, are newer still: on a phone a watch first sat off the wrist, and now sits on it; the latest changes, which hold it steady at one size, have not been tried on a phone yet. [QUAR Engine and 8th Wall, compared](compare/8th-wall.html) sets them side by side, from each one's own pages.
 
 ### How do I start?
 
@@ -40,4 +40,4 @@ The [tutorials](tutorials/) go step by step from a first page to things on floor
 
 ### What does it not do yet?
 
-The sky, and AR tied to places on a map. Faces are new: seen working on an iPhone and an Android phone. Hands are newer still: on a phone a watch first sat off the wrist, and once how a hand is placed was redone, on the wrist but drawn too small. Distances in metres, which the engine measures with the accelerometer, have not yet been checked on a phone; a surface needs something on it to be found; what was mapped is not recognised from the other side of the room; and headsets have been tried only in an emulator. [What works, and what does not yet](#status) has the details.
+The sky, and AR tied to places on a map. Faces are new: seen working on an iPhone and an Android phone. Hands are newer still: on a phone a watch first sat off the wrist, and now sits on it; the latest changes, which hold it steady at one size, have not been tried on a phone yet. Distances in metres, which the engine measures with the accelerometer, have not yet been checked on a phone; a surface needs something on it to be found; what was mapped is not recognised from the other side of the room; and headsets have been tried only in an emulator. [What works, and what does not yet](#status) has the details.

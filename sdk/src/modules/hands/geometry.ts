@@ -154,6 +154,21 @@ export interface HandInCamera {
   misfit: number;
   /** How the hand was placed: by its palm (`palm`), by the model's whole hand turned to fit (`hand`), or only moved (`moved`). */
   by: 'palm' | 'hand' | 'moved';
+  /** The palm's turn as it was fitted, from the hand's own axes (as `handAxes` gives them) to the camera's; null where the hand was not placed by its palm. */
+  turn: Quat | null;
+}
+
+/**
+ * The two ways a hand's picture can be read (see `handPlacements`): as the
+ * model has it, and its mirror image about the line of sight to the palm.
+ */
+export interface HandPlacements {
+  /** The palm kept to the model's own turn of it: what `handInCamera` gives. */
+  model: HandInCamera;
+  /** The palm kept to the mirror image of the model's turn; null where the palm could not be placed so. */
+  mirror: HandInCamera | null;
+  /** How long the palm is seen, from the wrist to the middle finger's knuckle, in pixels. */
+  palmPixels: number;
 }
 
 /**
@@ -185,6 +200,25 @@ export interface HandInCamera {
  * Each point is then put on its own line of sight at the depth found for it.
  */
 export function handInCamera(landmarks: ArrayLike<HandModelPoint>, world: ArrayLike<HandModelPoint>, lens: Lens, side: HandSide): HandInCamera | null {
+  return handPlacements(landmarks, world, lens, side)?.model ?? null;
+}
+
+/**
+ * The hand placed as `handInCamera` places it, and also the other way its
+ * picture can be read. A palm, nearly flat, tilted one way about the line
+ * of sight to it is seen much as one tilted as far the other way, nearer or
+ * further off; the picture tells the two apart only where the palm is seen
+ * well tilted, and otherwise the model's own turn of the palm decides. On a
+ * phone's video of a left hand turning over and back (2026-12-15), the
+ * model's turn went over to the other reading for a twentieth to half a
+ * second at a time, five times in 13 seconds, and the hand with it: tilted
+ * the other way, its wrist a quarter further off or nearer. In those frames
+ * the picture said the other reading, the one kept until then, was the
+ * better (its palm 5 px off where it was seen, against 12 to 16 px). Which
+ * reading to take from frame to frame is the follower's business (see
+ * `HandFollower` in `steady.ts`).
+ */
+export function handPlacements(landmarks: ArrayLike<HandModelPoint>, world: ArrayLike<HandModelPoint>, lens: Lens, side: HandSide): HandPlacements | null {
   const count = Math.min(landmarks.length, world.length, HAND_POINTS);
   if (count < 4) return null;
   const size = count === HAND_POINTS ? handSize(world) : 0;
@@ -199,16 +233,29 @@ export function handInCamera(landmarks: ArrayLike<HandModelPoint>, world: ArrayL
   // Moved, not turned: where to begin, and all there is with fewer points than a hand's.
   const moved = slideOntoSight(model, sights);
   if (!moved || !(moved[2] > 0.01)) return null;
+  const pixels = Math.sqrt(lens.fx * lens.fy);
+  const palmPixels = count > 9 ? Math.hypot(lens.fx * (sights[9][0] - sights[0][0]), lens.fy * (sights[9][1] - sights[0][1])) : 0;
+  const onSight = (depths: readonly number[]): Float64Array => {
+    const points = new Float64Array(count * 3);
+    for (let i = 0; i < count; i += 1) {
+      const z = Math.max(0.01, depths[i]);
+      points[i * 3] = sights[i][0] * z;
+      points[i * 3 + 1] = sights[i][1] * z;
+      points[i * 3 + 2] = z;
+    }
+    return points;
+  };
   const placed = count === HAND_POINTS ? placeHand(model, sights, moved, side) : null;
-  const depths = placed ? placed.depths : model.map((p) => p[2] + moved[2]);
-  const points = new Float64Array(count * 3);
-  for (let i = 0; i < count; i += 1) {
-    const z = Math.max(0.01, depths[i]);
-    points[i * 3] = sights[i][0] * z;
-    points[i * 3 + 1] = sights[i][1] * z;
-    points[i * 3 + 2] = z;
+  if (placed) {
+    const asPlaced = (p: Placed): HandInCamera => ({
+      points: onSight(p.depths),
+      depth: p.depth,
+      misfit: p.misfit * pixels,
+      by: p.by,
+      turn: p.turn ? quaternionOfTurn(p.turn) : null,
+    });
+    return { model: asPlaced(placed.model), mirror: placed.mirror ? asPlaced(placed.mirror) : null, palmPixels };
   }
-  if (placed) return { points, depth: placed.depth, misfit: placed.misfit * Math.sqrt(lens.fx * lens.fy), by: placed.by };
   // Where the moved hand falls, against where it was seen.
   let misfit = 0;
   for (let i = 0; i < count; i += 1) {
@@ -216,16 +263,28 @@ export function handInCamera(landmarks: ArrayLike<HandModelPoint>, world: ArrayL
     const Z = Math.max(0.01, z + moved[2]);
     misfit += Math.hypot(lens.fx * ((x + moved[0]) / Z - sights[i][0]), lens.fy * ((y + moved[1]) / Z - sights[i][1])) ** 2;
   }
-  return { points, depth: moved[2], misfit: Math.sqrt(misfit / count), by: 'moved' };
+  const depths = model.map((p) => p[2] + moved[2]);
+  return { model: { points: onSight(depths), depth: moved[2], misfit: Math.sqrt(misfit / count), by: 'moved', turn: null }, mirror: null, palmPixels };
 }
 
+/** A hand placed by `placeHand`: each point's depth, the palm's middle's, how far it falls from where it was seen (as x and y over z), how, and the palm's turn. */
+interface Placed {
+  depths: number[];
+  depth: number;
+  misfit: number;
+  by: 'palm' | 'hand';
+  turn: Turn | null;
+}
+
+/** Reflects depth along the camera's line of sight, and the palm out of its own plane. */
+const DEPTH_FLIPPED: Turn = [1, 0, 0, 0, 1, 0, 0, 0, -1];
+
 /**
- * Steps 1 to 3 of `handInCamera`: the depth of each of the 21 points, the
- * palm's middle's, and how far the palm (or hand) falls from where it was
- * seen (as x and y over z, root mean square); null where no step comes to
- * anything in front of the camera.
+ * Steps 1 to 3 of `handInCamera`, for the palm kept to the model's turn of
+ * it and to that turn's mirror image about the line of sight to the palm;
+ * null where no step comes to anything in front of the camera.
  */
-function placeHand(model: Vec3[], sights: Sight[], moved: Vec3, side: HandSide): { depths: number[]; depth: number; misfit: number; by: 'palm' | 'hand' } | null {
+function placeHand(model: Vec3[], sights: Sight[], moved: Vec3, side: HandSide): { model: Placed; mirror: Placed | null } | null {
   // Distances in the picture are weighed as shares of the hand's size where it is.
   let inHands = moved[2] / HAND_SIZE;
   // 1. The model's shape as seen along the line of sight to the palm, turned and moved to fit.
@@ -241,7 +300,7 @@ function placeHand(model: Vec3[], sights: Sight[], moved: Vec3, side: HandSide):
   const hand = start ? placeOnSight(seen, sights, { turn: NO_TURN.slice() as Turn, at: start }, { scale: inHands }) : null;
   if (!hand) return null;
   const posed = seen.map((p) => add(turned(hand.turn, p), hand.at));
-  const byHand = { depths: posed.map((p) => p[2]), depth: middle(PALM.map((i) => posed[i]))[2], misfit: hand.misfit, by: 'hand' as const };
+  const byHand: Placed = { depths: posed.map((p) => p[2]), depth: middle(PALM.map((i) => posed[i]))[2], misfit: hand.misfit, by: 'hand', turn: null };
   // From here, where the whole hand was fitted (the model only moved can be well off).
   inHands = byHand.depth / HAND_SIZE;
   // 2. An average palm, turned at first as the model's own palm is seen, and kept a little to that turn.
@@ -250,21 +309,31 @@ function placeHand(model: Vec3[], sights: Sight[], moved: Vec3, side: HandSide):
   const palmShape = shape.map((p) => sub(p, centre));
   const palmSights = PALM.map((i) => sights[i]);
   const asModelled = bestTurn(palmShape, PALM.map((i) => seen[i]));
-  const at = slideOntoSight(palmShape.map((p) => turned(asModelled, p)), palmSights);
-  const palm = at ? placeOnSight(palmShape, palmSights, { turn: asModelled, at }, { scale: inHands, heldTo: asModelled, hold: PALM_HELD }) : null;
-  // A palm placed far from where the whole hand is is not believed.
-  if (!palm || !(palm.at[2] > 0.4 * byHand.depth && palm.at[2] < 2.5 * byHand.depth)) return byHand;
-  const fitted = palmShape.map((p) => add(turned(palm.turn, p), palm.at));
-  // 3. Each finger from where it joins the palm, lying against the palm as the model has it, carried with the palm as fitted.
-  const carried = after(palm.turn, undone(asModelled));
-  const joints: Vec3[] = new Array(HAND_POINTS);
-  PALM.forEach((i, k) => (joints[i] = fitted[k]));
-  for (let i = 0; i < HAND_POINTS; i += 1) {
-    if (joints[i]) continue;
-    const base = JOINED_AT[i];
-    joints[i] = add(joints[base], turned(carried, sub(seen[i], seen[base])));
-  }
-  return { depths: joints.map((p) => p[2]), depth: palm.at[2], misfit: palm.misfit, by: 'palm' };
+  const palmFrom = (reference: Turn): Placed | null => {
+    const at = slideOntoSight(palmShape.map((p) => turned(reference, p)), palmSights);
+    const palm = at ? placeOnSight(palmShape, palmSights, { turn: reference, at }, { scale: inHands, heldTo: reference, hold: PALM_HELD }) : null;
+    // A palm placed far from where the whole hand is is not believed.
+    if (!palm || !(palm.at[2] > 0.4 * byHand.depth && palm.at[2] < 2.5 * byHand.depth)) return null;
+    const fitted = palmShape.map((p) => add(turned(palm.turn, p), palm.at));
+    // 3. Each finger from where it joins the palm, lying against the palm as the model has it, carried with the palm as fitted.
+    const carried = after(palm.turn, undone(asModelled));
+    const joints: Vec3[] = new Array(HAND_POINTS);
+    PALM.forEach((i, k) => (joints[i] = fitted[k]));
+    for (let i = 0; i < HAND_POINTS; i += 1) {
+      if (joints[i]) continue;
+      const base = JOINED_AT[i];
+      joints[i] = add(joints[base], turned(carried, sub(seen[i], seen[base])));
+    }
+    return { depths: joints.map((p) => p[2]), depth: palm.at[2], misfit: palm.misfit, by: 'palm', turn: palm.turn };
+  };
+  // The mirror image of the model's turn about the line of sight to the palm: depth along that line reflected, and the palm out of its own plane.
+  const mirrored = after(after(after(alongSight, DEPTH_FLIPPED), after(undone(alongSight), asModelled)), DEPTH_FLIPPED);
+  return { model: palmFrom(asModelled) ?? byHand, mirror: palmFrom(mirrored) };
+}
+
+/** The quaternion [x, y, z, w] of a turn given row by row. */
+export function quaternionOfTurn(R: readonly number[]): Quat {
+  return quaternionFromAxes([R[0], R[3], R[6]], [R[1], R[4], R[7]], [R[2], R[5], R[8]]);
 }
 
 function middle(points: readonly Vec3[]): Vec3 {

@@ -15,6 +15,110 @@ All notable changes to QUAR Engine are documented in this file.
 - **The live view showed an empty room** whenever the browser lost its graphics context after the room's textures had been drawn: they are drawn once, into a canvas of their own, and a canvas given back after the loss is blank, so only the cube showed. Headless Chromium on this Mac loses the context a third of a second into the page, and the screenshots of the committed site at a phone's size showed the empty room. A phone short of memory can lose it too. The textures are now put in again when the browser gives the canvas back, and the view is drawn again then (`contextrestored`), so that a paused view, or one with less motion asked for, is not left blank either.
 - Nothing worded for search changed (the landing page's title, heading, lede, description and questions, `llms.txt`, `site/questions.md`), and no id, class or data attribute that the scripts and tests use. The landing page's first view is 121 KB (it was 99 KB; the budget is 160 KB), everything in its first seconds 979 KB (957 KB; 1.25 MB).
 
+### CI: the Rust tests on Ubuntu only (2026-12-15)
+
+- CI no longer runs the Rust job on macOS. GitHub never assigned that job a machine in five of the eight runs marked failed before this change ("The job was not acquired by Runner of type hosted even after multiple attempts", with GitHub's notice of a shortage of macOS runners), while every test job passed. The engine is pure Rust with nothing platform-specific, and what ships is the WebAssembly, which CI builds on Ubuntu.
+
+### The watch steady on the wrist, its case its own size (2026-12-15)
+
+- **From the phone.** With the strap fitted to the arm (below), the user wrote: "the watch is on the wrist now, but sometimes it gets too big. Once it is set, it's scale should not change. It shouldn't also shake so much, maybe a Calman filter?", with a screenshot of the watch too large on a fist. Then: "The points are good. The wrist is not always correct. When we placed watch and are moving the phone closer to the wrist, the watch should stay "immovable" if the wrist doesn't move". Their video was played through the whole pipeline on this machine to see why:
+  - From frame to frame, the wrist's place across the picture shook by about 2.5 px, its distance by 1.1% and the palm's tilt by 1.5 degrees. These are medians of what a steady speed does not explain.
+  - Five times in 13 seconds the hand went over to the other way its picture can be read, for a twentieth to half a second. It was then tilted the other way and a quarter further off or nearer, and the watch jumped and grew or shrank. In 11 of 403 frames the palm's facing stepped 12 degrees or more.
+  - The arm was measured afresh every 200 ms. It went from 1.2 to 1.7 times an average arm as the hand turned over, since how far off the hand is placed changes with its turn, and the whole watch went with it.
+- **Which reading of the picture** (`ReadingKeeper` in `sdk/src/modules/hands/steady.ts`; `handPlacements` in `geometry.ts`):
+  - Each look places the hand both ways a nearly flat palm's picture can be read: as the model turns it, and as its mirror image about the line of sight.
+  - A hand turns smoothly, so the reading nearer the turn expected from the looks before is kept.
+  - The other reading is taken where the picture plainly says it, four looks running: its palm falls 3% of the palm's length closer to where the palm was seen, and 1.8 times as close. It is also taken where the model has given it for two seconds unbroken, or where the two together say so.
+- **The pose filtered** (`PoseFilter`, `HandFollower`):
+  - Three things are filtered: the way from the camera to the wrist, how far off the wrist is, and the hand's turn. Each is a Kalman filter that takes the hand to keep its speed. All three are in the world's axes, so the phone turning changes none of them.
+  - What the picture is sure of, across it, is trusted far more than what it is not: the distance and the tilt. A still hand is smoothed most.
+  - A look far from what is expected (4 spreads in distance, 5 in turn) is not believed, unless four running, over 200 ms, say the same.
+  - `smoothing` (0.5 unless given) sets how strong it is, and 0 turns it off. The fingers keep their "1 euro" filter, and the wrist is drawn as filtered.
+  - On the user's video, at 30 looks a second (medians, before → after):
+    - the wrist across the picture: 2.5 → 0.9 px;
+    - its distance: 1.1% → 0.11%;
+    - the palm's tilt: 1.5 → 0.3 degrees, and its turn about the line of sight 0.46 → 0.13 degrees;
+    - steps of 12 degrees or more in the palm's facing: 11 → 1 of 403 frames.
+- **The arm set once** (`ForearmGauge`):
+  - It is set when four readings of the last two seconds, taken over half a second at least, agree within 10% of their middle.
+  - It is never measured again while the hand is followed, nor when the hand is found again within 3 s near where it was lost. A new hand starts from an average arm: the 10 s memory of each side's arm and the easing are gone.
+  - It is kept between 0.8 and 1.25 times an average arm's width.
+    - On the video the arm read 1.19 to 1.33 with the palm up and 1.47 to 1.73 with the back up. The card photo made it about 1.1.
+    - Drawn over the frames, the readings with the back up had caught the wrist widening into the hand, where a loose sleeve covered the arm further back.
+  - Measures come every 200 ms, or 20 times as long as the last one took, now up to 600 ms (`measureEvery`). Four must fit in the two seconds kept: a device on which a measure took over 33 ms would never have set the arm, and a unit test failed under load that way.
+  - On the video the arm is set 0.6 s in, at 1.25 (1.33 without the bound), and stays there.
+- **The watch** (`docs/assets/quar-hands-looks.js`):
+  - The case is a real watch's size again. The strap, its buckle and keeper, and the shadow on the skin are made round the arm as set, once for each hand (`strapFor`, `fit(arm)`). The case sits on the back of that arm, 2.7 cm behind the wrist.
+  - Made as many times larger as the arm measured, the whole watch had stood 1.33 times too large on the sleeve's cuff in one frame of the video. Renders of that frame and others, before and after, went back to the user.
+  - The watch is shown once the arm is set, or round an average arm after 1.5 s and 10 of the model's looks. Meanwhile the hint says "Measuring your wrist for the watch. Hold your hand still a moment."
+  - Points' band shows where the strap goes, round the arm as set.
+- **The hands module** comes to 139 KB (39 KB gzipped), from 109 (31).
+- **Tests**:
+  - SDK: 21 new, 715 in all.
+    - Turns, and the camera's axes carried into the world.
+    - The filter: a still hand's jitter taken out; a moving one followed without falling behind; a hand moved across the picture not taken for one coming nearer; a jump believed only once it lasts; no smoothing at 0.
+    - The reading kept: through the model's moments on the other one; given up where the picture plainly says so, or the model for two seconds; a slight difference, or faded evidence, not counted.
+    - A still hand kept on its picture, at the same share of its distance, while the phone comes nearer, and not moved by the phone turning.
+    - The arm set from four readings over half a second, and for good; within its bounds; measured often enough where measuring is slow.
+  - Site tests (still 145):
+    - Each pose of the hands tests now starts afresh: the drawn hands are taken away until none is followed, and the page waits 3.2 s before the next pose, so that nothing is carried over from the pose before.
+    - The test of hands lying tilted away also brings the camera 9 cm nearer a still wrist in nine steps: the same hand, the same arm, the same watch, on the wrist within a micrometre.
+    - The watch's case is its own size (`scale` 1), and its strap goes round the arm as measured. Its case is seen 0.86 to 0.95 as large as it would be where it belongs: the error in the wrist's distance, now held to 20%.
+    - Starting each pose afresh showed that the drawn hand lying palm up never had its arm measured. Its forearm leaves the wrist at a sharp angle to the hand's axis in the picture, and the arm is looked for straight behind the wrist along the hand: every reading was empty. It had passed by taking over the width the right hand of the pose before had been given, remembered for 10 s, and failed when that ran out under load. The test now lets that hand's watch go round an average arm, and says why.
+- **Not tried on a phone yet.** The forearm is still taken to go straight on from the hand: where a bent wrist turns the arm away in the picture, the arm is not found or is read wider, and the watch lies along the hand rather than the arm.
+
+### Toy railway (2026-12-15)
+
+Asked for the same day: "a new demo with placing the toy - a kids small
+railway with the trains running around. Stylish and high end."
+
+- **`railway-demo.html`**, on the AR session in Three.js, as the rocket,
+  the lungs and the heart are: a wooden railway of the demo's own design,
+  about 90 by 57 cm, put down on level ground under an outline of its own
+  footprint (dashed on the engine where the floor is only assumed), its
+  front, the level crossing, towards the phone, and held by the session.
+  Its real size where the world is in metres; on the engine before then,
+  sized by how far away it is put, as if that were 1.6 m (put 1.6 units
+  away it is drawn at its real size, twice as far twice as large; 0.3 to
+  3 times). "Stop" and "Go", "Whistle" (made by Web Audio on the phone,
+  only from the tap), "Move"; a tap on the view where the page is not
+  shown over it places the railway, then stops and starts the trains.
+  Held upright, the photo and record buttons stand low on the right, above
+  the page's buttons.
+- **The railway** (`docs/assets/quar-railway.js`): two loops of beech
+  track that never meet, with routed grooves, the grain drawn once on a
+  canvas and each piece a slightly different board. On the outer loop an
+  engine with its tender and two carriages (navy and cream, lined in
+  brass, the windows lit) runs round at 11 cm a second, through a tunnel
+  in a hill stacked from six painted layers, over a level crossing whose
+  barriers come down as it comes (their lamps flashing) and go up once it
+  has passed, and stops at the station for about three seconds on every
+  round;
+  the signal at the end of the platform is raised just before it leaves.
+  On the inner loop a small tank engine pulls a wagon of logs and one of
+  blocks round the water tower, the other way. Wheels turn, the coupling
+  rods move with them, steam puffs from the chimneys as they go (soft at
+  its edges, one draw for all of it), and the trains keep real time where
+  frames come seldom (steps of at most a twentieth of a second, up to half
+  a second between frames). Its own
+  light, the soft room the lungs and the heart reflect, and a shadow on
+  the real floor or table. Static parts are merged by material, the wheels
+  and rods are instanced: 35 meshes in all, none over 15,000
+  vertices.
+- Tests: on the engine in the made-up room (the dashed outline before the
+  floor is found, then put down on the floor the engine found, sized by
+  its distance, both trains running with every car within 1 mm of the
+  middle of its track (0.024 mm at worst), stopped and started, the
+  whistle, taken up),
+  on IWER (nothing on a wall; on the table 0.85 m below at its real size,
+  90 cm long, held within 1 mm while the phone walks, gone when the AR
+  view ends), and at a desk in the made-up room (on the table, the signal
+  raised as the train leaves and the barriers down as it comes and up
+  again, the photo and record buttons clear of the readout and the page's
+  buttons at seven phone sizes).
+- Not tried on a phone: not how it draws there, nor its frame time, nor
+  how the whistle sounds from a phone's speaker. The page says so.
+
 ### A-Frame and the toy ship on both phones (2026-12-15)
 
 - **The A-Frame scene and the toy ship work on both phones**, the iPhone and the Galaxy A51, by the user's word ("It works on a phone. I've tried before.", then "A-frame example and the ship demo both on both of the phones"). The browsers, and on the A51 which AR ran, were not said; nothing was measured there.

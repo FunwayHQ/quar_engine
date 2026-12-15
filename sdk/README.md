@@ -927,10 +927,13 @@ startButton.onclick = () => session.start(); // the hands follow it
   of the palm between them, not a sleeve), `forearm.radii` is an average
   arm's half-width and half-thickness (`FOREARM_RADII`, 29 and 21 mm) made
   as many times larger as the arm is seen wider than an average arm would
-  be where the hand is placed; `forearm.measured` says whether it was. Make
-  what goes round the wrist as many times larger as `radii[0]` is than
-  `FOREARM_RADII[0]`: that also makes up for a hand placed too far or too
-  near. `forearm: false` in the options measures nothing.
+  be where the hand is placed; `forearm.measured` says whether it was. It
+  is set once, when four measures over half a second agree, kept between
+  0.8 and 1.25 times an average arm, and then stays while the hand is
+  followed. Make what goes round the wrist (a strap, a bracelet) round
+  it: as many times wider as `radii[0]` is than `FOREARM_RADII[0]`, which
+  also makes up for a hand placed too far or too near. A watch's case
+  keeps its own size. `forearm: false` in the options measures nothing.
 - **Sizes are an average hand's**: every hand is taken to have an average
   palm, 9.8 cm from the wrist to each knuckle (`HAND_SIZE`) and shaped as
   `PALM_SHAPE`, so a child's hand is taken to be further off than it is.
@@ -950,9 +953,16 @@ startButton.onclick = () => session.start(); // the hands follow it
   the forearm, as wide as it was measured (`update(hand)` each frame; `grow`
   adds to every radius, `forearm` is how far the forearm reaches, 0.25 m
   unless given).
-- **Smoothing**: `smoothing` (0 to 1, 0.5 unless given) takes the model's
-  jitter out while a hand is still and little of its motion. `hands` is how
-  many are followed at most, 1 or 2.
+- **A hand is kept steady**: a nearly flat palm's picture can be read two
+  ways, tilted one way or the other about the line of sight. The reading
+  kept is the one the hand's turn so far expects, until the picture
+  plainly says the other, or the model has said it for two seconds. The
+  wrist's place, its distance and the hand's turn are filtered in the
+  world's axes, so the phone turning moves nothing that stays still.
+  `smoothing` (0 to 1, 0.5 unless given) sets how strongly: it takes the
+  model's jitter out while a hand is still, and little of its motion; 0
+  gives every look as it is. `hands` is how many are followed at most, 1
+  or 2.
 - **Where the model runs, and while it loads**: as for faces (`delegate`,
   `details`, `loading`, `onLoading`, `modelSize` where the server
   compresses the files: 7,819,105 for this model). `details` gives the

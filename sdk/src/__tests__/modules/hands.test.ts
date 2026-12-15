@@ -20,6 +20,7 @@ import {
   handAxes,
   handInCamera,
   handInWorld,
+  handPlacements,
   handSize,
   PALM_SHAPE,
   palmLength,
@@ -28,11 +29,13 @@ import {
   quaternionFromAxes,
   turn,
   type HandModelPoint,
+  type HandPlacements,
   type HandSide,
   type Lens,
   type Quat,
   type Vec3,
 } from '../../modules/hands/geometry';
+import { cameraToWorld, HandFollower, inverse, multiply, turnBetween, turnOf, type CameraPose } from '../../modules/hands/steady';
 import { Hands, opennessOf } from '../../modules/hands/Hands';
 import type { HandLandmarker, HandLandmarkerOptions, HandModelResult } from '../../modules/hands/landmarker';
 import { HandOccluder } from '../../modules/hands/occluder';
@@ -326,6 +329,44 @@ describe('a hand in front of the camera', () => {
     expect(handInCamera(landmarks.map(() => ({ x: 0.5, y: 0.5, z: 0 })), heap, LENS, 'right')).toBeNull();
   });
 
+  it('is read both ways about its line of sight: as the model has it, and its mirror image', () => {
+    // The fingers tipped 35 degrees away from the camera.
+    const tipped = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (-35 * Math.PI) / 180);
+    const shape = centred(OPEN_RIGHT).map((p) => new THREE.Vector3(...p).applyQuaternion(tipped).toArray() as Vec3);
+    const at: Vec3 = [0.02, -0.01, 0.35];
+    const { landmarks } = seenAt(shape, at);
+    const truth = new Float64Array(shape.flatMap((p) => [p[0] + at[0], p[1] + at[1], p[2] + at[2]]));
+    const middle = palmMiddle(truth);
+    // Towards the camera, in the axes `outOfPalm` gives (a Three.js camera's: y up, z back).
+    const towards = new THREE.Vector3(-middle[0], middle[1], middle[2]).normalize();
+    const facing = (points: ArrayLike<number>) => degreesBetween(outOfPalm(points, 'right'), towards);
+    const read = (world: HandModelPoint[]) => handPlacements(landmarks, world, LENS, 'right') as HandPlacements;
+    const both = read(flattened(shape, at, 0.5));
+    if (!both.mirror) throw new Error('no mirror image');
+    // The model's way is the hand's (31 degrees from facing the camera). Its mirror image is turned the
+    // other way about the line of sight, as far as the picture lets it: held to the mirror of the
+    // model's turn, the palm is pulled back by the picture, seen this near (29 degrees from the hand,
+    // 2 from facing the camera, when this was written).
+    expect(degreesBetween(outOfPalm(both.model.points, 'right'), outOfPalm(truth, 'right'))).toBeLessThan(5);
+    expect(degreesBetween(outOfPalm(both.mirror.points, 'right'), outOfPalm(truth, 'right'))).toBeGreaterThan(20);
+    expect(facing(both.mirror.points)).toBeLessThan(facing(truth) - 15);
+    // Both palms lie where the palm was seen, within a few pixels of a palm 150 pixels long: the picture hardly tells them apart (0.5 and 3.5).
+    expect(both.model.misfit).toBeLessThan(2);
+    expect(both.mirror.misfit).toBeLessThan(5);
+    // The turn each palm was fitted with is the hand's, by its axes.
+    for (const placed of [both.model, both.mirror]) {
+      expect(placed.by).toBe('palm');
+      expect(turnBetween(placed.turn as Quat, handAxes(placed.points, 'right') as Quat)).toBeLessThan((8 * Math.PI) / 180);
+    }
+    const seenPalm = Math.hypot((landmarks[9].x - landmarks[0].x) * LENS.width, (landmarks[9].y - landmarks[0].y) * LENS.height);
+    expect(both.palmPixels).toBeCloseTo(seenPalm, 9);
+    // The model gone over to the mirror image (its shape reflected in depth about the line of sight): the two readings change places.
+    const flipped = read(flattened(shape, at, -0.5));
+    if (!flipped.mirror) throw new Error('no mirror image');
+    expect(degreesBetween(outOfPalm(flipped.model.points, 'right'), outOfPalm(both.mirror.points, 'right'))).toBeLessThan(8);
+    expect(degreesBetween(outOfPalm(flipped.mirror.points, 'right'), outOfPalm(truth, 'right'))).toBeLessThan(8);
+  });
+
   it('is carried into the world by where the camera was, and seen there where it was seen', () => {
     const at: Vec3 = [0.02, 0.01, 0.38];
     const { landmarks, world } = seenAt(OPEN_RIGHT, at);
@@ -467,6 +508,105 @@ describe('fitting a shape to where it was seen', () => {
     expect(off(firmly)).toBeLessThan(1);
     // Nothing in front of the camera to start from: nothing.
     expect(placeOnSight(shape, sightsOf(R, at), { turn: start.turn, at: [0, 0, -1] })).toBeNull();
+  });
+});
+
+describe('a followed hand, kept steady', () => {
+  const deg = Math.PI / 180;
+  const focal = Math.sqrt(LENS.fx * LENS.fy);
+  /** The open right hand with its fingers tipped 35 degrees away from the camera, about its middle. */
+  const TIPPED: Vec3[] = (() => {
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -35 * deg);
+    return centred(OPEN_RIGHT).map((p) => new THREE.Vector3(...p).applyQuaternion(q).toArray() as Vec3);
+  })();
+  /** In the world (a Three.js camera's axes at the origin, unturned), 35 cm ahead and a little aside. */
+  const IN_WORLD: Vec3[] = TIPPED.map((p) => [p[0] + 0.02, -(p[1] - 0.01), -(p[2] + 0.35)]);
+
+  /** The hand's points in the camera's own axes (x right, y down, z ahead), for a camera at `camera`. */
+  function inCamera(camera: CameraPose): Vec3[] {
+    const back = inverse(cameraToWorld(camera.rotation as Quat));
+    return IN_WORLD.map((p) => turn(back, [p[0] - camera.position[0], p[1] - camera.position[1], p[2] - camera.position[2]]));
+  }
+
+  /** What would be made of the model's word on those points (`flip`: its shape gone over to the mirror image, as on a phone's video for a moment now and then). */
+  function placedFrom(points: Vec3[], flip = false): { placements: HandPlacements; wristSeen: [number, number] } {
+    const middle = palmMiddle(new Float64Array(points.flat()));
+    const shape = points.map((p): Vec3 => [p[0] - middle[0], p[1] - middle[1], p[2] - middle[2]]);
+    const { landmarks } = seenAt(shape, middle);
+    const placements = handPlacements(landmarks, flattened(shape, middle, flip ? -0.5 : 0.5), LENS, 'right');
+    if (!placements) throw new Error('not placed');
+    return { placements, wristSeen: [landmarks[0].x * LENS.width, landmarks[0].y * LENS.height] };
+  }
+
+  /** Where a point in the camera's own axes is seen, in pixels. */
+  const seenWhere = (p: ArrayLike<number>): [number, number] => [(LENS.fx * p[0]) / p[2] + LENS.cx, (LENS.fy * p[1]) / p[2] + LENS.cy];
+  const truthTurn = handAxes(new Float32Array(IN_WORLD.flat()), 'right') as Quat;
+
+  it('keeps to its reading while the model goes over to the mirror image for a moment', () => {
+    const follower = new HandFollower();
+    const camera: CameraPose = { position: [0, 0, 0], rotation: [0, 0, 0, 1] };
+    const points = inCamera(camera);
+    let before = { turn: [0, 0, 0, 1] as Quat, depth: 0 };
+    for (let i = 0; i < 40; i += 1) {
+      const flip = i >= 20 && i < 25;
+      const { placements } = placedFrom(points, flip);
+      const steady = follower.follow(placements, 'right', camera, focal, i * 33);
+      if (!steady) throw new Error('not followed');
+      if (i < 10) continue;
+      // The model's own reading, while it has gone over: turned far from the hand.
+      if (flip) expect(turnBetween(multiply(cameraToWorld(camera.rotation as Quat), placements.model.turn as Quat), truthTurn) / deg).toBeGreaterThan(20);
+      expect(steady.reading).toBe(flip ? 'mirror' : 'model');
+      // Its turn and its distance as before the model went over (each reading is fitted to the model's shape of the moment, a few degrees apart).
+      if (i === 10) before = { turn: steady.rotation, depth: steady.points[2] };
+      expect(turnBetween(steady.rotation, truthTurn) / deg).toBeLessThan(8);
+      expect(turnBetween(steady.rotation, before.turn) / deg).toBeLessThan(4);
+      expect(Math.abs(steady.points[2] / before.depth - 1)).toBeLessThan(0.015);
+    }
+  });
+
+  it('keeps a still hand on its picture, at the same share of its distance, while the phone comes nearer', () => {
+    const follower = new HandFollower();
+    const shares: number[] = [];
+    const placedShares: number[] = [];
+    for (let i = 0; i < 30; i += 1) {
+      const t = i / 30;
+      // Fifteen centimetres nearer in a second: the wrist from 29 cm to 14.
+      const camera: CameraPose = { position: [0, 0, -0.15 * t], rotation: [0, 0, 0, 1] };
+      const { placements, wristSeen } = placedFrom(inCamera(camera));
+      const steady = follower.follow(placements, 'right', camera, focal, t * 1000);
+      if (!steady) throw new Error('not followed');
+      const shown = seenWhere(steady.points);
+      expect(Math.hypot(shown[0] - wristSeen[0], shown[1] - wristSeen[1])).toBeLessThan(1.5);
+      if (i < 10) continue;
+      const away = (p: ArrayLike<number>) => Math.hypot(p[0] - camera.position[0], p[1] - camera.position[1], p[2] - camera.position[2]);
+      shares.push(away(steady.wrist) / away(IN_WORLD[0]));
+      placedShares.push(Math.hypot(placements.model.points[0], placements.model.points[1], placements.model.points[2]) / away(IN_WORLD[0]));
+    }
+    // Put as far off as the placing puts it (an average palm: 4.3 to 4.7% further than this one), the same share of the distance
+    // all the way (4.6 to 5.0%): what is worn there keeps its size against the wrist in the picture.
+    expect(Math.max(...shares) - Math.min(...shares)).toBeLessThan(0.01);
+    for (let k = 0; k < shares.length; k += 1) expect(Math.abs(shares[k] - placedShares[k])).toBeLessThan(0.005);
+  });
+
+  it('is not moved by the phone turning', () => {
+    const follower = new HandFollower();
+    const wrists: Vec3[] = [];
+    for (let i = 0; i < 30; i += 1) {
+      const t = i / 30;
+      // Turned from ten degrees to one side to ten to the other, in a second.
+      const camera: CameraPose = { position: [0, 0, 0], rotation: turnOf([0, (-10 + 20 * t) * deg, 0]) };
+      const { placements, wristSeen } = placedFrom(inCamera(camera));
+      const steady = follower.follow(placements, 'right', camera, focal, t * 1000);
+      if (!steady) throw new Error('not followed');
+      wrists.push(steady.wrist);
+      expect(turnBetween(steady.rotation, truthTurn) / deg).toBeLessThan(6);
+      const shown = seenWhere(steady.points);
+      expect(Math.hypot(shown[0] - wristSeen[0], shown[1] - wristSeen[1])).toBeLessThan(1.5);
+    }
+    for (let k = 0; k < 3; k += 1) {
+      const along = wrists.map((w) => w[k]);
+      expect(Math.max(...along) - Math.min(...along)).toBeLessThan(0.003);
+    }
   });
 });
 
@@ -698,12 +838,14 @@ describe('Hands', () => {
 
   it('measures each hand\'s forearm in the picture, and gives it the width of the arm seen', async () => {
     const at: Vec3 = [0.02, -0.06, 0.42];
-    const mediapipe = standIn(() => result([{ shape: OPEN_RIGHT, at, side: 'Right' }]));
+    const there = result([{ shape: OPEN_RIGHT, at, side: 'Right' }]);
+    let now = there;
+    const mediapipe = standIn(() => now);
     const { session, hands } = await handsWith(mediapipe);
     // The camera's video not yet playing: nothing to read, an average arm.
     session.draw(100);
     expect((hands.hand() as Hand).forearm).toEqual({ radii: [...FOREARM_RADII], measured: false });
-    // A picture of the hand with an arm 1.3 times as wide as an average arm would be seen where the hand is placed.
+    // A picture of the hand with an arm 1.15 times as wide as an average arm would be seen where the hand is placed.
     const seen = seenAt(OPEN_RIGHT, at);
     const placed = handInCamera(seen.landmarks, seen.world, LENS, 'right');
     if (!placed) throw new Error('not placed');
@@ -711,19 +853,37 @@ describe('Hands', () => {
     const wrist = seen.landmarks[0];
     const knuckle = seen.landmarks[9];
     const hand = { centre: [((wrist.x + knuckle.x) / 2) * 640, ((wrist.y + knuckle.y) / 2) * 480] as [number, number], radius: 0.6 * Math.hypot((knuckle.x - wrist.x) * 640, (knuckle.y - wrist.y) * 480) };
-    const drawn = drawArm(640, 480, armAlong(lines, 1.3, { hand }));
+    const drawn = drawArm(640, 480, armAlong(lines, 1.15, { hand }));
     session.show(new ImageData(new Uint8ClampedArray(drawn.data), 640, 480));
-    for (let time = 200; time <= 1200; time += 100) session.draw(time);
+    // Two seconds: measured as often as measuring here allows (less often on a busy machine), and set.
+    for (let time = 200; time <= 2200; time += 100) session.draw(time);
     const forearm = (hands.hand() as Hand).forearm;
     expect(forearm.measured).toBe(true);
-    expect(forearm.radii[0] / FOREARM_RADII[0]).toBeGreaterThan(1.25);
-    expect(forearm.radii[0] / FOREARM_RADII[0]).toBeLessThan(1.35);
+    expect(forearm.radii[0] / FOREARM_RADII[0]).toBeGreaterThan(1.1);
+    expect(forearm.radii[0] / FOREARM_RADII[0]).toBeLessThan(1.2);
     expect(forearm.radii[1] / forearm.radii[0]).toBeCloseTo(FOREARM_RADII[1] / FOREARM_RADII[0], 9);
-    // The arm out of sight (a sleeve, say): the width measured stays.
-    session.show(null);
-    for (let time = 1300; time <= 4000; time += 100) session.draw(time);
+    // Set once: an arm of another width in the picture changes nothing.
+    session.show(new ImageData(new Uint8ClampedArray(drawArm(640, 480, armAlong(lines, 0.95, { hand })).data), 640, 480));
+    for (let time = 2300; time <= 3500; time += 100) session.draw(time);
     expect((hands.hand() as Hand).forearm).toEqual(forearm);
-    // A hand of the same side found soon after starts from it; with \`forearm: false\`, nothing is measured.
+    // The arm out of sight (a sleeve, say): the width set stays.
+    session.show(null);
+    for (let time = 3600; time <= 5000; time += 100) session.draw(time);
+    expect((hands.hand() as Hand).forearm).toEqual(forearm);
+    // The hand lost for a second and found again where it was: the same hand, with its width.
+    now = result([]);
+    for (let time = 5100; time <= 6000; time += 100) session.draw(time);
+    expect(hands.hands).toEqual([]);
+    now = there;
+    session.draw(6100);
+    expect((hands.hand() as Hand).forearm).toEqual(forearm);
+    // Gone for longer than three seconds: a new hand, an average arm until its own is measured.
+    now = result([]);
+    for (let time = 6200; time <= 9800; time += 100) session.draw(time);
+    now = there;
+    session.draw(9900);
+    expect((hands.hand() as Hand).forearm).toEqual({ radii: [...FOREARM_RADII], measured: false });
+    // With \`forearm: false\`, nothing is measured.
     const { session: other, hands: unmeasured } = await handsWith(standIn(() => result([{ shape: OPEN_RIGHT, at, side: 'Right' }])), { forearm: false });
     other.show(new ImageData(new Uint8ClampedArray(drawn.data), 640, 480));
     for (let time = 200; time <= 1200; time += 100) other.draw(time);
