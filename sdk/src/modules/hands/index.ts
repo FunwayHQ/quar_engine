@@ -14,6 +14,8 @@
 
 export { Hands, MOST_HANDS, opennessOf } from './Hands';
 export type { Hand, HandAttachment, HandsCamera, HandsDetails, HandsFrame, HandsLoading, HandsOptions } from './types';
+export { FOREARM_RADII, forearmLines, measureForearm, skinColour } from './forearm';
+export type { Forearm, ForearmLine, ForearmReading, Pixels } from './forearm';
 export { HandOccluder } from './occluder';
 export type { HandOccluderOptions } from './occluder';
 export { FINGERTIPS, HAND_JOINT_NAMES, HAND_POINTS, HAND_SIZE, handAxes, handInCamera, handInWorld, handSize, PALM_SHAPE, palmLength, palmMiddle, pointsApart, quaternionFromAxes, turn } from './geometry';

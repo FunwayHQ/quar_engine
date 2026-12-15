@@ -911,15 +911,26 @@ startButton.onclick = () => session.start(); // the hands follow it
   picture comes; in the face session, in the front camera's video. The
   desktop preview has no camera, and finds no hands.
 - **A hand** (`hands` in each frame, `hands.hand('left')`): `side` (the
-  person's own left or right, as the model tells it) and `sideScore`; its
+  person's own left or right, as the model tells it, weighed over the last
+  second and a half so that a moment's slip does not turn a hand over) and
+  `sideScore` (how sure that is); its
   21 `joints` in the session's world (x, y and z of each in turn, in the
   order of `HAND_JOINT_NAMES`: the wrist, then each finger from its base to
   its tip); `wrist` and `palm`, each a `position` and a `rotation`
   ([x, y, z, w], from the hand's own axes: y towards the middle finger, z
   out of the palm); `distance`, `openness` (0 a fist, 1 every finger
   stretched out), `pinch` (between the tips of the thumb and the index
-  finger, in metres), and the model's own `landmarks` and `worldLandmarks`.
-  `id` stays with a hand while it is followed.
+  finger, in metres), `forearm` (below), and the model's own `landmarks`
+  and `worldLandmarks`. `id` stays with a hand while it is followed.
+- **The forearm is measured in the picture**: its two edges are looked for
+  1.5 to 4.5 cm behind the wrist, and where they are clear (skin the colour
+  of the palm between them, not a sleeve), `forearm.radii` is an average
+  arm's half-width and half-thickness (`FOREARM_RADII`, 29 and 21 mm) made
+  as many times larger as the arm is seen wider than an average arm would
+  be where the hand is placed; `forearm.measured` says whether it was. Make
+  what goes round the wrist as many times larger as `radii[0]` is than
+  `FOREARM_RADII[0]`: that also makes up for a hand placed too far or too
+  near. `forearm: false` in the options measures nothing.
 - **Sizes are an average hand's**: every hand is taken to have an average
   palm, 9.8 cm from the wrist to each knuckle (`HAND_SIZE`) and shaped as
   `PALM_SHAPE`, so a child's hand is taken to be further off than it is.
@@ -936,8 +947,9 @@ startButton.onclick = () => session.start(); // the hands follow it
   that hand is found. Its children are in the hand's axes, in metres. It
   must be a child of the scene itself.
 - **`HandOccluder`** draws nothing and hides what lies behind the hand and
-  the forearm (`update(hand)` each frame; `grow` adds to every radius,
-  `forearm` is how far the forearm reaches, 0.25 m unless given).
+  the forearm, as wide as it was measured (`update(hand)` each frame; `grow`
+  adds to every radius, `forearm` is how far the forearm reaches, 0.25 m
+  unless given).
 - **Smoothing**: `smoothing` (0 to 1, 0.5 unless given) takes the model's
   jitter out while a hand is still and little of its motion. `hands` is how
   many are followed at most, 1 or 2.

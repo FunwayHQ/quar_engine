@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Hand effects", "description": "A watch on your wrist, a flame in your palm or sparks from your fingertips, in the browser, with either camera: QUAR's hands module, on Google's MediaPipe. Nothing is sent anywhere.", "url": "https://engine.quar.pro/hands-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7f1118512b">
+  <link rel="stylesheet" href="assets/quar.css?v=907238b174">
   <style>
     /* Which look: four choices in a row, one chosen, as on the face
        demo. Each is a radio button laid over its own words. */
@@ -199,6 +199,7 @@
         <div><dt>Model time a frame</dt><dd id="model-time">0 ms</dd></div>
         <div><dt>Frames looked at a second</dt><dd id="looked">0</dd></div>
         <div><dt>Hands</dt><dd id="hands-found">None</dd></div>
+        <div><dt>Forearm, measured in the picture</dt><dd id="forearm">None</dd></div>
       </dl>
       <p>Google's MediaPipe finds the hands here, on this device: the camera's picture is sent nowhere. Sizes and distances are those of an average hand, so a hand larger than most is taken to be nearer than it is.</p>
     </section>
@@ -235,14 +236,14 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7f1118512b" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=907238b174" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareHands, wireSessionStart, wireCapture, backendLabel,
-    } from './assets/quar-demo.js?v=7f1118512b';
-    import { HandLooks, LoadingHand } from './assets/quar-hands-looks.js?v=7f1118512b';
+    } from './assets/quar-demo.js?v=907238b174';
+    import { HandLooks, LoadingHand, armScale } from './assets/quar-hands-looks.js?v=907238b174';
 
     let prepared = null;
     let looks = null;
@@ -255,7 +256,7 @@
       watch: 'The watch tells the time. Turn your wrist to see it.',
       flame: 'Open your hand, palm up, to light the flame. Close it to put it out.',
       sparks: 'Move your fingers. Touch thumb and finger for a burst.',
-      points: 'The 21 points the model finds. The arrow is the way it takes your palm to face; the pale arm and its band are where the watch goes.',
+      points: 'The 21 points the model finds. The arrow is the way it takes your palm to face; the pale arm, as wide as your arm was measured, and its band are where the watch goes.',
     };
     let tipUntil = 0;
     // A computer's camera faces the person at it: there the front camera comes first.
@@ -338,8 +339,9 @@
 
     /**
      * Where a hand is placed, in words: "Left hand, 34 cm away, its palm
-     * 40° from facing the camera." The angle is rounded to 5 degrees, so
-     * that the words do not flicker.
+     * 40° from facing the camera, its arm 1.3 times as wide as an average
+     * one." The angle is rounded to 5 degrees, so that the words do not
+     * flicker.
      */
     function placedWords(hand) {
       const { THREE, camera } = prepared;
@@ -348,7 +350,13 @@
       const angle = (Math.acos(Math.max(-1, Math.min(1, out.dot(toCamera)))) * 180) / Math.PI;
       const facing = angle <= 90 ? `its palm ${Math.round(angle / 5) * 5}°` : `its back ${Math.round((180 - angle) / 5) * 5}°`;
       const side = hand.side === 'left' ? 'Left' : 'Right';
-      return `${side} hand, ${Math.round(hand.distance * 100)} cm away, ${facing} from facing the camera.`;
+      return `${side} hand, ${Math.round(hand.distance * 100)} cm away, ${facing} from facing the camera, ${armWords(hand)}.`;
+    }
+
+    /** How wide the forearm was measured, in words: "its arm 1.3 times as wide as an average one". */
+    function armWords(hand) {
+      if (!hand.forearm.measured) return 'its arm not yet measured';
+      return `its arm ${armScale(hand).toFixed(1)} times as wide as an average one`;
     }
 
     /** A side and how sure the model is of it, in words: "right, 96% sure". */
@@ -376,6 +384,9 @@
       const named = found.map(sideWords).join('; ');
       setText('hands-found', named ? named[0].toUpperCase() + named.slice(1) : 'None');
       setText('distance', found.length ? `${Math.round(found[0].distance * 100)} cm` : 'None');
+      // With two hands, each named: "Right, 1.3 times as wide as an average one; left, not yet measured".
+      const arms = found.map((hand) => `${found.length > 1 ? `${hand.side}, ` : ''}${armWords(hand).replace(/^its arm /, '')}`).join('; ');
+      setText('forearm', arms ? arms[0].toUpperCase() + arms.slice(1) : 'None');
     }
 
     /** Name the camera in use, and offer the other. */

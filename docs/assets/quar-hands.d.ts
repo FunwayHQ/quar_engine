@@ -288,6 +288,99 @@ declare function palmLength(points: ArrayLike<number>): number;
 declare function quaternionFromAxes(x: Vec3, y: Vec3, z: Vec3): Quat;
 
 /**
+ * The forearm as the camera's picture shows it, so that what goes round it
+ * (a watch's strap) and what hides behind it (the hand's hider) are as wide
+ * as the arm in the picture.
+ *
+ * A hand is placed as an average hand would be (`HAND_SIZE`), and an
+ * average forearm drawn at its wrist is as wide as an average arm would be
+ * seen there. A person's hand and arm are not an average's, and a hand's
+ * tilt is read from the picture less well than its place in it (see
+ * `geometry.ts`): on a phone's video of one person's left hand, held palm
+ * up, the arm in the picture was 1.2 to 1.35 times as wide as the average
+ * arm drawn at the wrist.
+ *
+ * So the arm's two edges are looked for in the picture, along seven lines
+ * across it from 1.5 to 4.5 cm behind the wrist, where an average arm would
+ * be seen (`forearmLines`). Each edge has to run straight through at least
+ * four of the lines, the two have to run nearly side by side, and what lies
+ * between them has to be the colour of the palm: a sleeve is not an arm
+ * (`measureForearm`). How far apart they are, against the average arm's
+ * width, says how much wider or narrower to make the arm. A hand's readings
+ * are weighed over the last two seconds (`ForearmGauge`).
+ */
+
+/**
+ * The forearm's half-width across the hand and half-thickness out of the
+ * palm, in metres: an average arm's, a little behind the wrist.
+ */
+declare const FOREARM_RADII: readonly [number, number];
+/** A line across the forearm, in the picture's pixels. */
+interface ForearmLine {
+    /** Where the line through the middle of an average arm crosses it. */
+    centre: [number, number];
+    /** Across the arm, a unit vector: an edge lies on either side of the middle along it. */
+    across: [number, number];
+    /** Along the arm, away from the hand, a unit vector. */
+    along: [number, number];
+    /** How far from the middle an average arm's edge would be seen, in pixels. */
+    half: number;
+    /** How far behind the wrist joint, in metres. */
+    at: number;
+}
+/** A picture's pixels: RGBA, rows from the top. */
+interface Pixels {
+    data: Uint8ClampedArray | Uint8Array;
+    width: number;
+    height: number;
+}
+/** What `measureForearm` found. */
+interface ForearmReading {
+    /** How wide the arm is seen, against an average arm where the hand is placed: the mean of its two half-widths over the average's. */
+    ratio: number;
+    /** Each edge's distance from the average arm's middle at `WIDTH_AT`, in shares of its half-width: the edge on the `-across` side, then the other. */
+    edges: [number, number];
+    /** How many of the lines each edge runs through. */
+    lines: [number, number];
+}
+/** The forearm as a hand reports it. */
+interface Forearm {
+    /**
+     * Its half-width across the hand and half-thickness out of the palm, in
+     * metres, at the hand's distance as placed: wide enough to cover the arm
+     * in the picture where it was measured, otherwise an average arm's
+     * (`FOREARM_RADII`).
+     */
+    radii: [number, number];
+    /** Whether `radii` come from the arm seen in the picture (this hand's, or lately the same side's) rather than an average arm. */
+    measured: boolean;
+}
+type Vec2 = [number, number];
+/**
+ * Lines across the forearm, where an arm of `radii` (an average arm unless
+ * given) would be seen behind the wrist of a hand at `points` (in the
+ * camera's axes, x right, y down, z ahead, as `handInCamera` gives them):
+ * the arm taken to run straight on from the hand, along its length. Null
+ * where the hand's axes cannot be told; lines that would lie behind the
+ * camera, or that look along the arm, are left out.
+ */
+declare function forearmLines(points: ArrayLike<number>, lens: Lens, side: HandSide, radii?: readonly [number, number]): ForearmLine[] | null;
+/**
+ * The palm's colour: what `feature` makes of the average colour in a disc
+ * about `centre` of `radius` pixels. Null where the disc is out of the
+ * picture.
+ */
+declare function skinColour(pixels: Pixels, centre: Vec2, radius: number): [number, number, number] | null;
+/**
+ * The forearm's width in `pixels`, against an average arm's, along `lines`
+ * (from `forearmLines`, in the same pixels), the palm's colour being
+ * `skin` (`skinColour`). Null where the arm's two edges cannot both be
+ * found running straight through at least four lines, side by side about
+ * the middle, with skin between them.
+ */
+declare function measureForearm(pixels: Pixels, lines: readonly ForearmLine[], skin: readonly number[]): ForearmReading | null;
+
+/**
  * Google's MediaPipe hand landmarker, loaded from wherever the page hosts
  * it (see `../mediapipe.ts`).
  */
@@ -353,9 +446,13 @@ interface Hand {
      * frame (a hand lost and found again gets a new one).
      */
     id: number;
-    /** Which hand it is, as the model tells: the person's own left or right. */
+    /**
+     * Which hand it is: the person's own left or right, as the model tells,
+     * its word weighed over the last second or so while the hand is followed
+     * (the model's word can turn for a moment while a hand turns over).
+     */
     side: HandSide;
-    /** How sure the model is of `side`, 0.5 to 1. */
+    /** How sure the model is of `side`, 0.5 to 1 (its score in a hand's first look; then its scores weighed as `side` is). */
     sideScore: number;
     /**
      * The 21 points of the hand in the session's world, x, y and z of each in
@@ -385,6 +482,13 @@ interface Hand {
     openness: number;
     /** How far apart the tips of the thumb and the index finger are, in metres, as on an average hand. */
     pinch: number;
+    /**
+     * The forearm, at the hand's distance as placed: as wide as the arm seen
+     * in the picture behind the wrist, where it has been measured (`measured`),
+     * otherwise an average arm's (`FOREARM_RADII`). Make what goes round the
+     * wrist as many times larger as `radii[0]` is than `FOREARM_RADII[0]`.
+     */
+    forearm: Forearm;
     /** Where the model saw each point: 0 to 1 across and down the picture it looked at. */
     landmarks: readonly HandModelPoint[];
     /** The points as the model gives them: metres, about the hand's middle, in the camera's axes (x right, y down, z away). */
@@ -438,6 +542,12 @@ interface HandsOptions {
      * the points as the model finds them.
      */
     smoothing?: number;
+    /**
+     * Whether each hand's forearm is measured in the camera's picture (`Hand.forearm`;
+     * true unless given). It reads a small part of the picture about five
+     * times a second for each hand, less often where that is slow.
+     */
+    forearm?: boolean;
     /** Instead of MediaPipe's landmarker (tests). */
     landmarker?: HandLandmarkerFactory;
 }
@@ -459,7 +569,8 @@ interface HandAttachment {
  * drawn), and each hand's 21 points are put on their lines of sight at the
  * distance an average hand would be (see `geometry.ts`). What is drawn on a
  * hand therefore lies over the picture of it; its distance and size are
- * those of an average hand.
+ * those of an average hand. Its forearm is measured in the picture, so that
+ * what goes round it can be made as wide as the arm seen (see `forearm.ts`).
  *
  * @example
  * ```ts
@@ -487,6 +598,7 @@ declare class Hands {
     private lastSession;
     private readonly most;
     private readonly smoothing;
+    private readonly fitArms;
     private readonly factory;
     private readonly load;
     private landmarker;
@@ -496,7 +608,13 @@ declare class Hands {
     private switching;
     private closed;
     private followed;
+    private lost;
     private found;
+    /** What the forearm is read from, and how long the last measure took (milliseconds), to measure less often where it is slow. */
+    private readonly armPicture;
+    private armMs;
+    /** The forearm last measured on each side, against an average arm, and when. */
+    private readonly arms;
     private nextId;
     private lastLook;
     /** When the last camera frame came (page time), to let go of hands when frames stop. */
@@ -547,6 +665,10 @@ declare class Hands {
     private tell;
     /** The hands of a look, each followed on from the last look where it can be. */
     private take;
+    /** The hand lost lately nearest to where a hand is seen now, taken from those lost; null where none is near enough. */
+    private lostNear;
+    /** The forearm last measured on a side, against an average arm, if lately enough. */
+    private armOf;
     private follow;
 }
 /** How open a hand is, 0 to 1, from how straight its four fingers are. */
@@ -560,7 +682,8 @@ declare function opennessOf(world: readonly HandModelPoint[]): number;
  * imports none.
  *
  * Its shape is an average hand's: rounded bones between the 21 points, a
- * slab for the palm, and the forearm as an elliptic cylinder from the wrist.
+ * slab for the palm, and the forearm as an elliptic cylinder from the wrist,
+ * as wide as the hand's forearm was measured (`Hand.forearm`).
  */
 
 type Three = typeof ThreeModule;
@@ -662,5 +785,5 @@ declare class ARSessionError extends Error {
     constructor(message: string, cause?: unknown);
 }
 
-export { ARSessionError, FINGERTIPS, HANDS_AFRAME_COMPONENTS, HAND_JOINT_NAMES, HAND_POINTS, HAND_SIZE, HandOccluder, Hands, MOST_HANDS, PALM_SHAPE, aframeHands, fetchBytes, handAxes, handInCamera, handInWorld, handSize, hasWasmSimd, hasWebGL2, lengthToRead, loadHandLandmarker, opennessOf, palmLength, palmMiddle, pointsApart, quaternionFromAxes, registerHandsAFrame, turn };
-export type { AFrameHandsOptions, ARCameraFrame, BytesProgress, Hand, HandAttachment, HandCategory, HandInCamera, HandJointName, HandLandmarker, HandLandmarkerFactory, HandLandmarkerOptions, HandModelPoint, HandModelResult, HandOccluderOptions, HandSide, HandsCamera, HandsDetails, HandsFrame, ModelLoading as HandsLoading, HandsOptions, Lens, MediaPipeFiles, ModelDelegate, ModelLoading, Quat, Vec3 };
+export { ARSessionError, FINGERTIPS, FOREARM_RADII, HANDS_AFRAME_COMPONENTS, HAND_JOINT_NAMES, HAND_POINTS, HAND_SIZE, HandOccluder, Hands, MOST_HANDS, PALM_SHAPE, aframeHands, fetchBytes, forearmLines, handAxes, handInCamera, handInWorld, handSize, hasWasmSimd, hasWebGL2, lengthToRead, loadHandLandmarker, measureForearm, opennessOf, palmLength, palmMiddle, pointsApart, quaternionFromAxes, registerHandsAFrame, skinColour, turn };
+export type { AFrameHandsOptions, ARCameraFrame, BytesProgress, Forearm, ForearmLine, ForearmReading, Hand, HandAttachment, HandCategory, HandInCamera, HandJointName, HandLandmarker, HandLandmarkerFactory, HandLandmarkerOptions, HandModelPoint, HandModelResult, HandOccluderOptions, HandSide, HandsCamera, HandsDetails, HandsFrame, ModelLoading as HandsLoading, HandsOptions, Lens, MediaPipeFiles, ModelDelegate, ModelLoading, Pixels, Quat, Vec3 };

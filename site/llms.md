@@ -8,7 +8,7 @@ What it does, as of 2026-12-15:
 - Finds floors, table tops and walls, answers hit tests on them, and keeps placed things on anchors that move with the map when it is put right.
 - Measures distances in metres from the accelerometer once the phone has been moved side to side for a few seconds.
 - Reads QR codes (versions 1 to 6) and places things on them; finds and follows registered pictures, and labels round bottles and cups.
-- Coaches the person holding the phone, takes photos and videos of what is shown, and runs in A-Frame scenes and on headsets' browsers (tried only in an emulator).
+- Coaches the person holding the phone, takes photos and videos of what is shown, and runs in A-Frame scenes (seen working on an iPhone and an Android phone) and on headsets' browsers (tried only in an emulator).
 - Finds faces in the front camera's picture, as an optional module (2026-12-15) that a page loads only if it shows faces: glasses, hats, masks and make-up follow the face as it turns and changes expression. Google's MediaPipe (release 0.10.35, hosted with the site) runs in the page; the picture is sent nowhere.
 - Finds hands, as a second optional module (2026-12-15), in the camera of either session (the back camera, on the engine or on the browser's own AR where it hands its picture over, or the front camera): each hand's 21 points in the same world as everything else, which hand it is, how open it is, and things kept on it. MediaPipe's hand model runs in the page.
 
@@ -17,8 +17,9 @@ Where it has been tried, as of 2026-12-15:
 - On an iPhone in Safari: hit testing, walls, the toy rocket, the QR anchor, and the face demo (2026-12-15). Seven recordings from that iPhone have been replayed through the engine on a laptop, to measure it.
 - On a Samsung Galaxy A51 in Chrome, on the browser's own AR: the rocket, walls, hit testing, and photos and video.
 - On an Android phone (which, and in which browser, was not said): the face demo (2026-12-15).
-- On a phone (which, and in which browser, was not said): the hands demo twice (2026-12-15). First a watch sat off the wrist and too small. How a hand is placed was then redone (how far it is tilted and how far off it is now come from where the wrist and knuckles are seen, on an average palm); on the second try, on a hand held palm up, the watch's strap sat on the wrist but was drawn narrower than the wrist.
-- Everything else, including finding its place again after the picture is lost, metres from the accelerometer, image targets, A-Frame, faces (which have only been seen working on phones) and hands (above), has been measured in simulated rooms, on replays of the recordings, and in headless browsers, not yet on a phone.
+- On both of those phones, the iPhone and the Galaxy A51 (the browsers not said): the A-Frame scene and the toy ship, both written in A-Frame (2026-12-15).
+- On a phone (which, and in which browser, was not said): the hands demo twice (2026-12-15). First a watch sat off the wrist and too small. How a hand is placed was then redone (how far it is tilted and how far off it is now come from where the wrist and knuckles are seen, on an average palm); on the second try, on a hand held palm up, the watch's strap sat on the wrist but was drawn narrower than the wrist. The forearm is now measured in the camera's picture and the watch made as wide as the arm seen; that has been run on one person's video on a laptop (the arm 1.2 to 1.35 times an average one, palm up), not yet on a phone.
+- Everything else, including finding its place again after the picture is lost, metres from the accelerometer, image targets, faces (which have only been seen working on phones) and hands (above), has been measured in simulated rooms, on replays of the recordings, and in headless browsers, not yet on a phone.
 
 What it does not do yet: the sky; AR tied to places on a map; it is not published on npm (the tutorials' starter download has everything).
 

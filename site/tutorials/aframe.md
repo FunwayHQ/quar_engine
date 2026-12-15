@@ -61,7 +61,7 @@ A box is an `a-box` element, added to the scene. A-Frame takes its turn in degre
 
 In the made-up room (`?tracking=preview`), drag the view down to the table, and Place. On a phone, point at the floor and move the phone slowly from side to side until the ring appears.
 
-A-Frame pages have been tried in a desktop browser on the QUAR engine and on an emulated phone and headset, not yet on a real phone.
+The site's tests run A-Frame pages in a desktop browser on the QUAR engine and on an emulated phone and headset, and QUAR's two A-Frame demos (shapes on surfaces, and a toy ship) have been seen working on an iPhone and an Android phone.
 
 <!-- page: aframe.html -->
 

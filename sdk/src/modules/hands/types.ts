@@ -4,6 +4,7 @@
 
 import type { ARCameraFrame } from '../../session/types';
 import type { MediaPipeFiles, ModelDelegate, ModelLoading } from '../mediapipe';
+import type { Forearm } from './forearm';
 import type { HandJointName, HandModelPoint, HandSide, Quat, Vec3 } from './geometry';
 import type { HandLandmarkerFactory } from './landmarker';
 
@@ -27,9 +28,13 @@ export interface Hand {
    * frame (a hand lost and found again gets a new one).
    */
   id: number;
-  /** Which hand it is, as the model tells: the person's own left or right. */
+  /**
+   * Which hand it is: the person's own left or right, as the model tells,
+   * its word weighed over the last second or so while the hand is followed
+   * (the model's word can turn for a moment while a hand turns over).
+   */
   side: HandSide;
-  /** How sure the model is of `side`, 0.5 to 1. */
+  /** How sure the model is of `side`, 0.5 to 1 (its score in a hand's first look; then its scores weighed as `side` is). */
   sideScore: number;
   /**
    * The 21 points of the hand in the session's world, x, y and z of each in
@@ -53,6 +58,13 @@ export interface Hand {
   openness: number;
   /** How far apart the tips of the thumb and the index finger are, in metres, as on an average hand. */
   pinch: number;
+  /**
+   * The forearm, at the hand's distance as placed: as wide as the arm seen
+   * in the picture behind the wrist, where it has been measured (`measured`),
+   * otherwise an average arm's (`FOREARM_RADII`). Make what goes round the
+   * wrist as many times larger as `radii[0]` is than `FOREARM_RADII[0]`.
+   */
+  forearm: Forearm;
   /** Where the model saw each point: 0 to 1 across and down the picture it looked at. */
   landmarks: readonly HandModelPoint[];
   /** The points as the model gives them: metres, about the hand's middle, in the camera's axes (x right, y down, z away). */
@@ -109,6 +121,12 @@ export interface HandsOptions {
    * the points as the model finds them.
    */
   smoothing?: number;
+  /**
+   * Whether each hand's forearm is measured in the camera's picture (`Hand.forearm`;
+   * true unless given). It reads a small part of the picture about five
+   * times a second for each hand, less often where that is slow.
+   */
+  forearm?: boolean;
   /** Instead of MediaPipe's landmarker (tests). */
   landmarker?: HandLandmarkerFactory;
 }
@@ -121,4 +139,4 @@ export interface HandAttachment {
   at?: 'wrist' | 'palm' | HandJointName | number;
 }
 
-export type { HandJointName, HandModelPoint, HandSide, ModelLoading as HandsLoading };
+export type { Forearm, HandJointName, HandModelPoint, HandSide, ModelLoading as HandsLoading };

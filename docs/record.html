@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Record a session", "description": "Record a few seconds of what a phone's camera and motion sensors saw, as a file, to report a tracking problem with the QUAR engine so it can be replayed.", "url": "https://engine.quar.pro/record.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=7f1118512b">
+  <link rel="stylesheet" href="assets/quar.css?v=907238b174">
 </head>
 <body class="demo">
   <script>
@@ -80,7 +80,7 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=7f1118512b" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=907238b174" } }
   </script>
 
   <script type="module">
@@ -89,8 +89,8 @@
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
       noteGyroReading, gyroReadingGiven,
       watchMotion, watchOrientation, frameTime,
-    } from './assets/quar-demo.js?v=7f1118512b';
-    import { SessionRecorder, SensorLog } from './assets/quar-record.js?v=7f1118512b';
+    } from './assets/quar-demo.js?v=907238b174';
+    import { SessionRecorder, SensorLog } from './assets/quar-record.js?v=907238b174';
 
     const RECORD_MS = 8000;
     const MAX_FRAMES = 600; // a guard, should the camera run faster than expected

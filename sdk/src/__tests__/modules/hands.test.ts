@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { aframeHands, HANDS_AFRAME_COMPONENTS, registerHandsAFrame } from '../../modules/hands/aframe';
 import { after, angleOf, bestTurn, placeOnSight, slideOntoSight, turnAbout, turned, turnFromAhead, undone, type Turn } from '../../modules/hands/fit';
+import { FOREARM_RADII, forearmLines, type ForearmLine } from '../../modules/hands/forearm';
 import {
   FINGERTIPS,
   HAND_JOINT_NAMES,
@@ -40,6 +41,7 @@ import type { ModelLoading } from '../../modules/mediapipe';
 import { keepSceneSession, type AFrameLike } from '../../session/aframeScene';
 import { ARSessionError } from '../../session/errors';
 import type { ARCameraFrame } from '../../session/types';
+import { armAlong, drawArm } from './drawnArm';
 
 // ---------------------------------------------------------------- a hand
 
@@ -502,23 +504,28 @@ function result(hands: Array<{ shape: Vec3[]; at: Vec3; side: 'Left' | 'Right'; 
 
 const FILES = { bundle: 'mp/vision_bundle.js', loader: 'mp/vision_wasm_internal.js', wasm: 'mp/vision_wasm_internal.wasm' };
 
-/** A session that hands over a camera frame when told to draw one. */
+/** A session that hands over a camera frame when told to draw one: the camera's video (not yet playing), or a picture it is shown. */
 function sessionStandIn() {
   const callbacks = new Set<(frame: unknown) => void>();
   let frame: ARCameraFrame | null = null;
   const video = document.createElement('video');
+  let picture: ImageData | null = null;
   return {
     onFrame: jest.fn((callback: (frame: unknown) => void) => {
       callbacks.add(callback);
       return () => callbacks.delete(callback);
     }),
     cameraFrame: () => frame,
+    /** What the camera's frames show from now on, as the browser's AR hands its picture over (null: the video). */
+    show(image: ImageData | null) {
+      picture = image;
+    },
     /** A frame drawn, with a new camera frame taken at `time` from `at` (or none). */
     draw(time: number | null, at: { position?: Vec3; rotation?: Quat } = {}) {
       frame =
         time === null
           ? null
-          : { image: video, ...LENS, position: at.position ?? [0, 0, 0], rotation: at.rotation ?? [0, 0, 0, 1], time };
+          : { image: picture ?? video, ...LENS, position: at.position ?? [0, 0, 0], rotation: at.rotation ?? [0, 0, 0, 1], time };
       for (const callback of [...callbacks]) callback({ time });
       frame = null;
     },
@@ -613,13 +620,114 @@ describe('Hands', () => {
     now = result([{ shape: OPEN_RIGHT, at: [0.11, 0.01, 0.4], side: 'Right' }]);
     session.draw(200);
     expect(hands.hand()?.id).toBe(first.id + 2);
-    // Where the model names two of one side, the likelier is that side's.
+    // Where the model names two new hands of one side, the likelier is that side's.
+    now = result([]);
+    session.draw(233);
     now = result([
       { shape: OPEN_RIGHT, at: [0.11, 0.01, 0.4], side: 'Right', score: 0.6 },
       { shape: OPEN_RIGHT, at: [-0.11, 0.01, 0.4], side: 'Right', score: 0.9 },
     ]);
-    session.draw(233);
+    session.draw(4000);
+    expect(hands.hands.map((hand) => hand.sideScore)).toEqual([0.6, 0.9]);
     expect(hands.hand('right')?.sideScore).toBe(0.9);
+  });
+
+  it('keeps a hand\'s side while the model changes its mind for a moment, and takes the other once the model is sure', async () => {
+    const left = mirrored(OPEN_RIGHT);
+    const at: Vec3 = [0.05, 0, 0.4];
+    let now = result([{ shape: left, at, side: 'Left', score: 0.9 }]);
+    const mediapipe = standIn(() => now);
+    const { session, hands } = await handsWith(mediapipe);
+    let time = 100;
+    for (; time < 400; time += 33) session.draw(time);
+    const first = hands.hand() as Hand;
+    expect(first.side).toBe('left');
+    const facing = outOfPalm(first.joints, 'left');
+    // Half a second of the model calling it a right hand, unsure: what it did on a phone's video while a left hand turned over.
+    now = result([{ shape: left, at, side: 'Right', score: 0.65 }]);
+    for (const end = time + 500; time < end; time += 33) {
+      session.draw(time);
+      expect(hands.hand()).toMatchObject({ id: first.id, side: 'left' });
+      // Placed as the hand it is, so it faces the same way (placed as a right hand, it would face the other).
+      expect(degreesBetween(outOfPalm((hands.hand() as Hand).joints, 'left'), facing)).toBeLessThan(1);
+    }
+    const unsure = (hands.hand() as Hand).sideScore;
+    expect(unsure).toBeLessThan(0.9);
+    expect(unsure).toBeGreaterThan(0.5);
+    expect(hands.hand('left')?.id).toBe(first.id);
+    // The model sure of it for a second: the other hand, under the same number.
+    now = result([{ shape: left, at, side: 'Right', score: 0.97 }]);
+    for (const end = time + 1000; time < end; time += 33) session.draw(time);
+    expect(hands.hand()).toMatchObject({ id: first.id, side: 'right' });
+    expect(hands.hand('left')).toBeNull();
+  });
+
+  it('gives a hand found again where one was lost a moment ago that hand\'s side, with a new number', async () => {
+    const left = mirrored(OPEN_RIGHT);
+    let now = result([{ shape: left, at: [0.05, 0, 0.4], side: 'Left', score: 0.95 }]);
+    const mediapipe = standIn(() => now);
+    const { session, hands } = await handsWith(mediapipe);
+    session.draw(100);
+    session.draw(133);
+    const first = hands.hand() as Hand;
+    // Lost for a third of a second, then found again nearby, the model unsure and saying the other hand.
+    now = result([]);
+    session.draw(166);
+    session.draw(466);
+    expect(hands.hands).toEqual([]);
+    now = result([{ shape: left, at: [0.06, 0.01, 0.4], side: 'Right', score: 0.7 }]);
+    session.draw(500);
+    expect(hands.hand()).toMatchObject({ id: first.id + 1, side: 'left' });
+    // A hand found where none was lost: the model's word.
+    now = result([
+      { shape: left, at: [0.06, 0.01, 0.4], side: 'Left', score: 0.95 },
+      { shape: OPEN_RIGHT, at: [-0.15, 0, 0.4], side: 'Right', score: 0.7 },
+    ]);
+    session.draw(533);
+    expect(hands.hands.map((hand) => [hand.id, hand.side, hand.sideScore])).toEqual([
+      [first.id + 1, 'left', expect.any(Number)],
+      [first.id + 2, 'right', 0.7],
+    ]);
+    // Found again where it was lost, but long after: the model's word.
+    now = result([]);
+    session.draw(566);
+    now = result([{ shape: left, at: [0.06, 0.01, 0.4], side: 'Right', score: 0.7 }]);
+    session.draw(4000);
+    expect(hands.hand()).toMatchObject({ id: first.id + 3, side: 'right', sideScore: 0.7 });
+  });
+
+  it('measures each hand\'s forearm in the picture, and gives it the width of the arm seen', async () => {
+    const at: Vec3 = [0.02, -0.06, 0.42];
+    const mediapipe = standIn(() => result([{ shape: OPEN_RIGHT, at, side: 'Right' }]));
+    const { session, hands } = await handsWith(mediapipe);
+    // The camera's video not yet playing: nothing to read, an average arm.
+    session.draw(100);
+    expect((hands.hand() as Hand).forearm).toEqual({ radii: [...FOREARM_RADII], measured: false });
+    // A picture of the hand with an arm 1.3 times as wide as an average arm would be seen where the hand is placed.
+    const seen = seenAt(OPEN_RIGHT, at);
+    const placed = handInCamera(seen.landmarks, seen.world, LENS, 'right');
+    if (!placed) throw new Error('not placed');
+    const lines = forearmLines(placed.points, LENS, 'right') as ForearmLine[];
+    const wrist = seen.landmarks[0];
+    const knuckle = seen.landmarks[9];
+    const hand = { centre: [((wrist.x + knuckle.x) / 2) * 640, ((wrist.y + knuckle.y) / 2) * 480] as [number, number], radius: 0.6 * Math.hypot((knuckle.x - wrist.x) * 640, (knuckle.y - wrist.y) * 480) };
+    const drawn = drawArm(640, 480, armAlong(lines, 1.3, { hand }));
+    session.show(new ImageData(new Uint8ClampedArray(drawn.data), 640, 480));
+    for (let time = 200; time <= 1200; time += 100) session.draw(time);
+    const forearm = (hands.hand() as Hand).forearm;
+    expect(forearm.measured).toBe(true);
+    expect(forearm.radii[0] / FOREARM_RADII[0]).toBeGreaterThan(1.25);
+    expect(forearm.radii[0] / FOREARM_RADII[0]).toBeLessThan(1.35);
+    expect(forearm.radii[1] / forearm.radii[0]).toBeCloseTo(FOREARM_RADII[1] / FOREARM_RADII[0], 9);
+    // The arm out of sight (a sleeve, say): the width measured stays.
+    session.show(null);
+    for (let time = 1300; time <= 4000; time += 100) session.draw(time);
+    expect((hands.hand() as Hand).forearm).toEqual(forearm);
+    // A hand of the same side found soon after starts from it; with \`forearm: false\`, nothing is measured.
+    const { session: other, hands: unmeasured } = await handsWith(standIn(() => result([{ shape: OPEN_RIGHT, at, side: 'Right' }])), { forearm: false });
+    other.show(new ImageData(new Uint8ClampedArray(drawn.data), 640, 480));
+    for (let time = 200; time <= 1200; time += 100) other.draw(time);
+    expect((unmeasured.hand() as Hand).forearm).toEqual({ radii: [...FOREARM_RADII], measured: false });
   });
 
   it('times its looks as MediaPipe needs them: later each time', async () => {
@@ -871,9 +979,17 @@ describe('HandOccluder', () => {
     const bottom = new THREE.Vector3(slab[21], slab[22], slab[23]);
     close(top.clone().add(bottom).multiplyScalar(0.5).toArray(), hand.palm.position, 1e-6);
     expect(top.distanceTo(bottom)).toBeCloseTo(0.026, 6);
-    // The forearm goes back from the wrist, away from the fingers.
+    // The forearm goes back from the wrist, away from the fingers, as wide as the hand's forearm.
     const towardsFingers = new THREE.Vector3().fromArray(hand.joints, 27).sub(new THREE.Vector3().fromArray(hand.wrist.position));
     expect(forearm.position.clone().sub(new THREE.Vector3().fromArray(hand.wrist.position)).dot(towardsFingers)).toBeLessThan(0);
+    expect([forearm.scale.x, forearm.scale.z]).toEqual(hand.forearm.radii);
+    occluder.update({ ...hand, forearm: { radii: [0.04, 0.03], measured: true } });
+    expect([forearm.scale.x, forearm.scale.z]).toEqual([0.04, 0.03]);
+    const grown = new HandOccluder(THREE, { grow: 0.005 });
+    grown.update({ ...hand, forearm: { radii: [0.04, 0.03], measured: true } });
+    const grownArm = grown.object.children[3] as THREE.Mesh;
+    expect(grownArm.scale.x).toBeCloseTo(0.045, 9);
+    expect(grownArm.scale.z).toBeCloseTo(0.035, 9);
   });
 });
 

@@ -200,7 +200,9 @@ const GENERIC_HANDS = (() => {
     }
     // Its size as the hands module measures one: the four bones of its palm, from the wrist to each knuckle, on average.
     const size = [5, 9, 13, 17].reduce((sum, k) => sum + Math.hypot(...sub(joints[k], joints[0])), 0) / 4;
-    return { positions: positions.flat(), normals: normals.flat(), indices: accessor(primitive.indices), joints, forearm, axes: { along, across }, size };
+    // The forearm's half-width across the hand and half-thickness where it begins (26 and 11 mm).
+    const arm = [half(1), half(2)];
+    return { positions: positions.flat(), normals: normals.flat(), indices: accessor(primitive.indices), joints, forearm, arm, axes: { along, across }, size };
   };
   return { right: read('right'), left: read('left') };
 })();
@@ -4589,12 +4591,13 @@ test.describe('faces', () => {
  * in space (in the camera's own frame, as a share of that distance), its
  * distance against that one, and the turn of its palm (degrees; out of the
  * palm as the module has it, the turn from the index finger's knuckle to
- * the little finger's about the wrist). And where the camera is (the
- * engine follows the picture, which should keep it still), and how far it
- * has turned, in degrees.
+ * the little finger's about the wrist), and how wide its forearm was
+ * measured, against an average one where the hand is placed. And where the
+ * camera is (the engine follows the picture, which should keep it still),
+ * and how far it has turned, in degrees.
  */
 async function handsAt(page, poses, settle = 1500) {
-  return page.evaluate(async ({ poses, settle, drawnSize }) => {
+  return page.evaluate(async ({ poses, settle, drawnSize, drawnArm }) => {
     window.handPoses = poses;
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     while (!window.handsDrawn || JSON.stringify(window.handsDrawn.poses) !== JSON.stringify(poses)) await wait(30);
@@ -4631,6 +4634,18 @@ async function handsAt(page, poses, settle = 1500) {
           const p = inCamera(i);
           inSpace += Math.hypot(...[0, 1, 2].map((k) => p[k] - drawnHand.metres[i][k] * grow));
         }
+        // How wide the drawn forearm is seen against an average one at the
+        // hand's true distance (as large as the module takes every hand to
+        // be): the line of sight to the wrist in the arm's cross-section.
+        const drawnAt = (i) => new THREE.Vector3(...drawnHand.metres[i]);
+        const along = drawnAt(9).sub(drawnAt(0)).normalize();
+        const across = drawnAt(5).sub(drawnAt(17));
+        across.sub(along.clone().multiplyScalar(across.dot(along))).normalize();
+        const sight = drawnAt(0).normalize();
+        const [dx, dz] = [sight.dot(across), sight.dot(along.clone().cross(across))];
+        const seenWide = (radii) => Math.hypot(radii[0] * dz, radii[1] * dx);
+        const armSeen = seenWide(drawnArm.map((r) => r * grow)) / seenWide(module.FOREARM_RADII);
+        const forearm = hand.forearm.measured ? hand.forearm.radii[0] / module.FOREARM_RADII[0] : null;
         return {
           side: hand.side,
           inPicture: inPicture / 21 / palm,
@@ -4638,15 +4653,31 @@ async function handsAt(page, poses, settle = 1500) {
           distance: hand.distance / distance,
           turned: (out(inCamera, hand.side).angleTo(out((i) => drawnHand.metres[i], drawnHand.side)) * 180) / Math.PI,
           openness: hand.openness,
+          // How many times wider than an average arm where the hand is placed
+          // its forearm was measured (null until it was), and that against
+          // the drawn arm: an average arm where the hand is placed is seen
+          // narrower than at its true distance by as much as it is placed
+          // further, so 1 is the drawn arm's width seen.
+          forearm,
+          forearmAgainstDrawn: forearm === null ? null : forearm / (armSeen * (hand.distance / distance)),
         };
       }),
     };
-  }, { poses, settle, drawnSize: GENERIC_HANDS.right.size });
+  }, { poses, settle, drawnSize: GENERIC_HANDS.right.size, drawnArm: GENERIC_HANDS.right.arm });
 }
 
 /** The tag the site's build gave its scripts, for a page of a test's own that loads them as the demos do. */
 function siteTag() {
   return fs.readFileSync(path.join(repo, 'docs', 'hands-demo.html'), 'utf8').match(/quar-demo\.js\?v=([0-9a-f]+)/)[1];
+}
+
+/**
+ * How wide the forearm of a drawn hand was measured in the camera's
+ * picture, against how wide the drawn arm is seen (`handsAt`): within 15%.
+ */
+function expectForearm(seen, name) {
+  expect(seen.forearmAgainstDrawn, name).not.toBeNull();
+  expect(Math.abs(seen.forearmAgainstDrawn - 1), name).toBeLessThan(0.15);
 }
 
 /** What `handsAt` found for one drawn hand, held to how well the model does on the drawn hands. */
@@ -4745,11 +4776,15 @@ test.describe('hands', () => {
         const { x, y, z } = looks.watches[side].head.position;
         const belongs = wrist.add(across.multiplyScalar(x)).add(along.multiplyScalar(y)).add(out.multiplyScalar(z));
         const head = looks.watches[side].head.getWorldPosition(new THREE.Vector3()).applyMatrix4(camera.matrixWorldInverse);
-        // How far apart the two are seen, against how long the palm is seen; and how large the watch is drawn against how large it should be.
+        // How far apart the two are seen, against how long the palm is seen;
+        // and how large the watch is drawn (made as much larger as the
+        // forearm was measured wider) against how large it should be.
+        const grown = looks.watches[side].object.scale.x;
         return {
           shown: looks.watches[side].object.children.every((child) => child.visible),
           apart: head.angleTo(belongs) / at(0).angleTo(at(9)),
-          size: belongs.length() / head.length(),
+          size: (grown * belongs.length()) / head.length(),
+          grown,
         };
       }, { side: pose.side, drawnSize: GENERIC_HANDS.right.size });
       // How far the palm's turn wanders while the hand holds still, over the
@@ -4785,8 +4820,13 @@ test.describe('hands', () => {
       expect(hand.openness, name).toBeGreaterThan(0.8);
       expect(hand.turned, name).toBeLessThan(15);
       expect(Math.abs(hand.distance - 1), name).toBeLessThan(0.15);
+      // The forearm measured as wide as the drawn arm is seen (1.03 to 1.11 when this was written).
+      expectForearm(hand, name);
       // The watch on the wrist where the picture shows it (within a fifth of
-      // the palm's length seen), as large as it should be within 15%.
+      // the palm's length seen), as large as it should be within 15% (0.93 to
+      // 1.03 when this was written: it is made as much larger as the arm was
+      // measured wider, which makes up for a hand placed too far; 0.86 to
+      // 0.96 before).
       expect(watchSeen.shown, name).toBe(true);
       expect(watchSeen.apart, name).toBeLessThan(0.2);
       expect(Math.abs(watchSeen.size - 1), name).toBeLessThan(0.15);
@@ -4826,6 +4866,7 @@ test.describe('hands', () => {
       console.log(`${name}: ${rounded(seen)}`);
       expect(seen.found, name).toEqual([pose.side]);
       expectFound(seen.hands[0], name);
+      expectForearm(seen.hands[0], name);
       // The engine holds the camera still on the wall behind the hand
       // (exactly, when this was written): a hand that turns is not taken
       // for the camera going round it.
@@ -4919,10 +4960,11 @@ test.describe('hands', () => {
     // gives.
     await page.check('#look-points');
     await expect(page.locator('#hint')).toHaveText(/^The 21 points the model finds\./);
-    await expect(page.locator('#hint')).toHaveText(/^Right hand, \d+ cm away, its palm \d+° from facing the camera\.$/, { timeout: 10_000 });
+    await expect(page.locator('#hint')).toHaveText(/^Right hand, \d+ cm away, its palm \d+° from facing the camera, its arm \d\.\d times as wide as an average one\.$/, { timeout: 10_000 });
     const points = await page.evaluate(() => {
-      const { looks, hands, camera, THREE } = window.quarDemo;
+      const { looks, hands, camera, THREE, module } = window.quarDemo;
       const hand = hands.hand('right');
+      const grown = hand.forearm.radii[0] / module.FOREARM_RADII[0];
       const shown = looks.points.right;
       const matrix = new THREE.Matrix4();
       const at = new THREE.Vector3();
@@ -4933,7 +4975,7 @@ test.describe('hands', () => {
       }
       const turn = new THREE.Quaternion().fromArray(hand.palm.rotation);
       const arrow = new THREE.Vector3(0, 1, 0).applyQuaternion(shown.arrow.quaternion);
-      const band = new THREE.Vector3(0, -0.027, 0).applyQuaternion(turn).add(new THREE.Vector3().fromArray(hand.wrist.position));
+      const band = new THREE.Vector3(0, -0.027 * grown, 0).applyQuaternion(turn).add(new THREE.Vector3().fromArray(hand.wrist.position));
       // The dots stay about as large on the screen near or far: their radius in shares of the distance to them.
       shown.dots.getMatrixAt(8, matrix);
       const dot = new THREE.Vector3().setFromMatrixScale(matrix).x;
@@ -4949,6 +4991,10 @@ test.describe('hands', () => {
         armFromWrist: shown.arm.position.distanceTo(new THREE.Vector3().fromArray(hand.wrist.position)),
         dotShare: dot / camera.position.distanceTo(at.fromArray(hand.joints, 8 * 3)),
         distanceWords: Math.round(hand.distance * 100),
+        grown,
+        armWide: [shown.arm.scale.x, shown.arm.scale.z],
+        radii: hand.forearm.radii,
+        watchScale: looks.watches.right.object.scale.toArray(),
       };
     });
     console.log(`the points: ${rounded(points)}`);
@@ -4962,6 +5008,11 @@ test.describe('hands', () => {
     expect(points.dotShare).toBeLessThan(0.012);
     const inWords = Number((await page.locator('#hint').textContent()).match(/(\d+) cm away/)[1]);
     expect(Math.abs(inWords - points.distanceWords)).toBeLessThanOrEqual(1);
+    // The arm drawn as wide as it was measured, and the watch made as much larger.
+    expect(points.armWide).toEqual(points.radii);
+    for (const v of points.watchScale) expect(v).toBeCloseTo(points.grown, 9);
+    const armInWords = Number((await page.locator('#hint').textContent()).match(/its arm (\d\.\d) times/)[1]);
+    expect(Math.abs(armInWords - points.grown)).toBeLessThanOrEqual(0.051);
     await page.screenshot({ path: testInfo.outputPath('points.png') });
 
     // The front camera, which the drawn hand is now seen by (63 degrees
@@ -4979,6 +5030,7 @@ test.describe('hands', () => {
     await expect(page.locator('#camera-in-use')).toHaveText('The front camera');
     await expect(page.locator('#delegate')).toHaveText('The processor');
     await expect(page.locator('#hands-found')).toHaveText(/^Right, \d+% sure$/);
+    await expect(page.locator('#forearm')).toHaveText(/^(\d\.\d times as wide as an average one|Not yet measured)$/);
     await expect(page.locator('#model-time')).toHaveText(/^\d+\.\d ms$/);
     console.log(`the model: ${await page.locator('#model-time').textContent()} a frame, ${await page.locator('#looked').textContent()} looked at a second`);
     await page.click('.readout-more');
@@ -5205,7 +5257,7 @@ test.describe('hands', () => {
 
     // Each of the hand's points, seen from the view, falls where the picture
     // shows it: on the line of sight through that place of the picture.
-    const seen = await page.evaluate(async ({ shown, points }) => {
+    const seen = await page.evaluate(async ({ shown, points, drawnSize }) => {
       const session = window.xrSession;
       const space = await session.requestReferenceSpace('local');
       const eye = await new Promise((resolve) => {
@@ -5227,8 +5279,22 @@ test.describe('hands', () => {
         const there = onThePicture(points[i]);
         off += Math.hypot(meets[0] - there[0], meets[1] - there[1]);
       }
-      return { side: hand.side, off: off / 21 / palm, distance: hand.distance, openness: hand.openness, eye };
-    }, { shown, points: drawn.points });
+      // Where an average hand would be, seen as large as the hand in the
+      // picture: drawn 40 cm from a camera of 60 degrees, the picture shown
+      // `shown.side` wide.
+      const { module } = window.quarDemo;
+      const palmShown = (drawnSize * shown.side) / (2 * 0.4 * Math.tan(Math.PI / 6));
+      const averageAt = (-shown.at[2] * module.HAND_SIZE) / palmShown;
+      return {
+        side: hand.side,
+        off: off / 21 / palm,
+        distance: hand.distance,
+        openness: hand.openness,
+        eye,
+        // The forearm measured in the picture, against the drawn one (as wide as an average arm, made average): see `handsAt`.
+        forearmAgainstDrawn: hand.forearm.measured ? hand.forearm.radii[0] / module.FOREARM_RADII[0] / (hand.distance / averageAt) : null,
+      };
+    }, { shown, points: drawn.points, drawnSize: GENERIC_HANDS.right.size });
     console.log(`on the browser's AR: ${rounded(seen)}`);
     expect(seen.side).toBe('right');
     expect(seen.off).toBeLessThan(0.12);
@@ -5236,6 +5302,8 @@ test.describe('hands', () => {
     // In front of the phone, at an average hand's distance for its size in the view.
     expect(seen.distance).toBeGreaterThan(0.3);
     expect(seen.distance).toBeLessThan(2);
+    // The forearm measured in the browser's picture as in the video (1.0 when this was written).
+    expectForearm(seen, 'on the browser\'s AR');
     await expect(page.locator('#camera-in-use')).toHaveText('The back camera');
     await page.screenshot({ path: testInfo.outputPath('webxr-hand.png') });
 

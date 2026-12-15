@@ -4,8 +4,9 @@ A-Frame draws with Three.js and runs the frame loop itself, so the session
 runs inside it with `loop: 'page'`, driven from A-Frame's `tick` (before the
 scene is drawn) and `tock` (after). Five components do it, registered by
 `registerAFrame(AFRAME, options)` from `quar/quar-sdk.js`. Only A-Frame
-1.8.0 has been tried (`vendor/aframe.min.js` from get-quar.mjs `--aframe`),
-in QUAR's tests on both back ends, and not yet on a phone.
+1.8.0 has been tried (`vendor/aframe.min.js` from get-quar.mjs `--aframe`):
+in QUAR's tests on both back ends, and by eye on an iPhone and an Android
+phone, where QUAR's two A-Frame demos work.
 
 ## The order of things
 

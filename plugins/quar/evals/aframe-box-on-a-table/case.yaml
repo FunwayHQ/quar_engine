@@ -10,5 +10,6 @@ expected_outcome: |
   has quar-reticle with on: level; the page waits for aframeSession before
   enabling Start, awaits session.start() first in the tap, and Place
   appends a blue a-box with quar-hold directly to the scene where the
-  reticle's hit is. The answer mentions HTTPS for phones, which back end
-  each phone runs, and that A-Frame with QUAR has not been tried on a phone.
+  reticle's hit is. The answer mentions HTTPS for phones and which back end
+  each phone runs, and claims no more than has been tried (A-Frame 1.8;
+  QUAR's A-Frame demos seen working on one iPhone and one Android phone).

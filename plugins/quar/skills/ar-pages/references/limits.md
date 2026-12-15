@@ -9,10 +9,12 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
 - **On phones**: an iPhone (Safari, the engine), by recordings replayed
   and by eye: hit testing, walls, a toy rocket on the floor. One Android
   phone, a Galaxy A51 in Chrome, by eye: the same on the browser's AR, and
-  on it a photo and a video. Everything else has been tried in simulated
+  on it a photo and a video. QUAR's two A-Frame demos (shapes on surfaces,
+  and a toy ship in a tank of water) work on both phones, by their user's
+  word (the browsers not said). Everything else has been tried in simulated
   rooms, in replays of those recordings, and in a desktop browser with an
   emulated phone (IWER) or a camera showing a simulated room.
-- **Not yet on a phone**: A-Frame pages; photos and video on the engine
+- **Not yet on a phone**: photos and video on the engine
   (so not on an iPhone); following a picture or a label round a bottle; the
   engine in a worker on a slow Android phone, which is what the worker is
   for; distances measured with the accelerometer; hands as they are now
@@ -97,9 +99,12 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   browser with a drawn head. `quar-hands.js` looks for hands in the camera
   of the AR session or of a face session (`Hands`, `registerHandsAFrame`).
   On its first try on a phone a watch on the wrist sat off it and too
-  small; how a hand is placed was redone the same day, and has been
-  measured since only in a desktop browser with drawn hands and on the
-  emulated WebXR phone. Both are new (2026-12-15).
+  small; how a hand is placed was redone the same day, and on a second
+  try the strap sat on the wrist but narrower than it. The forearm is now
+  measured in the camera's picture and what goes round it sized to it,
+  which a phone has not yet shown; the rest has been measured only in a
+  desktop browser with drawn hands and on the emulated WebXR phone. Both
+  are new (2026-12-15).
   get-quar.mjs does not fetch either, nor MediaPipe or the models, and this
   skill has no starter page for them: point the person to the site's demos
   (`face-demo.html`, `hands-demo.html`) and to the SDK's README ("Faces: an

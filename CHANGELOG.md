@@ -4,6 +4,57 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### A-Frame and the toy ship on both phones (2026-12-15)
+
+- **The A-Frame scene and the toy ship work on both phones**, the iPhone and the Galaxy A51, by the user's word ("It works on a phone. I've tried before.", then "A-frame example and the ship demo both on both of the phones"). The browsers, and on the A51 which AR ran, were not said; nothing was measured there.
+- The landing page's answer to "Which 3D libraries does it work with?" still said A-Frame had not been tried on a phone. That answer, its structured data, the README, the A-Frame tutorial, `llms.txt`, and the Claude Code skill's limits and A-Frame reference now say where it has, and the skill's A-Frame eval no longer asks for an answer that says A-Frame is untried on phones.
+- The skill also said there was no hand tracking, and that faces had been seen working only on an iPhone. It now names both modules, faces seen on an iPhone and an Android phone, hands tried on a phone.
+
+### The strap fitted to the arm in the picture, and a hand's side kept steady (2026-12-15)
+
+- **From the phone.** The second photo had the watch's strap on the wrist but narrower than it, and the user chose to have it fitted to the wrist seen. After the Points look went up they sent a video (an iPhone 13 Pro; a left hand held palm up, turned over and back) and a photo of a left hand lying back up on a table beside a card of standard size (85.6 mm wide). Both were looked at on this machine only, and neither is kept.
+  - The card, 85.6 mm wide, gave a measure. The hand was 6% nearer than placed, its palm about 9% smaller than an average one, and the wrist about 6.1 cm across, against the 5.8 cm of the average arm the watch was made for.
+  - In the video, while the palm faced the camera, the arm in the picture was 1.2 to 1.35 times as wide as an average arm placed at the wrist.
+  - The model called the left hand a right one twice, for a moment each time.
+- **The forearm measured in the picture** (`sdk/src/modules/hands/forearm.ts`, `Hand.forearm`):
+  - **Where it looks**: along seven lines across the arm as placed, 1.5 to 4.5 cm behind the wrist.
+  - **What counts as the arm**:
+    - The palm's colour is taken from a small disc on it. Along each line, an edge is where the colour changes, either side of a middle that looks like skin.
+    - Each edge has to run straight through at least four of the lines, and the two nearly side by side. What lies between them has to be skin over three quarters of its width.
+    - A sleeve, a table or a patterned floor beside the arm is not taken for it. Where the edges are unclear, nothing is measured and the arm stays an average one.
+  - **What it says**: how many times wider the arm is seen than an average arm would be where the hand is placed, from 0.6 to 1.8.
+    - Readings come every 200 ms. Three that agree within 12% settle the width, which is eased in over 0.3 s and kept while no readings come.
+    - Each side's last width is remembered for 10 s, for a hand found again.
+  - **`Hand.forearm`** is `{ radii, measured }`: an average arm's half-width and half-thickness (`FOREARM_RADII`, 29 and 21 mm), made as many times larger as measured.
+    - It makes up for a hand placed too far or too near, as well as for the arm itself. Placed too far, an average arm there would be seen narrower, and the arm is measured as much wider.
+  - **Cost**: 0.6 to 2 ms a measure on this machine (7.5 ms the first time). It reads a picture of at most 80 px across: on the engine from the video itself, on the browser's AR from the camera's picture. `forearm: false` turns it off.
+  - **On the user's video**: measured in 44 of 64 looks with a hand. It read 1.21 to 1.35 with the palm up, and 1.46 to 1.66 with the back of the hand up. Drawn over the frames, the edges it found lie on the arm's outline.
+- **What goes round the arm**:
+  - `HandOccluder` hides the forearm as wide as it was measured.
+  - The demo's watch is made as many times larger, about the wrist, its case with its strap. It stays in proportion to the arm in the picture, and a hand placed too far still gets a watch as large as it should be.
+  - On a drawn hand lying tilted away, the watch is now drawn at 0.93 to 1.03 of its size, against 0.86 to 0.96 before.
+- **A hand's side kept steady** (`Hands.ts`):
+  - The model's word on left or right is weighed over the last second and a half, and a hand changes side only when the balance is clearly for the other.
+  - A hand lost and found again near where it was, within 3 s, keeps its side, with a new number.
+  - `sideScore` is now how sure that balance is.
+  - Played through the demo at its own speed on this machine, the user's video had its hand called a right one in 12 of 96 samples before, and in none after, under one number throughout.
+- **The demo**:
+  - Points draws the arm as wide as it was measured, with the band where the strap goes.
+  - Its hint adds the arm: "…, its arm 1.3 times as wide as an average one." (or "its arm not yet measured").
+  - "More" has a row "Forearm, measured in the picture".
+  - The hands module comes to 109 KB (31 KB gzipped), from 79 (23).
+- **Tests**:
+  - SDK: 13 new, 694 in all.
+    - The lines across the arm, for a palm facing the camera, one seen from its side, a thicker arm, a hand behind the camera, and points that make no hand.
+    - The measure on drawn arms 0.75, 1, 1.3 and 1.6 times an average one, within 4%: shifted and slanting, on grain, stripes, a wooden floor and a white wall. Nothing measured on a dark or a pale sleeve, with no arm, or with one edge out of the picture.
+    - The gauge: settling, easing, keeping a width, starting from a remembered one.
+    - The side kept through half a second of the other word, and changed after a second of it. Carried over a short loss with a new number. A hand found elsewhere, or much later, takes the model's word.
+    - The forearm: average until measured; 1.25 to 1.35 on a drawn arm 1.3 times as wide; kept when the pictures stop; off with `forearm: false`. The hider as wide as measured.
+  - Site tests (still 145):
+    - The hands tests hold the arm measured to within 15% of how wide the drawn arm is seen from the camera: 1.00 to 1.11 over three runs, on hands held up, lying tilted away, and on the browser's AR. The drawn forearm is as wide as an average arm but thinner (12 mm against 21), so seen from a side it is narrower, and the test allows for that.
+    - Points' arm as measured, the watch made as much larger, the hint's arm against the hand's, and "More"'s row.
+- **Not tried on a phone yet**. The measure, the watch it sizes and the steady side have been run only on this machine, on drawn hands and on the user's video and photo: one person's arm.
+
 ### The hands demo shows what it finds (2026-12-15)
 
 - **Asked for from a phone**: "Can we make a version with the detected hand visible? I want to see what it detects". The request came after a second photo of the watch, on a left hand held palm up.

@@ -7,14 +7,16 @@
  * every frame.
  *
  * Sizes are those of a hand of usual size, in metres, as the hands module
- * places a hand. A hand's own axes: y along the hand towards the middle
- * finger, z out of the palm, x across (towards the thumb on a right hand,
- * the little finger on a left one). The world's y is up: along gravity on
- * the back camera, the picture's up on the front one.
+ * places a hand; the watch is made as many times larger as the forearm was
+ * measured wider than an average one (`hand.forearm`), so that its strap
+ * goes round the arm in the picture. A hand's own axes: y along the hand
+ * towards the middle finger, z out of the palm, x across (towards the thumb
+ * on a right hand, the little finger on a left one). The world's y is up:
+ * along gravity on the back camera, the picture's up on the front one.
  */
 
-import { FINGERTIPS, HandOccluder } from './quar-hands.js?v=7f1118512b';
-import { LoadingDots } from './quar-demo.js?v=7f1118512b';
+import { FINGERTIPS, FOREARM_RADII, HandOccluder } from './quar-hands.js?v=907238b174';
+import { LoadingDots } from './quar-demo.js?v=907238b174';
 
 /** The looks, in the order the page offers them. */
 export const LOOKS = ['watch', 'flame', 'sparks', 'points'];
@@ -22,8 +24,11 @@ export const LOOKS = ['watch', 'flame', 'sparks', 'points'];
 /** The site's colours, as the sparks have them: amber, coral, lilac, violet. */
 const SPARK_COLOURS = [0xffb84d, 0xff7a7a, 0xcdb2f5, 0x9a4fd8];
 
-/** The forearm as the hand's hider has it (quar-hands.js), half-width across and half-thickness, in metres. */
-const FOREARM = [0.029, 0.021];
+/** An average forearm, as the hands module has it: half-width across and half-thickness, in metres. The watch is made for it. */
+const FOREARM = FOREARM_RADII;
+
+/** How many times wider than an average forearm a hand's was measured (1 where it was not). */
+export const armScale = (hand) => (hand?.forearm ? hand.forearm.radii[0] / FOREARM[0] : 1);
 
 const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
 const smoothstep = (low, high, v) => {
@@ -1343,13 +1348,15 @@ class HandPoints {
     this.head.scale.set(shaft * 2.8, 0.011, shaft * 2.8);
     this.head.position.y = 0.034;
 
-    // The forearm from the wrist back, and the band 2.7 cm back from the wrist, as the watch has them.
+    // The forearm from the wrist back, as wide as it was measured, and the band where the watch has its strap (2.7 cm back from the wrist on an average arm).
+    const grown = armScale(hand);
+    const [across, thick] = hand.forearm?.radii ?? FOREARM;
     this.arm.quaternion.copy(turn);
     this.arm.position.fromArray(hand.wrist.position).add(along.set(0, -ARM_SHOWN / 2, 0).applyQuaternion(turn));
-    this.arm.scale.set(FOREARM[0], ARM_SHOWN, FOREARM[1]);
+    this.arm.scale.set(across, ARM_SHOWN, thick);
     this.band.quaternion.copy(turn);
-    this.band.position.fromArray(hand.wrist.position).add(along.set(0, STRAP_AT, 0).applyQuaternion(turn));
-    this.band.scale.set(FOREARM[0] + STRAP_OFF, 0.018, FOREARM[1] + STRAP_OFF);
+    this.band.position.fromArray(hand.wrist.position).add(along.set(0, STRAP_AT * grown, 0).applyQuaternion(turn));
+    this.band.scale.set((FOREARM[0] + STRAP_OFF) * grown, 0.018 * grown, (FOREARM[1] + STRAP_OFF) * grown);
   }
 }
 
@@ -1426,7 +1433,7 @@ export class HandLooks {
     this.show('watch');
   }
 
-  /** Switch to a look: 'watch', 'flame' or 'sparks'. */
+  /** Switch to a look: 'watch', 'flame', 'sparks' or 'points'. */
   show(look) {
     this.look = look;
     for (const watch of Object.values(this.watches)) {
@@ -1455,6 +1462,8 @@ export class HandLooks {
     for (const side of ['left', 'right']) {
       const hand = this.hands.hand(side);
       this.occluders[side].update(hand);
+      // The watch as much larger as the arm was measured wider, about the wrist: the hands module places it, and sizes nothing.
+      this.watches[side].object.scale.setScalar(armScale(hand));
       // Nothing hides behind a hand drawn as points: the forearm drawn see-through has to show.
       if (this.look === 'points') {
         this.occluders[side].object.visible = false;

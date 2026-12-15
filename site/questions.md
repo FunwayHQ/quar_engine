@@ -28,7 +28,7 @@ Nothing. QUAR is open source under the MIT licence: no account, no key, no fee p
 
 ### Which 3D libraries does it work with?
 
-Three.js, and A-Frame 1.8 through components of its own (A-Frame has not yet been tried on a phone). Babylon.js and PlayCanvas are not supported yet. The engine can also be driven by any page directly: it takes camera frames and gives back the camera's pose.
+Three.js, and A-Frame 1.8 through components of its own; both have been tried on an iPhone and an Android phone. Babylon.js and PlayCanvas are not supported yet. The engine can also be driven by any page directly: it takes camera frames and gives back the camera's pose.
 
 ### Is QUAR an alternative to 8th Wall?
 

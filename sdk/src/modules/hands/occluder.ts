@@ -6,11 +6,13 @@
  * imports none.
  *
  * Its shape is an average hand's: rounded bones between the 21 points, a
- * slab for the palm, and the forearm as an elliptic cylinder from the wrist.
+ * slab for the palm, and the forearm as an elliptic cylinder from the wrist,
+ * as wide as the hand's forearm was measured (`Hand.forearm`).
  */
 
 import type * as ThreeModule from 'three';
 import type { BufferAttribute, BufferGeometry, Group, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3 } from 'three';
+import { FOREARM_RADII } from './forearm';
 import type { Hand } from './types';
 
 type Three = typeof ThreeModule;
@@ -53,9 +55,6 @@ const PALM: readonly number[] = [0, 1, 5, 9, 13, 17];
 
 /** How thick the palm is, in metres. */
 const PALM_THICKNESS = 0.026;
-
-/** The forearm's half-width across the hand and half-thickness out of the palm, in metres. */
-const FOREARM_RADII: readonly [number, number] = [0.029, 0.021];
 
 export interface HandOccluderOptions {
   /** Added to every radius, in metres (0 unless given): a little more hides more of what is behind an edge, and also what is just in front of it. */
@@ -183,11 +182,12 @@ export class HandOccluder {
 
     // The forearm: from the wrist back along the hand's length, as wide as a wrist across and thinner out of the palm.
     if (this.forearm) {
+      const [across, thick] = hand.forearm?.radii ?? FOREARM_RADII;
       along.set(0, -this.reach / 2, 0).applyQuaternion(turn);
       at.fromArray(hand.wrist.position).add(along);
       this.forearm.position.copy(at);
       this.forearm.quaternion.copy(turn);
-      this.forearm.scale.set(FOREARM_RADII[0] + grow, this.reach, FOREARM_RADII[1] + grow);
+      this.forearm.scale.set(across + grow, this.reach, thick + grow);
     }
   }
 
