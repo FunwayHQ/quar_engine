@@ -8,7 +8,7 @@
  */
 import {
   SIM, makeRoom, intrinsics, truePose, project, visibleTags, quaternionToMatrix, angleBetween, createSimulation,
-} from './quar-sim.js?v=6bcbbb9bac';
+} from './quar-sim.js?v=527613ae35';
 
 const TWO_PI = Math.PI * 2;
 const FRAME_MS = 33;            // the simulated camera delivers about 30 frames a second
@@ -46,6 +46,10 @@ function tint(grey) {
 /**
  * All tag textures in one small canvas. Each texture gets a one-pixel border
  * that repeats its edge, so that scaling one tag never blends in its neighbour.
+ * A canvas the browser gives back after losing its graphics context is blank,
+ * so the textures are put in again then: drawn only here, they were lost for
+ * good, and the room showed as an empty wall behind the cube (headless
+ * Chromium on a Mac loses the context a third of a second into the page).
  */
 function buildAtlas() {
   const n = SIM.tagCells;
@@ -76,6 +80,7 @@ function buildAtlas() {
     }
   });
   actx.putImageData(image, 0, 0);
+  atlas.addEventListener('contextrestored', () => actx.putImageData(image, 0, 0));
   return atlas;
 }
 
@@ -201,7 +206,7 @@ function record(now, phase, result) {
 /** The simulation in a worker: `{ step(phase, restart) -> Promise<result> }`. */
 function startInWorker() {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./hero-worker.js?v=6bcbbb9bac', import.meta.url), { type: 'module' });
+    const worker = new Worker(new URL('./hero-worker.js?v=527613ae35', import.meta.url), { type: 'module' });
     let pending = null;
     const fail = (err) => {
       worker.terminate();
@@ -231,8 +236,8 @@ function startInWorker() {
 
 /** The same simulation on the page's own thread, for browsers without module workers. */
 async function startOnPage() {
-  const engine = await import('../pkg/quar_engine.js?v=6bcbbb9bac');
-  await engine.default({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=6bcbbb9bac', import.meta.url) });
+  const engine = await import('../pkg/quar_engine.js?v=527613ae35');
+  await engine.default({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=527613ae35', import.meta.url) });
   const simulation = createSimulation(engine.Tracker6DoFHandle);
   return { step: async (phase, restart) => simulation.step(phase, restart) };
 }
@@ -306,6 +311,9 @@ new IntersectionObserver((entries) => {
 }, { threshold: 0.05 }).observe(canvas);
 
 new ResizeObserver(() => draw(shown.phase, shown.pose)).observe(canvas);
+// A canvas given back after its graphics context was lost is blank: paused,
+// or with less motion asked for, nothing else would draw it again.
+canvas.addEventListener('contextrestored', () => draw(shown.phase, shown.pose));
 
 draw(shown.phase, shown.pose);
 startEngine().then(
