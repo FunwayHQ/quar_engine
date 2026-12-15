@@ -1,0 +1,619 @@
+// The declarations of quar-hands.js, built from sdk/src/modules/hands by `npm run build:site` (in sdk/). Do not edit by hand.
+import * as ThreeModule from 'three';
+import { Object3D, Group } from 'three';
+
+/**
+ * What the optional modules (faces, hands) share of Google's MediaPipe:
+ * where the page hosts it, what the browser needs to run it, and fetching
+ * its WebAssembly and a model while saying how far they have come.
+ *
+ * Nothing of MediaPipe is bundled into a module: the page names its three
+ * files (the module, the WebAssembly and its loader) and the model, and they
+ * are fetched only when a module is made. The site hosts MediaPipe 0.10.35,
+ * the last release that sends Google no metrics from the visitor's browser
+ * (from 1.0.0 on it does, and asks the page for its visitors' consent).
+ */
+/** Where the page hosts MediaPipe's runtime. */
+interface MediaPipeFiles {
+    /** Its module, `vision_bundle.mjs` in MediaPipe's package (the site hosts it as `vision_bundle.js`). */
+    bundle: string;
+    /** The WebAssembly's loader, `vision_wasm_internal.js`. */
+    loader: string;
+    /** The WebAssembly, `vision_wasm_internal.wasm` (the build that needs WebAssembly's SIMD). */
+    wasm: string;
+    /**
+     * The WebAssembly's size in bytes, for telling how far loading has come
+     * (`loading`) where the server compresses it: the length a server gives
+     * for a compressed file is the compressed one, and what the page reads
+     * cannot be measured against it. 11,153,617 at 0.10.35.
+     */
+    wasmSize?: number;
+}
+/** Where a model runs: on the graphics chip ('gpu') or the processor ('cpu'). */
+type ModelDelegate = 'gpu' | 'cpu';
+/**
+ * How far MediaPipe's runtime and a model have come. They begin to load
+ * when the session (or the hands) is made.
+ */
+interface ModelLoading {
+    /**
+     * 'fetching': the runtime's WebAssembly and the model are on their way;
+     * 'starting': both are here, and the model is being started;
+     * 'ready': it looks at pictures;
+     * 'failed': it cannot run here (`start()` says why).
+     */
+    stage: 'fetching' | 'starting' | 'ready' | 'failed';
+    /** Bytes received so far, of the WebAssembly and the model together. */
+    received: number;
+    /**
+     * How many bytes they come to, where that is known: given by the page
+     * (`MediaPipeFiles.wasmSize`, `modelSize`), or said by a server that does
+     * not compress them. Null otherwise.
+     */
+    total: number | null;
+    /** How much of them has come, 0 to 1, where the total is known; null otherwise. 1 from 'starting' on. */
+    share: number | null;
+}
+/** Whether this browser's WebAssembly has SIMD, which MediaPipe's runtime as hosted needs (Safari from 16.4, Chrome from 91). */
+declare function hasWasmSimd(): Promise<boolean>;
+/** Whether this browser draws with WebGL 2, which MediaPipe's graphics-chip path needs. */
+declare function hasWebGL2(): boolean;
+/** Told as the bytes of a file come in: how many so far, and of how many where that is known. */
+type BytesProgress = (received: number, total: number | null) => void;
+/**
+ * The length of what the page will read from `response`, where the server
+ * says it: not where it compressed what it sent, since its length is then
+ * the compressed one.
+ */
+declare function lengthToRead(response: Response): number | null;
+/**
+ * Fetch a file's bytes, telling `progress` as they come. `what` names the
+ * file in the message for people where it cannot be fetched; `size` is its
+ * length where the page knows it (see `MediaPipeFiles.wasmSize`).
+ */
+declare function fetchBytes(address: string, what: string, { size, progress }?: {
+    size?: number;
+    progress?: BytesProgress;
+}): Promise<Uint8Array>;
+
+/**
+ * The session's world, and the arithmetic that puts things into it.
+ *
+ * Both back ends describe one world: Y points up (against gravity), the
+ * origin is where the phone was when the session started, and -Z is the way
+ * it faced then, levelled. On the browser's own AR (WebXR) that is the
+ * "local" reference space as the browser gives it. On the engine it has to
+ * be made: the engine's world is the first camera frame in computer-vision
+ * axes (X right, Y down, Z forward), aligned with the screen however the
+ * phone was held, and the engine learns from the orientation sensor which
+ * way is really up in it. `Levelling` turns the one into the other.
+ *
+ * Vectors are `[x, y, z]`, quaternions `[x, y, z, w]`, as the engine and
+ * WebXR both hand them out. Nothing here needs Three.js.
+ */
+/** A point or a direction, `[x, y, z]`. */
+type Vec3$1 = [number, number, number];
+/** A rotation, as a unit quaternion `[x, y, z, w]`. */
+type Quat$1 = [number, number, number, number];
+
+/**
+ * What an AR session reports, the same on both back ends.
+ *
+ * Everything is in the session's world (see `world.ts`): Y up, the origin
+ * where the phone was when the session started, -Z the way it faced then.
+ * On WebXR the units are metres. On the engine they start as the tracker's
+ * own: one camera cannot measure distance, so the typical point of the
+ * scene is taken to be 1.5 units away, which makes them roughly metres. The
+ * engine measures distances with the accelerometer once the phone has been
+ * moved about for a few seconds, and then makes its world larger or smaller
+ * to put it in metres (`ARSession.units`, `onRescale`). Until then a known
+ * length (the floor's distance below the phone, a QR code of known size)
+ * says how many units make a metre.
+ */
+
+/**
+ * A new frame of the camera's picture, for a module that looks at it (the
+ * hands module), with what it takes to place what is found in it in the
+ * session's world: `cameraFrame()`, from `onFrame`, in a frame drawn in which
+ * a new camera frame came.
+ */
+interface ARCameraFrame {
+    /**
+     * The picture: the camera's video as it is now (the engine, and the face
+     * session: the video is drawn behind the scene in this frame), or the
+     * camera's picture read out of the browser's AR, the right way up. Look
+     * at it before the frame is drawn: the video goes on to its next frame.
+     */
+    image: HTMLVideoElement | ImageData;
+    /** Its size, in pixels. */
+    width: number;
+    height: number;
+    /** Focal lengths, in its pixels. */
+    fx: number;
+    fy: number;
+    /** Where the line of sight through the middle of the lens meets it, in pixels from its top left. */
+    cx: number;
+    cy: number;
+    /** Where the camera was, in the session's world. */
+    position: Vec3$1;
+    /** How it was turned: from the camera's own axes (X right, Y up, looking along -Z, as a Three.js camera's) to the world's. */
+    rotation: Quat$1;
+    /** When it was taken, in milliseconds on the page's clock; later for each new frame. */
+    time: number;
+}
+
+/**
+ * Where a hand found by MediaPipe lies in front of the camera, and in the
+ * session's world.
+ *
+ * MediaPipe gives each hand's 21 points twice: where it saw them in the
+ * picture, and in metres about the hand's middle, in the camera's axes (x
+ * to the right of the picture, y down it, z away from the camera). The
+ * second set is made the size of an average hand (`HAND_SIZE`: the model's
+ * own sizes change with the view), then moved, not turned, until it falls
+ * where the first was seen, through the camera's lens: that says how far
+ * off the hand is. Each point is then put on its own line of sight at the
+ * depth found for it, so that what is drawn on a hand lies exactly over the
+ * picture, at the distance of an average hand.
+ */
+
+type Vec3 = [number, number, number];
+type Quat = [number, number, number, number];
+/** How many points MediaPipe gives a hand. */
+declare const HAND_POINTS = 21;
+/**
+ * MediaPipe's 21 points of a hand, in its order: the wrist, then each
+ * finger from where it joins the hand to its tip (the thumb from its base,
+ * by the wrist).
+ */
+declare const HAND_JOINT_NAMES: readonly ["wrist", "thumbBase", "thumbKnuckle", "thumbJoint", "thumbTip", "indexKnuckle", "indexMiddle", "indexEnd", "indexTip", "middleKnuckle", "middleMiddle", "middleEnd", "middleTip", "ringKnuckle", "ringMiddle", "ringEnd", "ringTip", "littleKnuckle", "littleMiddle", "littleEnd", "littleTip"];
+type HandJointName = (typeof HAND_JOINT_NAMES)[number];
+/** The fingertips: thumb, index, middle, ring and little finger. */
+declare const FINGERTIPS: readonly number[];
+/**
+ * How large a hand is taken to be: the four bones of its palm, from the
+ * wrist to each knuckle, this long on average, in metres. It is the size
+ * MediaPipe's model gives a hand it sees well (9.6 to 10.3 cm on a drawn
+ * hand held palm on, turned, tilted and further off, 2026-12-15). Seen from
+ * the back, the same drawn hand came out half that size, which put it at
+ * half its distance: a hand does not change size, so its points are made
+ * this size before they are placed.
+ */
+declare const HAND_SIZE = 0.098;
+/** How large the hand of these points is: the average length of the four bones of its palm, from the wrist to each knuckle. */
+declare function handSize(points: ArrayLike<HandModelPoint>): number;
+/** A point as the model gives it. */
+interface HandModelPoint {
+    x: number;
+    y: number;
+    z: number;
+}
+/** The camera's lens, in the pixels of the picture the model looked at. */
+interface Lens {
+    width: number;
+    height: number;
+    fx: number;
+    fy: number;
+    cx: number;
+    cy: number;
+}
+/** A hand in front of the camera, in the camera's own axes (x right, y down, z ahead; metres). */
+interface HandInCamera {
+    /** The 21 points, x, y and z of each in turn. */
+    points: Float64Array;
+    /** How far ahead the hand's middle is (along the camera's line of sight), in metres. */
+    depth: number;
+    /** How far, on average, the moved hand falls from where the points were seen, in pixels. */
+    misfit: number;
+}
+/**
+ * The hand's points in front of the camera, from where the model saw them
+ * (`landmarks`, 0 to 1 across and down the picture) and how they lie about
+ * the hand's middle (`world`, metres, made `HAND_SIZE` first). Null where
+ * the hand would be behind the camera or the points say nothing (too few of
+ * them, or all in one place).
+ */
+declare function handInCamera(landmarks: ArrayLike<HandModelPoint>, world: ArrayLike<HandModelPoint>, lens: Lens): HandInCamera | null;
+/** `q` (x, y, z, w) turning `v`. */
+declare function turn(q: Quat, v: Vec3): Vec3;
+/**
+ * The hand's points in the session's world, from where they lie in front of
+ * the camera (its own axes, as `handInCamera` gives them) and where the
+ * camera was (`frame.position`, `frame.rotation`: from a Three.js camera's
+ * axes, X right, Y up, looking along -Z, to the world's).
+ */
+declare function handInWorld(inCamera: Float64Array, frame: Pick<ARCameraFrame, 'position' | 'rotation'>, into?: Float32Array<ArrayBuffer>): Float32Array;
+/** Which hand: the model's word for it. */
+type HandSide = 'left' | 'right';
+/**
+ * The hand's own axes, as a quaternion [x, y, z, w] from them to the
+ * world's: y along the hand, from the wrist to the middle finger's knuckle;
+ * z out of the palm; x across, y times z (towards the thumb on a right hand,
+ * the little finger on a left one). Null where the points do not say (a hand
+ * seen edge on, its knuckles in one line with the wrist).
+ */
+declare function handAxes(points: ArrayLike<number>, side: HandSide): Quat | null;
+/** Where the palm's middle is: the middle of the wrist and the four knuckles. */
+declare function palmMiddle(points: ArrayLike<number>): Vec3;
+/** How long the hand is from the wrist to the middle finger's knuckle (the palm's length), in the points' units. */
+declare function palmLength(points: ArrayLike<number>): number;
+/** The quaternion [x, y, z, w] of the rotation whose columns are `x`, `y` and `z`. */
+declare function quaternionFromAxes(x: Vec3, y: Vec3, z: Vec3): Quat;
+
+/**
+ * Google's MediaPipe hand landmarker, loaded from wherever the page hosts
+ * it (see `../mediapipe.ts`).
+ */
+
+/** One of the model's guesses at which hand it is. */
+interface HandCategory {
+    /** 'Left' or 'Right'. */
+    categoryName: string;
+    score: number;
+}
+/** What the model says of a frame, as MediaPipe gives it (as far as it is used). */
+interface HandModelResult {
+    /** Each hand's 21 points: x and y across and down the picture (0 to 1), z its depth on x's scale. */
+    landmarks: HandModelPoint[][];
+    /** The same points in metres, about the hand's middle, in the camera's axes (x right, y down, z away). */
+    worldLandmarks: HandModelPoint[][];
+    /** Which hand each is, the likeliest first. */
+    handedness: HandCategory[][];
+}
+/** A loaded hand landmarker. */
+interface HandLandmarker {
+    readonly delegate: ModelDelegate;
+    /** The hands in the picture; `timeMs` must grow from one call to the next. */
+    detect(source: TexImageSource, timeMs: number): HandModelResult;
+    close(): void;
+}
+/** How the landmarker is made. */
+interface HandLandmarkerOptions {
+    files: MediaPipeFiles;
+    /** The model's bytes. */
+    model: Uint8Array;
+    /** The WebAssembly's bytes, where they were fetched already (MediaPipe fetches `files.wasm` itself otherwise). */
+    wasm?: Uint8Array;
+    delegate: ModelDelegate;
+    /** How many hands to follow at most. */
+    hands: number;
+}
+/** What makes a hand landmarker: MediaPipe's (`loadHandLandmarker`), or a stand-in in tests. */
+type HandLandmarkerFactory = (options: HandLandmarkerOptions) => Promise<HandLandmarker>;
+/** MediaPipe's hand landmarker, made from the page's copy of MediaPipe. */
+declare const loadHandLandmarker: HandLandmarkerFactory;
+
+/**
+ * What the hands module reports, and how it is set up.
+ */
+
+/**
+ * A session whose camera the hands are looked for in: the AR session (the
+ * back camera, `ARSession`) or the face session (the front camera,
+ * `FaceSession`, which can run without faces: `faces: 0`). Anything with
+ * these two members will do.
+ */
+interface HandsCamera {
+    /** Called with every frame drawn, before the scene is drawn. Returns a function that stops it. */
+    onFrame(callback: (frame: unknown) => void): () => void;
+    /** The camera's new frame in the frame being drawn, with its lens and where the camera was; null in the others. */
+    cameraFrame(): ARCameraFrame | null;
+}
+/** A hand found in the camera's picture. */
+interface Hand {
+    /**
+     * A number that stays with the hand while it is followed from frame to
+     * frame (a hand lost and found again gets a new one).
+     */
+    id: number;
+    /** Which hand it is, as the model tells: the person's own left or right. */
+    side: HandSide;
+    /** How sure the model is of `side`, 0.5 to 1. */
+    sideScore: number;
+    /**
+     * The 21 points of the hand in the session's world, x, y and z of each in
+     * turn (`HAND_JOINT_NAMES` gives their order: the wrist, then each finger
+     * from its base to its tip). In metres from the camera, as for an average
+     * hand (`HAND_SIZE`).
+     */
+    joints: Float32Array;
+    /**
+     * The wrist, and the hand's own axes there, as a quaternion [x, y, z, w]
+     * from them to the world's: y along the hand towards the middle finger, z
+     * out of the palm, x across (towards the thumb on a right hand, the little
+     * finger on a left one).
+     */
+    wrist: {
+        position: Vec3;
+        rotation: Quat;
+    };
+    /** The middle of the palm (of the wrist and the four knuckles), with the same axes. */
+    palm: {
+        position: Vec3;
+        rotation: Quat;
+    };
+    /** How far the hand's middle is from the camera, along its line of sight, in metres, as for an average hand. */
+    distance: number;
+    /** How open the hand is: 0 a fist, 1 every finger stretched out. */
+    openness: number;
+    /** How far apart the tips of the thumb and the index finger are, in metres, as on an average hand. */
+    pinch: number;
+    /** Where the model saw each point: 0 to 1 across and down the picture it looked at. */
+    landmarks: readonly HandModelPoint[];
+    /** The points as the model gives them: metres, about the hand's middle, in the camera's axes (x right, y down, z away). */
+    worldLandmarks: readonly HandModelPoint[];
+}
+/** What `onFrame` callbacks are given. */
+interface HandsFrame {
+    /** The frame's time, in milliseconds (the page's clock). */
+    time: number;
+    /** Whether the hands were looked for in this frame (a new camera frame came); otherwise they are those of the last look. */
+    looked: boolean;
+    /** The hands found, at most `hands` of them. */
+    hands: readonly Hand[];
+}
+/** What the hands report about themselves, for a readout. */
+interface HandsDetails {
+    /** Where the model runs: 'gpu' (the graphics chip), 'cpu', or null before it has started. */
+    delegate: ModelDelegate | null;
+    /** The model's time a frame, in milliseconds (averaged over the last second). */
+    modelMs: number;
+    /** Camera frames looked at in the last second. */
+    looksPerSecond: number;
+    /** How many hands were found in the last look. */
+    found: number;
+}
+/** How the hands are set up (`Hands.create`). */
+interface HandsOptions {
+    /**
+     * The session whose camera they are looked for in (see `HandsCamera`), or
+     * several, for a page that offers both cameras: the hands are looked for
+     * in whichever of them runs.
+     */
+    session: HandsCamera | readonly HandsCamera[];
+    /** Where the page hosts MediaPipe's runtime. */
+    mediapipe: MediaPipeFiles;
+    /** Where the page hosts the hand model (`hand_landmarker.task`). */
+    model: string;
+    /**
+     * The model's size in bytes, where the server compresses it (see
+     * `MediaPipeFiles.wasmSize`). 7,819,105 for MediaPipe's float16 model 1.
+     */
+    modelSize?: number;
+    /** How many hands to follow at most (1 or 2; 2 unless given). */
+    hands?: number;
+    /** Where the model runs: 'auto' (the graphics chip where the browser has WebGL 2, else the processor, and the processor if the graphics chip fails), 'gpu' or 'cpu'. */
+    delegate?: 'auto' | ModelDelegate;
+    /**
+     * How much the points are smoothed from frame to frame, 0 to 1 (0.5
+     * unless given): a speed-adaptive low-pass ("1 euro"), which takes out the
+     * model's jitter while a hand is still and little of its motion. 0 gives
+     * the points as the model finds them.
+     */
+    smoothing?: number;
+    /** Instead of MediaPipe's landmarker (tests). */
+    landmarker?: HandLandmarkerFactory;
+}
+/** Where a thing attached to a hand goes (`attach`). */
+interface HandAttachment {
+    /** Which hand: 'left', 'right', or 'any' (the first found; unless given). */
+    hand?: HandSide | 'any';
+    /** Where on it: 'wrist', 'palm' (unless given), or one of its 21 points (by name or number). */
+    at?: 'wrist' | 'palm' | HandJointName | number;
+}
+
+/**
+ * Hands, found by Google's MediaPipe in the camera's picture of a session
+ * (the AR session's back camera, or the face session's front camera), and
+ * placed in that session's world.
+ *
+ * The hands ride on the session: every frame drawn in which a new camera
+ * frame came, the model looks at it (on the page, before the scene is
+ * drawn), and each hand's 21 points are put on their lines of sight at the
+ * distance an average hand would be (see `geometry.ts`). What is drawn on a
+ * hand therefore lies over the picture of it; its distance and size are
+ * those of an average hand.
+ *
+ * @example
+ * ```ts
+ * const hands = await Hands.create({ session, mediapipe, model });
+ * hands.attach(watch, { hand: 'left', at: 'wrist' });
+ * hands.onFrame(({ hands: found }) => {
+ *   for (const hand of found) if (hand.pinch < 0.02) sparkle(hand.joints);
+ * });
+ * ```
+ */
+
+/** The most hands followed. */
+declare const MOST_HANDS = 2;
+declare class Hands {
+    /**
+     * Set the hands up on a session, before the tap that starts it: MediaPipe's
+     * runtime and the hand model begin to load at once (19 MB the first time,
+     * about 11 MB over the wire where the server compresses the WebAssembly;
+     * the runtime is shared with the face module). The hands are looked for
+     * whenever the session runs, once the model is ready.
+     */
+    static create(options: HandsOptions): Promise<Hands>;
+    private readonly sessions;
+    /** The session the last camera frame came from: hands are not followed from one camera to another. */
+    private lastSession;
+    private readonly most;
+    private readonly smoothing;
+    private readonly factory;
+    private readonly load;
+    private landmarker;
+    private coming;
+    private failure;
+    /** While the processor is being tried after the graphics chip failed. */
+    private switching;
+    private closed;
+    private followed;
+    private found;
+    private nextId;
+    private lastLook;
+    /** When the last camera frame came (page time), to let go of hands when frames stop. */
+    private lastCameraFrame;
+    private readonly looks;
+    private readonly attached;
+    private readonly frames;
+    private readonly errors;
+    private readonly stopFrames;
+    private constructor();
+    /** Load MediaPipe and the model (begun by `create`). Rejects with a message for people. */
+    prepare(): Promise<void>;
+    /** Whether the model is ready, so that hands are looked for whenever the session runs. */
+    get ready(): boolean;
+    /** Why the hands cannot be looked for (a message for people, `ARSessionError`), or null. */
+    get error(): unknown;
+    /** How far MediaPipe's runtime and the hand model have come (see `FaceSession.loading`). */
+    get loading(): ModelLoading;
+    /** Called at once with how loading stands, then whenever that changes. Returns a function that stops it. */
+    onLoading(callback: (loading: ModelLoading) => void): () => void;
+    /** The hands found in the last look, the one followed longest first. */
+    get hands(): readonly Hand[];
+    /** A hand: the left, the right (the likelier one, where the model says two are), or the one followed longest ('any', unless given). */
+    hand(which?: HandSide | 'any'): Hand | null;
+    /** What the hands report about themselves, for a readout. */
+    get details(): HandsDetails;
+    /**
+     * Keep `object` on a hand: on its wrist, the middle of its palm or one of
+     * its points, turned as the hand is (y along the hand towards the fingers,
+     * z out of the palm), in every frame. It is shown while that hand is found
+     * and hidden otherwise. It must be a child of the scene itself; its
+     * children are in the hand's own axes, in metres.
+     */
+    attach(object: Object3D, { hand, at }?: HandAttachment): void;
+    /** Stop keeping `object` on a hand; it stays where it was. */
+    detach(object: Object3D): void;
+    /** Whether `object` is kept on a hand. */
+    attaches(object: Object3D): boolean;
+    /** Called with every frame drawn, once the hands of that frame are known, before the scene is drawn. Returns a function that stops it. */
+    onFrame(callback: (frame: HandsFrame) => void): () => void;
+    /** Called when the model cannot be loaded, or fails on a frame. */
+    onError(callback: (err: unknown) => void): () => void;
+    /** Stop looking for hands, and let the model go. Whatever is attached stays where it is, hidden. */
+    close(): void;
+    private frame;
+    /** The model failed on a frame: on the graphics chip, chosen here, the processor is tried; otherwise the hands are given up. */
+    private modelFailed;
+    private tell;
+    /** The hands of a look, each followed on from the last look where it can be. */
+    private take;
+    private follow;
+}
+/** How open a hand is, 0 to 1, from how straight its four fingers are. */
+declare function opennessOf(world: readonly HandModelPoint[]): number;
+
+/**
+ * A hand drawn into the depth only, so that what lies behind the real hand
+ * in the picture is hidden by it: the face of a watch on the back of the
+ * wrist while the palm is turned to the camera, a flame in the palm while
+ * its back is. Made with the page's own copy of Three.js; the module
+ * imports none.
+ *
+ * Its shape is an average hand's: rounded bones between the 21 points, a
+ * slab for the palm, and the forearm as an elliptic cylinder from the wrist.
+ */
+
+type Three = typeof ThreeModule;
+interface HandOccluderOptions {
+    /** Added to every radius, in metres (0 unless given): a little more hides more of what is behind an edge, and also what is just in front of it. */
+    grow?: number;
+    /** How far the forearm reaches back from the wrist, in metres (0.25 unless given; 0 for none). */
+    forearm?: number;
+}
+declare class HandOccluder {
+    /** Add it to the scene, left at the origin, unturned: it is laid in the world. */
+    readonly object: Group;
+    private readonly bones;
+    private readonly ends;
+    private readonly palm;
+    private readonly forearm;
+    private readonly palmPositions;
+    private readonly grow;
+    private readonly reach;
+    private readonly matrix;
+    private readonly turn;
+    private readonly at;
+    private readonly size;
+    private readonly up;
+    private readonly along;
+    constructor(THREE: Three, { grow, forearm }?: HandOccluderOptions);
+    /** Put it on `hand` (hidden if it is null). */
+    update(hand: Hand | null): void;
+    dispose(): void;
+}
+
+/**
+ * What the A-Frame components of the AR session and of the optional modules
+ * (faces) share: what they need of A-Frame, and how a scene is readied for a
+ * session that moves its camera and draws in its frame loop.
+ */
+
+/** What the components need of A-Frame (the `AFRAME` the page has). */
+interface AFrameLike {
+    registerComponent(name: string, definition: object): unknown;
+    /** The components registered so far, by name. */
+    components: Record<string, unknown>;
+    /** The copy of Three.js A-Frame draws with. */
+    THREE: typeof ThreeModule;
+}
+
+/**
+ * Hands in an A-Frame scene (tried with A-Frame 1.8), on the scene's own
+ * session: the AR session's (`quar-ar`, the back camera) or the face
+ * session's (`quar-face`, the front camera). Three components:
+ *
+ * - `quar-hands`, on `<a-scene>` beside `quar-ar` or `quar-face`: looks for
+ *   hands in that session's camera.
+ * - `quar-hand`: keeps its entity on a hand (`hand`: left, right or any), at
+ *   its wrist, the middle of its palm or one of its 21 points (`at`), turned
+ *   as the hand is, and shows it only while that hand is found. Its children
+ *   are in the hand's own axes, in metres (y along the hand towards the
+ *   fingers, z out of the palm).
+ * - `quar-hand-occluder`: hides what is behind the hand and the forearm,
+ *   drawing nothing itself; on an entity left at the origin, unturned.
+ *
+ * Register them once, before A-Frame starts the scene (from a module script,
+ * before anything is awaited), after or before the session's own.
+ *
+ * @example
+ * ```html
+ * <a-scene embedded quar-ar quar-hands xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
+ *   <a-entity camera></a-entity>
+ *   <a-entity quar-hand="hand: any; at: indexTip"><a-sphere radius="0.01" color="gold"></a-sphere></a-entity>
+ * </a-scene>
+ * <script type="module">
+ *   registerAFrame(AFRAME, { engine: loadEngine });
+ *   registerHandsAFrame(AFRAME, { mediapipe, model });
+ * </script>
+ * ```
+ */
+
+/** The hands' options, for every scene with `quar-hands`: where MediaPipe and the model are hosted, at least. */
+type AFrameHandsOptions = Omit<HandsOptions, 'session'>;
+/** The components' names. */
+declare const HANDS_AFRAME_COMPONENTS: readonly ["quar-hands", "quar-hand", "quar-hand-occluder"];
+/** The hands of a scene with `quar-hands`, once its session is made. */
+declare function aframeHands(scene: Element): Promise<Hands>;
+/**
+ * Register the components with A-Frame (`AFRAME`), with the hands' options
+ * for every scene that has `quar-hands` (its own attributes `hands`,
+ * `delegate` and `smoothing` come first). Call it once, before A-Frame
+ * starts the scene; a second call changes nothing.
+ */
+declare function registerHandsAFrame(aframe: AFrameLike, options: AFrameHandsOptions): void;
+
+/**
+ * An error whose message is written for the person holding the phone: it
+ * says what happened and what to do, and can be shown as it is.
+ */
+declare class ARSessionError extends Error {
+    /** What went wrong underneath, if anything did. */
+    readonly cause?: unknown;
+    constructor(message: string, cause?: unknown);
+}
+
+export { ARSessionError, FINGERTIPS, HANDS_AFRAME_COMPONENTS, HAND_JOINT_NAMES, HAND_POINTS, HAND_SIZE, HandOccluder, Hands, MOST_HANDS, aframeHands, fetchBytes, handAxes, handInCamera, handInWorld, handSize, hasWasmSimd, hasWebGL2, lengthToRead, loadHandLandmarker, opennessOf, palmLength, palmMiddle, quaternionFromAxes, registerHandsAFrame, turn };
+export type { AFrameHandsOptions, ARCameraFrame, BytesProgress, Hand, HandAttachment, HandCategory, HandInCamera, HandJointName, HandLandmarker, HandLandmarkerFactory, HandLandmarkerOptions, HandModelPoint, HandModelResult, HandOccluderOptions, HandSide, HandsCamera, HandsDetails, HandsFrame, ModelLoading as HandsLoading, HandsOptions, Lens, MediaPipeFiles, ModelDelegate, ModelLoading, Quat, Vec3 };

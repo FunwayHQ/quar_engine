@@ -37,7 +37,7 @@
  * ```
  */
 
-import { freeCamera, quietAFrame, sceneReady, type AFrameEntity, type AFrameLike, type AFrameScene, type Definition } from './aframeScene';
+import { freeCamera, keepSceneSession, quietAFrame, sceneReady, type AFrameEntity, type AFrameLike, type AFrameScene, type Definition } from './aframeScene';
 import { ARSession } from './ARSession';
 import { ARSessionError } from './errors';
 import { PointerRay } from './PointerRay';
@@ -198,6 +198,7 @@ export function registerAFrame(aframe: AFrameLike, options: AFrameSessionOptions
         (session) => {
           this.session = session;
           made.set(scene, session);
+          keepSceneSession(scene, session);
           entry.resolve(session);
           scene.emit('quar-ready', { session }, false);
         },
@@ -221,6 +222,7 @@ export function registerAFrame(aframe: AFrameLike, options: AFrameSessionOptions
       this.session = null;
       made.delete(this.el);
       waiting.delete(this.el);
+      keepSceneSession(this.el, null);
       if (session) session.end().catch(() => undefined);
     },
   };

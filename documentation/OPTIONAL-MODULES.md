@@ -93,7 +93,7 @@ The sky module:
 A-Frame components, the names to be settled as each is built:
 
 - for faces, as built: the scene's face session (`quar-face`), an entity held on the face or a point of it (`quar-face-anchor`), the face's mesh to paint (`quar-face-paint`), and the head hiding what is behind it (`quar-face-occluder`);
-- for hands, `quar-hand` and `quar-hand-joint`;
+- for hands, as built: the scene's hands (`quar-hands`, beside `quar-ar` or `quar-face`), an entity held on a hand, at its wrist, palm or one of its points (`quar-hand`), and the hand hiding what is behind it (`quar-hand-occluder`);
 - for the sky, `quar-sky`.
 
 They are tested as the session's components are.
@@ -120,7 +120,7 @@ Demos:
 - **MediaPipe in Safari on the iPhone**: its GPU path needs WebGL 2, and its behaviour in Safari has not been tried here.
 - **The Galaxy A51's speed**: the QUAR engine already takes 55 to 58 ms a frame there. A face model on the processor may take as long again.
 - **8th Wall's sky model in MediaPipe's segmenter**: it is untried. If the segmenter does not take the model as it is, the model has to be run another way or converted.
-- **The repository grows by about 28 MB** (the runtime as hosted at 0.10.35, 11.6 MB; faces, 3.8; hands, 7.8; the sky, 5.0), and again with each new MediaPipe version kept. Faces have added 15.4 MB.
+- **The repository grows by about 28 MB** (the runtime as hosted at 0.10.35, 11.6 MB; faces, 3.8; hands, 7.8; the sky, 5.0), and again with each new MediaPipe version kept. Faces have added 15.4 MB, and hands 7.8 more.
 - **Test pictures**: faces and hands drawn from 3D models may not be found as real ones are, and the licences of what is used have to be checked.
 
 ## Faces, as built (2026-12-15)
@@ -150,9 +150,37 @@ The checks, as done:
 - A photo shows the face on the side the camera saw it, where the page shows it on the other.
 - MediaPipe takes 27 to 29 ms a frame on the processor in headless Chromium.
 
-Seen on a phone: on an iPhone the demo works, by the user's eye (2026-12-15: "it works now", once MediaPipe's WebAssembly, left out of the first commit by `.gitignore`, was in place). Which looks were tried, where the model ran and its time a frame were not said. Not yet seen: Android (the Galaxy A51), and anything measured on a phone.
+Seen on a phone: on an iPhone the demo works, by the user's eye (2026-12-15: "it works now", once MediaPipe's WebAssembly, left out of the first commit by `.gitignore`, was in place). Later the same day, on Android: "face demo working on Android" (which phone and browser were not said). Which looks were tried, where the model ran and its time a frame were not said. Not yet seen: anything measured on a phone.
 
 Asked for then: "Would be good if the face demo would have a preloader. It's boring to wait with a static page." The session says how far loading has come (`loading`, `onLoading`), fetching the WebAssembly itself beside the model and handing it to MediaPipe from memory. The demo shows it on the start screen and over the view, beside MediaPipe's mean face in dots that light from the brow down.
+
+## Hands, as built (2026-12-15)
+
+Begun at the user's word, "continue to the next topic". Asked before building: what the palm holds ("A little flame") and which camera the demo opens with ("The back camera").
+
+Files:
+
+- The module: `sdk/src/modules/hands/`, built into `docs/assets/quar-hands.js` (57 KB, 17 KB gzipped) with `quar-hands.d.ts`. CI checks that both are the build of their sources. What faces and hands share (loading MediaPipe and a model, counting the bytes, making the model on the graphics chip or the processor) moved to `sdk/src/modules/mediapipe.ts` and `util.ts`, and each bundle carries its own copy.
+- The model: `docs/assets/models/hand_landmarker-float16-1.task` (7,819,105 bytes), its licence and a note of where it came from, fetched and checked by `npm run vendor:mediapipe`. The runtime is the one faces use.
+
+What it does, and how it differs from the plan above:
+
+- **No session of its own.** `Hands` rides on a session the page already has, as planned: the AR session for the back camera, a face session for the front one, or both (it looks in whichever runs). For that, every session now has `cameraFrame()`: the camera's new frame in the frame being drawn, with its lens and where the camera was. The face session can run without faces (`faces: 0`), loading no face model.
+- **Where it looks.** On the QUAR engine, in the camera's video itself, every camera frame, through the lens the tracker assumes; not in the frames the session reads for the tracker, which are grey and small. On the browser's own AR, in the camera's picture, which needs camera access, and only once the session has learned which way up the browser hands it over: a hand found in a picture turned over would be a mirrored hand, upside down. The demo asks for a little turn of the phone until then.
+- **Where a hand is.** MediaPipe gives each hand's points in the picture and in metres about the hand. The second set is made the size of an average hand (9.8 cm from the wrist to each knuckle, `HAND_SIZE`), moved until it falls where the first was seen, and each point is put on its own line of sight at the depth found. The model's own size changes with the view: the drawn hand seen from the back came out half its size, so at half its distance.
+- **On the page, not in a worker**, as for faces. The engine's worker reads its frames grey and small, for the tracker; the hands are looked for in the video at its own size and colour.
+- **The engine reads the camera's picture only while the page asks for it** (it used to read one with every tracked frame for any page that asked for pictures at all; about 41 ms a read on the Galaxy A51). The hands demo asks for pictures on the AR session, which only the browser's AR needs.
+- **The demo** (`docs/hands-demo.html`, with `docs/assets/quar-hands-looks.js`) has the three looks decided above: a watch on the wrist (made more high end at the user's request: "Let's make the watch more high end for this demo"), a little flame over an open palm that goes out with a puff when the hand closes or turns, and sparks from the fingertips with a burst at a pinch. The back camera comes first, and at a computer the front one. Photos and video, "More", and the model's progress on the start screen, as for faces.
+
+The checks, as done:
+
+- The test picture is not a CC0 model, as planned, but the generic hands of the WebXR input profiles (`@webxr-input-profiles/assets` 1.0.20, MIT), with forearms, drawn by WebGL as a camera of known lens sees them, before a speckled wall that stands still (with nothing behind the hands, the engine took a hand that turned for the camera going round it, and the hand was put wrongly).
+- At six poses of one hand and with two hands, on the back camera and the front one: the points found lie on average 5.4 to 6.8% of the palm's length from where they are drawn, in space 3.3 to 8.6% of the distance, the distance within 6% and the palm's turn within 3 to 20 degrees (tolerances 12%, 15%, 12% and 30 degrees).
+- In A-Frame, a ball held on the tip of the index finger is drawn within 0.02 px of where MediaPipe found the tip, which lies 6% of the palm's length from the drawn tip.
+- On the browser's own AR, emulated by IWER with a picture of the drawn hand as the camera's picture: nothing is looked for until the way up is learned; then the points lie 5.5% of the palm's length from the lines of sight through the picture.
+- MediaPipe takes 82 to 116 ms a frame on the processor in headless Chromium.
+
+Seen on a phone: not yet.
 
 ## Sources (as read on 2026-12-14)
 

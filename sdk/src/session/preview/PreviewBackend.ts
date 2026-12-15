@@ -15,7 +15,7 @@
 
 import type { Object3D } from 'three';
 import type { Backend, BackendHost } from '../backend';
-import type { ARCameraPicture, ARCapabilities, ARHit, ARLight, ARSessionOptions, ARSurface, ARTrackingState, EngineDetails } from '../types';
+import type { ARCameraFrame, ARCameraPicture, ARCapabilities, ARHit, ARLight, ARSessionOptions, ARSurface, ARTrackingState, EngineDetails } from '../types';
 import { ARSessionError } from '../errors';
 import { canRecord } from '../capture';
 import { pictureSizeFor } from '../picture';
@@ -217,6 +217,11 @@ export class PreviewBackend implements Backend {
   }
 
   cameraPicture(): ARCameraPicture | null {
+    return null;
+  }
+
+  /** A made-up room has no camera to look at. */
+  cameraFrame(): ARCameraFrame | null {
     return null;
   }
 

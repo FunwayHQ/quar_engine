@@ -25,52 +25,13 @@ import type { Object3D, PerspectiveCamera, Scene, Texture, WebGLRenderer } from 
 import { SessionCapture, canRecord, type Composer } from '../../session/capture';
 import { frameTime, onVideoFrame, onVideoResize, startCamera, stopCamera } from '../../session/engine/camera';
 import { ARSessionError } from '../../session/errors';
-import type { ARPhotoOptions, ARRecording, ARRecordingOptions } from '../../session/types';
+import type { ARCameraFrame, ARPhotoOptions, ARRecording, ARRecordingOptions } from '../../session/types';
+import { ModelLoad, type MediaPipeFiles } from '../mediapipe';
+import { Callbacks, LastSecond } from '../util';
 import { FACE_POINTS } from './canonical';
-import { coverCrop, facePoints, poseFromMatrix, stageFieldOfView } from './geometry';
-import {
-  fetchBytes,
-  hasWasmSimd,
-  hasWebGL2,
-  loadMediaPipe,
-  type FaceDelegate,
-  type Landmarker,
-  type LandmarkerFactory,
-  type ModelResult,
-} from './landmarker';
+import { coverCrop, facePoints, MEDIAPIPE_FIELD_OF_VIEW, poseFromMatrix, stageFieldOfView } from './geometry';
+import { loadMediaPipe, type Landmarker, type LandmarkerFactory, type ModelResult } from './landmarker';
 import type { Face, FaceCapabilities, FaceDetails, FaceFrame, FaceLoading, FaceSessionOptions, FaceState } from './types';
-
-type Listener<T extends unknown[]> = (...args: T) => void;
-
-class Callbacks<T extends unknown[]> {
-  private readonly list = new Set<Listener<T>>();
-
-  add(callback: Listener<T>): () => void {
-    this.list.add(callback);
-    return () => {
-      this.list.delete(callback);
-    };
-  }
-
-  call(...args: T): void {
-    for (const callback of [...this.list]) callback(...args);
-  }
-
-  /** As `call`, but a callback that throws keeps neither the others nor the caller from going on. */
-  callSafely(...args: T): void {
-    for (const callback of [...this.list]) {
-      try {
-        callback(...args);
-      } catch (err) {
-        console.error(err);
-      }
-    }
-  }
-
-  get size(): number {
-    return this.list.size;
-  }
-}
 
 /** Where a thing attached to a face goes (`attach`). */
 export interface FaceAttachment {
@@ -82,37 +43,6 @@ export interface FaceAttachment {
 
 /** The most faces the session follows. */
 export const MOST_FACES = 4;
-
-/** Times over the last second, for the readout. */
-class LastSecond {
-  private readonly times: number[] = [];
-  private readonly values: number[] = [];
-
-  note(time: number, value = 0): void {
-    this.times.push(time);
-    this.values.push(value);
-    while (this.times.length && this.times[0] < time - 1000) {
-      this.times.shift();
-      this.values.shift();
-    }
-  }
-
-  /** How many a second, as of `now`. */
-  rate(now: number): number {
-    const recent = this.times.filter((t) => t >= now - 1000);
-    return recent.length;
-  }
-
-  /** The average value. */
-  average(): number {
-    return this.values.length ? this.values.reduce((sum, v) => sum + v, 0) / this.values.length : 0;
-  }
-
-  clear(): void {
-    this.times.length = 0;
-    this.values.length = 0;
-  }
-}
 
 export class FaceSession {
   /**
@@ -143,6 +73,8 @@ export class FaceSession {
   private readonly pageLoop: boolean;
   private readonly most: number;
   private readonly factory: LandmarkerFactory;
+  /** MediaPipe and the face model on their way; null where no faces are looked for (`faces: 0`). */
+  private readonly load: ModelLoad<Landmarker> | null;
 
   private current: FaceState = 'idle';
   private isRunning = false;
@@ -152,15 +84,6 @@ export class FaceSession {
   /** The landmarker on its way, from when `prepare` began it. */
   private coming: Promise<Landmarker> | null = null;
   private loadError: unknown = null;
-  private model: Uint8Array | null = null;
-  /** The WebAssembly's bytes, from when they have come until the model has started. */
-  private wasm: Uint8Array | null = null;
-  private loadStage: FaceLoading['stage'] = 'fetching';
-  /** Bytes of each file so far, and of how many where known. */
-  private readonly bytes = {
-    wasm: { received: 0, total: null as number | null },
-    model: { received: 0, total: null as number | null },
-  };
   /** While the processor is being tried after the graphics chip failed. */
   private switching = false;
 
@@ -176,6 +99,8 @@ export class FaceSession {
   private freshAt = 0;
   private lastLook = -Infinity;
   private lastFrame = 0;
+  /** The camera's frame looked at in the frame being drawn, for modules (`cameraFrame`). */
+  private frameNow: ARCameraFrame | null = null;
   private readonly looks = new LastSecond();
   private readonly cameraFrames = new LastSecond();
 
@@ -184,12 +109,14 @@ export class FaceSession {
   private readonly frames = new Callbacks<[FaceFrame]>();
   private readonly ends = new Callbacks<[]>();
   private readonly errors = new Callbacks<[unknown]>();
-  private readonly loadings = new Callbacks<[FaceLoading]>();
 
   private constructor(options: FaceSessionOptions) {
     const { THREE, renderer, scene, camera } = options;
     if (!THREE || !renderer || !scene || !camera) throw new ARSessionError('A face session needs THREE, a renderer, a scene and a camera.');
-    if (!options.mediapipe || !options.model) throw new ARSessionError('A face session needs where MediaPipe (mediapipe) and the face model (model) are hosted.');
+    const most = Math.max(0, Math.min(MOST_FACES, Math.round(options.faces ?? 1)));
+    if (most > 0 && (!options.mediapipe || !options.model)) {
+      throw new ARSessionError('A face session needs where MediaPipe (mediapipe) and the face model (model) are hosted.');
+    }
     const stage = options.stage ?? renderer.domElement.parentElement;
     if (!stage) throw new ARSessionError('The renderer\'s canvas is not in the page, so there is no stage for the camera\'s picture.');
     this.options = options;
@@ -201,8 +128,20 @@ export class FaceSession {
     this.facing = options.facing ?? 'user';
     this.mirrored = options.mirror ?? this.facing === 'user';
     this.pageLoop = options.loop === 'page';
-    this.most = Math.max(1, Math.min(MOST_FACES, Math.round(options.faces ?? 1)));
+    this.most = most;
     this.factory = options.landmarker ?? loadMediaPipe;
+    this.load =
+      most > 0
+        ? new ModelLoad<Landmarker>({
+            name: 'face',
+            files: options.mediapipe as MediaPipeFiles,
+            model: options.model as string,
+            modelSize: options.modelSize,
+            delegate: options.delegate ?? 'auto',
+            make: ({ model, wasm }, delegate) =>
+              this.factory({ files: options.mediapipe as MediaPipeFiles, model, wasm, delegate, faces: most, expressions: options.expressions ?? true }),
+          })
+        : null;
     this.can = { photo: Boolean(options.capture), video: Boolean(options.capture) && canRecord() };
   }
 
@@ -213,17 +152,19 @@ export class FaceSession {
    * begins it). Resolves once the model is ready to look at faces.
    */
   prepare(): Promise<void> {
+    const load = this.load;
+    if (!load) return Promise.resolve();
     if (!this.coming) {
-      this.coming = this.load();
+      this.coming = load.load();
       this.coming.then(
         (landmarker) => {
           this.landmarker = landmarker;
           if (this.isRunning && this.current === 'loading') this.current = 'searching';
-          this.loadingIs('ready');
+          load.settle('ready');
         },
         (err) => {
           this.loadError = err;
-          this.loadingIs('failed');
+          load.settle('failed');
           if (this.isRunning) this.fail(err);
         }
       );
@@ -231,66 +172,19 @@ export class FaceSession {
     return this.coming.then(() => undefined);
   }
 
-  /** Whether the model is ready. */
+  /** Whether the model is ready (always, where no faces are looked for). */
   get loaded(): boolean {
-    return this.landmarker !== null;
-  }
-
-  private async load(): Promise<Landmarker> {
-    if (!(await hasWasmSimd())) {
-      throw new ARSessionError('This browser cannot run the face model: it needs WebAssembly with SIMD (Safari 16.4 or later, Chrome 91 or later).');
-    }
-    // Both at once, counted as they come. The WebAssembly is fetched here,
-    // rather than by MediaPipe, so that it can be counted; MediaPipe is then
-    // handed these bytes.
-    const files = this.options.mediapipe;
-    const [model, wasm] = await Promise.all([
-      fetchBytes(this.options.model, 'The face model', { size: this.options.modelSize, progress: (received, total) => this.came('model', received, total) }),
-      fetchBytes(files.wasm, 'What runs the face model', { size: files.wasmSize, progress: (received, total) => this.came('wasm', received, total) }),
-    ]);
-    this.model = model;
-    this.wasm = wasm;
-    this.loadingIs('starting');
-    try {
-      const asked = this.options.delegate ?? 'auto';
-      if (asked !== 'auto') return await this.make(asked);
-      if (hasWebGL2()) {
-        try {
-          return await this.make('gpu');
-        } catch (err) {
-          console.warn('The face model did not start on the graphics chip, so it runs on the processor.', err);
-        }
-      }
-      return await this.make('cpu');
-    } finally {
-      // Not kept: if the graphics chip fails later on, MediaPipe fetches the
-      // WebAssembly for the processor itself (the browser has it by then).
-      this.wasm = null;
-    }
-  }
-
-  private came(file: 'wasm' | 'model', received: number, total: number | null): void {
-    this.bytes[file] = { received, total };
-    if (this.loadings.size) this.loadings.callSafely(this.loading);
-  }
-
-  private loadingIs(stage: FaceLoading['stage']): void {
-    this.loadStage = stage;
-    if (this.loadings.size) this.loadings.callSafely(this.loading);
+    return this.landmarker !== null || !this.load;
   }
 
   /**
    * How far MediaPipe's runtime and the model have come: they begin to load
    * when the session is made, and the camera can be started before they are
-   * here (the state is then 'loading').
+   * here (the state is then 'loading'). Where no faces are looked for
+   * (`faces: 0`), nothing loads, and it is 'ready' from the start.
    */
   get loading(): FaceLoading {
-    const { wasm, model } = this.bytes;
-    const received = wasm.received + model.received;
-    const stage = this.loadStage;
-    if (stage === 'starting' || stage === 'ready') return { stage, received, total: received, share: 1 };
-    const total = wasm.total !== null && model.total !== null ? wasm.total + model.total : null;
-    return { stage, received, total, share: total ? Math.min(1, received / total) : null };
+    return this.load ? this.load.loading : { stage: 'ready', received: 0, total: 0, share: 1 };
   }
 
   /**
@@ -299,31 +193,13 @@ export class FaceSession {
    * it has come. Returns a function that stops it.
    */
   onLoading(callback: (loading: FaceLoading) => void): () => void {
-    const stop = this.loadings.add(callback);
+    if (this.load) return this.load.onLoading(callback);
     try {
       callback(this.loading);
     } catch (err) {
       console.error(err);
     }
-    return stop;
-  }
-
-  private async make(delegate: FaceDelegate): Promise<Landmarker> {
-    if (!this.model) throw new ARSessionError('The face model has not been fetched.');
-    try {
-      return await this.factory({
-        files: this.options.mediapipe,
-        model: this.model,
-        wasm: this.wasm ?? undefined,
-        delegate,
-        faces: this.most,
-        expressions: this.options.expressions ?? true,
-      });
-    } catch (err) {
-      if (err instanceof ARSessionError) throw err;
-      const message = err && typeof err === 'object' && 'message' in err ? String((err as { message: unknown }).message) : String(err);
-      throw new ARSessionError(`The face model did not start (${message}).`, err);
-    }
+    return () => undefined;
   }
 
   /** The model failed on a frame: on the graphics chip, chosen by the session, the processor is tried; otherwise the session stops. */
@@ -338,7 +214,7 @@ export class FaceSession {
       } catch {
         // It failed already.
       }
-      this.make('cpu').then(
+      (this.load as ModelLoad<Landmarker>).make('cpu').then(
         (cpu) => {
           this.switching = false;
           this.landmarker = cpu;
@@ -434,7 +310,7 @@ export class FaceSession {
     );
 
     this.isRunning = true;
-    this.current = this.landmarker ? 'searching' : 'loading';
+    this.current = this.loaded ? 'searching' : 'loading';
     this.lastFrame = 0;
     this.looks.clear();
     this.cameraFrames.clear();
@@ -527,6 +403,7 @@ export class FaceSession {
   }
 
   private frameBegins(time: number): boolean {
+    this.frameNow = null;
     if (!this.isRunning) return false;
     let detected = false;
     const video = this.video;
@@ -534,11 +411,12 @@ export class FaceSession {
       this.fresh = false;
       // Uploaded when the scene is drawn, in this same task: the frame the faces are found in.
       this.picture.needsUpdate = true;
+      // MediaPipe needs its times to grow from one frame to the next.
+      const at = Math.max(this.freshAt, this.lastLook + 1);
+      this.lastLook = at;
+      this.frameNow = this.frameOf(video, at);
       const landmarker = this.landmarker;
       if (landmarker && !this.switching) {
-        // MediaPipe needs its times to grow from one frame to the next.
-        const at = Math.max(this.freshAt, this.lastLook + 1);
-        this.lastLook = at;
         const began = performance.now();
         let result: ModelResult | null = null;
         try {
@@ -563,7 +441,28 @@ export class FaceSession {
   }
 
   private frameEnds(time: number): void {
+    this.frameNow = null;
     if (this.isRunning && this.capture.wanted) this.capture.drawn(this.compose, time);
+  }
+
+  /** The camera's frame as MediaPipe's camera sees it: 63 degrees over its height, from the origin. */
+  private frameOf(video: HTMLVideoElement, time: number): ARCameraFrame | null {
+    const width = video.videoWidth;
+    const height = video.videoHeight;
+    if (!width || !height) return null;
+    const focal = height / 2 / Math.tan((MEDIAPIPE_FIELD_OF_VIEW * Math.PI) / 360);
+    return { image: video, width, height, fx: focal, fy: focal, cx: width / 2, cy: height / 2, position: [0, 0, 0], rotation: [0, 0, 0, 1], time };
+  }
+
+  /**
+   * The camera's new frame, for a module that looks at it beside the faces
+   * (the hands module): in a frame drawn in which a new camera frame came,
+   * from `onFrame` (or between `beforeDraw` and drawing); null in the
+   * others. The camera stands at the world's origin, and sees as MediaPipe's
+   * does: 63 degrees from the top of the frame to the bottom.
+   */
+  cameraFrame(): ARCameraFrame | null {
+    return this.frameNow;
   }
 
   /** The faces in what the model said of a frame. */

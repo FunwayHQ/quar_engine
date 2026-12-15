@@ -48,6 +48,26 @@ export type Definition<C> = {
   remove?(): void;
 } & ThisType<C>;
 
+/**
+ * Where a scene keeps its session (`quar-ar`'s or `quar-face`'s), for the
+ * components of a module built into a file of its own (the hands), which
+ * cannot reach the WeakMap of another file: a symbol from the browser's
+ * registry is one and the same in every file.
+ */
+const SCENE_SESSION = Symbol.for('quar.session');
+
+/** Note the scene's session (null when it is gone), before `quar-ready` is emitted. */
+export function keepSceneSession(scene: Element, session: object | null): void {
+  const holder = scene as unknown as Record<symbol, object | undefined>;
+  if (session) holder[SCENE_SESSION] = session;
+  else delete holder[SCENE_SESSION];
+}
+
+/** The scene's session, made by `quar-ar` or `quar-face`, once it is made; otherwise null (wait for `quar-ready`). */
+export function sceneSessionOf(scene: Element): object | null {
+  return (scene as unknown as Record<symbol, object | undefined>)[SCENE_SESSION] ?? null;
+}
+
 /** The scene's camera, standing at the origin unturned, with nothing but the session to move it. */
 export function freeCamera(scene: AFrameScene): void {
   const entity = scene.camera?.el;

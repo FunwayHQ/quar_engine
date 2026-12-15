@@ -21,7 +21,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'lungs-demo.html',
-  'heart-demo.html', 'face-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'face-demo.html', 'hands-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'record.html',
 ];
@@ -100,6 +100,103 @@ const MEAN_FACE = (() => {
     triangles: [...numbers('FACE_TRIANGLES'), ...numbers('EYE_TRIANGLES'), ...numbers('MOUTH_TRIANGLES')],
     parts,
   };
+})();
+
+/**
+ * The generic hands of the WebXR input profiles (`@webxr-input-profiles/assets`
+ * 1.0.20, MIT, Amazon, a devDependency of these tests), each as it stands
+ * at rest, in metres: its surface (its skin is the identity at rest, which
+ * was checked when this was written, so its vertices are drawn as they
+ * are), its 21 points in MediaPipe's order, and a forearm to go on at the
+ * wrist, where the model ends: an elliptic cylinder that fits its opening
+ * and widens towards the elbow.
+ */
+const GENERIC_HANDS = (() => {
+  const folder = path.join(repo, 'tests', 'site', 'node_modules', '@webxr-input-profiles', 'assets', 'dist', 'profiles', 'generic-hand');
+  const names = ['wrist', 'thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip'];
+  for (const finger of ['index', 'middle', 'ring', 'pinky']) {
+    for (const joint of ['phalanx-proximal', 'phalanx-intermediate', 'phalanx-distal', 'tip']) names.push(`${finger}-finger-${joint}`);
+  }
+  const sub = (p, q) => p.map((v, i) => v - q[i]);
+  const dot = (p, q) => p.reduce((sum, v, i) => sum + v * q[i], 0);
+  const unit = (p) => p.map((v) => v / Math.hypot(...p));
+  const cross = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+  const read = (side) => {
+    const bytes = fs.readFileSync(path.join(folder, `${side}.glb`));
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const jsonLength = view.getUint32(12, true);
+    const json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLength)));
+    const bin = 20 + jsonLength + 8;
+    const accessor = (i) => {
+      const a = json.accessors[i];
+      const v = json.bufferViews[a.bufferView];
+      const size = { SCALAR: 1, VEC3: 3 }[a.type];
+      const bytesEach = a.componentType === 5126 ? 4 : 2;
+      const stride = v.byteStride || size * bytesEach;
+      const out = [];
+      for (let k = 0; k < a.count; k += 1) {
+        for (let c = 0; c < size; c += 1) {
+          const at = bin + (v.byteOffset ?? 0) + (a.byteOffset ?? 0) + k * stride + c * bytesEach;
+          out.push(a.componentType === 5126 ? view.getFloat32(at, true) : view.getUint16(at, true));
+        }
+      }
+      return out;
+    };
+    // The armature's turn and place (the left hand's has one), which every joint, and so the skinned surface, takes.
+    const armature = json.nodes.find((node) => node.name === 'Armature');
+    const [qx, qy, qz, qw] = armature.rotation ?? [0, 0, 0, 1];
+    const shift = armature.translation ?? [0, 0, 0];
+    const turned = ([x, y, z]) => {
+      const [tx, ty, tz] = [2 * (qy * z - qz * y), 2 * (qz * x - qx * z), 2 * (qx * y - qy * x)];
+      return [x + qw * tx + (qy * tz - qz * ty), y + qw * ty + (qz * tx - qx * tz), z + qw * tz + (qx * ty - qy * tx)];
+    };
+    const placed = (p) => turned(p).map((v, i) => v + shift[i]);
+    const primitive = json.meshes[0].primitives[0];
+    const raw = accessor(primitive.attributes.POSITION);
+    const rawNormals = accessor(primitive.attributes.NORMAL);
+    const positions = [];
+    const normals = [];
+    for (let k = 0; k < raw.length; k += 3) {
+      positions.push(placed(raw.slice(k, k + 3)));
+      normals.push(unit(turned(rawNormals.slice(k, k + 3))));
+    }
+    const joints = names.map((name) => placed(json.nodes.find((node) => node.name === name).translation));
+    // The hand's own axes, and the wrist's opening about them.
+    const along = unit(sub(joints[9], joints[0]));
+    let across = sub(joints[5], joints[17]);
+    across = unit(sub(across, along.map((v) => v * dot(across, along))));
+    const normal = cross(along, across);
+    const local = positions.map((p) => sub(p, joints[0])).map((d) => [dot(d, along), dot(d, across), dot(d, normal)]);
+    const end = Math.min(...local.map((p) => p[0]));
+    const rim = local.filter((p) => p[0] < end + 0.006);
+    const middle = (k) => (Math.min(...rim.map((p) => p[k])) + Math.max(...rim.map((p) => p[k]))) / 2;
+    const half = (k) => (Math.max(...rim.map((p) => p[k])) - Math.min(...rim.map((p) => p[k]))) / 2;
+    const forearm = { pos: [], nor: [], idx: [] };
+    const rings = 12;
+    const around = 32;
+    for (let r = 0; r <= rings; r += 1) {
+      const s = r / rings;
+      const reach = end + 0.0006 - s * 0.26;
+      const [a, b] = [half(1) + 0.004 * s, half(2) + 0.011 * s];
+      for (let c = 0; c <= around; c += 1) {
+        const t = (c / around) * Math.PI * 2;
+        const [u, w] = [middle(1) + a * Math.cos(t), middle(2) + b * Math.sin(t)];
+        const n = unit([0, 1, 2].map((i) => across[i] * (Math.cos(t) / a) + normal[i] * (Math.sin(t) / b)));
+        forearm.pos.push(...[0, 1, 2].map((i) => joints[0][i] + along[i] * reach + across[i] * u + normal[i] * w));
+        forearm.nor.push(...n);
+      }
+    }
+    for (let r = 0; r < rings; r += 1) {
+      for (let c = 0; c < around; c += 1) {
+        const i = r * (around + 1) + c;
+        forearm.idx.push(i, i + around + 1, i + 1, i + 1, i + around + 1, i + around + 2);
+      }
+    }
+    // Its size as the hands module measures one: the four bones of its palm, from the wrist to each knuckle, on average.
+    const size = [5, 9, 13, 17].reduce((sum, k) => sum + Math.hypot(...sub(joints[k], joints[0])), 0) / 4;
+    return { positions: positions.flat(), normals: normals.flat(), indices: accessor(primitive.indices), joints, forearm, axes: { along, across }, size };
+  };
+  return { right: read('right'), left: read('left') };
 })();
 
 /**
@@ -380,6 +477,229 @@ async function cameraShowingAFace(page, { width = 480, height = 640 } = {}) {
       return copy.captureStream(30);
     };
   }, { face: MEAN_FACE, width, height });
+}
+
+/**
+ * Replace the camera with made-up hands (`GENERIC_HANDS`) and their
+ * forearms, drawn with WebGL 1 (on the processor in headless Chromium) as a
+ * camera of `fovY` degrees across its height would see them, `width` by
+ * `height`, in front of a speckled wall that stands still (with nothing
+ * behind the hands, the engine took a hand that turned for the camera going
+ * round it). `window.handPoses` says where they are: one entry a hand,
+ * `{ side, yaw, pitch, roll, at }`, at rest with its palm to the camera and
+ * its fingers up, then turned about y, x and z (degrees, R = Ry Rx Rz), the
+ * middle of its palm (of its wrist and its four knuckles) `at` [x, y, z] in
+ * metres from the camera (looking along -z, y up). `window.handLens.fovY`
+ * may be changed as it runs (another camera, another lens).
+ * `window.handsDrawn` is the last frame drawn: the poses, and each hand's
+ * 21 points in pixels of the frame and in metres from the camera.
+ */
+async function cameraShowingAHand(page, { width = 480, height = 640, fovY = 70, poses = [{ side: 'right', yaw: 0, pitch: 0, roll: 0, at: [0, 0, -0.4] }] } = {}) {
+  await page.addInitScript(({ hands, width, height, fovY, poses }) => {
+    const SKIN = [214, 166, 136];
+    window.handPoses = poses;
+    window.handLens = { fovY };
+    window.handsDrawn = null;
+    const mul = (a, b) => {
+      const out = new Array(9).fill(0);
+      for (let i = 0; i < 3; i += 1) for (let j = 0; j < 3; j += 1) for (let k = 0; k < 3; k += 1) out[i * 3 + j] += a[i * 3 + k] * b[k * 3 + j];
+      return out;
+    };
+    const rotation = (yaw, pitch, roll) => {
+      const [cy, sy, cx, sx, cz, sz] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch), Math.cos(roll), Math.sin(roll)];
+      return mul(mul([cy, 0, sy, 0, 1, 0, -sy, 0, cy], [1, 0, 0, 0, cx, -sx, 0, sx, cx]), [cz, -sz, 0, sz, cz, 0, 0, 0, 1]);
+    };
+    // Each hand at rest: its palm to the camera (+z), its fingers up (+y),
+    // its thumb's side to the camera's right for a right hand and to its
+    // left for a left one, about the middle of its palm.
+    const rest = {};
+    for (const side of ['right', 'left']) {
+      const hand = hands[side];
+      const { along, across } = hand.axes;
+      const out = side === 'right'
+        ? [across[1] * along[2] - across[2] * along[1], across[2] * along[0] - across[0] * along[2], across[0] * along[1] - across[1] * along[0]]
+        : [along[1] * across[2] - along[2] * across[1], along[2] * across[0] - along[0] * across[2], along[0] * across[1] - along[1] * across[0]];
+      const x = side === 'right' ? 1 : -1;
+      // Rows: what each of the camera's axes is in the model's.
+      const turn = [x * across[0], x * across[1], x * across[2], along[0], along[1], along[2], out[0], out[1], out[2]];
+      const palm = [0, 5, 9, 13, 17];
+      const middle = [0, 1, 2].map((k) => palm.reduce((sum, i) => sum + hand.joints[i][k], 0) / palm.length);
+      rest[side] = { turn, middle };
+    }
+    const VS = `
+      attribute vec3 aPos; attribute vec3 aNormal;
+      uniform mat4 uModel; uniform mat4 uProj;
+      varying vec3 vNormal;
+      void main() {
+        vNormal = mat3(uModel) * aNormal;
+        gl_Position = uProj * uModel * vec4(aPos, 1.0);
+      }`;
+    const FS = `
+      precision mediump float;
+      varying vec3 vNormal;
+      uniform vec3 uLight;
+      void main() {
+        vec3 skin = vec3(${SKIN.map((c) => (c / 255).toFixed(3))});
+        vec3 n = normalize(vNormal);
+        if (!gl_FrontFacing) n = -n;
+        float d = max(dot(n, normalize(uLight)), 0.0);
+        vec3 h = normalize(normalize(uLight) + vec3(0.0, 0.0, 1.0));
+        float s = pow(max(dot(n, h), 0.0), 20.0) * 0.1;
+        gl_FragColor = vec4(skin * (0.45 + 0.65 * d) + s, 1.0);
+      }`;
+
+    // What is behind the hands, standing still: a wall speckled in greys
+    // and blues (never skin, and nothing a finger's shape), for the engine
+    // to hold on to as a phone holds on to the room. With nothing behind
+    // them, a hand that turned was taken for the camera going round it.
+    // Painted where the drawing is built: a canvas painted as the page
+    // opened was blank by the time it was drawn (headless Chromium resets
+    // its graphics as a page starts), and the hands stood on black, where
+    // a tilted hand's points came out 17 to 18% of its palm astray.
+    const paintBackdrop = () => {
+      const backdrop = document.createElement('canvas');
+      backdrop.width = 240;
+      backdrop.height = 320;
+      const g = backdrop.getContext('2d', { willReadFrequently: true });
+      let seed = 7;
+      const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      g.fillStyle = 'rgb(150, 162, 176)';
+      g.fillRect(0, 0, 240, 320);
+      for (let i = 0; i < 900; i += 1) {
+        const [x, y, size, grey] = [random() * 240, random() * 320, 2 + random() * 5, 110 + random() * 100];
+        g.fillStyle = `rgb(${grey * 0.94}, ${grey}, ${Math.min(255, grey * 1.08)})`;
+        if (random() < 0.5) {
+          g.fillRect(x, y, size, size);
+        } else {
+          g.beginPath();
+          g.arc(x, y, size / 2, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+      return backdrop;
+    };
+
+    navigator.mediaDevices.getUserMedia = async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const copy = document.createElement('canvas');
+      copy.width = width;
+      copy.height = height;
+      const shown = copy.getContext('2d');
+      shown.fillStyle = 'rgb(150, 162, 176)';
+      shown.fillRect(0, 0, width, height);
+      const gl = canvas.getContext('webgl', { preserveDrawingBuffer: true, antialias: true });
+      // Headless Chromium loses a WebGL context at the start of a page:
+      // built again when it comes back.
+      let built = null;
+      canvas.addEventListener('webglcontextlost', (event) => {
+        event.preventDefault();
+        built = null;
+      });
+      const build = () => {
+        const compile = (type, text) => {
+          const shader = gl.createShader(type);
+          gl.shaderSource(shader, text);
+          gl.compileShader(shader);
+          if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+          return shader;
+        };
+        const program = gl.createProgram();
+        gl.attachShader(program, compile(gl.VERTEX_SHADER, VS));
+        gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FS));
+        gl.linkProgram(program);
+        const buffer = (data, Type = Float32Array, target = gl.ARRAY_BUFFER) => {
+          const b = gl.createBuffer();
+          gl.bindBuffer(target, b);
+          gl.bufferData(target, new Type(data), gl.STATIC_DRAW);
+          return b;
+        };
+        const mesh = (pos, nor, idx) => ({ pos: buffer(pos), nor: buffer(nor), idx: buffer(idx, Uint16Array, gl.ELEMENT_ARRAY_BUFFER), count: idx.length });
+        const meshes = {};
+        for (const side of ['right', 'left']) {
+          const hand = hands[side];
+          meshes[side] = [mesh(hand.positions, hand.normals, hand.indices), mesh(hand.forearm.pos, hand.forearm.nor, hand.forearm.idx)];
+        }
+        // The backdrop: the whole picture, behind everything.
+        const back = gl.createProgram();
+        gl.attachShader(back, compile(gl.VERTEX_SHADER, 'attribute vec2 aCorner; varying vec2 vUv; void main() { vUv = vec2(aCorner.x, -aCorner.y) * 0.5 + 0.5; gl_Position = vec4(aCorner, 0.0, 1.0); }'));
+        gl.attachShader(back, compile(gl.FRAGMENT_SHADER, 'precision mediump float; varying vec2 vUv; uniform sampler2D uMap; void main() { gl_FragColor = texture2D(uMap, vUv); }'));
+        gl.linkProgram(back);
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, paintBackdrop());
+        for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, name, value);
+        return { program, meshes, back: { program: back, texture, corners: buffer([-1, -1, 1, -1, -1, 1, 1, 1]) } };
+      };
+      let frame = 0;
+      let drawn = -Infinity;
+      let stream = null;
+      const draw = (now) => {
+        // Once the page has let this camera go (to start another), nothing more is drawn for it.
+        if (stream && stream.getTracks().every((track) => track.readyState === 'ended')) return;
+        requestAnimationFrame(draw);
+        if (now - drawn < 1000 / 30 - 2) return;
+        drawn = now;
+        if (gl.isContextLost()) return;
+        built = built || build();
+        const posesNow = JSON.parse(JSON.stringify(window.handPoses));
+        const lens = (window.handLens.fovY * Math.PI) / 180;
+        const f = 1 / Math.tan(lens / 2);
+        const aspect = width / height;
+        const [near, far] = [0.01, 10];
+        const projection = [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0];
+        gl.viewport(0, 0, width, height);
+        gl.clearColor(150 / 255, 162 / 255, 176 / 255, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.disable(gl.DEPTH_TEST);
+        for (let i = 0; i < 4; i += 1) gl.disableVertexAttribArray(i);
+        gl.useProgram(built.back.program);
+        const corner = gl.getAttribLocation(built.back.program, 'aCorner');
+        gl.bindBuffer(gl.ARRAY_BUFFER, built.back.corners);
+        gl.enableVertexAttribArray(corner);
+        gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, built.back.texture);
+        gl.uniform1i(gl.getUniformLocation(built.back.program, 'uMap'), 0);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        gl.disableVertexAttribArray(corner);
+        gl.enable(gl.DEPTH_TEST);
+        gl.useProgram(built.program);
+        const uniform = (name) => gl.getUniformLocation(built.program, name);
+        gl.uniformMatrix4fv(uniform('uProj'), false, projection);
+        gl.uniform3fv(uniform('uLight'), [-0.35, 0.6, 0.75]);
+        const drawnHands = [];
+        const deg = Math.PI / 180;
+        for (const pose of posesNow) {
+          const { turn, middle } = rest[pose.side];
+          const r = mul(rotation(pose.yaw * deg, pose.pitch * deg, pose.roll * deg), turn);
+          // p_camera = r (p - middle) + at
+          const t = [0, 1, 2].map((i) => pose.at[i] - (r[i * 3] * middle[0] + r[i * 3 + 1] * middle[1] + r[i * 3 + 2] * middle[2]));
+          gl.uniformMatrix4fv(uniform('uModel'), false, [r[0], r[3], r[6], 0, r[1], r[4], r[7], 0, r[2], r[5], r[8], 0, t[0], t[1], t[2], 1]);
+          for (const m of built.meshes[pose.side]) {
+            for (const [name, b] of [['aPos', m.pos], ['aNormal', m.nor]]) {
+              const where = gl.getAttribLocation(built.program, name);
+              gl.bindBuffer(gl.ARRAY_BUFFER, b);
+              gl.enableVertexAttribArray(where);
+              gl.vertexAttribPointer(where, 3, gl.FLOAT, false, 0, 0);
+            }
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.idx);
+            gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, 0);
+          }
+          const metres = hands[pose.side].joints.map(([x, y, z]) => [0, 1, 2].map((i) => r[i * 3] * x + r[i * 3 + 1] * y + r[i * 3 + 2] * z + t[i]));
+          const pixels = metres.map(([x, y, z]) => [(((f / aspect) * x) / -z + 1) / 2 * width, (1 - (f * y) / -z) / 2 * height]);
+          drawnHands.push({ side: pose.side, rotation: r, metres, pixels });
+        }
+        shown.drawImage(canvas, 0, 0);
+        frame += 1;
+        window.handsDrawn = { poses: posesNow, fovY: window.handLens.fovY, frame, width, height, hands: drawnHands };
+      };
+      requestAnimationFrame(draw);
+      stream = copy.captureStream(30);
+      return stream;
+    };
+  }, { hands: GENERIC_HANDS, width, height, fovY, poses });
 }
 
 /**
@@ -4232,6 +4552,517 @@ test.describe('faces', () => {
     await page.evaluate(() => (window.facePose = { yaw: 0, pitch: 0, roll: 0, at: [0, 0, 40] }));
     await page.waitForFunction(() => window.faceSession.state === 'searching', null, { timeout: 20_000 });
     await expect.poll(() => page.evaluate(() => document.getElementById('nose').object3D.visible)).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+});
+
+/**
+ * How the hands demo sees the drawn hands (`cameraShowingAHand`) once they
+ * have been put at `poses` and held there for a while. The module takes
+ * every hand for an average one (`HAND_SIZE`), and the drawn hand is
+ * smaller: it is placed further off by as many times (`grow`), each point
+ * on its line of sight. For each drawn hand, the hand found on its side,
+ * and how far it is from where an average hand would be: its points in the
+ * picture (as a share of the drawn palm's length, wrist to middle knuckle),
+ * in space (in the camera's own frame, as a share of that distance), its
+ * distance against that one, and the turn of its palm (degrees; out of the
+ * palm as the module has it, the turn from the index finger's knuckle to
+ * the little finger's about the wrist). And where the camera is (the
+ * engine follows the picture, which should keep it still), and how far it
+ * has turned, in degrees.
+ */
+async function handsAt(page, poses, settle = 1500) {
+  return page.evaluate(async ({ poses, settle, drawnSize }) => {
+    window.handPoses = poses;
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    while (!window.handsDrawn || JSON.stringify(window.handsDrawn.poses) !== JSON.stringify(poses)) await wait(30);
+    await wait(settle);
+    const { hands, camera, THREE, module } = window.quarDemo;
+    const drawn = window.handsDrawn;
+    const grow = module.HAND_SIZE / drawnSize;
+    const toCamera = camera.quaternion.clone().invert();
+    const out = (joints, side) => {
+      const at = (i) => new THREE.Vector3(...joints(i));
+      const n = at(5).sub(at(0)).cross(at(17).sub(at(0))).normalize();
+      return side === 'left' ? n.negate() : n;
+    };
+    return {
+      found: hands.hands.map((hand) => hand.side),
+      // Where the camera is in the session's world, and how far it has turned: the engine follows the picture.
+      camera: [...camera.position.toArray(), (2 * Math.acos(Math.min(1, Math.abs(camera.quaternion.w))) * 180) / Math.PI],
+      hands: drawn.hands.map((drawnHand) => {
+        const hand = hands.hand(drawnHand.side);
+        if (!hand) return null;
+        const inCamera = (i) => new THREE.Vector3().fromArray(hand.joints, i * 3).sub(camera.position).applyQuaternion(toCamera).toArray();
+        const palm = Math.hypot(drawnHand.pixels[9][0] - drawnHand.pixels[0][0], drawnHand.pixels[9][1] - drawnHand.pixels[0][1]);
+        const distance = -[0, 5, 9, 13, 17].reduce((sum, i) => sum + drawnHand.metres[i][2], 0) / 5 * grow;
+        let inPicture = 0;
+        let inSpace = 0;
+        for (let i = 0; i < 21; i += 1) {
+          const seen = hand.landmarks[i];
+          inPicture += Math.hypot(seen.x * drawn.width - drawnHand.pixels[i][0], seen.y * drawn.height - drawnHand.pixels[i][1]);
+          const p = inCamera(i);
+          inSpace += Math.hypot(...[0, 1, 2].map((k) => p[k] - drawnHand.metres[i][k] * grow));
+        }
+        return {
+          side: hand.side,
+          inPicture: inPicture / 21 / palm,
+          inSpace: inSpace / 21 / distance,
+          distance: hand.distance / distance,
+          turned: (out(inCamera, hand.side).angleTo(out((i) => drawnHand.metres[i], drawnHand.side)) * 180) / Math.PI,
+          openness: hand.openness,
+        };
+      }),
+    };
+  }, { poses, settle, drawnSize: GENERIC_HANDS.right.size });
+}
+
+/** The tag the site's build gave its scripts, for a page of a test's own that loads them as the demos do. */
+function siteTag() {
+  return fs.readFileSync(path.join(repo, 'docs', 'hands-demo.html'), 'utf8').match(/quar-demo\.js\?v=([0-9a-f]+)/)[1];
+}
+
+/** What `handsAt` found for one drawn hand, held to how well the model does on the drawn hands. */
+function expectFound(seen, name) {
+  expect(seen, name).not.toBeNull();
+  // Its points within an eighth of the palm's length of where the picture
+  // shows them (5.4 to 6.7% when this was written), in space within 15% of
+  // the distance (3 to 9%), the distance within 12% (0 to 6%), the palm
+  // turned within 30 degrees of the drawn one (3 to 20: the model guesses
+  // depth along the fingers least well), and open.
+  expect(seen.inPicture, name).toBeLessThan(0.12);
+  expect(seen.inSpace, name).toBeLessThan(0.15);
+  expect(Math.abs(seen.distance - 1), name).toBeLessThan(0.12);
+  expect(seen.turned, name).toBeLessThan(30);
+  expect(seen.openness, name).toBeGreaterThan(0.9);
+}
+
+const rounded = (value) => JSON.stringify(value, (key, v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v));
+
+/**
+ * A picture of the drawn hand (`cameraShowingAHand`) at `pose`, as its own
+ * camera took it, 60 degrees across: a PNG, square (the emulated camera of
+ * the browser's AR shows a picture as a square), and where the hand's 21
+ * points are in it, as shares of its side.
+ */
+async function pictureOfAHand(context, pose, size = 512) {
+  const maker = await context.newPage();
+  await cameraShowingAHand(maker, { width: size, height: size, fovY: 60, poses: [pose] });
+  await maker.route('**/a-drawn-hand.html', (route) => route.fulfill({ contentType: 'text/html', body: '<!DOCTYPE html><html lang="en"><title>A hand</title></html>' }));
+  await maker.goto('/a-drawn-hand.html');
+  const drawn = await maker.evaluate(async () => {
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const video = document.createElement('video');
+    video.muted = true;
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: true });
+    await video.play();
+    while (!window.handsDrawn || window.handsDrawn.frame < 10) await wait(30);
+    await wait(300);
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    const { width, height, hands } = window.handsDrawn;
+    for (const track of video.srcObject.getTracks()) track.stop();
+    return { png: canvas.toDataURL('image/png'), points: hands[0].pixels.map(([x, y]) => [x / width, y / height]) };
+  });
+  await maker.close();
+  return { png: Buffer.from(drawn.png.slice(drawn.png.indexOf(',') + 1), 'base64'), points: drawn.points };
+}
+
+test.describe('hands', () => {
+  // MediaPipe runs on the processor here (`?delegate=cpu`), as for faces.
+  test('hand effects: hands are found where they are drawn, on the back camera and the front one, and the looks are laid on them', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    await cameraShowingAHand(page, { fovY: 70 });
+    const { problems, requests } = watch(page);
+    await page.goto('/hands-demo.html?delegate=cpu');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 90_000 });
+    // On a phone the back camera comes first: the engine, here.
+    await expect(page.locator('#camera-btn')).toHaveText('Use the front camera');
+    await page.waitForFunction(() => window.quarDemo.hands.hands.length > 0, null, { timeout: 90_000 });
+    await expect(page.locator('#state')).toHaveText('Hand found');
+
+    // The hand palm on, turned, tilted, its back to the camera, a left hand
+    // aside, further off: found on its own side, where it is drawn.
+    const poses = [
+      { name: 'right, palm on, 40 cm', side: 'right', yaw: 0, pitch: 0, roll: 0, at: [0, 0, -0.4] },
+      { name: 'right, turned 30 degrees', side: 'right', yaw: 30, pitch: 0, roll: 0, at: [0, 0, -0.4] },
+      { name: 'right, tilted', side: 'right', yaw: 0, pitch: -20, roll: 15, at: [0.02, -0.02, -0.4] },
+      { name: 'right, its back to the camera', side: 'right', yaw: 180, pitch: 0, roll: 0, at: [0, 0, -0.4] },
+      { name: 'left, palm on, aside', side: 'left', yaw: 0, pitch: 0, roll: -10, at: [-0.04, 0.02, -0.35] },
+      { name: 'right, further off', side: 'right', yaw: 10, pitch: 0, roll: 0, at: [0, 0, -0.6] },
+    ];
+    for (const { name, ...pose } of poses) {
+      const seen = await handsAt(page, [pose]);
+      console.log(`${name}: ${rounded(seen)}`);
+      expect(seen.found, name).toEqual([pose.side]);
+      expectFound(seen.hands[0], name);
+      // The engine holds the camera still on the wall behind the hand
+      // (exactly, when this was written): a hand that turns is not taken
+      // for the camera going round it.
+      expect(Math.hypot(...seen.camera.slice(0, 3)), name).toBeLessThan(0.02);
+      expect(seen.camera[3], name).toBeLessThan(1);
+    }
+
+    // Both hands at once, palms on, the thumbs inwards.
+    const both = await handsAt(page, [
+      { side: 'right', yaw: 0, pitch: 0, roll: 0, at: [-0.09, 0, -0.45] },
+      { side: 'left', yaw: 0, pitch: 0, roll: 0, at: [0.09, 0, -0.45] },
+    ]);
+    console.log(`both hands: ${rounded(both)}`);
+    expect([...both.found].sort()).toEqual(['left', 'right']);
+    both.hands.forEach((seen, i) => expectFound(seen, `both hands, the ${['right', 'left'][i]}`));
+    await expect(page.locator('#state')).toHaveText('Two hands');
+
+    // The watch: on the wrist whose back the camera sees, its dial to the
+    // camera, and none on the wrist out of view; with the palm to the
+    // camera the hint says to turn the hand over.
+    await handsAt(page, [{ side: 'right', yaw: 180, pitch: 0, roll: 0, at: [0, 0, -0.4] }]);
+    const watchOn = await page.evaluate(() => {
+      const { looks, hands, camera, THREE } = window.quarDemo;
+      const watch = looks.watches.right;
+      const dial = watch.head.getWorldPosition(new THREE.Vector3());
+      const facing = new THREE.Vector3(0, 0, 1).applyQuaternion(watch.head.getWorldQuaternion(new THREE.Quaternion()));
+      return {
+        shown: watch.object.visible && watch.object.children.every((child) => child.visible),
+        other: looks.watches.left.object.visible,
+        apart: watch.object.position.distanceTo(new THREE.Vector3(...hands.hand('right').wrist.position)),
+        facing: facing.dot(camera.position.clone().sub(dial).normalize()),
+      };
+    });
+    console.log(`the watch: ${rounded(watchOn)}`);
+    expect(watchOn).toEqual({ shown: true, other: false, apart: expect.any(Number), facing: expect.any(Number) });
+    expect(watchOn.apart).toBeLessThan(1e-6);
+    expect(watchOn.facing).toBeGreaterThan(0.7);
+    await expect(page.locator('#hint')).toBeHidden();
+    await page.screenshot({ path: testInfo.outputPath('watch.png') });
+    await handsAt(page, [{ side: 'right', yaw: 0, pitch: 0, roll: 0, at: [0, 0, -0.4] }], 500);
+    await expect(page.locator('#hint')).toHaveText('Turn your hand over to see the watch.');
+
+    // The flame: what to do first, then lit over the open palm; with the
+    // palm turned down it goes out in a puff of smoke, and the hint says
+    // to turn the palm up.
+    await page.check('#look-flame');
+    await expect(page.locator('#hint')).toHaveText('Open your hand, palm up, to light the flame. Close it to put it out.');
+    await expect.poll(() => page.evaluate(() => window.quarDemo.looks.flameStrength('right')), { timeout: 10_000 }).toBeGreaterThan(0.8);
+    const flame = await page.evaluate(() => {
+      const { looks, hands, THREE } = window.quarDemo;
+      const palm = new THREE.Vector3(...hands.hand('right').palm.position);
+      return {
+        shown: looks.flames.right.object.visible,
+        watch: looks.watches.right.object.children.some((child) => child.visible),
+        fromThePalm: looks.flames.right.object.position.distanceTo(palm),
+      };
+    });
+    console.log(`the flame: ${rounded(flame)}`);
+    expect(flame).toEqual({ shown: true, watch: false, fromThePalm: expect.any(Number) });
+    // Its foot 2.5 cm out from the palm.
+    expect(flame.fromThePalm).toBeCloseTo(0.025, 4);
+    await page.screenshot({ path: testInfo.outputPath('flame.png') });
+    const puffs = await page.evaluate(() => window.quarDemo.looks.puffs);
+    await handsAt(page, [{ side: 'right', yaw: 0, pitch: 50, roll: 0, at: [0, 0, -0.4] }], 2000);
+    const out = await page.evaluate(() => ({ found: window.quarDemo.hands.hands.length, strength: window.quarDemo.looks.flameStrength('right'), puffs: window.quarDemo.looks.puffs }));
+    console.log(`palm down: ${rounded(out)}`);
+    expect(out.found).toBe(1);
+    expect(out.strength).toBeLessThan(0.05);
+    expect(out.puffs).toBe(puffs + 1);
+    await expect(page.locator('#hint')).toHaveText('Turn your palm up to light the flame.');
+
+    // Sparks from the fingertips, and a burst each time thumb and index
+    // finger meet (the drawn hand cannot pinch: given a hand that does).
+    await handsAt(page, [{ side: 'right', yaw: 0, pitch: 0, roll: 0, at: [0, 0, -0.4] }], 300);
+    await page.check('#look-sparks');
+    await expect(page.locator('#hint')).toHaveText('Move your fingers. Touch thumb and finger for a burst.');
+    await expect.poll(() => page.evaluate(() => window.quarDemo.looks.sparks.alive), { timeout: 10_000 }).toBeGreaterThan(20);
+    const bursts = await page.evaluate(() => {
+      const { looks, hands } = window.quarDemo;
+      const hand = hands.hand('right');
+      const before = looks.bursts;
+      for (const pinch of [0.05, 0.01, 0.02, 0.05, 0.01]) looks.throwSparks([{ ...hand, id: -1, pinch }], 1 / 30);
+      return looks.bursts - before;
+    });
+    expect(bursts).toBe(2);
+    await page.screenshot({ path: testInfo.outputPath('sparks.png') });
+
+    // The front camera, which the drawn hand is now seen by (63 degrees
+    // across its height, as MediaPipe takes a camera to be): found there,
+    // and "More" says so.
+    await page.evaluate(() => (window.handLens.fovY = 63));
+    await page.click('#camera-btn');
+    await expect(page.locator('#camera-btn')).toHaveText('Use the back camera', { timeout: 30_000 });
+    expect(await page.evaluate(() => [window.quarDemo.front.running, window.quarDemo.session.running])).toEqual([true, false]);
+    const front = await handsAt(page, [{ side: 'right', yaw: 15, pitch: 0, roll: 0, at: [0.02, 0, -0.38] }]);
+    console.log(`the front camera: ${rounded(front)}`);
+    expect(front.found).toEqual(['right']);
+    expectFound(front.hands[0], 'the front camera');
+    await page.click('.readout-more');
+    await expect(page.locator('#camera-in-use')).toHaveText('The front camera');
+    await expect(page.locator('#delegate')).toHaveText('The processor');
+    await expect(page.locator('#hands-found')).toHaveText(/^Right, \d+% sure$/);
+    await expect(page.locator('#model-time')).toHaveText(/^\d+\.\d ms$/);
+    console.log(`the model: ${await page.locator('#model-time').textContent()} a frame, ${await page.locator('#looked').textContent()} looked at a second`);
+    await page.click('.readout-more');
+    await page.screenshot({ path: testInfo.outputPath('front-camera.png') });
+
+    // A photo, shown to share or save.
+    await page.click('#photo-btn');
+    await expect(page.locator('#capture-sheet')).toBeVisible({ timeout: 10_000 });
+    await page.click('#close-btn');
+    await expect(page.locator('#capture-sheet')).toBeHidden();
+
+    // Back to the back camera, and found there again; ended, the start screen.
+    await page.evaluate(() => (window.handLens.fovY = 70));
+    await page.click('#camera-btn');
+    await expect(page.locator('#camera-btn')).toHaveText('Use the front camera', { timeout: 30_000 });
+    expect(await page.evaluate(() => [window.quarDemo.front.running, window.quarDemo.session.running])).toEqual([false, true]);
+    const back = await handsAt(page, [{ side: 'right', yaw: 0, pitch: 0, roll: 0, at: [0, 0, -0.4] }]);
+    expect(back.found).toEqual(['right']);
+    expectFound(back.hands[0], 'the back camera again');
+    await page.evaluate(() => window.quarDemo.session.end());
+    await expect(page.locator('#start')).toBeVisible();
+
+    expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v='))).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  // MediaPipe's runtime and the hand model come to 19 MB (about 10 over
+  // the wire): while they come, the start screen says how far, beside a
+  // hand in dots that lights up as they do, and so does the view where the
+  // camera is started first. The network is slowed here.
+  test('hand effects: how far the hand model has come, on the start screen and over the view started meanwhile', async ({ page, context }) => {
+    test.setTimeout(180_000);
+    const { problems } = watch(page);
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Network.enable');
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: 1_500_000, uploadThroughput: 1_000_000 });
+    await page.goto('/hands-demo.html?delegate=cpu');
+    await expect(page.locator('#loading')).toBeVisible({ timeout: 30_000 });
+
+    // Counted up as the files come, in words and on the bar.
+    const bar = page.locator('#loading-bar');
+    const counted = [];
+    await expect.poll(async () => {
+      const now = Number(await bar.getAttribute('aria-valuenow'));
+      counted.push(now);
+      return now;
+    }, { timeout: 60_000, intervals: [250] }).toBeGreaterThanOrEqual(20);
+    console.log(`counted on the start screen: ${counted.join(', ')}`);
+    expect(counted.some((share) => share > 0 && share < 20)).toBe(true);
+    expect(counted).toEqual([...counted].sort((a, b) => a - b));
+    await expect(page.locator('#loading-words')).toHaveText(/^Getting the hand model ready: \d+%$/);
+    // The hand in dots is drawn beside it.
+    const dotted = await page.locator('#loading-hand').evaluate((canvas) => {
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      let lit = 0;
+      for (let i = 3; i < data.length; i += 4) if (data[i] > 0) lit += 1;
+      return { lit, of: canvas.width * canvas.height };
+    });
+    expect(dotted.lit).toBeGreaterThan(dotted.of * 0.03);
+
+    // The camera started before the model has come: the view says how far it has come too.
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#loading-view')).toBeVisible();
+    await expect(page.locator('#hint')).toHaveText(/^(Getting the hand model ready: \d+%|Starting the hand model)$/, { timeout: 10_000 });
+    await expect(page.locator('#hint')).toHaveAttribute('data-loading', '');
+
+    // Once it is ready, the dots go and the hint says what to do.
+    await page.waitForFunction(() => window.quarDemo.hands.loading.stage === 'ready', null, { timeout: 120_000 });
+    await expect(page.locator('#loading-view')).toBeHidden({ timeout: 5_000 });
+    await expect(page.locator('#state')).toHaveText('Looking');
+    await expect(page.locator('#hint')).toHaveText('Hold a hand up in front of the camera, fingers spread.');
+    await expect(page.locator('#hint')).not.toHaveAttribute('data-loading');
+    // And the start screen, back after the camera is stopped, says it is ready.
+    await page.evaluate(() => window.quarDemo.session.end());
+    await expect(page.locator('#start')).toBeVisible();
+    await expect(page.locator('#loading-words')).toHaveText('The hand model is ready');
+    await expect(bar).toHaveAttribute('aria-valuenow', '100');
+    expect(problems).toEqual([]);
+  });
+
+  // The hands module's A-Frame components, on a page of the test's own,
+  // served beside the site's pages and loading what they load, with the
+  // site's own tag so that each module is loaded once: the scene's AR
+  // session (the engine here, the back camera), a ball on the tip of the
+  // index finger and the hand hiding what is behind it.
+  test('hand effects in A-Frame: the scene\'s hands, a ball on the tip of the index finger, and the hand hiding what is behind it', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(150_000);
+    await cameraShowingAHand(page, { fovY: 70 });
+    const { problems, requests } = watch(page);
+    const tag = siteTag();
+    await page.route('**/hand-components.html', (route) => route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The hands module's A-Frame components</title>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
+  <style>html, body { margin: 0; height: 100%; overflow: hidden; } #stage { position: fixed; inset: 0; }</style>
+  <script src="assets/vendor/aframe.min.js?v=${tag}"></script>
+</head>
+<body>
+  <div id="stage">
+    <a-scene embedded quar-ar quar-hands="delegate: cpu" vr-mode-ui="enabled: false" xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
+      <a-entity camera></a-entity>
+      <a-entity id="tip" quar-hand="hand: any; at: indexTip"><a-sphere radius="0.006" color="#e3342f"></a-sphere></a-entity>
+      <a-entity id="hider" quar-hand-occluder></a-entity>
+    </a-scene>
+  </div>
+  <button id="start" type="button" style="position: fixed; left: 10px; bottom: 10px; z-index: 5">Start</button>
+  <script type="module">
+    import { aframeSession, registerAFrame } from './assets/quar-sdk.js?v=${tag}';
+    import { aframeHands, registerHandsAFrame } from './assets/quar-hands.js?v=${tag}';
+    import { handsOptions, sessionOptions } from './assets/quar-demo.js?v=${tag}';
+    registerAFrame(AFRAME, sessionOptions());
+    registerHandsAFrame(AFRAME, handsOptions());
+    const scene = document.querySelector('a-scene');
+    Promise.all([aframeSession(scene), aframeHands(scene)]).then(([session, hands]) => {
+      window.arSession = session;
+      window.hands = hands;
+      document.getElementById('start').addEventListener('click', () => session.start().then(() => (window.started = true)));
+    });
+  </script>
+</body>
+</html>`,
+    }));
+    await page.goto('/hand-components.html');
+    await page.waitForFunction(() => window.hands, null, { timeout: 60_000 });
+    await page.click('#start');
+    await page.waitForFunction(() => window.started && window.hands.hands.length > 0, null, { timeout: 90_000 });
+
+    const pose = { side: 'right', yaw: 10, pitch: -5, roll: 5, at: [0.01, 0.01, -0.4] };
+    const placed = await page.evaluate(async (pose) => {
+      window.handPoses = [pose];
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      while (!window.handsDrawn || JSON.stringify(window.handsDrawn.poses) !== JSON.stringify([pose])) await wait(30);
+      await wait(1500);
+      const scene = document.querySelector('a-scene');
+      const THREE = AFRAME.THREE;
+      const hand = window.hands.hand('right');
+      const tip = document.getElementById('tip').object3D;
+      const at = tip.getWorldPosition(new THREE.Vector3());
+      const hider = document.getElementById('hider').getObject3D('quar-hand-occluder');
+      // Where the ball is drawn on the stage, against where the picture
+      // shows the tip of the index finger: the back camera's picture covers
+      // the stage, unmirrored.
+      const stage = document.getElementById('stage').getBoundingClientRect();
+      const ndc = at.clone().project(scene.camera);
+      const ball = [(ndc.x + 1) / 2 * stage.width, (1 - ndc.y) / 2 * stage.height];
+      const video = document.querySelector('#stage video');
+      const [fw, fh] = [video.videoWidth, video.videoHeight];
+      const scale = Math.max(stage.width / fw, stage.height / fh);
+      const onStage = ([x, y]) => [stage.width / 2 + (x - fw / 2) * scale, stage.height / 2 + (y - fh / 2) * scale];
+      const drawn = window.handsDrawn.hands[0].pixels;
+      const landmark = onStage([hand.landmarks[8].x * fw, hand.landmarks[8].y * fh]);
+      const [wrist, knuckle] = [onStage(drawn[0]), onStage(drawn[9])];
+      const tipDrawn = onStage(drawn[8]);
+      return {
+        onItsJoint: at.distanceTo(new THREE.Vector3().fromArray(hand.joints, 8 * 3)),
+        drawnOnItsPoint: Math.hypot(ball[0] - landmark[0], ball[1] - landmark[1]),
+        pointFromTheTip: Math.hypot(landmark[0] - tipDrawn[0], landmark[1] - tipDrawn[1]) / Math.hypot(knuckle[0] - wrist[0], knuckle[1] - wrist[1]),
+        shown: tip.visible,
+        hiding: Boolean(hider && hider.visible),
+        cameraAt: scene.camera.el.object3D.position.toArray().map((v) => Math.abs(v) < 0.5),
+        lookControls: scene.camera.el.hasAttribute('look-controls'),
+      };
+    }, pose);
+    console.log(`A-Frame: ${rounded(placed)}`);
+    expect(placed.onItsJoint).toBeLessThan(1e-6);
+    // Drawn where MediaPipe saw the tip in the picture (0.014 px when this
+    // was written): the session's camera sees as the engine's lens does.
+    expect(placed.drawnOnItsPoint).toBeLessThan(0.5);
+    expect(placed.pointFromTheTip).toBeLessThan(0.12);
+    expect(placed).toMatchObject({ shown: true, hiding: true, cameraAt: [true, true, true], lookControls: false });
+    await page.screenshot({ path: testInfo.outputPath('aframe-hand.png') });
+
+    // Taken out of view, the hand is not found, and what is held on it is hidden.
+    await page.evaluate(() => (window.handPoses = [{ side: 'right', yaw: 0, pitch: 0, roll: 0, at: [0, 0, 0.4] }]));
+    await page.waitForFunction(() => window.hands.hands.length === 0, null, { timeout: 20_000 });
+    await expect.poll(() => page.evaluate(() => [document.getElementById('tip').object3D.visible, document.getElementById('hider').getObject3D('quar-hand-occluder').visible])).toEqual([false, false]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('hand effects on the browser\'s own AR: once the way up of the camera\'s picture is known, a hand is found in it, on its lines of sight', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(240_000);
+    // The drawn hand, palm on, as its own camera took it, shown 30 cm wide
+    // half a metre ahead of the emulated phone, upright and facing it.
+    const drawn = await pictureOfAHand(page.context(), { side: 'right', yaw: 0, pitch: 0, roll: 0, at: [0, 0, -0.4] });
+    await page.route('**/assets/a-drawn-hand.png', (route) => route.fulfill({ contentType: 'image/png', body: drawn.png }));
+    const shown = { side: 0.3, at: [0, 0, -0.5] };
+    await phoneWithWebXR(page, {
+      camera: { picture: '/assets/a-drawn-hand.png', side: shown.side, at: shown.at, fovy: 60, longest: 1280, bottomUp: true },
+    });
+    const { problems, requests } = watch(page);
+    await page.goto('/hands-demo.html?delegate=cpu');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+    await expect(page.locator('#xr-features')).toContainText('camera-access');
+    // The model is ready before the browser's picture can be looked at:
+    // until its way up is known, no hand is looked for, and the page asks
+    // for a little turn of the phone.
+    await page.waitForFunction(() => window.quarDemo.hands.ready, null, { timeout: 120_000 });
+    await expect(page.locator('#hint')).toHaveText('Turn the phone a little, so that the page can tell which way up the camera\'s picture comes.', { timeout: 20_000 });
+    expect(await page.evaluate(() => window.quarDemo.hands.hands.length)).toBe(0);
+    const way = () => page.evaluate(() => localStorage.getItem('quar-camera-picture'));
+    for (let round = 0; round < 6 && (await way()) === null; round += 1) {
+      for (const down of [1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1, 0]) {
+        await holdPhone(page, { down });
+        await page.waitForTimeout(60);
+      }
+    }
+    expect(await way()).toBe('as-read');
+    await expect(page.locator('#state')).toHaveText('Hand found', { timeout: 30_000 });
+    await page.waitForTimeout(1500);
+
+    // Each of the hand's points, seen from the view, falls where the picture
+    // shows it: on the line of sight through that place of the picture.
+    const seen = await page.evaluate(async ({ shown, points }) => {
+      const session = window.xrSession;
+      const space = await session.requestReferenceSpace('local');
+      const eye = await new Promise((resolve) => {
+        session.requestAnimationFrame((time, frame) => {
+          const { x, y, z } = frame.getViewerPose(space).views[0].transform.position;
+          resolve([x, y, z]);
+        });
+      });
+      const hand = window.quarDemo.hands.hands[0];
+      const half = shown.side / 2;
+      const onThePicture = (point) => [shown.at[0] - half + point[0] * shown.side, shown.at[1] + half - point[1] * shown.side];
+      const palm = Math.hypot(...[0, 1].map((k) => onThePicture(points[9])[k] - onThePicture(points[0])[k]));
+      let off = 0;
+      for (let i = 0; i < 21; i += 1) {
+        const joint = [0, 1, 2].map((k) => hand.joints[i * 3 + k]);
+        // Where the line from the view through the point meets the picture.
+        const t = (shown.at[2] - eye[2]) / (joint[2] - eye[2]);
+        const meets = [0, 1].map((k) => eye[k] + (joint[k] - eye[k]) * t);
+        const there = onThePicture(points[i]);
+        off += Math.hypot(meets[0] - there[0], meets[1] - there[1]);
+      }
+      return { side: hand.side, off: off / 21 / palm, distance: hand.distance, openness: hand.openness, eye };
+    }, { shown, points: drawn.points });
+    console.log(`on the browser's AR: ${rounded(seen)}`);
+    expect(seen.side).toBe('right');
+    expect(seen.off).toBeLessThan(0.12);
+    expect(seen.openness).toBeGreaterThan(0.9);
+    // In front of the phone, at an average hand's distance for its size in the view.
+    expect(seen.distance).toBeGreaterThan(0.3);
+    expect(seen.distance).toBeLessThan(2);
+    await expect(page.locator('#camera-in-use')).toHaveText('The back camera');
+    await page.screenshot({ path: testInfo.outputPath('webxr-hand.png') });
+
+    // The AR view ended by the browser: the start screen again.
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 20_000 });
     expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
     expect(problems).toEqual([]);
   });

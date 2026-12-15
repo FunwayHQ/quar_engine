@@ -4,7 +4,7 @@
  */
 
 import type { Object3D } from 'three';
-import type { ARBackendName, ARCameraPicture, ARCapabilities, ARHit, ARLight, ARPointer, ARSurface, ARTrackingState, EngineDetails } from './types';
+import type { ARBackendName, ARCameraFrame, ARCameraPicture, ARCapabilities, ARHit, ARLight, ARPointer, ARSurface, ARTrackingState, EngineDetails } from './types';
 import type { Vec3 } from './world';
 
 /** What a back end tells the session. */
@@ -70,6 +70,12 @@ export interface Backend {
    * none to hand over (not asked for, not granted, or no new picture).
    */
   cameraPicture(): ARCameraPicture | null;
+  /**
+   * The camera's new frame, for a module that looks at it, in the frame
+   * being drawn: null where there is none (no new camera frame since the
+   * last frame drawn, no picture to be had, or not yet known which way up).
+   */
+  cameraFrame(): ARCameraFrame | null;
   /**
    * Called right after a frame was drawn, for a photo or a recording: put
    * the camera's picture with the scene drawn over it into `canvas`, as the

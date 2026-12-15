@@ -15,7 +15,7 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
 - **Not yet on a phone**: A-Frame pages; photos and video on the engine
   (so not on an iPhone); following a picture or a label round a bottle; the
   engine in a worker on a slow Android phone, which is what the worker is
-  for; distances measured with the accelerometer; faces (below).
+  for; distances measured with the accelerometer; hands (below).
 - **Only in an emulator** (IWER's Meta Quest 3, with its controllers):
   headsets. Drawn for both eyes and aimed with a controller there; hands
   are taken as controllers are, untried, and gaze and pinch (Apple Vision
@@ -84,20 +84,24 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
 
 - Nothing is kept between visits or shared between phones: no saved
   anchors, maps or scenes, no multi-user AR.
-- No hand or body tracking, no sky, no depth of the real scene, so real
-  things do not hide virtual ones (a page can draw a stand-in for a known
-  real object into the depth buffer only, as QUAR's bottle label demo
-  does).
-- Faces are an optional module, apart from the AR session: `quar-face.js`,
-  which runs Google's MediaPipe (0.10.35) on the front camera's picture,
-  with a session of its own (`FaceSession`) and A-Frame components
-  (`registerFaceAFrame`). It is new (2026-12-15): its demo has been seen
-  working on an iPhone, and it has been measured only in a desktop browser
-  with a drawn head. get-quar.mjs does
-  not fetch it, MediaPipe or the face model yet, and this skill has no
-  starter page for it: point the person to the site's face demo
-  (`face-demo.html`) and to the SDK's README ("Faces: an optional module"),
-  and do not write a face page from memory.
+- No body tracking, no sky, no depth of the real scene, so real things
+  do not hide virtual ones (a page can draw a stand-in for a known real
+  object into the depth buffer only, as QUAR's bottle label demo does, and
+  the face and hands modules hide what is behind a head or a hand).
+- Faces and hands are optional modules, apart from the AR session, on
+  Google's MediaPipe (0.10.35), which runs in the page. `quar-face.js` has
+  a session of its own for the front camera (`FaceSession`) and A-Frame
+  components (`registerFaceAFrame`); its demo has been seen working on an
+  iPhone and an Android phone, and it has been measured only in a desktop
+  browser with a drawn head. `quar-hands.js` looks for hands in the camera
+  of the AR session or of a face session (`Hands`, `registerHandsAFrame`);
+  it has not been tried on a phone, only in a desktop browser with drawn
+  hands and on the emulated WebXR phone. Both are new (2026-12-15).
+  get-quar.mjs does not fetch either, nor MediaPipe or the models, and this
+  skill has no starter page for them: point the person to the site's demos
+  (`face-demo.html`, `hands-demo.html`) and to the SDK's README ("Faces: an
+  optional module", "Hands: an optional module"), and do not write a face
+  or hands page from memory.
 - QR codes: versions 1 to 6, digits, capitals and bytes. Image targets:
   register the picture at about the camera frame's size; a picture seen
   larger than it was registered is not found. A label round a bottle or cup

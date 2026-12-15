@@ -40,7 +40,7 @@
  */
 
 import type { Material, Texture } from 'three';
-import { freeCamera, quietAFrame, sceneReady, type AFrameEntity, type AFrameLike, type AFrameScene, type Definition } from '../../session/aframeScene';
+import { freeCamera, keepSceneSession, quietAFrame, sceneReady, type AFrameEntity, type AFrameLike, type AFrameScene, type Definition } from '../../session/aframeScene';
 import { ARSessionError } from '../../session/errors';
 import { FaceSession } from './FaceSession';
 import { FaceMesh, FaceOccluder } from './paint';
@@ -193,6 +193,7 @@ export function registerFaceAFrame(aframe: AFrameLike, options: AFrameFaceOption
         (session) => {
           this.session = session;
           made.set(scene, session);
+          keepSceneSession(scene, session);
           entry.resolve(session);
           scene.emit('quar-ready', { session }, false);
         },
@@ -216,6 +217,7 @@ export function registerFaceAFrame(aframe: AFrameLike, options: AFrameFaceOption
       this.session = null;
       made.delete(this.el);
       waiting.delete(this.el);
+      keepSceneSession(this.el, null);
       if (session) session.end().catch(() => undefined);
     },
   };

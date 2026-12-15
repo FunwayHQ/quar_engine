@@ -588,10 +588,14 @@ interface ARSessionOptions {
     engineThread?: EngineThread;
     /**
      * Whether the page reads the camera's picture (`cameraPicture()`), to look
-     * for QR codes or pictures in it: 'needed' (on 'auto', where the browser's
+     * for QR codes or pictures in it, or has a module look at the camera
+     * (`cameraFrame()`, the hands): 'needed' (on 'auto', where the browser's
      * AR will not hand its picture over, the engine runs instead), 'wanted'
      * (read where it can be), or false (the default). On WebXR the browser is
-     * asked for camera access, which it may ask the person about.
+     * asked for camera access, which it may ask the person about. On the
+     * engine pictures are read only while the page asks for them: the first
+     * `cameraPicture()` after a pause of a second and a half finds none, and
+     * the next frame tracked has one.
      */
     cameraPicture?: false | 'wanted' | 'needed';
     /** The longer side of the camera's pictures, in pixels (960 unless given). */
@@ -870,6 +874,36 @@ interface ARCameraPicture {
     /** Milliseconds reading it took. */
     readMs: number;
 }
+/**
+ * A new frame of the camera's picture, for a module that looks at it (the
+ * hands module), with what it takes to place what is found in it in the
+ * session's world: `cameraFrame()`, from `onFrame`, in a frame drawn in which
+ * a new camera frame came.
+ */
+interface ARCameraFrame {
+    /**
+     * The picture: the camera's video as it is now (the engine, and the face
+     * session: the video is drawn behind the scene in this frame), or the
+     * camera's picture read out of the browser's AR, the right way up. Look
+     * at it before the frame is drawn: the video goes on to its next frame.
+     */
+    image: HTMLVideoElement | ImageData;
+    /** Its size, in pixels. */
+    width: number;
+    height: number;
+    /** Focal lengths, in its pixels. */
+    fx: number;
+    fy: number;
+    /** Where the line of sight through the middle of the lens meets it, in pixels from its top left. */
+    cx: number;
+    cy: number;
+    /** Where the camera was, in the session's world. */
+    position: Vec3$1;
+    /** How it was turned: from the camera's own axes (X right, Y up, looking along -Z, as a Three.js camera's) to the world's. */
+    rotation: Quat$1;
+    /** When it was taken, in milliseconds on the page's clock; later for each new frame. */
+    time: number;
+}
 /** Anything that can be held in place: a Three.js object in the scene. */
 type Holdable = Object3D;
 
@@ -1086,6 +1120,17 @@ declare class ARSession {
      * milliseconds: ask for one only as often as it is needed.
      */
     cameraPicture(): ARCameraPicture | null;
+    /**
+     * The camera's new frame, for a module that looks at it (the hands
+     * module), with its lens and where the camera was: call it from `onFrame`.
+     * On the engine it is the video as it is now, which is what is drawn
+     * behind the scene in this frame, once a camera frame has come since the
+     * last frame drawn. On the browser's AR it is the camera's picture, read
+     * out (where the page asked for pictures and the browser hands them over)
+     * once it is known which way up it comes. In the desktop preview, and in
+     * the other frames, null.
+     */
+    cameraFrame(): ARCameraFrame | null;
     /**
      * A photo of the AR view: the camera's picture with the scene drawn over
      * it, as the person sees them (the page's own elements left out), taken
@@ -2424,4 +2469,4 @@ declare class TrackerWorker implements AnchorTracker, MotionSink, OrientationSin
 }
 
 export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PictureWay, PointerRay, SurfaceOutlines, TargetAnchor, TrackerWorker, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };
-export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPointer, ARPreference, ARRecording, ARRecordingOptions, ARSessionOptions, ARSurface, ARTrackingState, AnchorTracker, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, Holdable, KeptGyroReading, MotionWatcher, OrientationWatcher, PictureLook, PictureWayState, PointerRayOptions, PointerSource, RgbaFrame, SensorReading, SurfaceColours, TargetSighting, ToWorker, VideoFrameInfo, WorkerScope };
+export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPointer, ARPreference, ARRecording, ARRecordingOptions, ARSessionOptions, ARSurface, ARTrackingState, AnchorTracker, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, Holdable, KeptGyroReading, MotionWatcher, OrientationWatcher, PictureLook, PictureWayState, PointerRayOptions, PointerSource, RgbaFrame, SensorReading, SurfaceColours, TargetSighting, ToWorker, VideoFrameInfo, WorkerScope };

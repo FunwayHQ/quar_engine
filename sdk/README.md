@@ -137,6 +137,7 @@ on which A-Frame's own Three.js puts the browser's AR pose).
 | `light` | The light in the room, where the browser estimates it: `{ direction, intensity, harmonics }`. Null on the engine. |
 | `details` | The engine's readings for a readout: points followed, milliseconds per frame, frames per second, the gyroscope's status in words and how often its readings come (`sensorRate`), mapped points, the scene distance (`scale`), the measure of distances (`units`, `metresWaitingFor`: `motion`, `readings`, `times`, `tracking` or nothing while it measures; `metresProgress`, 0 to 1), where the tracker runs (`thread`: `page` or `worker`), and the tracker itself where it runs on the page (null in a worker). Null on WebXR. |
 | `cameraPicture()` | The camera's picture of the frame being drawn, to look for QR codes or pictures in (below): `{ data, width, height, fx, fy, cx, cy, position, rotation, orientationKnown, readMs }`. Null where the page did not ask for pictures, the browser does not hand them over (`can.cameraPicture`), or none came with this frame. |
+| `cameraFrame()` | The camera's new frame in the frame being drawn, for a module that looks at it (the hands): `{ image, width, height, fx, fy, cx, cy, position, rotation, time }`. On the engine, the camera's video as it is drawn behind the scene, every camera frame; on the browser's AR, the camera's picture once its way up is known (it needs `cameraPicture`); null in the desktop preview and in the frames in between. |
 | `photo(options?)`, `record(options?)`, `recording` | A photo of the AR view, or a recording of it (below). |
 | `beforeDraw(time, xrFrame?)`, `afterDraw(time)` | For a page that runs the frame loop itself (`loop: 'page'`): before the scene is drawn (the camera and what is held are put where they are, and `onFrame` is called; false while the session takes no part in the frame), and after (photos and recordings). On WebXR, `xrFrame` is the browser's frame. |
 | `onEnd`, `onReset`, `onSelect`, `onError` | The session ended; the world started afresh (engine: the phone was turned between portrait and landscape, and nothing is held any more); the person tapped the AR view where the page is not shown over it; an error stopped the session. Each returns a function that removes the callback. |
@@ -837,6 +838,147 @@ startButton.onclick = () => faceSession.start(); // from a tap
 (`docs/face-demo.html`) and these components run in the site's tests in
 headless Chromium, with a drawn head as the front camera and MediaPipe on
 the processor. None of it has been tried on a phone.
+
+## Hands: an optional module
+
+`quar-hands.js` is another file of its own, built from `src/modules/hands/`
+by `npm run build:site` into `docs/assets/`, with its declarations
+(`quar-hands.d.ts`). It finds hands with Google's MediaPipe, in the page, in
+the camera of a session the page already has: the AR session's back camera,
+or the face session's front camera. It shares MediaPipe's runtime with the
+face module; the hand model is
+`docs/assets/models/hand_landmarker-float16-1.task` (7.8 MB). A first visit
+downloads about 11 MB.
+
+```typescript
+import * as THREE from 'three';
+import { ARSession } from './quar-sdk.js';
+import { Hands, HandOccluder } from './quar-hands.js';
+
+// The AR session as usual, asking for the camera's picture: on the
+// browser's AR the hands are looked for in it.
+const session = await ARSession.create({
+  renderer, scene, camera, stage, engine: loadEngine,
+  cameraPicture: 'needed',
+  pictureSize: 640,
+});
+
+// The hands, in that session's camera: the model begins to load at once.
+const hands = await Hands.create({
+  session,
+  mediapipe: {
+    bundle: 'mediapipe/vision_bundle.js',
+    loader: 'mediapipe/vision_wasm_internal.js',
+    wasm: 'mediapipe/vision_wasm_internal.wasm',
+  },
+  model: 'models/hand_landmarker-float16-1.task',
+});
+
+// A gold ball on the tip of the index finger, shown while a hand is.
+const tip = new THREE.Mesh(
+  new THREE.SphereGeometry(0.008),
+  new THREE.MeshStandardMaterial({ color: 'gold' }),
+);
+scene.add(tip);
+hands.attach(tip, { hand: 'any', at: 'indexTip' });
+
+// The hand and the forearm hide what is behind them.
+const hider = new HandOccluder(THREE);
+scene.add(hider.object);
+
+hands.onFrame(({ hands: found }) => {
+  const hand = found[0] ?? null;
+  hider.update(hand);
+  // Thumb and finger touching: the ball grows.
+  tip.scale.setScalar(hand && hand.pinch < 0.02 ? 2 : 1);
+});
+
+startButton.onclick = () => session.start(); // the hands follow it
+```
+
+- **Which camera**: `session` is the session whose camera is looked at, or
+  several (`[backSession, frontSession]`), for a page that offers both: the
+  hands are looked for in whichever runs. A face session made with
+  `faces: 0` is the front camera alone, with its mirrored view, photos and
+  videos, and loads no face model. Every session has `cameraFrame()`: the
+  camera's new frame in the frame being drawn, with its lens and where the
+  camera was.
+- **Where they are looked for**: on the engine, in the camera's video, every
+  camera frame, as the tracker's lens sees it (70 degrees along the longer
+  side unless set), from where the camera is in that frame; on the browser's
+  AR, in its camera's picture, which needs `cameraPicture` and camera access
+  (some phones refuse it), once the session has learned which way up the
+  picture comes; in the face session, in the front camera's video. The
+  desktop preview has no camera, and finds no hands.
+- **A hand** (`hands` in each frame, `hands.hand('left')`): `side` (the
+  person's own left or right, as the model tells it) and `sideScore`; its
+  21 `joints` in the session's world (x, y and z of each in turn, in the
+  order of `HAND_JOINT_NAMES`: the wrist, then each finger from its base to
+  its tip); `wrist` and `palm`, each a `position` and a `rotation`
+  ([x, y, z, w], from the hand's own axes: y towards the middle finger, z
+  out of the palm); `distance`, `openness` (0 a fist, 1 every finger
+  stretched out), `pinch` (between the tips of the thumb and the index
+  finger, in metres), and the model's own `landmarks` and `worldLandmarks`.
+  `id` stays with a hand while it is followed.
+- **Sizes are an average hand's**: every hand is taken to be one whose
+  palm, from the wrist to each knuckle, is 9.8 cm long (`HAND_SIZE`), so a
+  child's hand is taken to be further off than it is. What is drawn on a
+  hand lies over the picture of it all the same: each point is put on its
+  own line of sight.
+- **`attach(object, { hand, at })`** keeps an object on a hand (`left`,
+  `right` or `any`), at its `wrist`, its `palm` (the default) or one of its
+  21 points, by name or number, turned as the hand is and shown only while
+  that hand is found. Its children are in the hand's axes, in metres. It
+  must be a child of the scene itself.
+- **`HandOccluder`** draws nothing and hides what lies behind the hand and
+  the forearm (`update(hand)` each frame; `grow` adds to every radius,
+  `forearm` is how far the forearm reaches, 0.25 m unless given).
+- **Smoothing**: `smoothing` (0 to 1, 0.5 unless given) takes the model's
+  jitter out while a hand is still and little of its motion. `hands` is how
+  many are followed at most, 1 or 2.
+- **Where the model runs, and while it loads**: as for faces (`delegate`,
+  `details`, `loading`, `onLoading`, `modelSize` where the server
+  compresses the files: 7,819,105 for this model). `details` gives the
+  model's time a frame, how many camera frames it looked at in the last
+  second, and how many hands it found. `close()` stops looking and lets the
+  model go.
+
+In A-Frame, three components, on the scene's own session (`quar-ar` or
+`quar-face`):
+
+```html
+<a-scene embedded quar-ar quar-hands xr-mode-ui="enabled: false"
+         device-orientation-permission-ui="enabled: false">
+  <a-entity camera></a-entity>
+  <a-entity quar-hand="hand: any; at: indexTip">
+    <a-sphere radius="0.008" color="gold"></a-sphere>
+  </a-entity>
+  <a-entity quar-hand-occluder></a-entity>
+</a-scene>
+```
+
+```typescript
+import { registerAFrame } from './quar-sdk.js';
+import { registerHandsAFrame, aframeHands } from './quar-hands.js';
+
+// At the top of a module script, before anything is awaited.
+registerAFrame(AFRAME, { engine: loadEngine, cameraPicture: 'needed' });
+registerHandsAFrame(AFRAME, { mediapipe, model });
+
+const found = await aframeHands(document.querySelector('a-scene')!);
+found.onFrame(({ hands }) => console.log(hands.length, 'hands'));
+```
+
+| Component | On | What it does |
+|---|---|---|
+| `quar-hands` | `<a-scene>`, beside `quar-ar` or `quar-face` | Looks for hands in the camera of the scene's session. Attributes `hands`, `delegate` and `smoothing` come before the options given to `registerHandsAFrame`. |
+| `quar-hand` | an entity | Kept on a hand (`hand`: `left`, `right` or `any`), at `at`: `wrist`, `palm` or one of its 21 points by name or number; turned as the hand is, and shown only while that hand is found. Its children are in the hand's axes, in metres. |
+| `quar-hand-occluder` | an entity at the origin | Hides what is behind the hand (`hand`) and its forearm (`grow`, `forearm`). |
+
+`HANDS_AFRAME_COMPONENTS` names them. The site's hands demo
+(`docs/hands-demo.html`) and these components run in the site's tests in
+headless Chromium, with a drawn hand as the camera's picture and MediaPipe
+on the processor. None of it has been tried on a phone.
 
 ## Modules
 

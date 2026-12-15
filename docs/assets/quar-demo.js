@@ -18,7 +18,7 @@ import {
   onVideoFrame as onEachVideoFrame,
   preferenceFromAddress,
   threadFromAddress,
-} from './quar-sdk.js?v=a6978e6a05';
+} from './quar-sdk.js?v=2561410a59';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -49,14 +49,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=a6978e6a05';
+} from './quar-sdk.js?v=2561410a59';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=a6978e6a05', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=a6978e6a05', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=2561410a59', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=2561410a59', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=a6978e6a05', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=2561410a59', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -187,7 +187,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=a6978e6a05';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=2561410a59';
 
 // ------------------------------------------------------ a target's size
 
@@ -377,7 +377,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=a6978e6a05');
+    face = await import('./quar-face.js?v=2561410a59');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -387,6 +387,64 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const camera = new THREE.PerspectiveCamera(63, 1, near, far);
   const session = await face.FaceSession.create({ THREE, renderer, scene, camera, stage: $('stage'), ...faceSessionOptions(options) });
   const prepared = { THREE, renderer, scene, camera, session, face };
+  window.quarDemo = prepared;
+  return prepared;
+}
+
+// ------------------------------------------------------ the hands module
+
+/**
+ * Where the site hosts what the hands module (`quar-hands.js`) runs: the
+ * face module's MediaPipe, shared, and MediaPipe's hand model, named by its
+ * version like the face model, with its size in bytes for the same reason.
+ */
+export const HANDS_FILES = {
+  mediapipe: FACE_FILES.mediapipe,
+  model: 'assets/models/hand_landmarker-float16-1.task',
+  modelSize: 7819105,
+};
+
+/**
+ * The hands' options as the demos give them, with `options` added: where
+ * MediaPipe and the model are, and where the model runs as the address says
+ * (`?delegate=gpu` or `?delegate=cpu`).
+ */
+export function handsOptions(options = {}) {
+  const delegate = new URLSearchParams(location.search).get('delegate');
+  return { ...HANDS_FILES, ...(delegate === 'gpu' || delegate === 'cpu' ? { delegate } : {}), ...options };
+}
+
+/**
+ * What the hands demo needs before the tap: Three.js, one renderer, scene
+ * and camera, and on them two sessions, the AR session for the back camera
+ * (with its camera's picture, which the hands are looked for in on the
+ * browser's AR) and a face session without faces for the front camera, of
+ * which one runs at a time; then the hands, looked for in whichever runs.
+ * The hands and face modules are loaded here and nowhere else, and the
+ * hand model starts loading at once. `session`, `front` and `hands`: more
+ * options for each.
+ */
+export async function prepareHands({ near = 0.01, far = 50, session: back = {}, front: forFront = {}, hands: forHands = {} } = {}) {
+  const THREE = await loadThree();
+  let handsModule;
+  let faceModule;
+  try {
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=2561410a59'), import('./quar-face.js?v=2561410a59')]);
+  } catch (err) {
+    throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
+  }
+  const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, 1, near, far);
+  const stage = $('stage');
+  const session = await ARSession.create({
+    renderer, scene, camera, stage,
+    ...sessionOptions({ cameraPicture: 'needed', pictureSize: 640, ...back }),
+  });
+  const front = await faceModule.FaceSession.create({ THREE, renderer, scene, camera, stage, faces: 0, ...forFront });
+  const hands = await handsModule.Hands.create({ session: [session, front], ...handsOptions(forHands) });
+  const prepared = { THREE, renderer, scene, camera, session, front, hands, module: handsModule, face: faceModule };
   window.quarDemo = prepared;
   return prepared;
 }
@@ -741,8 +799,15 @@ function offerThePreview(session, button) {
  * runs. If the session ends by itself (the person leaves the browser's AR
  * view), the start screen shows again and `ended(prepared)` runs; a second
  * tap starts afresh.
+ *
+ * A page with more than one session (the hands demo: one for the back
+ * camera, one for the front) names them all (`sessions(prepared)`); the tap
+ * starts `prepared.session` unless `start(prepared)` starts another, and
+ * while the page moves from one to another (`switching()` true) the end of
+ * one does not bring the start screen back. Where that move fails, the page
+ * calls `backToStart(err)` on what this returns.
  */
-export function wireSessionStart(ready, { started, ended } = {}) {
+export function wireSessionStart(ready, { started, ended, start, sessions, switching } = {}) {
   const button = $('start-btn');
   const label = button.textContent;
   const errorBox = $('start-error');
@@ -765,19 +830,32 @@ export function wireSessionStart(ready, { started, ended } = {}) {
       showBackend(session);
       offerThePreview(session, button);
     }
+    for (const each of sessions ? sessions(p) : [session]) watchTheEnd(p, each);
+    button.disabled = false;
+  }, showError);
+
+  /** The start screen again, as when the session ends. */
+  function backToStart(p) {
+    clearInterval(readings);
+    $('start').hidden = false;
+    for (const id of ['readout', 'actions', 'hint', 'details']) {
+      const el = $(id);
+      if (el) el.hidden = true;
+    }
+    const more = document.querySelector('.readout-more');
+    if (more) more.setAttribute('aria-expanded', 'false');
+    setState('idle');
+    button.disabled = false;
+    button.textContent = label;
+    if (ended) ended(p);
+  }
+
+  /** When `session` ends, by itself or after an error. */
+  function watchTheEnd(p, session) {
     session.onEnd(() => {
-      clearInterval(readings);
-      $('start').hidden = false;
-      for (const id of ['readout', 'actions', 'hint', 'details']) {
-        const el = $(id);
-        if (el) el.hidden = true;
-      }
-      const more = document.querySelector('.readout-more');
-      if (more) more.setAttribute('aria-expanded', 'false');
-      setState('idle');
-      button.disabled = false;
-      button.textContent = label;
-      if (ended) ended(p);
+      // Moving to another of the page's sessions: no start screen.
+      if (switching && switching()) return;
+      backToStart(p);
     });
     session.onError((err) => {
       console.error(err);
@@ -788,8 +866,7 @@ export function wireSessionStart(ready, { started, ended } = {}) {
         hint.textContent = 'The demo stopped after an error. Reload the page to restart it.';
       }
     });
-    button.disabled = false;
-  }, showError);
+  }
 
   button.addEventListener('click', async () => {
     if (!prepared) return;
@@ -798,7 +875,7 @@ export function wireSessionStart(ready, { started, ended } = {}) {
     if (errorBox) errorBox.hidden = true;
     try {
       // First, while the tap still counts.
-      await prepared.session.start();
+      await (start ? start(prepared) : prepared.session.start());
       showRunning();
       clearInterval(readings);
       if (prepared.session instanceof ARSession) {
@@ -816,6 +893,14 @@ export function wireSessionStart(ready, { started, ended } = {}) {
       button.textContent = label;
     }
   });
+
+  return {
+    /** Back to the start screen, saying why (a page whose move to another session failed). */
+    backToStart(err) {
+      if (prepared) backToStart(prepared);
+      if (err) showError(err);
+    },
+  };
 }
 
 /** A file name for a capture taken now: `quar-photo-20261214-081530.jpg`. */
@@ -836,13 +921,18 @@ const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seco
  * view, a flash when a photo is taken, and a sheet with what was taken, to
  * share, save or close. Call once the session is made. The buttons show
  * while it runs where the back end can take photos (`can.photo`); a row in
- * "More" says what can be taken, and why not where nothing can.
+ * "More" says what can be taken, and why not where nothing can. `session`
+ * may be several (the hands demo's two cameras): the one that runs takes
+ * them.
  *
  * `dock`: an element of the page's own to hold the buttons, first in it,
  * instead of the right edge of the view; the page then places them (the
  * lungs demo stands them on its story's panel, so the two never meet).
  */
-export function wireCapture(session, { dock = null } = {}) {
+export function wireCapture(sessions, { dock = null } = {}) {
+  const all = Array.isArray(sessions) ? sessions : [sessions];
+  /** The session that runs, or the first. */
+  const running = () => all.find((each) => each.running) ?? all[0];
   const stage = $('stage');
   const rail = document.createElement('div');
   rail.className = 'capture-rail';
@@ -901,6 +991,7 @@ export function wireCapture(session, { dock = null } = {}) {
     if (url) URL.revokeObjectURL(url);
     url = null;
     file = null;
+    const session = running();
     rail.hidden = !(session.running && session.can.photo);
   };
 
@@ -959,7 +1050,7 @@ export function wireCapture(session, { dock = null } = {}) {
     void flash.offsetWidth;
     flash.classList.add('on');
     try {
-      const photo = await session.photo();
+      const photo = await running().photo();
       show('photo', photo, 'Photo');
     } catch (err) {
       console.error(err);
@@ -975,7 +1066,7 @@ export function wireCapture(session, { dock = null } = {}) {
       return;
     }
     try {
-      recording = session.record();
+      recording = running().record();
     } catch (err) {
       console.error(err);
       show('video', null, (err && err.message) || 'No video can be made here.');
@@ -998,32 +1089,240 @@ export function wireCapture(session, { dock = null } = {}) {
   sheet.querySelector('#close-btn').addEventListener('click', close);
 
   let shownTime = '';
-  session.onFrame(() => {
-    if (sheet.hidden) rail.hidden = !session.can.photo;
-    if (said) {
-      const { photo, video } = session.can;
-      // The row is "Photos and video": which of them can be taken here.
-      const words = video
-        ? 'Both'
-        : photo
-          ? 'Photos only: this browser cannot record video'
-          : session.backend === 'webxr'
-            ? 'Neither: the browser\'s AR keeps its camera picture to itself'
-            : 'Neither here';
-      if (said.textContent !== words) said.textContent = words;
+  for (const session of all) watch(session);
+
+  function watch(session) {
+    session.onFrame(() => {
+      if (sheet.hidden) rail.hidden = !session.can.photo;
+      if (said) {
+        const { photo, video } = session.can;
+        // The row is "Photos and video": which of them can be taken here.
+        const words = video
+          ? 'Both'
+          : photo
+            ? 'Photos only: this browser cannot record video'
+            : session.backend === 'webxr'
+              ? 'Neither: the browser\'s AR keeps its camera picture to itself'
+              : 'Neither here';
+        if (said.textContent !== words) said.textContent = words;
+      }
+      if (recording) {
+        const time = `Stop ${clock(recording.seconds)}`;
+        if (time !== shownTime) recordLabel.textContent = shownTime = time;
+        // Stopped by itself (an error): what was made is shown.
+        if (!recording.recording) finish();
+      }
+    });
+    session.onEnd(() => {
+      rail.hidden = true;
+      // The AR view closed while recording: the video made so far is shown.
+      if (recording) finish();
+    });
+  }
+}
+
+/**
+ * A shape in dots, drawn on a canvas of its own while a model loads
+ * (`show(loading)`, with a session's `loading`): MediaPipe's mean face for
+ * the face demo, an open hand for the hands demo. The dots light in turn
+ * from the top of the shape down or from its foot up (`from`) as the files
+ * come, with a line along where they have reached; while the model is being
+ * started a line runs over the shape again and again. A shape that turns
+ * (`turn`) does so a little from side to side while it waits. Once the
+ * model is ready it turns to face out and stands still, or fades away
+ * (`fade`). Where the visitor asks for less motion it neither turns nor
+ * runs a line.
+ */
+export class LoadingDots {
+  /**
+   * `points`: the shape, [x, y, z] each, in centimetres, y up and z towards
+   * the viewer. `height`: the shape's height as a share of the canvas's
+   * (less where the canvas is narrow); `middle`: where its middle stands, as
+   * a share of the canvas's height down; `halo`: a dark rim round each dot,
+   * for drawing over the camera's picture; `dots`: their size, as a share of
+   * the shape's height.
+   */
+  constructor(canvas, points, { from = 'top', fade = false, halo = false, turn = true, height = 0.86, middle = 0.5, dots = 0.0065 } = {}) {
+    this.canvas = canvas;
+    this.context = canvas.getContext('2d');
+    this.fade = fade;
+    this.halo = halo;
+    this.turn = turn;
+    this.dots = dots;
+    this.height = height;
+    this.middle = middle;
+    const xs = points.map((p) => p[0]);
+    const middleX = (Math.max(...xs) + Math.min(...xs)) / 2;
+    // About the middle across, so that a turn turns it about itself.
+    this.points = points.map(([x, y, z]) => [x - middleX, y, z]);
+    const count = this.points.length;
+    const ys = this.points.map((p) => p[1]);
+    const zs = this.points.map((p) => p[2]);
+    this.top = Math.max(...ys);
+    this.bottom = Math.min(...ys);
+    this.across = Math.max(...xs) - Math.min(...xs);
+    this.deep = [Math.min(...zs), Math.max(...zs)];
+    // The order the dots light in: from the top down, or from the foot up.
+    const down = from !== 'bottom';
+    const order = this.points.map((_, i) => i).sort((a, b) => (down ? this.points[b][1] - this.points[a][1] : this.points[a][1] - this.points[b][1]));
+    this.rank = new Float32Array(count);
+    order.forEach((i, k) => {
+      this.rank[i] = (k + 0.5) / count;
+    });
+    this.heightAt = order.map((i) => this.points[i][1]);
+    this.loading = { stage: 'fetching', share: 0 };
+    this.still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    this.began = performance.now();
+    this.readyAt = null;
+    this.frame = 0;
+  }
+
+  /** How loading stands: a session's `loading`. */
+  show(loading) {
+    if (loading.stage === 'ready' && this.loading.stage !== 'ready') this.readyAt = performance.now();
+    if (loading.stage !== 'ready') this.readyAt = null;
+    this.loading = loading;
+    this.wake();
+  }
+
+  /** Whether it is drawn at all (its canvas is hidden otherwise). */
+  set visible(on) {
+    this.canvas.hidden = !on;
+    if (on) {
+      this.wake();
+    } else if (this.frame) {
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
     }
-    if (recording) {
-      const time = `Stop ${clock(recording.seconds)}`;
-      if (time !== shownTime) recordLabel.textContent = shownTime = time;
-      // Stopped by itself (an error): what was made is shown.
-      if (!recording.recording) finish();
+  }
+
+  get visible() {
+    return !this.canvas.hidden;
+  }
+
+  wake() {
+    if (!this.frame && this.visible) this.frame = requestAnimationFrame((now) => this.draw(now));
+  }
+
+  /** The height on the shape, in centimetres, that a share of the dots has reached, in the order they light. */
+  reached(share) {
+    const last = this.points.length - 1;
+    const k = Math.min(last, Math.max(0, share * this.points.length - 0.5));
+    const below = Math.floor(k);
+    const above = Math.min(last, below + 1);
+    return this.heightAt[below] + (this.heightAt[above] - this.heightAt[below]) * (k - below);
+  }
+
+  draw(now) {
+    this.frame = 0;
+    const canvas = this.canvas;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2.5);
+    const width = Math.round(canvas.clientWidth * ratio);
+    const height = Math.round(canvas.clientHeight * ratio);
+    if (!width || !height || !this.context) return;
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
     }
-  });
-  session.onEnd(() => {
-    rail.hidden = true;
-    // The AR view closed while recording: the video made so far is shown.
-    if (recording) finish();
-  });
+    const context = this.context;
+    context.clearRect(0, 0, width, height);
+
+    const { stage, share } = this.loading;
+    const since = now - this.began;
+    // Settling once ready: the turn eases out, and a face that fades goes.
+    const settled = this.readyAt === null ? 0 : Math.min(1, (now - this.readyAt) / 700);
+    const ease = settled * settled * (3 - 2 * settled);
+    const opacity = this.fade ? 1 - ease : 1;
+    if (opacity <= 0) {
+      this.visible = false;
+      return;
+    }
+    const swing = this.still || !this.turn ? 0 : 1 - ease;
+    const yaw = 0.42 * swing * Math.sin((2 * Math.PI * since) / 6500);
+    const pitch = 0.07 * swing * Math.sin((2 * Math.PI * since) / 9100);
+
+    // How far the dots are lit, and where the line runs.
+    const fetching = stage === 'fetching';
+    const lit = fetching ? (share ?? 0) : 1;
+    let line = null;
+    if (fetching && share !== null && share > 0 && share < 1) line = share;
+    else if (!this.still && (stage === 'starting' || (fetching && share === null))) line = ((since / 1900) % 1.25) - 0.1;
+
+    const faceHeight = this.top - this.bottom;
+    const scale = Math.min((this.height * height) / faceHeight, (0.86 * width) / this.across);
+    const ox = width / 2;
+    const oy = this.middle * height;
+    const mid = (this.top + this.bottom) / 2;
+    const radius = Math.max(1.1 * ratio, faceHeight * scale * this.dots);
+    const cy = Math.cos(yaw);
+    const sy = Math.sin(yaw);
+    const cp = Math.cos(pitch);
+    const sp = Math.sin(pitch);
+    const [near, far] = [this.deep[1], this.deep[0]];
+
+    const dim = new Path2D();
+    const halo = new Path2D();
+    const bright = new Path2D();
+    const depth = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+    this.points.forEach((p, i) => {
+      const x = p[0] * cy + p[2] * sy;
+      const z = -p[0] * sy + p[2] * cy;
+      const y = p[1] - mid;
+      const y2 = y * cp - z * sp;
+      const z2 = y * sp + z * cp;
+      const sx = ox + x * scale;
+      const syy = oy - y2 * scale;
+      const rank = this.rank[i];
+      if (this.halo) {
+        halo.moveTo(sx + radius + 0.5 * ratio, syy);
+        halo.arc(sx, syy, radius + 0.5 * ratio, 0, 2 * Math.PI);
+      }
+      if (line !== null && Math.abs(rank - line) < 0.025) {
+        bright.moveTo(sx + radius * 1.35, syy);
+        bright.arc(sx, syy, radius * 1.35, 0, 2 * Math.PI);
+      } else if (rank < lit) {
+        const nearness = (z2 - far) / (near - far);
+        const bucket = depth[Math.max(0, Math.min(3, Math.floor(nearness * 4)))];
+        bucket.moveTo(sx + radius, syy);
+        bucket.arc(sx, syy, radius, 0, 2 * Math.PI);
+      } else {
+        dim.moveTo(sx + radius, syy);
+        dim.arc(sx, syy, radius, 0, 2 * Math.PI);
+      }
+    });
+
+    context.globalAlpha = opacity;
+    if (this.halo) {
+      context.fillStyle = 'rgba(19, 12, 34, 0.5)';
+      context.fill(halo);
+    }
+    context.fillStyle = 'rgba(205, 178, 245, 0.2)';
+    context.fill(dim);
+    // Nearer dots brighter; over the camera's picture, all of them bright enough to see.
+    const [faint, step] = this.halo ? [0.72, 0.09] : [0.45, 0.18];
+    depth.forEach((path, k) => {
+      context.fillStyle = `rgba(205, 178, 245, ${faint + step * k})`;
+      context.fill(path);
+    });
+    if (line !== null && line > 0 && line < 1) {
+      // Along where the dots have reached, a little wider than the shape.
+      const at = oy - (this.reached(line) - mid) * cp * scale;
+      const half = (this.across / 2 + 1.2) * scale;
+      context.strokeStyle = 'rgba(238, 240, 255, 0.55)';
+      context.lineWidth = Math.max(1, 0.6 * ratio);
+      context.beginPath();
+      context.moveTo(ox - half, at);
+      context.lineTo(ox + half, at);
+      context.stroke();
+    }
+    context.fillStyle = '#eef0ff';
+    context.fill(bright);
+    context.globalAlpha = 1;
+
+    // Moving while it waits; still once settled, or where less motion is asked for.
+    const moving = !this.still && (stage === 'fetching' || stage === 'starting');
+    if (moving || (this.readyAt !== null && settled < 1)) this.wake();
+  }
 }
 
 /** Rolling frame rate and engine time, refreshed twice a second. */

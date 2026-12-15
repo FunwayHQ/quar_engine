@@ -2148,6 +2148,8 @@ const SURE_POINTS = 40;
 const SOME_POINTS = 8;
 /** The longer side of the camera's pictures, unless the page says. */
 const PICTURE_SIZE$1 = 960;
+/** Pictures are read while the page has asked for one within this long (milliseconds). */
+const PICTURE_INTEREST_MS = 1500;
 /** While which way up the camera's frames come is not told: a small picture of the page's to tell it by at most this often, and this many before the page reads the frames itself. */
 const THUMBNAIL_EVERY_MS = 500;
 const MOST_THUMBNAILS = 20;
@@ -2280,6 +2282,12 @@ class EngineBackend {
         this.picture = null;
         /** The picture of the frame being drawn, if a new one came with it. */
         this.pictureNow = null;
+        /** When the video's latest frame was taken, until the next frame drawn; then that frame's, for modules (`cameraFrame`). */
+        this.videoAt = null;
+        /** When the page last asked for the camera's picture: pictures are read while it does. */
+        this.pictureAsked = -Infinity;
+        this.videoNow = null;
+        this.lastVideoAt = -Infinity;
         /** The tracker, where it runs on the page. */
         this.tracker = null;
         this.motion = null;
@@ -2417,12 +2425,45 @@ class EngineBackend {
         this.fresh = false;
         this.pictureNow = this.picture;
         this.picture = null;
+        this.videoNow = this.videoAt;
+        this.videoAt = null;
         return fresh;
     }
     afterFrame() {
         this.pictureNow = null;
+        this.videoNow = null;
+    }
+    /**
+     * The video as it is now, which is what is drawn behind the scene in this
+     * frame, seen through the lens the tracker assumes, from where the camera
+     * is drawn from: what is found in it and put in the world from there lines
+     * up with the picture.
+     */
+    cameraFrame() {
+        const { video, videoNow } = this;
+        if (videoNow === null || !video || !this.made)
+            return null;
+        const width = video.videoWidth;
+        const height = video.videoHeight;
+        if (!width || !height)
+            return null;
+        const camera = this.options.poseTarget ?? this.options.camera;
+        const focal = engineFocal(width, height, this.fieldOfView);
+        return {
+            image: video,
+            width,
+            height,
+            fx: focal,
+            fy: focal,
+            cx: width / 2,
+            cy: height / 2,
+            position: [camera.position.x, camera.position.y, camera.position.z],
+            rotation: [camera.quaternion.x, camera.quaternion.y, camera.quaternion.z, camera.quaternion.w],
+            time: videoNow,
+        };
     }
     cameraPicture() {
+        this.pictureAsked = performance.now();
         return this.pictureNow;
     }
     /** A new tracker for frames of the video's present size: a new world. */
@@ -2521,10 +2562,16 @@ class EngineBackend {
         context.drawImage(drawn, 0, 0, size.width, size.height);
         return true;
     }
-    /** The camera's picture of the frame in hand, at its own size, where the page reads pictures. */
+    /**
+     * The camera's picture of the frame in hand, at its own size, where the
+     * page reads pictures, and only while it asks for them: a page that wants
+     * them only from the browser's AR (the hands module, which on the engine
+     * looks at the video itself) costs nothing here. On a Galaxy A51 a read
+     * took about 41 ms.
+     */
     readPicture() {
         const pictures = this.pictureGrabber;
-        if (!pictures)
+        if (!pictures || performance.now() - this.pictureAsked > PICTURE_INTEREST_MS)
             return null;
         const reading = performance.now();
         const image = pictures.grab();
@@ -2535,6 +2582,9 @@ class EngineBackend {
         const { grabber, tracker, remote } = this;
         if (!grabber || !this.made)
             return;
+        // Every camera frame, tracked or not, for modules that look at the video.
+        this.videoAt = Math.max(frameTime(at, metadata), this.lastVideoAt + 1);
+        this.lastVideoAt = this.videoAt;
         if (remote) {
             // One frame at a time: one that comes while the worker is busy is let
             // go, as one that comes while the page is busy is.
@@ -3417,6 +3467,8 @@ class WebXRBackend {
         this.pictureFailures = 0;
         /** The picture read in the frame being drawn (undefined: not read yet). */
         this.pictureOfFrame = undefined;
+        /** The browser's frame time, later for each frame (the camera's picture's time, for modules). */
+        this.frameTime = -Infinity;
         /** Which way up the camera's picture comes, where it is handed over at all. */
         this.wayUp = null;
         /** What a photo is drawn into, and the camera it is drawn from. */
@@ -3578,10 +3630,11 @@ class WebXRBackend {
         this.options.renderer.xr.enabled = false;
         this.host.ended();
     }
-    update(_time, xrFrame) {
+    update(time, xrFrame) {
         if (!xrFrame || !this.session || !this.space)
             return false;
         this.frame = xrFrame;
+        this.frameTime = Math.max(time, this.frameTime + 1);
         this.frameCount += 1;
         const pose = xrFrame.getViewerPose(this.space);
         if (!pose) {
@@ -3687,6 +3740,30 @@ class WebXRBackend {
         if (this.pictureOfFrame === undefined)
             this.pictureOfFrame = this.readPicture();
         return this.pictureOfFrame;
+    }
+    /**
+     * The camera's picture of this frame, once it is known which way up the
+     * browser hands it over (`WayUp`, from how it moves as the phone turns,
+     * or remembered): a module that finds a hand in a picture turned over
+     * would find a mirrored hand, and put it upside down.
+     */
+    cameraFrame() {
+        const picture = this.cameraPicture();
+        if (!picture || !picture.orientationKnown || typeof ImageData === 'undefined')
+            return null;
+        const { data, width, height } = picture;
+        return {
+            image: new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength), width, height),
+            width,
+            height,
+            fx: picture.fx,
+            fy: picture.fy,
+            cx: picture.cx,
+            cy: picture.cy,
+            position: picture.position,
+            rotation: picture.rotation,
+            time: this.frameTime,
+        };
     }
     compose(canvas, longest) {
         const { view } = this;
@@ -5443,6 +5520,10 @@ class PreviewBackend {
     cameraPicture() {
         return null;
     }
+    /** A made-up room has no camera to look at. */
+    cameraFrame() {
+        return null;
+    }
     compose(canvas, longest) {
         const { painter } = this;
         const drawn = this.options.renderer.domElement;
@@ -5899,6 +5980,19 @@ class ARSession {
         return this.isRunning ? this.backendInUse.cameraPicture() : null;
     }
     /**
+     * The camera's new frame, for a module that looks at it (the hands
+     * module), with its lens and where the camera was: call it from `onFrame`.
+     * On the engine it is the video as it is now, which is what is drawn
+     * behind the scene in this frame, once a camera frame has come since the
+     * last frame drawn. On the browser's AR it is the camera's picture, read
+     * out (where the page asked for pictures and the browser hands them over)
+     * once it is known which way up it comes. In the desktop preview, and in
+     * the other frames, null.
+     */
+    cameraFrame() {
+        return this.isRunning ? this.backendInUse.cameraFrame() : null;
+    }
+    /**
      * A photo of the AR view: the camera's picture with the scene drawn over
      * it, as the person sees them (the page's own elements left out), taken
      * from the next frame drawn. JPEG unless asked otherwise. Refused where
@@ -5943,6 +6037,21 @@ class ARSession {
  * (faces) share: what they need of A-Frame, and how a scene is readied for a
  * session that moves its camera and draws in its frame loop.
  */
+/**
+ * Where a scene keeps its session (`quar-ar`'s or `quar-face`'s), for the
+ * components of a module built into a file of its own (the hands), which
+ * cannot reach the WeakMap of another file: a symbol from the browser's
+ * registry is one and the same in every file.
+ */
+const SCENE_SESSION = Symbol.for('quar.session');
+/** Note the scene's session (null when it is gone), before `quar-ready` is emitted. */
+function keepSceneSession(scene, session) {
+    const holder = scene;
+    if (session)
+        holder[SCENE_SESSION] = session;
+    else
+        delete holder[SCENE_SESSION];
+}
 /** The scene's camera, standing at the origin unturned, with nothing but the session to move it. */
 function freeCamera(scene) {
     const entity = scene.camera?.el;
@@ -6261,6 +6370,7 @@ function registerAFrame(aframe, options = {}) {
             make().then((session) => {
                 this.session = session;
                 made.set(scene, session);
+                keepSceneSession(scene, session);
                 entry.resolve(session);
                 scene.emit('quar-ready', { session }, false);
             }, (err) => {
@@ -6283,6 +6393,7 @@ function registerAFrame(aframe, options = {}) {
             this.session = null;
             made.delete(this.el);
             waiting.delete(this.el);
+            keepSceneSession(this.el, null);
             if (session)
                 session.end().catch(() => undefined);
         },

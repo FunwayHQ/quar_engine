@@ -24,7 +24,7 @@
 // Both are named by their version and never changed in place, so a page
 // names them without the site's version tag: a new version is a new folder
 // or a new name, and a browser keeps the old ones for as long as they are
-// used. (The runtime is 11.2 MB and the face model 3.8 MB: a tag that changed
+// used. (The runtime is 11.2 MB, the face model 3.8 MB and the hand model 7.8 MB: a tag that changed
 // with every publication of the site would have them fetched again each time.)
 //
 // `npm run vendor:mediapipe` copies the runtime again, and fetches a file
@@ -53,6 +53,11 @@ const MODELS = [
     file: 'face_landmarker-float16-1.task',
     url: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
     sha256: '64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff',
+  },
+  {
+    file: 'hand_landmarker-float16-1.task',
+    url: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+    sha256: 'fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1',
   },
 ];
 

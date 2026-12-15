@@ -1,0 +1,35 @@
+hand_landmarker-float16-1.task
+
+Google's MediaPipe Hand Landmarker as Google publishes it for MediaPipe's
+tasks: the float16 build, version 1. Hosted here unchanged, for the hands
+module of QUAR (quar-hands.js), which runs it in the visitor's browser with
+MediaPipe's own runtime (../vendor/mediapipe/0.10.35/).
+
+From:     https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+Size:     7,819,105 bytes
+SHA-256:  fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1
+Read:     2026-12-15 (sdk/vendor-mediapipe.mjs checks the hash)
+
+It is a zip of two files, dated 2023-04-26:
+  hand_detector.tflite             finds hands (palms) in a picture
+  hand_landmarks_detector.tflite   21 points of a hand, in the picture and
+                                   in metres, and which hand it is
+
+Licence: the Apache License, Version 2.0 (LICENSE-Apache-2.0.txt, beside
+this file). The model's card says "LICENSED UNDER Apache License, Version
+2.0":
+  Model Card MediaPipe Hands (Lite/Full), with fairness, October 2021
+    https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Hand%20Tracking%20(Lite_Full)%20with%20Fairness%20Oct%202021.pdf
+
+What the card says the model is for: "Mobile AR (augmented reality)
+applications", "Gesture recognition", "Hand control"; "The primary intended
+application is for research and entertainment purposes". What it is not
+for: "Counting the number of hands in a crowd"; "Predicting hand landmarks
+with gloves or occlusions. For example when the hand is holding objects or
+there is decoration on the hand including jewelry, tattoo and henna"; "Any
+form of surveillance or identity recognition is explicitly out of scope and
+not enabled by this technology"; and "The model is not intended for human
+life-critical decisions". It "has been trained on limited datasets and is
+meant for experimental usage", and "has not been tested in 'in-the-wild'
+smartphone camera conditions, including low-end devices, low light, motion
+blur etc."

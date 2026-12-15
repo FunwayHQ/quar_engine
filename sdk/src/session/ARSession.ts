@@ -29,6 +29,7 @@ import type { Object3D } from 'three';
 import type { Backend, BackendHost } from './backend';
 import type {
   ARBackendName,
+  ARCameraFrame,
   ARCameraPicture,
   ARCapabilities,
   ARFrame,
@@ -483,6 +484,20 @@ export class ARSession {
    */
   cameraPicture(): ARCameraPicture | null {
     return this.isRunning ? this.backendInUse.cameraPicture() : null;
+  }
+
+  /**
+   * The camera's new frame, for a module that looks at it (the hands
+   * module), with its lens and where the camera was: call it from `onFrame`.
+   * On the engine it is the video as it is now, which is what is drawn
+   * behind the scene in this frame, once a camera frame has come since the
+   * last frame drawn. On the browser's AR it is the camera's picture, read
+   * out (where the page asked for pictures and the browser hands them over)
+   * once it is known which way up it comes. In the desktop preview, and in
+   * the other frames, null.
+   */
+  cameraFrame(): ARCameraFrame | null {
+    return this.isRunning ? this.backendInUse.cameraFrame() : null;
   }
 
   /**

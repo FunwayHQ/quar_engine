@@ -28,6 +28,7 @@ import type { Object3D } from 'three';
 import type { Landing, Surface, WasmTracker6DoF } from '../../ar/Tracker6DoF';
 import type { Backend, BackendHost } from '../backend';
 import type {
+  ARCameraFrame,
   ARCameraPicture,
   ARCapabilities,
   ARHit,
@@ -66,6 +67,8 @@ const SURE_POINTS = 40;
 const SOME_POINTS = 8;
 /** The longer side of the camera's pictures, unless the page says. */
 const PICTURE_SIZE = 960;
+/** Pictures are read while the page has asked for one within this long (milliseconds). */
+const PICTURE_INTEREST_MS = 1500;
 /** While which way up the camera's frames come is not told: a small picture of the page's to tell it by at most this often, and this many before the page reads the frames itself. */
 const THUMBNAIL_EVERY_MS = 500;
 const MOST_THUMBNAILS = 20;
@@ -215,6 +218,12 @@ export class EngineBackend implements Backend {
   private picture: ARCameraPicture | null = null;
   /** The picture of the frame being drawn, if a new one came with it. */
   private pictureNow: ARCameraPicture | null = null;
+  /** When the video's latest frame was taken, until the next frame drawn; then that frame's, for modules (`cameraFrame`). */
+  private videoAt: number | null = null;
+  /** When the page last asked for the camera's picture: pictures are read while it does. */
+  private pictureAsked = -Infinity;
+  private videoNow: number | null = null;
+  private lastVideoAt = -Infinity;
   /** The tracker, where it runs on the page. */
   private tracker: WasmTracker6DoF | null = null;
   private motion: MotionWatcher | null = null;
@@ -363,14 +372,46 @@ export class EngineBackend implements Backend {
     this.fresh = false;
     this.pictureNow = this.picture;
     this.picture = null;
+    this.videoNow = this.videoAt;
+    this.videoAt = null;
     return fresh;
   }
 
   afterFrame(): void {
     this.pictureNow = null;
+    this.videoNow = null;
+  }
+
+  /**
+   * The video as it is now, which is what is drawn behind the scene in this
+   * frame, seen through the lens the tracker assumes, from where the camera
+   * is drawn from: what is found in it and put in the world from there lines
+   * up with the picture.
+   */
+  cameraFrame(): ARCameraFrame | null {
+    const { video, videoNow } = this;
+    if (videoNow === null || !video || !this.made) return null;
+    const width = video.videoWidth;
+    const height = video.videoHeight;
+    if (!width || !height) return null;
+    const camera = this.options.poseTarget ?? this.options.camera;
+    const focal = engineFocal(width, height, this.fieldOfView);
+    return {
+      image: video,
+      width,
+      height,
+      fx: focal,
+      fy: focal,
+      cx: width / 2,
+      cy: height / 2,
+      position: [camera.position.x, camera.position.y, camera.position.z],
+      rotation: [camera.quaternion.x, camera.quaternion.y, camera.quaternion.z, camera.quaternion.w],
+      time: videoNow,
+    };
   }
 
   cameraPicture(): ARCameraPicture | null {
+    this.pictureAsked = performance.now();
     return this.pictureNow;
   }
 
@@ -467,10 +508,16 @@ export class EngineBackend implements Backend {
     return true;
   }
 
-  /** The camera's picture of the frame in hand, at its own size, where the page reads pictures. */
+  /**
+   * The camera's picture of the frame in hand, at its own size, where the
+   * page reads pictures, and only while it asks for them: a page that wants
+   * them only from the browser's AR (the hands module, which on the engine
+   * looks at the video itself) costs nothing here. On a Galaxy A51 a read
+   * took about 41 ms.
+   */
   private readPicture(): ReadPicture | null {
     const pictures = this.pictureGrabber;
-    if (!pictures) return null;
+    if (!pictures || performance.now() - this.pictureAsked > PICTURE_INTEREST_MS) return null;
     const reading = performance.now();
     const image = pictures.grab();
     return { image, readMs: performance.now() - reading };
@@ -480,6 +527,9 @@ export class EngineBackend implements Backend {
   private track(at: number, metadata: VideoFrameInfo | null): void {
     const { grabber, tracker, remote } = this;
     if (!grabber || !this.made) return;
+    // Every camera frame, tracked or not, for modules that look at the video.
+    this.videoAt = Math.max(frameTime(at, metadata), this.lastVideoAt + 1);
+    this.lastVideoAt = this.videoAt;
     if (remote) {
       // One frame at a time: one that comes while the worker is busy is let
       // go, as one that comes while the page is busy is.

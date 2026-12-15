@@ -93,10 +93,14 @@ export interface ARSessionOptions {
   engineThread?: EngineThread;
   /**
    * Whether the page reads the camera's picture (`cameraPicture()`), to look
-   * for QR codes or pictures in it: 'needed' (on 'auto', where the browser's
+   * for QR codes or pictures in it, or has a module look at the camera
+   * (`cameraFrame()`, the hands): 'needed' (on 'auto', where the browser's
    * AR will not hand its picture over, the engine runs instead), 'wanted'
    * (read where it can be), or false (the default). On WebXR the browser is
-   * asked for camera access, which it may ask the person about.
+   * asked for camera access, which it may ask the person about. On the
+   * engine pictures are read only while the page asks for them: the first
+   * `cameraPicture()` after a pause of a second and a half finds none, and
+   * the next frame tracked has one.
    */
   cameraPicture?: false | 'wanted' | 'needed';
   /** The longer side of the camera's pictures, in pixels (960 unless given). */
@@ -384,6 +388,37 @@ export interface ARCameraPicture {
   orientationKnown: boolean;
   /** Milliseconds reading it took. */
   readMs: number;
+}
+
+/**
+ * A new frame of the camera's picture, for a module that looks at it (the
+ * hands module), with what it takes to place what is found in it in the
+ * session's world: `cameraFrame()`, from `onFrame`, in a frame drawn in which
+ * a new camera frame came.
+ */
+export interface ARCameraFrame {
+  /**
+   * The picture: the camera's video as it is now (the engine, and the face
+   * session: the video is drawn behind the scene in this frame), or the
+   * camera's picture read out of the browser's AR, the right way up. Look
+   * at it before the frame is drawn: the video goes on to its next frame.
+   */
+  image: HTMLVideoElement | ImageData;
+  /** Its size, in pixels. */
+  width: number;
+  height: number;
+  /** Focal lengths, in its pixels. */
+  fx: number;
+  fy: number;
+  /** Where the line of sight through the middle of the lens meets it, in pixels from its top left. */
+  cx: number;
+  cy: number;
+  /** Where the camera was, in the session's world. */
+  position: Vec3;
+  /** How it was turned: from the camera's own axes (X right, Y up, looking along -Z, as a Three.js camera's) to the world's. */
+  rotation: Quat;
+  /** When it was taken, in milliseconds on the page's clock; later for each new frame. */
+  time: number;
 }
 
 /** Anything that can be held in place: a Three.js object in the scene. */

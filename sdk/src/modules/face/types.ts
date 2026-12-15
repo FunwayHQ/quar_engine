@@ -133,13 +133,18 @@ export interface FaceSessionOptions {
   camera: PerspectiveCamera;
   /** The element the view fills: the camera's video is put in it, behind the renderer's canvas (the canvas's parent unless given). */
   stage?: HTMLElement | null;
-  /** Where the page hosts MediaPipe's runtime. */
-  mediapipe: MediaPipeFiles;
-  /** Where the page hosts the face model (`face_landmarker.task`). */
-  model: string;
+  /** Where the page hosts MediaPipe's runtime (needed unless `faces` is 0). */
+  mediapipe?: MediaPipeFiles;
+  /** Where the page hosts the face model, `face_landmarker.task` (needed unless `faces` is 0). */
+  model?: string;
   /** The model's size in bytes, for `loading` where the server compresses it (as `MediaPipeFiles.wasmSize`). 3,758,596 for `face_landmarker.task`, float16, version 1. */
   modelSize?: number;
-  /** How many faces to follow at most (1 to 4; 1 unless given). */
+  /**
+   * How many faces to follow at most (0 to 4; 1 unless given). With 0 no
+   * model is loaded or run: the session is the front camera alone, with its
+   * mirrored view, photos and videos, for a page that follows only hands
+   * (the hands module rides on it).
+   */
   faces?: number;
   /**
    * Where the model is to run: 'auto' (the graphics chip where the browser

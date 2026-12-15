@@ -27,6 +27,7 @@
 import type { Object3D, PerspectiveCamera, WebGLRenderTarget } from 'three';
 import type { Backend, BackendHost } from '../backend';
 import type {
+  ARCameraFrame,
   ARCameraPicture,
   ARCapabilities,
   ARHit,
@@ -194,6 +195,8 @@ export class WebXRBackend implements Backend {
   private pictureFailures = 0;
   /** The picture read in the frame being drawn (undefined: not read yet). */
   private pictureOfFrame: ARCameraPicture | null | undefined = undefined;
+  /** The browser's frame time, later for each frame (the camera's picture's time, for modules). */
+  private frameTime = -Infinity;
   /** Which way up the camera's picture comes, where it is handed over at all. */
   private wayUp: WayUp | null = null;
   /** What a photo is drawn into, and the camera it is drawn from. */
@@ -354,9 +357,10 @@ export class WebXRBackend implements Backend {
     this.host.ended();
   }
 
-  update(_time: number, xrFrame: XRFrame | null): boolean {
+  update(time: number, xrFrame: XRFrame | null): boolean {
     if (!xrFrame || !this.session || !this.space) return false;
     this.frame = xrFrame;
+    this.frameTime = Math.max(time, this.frameTime + 1);
     this.frameCount += 1;
     const pose = xrFrame.getViewerPose(this.space);
     if (!pose) {
@@ -459,6 +463,30 @@ export class WebXRBackend implements Backend {
     // Read once a frame, however often it is asked for.
     if (this.pictureOfFrame === undefined) this.pictureOfFrame = this.readPicture();
     return this.pictureOfFrame;
+  }
+
+  /**
+   * The camera's picture of this frame, once it is known which way up the
+   * browser hands it over (`WayUp`, from how it moves as the phone turns,
+   * or remembered): a module that finds a hand in a picture turned over
+   * would find a mirrored hand, and put it upside down.
+   */
+  cameraFrame(): ARCameraFrame | null {
+    const picture = this.cameraPicture();
+    if (!picture || !picture.orientationKnown || typeof ImageData === 'undefined') return null;
+    const { data, width, height } = picture;
+    return {
+      image: new ImageData(new Uint8ClampedArray(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength), width, height),
+      width,
+      height,
+      fx: picture.fx,
+      fy: picture.fy,
+      cx: picture.cx,
+      cy: picture.cy,
+      position: picture.position,
+      rotation: picture.rotation,
+      time: this.frameTime,
+    };
   }
 
   compose(canvas: HTMLCanvasElement, longest: number): boolean {

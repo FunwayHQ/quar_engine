@@ -61,4 +61,32 @@ export default [{
   },
   plugins: [dts({ tsconfig: './tsconfig.json' })],
   external: ['three'],
+}, {
+  // The hands module (docs/assets/quar-hands.js), another optional module:
+  // it rides on a session the page has made (the AR session's back camera or
+  // the face session's front camera), and carries only what it needs of the
+  // session's code. MediaPipe is not in it either.
+  input: 'src/modules/hands/index.ts',
+  output: {
+    file: '../docs/assets/quar-hands.js',
+    format: 'es',
+    banner: '// Built from sdk/src/modules/hands by `npm run build:site` (in sdk/). Do not edit by hand.',
+  },
+  plugins: [
+    resolve(),
+    typescript({
+      tsconfig: './tsconfig.json',
+      compilerOptions: { declaration: false, declarationDir: undefined, sourceMap: false, outDir: '../docs/assets' },
+    }),
+  ],
+  external: ['three'],
+}, {
+  input: 'src/modules/hands/index.ts',
+  output: {
+    file: '../docs/assets/quar-hands.d.ts',
+    format: 'es',
+    banner: '// The declarations of quar-hands.js, built from sdk/src/modules/hands by `npm run build:site` (in sdk/). Do not edit by hand.',
+  },
+  plugins: [dts({ tsconfig: './tsconfig.json' })],
+  external: ['three'],
 }];

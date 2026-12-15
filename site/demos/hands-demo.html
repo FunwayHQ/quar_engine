@@ -1,0 +1,397 @@
+title: Hand effects
+heading: A watch, a flame and sparks on your hands
+lede: A watch that tells the time on your wrist, a little flame over an open palm, or sparks from your fingertips, with the back camera or the front one. Touch thumb and finger for a burst of sparks.
+description: A watch on your wrist, a flame in your palm or sparks from your fingertips, in the browser, with either camera: QUAR's hands module, on Google's MediaPipe. Nothing is sent anywhere.
+note: Uses the camera. The picture is looked at on this device and sent nowhere. The hand model and what runs it, about 11 MB, come the first time.
+button: Start the camera
+three: yes
+
+<style>
+    /* Which look: three choices in a row, one chosen, as on the face
+       demo. Each is a radio button laid over its own words. */
+    .looks {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      width: min(100%, 420px);
+      min-width: 0;
+      margin: 0;
+      padding: 3px;
+      border: 0;
+      border-radius: 12px;
+      background: rgba(19, 12, 34, 0.78);
+    }
+
+    .looks legend {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .looks label {
+      position: relative;
+      display: block;
+    }
+
+    .looks input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .looks span {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 0 6px;
+      border-radius: 9px;
+      color: var(--frame);
+      font-size: 0.875rem;
+      font-weight: 600;
+      line-height: 1.15;
+      text-align: center;
+      transition: background-color 0.2s, color 0.2s;
+    }
+
+    .looks input:checked + span {
+      background: var(--frame);
+      color: #130c22;
+    }
+
+    .looks input:focus-visible + span {
+      outline: 3px solid var(--lilac);
+      outline-offset: 2px;
+    }
+
+    .actions {
+      flex-direction: column;
+      align-items: center;
+    }
+
+    /* While the hand model loads: an open hand in dots, lit from the wrist
+       up as the files come, beside how far they have come. */
+    .start-loading {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      width: min(100%, 24rem);
+    }
+
+    .loading-hand {
+      flex: none;
+      width: 84px;
+      height: 112px;
+    }
+
+    .loading-words {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .loading-words p {
+      margin: 0 0 10px;
+      font-size: 1rem;
+      line-height: 1.35;
+    }
+
+    .loading-bar {
+      position: relative;
+      height: 4px;
+      overflow: hidden;
+      border-radius: 2px;
+      background: var(--ink-line);
+    }
+
+    .loading-bar > i {
+      position: absolute;
+      inset: 0;
+      border-radius: 2px;
+      background: var(--lilac);
+      transform: scaleX(var(--progress, 0));
+      transform-origin: left;
+      transition: transform 0.2s linear;
+    }
+
+    /* How much is to come is not known: a short piece runs along instead. */
+    .loading-bar[data-known="no"] > i {
+      right: auto;
+      width: 30%;
+      transform: none;
+      animation: loading-runs 1.4s ease-in-out infinite;
+    }
+
+    @keyframes loading-runs {
+      from { left: -30%; }
+      to { left: 100%; }
+    }
+
+    /* The same over the camera's view, if it was started before the model
+       came: the hand where a hand should be held, and the hint's foot filling. */
+    #loading-view {
+      z-index: 2;
+    }
+
+    .hint[data-loading] {
+      padding-bottom: 11px;
+      background-image: linear-gradient(var(--lilac), var(--lilac));
+      background-repeat: no-repeat;
+      background-position: 14px calc(100% - 5px);
+      background-size: calc((100% - 28px) * var(--progress, 0)) 2px;
+    }
+</style>
+
+<start>
+      <div class="start-loading" id="loading" hidden>
+        <canvas class="loading-hand" id="loading-hand" aria-hidden="true"></canvas>
+        <div class="loading-words">
+          <p id="loading-words">Getting the hand model ready</p>
+          <div class="loading-bar" id="loading-bar" role="progressbar" aria-label="The hand model" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+        </div>
+      </div>
+</start>
+
+<stage>
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <canvas class="stage-layer passive" id="loading-view" aria-hidden="true" hidden></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Model</dt><dd id="model-ms">0 ms</dd></div>
+        <div><dt>Distance</dt><dd id="distance">None</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Camera</dt><dd id="camera-in-use">Not started</dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>The hand model runs on</dt><dd id="delegate">Not started</dd></div>
+        <div><dt>Model time a frame</dt><dd id="model-time">0 ms</dd></div>
+        <div><dt>Frames looked at a second</dt><dd id="looked">0</dd></div>
+        <div><dt>Hands</dt><dd id="hands-found">None</dd></div>
+      </dl>
+      <p>Google's MediaPipe finds the hands here, on this device: the camera's picture is sent nowhere. Sizes and distances are those of an average hand, so a hand larger than most is taken to be nearer than it is.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Getting the hand model ready.</p>
+
+    <footer class="actions" id="actions" hidden>
+      <button class="btn" type="button" id="camera-btn">Use the front camera</button>
+      <fieldset class="looks" id="looks">
+        <legend>Which look</legend>
+        <label><input type="radio" name="look" id="look-watch" value="watch" checked><span>Watch</span></label>
+        <label><input type="radio" name="look" id="look-flame" value="flame"><span>Flame</span></label>
+        <label><input type="radio" name="look" id="look-sparks" value="sparks"><span>Sparks</span></label>
+      </fieldset>
+    </footer>
+</stage>
+
+<script>
+    import {
+      $, setState, setText, prepareHands, wireSessionStart, wireCapture, backendLabel,
+    } from './assets/quar-demo.js?v=0';
+    import { HandLooks, LoadingHand } from './assets/quar-hands-looks.js?v=0';
+
+    let prepared = null;
+    let looks = null;
+    // While the page moves from one camera to the other.
+    let switching = false;
+    let since = performance.now();
+    let last = performance.now();
+    // What the hint says for each look once a hand is found, for a few seconds after it is chosen.
+    const TIPS = {
+      watch: 'The watch tells the time. Turn your wrist to see it.',
+      flame: 'Open your hand, palm up, to light the flame. Close it to put it out.',
+      sparks: 'Move your fingers. Touch thumb and finger for a burst.',
+    };
+    let tipUntil = 0;
+    // A computer's camera faces the person at it: there the front camera comes first.
+    const atAComputer = typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+    function choose(look) {
+      looks.show(look);
+      tipUntil = performance.now() + 4000;
+    }
+
+    function hint(text, progress = null) {
+      const box = $('hint');
+      box.hidden = !text;
+      if (text) setText(box, text);
+      // A line along its foot, while the model's files come.
+      if (progress === null) {
+        delete box.dataset.loading;
+      } else {
+        box.dataset.loading = '';
+        box.style.setProperty('--progress', String(progress));
+      }
+    }
+
+    // How far the hand model has come: on the start screen, beside a hand
+    // in dots that lights up as it comes, and over the camera's view if the
+    // camera was started first.
+    const waitingHand = new LoadingHand($('loading-hand'));
+    const viewHand = new LoadingHand($('loading-view'), { fade: true, halo: true, turn: false, height: 0.44, middle: 0.5, dots: 0.0075 });
+
+    function loadingWords({ stage, share, received }) {
+      if (stage === 'starting') return 'Starting the hand model';
+      if (stage === 'ready') return 'The hand model is ready';
+      if (stage === 'failed') return 'The hand model could not be loaded';
+      if (share !== null) return `Getting the hand model ready: ${Math.floor(share * 100)}%`;
+      return `Getting the hand model ready: ${(received / 1e6).toFixed(1)} MB`;
+    }
+
+    function showLoading(loading) {
+      $('loading').hidden = loading.stage === 'failed';
+      setText('loading-words', loadingWords(loading));
+      const bar = $('loading-bar');
+      if (loading.share === null) bar.removeAttribute('aria-valuenow');
+      else bar.setAttribute('aria-valuenow', String(Math.floor(loading.share * 100)));
+      bar.dataset.known = loading.share === null ? 'no' : 'yes';
+      bar.style.setProperty('--progress', String(loading.share ?? 0));
+      waitingHand.show(loading);
+      viewHand.show(loading);
+    }
+
+    /** Whether the palm is turned to the camera, so that the back of the wrist is out of sight. */
+    function palmToTheCamera(hand) {
+      const { THREE, camera } = prepared;
+      const out = new THREE.Vector3(0, 0, 1).applyQuaternion(new THREE.Quaternion().fromArray(hand.palm.rotation));
+      const toCamera = new THREE.Vector3().subVectors(camera.position, new THREE.Vector3().fromArray(hand.palm.position)).normalize();
+      return out.dot(toCamera) > 0.35;
+    }
+
+    /** What the hint says now: what the page waits for, else what to do with the look. */
+    function advice(found) {
+      const { session, front, hands } = prepared;
+      if (hands.error) return [hands.error.name === 'ARSessionError' ? hands.error.message : 'The hand model stopped. Reload the page to try again.'];
+      if (!hands.ready) return [loadingWords(hands.loading), hands.loading.share ?? 0];
+      if (session.running && session.backend === 'webxr') {
+        // The browser's AR hands its camera picture over; until the page
+        // knows which way up it comes, hands are not looked for in it.
+        const picture = session.cameraPicture();
+        if (!picture) return ['Waiting for the camera\'s picture from the browser\'s AR.'];
+        if (!picture.orientationKnown) return ['Turn the phone a little, so that the page can tell which way up the camera\'s picture comes.'];
+      }
+      if (!found.length) return [front.running ? 'Show a hand to the camera, fingers spread.' : 'Hold a hand up in front of the camera, fingers spread.'];
+      if (performance.now() < tipUntil) return [TIPS[looks.look]];
+      const hand = found[0];
+      if (looks.look === 'watch' && palmToTheCamera(hand)) return ['Turn your hand over to see the watch.'];
+      if (looks.look === 'flame' && looks.flameStrength(hand.side) < 0.2) {
+        return [hand.openness < 0.5 ? 'Open your hand to light the flame.' : 'Turn your palm up to light the flame.'];
+      }
+      return [''];
+    }
+
+    /** A side and how sure the model is of it, in words: "right, 96% sure". */
+    const sideWords = (hand) => `${hand.side}, ${Math.round(hand.sideScore * 100)}% sure`;
+
+    function onHands({ hands: found, time }) {
+      const ms = time - last;
+      last = time;
+      looks.update(found, ms);
+      const { hands } = prepared;
+      if (!hands.ready) setState('searching', 'Getting ready');
+      else if (found.length) setState('tracking', found.length > 1 ? 'Two hands' : 'Hand found');
+      else setState('searching', 'Looking');
+      const [words, progress] = advice(found);
+      hint(words, progress ?? null);
+
+      const now = performance.now();
+      if (now - since < 500) return;
+      since = now;
+      const details = hands.details;
+      setText('delegate', details.delegate === 'gpu' ? 'The graphics chip' : details.delegate === 'cpu' ? 'The processor' : 'Loading');
+      setText('model-ms', `${details.modelMs.toFixed(0)} ms`);
+      setText('model-time', `${details.modelMs.toFixed(1)} ms`);
+      setText('looked', details.looksPerSecond.toFixed(0));
+      const named = found.map(sideWords).join('; ');
+      setText('hands-found', named ? named[0].toUpperCase() + named.slice(1) : 'None');
+      setText('distance', found.length ? `${Math.round(found[0].distance * 100)} cm` : 'None');
+    }
+
+    /** Name the camera in use, and offer the other. */
+    function showCamera() {
+      const front = prepared.front.running;
+      setText('camera-in-use', front ? 'The front camera' : 'The back camera');
+      setText('backend', front ? 'Nothing: the front camera\'s view stands still' : backendLabel(prepared.session));
+      setText('camera-btn', front ? 'Use the back camera' : 'Use the front camera');
+    }
+
+    let controls = null;
+
+    /** From the camera in use to the other, keeping the look. */
+    async function switchCamera() {
+      if (switching || !prepared) return;
+      const { session, front } = prepared;
+      switching = true;
+      $('camera-btn').disabled = true;
+      try {
+        if (front.running) {
+          // At once, so that the AR session starts within the tap: the
+          // browser grants its AR, and an iPhone its motion sensors, only
+          // from one.
+          front.end();
+          await session.start();
+        } else {
+          // The browser's AR lets the camera go only once it has ended.
+          await session.end();
+          await front.start();
+        }
+        showCamera();
+      } catch (err) {
+        switching = false;
+        controls.backToStart(err);
+      } finally {
+        switching = false;
+        $('camera-btn').disabled = false;
+      }
+    }
+
+    const ready = prepareHands({ session: { capture: true }, front: { capture: true } }).then((p) => {
+      prepared = p;
+      looks = new HandLooks(p.THREE, p.renderer, p.scene, p.camera, p.hands);
+      // For the tests and the console, beside the sessions (window.quarDemo).
+      p.looks = looks;
+      wireCapture([p.session, p.front]);
+      p.hands.onFrame(onHands);
+      p.hands.onLoading(showLoading);
+      p.hands.onError((err) => console.error(err));
+      return p;
+    });
+
+    controls = wireSessionStart(ready, {
+      sessions: (p) => [p.session, p.front],
+      start: (p) => (atAComputer ? p.front.start() : p.session.start()),
+      switching: () => switching,
+      started: () => {
+        since = performance.now();
+        last = performance.now();
+        viewHand.visible = !prepared.hands.ready;
+        choose(document.querySelector('input[name="look"]:checked').value);
+        showCamera();
+      },
+      ended: () => {
+        viewHand.visible = false;
+      },
+    });
+
+    $('camera-btn').addEventListener('click', switchCamera);
+
+    for (const input of document.querySelectorAll('input[name="look"]')) {
+      input.addEventListener('change', () => {
+        if (input.checked && looks) choose(input.value);
+      });
+    }
+</script>

@@ -3,6 +3,26 @@ import * as ThreeModule from 'three';
 import { WebGLRenderer, Scene, PerspectiveCamera, Object3D, Mesh, Material, Group } from 'three';
 
 /**
+ * The session's world, and the arithmetic that puts things into it.
+ *
+ * Both back ends describe one world: Y points up (against gravity), the
+ * origin is where the phone was when the session started, and -Z is the way
+ * it faced then, levelled. On the browser's own AR (WebXR) that is the
+ * "local" reference space as the browser gives it. On the engine it has to
+ * be made: the engine's world is the first camera frame in computer-vision
+ * axes (X right, Y down, Z forward), aligned with the screen however the
+ * phone was held, and the engine learns from the orientation sensor which
+ * way is really up in it. `Levelling` turns the one into the other.
+ *
+ * Vectors are `[x, y, z]`, quaternions `[x, y, z, w]`, as the engine and
+ * WebXR both hand them out. Nothing here needs Three.js.
+ */
+/** A point or a direction, `[x, y, z]`. */
+type Vec3$1 = [number, number, number];
+/** A rotation, as a unit quaternion `[x, y, z, w]`. */
+type Quat$1 = [number, number, number, number];
+
+/**
  * What an AR session reports, the same on both back ends.
  *
  * Everything is in the session's world (see `world.ts`): Y up, the origin
@@ -53,6 +73,36 @@ interface ARRecording {
     readonly recording: boolean;
     /** Stop, and get the video once the browser has finished it. Asking again gives the same video. */
     stop(): Promise<Blob>;
+}
+/**
+ * A new frame of the camera's picture, for a module that looks at it (the
+ * hands module), with what it takes to place what is found in it in the
+ * session's world: `cameraFrame()`, from `onFrame`, in a frame drawn in which
+ * a new camera frame came.
+ */
+interface ARCameraFrame {
+    /**
+     * The picture: the camera's video as it is now (the engine, and the face
+     * session: the video is drawn behind the scene in this frame), or the
+     * camera's picture read out of the browser's AR, the right way up. Look
+     * at it before the frame is drawn: the video goes on to its next frame.
+     */
+    image: HTMLVideoElement | ImageData;
+    /** Its size, in pixels. */
+    width: number;
+    height: number;
+    /** Focal lengths, in its pixels. */
+    fx: number;
+    fy: number;
+    /** Where the line of sight through the middle of the lens meets it, in pixels from its top left. */
+    cx: number;
+    cy: number;
+    /** Where the camera was, in the session's world. */
+    position: Vec3$1;
+    /** How it was turned: from the camera's own axes (X right, Y up, looking along -Z, as a Three.js camera's) to the world's. */
+    rotation: Quat$1;
+    /** When it was taken, in milliseconds on the page's clock; later for each new frame. */
+    time: number;
 }
 
 /**
@@ -132,14 +182,15 @@ declare function coverCrop(frameWidth: number, frameHeight: number, stageWidth: 
 };
 
 /**
- * Google's MediaPipe face landmarker, loaded from wherever the page hosts it.
+ * What the optional modules (faces, hands) share of Google's MediaPipe:
+ * where the page hosts it, what the browser needs to run it, and fetching
+ * its WebAssembly and a model while saying how far they have come.
  *
- * Nothing of MediaPipe is bundled into the face module: the page names its
- * three files (the module, the WebAssembly and its loader) and the model,
- * and they are fetched only when a face session is made. The site hosts
- * MediaPipe 0.10.35, the last release that sends Google no metrics from the
- * visitor's browser (from 1.0.0 on it does, and asks the page for its
- * visitors' consent).
+ * Nothing of MediaPipe is bundled into a module: the page names its three
+ * files (the module, the WebAssembly and its loader) and the model, and they
+ * are fetched only when a module is made. The site hosts MediaPipe 0.10.35,
+ * the last release that sends Google no metrics from the visitor's browser
+ * (from 1.0.0 on it does, and asks the page for its visitors' consent).
  */
 /** Where the page hosts MediaPipe's runtime. */
 interface MediaPipeFiles {
@@ -151,14 +202,34 @@ interface MediaPipeFiles {
     wasm: string;
     /**
      * The WebAssembly's size in bytes, for telling how far loading has come
-     * (`FaceSession.loading`) where the server compresses it: the length a
-     * server gives for a compressed file is the compressed one, and what the
-     * page reads cannot be measured against it. 11,153,617 at 0.10.35.
+     * (`loading`) where the server compresses it: the length a server gives
+     * for a compressed file is the compressed one, and what the page reads
+     * cannot be measured against it. 11,153,617 at 0.10.35.
      */
     wasmSize?: number;
 }
+/** Where a model runs: on the graphics chip ('gpu') or the processor ('cpu'). */
+type ModelDelegate = 'gpu' | 'cpu';
+/** Whether this browser's WebAssembly has SIMD, which MediaPipe's runtime as hosted needs (Safari from 16.4, Chrome from 91). */
+declare function hasWasmSimd(): Promise<boolean>;
+/** Whether this browser draws with WebGL 2, which MediaPipe's graphics-chip path needs. */
+declare function hasWebGL2(): boolean;
+/** Told as the bytes of a file come in: how many so far, and of how many where that is known. */
+type BytesProgress = (received: number, total: number | null) => void;
+
+/**
+ * Google's MediaPipe face landmarker, loaded from wherever the page hosts it.
+ *
+ * Nothing of MediaPipe is bundled into the face module: the page names its
+ * three files (the module, the WebAssembly and its loader) and the model,
+ * and they are fetched only when a face session is made. The site hosts
+ * MediaPipe 0.10.35, the last release that sends Google no metrics from the
+ * visitor's browser (from 1.0.0 on it does, and asks the page for its
+ * visitors' consent).
+ */
+
 /** Where the model runs: on the graphics chip ('gpu') or the processor ('cpu'). */
-type FaceDelegate = 'gpu' | 'cpu';
+type FaceDelegate = ModelDelegate;
 /** A point of the picture as the model gives it: x and y across and down the frame, 0 to 1; z its depth, on x's scale. */
 interface ModelPoint {
     x: number;
@@ -200,12 +271,6 @@ interface LandmarkerOptions {
 }
 /** What makes a landmarker: MediaPipe's (`loadMediaPipe`), or a stand-in in tests. */
 type LandmarkerFactory = (options: LandmarkerOptions) => Promise<Landmarker>;
-/** Whether this browser's WebAssembly has SIMD, which MediaPipe's runtime as hosted needs (Safari from 16.4, Chrome from 91). */
-declare function hasWasmSimd(): Promise<boolean>;
-/** Whether this browser draws with WebGL 2, which MediaPipe's graphics-chip path needs. */
-declare function hasWebGL2(): boolean;
-/** Told as the bytes of a file come in: how many so far, and of how many where that is known. */
-type BytesProgress = (received: number, total: number | null) => void;
 /** MediaPipe's face landmarker, made from the page's copy of MediaPipe. */
 declare const loadMediaPipe: LandmarkerFactory;
 
@@ -333,13 +398,18 @@ interface FaceSessionOptions {
     camera: PerspectiveCamera;
     /** The element the view fills: the camera's video is put in it, behind the renderer's canvas (the canvas's parent unless given). */
     stage?: HTMLElement | null;
-    /** Where the page hosts MediaPipe's runtime. */
-    mediapipe: MediaPipeFiles;
-    /** Where the page hosts the face model (`face_landmarker.task`). */
-    model: string;
+    /** Where the page hosts MediaPipe's runtime (needed unless `faces` is 0). */
+    mediapipe?: MediaPipeFiles;
+    /** Where the page hosts the face model, `face_landmarker.task` (needed unless `faces` is 0). */
+    model?: string;
     /** The model's size in bytes, for `loading` where the server compresses it (as `MediaPipeFiles.wasmSize`). 3,758,596 for `face_landmarker.task`, float16, version 1. */
     modelSize?: number;
-    /** How many faces to follow at most (1 to 4; 1 unless given). */
+    /**
+     * How many faces to follow at most (0 to 4; 1 unless given). With 0 no
+     * model is loaded or run: the session is the front camera alone, with its
+     * mirrored view, photos and videos, for a page that follows only hands
+     * (the hands module rides on it).
+     */
     faces?: number;
     /**
      * Where the model is to run: 'auto' (the graphics chip where the browser
@@ -422,6 +492,8 @@ declare class FaceSession {
     private readonly pageLoop;
     private readonly most;
     private readonly factory;
+    /** MediaPipe and the face model on their way; null where no faces are looked for (`faces: 0`). */
+    private readonly load;
     private current;
     private isRunning;
     private starting;
@@ -430,12 +502,6 @@ declare class FaceSession {
     /** The landmarker on its way, from when `prepare` began it. */
     private coming;
     private loadError;
-    private model;
-    /** The WebAssembly's bytes, from when they have come until the model has started. */
-    private wasm;
-    private loadStage;
-    /** Bytes of each file so far, and of how many where known. */
-    private readonly bytes;
     /** While the processor is being tried after the graphics chip failed. */
     private switching;
     private video;
@@ -449,6 +515,8 @@ declare class FaceSession {
     private freshAt;
     private lastLook;
     private lastFrame;
+    /** The camera's frame looked at in the frame being drawn, for modules (`cameraFrame`). */
+    private frameNow;
     private readonly looks;
     private readonly cameraFrames;
     private readonly capture;
@@ -456,22 +524,19 @@ declare class FaceSession {
     private readonly frames;
     private readonly ends;
     private readonly errors;
-    private readonly loadings;
     private constructor();
     /**
      * Load MediaPipe and the model, if that has not begun yet (`create`
      * begins it). Resolves once the model is ready to look at faces.
      */
     prepare(): Promise<void>;
-    /** Whether the model is ready. */
+    /** Whether the model is ready (always, where no faces are looked for). */
     get loaded(): boolean;
-    private load;
-    private came;
-    private loadingIs;
     /**
      * How far MediaPipe's runtime and the model have come: they begin to load
      * when the session is made, and the camera can be started before they are
-     * here (the state is then 'loading').
+     * here (the state is then 'loading'). Where no faces are looked for
+     * (`faces: 0`), nothing loads, and it is 'ready' from the start.
      */
     get loading(): FaceLoading;
     /**
@@ -480,7 +545,6 @@ declare class FaceSession {
      * it has come. Returns a function that stops it.
      */
     onLoading(callback: (loading: FaceLoading) => void): () => void;
-    private make;
     /** The model failed on a frame: on the graphics chip, chosen by the session, the processor is tried; otherwise the session stops. */
     private modelFailed;
     /** Where the session stands. */
@@ -513,6 +577,16 @@ declare class FaceSession {
     private mustRunOnPage;
     private frameBegins;
     private frameEnds;
+    /** The camera's frame as MediaPipe's camera sees it: 63 degrees over its height, from the origin. */
+    private frameOf;
+    /**
+     * The camera's new frame, for a module that looks at it beside the faces
+     * (the hands module): in a frame drawn in which a new camera frame came,
+     * from `onFrame` (or between `beforeDraw` and drawing); null in the
+     * others. The camera stands at the world's origin, and sees as MediaPipe's
+     * does: 63 degrees from the top of the frame to the bottom.
+     */
+    cameraFrame(): ARCameraFrame | null;
     /** The faces in what the model said of a frame. */
     private facesFrom;
     /** The faces found in the camera's latest frame looked at. */

@@ -27,6 +27,7 @@ export type { SurfaceColours } from './SurfaceOutlines';
 export type { PointerRayOptions, PointerSource } from './PointerRay';
 export type {
   ARBackendName,
+  ARCameraFrame,
   ARCameraPicture,
   ARCapabilities,
   ARFrame,

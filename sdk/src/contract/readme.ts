@@ -36,6 +36,9 @@ import { PictureWay, TargetAnchor } from '../index';
 import type { ARPointer, PointerRayOptions } from '../index';
 import { FaceSession, FaceMesh, FaceOccluder, HEAD_SHAPE, registerFaceAFrame, aframeFaceSession, FACE_AFRAME_COMPONENTS } from '../modules/face';
 import type { MediaPipeFiles } from '../modules/face';
+import { Hands, HandOccluder, HAND_JOINT_NAMES, HAND_SIZE, registerHandsAFrame, aframeHands, HANDS_AFRAME_COMPONENTS } from '../modules/hands';
+import type { Hand, HandJointName, HandsCamera } from '../modules/hands';
+import type { ARCameraFrame } from '../index';
 
 declare const wasm: typeof Engine;
 declare const canvas: HTMLCanvasElement;
@@ -637,5 +640,79 @@ export async function theFaceModuleInAFrame(): Promise<void> {
   startButton.onclick = () => faceSession.start();
 
   const names: readonly string[] = FACE_AFRAME_COMPONENTS;
+  void names;
+}
+
+/** "Hands: an optional module". */
+export async function theHandsModule(): Promise<void> {
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+
+  const session = await ARSession.create({
+    renderer, scene, camera, stage, engine: loadEngine,
+    cameraPicture: 'needed',
+    pictureSize: 640,
+  });
+
+  const hands = await Hands.create({
+    session,
+    mediapipe: {
+      bundle: 'mediapipe/vision_bundle.js',
+      loader: 'mediapipe/vision_wasm_internal.js',
+      wasm: 'mediapipe/vision_wasm_internal.wasm',
+    },
+    model: 'models/hand_landmarker-float16-1.task',
+  });
+
+  const tip = new THREE.Mesh(
+    new THREE.SphereGeometry(0.008),
+    new THREE.MeshStandardMaterial({ color: 'gold' }),
+  );
+  scene.add(tip);
+  hands.attach(tip, { hand: 'any', at: 'indexTip' });
+
+  const hider = new HandOccluder(THREE);
+  scene.add(hider.object);
+
+  hands.onFrame(({ hands: found }) => {
+    const hand = found[0] ?? null;
+    hider.update(hand);
+    tip.scale.setScalar(hand && hand.pinch < 0.02 ? 2 : 1);
+  });
+
+  startButton.onclick = () => session.start();
+
+  // What the paragraphs after it say.
+  const front = await FaceSession.create({ THREE, renderer, scene, camera, stage, faces: 0 });
+  const both = await Hands.create({ session: [session, front], mediapipe, model, modelSize: 7819105, hands: 2, smoothing: 0.5, delegate: 'auto' });
+  const cameras: HandsCamera[] = [session, front];
+  const frames: Array<ARCameraFrame | null> = [session.cameraFrame(), front.cameraFrame()];
+  const left: Hand | null = both.hand('left');
+  if (left) {
+    const side: 'left' | 'right' = left.side;
+    void [side, left.sideScore, left.joints, left.wrist.position, left.wrist.rotation, left.palm.position, left.palm.rotation];
+    void [left.distance, left.openness, left.pinch, left.landmarks, left.worldLandmarks, left.id];
+  }
+  const names: readonly HandJointName[] = HAND_JOINT_NAMES;
+  both.attach(object3D, { hand: 'right', at: 'wrist' });
+  both.attach(object3D, { hand: 'left', at: 4 });
+  const roomier = new HandOccluder(THREE, { grow: 0.002, forearm: 0 });
+  const { delegate, modelMs, looksPerSecond, found } = both.details;
+  const { stage: loadingStage, share } = both.loading;
+  both.onLoading(({ received, total }) => void [received, total]);
+  both.close();
+  void [cameras, frames, names, HAND_SIZE, roomier, delegate, modelMs, looksPerSecond, found, loadingStage, share];
+}
+
+/** "Hands: an optional module", in A-Frame. */
+export async function theHandsModuleInAFrame(): Promise<void> {
+  registerAFrame(AFRAME, { engine: loadEngine, cameraPicture: 'needed' });
+  registerHandsAFrame(AFRAME, { mediapipe, model });
+
+  const found = await aframeHands(document.querySelector('a-scene')!);
+  found.onFrame(({ hands }) => console.log(hands.length, 'hands'));
+
+  const names: readonly string[] = HANDS_AFRAME_COMPONENTS;
   void names;
 }
