@@ -147,14 +147,15 @@ interface ARCameraFrame {
  * session's world.
  *
  * MediaPipe gives each hand's 21 points twice: where it saw them in the
- * picture, and in metres about the hand's middle, in the camera's axes (x
- * to the right of the picture, y down it, z away from the camera). The
- * second set is made the size of an average hand (`HAND_SIZE`: the model's
- * own sizes change with the view), then moved, not turned, until it falls
- * where the first was seen, through the camera's lens: that says how far
- * off the hand is. Each point is then put on its own line of sight at the
- * depth found for it, so that what is drawn on a hand lies exactly over the
- * picture, at the distance of an average hand.
+ * picture, and in metres about the hand's middle, in its own axes (x to the
+ * right of the picture, y down it, z away from the camera). The points in
+ * the picture are good (a few per cent of the palm's length on drawn hands);
+ * the shape in metres is the model's guess, and it is least sure of depth:
+ * a hand lying tilted away from the camera comes out turned towards it, and
+ * flattened. `handInCamera` therefore trusts the picture and an average
+ * palm more than the model's shape (see there). Each point is then put on
+ * its own line of sight at the depth found for it, so that what is drawn on
+ * a hand lies exactly over the picture, at the distance of an average hand.
  */
 
 type Vec3 = [number, number, number];
@@ -182,6 +183,17 @@ declare const FINGERTIPS: readonly number[];
 declare const HAND_SIZE = 0.098;
 /** How large the hand of these points is: the average length of the four bones of its palm, from the wrist to each knuckle. */
 declare function handSize(points: ArrayLike<HandModelPoint>): number;
+/**
+ * The palm of an average right hand, its wrist and four knuckles (`PALM`),
+ * in the hand's own axes as `handAxes` gives them (x across, towards the
+ * thumb; y from the wrist to the middle finger's knuckle; z out of the
+ * palm), in metres, `HAND_SIZE` large: the mean of the generic hands of the
+ * WebXR input profiles (`@webxr-input-profiles/assets` 1.0.20, MIT), the
+ * left one mirrored. A left hand's palm is its mirror image (x the other
+ * way). The palm bends little, so its shape is known better than the
+ * model's guess of it.
+ */
+declare const PALM_SHAPE: readonly Vec3[];
 /** A point as the model gives it. */
 interface HandModelPoint {
     x: number;
@@ -201,19 +213,42 @@ interface Lens {
 interface HandInCamera {
     /** The 21 points, x, y and z of each in turn. */
     points: Float64Array;
-    /** How far ahead the hand's middle is (along the camera's line of sight), in metres. */
+    /** How far ahead the palm's middle is (along the camera's line of sight), in metres; the hand's middle, where it was only moved. */
     depth: number;
-    /** How far, on average, the moved hand falls from where the points were seen, in pixels. */
+    /** How far the placed palm (or the whole hand, where its palm could not be placed) falls from where its points were seen: the root mean square, in pixels. */
     misfit: number;
+    /** How the hand was placed: by its palm (`palm`), by the model's whole hand turned to fit (`hand`), or only moved (`moved`). */
+    by: 'palm' | 'hand' | 'moved';
 }
 /**
  * The hand's points in front of the camera, from where the model saw them
  * (`landmarks`, 0 to 1 across and down the picture) and how they lie about
- * the hand's middle (`world`, metres, made `HAND_SIZE` first). Null where
- * the hand would be behind the camera or the points say nothing (too few of
- * them, or all in one place).
+ * the hand's middle (`world`, metres, made `HAND_SIZE` first), for a hand
+ * of `side`. Null where the hand would be behind the camera or the points
+ * say nothing (too few of them, or all in one place).
+ *
+ * In three steps:
+ * 1. The model's shape, seen as from along the line of sight to the palm
+ *    (the model looks at the hand alone, as if it were straight ahead), is
+ *    turned and moved to fall where the points were seen: how far off the
+ *    hand is, roughly.
+ * 2. An average palm (`PALM_SHAPE`), turned at first as the model's own
+ *    palm is seen, is turned and moved to fall where the wrist and the four
+ *    knuckles were seen, kept a little to the model's turn (`PALM_HELD`).
+ *    The picture says how far the palm is tilted and how far off it is; the
+ *    model says which way, where a palm, nearly flat, could be read as
+ *    tilted one way or the other about as well. The model's shape alone
+ *    came out turned 30 degrees towards the camera from a drawn hand that
+ *    lay tilted away (76 at worst), and up to 55% too far.
+ * 3. Each finger is hung from where it joins the palm (the thumb from the
+ *    wrist), lying against the palm as it does in the model's shape, and
+ *    turned with the palm as step 2 found it. Hung as step 1 turned the
+ *    whole shape, the fingers of a drawn hand lying palm up once bent back
+ *    away from the camera (step 1 had found the shape's mirror image), and
+ *    their points came out 32% of the distance astray, the palm's 6%.
+ * Each point is then put on its own line of sight at the depth found for it.
  */
-declare function handInCamera(landmarks: ArrayLike<HandModelPoint>, world: ArrayLike<HandModelPoint>, lens: Lens): HandInCamera | null;
+declare function handInCamera(landmarks: ArrayLike<HandModelPoint>, world: ArrayLike<HandModelPoint>, lens: Lens, side: HandSide): HandInCamera | null;
 /** `q` (x, y, z, w) turning `v`. */
 declare function turn(q: Quat, v: Vec3): Vec3;
 /**
@@ -223,6 +258,18 @@ declare function turn(q: Quat, v: Vec3): Vec3;
  * axes, X right, Y up, looking along -Z, to the world's).
  */
 declare function handInWorld(inCamera: Float64Array, frame: Pick<ARCameraFrame, 'position' | 'rotation'>, into?: Float32Array<ArrayBuffer>): Float32Array;
+/**
+ * How far apart two of a hand's points are (`a` and `b`, by number), in
+ * metres, as on an average hand: across, where the picture shows them, at
+ * the distance they were placed at (`points`, in the camera's axes, each
+ * on its line of sight, as `handInCamera` gives them); in depth, as the
+ * model's own shape (`world`) has them, along the line of sight to the palm
+ * (which the model's shape is seen along). The tips of the thumb and the
+ * index finger touching read as touching, which the placed points alone
+ * need not say: each finger hangs from its own place on the palm, and the
+ * palm is an average one.
+ */
+declare function pointsApart(points: ArrayLike<number>, world: ArrayLike<HandModelPoint>, a: number, b: number): number;
 /** Which hand: the model's word for it. */
 type HandSide = 'left' | 'right';
 /**
@@ -332,7 +379,7 @@ interface Hand {
         position: Vec3;
         rotation: Quat;
     };
-    /** How far the hand's middle is from the camera, along its line of sight, in metres, as for an average hand. */
+    /** How far the middle of the palm is from the camera, along its line of sight, in metres, as for an average hand. */
     distance: number;
     /** How open the hand is: 0 a fist, 1 every finger stretched out. */
     openness: number;
@@ -615,5 +662,5 @@ declare class ARSessionError extends Error {
     constructor(message: string, cause?: unknown);
 }
 
-export { ARSessionError, FINGERTIPS, HANDS_AFRAME_COMPONENTS, HAND_JOINT_NAMES, HAND_POINTS, HAND_SIZE, HandOccluder, Hands, MOST_HANDS, aframeHands, fetchBytes, handAxes, handInCamera, handInWorld, handSize, hasWasmSimd, hasWebGL2, lengthToRead, loadHandLandmarker, opennessOf, palmLength, palmMiddle, quaternionFromAxes, registerHandsAFrame, turn };
+export { ARSessionError, FINGERTIPS, HANDS_AFRAME_COMPONENTS, HAND_JOINT_NAMES, HAND_POINTS, HAND_SIZE, HandOccluder, Hands, MOST_HANDS, PALM_SHAPE, aframeHands, fetchBytes, handAxes, handInCamera, handInWorld, handSize, hasWasmSimd, hasWebGL2, lengthToRead, loadHandLandmarker, opennessOf, palmLength, palmMiddle, pointsApart, quaternionFromAxes, registerHandsAFrame, turn };
 export type { AFrameHandsOptions, ARCameraFrame, BytesProgress, Hand, HandAttachment, HandCategory, HandInCamera, HandJointName, HandLandmarker, HandLandmarkerFactory, HandLandmarkerOptions, HandModelPoint, HandModelResult, HandOccluderOptions, HandSide, HandsCamera, HandsDetails, HandsFrame, ModelLoading as HandsLoading, HandsOptions, Lens, MediaPipeFiles, ModelDelegate, ModelLoading, Quat, Vec3 };

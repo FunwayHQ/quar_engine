@@ -32,6 +32,7 @@ import {
   handInCamera,
   handInWorld,
   palmMiddle,
+  pointsApart,
   type HandModelPoint,
   type HandSide,
   type Quat,
@@ -394,7 +395,7 @@ export class Hands {
           match = old;
         }
       }
-      const inCamera = handInCamera(landmarks, world, frame);
+      const inCamera = handInCamera(landmarks, world, frame, side);
       if (!inCamera) continue;
       const filter = this.smoothing > 0 ? match?.filter ?? new PointFilter(0.4 + (1 - this.smoothing) * 3, 25) : null;
       const points = filter ? filter.filter(inCamera.points, time) : inCamera.points;
@@ -410,7 +411,7 @@ export class Hands {
         palm: { position: palmMiddle(joints), rotation },
         distance: inCamera.depth,
         openness: opennessOf(world),
-        pinch: Math.hypot(joints[12] - joints[24], joints[13] - joints[25], joints[14] - joints[26]),
+        pinch: pointsApart(points, world, 4, 8),
         landmarks,
         worldLandmarks: world,
       };

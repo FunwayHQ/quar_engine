@@ -9,10 +9,10 @@ Nothing was switched until the new address answered. Until then, the site's cano
 1. In quar.pro's DNS, add a CNAME record: `engine`, pointing to `funwayhq.github.io`. Done on 2026-12-15.
 2. Also worth doing: verify quar.pro for the FunwayHQ organization in GitHub's organization settings, under Pages. Then no one else can attach a subdomain of it to their own Pages site.
 3. The CNAME file is added and the address changed everywhere in one push, and the old address is checked to forward to the new one. Done on 2026-12-15.
-4. After that push, in the repository's Pages settings, tick "Enforce HTTPS" once GitHub has issued the certificate. A page reached over plain HTTP gets neither the camera nor the motion sensors: browsers give them only to secure pages.
+4. After that push, in the repository's Pages settings, tick "Enforce HTTPS" once GitHub has issued the certificate. A page reached over plain HTTP gets neither the camera nor the motion sensors: browsers give them only to secure pages. Already ticked on 2026-12-15.
 5. On GitHub, the repository's website (in "About") becomes `https://engine.quar.pro/`.
 
-For verification afterwards, use a Domain property in Google Search Console. It is verified with a DNS TXT record on quar.pro, so the page needs no tag. Bing Webmaster Tools can then import the site from Search Console. Hand both the sitemap, `https://engine.quar.pro/sitemap.xml`; `robots.txt` names it too.
+For verification afterwards, use a Domain property in Google Search Console. It is verified with a DNS TXT record on quar.pro, so the page needs no tag. Bing Webmaster Tools can then import the site from Search Console. Hand both the sitemap, `https://engine.quar.pro/sitemap.xml`; `robots.txt` names it too. The sitemap was resubmitted in Search Console on 2026-12-15; Bing is still to do.
 
 ## What the push in step 3 changed
 

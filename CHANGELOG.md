@@ -4,6 +4,34 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Hands placed afresh: the watch on the wrist, at its size (2026-12-15)
+
+- **From a phone**, the first report on hands (which phone and browser were not said): a photo of the hands demo's watch on a left hand lying back up, seen at a slant, and the words "Watches are not on the wrist and the size is inadequate".
+- **Why.** MediaPipe gives each hand twice: its 21 points as seen in the picture, and its idea of the hand's shape in metres. Until now that shape was only moved onto the points' lines of sight, never turned. But the model sees a tilted hand as more nearly facing the camera than it is, and flatter. On drawn hands lying tilted away, the palm came out turned 25 degrees towards the camera typically (48 at worst), and the hand up to 58% further off than it was. The watch stands on the hand's own axes, so it stood off the wrist; further off, it was drawn smaller.
+- **Now, in three steps** (`handInCamera`, with the fitting in the new `modules/hands/fit.ts`):
+  1. The model's shape, seen along the line of sight to the palm (the model looks at the hand as if it were straight ahead), is turned and moved onto where the points were seen. That gives a first distance.
+  2. An average palm (`PALM_SHAPE`: the wrist and four knuckles of the WebXR input profiles' generic hands, mirrored for a left hand) is turned and moved to fall where the wrist and the four knuckles are seen. It starts from the model's own turn of its palm and is held a little to it (`PALM_HELD`). The picture says how far the palm is tilted and how far off it is. The model says which way it is tilted, which a nearly flat palm leaves open.
+  3. The fingers hang from where they join the palm (the thumb from the wrist), lying against it as in the model's shape and turned with the palm.
+  - Each point then goes on its own line of sight at its depth, as before, and a hand with fewer than 21 points is only moved, as before.
+  - Hung as the first step turned the whole shape, the fingers of a drawn hand lying palm up once bent back away from the camera, since that step had found the shape's mirror image. Their points came out 32% of the distance astray, against 6% for the palm.
+- **The pinch** is measured across from where the picture shows the two tips, at the distance found, and in depth from the model's own shape (`pointsApart`). On an average palm the placed tips need not touch when the model has them touching.
+- **Measured on drawn hands**, from MediaPipe's own readings recorded in headless Chromium, before and after. Each figure is typical, with the worst in brackets.
+
+  | Poses | Palm's facing off | Distance off | Points off in space |
+  |---|---|---|---|
+  | 32 lying tilted, as on a table or a bed | 25 (48) → 9 (20) degrees | 9.5% (58%) → 5.8% (15%) | 8.6% (63%) → 7.4% (22%) of the distance |
+  | 24 facing the camera, turned to one side | 15 (66) → 12 (81) degrees | 3.2% (12%) → 6.5% (15%) | 6.1% (13%) → 7.3% (16%) |
+  | The new site test's four, six looks each | 43 (68) → 9 (10) degrees | 25% (33%) → 11% (12.5%) | 25% (44%) → 13% (13%) |
+
+- **What is left.** A palm facing the camera and turned to one side can still be read as turned to the other. The picture cannot tell the two apart there, and the model's own reading, which decides, is wrong on some drawn hands: 81 degrees at worst, 66 before.
+  - On hands facing the camera the distance comes out longer than before (6.5% typically, against 3.2%). Part of that is where MediaPipe puts a wrist: about 2 cm further along the drawn hand than the drawn hand's own joint, and the knuckles about 1 cm, so the palm it sees is a tenth shorter.
+  - How any of this comes out on a real hand has not been measured, nor seen on a phone yet.
+- **Tests**:
+  - SDK (7 new, 681 in all): the fitting (a turn to and from any line of sight, the turn that lays one set of points on another, a shape moved and turned onto its lines of sight from a start well off). A hand is put at its tilt and distance where the model's shape is turned towards the camera and flattened: within 5 degrees and 3%, its fingertips within 2% of their depths, where moving the shape alone leaves it more than 12 degrees off. The pinch reads touching tips as touching, however the hand is tilted. With fewer points than a hand has, a hand is only moved.
+  - Site tests (1 new, 145 in all). Four drawn hands lying tilted away as on a table: two back up, one in a corner of the picture, one palm up. Each is put at its tilt (0.5 to 11 degrees off, under 15) and distance (5 to 12% long, under 15%), its points in space 4 to 13% of the distance off (under 15%), and steady (the palm's facing wandering at most 2.3 degrees over twelve readings, under 6). The watch's head stands within 0.04 to 0.09 of the palm's length, as seen, of where it belongs on the drawn wrist (under 0.2), drawn at 0.86 to 0.96 of its size (within 15%); five runs.
+  - The hands tests wait up to 5 s for a hand let go a moment ago before reading it. Four pages running the model on the processor at once held each other up past the half second after which hands are let go, and a hand read at that moment was missing.
+  - The six poses and two hands of the main hands test, before and after: in space 3.3 to 8.6% → 3.2 to 8.5% of the distance; distance within 6% → 10%; the palm's facing 3 to 20 → 0.5 to 24 degrees off. The model's points in the picture are as they were (5.4 to 6.8% of the palm's length).
+
 ### The site moves to engine.quar.pro (2026-12-15)
 
 - The site is at `https://engine.quar.pro/`, a domain of its own, decided on 2026-12-14 and switched once its DNS record was in. GitHub Pages forwards the old address, `https://funwayhq.github.io/quar_engine/`, to it. Every page's canonical address, link preview and structured data, the sitemap, `llms.txt`, the tutorials' QR codes, the README, the SDK's README, the plugin's manifest and the starter name the new address.

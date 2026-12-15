@@ -16,7 +16,7 @@ export { Hands, MOST_HANDS, opennessOf } from './Hands';
 export type { Hand, HandAttachment, HandsCamera, HandsDetails, HandsFrame, HandsLoading, HandsOptions } from './types';
 export { HandOccluder } from './occluder';
 export type { HandOccluderOptions } from './occluder';
-export { FINGERTIPS, HAND_JOINT_NAMES, HAND_POINTS, HAND_SIZE, handAxes, handInCamera, handInWorld, handSize, palmLength, palmMiddle, quaternionFromAxes, turn } from './geometry';
+export { FINGERTIPS, HAND_JOINT_NAMES, HAND_POINTS, HAND_SIZE, handAxes, handInCamera, handInWorld, handSize, PALM_SHAPE, palmLength, palmMiddle, pointsApart, quaternionFromAxes, turn } from './geometry';
 export type { HandInCamera, HandJointName, HandModelPoint, HandSide, Lens, Quat, Vec3 } from './geometry';
 export { loadHandLandmarker } from './landmarker';
 export type { HandCategory, HandLandmarker, HandLandmarkerFactory, HandLandmarkerOptions, HandModelResult } from './landmarker';

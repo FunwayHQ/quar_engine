@@ -18,7 +18,7 @@ QUAR's makers wrote this page. What it says of 8th Wall is taken from 8th Wall's
 | Image targets | Flat, and wrapped round cylinders and cones | Flat, cylindrical and conical |
 | Faces | New in December 2026, as an optional module on Google's MediaPipe; seen working on an iPhone and an Android phone | Face effects |
 | The sky | Not yet | Sky effects |
-| Hands | New in December 2026, as an optional module on Google's MediaPipe, with either camera; not yet tried on a phone | Not included |
+| Hands | New in December 2026, as an optional module on Google's MediaPipe, with either camera; tried once on a phone, where a watch sat off the wrist, and placed afresh since, which a phone has not yet shown | Not included |
 | AR tied to places on a map | No | Not included (VPS and Maps) |
 | Distances in metres | On the browser's own AR. On QUAR's engine, measured with the accelerometer; not yet checked on a phone | With its scale set to `absolute`, once the scale has been estimated; the default is `responsive` |
 | Hosted platform and editor | None: a page is plain files on any HTTPS host | The hosted platform, its cloud editor and the web Studio closed on 28 February 2026. There is a desktop app |
@@ -50,7 +50,7 @@ QUAR's world tracking is in its repository with everything else, under the same 
 
 ## What QUAR does not have
 
-- The sky. Its face and hands modules are new: faces have been seen working on an iPhone and an Android phone, and hands have not yet been tried on a phone.
+- The sky. Its face and hands modules are new: faces have been seen working on an iPhone and an Android phone, and hands were tried once on a phone, where a watch sat off the wrist; how a hand is placed has been redone since, which a phone has not yet shown.
 - AR tied to places on a map.
 - An editor, a hosted platform or a package on npm. The [tutorials' starter](../tutorials/) is a download with everything a page needs.
 - Much time on phones. As of December 2026 its demos have been tried by eye on one iPhone and one Android phone; most of what it does has been measured in simulated rooms and on recordings from a phone. [What works, and what does not yet](../#status) has the details.

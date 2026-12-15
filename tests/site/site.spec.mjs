@@ -4600,6 +4600,11 @@ async function handsAt(page, poses, settle = 1500) {
     while (!window.handsDrawn || JSON.stringify(window.handsDrawn.poses) !== JSON.stringify(poses)) await wait(30);
     await wait(settle);
     const { hands, camera, THREE, module } = window.quarDemo;
+    // Every drawn hand found, waiting up to 5 s for one let go a moment
+    // ago: a page held up past half a second lets its hands go, and four
+    // pages running the model on the processor at once held each other up.
+    const sides = (list) => list.map((hand) => hand.side).sort().join();
+    for (let i = 0; i < 50 && sides(hands.hands) !== sides(window.handsDrawn.hands); i += 1) await wait(100);
     const drawn = window.handsDrawn;
     const grow = module.HAND_SIZE / drawnSize;
     const toCamera = camera.quaternion.clone().invert();
@@ -4694,6 +4699,106 @@ async function pictureOfAHand(context, pose, size = 512) {
 
 test.describe('hands', () => {
   // MediaPipe runs on the processor here (`?delegate=cpu`), as for faces.
+  test('hand effects: a hand lying tilted away, as on a table, is put at its tilt and distance, and the watch sits on its wrist at its size', async ({ page }, testInfo) => {
+    test.setTimeout(300_000);
+    await cameraShowingAHand(page, { fovY: 70 });
+    const { problems } = watch(page);
+    await page.goto('/hands-demo.html?delegate=cpu');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 90_000 });
+    await page.waitForFunction(() => window.quarDemo.hands.hands.length > 0, null, { timeout: 90_000 });
+
+    // Seen at a slant from above, as a hand lying on a bed or a table is:
+    // on a phone (2026-12-15) the watch on such a hand stood off the wrist
+    // and too small. Drawn hands so tilted came out up to 58% further off
+    // than they were, the palm turned 25 degrees towards the camera.
+    const poses = [
+      { name: 'left, its back up, aside', side: 'left', yaw: 180, pitch: 55, roll: -35, at: [0.04, 0, -0.3] },
+      { name: 'right, its back up', side: 'right', yaw: 180, pitch: 60, roll: 0, at: [0, -0.03, -0.3] },
+      { name: 'left, its back up, in a corner', side: 'left', yaw: 180, pitch: 50, roll: 30, at: [-0.06, -0.08, -0.3] },
+      { name: 'right, its palm up', side: 'right', yaw: 0, pitch: 55, roll: 20, at: [0.03, -0.02, -0.3] },
+    ];
+    for (const { name, ...pose } of poses) {
+      const seen = await handsAt(page, [pose], 2000);
+      const watchSeen = await page.evaluate(async ({ side, drawnSize }) => {
+        const { looks, hands, camera, THREE, module } = window.quarDemo;
+        // The hand found (waiting up to 5 s for one let go a moment ago, as `handsAt` does).
+        for (let i = 0; i < 50 && !hands.hand(side); i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+        if (!hands.hand(side)) return { found: false };
+        const drawn = window.handsDrawn.hands[0];
+        // The drawn hand made average (as the module takes every hand), in the camera's frame.
+        const grow = module.HAND_SIZE / drawnSize;
+        const at = (i) => new THREE.Vector3(...drawn.metres[i]).multiplyScalar(grow);
+        const along = at(9).sub(at(0)).normalize();
+        const out = at(5).sub(at(0)).cross(at(17).sub(at(0)));
+        if (side === 'left') out.negate();
+        out.sub(along.clone().multiplyScalar(out.dot(along))).normalize();
+        const across = along.clone().cross(out);
+        // Where the watch's head belongs: where it stands on the hand, on
+        // the drawn hand turned as it is, from where the model sees the
+        // wrist at the drawn wrist's distance. (MediaPipe puts the wrist
+        // about 2 cm further along the hand than the drawn hand's joint, a
+        // matter of where the two put a wrist; the watch goes on the model's.)
+        camera.updateMatrixWorld();
+        const wristSeen = new THREE.Vector3(...hands.hand(side).wrist.position).applyMatrix4(camera.matrixWorldInverse);
+        const wrist = wristSeen.clone().multiplyScalar(at(0).z / wristSeen.z);
+        const { x, y, z } = looks.watches[side].head.position;
+        const belongs = wrist.add(across.multiplyScalar(x)).add(along.multiplyScalar(y)).add(out.multiplyScalar(z));
+        const head = looks.watches[side].head.getWorldPosition(new THREE.Vector3()).applyMatrix4(camera.matrixWorldInverse);
+        // How far apart the two are seen, against how long the palm is seen; and how large the watch is drawn against how large it should be.
+        return {
+          shown: looks.watches[side].object.children.every((child) => child.visible),
+          apart: head.angleTo(belongs) / at(0).angleTo(at(9)),
+          size: belongs.length() / head.length(),
+        };
+      }, { side: pose.side, drawnSize: GENERIC_HANDS.right.size });
+      // How far the palm's turn wanders while the hand holds still, over the
+      // model's next looks (degrees): twelve readings 200 ms apart, leaving
+      // out any in which the hand had been let go. With other tests beside
+      // it, the page was once held up past the half second after which
+      // hands are let go, and one reading of twelve found none.
+      const wanders = await page.evaluate(async (side) => {
+        const { hands, THREE } = window.quarDemo;
+        const outs = [];
+        for (let i = 0; i < 40 && outs.length < 12; i += 1) {
+          const hand = hands.hand(side);
+          if (hand) outs.push(new THREE.Vector3(0, 0, 1).applyQuaternion(new THREE.Quaternion(...hand.palm.rotation)));
+          await new Promise((resolve) => setTimeout(resolve, 200));
+        }
+        let most = 0;
+        for (const a of outs) for (const b of outs) most = Math.max(most, (a.angleTo(b) * 180) / Math.PI);
+        return outs.length === 12 ? most : null;
+      }, pose.side);
+      console.log(`${name}: ${rounded(seen.hands)} watch ${rounded(watchSeen)} wanders ${rounded(wanders)}`);
+      expect(seen.found, name).toEqual([pose.side]);
+      const hand = seen.hands[0];
+      // As `expectFound`, but for the points in the picture, which are the
+      // model's own and are held to a palm seen at its full length there:
+      // seen at a slant, the palm is short in the picture. The palm's tilt
+      // within 15 degrees, half what a hand held up is allowed, and the
+      // distance within 15% (0.5 to 11 degrees and 5 to 12% over five runs
+      // when this was written; before, 29 to 55 degrees and up to 33%). How
+      // open the hand is comes from the model's own shape, which reads the
+      // right hand back up 0.90 open (0.898 to 0.911), against 0.97 to 1 for
+      // a hand held up.
+      expect(hand.inSpace, name).toBeLessThan(0.15);
+      expect(hand.openness, name).toBeGreaterThan(0.8);
+      expect(hand.turned, name).toBeLessThan(15);
+      expect(Math.abs(hand.distance - 1), name).toBeLessThan(0.15);
+      // The watch on the wrist where the picture shows it (within a fifth of
+      // the palm's length seen), as large as it should be within 15%.
+      expect(watchSeen.shown, name).toBe(true);
+      expect(watchSeen.apart, name).toBeLessThan(0.2);
+      expect(Math.abs(watchSeen.size - 1), name).toBeLessThan(0.15);
+      // Steady: not read as tilted one way in one look and the other in the next.
+      expect(wanders, name).not.toBeNull();
+      expect(wanders, name).toBeLessThan(6);
+      expect(Math.hypot(...seen.camera.slice(0, 3)), name).toBeLessThan(0.02);
+      await page.screenshot({ path: testInfo.outputPath(`watch-${name.replace(/[^a-z]+/g, '-')}.png`) });
+    }
+    expect(problems).toEqual([]);
+  });
+
   test('hand effects: hands are found where they are drawn, on the back camera and the front one, and the looks are laid on them', async ({ page, baseURL }, testInfo) => {
     test.setTimeout(300_000);
     await cameraShowingAHand(page, { fovY: 70 });
@@ -4965,6 +5070,8 @@ test.describe('hands', () => {
       const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       while (!window.handsDrawn || JSON.stringify(window.handsDrawn.poses) !== JSON.stringify([pose])) await wait(30);
       await wait(1500);
+      // The hand found (waiting up to 5 s for one let go a moment ago, as `handsAt` does).
+      for (let i = 0; i < 50 && !window.hands.hand('right'); i += 1) await wait(100);
       const scene = document.querySelector('a-scene');
       const THREE = AFRAME.THREE;
       const hand = window.hands.hand('right');

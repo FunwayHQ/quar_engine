@@ -324,18 +324,369 @@ class ModelLoad {
 }
 
 /**
+ * Fitting points of a known shape to where they were seen, for the hands
+ * module (see `handInCamera` in `geometry.ts`): the place alone that puts
+ * them on their lines of sight (`slideOntoSight`), the turn and place
+ * together (`placeOnSight`, Levenberg-Marquardt), and the turn that best
+ * lays one set of points on another (`bestTurn`, Horn's method).
+ *
+ * Lines of sight are in the camera's own axes (x right, y down, z ahead),
+ * given as x and y over z.
+ */
+const NO_TURN = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+/** No point may come nearer the camera than this, in metres. */
+const NEAREST = 0.01;
+function turned(R, v) {
+    return [
+        R[0] * v[0] + R[1] * v[1] + R[2] * v[2],
+        R[3] * v[0] + R[4] * v[1] + R[5] * v[2],
+        R[6] * v[0] + R[7] * v[1] + R[8] * v[2],
+    ];
+}
+/** `A` after `B`: the turn that turns by `B`, then by `A`. */
+function after(A, B) {
+    const C = new Array(9).fill(0);
+    for (let i = 0; i < 3; i += 1) {
+        for (let j = 0; j < 3; j += 1) {
+            C[i * 3 + j] = A[i * 3] * B[j] + A[i * 3 + 1] * B[3 + j] + A[i * 3 + 2] * B[6 + j];
+        }
+    }
+    return C;
+}
+/** The turn back. */
+function undone(R) {
+    return [R[0], R[3], R[6], R[1], R[4], R[7], R[2], R[5], R[8]];
+}
+/** The turn about `w` by its length, in radians. */
+function turnAbout(w) {
+    const angle = Math.hypot(w[0], w[1], w[2]);
+    if (angle < 1e-12)
+        return [1, -w[2], w[1], w[2], 1, -w[0], -w[1], w[0], 1];
+    const [x, y, z] = [w[0] / angle, w[1] / angle, w[2] / angle];
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    const v = 1 - c;
+    return [
+        c + x * x * v, x * y * v - z * s, x * z * v + y * s,
+        y * x * v + z * s, c + y * y * v, y * z * v - x * s,
+        z * x * v - y * s, z * y * v + x * s, c + z * z * v,
+    ];
+}
+/** The turn that takes the camera's line of sight straight ahead (0, 0, 1) to `direction` the shortest way. */
+function turnFromAhead(direction) {
+    const length = Math.hypot(direction[0], direction[1], direction[2]);
+    if (!(length > 0))
+        return NO_TURN.slice();
+    const d = [direction[0] / length, direction[1] / length, direction[2] / length];
+    // The axis is (0, 0, 1) x d.
+    const axis = [-d[1], d[0], 0];
+    const sin = Math.hypot(axis[0], axis[1]);
+    if (sin < 1e-12)
+        return d[2] > 0 ? NO_TURN.slice() : turnAbout([Math.PI, 0, 0]);
+    const angle = Math.atan2(sin, d[2]);
+    return turnAbout([(axis[0] / sin) * angle, (axis[1] / sin) * angle, 0]);
+}
+function middleOf(points) {
+    const middle = [0, 0, 0];
+    for (const p of points) {
+        middle[0] += p[0] / points.length;
+        middle[1] += p[1] / points.length;
+        middle[2] += p[2] / points.length;
+    }
+    return middle;
+}
+/**
+ * The move that puts points on their lines of sight, without turning them,
+ * by least squares, or null where there is none (every point in one place).
+ */
+function slideOntoSight(points, sights) {
+    // (p + t).x = rx (p + t).z and the same for y: rows [1, 0, -rx] t = rx z - x and [0, 1, -ry] t = ry z - y.
+    let a02 = 0;
+    let a12 = 0;
+    let a22 = 0;
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    const n = Math.min(points.length, sights.length);
+    for (let i = 0; i < n; i += 1) {
+        const [rx, ry] = sights[i];
+        const [x, y, z] = points[i];
+        const ex = rx * z - x;
+        const ey = ry * z - y;
+        a02 -= rx;
+        a12 -= ry;
+        a22 += rx * rx + ry * ry;
+        b0 += ex;
+        b1 += ey;
+        b2 -= rx * ex + ry * ey;
+    }
+    return solveSymmetric3(n, 0, a02, n, a12, a22, b0, b1, b2);
+}
+/** The solution of a symmetric 3x3 system given by its upper triangle, or null where it has none. */
+function solveSymmetric3(a00, a01, a02, a11, a12, a22, b0, b1, b2) {
+    const c00 = a11 * a22 - a12 * a12;
+    const c01 = a02 * a12 - a01 * a22;
+    const c02 = a01 * a12 - a02 * a11;
+    const det = a00 * c00 + a01 * c01 + a02 * c02;
+    if (!(Math.abs(det) > 1e-12))
+        return null;
+    const c11 = a00 * a22 - a02 * a02;
+    const c12 = a01 * a02 - a00 * a12;
+    const c22 = a00 * a11 - a01 * a01;
+    return [
+        (c00 * b0 + c01 * b1 + c02 * b2) / det,
+        (c01 * b0 + c11 * b1 + c12 * b2) / det,
+        (c02 * b0 + c12 * b1 + c22 * b2) / det,
+    ];
+}
+/**
+ * The turn that best lays `from` on `to` (each about its own middle, point
+ * for point), by Horn's method: the quaternion that is the leading
+ * eigenvector of his 4x4 matrix.
+ */
+function bestTurn(from, to) {
+    const cf = middleOf(from);
+    const ct = middleOf(to);
+    const S = new Array(9).fill(0);
+    for (let i = 0; i < Math.min(from.length, to.length); i += 1) {
+        const a = [from[i][0] - cf[0], from[i][1] - cf[1], from[i][2] - cf[2]];
+        const b = [to[i][0] - ct[0], to[i][1] - ct[1], to[i][2] - ct[2]];
+        for (let r = 0; r < 3; r += 1)
+            for (let c = 0; c < 3; c += 1)
+                S[r * 3 + c] += a[r] * b[c];
+    }
+    const [xx, xy, xz, yx, yy, yz, zx, zy, zz] = S;
+    const N = [
+        [xx + yy + zz, yz - zy, zx - xz, xy - yx],
+        [yz - zy, xx - yy - zz, xy + yx, zx + xz],
+        [zx - xz, xy + yx, -xx + yy - zz, yz + zy],
+        [xy - yx, zx + xz, yz + zy, -xx - yy + zz],
+    ];
+    const [w, x, y, z] = leadingEigenvector4(N);
+    return [
+        w * w + x * x - y * y - z * z, 2 * (x * y - w * z), 2 * (x * z + w * y),
+        2 * (x * y + w * z), w * w - x * x + y * y - z * z, 2 * (y * z - w * x),
+        2 * (x * z - w * y), 2 * (y * z + w * x), w * w - x * x - y * y + z * z,
+    ];
+}
+/** The eigenvector of the largest eigenvalue of a symmetric 4x4 matrix, by Jacobi's method. */
+function leadingEigenvector4(matrix) {
+    const a = matrix.map((row) => row.slice());
+    const v = [
+        [1, 0, 0, 0],
+        [0, 1, 0, 0],
+        [0, 0, 1, 0],
+        [0, 0, 0, 1],
+    ];
+    for (let sweep = 0; sweep < 50; sweep += 1) {
+        let off = 0;
+        let scale = 0;
+        for (let p = 0; p < 4; p += 1) {
+            scale += a[p][p] * a[p][p];
+            for (let q = p + 1; q < 4; q += 1)
+                off += a[p][q] * a[p][q];
+        }
+        if (off <= 1e-30 * (scale + 1e-300))
+            break;
+        for (let p = 0; p < 3; p += 1) {
+            for (let q = p + 1; q < 4; q += 1) {
+                if (a[p][q] === 0)
+                    continue;
+                const theta = (a[q][q] - a[p][p]) / (2 * a[p][q]);
+                const t = (theta >= 0 ? 1 : -1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
+                const c = 1 / Math.sqrt(t * t + 1);
+                const s = t * c;
+                for (let k = 0; k < 4; k += 1) {
+                    const [kp, kq] = [a[k][p], a[k][q]];
+                    a[k][p] = c * kp - s * kq;
+                    a[k][q] = s * kp + c * kq;
+                }
+                for (let k = 0; k < 4; k += 1) {
+                    const [pk, qk] = [a[p][k], a[q][k]];
+                    a[p][k] = c * pk - s * qk;
+                    a[q][k] = s * pk + c * qk;
+                }
+                for (let k = 0; k < 4; k += 1) {
+                    const [kp, kq] = [v[k][p], v[k][q]];
+                    v[k][p] = c * kp - s * kq;
+                    v[k][q] = s * kp + c * kq;
+                }
+            }
+        }
+    }
+    let best = 0;
+    for (let i = 1; i < 4; i += 1)
+        if (a[i][i] > a[best][best])
+            best = i;
+    const q = [v[0][best], v[1][best], v[2][best], v[3][best]];
+    const length = Math.hypot(...q) || 1;
+    return q.map((value) => value / length);
+}
+/**
+ * The turn and place of `points` (a shape, in its own axes) that put them
+ * on `sights` (where each was seen), from `start`, by Levenberg-Marquardt:
+ * the least squares of how far each falls from its line of sight in the
+ * picture, plus `hold` times the sine squared of the angle to `heldTo`.
+ * Null where no placement keeps every point in front of the camera.
+ */
+function placeOnSight(points, sights, start, options = {}) {
+    const n = Math.min(points.length, sights.length);
+    const scale = options.scale ?? 1;
+    const heldTo = options.heldTo;
+    const hold = heldTo ? options.hold ?? 0 : 0;
+    const iterations = options.iterations ?? 40;
+    const offTurn = (R) => {
+        // The turn from heldTo to R: (E - E^T) / 2 holds sin(angle) times its axis.
+        const E = after(R, undone(heldTo));
+        return [(E[7] - E[5]) / 2, (E[2] - E[6]) / 2, (E[3] - E[1]) / 2];
+    };
+    const sightCost = (R, t) => {
+        let cost = 0;
+        for (let i = 0; i < n; i += 1) {
+            const p = turned(R, points[i]);
+            const z = p[2] + t[2];
+            if (!(z > NEAREST))
+                return Infinity;
+            const u = scale * ((p[0] + t[0]) / z - sights[i][0]);
+            const v = scale * ((p[1] + t[1]) / z - sights[i][1]);
+            cost += u * u + v * v;
+        }
+        return cost;
+    };
+    const costOf = (R, t) => {
+        let cost = sightCost(R, t);
+        if (hold > 0 && Number.isFinite(cost)) {
+            const e = offTurn(R);
+            cost += hold * (e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+        }
+        return cost;
+    };
+    let R = start.turn.slice();
+    let t = start.at.slice();
+    let cost = costOf(R, t);
+    if (!Number.isFinite(cost))
+        return null;
+    let damping = 1e-3;
+    const JtJ = new Float64Array(36);
+    const Jtr = new Float64Array(6);
+    const Ju = new Float64Array(6);
+    const Jv = new Float64Array(6);
+    for (let iteration = 0; iteration < iterations; iteration += 1) {
+        JtJ.fill(0);
+        Jtr.fill(0);
+        for (let i = 0; i < n; i += 1) {
+            const a = turned(R, points[i]);
+            const x = a[0] + t[0];
+            const y = a[1] + t[1];
+            const z = a[2] + t[2];
+            const iz = 1 / z;
+            const ru = scale * (x * iz - sights[i][0]);
+            const rv = scale * (y * iz - sights[i][1]);
+            // d(u)/dX = scale (1/z, 0, -x/z^2), d(v)/dX = scale (0, 1/z, -y/z^2);
+            // a small turn w moves the point by w x a: dX/dw = -[a]x; dX/dt = I.
+            const ux = scale * iz;
+            const uz = -scale * x * iz * iz;
+            const vy = scale * iz;
+            const vz = -scale * y * iz * iz;
+            Ju[0] = uz * a[1];
+            Ju[1] = ux * a[2] - uz * a[0];
+            Ju[2] = -ux * a[1];
+            Ju[3] = ux;
+            Ju[4] = 0;
+            Ju[5] = uz;
+            Jv[0] = vz * a[1] - vy * a[2];
+            Jv[1] = -vz * a[0];
+            Jv[2] = vy * a[0];
+            Jv[3] = 0;
+            Jv[4] = vy;
+            Jv[5] = vz;
+            for (let r = 0; r < 6; r += 1) {
+                Jtr[r] += Ju[r] * ru + Jv[r] * rv;
+                for (let c = 0; c < 6; c += 1)
+                    JtJ[r * 6 + c] += Ju[r] * Ju[c] + Jv[r] * Jv[c];
+            }
+        }
+        if (hold > 0) {
+            // For a small turn away, the angle to heldTo grows by it.
+            const e = offTurn(R);
+            for (let k = 0; k < 3; k += 1) {
+                JtJ[k * 6 + k] += hold;
+                Jtr[k] += hold * e[k];
+            }
+        }
+        let moved = false;
+        for (let attempt = 0; attempt < 10; attempt += 1) {
+            const A = Array.from({ length: 6 }, (_, r) => Array.from({ length: 6 }, (__, c) => JtJ[r * 6 + c] + (r === c ? damping * JtJ[r * 6 + r] + 1e-15 : 0)));
+            const step = solve6(A, Array.from(Jtr, (value) => -value));
+            if (!step)
+                break;
+            const Rn = after(turnAbout([step[0], step[1], step[2]]), R);
+            const tn = [t[0] + step[3], t[1] + step[4], t[2] + step[5]];
+            const costN = costOf(Rn, tn);
+            if (costN < cost) {
+                const small = Math.hypot(step[0], step[1], step[2]) < 1e-9 && Math.hypot(step[3], step[4], step[5]) < 1e-11;
+                R = Rn;
+                t = tn;
+                const gain = cost - costN;
+                cost = costN;
+                damping = Math.max(1e-9, damping / 3);
+                moved = !small && gain > 1e-14 * (cost + 1e-30);
+                break;
+            }
+            damping *= 4;
+        }
+        if (!moved)
+            break;
+    }
+    const sight = sightCost(R, t);
+    if (!Number.isFinite(sight))
+        return null;
+    return { turn: R, at: t, misfit: Math.sqrt(sight / Math.max(1, n)) / scale };
+}
+/** The solution of a 6x6 system by Gaussian elimination with partial pivoting, or null where it has none. */
+function solve6(A, b) {
+    const n = b.length;
+    const M = A.map((row, i) => [...row, b[i]]);
+    for (let c = 0; c < n; c += 1) {
+        let pivot = c;
+        for (let r = c + 1; r < n; r += 1)
+            if (Math.abs(M[r][c]) > Math.abs(M[pivot][c]))
+                pivot = r;
+        if (!(Math.abs(M[pivot][c]) > 1e-300))
+            return null;
+        [M[c], M[pivot]] = [M[pivot], M[c]];
+        for (let r = c + 1; r < n; r += 1) {
+            const f = M[r][c] / M[c][c];
+            if (f === 0)
+                continue;
+            for (let k = c; k <= n; k += 1)
+                M[r][k] -= f * M[c][k];
+        }
+    }
+    const x = new Array(n).fill(0);
+    for (let r = n - 1; r >= 0; r -= 1) {
+        let sum = M[r][n];
+        for (let k = r + 1; k < n; k += 1)
+            sum -= M[r][k] * x[k];
+        x[r] = sum / M[r][r];
+    }
+    return x.every(Number.isFinite) ? x : null;
+}
+
+/**
  * Where a hand found by MediaPipe lies in front of the camera, and in the
  * session's world.
  *
  * MediaPipe gives each hand's 21 points twice: where it saw them in the
- * picture, and in metres about the hand's middle, in the camera's axes (x
- * to the right of the picture, y down it, z away from the camera). The
- * second set is made the size of an average hand (`HAND_SIZE`: the model's
- * own sizes change with the view), then moved, not turned, until it falls
- * where the first was seen, through the camera's lens: that says how far
- * off the hand is. Each point is then put on its own line of sight at the
- * depth found for it, so that what is drawn on a hand lies exactly over the
- * picture, at the distance of an average hand.
+ * picture, and in metres about the hand's middle, in its own axes (x to the
+ * right of the picture, y down it, z away from the camera). The points in
+ * the picture are good (a few per cent of the palm's length on drawn hands);
+ * the shape in metres is the model's guess, and it is least sure of depth:
+ * a hand lying tilted away from the camera comes out turned towards it, and
+ * flattened. `handInCamera` therefore trusts the picture and an average
+ * palm more than the model's shape (see there). Each point is then put on
+ * its own line of sight at the depth found for it, so that what is drawn on
+ * a hand lies exactly over the picture, at the distance of an average hand.
  */
 /** How many points MediaPipe gives a hand. */
 const HAND_POINTS = 21;
@@ -394,86 +745,172 @@ function handSize(points) {
     return sum / 4;
 }
 /**
+ * The palm of an average right hand, its wrist and four knuckles (`PALM`),
+ * in the hand's own axes as `handAxes` gives them (x across, towards the
+ * thumb; y from the wrist to the middle finger's knuckle; z out of the
+ * palm), in metres, `HAND_SIZE` large: the mean of the generic hands of the
+ * WebXR input profiles (`@webxr-input-profiles/assets` 1.0.20, MIT), the
+ * left one mirrored. A left hand's palm is its mirror image (x the other
+ * way). The palm bends little, so its shape is known better than the
+ * model's guess of it.
+ */
+const PALM_SHAPE = sizedAsAverage([
+    [0, 0, 0],
+    [0.02313, 0.10035, 0.00867],
+    [0, 0.10128, 0],
+    [-0.0215, 0.09333, 0.00159],
+    [-0.04167, 0.08126, 0.00703],
+]);
+/** A wrist and four knuckles made `HAND_SIZE` large, as `handSize` measures a hand. */
+function sizedAsAverage(palm) {
+    const size = [1, 2, 3, 4].reduce((sum, k) => sum + Math.hypot(...sub(palm[k], palm[0])), 0) / 4;
+    return palm.map((p) => scale(p, HAND_SIZE / size));
+}
+/**
+ * Where each point's finger joins the palm, to hang it from: the thumb at
+ * the wrist, each other finger at its knuckle (the palm's own points at
+ * themselves).
+ */
+const JOINED_AT = [0, 0, 0, 0, 0, 5, 5, 5, 5, 9, 9, 9, 9, 13, 13, 13, 13, 17, 17, 17, 17];
+/**
+ * How strongly the palm is kept to the model's own turn of it, against the
+ * picture: per sine squared of the angle away from it, with the picture's
+ * distances measured in average palms (`HAND_SIZE`) where the hand is (see
+ * `placeOnSight`). Where the palm is seen tilted the picture outweighs it
+ * many times over; where the palm faces the camera, a palm a little longer
+ * or shorter than the average one looks like a palm tilted by a good many
+ * degrees, and the model is the better guide. Chosen on 56 poses of drawn
+ * hands, 2026-12-15, between 0.003 and 0.024, which did about as well; with
+ * none, one pose came out 35 degrees off.
+ */
+const PALM_HELD = 0.012;
+/**
  * The hand's points in front of the camera, from where the model saw them
  * (`landmarks`, 0 to 1 across and down the picture) and how they lie about
- * the hand's middle (`world`, metres, made `HAND_SIZE` first). Null where
- * the hand would be behind the camera or the points say nothing (too few of
- * them, or all in one place).
+ * the hand's middle (`world`, metres, made `HAND_SIZE` first), for a hand
+ * of `side`. Null where the hand would be behind the camera or the points
+ * say nothing (too few of them, or all in one place).
+ *
+ * In three steps:
+ * 1. The model's shape, seen as from along the line of sight to the palm
+ *    (the model looks at the hand alone, as if it were straight ahead), is
+ *    turned and moved to fall where the points were seen: how far off the
+ *    hand is, roughly.
+ * 2. An average palm (`PALM_SHAPE`), turned at first as the model's own
+ *    palm is seen, is turned and moved to fall where the wrist and the four
+ *    knuckles were seen, kept a little to the model's turn (`PALM_HELD`).
+ *    The picture says how far the palm is tilted and how far off it is; the
+ *    model says which way, where a palm, nearly flat, could be read as
+ *    tilted one way or the other about as well. The model's shape alone
+ *    came out turned 30 degrees towards the camera from a drawn hand that
+ *    lay tilted away (76 at worst), and up to 55% too far.
+ * 3. Each finger is hung from where it joins the palm (the thumb from the
+ *    wrist), lying against the palm as it does in the model's shape, and
+ *    turned with the palm as step 2 found it. Hung as step 1 turned the
+ *    whole shape, the fingers of a drawn hand lying palm up once bent back
+ *    away from the camera (step 1 had found the shape's mirror image), and
+ *    their points came out 32% of the distance astray, the palm's 6%.
+ * Each point is then put on its own line of sight at the depth found for it.
  */
-function handInCamera(landmarks, world, lens) {
+function handInCamera(landmarks, world, lens, side) {
     const count = Math.min(landmarks.length, world.length, HAND_POINTS);
     if (count < 4)
         return null;
     const size = count === HAND_POINTS ? handSize(world) : 0;
     const grow = size > 1e-4 ? HAND_SIZE / size : 1;
     // Each point's line of sight: x and y over z.
-    const rays = new Float64Array(count * 2);
+    const sights = [];
     for (let i = 0; i < count; i += 1) {
-        rays[i * 2] = (landmarks[i].x * lens.width - lens.cx) / lens.fx;
-        rays[i * 2 + 1] = (landmarks[i].y * lens.height - lens.cy) / lens.fy;
+        sights.push([(landmarks[i].x * lens.width - lens.cx) / lens.fx, (landmarks[i].y * lens.height - lens.cy) / lens.fy]);
     }
-    // Move the hand by t so that each point lies on its line of sight:
-    // (W + t).x = rx (W + t).z and the same for y, by least squares in t.
-    let a00 = 0;
-    let a02 = 0;
-    let a11 = 0;
-    let a12 = 0;
-    let a22 = 0;
-    let b0 = 0;
-    let b1 = 0;
-    let b2 = 0;
-    for (let i = 0; i < count; i += 1) {
-        const rx = rays[i * 2];
-        const ry = rays[i * 2 + 1];
-        const x = world[i].x * grow;
-        const y = world[i].y * grow;
-        const z = world[i].z * grow;
-        // Rows [1, 0, -rx] t = rx z - x and [0, 1, -ry] t = ry z - y.
-        const ex = rx * z - x;
-        const ey = ry * z - y;
-        a00 += 1;
-        a02 -= rx;
-        a11 += 1;
-        a12 -= ry;
-        a22 += rx * rx + ry * ry;
-        b0 += ex;
-        b1 += ey;
-        b2 -= rx * ex + ry * ey;
-    }
-    const t = solveSymmetric3(a00, 0, a02, a11, a12, a22, b0, b1, b2);
-    if (!t || !(t[2] > 0.01))
+    const model = [];
+    for (let i = 0; i < count; i += 1)
+        model.push([world[i].x * grow, world[i].y * grow, world[i].z * grow]);
+    // Moved, not turned: where to begin, and all there is with fewer points than a hand's.
+    const moved = slideOntoSight(model, sights);
+    if (!moved || !(moved[2] > 0.01))
         return null;
+    const placed = count === HAND_POINTS ? placeHand(model, sights, moved, side) : null;
+    const depths = placed ? placed.depths : model.map((p) => p[2] + moved[2]);
     const points = new Float64Array(count * 3);
-    let misfit = 0;
     for (let i = 0; i < count; i += 1) {
-        const rx = rays[i * 2];
-        const ry = rays[i * 2 + 1];
-        const w = world[i];
-        const z = Math.max(0.01, w.z * grow + t[2]);
-        // Where the moved point falls, against where it was seen.
-        misfit += Math.hypot(lens.fx * ((w.x * grow + t[0]) / z - rx), lens.fy * ((w.y * grow + t[1]) / z - ry));
-        points[i * 3] = rx * z;
-        points[i * 3 + 1] = ry * z;
+        const z = Math.max(0.01, depths[i]);
+        points[i * 3] = sights[i][0] * z;
+        points[i * 3 + 1] = sights[i][1] * z;
         points[i * 3 + 2] = z;
     }
-    return { points, depth: t[2], misfit: misfit / count };
+    if (placed)
+        return { points, depth: placed.depth, misfit: placed.misfit * Math.sqrt(lens.fx * lens.fy), by: placed.by };
+    // Where the moved hand falls, against where it was seen.
+    let misfit = 0;
+    for (let i = 0; i < count; i += 1) {
+        const [x, y, z] = model[i];
+        const Z = Math.max(0.01, z + moved[2]);
+        misfit += Math.hypot(lens.fx * ((x + moved[0]) / Z - sights[i][0]), lens.fy * ((y + moved[1]) / Z - sights[i][1])) ** 2;
+    }
+    return { points, depth: moved[2], misfit: Math.sqrt(misfit / count), by: 'moved' };
 }
-/** The solution of a symmetric 3x3 system given by its upper triangle, or null where it has none. */
-function solveSymmetric3(a00, a01, a02, a11, a12, a22, b0, b1, b2) {
-    const c00 = a11 * a22 - a12 * a12;
-    const c01 = a02 * a12 - a01 * a22;
-    const c02 = a01 * a12 - a02 * a11;
-    const det = a00 * c00 + a01 * c01 + a02 * c02;
-    if (!(Math.abs(det) > 1e-12))
+/**
+ * Steps 1 to 3 of `handInCamera`: the depth of each of the 21 points, the
+ * palm's middle's, and how far the palm (or hand) falls from where it was
+ * seen (as x and y over z, root mean square); null where no step comes to
+ * anything in front of the camera.
+ */
+function placeHand(model, sights, moved, side) {
+    // Distances in the picture are weighed as shares of the hand's size where it is.
+    let inHands = moved[2] / HAND_SIZE;
+    // 1. The model's shape as seen along the line of sight to the palm, turned and moved to fit.
+    const towards = [0, 0, 0];
+    for (const i of PALM$1) {
+        towards[0] += sights[i][0];
+        towards[1] += sights[i][1];
+        towards[2] += 1;
+    }
+    const alongSight = turnFromAhead(towards);
+    const seen = model.map((p) => turned(alongSight, p));
+    const start = slideOntoSight(seen, sights);
+    const hand = start ? placeOnSight(seen, sights, { turn: NO_TURN.slice(), at: start }, { scale: inHands }) : null;
+    if (!hand)
         return null;
-    const c11 = a00 * a22 - a02 * a02;
-    const c12 = a01 * a02 - a00 * a12;
-    const c22 = a00 * a11 - a01 * a01;
-    return [
-        (c00 * b0 + c01 * b1 + c02 * b2) / det,
-        (c01 * b0 + c11 * b1 + c12 * b2) / det,
-        (c02 * b0 + c12 * b1 + c22 * b2) / det,
-    ];
+    const posed = seen.map((p) => add(turned(hand.turn, p), hand.at));
+    const byHand = { depths: posed.map((p) => p[2]), depth: middle(PALM$1.map((i) => posed[i]))[2], misfit: hand.misfit, by: 'hand' };
+    // From here, where the whole hand was fitted (the model only moved can be well off).
+    inHands = byHand.depth / HAND_SIZE;
+    // 2. An average palm, turned at first as the model's own palm is seen, and kept a little to that turn.
+    const shape = PALM_SHAPE.map((p) => [side === 'left' ? -p[0] : p[0], p[1], p[2]]);
+    const centre = middle(shape);
+    const palmShape = shape.map((p) => sub(p, centre));
+    const palmSights = PALM$1.map((i) => sights[i]);
+    const asModelled = bestTurn(palmShape, PALM$1.map((i) => seen[i]));
+    const at = slideOntoSight(palmShape.map((p) => turned(asModelled, p)), palmSights);
+    const palm = at ? placeOnSight(palmShape, palmSights, { turn: asModelled, at }, { scale: inHands, heldTo: asModelled, hold: PALM_HELD }) : null;
+    // A palm placed far from where the whole hand is is not believed.
+    if (!palm || !(palm.at[2] > 0.4 * byHand.depth && palm.at[2] < 2.5 * byHand.depth))
+        return byHand;
+    const fitted = palmShape.map((p) => add(turned(palm.turn, p), palm.at));
+    // 3. Each finger from where it joins the palm, lying against the palm as the model has it, carried with the palm as fitted.
+    const carried = after(palm.turn, undone(asModelled));
+    const joints = new Array(HAND_POINTS);
+    PALM$1.forEach((i, k) => (joints[i] = fitted[k]));
+    for (let i = 0; i < HAND_POINTS; i += 1) {
+        if (joints[i])
+            continue;
+        const base = JOINED_AT[i];
+        joints[i] = add(joints[base], turned(carried, sub(seen[i], seen[base])));
+    }
+    return { depths: joints.map((p) => p[2]), depth: palm.at[2], misfit: palm.misfit, by: 'palm' };
+}
+function middle(points) {
+    const m = [0, 0, 0];
+    for (const p of points) {
+        m[0] += p[0] / points.length;
+        m[1] += p[1] / points.length;
+        m[2] += p[2] / points.length;
+    }
+    return m;
+}
+function add(a, b) {
+    return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 }
 /** `q` (x, y, z, w) turning `v`. */
 function turn(q, v) {
@@ -501,6 +938,46 @@ function handInWorld(inCamera, frame, into = new Float32Array(inCamera.length)) 
         into[i + 2] = z + pz;
     }
     return into;
+}
+/**
+ * How far apart two of a hand's points are (`a` and `b`, by number), in
+ * metres, as on an average hand: across, where the picture shows them, at
+ * the distance they were placed at (`points`, in the camera's axes, each
+ * on its line of sight, as `handInCamera` gives them); in depth, as the
+ * model's own shape (`world`) has them, along the line of sight to the palm
+ * (which the model's shape is seen along). The tips of the thumb and the
+ * index finger touching read as touching, which the placed points alone
+ * need not say: each finger hangs from its own place on the palm, and the
+ * palm is an average one.
+ */
+function pointsApart(points, world, a, b) {
+    const count = Math.min(Math.floor(points.length / 3), world.length);
+    if (!(a < count && b < count))
+        return Infinity;
+    const size = count === HAND_POINTS ? handSize(world) : 0;
+    const grow = size > 1e-4 ? HAND_SIZE / size : 1;
+    // Into the axes the model's shape is in: along the line of sight to the palm (the camera's, with fewer points than a hand's).
+    let back = NO_TURN;
+    if (count === HAND_POINTS) {
+        const towards = [0, 0, 0];
+        for (const i of PALM$1) {
+            const z = points[i * 3 + 2];
+            if (!(z > 0))
+                return Infinity;
+            towards[0] += points[i * 3] / z;
+            towards[1] += points[i * 3 + 1] / z;
+            towards[2] += 1;
+        }
+        back = undone(turnFromAhead(towards));
+    }
+    const pa = turned(back, [points[a * 3], points[a * 3 + 1], points[a * 3 + 2]]);
+    const pb = turned(back, [points[b * 3], points[b * 3 + 1], points[b * 3 + 2]]);
+    if (!(pa[2] > 0 && pb[2] > 0))
+        return Infinity;
+    const middle = (pa[2] + pb[2]) / 2;
+    const deeper = ((world[a].z - world[b].z) * grow) / 2;
+    const [da, db] = [Math.max(0.01, middle + deeper), Math.max(0.01, middle - deeper)];
+    return Math.hypot((pa[0] / pa[2]) * da - (pb[0] / pb[2]) * db, (pa[1] / pa[2]) * da - (pb[1] / pb[2]) * db, da - db);
 }
 /**
  * The hand's own axes, as a quaternion [x, y, z, w] from them to the
@@ -957,7 +1434,7 @@ class Hands {
                     match = old;
                 }
             }
-            const inCamera = handInCamera(landmarks, world, frame);
+            const inCamera = handInCamera(landmarks, world, frame, side);
             if (!inCamera)
                 continue;
             const filter = this.smoothing > 0 ? match?.filter ?? new PointFilter(0.4 + (1 - this.smoothing) * 3, 25) : null;
@@ -974,7 +1451,7 @@ class Hands {
                 palm: { position: palmMiddle(joints), rotation },
                 distance: inCamera.depth,
                 openness: opennessOf(world),
-                pinch: Math.hypot(joints[12] - joints[24], joints[13] - joints[25], joints[14] - joints[26]),
+                pinch: pointsApart(points, world, 4, 8),
                 landmarks,
                 worldLandmarks: world,
             };
@@ -1443,4 +1920,4 @@ function registerHandsAFrame(aframe, options) {
     aframe.registerComponent('quar-hand-occluder', occluder);
 }
 
-export { ARSessionError, FINGERTIPS, HANDS_AFRAME_COMPONENTS, HAND_JOINT_NAMES, HAND_POINTS, HAND_SIZE, HandOccluder, Hands, MOST_HANDS, aframeHands, fetchBytes, handAxes, handInCamera, handInWorld, handSize, hasWasmSimd, hasWebGL2, lengthToRead, loadHandLandmarker, opennessOf, palmLength, palmMiddle, quaternionFromAxes, registerHandsAFrame, turn };
+export { ARSessionError, FINGERTIPS, HANDS_AFRAME_COMPONENTS, HAND_JOINT_NAMES, HAND_POINTS, HAND_SIZE, HandOccluder, Hands, MOST_HANDS, PALM_SHAPE, aframeHands, fetchBytes, handAxes, handInCamera, handInWorld, handSize, hasWasmSimd, hasWebGL2, lengthToRead, loadHandLandmarker, opennessOf, palmLength, palmMiddle, pointsApart, quaternionFromAxes, registerHandsAFrame, turn };

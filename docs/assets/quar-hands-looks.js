@@ -12,8 +12,8 @@
  * the back camera, the picture's up on the front one.
  */
 
-import { FINGERTIPS, HandOccluder } from './quar-hands.js?v=04e54bc1b2';
-import { LoadingDots } from './quar-demo.js?v=04e54bc1b2';
+import { FINGERTIPS, HandOccluder } from './quar-hands.js?v=108c85d3c1';
+import { LoadingDots } from './quar-demo.js?v=108c85d3c1';
 
 /** The looks, in the order the page offers them. */
 export const LOOKS = ['watch', 'flame', 'sparks'];

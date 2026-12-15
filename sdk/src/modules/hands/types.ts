@@ -47,7 +47,7 @@ export interface Hand {
   wrist: { position: Vec3; rotation: Quat };
   /** The middle of the palm (of the wrist and the four knuckles), with the same axes. */
   palm: { position: Vec3; rotation: Quat };
-  /** How far the hand's middle is from the camera, along its line of sight, in metres, as for an average hand. */
+  /** How far the middle of the palm is from the camera, along its line of sight, in metres, as for an average hand. */
   distance: number;
   /** How open the hand is: 0 a fist, 1 every finger stretched out. */
   openness: number;

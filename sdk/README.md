@@ -920,11 +920,16 @@ startButton.onclick = () => session.start(); // the hands follow it
   stretched out), `pinch` (between the tips of the thumb and the index
   finger, in metres), and the model's own `landmarks` and `worldLandmarks`.
   `id` stays with a hand while it is followed.
-- **Sizes are an average hand's**: every hand is taken to be one whose
-  palm, from the wrist to each knuckle, is 9.8 cm long (`HAND_SIZE`), so a
-  child's hand is taken to be further off than it is. What is drawn on a
-  hand lies over the picture of it all the same: each point is put on its
-  own line of sight.
+- **Sizes are an average hand's**: every hand is taken to have an average
+  palm, 9.8 cm from the wrist to each knuckle (`HAND_SIZE`) and shaped as
+  `PALM_SHAPE`, so a child's hand is taken to be further off than it is.
+  How far the palm is tilted and how far off it is come from where the
+  wrist and the four knuckles are seen; the model's own idea of the hand's
+  shape says which way the palm is tilted, which a nearly flat palm leaves
+  open, and how the fingers lie against it. A palm facing the camera and
+  turned to one side can still be read as turned to the other. What is
+  drawn on a hand lies over the picture of it all the same: each point is
+  put on its own line of sight.
 - **`attach(object, { hand, at })`** keeps an object on a hand (`left`,
   `right` or `any`), at its `wrist`, its `palm` (the default) or one of its
   21 points, by name or number, turned as the hand is and shown only while

@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import { aframeHands, HANDS_AFRAME_COMPONENTS, registerHandsAFrame } from '../../modules/hands/aframe';
+import { after, angleOf, bestTurn, placeOnSight, slideOntoSight, turnAbout, turned, turnFromAhead, undone, type Turn } from '../../modules/hands/fit';
 import {
   FINGERTIPS,
   HAND_JOINT_NAMES,
@@ -19,11 +20,14 @@ import {
   handInCamera,
   handInWorld,
   handSize,
+  PALM_SHAPE,
   palmLength,
   palmMiddle,
+  pointsApart,
   quaternionFromAxes,
   turn,
   type HandModelPoint,
+  type HandSide,
   type Lens,
   type Quat,
   type Vec3,
@@ -42,32 +46,53 @@ import type { ARCameraFrame } from '../../session/types';
 /**
  * An open right hand, its palm to the camera and its fingers up, in the
  * camera's axes (x right, y down, z away), in metres about its middle: what
- * MediaPipe's world points are like. It is an average hand's size
- * (`HAND_SIZE`), as the hands are placed.
+ * MediaPipe's world points are like. Its palm is the module's average palm
+ * (`PALM_SHAPE`, which is `HAND_SIZE` large), so it is placed exactly.
  */
-const OPEN_RIGHT: Vec3[] = averageSized([
-  [0, 0, 0],
-  [0.03, -0.02, -0.005],
-  [0.05, -0.04, -0.01],
-  [0.065, -0.06, -0.012],
-  [0.078, -0.078, -0.014],
-  [0.025, -0.09, 0],
-  [0.028, -0.13, 0],
-  [0.03, -0.155, 0],
-  [0.031, -0.175, 0],
-  [0.003, -0.095, 0],
-  [0.003, -0.14, 0],
-  [0.003, -0.168, 0],
-  [0.003, -0.19, 0],
-  [-0.018, -0.09, 0],
-  [-0.02, -0.13, 0],
-  [-0.021, -0.155, 0],
-  [-0.022, -0.175, 0],
-  [-0.037, -0.08, 0],
-  [-0.042, -0.108, 0],
-  [-0.045, -0.125, 0],
-  [-0.047, -0.142, 0],
-]);
+const OPEN_RIGHT: Vec3[] = centred(
+  handOn(PALM_SHAPE, [
+    // The thumb's four points, from the wrist.
+    [
+      [0.03, -0.02, -0.005],
+      [0.05, -0.04, -0.01],
+      [0.065, -0.06, -0.012],
+      [0.078, -0.078, -0.014],
+    ],
+    // Each finger's middle, end and tip, from its knuckle: index, middle, ring, little.
+    [
+      [0.003, -0.04, 0],
+      [0.005, -0.065, 0],
+      [0.006, -0.085, 0],
+    ],
+    [
+      [0, -0.045, 0],
+      [0, -0.073, 0],
+      [0, -0.095, 0],
+    ],
+    [
+      [-0.002, -0.04, 0],
+      [-0.003, -0.065, 0],
+      [-0.004, -0.085, 0],
+    ],
+    [
+      [-0.005, -0.028, 0],
+      [-0.008, -0.045, 0],
+      [-0.01, -0.062, 0],
+    ],
+  ])
+);
+
+/**
+ * A hand of 21 points in the camera's axes, its palm to the camera and its
+ * fingers up: `palm` in the hand's own axes (x across towards the thumb, y
+ * along the hand, z out of the palm), the thumb from the wrist and each
+ * finger from its knuckle in the camera's.
+ */
+function handOn(palm: readonly Vec3[], [thumb, ...fingers]: Vec3[][]): Vec3[] {
+  const [wrist, ...knuckles] = palm.map(([x, y, z]): Vec3 => [x, -y, -z]);
+  const from = (base: Vec3, step: Vec3): Vec3 => [base[0] + step[0], base[1] + step[1], base[2] + step[2]];
+  return [wrist, ...thumb.map((step) => from(wrist, step)), ...knuckles.flatMap((knuckle, f) => [knuckle, ...fingers[f].map((step) => from(knuckle, step))])];
+}
 
 /** The same hand with its four fingers curled into the palm: a fist. */
 const FIST_RIGHT: Vec3[] = centred(
@@ -86,12 +111,6 @@ const FIST_RIGHT: Vec3[] = centred(
   })
 );
 
-/** The points about their middle, made an average hand's size. */
-function averageSized(points: Vec3[]): Vec3[] {
-  const grow = HAND_SIZE / handSize(points.map(([x, y, z]) => ({ x, y, z })));
-  return centred(points).map((p) => [p[0] * grow, p[1] * grow, p[2] * grow]);
-}
-
 function centred(points: Vec3[]): Vec3[] {
   const middle = [0, 1, 2].map((axis) => points.reduce((sum, p) => sum + p[axis], 0) / points.length);
   return points.map((p) => [p[0] - middle[0], p[1] - middle[1], p[2] - middle[2]]);
@@ -102,11 +121,48 @@ function mirrored(points: Vec3[]): Vec3[] {
   return points.map((p) => [-p[0], p[1], p[2]]);
 }
 
+/**
+ * What the model makes of a hand tilted towards or away from the camera:
+ * its shape about its middle, as seen along its line of sight from `at`,
+ * with its depth there only `share` of the truth. MediaPipe's own shape,
+ * on drawn hands, came out turned towards the camera and flattened so.
+ */
+function flattened(shape: Vec3[], at: Vec3, share: number): HandModelPoint[] {
+  const back = undone(turnFromAhead(at));
+  return centred(shape).map((p) => {
+    const [x, y, z] = turned(back, p);
+    return { x, y, z: z * share };
+  });
+}
+
+/** Which way the palm faces, by the hand's axes, its points in the camera's axes. */
+function outOfPalm(points: ArrayLike<number>, side: HandSide): THREE.Vector3 {
+  return axes(handAxes(handInWorld(points, { position: [0, 0, 0], rotation: [0, 0, 0, 1] }), side) as Quat).z;
+}
+
+function degreesBetween(a: THREE.Vector3, b: THREE.Vector3): number {
+  return (a.angleTo(b) * 180) / Math.PI;
+}
+
 const LENS: Lens = { width: 640, height: 480, fx: 500, fy: 500, cx: 320, cy: 240 };
 
-/** What the model says of `shape` at `at` (camera axes): where each point is seen, and the shape itself. */
+/**
+ * What the model says of `shape` at `at` (camera axes): where each point is
+ * seen, and the shape as seen along the line of sight to the palm, as the
+ * model gives it (it looks at the hand alone, as if it were straight ahead).
+ */
 function seenAt(shape: Vec3[], at: Vec3, lens: Lens = LENS): { landmarks: HandModelPoint[]; world: HandModelPoint[] } {
-  const world = shape.map(([x, y, z]) => ({ x, y, z }));
+  const towards: Vec3 = [0, 0, 0];
+  for (const i of [0, 5, 9, 13, 17]) {
+    towards[0] += (shape[i][0] + at[0]) / (shape[i][2] + at[2]);
+    towards[1] += (shape[i][1] + at[1]) / (shape[i][2] + at[2]);
+    towards[2] += 1;
+  }
+  const back = undone(turnFromAhead(towards));
+  const world = shape.map((p) => {
+    const [x, y, z] = turned(back, p);
+    return { x, y, z };
+  });
   const landmarks = shape.map(([x, y, z]) => {
     const X = x + at[0];
     const Y = y + at[1];
@@ -137,15 +193,16 @@ describe('a hand in front of the camera', () => {
     expect(FINGERTIPS.map((i) => HAND_JOINT_NAMES[i])).toEqual(['thumbTip', 'indexTip', 'middleTip', 'ringTip', 'littleTip']);
   });
 
-  it('is put where the points were seen, as far off as a hand of that size would be', () => {
+  it('is put where its points were seen, as far off as a hand of that size would be', () => {
     const at: Vec3 = [0.06, -0.03, 0.42];
     const { landmarks, world } = seenAt(OPEN_RIGHT, at);
-    const found = handInCamera(landmarks, world, LENS);
-    expect(found).not.toBeNull();
-    if (!found) return;
-    expect(found.depth).toBeCloseTo(at[2], 6);
-    expect(found.misfit).toBeLessThan(1e-6);
-    close(found.points, OPEN_RIGHT.flatMap((p) => [p[0] + at[0], p[1] + at[1], p[2] + at[2]]), 1e-9);
+    const found = handInCamera(landmarks, world, LENS, 'right');
+    if (!found) throw new Error('not found');
+    expect(found.by).toBe('palm');
+    const truth = OPEN_RIGHT.flatMap((p) => [p[0] + at[0], p[1] + at[1], p[2] + at[2]]);
+    expect(found.depth).toBeCloseTo(palmMiddle(truth)[2], 6);
+    expect(found.misfit).toBeLessThan(1e-4);
+    close(found.points, truth, 1e-7);
   });
 
   it('keeps each point on its own line of sight, where the shape and the picture disagree', () => {
@@ -153,16 +210,15 @@ describe('a hand in front of the camera', () => {
     const { landmarks, world } = seenAt(OPEN_RIGHT, at);
     // The model's shape a little off: the picture is still what it is.
     const off = world.map((p, i) => ({ x: p.x + (i % 3) * 0.002, y: p.y - (i % 2) * 0.002, z: p.z + 0.001 * (i % 4) }));
-    const found = handInCamera(landmarks, off, LENS);
+    const found = handInCamera(landmarks, off, LENS, 'right');
     if (!found) throw new Error('not found');
-    expect(found.misfit).toBeGreaterThan(0.1);
     for (let i = 0; i < HAND_POINTS; i += 1) {
       const [x, y, z] = [found.points[i * 3], found.points[i * 3 + 1], found.points[i * 3 + 2]];
       expect((LENS.fx * x) / z + LENS.cx).toBeCloseTo(landmarks[i].x * LENS.width, 6);
       expect((LENS.fy * y) / z + LENS.cy).toBeCloseTo(landmarks[i].y * LENS.height, 6);
     }
-    expect(found.depth).toBeGreaterThan(0.45);
-    expect(found.depth).toBeLessThan(0.55);
+    expect(found.depth).toBeGreaterThan(0.48);
+    expect(found.depth).toBeLessThan(0.52);
   });
 
   it('takes every hand for an average one, whatever size the model gives it', () => {
@@ -172,25 +228,106 @@ describe('a hand in front of the camera', () => {
     // Half the size, as the model once gave the back of a drawn hand: the
     // same distance, and the same points.
     const half = world.map((p) => ({ x: p.x / 2, y: p.y / 2, z: p.z / 2 }));
-    const found = handInCamera(landmarks, half, LENS);
+    const found = handInCamera(landmarks, half, LENS, 'right');
     if (!found) throw new Error('not found');
+    const truth = OPEN_RIGHT.flatMap((p) => [p[0] + at[0], p[1] + at[1], p[2] + at[2]]);
+    expect(found.depth).toBeCloseTo(palmMiddle(truth)[2], 6);
+    close(found.points, truth, 1e-7);
+  });
+
+  it('is put at its tilt and its distance where the model sees it turned towards the camera and flattened', () => {
+    const deg = Math.PI / 180;
+    // Turned about the camera's axes: about y first (yaw), then x (pitch: the fingers away from the camera below 0), then z (roll).
+    const posed = (shape: Vec3[], yaw: number, pitch: number, roll: number) => {
+      const q = new THREE.Quaternion()
+        .setFromAxisAngle(new THREE.Vector3(0, 0, 1), roll * deg)
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), pitch * deg))
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw * deg));
+      return centred(shape).map((p) => new THREE.Vector3(...p).applyQuaternion(q).toArray() as Vec3);
+    };
+    const cases: Array<{ side: HandSide; shape: Vec3[]; at: Vec3 }> = [
+      // A left hand lying on a bed, its back up, looked down on at a slant, the arm in from the lower left.
+      { side: 'left', shape: posed(mirrored(OPEN_RIGHT), 180, -55, -30), at: [0.04, 0.03, 0.32] },
+      { side: 'left', shape: posed(mirrored(OPEN_RIGHT), 180, -60, 0), at: [0, -0.02, 0.3] },
+      // A right hand's palm turned up to hold a flame, in a corner of the picture.
+      { side: 'right', shape: posed(OPEN_RIGHT, 0, -50, 20), at: [-0.06, -0.06, 0.3] },
+      // A palm tipped towards the camera.
+      { side: 'right', shape: posed(OPEN_RIGHT, 0, 45, 0), at: [0.02, 0, 0.35] },
+    ];
+    for (const { side, shape, at } of cases) {
+      const { landmarks } = seenAt(shape, at);
+      const world = flattened(shape, at, 0.5);
+      const truth = new Float64Array(shape.flatMap((p) => [p[0] + at[0], p[1] + at[1], p[2] + at[2]]));
+      const found = handInCamera(landmarks, world, LENS, side);
+      if (!found) throw new Error('not found');
+      expect(found.by).toBe('palm');
+      expect(degreesBetween(outOfPalm(found.points, side), outOfPalm(truth, side))).toBeLessThan(5);
+      expect(Math.abs(found.depth / palmMiddle(truth)[2] - 1)).toBeLessThan(0.03);
+      // The fingers lie against the palm as in the model's shape, turned
+      // with the palm as fitted: their tips at their depths within 2%
+      // (within 1% when this was written; hung as the whole shape was
+      // fitted, flattened, they came out 4 to 7% off).
+      for (const tip of [8, 12, 16, 20]) expect(Math.abs(found.points[tip * 3 + 2] / truth[tip * 3 + 2] - 1)).toBeLessThan(0.02);
+      // The model's shape only moved, as hands were placed until 2026-12-15 (and still are with fewer points than a hand's), is turned well towards the camera.
+      const moved = handInCamera(landmarks.slice(0, 20), world.slice(0, 20), LENS, side);
+      if (!moved) throw new Error('not found');
+      expect(moved.by).toBe('moved');
+      expect(degreesBetween(outOfPalm(moved.points, side), outOfPalm(truth, side))).toBeGreaterThan(12);
+    }
+  });
+
+  it('reads two fingertips the model has touching as touching, however the hand is tilted', () => {
+    const deg = Math.PI / 180;
+    // The thumb's tip just in front of the index finger's: a pinch, 6.3 mm between their middles.
+    const touch: Vec3 = [0.002, 0, -0.006];
+    const pinching = centred(
+      OPEN_RIGHT.map((p, i): Vec3 => {
+        const tip = OPEN_RIGHT[8];
+        if (i === 4) return [tip[0] + touch[0], tip[1] + touch[1], tip[2] + touch[2]];
+        if (i === 3) return [(OPEN_RIGHT[2][0] + tip[0]) / 2, (OPEN_RIGHT[2][1] + tip[1]) / 2, (OPEN_RIGHT[2][2] + tip[2]) / 2 - 0.01];
+        return p;
+      })
+    );
+    for (const pitch of [0, -50, 40]) {
+      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), pitch * deg);
+      const shape = pinching.map((p) => new THREE.Vector3(...p).applyQuaternion(q).toArray() as Vec3);
+      const at: Vec3 = [0.03, -0.02, 0.32];
+      const { landmarks } = seenAt(shape, at);
+      const found = handInCamera(landmarks, flattened(shape, at, 0.5), LENS, 'right');
+      if (!found) throw new Error('not found');
+      // The placed tips themselves came out 3, 25 and 15 mm apart here
+      // (2026-12-15): each finger hangs from its own place on an average
+      // palm, and the thumb from the wrist.
+      const apart = pointsApart(found.points, flattened(shape, at, 0.5), 4, 8);
+      expect(Math.abs(apart - Math.hypot(...touch))).toBeLessThan(0.003);
+    }
+  });
+
+  it('is only moved, with fewer points than a hand has', () => {
+    const at: Vec3 = [0.02, 0.01, 0.4];
+    const { landmarks } = seenAt(OPEN_RIGHT, at);
+    // The shape as the camera sees it, so that moving it is all it takes.
+    const world = OPEN_RIGHT.map(([x, y, z]) => ({ x, y, z }));
+    const found = handInCamera(landmarks.slice(0, 10), world.slice(0, 10), LENS, 'right');
+    if (!found) throw new Error('not found');
+    expect(found.by).toBe('moved');
     expect(found.depth).toBeCloseTo(at[2], 6);
     expect(found.misfit).toBeLessThan(1e-6);
-    close(found.points, OPEN_RIGHT.flatMap((p) => [p[0] + at[0], p[1] + at[1], p[2] + at[2]]), 1e-9);
+    close(found.points, OPEN_RIGHT.slice(0, 10).flatMap((p) => [p[0] + at[0], p[1] + at[1], p[2] + at[2]]), 1e-9);
   });
 
   it('says nothing of a hand that would be behind the camera, or of too few points', () => {
     const { landmarks, world } = seenAt(OPEN_RIGHT, [0, 0, 0.4]);
-    expect(handInCamera(landmarks.slice(0, 3), world.slice(0, 3), LENS)).toBeNull();
+    expect(handInCamera(landmarks.slice(0, 3), world.slice(0, 3), LENS, 'right')).toBeNull();
     // Every point in one place: the distance cannot be told.
     const heap = world.map(() => ({ x: 0, y: 0, z: 0 }));
-    expect(handInCamera(landmarks.map(() => ({ x: 0.5, y: 0.5, z: 0 })), heap, LENS)).toBeNull();
+    expect(handInCamera(landmarks.map(() => ({ x: 0.5, y: 0.5, z: 0 })), heap, LENS, 'right')).toBeNull();
   });
 
   it('is carried into the world by where the camera was, and seen there where it was seen', () => {
     const at: Vec3 = [0.02, 0.01, 0.38];
     const { landmarks, world } = seenAt(OPEN_RIGHT, at);
-    const found = handInCamera(landmarks, world, LENS);
+    const found = handInCamera(landmarks, world, LENS, 'right');
     if (!found) throw new Error('not found');
     const camera = new THREE.PerspectiveCamera();
     camera.position.set(1, 2, 3);
@@ -211,7 +348,7 @@ describe('a hand in front of the camera', () => {
 
   it('has its own axes: along the hand, out of the palm, and across', () => {
     const { landmarks, world } = seenAt(OPEN_RIGHT, [0, 0, 0.4]);
-    const found = handInCamera(landmarks, world, LENS);
+    const found = handInCamera(landmarks, world, LENS, 'right');
     if (!found) throw new Error('not found');
     // In the world of a camera at the origin, unturned: its palm to the camera, fingers up.
     const joints = handInWorld(found.points, { position: [0, 0, 0], rotation: [0, 0, 0, 1] });
@@ -221,7 +358,7 @@ describe('a hand in front of the camera', () => {
     // Across towards the thumb, on the right of the picture.
     expect(right.x.x).toBeGreaterThan(0.95);
     const left = seenAt(mirrored(OPEN_RIGHT), [0, 0, 0.4]);
-    const leftFound = handInCamera(left.landmarks, left.world, LENS);
+    const leftFound = handInCamera(left.landmarks, left.world, LENS, 'left');
     if (!leftFound) throw new Error('not found');
     const leftAxes = axes(handAxes(handInWorld(leftFound.points, { position: [0, 0, 0], rotation: [0, 0, 0, 1] }), 'left') as Quat);
     expect(leftAxes.y.y).toBeGreaterThan(0.99);
@@ -230,6 +367,13 @@ describe('a hand in front of the camera', () => {
     expect(leftAxes.x.x).toBeGreaterThan(0.95);
     // Points in a line say nothing of which way the palm faces.
     expect(handAxes(new Float32Array(63), 'right')).toBeNull();
+    // The average palm is the hand's own axes, and an average hand's size.
+    const palm = new Float64Array(63);
+    [0, 5, 9, 13, 17].forEach((point, k) => palm.set(PALM_SHAPE[k], point * 3));
+    const own = axes(handAxes(palm, 'right') as Quat);
+    expect(own.x.x).toBeCloseTo(1, 6);
+    expect(own.y.y).toBeCloseTo(1, 6);
+    expect(handSize(Array.from({ length: 21 }, (_, i) => ({ x: palm[i * 3], y: palm[i * 3 + 1], z: palm[i * 3 + 2] })))).toBeCloseTo(HAND_SIZE, 12);
   });
 
   it('finds the middle and length of the palm, and how open the hand is', () => {
@@ -252,6 +396,75 @@ describe('a hand in front of the camera', () => {
     const made = quaternionFromAxes(x.toArray() as Vec3, y.toArray() as Vec3, z.toArray() as Vec3);
     const same = Math.abs(new THREE.Quaternion(...made).dot(q));
     expect(same).toBeCloseTo(1, 9);
+  });
+});
+
+describe('fitting a shape to where it was seen', () => {
+  const deg = Math.PI / 180;
+  const shape: Vec3[] = [
+    [0, 0, 0],
+    [0.02, 0.1, 0.01],
+    [0, 0.1, 0],
+    [-0.02, 0.09, 0.002],
+    [-0.04, 0.08, 0.007],
+    [0.03, 0.04, 0.025],
+  ];
+  const sightsOf = (R: Turn, at: Vec3): Array<[number, number]> =>
+    shape.map((p) => {
+      const [x, y, z] = turned(R, p);
+      return [(x + at[0]) / (z + at[2]), (y + at[1]) / (z + at[2])];
+    });
+
+  it('turns the line of sight straight ahead onto any other, and back', () => {
+    for (const d of [
+      [0, 0, 1],
+      [0.3, -0.2, 1],
+      [-1, 0.5, 0.2],
+      [0, 0, -1],
+    ] as Vec3[]) {
+      const ahead = turned(turnFromAhead(d), [0, 0, 1]);
+      const length = Math.hypot(...d);
+      close(ahead, d.map((v) => v / length), 1e-12);
+      close(after(turnFromAhead(d), undone(turnFromAhead(d))), [1, 0, 0, 0, 1, 0, 0, 0, 1], 1e-12);
+    }
+  });
+
+  it('finds the turn that lays one set of points on another, however far it turns', () => {
+    for (const w of [
+      [0.1, -0.2, 0.3],
+      [2.5, 0.3, -0.4],
+      [0, Math.PI - 1e-6, 0],
+    ] as Vec3[]) {
+      const R = turnAbout(w);
+      const moved = shape.map((p) => turned(R, p).map((v, i) => v + [1, 2, 3][i]) as Vec3);
+      expect(angleOf(after(bestTurn(shape, moved), undone(R)))).toBeLessThan(1e-7);
+    }
+  });
+
+  it('moves an unturned shape onto its lines of sight', () => {
+    const at: Vec3 = [0.05, -0.04, 0.5];
+    close(slideOntoSight(shape, sightsOf(turnAbout([0, 0, 0]), at)) as Vec3, at, 1e-12);
+  });
+
+  it('turns and moves a shape onto its lines of sight from a start well off', () => {
+    const R = turnAbout([-50 * deg, 20 * deg, 10 * deg]);
+    const at: Vec3 = [-0.04, 0.03, 0.35];
+    const start = { turn: turnAbout([-20 * deg, 0, 0]), at: [0, 0, 0.4] as Vec3 };
+    const fitted = placeOnSight(shape, sightsOf(R, at), start, { scale: at[2] / HAND_SIZE });
+    if (!fitted) throw new Error('not fitted');
+    expect(angleOf(after(fitted.turn, undone(R)))).toBeLessThan(1e-6);
+    close(fitted.at, at, 1e-8);
+    expect(fitted.misfit).toBeLessThan(1e-9);
+    // Held to another turn, it gives way towards it, and the more the harder it is held.
+    const heldTo = turnAbout([-40 * deg, 20 * deg, 10 * deg]);
+    const gently = placeOnSight(shape, sightsOf(R, at), start, { scale: at[2] / HAND_SIZE, heldTo, hold: 0.01 });
+    const firmly = placeOnSight(shape, sightsOf(R, at), start, { scale: at[2] / HAND_SIZE, heldTo, hold: 100 });
+    if (!gently || !firmly) throw new Error('not fitted');
+    const off = (fit: { turn: Turn }) => angleOf(after(fit.turn, undone(heldTo))) / deg;
+    expect(off(gently)).toBeGreaterThan(8);
+    expect(off(firmly)).toBeLessThan(1);
+    // Nothing in front of the camera to start from: nothing.
+    expect(placeOnSight(shape, sightsOf(R, at), { turn: start.turn, at: [0, 0, -1] })).toBeNull();
   });
 });
 
@@ -353,7 +566,7 @@ describe('Hands', () => {
     expect(hand).toBe(frames[0].hands[0]);
     expect(hand.side).toBe('right');
     expect(hand.sideScore).toBe(0.93);
-    expect(hand.distance).toBeCloseTo(at[2], 6);
+    expect(hand.distance).toBeCloseTo(palmMiddle(OPEN_RIGHT.flatMap((p) => [p[0] + at[0], p[1] + at[1], p[2] + at[2]]))[2], 6);
     expect(hand.openness).toBeGreaterThan(0.95);
     // Each point where the camera saw it, the camera having stood at (1, 2, 3), turned.
     const expected = OPEN_RIGHT.flatMap(([x, y, z]) => {

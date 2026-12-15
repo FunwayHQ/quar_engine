@@ -15,7 +15,8 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
 - **Not yet on a phone**: A-Frame pages; photos and video on the engine
   (so not on an iPhone); following a picture or a label round a bottle; the
   engine in a worker on a slow Android phone, which is what the worker is
-  for; distances measured with the accelerometer; hands (below).
+  for; distances measured with the accelerometer; hands as they are now
+  placed (below).
 - **Only in an emulator** (IWER's Meta Quest 3, with its controllers):
   headsets. Drawn for both eyes and aimed with a controller there; hands
   are taken as controllers are, untried, and gaze and pinch (Apple Vision
@@ -94,9 +95,11 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   components (`registerFaceAFrame`); its demo has been seen working on an
   iPhone and an Android phone, and it has been measured only in a desktop
   browser with a drawn head. `quar-hands.js` looks for hands in the camera
-  of the AR session or of a face session (`Hands`, `registerHandsAFrame`);
-  it has not been tried on a phone, only in a desktop browser with drawn
-  hands and on the emulated WebXR phone. Both are new (2026-12-15).
+  of the AR session or of a face session (`Hands`, `registerHandsAFrame`).
+  On its first try on a phone a watch on the wrist sat off it and too
+  small; how a hand is placed was redone the same day, and has been
+  measured since only in a desktop browser with drawn hands and on the
+  emulated WebXR phone. Both are new (2026-12-15).
   get-quar.mjs does not fetch either, nor MediaPipe or the models, and this
   skill has no starter page for them: point the person to the site's demos
   (`face-demo.html`, `hands-demo.html`) and to the SDK's README ("Faces: an
