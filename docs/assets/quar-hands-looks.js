@@ -7,16 +7,19 @@
  * every frame.
  *
  * Sizes are those of a hand of usual size, in metres, as the hands module
- * places a hand; the watch is made as many times larger as the forearm was
- * measured wider than an average one (`hand.forearm`), so that its strap
- * goes round the arm in the picture. A hand's own axes: y along the hand
+ * places a hand. The watch's case is a real watch's size; its strap goes
+ * round the forearm as wide as it was measured (`hand.forearm`), so that it
+ * goes round the arm in the picture. The strap is fitted once for each hand
+ * followed, and the watch is shown from then on: once the arm is measured,
+ * or round an average arm if it has not been in a second and a half. A
+ * hand's own axes: y along the hand
  * towards the middle finger, z out of the palm, x across (towards the thumb
  * on a right hand, the little finger on a left one). The world's y is up:
  * along gravity on the back camera, the picture's up on the front one.
  */
 
-import { FINGERTIPS, FOREARM_RADII, HandOccluder } from './quar-hands.js?v=907238b174';
-import { LoadingDots } from './quar-demo.js?v=907238b174';
+import { FINGERTIPS, FOREARM_RADII, HandOccluder } from './quar-hands.js?v=7fcb978970';
+import { LoadingDots } from './quar-demo.js?v=7fcb978970';
 
 /** The looks, in the order the page offers them. */
 export const LOOKS = ['watch', 'flame', 'sparks', 'points'];
@@ -29,6 +32,18 @@ const FOREARM = FOREARM_RADII;
 
 /** How many times wider than an average forearm a hand's was measured (1 where it was not). */
 export const armScale = (hand) => (hand?.forearm ? hand.forearm.radii[0] / FOREARM[0] : 1);
+
+/**
+ * A hand's watch waits this long (milliseconds), and for this many of the
+ * model's looks at the hand (a slow device looks less often, and measures
+ * as often as it looks), for its arm to be measured: four measures that
+ * agree, taken over half a second, usually come within 0.6 to 1 s. It is
+ * then shown round an average arm. Either way its strap is kept as it was
+ * fitted while the hand is followed: asked for on 2026-12-15, "Once it is
+ * set, it's scale should not change".
+ */
+const WATCH_WAITS_MS = 1500;
+const WATCH_WAITS_LOOKS = 10;
 
 const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
 const smoothstep = (low, high, v) => {
@@ -137,10 +152,10 @@ const STRAP_AT = -0.027;
 /** How far out from the hider's forearm the strap's inside lies, and the shadow on the skin (the hider stands 1 mm out). */
 const STRAP_OFF = 0.0017;
 const SHADOW_OFF = 0.0014;
-/** The case's middle, out of the back of the wrist: the case back against the skin. */
-const HEAD_Z = -(FOREARM[1] + 0.001) + 0.0002 - 0.0041;
+/** The case's middle, out of the back of the wrist: the case back against the skin of an arm `arm` times as wide as an average one. */
+const headZ = (arm) => -(FOREARM[1] * arm + 0.001) + 0.0002 - 0.0041;
 /** Where the strap meets the case (hand x, either side) and how high (hand z). */
-const STRAP_END = [0.02, HEAD_Z + 0.0033];
+const strapEnd = (arm) => [0.02, headZ(arm) + 0.0033];
 const DIAL_Z = 0.0016;
 const DIAL_RADIUS = 0.0163;
 /** The date's window, at three: its middle, its width and its height. */
@@ -387,8 +402,9 @@ function crystalGeometry(THREE) {
  * the other side. Each point with the way out from the wrist there, the
  * way along the strap, and how far along the strap it is.
  */
-function strapLine() {
-  const [a, b] = [FOREARM[0] + STRAP_OFF, FOREARM[1] + STRAP_OFF];
+function strapLine(arm) {
+  const [a, b] = [FOREARM[0] * arm + STRAP_OFF, FOREARM[1] * arm + STRAP_OFF];
+  const end = strapEnd(arm);
   const on = (t) => [a * Math.cos(t), b * Math.sin(t)];
   const along = (t) => {
     const [x, z] = [-a * Math.sin(t), b * Math.cos(t)];
@@ -404,7 +420,7 @@ function strapLine() {
   });
   // From the case (u = 0) towards the forearm, `count` points, the forearm's own left out.
   const bend = (sign, count) => {
-    const p0 = [sign * STRAP_END[0], STRAP_END[1]];
+    const p0 = [sign * end[0], end[1]];
     const t = sign > 0 ? tFrom : tTo;
     const p1 = on(t);
     const way = along(t);
@@ -441,8 +457,8 @@ function strapLine() {
  * keeper go. Padded and 18 mm wide at the case, flat and 16 mm wide at the
  * buckle.
  */
-function strapGeometries(THREE) {
-  const line = strapLine();
+function strapGeometries(THREE, arm) {
+  const line = strapLine(arm);
   const total = line[line.length - 1].length;
   const shape = (s) => {
     const nearBuckle = 1 - Math.min(1, Math.abs(s - total / 2) / (total / 2));
@@ -573,8 +589,8 @@ function keeperGeometry(THREE, place) {
 }
 
 /** The shadow the watch casts on the skin: a sleeve just outside the hider's forearm, dark only where the strap and the case are near. */
-function sleeveGeometry(THREE) {
-  const [a, b] = [FOREARM[0] + SHADOW_OFF, FOREARM[1] + SHADOW_OFF];
+function sleeveGeometry(THREE, arm) {
+  const [a, b] = [FOREARM[0] * arm + SHADOW_OFF, FOREARM[1] * arm + SHADOW_OFF];
   const [low, high] = [STRAP_AT - 0.03, -0.002];
   const around = 96;
   const positions = [];
@@ -783,10 +799,10 @@ function alligator(THREE) {
 }
 
 /** The shadow on the skin: under and beside the strap, and about the case on the back of the wrist. */
-function shadowPicture(low, high) {
+function shadowPicture(low, high, arm) {
   return (g, w, h) => {
     const image = g.createImageData(w, h);
-    const [a, b] = [FOREARM[0] + SHADOW_OFF, FOREARM[1] + SHADOW_OFF];
+    const [a, b] = [FOREARM[0] * arm + SHADOW_OFF, FOREARM[1] * arm + SHADOW_OFF];
     for (let py = 0; py < h; py += 1) {
       const y = low + (1 - (py + 0.5) / h) * (high - low);
       const strap = 0.46 * (1 - smoothstep(0.0072, 0.0135, Math.abs(y - STRAP_AT)));
@@ -868,25 +884,16 @@ function watchKit(THREE) {
     iridescence: 0.35, iridescenceIOR: 1.35, iridescenceThicknessMinimum: 180, iridescenceThicknessMaximum: 360,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
   });
-  const { geometry: sleeve, low, high } = sleeveGeometry(THREE);
-  const shadow = new THREE.ShaderMaterial({
-    uniforms: { map: { value: canvasTexture(THREE, 256, 128, shadowPicture(low, high)) } },
-    vertexShader: SHADOW_VERTEX,
-    fragmentShader: SHADOW_FRAGMENT,
-    transparent: true,
-    depthWrite: false,
-  });
   let shownDay = new Date().getDate();
   const dateTexture = canvasTexture(THREE, 128, 96, datePicture(shownDay));
   const date = new THREE.MeshStandardMaterial({ map: dateTexture, roughness: 0.5, metalness: 0 });
   const { middle, bezel } = caseGeometries(THREE);
-  const strapParts = strapGeometries(THREE);
   const [x, width, height] = DATE_WINDOW;
   const wheel = new THREE.PlaneGeometry(width + 0.0004, height + 0.0004);
   wheel.translate(x, 0, DIAL_Z - 0.00025);
   kit = {
     THREE,
-    materials: { polished, satin, strap, edge, dial, seconds, stone, crystal, shadow, date },
+    materials: { polished, satin, strap, edge, dial, seconds, stone, crystal, date },
     geometries: {
       middle,
       polished: mergeGeometries(THREE, [bezel, ...lugsGeometries(THREE), crownGeometry(THREE), appliedGeometry(THREE)]),
@@ -898,11 +905,6 @@ function watchKit(THREE) {
       seconds: secondsGeometry(THREE),
       cap: capGeometry(THREE),
       crystal: crystalGeometry(THREE),
-      strapTop: strapParts.top,
-      strapRest: strapParts.rest,
-      buckle: buckleGeometry(THREE, strapParts.buckle),
-      keeper: keeperGeometry(THREE, strapParts.keeper),
-      sleeve,
     },
     /** The date in the window, drawn again when the day changes. */
     showDate(day) {
@@ -917,11 +919,43 @@ function watchKit(THREE) {
 }
 
 /**
+ * The strap, its buckle and keeper, and the shadow on the skin, for a
+ * forearm `arm` times as wide (and thick) as an average one: made again
+ * for each hand, once its arm is known. The case is the same on every arm.
+ */
+function strapFor(THREE, arm) {
+  const parts = strapGeometries(THREE, arm);
+  const { geometry: sleeve, low, high } = sleeveGeometry(THREE, arm);
+  const shadow = new THREE.ShaderMaterial({
+    uniforms: { map: { value: canvasTexture(THREE, 256, 128, shadowPicture(low, high, arm)) } },
+    vertexShader: SHADOW_VERTEX,
+    fragmentShader: SHADOW_FRAGMENT,
+    transparent: true,
+    depthWrite: false,
+  });
+  return {
+    top: parts.top,
+    rest: parts.rest,
+    buckle: buckleGeometry(THREE, parts.buckle),
+    keeper: keeperGeometry(THREE, parts.keeper),
+    sleeve,
+    shadow,
+    dispose() {
+      for (const geometry of [this.top, this.rest, this.buckle, this.keeper, this.sleeve]) geometry.dispose();
+      shadow.uniforms.map.value.dispose();
+      shadow.dispose();
+    },
+  };
+}
+
+/**
  * A watch for a wrist of `side`, showing the time: its strap round the
  * forearm behind the wrist, its face on the back of the wrist, twelve
  * across the wrist and three towards the hand (the crown towards the
  * fingers on a left wrist, as watches are worn). Keep it on the wrist
- * (`attach` at 'wrist'); `tick(date)` sets its hands and its date.
+ * (`attach` at 'wrist'); `tick(date)` sets its hands and its date;
+ * `fit(arm)` puts its strap round a forearm `arm` times as wide as an
+ * average one, the case staying its own size.
  */
 function makeWatch(THREE, side) {
   const { materials, geometries } = watchKit(THREE);
@@ -933,18 +967,20 @@ function makeWatch(THREE, side) {
     parent.add(mesh);
     return mesh;
   };
-  add(watch, geometries.strapTop, materials.strap);
-  add(watch, geometries.strapRest, materials.edge);
-  add(watch, geometries.buckle, materials.polished);
-  add(watch, geometries.keeper, materials.edge);
-  add(watch, geometries.sleeve, materials.shadow, 1);
+  let fitted = 1;
+  let strap = strapFor(THREE, fitted);
+  const strapTop = add(watch, strap.top, materials.strap);
+  const strapRest = add(watch, strap.rest, materials.edge);
+  const buckle = add(watch, strap.buckle, materials.polished);
+  const keeper = add(watch, strap.keeper, materials.edge);
+  const shade = add(watch, strap.sleeve, strap.shadow, 1);
 
   // The head, on the back of the wrist (the hand's -z): its own +z out of the dial, +y to twelve, +x to three.
   const head = new THREE.Group();
   const twelve = side === 'left' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(-1, 0, 0);
   const three = side === 'left' ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, -1, 0);
   head.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(three, twelve, new THREE.Vector3(0, 0, -1)));
-  head.position.set(0, STRAP_AT, HEAD_Z);
+  head.position.set(0, STRAP_AT, headZ(fitted));
   watch.add(head);
   add(head, geometries.middle, materials.satin);
   add(head, geometries.polished, materials.polished);
@@ -972,7 +1008,31 @@ function makeWatch(THREE, side) {
     second.rotation.z = -(seconds / 60) * Math.PI * 2;
     watchKit(THREE).showDate(date.getDate());
   };
-  return { object: watch, tick, head };
+  const fit = (arm) => {
+    if (Math.abs(arm - fitted) < 1e-4) return;
+    const old = strap;
+    strap = strapFor(THREE, arm);
+    strapTop.geometry = strap.top;
+    strapRest.geometry = strap.rest;
+    buckle.geometry = strap.buckle;
+    keeper.geometry = strap.keeper;
+    shade.geometry = strap.sleeve;
+    shade.material = strap.shadow;
+    old.dispose();
+    fitted = arm;
+    // The case on the back of this arm.
+    head.position.z = headZ(arm);
+  };
+  return {
+    object: watch,
+    tick,
+    head,
+    fit,
+    /** How many times wider than an average arm the strap goes round. */
+    get arm() {
+      return fitted;
+    },
+  };
 }
 
 // ------------------------------------------------------------------ the flame
@@ -1348,15 +1408,15 @@ class HandPoints {
     this.head.scale.set(shaft * 2.8, 0.011, shaft * 2.8);
     this.head.position.y = 0.034;
 
-    // The forearm from the wrist back, as wide as it was measured, and the band where the watch has its strap (2.7 cm back from the wrist on an average arm).
+    // The forearm from the wrist back, as wide as it was measured, and the band where the watch has its strap (2.7 cm back from the wrist), round it.
     const grown = armScale(hand);
     const [across, thick] = hand.forearm?.radii ?? FOREARM;
     this.arm.quaternion.copy(turn);
     this.arm.position.fromArray(hand.wrist.position).add(along.set(0, -ARM_SHOWN / 2, 0).applyQuaternion(turn));
     this.arm.scale.set(across, ARM_SHOWN, thick);
     this.band.quaternion.copy(turn);
-    this.band.position.fromArray(hand.wrist.position).add(along.set(0, STRAP_AT * grown, 0).applyQuaternion(turn));
-    this.band.scale.set((FOREARM[0] + STRAP_OFF) * grown, 0.018 * grown, (FOREARM[1] + STRAP_OFF) * grown);
+    this.band.position.fromArray(hand.wrist.position).add(along.set(0, STRAP_AT, 0).applyQuaternion(turn));
+    this.band.scale.set(FOREARM[0] * grown + STRAP_OFF, 0.018, FOREARM[1] * grown + STRAP_OFF);
   }
 }
 
@@ -1395,6 +1455,8 @@ export class HandLooks {
 
     // A watch on each wrist: the hands module keeps them there.
     this.watches = {};
+    // Each watch's strap, fitted once for the hand wearing it: { id, arm (null until set), measured, since, looks }.
+    this.fitted = { left: null, right: null };
     for (const side of ['left', 'right']) {
       const watch = makeWatch(THREE, side);
       scene.add(watch.object);
@@ -1452,26 +1514,61 @@ export class HandLooks {
     return this.flames[side].strength;
   }
 
-  /** Lay the looks on the hands found, `ms` after the frame before. */
-  update(found, ms) {
+  /** Whether the watch of a side waits for its arm to be measured (for the hint). */
+  watchWaits(side) {
+    const fit = this.fitted[side];
+    return Boolean(fit && fit.arm === null);
+  }
+
+  /**
+   * How wide the arm the watch on `hand` of `side` goes round, against an
+   * average one: set once for each hand followed; null while it waits for
+   * the arm to be measured. `looked`: whether the model looked at the hand
+   * in this frame.
+   */
+  watchArm(side, hand, now, looked) {
+    if (!hand) return this.fitted[side]?.arm ?? null;
+    let fit = this.fitted[side];
+    if (!fit || fit.id !== hand.id) {
+      // Another hand, or this one found again where it was lost a moment ago: the hands module has kept its arm, if it was measured.
+      fit = this.fitted[side] = { id: hand.id, arm: null, measured: false, since: now, looks: 0 };
+    }
+    if (looked) fit.looks += 1;
+    if (fit.arm === null) {
+      if (hand.forearm?.measured) {
+        fit.arm = armScale(hand);
+        fit.measured = true;
+      } else if (now - fit.since >= WATCH_WAITS_MS && fit.looks >= WATCH_WAITS_LOOKS) {
+        fit.arm = 1;
+      }
+    }
+    return fit.arm;
+  }
+
+  /** Lay the looks on the hands found, `ms` after the frame before; `looked`: whether the model looked for them in this frame. */
+  update(found, ms, looked = true) {
     const THREE = this.THREE;
     if (!this.scene.environment) this.environment();
     const dt = clamp(ms / 1000, 0, 0.1);
     this.time += dt;
     this.lastDt = dt;
+    const now = performance.now();
     for (const side of ['left', 'right']) {
       const hand = this.hands.hand(side);
       this.occluders[side].update(hand);
-      // The watch as much larger as the arm was measured wider, about the wrist: the hands module places it, and sizes nothing.
-      this.watches[side].object.scale.setScalar(armScale(hand));
+      // The watch's strap round the arm as wide as it was measured (the hands module places the watch, and sizes nothing), shown once that is known.
+      const arm = this.watchArm(side, hand, now, looked);
+      const watch = this.watches[side];
+      if (arm !== null) watch.fit(arm);
+      for (const child of watch.object.children) child.visible = this.look === 'watch' && arm !== null;
       // Nothing hides behind a hand drawn as points: the forearm drawn see-through has to show.
       if (this.look === 'points') {
         this.occluders[side].object.visible = false;
         this.points[side].update(hand);
       }
     }
-    const now = new Date();
-    for (const watch of Object.values(this.watches)) watch.tick(now);
+    const clock = new Date();
+    for (const watch of Object.values(this.watches)) watch.tick(clock);
 
     // The flames: lit by an open hand, its palm not turned down.
     const up = new THREE.Vector3(0, 1, 0);

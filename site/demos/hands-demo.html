@@ -288,8 +288,9 @@ three: yes
         if (!picture.orientationKnown) return ['Turn the phone a little, so that the page can tell which way up the camera\'s picture comes.'];
       }
       if (!found.length) return [front.running ? 'Show a hand to the camera, fingers spread.' : 'Hold a hand up in front of the camera, fingers spread.'];
-      if (performance.now() < tipUntil) return [TIPS[looks.look]];
       const hand = found[0];
+      if (looks.look === 'watch' && looks.watchWaits(hand.side)) return ['Measuring your wrist for the watch. Hold your hand still a moment.'];
+      if (performance.now() < tipUntil) return [TIPS[looks.look]];
       if (looks.look === 'watch' && palmToTheCamera(hand)) return ['Turn your hand over to see the watch.'];
       if (looks.look === 'flame' && looks.flameStrength(hand.side) < 0.2) {
         return [hand.openness < 0.5 ? 'Open your hand to light the flame.' : 'Turn your palm up to light the flame.'];
@@ -323,10 +324,10 @@ three: yes
     /** A side and how sure the model is of it, in words: "right, 96% sure". */
     const sideWords = (hand) => `${hand.side}, ${Math.round(hand.sideScore * 100)}% sure`;
 
-    function onHands({ hands: found, time }) {
+    function onHands({ hands: found, time, looked }) {
       const ms = time - last;
       last = time;
-      looks.update(found, ms);
+      looks.update(found, ms, looked);
       const { hands } = prepared;
       if (!hands.ready) setState('searching', 'Getting ready');
       else if (found.length) setState('tracking', found.length > 1 ? 'Two hands' : 'Hand found');

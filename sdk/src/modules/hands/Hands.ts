@@ -8,8 +8,10 @@
  * drawn), and each hand's 21 points are put on their lines of sight at the
  * distance an average hand would be (see `geometry.ts`). What is drawn on a
  * hand therefore lies over the picture of it; its distance and size are
- * those of an average hand. Its forearm is measured in the picture, so that
- * what goes round it can be made as wide as the arm seen (see `forearm.ts`).
+ * those of an average hand. From look to look a hand is kept to the way
+ * its picture was read and its pose is steadied (see `steady.ts`). Its
+ * forearm is measured in the picture once, so that what goes round it can
+ * be made as wide as the arm seen (see `forearm.ts`).
  *
  * @example
  * ```ts
@@ -26,21 +28,10 @@ import { ARSessionError } from '../../session/errors';
 import type { ARCameraFrame } from '../../session/types';
 import { ModelLoad, type ModelLoading } from '../mediapipe';
 import { Callbacks, LastSecond } from '../util';
-import { ForearmGauge, ForearmPicture, forearmInFrame, MEASURE_EVERY_MS } from './forearm';
-import {
-  HAND_JOINT_NAMES,
-  HAND_POINTS,
-  handAxes,
-  handInCamera,
-  handInWorld,
-  palmMiddle,
-  pointsApart,
-  type HandModelPoint,
-  type HandSide,
-  type Quat,
-  type Vec3,
-} from './geometry';
+import { ForearmGauge, ForearmPicture, forearmInFrame, measureEvery } from './forearm';
+import { HAND_JOINT_NAMES, HAND_POINTS, handInWorld, handPlacements, palmMiddle, pointsApart, type HandModelPoint, type HandSide, type Vec3 } from './geometry';
 import { loadHandLandmarker, type HandLandmarker, type HandLandmarkerFactory, type HandModelResult } from './landmarker';
+import { HandFollower } from './steady';
 import type { Hand, HandAttachment, HandsCamera, HandsDetails, HandsFrame, HandsOptions } from './types';
 
 /** The most hands followed. */
@@ -69,8 +60,8 @@ const SIDE_MARGIN = 0.3;
 /** The model's score is taken as at most this sure. */
 const SUREST = 0.99;
 
-/** A hand found within this long of when one of its side last had its forearm measured starts from that width. */
-const ARM_REMEMBERED_MS = 10000;
+/** A hand found again within this long of when it was lost goes on from its pose then; one lost for longer is followed afresh (its side and forearm kept). */
+const PICKED_UP_MS = 500;
 
 /** The four fingers: knuckle, middle, end and tip. */
 const FINGERS: ReadonlyArray<readonly [number, number, number, number]> = [
@@ -84,11 +75,11 @@ const FINGERS: ReadonlyArray<readonly [number, number, number, number]> = [
 const CURLED = 0.5;
 const STRETCHED = 0.92;
 
-const IDENTITY: Quat = [0, 0, 0, 1];
-
 /**
  * A speed-adaptive low-pass for the points ("1 euro", Casiez and others,
- * 2012), each point's cutoff raised by how fast it moves.
+ * 2012), each point's cutoff raised by how fast it moves. The points but the
+ * wrist are given it, each at the depth the steadied pose gives it: the
+ * wrist, and the hand's turn, are steadied (`HandFollower`).
  */
 class PointFilter {
   private values: Float64Array | null = null;
@@ -138,16 +129,25 @@ interface Followed {
   leftness: number;
   /** When it was last looked at (the look's time, milliseconds). */
   time: number;
-  /** Its forearm, as measured from look to look. */
+  /** Its forearm, measured and then set. */
   gauge: ForearmGauge;
+  /** Its pose, steadied from look to look. */
+  follower: HandFollower;
 }
 
-/** A hand lost lately: where it was last seen, when, and what was known of its side. */
+/** A hand lost lately: where it was last seen, when, what was known of its side, its forearm and its pose. */
 interface Lost {
   seen: [number, number];
   time: number;
   leftness: number;
   side: HandSide;
+  gauge: ForearmGauge;
+  follower: HandFollower;
+}
+
+/** What is kept of a hand when it is lost. */
+function lostOf(followed: Followed): Lost {
+  return { seen: followed.seen, time: followed.time, leftness: followed.leftness, side: followed.hand.side, gauge: followed.gauge, follower: followed.follower };
 }
 
 export class Hands {
@@ -186,8 +186,6 @@ export class Hands {
   /** What the forearm is read from, and how long the last measure took (milliseconds), to measure less often where it is slow. */
   private readonly armPicture = new ForearmPicture();
   private armMs = 0;
-  /** The forearm last measured on each side, against an average arm, and when. */
-  private readonly arms: Record<HandSide, { ratio: number; time: number } | null> = { left: null, right: null };
   private nextId = 1;
   private lastLook = -Infinity;
   /** When the last camera frame came (page time), to let go of hands when frames stop. */
@@ -380,7 +378,7 @@ export class Hands {
         }
       }
     } else if (this.followed.length && time - this.lastCameraFrame > STALE_MS) {
-      for (const old of this.followed) this.lost.push({ seen: old.seen, time: old.time, leftness: old.leftness, side: old.hand.side });
+      for (const old of this.followed) this.lost.push(lostOf(old));
       this.followed = [];
       this.found = [];
     }
@@ -455,7 +453,7 @@ export class Hands {
     }
     this.lost = this.lost.filter((lost) => time - lost.time < 2 * SIDE_MEMORY_MS && lost.time <= time);
     for (const old of before) {
-      if (!taken.has(old)) this.lost.push({ seen: old.seen, time: old.time, leftness: old.leftness, side: old.hand.side });
+      if (!taken.has(old)) this.lost.push(lostOf(old));
     }
 
     const now: Followed[] = [];
@@ -465,7 +463,8 @@ export class Hands {
       // Which hand it is: the model's word, weighed with what was said of it (or of a hand lost just there) over the last second or so.
       const score = Math.min(SUREST, Math.max(0.5, look.score));
       const word = Math.log(score / (1 - score)) * (look.side === 'left' ? 1 : -1);
-      const earlier = match ? { leftness: match.leftness, time: match.time, side: match.hand.side } : this.lostNear(seen, time);
+      const lost = match ? null : this.lostNear(seen, time);
+      const earlier = match ? { leftness: match.leftness, time: match.time, side: match.hand.side } : lost;
       let leftness = word;
       let side = look.side;
       let sideScore = look.score;
@@ -475,25 +474,33 @@ export class Hands {
         side = earlier.side === 'left' ? (leftness < -SIDE_MARGIN ? 'right' : 'left') : leftness > SIDE_MARGIN ? 'left' : 'right';
         sideScore = Math.max(0.5, 1 / (1 + Math.exp(side === 'left' ? -leftness : leftness)));
       }
-      const inCamera = handInCamera(landmarks, world, frame, side);
-      if (!inCamera) {
-        // Not placed this time: remembered as lost, so that its side is kept if it is placed again.
-        if (match) this.lost.push({ seen, time, leftness, side });
+      // Its forearm (set once) and its pose go on from the hand it was, or a hand lost there lately.
+      const gauge = match?.gauge ?? lost?.gauge ?? new ForearmGauge();
+      let follower = match?.follower ?? lost?.follower;
+      if (!follower) follower = new HandFollower({ smoothing: this.smoothing });
+      else if (earlier && (earlier.side !== side || time - earlier.time > PICKED_UP_MS)) follower.reset();
+      const placements = handPlacements(landmarks, world, frame, side);
+      const steady = placements ? follower.follow(placements, side, frame, Math.sqrt(frame.fx * frame.fy), time) : null;
+      if (!steady) {
+        // Not placed this time: remembered as lost, so that its side, its forearm and its pose are kept if it is placed again.
+        if (match ?? lost) this.lost.push({ seen, time, leftness, side, gauge, follower });
         return;
       }
       const filter = this.smoothing > 0 ? match?.filter ?? new PointFilter(0.4 + (1 - this.smoothing) * 3, 25) : null;
-      const points = filter ? filter.filter(inCamera.points, time) : inCamera.points;
+      const points = filter ? filter.filter(steady.points, time) : steady.points.slice();
+      // The wrist as steadied: what is worn there stays on it.
+      points[0] = steady.points[0];
+      points[1] = steady.points[1];
+      points[2] = steady.points[2];
       const joints = handInWorld(points, frame);
-      const rotation = handAxes(joints, side) ?? match?.hand.palm.rotation ?? IDENTITY;
+      const rotation = steady.rotation;
       const wrist: Vec3 = [joints[0], joints[1], joints[2]];
-      // Its forearm, measured in the picture now and then (less often where measuring is slow).
-      const gauge = match?.gauge ?? new ForearmGauge(this.armOf(side, time));
-      if (this.fitArms && gauge.due(time, Math.max(MEASURE_EVERY_MS, 20 * this.armMs))) {
+      // Its forearm, measured in the picture now and then until it is set (less often where measuring is slow).
+      if (this.fitArms && gauge.due(time, measureEvery(this.armMs))) {
         const began = performance.now();
-        const reading = forearmInFrame(frame, this.armPicture, inCamera.points, landmarks, side);
+        const reading = forearmInFrame(frame, this.armPicture, steady.points, landmarks, side);
         this.armMs = performance.now() - began;
         gauge.note(reading ? reading.ratio : null, time);
-        if (gauge.settled !== null) this.arms[side] = { ratio: gauge.settled, time };
       }
       const hand: Hand = {
         id: match ? match.hand.id : this.nextId++,
@@ -502,14 +509,14 @@ export class Hands {
         joints,
         wrist: { position: wrist, rotation },
         palm: { position: palmMiddle(joints), rotation },
-        distance: inCamera.depth,
+        distance: palmMiddle(points)[2],
         openness: opennessOf(world),
         pinch: pointsApart(points, world, 4, 8),
-        forearm: gauge.forearm(time),
+        forearm: gauge.forearm(),
         landmarks,
         worldLandmarks: world,
       };
-      const followed = { hand, seen, filter, leftness, time, gauge };
+      const followed = { hand, seen, filter, leftness, time, gauge, follower };
       now.push(match ? Object.assign(match, followed) : followed);
     });
     // The hand followed longest first.
@@ -531,12 +538,6 @@ export class Hands {
     }
     if (best) this.lost.splice(this.lost.indexOf(best), 1);
     return best;
-  }
-
-  /** The forearm last measured on a side, against an average arm, if lately enough. */
-  private armOf(side: HandSide, time: number): number | null {
-    const arm = this.arms[side];
-    return arm && time - arm.time < ARM_REMEMBERED_MS && arm.time <= time ? arm.ratio : null;
   }
 
   private follow(): void {

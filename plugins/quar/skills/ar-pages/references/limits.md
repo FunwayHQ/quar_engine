@@ -100,9 +100,10 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   of the AR session or of a face session (`Hands`, `registerHandsAFrame`).
   On its first try on a phone a watch on the wrist sat off it and too
   small; how a hand is placed was redone the same day, and on a second
-  try the strap sat on the wrist but narrower than it. The forearm is now
-  measured in the camera's picture and what goes round it sized to it,
-  which a phone has not yet shown; the rest has been measured only in a
+  try the strap sat on the wrist but narrower than it; on a third, the
+  watch sat on the wrist but at times too large, and shook. A hand's pose
+  is now filtered, and the forearm measured once in the camera's picture
+  with what goes round it sized to it, which a phone has not yet shown; the rest has been measured only in a
   desktop browser with drawn hands and on the emulated WebXR phone. Both
   are new (2026-12-15).
   get-quar.mjs does not fetch either, nor MediaPipe or the models, and this

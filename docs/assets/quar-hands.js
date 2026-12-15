@@ -813,6 +813,24 @@ const PALM_HELD = 0.012;
  * Each point is then put on its own line of sight at the depth found for it.
  */
 function handInCamera(landmarks, world, lens, side) {
+    return handPlacements(landmarks, world, lens, side)?.model ?? null;
+}
+/**
+ * The hand placed as `handInCamera` places it, and also the other way its
+ * picture can be read. A palm, nearly flat, tilted one way about the line
+ * of sight to it is seen much as one tilted as far the other way, nearer or
+ * further off; the picture tells the two apart only where the palm is seen
+ * well tilted, and otherwise the model's own turn of the palm decides. On a
+ * phone's video of a left hand turning over and back (2026-12-15), the
+ * model's turn went over to the other reading for a twentieth to half a
+ * second at a time, five times in 13 seconds, and the hand with it: tilted
+ * the other way, its wrist a quarter further off or nearer. In those frames
+ * the picture said the other reading, the one kept until then, was the
+ * better (its palm 5 px off where it was seen, against 12 to 16 px). Which
+ * reading to take from frame to frame is the follower's business (see
+ * `HandFollower` in `steady.ts`).
+ */
+function handPlacements(landmarks, world, lens, side) {
     const count = Math.min(landmarks.length, world.length, HAND_POINTS);
     if (count < 4)
         return null;
@@ -830,17 +848,29 @@ function handInCamera(landmarks, world, lens, side) {
     const moved = slideOntoSight(model, sights);
     if (!moved || !(moved[2] > 0.01))
         return null;
+    const pixels = Math.sqrt(lens.fx * lens.fy);
+    const palmPixels = count > 9 ? Math.hypot(lens.fx * (sights[9][0] - sights[0][0]), lens.fy * (sights[9][1] - sights[0][1])) : 0;
+    const onSight = (depths) => {
+        const points = new Float64Array(count * 3);
+        for (let i = 0; i < count; i += 1) {
+            const z = Math.max(0.01, depths[i]);
+            points[i * 3] = sights[i][0] * z;
+            points[i * 3 + 1] = sights[i][1] * z;
+            points[i * 3 + 2] = z;
+        }
+        return points;
+    };
     const placed = count === HAND_POINTS ? placeHand(model, sights, moved, side) : null;
-    const depths = placed ? placed.depths : model.map((p) => p[2] + moved[2]);
-    const points = new Float64Array(count * 3);
-    for (let i = 0; i < count; i += 1) {
-        const z = Math.max(0.01, depths[i]);
-        points[i * 3] = sights[i][0] * z;
-        points[i * 3 + 1] = sights[i][1] * z;
-        points[i * 3 + 2] = z;
+    if (placed) {
+        const asPlaced = (p) => ({
+            points: onSight(p.depths),
+            depth: p.depth,
+            misfit: p.misfit * pixels,
+            by: p.by,
+            turn: p.turn ? quaternionOfTurn(p.turn) : null,
+        });
+        return { model: asPlaced(placed.model), mirror: placed.mirror ? asPlaced(placed.mirror) : null, palmPixels };
     }
-    if (placed)
-        return { points, depth: placed.depth, misfit: placed.misfit * Math.sqrt(lens.fx * lens.fy), by: placed.by };
     // Where the moved hand falls, against where it was seen.
     let misfit = 0;
     for (let i = 0; i < count; i += 1) {
@@ -848,13 +878,15 @@ function handInCamera(landmarks, world, lens, side) {
         const Z = Math.max(0.01, z + moved[2]);
         misfit += Math.hypot(lens.fx * ((x + moved[0]) / Z - sights[i][0]), lens.fy * ((y + moved[1]) / Z - sights[i][1])) ** 2;
     }
-    return { points, depth: moved[2], misfit: Math.sqrt(misfit / count), by: 'moved' };
+    const depths = model.map((p) => p[2] + moved[2]);
+    return { model: { points: onSight(depths), depth: moved[2], misfit: Math.sqrt(misfit / count), by: 'moved', turn: null }, mirror: null, palmPixels };
 }
+/** Reflects depth along the camera's line of sight, and the palm out of its own plane. */
+const DEPTH_FLIPPED = [1, 0, 0, 0, 1, 0, 0, 0, -1];
 /**
- * Steps 1 to 3 of `handInCamera`: the depth of each of the 21 points, the
- * palm's middle's, and how far the palm (or hand) falls from where it was
- * seen (as x and y over z, root mean square); null where no step comes to
- * anything in front of the camera.
+ * Steps 1 to 3 of `handInCamera`, for the palm kept to the model's turn of
+ * it and to that turn's mirror image about the line of sight to the palm;
+ * null where no step comes to anything in front of the camera.
  */
 function placeHand(model, sights, moved, side) {
     // Distances in the picture are weighed as shares of the hand's size where it is.
@@ -873,7 +905,7 @@ function placeHand(model, sights, moved, side) {
     if (!hand)
         return null;
     const posed = seen.map((p) => add$1(turned(hand.turn, p), hand.at));
-    const byHand = { depths: posed.map((p) => p[2]), depth: middle(PALM$1.map((i) => posed[i]))[2], misfit: hand.misfit, by: 'hand' };
+    const byHand = { depths: posed.map((p) => p[2]), depth: middle(PALM$1.map((i) => posed[i]))[2], misfit: hand.misfit, by: 'hand', turn: null };
     // From here, where the whole hand was fitted (the model only moved can be well off).
     inHands = byHand.depth / HAND_SIZE;
     // 2. An average palm, turned at first as the model's own palm is seen, and kept a little to that turn.
@@ -882,23 +914,32 @@ function placeHand(model, sights, moved, side) {
     const palmShape = shape.map((p) => sub$1(p, centre));
     const palmSights = PALM$1.map((i) => sights[i]);
     const asModelled = bestTurn(palmShape, PALM$1.map((i) => seen[i]));
-    const at = slideOntoSight(palmShape.map((p) => turned(asModelled, p)), palmSights);
-    const palm = at ? placeOnSight(palmShape, palmSights, { turn: asModelled, at }, { scale: inHands, heldTo: asModelled, hold: PALM_HELD }) : null;
-    // A palm placed far from where the whole hand is is not believed.
-    if (!palm || !(palm.at[2] > 0.4 * byHand.depth && palm.at[2] < 2.5 * byHand.depth))
-        return byHand;
-    const fitted = palmShape.map((p) => add$1(turned(palm.turn, p), palm.at));
-    // 3. Each finger from where it joins the palm, lying against the palm as the model has it, carried with the palm as fitted.
-    const carried = after(palm.turn, undone(asModelled));
-    const joints = new Array(HAND_POINTS);
-    PALM$1.forEach((i, k) => (joints[i] = fitted[k]));
-    for (let i = 0; i < HAND_POINTS; i += 1) {
-        if (joints[i])
-            continue;
-        const base = JOINED_AT[i];
-        joints[i] = add$1(joints[base], turned(carried, sub$1(seen[i], seen[base])));
-    }
-    return { depths: joints.map((p) => p[2]), depth: palm.at[2], misfit: palm.misfit, by: 'palm' };
+    const palmFrom = (reference) => {
+        const at = slideOntoSight(palmShape.map((p) => turned(reference, p)), palmSights);
+        const palm = at ? placeOnSight(palmShape, palmSights, { turn: reference, at }, { scale: inHands, heldTo: reference, hold: PALM_HELD }) : null;
+        // A palm placed far from where the whole hand is is not believed.
+        if (!palm || !(palm.at[2] > 0.4 * byHand.depth && palm.at[2] < 2.5 * byHand.depth))
+            return null;
+        const fitted = palmShape.map((p) => add$1(turned(palm.turn, p), palm.at));
+        // 3. Each finger from where it joins the palm, lying against the palm as the model has it, carried with the palm as fitted.
+        const carried = after(palm.turn, undone(asModelled));
+        const joints = new Array(HAND_POINTS);
+        PALM$1.forEach((i, k) => (joints[i] = fitted[k]));
+        for (let i = 0; i < HAND_POINTS; i += 1) {
+            if (joints[i])
+                continue;
+            const base = JOINED_AT[i];
+            joints[i] = add$1(joints[base], turned(carried, sub$1(seen[i], seen[base])));
+        }
+        return { depths: joints.map((p) => p[2]), depth: palm.at[2], misfit: palm.misfit, by: 'palm', turn: palm.turn };
+    };
+    // The mirror image of the model's turn about the line of sight to the palm: depth along that line reflected, and the palm out of its own plane.
+    const mirrored = after(after(after(alongSight, DEPTH_FLIPPED), after(undone(alongSight), asModelled)), DEPTH_FLIPPED);
+    return { model: palmFrom(asModelled) ?? byHand, mirror: palmFrom(mirrored) };
+}
+/** The quaternion [x, y, z, w] of a turn given row by row. */
+function quaternionOfTurn(R) {
+    return quaternionFromAxes([R[0], R[3], R[6]], [R[1], R[4], R[7]], [R[2], R[5], R[8]]);
 }
 function middle(points) {
     const m = [0, 0, 0];
@@ -1442,68 +1483,87 @@ function measureForearm(pixels, lines, skin) {
 // ------------------------------------------------------------ over time
 /** A hand's arm is measured once in this long at most. */
 const MEASURE_EVERY_MS = 200;
+/**
+ * ...or 20 times as long as the last measure took, where that is longer,
+ * up to this: four readings must fit in the two seconds kept, or a device
+ * on which a measure takes over 33 ms would never set the arm.
+ */
+const MEASURE_LONGEST_MS = 600;
 /** Readings are weighed over the last this long. */
 const READINGS_KEPT_MS = 2000;
-/** A width is taken once this many readings agree... */
-const AGREE = 3;
-/** ...within this share of their middle. */
-const AGREE_WITHIN = 0.12;
-/** The arm drawn takes about two thirds of the way to a new width in this long. */
-const EASE_MS = 300;
+/** A width is set once this many readings agree... */
+const AGREE = 4;
+/** ...within this share of their middle... */
+const AGREE_WITHIN = 0.1;
+/** ...taken over this long at least (milliseconds). */
+const AGREE_OVER_MS = 500;
 /**
- * One hand's forearm as it is measured from look to look: the middle of
- * the readings of the last two seconds once three of them agree, eased
- * towards; until then what it started from (an average arm, or what was
- * lately measured on the same side). A width once measured stays while the
- * hand is followed, when the arm can no longer be seen.
+ * The width set is kept between these, against an average arm's. On the
+ * phone's video (2026-12-15) the arm read 1.19 to 1.33 times an average
+ * one with the palm to the camera, and 1.47 to 1.73 with its back, where
+ * a card of known size in a photo of the same wrist made it about 1.1: the
+ * lines nearest the hand caught the wrist widening into it, and a loose
+ * sleeve over the rest of the arm left only those. A watch made for the
+ * wider reading stood off the wrist.
+ */
+const SET_LEAST = 0.8;
+const SET_MOST = 1.25;
+/** How long to wait between measures of an arm, when the last took `costMs` (milliseconds). */
+function measureEvery(costMs) {
+    return Math.min(MEASURE_LONGEST_MS, Math.max(MEASURE_EVERY_MS, 20 * (Number.isFinite(costMs) ? costMs : 0)));
+}
+/**
+ * One hand's forearm, measured in the picture and then set: the middle of
+ * the readings that agree, once four of the last two seconds, taken over
+ * half a second at least, agree within a tenth of their middle, kept
+ * between 0.8 and 1.25 times an average arm's width; until then an
+ * average arm. Once set it stays while the hand is followed, and is not
+ * measured again (asked for on 2026-12-15, "Once it is set, it's scale
+ * should not change": a watch made as wide as the arm grew and shrank with
+ * each new measure, and on the phone's video the measures went from 1.2 to
+ * 1.7 times an average arm as the hand turned over, since how far off the
+ * hand is placed changes with its turn).
  */
 class ForearmGauge {
-    constructor(start = null) {
+    constructor() {
         this.readings = [];
+        this.setRatio = null;
         this.lastTry = -Infinity;
-        this.lastShown = null;
-        this.settledRatio = null;
-        this.shown = start ?? 1;
-        this.measured = start !== null;
     }
-    /** Whether it is time to measure again (`every` ms after the last try). */
+    /** Whether it is time to measure (`every` ms after the last try, and not yet set). */
     due(time, every = MEASURE_EVERY_MS) {
-        return time - this.lastTry >= every || time < this.lastTry;
+        return this.setRatio === null && (time - this.lastTry >= every || time < this.lastTry);
     }
     /** A reading (a ratio, or null where the arm was not found), at `time` ms. */
     note(ratio, time) {
+        if (this.setRatio !== null)
+            return;
         this.lastTry = time;
         if (ratio !== null && Number.isFinite(ratio))
             this.readings.push({ time, ratio });
         this.readings = this.readings.filter((reading) => time - reading.time <= READINGS_KEPT_MS && reading.time <= time);
-        const sorted = this.readings.map((reading) => reading.ratio).sort((a, b) => a - b);
-        if (sorted.length < AGREE)
+        if (this.readings.length < AGREE)
             return;
+        const sorted = this.readings.map((reading) => reading.ratio).sort((a, b) => a - b);
         const middle = sorted[Math.floor(sorted.length / 2)];
-        const agreeing = sorted.filter((ratio) => Math.abs(ratio - middle) <= AGREE_WITHIN * middle);
+        const agreeing = this.readings.filter((reading) => Math.abs(reading.ratio - middle) <= AGREE_WITHIN * middle);
         if (agreeing.length < AGREE)
             return;
-        this.settledRatio = agreeing[Math.floor(agreeing.length / 2)];
+        const times = agreeing.map((reading) => reading.time);
+        if (Math.max(...times) - Math.min(...times) < AGREE_OVER_MS)
+            return;
+        const ratios = agreeing.map((reading) => reading.ratio).sort((a, b) => a - b);
+        this.setRatio = Math.min(SET_MOST, Math.max(SET_LEAST, ratios[Math.floor(ratios.length / 2)]));
+        this.readings = [];
     }
-    /** The width measured, against an average arm's, once readings have agreed; else null. */
+    /** The width set, against an average arm's, once readings have agreed; else null. */
     get settled() {
-        return this.settledRatio;
+        return this.setRatio;
     }
-    /** The forearm to draw at `time` ms, eased towards what was measured. */
-    forearm(time) {
-        if (this.settledRatio !== null) {
-            if (!this.measured) {
-                // The first width measured is taken at once: an average arm was only a stand-in.
-                this.shown = this.settledRatio;
-                this.measured = true;
-            }
-            else {
-                const dt = this.lastShown === null ? 0 : Math.max(0, time - this.lastShown);
-                this.shown += (this.settledRatio - this.shown) * (1 - Math.exp(-dt / EASE_MS));
-            }
-        }
-        this.lastShown = time;
-        return { radii: [FOREARM_RADII[0] * this.shown, FOREARM_RADII[1] * this.shown], measured: this.measured };
+    /** The forearm to draw: as wide as it was set, an average arm until then. */
+    forearm() {
+        const ratio = this.setRatio ?? 1;
+        return { radii: [FOREARM_RADII[0] * ratio, FOREARM_RADII[1] * ratio], measured: this.setRatio !== null };
     }
 }
 // ------------------------------------------------------------ the picture
@@ -1642,6 +1702,563 @@ const loadHandLandmarker = async (options) => {
 };
 
 /**
+ * A followed hand kept steady from look to look: which of the two ways its
+ * picture can be read is taken (`ReadingKeeper`), and its pose filtered
+ * (`PoseFilter`), so that what is worn on it stays on it.
+ *
+ * MediaPipe's points are good where they are seen in the picture, and the
+ * hand is put on their lines of sight (see `geometry.ts`); how far along
+ * those lines it lies and how it is turned come from an average palm fitted
+ * to them, which a palm nearly facing the camera leaves loose. On a phone's
+ * video of a left hand turning over and back (2026-12-15) the wrist's place
+ * across the picture shook by about 1.5 pixels from frame to frame, its
+ * distance by 1% to 2% and the palm's tilt by 1 to 2 degrees; and five
+ * times the hand went over to the other reading of its picture, tilted the
+ * other way and a quarter further off or nearer, for a twentieth to half a
+ * second. A watch on the wrist jumped, and grew or shrank, each time.
+ *
+ * The pose is filtered in the world's directions about the camera: the way
+ * from the camera to the wrist, how far off the wrist is, and the hand's
+ * turn, all in the session's world axes, so that the phone turning (which
+ * moves the picture of a hand that stays still) changes none of them. Each
+ * is a Kalman filter that takes the hand to keep its speed (or its rate of
+ * turning), with what is measured across the picture (the way to the wrist,
+ * the turn about the line of sight) trusted far more than what is measured
+ * along the line of sight (its distance, its tilt), and a still hand
+ * smoothed most. The phone travelling is taken for the hand moving: how far
+ * the phone has travelled, in metres, is not always known.
+ */
+// ------------------------------------------------------------ turns
+const NO_TURN_Q = [0, 0, 0, 1];
+/** `a` after `b`: the turn that turns by `b`, then by `a`. */
+function multiply(a, b) {
+    const [ax, ay, az, aw] = a;
+    const [bx, by, bz, bw] = b;
+    return [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz];
+}
+/** The turn back. */
+function inverse(q) {
+    return [-q[0], -q[1], -q[2], q[3]];
+}
+function normalised(q) {
+    const length = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
+    return [q[0] / length, q[1] / length, q[2] / length, q[3] / length];
+}
+/** The turn about `w` by its length, in radians. */
+function turnOf(w) {
+    const angle = Math.hypot(w[0], w[1], w[2]);
+    if (angle < 1e-12)
+        return normalised([w[0] / 2, w[1] / 2, w[2] / 2, 1]);
+    const s = Math.sin(angle / 2) / angle;
+    return [w[0] * s, w[1] * s, w[2] * s, Math.cos(angle / 2)];
+}
+/** The axis of `q` times its angle in radians, the shorter way round. */
+function axisAngle(q) {
+    let [x, y, z, w] = q;
+    if (w < 0)
+        [x, y, z, w] = [-x, -y, -z, -w];
+    const s = Math.hypot(x, y, z);
+    if (s < 1e-12)
+        return [2 * x, 2 * y, 2 * z];
+    const angle = 2 * Math.atan2(s, w);
+    return [(x / s) * angle, (y / s) * angle, (z / s) * angle];
+}
+/** How far apart two turns are, in radians. */
+function turnBetween(a, b) {
+    const d = Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]);
+    return 2 * Math.acos(Math.min(1, d));
+}
+/** From the camera's own axes (x right, y down, z ahead) to a Three.js camera's (x right, y up, z back): half a turn about x. */
+const CAMERA_AXES = [1, 0, 0, 0];
+/** From the camera's own axes to the world's, for a camera turned by `rotation` (from a Three.js camera's axes to the world's). */
+function cameraToWorld(rotation) {
+    return multiply(rotation, CAMERA_AXES);
+}
+// ------------------------------------------------------------ the filter
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+/** The inverse of a symmetric 3x3 matrix (row by row), or null. */
+function inverse3(m) {
+    const [a, b, c, , e, f, , , i] = m;
+    const d = m[3];
+    const g = m[6];
+    const h = m[7];
+    const A = e * i - f * h;
+    const B = -(d * i - f * g);
+    const C = d * h - e * g;
+    const det = a * A + b * B + c * C;
+    if (!(Math.abs(det) > 1e-300))
+        return null;
+    const out = new Float64Array(9);
+    out[0] = A / det;
+    out[1] = -(b * i - c * h) / det;
+    out[2] = (b * f - c * e) / det;
+    out[3] = B / det;
+    out[4] = (a * i - c * g) / det;
+    out[5] = -(a * f - c * d) / det;
+    out[6] = C / det;
+    out[7] = -(a * h - b * g) / det;
+    out[8] = (a * e - b * d) / det;
+    return out;
+}
+/** The variance a I + (b - a) s s^T: `a` across the unit direction `s`, `b` along it. */
+function acrossAndAlong(s, a, b) {
+    const R = new Float64Array(9);
+    for (let i = 0; i < 3; i += 1) {
+        for (let j = 0; j < 3; j += 1)
+            R[i * 3 + j] = (i === j ? a : 0) + (b - a) * s[i] * s[j];
+    }
+    return R;
+}
+/**
+ * A Kalman filter's sums for something that keeps its rate (a place and its
+ * speed, a turn and its rate of turning), three of each: the variance of
+ * how far the estimate may be out, 6 by 6. The estimate itself is kept by
+ * whoever uses it, who applies the corrections.
+ */
+class Steady3 {
+    constructor() {
+        this.P = new Float64Array(36);
+    }
+    start(variance, rateVariance) {
+        this.P.fill(0);
+        for (let i = 0; i < 3; i += 1) {
+            for (let j = 0; j < 3; j += 1)
+                this.P[i * 6 + j] = variance[i * 3 + j];
+            this.P[(3 + i) * 6 + 3 + i] = rateVariance;
+        }
+    }
+    /** `dt` seconds on, the rate changing at random by `q` (its square per second). */
+    predict(dt, q) {
+        const P = this.P;
+        const next = new Float64Array(36);
+        for (let i = 0; i < 3; i += 1) {
+            for (let j = 0; j < 3; j += 1) {
+                const a = P[i * 6 + j];
+                const b = P[i * 6 + 3 + j];
+                const c = P[(3 + i) * 6 + j];
+                const d = P[(3 + i) * 6 + 3 + j];
+                const same = i === j ? 1 : 0;
+                next[i * 6 + j] = a + dt * (b + c) + dt * dt * d + (same * q * dt * dt * dt) / 3;
+                next[i * 6 + 3 + j] = b + dt * d + (same * q * dt * dt) / 2;
+                next[(3 + i) * 6 + j] = c + dt * d + (same * q * dt * dt) / 2;
+                next[(3 + i) * 6 + 3 + j] = d + same * q * dt;
+            }
+        }
+        P.set(next);
+    }
+    /** How far out the estimate is expected to be, with a measurement of variance `R`: S = P + R (3 by 3). */
+    expected(R) {
+        const S = new Float64Array(9);
+        for (let i = 0; i < 3; i += 1)
+            for (let j = 0; j < 3; j += 1)
+                S[i * 3 + j] = this.P[i * 6 + j] + R[i * 3 + j];
+        return S;
+    }
+    /** Take in a measurement `y` away from the estimate, of variance `R`: the correction to the estimate (3) and to its rate (3). */
+    correct(y, R) {
+        const P = this.P;
+        const Si = inverse3(this.expected(R));
+        if (!Si)
+            return null;
+        // K = P H^T S^-1, H = [I 0].
+        const K = new Float64Array(18);
+        for (let r = 0; r < 6; r += 1) {
+            for (let c = 0; c < 3; c += 1) {
+                let sum = 0;
+                for (let k = 0; k < 3; k += 1)
+                    sum += P[r * 6 + k] * Si[k * 3 + c];
+                K[r * 3 + c] = sum;
+            }
+        }
+        const delta = new Float64Array(6);
+        for (let r = 0; r < 6; r += 1)
+            delta[r] = K[r * 3] * y[0] + K[r * 3 + 1] * y[1] + K[r * 3 + 2] * y[2];
+        // Joseph's form: (I - K H) P (I - K H)^T + K R K^T.
+        const IKH = new Float64Array(36);
+        for (let r = 0; r < 6; r += 1) {
+            for (let c = 0; c < 6; c += 1)
+                IKH[r * 6 + c] = (r === c ? 1 : 0) - (c < 3 ? K[r * 3 + c] : 0);
+        }
+        const left = new Float64Array(36);
+        for (let r = 0; r < 6; r += 1) {
+            for (let c = 0; c < 6; c += 1) {
+                let sum = 0;
+                for (let k = 0; k < 6; k += 1)
+                    sum += IKH[r * 6 + k] * P[k * 6 + c];
+                left[r * 6 + c] = sum;
+            }
+        }
+        for (let r = 0; r < 6; r += 1) {
+            for (let c = r; c < 6; c += 1) {
+                let sum = 0;
+                for (let k = 0; k < 6; k += 1)
+                    sum += left[r * 6 + k] * IKH[c * 6 + k];
+                for (let i = 0; i < 3; i += 1)
+                    for (let j = 0; j < 3; j += 1)
+                        sum += K[r * 3 + i] * R[i * 3 + j] * K[c * 3 + j];
+                P[r * 6 + c] = sum;
+                P[c * 6 + r] = sum;
+            }
+        }
+        return delta;
+    }
+}
+/** How far the way to the wrist is taken to be out, in pixels of the picture. */
+const ACROSS_PX = 2;
+/** ...and how far off it is, as a share of that. */
+const ALONG_SHARE = 0.04;
+/** How far the hand's tilt is taken to be out, and its turn about the line of sight, in radians. */
+const TILT = (3 * Math.PI) / 180;
+const ROLL = (1 * Math.PI) / 180;
+/**
+ * How fast the way to the wrist may change its rate at random while the
+ * hand is still, in pixels of the picture squared a second cubed, and how
+ * much more it may for each radian a second squared of its rate (a hand
+ * that moves may move otherwise; a still hand is smoothed most), at a
+ * smoothing of 0.5. Likewise how far off it is (as a share of that) and
+ * the hand's rate of turning (in radians).
+ */
+const STILL_PX = 1000;
+const MOVING = 2;
+const STILL_TURNING = 0.1;
+const TURNING = 3;
+/** A look whose distance is this many of its expected spreads from the estimate, or whose turn is (squared, over its three ways), is not believed. */
+const ALONG_GATE = 4;
+const TURN_GATE = 5;
+/** Looks not believed this many times running, for this long at least, are believed: the hand did move so. */
+const DOUBTED_LOOKS = 4;
+const DOUBTED_MS = 200;
+/** How far the rates may be out when a hand is first seen: of the way to it (radians a second), of how far off it is (a share a second) and of its turn. */
+const FIRST_AIMING = 1;
+const FIRST_NEARING = 1;
+const FIRST_TURNING = 3;
+/**
+ * The same sums for one number that keeps its rate (the variance of the
+ * estimate and of its rate, and how the two go together).
+ */
+class Steady1 {
+    constructor() {
+        this.a = 0;
+        this.b = 0;
+        this.d = 0;
+    }
+    start(variance, rateVariance) {
+        this.a = variance;
+        this.b = 0;
+        this.d = rateVariance;
+    }
+    predict(dt, q) {
+        this.a += 2 * dt * this.b + dt * dt * this.d + (q * dt * dt * dt) / 3;
+        this.b += dt * this.d + (q * dt * dt) / 2;
+        this.d += q * dt;
+    }
+    expected(R) {
+        return this.a + R;
+    }
+    /** The correction to the estimate and to its rate, for a measurement `y` away of variance `R`. */
+    correct(y, R) {
+        const S = this.a + R;
+        const [k0, k1] = [this.a / S, this.b / S];
+        [this.a, this.b, this.d] = [(1 - k0) * this.a, (1 - k0) * this.b, this.d - k1 * this.b];
+        return [k0 * y, k1 * y];
+    }
+}
+function unit3(v) {
+    const length = Math.hypot(v[0], v[1], v[2]);
+    return length > 1e-12 ? [v[0] / length, v[1] / length, v[2] / length] : [0, 0, -1];
+}
+/**
+ * The pose of one hand, filtered (see the top of this file). `measure` takes
+ * a look and gives the pose to draw; `predict` says where the hand is
+ * expected at a time, for the next look to be read by.
+ *
+ * The wrist is kept as the way to it from the camera (a direction in the
+ * world's axes, which the picture is sure of) and how far off it is (which
+ * it is not), each filtered on its own: kept as one point, a hand moved
+ * across the picture by a tenth of its distance in a look was taken for one
+ * a third nearer.
+ */
+class PoseFilter {
+    constructor(options = {}) {
+        this.started_ = false;
+        /** The way to the wrist from the camera (a unit vector), and how fast it turns. */
+        this.aim = [0, 0, -1];
+        this.aimRate = [0, 0, 0];
+        /** How far off the wrist is (its logarithm, of metres), and how fast that changes. */
+        this.far = 0;
+        this.farRate = 0;
+        this.rotation = NO_TURN_Q;
+        this.turning = [0, 0, 0];
+        this.aimed = new Steady3();
+        this.distance = new Steady1();
+        this.turn = new Steady3();
+        this.time = 0;
+        this.doubted = 0;
+        this.doubtedSince = 0;
+        this.smoothing = Math.max(0, Math.min(1, options.smoothing ?? 0.5));
+    }
+    /** Whether it has a pose. */
+    get started() {
+        return this.started_;
+    }
+    /** Forget the pose: the next look starts afresh. */
+    reset() {
+        this.started_ = false;
+        this.doubted = 0;
+    }
+    /** The wrist's place and the hand's turn expected at `time` (milliseconds), or null before any look. */
+    predict(time) {
+        if (!this.started_)
+            return null;
+        const dt = Math.max(0, Math.min(0.5, (time - this.time) / 1000));
+        const aim = unit3([this.aim[0] + this.aimRate[0] * dt, this.aim[1] + this.aimRate[1] * dt, this.aim[2] + this.aimRate[2] * dt]);
+        const far = Math.exp(this.far + this.farRate * dt);
+        return {
+            wrist: [aim[0] * far, aim[1] * far, aim[2] * far],
+            rotation: normalised(multiply(turnOf([this.turning[0] * dt, this.turning[1] * dt, this.turning[2] * dt]), this.rotation)),
+        };
+    }
+    /** Take in a look; gives the pose to draw and whether the look's distance and turn were believed. */
+    measure(look) {
+        const aim = unit3(look.wrist);
+        const far = Math.log(Math.max(1e-6, Math.hypot(...look.wrist)));
+        if (this.smoothing <= 0 || !this.started_) {
+            this.start(look, aim, far);
+            return { ...this.pose(), believed: true };
+        }
+        const dt = Math.max(0.001, Math.min(0.5, (look.time - this.time) / 1000));
+        this.time = look.time;
+        // On.
+        const scale = 10 ** (4 * (0.5 - this.smoothing));
+        const pixel = 1 / Math.max(1, look.focal);
+        const still = STILL_PX * pixel * pixel;
+        this.aimed.predict(dt, scale * (still + MOVING * dot3(this.aimRate, this.aimRate)));
+        this.aim = unit3([this.aim[0] + this.aimRate[0] * dt, this.aim[1] + this.aimRate[1] * dt, this.aim[2] + this.aimRate[2] * dt]);
+        this.distance.predict(dt, scale * (still + MOVING * this.farRate * this.farRate));
+        this.far += this.farRate * dt;
+        this.turn.predict(dt, scale * (STILL_TURNING + TURNING * dot3(this.turning, this.turning)));
+        this.rotation = normalised(multiply(turnOf([this.turning[0] * dt, this.turning[1] * dt, this.turning[2] * dt]), this.rotation));
+        // The look against the estimate: how much further or nearer, and how far turned.
+        const farOff = far - this.far;
+        const farVariance = ALONG_SHARE * ALONG_SHARE;
+        const turned = axisAngle(multiply(look.rotation, inverse(this.rotation)));
+        const turnVariance = acrossAndAlong(aim, TILT * TILT, ROLL * ROLL);
+        const turnExpected = inverse3(this.turn.expected(turnVariance));
+        let turnOff = 0;
+        if (turnExpected) {
+            for (let i = 0; i < 3; i += 1)
+                for (let j = 0; j < 3; j += 1)
+                    turnOff += turned[i] * turnExpected[i * 3 + j] * turned[j];
+        }
+        const believed = (farOff * farOff) / this.distance.expected(farVariance) <= ALONG_GATE * ALONG_GATE && turnOff <= TURN_GATE * TURN_GATE;
+        if (!believed) {
+            if (this.doubted === 0)
+                this.doubtedSince = look.time;
+            this.doubted += 1;
+            if (this.doubted >= DOUBTED_LOOKS && look.time - this.doubtedSince >= DOUBTED_MS) {
+                // Not believed for long enough: the hand did turn, or move, so.
+                this.start(look, aim, far);
+                return { ...this.pose(), believed: true };
+            }
+        }
+        else {
+            this.doubted = 0;
+        }
+        // The way to the wrist always: the picture is sure of that.
+        const across = ACROSS_PX * ACROSS_PX * pixel * pixel;
+        const aimDelta = this.aimed.correct([aim[0] - this.aim[0], aim[1] - this.aim[1], aim[2] - this.aim[2]], acrossAndAlong(aim, across, across));
+        if (aimDelta) {
+            this.aim = unit3([this.aim[0] + aimDelta[0], this.aim[1] + aimDelta[1], this.aim[2] + aimDelta[2]]);
+            const rate = [this.aimRate[0] + aimDelta[3], this.aimRate[1] + aimDelta[4], this.aimRate[2] + aimDelta[5]];
+            // Turning, not lengthening.
+            const along = dot3(rate, this.aim);
+            this.aimRate = [rate[0] - along * this.aim[0], rate[1] - along * this.aim[1], rate[2] - along * this.aim[2]];
+        }
+        // How far off it is, and its turn, only where believed.
+        if (believed) {
+            const [farDelta, farRateDelta] = this.distance.correct(farOff, farVariance);
+            this.far += farDelta;
+            this.farRate += farRateDelta;
+            const turnDelta = this.turn.correct(turned, turnVariance);
+            if (turnDelta) {
+                this.rotation = normalised(multiply(turnOf([turnDelta[0], turnDelta[1], turnDelta[2]]), this.rotation));
+                for (let k = 0; k < 3; k += 1)
+                    this.turning[k] += turnDelta[3 + k];
+            }
+        }
+        return { ...this.pose(), believed };
+    }
+    pose() {
+        const far = Math.exp(this.far);
+        return { wrist: [this.aim[0] * far, this.aim[1] * far, this.aim[2] * far], rotation: this.rotation.slice() };
+    }
+    start(look, aim, far) {
+        this.started_ = true;
+        this.aim = aim;
+        this.aimRate = [0, 0, 0];
+        this.far = far;
+        this.farRate = 0;
+        this.rotation = normalised(look.rotation);
+        this.turning = [0, 0, 0];
+        const across = (ACROSS_PX / Math.max(1, look.focal)) ** 2;
+        this.aimed.start(acrossAndAlong(aim, across, across), FIRST_AIMING * FIRST_AIMING);
+        this.distance.start(ALONG_SHARE * ALONG_SHARE, FIRST_NEARING * FIRST_NEARING);
+        this.turn.start(acrossAndAlong(aim, TILT * TILT, ROLL * ROLL), FIRST_TURNING * FIRST_TURNING);
+        this.time = look.time;
+        this.doubted = 0;
+    }
+}
+// ------------------------------------------------------------ which reading
+/**
+ * The picture plainly says one reading rather than the other where the
+ * other's palm falls further from where it was seen by this share of the
+ * palm's length, and this many times as far. Less than that is no evidence:
+ * an average palm fitted to a real one falls a few pixels from it either
+ * way, and on the phone's video the reading that fitted better by 2 to 4
+ * pixels of a 180-pixel palm changed back and forth while the hand lay
+ * still. Where the model's turn went over to the other reading, its palm
+ * fell 11 to 16 pixels from where it was seen, against 4 to 6.
+ */
+const PLAINLY_SHARE = 0.03;
+const PLAINLY_TIMES = 1.8;
+/** A look in which the picture plainly says the other reading counts this much towards going over to it (four looks running, at thirty looks a second). */
+const PICTURE_COUNTS = 0.34;
+/** What the picture has said fades over this long (milliseconds). */
+const EVIDENCE_FADES_MS = 1000;
+/** The model's own turn of the palm, while it gives the other reading, counts this much a second towards going over to it (two seconds of it, unbroken, alone). */
+const MODEL_RATE = 0.5;
+/**
+ * Which of the two readings of a hand's picture to take, look after look.
+ * A hand turns smoothly, so the reading nearer the turn expected from the
+ * looks before is taken, and goes on being taken while the hand turns over
+ * and back; the model's own turn of the palm, which went over to the other
+ * reading for a twentieth to half a second at a time on the phone's video,
+ * is then no matter. The other is taken where the picture plainly says it
+ * (four looks running, see `PLAINLY_SHARE`), or where the model has said it
+ * for two seconds unbroken, or the two together. A new hand is read as the
+ * model has it, unless the picture plainly says otherwise.
+ */
+class ReadingKeeper {
+    constructor() {
+        /** What the picture has said for the other reading, faded. */
+        this.picture = 0;
+        /** What the model has said for the other reading since it last gave the one kept. */
+        this.model = 0;
+        this.time = null;
+    }
+    /** Forget: the next look is a new hand's. */
+    reset() {
+        this.picture = 0;
+        this.model = 0;
+        this.time = null;
+    }
+    /**
+     * The reading to take at `time` (milliseconds), from the two (`model` and
+     * `mirror`, their turns in the world's axes), the turn expected (null for
+     * a new hand) and how long the palm is seen in pixels. `switched` is true
+     * where the hand goes over to the reading that is not the nearer the turn
+     * expected.
+     */
+    choose(time, model, mirror, expected, palmPixels) {
+        const dt = this.time === null ? 0 : Math.max(0, time - this.time);
+        this.time = time;
+        this.picture *= Math.exp(-dt / EVIDENCE_FADES_MS);
+        if (!mirror || !mirror.turn || !model.turn)
+            return { reading: 'model', switched: false };
+        const palm = Math.max(1, palmPixels);
+        const plainly = (worse, better) => worse - better >= PLAINLY_SHARE * palm && worse >= PLAINLY_TIMES * better;
+        if (!expected) {
+            this.picture = 0;
+            this.model = 0;
+            return { reading: plainly(model.misfit, mirror.misfit) ? 'mirror' : 'model', switched: false };
+        }
+        const kept = turnBetween(model.turn, expected) <= turnBetween(mirror.turn, expected) ? 'model' : 'mirror';
+        const other = kept === 'model' ? 'mirror' : 'model';
+        const keptMisfit = kept === 'model' ? model.misfit : mirror.misfit;
+        const otherMisfit = kept === 'model' ? mirror.misfit : model.misfit;
+        // The picture's word, either way.
+        if (plainly(keptMisfit, otherMisfit))
+            this.picture += PICTURE_COUNTS;
+        else if (plainly(otherMisfit, keptMisfit))
+            this.picture = Math.max(0, this.picture - PICTURE_COUNTS);
+        // The model's word, while it gives the other reading (a gap between looks counting for half a second at most); gone once it gives the one kept.
+        this.model = other === 'model' ? this.model + MODEL_RATE * (Math.min(500, dt) / 1000) : 0;
+        if (this.picture + this.model >= 1) {
+            this.picture = 0;
+            this.model = 0;
+            return { reading: other, switched: true };
+        }
+        return { reading: kept, switched: false };
+    }
+}
+/**
+ * One followed hand: the reading kept and the pose filtered, look after
+ * look (see the top of this file).
+ */
+class HandFollower {
+    constructor(options = {}) {
+        this.keeper = new ReadingKeeper();
+        this.filter = new PoseFilter(options);
+    }
+    /** Steady the hand placed in a look at `time` (milliseconds), seen by a camera at `camera`, of focal length `focal` (pixels). Null where it cannot be told how the hand is turned. */
+    follow(placements, side, camera, focal, time) {
+        const toWorld = cameraToWorld([camera.rotation[0], camera.rotation[1], camera.rotation[2], camera.rotation[3]]);
+        const turnOfPlaced = (placed) => {
+            const inCamera = placed.turn ?? handAxes(placed.points, side);
+            return inCamera ? multiply(toWorld, inCamera) : null;
+        };
+        const modelTurn = turnOfPlaced(placements.model);
+        const mirrorTurn = placements.mirror ? turnOfPlaced(placements.mirror) : null;
+        const expected = this.filter.predict(time);
+        const { reading, switched } = this.keeper.choose(time, { turn: modelTurn, misfit: placements.model.misfit }, placements.mirror ? { turn: mirrorTurn, misfit: placements.mirror.misfit } : null, expected ? expected.rotation : null, placements.palmPixels);
+        const placed = reading === 'mirror' && placements.mirror ? placements.mirror : placements.model;
+        const rotation = reading === 'mirror' && mirrorTurn ? mirrorTurn : modelTurn;
+        if (!rotation)
+            return null;
+        // Gone over to the other reading: its pose starts afresh, rather than swinging through the poses between.
+        if (switched)
+            this.filter.reset();
+        const p = placed.points;
+        const wristInCamera = [p[0], p[1], p[2]];
+        const steady = this.filter.measure({ time, wrist: turn(toWorld, wristInCamera), rotation, focal });
+        // Back into the camera's axes: the wrist, and each point on its own line of sight at the depth the steadied pose gives it.
+        const fromWorld = inverse(toWorld);
+        const wrist = turn(fromWorld, steady.wrist);
+        const handTurn = multiply(fromWorld, steady.rotation);
+        const placedTurn = multiply(fromWorld, rotation);
+        const back = inverse(placedTurn);
+        const count = p.length / 3;
+        const points = new Float64Array(p.length);
+        points[0] = wrist[0];
+        points[1] = wrist[1];
+        points[2] = wrist[2];
+        for (let i = 1; i < count; i += 1) {
+            // The point in the hand's own axes, as placed, then where the steadied pose puts it: its depth only.
+            const own = turn(back, [p[i * 3] - p[0], p[i * 3 + 1] - p[1], p[i * 3 + 2] - p[2]]);
+            const at = turn(handTurn, own);
+            const depth = Math.max(0.01, wrist[2] + at[2]);
+            const z = p[i * 3 + 2];
+            points[i * 3] = (p[i * 3] / z) * depth;
+            points[i * 3 + 1] = (p[i * 3 + 1] / z) * depth;
+            points[i * 3 + 2] = depth;
+        }
+        const position = camera.position;
+        return {
+            points,
+            wrist: [steady.wrist[0] + position[0], steady.wrist[1] + position[1], steady.wrist[2] + position[2]],
+            rotation: steady.rotation,
+            reading,
+            placed,
+        };
+    }
+    /** Forget the hand: the next look starts afresh. */
+    reset() {
+        this.keeper.reset();
+        this.filter.reset();
+    }
+}
+
+/**
  * Hands, found by Google's MediaPipe in the camera's picture of a session
  * (the AR session's back camera, or the face session's front camera), and
  * placed in that session's world.
@@ -1651,8 +2268,10 @@ const loadHandLandmarker = async (options) => {
  * drawn), and each hand's 21 points are put on their lines of sight at the
  * distance an average hand would be (see `geometry.ts`). What is drawn on a
  * hand therefore lies over the picture of it; its distance and size are
- * those of an average hand. Its forearm is measured in the picture, so that
- * what goes round it can be made as wide as the arm seen (see `forearm.ts`).
+ * those of an average hand. From look to look a hand is kept to the way
+ * its picture was read and its pose is steadied (see `steady.ts`). Its
+ * forearm is measured in the picture once, so that what goes round it can
+ * be made as wide as the arm seen (see `forearm.ts`).
  *
  * @example
  * ```ts
@@ -1683,8 +2302,8 @@ const SIDE_MEMORY_MS = 1500;
 const SIDE_MARGIN = 0.3;
 /** The model's score is taken as at most this sure. */
 const SUREST = 0.99;
-/** A hand found within this long of when one of its side last had its forearm measured starts from that width. */
-const ARM_REMEMBERED_MS = 10000;
+/** A hand found again within this long of when it was lost goes on from its pose then; one lost for longer is followed afresh (its side and forearm kept). */
+const PICKED_UP_MS = 500;
 /** The four fingers: knuckle, middle, end and tip. */
 const FINGERS = [
     [5, 6, 7, 8],
@@ -1695,10 +2314,11 @@ const FINGERS = [
 /** Straightness of a finger (from knuckle to tip, over the length of its bones) taken as curled, and as stretched out. */
 const CURLED = 0.5;
 const STRETCHED = 0.92;
-const IDENTITY = [0, 0, 0, 1];
 /**
  * A speed-adaptive low-pass for the points ("1 euro", Casiez and others,
- * 2012), each point's cutoff raised by how fast it moves.
+ * 2012), each point's cutoff raised by how fast it moves. The points but the
+ * wrist are given it, each at the depth the steadied pose gives it: the
+ * wrist, and the hand's turn, are steadied (`HandFollower`).
  */
 class PointFilter {
     constructor(leastCutoff, beta) {
@@ -1735,6 +2355,10 @@ class PointFilter {
 function share(dt, cutoff) {
     return 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
 }
+/** What is kept of a hand when it is lost. */
+function lostOf(followed) {
+    return { seen: followed.seen, time: followed.time, leftness: followed.leftness, side: followed.hand.side, gauge: followed.gauge, follower: followed.follower };
+}
 class Hands {
     /**
      * Set the hands up on a session, before the tap that starts it: MediaPipe's
@@ -1764,8 +2388,6 @@ class Hands {
         /** What the forearm is read from, and how long the last measure took (milliseconds), to measure less often where it is slow. */
         this.armPicture = new ForearmPicture();
         this.armMs = 0;
-        /** The forearm last measured on each side, against an average arm, and when. */
-        this.arms = { left: null, right: null };
         this.nextId = 1;
         this.lastLook = -Infinity;
         /** When the last camera frame came (page time), to let go of hands when frames stop. */
@@ -1952,7 +2574,7 @@ class Hands {
         }
         else if (this.followed.length && time - this.lastCameraFrame > STALE_MS) {
             for (const old of this.followed)
-                this.lost.push({ seen: old.seen, time: old.time, leftness: old.leftness, side: old.hand.side });
+                this.lost.push(lostOf(old));
             this.followed = [];
             this.found = [];
         }
@@ -2030,7 +2652,7 @@ class Hands {
         this.lost = this.lost.filter((lost) => time - lost.time < 2 * SIDE_MEMORY_MS && lost.time <= time);
         for (const old of before) {
             if (!taken.has(old))
-                this.lost.push({ seen: old.seen, time: old.time, leftness: old.leftness, side: old.hand.side });
+                this.lost.push(lostOf(old));
         }
         const now = [];
         said.forEach((look, i) => {
@@ -2039,7 +2661,8 @@ class Hands {
             // Which hand it is: the model's word, weighed with what was said of it (or of a hand lost just there) over the last second or so.
             const score = Math.min(SUREST, Math.max(0.5, look.score));
             const word = Math.log(score / (1 - score)) * (look.side === 'left' ? 1 : -1);
-            const earlier = match ? { leftness: match.leftness, time: match.time, side: match.hand.side } : this.lostNear(seen, time);
+            const lost = match ? null : this.lostNear(seen, time);
+            const earlier = match ? { leftness: match.leftness, time: match.time, side: match.hand.side } : lost;
             let leftness = word;
             let side = look.side;
             let sideScore = look.score;
@@ -2049,27 +2672,36 @@ class Hands {
                 side = earlier.side === 'left' ? (leftness < -SIDE_MARGIN ? 'right' : 'left') : leftness > SIDE_MARGIN ? 'left' : 'right';
                 sideScore = Math.max(0.5, 1 / (1 + Math.exp(side === 'left' ? -leftness : leftness)));
             }
-            const inCamera = handInCamera(landmarks, world, frame, side);
-            if (!inCamera) {
-                // Not placed this time: remembered as lost, so that its side is kept if it is placed again.
-                if (match)
-                    this.lost.push({ seen, time, leftness, side });
+            // Its forearm (set once) and its pose go on from the hand it was, or a hand lost there lately.
+            const gauge = match?.gauge ?? lost?.gauge ?? new ForearmGauge();
+            let follower = match?.follower ?? lost?.follower;
+            if (!follower)
+                follower = new HandFollower({ smoothing: this.smoothing });
+            else if (earlier && (earlier.side !== side || time - earlier.time > PICKED_UP_MS))
+                follower.reset();
+            const placements = handPlacements(landmarks, world, frame, side);
+            const steady = placements ? follower.follow(placements, side, frame, Math.sqrt(frame.fx * frame.fy), time) : null;
+            if (!steady) {
+                // Not placed this time: remembered as lost, so that its side, its forearm and its pose are kept if it is placed again.
+                if (match ?? lost)
+                    this.lost.push({ seen, time, leftness, side, gauge, follower });
                 return;
             }
             const filter = this.smoothing > 0 ? match?.filter ?? new PointFilter(0.4 + (1 - this.smoothing) * 3, 25) : null;
-            const points = filter ? filter.filter(inCamera.points, time) : inCamera.points;
+            const points = filter ? filter.filter(steady.points, time) : steady.points.slice();
+            // The wrist as steadied: what is worn there stays on it.
+            points[0] = steady.points[0];
+            points[1] = steady.points[1];
+            points[2] = steady.points[2];
             const joints = handInWorld(points, frame);
-            const rotation = handAxes(joints, side) ?? match?.hand.palm.rotation ?? IDENTITY;
+            const rotation = steady.rotation;
             const wrist = [joints[0], joints[1], joints[2]];
-            // Its forearm, measured in the picture now and then (less often where measuring is slow).
-            const gauge = match?.gauge ?? new ForearmGauge(this.armOf(side, time));
-            if (this.fitArms && gauge.due(time, Math.max(MEASURE_EVERY_MS, 20 * this.armMs))) {
+            // Its forearm, measured in the picture now and then until it is set (less often where measuring is slow).
+            if (this.fitArms && gauge.due(time, measureEvery(this.armMs))) {
                 const began = performance.now();
-                const reading = forearmInFrame(frame, this.armPicture, inCamera.points, landmarks, side);
+                const reading = forearmInFrame(frame, this.armPicture, steady.points, landmarks, side);
                 this.armMs = performance.now() - began;
                 gauge.note(reading ? reading.ratio : null, time);
-                if (gauge.settled !== null)
-                    this.arms[side] = { ratio: gauge.settled, time };
             }
             const hand = {
                 id: match ? match.hand.id : this.nextId++,
@@ -2078,14 +2710,14 @@ class Hands {
                 joints,
                 wrist: { position: wrist, rotation },
                 palm: { position: palmMiddle(joints), rotation },
-                distance: inCamera.depth,
+                distance: palmMiddle(points)[2],
                 openness: opennessOf(world),
                 pinch: pointsApart(points, world, 4, 8),
-                forearm: gauge.forearm(time),
+                forearm: gauge.forearm(),
                 landmarks,
                 worldLandmarks: world,
             };
-            const followed = { hand, seen, filter, leftness, time, gauge };
+            const followed = { hand, seen, filter, leftness, time, gauge, follower };
             now.push(match ? Object.assign(match, followed) : followed);
         });
         // The hand followed longest first.
@@ -2107,11 +2739,6 @@ class Hands {
         if (best)
             this.lost.splice(this.lost.indexOf(best), 1);
         return best;
-    }
-    /** The forearm last measured on a side, against an average arm, if lately enough. */
-    armOf(side, time) {
-        const arm = this.arms[side];
-        return arm && time - arm.time < ARM_REMEMBERED_MS && arm.time <= time ? arm.ratio : null;
     }
     follow() {
         for (const [object, at] of this.attached) {

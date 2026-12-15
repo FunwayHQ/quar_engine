@@ -9,7 +9,7 @@
  */
 
 import * as THREE from 'three';
-import { FOREARM_RADII, ForearmGauge, forearmLines, measureForearm, skinColour, type ForearmLine, type Pixels } from '../../modules/hands/forearm';
+import { FOREARM_RADII, ForearmGauge, forearmLines, measureEvery, measureForearm, skinColour, type ForearmLine, type Pixels } from '../../modules/hands/forearm';
 import { PALM_SHAPE, type Lens, type Vec3 } from '../../modules/hands/geometry';
 import { armAlong, drawArm, grain, type Colour } from './drawnArm';
 
@@ -157,42 +157,83 @@ describe('how wide the forearm is seen', () => {
 });
 
 describe('the forearm weighed from look to look', () => {
-  it('is an average arm until readings agree, then theirs, and then follows them', () => {
+  it('is an average arm until four readings over half a second agree, then theirs for good', () => {
     const gauge = new ForearmGauge();
-    expect(gauge.forearm(0)).toEqual({ radii: [...FOREARM_RADII], measured: false });
+    expect(gauge.forearm()).toEqual({ radii: [...FOREARM_RADII], measured: false });
     expect(gauge.due(0)).toBe(true);
-    gauge.note(1.3, 0);
+    gauge.note(1.1, 0);
     expect(gauge.due(150)).toBe(false);
     expect(gauge.due(200)).toBe(true);
     gauge.note(null, 200);
-    gauge.note(1.34, 400);
-    expect(gauge.forearm(400).measured).toBe(false);
-    // Three readings within an eighth of their middle.
-    gauge.note(1.27, 600);
-    const first = gauge.forearm(600);
-    expect(first.measured).toBe(true);
-    expect(first.radii[0]).toBeCloseTo(FOREARM_RADII[0] * 1.3, 9);
-    expect(first.radii[1]).toBeCloseTo(FOREARM_RADII[1] * 1.3, 9);
-    // One reading far off changes nothing.
-    gauge.note(1.75, 800);
-    expect(gauge.settled).toBeCloseTo(1.3, 9);
-    // Readings of another width, once they are most of the last two seconds', are eased towards.
-    let shown = 1.3;
-    for (let t = 1000; t <= 1800; t += 200) {
-      gauge.note(1.1, t);
-      shown = gauge.forearm(t).radii[0] / FOREARM_RADII[0];
-    }
-    expect(gauge.settled).toBeCloseTo(1.1, 9);
-    expect(shown).toBeLessThan(1.25);
-    expect(shown).toBeGreaterThan(1.15);
-    expect(gauge.forearm(5000).radii[0] / FOREARM_RADII[0]).toBeCloseTo(1.1, 3);
-    // The arm out of sight for a while: the width stays.
-    for (let t = 5200; t <= 9000; t += 200) gauge.note(null, t);
-    expect(gauge.forearm(9000)).toEqual({ radii: [expect.closeTo(FOREARM_RADII[0] * 1.1, 3), expect.closeTo(FOREARM_RADII[1] * 1.1, 3)], measured: true });
+    gauge.note(1.14, 200);
+    gauge.note(1.55, 300);
+    gauge.note(1.07, 400);
+    // Three readings within a tenth of their middle, and one far off: not yet.
+    expect(gauge.forearm().measured).toBe(false);
+    expect(gauge.settled).toBeNull();
+    gauge.note(1.11, 600);
+    // Four agree, over 600 ms: the middle of those that agree is taken, the one far off left out.
+    const set = gauge.forearm();
+    expect(set.measured).toBe(true);
+    expect(gauge.settled).toBeCloseTo(1.11, 9);
+    expect(set.radii[0]).toBeCloseTo(FOREARM_RADII[0] * 1.11, 9);
+    expect(set.radii[1]).toBeCloseTo(FOREARM_RADII[1] * 1.11, 9);
+    // Once set it is not measured again, and readings of another width change nothing.
+    expect(gauge.due(5000)).toBe(false);
+    for (let t = 800; t <= 4000; t += 200) gauge.note(0.95, t);
+    expect(gauge.forearm()).toEqual(set);
   });
 
-  it('starts from what was measured lately on the same side', () => {
-    const gauge = new ForearmGauge(1.2);
-    expect(gauge.forearm(0)).toEqual({ radii: [expect.closeTo(FOREARM_RADII[0] * 1.2, 9), expect.closeTo(FOREARM_RADII[1] * 1.2, 9)], measured: true });
+  it('waits for readings that agree over half a second, however many come at once', () => {
+    const gauge = new ForearmGauge();
+    for (let t = 0; t <= 400; t += 100) gauge.note(1.2, t);
+    expect(gauge.settled).toBeNull();
+    gauge.note(1.2, 500);
+    expect(gauge.settled).toBeCloseTo(1.2, 9);
+  });
+
+  it('lets readings older than two seconds go', () => {
+    const gauge = new ForearmGauge();
+    gauge.note(1.2, 0);
+    gauge.note(1.2, 200);
+    gauge.note(1.2, 400);
+    // The fourth agrees, but two seconds after the first: of those kept, too few.
+    gauge.note(1.2, 2300);
+    gauge.note(1.2, 2500);
+    gauge.note(1.2, 2700);
+    expect(gauge.settled).toBeNull();
+    gauge.note(1.2, 2900);
+    expect(gauge.settled).toBeCloseTo(1.2, 9);
+  });
+
+  // On the phone's video the arm read up to 1.73 times an average one with
+  // the back of the hand to the camera, where it was about 1.1: the wrist
+  // widening into the hand, a loose sleeve over the rest of the arm.
+  it('is measured less often where measuring is slow, but often enough to be set', () => {
+    expect(measureEvery(1)).toBe(200);
+    expect(measureEvery(15)).toBe(300);
+    expect(measureEvery(NaN)).toBe(200);
+    // A measure that takes 100 ms: once in 600 ms, and four still fit in the two seconds kept.
+    const every = measureEvery(100);
+    expect(every).toBe(600);
+    const gauge = new ForearmGauge();
+    let readings = 0;
+    for (let t = 0; t <= 3000 && gauge.settled === null; t += 33) {
+      if (!gauge.due(t, every)) continue;
+      gauge.note(1.1, t);
+      readings += 1;
+    }
+    expect(gauge.settled).toBeCloseTo(1.1, 9);
+    expect(readings).toBe(4);
+  });
+
+  it('is kept between 0.8 and 1.25 times an average arm', () => {
+    const wide = new ForearmGauge();
+    for (let t = 0; t <= 600; t += 200) wide.note(1.65, t);
+    expect(wide.settled).toBeCloseTo(1.25, 9);
+    expect(wide.forearm()).toEqual({ radii: [FOREARM_RADII[0] * 1.25, FOREARM_RADII[1] * 1.25], measured: true });
+    const thin = new ForearmGauge();
+    for (let t = 0; t <= 600; t += 200) thin.note(0.65, t);
+    expect(thin.settled).toBeCloseTo(0.8, 9);
   });
 });
