@@ -21,7 +21,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'lungs-demo.html',
-  'heart-demo.html', 'face-demo.html', 'hands-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'face-demo.html', 'hands-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'record.html',
 ];
@@ -3141,6 +3141,210 @@ test('toy ship on the browser\'s own AR: a tank 50 cm long on the table, its shi
   await page.evaluate(() => window.xrSession.end());
   await expect(page.locator('#start')).toBeVisible();
   await expect(page.locator('#tank-state')).toHaveText('Not placed');
+  expect(problems).toEqual([]);
+});
+
+/** The toy railway as it stands: where it is, how big, whether it is held, and how its trains, barriers and signal are doing. */
+function railwayNow(page) {
+  return page.evaluate(() => ({ ...window.quarDemo.railwayNow(), at: performance.now() }));
+}
+
+/**
+ * The railway's trains watched for three seconds or so, once the outer one
+ * has left the station: how far each runs, and the most any car strays from
+ * the middle of its track (its outer axles, in metres of the set).
+ */
+async function railwayRunning(page) {
+  await expect.poll(async () => (await railwayNow(page)).trains[0].speed, { timeout: 15_000 }).toBeGreaterThan(0);
+  const first = await railwayNow(page);
+  let offTrack = 0;
+  for (let i = 0; i < 30; i += 1) {
+    await page.waitForTimeout(100);
+    const now = await railwayNow(page);
+    offTrack = Math.max(offTrack, ...now.trains.map((train) => train.offTrack));
+  }
+  const last = await railwayNow(page);
+  return {
+    ran: last.trains.map((train, i) => train.travelled - first.trains[i].travelled),
+    seconds: (last.at - first.at) / 1000,
+    offTrack,
+  };
+}
+
+test('toy railway on the engine: on the floor the engine found, sized by distance, both trains running on their track, stopped and started', async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
+  // A phone looking 35 degrees down at a floor 1.2 m below it.
+  await cameraInRoom(page, 35);
+  const { problems } = watch(page);
+  await page.goto('/railway-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+
+  // Until the engine has found the floor, the outline lies dashed on a
+  // floor taken to be there.
+  await expect.poll(() => page.evaluate(() => window.quarDemo.railwayNow().assumed), { timeout: 30_000 }).toBe(true);
+  await expect(page.locator('#aim')).toHaveText('A floor taken to be there');
+  // Once the camera has travelled a little, the engine finds it.
+  await expect(page.locator('#aim')).toHaveText(/^(The floor|Something level)/, { timeout: 120_000 });
+  await page.click('#place-btn');
+  await expect(page.locator('#railway')).toHaveText('Placed');
+  const placed = await railwayNow(page);
+  expect(placed.holds).toBe(true);
+  expect(placed.visible).toBe(true);
+  // As large as a railway of its real size would look from where it was
+  // put: its real size 1.6 units away.
+  expect(placed.scale).toBeCloseTo(Math.min(3, Math.max(0.3, placed.placedFrom / 1.6)), 6);
+  await expect(page.locator('#size')).toHaveText('Guessed from the distance');
+
+  const running = await railwayRunning(page);
+  console.log(`toy railway on the engine: placed ${placed.placedFrom.toFixed(2)} units away at ${placed.scale.toFixed(2)} times its size; in ${running.seconds.toFixed(1)} s the trains ran ${running.ran.map((ran) => `${(ran * 100).toFixed(1)} cm`).join(' and ')}, at most ${(running.offTrack * 1000).toFixed(3)} mm off their track`);
+  expect(running.ran[0]).toBeGreaterThan(0.1);
+  expect(running.ran[1]).toBeGreaterThan(0.1);
+  expect(running.offTrack).toBeLessThan(0.001);
+  await page.screenshot({ path: testInfo.outputPath('railway-engine.png') });
+
+  // Stopped, they brake to a stand; started, they set off again.
+  await page.click('#run-btn');
+  await expect(page.locator('#run-btn')).toHaveText('Go');
+  await expect(page.locator('#trains')).toHaveText('Stopped', { timeout: 15_000 });
+  const stood = await railwayNow(page);
+  await page.waitForTimeout(500);
+  const still = await railwayNow(page);
+  expect(still.trains.map((train) => train.travelled)).toEqual(stood.trains.map((train) => train.travelled));
+  await page.click('#run-btn');
+  await expect(page.locator('#run-btn')).toHaveText('Stop');
+  await expect.poll(async () => (await railwayNow(page)).trains[1].travelled, { timeout: 15_000 }).toBeGreaterThan(still.trains[1].travelled + 0.01);
+
+  // The whistle, made by the browser from the tap, with a jet of steam.
+  await page.click('#whistle-btn');
+  await expect(page.locator('#sound')).toHaveText('Made on this phone');
+  expect((await railwayNow(page)).whistles).toBe(1);
+
+  // Move: taken up, and the outline back to put it down again.
+  await page.click('#move-btn');
+  await expect(page.locator('#railway')).toHaveText('Not placed');
+  await expect(page.locator('#place-btn')).toBeVisible();
+  const taken = await railwayNow(page);
+  expect(taken.holds).toBe(false);
+  expect(taken.visible).toBe(false);
+  expect(problems).toEqual([]);
+});
+
+test('toy railway on the browser\'s own AR: at its real size on the table, its trains running, held while the phone walks', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  await phoneWithWebXR(page);
+  const { problems } = watch(page);
+  await page.goto('/railway-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+
+  // Ahead of the start is a wall, which is no place for a railway.
+  await holdPhone(page, { x: 0, z: 0, down: 0 });
+  await expect.poll(() => page.evaluate(() => window.quarDemo.session.hitTest()?.upright ?? null), { timeout: 10_000 }).toBe(true);
+  await expect(page.locator('#aim')).toHaveText('Nothing level yet');
+  await expect(page.locator('#place-btn')).toBeDisabled();
+
+  // Over the table, looking straight down: the outline on its top, 0.85 m
+  // below the start.
+  await holdPhone(page, { x: 0.8, z: -0.3, down: 90 });
+  await expect(page.locator('#aim')).toHaveText(/^Something level, (69|70|71) cm above the floor$/, { timeout: 10_000 });
+  const ring = (await railwayNow(page)).ring;
+  expect(Math.abs(ring[1] + 0.85)).toBeLessThan(0.02);
+  await press(page, 'place-btn');
+  await expect(page.locator('#railway')).toHaveText('90 cm long');
+  await expect(page.locator('#size')).toHaveText('Real size, about 90 by 57 cm');
+  const placed = await railwayNow(page);
+  expect(placed.holds).toBe(true);
+  expect(placed.scale).toBe(1);
+  expect(Math.hypot(placed.root[0] - ring[0], placed.root[1] - ring[1], placed.root[2] - ring[2])).toBeLessThan(0.01);
+
+  // A closer look, from 45 cm above the table and in front of it.
+  await page.evaluate(() => {
+    const half = -Math.PI / 8;
+    window.xrDevice.position.set(0.8, 1.2, 0.25);
+    window.xrDevice.quaternion.set(Math.sin(half), 0, 0, Math.cos(half));
+  });
+  const running = await railwayRunning(page);
+  console.log(`toy railway on WebXR: in ${running.seconds.toFixed(1)} s the trains ran ${running.ran.map((ran) => `${(ran * 100).toFixed(1)} cm`).join(' and ')}, at most ${(running.offTrack * 1000).toFixed(3)} mm off their track`);
+  expect(running.ran[0]).toBeGreaterThan(0.1);
+  expect(running.ran[1]).toBeGreaterThan(0.1);
+  expect(running.offTrack).toBeLessThan(0.001);
+  await page.screenshot({ path: testInfo.outputPath('railway-close.png') });
+
+  // Walk round it: the railway stays where it was put.
+  await holdPhone(page, { x: 1.3, z: 0.2, down: 50 });
+  await page.waitForTimeout(800);
+  const walked = await railwayNow(page);
+  expect(Math.hypot(walked.root[0] - placed.root[0], walked.root[1] - placed.root[1], walked.root[2] - placed.root[2])).toBeLessThan(0.001);
+  expect(walked.located).toBe(true);
+
+  // Leaving the AR view brings the start screen back, and the railway goes.
+  await page.evaluate(() => window.xrSession.end());
+  await expect(page.locator('#start')).toBeVisible();
+  await expect(page.locator('#railway')).toHaveText('Not placed');
+  expect((await railwayNow(page)).visible).toBe(false);
+  expect(problems).toEqual([]);
+});
+
+test('toy railway at a desk: on the made-up room\'s table at its real size, the signal raised as the train leaves and the barriers down as it comes, the buttons clear of each other', async ({ page }, testInfo) => {
+  test.setTimeout(150_000);
+  const { problems } = watch(page);
+  await page.goto('/railway-demo.html?tracking=preview');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  // The room dragged up: the view looks down at the table ahead (about 25
+  // degrees, the field of view being 70 degrees along the stage's height),
+  // and the outline lands on its top, 75 cm up.
+  await dragTheRoom(page, 0, -300);
+  await expect.poll(async () => {
+    const ring = (await railwayNow(page)).ring;
+    return ring && Number(ring[1].toFixed(2));
+  }, { timeout: 10_000 }).toBe(-0.75);
+  await expect(page.locator('#aim')).toHaveText('Something level, 75 cm above the floor');
+  await page.click('#place-btn');
+  await expect(page.locator('#railway')).toHaveText('90 cm long');
+  const placed = await railwayNow(page);
+  expect(placed.scale).toBe(1);
+  expect(Math.abs(placed.root[1] + 0.75)).toBeLessThan(0.01);
+
+  // The outer train waits at the station; the signal at the end of the
+  // platform is raised as it leaves, and the barriers of the level crossing
+  // come down as it comes, and go up again once it has passed.
+  await expect.poll(async () => (await railwayNow(page)).signal, { timeout: 10_000 }).toBeGreaterThan(0.99);
+  await expect.poll(async () => (await railwayNow(page)).lowered, { timeout: 30_000 }).toBe(1);
+  await page.screenshot({ path: testInfo.outputPath('railway-desk.png') });
+  await expect.poll(async () => (await railwayNow(page)).lowered, { timeout: 30_000 }).toBe(0);
+  const later = await railwayNow(page);
+  expect(later.signal).toBe(0);
+  expect(Math.max(...later.trains.map((train) => train.offTrack))).toBeLessThan(0.001);
+
+  // The photo and record buttons keep off the readout and the buttons at
+  // the foot of the view, upright and on its side.
+  const boxes = () => page.evaluate(() => {
+    const box = (id) => {
+      const el = document.getElementById(id);
+      if (!el || !el.getClientRects().length) return null;
+      const { top, bottom, left, right } = el.getBoundingClientRect();
+      return { top, bottom, left, right };
+    };
+    return { buttons: [box('photo-btn'), box('record-btn')], others: { readout: box('readout'), actions: box('actions') } };
+  });
+  const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  for (const [width, height] of [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(async () => {
+      const { buttons, others } = await boxes();
+      const clashes = [];
+      buttons.forEach((button, i) => {
+        const name = i ? 'record' : 'photo';
+        if (!button) { clashes.push(`${name} not shown`); return; }
+        if (button.left < 0 || button.top < 0 || button.right > width || button.bottom > height) clashes.push(`${name} off the screen`);
+        for (const [what, other] of Object.entries(others)) if (other && meet(button, other)) clashes.push(`${name} on the ${what}`);
+      });
+      return clashes;
+    }, { message: `at ${width} by ${height}` }).toEqual([]);
+  }
   expect(problems).toEqual([]);
 });
 

@@ -23,8 +23,8 @@
   <!-- [/found] -->
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=907238b174">
-  <link rel="stylesheet" href="assets/quar-site.css?v=907238b174">
+  <link rel="stylesheet" href="assets/quar.css?v=b20e23262c">
+  <link rel="stylesheet" href="assets/quar-site.css?v=b20e23262c">
 </head>
 <body class="site">
   <a class="skip" href="#demos">Skip to the demos</a>
@@ -79,7 +79,7 @@
       <div class="wrap">
         <h2 class="section-title">Demos</h2>
         <p class="section-intro">Each one asks for the camera, then runs on your device. Nothing is uploaded. For the QR demos, open <a href="assets/demo-qr.svg">the demo QR code</a> on this screen and point your phone at it; for the image target demo, <a href="assets/demo-target.jpg">the demo picture</a>.</p>
-        <p class="section-intro">On an Android phone whose browser has AR of its own (Chrome or Samsung Internet, with Google's ARCore), the AR cube, hit testing, walls, toy rocket, A-Frame scene and toy ship run on that, in real metres, and so does the QR anchor where the browser hands the page its camera picture. Everywhere else, the iPhone included, they run on this engine. To run the engine on Android too, add <code>?tracking=engine</code> to the demo's address. On a computer, the demos that need no camera picture also run in a made-up room (<code>?tracking=preview</code>): you can look round and place things there without a phone, though it shows nothing of how tracking does.</p>
+        <p class="section-intro">On an Android phone whose browser has AR of its own (Chrome or Samsung Internet, with Google's ARCore), the AR cube, hit testing, walls, toy rocket, A-Frame scene, toy ship and toy railway run on that, in real metres, and so does the QR anchor where the browser hands the page its camera picture. Everywhere else, the iPhone included, they run on this engine. To run the engine on Android too, add <code>?tracking=engine</code> to the demo's address. On a computer, the demos that need no camera picture also run in a made-up room (<code>?tracking=preview</code>): you can look round and place things there without a phone, though it shows nothing of how tracking does.</p>
 
         <div class="demo-group">
           <h3 class="demo-group-title">Follow the camera</h3>
@@ -117,6 +117,11 @@
             <li class="demo-item"><a class="demo-row" href="ship-demo.html">
               <span class="demo-name">Toy ship</span>
               <span class="demo-about">A small tank of water on your table, with a toy steamer sailing round an island in it. Make waves and watch it rock. Written in A-Frame.</span>
+              <span class="demo-needs"></span>
+            </a></li>
+            <li class="demo-item"><a class="demo-row" href="railway-demo.html">
+              <span class="demo-name">Toy railway</span>
+              <span class="demo-about">A wooden railway on your floor or table: two trains run round their own loops, through a tunnel, past a station and over a level crossing.</span>
               <span class="demo-needs"></span>
             </a></li>
             <li class="demo-item"><a class="demo-row" href="lungs-demo.html">
@@ -328,6 +333,6 @@ if (pose) {
   </footer>
 
   <noscript><p class="wrap">The live tracker above and the camera demos need JavaScript.</p></noscript>
-  <script type="module" src="assets/quar-hero.js?v=907238b174"></script>
+  <script type="module" src="assets/quar-hero.js?v=b20e23262c"></script>
 </body>
 </html>

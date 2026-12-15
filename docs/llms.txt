@@ -65,6 +65,7 @@ What it does not do yet: the sky; AR tied to places on a map; it is not publishe
 - [QR detection](https://engine.quar.pro/qr-target-demo.html): QR codes found and read live in the phone's camera picture, in the browser: the QUAR engine outlines each code, reads it and says how far away it is.
 - [Record a session](https://engine.quar.pro/record.html): Record a few seconds of what a phone's camera and motion sensors saw, as a file, to report a tracking problem with the QUAR engine so it can be replayed.
 - [The beating heart](https://engine.quar.pro/heart-demo.html): A beating heart in AR, in the phone's browser: look inside it, watch its valves, and see how smoking leads to a heart attack. A teaching sketch.
+- [Toy railway](https://engine.quar.pro/railway-demo.html): A wooden toy railway in AR, in the phone's browser: two trains run round their loops, through a tunnel, past a station and over a level crossing.
 - [Toy rocket](https://engine.quar.pro/rocket-demo.html): A toy rocket in AR, in the phone's browser: stand it on the floor or a table, launch it, follow it up, and watch it come down under a parachute.
 - [Toy ship](https://engine.quar.pro/ship-demo.html): A tank of water in AR, in the phone's browser: a toy steamer sails round an island in it and rocks on the waves you make. Built with A-Frame.
 - [Walls](https://engine.quar.pro/wall-demo.html): Walls found in web AR, in the phone's browser: hang a picture on one, plumb, where the ring lands. A wall needs something on it to be found.
