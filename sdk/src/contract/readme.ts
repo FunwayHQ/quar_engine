@@ -34,6 +34,8 @@ import type { AFrameLike, EngineModule } from '../index';
 import { PointerRay } from '../index';
 import { PictureWay, TargetAnchor } from '../index';
 import type { ARPointer, PointerRayOptions } from '../index';
+import { FaceSession, FaceMesh, FaceOccluder, HEAD_SHAPE, registerFaceAFrame, aframeFaceSession, FACE_AFRAME_COMPONENTS } from '../modules/face';
+import type { MediaPipeFiles } from '../modules/face';
 
 declare const wasm: typeof Engine;
 declare const canvas: HTMLCanvasElement;
@@ -58,6 +60,8 @@ declare const preview: HTMLImageElement;
 declare const AFRAME: AFrameLike;
 declare const loadEngine: () => Promise<EngineModule>;
 declare const placeMarker: (hit: ARHit) => void;
+declare const mediapipe: MediaPipeFiles;
+declare const model: string;
 
 export function coaching(session: ARSession): void {
   const coaching = new Coaching(session, { surfaces: 'level', metres: true });
@@ -557,4 +561,73 @@ export function utilities(): void {
 
   const { supported, camera, wasm: hasWasm, imu, worker, sharedBuffer } = checkCompatibility();
   void [supported, camera, hasWasm, imu, worker, sharedBuffer];
+}
+
+/** "Faces: an optional module". */
+export async function theFaceModule(): Promise<void> {
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(63, 1, 0.01, 20);
+
+  const session = await FaceSession.create({
+    THREE, renderer, scene, camera, stage,
+    mediapipe: {
+      bundle: 'mediapipe/vision_bundle.js',
+      loader: 'mediapipe/vision_wasm_internal.js',
+      wasm: 'mediapipe/vision_wasm_internal.wasm',
+    },
+    model: 'models/face_landmarker-float16-1.task',
+    capture: true,
+  });
+
+  const nose = new THREE.Mesh(
+    new THREE.SphereGeometry(0.012),
+    new THREE.MeshBasicMaterial({ color: 'red' }),
+  );
+  scene.add(nose);
+  session.attach(nose, { point: 4 });
+
+  const makeup = new THREE.TextureLoader().load('makeup.png');
+  makeup.colorSpace = THREE.SRGBColorSpace;
+  const paint = new FaceMesh(THREE, {
+    material: new THREE.MeshBasicMaterial({ map: makeup, transparent: true }),
+  });
+  scene.add(paint.object);
+
+  const hider = new FaceOccluder(THREE);
+  scene.add(hider.object);
+
+  session.onFrame(({ faces }) => {
+    const face = faces[0] ?? null;
+    paint.update(face);
+    hider.update(face);
+    if (face) nose.scale.setScalar(1 + face.expressions.jawOpen);
+  });
+
+  startButton.onclick = () => session.start();
+
+  // What the paragraphs after it say.
+  const first = session.face(0);
+  void [first?.position, first?.rotation, first?.points, first?.landmarks, first?.expressions.browInnerUp];
+  const mirrored: boolean = session.mirrored;
+  const photo: Promise<Blob> = session.photo();
+  const recording = session.can.video ? session.record() : null;
+  const { delegate, modelMs, fps } = session.details;
+  const paged = await FaceSession.create({ THREE, renderer, scene, camera, mediapipe, model, loop: 'page', delegate: 'auto', mirror: true });
+  const drawn: boolean = paged.beforeDraw(performance.now());
+  paged.afterDraw(performance.now());
+  const covered = new FaceMesh(THREE, { closeEyes: true, closeMouth: true, lift: 0.003 });
+  const faceOnly = new FaceOccluder(THREE, { head: false });
+  void [mirrored, photo, recording, delegate, modelMs, fps, drawn, covered, faceOnly, HEAD_SHAPE.radii];
+}
+
+/** "Faces: an optional module", in A-Frame. */
+export async function theFaceModuleInAFrame(): Promise<void> {
+  registerFaceAFrame(AFRAME, { mediapipe, model });
+
+  const faceSession = await aframeFaceSession(document.querySelector('a-scene')!);
+  startButton.onclick = () => faceSession.start();
+
+  const names: readonly string[] = FACE_AFRAME_COMPONENTS;
+  void names;
 }

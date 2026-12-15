@@ -692,6 +692,138 @@ The field of view has to be about right: 70 degrees along the longer side
 suits a phone's main camera. Assuming a lens ten degrees too narrow makes
 the pose several times shakier.
 
+## Faces: an optional module
+
+`quar-face.js` is a file of its own, built from `src/modules/face/` by
+`npm run build:site` into `docs/assets/`, with its declarations
+(`quar-face.d.ts`). Neither the engine nor `quar-sdk.js` holds any of it,
+and a page that shows no faces loads none of it. It runs Google's MediaPipe
+in the page on the front camera's picture, which goes nowhere. MediaPipe's
+runtime and its face model come from wherever the page hosts them. The site
+hosts MediaPipe 0.10.35 (`docs/assets/vendor/mediapipe/0.10.35/`) and the
+model (`docs/assets/models/face_landmarker-float16-1.task`): 15 MB, about
+7 MB over the wire, the first time. Later releases of MediaPipe send Google
+metrics from the visitor's browser, so 0.10.35 is the one hosted.
+
+```typescript
+import * as THREE from 'three';
+import { FaceSession, FaceMesh, FaceOccluder } from './quar-face.js';
+
+const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(63, 1, 0.01, 20);
+
+// Made before the tap: MediaPipe and the model begin to load at once.
+const session = await FaceSession.create({
+  THREE, renderer, scene, camera, stage,
+  mediapipe: {
+    bundle: 'mediapipe/vision_bundle.js',
+    loader: 'mediapipe/vision_wasm_internal.js',
+    wasm: 'mediapipe/vision_wasm_internal.wasm',
+  },
+  model: 'models/face_landmarker-float16-1.task',
+  capture: true,
+});
+
+// A red ball on the tip of the nose (point 4), shown while the face is.
+const nose = new THREE.Mesh(
+  new THREE.SphereGeometry(0.012),
+  new THREE.MeshBasicMaterial({ color: 'red' }),
+);
+scene.add(nose);
+session.attach(nose, { point: 4 });
+
+// Make-up: a picture laid out as MediaPipe's mean face's texture.
+const makeup = new THREE.TextureLoader().load('makeup.png');
+makeup.colorSpace = THREE.SRGBColorSpace;
+const paint = new FaceMesh(THREE, {
+  material: new THREE.MeshBasicMaterial({ map: makeup, transparent: true }),
+});
+scene.add(paint.object);
+
+// The head hides what is behind it (the arms of a pair of glasses).
+const hider = new FaceOccluder(THREE);
+scene.add(hider.object);
+
+session.onFrame(({ faces }) => {
+  const face = faces[0] ?? null;
+  paint.update(face);
+  hider.update(face);
+  if (face) nose.scale.setScalar(1 + face.expressions.jawOpen);
+});
+
+startButton.onclick = () => session.start(); // from a tap: the camera first
+```
+
+- **The world** is the camera's, in metres: the camera at the origin
+  looking down -Z, Y up. The session stands the camera there and sets its
+  view; it draws the camera's picture behind the scene itself. The view is
+  shown as a mirror would show it (`mirror`, true for the front camera), and
+  photos and videos (`photo()`, `record()`, with `capture: true`) are saved
+  as others see the face.
+- **A face** (`faces` in each frame, `session.face(i)`): its `position` and
+  `rotation` ([x, y, z, w], from the face's own axes, x towards its left, y
+  up, z out of it), its 478 `points` in metres (468 over the face in
+  MediaPipe's numbering, and 10 round the irises), the `landmarks` as the
+  model gave them, and 52 `expressions` by MediaPipe's names (`jawOpen`,
+  `browInnerUp`, `eyeBlinkLeft`, ...). Sizes and distances are those of an
+  average face: a large face is taken to be nearer than it is, and what is
+  drawn lines up with the picture all the same.
+- **`attach(object, { face, point })`** keeps an object on a face, or on
+  one of its points, turned as the face is; its children are in the face's
+  axes, in metres. It must be a child of the scene itself.
+- **`FaceMesh`** is the face's own surface, laid on it each frame
+  (`update(face)`), with its eyes and mouth open unless `closeEyes` /
+  `closeMouth`, and `lift` to stand it off the skin. **`FaceOccluder`**
+  draws nothing and hides what lies behind the face and the rest of the head
+  (an ellipsoid the size of an average head, `HEAD_SHAPE`).
+- **Where the model runs**: `delegate: 'auto'` (the default) takes the
+  graphics chip where the browser has WebGL 2, and the processor where it
+  has not or where the graphics chip fails; `details.delegate` says which.
+  `details` also gives the model's time a frame and how many frames a
+  second it looks at.
+- **What it needs**: WebAssembly with SIMD (Safari 16.4 or later, Chrome 91
+  or later). Elsewhere `start()` rejects with a message for the person
+  holding the phone, as it does where the camera is refused.
+- **`loop: 'page'`**, with `beforeDraw(time)` and `afterDraw(time)`, for a
+  page that runs its own frame loop, as A-Frame does.
+
+In A-Frame, four components (tried with A-Frame 1.8):
+
+```html
+<a-scene embedded quar-face="capture: true" xr-mode-ui="enabled: false"
+         device-orientation-permission-ui="enabled: false">
+  <a-entity camera></a-entity>
+  <a-entity quar-face-anchor="point: 4">
+    <a-sphere radius="0.012" color="red"></a-sphere>
+  </a-entity>
+  <a-entity quar-face-paint="src: #freckles; blend: multiply"></a-entity>
+  <a-entity quar-face-occluder></a-entity>
+</a-scene>
+```
+
+```typescript
+import { registerFaceAFrame, aframeFaceSession } from './quar-face.js';
+
+// At the top of a module script, before anything is awaited.
+registerFaceAFrame(AFRAME, { mediapipe, model });
+
+const faceSession = await aframeFaceSession(document.querySelector('a-scene')!);
+startButton.onclick = () => faceSession.start(); // from a tap
+```
+
+| Component | On | What it does |
+|---|---|---|
+| `quar-face` | `<a-scene>` | Makes the face session from the scene's renderer, scene and camera, with `loop: 'page'`, and drives it from A-Frame's tick and tock. The camera stands at the origin without `look-controls` or `wasd-controls`. Attributes `faces`, `delegate`, `capture`, `facing` and `stage` come before the options given to `registerFaceAFrame`. A scene has either this or the AR session's `quar-ar`. |
+| `quar-face-anchor` | an entity | Kept on a face (`face`, 0 the first), or on one of its points (`point`, 0 to 477), turned as the face is, and shown only while that face is found. Its children are in the face's axes, in metres. |
+| `quar-face-paint` | an entity at the origin | The face's surface painted with `src` (a picture, a canvas or a video laid out as MediaPipe's mean face's texture), `colour`, `opacity`, `lit`, `closeEyes`, `closeMouth` and `lift`. `blend: multiply` multiplies the camera's picture of the face by the paint, as make-up darkens skin. |
+| `quar-face-occluder` | an entity at the origin | Hides what is behind the face, and the rest of the head unless `head: false`. |
+
+`FACE_AFRAME_COMPONENTS` names them. The site's face demo
+(`docs/face-demo.html`) and these components run in the site's tests in
+headless Chromium, with a drawn head as the front camera and MediaPipe on
+the processor. None of it has been tried on a phone.
+
 ## Modules
 
 ### IMU (`imu/`)

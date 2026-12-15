@@ -4,6 +4,47 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Faces: the first optional module (2026-12-15)
+
+Phase 9 of the plan, its first module. A page that uses no module loads nothing more than before: the engine and `quar-sdk.js` are unchanged and gain no tracking.
+
+- **The face module** (`docs/assets/quar-face.js`, 108 KB, 33 KB gzipped, with its declarations in `quar-face.d.ts`; built from `sdk/src/modules/face/` by `npm run build:site`):
+  - `FaceSession`, shaped like the AR session: made before the tap, started from it (`start()` opens the front camera first, while the tap still counts), `onFrame`, `end()`, `photo()` and `record()`, and `loop: 'page'` with `beforeDraw` / `afterDraw` for a page that runs its own frame loop.
+  - The camera's picture is drawn by the renderer as the scene's background, uploaded in the same task as its faces are found, so the two always belong to one frame. The page shows it as a mirror would (the canvas and the video turned by CSS). The session's world is the camera's, in metres, unmirrored: the camera at the origin looking along -Z, Y up.
+  - Each face: its place and turn, its 478 points in metres, the points in the picture, and 52 expression weights. `attach(object, { face, point })` keeps an object on a face, or on one of its points, and hides it while that face is not found.
+  - `FaceMesh`, the face's surface to paint, in MediaPipe's texture layout of its mean face, its eyes and mouth open or closed, lifted off the skin if asked. `FaceOccluder` hides what lies behind the head: the face's surface and an ellipsoid the size of an average head, kept at least 4.8 mm behind every point of the mean face (`HEAD_SHAPE`). Both draw nothing until a face is found.
+  - The model runs on the graphics chip where the browser has WebGL 2, otherwise on the processor; on `delegate: 'auto'`, a model that fails on the graphics chip is made again on the processor.
+  - A-Frame: `registerFaceAFrame(AFRAME, options)` registers `quar-face` (the scene's face session), `quar-face-anchor` (an entity held on a face or one of its points), `quar-face-paint` (the face's surface painted with a picture, a canvas or a video, laid over the skin or multiplied into it) and `quar-face-occluder`.
+- **Google's MediaPipe, hosted with the site.** The runtime is `docs/assets/vendor/mediapipe/0.10.35/`: 11.2 MB of WebAssembly (3.3 MB gzipped) and its loader. The face model is `docs/assets/models/face_landmarker-float16-1.task`, 3.8 MB. Both are Apache 2.0, and their terms are beside them. `npm run vendor:mediapipe` (`sdk/vendor-mediapipe.mjs`) copies them and checks every file against its SHA-256. A first visit to the face demo downloads about 7 MB.
+  - **Why 0.10.35, and not the newest (1.4.0).** From 1.0.0 on, MediaPipe's tasks send Google metrics from the visitor's browser, to `odml.pa.googleapis.com`, every minute and when a task closes. Google's notice asks pages to get their visitors' consent first. 0.10.35 is the last release without it. On the drawn head it found the same points and pose as 1.4.0, to every digit compared. Chosen by the user on 2026-12-15. The vendoring script refuses a runtime that names that address.
+  - Both are named by their version and never changed in place, so pages name them without the site's version tag, and a browser keeps them between publications of the site.
+  - It needs WebAssembly with SIMD (Safari 16.4 or later, Chrome 91 or later): MediaPipe's build without it is not hosted, and the session says so.
+- **Photos and video come out as others see you**, the right way round, while the page shows the camera as a mirror would. Chosen by the user on 2026-12-15.
+- **The face demo** (`face-demo.html`, with `docs/assets/quar-face-looks.js`):
+  - three looks, switched at the foot of the view:
+    - round gold glasses and a top hat, which lifts when the eyebrows rise, with the head hiding what is behind it;
+    - a gold mask, painted in the face's own texture layout, so that it moves with every expression, with feathers at the temple;
+    - make-up (lipstick, blush, eyeshadow and eyeliner) multiplied into the picture of the face, in three sets of colours;
+  - photos and video;
+  - "More": where the model runs, its time a frame, how many frames a second it looks at and the camera gives, the picture's size, the faces found and the strongest expressions.
+  - The page says that the picture is looked at on the phone and sent nowhere, and that sizes and distances are those of an average face. The landing page links it under "Recognise what is in view".
+- `quar-demo.js`: `prepareFaceSession` and `faceSessionOptions` (`?delegate=gpu|cpu`). The start button's wiring serves the face session as well. An error from the face module is shown with its own message: the module carries its own copy of the session's error class, and it is told by name.
+- The A-Frame helpers that both sets of components use moved to `sdk/src/session/aframeScene.ts`; the session's components are unchanged.
+- **Fixed before it shipped: a black picture.** A plain `Texture` of the camera's video was given storage the size of the video element's `width` and `height` attributes, which are zero, and nothing was uploaded. The picture is now a `VideoTexture`, which Three.js uploads at the video's own size.
+- **Tests**:
+  - SDK (22 new, 643 in all):
+    - the mean face;
+    - the pose and points from MediaPipe's matrix, and the crop and field of view as shown;
+    - the session with a stand-in model: the picture, the mirror, the camera, attaching, falling back to the processor, a browser without SIMD, ending and starting again, both loops, and its messages;
+    - the mesh and the hider;
+    - the A-Frame components.
+  - Site tests (3 new, 136 in all). The camera is a drawn head: MediaPipe's mean face with eyes, brows and lips painted on, drawn by WebGL as a camera of known lens sees it, so every point is where the drawing puts it. MediaPipe runs on the processor there.
+    - The face demo, at five poses (facing, turned 25 degrees, nodding and tilted, near and aside, further off): its points lie on average 2.9 to 3.7% of the distance between the eyes from where they are drawn, its distance is within 1 to 3.5%, and its turn within 0.4 to 6.5 degrees. A face to the camera's right is at +x. The looks are laid on the face and switch, "More" reads, and a photo shows the face on the side the camera saw it, where the page shows it on the other.
+    - The A-Frame components, on a page of the test's own: a ball on the tip of the nose drawn exactly on MediaPipe's point, which lies 7% of the eye distance from the drawn tip; the face painted; the head hiding; A-Frame's camera freed; a photo; the ball hidden when the face leaves the view.
+    - The face demo also starts with Chromium's fake camera, as every demo does.
+  - CI checks that `quar-face.js` and `quar-face.d.ts` are the build of their sources, as it does for `quar-sdk.js`.
+- **Not tried on a phone.** Everything here ran in headless Chromium on a laptop, with a drawn head, and MediaPipe on the processor: 27 to 29 ms a frame there for the model alone, and 3 frames a second looked at, with the page and the drawn head both drawn by the processor too. The graphics chip path, Safari, the iPhone and the Galaxy A51 are all untried, and so is how the looks sit on a real face.
+
 ### A site test that read a table wrong on a busy machine (2026-12-14)
 
 - **What happened.** The site test "hit testing: on a table the ring says how high it is above the floor" read the made-up room's 75 cm table 44 cm high once on CI (`65a5593`). Six at once on a laptop, it read 19 and 26 cm in 2 runs of 12. In a third run its two reads of the ring's words fell either side of a change, and the height came out as nothing.

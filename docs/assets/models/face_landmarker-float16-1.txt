@@ -1,0 +1,36 @@
+face_landmarker-float16-1.task
+
+Google's MediaPipe Face Landmarker as Google publishes it for MediaPipe's
+tasks: the float16 build, version 1. Hosted here unchanged, for the face
+module of QUAR (quar-face.js), which runs it in the visitor's browser with
+MediaPipe's own runtime (../vendor/mediapipe/0.10.35/).
+
+From:     https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+Size:     3,758,596 bytes
+SHA-256:  64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
+Read:     2026-12-14 (sdk/vendor-mediapipe.mjs checks the hash)
+
+It is a zip of four files, dated 2023-05-03:
+  face_detector.tflite             BlazeFace (short range): finds faces
+  face_landmarks_detector.tflite   Face Mesh V2: 478 points of a face
+  face_blendshapes.tflite          Blendshape V2: 52 expression weights
+  geometry_pipeline_metadata_landmarks.binarypb
+                                   the mean face the face's pose is fitted to
+
+Licence: the Apache License, Version 2.0 (LICENSE-Apache-2.0.txt, beside
+this file). Each of the three models' cards says "LICENSED UNDER Apache
+License, Version 2.0":
+  MediaPipe BlazeFace Model Card (Short Range), dated June 9, 2021
+    https://storage.googleapis.com/mediapipe-assets/MediaPipe%20BlazeFace%20Model%20Card%20(Short%20Range).pdf
+  Model Card MediaPipe Face Mesh V2, model date September 15, 2022
+    https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf
+  Model Card Blendshape V2, model date November 11, 2022
+    https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Blendshape%20V2.pdf
+
+What the cards say the models are for: AR entertainment ("The primary
+intended application is AR entertainment"), on videos from a phone's front
+camera. What they are not for: "This model is not intended for human
+life-critical decisions"; the points and expressions "do not provide facial
+recognition or identification and do not store any unique face
+representation"; and "Any form of surveillance or identity recognition is
+explicitly out of scope and not enabled by this technology".

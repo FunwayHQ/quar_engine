@@ -139,13 +139,15 @@ jobs:
 
       # The site's demos load the AR session as one bundle
       # (docs/assets/quar-sdk.js, with its declarations in quar-sdk.d.ts),
-      # built from sdk/src/session. Both committed have to be the build of
-      # the sources committed with them.
-      - name: Check that the site's bundle of the session is built
+      # built from sdk/src/session, and the face module as another
+      # (quar-face.js and quar-face.d.ts, from sdk/src/modules/face). All
+      # four committed have to be the build of the sources committed with
+      # them.
+      - name: Check that the site's bundles of the session and the face module are built
         working-directory: sdk
         run: |
           npm run build:site
-          git diff --exit-code -- ../docs/assets/quar-sdk.js ../docs/assets/quar-sdk.d.ts
+          git diff --exit-code -- ../docs/assets/quar-sdk.js ../docs/assets/quar-sdk.d.ts ../docs/assets/quar-face.js ../docs/assets/quar-face.d.ts
 
   # The published site (docs/): the landing page and every demo in a headless
   # browser with a fake camera, QR and picture detection through a canvas

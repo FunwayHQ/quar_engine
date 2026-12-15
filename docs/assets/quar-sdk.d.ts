@@ -1117,6 +1117,41 @@ declare class ARSessionError extends Error {
 }
 
 /**
+ * What the A-Frame components of the AR session and of the optional modules
+ * (faces) share: what they need of A-Frame, and how a scene is readied for a
+ * session that moves its camera and draws in its frame loop.
+ */
+
+/** What the components need of A-Frame (the `AFRAME` the page has). */
+interface AFrameLike {
+    registerComponent(name: string, definition: object): unknown;
+    /** The components registered so far, by name. */
+    components: Record<string, unknown>;
+    /** The copy of Three.js A-Frame draws with. */
+    THREE: typeof ThreeModule;
+}
+/** An A-Frame entity, as far as the components here use it. */
+interface AFrameEntity extends HTMLElement {
+    object3D: Object3D;
+    sceneEl: AFrameScene;
+    hasLoaded: boolean;
+    setObject3D(type: string, object: Object3D): void;
+    removeObject3D(type: string): void;
+    emit(name: string, detail?: unknown, bubbles?: boolean): void;
+}
+/** `<a-scene>`, as far as the components here use it. */
+interface AFrameScene extends AFrameEntity {
+    renderer: WebGLRenderer;
+    object3D: Scene;
+    /** The camera drawn from; A-Frame puts its entity on it as `el`. */
+    camera: (PerspectiveCamera & {
+        el?: AFrameEntity;
+    }) | null;
+    /** The browser's frame, while its AR draws (A-Frame keeps it here). */
+    frame?: XRFrame | null;
+}
+
+/**
  * The AR session in an A-Frame scene (tried with A-Frame 1.8).
  *
  * A-Frame draws with Three.js and runs the frame loop itself, so the session
@@ -1155,34 +1190,6 @@ declare class ARSessionError extends Error {
  * ```
  */
 
-/** What this needs of A-Frame (the `AFRAME` the page has). */
-interface AFrameLike {
-    registerComponent(name: string, definition: object): unknown;
-    /** The components registered so far, by name. */
-    components: Record<string, unknown>;
-    /** The copy of Three.js A-Frame draws with. */
-    THREE: typeof ThreeModule;
-}
-/** An A-Frame entity, as far as the components here use it. */
-interface AFrameEntity extends HTMLElement {
-    object3D: Object3D;
-    sceneEl: AFrameScene;
-    hasLoaded: boolean;
-    setObject3D(type: string, object: Object3D): void;
-    removeObject3D(type: string): void;
-    emit(name: string, detail?: unknown, bubbles?: boolean): void;
-}
-/** `<a-scene>`, as far as the components here use it. */
-interface AFrameScene extends AFrameEntity {
-    renderer: WebGLRenderer;
-    object3D: Scene;
-    /** The camera drawn from; A-Frame puts its entity on it as `el`. */
-    camera: (PerspectiveCamera & {
-        el?: AFrameEntity;
-    }) | null;
-    /** The browser's frame, while its AR draws (A-Frame keeps it here). */
-    frame?: XRFrame | null;
-}
 /**
  * The session's options, for every scene with `quar-ar`. The renderer, the
  * scene and the camera are the scene's own; the stage is the scene's parent

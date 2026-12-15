@@ -372,8 +372,10 @@ Say so plainly when a request runs into these; do not promise them:
   or a plain floor gives nothing. Until the real floor has been seen, the
   engine may take a table top for it.
 - Nothing is kept between visits: anchors, maps and placed things go when
-  the page closes. There is no shared AR between phones, no face, hand or
-  sky tracking, and no occlusion of virtual things by real ones.
+  the page closes. There is no shared AR between phones, no hand or sky
+  tracking, and no occlusion of virtual things by real ones. Faces come as
+  an optional module, new and not yet tried on a phone, which this skill
+  does not set up yet (see [references/limits.md](references/limits.md)).
 - WebXR has been tried on one Android phone; A-Frame, and photos on the
   engine, only in a desktop browser; headsets only in an emulator.
 

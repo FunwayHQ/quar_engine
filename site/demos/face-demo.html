@@ -1,0 +1,213 @@
+title: Face effects
+heading: Try on glasses, a mask or make-up
+lede: Glasses and a top hat, a painted mask with feathers, or make-up, on your face, with the front camera. Raise your eyebrows in the hat.
+description: Glasses and a top hat, a painted mask or make-up on your face in the browser, with the front camera: QUAR's face module, on Google's MediaPipe. Nothing is sent anywhere.
+note: Uses the front camera. The picture is looked at on this device and sent nowhere. The face model and what runs it, about 7 MB, come the first time.
+button: Start the front camera
+three: yes
+
+<style>
+    /* Which look: three choices in a row, one chosen, as in the lungs'
+       views. Each is a radio button laid over its own words. */
+    .looks {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      width: min(100%, 420px);
+      min-width: 0;
+      margin: 0;
+      padding: 3px;
+      border: 0;
+      border-radius: 12px;
+      background: rgba(19, 12, 34, 0.78);
+    }
+
+    .looks legend {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .looks label {
+      position: relative;
+      display: block;
+    }
+
+    .looks input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .looks span {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 0 6px;
+      border-radius: 9px;
+      color: var(--frame);
+      font-size: 0.875rem;
+      font-weight: 600;
+      line-height: 1.15;
+      text-align: center;
+      transition: background-color 0.2s, color 0.2s;
+    }
+
+    .looks input:checked + span {
+      background: var(--frame);
+      color: #130c22;
+    }
+
+    .looks input:focus-visible + span {
+      outline: 3px solid var(--lilac);
+      outline-offset: 2px;
+    }
+
+    .actions {
+      flex-direction: column;
+      align-items: center;
+    }
+</style>
+
+<stage>
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Model</dt><dd id="model-ms">0 ms</dd></div>
+        <div><dt>Distance</dt><dd id="distance">None</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>The face model runs on</dt><dd id="delegate">Not started</dd></div>
+        <div><dt>Model time a frame</dt><dd id="model-time">0 ms</dd></div>
+        <div><dt>Frames looked at a second</dt><dd id="looked">0</dd></div>
+        <div><dt>Camera frames a second</dt><dd id="camera-fps">0</dd></div>
+        <div><dt>Camera picture</dt><dd id="frame-size">Not started</dd></div>
+        <div><dt>Faces</dt><dd id="faces">0</dd></div>
+        <div><dt>Strongest expressions</dt><dd id="expressions">None yet</dd></div>
+      </dl>
+      <p>Google's MediaPipe finds the face here, on this device: the camera's picture is sent nowhere. Sizes and distances are those of an average face, so the hat sits as it would on one, and a face larger than most is taken to be nearer than it is.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Getting the face model ready.</p>
+
+    <footer class="actions" id="actions" hidden>
+      <button class="btn" type="button" id="colours-btn" hidden>Colours: Red</button>
+      <fieldset class="looks" id="looks">
+        <legend>Which look</legend>
+        <label><input type="radio" name="look" id="look-glasses" value="glasses" checked><span>Glasses and hat</span></label>
+        <label><input type="radio" name="look" id="look-mask" value="mask"><span>Mask</span></label>
+        <label><input type="radio" name="look" id="look-makeup" value="makeup"><span>Make-up</span></label>
+      </fieldset>
+    </footer>
+</stage>
+
+<script>
+    import {
+      $, setState, setText, prepareFaceSession, wireSessionStart, wireCapture,
+    } from './assets/quar-demo.js?v=0';
+    import { FaceLooks } from './assets/quar-face-looks.js?v=0';
+
+    let session = null;
+    let looks = null;
+    // What the hint says for each look once a face is found, for a few seconds after it is chosen.
+    const TIPS = {
+      glasses: 'Raise your eyebrows to lift the hat.',
+      mask: 'The mask moves with your face: try a smile.',
+      makeup: 'Colours gives the make-up another set.',
+    };
+    let tipUntil = 0;
+    let since = performance.now();
+
+    function choose(look) {
+      looks.show(look);
+      $('colours-btn').hidden = look !== 'makeup';
+      tipUntil = performance.now() + 4000;
+    }
+
+    function hint(text) {
+      const box = $('hint');
+      box.hidden = !text;
+      if (text) setText(box, text);
+    }
+
+    /** An expression's name in words: jawOpen, "jaw open". */
+    const words = (name) => name.replace(/([A-Z])/g, ' $1').toLowerCase();
+
+    function onFrame({ delta }) {
+      const face = session.face();
+      looks.update(face, delta);
+      const state = session.state;
+      if (state === 'found') setState('tracking', 'Face found');
+      else setState('searching', state === 'loading' ? 'Getting ready' : 'Looking');
+      if (state === 'loading') hint('Getting the face model ready.');
+      else if (!face) hint('Look at the screen, with your whole face in view.');
+      else hint(performance.now() < tipUntil ? TIPS[looks.look] : '');
+
+      const now = performance.now();
+      if (now - since < 500) return;
+      since = now;
+      const details = session.details;
+      setText('delegate', details.delegate === 'gpu' ? 'The graphics chip' : details.delegate === 'cpu' ? 'The processor' : 'Loading');
+      setText('model-ms', `${details.modelMs.toFixed(0)} ms`);
+      setText('model-time', `${details.modelMs.toFixed(1)} ms`);
+      setText('looked', details.fps.toFixed(0));
+      setText('camera-fps', details.cameraFps.toFixed(0));
+      setText('frame-size', details.frame ? `${details.frame.width} by ${details.frame.height}` : 'None yet');
+      setText('faces', String(session.faces.length));
+      if (face) {
+        const away = Math.hypot(...face.position);
+        setText('distance', `${Math.round(away * 100)} cm`);
+        const strongest = Object.entries(face.expressions)
+          .filter(([name]) => name !== '_neutral')
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 3)
+          .map(([name, weight]) => `${words(name)} ${Math.round(weight * 100)}%`);
+        setText('expressions', strongest.join(', ') || 'None');
+      } else {
+        setText('distance', 'None');
+      }
+    }
+
+    const ready = prepareFaceSession({ capture: true }).then((prepared) => {
+      ({ session } = prepared);
+      looks = new FaceLooks(prepared.THREE, prepared.renderer, prepared.scene, session);
+      // For the tests and the console, beside the session (window.quarDemo).
+      prepared.looks = looks;
+      wireCapture(session);
+      session.onFrame(onFrame);
+      return prepared;
+    });
+
+    wireSessionStart(ready, {
+      started: () => {
+        since = performance.now();
+        choose(document.querySelector('input[name="look"]:checked').value);
+      },
+    });
+
+    for (const input of document.querySelectorAll('input[name="look"]')) {
+      input.addEventListener('change', () => {
+        if (input.checked && looks) choose(input.value);
+      });
+    }
+
+    $('colours-btn').addEventListener('click', () => {
+      if (looks) setText('colours-btn', `Colours: ${looks.nextPalette()}`);
+    });
+</script>

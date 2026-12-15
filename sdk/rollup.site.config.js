@@ -33,4 +33,32 @@ export default [{
   },
   plugins: [dts({ tsconfig: './tsconfig.json' })],
   external: ['three'],
+}, {
+  // The face module (docs/assets/quar-face.js), an optional module of its
+  // own: it shares the session's camera, photo and A-Frame code, a copy of
+  // it, so that it needs nothing else loaded. MediaPipe is not in it: the
+  // page names where MediaPipe and the model are hosted.
+  input: 'src/modules/face/index.ts',
+  output: {
+    file: '../docs/assets/quar-face.js',
+    format: 'es',
+    banner: '// Built from sdk/src/modules/face by `npm run build:site` (in sdk/). Do not edit by hand.',
+  },
+  plugins: [
+    resolve(),
+    typescript({
+      tsconfig: './tsconfig.json',
+      compilerOptions: { declaration: false, declarationDir: undefined, sourceMap: false, outDir: '../docs/assets' },
+    }),
+  ],
+  external: ['three'],
+}, {
+  input: 'src/modules/face/index.ts',
+  output: {
+    file: '../docs/assets/quar-face.d.ts',
+    format: 'es',
+    banner: '// The declarations of quar-face.js, built from sdk/src/modules/face by `npm run build:site` (in sdk/). Do not edit by hand.',
+  },
+  plugins: [dts({ tsconfig: './tsconfig.json' })],
+  external: ['three'],
 }];

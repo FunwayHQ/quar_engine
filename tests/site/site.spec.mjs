@@ -21,7 +21,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'lungs-demo.html',
-  'heart-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'face-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'record.html',
 ];
@@ -36,16 +36,20 @@ const LANDING_QR_SAYS = 'https://funwayhq.github.io/quar_engine/';
 const EMULATED = new WeakSet();
 
 /**
- * Warnings of Three.js that are not the page's doing. IWER's synthetic room
- * (`@iwer/sem`) bundles a Three.js of its own, so the page's copy finds
- * another loaded before it. A-Frame resizes its renderer when the window
- * changes size during an AR session that it did not start itself (IWER
- * moves the canvas), and its Three.js refuses, as it should.
+ * Warnings and errors in the console that are not the page's doing. IWER's
+ * synthetic room (`@iwer/sem`) bundles a Three.js of its own, so the page's
+ * copy finds another loaded before it. A-Frame resizes its renderer when
+ * the window changes size during an AR session that it did not start
+ * itself (IWER moves the canvas), and its Three.js refuses, as it should.
+ * MediaPipe (the face module's, hosted with the site) says through
+ * `console.error` that it runs its model on the processor with XNNPACK:
+ * news, not an error.
  */
 function notThePages(page, message) {
   const text = message.text();
   if (text === 'THREE.WARNING: Multiple instances of Three.js being imported.') return EMULATED.has(page);
   if (text === 'THREE.WebGLRenderer: Can\'t change size while VR device is presenting.') return /\/vendor\/aframe\.min\.js(\?|$)/.test(message.location().url);
+  if (text === 'INFO: Created TensorFlow Lite XNNPACK delegate for CPU.') return /\/vendor\/mediapipe\//.test(message.location().url);
   return false;
 }
 
@@ -55,7 +59,7 @@ function watch(page) {
   const requests = [];
   page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
   page.on('console', (message) => {
-    if (message.type() === 'error') problems.push(`console error: ${message.text()}`);
+    if (message.type() === 'error' && !notThePages(page, message)) problems.push(`console error: ${message.text()}`);
     // Three.js warns where a page asks for something it no longer has, and
     // goes on without it (r187 dropped PCFSoftShadowMap so): none may.
     else if (message.type() === 'warning' && message.text().startsWith('THREE.') && !notThePages(page, message)) problems.push(`three.js warning: ${message.text()}`);
@@ -67,11 +71,315 @@ function watch(page) {
   return { problems, requests };
 }
 
-/** Our own scripts, styles and engine files among the requests made. */
+/**
+ * Our own scripts, styles and engine files among the requests made: those
+ * that carry the site's version tag. MediaPipe's files are named by their
+ * version instead (`assets/vendor/mediapipe/0.10.35/`), and so are left out.
+ */
 function siteAssets(requests, baseURL) {
   return requests
     .filter((url) => url.startsWith(baseURL))
-    .filter((url) => /\.(js|css|wasm)(\?|$)/.test(url));
+    .filter((url) => /\.(js|css|wasm)(\?|$)/.test(url))
+    .filter((url) => !/\/assets\/vendor\/mediapipe\/\d+\.\d+\.\d+\//.test(url));
+}
+
+/**
+ * MediaPipe's mean face, as the face module has it
+ * (`sdk/src/modules/face/canonical.ts`): its points in centimetres, their
+ * places in its texture, its triangles (the face's, the eyes' and the
+ * mouth's) and the outlines MediaPipe names.
+ */
+const MEAN_FACE = (() => {
+  const source = fs.readFileSync(path.join(repo, 'sdk', 'src', 'modules', 'face', 'canonical.ts'), 'utf8');
+  const numbers = (name) => JSON.parse(source.match(new RegExp(`export const ${name}: readonly number\\[\\] = (\\[[^\\]]*\\])`))[1]);
+  const parts = {};
+  for (const [, name, ids] of source.matchAll(/^ {2}(\w+): (\[[\d, ]*\]),$/gm)) parts[name] = JSON.parse(ids);
+  return {
+    positions: numbers('CANONICAL_POSITIONS'),
+    uvs: numbers('CANONICAL_UVS'),
+    triangles: [...numbers('FACE_TRIANGLES'), ...numbers('EYE_TRIANGLES'), ...numbers('MOUTH_TRIANGLES')],
+    parts,
+  };
+})();
+
+/**
+ * Replace the camera with a made-up head: the mean face with eyes, brows
+ * and lips painted on in its own texture's layout, a head and hair behind
+ * it and a neck below, drawn (WebGL 1, on the processor in headless
+ * Chromium) as a front camera held upright would see it: `width` by
+ * `height`, 63 degrees across its height, as MediaPipe takes a camera to
+ * be. Every one of the face's 468 points is then where the drawing puts
+ * it. `window.facePose` says where the head is: `{ yaw, pitch, roll }` in
+ * degrees (turned about y, then x, then z, as R = Ry Rx Rz), its face's
+ * origin `at` [x, y, z] in centimetres (the camera looking along -z, y up).
+ * `window.faceDrawn` is the last frame drawn: the pose, and each point in
+ * pixels of the frame and in metres from the camera.
+ */
+async function cameraShowingAFace(page, { width = 480, height = 640 } = {}) {
+  await page.addInitScript(({ face, width, height }) => {
+    const SKIN = [222, 172, 142];
+    const HAIR = [58, 38, 26];
+    const positions = [];
+    for (let i = 0; i < face.positions.length; i += 3) positions.push(face.positions.slice(i, i + 3));
+    const uvs = [];
+    for (let i = 0; i < face.uvs.length; i += 2) uvs.push(face.uvs.slice(i, i + 2));
+    const triangles = [];
+    for (let i = 0; i < face.triangles.length; i += 3) triangles.push(face.triangles.slice(i, i + 3));
+    window.facePose = { yaw: 0, pitch: 0, roll: 0, at: [0, 0, -40] };
+    window.faceDrawn = null;
+
+    // The face's skin and features, in its texture's layout, on the processor.
+    const paint = (size) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = size;
+      const g = canvas.getContext('2d', { willReadFrequently: true });
+      const at = (id) => [uvs[id][0] * size, uvs[id][1] * size];
+      const polygon = (ids) => {
+        g.beginPath();
+        ids.forEach((id, i) => (i ? g.lineTo(...at(id)) : g.moveTo(...at(id))));
+        g.closePath();
+      };
+      g.fillStyle = `rgb(${SKIN})`;
+      g.fillRect(0, 0, size, size);
+      for (const [id, r, a] of [[50, 0.09, 0.22], [280, 0.09, 0.22], [4, 0.05, 0.12]]) {
+        const [x, y] = at(id);
+        const blush = g.createRadialGradient(x, y, 0, x, y, r * size);
+        blush.addColorStop(0, `rgba(205, 110, 105, ${a})`);
+        blush.addColorStop(1, 'rgba(205, 110, 105, 0)');
+        g.fillStyle = blush;
+        g.fillRect(0, 0, size, size);
+      }
+      for (const [upper, lower] of [[face.parts.rightBrowUpper, face.parts.rightBrowLower], [face.parts.leftBrowUpper, face.parts.leftBrowLower]]) {
+        polygon([...upper, ...[...lower].reverse()]);
+        g.fillStyle = 'rgb(62, 40, 28)';
+        g.fill();
+      }
+      for (const ring of [face.parts.rightEye, face.parts.leftEye]) {
+        polygon(ring);
+        g.save();
+        g.clip();
+        g.fillStyle = 'rgb(236, 232, 226)';
+        g.fillRect(0, 0, size, size);
+        const xs = ring.map((id) => at(id)[0]);
+        const ys = ring.map((id) => at(id)[1]);
+        const [cx, cy] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+        const h = Math.max(...ys) - Math.min(...ys);
+        g.fillStyle = 'rgb(88, 58, 36)';
+        g.beginPath();
+        g.arc(cx, cy, h * 0.62, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = 'rgb(12, 10, 10)';
+        g.beginPath();
+        g.arc(cx, cy, h * 0.28, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+        // The upper lid, from the inner corner over the top to the outer one.
+        g.strokeStyle = 'rgb(30, 20, 16)';
+        g.lineWidth = size * 0.006;
+        g.beginPath();
+        [...ring.slice(8), ring[0]].forEach((id, i) => (i ? g.lineTo(...at(id)) : g.moveTo(...at(id))));
+        g.stroke();
+      }
+      polygon(face.parts.lipsOuter);
+      g.fillStyle = 'rgb(176, 86, 88)';
+      g.fill();
+      polygon(face.parts.lipsInner);
+      g.strokeStyle = 'rgb(96, 36, 40)';
+      g.lineWidth = size * 0.005;
+      g.stroke();
+      for (const id of [79, 309]) {
+        const [x, y] = at(id);
+        g.fillStyle = 'rgba(70, 40, 34, 0.85)';
+        g.beginPath();
+        g.ellipse(x, y - size * 0.004, size * 0.011, size * 0.006, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+      return g.getImageData(0, 0, size, size);
+    };
+
+    const rotation = (yaw, pitch, roll) => {
+      const [cy, sy, cx, sx, cz, sz] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch), Math.cos(roll), Math.sin(roll)];
+      const mul = (a, b) => {
+        const out = new Array(9).fill(0);
+        for (let i = 0; i < 3; i += 1) for (let j = 0; j < 3; j += 1) for (let k = 0; k < 3; k += 1) out[i * 3 + j] += a[i * 3 + k] * b[k * 3 + j];
+        return out;
+      };
+      return mul(mul([cy, 0, sy, 0, 1, 0, -sy, 0, cy], [1, 0, 0, 0, cx, -sx, 0, sx, cx]), [cz, -sz, 0, sz, cz, 0, 0, 0, 1]);
+    };
+    const ellipsoid = (centre, radii, rows, cols) => {
+      const [pos, nor, idx] = [[], [], []];
+      for (let r = 0; r <= rows; r += 1) {
+        const v = (r / rows) * Math.PI;
+        for (let c = 0; c <= cols; c += 1) {
+          const u = (c / cols) * Math.PI * 2;
+          const n = [Math.sin(v) * Math.sin(u), Math.cos(v), Math.sin(v) * Math.cos(u)];
+          pos.push(centre[0] + radii[0] * n[0], centre[1] + radii[1] * n[1], centre[2] + radii[2] * n[2]);
+          const d = [n[0] / radii[0], n[1] / radii[1], n[2] / radii[2]];
+          const l = Math.hypot(...d) || 1;
+          nor.push(d[0] / l, d[1] / l, d[2] / l);
+        }
+      }
+      for (let r = 0; r < rows; r += 1) {
+        for (let c = 0; c < cols; c += 1) {
+          const a = r * (cols + 1) + c;
+          idx.push(a, a + cols + 1, a + 1, a + 1, a + cols + 1, a + cols + 2);
+        }
+      }
+      return { pos, nor, uv: new Array((pos.length / 3) * 2).fill(0), idx };
+    };
+    const faceNormals = () => {
+      const n = positions.map(() => [0, 0, 0]);
+      for (const [a, b, c] of triangles) {
+        const [pa, pb, pc] = [positions[a], positions[b], positions[c]];
+        const u = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]];
+        const v = [pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]];
+        const f = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        for (const i of [a, b, c]) for (let k = 0; k < 3; k += 1) n[i][k] += f[k];
+      }
+      const flip = n[4][2] < 0 ? -1 : 1;
+      return n.map((v) => {
+        const l = Math.hypot(...v) || 1;
+        return [(flip * v[0]) / l, (flip * v[1]) / l, (flip * v[2]) / l];
+      });
+    };
+    const VS = `
+      attribute vec3 aPos; attribute vec3 aNormal; attribute vec2 aUv;
+      uniform mat4 uModel; uniform mat4 uProj;
+      varying vec3 vNormal; varying vec2 vUv; varying vec3 vLocal;
+      void main() {
+        vLocal = aPos; vUv = aUv;
+        vNormal = mat3(uModel) * aNormal;
+        gl_Position = uProj * uModel * vec4(aPos, 1.0);
+      }`;
+    const FS = `
+      precision mediump float;
+      varying vec3 vNormal; varying vec2 vUv; varying vec3 vLocal;
+      uniform sampler2D uTex; uniform float uKind; uniform vec3 uLight;
+      void main() {
+        vec3 skin = vec3(${SKIN.map((c) => (c / 255).toFixed(3))});
+        vec3 hair = vec3(${HAIR.map((c) => (c / 255).toFixed(3))});
+        vec3 base = skin;
+        if (uKind < 0.5) base = texture2D(uTex, vUv).rgb;
+        else if (uKind < 1.5) base = vLocal.y > 6.2 - 0.55 * (vLocal.z + 4.5) ? hair : skin;
+        vec3 n = normalize(vNormal);
+        if (!gl_FrontFacing) n = -n;
+        float d = max(dot(n, normalize(uLight)), 0.0);
+        vec3 h = normalize(normalize(uLight) + vec3(0.0, 0.0, 1.0));
+        float s = pow(max(dot(n, h), 0.0), 24.0) * (uKind < 1.5 ? 0.12 : 0.05);
+        gl_FragColor = vec4(base * (0.42 + 0.68 * d) + s, 1.0);
+      }`;
+
+    navigator.mediaDevices.getUserMedia = async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const copy = document.createElement('canvas');
+      copy.width = width;
+      copy.height = height;
+      const shown = copy.getContext('2d');
+      shown.fillStyle = 'rgb(158, 168, 178)';
+      shown.fillRect(0, 0, width, height);
+      const gl = canvas.getContext('webgl', { preserveDrawingBuffer: true, antialias: true });
+      const texture = paint(1024);
+      // Headless Chromium loses a WebGL context at the start of a page:
+      // built again when it comes back.
+      let built = null;
+      canvas.addEventListener('webglcontextlost', (event) => {
+        event.preventDefault();
+        built = null;
+      });
+      const build = () => {
+        const compile = (type, text) => {
+          const shader = gl.createShader(type);
+          gl.shaderSource(shader, text);
+          gl.compileShader(shader);
+          if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+          return shader;
+        };
+        const program = gl.createProgram();
+        gl.attachShader(program, compile(gl.VERTEX_SHADER, VS));
+        gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FS));
+        gl.linkProgram(program);
+        const mesh = ({ pos, nor, uv, idx }, kind) => {
+          const buffer = (data, Type = Float32Array, target = gl.ARRAY_BUFFER) => {
+            const b = gl.createBuffer();
+            gl.bindBuffer(target, b);
+            gl.bufferData(target, new Type(data), gl.STATIC_DRAW);
+            return b;
+          };
+          return { kind, pos: buffer(pos), nor: buffer(nor), uv: buffer(uv), idx: buffer(idx, Uint16Array, gl.ELEMENT_ARRAY_BUFFER), count: idx.length };
+        };
+        const meshes = [
+          // The head is the face module's own (HEAD_SHAPE in
+          // sdk/src/modules/face/paint.ts), which keeps at least 4.8 mm
+          // behind every point of the face. The larger one first drawn here
+          // stood 3.6 mm in front of the face at the inner corner of each
+          // eye (point 155), and showed there as a brown spot.
+          mesh(ellipsoid([0, 2, -4.5], [7.4, 10.5, 8], 32, 48), 1),
+          mesh(ellipsoid([0, -14, -4.5], [5.2, 9, 5.2], 16, 32), 2),
+          mesh({ pos: positions.flat(), nor: faceNormals().flat(), uv: uvs.flat(), idx: triangles.flat() }, 0),
+        ];
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, texture);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        return { program, meshes };
+      };
+      const fovY = (63 * Math.PI) / 180;
+      const f = 1 / Math.tan(fovY / 2);
+      const aspect = width / height;
+      const [near, far] = [1, 1000];
+      const projection = [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0];
+      let frame = 0;
+      let drawn = -Infinity;
+      const draw = (now) => {
+        requestAnimationFrame(draw);
+        if (now - drawn < 1000 / 30 - 2) return;
+        drawn = now;
+        if (gl.isContextLost()) return;
+        built = built || build();
+        const pose = JSON.parse(JSON.stringify(window.facePose));
+        const deg = Math.PI / 180;
+        const r = rotation(pose.yaw * deg, pose.pitch * deg, pose.roll * deg);
+        const t = pose.at;
+        gl.useProgram(built.program);
+        gl.viewport(0, 0, width, height);
+        gl.enable(gl.DEPTH_TEST);
+        gl.clearColor(0.62, 0.66, 0.7, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        const uniform = (name) => gl.getUniformLocation(built.program, name);
+        gl.uniformMatrix4fv(uniform('uProj'), false, projection);
+        gl.uniformMatrix4fv(uniform('uModel'), false, [r[0], r[3], r[6], 0, r[1], r[4], r[7], 0, r[2], r[5], r[8], 0, t[0], t[1], t[2], 1]);
+        gl.uniform3fv(uniform('uLight'), [-0.45, 0.55, 0.75]);
+        gl.uniform1i(uniform('uTex'), 0);
+        for (const m of built.meshes) {
+          gl.uniform1f(uniform('uKind'), m.kind);
+          for (const [name, b, n] of [['aPos', m.pos, 3], ['aNormal', m.nor, 3], ['aUv', m.uv, 2]]) {
+            const where = gl.getAttribLocation(built.program, name);
+            gl.bindBuffer(gl.ARRAY_BUFFER, b);
+            gl.enableVertexAttribArray(where);
+            gl.vertexAttribPointer(where, n, gl.FLOAT, false, 0, 0);
+          }
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.idx);
+          gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, 0);
+        }
+        shown.drawImage(canvas, 0, 0);
+        frame += 1;
+        // Where each point of the face is: in pixels, and in metres from the camera.
+        const metres = positions.map(([x, y, z]) => [
+          (r[0] * x + r[1] * y + r[2] * z + t[0]) / 100,
+          (r[3] * x + r[4] * y + r[5] * z + t[1]) / 100,
+          (r[6] * x + r[7] * y + r[8] * z + t[2]) / 100,
+        ]);
+        const pixels = metres.map(([x, y, z]) => [(((f / aspect) * x) / -z + 1) / 2 * width, (1 - (f * y) / -z) / 2 * height]);
+        window.faceDrawn = { pose, rotation: r, frame, metres, pixels };
+      };
+      requestAnimationFrame(draw);
+      return copy.captureStream(30);
+    };
+  }, { face: MEAN_FACE, width, height });
 }
 
 /**
@@ -3552,6 +3860,314 @@ test('heart at a desk: placed on the table, and the photo and record buttons nev
   expect(open.others.story.top - open.buttons[1].bottom).toBeLessThan(40);
   expect(folded.buttons[1].bottom - open.buttons[1].bottom).toBeGreaterThan(100);
   expect(problems).toEqual([]);
+});
+
+/**
+ * How the face session sees the drawn head (`cameraShowingAFace`) once it
+ * has been put at `pose` and held there for a few frames: how far its
+ * points are from where the drawing puts them (in the picture, as a share
+ * of the distance between the eyes; and in metres, as a share of the
+ * distance from the camera), its distance against the drawing's, how far
+ * it is turned from the drawing's turn (degrees), and where it is.
+ */
+async function faceAt(page, pose) {
+  return page.evaluate(async (pose) => {
+    window.facePose = pose;
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    while (!window.faceDrawn || JSON.stringify(window.faceDrawn.pose) !== JSON.stringify(pose)) await wait(30);
+    await wait(1200);
+    const { session } = window.quarDemo;
+    const face = session.face();
+    if (!face) return null;
+    const drawn = window.faceDrawn;
+    const { width, height } = session.details.frame;
+    const centre = (ids) => [0, 1].map((k) => ids.reduce((sum, i) => sum + drawn.pixels[i][k], 0) / ids.length);
+    const [right, left] = [centre([33, 133]), centre([362, 263])];
+    const eyes = Math.hypot(right[0] - left[0], right[1] - left[1]);
+    let inPicture = 0;
+    let inSpace = 0;
+    for (let i = 0; i < 468; i += 1) {
+      inPicture += Math.hypot(face.landmarks[i * 3] * width - drawn.pixels[i][0], face.landmarks[i * 3 + 1] * height - drawn.pixels[i][1]);
+      inSpace += Math.hypot(...[0, 1, 2].map((k) => face.points[i * 3 + k] - drawn.metres[i][k]));
+    }
+    const distance = Math.hypot(...face.position);
+    const drawnDistance = Math.hypot(...pose.at) / 100;
+    // The turn between the face's rotation and the drawing's.
+    const [x, y, z, w] = face.rotation;
+    const m = [
+      1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w),
+      2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
+      2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y),
+    ];
+    const r = drawn.rotation;
+    let trace = 0;
+    for (let i = 0; i < 3; i += 1) for (let k = 0; k < 3; k += 1) trace += m[k * 3 + i] * r[k * 3 + i];
+    const turned = (Math.acos(Math.min(1, Math.max(-1, (trace - 1) / 2))) * 180) / Math.PI;
+    const values = Object.values(face.expressions);
+    return {
+      inPicture: inPicture / 468 / eyes,
+      inSpace: inSpace / 468 / drawnDistance,
+      distance,
+      drawnDistance,
+      turned,
+      position: face.position,
+      expressions: values.length,
+      expressionsInRange: values.every((v) => v >= 0 && v <= 1),
+      found: session.faces.length,
+    };
+  }, pose);
+}
+
+/** Where a picture's skin is, across it (0 at its left edge, 1 at its right), and how much of it there is. */
+function skinAcross(copy) {
+  let count = 0;
+  let xs = 0;
+  for (let i = 0; i < copy.data.length; i += 4) {
+    const [r, g, b] = [copy.data[i], copy.data[i + 1], copy.data[i + 2]];
+    if (r > 120 && r - b > 40 && r > g) {
+      count += 1;
+      xs += (i / 4) % copy.width;
+    }
+  }
+  return { count, x: count ? xs / count / copy.width : NaN };
+}
+
+test.describe('faces', () => {
+  // MediaPipe runs on the processor here (`?delegate=cpu`): headless
+  // Chromium draws WebGL on the processor as well.
+  test('face effects: the face is found where it is drawn, as far away and turned as it is, and the looks are laid on it', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(180_000);
+    await cameraShowingAFace(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/face-demo.html?delegate=cpu');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 90_000 });
+    await page.waitForFunction(() => window.quarDemo.session.state === 'found', null, { timeout: 60_000 });
+    await expect(page.locator('#state')).toHaveText('Face found');
+
+    // Facing the camera, turned, nodding and tilted, near and aside, further off.
+    const poses = [
+      { name: 'facing, 40 cm', yaw: 0, pitch: 0, roll: 0, at: [0, 0, -40] },
+      { name: 'turned 25 degrees', yaw: 25, pitch: 0, roll: 0, at: [0, 0, -40] },
+      { name: 'nodding and tilted', yaw: 0, pitch: -15, roll: 12, at: [0, 0, -40] },
+      { name: 'near and aside', yaw: -15, pitch: 5, roll: -5, at: [4, -2, -30] },
+      { name: 'further off', yaw: 10, pitch: 0, roll: 0, at: [0, 3, -60] },
+    ];
+    for (const pose of poses) {
+      const seen = await faceAt(page, pose);
+      console.log(`${pose.name}: ${seen && JSON.stringify(seen, (key, v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v))}`);
+      expect(seen, pose.name).not.toBeNull();
+      expect(seen.found).toBe(1);
+      // Its points where the picture shows them (in the earlier
+      // experiment 3.5 to 4.7% of the distance between the eyes, on
+      // average), and in space as far off as the distance allows.
+      expect(seen.inPicture, pose.name).toBeLessThan(0.08);
+      expect(seen.inSpace, pose.name).toBeLessThan(0.08);
+      expect(Math.abs(seen.distance / seen.drawnDistance - 1), pose.name).toBeLessThan(0.1);
+      expect(seen.turned, pose.name).toBeLessThan(10);
+      expect(seen.expressions).toBeGreaterThan(50);
+      expect(seen.expressionsInRange).toBe(true);
+    }
+
+    // The session's world is the camera's, unmirrored: a face to the
+    // camera's right is at +x, though the page shows it as a mirror would.
+    const aside = await faceAt(page, { yaw: 0, pitch: 0, roll: 0, at: [6, 0, -40] });
+    expect(aside.position[0]).toBeGreaterThan(0.04);
+
+    // Glasses and the hat stand on the face, and the head hides what is behind it.
+    const glasses = await page.evaluate(() => {
+      const { looks, session, THREE } = window.quarDemo;
+      const at = looks.hatOn.getWorldPosition(new THREE.Vector3());
+      return {
+        shown: looks.hatOn.visible && looks.hatOn.children.every((child) => child.visible),
+        apart: at.distanceTo(new THREE.Vector3(...session.face().position)),
+        hidden: looks.occluder.object.children.every((child) => child.visible),
+        mask: looks.mask.object.visible,
+      };
+    });
+    expect(glasses).toEqual({ shown: true, apart: expect.any(Number), hidden: true, mask: false });
+    expect(glasses.apart).toBeLessThan(0.001);
+    await page.screenshot({ path: testInfo.outputPath('glasses.png') });
+
+    // "More" says where the model runs and how long it takes.
+    await page.click('.readout-more');
+    await expect(page.locator('#delegate')).toHaveText('The processor');
+    await expect(page.locator('#frame-size')).toHaveText('480 by 640');
+    await expect(page.locator('#faces')).toHaveText('1');
+    await expect(page.locator('#model-time')).toHaveText(/^\d+\.\d ms$/);
+    console.log(`the model: ${await page.locator('#model-time').textContent()} a frame, ${await page.locator('#looked').textContent()} looked at a second`);
+    await page.click('.readout-more');
+
+    // The mask: on the face, the hat and glasses gone.
+    await page.check('#look-mask');
+    await expect.poll(() => page.evaluate(() => {
+      const { looks } = window.quarDemo;
+      return [looks.mask.object.visible, looks.hatOn.children.some((child) => child.visible), looks.occluder.object.children.some((child) => child.visible)];
+    })).toEqual([true, false, false]);
+    await expect(page.locator('#colours-btn')).toBeHidden();
+    await page.screenshot({ path: testInfo.outputPath('mask.png') });
+
+    // Make-up, and its colours in turn.
+    await page.check('#look-makeup');
+    await expect.poll(() => page.evaluate(() => [window.quarDemo.looks.makeup.object.visible, window.quarDemo.looks.mask.object.visible])).toEqual([true, false]);
+    await expect(page.locator('#colours-btn')).toHaveText('Colours: Red');
+    await page.click('#colours-btn');
+    await expect(page.locator('#colours-btn')).toHaveText('Colours: Rose');
+    await page.screenshot({ path: testInfo.outputPath('makeup.png') });
+
+    // A photo is the camera's picture as others see the face: the face to
+    // the camera's right is on the photo's right, and on the left of the
+    // page, which shows it as a mirror would.
+    await page.click('#photo-btn');
+    await expect(page.locator('#capture-sheet')).toBeVisible({ timeout: 10_000 });
+    const photo = skinAcross(await smallCopy(page, { selector: '.capture-view img' }, 120));
+    await page.click('#close-btn');
+    await expect(page.locator('#capture-sheet')).toBeHidden();
+    await page.addStyleTag({ content: '#stage > :not(video):not(#scene) { visibility: hidden !important; }' });
+    const shown = skinAcross(await smallCopy(page, { png: (await page.locator('#stage').screenshot()).toString('base64') }, 120));
+    console.log(`skin across the photo ${photo.x.toFixed(2)} (${photo.count}), across the page ${shown.x.toFixed(2)} (${shown.count})`);
+    expect(photo.count).toBeGreaterThan(200);
+    expect(photo.x).toBeGreaterThan(0.58);
+    expect(shown.x).toBeLessThan(0.42);
+
+    expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v='))).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  // The face module's A-Frame components, on a page of the test's own
+  // (the site has one face demo, in Three.js), served beside the site's
+  // pages so that it loads A-Frame and the module from there.
+  test('face effects in A-Frame: the scene\'s face session, a ball on the tip of the nose, the face painted and the head hiding what is behind it', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(150_000);
+    await cameraShowingAFace(page);
+    const { problems, requests } = watch(page);
+    await page.route('**/face-components.html', (route) => route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The face module's A-Frame components</title>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
+  <style>html, body { margin: 0; height: 100%; overflow: hidden; } #stage { position: fixed; inset: 0; }</style>
+  <script src="assets/vendor/aframe.min.js?v=test"></script>
+</head>
+<body>
+  <canvas id="pattern" width="256" height="256" hidden></canvas>
+  <script>
+    // Stripes to paint the face with, multiplied into its picture.
+    const g = document.getElementById('pattern').getContext('2d');
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, 256, 256);
+    g.fillStyle = 'rgba(40, 90, 200, 0.6)';
+    for (let x = 0; x < 256; x += 32) g.fillRect(x, 0, 12, 256);
+  </script>
+  <div id="stage">
+    <a-scene embedded quar-face="capture: true; delegate: cpu" vr-mode-ui="enabled: false" xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
+      <a-entity camera></a-entity>
+      <a-entity id="nose" quar-face-anchor="point: 4"><a-sphere radius="0.008" color="#e3342f"></a-sphere></a-entity>
+      <a-entity id="paint" quar-face-paint="src: #pattern; blend: multiply"></a-entity>
+      <a-entity id="hider" quar-face-occluder></a-entity>
+    </a-scene>
+  </div>
+  <button id="start" type="button" style="position: fixed; left: 10px; bottom: 10px; z-index: 5">Start</button>
+  <script type="module">
+    import { aframeFaceSession, registerFaceAFrame } from './assets/quar-face.js?v=test';
+    const files = 'assets/vendor/mediapipe/0.10.35/';
+    registerFaceAFrame(AFRAME, {
+      mediapipe: { bundle: files + 'vision_bundle.js', loader: files + 'vision_wasm_internal.js', wasm: files + 'vision_wasm_internal.wasm' },
+      model: 'assets/models/face_landmarker-float16-1.task',
+    });
+    const scene = document.querySelector('a-scene');
+    aframeFaceSession(scene).then((session) => {
+      window.faceSession = session;
+      document.getElementById('start').addEventListener('click', () => session.start().then(() => (window.started = true)));
+    });
+  </script>
+</body>
+</html>`,
+    }));
+    await page.goto('/face-components.html');
+    await page.waitForFunction(() => window.faceSession, null, { timeout: 30_000 });
+    await page.click('#start');
+    await page.waitForFunction(() => window.started && window.faceSession.state === 'found', null, { timeout: 90_000 });
+
+    const pose = { yaw: 15, pitch: -5, roll: 4, at: [2, -1, -38] };
+    const placed = await page.evaluate(async (pose) => {
+      window.facePose = pose;
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      while (!window.faceDrawn || JSON.stringify(window.faceDrawn.pose) !== JSON.stringify(pose)) await wait(30);
+      await wait(1200);
+      const scene = document.querySelector('a-scene');
+      const THREE = AFRAME.THREE;
+      const session = window.faceSession;
+      const face = session.face();
+      const nose = document.getElementById('nose').object3D;
+      const at = nose.getWorldPosition(new THREE.Vector3());
+      const drawnNose = new THREE.Vector3(...window.faceDrawn.metres[4]);
+      const paint = document.getElementById('paint').getObject3D('quar-face-paint');
+      const hider = document.getElementById('hider').getObject3D('quar-face-occluder');
+      const camera = scene.camera.el.object3D;
+      // Where the ball is drawn on the stage, against where the picture shows the tip of the nose.
+      const stage = document.getElementById('stage').getBoundingClientRect();
+      const ndc = at.clone().project(scene.camera);
+      const ball = [(1 - ndc.x) / 2 * stage.width, (1 - ndc.y) / 2 * stage.height];
+      const { width: fw, height: fh } = session.details.frame;
+      const scale = Math.max(stage.width / fw, stage.height / fh);
+      const onStage = ([x, y]) => [stage.width / 2 - (x - fw / 2) * scale, stage.height / 2 + (y - fh / 2) * scale];
+      const tip = onStage(window.faceDrawn.pixels[4]);
+      const landmark = onStage([face.landmarks[12] * fw, face.landmarks[13] * fh]);
+      const eye = (ids) => onStage([0, 1].map((k) => ids.reduce((sum, i) => sum + window.faceDrawn.pixels[i][k], 0) / ids.length));
+      const [right, left] = [eye([33, 133]), eye([362, 263])];
+      return {
+        // In the page's pixels, as the page shows it (mirrored).
+        drawnOnItsPoint: Math.hypot(ball[0] - landmark[0], ball[1] - landmark[1]),
+        pointFromTheTip: Math.hypot(landmark[0] - tip[0], landmark[1] - tip[1]) / Math.hypot(right[0] - left[0], right[1] - left[1]),
+        found: Boolean(face),
+        noseApart: at.distanceTo(drawnNose),
+        noseOnItsPoint: at.distanceTo(new THREE.Vector3(face.points[12], face.points[13], face.points[14])),
+        noseShown: nose.visible,
+        painted: Boolean(paint && paint.visible),
+        hidden: Boolean(hider && hider.children.every((child) => child.visible)),
+        cameraAt: camera.getWorldPosition(new THREE.Vector3()).toArray(),
+        lookControls: scene.camera.el.hasAttribute('look-controls'),
+      };
+    }, pose);
+    console.log(`A-Frame: ${JSON.stringify(placed)}`);
+    expect(placed.found).toBe(true);
+    // The ball stands on the face's point 4, the tip of the nose, which is
+    // where the drawing has it give or take the face's distance (4% of 38 cm).
+    expect(placed.noseOnItsPoint).toBeLessThan(1e-6);
+    expect(placed.noseApart).toBeLessThan(0.025);
+    // And A-Frame draws it there, on the point MediaPipe found in the
+    // picture: A-Frame's camera sees as the face session's does, not 80
+    // degrees across. The point is MediaPipe's tip of the nose, within a
+    // few millimetres of the drawn one (7% of the distance between the
+    // eyes when this was written).
+    expect(placed.drawnOnItsPoint).toBeLessThan(0.5);
+    expect(placed.pointFromTheTip).toBeLessThan(0.15);
+    expect(placed).toMatchObject({ noseShown: true, painted: true, hidden: true, cameraAt: [0, 0, 0], lookControls: false });
+    await page.screenshot({ path: testInfo.outputPath('aframe-face.png') });
+
+    // A photo of what A-Frame draws.
+    const photo = await page.evaluate(async () => {
+      const blob = await window.faceSession.photo();
+      return { type: blob.type, size: blob.size };
+    });
+    expect(photo.type).toBe('image/jpeg');
+    expect(photo.size).toBeGreaterThan(5000);
+
+    // Taken out of view, the face is not found, and what is held on it is hidden.
+    await page.evaluate(() => (window.facePose = { yaw: 0, pitch: 0, roll: 0, at: [0, 0, 40] }));
+    await page.waitForFunction(() => window.faceSession.state === 'searching', null, { timeout: 20_000 });
+    await expect.poll(() => page.evaluate(() => document.getElementById('nose').object3D.visible)).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
 });
 
 test('on the browser\'s own AR: a picture 40 cm wide hangs on a wall, and the cube stands ahead', async ({ page }) => {

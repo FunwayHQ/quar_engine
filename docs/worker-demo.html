@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Worker thread", "description": "The QUAR engine's tracker run on the page's own thread or in a Web Worker, in the browser: switch between them and watch the page's frame rate.", "url": "https://funwayhq.github.io/quar_engine/worker-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://funwayhq.github.io/quar_engine/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=f2f5d3a3d6">
+  <link rel="stylesheet" href="assets/quar.css?v=6993bc1a61">
 </head>
 <body class="demo">
   <script>
@@ -78,7 +78,7 @@
       $, loadEngine, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       setState, setText, showRunning, wireStart, Meter, DemoError, newTracker, cameraFieldOfView,
       watchMotion, trackFrame, frameTime, rememberedGyroReading,
-    } from './assets/quar-demo.js?v=f2f5d3a3d6';
+    } from './assets/quar-demo.js?v=6993bc1a61';
 
     let engine, video, grabber, motion, localTracker = null, worker = null;
     let mode = 'worker';
@@ -88,7 +88,7 @@
 
     function startWorker() {
       return new Promise((resolve, reject) => {
-        const w = new Worker(new URL('./assets/tracker-worker.js?v=f2f5d3a3d6', import.meta.url), { type: 'module' });
+        const w = new Worker(new URL('./assets/tracker-worker.js?v=6993bc1a61', import.meta.url), { type: 'module' });
         const timeout = setTimeout(() => reject(new DemoError('The background worker did not start. This browser may not support module workers.')), 10000);
         w.onerror = (event) => {
           clearTimeout(timeout);

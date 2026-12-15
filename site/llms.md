@@ -2,21 +2,22 @@
 
 > An open-source WebAR SDK: markerless AR in the browser, with no app. A camera tracker written in Rust and compiled to WebAssembly (about 300 KB gzipped), and a TypeScript SDK whose AR session runs a page on that engine on an iPhone, and on the browser's own AR (WebXR) on Android phones that have Google's ARCore. Open source under the MIT licence. Everything runs on the device: nothing is uploaded.
 
-What it does, as of 2026-12-14:
+What it does, as of 2026-12-15:
 
 - Follows the camera in six degrees of freedom (turning and moving) from the camera's picture, helped by the gyroscope where the browser gives it. No markers are needed.
 - Finds floors, table tops and walls, answers hit tests on them, and keeps placed things on anchors that move with the map when it is put right.
 - Measures distances in metres from the accelerometer once the phone has been moved side to side for a few seconds.
 - Reads QR codes (versions 1 to 6) and places things on them; finds and follows registered pictures, and labels round bottles and cups.
 - Coaches the person holding the phone, takes photos and videos of what is shown, and runs in A-Frame scenes and on headsets' browsers (tried only in an emulator).
+- Finds faces in the front camera's picture, as an optional module (2026-12-15) that a page loads only if it shows faces: glasses, hats, masks and make-up follow the face as it turns and changes expression. Google's MediaPipe (release 0.10.35, hosted with the site) runs in the page; the picture is sent nowhere.
 
-Where it has been tried, as of 2026-12-14:
+Where it has been tried, as of 2026-12-15:
 
 - On an iPhone in Safari: hit testing, walls, the toy rocket and the QR anchor. Seven recordings from that iPhone have been replayed through the engine on a laptop, to measure it.
 - On a Samsung Galaxy A51 in Chrome, on the browser's own AR: the rocket, walls, hit testing, and photos and video.
-- Everything else, including finding its place again after the picture is lost, metres from the accelerometer, image targets and A-Frame, has been measured in simulated rooms, on replays of the recordings, and in headless browsers, not yet on a phone.
+- Everything else, including finding its place again after the picture is lost, metres from the accelerometer, image targets, A-Frame and faces, has been measured in simulated rooms, on replays of the recordings, and in headless browsers, not yet on a phone.
 
-What it does not do yet: faces, the sky and hands; AR tied to places on a map; it is not published on npm (the tutorials' starter download has everything).
+What it does not do yet: the sky and hands; AR tied to places on a map; it is not published on npm (the tutorials' starter download has everything).
 
 ## Docs
 

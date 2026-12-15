@@ -37,42 +37,14 @@
  * ```
  */
 
-import type * as ThreeModule from 'three';
-import type { Object3D, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
+import { freeCamera, quietAFrame, sceneReady, type AFrameEntity, type AFrameLike, type AFrameScene, type Definition } from './aframeScene';
 import { ARSession } from './ARSession';
 import { ARSessionError } from './errors';
 import { PointerRay } from './PointerRay';
 import { SurfaceOutlines } from './SurfaceOutlines';
 import type { ARHit, ARPreference, ARSessionOptions } from './types';
 
-/** What this needs of A-Frame (the `AFRAME` the page has). */
-export interface AFrameLike {
-  registerComponent(name: string, definition: object): unknown;
-  /** The components registered so far, by name. */
-  components: Record<string, unknown>;
-  /** The copy of Three.js A-Frame draws with. */
-  THREE: typeof ThreeModule;
-}
-
-/** An A-Frame entity, as far as the components here use it. */
-export interface AFrameEntity extends HTMLElement {
-  object3D: Object3D;
-  sceneEl: AFrameScene;
-  hasLoaded: boolean;
-  setObject3D(type: string, object: Object3D): void;
-  removeObject3D(type: string): void;
-  emit(name: string, detail?: unknown, bubbles?: boolean): void;
-}
-
-/** `<a-scene>`, as far as the components here use it. */
-export interface AFrameScene extends AFrameEntity {
-  renderer: WebGLRenderer;
-  object3D: Scene;
-  /** The camera drawn from; A-Frame puts its entity on it as `el`. */
-  camera: (PerspectiveCamera & { el?: AFrameEntity }) | null;
-  /** The browser's frame, while its AR draws (A-Frame keeps it here). */
-  frame?: XRFrame | null;
-}
+export type { AFrameEntity, AFrameLike, AFrameScene } from './aframeScene';
 
 /**
  * The session's options, for every scene with `quar-ar`. The renderer, the
@@ -129,18 +101,6 @@ function sessionOf(el: AFrameEntity): ARSession | null {
   return scene ? made.get(scene) ?? null : null;
 }
 
-/** A component's definition: A-Frame calls its methods with the component as `this`. */
-type Definition<C> = {
-  schema?: Record<string, unknown>;
-  sceneOnly?: boolean;
-  after?: string[];
-  init?(): void;
-  update?(): void;
-  tick?(time: number, delta: number): void;
-  tock?(time: number, delta: number): void;
-  remove?(): void;
-} & ThisType<C>;
-
 interface QuarAR {
   el: AFrameScene;
   data: { prefer: string; capture: boolean; cameraPicture: string; stage: HTMLElement | null };
@@ -183,50 +143,6 @@ const RETICLE_LANDS_ON = ['any', 'level', 'upright'];
 
 /** How often `quar-surfaces` draws the surfaces again, in frames. */
 const SURFACES_EVERY = 6;
-
-/** The scene's camera, standing at the origin unturned, with nothing but the session to move it. */
-function freeCamera(scene: AFrameScene): void {
-  const entity = scene.camera?.el;
-  if (!entity) return;
-  // A-Frame's default camera looks round with the mouse, the keys and the
-  // phone's own turning, and stands 1.6 m up; here the session moves the
-  // camera's entity, from where the phone is, as A-Frame's own WebXR does
-  // (its Three.js puts the browser's AR pose on the entity, not on the camera
-  // in it). The camera stands at the entity's origin.
-  for (const controls of ['look-controls', 'wasd-controls']) {
-    if (entity.hasAttribute(controls)) entity.removeAttribute(controls);
-  }
-  entity.setAttribute('position', '0 0 0');
-  entity.setAttribute('rotation', '0 0 0');
-  entity.object3D.position.set(0, 0, 0);
-  entity.object3D.quaternion.set(0, 0, 0, 1);
-  scene.camera?.position.set(0, 0, 0);
-  scene.camera?.quaternion.set(0, 0, 0, 1);
-}
-
-/**
- * Keep A-Frame from asking for what the session asks for itself, from a tap:
- * its buttons to enter AR or VR, and its dialog asking for the motion
- * sensors (on an iPhone). Put `xr-mode-ui="enabled: false"` and
- * `device-orientation-permission-ui="enabled: false"` on the scene too:
- * A-Frame may have shown them before this runs.
- */
-function quietAFrame(scene: AFrameScene): void {
-  scene.setAttribute('xr-mode-ui', 'enabled: false');
-  if (scene.hasAttribute('device-orientation-permission-ui')) scene.removeAttribute('device-orientation-permission-ui');
-}
-
-/** Once the scene has loaded and has a camera. */
-function sceneReady(scene: AFrameScene): Promise<void> {
-  return new Promise((resolve) => {
-    const withCamera = () => {
-      if (scene.camera) resolve();
-      else scene.addEventListener('cameraready', () => resolve(), { once: true });
-    };
-    if (scene.hasLoaded) withCamera();
-    else scene.addEventListener('loaded', withCamera, { once: true });
-  });
-}
 
 const PREFERENCES: readonly string[] = ['auto', 'engine', 'webxr', 'preview'];
 

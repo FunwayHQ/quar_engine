@@ -15,7 +15,7 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
 - **Not yet on a phone**: A-Frame pages; photos and video on the engine
   (so not on an iPhone); following a picture or a label round a bottle; the
   engine in a worker on a slow Android phone, which is what the worker is
-  for; distances measured with the accelerometer.
+  for; distances measured with the accelerometer; faces (below).
 - **Only in an emulator** (IWER's Meta Quest 3, with its controllers):
   headsets. Drawn for both eyes and aimed with a controller there; hands
   are taken as controllers are, untried, and gaze and pinch (Apple Vision
@@ -84,10 +84,19 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
 
 - Nothing is kept between visits or shared between phones: no saved
   anchors, maps or scenes, no multi-user AR.
-- No face, hand or body tracking, no sky, no depth of the real scene, so
-  real things do not hide virtual ones (a page can draw a stand-in for a
-  known real object into the depth buffer only, as QUAR's bottle label demo
+- No hand or body tracking, no sky, no depth of the real scene, so real
+  things do not hide virtual ones (a page can draw a stand-in for a known
+  real object into the depth buffer only, as QUAR's bottle label demo
   does).
+- Faces are an optional module, apart from the AR session: `quar-face.js`,
+  which runs Google's MediaPipe (0.10.35) on the front camera's picture,
+  with a session of its own (`FaceSession`) and A-Frame components
+  (`registerFaceAFrame`). It is new (2026-12-15) and has been tried only in
+  a desktop browser with a drawn head, never on a phone. get-quar.mjs does
+  not fetch it, MediaPipe or the face model yet, and this skill has no
+  starter page for it: point the person to the site's face demo
+  (`face-demo.html`) and to the SDK's README ("Faces: an optional module"),
+  and do not write a face page from memory.
 - QR codes: versions 1 to 6, digits, capitals and bytes. Image targets:
   register the picture at about the camera frame's size; a picture seen
   larger than it was registered is not found. A label round a bottle or cup

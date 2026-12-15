@@ -1,6 +1,6 @@
 # Phase 9: faces, hands and the sky, as optional modules
 
-Decided on 2026-12-14, in answers to questions. Nothing is built yet: the work paused after the decisions were recorded, as asked.
+Decided on 2026-12-14, in answers to questions. Faces were built on 2026-12-15 ("Faces, as built", below), with two more decisions taken on the way; hands and the sky are not begun.
 
 The user's instruction: phase 9 is made of optional modules, not part of the core. The core is the engine (`quar_engine`, the WebAssembly tracker) and the SDK's AR session (`quar-sdk.js`). A page that uses no module downloads nothing more than it does today.
 
@@ -21,12 +21,19 @@ The user's instruction: phase 9 is made of optional modules, not part of the cor
 | The sky demo | A night sky, something flying in the sky, and weather |
 | Tutorials | One per module, written once that module has been tried on the user's phones |
 
+Decided on 2026-12-15, while faces were built:
+
+| Question | Answer |
+| --- | --- |
+| Which release of MediaPipe | 0.10.35, the last that sends nothing to Google. From 1.0.0 on, MediaPipe's tasks send Google metrics from the visitor's browser (to `odml.pa.googleapis.com`, every minute and when a task closes), and Google's notice asks pages to get their visitors' consent first. On the drawn head 0.10.35 found the same points and pose as 1.4.0, to every digit compared. `sdk/vendor-mediapipe.mjs` refuses a runtime that names that address. |
+| Photos and videos from the front camera | Saved as others see the face, the right way round, while the view is shown as a mirror would show it |
+
 ## The options that were weighed
 
 What runs the models:
 
 - **Google's MediaPipe** (chosen). Google's runtime and models, Apache 2.0, using the GPU where it can. It is the quickest way to a working page, and it is heavy:
-  - the runtime is 14.8 MB of WebAssembly (4.2 MB gzipped);
+  - the runtime is 14.8 MB of WebAssembly (4.2 MB gzipped) at 1.4.0; 0.10.35's, the one hosted, is 11.2 MB (3.3 MB gzipped);
   - the face model is 3.8 MB: 478 points, 52 expression weights, and the face's place and turn;
   - the hand model is 7.8 MB: 21 points a hand, and which hand it is;
   - it has no sky model;
@@ -47,7 +54,7 @@ These follow from the answers. Each can still be changed.
 Files and hosting:
 
 - The modules are written in TypeScript in `sdk/src/modules/face/`, `hands/` and `sky/`. Each is built into `docs/assets/quar-<name>.js` with its declarations, as `quar-sdk.js` is.
-- MediaPipe's runtime is hosted once, in `docs/assets/vendor/mediapipe/`: its WebAssembly, its loader and its licence, pinned to one version (1.4.0 when this was written).
+- MediaPipe's runtime is hosted once, in `docs/assets/vendor/mediapipe/`: its WebAssembly, its loader and its licence, pinned to one version: 0.10.35 (decided on 2026-12-15, above), in a folder named by it.
 - The models go in `docs/assets/models/`, each pinned, with its licence and terms.
 - No page loads anything from another server, as now.
 
@@ -85,7 +92,7 @@ The sky module:
 
 A-Frame components, the names to be settled as each is built:
 
-- for faces, the scene's face session (`quar-face`), an entity held on the face or a point of it (`quar-face-anchor`), and the face's mesh to paint (`quar-face-paint`);
+- for faces, as built: the scene's face session (`quar-face`), an entity held on the face or a point of it (`quar-face-anchor`), the face's mesh to paint (`quar-face-paint`), and the head hiding what is behind it (`quar-face-occluder`);
 - for hands, `quar-hand` and `quar-hand-joint`;
 - for the sky, `quar-sky`.
 
@@ -113,8 +120,37 @@ Demos:
 - **MediaPipe in Safari on the iPhone**: its GPU path needs WebGL 2, and its behaviour in Safari has not been tried here.
 - **The Galaxy A51's speed**: the QUAR engine already takes 55 to 58 ms a frame there. A face model on the processor may take as long again.
 - **8th Wall's sky model in MediaPipe's segmenter**: it is untried. If the segmenter does not take the model as it is, the model has to be run another way or converted.
-- **The repository grows by about 30 MB** (the runtime, 14.8 MB; faces, 3.8; hands, 7.8; the sky, 5.0), and again with each new MediaPipe version kept.
+- **The repository grows by about 28 MB** (the runtime as hosted at 0.10.35, 11.6 MB; faces, 3.8; hands, 7.8; the sky, 5.0), and again with each new MediaPipe version kept. Faces have added 15.4 MB.
 - **Test pictures**: faces and hands drawn from 3D models may not be found as real ones are, and the licences of what is used have to be checked.
+
+## Faces, as built (2026-12-15)
+
+Files:
+
+- The module: `sdk/src/modules/face/`, built into `docs/assets/quar-face.js` (108 KB, 33 KB gzipped) with `quar-face.d.ts` by `npm run build:site`. CI checks that both are the build of their sources.
+- MediaPipe 0.10.35 in `docs/assets/vendor/mediapipe/0.10.35/`: `vision_wasm_internal.wasm` (11,153,617 bytes, 3,273,990 gzipped), its loader (322 KB), the module (`vision_bundle.js`, 137 KB) and the licence.
+- The model: `docs/assets/models/face_landmarker-float16-1.task` (3,758,596 bytes), its licence and a note of its terms (made for AR entertainment; not for identifying anyone).
+- `npm run vendor:mediapipe` copies the runtime from `@mediapipe/tasks-vision` 0.10.35 and fetches the model, checking each file's SHA-256. These files are named by their version and carry no version tag, so a browser keeps them between publications of the site.
+- MediaPipe's mean face (`sdk/src/modules/face/canonical.ts`, written by `scripts/canonical_face.py` from MediaPipe's own files at 0.10.35): its points in centimetres, its texture coordinates, its triangles and the outlines MediaPipe names.
+
+What it does, and how it differs from the plan above:
+
+- `FaceSession` is as planned. It also has `attach(object, { face, point })`, and `loop: 'page'` with `beforeDraw` / `afterDraw` for A-Frame. Its world is the camera's: metres, the camera at the origin looking down -Z.
+- `FaceMesh` is the face's surface to paint, laid out as MediaPipe's mean face's texture, its eyes and mouth open unless closed. `FaceOccluder` draws the face and an ellipsoid the size of an average head into the depth only (`HEAD_SHAPE`, kept at least 4.8 mm behind every point of the mean face).
+- The model runs on the page, not in a worker: the face session reads no frames in a worker that it could share. On 'auto' it runs on the graphics chip where the browser has WebGL 2, and falls back to the processor if that fails.
+- It needs WebAssembly with SIMD (Safari 16.4 or later, Chrome 91 or later). MediaPipe's build without SIMD is not hosted, and the session says so to the person holding the phone.
+- The demo (`docs/face-demo.html`, with `docs/assets/quar-face-looks.js`) has the three looks decided above: glasses and a top hat that lifts with the eyebrows; a gold mask painted in the face's texture layout, with feathers; make-up multiplied into the picture, in three sets of colours. It has photos and video and a "More" panel, as planned.
+- The core changed only where the session's A-Frame helpers became shared (`sdk/src/session/aframeScene.ts`) and where the demos' start button serves the face session as well (`quar-demo.js`). The engine and `quar-sdk.js` gain no tracking.
+
+The checks, as done:
+
+- The test picture is not a CC0 model, as planned, but MediaPipe's own mean face, with eyes, brows and lips painted in its texture layout, drawn by WebGL on a head as a camera of known lens sees it. Every point is therefore known in the picture and in space.
+- At five poses (facing, turned 25 degrees, nodding and tilted, near and aside, further off), the points found lie on average 2.9 to 3.7% of the distance between the eyes from where they are drawn, the distance is within 1 to 3.5%, and the turn within 0.4 to 6.5 degrees (tolerances 8%, 8%, 10% and 10 degrees).
+- In A-Frame, a ball held on the tip of the nose is drawn exactly where MediaPipe found the tip, which lies 7% of the distance between the eyes from the drawn tip (tolerance 15%).
+- A photo shows the face on the side the camera saw it, where the page shows it on the other.
+- MediaPipe takes 27 to 29 ms a frame on the processor in headless Chromium.
+
+Not yet seen: any phone, the graphics chip path, Safari, the frame times on the iPhone and the Galaxy A51, and how the looks sit on a real face.
 
 ## Sources (as read on 2026-12-14)
 

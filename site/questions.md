@@ -32,7 +32,7 @@ Three.js, and A-Frame 1.8 through components of its own (A-Frame has not yet bee
 
 ### Is QUAR an alternative to 8th Wall?
 
-For pages that place things in a room or on a picture, it can be. QUAR is open source throughout, its world tracking included. 8th Wall's hosted platform closed in February 2026, and its world tracking is now distributed as a closed binary. 8th Wall has face and sky effects, which QUAR does not have yet, and a much longer record. [QUAR Engine and 8th Wall, compared](compare/8th-wall.html) sets them side by side, from each one's own pages.
+For pages that place things in a room or on a picture, it can be. QUAR is open source throughout, its world tracking included. 8th Wall's hosted platform closed in February 2026, and its world tracking is now distributed as a closed binary. 8th Wall has sky effects, which QUAR does not have yet, and a much longer record; QUAR's face effects are new and have not yet been tried on a phone. [QUAR Engine and 8th Wall, compared](compare/8th-wall.html) sets them side by side, from each one's own pages.
 
 ### How do I start?
 
@@ -40,4 +40,4 @@ The [tutorials](tutorials/) go step by step from a first page to things on floor
 
 ### What does it not do yet?
 
-Faces, the sky and hands, and AR tied to places on a map. Distances in metres, which the engine measures with the accelerometer, have not yet been checked on a phone; a surface needs something on it to be found; what was mapped is not recognised from the other side of the room; and headsets have been tried only in an emulator. [What works, and what does not yet](#status) has the details.
+The sky and hands, and AR tied to places on a map. Faces are new, and have not yet been tried on a phone. Distances in metres, which the engine measures with the accelerometer, have not yet been checked on a phone; a surface needs something on it to be found; what was mapped is not recognised from the other side of the room; and headsets have been tried only in an emulator. [What works, and what does not yet](#status) has the details.

@@ -27,6 +27,7 @@
     "build": "rollup -c",
     "build:site": "rollup -c rollup.site.config.js",
     "vendor:three": "rollup -c rollup.three.config.js",
+    "vendor:mediapipe": "node vendor-mediapipe.mjs",
     "dev": "rollup -c -w",
     "test": "jest",
     "test:watch": "jest --watch",
@@ -53,6 +54,7 @@
     "three": ">=0.150.0"
   },
   "devDependencies": {
+    "@mediapipe/tasks-vision": "0.10.35",
     "@rollup/plugin-commonjs": "^25.0.0",
     "@rollup/plugin-node-resolve": "^15.0.0",
     "@rollup/plugin-terser": "1.1.0",

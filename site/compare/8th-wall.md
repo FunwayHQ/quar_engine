@@ -4,7 +4,7 @@ heading: QUAR Engine and 8th Wall, compared
 summary: 8th Wall's hosted platform closed in February 2026, and its world tracking is now a closed binary. QUAR Engine is open source throughout, world tracking included, and much younger. Here are the two side by side.
 description: 8th Wall's hosted platform closed in February 2026 and its world tracking is now a closed binary. How QUAR Engine, open source throughout, compares, from each one's own pages.
 published: 2026-12-14
-checked: 2026-12-14
+checked: 2026-12-15
 ---
 
 QUAR's makers wrote this page. What it says of 8th Wall is taken from 8th Wall's own pages and one news article, listed under [Sources](#sources) as they read on the day shown above. If something here is out of date, or unfair to 8th Wall, please [open an issue](https://github.com/FunwayHQ/quar_engine/issues).
@@ -16,7 +16,7 @@ QUAR's makers wrote this page. What it says of 8th Wall is taken from 8th Wall's
 | Licence | MIT, all of it, world tracking included | MIT, except world tracking (SLAM): a closed binary under a licence of its own, released in January 2026 |
 | History | Young: version 0.5.0, December 2026 | Previously a paid service; Niantic bought it in 2022 |
 | Image targets | Flat, and wrapped round cylinders and cones | Flat, cylindrical and conical |
-| Faces | Not yet | Face effects |
+| Faces | New in December 2026, as an optional module on Google's MediaPipe; not yet tried on a phone | Face effects |
 | The sky | Not yet | Sky effects |
 | Hands | Not yet | Not included |
 | AR tied to places on a map | No | Not included (VPS and Maps) |
@@ -35,7 +35,7 @@ QUAR's world tracking is in its repository with everything else, under the same 
 
 ## Where 8th Wall is ahead
 
-- **Faces and the sky.** Face effects and sky effects are in its open-source engine. QUAR has neither yet.
+- **The sky, and faces with a record.** Sky effects and face effects are in its open-source engine. QUAR has no sky effects yet, and its face module, new in December 2026, has not yet been tried on a phone.
 - **A long record.** 8th Wall was a paid service before it was opened up, and Niantic bought it in 2022. QUAR is young: version 0.5.0 came out in December 2026, and its demos have been tried by eye on one iPhone and one Android phone.
 - **An app to build in.** 8th Wall has a desktop app. QUAR has no editor: a page is HTML and JavaScript, written in whatever editor you use.
 
@@ -50,7 +50,7 @@ QUAR's world tracking is in its repository with everything else, under the same 
 
 ## What QUAR does not have
 
-- Faces, the sky and hands.
+- The sky and hands. Its face module is new, and has not yet been tried on a phone.
 - AR tied to places on a map.
 - An editor, a hosted platform or a package on npm. The [tutorials' starter](../tutorials/) is a download with everything a page needs.
 - Much time on phones. As of December 2026 its demos have been tried by eye on one iPhone and one Android phone; most of what it does has been measured in simulated rooms and on recordings from a phone. [What works, and what does not yet](../#status) has the details.

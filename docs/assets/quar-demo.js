@@ -18,7 +18,7 @@ import {
   onVideoFrame as onEachVideoFrame,
   preferenceFromAddress,
   threadFromAddress,
-} from './quar-sdk.js?v=f2f5d3a3d6';
+} from './quar-sdk.js?v=6993bc1a61';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -49,14 +49,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=f2f5d3a3d6';
+} from './quar-sdk.js?v=6993bc1a61';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=f2f5d3a3d6', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=f2f5d3a3d6', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=6993bc1a61', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=6993bc1a61', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=f2f5d3a3d6', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=6993bc1a61', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -66,6 +66,15 @@ export const $ = (id) => document.getElementById(id);
  * shows on the start screen the same way.
  */
 export const DemoError = ARSessionError;
+
+/**
+ * Whether an error's message is written for the person: the SDK's own,
+ * from `quar-sdk.js` or from an optional module (`quar-face.js` carries a
+ * copy of the same class, so it is told by its name).
+ */
+function forPeople(err) {
+  return Boolean(err) && (err instanceof DemoError || err.name === 'ARSessionError');
+}
 
 /** Load and initialise the WASM engine. */
 export async function loadEngine() {
@@ -178,7 +187,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=f2f5d3a3d6';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=6993bc1a61';
 
 // ------------------------------------------------------ a target's size
 
@@ -284,7 +293,7 @@ export function wireStart(start) {
       console.error(err);
       if (errorBox) {
         errorBox.textContent =
-          err instanceof DemoError ? err.message : `The demo did not start (${(err && err.message) || err}).`;
+          forPeople(err) ? err.message : `The demo did not start (${(err && err.message) || err}).`;
         errorBox.hidden = false;
       }
       button.disabled = false;
@@ -322,6 +331,57 @@ export async function prepareSession({ near = 0.01, far = 100, ...options } = {}
   session.onFrame(() => pointer.update(session));
   const prepared = { THREE, renderer, scene, camera, session };
   // For a look from the browser's console, and for the site's tests.
+  window.quarDemo = prepared;
+  return prepared;
+}
+
+// ------------------------------------------------------ the face module
+
+/**
+ * Where the site hosts what the face module (`quar-face.js`) runs: Google's
+ * MediaPipe 0.10.35 and its face model, named by their versions and so
+ * without the site's version tag (see `sdk/vendor-mediapipe.mjs`).
+ */
+export const FACE_FILES = {
+  mediapipe: {
+    bundle: 'assets/vendor/mediapipe/0.10.35/vision_bundle.js',
+    loader: 'assets/vendor/mediapipe/0.10.35/vision_wasm_internal.js',
+    wasm: 'assets/vendor/mediapipe/0.10.35/vision_wasm_internal.wasm',
+  },
+  model: 'assets/models/face_landmarker-float16-1.task',
+};
+
+/**
+ * The face session's options as the face demos give them, with `options`
+ * added: where MediaPipe and the model are, and where the model runs as the
+ * address says (`?delegate=gpu` or `?delegate=cpu`; the graphics chip where
+ * the browser can, unless).
+ */
+export function faceSessionOptions(options = {}) {
+  const delegate = new URLSearchParams(location.search).get('delegate');
+  return { ...FACE_FILES, ...(delegate === 'gpu' || delegate === 'cpu' ? { delegate } : {}), ...options };
+}
+
+/**
+ * What the face demo needs before the tap: Three.js, a renderer on the
+ * page's `#scene` canvas, a scene, a camera, and the face session (from the
+ * face module, loaded here and nowhere else), whose model starts loading at
+ * once. As `prepareSession` does for the AR session.
+ */
+export async function prepareFaceSession({ near = 0.01, far = 20, ...options } = {}) {
+  const THREE = await loadThree();
+  let face;
+  try {
+    face = await import('./quar-face.js?v=6993bc1a61');
+  } catch (err) {
+    throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
+  }
+  const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(63, 1, near, far);
+  const session = await face.FaceSession.create({ THREE, renderer, scene, camera, stage: $('stage'), ...faceSessionOptions(options) });
+  const prepared = { THREE, renderer, scene, camera, session, face };
   window.quarDemo = prepared;
   return prepared;
 }
@@ -686,7 +746,7 @@ export function wireSessionStart(ready, { started, ended } = {}) {
   const showError = (err) => {
     console.error(err);
     if (!errorBox) return;
-    errorBox.textContent = err instanceof DemoError ? err.message : `The demo did not start (${(err && err.message) || err}).`;
+    errorBox.textContent = forPeople(err) ? err.message : `The demo did not start (${(err && err.message) || err}).`;
     errorBox.hidden = false;
   };
 
@@ -695,8 +755,11 @@ export function wireSessionStart(ready, { started, ended } = {}) {
   ready.then((p) => {
     prepared = p;
     const { session } = p;
-    showBackend(session);
-    offerThePreview(session, button);
+    // The AR session's own: which back end runs, and the made-up room.
+    if (session instanceof ARSession) {
+      showBackend(session);
+      offerThePreview(session, button);
+    }
     session.onEnd(() => {
       clearInterval(readings);
       $('start').hidden = false;
@@ -731,14 +794,16 @@ export function wireSessionStart(ready, { started, ended } = {}) {
     try {
       // First, while the tap still counts.
       await prepared.session.start();
-      // Where the browser's AR did not start after all, the engine runs.
-      showBackend(prepared.session);
       showRunning();
       clearInterval(readings);
-      readings = setInterval(() => {
-        showEngineDetails(prepared.session);
-        showBrowserDetails(prepared);
-      }, 500);
+      if (prepared.session instanceof ARSession) {
+        // Where the browser's AR did not start after all, the engine runs.
+        showBackend(prepared.session);
+        readings = setInterval(() => {
+          showEngineDetails(prepared.session);
+          showBrowserDetails(prepared);
+        }, 500);
+      }
       if (started) started(prepared);
     } catch (err) {
       showError(err);
