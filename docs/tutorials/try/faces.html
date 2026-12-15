@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta name="robots" content="noindex">
+  <meta charset="utf-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Glasses on a face</title>
+  <script type="importmap">
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=6bcbbb9bac" } }
+  </script>
+  <style>
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #note {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      top: calc(env(safe-area-inset-top) + 16px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    #loading { width: min(320px, 80vw); }
+    [hidden] { display: none !important; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  </style>
+</head>
+<body>
+  <main>
+    <div id="stage">
+      <canvas id="scene"></canvas>
+      <p id="note" role="status" hidden></p>
+    </div>
+
+    <div id="start">
+      <h1>Glasses on a face</h1>
+      <p>Glasses and a red nose, on your face, through the front camera.
+        The camera's picture stays on this device.</p>
+      <p id="loading-words">Loading the face model.</p>
+      <progress id="loading" max="1" aria-labelledby="loading-words">
+      </progress>
+      <button id="start-btn" type="button" disabled>Start</button>
+      <p id="start-error" hidden></p>
+    </div>
+  </main>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { FaceSession, FaceOccluder } from '../../assets/quar-face.js?v=6bcbbb9bac';
+
+    const $ = (id) => document.getElementById(id);
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true,
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    // The session stands the camera where the phone's camera is, and
+    // gives it the camera's view.
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 10);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+    sun.position.set(0.3, 1, 1);
+    scene.add(sun);
+
+    const session = await FaceSession.create({
+      THREE, renderer, scene, camera,
+      stage: $('stage'),
+      // Where this folder keeps MediaPipe and its face model. Their
+      // sizes, in bytes, are for the progress bar: a server that
+      // compresses a file does not say how large it is.
+      mediapipe: {
+        bundle: '../../assets/vendor/mediapipe/0.10.35/vision_bundle.js',
+        loader: '../../assets/vendor/mediapipe/0.10.35/vision_wasm_internal.js',
+        wasm: '../../assets/vendor/mediapipe/0.10.35/vision_wasm_internal.wasm',
+        wasmSize: 11153617,
+      },
+      model: '../../assets/models/face_landmarker-float16-1.task',
+      modelSize: 3758596,
+    });
+
+    // MediaPipe and the model began to load when the session was made:
+    // about 15 MB the first time. The camera can start meanwhile.
+    const LOADED = {
+      ready: 'The face model is ready.',
+      failed: 'The face model cannot run here.',
+    };
+    session.onLoading(({ stage, share }) => {
+      if (share !== null) $('loading').value = share;
+      if (LOADED[stage]) $('loading-words').textContent = LOADED[stage];
+    });
+
+    // The glasses go on point 168, between the eyes, where glasses rest
+    // on the nose. What is in the group is in the face's own axes, in
+    // metres, from that point: x towards the face's left, y up, z out of
+    // the face.
+    const glasses = makeGlasses();
+    scene.add(glasses);
+    session.attach(glasses, { point: 168 });
+
+    // A red nose on point 4, the tip of the nose, standing a little out
+    // of the face.
+    const nose = new THREE.Group();
+    const ball = new THREE.Mesh(
+      new THREE.SphereGeometry(0.014, 32, 16),
+      new THREE.MeshStandardMaterial({ color: 0xd8202a, roughness: 0.3 }),
+    );
+    ball.position.z = 0.006;
+    nose.add(ball);
+    scene.add(nose);
+    session.attach(nose, { point: 4 });
+
+    // What hides the parts of things that are behind the head: the
+    // face's own surface and an average head, drawn into the depth only
+    // and before everything else. It is laid on the face in each frame.
+    const hider = new FaceOccluder(THREE);
+    scene.add(hider.object);
+    session.onFrame(() => hider.update(session.face()));
+
+    // The glasses, from Three.js's shapes: two rims with tinted lenses,
+    // a bridge, and arms that run back past the temples to the ears.
+    function makeGlasses() {
+      const group = new THREE.Group();
+      const frame = new THREE.MeshStandardMaterial({
+        color: 0x2a2433, metalness: 0.4, roughness: 0.35,
+      });
+      const tint = new THREE.MeshStandardMaterial({
+        color: 0x6b4fa8, transparent: true, opacity: 0.35,
+        depthWrite: false,
+      });
+      for (const side of [-1, 1]) {
+        const rim = new THREE.Mesh(
+          new THREE.TorusGeometry(0.023, 0.0022, 12, 48), frame,
+        );
+        rim.position.set(side * 0.032, -0.006, 0.003);
+        const lens = new THREE.Mesh(
+          new THREE.CircleGeometry(0.023, 48), tint,
+        );
+        lens.position.copy(rim.position);
+        const arm = rod(
+          [side * 0.055, -0.004, 0.002], [side * 0.076, -0.012, -0.11],
+          frame,
+        );
+        group.add(rim, lens, arm);
+      }
+      group.add(rod([-0.0092, -0.002, 0.005], [0.0092, -0.002, 0.005],
+        frame));
+      return group;
+    }
+
+    // A thin rod from a to b ([x, y, z], in metres).
+    function rod(a, b, material) {
+      const from = new THREE.Vector3(...a);
+      const to = new THREE.Vector3(...b);
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(
+        0.0018, 0.0018, from.distanceTo(to), 10,
+      ), material);
+      mesh.position.addVectors(from, to).multiplyScalar(0.5);
+      mesh.quaternion.setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize(),
+      );
+      return mesh;
+    }
+
+    window.ar = {
+      THREE, renderer, scene, camera, session, glasses, nose, hider,
+    };
+
+    // What the person should know, said only when it changes.
+    const WORDS = {
+      loading: 'Loading the face model.',
+      searching: 'Looking for a face. Hold the phone at arm\'s length.',
+    };
+    let said = null;
+    session.onFrame(() => {
+      const words = WORDS[session.state] ?? '';
+      if (words === said) return;
+      said = words;
+      $('note').textContent = words;
+      $('note').hidden = !words;
+    });
+
+    $('start-btn').addEventListener('click', async () => {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        // The camera is asked for first, while the tap still counts.
+        await session.start();
+      } catch (err) {
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+    });
+    $('start-btn').disabled = false;
+
+    session.onEnd(() => {
+      $('start').hidden = false;
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) => {
+      console.error(err);
+      $('note').textContent = 'The camera stopped. Reload to start.';
+      $('note').hidden = false;
+    });
+  </script>
+</body>
+</html>

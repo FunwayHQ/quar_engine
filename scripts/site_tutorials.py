@@ -4,13 +4,13 @@
     site/tutorials/<name>.md       a tutorial's text
     site/tutorials/pages/<file>    its finished page, as a reader writes it
     site/tutorials/layout.html     the reading layout every page of text shares
-    site/tutorials/starter/        the starter's own files (its README, its index)
+    site/tutorials/starter/        the zips' own files (their READMEs, the starter's index)
 
 What is written (each with `?v=0` references, stamped by build-site.py):
 
     docs/tutorials/index.html, docs/tutorials/<name>.html   the texts
     docs/tutorials/try/<file>                               the finished pages with the site's paths
-    docs/assets/quar-starter-files.js                       what the starter zip holds
+    docs/assets/quar-starter-files.js                       what the two zips hold
 
 A tutorial's text is a small subset of Markdown: `##` and `###` headings,
 paragraphs, `-` and `1.` lists, `>` notes, tables (`| a | b |` lines: a
@@ -27,7 +27,15 @@ the code its finished page runs, and the site tests run every finished page.
 A finished page is written for the starter's folder: QUAR in ./quar/,
 Three.js and A-Frame in ./vendor/. On the site it is served from
 docs/tutorials/try/ with those paths turned into the site's own, and in
-the starter zip as it is (markers taken out of both).
+its zip as it is (markers taken out of both).
+
+There are two zips (DOWNLOADS), both put together in the reader's browser
+by docs/assets/quar-starter.js: the starter, and faces and hands, whose
+MediaPipe and models (23 MB) the other tutorials do not need. A tutorial
+says which holds its page (`download:`, the starter unless given), and
+`<!-- starter -->` or `<!-- starter: faces-and-hands -->` offers one. The
+two are laid out alike: a file both hold is at the same path, the same
+bytes, so either can be unpacked over the other.
 """
 import html
 import json
@@ -41,23 +49,67 @@ from qr_svg import qr_svg
 # Where the site is published: the finished pages' addresses in their QR codes.
 SITE_URL = "https://engine.quar.pro/"
 
-# A reader's path, and the site's file it stands for. The starter zip holds
-# each of these at the reader's path; a finished page on the site loads the
+# The zips a reader can download, by name: the folder each unpacks into,
+# its README (a name of its own, so that one can be unpacked over the
+# other), the variable that lists it in quar-starter-files.js, and its
+# button. The starter's index lists the starter's pages.
+DOWNLOADS = {
+    "starter": {
+        "folder": "quar-starter",
+        "readme": "README.txt",
+        "export": "STARTER_FILES",
+        "button": "Download the starter",
+        "says": "A zip of about {size}, put together in your browser from this site's own files.",
+    },
+    "faces-and-hands": {
+        "folder": "quar-faces-and-hands",
+        "readme": "README-faces-and-hands.txt",
+        "export": "FACES_AND_HANDS_FILES",
+        "button": "Download faces and hands",
+        "says": "A zip of about {size}, put together in your browser from this site's own files.",
+    },
+}
+STARTER = ("starter",)
+FACES_AND_HANDS = ("faces-and-hands",)
+BOTH = ("starter", "faces-and-hands")
+
+# MediaPipe's runtime as the face and hands modules use it (named by its
+# version, untagged: a new version is a new folder).
+MEDIAPIPE = "vendor/mediapipe/0.10.35/"
+
+# A reader's path, and the site's file it stands for. Each zip named holds
+# the file at the reader's path; a finished page on the site loads the
 # site's file instead.
 READER_FILES = [
-    # reader's path, the site's path (from docs/), whether the site tags it
-    ("quar/quar-sdk.js", "assets/quar-sdk.js", True),
-    ("quar/quar-sdk.d.ts", "assets/quar-sdk.d.ts", False),
-    ("quar/pkg/quar_engine.js", "pkg/quar_engine.js", True),
-    ("quar/pkg/quar_engine_bg.wasm", "pkg/quar_engine_bg.wasm", True),
-    ("quar/pkg/quar_engine.d.ts", "pkg/quar_engine.d.ts", False),
-    ("quar/quar-engine-worker.js", "assets/quar-engine-worker.js", True),
-    ("vendor/three.module.min.js", "assets/vendor/three.module.min.js", True),
-    ("vendor/LICENSE-three.txt", "assets/vendor/LICENSE-three.txt", False),
-    ("vendor/aframe.min.js", "assets/vendor/aframe.min.js", True),
-    ("vendor/LICENSE-aframe.txt", "assets/vendor/LICENSE-aframe.txt", False),
-    ("picture.jpg", "assets/demo-target.jpg", False),
-    ("qr-code.svg", "assets/demo-qr.svg", False),
+    # reader's path, the site's path (from docs/), whether the site tags it, the zips that hold it
+    ("quar/quar-sdk.js", "assets/quar-sdk.js", True, STARTER),
+    ("quar/quar-sdk.d.ts", "assets/quar-sdk.d.ts", False, STARTER),
+    ("quar/pkg/quar_engine.js", "pkg/quar_engine.js", True, STARTER),
+    ("quar/pkg/quar_engine_bg.wasm", "pkg/quar_engine_bg.wasm", True, STARTER),
+    ("quar/pkg/quar_engine.d.ts", "pkg/quar_engine.d.ts", False, STARTER),
+    ("quar/quar-engine-worker.js", "assets/quar-engine-worker.js", True, STARTER),
+    ("vendor/three.module.min.js", "assets/vendor/three.module.min.js", True, BOTH),
+    ("vendor/LICENSE-three.txt", "assets/vendor/LICENSE-three.txt", False, BOTH),
+    ("vendor/aframe.min.js", "assets/vendor/aframe.min.js", True, STARTER),
+    ("vendor/LICENSE-aframe.txt", "assets/vendor/LICENSE-aframe.txt", False, STARTER),
+    ("picture.jpg", "assets/demo-target.jpg", False, STARTER),
+    ("qr-code.svg", "assets/demo-qr.svg", False, STARTER),
+    ("quar/quar-face.js", "assets/quar-face.js", True, FACES_AND_HANDS),
+    ("quar/quar-face.d.ts", "assets/quar-face.d.ts", False, FACES_AND_HANDS),
+    ("quar/quar-hands.js", "assets/quar-hands.js", True, FACES_AND_HANDS),
+    ("quar/quar-hands.d.ts", "assets/quar-hands.d.ts", False, FACES_AND_HANDS),
+    *(
+        (MEDIAPIPE + name, "assets/" + MEDIAPIPE + name, False, FACES_AND_HANDS)
+        for name in ("vision_bundle.js", "vision_wasm_internal.js", "vision_wasm_internal.wasm", "LICENSE.txt")
+    ),
+    *(
+        ("models/" + name, "assets/models/" + name, False, FACES_AND_HANDS)
+        for name in (
+            "face_landmarker-float16-1.task", "face_landmarker-float16-1.txt",
+            "hand_landmarker-float16-1.task", "hand_landmarker-float16-1.txt",
+            "LICENSE-Apache-2.0.txt",
+        )
+    ),
 ]
 
 # The longest line of code a tutorial shows: what the text column holds on a
@@ -158,11 +210,12 @@ class FinishedPage:
             raise TutorialError(f"pages/{self.name}: [{', '.join(opened)}] not closed")
         self.text = "\n".join(clean)
         self.used = set()
-        known = {reader for reader, _, _ in READER_FILES}
-        for found in READER_PATH.finditer(self.text):
-            if found.group(1)[2:] not in known:
+        known = {reader for reader, _, _, _ in READER_FILES}
+        self.names = sorted({found.group(1)[2:] for found in READER_PATH.finditer(self.text)})
+        for name in self.names:
+            if name not in known:
                 raise TutorialError(
-                    f"pages/{self.name} names {found.group(1)}, which the starter does not hold "
+                    f"pages/{self.name} names ./{name}, which no zip holds "
                     f"(add it to READER_FILES in scripts/site_tutorials.py)"
                 )
 
@@ -184,10 +237,10 @@ class FinishedPage:
         if "<head>\n" not in self.text:
             raise TutorialError(f"pages/{self.name}: no <head> line to mark the page not to be indexed")
         text = self.text.replace("<head>\n", "<head>\n" + site_found.NOT_INDEXED, 1)
-        for reader, site, tagged in READER_FILES:
+        for reader, site, tagged, _ in READER_FILES:
             target = f"../../{site}" + ("?v=0" if tagged else "")
             text = re.sub(rf"""(["'])\./{re.escape(reader)}(["'])""", rf"\g<1>{target}\g<2>", text)
-        left = re.search(r"""["']\./(quar|vendor)/""", text)
+        left = re.search(r"""["']\./(quar|vendor|models)/""", text)
         if left:
             raise TutorialError(f"pages/{self.name}: a path into ./{left.group(1)}/ the site does not have")
         return text
@@ -403,10 +456,17 @@ def try_panel(tutorial, page):
     )
 
 
-STARTER_PANEL = """<div class="starter">
-<p><button class="btn btn-primary" type="button" id="starter-btn" disabled>Download the starter</button></p>
-<p class="starter-status" id="starter-status" role="status" aria-live="polite">A zip of about {size}, put together in your browser from this site's own files.</p>
-</div>"""
+def download_panel(name, size):
+    """The button that downloads zip `name` (its id `<name>-btn`), and what it says beside it."""
+    download = DOWNLOADS[name]
+    return (
+        '<div class="starter">\n'
+        f'<p><button class="btn btn-primary" type="button" id="{name}-btn" disabled>{escape(download["button"])}</button></p>\n'
+        f'<p class="starter-status" id="{name}-status" role="status" aria-live="polite">'
+        f'{escape(download["says"].replace("{size}", size))}</p>\n'
+        "</div>"
+    )
+
 
 STARTER_SCRIPT = '  <script type="module" src="../assets/quar-starter.js?v=0"></script>\n'
 
@@ -445,17 +505,18 @@ def build(root):
         for field in ("title", "summary", "page"):
             if field not in fields:
                 raise TutorialError(f"{name}.md: no `{field}:` line")
-        unknown = set(fields) - {"title", "summary", "page", "preview"}
+        unknown = set(fields) - {"title", "summary", "page", "preview", "download"}
         if unknown:
             raise TutorialError(f"{name}.md: unknown field(s) {', '.join(sorted(unknown))}")
         if fields["page"] not in pages:
             raise TutorialError(f"{name}.md: no finished page pages/{fields['page']}")
+        if fields.setdefault("download", "starter") not in DOWNLOADS:
+            raise TutorialError(f"{name}.md: `download: {fields['download']}`, where the zips are {', '.join(DOWNLOADS)}")
         tutorials.append({"name": name, "number": number, "fields": fields, "body": body})
 
     out = {}
     starter_used = False
-    starter_module, starter_size = starter_files(root, source, tutorials, pages)
-    panel = STARTER_PANEL.replace("{size}", starter_size)
+    starter_module, sizes = download_files(root, source, tutorials, pages)
 
     def tutorial_list(_):
         rows = "".join(
@@ -466,10 +527,13 @@ def build(root):
         )
         return f'<ol class="lesson-list">{rows}</ol>'
 
-    def starter(_):
+    def starter(value):
         nonlocal starter_used
+        name = value or "starter"
+        if name not in DOWNLOADS:
+            raise TutorialError(f"<!-- starter: {name} -->: the zips are {', '.join(DOWNLOADS)}")
         starter_used = True
-        return panel
+        return download_panel(name, sizes[name])
 
     directives = {"tutorials": tutorial_list, "starter": starter}
 
@@ -543,50 +607,64 @@ def build(root):
     return out
 
 
-def zipped_size(contents):
-    """About how large a zip of `contents` ({path: bytes}) comes out, each file deflated as a browser does."""
+def zipped_size(contents, folder):
+    """About how large a zip of `contents` ({path: bytes}) in `folder` comes out, each file deflated as a browser does."""
     total = 22
     for path, data in contents.items():
-        name = len(f"quar-starter/{path}".encode("utf-8"))
+        name = len(f"{folder}/{path}".encode("utf-8"))
         packed = len(zlib.compress(data, 6)) - 6  # raw deflate: no zlib header or check
         total += 30 + 46 + 2 * name + min(packed, len(data))
     return f"{total / 1e6:.1f} MB"
 
 
-def starter_files(root, source, tutorials, pages):
-    """The module that lists what the starter zip holds (texts in it, other files by their
-    address on the site), and about how large the zip comes out."""
+def download_files(root, source, tutorials, pages):
+    """The module that lists what each zip holds (texts in it, other files by their address
+    on the site), and about how large each comes out: (module, {name: size})."""
     worker = re.search(r"const WORKER = `(.*?)`;", (root / "plugins" / "quar" / "skills" / "ar-pages" / "scripts" / "get-quar.mjs").read_text(encoding="utf-8"), re.S)
     if not worker:
         raise TutorialError("get-quar.mjs: no `const WORKER = `...`;` to take the starter's worker from")
     worker_text = worker.group(1).replace("\\`", "`")
-    index = (source / "starter" / "index.html").read_text(encoding="utf-8")
-    rows = "\n".join(
-        f'      <li><a href="{attribute(t["fields"]["page"])}">{escape(t["fields"]["title"])}</a></li>'
-        for t in tutorials
-    )
-    index = index.replace("{{pages}}", rows)
-    files = [{"path": "index.html", "text": index}]
-    files += [{"path": t["fields"]["page"], "text": pages[t["fields"]["page"]].text} for t in tutorials]
-    files.append({"path": "README.txt", "text": (source / "starter" / "README.txt").read_text(encoding="utf-8")})
-    files.append({"path": "quar/LICENSE.txt", "text": (root / "LICENSE").read_text(encoding="utf-8")})
-    files.append({"path": "quar/quar-engine-worker.js", "text": worker_text})
-    for reader, site, tagged in READER_FILES:
-        if reader == "quar/quar-engine-worker.js":
-            continue  # written above: the site's worker is laid out for the site's folders
-        files.append({"path": reader, "url": f"../{site}" + ("?v=0" if tagged else "")})
-    contents = {}
-    for file in files:
-        if "text" in file:
-            contents[file["path"]] = file["text"].encode("utf-8")
-        else:
-            site = file["url"].split("?")[0].removeprefix("../")
-            contents[file["path"]] = (root / "docs" / site).read_bytes()
-    data = json.dumps(files, indent=1, ensure_ascii=False)
+    lists = []
+    sizes = {}
+    for name, download in DOWNLOADS.items():
+        holds = [t for t in tutorials if t["fields"]["download"] == name]
+        files = []
+        if name == "starter":
+            index = (source / "starter" / "index.html").read_text(encoding="utf-8")
+            rows = "\n".join(
+                f'      <li><a href="{attribute(t["fields"]["page"])}">{escape(t["fields"]["title"])}</a></li>'
+                for t in holds
+            )
+            files.append({"path": "index.html", "text": index.replace("{{pages}}", rows)})
+        files += [{"path": t["fields"]["page"], "text": pages[t["fields"]["page"]].text} for t in holds]
+        files.append({"path": download["readme"], "text": (source / "starter" / download["readme"]).read_text(encoding="utf-8")})
+        files.append({"path": "quar/LICENSE.txt", "text": (root / "LICENSE").read_text(encoding="utf-8")})
+        if name == "starter":
+            files.append({"path": "quar/quar-engine-worker.js", "text": worker_text})
+        for reader, site, tagged, zips in READER_FILES:
+            if name not in zips or reader == "quar/quar-engine-worker.js":
+                continue  # the worker is written above: the site's is laid out for the site's folders
+            files.append({"path": reader, "url": f"../{site}" + ("?v=0" if tagged else "")})
+        held = {file["path"] for file in files}
+        for t in holds:
+            page = pages[t["fields"]["page"]]
+            for named in page.names:
+                if named not in held:
+                    raise TutorialError(f"pages/{page.name} names ./{named}, which its zip ({name}) does not hold")
+        contents = {}
+        for file in files:
+            if "text" in file:
+                contents[file["path"]] = file["text"].encode("utf-8")
+            else:
+                site = file["url"].split("?")[0].removeprefix("../")
+                contents[file["path"]] = (root / "docs" / site).read_bytes()
+        sizes[name] = zipped_size(contents, download["folder"])
+        lists.append(f"export const {download['export']} = {json.dumps(files, indent=1, ensure_ascii=False)};\n")
     module = (
-        "// Written by scripts/build-site.py from site/tutorials/: what the QUAR starter\n"
-        "// zip holds. A file with `text` is put in as it is; one with `url` is fetched\n"
-        "// from the site (relative to this module). Do not edit: run the script.\n"
-        f"export const STARTER_FILES = {data};\n"
+        "// Written by scripts/build-site.py from site/tutorials/: what the zips of\n"
+        "// the tutorials hold, the starter and faces and hands. A file with `text`\n"
+        "// is put in as it is; one with `url` is fetched from the site (relative to\n"
+        "// this module). Do not edit: run the script.\n"
+        + "".join(lists)
     )
-    return module, zipped_size(contents)
+    return module, sizes

@@ -6577,11 +6577,142 @@ function unzip(buffer) {
   return files;
 }
 
+/**
+ * Serve the finished page `file` (faces.html, hands.html) with MediaPipe on
+ * the processor, as the demos' tests run it (`?delegate=cpu` there): the
+ * page itself leaves that to the module, which takes the graphics chip
+ * where there is WebGL 2, and headless Chromium draws WebGL on the
+ * processor too, ten times slower than MediaPipe's own processor path (1.1 s
+ * a frame for the hand model when this was written, against about 0.1).
+ * `delegate: 'cpu'` goes after the model's size, in the call that loads it.
+ * The zip's test runs the page as it is.
+ */
+async function onTheProcessor(page, file) {
+  await page.route(`**/tutorials/try/${file}`, async (route) => {
+    const response = await route.fetch();
+    const text = await response.text();
+    const body = text.replace(/(\n(\s*)modelSize: \d+,\n)/, "$1$2delegate: 'cpu',\n");
+    expect(body, `${file} gives the model's size, to put the delegate after`).not.toBe(text);
+    await route.fulfill({ response, body });
+  });
+}
+
+/**
+ * Where the face tutorial's finished page (`faces.html`) draws its red nose
+ * and its glasses once the drawn head (`cameraShowingAFace`) has stood at
+ * `pose` for a while: the nose's group on the face's point 4 and drawn on
+ * the stage where MediaPipe saw that point, in the page's pixels as the
+ * page shows the picture (mirrored), and that point against the drawn tip
+ * of the nose (as a share of the distance between the eyes); the glasses
+ * on point 168; the head's hider shown; the camera where the session
+ * stands it. Null if no face is found.
+ */
+function faceTutorialAt(page, pose) {
+  return page.evaluate(async (pose) => {
+    window.facePose = pose;
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    while (!window.faceDrawn || JSON.stringify(window.faceDrawn.pose) !== JSON.stringify(pose)) await wait(30);
+    await wait(1200);
+    for (let i = 0; i < 50 && window.ar.session.state !== 'found'; i += 1) await wait(100);
+    const { session, camera, THREE, nose, glasses, hider } = window.ar;
+    const face = session.face();
+    if (!face) return null;
+    const point = (i) => new THREE.Vector3(face.points[i * 3], face.points[i * 3 + 1], face.points[i * 3 + 2]);
+    const at = nose.getWorldPosition(new THREE.Vector3());
+    const stage = document.getElementById('stage').getBoundingClientRect();
+    const ndc = at.clone().project(camera);
+    const ball = [(1 - ndc.x) / 2 * stage.width, (1 - ndc.y) / 2 * stage.height];
+    const { width: fw, height: fh } = session.details.frame;
+    const scale = Math.max(stage.width / fw, stage.height / fh);
+    const onStage = ([x, y]) => [stage.width / 2 - (x - fw / 2) * scale, stage.height / 2 + (y - fh / 2) * scale];
+    const tip = onStage(window.faceDrawn.pixels[4]);
+    const landmark = onStage([face.landmarks[12] * fw, face.landmarks[13] * fh]);
+    const eye = (ids) => onStage([0, 1].map((k) => ids.reduce((sum, i) => sum + window.faceDrawn.pixels[i][k], 0) / ids.length));
+    const [right, left] = [eye([33, 133]), eye([362, 263])];
+    return {
+      noseOnItsPoint: at.distanceTo(point(4)),
+      glassesOnTheirPoint: glasses.getWorldPosition(new THREE.Vector3()).distanceTo(point(168)),
+      drawnOnItsPoint: Math.hypot(ball[0] - landmark[0], ball[1] - landmark[1]),
+      pointFromTheTip: Math.hypot(landmark[0] - tip[0], landmark[1] - tip[1]) / Math.hypot(right[0] - left[0], right[1] - left[1]),
+      shown: [nose.visible, glasses.visible],
+      hiding: hider.object.children.every((child) => child.visible),
+      cameraAt: camera.getWorldPosition(new THREE.Vector3()).toArray(),
+      delegate: session.details.delegate,
+      modelMs: session.details.modelMs,
+    };
+  }, pose);
+}
+
+/**
+ * Where the hands tutorial's finished page (`hands.html`) draws its light
+ * and its band once the drawn hand (`cameraShowingAHand`, seen as the front
+ * camera sees: 63 degrees across its height, shown mirrored) has stood at
+ * `pose` for a while: the light's group on the tip of the index finger and
+ * drawn where MediaPipe saw it, that point against the drawn tip (as a
+ * share of the drawn palm's length), the band's group on the wrist, the
+ * band as wide as the arm and the stone its own size, the hider shown.
+ * Null if no hand is found.
+ */
+function handTutorialAt(page, pose) {
+  return page.evaluate(async (pose) => {
+    window.handPoses = [pose];
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    while (!window.handsDrawn || JSON.stringify(window.handsDrawn.poses) !== JSON.stringify([pose])) await wait(30);
+    await wait(1500);
+    // Waiting up to 5 s for a hand let go a moment ago, as `handsAt` does.
+    for (let i = 0; i < 50 && !window.ar.hands.hand(); i += 1) await wait(100);
+    const { hands, camera, THREE, tip, light, wrist, band, stone, hider } = window.ar;
+    const hand = hands.hand();
+    if (!hand) return null;
+    const at = tip.getWorldPosition(new THREE.Vector3());
+    const stage = document.getElementById('stage').getBoundingClientRect();
+    const ndc = at.clone().project(camera);
+    const shownAt = [(1 - ndc.x) / 2 * stage.width, (1 - ndc.y) / 2 * stage.height];
+    const video = document.querySelector('#stage video');
+    const [fw, fh] = [video.videoWidth, video.videoHeight];
+    const scale = Math.max(stage.width / fw, stage.height / fh);
+    const onStage = ([x, y]) => [stage.width / 2 - (x - fw / 2) * scale, stage.height / 2 + (y - fh / 2) * scale];
+    const drawn = window.handsDrawn.hands[0].pixels;
+    const landmark = onStage([hand.landmarks[8].x * fw, hand.landmarks[8].y * fh]);
+    const [wristDrawn, knuckle, tipDrawn] = [onStage(drawn[0]), onStage(drawn[9]), onStage(drawn[8])];
+    return {
+      side: hand.side,
+      onItsJoint: at.distanceTo(new THREE.Vector3().fromArray(hand.joints, 8 * 3)),
+      wristOnItsJoint: wrist.getWorldPosition(new THREE.Vector3()).distanceTo(new THREE.Vector3(...hand.wrist.position)),
+      drawnOnItsPoint: Math.hypot(shownAt[0] - landmark[0], shownAt[1] - landmark[1]),
+      pointFromTheTip: Math.hypot(landmark[0] - tipDrawn[0], landmark[1] - tipDrawn[1]) / Math.hypot(knuckle[0] - wristDrawn[0], knuckle[1] - wristDrawn[1]),
+      band: band.scale.toArray(),
+      radii: hand.forearm.radii,
+      stone: stone.scale.toArray(),
+      shown: [tip.visible, wrist.visible],
+      hiding: hider.object.visible,
+      cameraAt: camera.getWorldPosition(new THREE.Vector3()).toArray(),
+      pinch: hand.pinch,
+      colour: light.material.color.getHex(),
+      delegate: hands.details.delegate,
+      modelMs: hands.details.modelMs,
+    };
+  }, pose);
+}
+
 test.describe('the tutorials', () => {
   const source = path.join(repo, 'site', 'tutorials');
   const order = fs.readFileSync(path.join(source, 'index.md'), 'utf8').match(/^order: (.+)$/m)[1].split(',').map((name) => name.trim());
   /** Each tutorial's finished page, by the tutorial's name. */
   const finished = Object.fromEntries(order.map((name) => [name, fs.readFileSync(path.join(source, `${name}.md`), 'utf8').match(/^page: (.+)$/m)[1].trim()]));
+  /** The zip each tutorial's finished page comes in, by the tutorial's name: the starter, or faces and hands. */
+  const zipOf = Object.fromEntries(order.map((name) => [name, (fs.readFileSync(path.join(source, `${name}.md`), 'utf8').match(/^download: (.+)$/m) || [null, 'starter'])[1].trim()]));
+  /** The finished pages a zip holds. */
+  const pagesIn = (zip) => order.filter((name) => zipOf[name] === zip).map((name) => finished[name]);
+  /** A zip downloaded from the tutorials' index by its button, unpacked: its files by their path in its folder. */
+  async function downloaded(page, zip, folder) {
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click(`#${zip}-btn`)]);
+    expect(download.suggestedFilename()).toBe(`${folder}.zip`);
+    await expect(page.locator(`#${zip}-status`)).toContainText(`Downloaded ${folder}.zip`);
+    const files = unzip(fs.readFileSync(await download.path()));
+    expect(Object.keys(files).every((name) => name.startsWith(`${folder}/`))).toBe(true);
+    return Object.fromEntries(Object.entries(files).map(([name, data]) => [name.slice(folder.length + 1), data]));
+  }
   /** A finished page as a reader writes it: its source without the build's markers. */
   const asWritten = (file) => fs.readFileSync(path.join(source, 'pages', file), 'utf8').split('\n')
     .filter((line) => !/^\s*(?:\/\/|<!--|\/\*)\s*\[\/?[a-z0-9-]+\]\s*(?:-->|\*\/)?\s*$/.test(line)).join('\n');
@@ -6629,6 +6760,11 @@ test.describe('the tutorials', () => {
     const listed = await page.locator('ol.lesson-list a').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
     expect(listed).toEqual(order.map((name) => `${name}.html`));
     await expect(page.locator('#starter-btn')).toBeEnabled();
+    await expect(page.locator('#faces-and-hands-btn')).toBeEnabled();
+    // Each button says how large its zip comes out, the second the larger.
+    const sizes = await page.locator('.starter-status').evaluateAll((all) => all.map((status) => Number(status.textContent.match(/about ([\d.]+) MB/)[1])));
+    expect(sizes).toHaveLength(2);
+    expect(sizes[1]).toBeGreaterThan(sizes[0]);
   });
 
   for (const name of ['index', ...order]) {
@@ -6657,15 +6793,12 @@ test.describe('the tutorials', () => {
   test('the starter: put together in the browser, unpacked and served as it is, its first page runs on the engine', async ({ page }) => {
     test.setTimeout(180_000);
     await page.goto('/tutorials/');
-    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#starter-btn')]);
-    expect(download.suggestedFilename()).toBe('quar-starter.zip');
-    await expect(page.locator('#starter-status')).toContainText('Downloaded quar-starter.zip');
-    const files = unzip(fs.readFileSync(await download.path()));
-    const names = Object.keys(files).map((name) => name.replace(/^quar-starter\//, ''));
-    expect(Object.keys(files).every((name) => name.startsWith('quar-starter/'))).toBe(true);
-    // Each finished page as a reader writes it, and every file it names.
-    for (const file of Object.values(finished)) {
-      expect(files[`quar-starter/${file}`].toString('utf8')).toBe(asWritten(file));
+    const files = await downloaded(page, 'starter', 'quar-starter');
+    const names = Object.keys(files);
+    // Each of its finished pages as a reader writes it, and every file it names.
+    expect(pagesIn('starter').length).toBeGreaterThan(5);
+    for (const file of pagesIn('starter')) {
+      expect(files[file].toString('utf8')).toBe(asWritten(file));
       for (const [, named] of asWritten(file).matchAll(/["'](\.\/[^"'?#\s]+)["']/g)) {
         expect(names, `${file} names ${named}`).toContain(named.slice(2));
       }
@@ -6673,16 +6806,21 @@ test.describe('the tutorials', () => {
     for (const needed of ['index.html', 'README.txt', 'quar/SOURCE.txt', 'quar/LICENSE.txt', 'vendor/LICENSE-three.txt', 'vendor/LICENSE-aframe.txt', 'quar/quar-sdk.d.ts', 'quar/pkg/quar_engine.d.ts']) {
       expect(names).toContain(needed);
     }
+    // Faces and hands come in a zip of their own: none of their pages, their
+    // modules, MediaPipe or its models is in the starter.
+    for (const file of pagesIn('faces-and-hands')) expect(names).not.toContain(file);
+    expect(pagesIn('faces-and-hands')).toEqual(['faces.html', 'hands.html']);
+    expect(names.filter((name) => /mediapipe|^models\/|\.task$|quar-face|quar-hands/.test(name))).toEqual([]);
     // The engine and the session are the site's own, byte for byte.
-    expect(files['quar-starter/quar/pkg/quar_engine_bg.wasm'].equals(fs.readFileSync(path.join(repo, 'docs', 'pkg', 'quar_engine_bg.wasm')))).toBe(true);
-    expect(files['quar-starter/quar/quar-sdk.js'].equals(fs.readFileSync(path.join(repo, 'docs', 'assets', 'quar-sdk.js')))).toBe(true);
+    expect(files['quar/pkg/quar_engine_bg.wasm'].equals(fs.readFileSync(path.join(repo, 'docs', 'pkg', 'quar_engine_bg.wasm')))).toBe(true);
+    expect(files['quar/quar-sdk.js'].equals(fs.readFileSync(path.join(repo, 'docs', 'assets', 'quar-sdk.js')))).toBe(true);
     // The starter's own worker loads the engine from beside it.
-    expect(files['quar-starter/quar/quar-engine-worker.js'].toString('utf8')).toContain("from './pkg/quar_engine.js'");
+    expect(files['quar/quar-engine-worker.js'].toString('utf8')).toContain("from './pkg/quar_engine.js'");
 
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'quar-tutorial-starter-'));
     try {
       for (const [name, data] of Object.entries(files)) {
-        const to = path.join(folder, name);
+        const to = path.join(folder, 'quar-starter', name);
         fs.mkdirSync(path.dirname(to), { recursive: true });
         fs.writeFileSync(to, data);
       }
@@ -6711,6 +6849,204 @@ test.describe('the tutorials', () => {
       }
     } finally {
       fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  // Faces and hands need MediaPipe and its models (23 MB), which the other
+  // tutorials do not, so they come in a zip of their own. It is laid out as
+  // the starter is, and a file both hold is the same file, so either can be
+  // unpacked over the other; it also runs by itself.
+  test('faces and hands: a zip of their own, laid out as the starter, unpacked by itself and served, its face page finds the face', async ({ page }) => {
+    test.setTimeout(240_000);
+    await cameraShowingAFace(page);
+    await page.goto('/tutorials/');
+    const files = await downloaded(page, 'faces-and-hands', 'quar-faces-and-hands');
+    const starter = await downloaded(page, 'starter', 'quar-starter');
+    const names = Object.keys(files);
+    // Its two finished pages as a reader writes them, and every file they name.
+    for (const file of pagesIn('faces-and-hands')) {
+      expect(files[file].toString('utf8')).toBe(asWritten(file));
+      for (const [, named] of asWritten(file).matchAll(/["'](\.\/[^"'?#\s]+)["']/g)) {
+        expect(names, `${file} names ${named}`).toContain(named.slice(2));
+      }
+    }
+    for (const needed of [
+      'README-faces-and-hands.txt', 'quar/SOURCE-faces-and-hands.txt', 'quar/LICENSE.txt', 'quar/quar-face.d.ts', 'quar/quar-hands.d.ts',
+      'vendor/LICENSE-three.txt', 'vendor/mediapipe/0.10.35/LICENSE.txt',
+      'models/LICENSE-Apache-2.0.txt', 'models/face_landmarker-float16-1.txt', 'models/hand_landmarker-float16-1.txt',
+    ]) {
+      expect(names).toContain(needed);
+    }
+    // MediaPipe, the models and the two modules are the site's own, byte for byte.
+    for (const [inZip, onSite] of [
+      ['vendor/mediapipe/0.10.35/vision_wasm_internal.wasm', 'assets/vendor/mediapipe/0.10.35/vision_wasm_internal.wasm'],
+      ['models/face_landmarker-float16-1.task', 'assets/models/face_landmarker-float16-1.task'],
+      ['models/hand_landmarker-float16-1.task', 'assets/models/hand_landmarker-float16-1.task'],
+      ['quar/quar-face.js', 'assets/quar-face.js'],
+      ['quar/quar-hands.js', 'assets/quar-hands.js'],
+    ]) {
+      expect(files[inZip].equals(fs.readFileSync(path.join(repo, 'docs', onSite))), inZip).toBe(true);
+    }
+    // What both zips hold is the same file at the same place: Three.js and
+    // the licences. Nothing else is in both, so the starter's index, README
+    // and SOURCE are never written over.
+    const shared = names.filter((name) => name in starter).sort();
+    expect(shared).toEqual(['quar/LICENSE.txt', 'vendor/LICENSE-three.txt', 'vendor/three.module.min.js']);
+    for (const name of shared) expect(files[name].equals(starter[name]), name).toBe(true);
+    expect(files['quar/SOURCE-faces-and-hands.txt'].toString('utf8')).toContain('MediaPipe');
+
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'quar-tutorial-faces-and-hands-'));
+    try {
+      for (const [name, data] of Object.entries(files)) {
+        const to = path.join(folder, name);
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        fs.writeFileSync(to, data);
+      }
+      const server = await serveFolder(folder, 0);
+      const origin = `http://127.0.0.1:${server.address().port}`;
+      try {
+        const { problems, requests } = watch(page);
+        // The face page, before the drawn head: the nose on the point found.
+        await page.goto(`${origin}/faces.html`);
+        await expect(page.locator('#loading-words')).toHaveText('The face model is ready.', { timeout: 90_000 });
+        await start(page);
+        await page.waitForFunction(() => window.ar.session.state === 'found', null, { timeout: 60_000 });
+        const seen = await faceTutorialAt(page, { yaw: 10, pitch: 0, roll: 0, at: [0, 0, -40] });
+        console.log(`the face page from the zip: ${rounded(seen)}`);
+        expect(seen.noseOnItsPoint).toBeLessThan(1e-6);
+        expect(seen.drawnOnItsPoint).toBeLessThan(0.5);
+        expect(seen.pointFromTheTip).toBeLessThan(0.15);
+        // The hands page: MediaPipe and the hand model come from the zip too.
+        await page.goto(`${origin}/hands.html`);
+        await expect(page.locator('#loading-words')).toHaveText('The hand model is ready.', { timeout: 90_000 });
+        expect(requests.filter((url) => !url.startsWith(`${origin}/`) && !/^(data|blob):/.test(url))).toEqual([]);
+        expect(problems).toEqual([]);
+      } finally {
+        server.close();
+      }
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  test('glasses on a face: the face found, the nose drawn on its point and the glasses on theirs, the head hiding, all gone with the face', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(180_000);
+    await cameraShowingAFace(page);
+    await onTheProcessor(page, 'faces.html');
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/faces.html');
+    // The start screen says how far the model has come, and when it is ready.
+    await expect(page.locator('#loading-words')).toHaveText('The face model is ready.', { timeout: 90_000 });
+    expect(await page.locator('#loading').evaluate((bar) => bar.value)).toBe(1);
+    await start(page);
+    await page.waitForFunction(() => window.ar.session.state === 'found', null, { timeout: 60_000 });
+    await expect(page.locator('#note')).toBeHidden();
+    for (const pose of [{ yaw: 15, pitch: -5, roll: 4, at: [2, -1, -38] }, { yaw: -35, pitch: 5, roll: 0, at: [-3, 0, -45] }]) {
+      const seen = await faceTutorialAt(page, pose);
+      console.log(`glasses on a face, ${JSON.stringify(pose)}: ${rounded(seen)}`);
+      expect(seen).not.toBeNull();
+      // On their points of the face as the session has them, and drawn
+      // where MediaPipe saw the tip of the nose, which is where the drawing
+      // has it give or take a little (as in the face module's own tests).
+      expect(seen.noseOnItsPoint).toBeLessThan(1e-6);
+      expect(seen.glassesOnTheirPoint).toBeLessThan(1e-6);
+      expect(seen.drawnOnItsPoint).toBeLessThan(0.5);
+      expect(seen.pointFromTheTip).toBeLessThan(0.15);
+      expect(seen).toMatchObject({ shown: [true, true], hiding: true, cameraAt: [0, 0, 0], delegate: 'cpu' });
+    }
+    await page.screenshot({ path: testInfo.outputPath('glasses.png') });
+    // Out of view, the face is not found: the nose and glasses go, and the page says what it is looking for.
+    await page.evaluate(() => (window.facePose = { yaw: 0, pitch: 0, roll: 0, at: [0, 0, 40] }));
+    await page.waitForFunction(() => window.ar.session.state === 'searching', null, { timeout: 20_000 });
+    await expect.poll(() => page.evaluate(() => [window.ar.nose.visible, window.ar.glasses.visible])).toEqual([false, false]);
+    await expect(page.locator('#note')).toHaveText(/^Looking for a face/);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('a light on a fingertip: the hand found in the front camera, the light drawn on the tip, the band round the arm as wide as it, the pinch', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(180_000);
+    // The front camera sees as MediaPipe takes a camera to: 63 degrees across its height.
+    const pose = { side: 'right', yaw: 15, pitch: -5, roll: 5, at: [0.02, 0.01, -0.38] };
+    await cameraShowingAHand(page, { fovY: 63, poses: [pose] });
+    await onTheProcessor(page, 'hands.html');
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/hands.html');
+    await expect(page.locator('#loading-words')).toHaveText('The hand model is ready.', { timeout: 90_000 });
+    expect(await page.locator('#loading').evaluate((bar) => bar.value)).toBe(1);
+    await start(page);
+    await page.waitForFunction(() => window.ar.hands.hands.length > 0, null, { timeout: 60_000 });
+    await expect(page.locator('#note')).toBeHidden();
+    const seen = await handTutorialAt(page, pose);
+    console.log(`a light on a fingertip: ${rounded(seen)}`);
+    expect(seen).not.toBeNull();
+    expect(seen.side).toBe('right');
+    // On the hand's points as the module has them, and drawn where MediaPipe
+    // saw the tip of the index finger, which is where the drawing has it
+    // give or take a little (as in the hands module's own tests).
+    expect(seen.onItsJoint).toBeLessThan(1e-6);
+    expect(seen.wristOnItsJoint).toBeLessThan(1e-6);
+    expect(seen.drawnOnItsPoint).toBeLessThan(0.5);
+    expect(seen.pointFromTheTip).toBeLessThan(0.12);
+    // The band goes round the arm, 2 mm out of it, as wide and as deep as
+    // the arm is taken to be; the stone on it keeps its own size.
+    expect(seen.band[0]).toBeCloseTo(seen.radii[0] + 0.002, 9);
+    expect(seen.band[1]).toBe(1);
+    expect(seen.band[2]).toBeCloseTo(seen.radii[1] + 0.002, 9);
+    expect(seen.stone).toEqual([1, 1, 1]);
+    expect(seen).toMatchObject({ shown: [true, true], hiding: true, cameraAt: [0, 0, 0], delegate: 'cpu' });
+    // An open hand: the tips well apart, the light violet.
+    expect(seen.pinch).toBeGreaterThan(0.035);
+    expect(seen.colour).toBe(0x9a4fd8);
+    await page.screenshot({ path: testInfo.outputPath('light-on-a-fingertip.png') });
+
+    // The pinch: the drawn hand cannot close, so the page is handed the
+    // hand with its tips as far apart as each step says, and its own rule
+    // read: gold under 2.2 cm, and violet again only over 3.5.
+    const colourAt = (pinch) => page.evaluate(async (pinch) => {
+      const { hands, light } = window.ar;
+      const real = Object.getPrototypeOf(hands).hand;
+      hands.hand = function hand(which) {
+        const found = real.call(this, which);
+        return found && { ...found, pinch };
+      };
+      await new Promise((resolve) => {
+        let frames = 0;
+        const stop = hands.onFrame(() => {
+          frames += 1;
+          if (frames === 3) {
+            stop();
+            resolve();
+          }
+        });
+      });
+      return light.material.color.getHex();
+    }, pinch);
+    expect(await colourAt(0.05)).toBe(0x9a4fd8);
+    expect(await colourAt(0.015)).toBe(0xffc23a);
+    expect(await colourAt(0.03)).toBe(0xffc23a);
+    expect(await colourAt(0.04)).toBe(0x9a4fd8);
+    await page.evaluate(() => delete window.ar.hands.hand);
+
+    // Out of view, the hand is not found: the light, the band and the hider go.
+    await page.evaluate(() => (window.handPoses = []));
+    await page.waitForFunction(() => window.ar.hands.hands.length === 0, null, { timeout: 20_000 });
+    await expect.poll(() => page.evaluate(() => [window.ar.tip.visible, window.ar.wrist.visible, window.ar.hider.object.visible])).toEqual([false, false, false]);
+    await expect(page.locator('#note')).toHaveText('Hold a hand up to the camera.');
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('the face and hands pages give the sizes of MediaPipe\'s WebAssembly and of their models as they are', () => {
+    for (const file of pagesIn('faces-and-hands')) {
+      const text = asWritten(file);
+      const wasm = text.match(/wasm: '\.\/([^']+)',\s*wasmSize: (\d+),/);
+      const model = text.match(/model: '\.\/([^']+)',\s*modelSize: (\d+),/);
+      expect(wasm, file).not.toBeNull();
+      expect(model, file).not.toBeNull();
+      for (const [, reader, size] of [wasm, model]) {
+        expect(Number(size), `${file}: ${reader}`).toBe(fs.statSync(path.join(repo, 'docs', 'assets', reader)).size);
+      }
     }
   });
 

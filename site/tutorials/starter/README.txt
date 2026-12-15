@@ -15,6 +15,10 @@ What is in it
   picture.jpg            the picture the picture tutorial looks for
   qr-code.svg            a QR code for the QR code tutorial
 
+The tutorials on faces and hands are not in it: their pages, QUAR's face
+and hands modules and Google's MediaPipe come in a zip of their own
+(quar-faces-and-hands.zip), laid out as this one is.
+
 Trying a page on this computer
 
   In a terminal, in this folder:

@@ -10,7 +10,7 @@
 
 **Landing page, with a live tracker and all the demos: [engine.quar.pro](https://engine.quar.pro/)**
 
-**New to AR? The [tutorials](https://engine.quar.pro/tutorials/) go from a first page to things on floors, walls, QR codes and pictures, with a starter folder to download**
+**New to AR? The [tutorials](https://engine.quar.pro/tutorials/) go from a first page to things on floors, walls, QR codes, pictures, faces and hands, with a starter folder to download**
 
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![WASM](https://img.shields.io/badge/WebAssembly-Ready-blueviolet.svg)](https://webassembly.org/)
@@ -102,9 +102,9 @@ For the QR demos, open the [demo QR code](https://engine.quar.pro/assets/demo-qr
 
 ## Tutorials
 
-Nine [tutorials](https://engine.quar.pro/tutorials/), for web developers making their first AR page: a cube in the room; things on floors and tables; a photo hung on a wall; coaching and real sizes (a measuring tape); a tower on a QR code; a frame on a picture, or a label round a bottle; photos and video; the same in A-Frame; and the engine by itself, with recording a session to report a tracking problem. Each ends in a finished page, with a QR code of its address to open it on a phone. The index's "Download the starter" puts a folder together in the browser from the site's own files: the SDK, the engine, Three.js, A-Frame and every finished page, ready to serve.
+Eleven [tutorials](https://engine.quar.pro/tutorials/), for web developers making their first AR page: a cube in the room; things on floors and tables; a photo hung on a wall; coaching and real sizes (a measuring tape); a tower on a QR code; a frame on a picture, or a label round a bottle; photos and video; glasses on a face; a light on a fingertip and a band round the wrist; the same in A-Frame; and the engine by itself, with recording a session to report a tracking problem. Each ends in a finished page, with a QR code of its address to open it on a phone. The index's "Download the starter" puts a folder together in the browser from the site's own files: the SDK, the engine, Three.js, A-Frame and every finished page but those of faces and hands, ready to serve. Faces and hands come in a zip of their own, laid out the same way ("Download faces and hands"): their two pages, the face and hands modules, MediaPipe 0.10.35 with its face and hand models, and Three.js, about 13 MB where the starter is about 1.2.
 
-Every piece of code a tutorial shows is cut from its finished page when the site is built (`scripts/site_tutorials.py`, sources in `site/tutorials/`), and the site tests run each finished page in a made-up room and, where it places things, on an emulated phone. The finished pages have not been tried on a phone.
+Every piece of code a tutorial shows is cut from its finished page when the site is built (`scripts/site_tutorials.py`, sources in `site/tutorials/`), and the site tests run each finished page in a made-up room and, where it places things, on an emulated phone; those of faces and hands before a drawn head and drawn hands. The finished pages have not been tried on a phone.
 
 ## Quick Start
 

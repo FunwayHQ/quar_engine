@@ -4,6 +4,70 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Tutorials on faces and hands, in a zip of their own (2026-12-15)
+
+Asked for the same day: "let's add tutorials for face effects and hands
+effects to the roster", then "Maybe hands and faces in a separate zip?".
+
+- **Two new tutorials**, between photos and video and A-Frame (eleven in all):
+  - **Glasses on a face** (`tutorials/faces.html`, its finished page `faces.html`):
+    - the face session made before the tap and started from it;
+    - how far MediaPipe and the model have come (`onLoading`), on the start screen;
+    - glasses on point 168 and a red nose on point 4 (`session.attach`);
+    - the head's hider (`FaceOccluder`), and what `session.state` says;
+    - the front camera shown as a mirror would, and photos saved as others see the face;
+    - sizes and distances an average face's, and the A-Frame components named.
+  - **A light on a fingertip** (`tutorials/hands.html`, `hands.html`):
+    - the camera: a face session with `faces: 0`, the front camera, which works the same way on every phone and on a laptop, and `Hands.create` riding on it. The back camera is described in prose: on Android's own AR it needs camera access, which only some phones grant, and a little turn first.
+    - a light on `indexTip`;
+    - a band round the arm sized by `hand.forearm.radii`, with a stone on it at its own size: what goes round the arm takes the measure, and what sits on it does not;
+    - the hider (`HandOccluder`);
+    - the pinch: gold under 2.2 cm, and violet again only over 3.5.
+  - Both say what has been tried:
+    - the face demo has been seen working on an iPhone and an Android phone;
+    - the hands demo has been tried three times on a phone, but not since its latest changes;
+    - neither finished page has been tried on a phone.
+- **Faces and hands come in a zip of their own**: "Download faces and hands", `quar-faces-and-hands.zip`, about 12.9 MB.
+  - It is put together in the browser by `quar-starter.js`, from a second list that the build writes.
+  - It holds:
+    - the two finished pages;
+    - `quar-face.js` and `quar-hands.js`, with their `.d.ts`;
+    - MediaPipe 0.10.35;
+    - both models, with their notes and licence;
+    - Three.js and its licence, and QUAR's licence;
+    - `README-faces-and-hands.txt` and `quar/SOURCE-faces-and-hands.txt`.
+  - It is laid out as the starter is, so either can be unpacked over the other:
+    - the three files both hold (Three.js, its licence, QUAR's licence) are the same bytes at the same path;
+    - each zip's README and SOURCE are named apart, and only the starter has an `index.html`.
+  - It runs by itself, unpacked and served.
+  - The starter is unchanged at about 1.2 MB, with no MediaPipe, model, or face or hands module. Its README says where faces and hands are.
+- **The build** (`scripts/site_tutorials.py`):
+  - `READER_FILES` says which zip holds each file.
+  - A tutorial's `download:` says which zip holds its page.
+  - `<!-- starter: faces-and-hands -->` offers the second zip, its size measured as the starter's is.
+  - A page that names a file its own zip does not hold fails the build.
+- **The pages leave the delegate to the module** ('auto': the graphics chip where there is WebGL 2).
+  - In headless Chromium that chip is SwiftShader. A frame takes 0.22 to 0.34 s for the face model and 1.06 s for the hand model, against 0.027 and 0.089 s on the processor.
+  - The site tests serve the two pages with `delegate: 'cpu'` added (`onTheProcessor`), as the demos' tests run with `?delegate=cpu`.
+  - The zip's test runs the unpacked face page as it is, on the graphics chip.
+- **Tests**: site tests 149 → 155.
+  - The two texts.
+  - The face page:
+    - the nose drawn on the point MediaPipe found, within 0.5 px (0 here);
+    - that point 4 to 7% of the eye distance from the drawn tip (the test allows 15%);
+    - the glasses on point 168, and the hider shown;
+    - all of it gone with the face.
+  - The hands page:
+    - the light within 0.04 px of the point found (0.5 allowed), and that point 6.4% of the palm's length from the drawn tip (12% allowed);
+    - the band 2 mm out of the arm as measured (1.07 times an average arm here), and the stone its own size;
+    - the pinch's rule.
+  - The faces-and-hands zip:
+    - its pages and files;
+    - what it shares with the starter;
+    - unpacked alone and served: its face page run, and its hands page's model loaded.
+  - The sizes the pages give for MediaPipe's WebAssembly and the models.
+  - The starter's test now checks that none of faces' and hands' files is in it.
+
 ### CI: the Rust tests on Ubuntu only (2026-12-15)
 
 - CI no longer runs the Rust job on macOS. GitHub never assigned that job a machine in five of the eight runs marked failed before this change ("The job was not acquired by Runner of type hosted even after multiple attempts", with GitHub's notice of a shortage of macOS runners), while every test job passed. The engine is pure Rust with nothing platform-specific, and what ships is the WebAssembly, which CI builds on Ubuntu.

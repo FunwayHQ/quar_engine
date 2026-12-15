@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Glasses on a face: QUAR tutorials</title>
+  <meta name="description" content="The front camera, Google&#x27;s MediaPipe looking for a face in its picture, and glasses and a red nose kept on the face, with the head hiding what goes behind it.">
+  <link rel="canonical" href="https://engine.quar.pro/tutorials/faces.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Glasses on a face: QUAR tutorials">
+  <meta property="og:description" content="The front camera, Google&#x27;s MediaPipe looking for a face in its picture, and glasses and a red nose kept on the face, with the head hiding what goes behind it.">
+  <meta property="og:url" content="https://engine.quar.pro/tutorials/faces.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Glasses on a face", "description": "The front camera, Google's MediaPipe looking for a face in its picture, and glasses and a red nose kept on the face, with the head hiding what goes behind it.", "url": "https://engine.quar.pro/tutorials/faces.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 8, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
+  <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
+  <link rel="stylesheet" href="../assets/quar.css?v=6bcbbb9bac">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=6bcbbb9bac">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=6bcbbb9bac">
+</head>
+<body class="site tutorials">
+  <a class="skip" href="#text">Skip to the text</a>
+
+  <header class="wrap site-header">
+    <a class="site-logo" href="../" aria-label="QUAR Engine, home">
+      <img src="../assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+    </a>
+    <nav class="site-nav" aria-label="Sections">
+      <a href="../#demos">Demos</a>
+      <a href="./">Tutorials</a>
+      <a class="nav-optional" href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="wrap" id="text">
+<article class="lesson"><header class="lesson-head"><p class="lesson-place"><a href="./">Tutorials</a>, 8 of 11</p><h1>Glasses on a face</h1><p class="lesson-lede">The front camera, Google's MediaPipe looking for a face in its picture, and glasses and a red nose kept on the face, with the head hiding what goes behind it.</p></header><aside class="try" aria-labelledby="try-title"><div class="try-code try-far"><svg class="qr" viewBox="0 0 41 41" role="img" aria-label="QR code of the finished page's address, engine.quar.pro/tutorials/try/faces.html" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect width="41" height="41" fill="#fff"/><path fill="#000" d="M4 4h7v1h-7zM15 4h1v1h-1zM17 4h1v1h-1zM20 4h2v1h-2zM23 4h2v1h-2zM27 4h1v1h-1zM30 4h7v1h-7zM4 5h1v1h-1zM10 5h1v1h-1zM13 5h1v1h-1zM17 5h3v1h-3zM21 5h1v1h-1zM25 5h1v1h-1zM28 5h1v1h-1zM30 5h1v1h-1zM36 5h1v1h-1zM4 6h1v1h-1zM6 6h3v1h-3zM10 6h1v1h-1zM12 6h1v1h-1zM15 6h1v1h-1zM17 6h1v1h-1zM21 6h2v1h-2zM25 6h1v1h-1zM27 6h1v1h-1zM30 6h1v1h-1zM32 6h3v1h-3zM36 6h1v1h-1zM4 7h1v1h-1zM6 7h3v1h-3zM10 7h1v1h-1zM12 7h2v1h-2zM15 7h1v1h-1zM18 7h3v1h-3zM24 7h1v1h-1zM26 7h3v1h-3zM30 7h1v1h-1zM32 7h3v1h-3zM36 7h1v1h-1zM4 8h1v1h-1zM6 8h3v1h-3zM10 8h1v1h-1zM12 8h3v1h-3zM16 8h2v1h-2zM19 8h1v1h-1zM22 8h1v1h-1zM25 8h3v1h-3zM30 8h1v1h-1zM32 8h3v1h-3zM36 8h1v1h-1zM4 9h1v1h-1zM10 9h1v1h-1zM12 9h4v1h-4zM19 9h4v1h-4zM24 9h3v1h-3zM28 9h1v1h-1zM30 9h1v1h-1zM36 9h1v1h-1zM4 10h7v1h-7zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h1v1h-1zM28 10h1v1h-1zM30 10h7v1h-7zM12 11h1v1h-1zM14 11h2v1h-2zM18 11h2v1h-2zM22 11h1v1h-1zM25 11h3v1h-3zM4 12h1v1h-1zM6 12h5v1h-5zM14 12h1v1h-1zM16 12h6v1h-6zM24 12h1v1h-1zM27 12h2v1h-2zM30 12h5v1h-5zM4 13h1v1h-1zM7 13h2v1h-2zM12 13h1v1h-1zM16 13h1v1h-1zM20 13h1v1h-1zM22 13h4v1h-4zM27 13h1v1h-1zM30 13h2v1h-2zM33 13h2v1h-2zM36 13h1v1h-1zM7 14h4v1h-4zM12 14h4v1h-4zM19 14h2v1h-2zM22 14h1v1h-1zM25 14h2v1h-2zM29 14h1v1h-1zM32 14h1v1h-1zM34 14h1v1h-1zM6 15h1v1h-1zM9 15h1v1h-1zM11 15h2v1h-2zM14 15h3v1h-3zM18 15h1v1h-1zM20 15h1v1h-1zM23 15h3v1h-3zM28 15h1v1h-1zM30 15h1v1h-1zM32 15h5v1h-5zM4 16h1v1h-1zM6 16h1v1h-1zM9 16h2v1h-2zM14 16h2v1h-2zM22 16h2v1h-2zM26 16h4v1h-4zM31 16h3v1h-3zM6 17h1v1h-1zM15 17h1v1h-1zM17 17h5v1h-5zM24 17h1v1h-1zM27 17h2v1h-2zM30 17h1v1h-1zM33 17h1v1h-1zM35 17h2v1h-2zM4 18h1v1h-1zM6 18h1v1h-1zM8 18h1v1h-1zM10 18h3v1h-3zM15 18h2v1h-2zM18 18h1v1h-1zM21 18h1v1h-1zM23 18h1v1h-1zM26 18h1v1h-1zM29 18h2v1h-2zM32 18h2v1h-2zM35 18h1v1h-1zM4 19h3v1h-3zM9 19h1v1h-1zM11 19h2v1h-2zM14 19h2v1h-2zM17 19h2v1h-2zM20 19h1v1h-1zM23 19h3v1h-3zM27 19h4v1h-4zM32 19h3v1h-3zM5 20h2v1h-2zM8 20h1v1h-1zM10 20h4v1h-4zM16 20h1v1h-1zM18 20h1v1h-1zM21 20h3v1h-3zM26 20h1v1h-1zM28 20h2v1h-2zM31 20h3v1h-3zM36 20h1v1h-1zM4 21h3v1h-3zM8 21h2v1h-2zM11 21h2v1h-2zM17 21h2v1h-2zM20 21h4v1h-4zM26 21h2v1h-2zM30 21h2v1h-2zM33 21h4v1h-4zM4 22h1v1h-1zM6 22h1v1h-1zM9 22h2v1h-2zM12 22h3v1h-3zM17 22h3v1h-3zM21 22h1v1h-1zM25 22h2v1h-2zM31 22h2v1h-2zM34 22h2v1h-2zM5 23h1v1h-1zM11 23h1v1h-1zM14 23h2v1h-2zM18 23h6v1h-6zM25 23h3v1h-3zM29 23h1v1h-1zM31 23h4v1h-4zM4 24h2v1h-2zM7 24h1v1h-1zM10 24h2v1h-2zM13 24h3v1h-3zM17 24h4v1h-4zM24 24h1v1h-1zM26 24h1v1h-1zM29 24h1v1h-1zM31 24h3v1h-3zM35 24h2v1h-2zM4 25h1v1h-1zM7 25h1v1h-1zM9 25h1v1h-1zM11 25h3v1h-3zM16 25h1v1h-1zM19 25h1v1h-1zM21 25h2v1h-2zM25 25h1v1h-1zM27 25h1v1h-1zM30 25h2v1h-2zM33 25h2v1h-2zM36 25h1v1h-1zM4 26h1v1h-1zM7 26h2v1h-2zM10 26h2v1h-2zM14 26h2v1h-2zM19 26h3v1h-3zM24 26h2v1h-2zM29 26h1v1h-1zM34 26h2v1h-2zM4 27h1v1h-1zM6 27h3v1h-3zM12 27h2v1h-2zM16 27h4v1h-4zM25 27h2v1h-2zM29 27h1v1h-1zM31 27h4v1h-4zM4 28h1v1h-1zM6 28h5v1h-5zM12 28h1v1h-1zM16 28h1v1h-1zM18 28h4v1h-4zM24 28h1v1h-1zM26 28h1v1h-1zM28 28h6v1h-6zM12 29h1v1h-1zM15 29h1v1h-1zM18 29h1v1h-1zM20 29h1v1h-1zM23 29h2v1h-2zM26 29h1v1h-1zM28 29h1v1h-1zM32 29h1v1h-1zM34 29h1v1h-1zM36 29h1v1h-1zM4 30h7v1h-7zM13 30h2v1h-2zM16 30h1v1h-1zM18 30h3v1h-3zM22 30h1v1h-1zM24 30h5v1h-5zM30 30h1v1h-1zM32 30h1v1h-1zM34 30h2v1h-2zM4 31h1v1h-1zM10 31h1v1h-1zM12 31h1v1h-1zM17 31h1v1h-1zM19 31h2v1h-2zM25 31h1v1h-1zM27 31h2v1h-2zM32 31h4v1h-4zM4 32h1v1h-1zM6 32h3v1h-3zM10 32h1v1h-1zM12 32h1v1h-1zM14 32h2v1h-2zM18 32h2v1h-2zM22 32h1v1h-1zM25 32h1v1h-1zM28 32h6v1h-6zM4 33h1v1h-1zM6 33h3v1h-3zM10 33h1v1h-1zM12 33h1v1h-1zM15 33h1v1h-1zM17 33h1v1h-1zM19 33h2v1h-2zM24 33h2v1h-2zM29 33h1v1h-1zM32 33h1v1h-1zM34 33h3v1h-3zM4 34h1v1h-1zM6 34h3v1h-3zM10 34h1v1h-1zM12 34h3v1h-3zM16 34h3v1h-3zM23 34h1v1h-1zM25 34h3v1h-3zM30 34h2v1h-2zM4 35h1v1h-1zM10 35h1v1h-1zM13 35h1v1h-1zM15 35h1v1h-1zM17 35h2v1h-2zM20 35h1v1h-1zM22 35h5v1h-5zM32 35h3v1h-3zM4 36h7v1h-7zM12 36h1v1h-1zM15 36h2v1h-2zM20 36h2v1h-2zM23 36h1v1h-1zM26 36h6v1h-6zM33 36h1v1h-1zM35 36h1v1h-1z"/></svg><span class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div><div class="try-text"><h2 class="try-title" id="try-title">The finished page</h2><p class="try-far">Point your phone's camera at the code to open the page there.</p><p><a class="btn btn-primary" href="try/faces.html">Open the finished page</a></p><p class="try-address try-far">engine.quar.pro/tutorials/try/faces.html</p></div></aside><div class="lesson-text"><p>This page shows the front camera's picture, as a mirror would, with glasses on your face and a red nose on its tip. Turn your head and they turn with it; turn it far enough and the arms of the glasses go behind your head.</p>
+<p>It is not AR in a room, as the other tutorials are. Nothing here follows how the phone moves: the scene stays where the camera is, and a face is found again in every picture. QUAR's face module does it with Google's MediaPipe, which runs in the page. The camera's picture is looked at on the phone and goes nowhere.</p>
+<h2 id="get-the-files">Get the files</h2>
+<p>Faces and hands need MediaPipe and a model of a face or a hand, about 23 MB together, so they come in a zip of their own:</p>
+<div class="starter">
+<p><button class="btn btn-primary" type="button" id="faces-and-hands-btn" disabled>Download faces and hands</button></p>
+<p class="starter-status" id="faces-and-hands-status" role="status" aria-live="polite">A zip of about 12.9 MB, put together in your browser from this site's own files.</p>
+</div>
+<p>Unpack it, and serve its folder as the first tutorial serves the starter:</p>
+<pre class="code shell" tabindex="0"><code>python3 -m http.server 8000</code></pre>
+<p>Then open <code>http://localhost:8000/faces.html</code>. A laptop's camera looks at you, as a phone's front camera does, so this page works on a laptop as well.</p>
+<p>The zip is laid out as the starter is: QUAR's face and hands modules in <code>quar/</code>, Three.js and MediaPipe in <code>vendor/</code>, the models in <code>models/</code>. Every file the two share is the same, so you can copy one folder's contents into the other's.</p>
+<h2 id="the-page">The page</h2>
+<p>The page imports Three.js and two things from QUAR's face module, <code>quar-face.js</code>. Neither the engine nor the AR session is needed:</p>
+<figure class="cut"><figcaption>faces.html</figcaption><pre class="code" tabindex="0"><code>import * as THREE from 'three';
+import { FaceSession, FaceOccluder } from './quar/quar-face.js';</code></pre></figure>
+<p>The renderer, the scene, the camera and two lights are as in the first tutorial, and the renderer is made with <code>alpha: true</code> for the same reason: the session shows the camera's picture behind the canvas.</p>
+<h2 id="the-session-made-before-the-tap">The session, made before the tap</h2>
+<p><code>FaceSession.create</code> takes what <code>ARSession.create</code> takes, and where MediaPipe and the face model are:</p>
+<figure class="cut"><figcaption>faces.html</figcaption><pre class="code" tabindex="0"><code>const session = await FaceSession.create({
+  THREE, renderer, scene, camera,
+  stage: $('stage'),
+  <span class="note">// Where this folder keeps MediaPipe and its face model. Their</span>
+  <span class="note">// sizes, in bytes, are for the progress bar: a server that</span>
+  <span class="note">// compresses a file does not say how large it is.</span>
+  mediapipe: {
+    bundle: './vendor/mediapipe/0.10.35/vision_bundle.js',
+    loader: './vendor/mediapipe/0.10.35/vision_wasm_internal.js',
+    wasm: './vendor/mediapipe/0.10.35/vision_wasm_internal.wasm',
+    wasmSize: 11153617,
+  },
+  model: './models/face_landmarker-float16-1.task',
+  modelSize: 3758596,
+});</code></pre></figure>
+<p>The session stands the camera at the origin and gives it the front camera's view. Its world is the camera's, in metres: minus Z is the way the camera looks, Y is up the picture, X to its right as the camera takes it.</p>
+<p>MediaPipe and the model begin to load as soon as the session is made: about 15 MB the first time, or 7 MB from a server that compresses what it sends. The zip holds MediaPipe 0.10.35, not a later one. From 1.0 on, MediaPipe's tasks send Google usage metrics from the visitor's browser, and Google asks pages to get their visitors' consent; 0.10.35 is the last release that sends none.</p>
+<h2 id="while-the-model-comes">While the model comes</h2>
+<p><code>onLoading</code> is called at once with how loading stands, then whenever that changes. <code>share</code> goes from 0 to 1 as the files come; it is null where the total is not known. Its <code>stage</code> is <code>fetching</code>, then <code>starting</code>, then <code>ready</code>, or <code>failed</code> where the model cannot run:</p>
+<figure class="cut"><figcaption>faces.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// MediaPipe and the model began to load when the session was made:</span>
+<span class="note">// about 15 MB the first time. The camera can start meanwhile.</span>
+const LOADED = {
+  ready: 'The face model is ready.',
+  failed: 'The face model cannot run here.',
+};
+session.onLoading(({ stage, share }) =&gt; {
+  if (share !== null) $('loading').value = share;
+  if (LOADED[stage]) $('loading-words').textContent = LOADED[stage];
+});</code></pre></figure>
+<p>The start screen has the words and a bar for it:</p>
+<figure class="cut"><figcaption>faces.html</figcaption><pre class="code" tabindex="0"><code>&lt;p id="loading-words"&gt;Loading the face model.&lt;/p&gt;
+&lt;progress id="loading" max="1" aria-labelledby="loading-words"&gt;
+&lt;/progress&gt;</code></pre></figure>
+<p>The person can start the camera before the model has come. The page then shows the camera's picture and says it is loading.</p>
+<h2 id="glasses-on-a-point-of-the-face">Glasses on a point of the face</h2>
+<p>MediaPipe finds 478 points on a face. <code>session.attach</code> keeps an object on one of them, turned as the face is turned, and shows it only while the face is found:</p>
+<figure class="cut"><figcaption>faces.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The glasses go on point 168, between the eyes, where glasses rest</span>
+<span class="note">// on the nose. What is in the group is in the face's own axes, in</span>
+<span class="note">// metres, from that point: x towards the face's left, y up, z out of</span>
+<span class="note">// the face.</span>
+const glasses = makeGlasses();
+scene.add(glasses);
+session.attach(glasses, { point: 168 });</code></pre></figure>
+<p>The object has to be a child of the scene itself. Its children are in the face's own axes, in metres, from the point: X towards the face's left, Y up, Z out of the face. Without <code>point</code>, an object is kept at the face's own origin, inside the head about level with the tip of the nose and some 7.6 cm behind it.</p>
+<p>The points keep their numbers from face to face: 168 is between the eyes, 4 the tip of the nose, 10 the top of the forehead, 152 the chin. <code>canonicalPoint(i)</code> in the face module says where point <code>i</code> lies on an average face, in metres, to find the one you want.</p>
+<p>The nose is a red ball on point 4, set a little out of the face:</p>
+<figure class="cut"><figcaption>faces.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// A red nose on point 4, the tip of the nose, standing a little out</span>
+<span class="note">// of the face.</span>
+const nose = new THREE.Group();
+const ball = new THREE.Mesh(
+  new THREE.SphereGeometry(0.014, 32, 16),
+  new THREE.MeshStandardMaterial({ color: 0xd8202a, roughness: 0.3 }),
+);
+ball.position.z = 0.006;
+nose.add(ball);
+scene.add(nose);
+session.attach(nose, { point: 4 });</code></pre></figure>
+<h2 id="the-head-hides-what-is-behind-it">The head hides what is behind it</h2>
+<p>Seen from the side, the far arm of the glasses lies behind the head, and should not show through it. <code>FaceOccluder</code> draws the face's surface and an average head into the depth only, before anything else, so that what lies behind them is not drawn. It is laid on the face in each frame:</p>
+<figure class="cut"><figcaption>faces.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// What hides the parts of things that are behind the head: the</span>
+<span class="note">// face's own surface and an average head, drawn into the depth only</span>
+<span class="note">// and before everything else. It is laid on the face in each frame.</span>
+const hider = new FaceOccluder(THREE);
+scene.add(hider.object);
+session.onFrame(() =&gt; hider.update(session.face()));</code></pre></figure>
+<h2 id="the-glasses-themselves">The glasses themselves</h2>
+<p>The glasses are made of Three.js shapes: two rims with tinted lenses, a bridge, and arms that run back past the temples. The numbers are where these lie on an average face, from point 168:</p>
+<figure class="cut"><figcaption>faces.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The glasses, from Three.js's shapes: two rims with tinted lenses,</span>
+<span class="note">// a bridge, and arms that run back past the temples to the ears.</span>
+function makeGlasses() {
+  const group = new THREE.Group();
+  const frame = new THREE.MeshStandardMaterial({
+    color: 0x2a2433, metalness: 0.4, roughness: 0.35,
+  });
+  const tint = new THREE.MeshStandardMaterial({
+    color: 0x6b4fa8, transparent: true, opacity: 0.35,
+    depthWrite: false,
+  });
+  for (const side of [-1, 1]) {
+    const rim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.023, 0.0022, 12, 48), frame,
+    );
+    rim.position.set(side * 0.032, -0.006, 0.003);
+    const lens = new THREE.Mesh(
+      new THREE.CircleGeometry(0.023, 48), tint,
+    );
+    lens.position.copy(rim.position);
+    const arm = rod(
+      [side * 0.055, -0.004, 0.002], [side * 0.076, -0.012, -0.11],
+      frame,
+    );
+    group.add(rim, lens, arm);
+  }
+  group.add(rod([-0.0092, -0.002, 0.005], [0.0092, -0.002, 0.005],
+    frame));
+  return group;
+}
+
+<span class="note">// A thin rod from a to b ([x, y, z], in metres).</span>
+function rod(a, b, material) {
+  const from = new THREE.Vector3(...a);
+  const to = new THREE.Vector3(...b);
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(
+    0.0018, 0.0018, from.distanceTo(to), 10,
+  ), material);
+  mesh.position.addVectors(from, to).multiplyScalar(0.5);
+  mesh.quaternion.setFromUnitVectors(
+    new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize(),
+  );
+  return mesh;
+}</code></pre></figure>
+<h2 id="saying-what-is-going-on">Saying what is going on</h2>
+<p><code>session.state</code> is <code>loading</code> while the camera runs and the model is on its way, <code>searching</code> while no face is found, and <code>found</code> once one is. The page says the first two, and nothing while a face is found:</p>
+<figure class="cut"><figcaption>faces.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// What the person should know, said only when it changes.</span>
+const WORDS = {
+  loading: 'Loading the face model.',
+  searching: 'Looking for a face. Hold the phone at arm\'s length.',
+};
+let said = null;
+session.onFrame(() =&gt; {
+  const words = WORDS[session.state] ?? '';
+  if (words === said) return;
+  said = words;
+  $('note').textContent = words;
+  $('note').hidden = !words;
+});</code></pre></figure>
+<h2 id="starting">Starting</h2>
+<p>The camera is asked for in the tap, as in the first tutorial: <code>start()</code> asks for it before anything else.</p>
+<figure class="cut"><figcaption>faces.html</figcaption><pre class="code" tabindex="0"><code>$('start-btn').addEventListener('click', async () =&gt; {
+  $('start-btn').disabled = true;
+  $('start-error').hidden = true;
+  try {
+    <span class="note">// The camera is asked for first, while the tap still counts.</span>
+    await session.start();
+  } catch (err) {
+    $('start-error').textContent = err.message;
+    $('start-error').hidden = false;
+    $('start-btn').disabled = false;
+    return;
+  }
+  $('start').hidden = true;
+});
+$('start-btn').disabled = false;</code></pre></figure>
+<h2 id="which-way-round">Which way round</h2>
+<p>The front camera's picture is shown as a mirror would show it, because that is how people expect to see themselves. The session's world is not mirrored: a face to the camera's right in the picture is at plus X. With <code>capture: true</code> the session also takes photos and videos (<code>photo()</code>, <code>record()</code>, as in the photos tutorial), and those are saved as others see the face, not mirrored.</p>
+<h2 id="what-it-knows-of-a-face">What it knows of a face</h2>
+<p>One camera cannot tell a small face nearby from a large one further off. The module takes every face to be the size of an average face. What is drawn on a face still fits it in the picture, but the face's distance in metres is an average face's, and so is its size. A face's <code>expressions</code> give 52 weights, from MediaPipe, such as <code>jawOpen</code> and <code>eyeBlinkLeft</code>, for things that move with the face.</p>
+<p>The model needs WebAssembly with SIMD: Safari 16.4 or later, Chrome 91 or later. It runs on the graphics chip where the browser has WebGL 2, and on the processor otherwise.</p>
+<h2 id="in-a-frame">In A-Frame</h2>
+<p>The face module has A-Frame components as well: <code>registerFaceAFrame(AFRAME, options)</code> registers <code>quar-face</code> for the scene, and <code>quar-face-anchor</code>, <code>quar-face-occluder</code> and <code>quar-face-paint</code> for what goes on a face. A scene has <code>quar-face</code> or the AR session's <code>quar-ar</code>, not both.</p>
+<h2 id="try-it">Try it</h2>
+<p>Open the page on a phone, or on a laptop with a camera, and look at the camera. Turn your head to one side until the far arm of the glasses goes behind it.</p>
+<p>What has been tried: QUAR's face demo, built on the same module, has been seen working on an iPhone and on an Android phone. This finished page has not yet been tried on a phone. The site's tests run it in a desktop browser, before a drawn head whose points are known, and check that the nose is drawn on the point the model found.</p>
+<details class="whole-page"><summary>The whole page, <code>faces.html</code></summary><pre class="code" tabindex="0"><code>&lt;!DOCTYPE html&gt;
+&lt;html lang="en"&gt;
+&lt;head&gt;
+  &lt;meta charset="utf-8"&gt;
+  &lt;meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover"&gt;
+  &lt;title&gt;Glasses on a face&lt;/title&gt;
+  &lt;script type="importmap"&gt;
+    { "imports": { "three": "./vendor/three.module.min.js" } }
+  &lt;/script&gt;
+  &lt;style&gt;
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #note {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      top: calc(env(safe-area-inset-top) + 16px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    #loading { width: min(320px, 80vw); }
+    [hidden] { display: none !important; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;main&gt;
+    &lt;div id="stage"&gt;
+      &lt;canvas id="scene"&gt;&lt;/canvas&gt;
+      &lt;p id="note" role="status" hidden&gt;&lt;/p&gt;
+    &lt;/div&gt;
+
+    &lt;div id="start"&gt;
+      &lt;h1&gt;Glasses on a face&lt;/h1&gt;
+      &lt;p&gt;Glasses and a red nose, on your face, through the front camera.
+        The camera's picture stays on this device.&lt;/p&gt;
+      &lt;p id="loading-words"&gt;Loading the face model.&lt;/p&gt;
+      &lt;progress id="loading" max="1" aria-labelledby="loading-words"&gt;
+      &lt;/progress&gt;
+      &lt;button id="start-btn" type="button" disabled&gt;Start&lt;/button&gt;
+      &lt;p id="start-error" hidden&gt;&lt;/p&gt;
+    &lt;/div&gt;
+  &lt;/main&gt;
+
+  &lt;script type="module"&gt;
+    import * as THREE from 'three';
+    import { FaceSession, FaceOccluder } from './quar/quar-face.js';
+
+    const $ = (id) =&gt; document.getElementById(id);
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true,
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    <span class="note">// The session stands the camera where the phone's camera is, and</span>
+    <span class="note">// gives it the camera's view.</span>
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 10);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+    sun.position.set(0.3, 1, 1);
+    scene.add(sun);
+
+    const session = await FaceSession.create({
+      THREE, renderer, scene, camera,
+      stage: $('stage'),
+      <span class="note">// Where this folder keeps MediaPipe and its face model. Their</span>
+      <span class="note">// sizes, in bytes, are for the progress bar: a server that</span>
+      <span class="note">// compresses a file does not say how large it is.</span>
+      mediapipe: {
+        bundle: './vendor/mediapipe/0.10.35/vision_bundle.js',
+        loader: './vendor/mediapipe/0.10.35/vision_wasm_internal.js',
+        wasm: './vendor/mediapipe/0.10.35/vision_wasm_internal.wasm',
+        wasmSize: 11153617,
+      },
+      model: './models/face_landmarker-float16-1.task',
+      modelSize: 3758596,
+    });
+
+    <span class="note">// MediaPipe and the model began to load when the session was made:</span>
+    <span class="note">// about 15 MB the first time. The camera can start meanwhile.</span>
+    const LOADED = {
+      ready: 'The face model is ready.',
+      failed: 'The face model cannot run here.',
+    };
+    session.onLoading(({ stage, share }) =&gt; {
+      if (share !== null) $('loading').value = share;
+      if (LOADED[stage]) $('loading-words').textContent = LOADED[stage];
+    });
+
+    <span class="note">// The glasses go on point 168, between the eyes, where glasses rest</span>
+    <span class="note">// on the nose. What is in the group is in the face's own axes, in</span>
+    <span class="note">// metres, from that point: x towards the face's left, y up, z out of</span>
+    <span class="note">// the face.</span>
+    const glasses = makeGlasses();
+    scene.add(glasses);
+    session.attach(glasses, { point: 168 });
+
+    <span class="note">// A red nose on point 4, the tip of the nose, standing a little out</span>
+    <span class="note">// of the face.</span>
+    const nose = new THREE.Group();
+    const ball = new THREE.Mesh(
+      new THREE.SphereGeometry(0.014, 32, 16),
+      new THREE.MeshStandardMaterial({ color: 0xd8202a, roughness: 0.3 }),
+    );
+    ball.position.z = 0.006;
+    nose.add(ball);
+    scene.add(nose);
+    session.attach(nose, { point: 4 });
+
+    <span class="note">// What hides the parts of things that are behind the head: the</span>
+    <span class="note">// face's own surface and an average head, drawn into the depth only</span>
+    <span class="note">// and before everything else. It is laid on the face in each frame.</span>
+    const hider = new FaceOccluder(THREE);
+    scene.add(hider.object);
+    session.onFrame(() =&gt; hider.update(session.face()));
+
+    <span class="note">// The glasses, from Three.js's shapes: two rims with tinted lenses,</span>
+    <span class="note">// a bridge, and arms that run back past the temples to the ears.</span>
+    function makeGlasses() {
+      const group = new THREE.Group();
+      const frame = new THREE.MeshStandardMaterial({
+        color: 0x2a2433, metalness: 0.4, roughness: 0.35,
+      });
+      const tint = new THREE.MeshStandardMaterial({
+        color: 0x6b4fa8, transparent: true, opacity: 0.35,
+        depthWrite: false,
+      });
+      for (const side of [-1, 1]) {
+        const rim = new THREE.Mesh(
+          new THREE.TorusGeometry(0.023, 0.0022, 12, 48), frame,
+        );
+        rim.position.set(side * 0.032, -0.006, 0.003);
+        const lens = new THREE.Mesh(
+          new THREE.CircleGeometry(0.023, 48), tint,
+        );
+        lens.position.copy(rim.position);
+        const arm = rod(
+          [side * 0.055, -0.004, 0.002], [side * 0.076, -0.012, -0.11],
+          frame,
+        );
+        group.add(rim, lens, arm);
+      }
+      group.add(rod([-0.0092, -0.002, 0.005], [0.0092, -0.002, 0.005],
+        frame));
+      return group;
+    }
+
+    <span class="note">// A thin rod from a to b ([x, y, z], in metres).</span>
+    function rod(a, b, material) {
+      const from = new THREE.Vector3(...a);
+      const to = new THREE.Vector3(...b);
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(
+        0.0018, 0.0018, from.distanceTo(to), 10,
+      ), material);
+      mesh.position.addVectors(from, to).multiplyScalar(0.5);
+      mesh.quaternion.setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize(),
+      );
+      return mesh;
+    }
+
+    window.ar = {
+      THREE, renderer, scene, camera, session, glasses, nose, hider,
+    };
+
+    <span class="note">// What the person should know, said only when it changes.</span>
+    const WORDS = {
+      loading: 'Loading the face model.',
+      searching: 'Looking for a face. Hold the phone at arm\'s length.',
+    };
+    let said = null;
+    session.onFrame(() =&gt; {
+      const words = WORDS[session.state] ?? '';
+      if (words === said) return;
+      said = words;
+      $('note').textContent = words;
+      $('note').hidden = !words;
+    });
+
+    $('start-btn').addEventListener('click', async () =&gt; {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        <span class="note">// The camera is asked for first, while the tap still counts.</span>
+        await session.start();
+      } catch (err) {
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+    });
+    $('start-btn').disabled = false;
+
+    session.onEnd(() =&gt; {
+      $('start').hidden = false;
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) =&gt; {
+      console.error(err);
+      $('note').textContent = 'The camera stopped. Reload to start.';
+      $('note').hidden = false;
+    });
+  &lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;</code></pre></details>
+<p>Next: hands, with the same module and its neighbour.</p></div><nav class="lesson-steps" aria-label="Tutorials before and after"><a class="lesson-step-link before" href="photos-and-video.html" rel="prev"><span>Before</span>Photos and video</a><a class="lesson-step-link after" href="hands.html" rel="next"><span>Next</span>A light on a fingertip</a></nav></article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>QUAR Engine is open source under the MIT licence.</p>
+      <nav class="footer-links" aria-label="Project links">
+        <a href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">The SDK's reference</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/CHANGELOG.md">Changelog</a>
+      </nav>
+    </div>
+  </footer>
+  <script type="module" src="../assets/quar-starter.js?v=6bcbbb9bac"></script>
+</body>
+</html>
