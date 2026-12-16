@@ -202,11 +202,16 @@ three: yes
 
 <script>
     import {
-      $, setState, setText, prepareHands, wireSessionStart, wireCapture, backendLabel,
+      $, setState, setText, prepareHands, wireSessionStart, wireCapture, backendLabel, showHint, slowDownCoach,
     } from './assets/quar-demo.js?v=0';
     import { HandLooks, LoadingHand, armScale } from './assets/quar-hands-looks.js?v=0';
 
     let prepared = null;
+
+    // Before the page's own words: the advice to slow down, while the back
+    // camera's session says the phone turns faster than the picture can be
+    // followed (a session that is not running says nothing).
+    const slowDown = slowDownCoach(() => (prepared ? prepared.session.turnRate : null));
     let looks = null;
     // While the page moves from one camera to the other.
     let switching = false;
@@ -230,6 +235,7 @@ three: yes
 
     function hint(text, progress = null) {
       const box = $('hint');
+      delete box.dataset.coaching;
       box.hidden = !text;
       if (text) setText(box, text);
       // A line along its foot, while the model's files come.
@@ -344,7 +350,15 @@ three: yes
       else if (found.length) setState('tracking', found.length > 1 ? 'Two hands' : 'Hand found');
       else setState('searching', 'Looking');
       const [words, progress] = advice(found);
-      hint(words, progress ?? null);
+      // Before the page's own words: the advice to slow down, while the
+      // phone turns faster than the picture can be followed.
+      const slow = slowDown();
+      if (slow) {
+        delete $('hint').dataset.loading;
+        showHint(slow);
+      } else {
+        hint(words, progress ?? null);
+      }
 
       const now = performance.now();
       if (now - since < 500) return;

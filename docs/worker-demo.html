@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Worker thread", "description": "The QUAR engine's tracker run on the page's own thread or in a Web Worker, in the browser: switch between them and watch the page's frame rate.", "url": "https://engine.quar.pro/worker-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=ab13984520">
+  <link rel="stylesheet" href="assets/quar.css?v=85ad695c21">
 </head>
 <body class="demo">
   <script>
@@ -57,6 +57,8 @@
       <p>On the page's thread, every millisecond the engine works is a millisecond the page cannot draw. In a worker the page stays smooth, and frames that arrive while the worker is busy are skipped.</p>
     </section>
 
+    <p class="hint" id="hint" hidden></p>
+
     <footer class="actions" id="actions" hidden>
       <button class="btn" type="button" id="worker-btn" aria-pressed="true">Worker</button>
       <button class="btn" type="button" id="main-btn" aria-pressed="false">Page thread</button>
@@ -77,8 +79,12 @@
     import {
       $, loadEngine, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       setState, setText, showRunning, wireStart, Meter, DemoError, newTracker, cameraFieldOfView,
-      watchMotion, trackFrame, frameTime, rememberedGyroReading,
-    } from './assets/quar-demo.js?v=ab13984520';
+      watchMotion, trackFrame, frameTime, rememberedGyroReading, showHint, slowDownCoach,
+    } from './assets/quar-demo.js?v=85ad695c21';
+
+    // The page's one hint: the advice to slow down, while the phone turns
+    // faster than the picture can be followed (by the gyroscope).
+    const slowDown = slowDownCoach();
 
     let engine, video, grabber, motion, localTracker = null, worker = null;
     let mode = 'worker';
@@ -88,7 +94,7 @@
 
     function startWorker() {
       return new Promise((resolve, reject) => {
-        const w = new Worker(new URL('./assets/tracker-worker.js?v=ab13984520', import.meta.url), { type: 'module' });
+        const w = new Worker(new URL('./assets/tracker-worker.js?v=85ad695c21', import.meta.url), { type: 'module' });
         const timeout = setTimeout(() => reject(new DemoError('The background worker did not start. This browser may not support module workers.')), 10000);
         w.onerror = (event) => {
           clearTimeout(timeout);
@@ -134,6 +140,7 @@
     function report(points, ms) {
       tracked += 1;
       setState(points >= 40 ? 'tracking' : points >= 8 ? 'searching' : 'lost');
+      showHint(slowDown());
       if (meter.tick(ms)) {
         setText('ms', `${meter.ms.toFixed(1)} ms`);
         setText('points', String(points));
@@ -192,6 +199,7 @@
       $('stage').prepend(video);
       await createTrackers();
       showRunning();
+      showHint(slowDown()); // nothing to say yet: hidden again
       onVideoResize(video, () => { createTrackers().catch(console.error); });
       onVideoFrame(video, processFrame);
       watchPageRate();

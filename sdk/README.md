@@ -128,6 +128,7 @@ on which A-Frame's own Three.js puts the browser's AR pose).
 | `start()`, `end()`, `running` | Start, from a tap; stop. On `auto`, if the browser's AR does not start (refused, or not there after all), the engine runs instead. |
 | `backend`, `units`, `can` | `engine`, `webxr` or `preview` (the made-up room, below); `metres` (WebXR, and the engine once it has measured distances from the phone's motion) or `assumed` (the engine's own units until then, below); what this back end offers: `{ surfaces, anchors, light, cameraPicture, overlay, photo, video }`. |
 | `tracking`, `levelled`, `up` | `starting`, `tracking`, `limited` or `lost`; whether the world's up is gravity's yet; up in the session's world. |
+| `turnRate` | How fast the phone has turned over the last fifth of a second, in degrees a second, or null where that is not known: on the engine by the gyroscope (else by the turn between poses), on the browser's AR by the turn between its poses (each measured over a tenth of a second at least: a phone's AR can hand over one pose in two frames running), never in the desktop preview. From `TOO_FAST_DEG_PER_S` (90) the picture is smeared too much to be followed, and coaching asks the person to slow down (below). |
 | `onFrame(callback)` | Called once per frame drawn, before it is drawn, with `{ time, delta, tracked }`. `tracked` is false for a frame with nothing new: the engine tracks the camera's frames (30 a second, as a rule) while the page draws at the screen's rate. |
 | `hitTest(x?, y?)` | What the line of sight through a point of the stage (0 to 1 across it; the middle where only one is given) lands on: `{ position, normal, upright, distance, kind, surface, points }`, or null. Without arguments, where the person aims: the middle of the view on a phone, the ray of a controller or hand on a headset (below). `kind` is `surface` (a surface found), or on the engine `points` (mapped points that lie level together but are no surface yet) or `beyond` (a floor or a wall continued past what is mapped of it). |
 | `pointer()` | On a headset, the ray of the controller or hand the person aims with: `{ origin, direction, hand }` in the session's world (`hand` is `left`, `right` or `none`). Null on a phone and on the engine. |
@@ -162,6 +163,7 @@ session.onFrame(() => {
 
 | Topic | When | Usual words |
 |---|---|---|
+| `tooFast` | The phone has turned at 90 degrees a second or faster for a fifth of a second (`turnRate`), on the engine or the browser's AR | "Slow down: the phone is moving too fast to follow." |
 | `detail` | The engine follows fewer than 40 points; the browser's AR knows only its turn (`limited`) | "Point the camera at something with more detail, in good light." |
 | `slowly` | The browser's AR has no pose yet, or lost it | "Move the phone slowly to look around the room." |
 | `lookBack` | Something held is not `located` | "Point the camera back at where you placed things." |
@@ -170,12 +172,40 @@ session.onFrame(() => {
 | `metres` | The page wants metres (`metres: true`), and the engine waits for the motion that measures them, or is measuring (`progress`, 0 to 1) | "Move the phone side to side for a few seconds to measure distances." |
 
 Advice is shown once it has been wanted for a moment (`COACHING_SETTLE_MS`:
-from 0.8 s for `lookBack` to 2.5 s for `surfaces`), and stays at least 2 s,
-and until it has not been wanted for 0.7 s, unless other advice has settled
-meanwhile. `words` puts the page's own sentence in place of a topic's usual
-one, and `options` may be changed at any time (a page that no longer needs
-a floor once its thing stands on one). `adviceFor(coachingState(session),
-options)` gives the advice of the moment, unsettled.
+at once for `tooFast`, whose turn has already been kept to for a fifth of a
+second; from 0.8 s for `lookBack` to 2.5 s for `surfaces`), and stays at
+least 2 s, and until it has not been wanted for 0.7 s, unless other advice
+has settled meanwhile. `words` puts the page's own sentence in place of a
+topic's usual one, and `options` may be changed at any time (a page that no
+longer needs a floor once its thing stands on one).
+`adviceFor(coachingState(session), options)` gives the advice of the
+moment, unsettled.
+
+Why 90 degrees a second: at 70 degrees across a frame 640 pixels long, such
+a turn moves the picture 24 pixels from one frame to the next at 30 frames a
+second, and smears it 12 pixels within an exposure of a sixtieth of a
+second. On ten recordings from an iPhone and a Galaxy A51, a hand looking
+about never kept to more than 50 degrees a second for a fifth of a second;
+the swings of the arm that smear the picture in the simulated rooms turn at
+180 to 270. How it fares on a phone has not been seen yet.
+
+A page that drives the engine itself, without the session, asks the same of
+the gyroscope: `watchMotion()` gives the watcher, whose `turning()` is the
+turn rate, and `SettledAdvice` settles the advice as `Coaching` does
+(`TurnMeter` takes rates or orientations of the page's own):
+
+```typescript
+import { SettledAdvice, slowDownAdvice, watchMotion } from '@quar/sdk';
+
+const motion = await watchMotion(); // first thing in the tap's handler
+const settled = new SettledAdvice();
+function slowDown() {
+  // Once a frame: the advice to slow down, or null.
+  const now = performance.now();
+  return settled.settle(slowDownAdvice(motion.turning(now)), now);
+}
+```
+
 ### Photos and video
 
 `photo()` puts the camera's picture and the scene together as they are

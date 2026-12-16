@@ -412,7 +412,7 @@ three: yes
       // first.
       const scaleKnown = anchor.unitsPerMetre !== null;
       const advice = coaching.update();
-      showHint(placed ? advice : null, {
+      showHint(placed || advice?.topic === 'tooFast' ? advice : null, {
         aim: !placed ? `Point the camera at ${lookingFor}.` : scaleKnown ? '' : 'Now move the phone a little to one side, with the picture in view.',
       });
       setText('scale', session.units === 'metres' ? 'In metres' : scaleKnown ? 'Measured' : placed ? 'Not yet' : 'n/a');

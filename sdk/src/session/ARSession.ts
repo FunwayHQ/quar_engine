@@ -467,6 +467,18 @@ export class ARSession {
     return this.isRunning ? this.backendInUse.light() : null;
   }
 
+  /**
+   * How fast the phone has turned over the last fifth of a second, in
+   * degrees a second; null where that is not known. On the engine by the
+   * gyroscope's readings (else the turn between poses); on WebXR by the
+   * turn between the browser's poses; never in the desktop preview. From
+   * `TOO_FAST_DEG_PER_S` on the picture is smeared too much to be followed,
+   * and `Coaching` asks the person to slow down.
+   */
+  get turnRate(): number | null {
+    return this.isRunning ? this.backendInUse.turnRate(performance.now()) : null;
+  }
+
   /** What the engine reports about itself, for a readout; null on WebXR. */
   get details(): EngineDetails | null {
     return this.isRunning ? this.backendInUse.details() : null;

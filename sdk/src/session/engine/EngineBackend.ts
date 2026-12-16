@@ -50,6 +50,7 @@ import { FrameGrabber, coverRect } from './frames';
 import { TrackerWorker } from './remote';
 import { Thumbnails, type Grey } from './videoframe';
 import { CameraBackdrop } from './backdrop';
+import { TurnMeter } from '../turning';
 import type { FrameResult, FrameUnread } from './worker';
 import { watchMotion, watchOrientation, type MotionWatcher, type OrientationWatcher } from './sensors';
 import {
@@ -218,6 +219,8 @@ export class EngineBackend implements Backend {
   private video: HTMLVideoElement | null = null;
   /** The camera's picture drawn in step with the scene (`backdrop`: 'frame'); null where the video shows. */
   private backdrop: CameraBackdrop | null = null;
+  /** The turn between one pose and the next, where the gyroscope's readings do not come. */
+  private readonly turns = new TurnMeter();
   /** When the last camera frame came (`performance.now()`). */
   private frameCameAt = -Infinity;
   private stream: MediaStream | null = null;
@@ -387,6 +390,7 @@ export class EngineBackend implements Backend {
     this.pictureGrabber?.free();
     this.pictureGrabber = null;
     this.thumbnails = null;
+    this.turns.reset();
     this.tracking = 'starting';
   }
 
@@ -502,6 +506,7 @@ export class EngineBackend implements Backend {
     this.pictureNow = null;
     this.points = 0;
     this.metric = false;
+    this.turns.reset();
     this.tracking = 'starting';
     if (this.tracker) {
       unfeedTracker(this.tracker);
@@ -689,6 +694,8 @@ export class EngineBackend implements Backend {
 
     const pose = outcome.pose;
     if (pose) {
+      // In the engine's own world, which levelling does not turn.
+      this.turns.addOrientation(performance.now(), pose.rotation);
       const camera = this.options.poseTarget ?? this.options.camera;
       const p = this.levelling.fromEngine(pose.translation);
       const q = this.levelling.fromEngineQuat(pose.rotation);
@@ -729,6 +736,15 @@ export class EngineBackend implements Backend {
     else if (this.points >= SURE_POINTS) this.tracking = 'tracking';
     else if (this.points >= SOME_POINTS) this.tracking = 'limited';
     else this.tracking = 'lost';
+  }
+
+  /**
+   * By the gyroscope where its readings come; otherwise by the turn
+   * between poses, which stop changing once the picture is lost, so a
+   * swing is seen only while the tracker still follows it.
+   */
+  turnRate(now: number): number | null {
+    return this.motion?.turning(now) ?? this.turns.held(now);
   }
 
   /** On a phone the person aims with the middle of the screen. */

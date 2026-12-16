@@ -231,7 +231,7 @@ three: yes
       // tower stands, what the tracking needs to keep it there comes first.
       const scaleKnown = anchor.unitsPerMetre !== null;
       const advice = coaching.update();
-      showHint(placed ? advice : null, {
+      showHint(placed || advice?.topic === 'tooFast' ? advice : null, {
         aim: !placed ? 'Point the camera at a QR code.' : scaleKnown ? '' : 'Now move the phone a little to one side, with the code in view.',
       });
       setText('scale', session.units === 'metres' ? 'In metres' : scaleKnown ? 'Measured' : placed ? 'Not yet' : 'n/a');

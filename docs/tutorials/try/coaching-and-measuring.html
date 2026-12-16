@@ -7,7 +7,7 @@
     content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>A measuring tape</title>
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=ab13984520" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=85ad695c21" } }
   </script>
   <style>
     html, body {
@@ -25,6 +25,9 @@
       bottom: calc(env(safe-area-inset-bottom) + 96px);
       max-width: 420px; padding: 10px 14px; border-radius: 12px;
       background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    #hint.slow-down {
+      background: #ff7a7a; color: #130c22;
     }
     #length {
       position: absolute; left: 0; right: 0; margin: 0;
@@ -76,7 +79,7 @@
     import * as THREE from 'three';
     import {
       ARSession, Coaching, preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=ab13984520';
+    } from '../../assets/quar-sdk.js?v=85ad695c21';
 
     const $ = (id) => document.getElementById(id);
 
@@ -111,13 +114,13 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=ab13984520');
+        const engine = await import('../../pkg/quar_engine.js?v=85ad695c21');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=ab13984520',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=85ad695c21',
         });
         return engine;
       },
-      engineWorker: '../../assets/quar-engine-worker.js?v=ab13984520',
+      engineWorker: '../../assets/quar-engine-worker.js?v=85ad695c21',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
     });
@@ -161,6 +164,9 @@
       }
       if ($('hint').textContent !== words) $('hint').textContent = words;
       $('hint').hidden = words === '';
+      // Slowing down comes first, and in a warning colour.
+      const slow = advice !== null && advice.topic === 'tooFast';
+      $('hint').classList.toggle('slow-down', slow);
     }
 
     function mark() {

@@ -18,9 +18,12 @@ export {
   COACHING_SETTLE_MS,
   COACHING_SHOWN_AT_LEAST_MS,
   COACHING_WORDS,
+  SettledAdvice,
   adviceFor,
   coachingState,
+  slowDownAdvice,
 } from './coaching';
+export { TOO_FAST_DEG_PER_S, TURN_HELD_MS, TurnMeter } from './turning';
 export type { CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic } from './coaching';
 export { PHOTO_LONGEST, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, canRecord, videoTypeFor } from './capture';
 export type { SurfaceColours } from './SurfaceOutlines';
@@ -66,6 +69,7 @@ export type { CameraOptions, VideoFrameInfo } from './engine/camera';
 export { FrameGrabber, coverRect, processingSize } from './engine/frames';
 export type { FrameWay } from './engine/frames';
 export {
+  currentMotionWatcher,
   gyroLabel,
   orientationReading,
   requestSensorAccess,

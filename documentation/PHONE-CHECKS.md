@@ -2,8 +2,8 @@
 
 Everything here was built after 14 December and has not yet been seen on a
 phone. It is in the order it is most worth trying, the outdoor parts first.
-Every page is on the live site from version 0.6.0 on, and check 5 from the
-update that followed it on the same day.
+Every page is on the live site from version 0.6.0 on, and checks 5 and 6
+from the two updates that followed it on the same day.
 
 For each page, tell me which phone and which browser, and take a
 screenshot with **More** open. More says what ran (the browser's own AR,
@@ -97,7 +97,22 @@ picture the old way, to compare.
 - If it still shakes, a recording made while holding still (the record
   page) is the most useful thing to send.
 
-### 6. The watch on the wrist (the iPhone, then the A51)
+### 6. Moving too fast (either phone)
+
+When the phone turns faster than the picture can be followed, the hint
+over the view now says so before anything else: "Slow down: the phone is
+moving too fast to follow.", in coral, with a small phone that shakes and
+then settles, and the corners of the view coral too.
+
+- On <https://engine.quar.pro/ar-demo.html> (and on the iPhone the
+  6DoF demo), swing the phone quickly to one side and back. The coral hint
+  should come at once and go about two seconds after the phone is still.
+- Look around the room at an ordinary pace for half a minute. It should
+  never come then: tell me if it does, and how fast you were moving.
+- On the A51 the same page runs on Chrome's own AR: the hint should come
+  there too.
+
+### 7. The watch on the wrist (the iPhone, then the A51)
 
 <https://engine.quar.pro/hands-demo.html>
 
@@ -112,7 +127,7 @@ picture the old way, to compare.
 - Screenshot of More: **The hand model runs on**, **Model time a frame**,
   **Frames looked at a second**, **Forearm, measured in the picture**.
 
-### 7. The toy railway (on a floor or a table)
+### 8. The toy railway (on a floor or a table)
 
 <https://engine.quar.pro/railway-demo.html>
 
@@ -120,7 +135,7 @@ picture the old way, to compare.
   **Move**. Does it stay put while you walk round it? Do the trains run
   smoothly?
 
-### 8. QUAR's engine in a worker (the A51, in Chrome)
+### 9. QUAR's engine in a worker (the A51, in Chrome)
 
 <https://engine.quar.pro/hit-testing.html?tracking=engine>
 
@@ -134,7 +149,7 @@ picture the old way, to compare.
   Compare with
   <https://engine.quar.pro/hit-testing.html?tracking=engine&backdrop=video>.
 
-### 9. The tutorials' finished pages (a few, either phone)
+### 10. The tutorials' finished pages (a few, either phone)
 
 - <https://engine.quar.pro/tutorials/try/first-page.html>: a cube ahead.
 - <https://engine.quar.pro/tutorials/try/floors-and-tables.html>: the ring,
@@ -144,7 +159,7 @@ picture the old way, to compare.
 - <https://engine.quar.pro/tutorials/try/hands.html>: a light on the tip of
   the index finger, which turns gold when you pinch.
 
-### 10. Photos and video on QUAR's engine (the iPhone)
+### 11. Photos and video on QUAR's engine (the iPhone)
 
 - In any page above, take a photo and a short video. Do they come out the
   right way up, with the place and what you put there? Does the video play

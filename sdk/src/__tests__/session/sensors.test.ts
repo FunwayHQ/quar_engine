@@ -111,3 +111,33 @@ describe('the accelerometer\'s readings', () => {
     expect(watcher.readings - before).toBe(2);
   });
 });
+
+describe('how fast the phone turns, by the gyroscope', () => {
+  let clock = 0;
+
+  beforeAll(() => {
+    (window as unknown as { DeviceMotionEvent: unknown }).DeviceMotionEvent = class extends Event {};
+    jest.spyOn(performance, 'now').mockImplementation(() => clock);
+  });
+
+  afterAll(() => {
+    jest.restoreAllMocks();
+  });
+
+  function rates(at: number, alpha: number, beta: number, gamma: number): void {
+    clock = at;
+    const event = new Event('devicemotion') as Event & { rotationRate: unknown };
+    event.rotationRate = { alpha, beta, gamma };
+    window.dispatchEvent(event);
+  }
+
+  it('is the rates\' magnitude kept to over a fifth of a second, and unknown once they stop', async () => {
+    const watcher = await watchMotion();
+    // WebKit's order or the standard's: the magnitude is the same.
+    for (let t = 50000; t <= 50300; t += 1000 / 60) rates(t, 90, 0, 120);
+    expect(watcher.turning(50300)).toBeCloseTo(150, 9);
+    for (let t = 50310; t <= 50600; t += 1000 / 60) rates(t, 3, 4, 0);
+    expect(watcher.turning(50600)).toBeCloseTo(5, 9);
+    expect(watcher.turning(51000)).toBeNull();
+  });
+});

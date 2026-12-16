@@ -31,6 +31,7 @@ import {
 } from '../index';
 import type { ARHit, ARSurface, ARFrame, ARCapabilities, ARLight, EngineDetails, ARCameraPicture } from '../index';
 import { turnedOver, Coaching, COACHING_SETTLE_MS, adviceFor, coachingState } from '../index';
+import { SettledAdvice, slowDownAdvice, TOO_FAST_DEG_PER_S, TurnMeter, watchMotion } from '../index';
 import type { CoachingAdvice, CoachingTopic } from '../index';
 import { VIDEO_TYPES, canRecord, WAY_UP_KEY } from '../index';
 import type { ARPhotoOptions, ARRecording, ARRecordingOptions } from '../index';
@@ -88,12 +89,33 @@ export function coaching(session: ARSession): void {
     const progress: number | null = advice.progress;
     void [topic, progress];
   }
-  const topics: CoachingTopic[] = ['detail', 'slowly', 'lookBack', 'depth', 'surfaces', 'metres'];
+  const topics: CoachingTopic[] = ['tooFast', 'detail', 'slowly', 'lookBack', 'depth', 'surfaces', 'metres'];
   const settle: number = COACHING_SETTLE_MS.lookBack;
+  const turning: number | null = session.turnRate;
+  const tooFast: boolean = turning !== null && turning >= TOO_FAST_DEG_PER_S;
+  void [turning, tooFast];
   coaching.options = { depth: false, surfaces: 'upright', words: { lookBack: 'Point the camera back at the picture.' } };
   coaching.options.surfaces = 'any';
   const now: CoachingAdvice | null = adviceFor(coachingState(session), coaching.options);
   void [topics, settle, now];
+}
+
+/** The README's page that drives the engine itself, asking to slow down. */
+export async function slowingDownWithoutTheSession(): Promise<void> {
+  const motion = await watchMotion(); // first thing in the tap's handler
+  const settled = new SettledAdvice();
+  function slowDown() {
+    // Once a frame: the advice to slow down, or null.
+    const now = performance.now();
+    return settled.settle(slowDownAdvice(motion.turning(now)), now);
+  }
+  const advice: CoachingAdvice | null = slowDown();
+  // Rates or orientations of the page's own.
+  const turns = new TurnMeter();
+  turns.addRates(performance.now(), 10, 20, 30);
+  turns.addOrientation(performance.now(), [0, 0, 0, 1]);
+  const held: number | null = turns.held();
+  void [advice, held];
 }
 
 export async function theSession(): Promise<void> {

@@ -207,8 +207,8 @@ three: yes
           ? { depth: false, words: COACHING_WORDS_ON_THE_PAD }
           : { surfaces: 'level', metres: true, words: COACHING_WORDS_ON_THE_PAD };
         const advice = coaching.update();
-        // Nothing to say during a flight.
-        showHint(placed && !flight.onPad ? null : advice, placed ? {} : {
+        // Nothing to say during a flight, but to slow down.
+        showHint(placed && !flight.onPad && advice?.topic !== 'tooFast' ? null : advice, placed ? {} : {
           aim: !hit ? 'Aim at the floor or a table top.'
             : assumed ? 'Move the phone a step to the side to find what is under the ring.' : '',
           otherwise: 'Put the ring where the rocket should stand.',

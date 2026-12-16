@@ -4,6 +4,55 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Coaching asks to slow down when the phone turns too fast to follow**
+  (`tooFast`, the first of its topics). Asked for on 2026-12-16: "I want to
+  add a special hint when the phone is moving too fast to all the demos";
+  the hint bar in the warning colour, ahead of every other hint, on every
+  demo that uses the back camera.
+  - `session.turnRate` is how fast the phone has turned over the last fifth
+    of a second, in degrees a second (`TurnMeter`,
+    `sdk/src/session/turning.ts`: the least rate of that time, so one
+    reading alone says nothing). On the engine it comes from the
+    gyroscope's rates, whose magnitude is the same in either browser's
+    order of the axes (`MotionWatcher.turning()`), and otherwise from the
+    turn between poses; on the browser's AR from the turn between its
+    poses; never in the made-up room. A turn between poses is measured over
+    a tenth of a second at least (`TURN_SPAN_MS`): a phone's AR can hand
+    over one pose in two frames running (a camera at 30 frames a second
+    under a screen drawn at 60), and measured frame by frame, a swing of
+    180 degrees a second read as 7 on the emulated phone.
+  - From 90 degrees a second (`TOO_FAST_DEG_PER_S`) coaching says "Slow
+    down: the phone is moving too fast to follow." at once, before any
+    other advice, and keeps it two seconds. At 70 degrees across a frame
+    640 pixels long, such a turn moves the picture 24 pixels from one frame
+    to the next at 30 frames a second, and smears it 12 pixels in a
+    sixtieth of a second. On ten recordings (eight from the iPhone, two
+    from the A51), a hand looking about never kept to more than 50 degrees
+    a second for a fifth of a second (one reading alone, 92); the swings of
+    the arm that smear the picture in the simulated rooms keep to about
+    210.
+  - Pages that drive the engine themselves: `slowDownAdvice(rate)`, and
+    `SettledAdvice`, the settling in time that `Coaching` does, split out
+    of it.
+  - On the demos the hint bar turns coral, its small phone shakes and then
+    settles, and the view's brackets turn coral while it shows. The demos
+    that coach get it from `Coaching` (the QR anchor, the image target and
+    the rocket show it even where they hold the rest of their coaching
+    back); the hands, the sky, 6DoF tracking, basic tracking, camera and
+    gyroscope, feature detection (which now asks for the motion sensors),
+    the worker and the recorder from `slowDownCoach` in `quar-demo.js`.
+    Not the face demo, the QR detection demo or lighting estimation.
+  - Tested: the turn meter, coaching and the motion watcher in unit tests;
+    the site tests have the gyroscope say the phone turns at 150 degrees
+    a second on the engine (the AR cube) and at 120 in the 6DoF demo, and
+    swing the emulated phone at 180 degrees a second on the browser's AR
+    (hit testing): asked at once, in coral with the brackets, kept two
+    seconds from when it came and until the turn had been over for 0.7 s,
+    then let go. In the made-up room it is never asked, however fast the
+    view is dragged round. **Not yet seen on a phone.**
+
 ### Changed
 
 - **On the engine the camera's picture is drawn in step with the scene**

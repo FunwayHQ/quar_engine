@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Sky effects", "description": "Turn the real sky into a starry night with the Moon, snow, a storm or a rainbow, or fill it with balloons and lanterns, in the browser: QUAR's sky module on 8th Wall's sky model.", "url": "https://engine.quar.pro/sky-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=ab13984520">
+  <link rel="stylesheet" href="assets/quar.css?v=85ad695c21">
   <style>
     /* Which group: three choices in a row, one chosen, as the face and
        hands demos choose a look. Each is a radio button laid over its own
@@ -294,16 +294,21 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ab13984520" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=85ad695c21" } }
   </script>
 
   <script type="module">
     import {
-      $, setState, setText, prepareSky, wireSessionStart, wireCapture,
-    } from './assets/quar-demo.js?v=ab13984520';
-    import { SkyLooks, SKY_GROUPS, LoadingSky } from './assets/quar-sky-looks.js?v=ab13984520';
+      $, setState, setText, prepareSky, wireSessionStart, wireCapture, showHint, slowDownCoach,
+    } from './assets/quar-demo.js?v=85ad695c21';
+    import { SkyLooks, SKY_GROUPS, LoadingSky } from './assets/quar-sky-looks.js?v=85ad695c21';
 
     let prepared = null;
+
+    // Before the page's own words: the advice to slow down, while the back
+    // camera's session says the phone turns faster than the picture can be
+    // followed (a session that is not running says nothing).
+    const slowDown = slowDownCoach(() => (prepared ? prepared.session.turnRate : null));
     let looks = null;
     let since = performance.now();
     // What the hint says for a while after a sky or a part is chosen.
@@ -331,6 +336,7 @@
 
     function hint(text, progress = null) {
       const box = $('hint');
+      delete box.dataset.coaching;
       box.hidden = !text;
       if (text) setText(box, text);
       // A line along its foot, while the model's files come.
@@ -401,7 +407,15 @@
       else if (sky.share >= 0.03) setState('tracking', 'Sky found');
       else setState('searching', 'Looking');
       const [words, progress] = advice();
-      hint(words, progress ?? null);
+      // Before the page's own words: the advice to slow down, while the
+      // phone turns faster than the picture can be followed.
+      const slow = slowDown();
+      if (slow) {
+        delete $('hint').dataset.loading;
+        showHint(slow);
+      } else {
+        hint(words, progress ?? null);
+      }
 
       const now = performance.now();
       if (now - since < 500) return;

@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "QR anchor", "description": "AR anchored to a QR code, in the phone's browser: a small tower stands on the code, tilted as the code is, and stays where it was when the code is gone.", "url": "https://engine.quar.pro/qr-tracking-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=ab13984520">
+  <link rel="stylesheet" href="assets/quar.css?v=85ad695c21">
 </head>
 <body class="demo">
   <script>
@@ -95,14 +95,14 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ab13984520" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=85ad695c21" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareSession, wireSessionStart, wireCapture, loadEngine, TargetAnchor, PictureWay, wireCodeSize,
       showHint, Coaching,
-    } from './assets/quar-demo.js?v=ab13984520';
+    } from './assets/quar-demo.js?v=85ad695c21';
 
     // A code not seen for this long is out of view, and the tower is held
     // where it was last seen (sooner, and a missed reading would do it).
@@ -273,7 +273,7 @@
       // tower stands, what the tracking needs to keep it there comes first.
       const scaleKnown = anchor.unitsPerMetre !== null;
       const advice = coaching.update();
-      showHint(placed ? advice : null, {
+      showHint(placed || advice?.topic === 'tooFast' ? advice : null, {
         aim: !placed ? 'Point the camera at a QR code.' : scaleKnown ? '' : 'Now move the phone a little to one side, with the code in view.',
       });
       setText('scale', session.units === 'metres' ? 'In metres' : scaleKnown ? 'Measured' : placed ? 'Not yet' : 'n/a');

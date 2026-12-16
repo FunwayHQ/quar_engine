@@ -20,7 +20,9 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   for; distances measured with the accelerometer; hands as they are now
   placed (below); the camera's picture drawn in step with the scene on the
   engine (since 2026-12-16; before, a hand's tremor showed as the drawing
-  shaking on an iPhone).
+  shaking on an iPhone); coaching's advice to slow down (`tooFast`, since
+  2026-12-16), whose threshold, 90 degrees a second, comes from recordings
+  of a hand looking about and from simulated swings, not from a phone.
 - **Only in an emulator** (IWER's Meta Quest 3, with its controllers):
   headsets. Drawn for both eyes and aimed with a controller there; hands
   are taken as controllers are, untried, and gaze and pinch (Apple Vision

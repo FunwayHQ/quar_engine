@@ -11,9 +11,12 @@ import {
   COACHING_SETTLE_MS,
   COACHING_SHOWN_AT_LEAST_MS,
   COACHING_WORDS,
+  SettledAdvice,
   adviceFor,
   coachingState,
+  slowDownAdvice,
 } from '../../session/coaching';
+import { TOO_FAST_DEG_PER_S } from '../../session/turning';
 import type { CoachedSession, CoachingAdvice, CoachingState } from '../../session/coaching';
 
 /** An engine session tracking well, with a map, nothing held, nothing found. */
@@ -30,6 +33,7 @@ function engine(extra: Partial<CoachingState> = {}): CoachingState {
     units: 'assumed',
     metresWaitingFor: 'motion',
     metresProgress: 0,
+    turnRate: 20,
     ...extra,
   };
 }
@@ -41,6 +45,29 @@ function webxr(extra: Partial<CoachingState> = {}): CoachingState {
 const topic = (advice: CoachingAdvice | null) => (advice ? advice.topic : null);
 
 describe('the advice a session calls for', () => {
+  it('asks to slow down while the phone turns too fast, before anything else', () => {
+    const fast = { turnRate: TOO_FAST_DEG_PER_S + 30 };
+    expect(topic(adviceFor(engine(fast)))).toBe('tooFast');
+    expect(adviceFor(engine(fast))?.words).toBe('Slow down: the phone is moving too fast to follow.');
+    expect(adviceFor(engine(fast))?.progress).toBeNull();
+    // Whatever else is wanted: the smeared picture is the cause.
+    expect(topic(adviceFor(engine({ ...fast, tracking: 'lost', held: 1, unlocated: 1, mapPoints: 0 })))).toBe('tooFast');
+    expect(topic(adviceFor(webxr({ ...fast, tracking: 'starting' })))).toBe('tooFast');
+    expect(topic(adviceFor(engine({ turnRate: TOO_FAST_DEG_PER_S })))).toBe('tooFast');
+    // Below it, or not known: nothing to say about it.
+    expect(adviceFor(engine({ turnRate: TOO_FAST_DEG_PER_S - 1 }))).toBeNull();
+    expect(adviceFor(engine({ turnRate: null }))).toBeNull();
+    expect(adviceFor(engine(fast), { words: { tooFast: 'Easy now.' } })?.words).toBe('Easy now.');
+  });
+
+  it('gives the advice to slow down by itself, for pages that drive the engine themselves', () => {
+    expect(slowDownAdvice(null)).toBeNull();
+    expect(slowDownAdvice(undefined)).toBeNull();
+    expect(slowDownAdvice(TOO_FAST_DEG_PER_S - 0.5)).toBeNull();
+    expect(slowDownAdvice(TOO_FAST_DEG_PER_S)).toEqual({ topic: 'tooFast', words: COACHING_WORDS.tooFast, progress: null });
+    expect(slowDownAdvice(200, 'Slower, please.')?.words).toBe('Slower, please.');
+  });
+
   it('asks for detail while the engine has too few points', () => {
     expect(topic(adviceFor(engine({ tracking: 'lost' })))).toBe('detail');
     expect(topic(adviceFor(engine({ tracking: 'limited' })))).toBe('detail');
@@ -120,6 +147,7 @@ describe('a session as coaching reads it', () => {
       surfaces: [{ upright: false }, { upright: true }, { upright: true }],
       held: [a, b, c],
       located: (object) => object !== b,
+      turnRate: 35,
     };
     expect(coachingState(session)).toEqual({
       backend: 'engine',
@@ -133,7 +161,11 @@ describe('a session as coaching reads it', () => {
       units: 'assumed',
       metresWaitingFor: 'motion',
       metresProgress: 0.25,
+      turnRate: 35,
     });
+    // A session that does not say how fast the phone turns never asks to slow down.
+    const { turnRate: _unsaid, ...older } = session;
+    expect(coachingState(older).turnRate).toBeNull();
   });
 });
 
@@ -152,6 +184,30 @@ describe('advice settled in time', () => {
     held: [],
     located: () => true,
   };
+
+  it('shows the advice to slow down at once, and keeps it long enough to be read', () => {
+    const tooFast = slowDownAdvice(TOO_FAST_DEG_PER_S + 50)!;
+    const coaching = new Coaching(idle);
+    coaching.settle(detail, 0);
+    // In place of advice still settling, from the first frame it is wanted.
+    expect(coaching.settle(tooFast, 400)).toEqual(tooFast);
+    // The swing is over in half a second; the words stay.
+    expect(coaching.settle(null, 900)).toEqual(tooFast);
+    expect(coaching.settle(detail, 400 + COACHING_SHOWN_AT_LEAST_MS - 1)).toEqual(tooFast);
+    expect(coaching.settle(detail, 400 + COACHING_SHOWN_AT_LEAST_MS + COACHING_SETTLE_MS.detail)).toEqual(detail);
+  });
+
+  it('settles a page\'s own advice without a session', () => {
+    const tooFast = slowDownAdvice(TOO_FAST_DEG_PER_S + 50)!;
+    const settled = new SettledAdvice();
+    expect(settled.settle(tooFast, 0)).toEqual(tooFast);
+    expect(settled.settle(null, COACHING_SHOWN_AT_LEAST_MS - 1)).toEqual(tooFast);
+    expect(settled.settle(null, COACHING_SHOWN_AT_LEAST_MS + COACHING_GONE_AFTER_MS)).toBeNull();
+    expect(settled.advice).toBeNull();
+    expect(settled.settle(tooFast, 10000)).toEqual(tooFast);
+    settled.reset();
+    expect(settled.advice).toBeNull();
+  });
 
   it('shows advice only once it has been wanted for a moment', () => {
     const coaching = new Coaching(idle);

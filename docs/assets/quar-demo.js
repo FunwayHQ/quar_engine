@@ -13,13 +13,16 @@ import {
   ARSession,
   ARSessionError,
   PointerRay,
+  SettledAdvice,
   backdropFromAddress,
   coverRect,
+  currentMotionWatcher,
   engineFocal,
   onVideoFrame as onEachVideoFrame,
   preferenceFromAddress,
+  slowDownAdvice,
   threadFromAddress,
-} from './quar-sdk.js?v=ab13984520';
+} from './quar-sdk.js?v=85ad695c21';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -46,20 +49,24 @@ export {
   rotationReading,
   screenAngle,
   setCameraFieldOfView,
+  SettledAdvice,
+  slowDownAdvice,
   startCamera,
   stopCamera,
+  TOO_FAST_DEG_PER_S,
   trackFrame,
+  TurnMeter,
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=ab13984520';
+} from './quar-sdk.js?v=85ad695c21';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=ab13984520', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=ab13984520', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=85ad695c21', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=85ad695c21', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=ab13984520', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=85ad695c21', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -190,7 +197,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=ab13984520';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=85ad695c21';
 
 // ------------------------------------------------------ a target's size
 
@@ -380,7 +387,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=ab13984520');
+    face = await import('./quar-face.js?v=85ad695c21');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -432,7 +439,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=ab13984520'), import('./quar-face.js?v=ab13984520')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=85ad695c21'), import('./quar-face.js?v=85ad695c21')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -489,7 +496,7 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   const THREE = await loadThree();
   let module;
   try {
-    module = await import('./quar-sky.js?v=ab13984520');
+    module = await import('./quar-sky.js?v=85ad695c21');
   } catch (err) {
     throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
   }
@@ -733,6 +740,20 @@ export function showHint(advice, { aim = '', otherwise = '' } = {}) {
   }
   if (shown.progress !== null) el.style.setProperty('--progress', shown.progress.toFixed(3));
   else el.style.removeProperty('--progress');
+}
+
+/**
+ * The advice to slow down, for a page that says what it says by itself (the
+ * hands, the sky, and the demos that drive the engine themselves), settled
+ * as coaching settles its advice. `rate` gives how fast the phone turns, in
+ * degrees a second: a session's `turnRate`, or by default the gyroscope's
+ * (`watchMotion` must have been called). Call what it gives once a frame,
+ * and show its advice before the page's own words:
+ * `showHint(slowDown(), { otherwise })`.
+ */
+export function slowDownCoach(rate = () => currentMotionWatcher()?.turning() ?? null) {
+  const settled = new SettledAdvice();
+  return (now = performance.now()) => settled.settle(slowDownAdvice(rate()), now);
 }
 
 /** Colour the brackets by how the session's tracking stands, and say it. */

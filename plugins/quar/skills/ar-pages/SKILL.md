@@ -151,9 +151,10 @@ page on the phones it is for before handing it over.
    the engine before `units` is `'metres'`.
 6. **Tell the person what to do.** `new Coaching(session, options)` and
    `coaching.update()` in `onFrame` give one sentence at a time, in the
-   order tracking needs it: more detail in view, move a little to one side,
-   look back at what was placed, find a floor or a wall, move side to side
-   to measure. A page that shows nothing leaves people waiting.
+   order tracking needs it: slow down, more detail in view, move a little
+   to one side, look back at what was placed, find a floor or a wall, move
+   side to side to measure. A page that shows nothing leaves people
+   waiting.
 7. **After `start()`, read `session.backend` and `session.can`.** On 'auto'
    a refused or missing browser AR runs the engine instead. Where the
    browser cannot show the page over its AR view (`can.overlay` false), a

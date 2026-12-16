@@ -1949,6 +1949,148 @@ class CameraBackdrop {
 }
 
 /**
+ * How fast the phone turns, for the advice to slow down.
+ *
+ * A turn is what moves the picture most. At 70 degrees across the longer
+ * side of a frame 640 pixels long, a turn of 90 degrees a second moves the
+ * picture 24 pixels from one frame to the next at 30 frames a second, and
+ * smears it 12 pixels within an exposure of a sixtieth of a second: the
+ * corners the tracker follows are then lost in the smear.
+ *
+ * The rate comes from the gyroscope where the page has its readings (the
+ * engine), and otherwise from the turn between orientations a tenth of a
+ * second apart (the browser's AR, whose pose follows the phone's own motion
+ * sensors even where the picture fails; the engine without a gyroscope).
+ */
+/**
+ * The turn rate, held for `TURN_HELD_MS`, beyond which the phone moves too
+ * fast for the picture to be followed, in degrees a second. It lies between
+ * what phones showed of ordinary use and what smears the picture. On ten
+ * recordings from an iPhone and a Galaxy A51 (2026-12-11 to 16), held over a
+ * fifth of a second, a hand looking about never turned faster than 50
+ * degrees a second (one reading alone, 92). The swings of the arm that smear
+ * the picture in the simulated rooms (`tests/placed_ground_truth.rs`, 80
+ * degrees in 0.45 s) turn at 180 to 270.
+ */
+const TOO_FAST_DEG_PER_S = 90;
+/** How long a turn rate must be kept to count, in milliseconds: one reading alone is no reason to speak. */
+const TURN_HELD_MS = 200;
+/** A reading older than this says nothing of the turn now (ms). */
+const TURN_FRESH_MS = 300;
+/** Readings are kept this long (ms). */
+const TURN_KEPT_MS = 1000;
+/** Turns between orientations further apart than this are not rates (ms). */
+const TURN_LONGEST_GAP_MS = 500;
+/**
+ * A turn between orientations is measured over at least this long (ms). A
+ * browser's AR can hand over the same pose in two frames running (a camera
+ * at 30 frames a second under a screen drawn at 60), and the turn between
+ * those two frames, none, says nothing of how fast the phone turns.
+ */
+const TURN_SPAN_MS = 100;
+/**
+ * Turn rates as they come, and the rate the phone has kept to lately
+ * (`held`).
+ *
+ * ```ts
+ * const turns = new TurnMeter();
+ * addEventListener('devicemotion', (e) => {
+ *   const r = e.rotationRate;
+ *   if (r && r.alpha !== null && r.beta !== null && r.gamma !== null) turns.addRates(performance.now(), r.alpha, r.beta, r.gamma);
+ * });
+ * const tooFast = (turns.held() ?? 0) >= TOO_FAST_DEG_PER_S;
+ * ```
+ */
+class TurnMeter {
+    constructor() {
+        this.times = [];
+        this.rates = [];
+        /** Orientations of the last `TURN_LONGEST_GAP_MS`, and when they were taken. */
+        this.turnTimes = [];
+        this.turns = [];
+    }
+    /** A turn rate in degrees a second at `time` (milliseconds, on `performance.now()`'s clock). */
+    add(time, degreesPerSecond) {
+        if (!Number.isFinite(time) || !Number.isFinite(degreesPerSecond))
+            return;
+        const n = this.times.length;
+        if (n > 0 && time < this.times[n - 1])
+            return;
+        this.times.push(time);
+        this.rates.push(Math.abs(degreesPerSecond));
+        while (this.times.length > 0 && this.times[0] < time - TURN_KEPT_MS) {
+            this.times.shift();
+            this.rates.shift();
+        }
+    }
+    /**
+     * A gyroscope's rates about three axes, in degrees a second, as a
+     * `devicemotion` event gives them: how fast the phone turns is their
+     * magnitude, whatever order the browser names the axes in.
+     */
+    addRates(time, a, b, c) {
+        this.add(time, Math.hypot(a, b, c));
+    }
+    /**
+     * The orientation at `time` (a unit quaternion, `[x, y, z, w]`): the
+     * rate is the turn since the latest orientation at least
+     * `TURN_SPAN_MS` before it, over the time between.
+     */
+    addOrientation(time, q) {
+        const turn = [q[0], q[1], q[2], q[3]];
+        if (!Number.isFinite(time) || !turn.every(Number.isFinite))
+            return;
+        const n = this.turnTimes.length;
+        if (n > 0 && !(time > this.turnTimes[n - 1]))
+            return;
+        let before = -1;
+        for (let i = n - 1; i >= 0; i -= 1) {
+            if (time - this.turnTimes[i] >= TURN_SPAN_MS) {
+                before = i;
+                break;
+            }
+        }
+        if (before >= 0 && time - this.turnTimes[before] <= TURN_LONGEST_GAP_MS) {
+            const was = this.turns[before];
+            const dot = Math.min(1, Math.abs(was[0] * turn[0] + was[1] * turn[1] + was[2] * turn[2] + was[3] * turn[3]));
+            const angle = 2 * Math.acos(dot);
+            this.add(time, (angle * 180) / Math.PI / ((time - this.turnTimes[before]) / 1000));
+        }
+        this.turnTimes.push(time);
+        this.turns.push(turn);
+        while (this.turnTimes.length > 0 && this.turnTimes[0] < time - TURN_LONGEST_GAP_MS) {
+            this.turnTimes.shift();
+            this.turns.shift();
+        }
+    }
+    /**
+     * The rate the phone has kept to over the last `TURN_HELD_MS`, in degrees a
+     * second: the least of the readings in that time and of the one before it.
+     * Null where no reading has come for a moment, or the readings do not yet
+     * reach that far back.
+     */
+    held(now = performance.now()) {
+        const n = this.times.length;
+        if (n === 0 || now - this.times[n - 1] > TURN_FRESH_MS)
+            return null;
+        let least = Infinity;
+        for (let i = n - 1; i >= 0; i -= 1) {
+            least = Math.min(least, this.rates[i]);
+            if (this.times[i] <= now - TURN_HELD_MS)
+                return least;
+        }
+        return null;
+    }
+    /** Forget every reading. */
+    reset() {
+        this.times.length = 0;
+        this.rates.length = 0;
+        this.turnTimes.length = 0;
+        this.turns.length = 0;
+    }
+}
+
+/**
  * The phone's motion sensors, handed to the engine raw.
  *
  * Nothing is converted here, on purpose: browsers disagree about which axis
@@ -2153,6 +2295,7 @@ async function watchMotion() {
     const listeners = [];
     const arrivals = []; // when the last readings were handed on, on the page's clock
     let firstArrival = null;
+    const turns = new TurnMeter();
     const watcher = {
         readings: 0,
         feed(sink) {
@@ -2188,6 +2331,9 @@ async function watchMotion() {
             const span = Math.max(250, Math.min(2000, now - firstArrival));
             return { perSecond: (arrivals.length * 1000) / span, longestGap };
         },
+        turning(now = performance.now()) {
+            return turns.held(now);
+        },
     };
     motionWatcher = watcher;
     if (typeof window === 'undefined' || !window.DeviceMotionEvent || !(await requestSensorAccess()))
@@ -2200,6 +2346,8 @@ async function watchMotion() {
         if (reading && acceleration)
             acceleration.angle = reading.angle;
         const handed = reading ?? acceleration;
+        if (reading)
+            turns.addRates(now, reading.alpha, reading.beta, reading.gamma);
         let fed = false;
         if (reading || acceleration) {
             for (const sink of sinks) {
@@ -2546,6 +2694,8 @@ class EngineBackend {
         this.video = null;
         /** The camera's picture drawn in step with the scene (`backdrop`: 'frame'); null where the video shows. */
         this.backdrop = null;
+        /** The turn between one pose and the next, where the gyroscope's readings do not come. */
+        this.turns = new TurnMeter();
         /** When the last camera frame came (`performance.now()`). */
         this.frameCameAt = -Infinity;
         this.stream = null;
@@ -2706,6 +2856,7 @@ class EngineBackend {
         this.pictureGrabber?.free();
         this.pictureGrabber = null;
         this.thumbnails = null;
+        this.turns.reset();
         this.tracking = 'starting';
     }
     update() {
@@ -2821,6 +2972,7 @@ class EngineBackend {
         this.pictureNow = null;
         this.points = 0;
         this.metric = false;
+        this.turns.reset();
         this.tracking = 'starting';
         if (this.tracker) {
             unfeedTracker(this.tracker);
@@ -3011,6 +3163,8 @@ class EngineBackend {
             this.levelling.levelBy(flipYZ(outcome.up));
         const pose = outcome.pose;
         if (pose) {
+            // In the engine's own world, which levelling does not turn.
+            this.turns.addOrientation(performance.now(), pose.rotation);
             const camera = this.options.poseTarget ?? this.options.camera;
             const p = this.levelling.fromEngine(pose.translation);
             const q = this.levelling.fromEngineQuat(pose.rotation);
@@ -3055,6 +3209,14 @@ class EngineBackend {
             this.tracking = 'limited';
         else
             this.tracking = 'lost';
+    }
+    /**
+     * By the gyroscope where its readings come; otherwise by the turn
+     * between poses, which stop changing once the picture is lost, so a
+     * swing is seen only while the tracker still follows it.
+     */
+    turnRate(now) {
+        return this.motion?.turning(now) ?? this.turns.held(now);
     }
     /** On a phone the person aims with the middle of the screen. */
     aim() {
@@ -3765,6 +3927,8 @@ class WebXRBackend {
         /** The frame being drawn: valid only while it is. */
         this.frame = null;
         this.viewer = null;
+        /** The turn between one viewer pose and the next. */
+        this.turns = new TurnMeter();
         /** The inverse of the first view's projection, for lines of sight through other points of the screen. */
         this.unproject = null;
         this.sights = new Map();
@@ -3934,6 +4098,7 @@ class WebXRBackend {
         this.viewerSpace = null;
         this.frame = null;
         this.viewer = null;
+        this.turns.reset();
         this.view = null;
         this.binding = null;
         this.reader?.dispose();
@@ -3964,6 +4129,7 @@ class WebXRBackend {
         }
         this.tracking = pose.emulatedPosition ? 'limited' : 'tracking';
         this.viewer = placementOf(pose.transform);
+        this.turns.addOrientation(time, this.viewer.q);
         const view = pose.views[0];
         this.view = view ?? null;
         if (view)
@@ -4552,6 +4718,10 @@ class WebXRBackend {
     }
     light() {
         return this.lastLight;
+    }
+    /** By the turn between the viewer's poses, which the browser keeps following by its motion sensors. */
+    turnRate(now) {
+        return this.turns.held(now);
     }
     details() {
         return null;
@@ -5835,6 +6005,10 @@ class PreviewBackend {
     light() {
         return null;
     }
+    /** A view turned by dragging is never too fast: the room is drawn, not followed. */
+    turnRate() {
+        return null;
+    }
     details() {
         return null;
     }
@@ -6282,6 +6456,17 @@ class ARSession {
     /** The light in the room, where the back end estimates it (WebXR, where the browser does); else null. */
     get light() {
         return this.isRunning ? this.backendInUse.light() : null;
+    }
+    /**
+     * How fast the phone has turned over the last fifth of a second, in
+     * degrees a second; null where that is not known. On the engine by the
+     * gyroscope's readings (else the turn between poses); on WebXR by the
+     * turn between the browser's poses; never in the desktop preview. From
+     * `TOO_FAST_DEG_PER_S` on the picture is smeared too much to be followed,
+     * and `Coaching` asks the person to slow down.
+     */
+    get turnRate() {
+        return this.isRunning ? this.backendInUse.turnRate(performance.now()) : null;
     }
     /** What the engine reports about itself, for a readout; null on WebXR. */
     get details() {
@@ -6861,7 +7046,8 @@ function registerAFrame(aframe, options = {}) {
  * Coaching: what the person holding the phone should do next, from how the
  * session stands.
  *
- * One piece of advice at a time, the most pressing first: the tracker needs
+ * One piece of advice at a time, the most pressing first: a picture smeared
+ * by a phone turning too fast shows nothing at all, the tracker needs
  * something to hold on to before anything placed can be found again, a map
  * before surfaces, and surfaces before distances are worth measuring. Advice
  * is shown only once it has been wanted for a moment, and stays a moment
@@ -6869,6 +7055,7 @@ function registerAFrame(aframe, options = {}) {
  */
 /** The usual words for each topic. */
 const COACHING_WORDS = {
+    tooFast: 'Slow down: the phone is moving too fast to follow.',
     detail: 'Point the camera at something with more detail, in good light.',
     slowly: 'Move the phone slowly to look around the room.',
     lookBack: 'Point the camera back at where you placed things.',
@@ -6891,6 +7078,9 @@ const LIMITED_IN_XR = 'Point the camera at something with more detail, and move 
  * takes a moment to start.
  */
 const COACHING_SETTLE_MS = {
+    // At once: the turn has already been held a fifth of a second
+    // (`TURN_HELD_MS`), and a swing is over in half a second.
+    tooFast: 0,
     detail: 1000,
     slowly: 1500,
     lookBack: 800,
@@ -6929,7 +7119,17 @@ function coachingState(session) {
         units: session.units,
         metresWaitingFor: details ? details.metresWaitingFor : '',
         metresProgress: details ? details.metresProgress : 0,
+        turnRate: session.turnRate ?? null,
     };
+}
+/**
+ * The advice to slow down where the phone turns too fast for the picture
+ * to be followed (`turnRate` in degrees a second, as `ARSession.turnRate`
+ * or `MotionWatcher.turning` give it), else null. For pages that drive the
+ * engine themselves; `adviceFor` asks it first.
+ */
+function slowDownAdvice(turnRate, words = COACHING_WORDS.tooFast) {
+    return typeof turnRate === 'number' && turnRate >= TOO_FAST_DEG_PER_S ? { topic: 'tooFast', words, progress: null } : null;
 }
 /**
  * The most pressing advice for a session as it stands, or null where there
@@ -6942,7 +7142,11 @@ function adviceFor(state, options = {}) {
         progress,
     });
     const engine = state.backend === 'engine';
-    // The tracker first: without something to hold on to, nothing else holds.
+    // A picture smeared by the motion first: nothing else can be seen in it.
+    const slowDown = slowDownAdvice(state.turnRate, options.words?.tooFast);
+    if (slowDown)
+        return slowDown;
+    // The tracker next: without something to hold on to, nothing else holds.
     if (engine) {
         if (state.tracking === 'lost' || state.tracking === 'limited')
             return advice('detail', COACHING_WORDS.detail);
@@ -6976,28 +7180,20 @@ function adviceFor(state, options = {}) {
     return null;
 }
 /**
- * Advice for the person holding the phone, settled in time: call `update`
- * once a frame (from the session's `onFrame`) and show what it gives, or
- * nothing where it gives null.
+ * Advice settled in time, so that it neither flickers nor lingers: advice
+ * is shown once it has been wanted for its topic's settling time
+ * (`COACHING_SETTLE_MS`), and stays at least `COACHING_SHOWN_AT_LEAST_MS`
+ * and until it has not been wanted for `COACHING_GONE_AFTER_MS`. `Coaching`
+ * settles a session's advice this way; a page that drives the engine
+ * itself can settle its own (`slowDownAdvice`):
  *
  * ```ts
- * const coaching = new Coaching(session, { surfaces: 'level', metres: true });
- * session.onFrame(() => {
- *   const advice = coaching.update();
- *   hint.hidden = !advice;
- *   if (advice) hint.textContent = advice.words;
- * });
+ * const settled = new SettledAdvice();
+ * const advice = settled.settle(slowDownAdvice(motion.turning()), performance.now());
  * ```
  */
-class Coaching {
-    /**
-     * `options` says what the page wants besides what the tracker needs. It
-     * may be changed at any time (a page that no longer needs surfaces once
-     * its thing is placed, say).
-     */
-    constructor(session, options = {}) {
-        this.session = session;
-        this.options = options;
+class SettledAdvice {
+    constructor() {
         this.wantedTopic = null;
         this.wantedSince = 0;
         this.shownTopic = null;
@@ -7005,15 +7201,7 @@ class Coaching {
         this.shownLastWanted = 0;
         this.shown = null;
     }
-    /** The advice to show now, or null. `now` in milliseconds, as `performance.now()`. */
-    update(now = performance.now()) {
-        if (!this.session.running) {
-            this.reset();
-            return null;
-        }
-        return this.settle(adviceFor(coachingState(this.session), this.options), now);
-    }
-    /** The advice the last `update` gave. */
+    /** The advice the last `settle` (or `update`) gave. */
     get advice() {
         return this.shown;
     }
@@ -7052,6 +7240,40 @@ class Coaching {
         this.shownTopic = null;
         this.shown = null;
         return null;
+    }
+}
+/**
+ * Advice for the person holding the phone, settled in time: call `update`
+ * once a frame (from the session's `onFrame`) and show what it gives, or
+ * nothing where it gives null.
+ *
+ * ```ts
+ * const coaching = new Coaching(session, { surfaces: 'level', metres: true });
+ * session.onFrame(() => {
+ *   const advice = coaching.update();
+ *   hint.hidden = !advice;
+ *   if (advice) hint.textContent = advice.words;
+ * });
+ * ```
+ */
+class Coaching extends SettledAdvice {
+    /**
+     * `options` says what the page wants besides what the tracker needs. It
+     * may be changed at any time (a page that no longer needs surfaces once
+     * its thing is placed, say).
+     */
+    constructor(session, options = {}) {
+        super();
+        this.session = session;
+        this.options = options;
+    }
+    /** The advice to show now, or null. `now` in milliseconds, as `performance.now()`. */
+    update(now = performance.now()) {
+        if (!this.session.running) {
+            this.reset();
+            return null;
+        }
+        return this.settle(adviceFor(coachingState(this.session), this.options), now);
     }
 }
 
@@ -7596,4 +7818,4 @@ function serveTracker(engine, scope = self) {
     });
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PictureWay, PointerRay, SurfaceOutlines, TargetAnchor, TrackerWorker, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, backdropFromAddress, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PictureWay, PointerRay, SettledAdvice, SurfaceOutlines, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, backdropFromAddress, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, currentMotionWatcher, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };

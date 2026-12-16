@@ -212,6 +212,11 @@ export class PreviewBackend implements Backend {
     return null;
   }
 
+  /** A view turned by dragging is never too fast: the room is drawn, not followed. */
+  turnRate(): number | null {
+    return null;
+  }
+
   details(): EngineDetails | null {
     return null;
   }

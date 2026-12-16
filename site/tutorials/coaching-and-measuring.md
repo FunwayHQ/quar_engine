@@ -10,12 +10,13 @@ People new to AR hold the phone still and wait. The tracking needs the opposite:
 
 `Coaching` from QUAR looks at how the session stands each frame and says what the person should do next, one thing at a time, in the order the tracking needs it:
 
-1. more detail to look at, or better light (the engine sees too few points, or Android's AR says its tracking is limited);
-2. to move slowly (Android's own AR has lost its place);
-3. to look back at what was placed, when the tracking is unsure where it is;
-4. to move the phone a little to one side, so the engine can start its map;
-5. to find a surface of the kind the page wants;
-6. to move the phone side to side until distances are measured, when the page wants metres.
+1. to slow down, while the phone turns faster than the picture can be followed (90 degrees a second or more: the picture smears);
+2. more detail to look at, or better light (the engine sees too few points, or Android's AR says its tracking is limited);
+3. to move slowly (Android's own AR has lost its place);
+4. to look back at what was placed, when the tracking is unsure where it is;
+5. to move the phone a little to one side, so the engine can start its map;
+6. to find a surface of the kind the page wants;
+7. to move the phone side to side until distances are measured, when the page wants metres.
 
 The page says which surfaces it wants and that it wants metres:
 
@@ -23,13 +24,15 @@ The page says which surfaces it wants and that it wants metres:
 
 <!-- code: coaching-and-measuring.html#coaching -->
 
-`coaching.update()` gives the advice for this moment, `{ topic, words, progress }`, or `null` when there is nothing to say. It is settled in time: a topic must be wanted for a moment (a second, for most) before it is shown, and stays at least two seconds, so it does not flicker as the tracking's state wavers. `progress` runs from 0 to 1 while distances are being measured, and is `null` otherwise.
+`coaching.update()` gives the advice for this moment, `{ topic, words, progress }`, or `null` when there is nothing to say. It is settled in time: a topic must be wanted for a moment (a second, for most; the advice to slow down comes at once) before it is shown, and stays at least two seconds, so it does not flicker as the tracking's state wavers. `progress` runs from 0 to 1 while distances are being measured, and is `null` otherwise.
 
 The page's own hint comes after coaching's: only when the tracking needs nothing does the page say what to aim at. Words of its own for a moment (`told`, below) come before the aiming:
 
 <!-- code: coaching-and-measuring.html#told -->
 
 <!-- code: coaching-and-measuring.html#frame -->
+
+`advice.topic` says which advice it is (`tooFast`, `detail`, `slowly`, `lookBack`, `depth`, `surfaces` or `metres`). The page shows the advice to slow down in a warning colour, since a phone swung too fast is the one thing that keeps every other piece of advice from helping.
 
 To use your own words for a topic, pass `words: { depth: '...' }` to `Coaching`.
 

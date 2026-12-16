@@ -25,6 +25,9 @@
       max-width: 420px; padding: 10px 14px; border-radius: 12px;
       background: rgba(0, 0, 0, 0.6); text-align: center;
     }
+    #hint.slow-down {
+      background: #ff7a7a; color: #130c22;
+    }
     #length {
       position: absolute; left: 0; right: 0; margin: 0;
       top: calc(env(safe-area-inset-top) + 16px);
@@ -169,6 +172,9 @@
       }
       if ($('hint').textContent !== words) $('hint').textContent = words;
       $('hint').hidden = words === '';
+      // Slowing down comes first, and in a warning colour.
+      const slow = advice !== null && advice.topic === 'tooFast';
+      $('hint').classList.toggle('slow-down', slow);
     }
     // [/frame]
 

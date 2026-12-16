@@ -708,6 +708,39 @@ body.demo {
   background-size: calc((100% - 28px) * var(--progress, 0)) 2px;
 }
 
+/*
+ * Slowing down: the one hint in the site's coral, the colour of tracking
+ * trouble, and asked before any other. Its phone shakes, then settles; the
+ * view's brackets turn coral while it shows.
+ */
+.hint[data-coaching="tooFast"] {
+  background: var(--coral);
+  color: var(--ink);
+}
+
+.hint[data-coaching="tooFast"]::before {
+  border-color: var(--ink);
+  animation: coach-shake 1.8s ease-out infinite;
+}
+
+.stage:has(.hint[data-coaching="tooFast"]:not([hidden])) {
+  --bracket: var(--coral);
+}
+
+@keyframes coach-shake {
+  0% { transform: translateX(0) rotate(0deg); }
+  4% { transform: translateX(-4px) rotate(-8deg); }
+  8% { transform: translateX(4px) rotate(8deg); }
+  12% { transform: translateX(-4px) rotate(-8deg); }
+  16% { transform: translateX(4px) rotate(8deg); }
+  22% { transform: translateX(-3px) rotate(-6deg); }
+  30% { transform: translateX(3px) rotate(6deg); }
+  40% { transform: translateX(-2px) rotate(-4deg); }
+  52% { transform: translateX(1.5px) rotate(3deg); }
+  66% { transform: translateX(-0.5px) rotate(-1deg); }
+  80%, 100% { transform: translateX(0) rotate(0deg); }
+}
+
 @keyframes coach-aside {
   from { transform: translateX(-4px); }
   to { transform: translateX(4px); }

@@ -25,6 +25,8 @@ note: Uses the camera and the motion sensor. Nothing leaves this device.
       <p>On the page's thread, every millisecond the engine works is a millisecond the page cannot draw. In a worker the page stays smooth, and frames that arrive while the worker is busy are skipped.</p>
     </section>
 
+    <p class="hint" id="hint" hidden></p>
+
     <footer class="actions" id="actions" hidden>
       <button class="btn" type="button" id="worker-btn" aria-pressed="true">Worker</button>
       <button class="btn" type="button" id="main-btn" aria-pressed="false">Page thread</button>
@@ -35,8 +37,12 @@ note: Uses the camera and the motion sensor. Nothing leaves this device.
     import {
       $, loadEngine, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       setState, setText, showRunning, wireStart, Meter, DemoError, newTracker, cameraFieldOfView,
-      watchMotion, trackFrame, frameTime, rememberedGyroReading,
+      watchMotion, trackFrame, frameTime, rememberedGyroReading, showHint, slowDownCoach,
     } from './assets/quar-demo.js?v=0';
+
+    // The page's one hint: the advice to slow down, while the phone turns
+    // faster than the picture can be followed (by the gyroscope).
+    const slowDown = slowDownCoach();
 
     let engine, video, grabber, motion, localTracker = null, worker = null;
     let mode = 'worker';
@@ -92,6 +98,7 @@ note: Uses the camera and the motion sensor. Nothing leaves this device.
     function report(points, ms) {
       tracked += 1;
       setState(points >= 40 ? 'tracking' : points >= 8 ? 'searching' : 'lost');
+      showHint(slowDown());
       if (meter.tick(ms)) {
         setText('ms', `${meter.ms.toFixed(1)} ms`);
         setText('points', String(points));
@@ -150,6 +157,7 @@ note: Uses the camera and the motion sensor. Nothing leaves this device.
       $('stage').prepend(video);
       await createTrackers();
       showRunning();
+      showHint(slowDown()); // nothing to say yet: hidden again
       onVideoResize(video, () => { createTrackers().catch(console.error); });
       onVideoFrame(video, processFrame);
       watchPageRate();

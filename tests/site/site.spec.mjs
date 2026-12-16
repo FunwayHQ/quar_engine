@@ -8415,3 +8415,183 @@ test.describe('the tutorials: photos, A-Frame, the engine by itself', () => {
     expect(problems).toEqual([]);
   });
 });
+
+test.describe('slowing down', () => {
+  const SLOW_DOWN = 'Slow down: the phone is moving too fast to follow.';
+  const CORAL = 'rgb(255, 122, 122)';
+
+  /**
+   * The gyroscope says the phone turns at `rate` degrees a second while
+   * `window.spinning` is true, and hardly at all otherwise: sixty readings a
+   * second, as an iPhone gives them. (The picture does not turn with it: the
+   * engine leaves out a gyroscope that disagrees with the picture, and the
+   * hint goes by the rates alone.)
+   */
+  async function gyroscopeSaying(page, rate) {
+    await page.addInitScript((rate) => {
+      window.spinning = false;
+      setInterval(() => {
+        const r = window.spinning ? rate : 4;
+        window.dispatchEvent(new DeviceMotionEvent('devicemotion', {
+          rotationRate: { alpha: 0.6 * r, beta: 0.8 * r, gamma: 0 },
+          interval: 16,
+        }));
+      }, 16);
+    }, rate);
+  }
+
+  const bracketColour = (page) => page.evaluate(() => getComputedStyle(document.querySelector('.viewfinder > i')).borderTopColor);
+
+  /**
+   * Note, in the page and by its own clock, when the hint begins to ask the
+   * person to slow down (shown, and saying so) and when it stops.
+   */
+  async function noteTheHint(page) {
+    await page.evaluate(() => {
+      const hint = document.getElementById('hint');
+      const times = { began: null, ended: null, stopped: null };
+      window.slowDownTimes = times;
+      const asking = () => !hint.hidden && hint.dataset.coaching === 'tooFast';
+      let was = asking();
+      new MutationObserver(() => {
+        const now = asking();
+        if (now === was) return;
+        was = now;
+        if (now && times.began === null) times.began = performance.now();
+        if (!now && times.began !== null && times.ended === null) times.ended = performance.now();
+      }).observe(hint, { attributes: true, attributeFilter: ['hidden', 'data-coaching'] });
+    });
+  }
+
+  /** The hint asks to slow down, in the site's coral, and the view's brackets turn coral with it. */
+  async function askedToSlowDown(page) {
+    await expect.poll(() => page.evaluate(() => window.slowDownTimes.began), { timeout: 5_000 }).not.toBeNull();
+    const hint = page.locator('#hint');
+    await expect(hint).toHaveText(SLOW_DOWN);
+    await expect(hint).toBeVisible();
+    expect(await hint.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(CORAL);
+    await expect.poll(() => bracketColour(page), { timeout: 2_000 }).toBe(CORAL);
+  }
+
+  /**
+   * Once the turn stops: kept two seconds from when it came, so that it can
+   * be read, and until the turn has been over for 0.7 s; then gone, and the
+   * brackets' coral with it.
+   */
+  async function noLongerAsked(page) {
+    await expect.poll(() => page.evaluate(() => window.slowDownTimes.ended), { timeout: 6_000 }).not.toBeNull();
+    const { began, ended, stopped } = await page.evaluate(() => window.slowDownTimes);
+    // Less a frame either way.
+    expect(ended - began).toBeGreaterThan(1_950);
+    expect(ended - stopped).toBeGreaterThan(650);
+    await expect.poll(() => bracketColour(page), { timeout: 2_000 }).not.toBe(CORAL);
+  }
+
+  test('on the engine: asked before anything else while the gyroscope says the phone turns too fast, then let go', async ({ page }) => {
+    test.setTimeout(90_000);
+    await gyroscopeSaying(page, 150);
+    await cameraShowing(page, '/assets/demo-target.jpg', { width: 520, degrees: 0 });
+    const { problems } = watch(page);
+    await page.goto('/ar-demo.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    // Held still, the picture never maps (one camera sees depth only once
+    // it travels): coaching asks for a little travel, and nothing more.
+    await expect(page.locator('#hint')).toHaveAttribute('data-coaching', 'depth', { timeout: 15_000 });
+    expect(await page.evaluate(() => window.quarDemo.session.turnRate)).toBeLessThan(10);
+
+    await noteTheHint(page);
+    await page.evaluate(() => { window.spinning = true; });
+    await askedToSlowDown(page);
+    expect(await page.evaluate(() => window.quarDemo.session.turnRate)).toBeCloseTo(150, 5);
+    await page.waitForTimeout(800);
+    await page.evaluate(() => { window.spinning = false; window.slowDownTimes.stopped = performance.now(); });
+    await noLongerAsked(page);
+    // And back to what the tracking needs.
+    await expect(page.locator('#hint')).toHaveAttribute('data-coaching', 'depth', { timeout: 5_000 });
+    await expect(page.locator('#hint')).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+
+  test('in the 6DoF demo, which drives the engine itself: the same, before its own hint', async ({ page }) => {
+    test.setTimeout(90_000);
+    await gyroscopeSaying(page, 120);
+    await cameraShowing(page, '/assets/demo-target.jpg', { width: 520, degrees: 0 });
+    const { problems } = watch(page);
+    await page.goto('/6dof-demo.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    // The picture has plenty of corners: the page's own hint stays hidden.
+    await expect(page.locator('#hint')).toBeHidden({ timeout: 10_000 });
+
+    await noteTheHint(page);
+    await page.evaluate(() => { window.spinning = true; });
+    await askedToSlowDown(page);
+    await page.waitForTimeout(500);
+    await page.evaluate(() => { window.spinning = false; window.slowDownTimes.stopped = performance.now(); });
+    await noLongerAsked(page);
+    await expect(page.locator('#hint')).toBeHidden();
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: by the turn between the browser\'s poses', async ({ page }) => {
+    test.setTimeout(90_000);
+    await phoneWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/hit-testing.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+    await page.waitForTimeout(1_000);
+    expect(await page.evaluate(() => window.quarDemo.session.turnRate)).toBeLessThan(1);
+
+    // The phone swung round on the spot at 180 degrees a second, its
+    // orientation set by the clock, at every frame and between them (a pose
+    // that stood still for one frame would read as a moment of no turn).
+    await noteTheHint(page);
+    await page.evaluate(() => {
+      const began = performance.now();
+      const turn = () => {
+        const angle = (Math.PI * (performance.now() - began)) / 1000;
+        window.xrDevice.quaternion.set(0, Math.sin(angle / 2), 0, Math.cos(angle / 2));
+      };
+      window.spin = setInterval(turn, 4);
+      const each = () => { if (window.spin) { turn(); requestAnimationFrame(each); } };
+      requestAnimationFrame(each);
+    });
+    await askedToSlowDown(page);
+    expect(await page.evaluate(() => window.quarDemo.session.turnRate)).toBeGreaterThan(90);
+    await page.waitForTimeout(500);
+    await page.evaluate(() => {
+      clearInterval(window.spin);
+      window.spin = null;
+      window.slowDownTimes.stopped = performance.now();
+    });
+    await noLongerAsked(page);
+    expect(await page.evaluate(() => window.quarDemo.session.turnRate)).toBeLessThan(1);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: never asked, however fast the view is dragged round', async ({ page }) => {
+    test.setTimeout(60_000);
+    const { problems } = watch(page);
+    await page.goto('/hit-testing.html?tracking=preview');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await noteTheHint(page);
+    // Most of a turn in a fifth of a second, with the mouse.
+    const box = await page.locator('#stage').boundingBox();
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width * 0.9, y);
+    await page.mouse.down();
+    for (let i = 1; i <= 12; i += 1) {
+      await page.mouse.move(box.x + box.width * (0.9 - (0.8 * i) / 12), y);
+      await page.waitForTimeout(16);
+    }
+    await page.mouse.up();
+    await page.waitForTimeout(1_000);
+    expect(await page.evaluate(() => window.quarDemo.session.turnRate)).toBeNull();
+    expect(await page.evaluate(() => window.slowDownTimes.began)).toBeNull();
+    expect(problems).toEqual([]);
+  });
+});

@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "6DoF tracking", "description": "Markerless 6DoF tracking in the phone's browser: shapes stay where they are in the room as you walk, with the QUAR engine's map and settings to see.", "url": "https://engine.quar.pro/6dof-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=ab13984520">
+  <link rel="stylesheet" href="assets/quar.css?v=85ad695c21">
 </head>
 <body class="demo">
   <script>
@@ -106,7 +106,7 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ab13984520" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=85ad695c21" } }
   </script>
 
   <script type="module">
@@ -114,7 +114,13 @@
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker, cameraFieldOfView, setCameraFieldOfView,
       watchMotion, trackFrame, gyroLabel, metresWords, CameraBackdrop, backdropFromAddress,
-    } from './assets/quar-demo.js?v=ab13984520';
+      showHint, slowDownCoach,
+    } from './assets/quar-demo.js?v=85ad695c21';
+
+    // Before the page's own hint: the advice to slow down, while the phone
+    // turns faster than the picture can be followed (by the gyroscope).
+    const slowDown = slowDownCoach();
+    const POINT_AT = $('hint').textContent;
 
     const MAX_MAP_POINTS = 500;
 
@@ -237,7 +243,7 @@
       if (points >= 40) setState('tracking', 'Tracking');
       else if (points >= 8) setState('searching', 'Few features');
       else setState('lost', 'No features');
-      $('hint').hidden = points >= 40;
+      showHint(slowDown(), { otherwise: points >= 40 ? '' : POINT_AT });
 
       if (!meter.tick(elapsed, { grabMs: began - grabbing, metadata })) return;
 

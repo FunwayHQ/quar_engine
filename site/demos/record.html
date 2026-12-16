@@ -43,9 +43,15 @@ three: yes
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
       noteGyroReading, gyroReadingGiven,
-      watchMotion, watchOrientation, frameTime,
+      watchMotion, watchOrientation, frameTime, showHint, slowDownCoach,
     } from './assets/quar-demo.js?v=0';
     import { SessionRecorder, SensorLog } from './assets/quar-record.js?v=0';
+
+    // Before the page's own hint: the advice to slow down, while the phone
+    // turns faster than the picture can be followed (by the gyroscope).
+    const slowDown = slowDownCoach();
+    // What the page says when there is no need to slow down ('' for nothing).
+    let pageHint = $('hint').textContent;
 
     const RECORD_MS = 8000;
     const MAX_FRAMES = 600; // a guard, should the camera run faster than expected
@@ -97,6 +103,7 @@ three: yes
       } else if (points >= 40) setState('tracking', 'Tracking');
       else if (points >= 8) setState('searching', 'Few features');
       else setState('lost', 'No features');
+      showHint(slowDown(), { otherwise: pageHint });
 
       if (meter.tick(elapsed)) {
         setText('points', String(points));
@@ -135,7 +142,7 @@ three: yes
       }, sensors);
       forgetRecording();
       $('record-btn').disabled = true;
-      $('hint').hidden = true;
+      pageHint = '';
       recorder.begin();
     }
 
@@ -148,8 +155,7 @@ three: yes
         });
       } catch (err) {
         console.error(err);
-        $('hint').hidden = false;
-        $('hint').textContent = 'The recording could not be packed. This device may be short of memory; reload and try again.';
+        pageHint = 'The recording could not be packed. This device may be short of memory; reload and try again.';
         $('record-btn').disabled = false;
         $('record-btn').textContent = 'Record 8 seconds';
         return;
@@ -169,8 +175,7 @@ three: yes
       $('record-btn').disabled = false;
       $('record-btn').textContent = 'Record again';
       $('record-btn').classList.remove('btn-primary');
-      $('hint').hidden = false;
-      $('hint').textContent = `Recorded ${recorder.log.length} frames. Share or save the file.`;
+      pageHint = `Recorded ${recorder.log.length} frames. Share or save the file.`;
     }
 
     function forgetRecording() {

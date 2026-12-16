@@ -66,6 +66,11 @@ export interface Backend {
   light(): ARLight | null;
   details(): EngineDetails | null;
   /**
+   * How fast the phone has turned over the last fifth of a second, in
+   * degrees a second, or null where that is not known (`TurnMeter.held`).
+   */
+  turnRate(now: number): number | null;
+  /**
    * The camera's picture of the frame being drawn, or null where there is
    * none to hand over (not asked for, not granted, or no new picture).
    */

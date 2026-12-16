@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Feature detection", "description": "The corners the QUAR engine follows from frame to frame, found live in the phone's camera picture by its FAST detector, in the browser.", "url": "https://engine.quar.pro/feature-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=ab13984520">
+  <link rel="stylesheet" href="assets/quar.css?v=85ad695c21">
 </head>
 <body class="demo">
   <script>
@@ -56,6 +56,8 @@
       <p>FAST-9 corners with non-maximum suppression, at the size the tracker works at.</p>
     </section>
 
+    <p class="hint" id="hint" hidden></p>
+
     <footer class="actions" id="actions" hidden>
       <button class="btn" type="button" id="switch-btn">Switch camera</button>
     </footer>
@@ -75,7 +77,12 @@
     import {
       $, loadEngine, startCamera, stopCamera, onVideoFrame, onVideoResize, FrameGrabber,
       stageMapper, fitOverlay, setState, setText, showRunning, wireStart, Meter,
-    } from './assets/quar-demo.js?v=ab13984520';
+      watchMotion, showHint, slowDownCoach,
+    } from './assets/quar-demo.js?v=85ad695c21';
+
+    // The page's one hint: the advice to slow down, while the phone turns
+    // faster than the picture can be followed (by the gyroscope).
+    const slowDown = slowDownCoach();
 
     let engine, video, stream, grabber, stopLoop;
     let facing = 'environment';
@@ -112,6 +119,7 @@
       }
 
       setState(corners.length >= 40 ? 'tracking' : 'searching');
+      showHint(slowDown());
       if (meter.tick(elapsed)) {
         setText('corners', corners.length > shown.length ? `${shown.length} of ${corners.length}` : String(corners.length));
         setText('ms', `${meter.ms.toFixed(1)} ms`);
@@ -131,9 +139,13 @@
     }
 
     wireStart(async () => {
+      // The gyroscope, which says when the phone turns too fast: first,
+      // while the tap still counts as a gesture (iOS asks the person here).
+      await watchMotion();
       engine = await loadEngine();
       await openCamera();
       showRunning();
+      showHint(slowDown()); // nothing to say yet: hidden again
     });
 
     $('switch-btn').addEventListener('click', async () => {

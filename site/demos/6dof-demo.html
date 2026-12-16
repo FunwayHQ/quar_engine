@@ -69,7 +69,13 @@ three: yes
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker, cameraFieldOfView, setCameraFieldOfView,
       watchMotion, trackFrame, gyroLabel, metresWords, CameraBackdrop, backdropFromAddress,
+      showHint, slowDownCoach,
     } from './assets/quar-demo.js?v=0';
+
+    // Before the page's own hint: the advice to slow down, while the phone
+    // turns faster than the picture can be followed (by the gyroscope).
+    const slowDown = slowDownCoach();
+    const POINT_AT = $('hint').textContent;
 
     const MAX_MAP_POINTS = 500;
 
@@ -192,7 +198,7 @@ three: yes
       if (points >= 40) setState('tracking', 'Tracking');
       else if (points >= 8) setState('searching', 'Few features');
       else setState('lost', 'No features');
-      $('hint').hidden = points >= 40;
+      showHint(slowDown(), { otherwise: points >= 40 ? '' : POINT_AT });
 
       if (!meter.tick(elapsed, { grabMs: began - grabbing, metadata })) return;
 

@@ -24,6 +24,8 @@ note: The camera image is processed on this device and never leaves it.
       <p>FAST-9 corners with non-maximum suppression, at the size the tracker works at.</p>
     </section>
 
+    <p class="hint" id="hint" hidden></p>
+
     <footer class="actions" id="actions" hidden>
       <button class="btn" type="button" id="switch-btn">Switch camera</button>
     </footer>
@@ -33,7 +35,12 @@ note: The camera image is processed on this device and never leaves it.
     import {
       $, loadEngine, startCamera, stopCamera, onVideoFrame, onVideoResize, FrameGrabber,
       stageMapper, fitOverlay, setState, setText, showRunning, wireStart, Meter,
+      watchMotion, showHint, slowDownCoach,
     } from './assets/quar-demo.js?v=0';
+
+    // The page's one hint: the advice to slow down, while the phone turns
+    // faster than the picture can be followed (by the gyroscope).
+    const slowDown = slowDownCoach();
 
     let engine, video, stream, grabber, stopLoop;
     let facing = 'environment';
@@ -70,6 +77,7 @@ note: The camera image is processed on this device and never leaves it.
       }
 
       setState(corners.length >= 40 ? 'tracking' : 'searching');
+      showHint(slowDown());
       if (meter.tick(elapsed)) {
         setText('corners', corners.length > shown.length ? `${shown.length} of ${corners.length}` : String(corners.length));
         setText('ms', `${meter.ms.toFixed(1)} ms`);
@@ -89,9 +97,13 @@ note: The camera image is processed on this device and never leaves it.
     }
 
     wireStart(async () => {
+      // The gyroscope, which says when the phone turns too fast: first,
+      // while the tap still counts as a gesture (iOS asks the person here).
+      await watchMotion();
       engine = await loadEngine();
       await openCamera();
       showRunning();
+      showHint(slowDown()); // nothing to say yet: hidden again
     });
 
     $('switch-btn').addEventListener('click', async () => {

@@ -14,6 +14,8 @@
  * tap that starts the session.
  */
 
+import { TurnMeter } from '../turning';
+
 /**
  * Takes the gyroscope's readings, and the accelerometer's where it can: the
  * engine's tracker, or anything that forwards to one.
@@ -193,6 +195,14 @@ export interface MotionWatcher {
    * turn across gaps of more than a tenth of a second.
    */
   rate(now?: number): { perSecond: number; longestGap: number } | null;
+  /**
+   * How fast the phone has turned over the last fifth of a second, in
+   * degrees a second, by the gyroscope (`TurnMeter.held`): null where no
+   * reading came lately. The rates' magnitude, so the order in which the
+   * browser names the axes does not matter. `TOO_FAST_DEG_PER_S` and up is
+   * too fast for the picture to be followed.
+   */
+  turning(now?: number): number | null;
 }
 
 let orientationWatcher: OrientationWatcher | null = null;
@@ -303,6 +313,7 @@ export async function watchMotion(): Promise<MotionWatcher> {
   const listeners: MotionListener[] = [];
   const arrivals: number[] = []; // when the last readings were handed on, on the page's clock
   let firstArrival: number | null = null;
+  const turns = new TurnMeter();
   const watcher: MotionWatcher = {
     readings: 0,
     feed(sink) {
@@ -335,6 +346,9 @@ export async function watchMotion(): Promise<MotionWatcher> {
       const span = Math.max(250, Math.min(2000, now - firstArrival));
       return { perSecond: (arrivals.length * 1000) / span, longestGap };
     },
+    turning(now = performance.now()) {
+      return turns.held(now);
+    },
   };
   motionWatcher = watcher;
   if (typeof window === 'undefined' || !window.DeviceMotionEvent || !(await requestSensorAccess())) return watcher;
@@ -346,6 +360,7 @@ export async function watchMotion(): Promise<MotionWatcher> {
     const acceleration = accelerationReading(event, now);
     if (reading && acceleration) acceleration.angle = reading.angle;
     const handed = reading ?? acceleration;
+    if (reading) turns.addRates(now, reading.alpha, reading.beta, reading.gamma);
     let fed = false;
     if (reading || acceleration) {
       for (const sink of sinks) {

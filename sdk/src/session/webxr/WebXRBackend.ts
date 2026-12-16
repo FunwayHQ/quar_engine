@@ -45,6 +45,7 @@ import { conjugate, multiply, normalizeQuat, outsideOutline, rotate, unit, type 
 import { CameraTextureReader } from './CameraTextureReader';
 import { withoutProjectionLayers } from './layers';
 import { WAY_UP_LONGEST, WayUp, greyOf } from './wayUp';
+import { TurnMeter } from '../turning';
 
 /** Light estimation, as browsers that have it describe it (not in `@types/webxr`). */
 interface XRLightProbeLike {
@@ -172,6 +173,8 @@ export class WebXRBackend implements Backend {
   /** The frame being drawn: valid only while it is. */
   private frame: XRFrame | null = null;
   private viewer: Placement | null = null;
+  /** The turn between one viewer pose and the next. */
+  private readonly turns = new TurnMeter();
   /** The inverse of the first view's projection, for lines of sight through other points of the screen. */
   private unproject: Float32Array | null = null;
   private readonly sights = new Map<string, Sight>();
@@ -339,6 +342,7 @@ export class WebXRBackend implements Backend {
     this.viewerSpace = null;
     this.frame = null;
     this.viewer = null;
+    this.turns.reset();
     this.view = null;
     this.binding = null;
     this.reader?.dispose();
@@ -369,6 +373,7 @@ export class WebXRBackend implements Backend {
     }
     this.tracking = pose.emulatedPosition ? 'limited' : 'tracking';
     this.viewer = placementOf(pose.transform);
+    this.turns.addOrientation(time, this.viewer.q);
     const view = pose.views[0];
     this.view = view ?? null;
     if (view) this.unproject = invert4(view.projectionMatrix);
@@ -940,6 +945,11 @@ export class WebXRBackend implements Backend {
 
   light(): ARLight | null {
     return this.lastLight;
+  }
+
+  /** By the turn between the viewer's poses, which the browser keeps following by its motion sensors. */
+  turnRate(now: number): number | null {
+    return this.turns.held(now);
   }
 
   details(): EngineDetails | null {

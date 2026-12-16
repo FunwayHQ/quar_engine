@@ -2,7 +2,8 @@
  * Coaching: what the person holding the phone should do next, from how the
  * session stands.
  *
- * One piece of advice at a time, the most pressing first: the tracker needs
+ * One piece of advice at a time, the most pressing first: a picture smeared
+ * by a phone turning too fast shows nothing at all, the tracker needs
  * something to hold on to before anything placed can be found again, a map
  * before surfaces, and surfaces before distances are worth measuring. Advice
  * is shown only once it has been wanted for a moment, and stays a moment
@@ -11,9 +12,14 @@
 
 import type { Object3D } from 'three';
 import type { ARBackendName, ARCapabilities, ARSurface, ARTrackingState, EngineDetails } from './types';
+import { TOO_FAST_DEG_PER_S } from './turning';
 
 /**
  * What coaching can ask for.
+ * - `tooFast`: the phone turns faster than the picture can be followed
+ *   (`TOO_FAST_DEG_PER_S`, held for a fifth of a second). Asked first:
+ *   whatever else the tracker lacks, a picture smeared by the motion is
+ *   the cause, and pointing it elsewhere would not help.
  * - `detail`: the tracker has too little to hold on to (a plain wall, the
  *   dark, a hand over the lens).
  * - `slowly`: the browser's AR has not found its footing yet.
@@ -28,7 +34,7 @@ import type { ARBackendName, ARCapabilities, ARSurface, ARTrackingState, EngineD
  * - `metres`: the engine waits for the phone to be moved side to side, to
  *   measure distances with the accelerometer, or is measuring them.
  */
-export type CoachingTopic = 'detail' | 'slowly' | 'lookBack' | 'depth' | 'surfaces' | 'metres';
+export type CoachingTopic = 'tooFast' | 'detail' | 'slowly' | 'lookBack' | 'depth' | 'surfaces' | 'metres';
 
 /** One piece of advice. */
 export interface CoachingAdvice {
@@ -81,6 +87,12 @@ export interface CoachingState {
   metresWaitingFor: string;
   /** How far the measure of distances has come, 0 to 1. */
   metresProgress: number;
+  /**
+   * How fast the phone has turned over the last fifth of a second, in
+   * degrees a second (`ARSession.turnRate`), or null where that is not
+   * known.
+   */
+  turnRate: number | null;
 }
 
 /** What coaching reads of a session. An `ARSession` has all of it. */
@@ -94,10 +106,13 @@ export interface CoachedSession {
   readonly surfaces: ReadonlyArray<Pick<ARSurface, 'upright'>>;
   readonly held: readonly Object3D[];
   located(object: Object3D): boolean;
+  /** How fast the phone turns (`ARSession.turnRate`); without it, coaching never asks to slow down. */
+  readonly turnRate?: number | null;
 }
 
 /** The usual words for each topic. */
 export const COACHING_WORDS: Readonly<Record<CoachingTopic, string>> = {
+  tooFast: 'Slow down: the phone is moving too fast to follow.',
   detail: 'Point the camera at something with more detail, in good light.',
   slowly: 'Move the phone slowly to look around the room.',
   lookBack: 'Point the camera back at where you placed things.',
@@ -123,6 +138,9 @@ const LIMITED_IN_XR = 'Point the camera at something with more detail, and move 
  * takes a moment to start.
  */
 export const COACHING_SETTLE_MS: Readonly<Record<CoachingTopic, number>> = {
+  // At once: the turn has already been held a fifth of a second
+  // (`TURN_HELD_MS`), and a swing is over in half a second.
+  tooFast: 0,
   detail: 1000,
   slowly: 1500,
   lookBack: 800,
@@ -159,7 +177,18 @@ export function coachingState(session: CoachedSession): CoachingState {
     units: session.units,
     metresWaitingFor: details ? details.metresWaitingFor : '',
     metresProgress: details ? details.metresProgress : 0,
+    turnRate: session.turnRate ?? null,
   };
+}
+
+/**
+ * The advice to slow down where the phone turns too fast for the picture
+ * to be followed (`turnRate` in degrees a second, as `ARSession.turnRate`
+ * or `MotionWatcher.turning` give it), else null. For pages that drive the
+ * engine themselves; `adviceFor` asks it first.
+ */
+export function slowDownAdvice(turnRate: number | null | undefined, words: string = COACHING_WORDS.tooFast): CoachingAdvice | null {
+  return typeof turnRate === 'number' && turnRate >= TOO_FAST_DEG_PER_S ? { topic: 'tooFast', words, progress: null } : null;
 }
 
 /**
@@ -174,7 +203,11 @@ export function adviceFor(state: CoachingState, options: CoachingOptions = {}): 
   });
   const engine = state.backend === 'engine';
 
-  // The tracker first: without something to hold on to, nothing else holds.
+  // A picture smeared by the motion first: nothing else can be seen in it.
+  const slowDown = slowDownAdvice(state.turnRate, options.words?.tooFast);
+  if (slowDown) return slowDown;
+
+  // The tracker next: without something to hold on to, nothing else holds.
   if (engine) {
     if (state.tracking === 'lost' || state.tracking === 'limited') return advice('detail', COACHING_WORDS.detail);
   } else if (state.tracking === 'starting' || state.tracking === 'lost') {
@@ -209,20 +242,19 @@ export function adviceFor(state: CoachingState, options: CoachingOptions = {}): 
 }
 
 /**
- * Advice for the person holding the phone, settled in time: call `update`
- * once a frame (from the session's `onFrame`) and show what it gives, or
- * nothing where it gives null.
+ * Advice settled in time, so that it neither flickers nor lingers: advice
+ * is shown once it has been wanted for its topic's settling time
+ * (`COACHING_SETTLE_MS`), and stays at least `COACHING_SHOWN_AT_LEAST_MS`
+ * and until it has not been wanted for `COACHING_GONE_AFTER_MS`. `Coaching`
+ * settles a session's advice this way; a page that drives the engine
+ * itself can settle its own (`slowDownAdvice`):
  *
  * ```ts
- * const coaching = new Coaching(session, { surfaces: 'level', metres: true });
- * session.onFrame(() => {
- *   const advice = coaching.update();
- *   hint.hidden = !advice;
- *   if (advice) hint.textContent = advice.words;
- * });
+ * const settled = new SettledAdvice();
+ * const advice = settled.settle(slowDownAdvice(motion.turning()), performance.now());
  * ```
  */
-export class Coaching {
+export class SettledAdvice {
   private wantedTopic: CoachingTopic | null = null;
   private wantedSince = 0;
   private shownTopic: CoachingTopic | null = null;
@@ -230,26 +262,7 @@ export class Coaching {
   private shownLastWanted = 0;
   private shown: CoachingAdvice | null = null;
 
-  /**
-   * `options` says what the page wants besides what the tracker needs. It
-   * may be changed at any time (a page that no longer needs surfaces once
-   * its thing is placed, say).
-   */
-  constructor(
-    private readonly session: CoachedSession,
-    public options: CoachingOptions = {},
-  ) {}
-
-  /** The advice to show now, or null. `now` in milliseconds, as `performance.now()`. */
-  update(now: number = performance.now()): CoachingAdvice | null {
-    if (!this.session.running) {
-      this.reset();
-      return null;
-    }
-    return this.settle(adviceFor(coachingState(this.session), this.options), now);
-  }
-
-  /** The advice the last `update` gave. */
+  /** The advice the last `settle` (or `update`) gave. */
   get advice(): CoachingAdvice | null {
     return this.shown;
   }
@@ -292,5 +305,42 @@ export class Coaching {
     this.shownTopic = null;
     this.shown = null;
     return null;
+  }
+}
+
+/**
+ * Advice for the person holding the phone, settled in time: call `update`
+ * once a frame (from the session's `onFrame`) and show what it gives, or
+ * nothing where it gives null.
+ *
+ * ```ts
+ * const coaching = new Coaching(session, { surfaces: 'level', metres: true });
+ * session.onFrame(() => {
+ *   const advice = coaching.update();
+ *   hint.hidden = !advice;
+ *   if (advice) hint.textContent = advice.words;
+ * });
+ * ```
+ */
+export class Coaching extends SettledAdvice {
+  /**
+   * `options` says what the page wants besides what the tracker needs. It
+   * may be changed at any time (a page that no longer needs surfaces once
+   * its thing is placed, say).
+   */
+  constructor(
+    private readonly session: CoachedSession,
+    public options: CoachingOptions = {},
+  ) {
+    super();
+  }
+
+  /** The advice to show now, or null. `now` in milliseconds, as `performance.now()`. */
+  update(now: number = performance.now()): CoachingAdvice | null {
+    if (!this.session.running) {
+      this.reset();
+      return null;
+    }
+    return this.settle(adviceFor(coachingState(this.session), this.options), now);
   }
 }

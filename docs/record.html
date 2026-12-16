@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Record a session", "description": "Record a few seconds of what a phone's camera and motion sensors saw, as a file, to report a tracking problem with the QUAR engine so it can be replayed.", "url": "https://engine.quar.pro/record.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=ab13984520">
+  <link rel="stylesheet" href="assets/quar.css?v=85ad695c21">
 </head>
 <body class="demo">
   <script>
@@ -80,7 +80,7 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ab13984520" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=85ad695c21" } }
   </script>
 
   <script type="module">
@@ -88,9 +88,15 @@
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker,
       noteGyroReading, gyroReadingGiven,
-      watchMotion, watchOrientation, frameTime,
-    } from './assets/quar-demo.js?v=ab13984520';
-    import { SessionRecorder, SensorLog } from './assets/quar-record.js?v=ab13984520';
+      watchMotion, watchOrientation, frameTime, showHint, slowDownCoach,
+    } from './assets/quar-demo.js?v=85ad695c21';
+    import { SessionRecorder, SensorLog } from './assets/quar-record.js?v=85ad695c21';
+
+    // Before the page's own hint: the advice to slow down, while the phone
+    // turns faster than the picture can be followed (by the gyroscope).
+    const slowDown = slowDownCoach();
+    // What the page says when there is no need to slow down ('' for nothing).
+    let pageHint = $('hint').textContent;
 
     const RECORD_MS = 8000;
     const MAX_FRAMES = 600; // a guard, should the camera run faster than expected
@@ -142,6 +148,7 @@
       } else if (points >= 40) setState('tracking', 'Tracking');
       else if (points >= 8) setState('searching', 'Few features');
       else setState('lost', 'No features');
+      showHint(slowDown(), { otherwise: pageHint });
 
       if (meter.tick(elapsed)) {
         setText('points', String(points));
@@ -180,7 +187,7 @@
       }, sensors);
       forgetRecording();
       $('record-btn').disabled = true;
-      $('hint').hidden = true;
+      pageHint = '';
       recorder.begin();
     }
 
@@ -193,8 +200,7 @@
         });
       } catch (err) {
         console.error(err);
-        $('hint').hidden = false;
-        $('hint').textContent = 'The recording could not be packed. This device may be short of memory; reload and try again.';
+        pageHint = 'The recording could not be packed. This device may be short of memory; reload and try again.';
         $('record-btn').disabled = false;
         $('record-btn').textContent = 'Record 8 seconds';
         return;
@@ -214,8 +220,7 @@
       $('record-btn').disabled = false;
       $('record-btn').textContent = 'Record again';
       $('record-btn').classList.remove('btn-primary');
-      $('hint').hidden = false;
-      $('hint').textContent = `Recorded ${recorder.log.length} frames. Share or save the file.`;
+      pageHint = `Recorded ${recorder.log.length} frames. Share or save the file.`;
     }
 
     function forgetRecording() {

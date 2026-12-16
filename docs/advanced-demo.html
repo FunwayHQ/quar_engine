@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Camera and gyroscope", "description": "How fast the camera tracker says the phone is turning, beside what its gyroscope measures, live in the browser: a look inside the QUAR engine.", "url": "https://engine.quar.pro/advanced-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=ab13984520">
+  <link rel="stylesheet" href="assets/quar.css?v=85ad695c21">
   <style>
     .chart {
       position: absolute;
@@ -77,15 +77,21 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ab13984520" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=85ad695c21" } }
   </script>
 
   <script type="module">
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, newTracker,
-      CameraBackdrop, backdropFromAddress,
-    } from './assets/quar-demo.js?v=ab13984520';
+      CameraBackdrop, backdropFromAddress, TurnMeter, showHint, slowDownCoach,
+    } from './assets/quar-demo.js?v=85ad695c21';
+
+    // Before the page's own hint: the advice to slow down, while the phone
+    // turns faster than the picture can be followed (by the gyroscope).
+    const turns = new TurnMeter();
+    const slowDown = slowDownCoach(() => turns.held());
+    const POINT_AT = $('hint').textContent;
 
     const HISTORY_SECONDS = 8;
 
@@ -114,6 +120,7 @@
         // The three components are rates about the device axes in degrees per
         // second; their magnitude does not depend on how those axes are named.
         const magnitude = Math.hypot(r.alpha || 0, r.beta || 0, r.gamma || 0);
+        turns.add(performance.now(), magnitude);
         gyroRate = gyroRate === null ? magnitude : gyroRate + 0.3 * (magnitude - gyroRate);
         gyroSeenAt = performance.now();
       });
@@ -164,7 +171,7 @@
       if (points >= 40) setState('tracking', 'Tracking');
       else if (points >= 8) setState('searching', 'Few features');
       else setState('lost', 'No features');
-      $('hint').hidden = points >= 40;
+      showHint(slowDown(), { otherwise: points >= 40 ? '' : POINT_AT });
 
       const gyroLive = gyroRate !== null && now - gyroSeenAt < 1000;
       setText('camera-rate', `${cameraRate.toFixed(0)} °/s`);

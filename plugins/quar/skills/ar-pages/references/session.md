@@ -136,6 +136,7 @@ session.onFrame(() => {
 
 | Topic | When |
 |---|---|
+| `tooFast` | The phone turns faster than the picture can be followed (`session.turnRate`, 90 degrees a second or more for a fifth of a second): slow down. Asked before anything else. |
 | `detail` | The engine follows few points, or the browser's AR knows only its turn: more detail in view, more light. |
 | `slowly` | The browser's AR has no pose yet. |
 | `lookBack` | Something held is not located: look back at where things were placed. |
