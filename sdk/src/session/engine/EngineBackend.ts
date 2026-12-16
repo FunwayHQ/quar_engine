@@ -49,6 +49,7 @@ import { frameTime, onVideoFrame, onVideoResize, startCamera, stopCamera, type V
 import { FrameGrabber, coverRect } from './frames';
 import { TrackerWorker } from './remote';
 import { Thumbnails, type Grey } from './videoframe';
+import { CameraBackdrop } from './backdrop';
 import type { FrameResult, FrameUnread } from './worker';
 import { watchMotion, watchOrientation, type MotionWatcher, type OrientationWatcher } from './sensors';
 import {
@@ -72,6 +73,11 @@ const PICTURE_INTEREST_MS = 1500;
 /** While which way up the camera's frames come is not told: a small picture of the page's to tell it by at most this often, and this many before the page reads the frames itself. */
 const THUMBNAIL_EVERY_MS = 500;
 const MOST_THUMBNAILS = 20;
+/**
+ * How long the picture drawn behind the scene waits for the tracker's answer
+ * before the newest camera frame is shown as it is (a worker held up).
+ */
+const BACKDROP_PATIENCE_MS = 400;
 
 /** The engine's surfaces, in the session's world. */
 export function surfacesInWorld(surfaces: Surface[], levelling: Levelling): ARSurface[] {
@@ -210,6 +216,10 @@ export class EngineBackend implements Backend {
   /** The field of view the tracker was given. */
   private fieldOfView = 70;
   private video: HTMLVideoElement | null = null;
+  /** The camera's picture drawn in step with the scene (`backdrop`: 'frame'); null where the video shows. */
+  private backdrop: CameraBackdrop | null = null;
+  /** When the last camera frame came (`performance.now()`). */
+  private frameCameAt = -Infinity;
   private stream: MediaStream | null = null;
   private grabber: FrameGrabber | null = null;
   /** For the camera's pictures, where the page reads them. */
@@ -287,6 +297,17 @@ export class EngineBackend implements Backend {
     this.video = video;
     this.stream = stream;
     this.options.stage.prepend(video);
+    // The picture drawn by the page, in step with the scene (see
+    // backdrop.ts), just above the video, which shows wherever it cannot be.
+    if ((this.options.backdrop ?? 'frame') === 'frame') {
+      const backdrop = new CameraBackdrop();
+      if (backdrop.works) {
+        video.after(backdrop.canvas);
+        this.backdrop = backdrop;
+      } else {
+        backdrop.dispose();
+      }
+    }
     this.makeTracker();
     // A phone turned between portrait and landscape gives frames of
     // another shape: a new tracker, and a new world.
@@ -350,6 +371,8 @@ export class EngineBackend implements Backend {
     window.removeEventListener('resize', this.fitToStage);
     stopCamera(this.stream);
     this.stream = null;
+    this.backdrop?.dispose();
+    this.backdrop = null;
     this.video?.remove();
     this.video = null;
     this.dropTracker();
@@ -368,6 +391,16 @@ export class EngineBackend implements Backend {
   }
 
   update(): boolean {
+    const { backdrop, video } = this;
+    if (backdrop && video) {
+      // A tracker that has not answered for a while (a worker held up)
+      // leaves the newest camera frame shown as it is, rather than a picture
+      // that stands still.
+      const waited = performance.now() - backdrop.shownAt;
+      if (waited > BACKDROP_PATIENCE_MS && waited < Infinity && this.frameCameAt > backdrop.shownAt) backdrop.showNow(video);
+      // The frame whose pose the scene is about to be drawn from.
+      backdrop.draw();
+    }
     const fresh = this.fresh;
     this.fresh = false;
     this.pictureNow = this.picture;
@@ -383,10 +416,11 @@ export class EngineBackend implements Backend {
   }
 
   /**
-   * The video as it is now, which is what is drawn behind the scene in this
-   * frame, seen through the lens the tracker assumes, from where the camera
-   * is drawn from: what is found in it and put in the world from there lines
-   * up with the picture.
+   * The video as it is now, seen through the lens the tracker assumes, from
+   * where the camera is drawn from: what is found in it and put in the world
+   * from there lines up with the picture. On the page that is the frame just
+   * tracked, drawn behind the scene; with the tracker in a worker the
+   * picture drawn may be a frame or two older.
    */
   cameraFrame(): ARCameraFrame | null {
     const { video, videoNow } = this;
@@ -490,7 +524,7 @@ export class EngineBackend implements Backend {
   }
 
   compose(canvas: HTMLCanvasElement, longest: number): boolean {
-    const { video } = this;
+    const { video, backdrop } = this;
     const drawn = this.options.renderer.domElement;
     if (!video || !video.videoWidth || !video.videoHeight || !drawn.width || !drawn.height) return false;
     const size = pictureSizeFor(drawn.width, drawn.height, longest);
@@ -500,10 +534,14 @@ export class EngineBackend implements Backend {
     }
     const context = canvas.getContext('2d');
     if (!context) return false;
-    // The camera's picture covers the view, centred, as the stage shows it;
-    // the scene, just drawn, goes over it.
-    const backdrop = coverRect(video.videoWidth, video.videoHeight, size.width, size.height);
-    context.drawImage(video, backdrop.x, backdrop.y, backdrop.w, backdrop.h);
+    // The camera's picture covers the view, centred, as the stage shows it
+    // (the frame drawn behind the scene, where the page draws it); the
+    // scene, just drawn, goes over it.
+    const frame = backdrop && backdrop.drawn ? backdrop.canvas : null;
+    const width = frame ? frame.width : video.videoWidth;
+    const height = frame ? frame.height : video.videoHeight;
+    const rect = coverRect(width, height, size.width, size.height);
+    context.drawImage(frame ?? video, rect.x, rect.y, rect.w, rect.h);
     context.drawImage(drawn, 0, 0, size.width, size.height);
     return true;
   }
@@ -526,6 +564,7 @@ export class EngineBackend implements Backend {
   /** One camera frame: to the tracker, and the pose and what is held into the world. */
   private track(at: number, metadata: VideoFrameInfo | null): void {
     const { grabber, tracker, remote } = this;
+    this.frameCameAt = performance.now();
     if (!grabber || !this.made) return;
     // Every camera frame, tracked or not, for modules that look at the video.
     this.videoAt = Math.max(frameTime(at, metadata), this.lastVideoAt + 1);
@@ -536,6 +575,7 @@ export class EngineBackend implements Backend {
       if (remote.busy) return;
       if (this.frameSource === 'camera' && this.handOver(remote, at, metadata)) return;
       const grabStart = performance.now();
+      const taken = this.keepFrame();
       const frame = grabber.grab();
       const grabMs = performance.now() - grabStart;
       // The picture of the same camera frame, read now and given the frame's
@@ -546,11 +586,14 @@ export class EngineBackend implements Backend {
         this.meter.tick(result.engineMs, grabMs, metadata);
         noteGyroReading(remote.gyro);
         this.apply(remoteOutcome(result), () => picture);
+        this.backdrop?.show(taken);
       });
       return;
     }
     if (!tracker) return;
     const grabStart = performance.now();
+    // The picture drawn behind the scene is this same frame (see backdrop.ts).
+    const taken = this.keepFrame();
     const frame = grabber.grab();
     const began = performance.now();
     const pose = trackFrame(tracker, frame, at, metadata);
@@ -565,6 +608,13 @@ export class EngineBackend implements Backend {
     };
     // The picture is read only once there is a pose to give it.
     this.apply(outcome, () => this.readPicture());
+    this.backdrop?.show(taken);
+  }
+
+  /** Keep the video's present frame for drawing behind the scene; its number for \`show\`, or 0. */
+  private keepFrame(): number {
+    const { backdrop, video } = this;
+    return backdrop && video ? backdrop.take(video) : 0;
   }
 
   /**
@@ -579,7 +629,11 @@ export class EngineBackend implements Backend {
     if (!remote.turnKnown) {
       // Which way up the frames come is told by a small picture of the same
       // frame as the page shows it; until it is told, the tracker waits.
-      if (began - this.thumbnailAt < THUMBNAIL_EVERY_MS) return true;
+      if (began - this.thumbnailAt < THUMBNAIL_EVERY_MS) {
+        // Not for the tracker: nothing waits for a pose, so it is shown as it comes.
+        this.backdrop?.showNow(video);
+        return true;
+      }
       if (!this.thumbnails || this.thumbnailsTaken >= MOST_THUMBNAILS) {
         return this.readOnPage(`Which way up the camera's frames come could not be told (${this.lastUnread || 'no answer'}).`);
       }
@@ -588,6 +642,7 @@ export class EngineBackend implements Backend {
       this.thumbnailsTaken += 1;
     }
     let frame: VideoFrame;
+    const taken = this.keepFrame();
     try {
       frame = new VideoFrame(video);
     } catch (err) {
@@ -602,6 +657,7 @@ export class EngineBackend implements Backend {
         this.meter.tick(result.engineMs, handMs + result.readMs, metadata);
         noteGyroReading(remote.gyro);
         this.apply(remoteOutcome(result), () => picture);
+        this.backdrop?.show(taken);
       });
     } catch (err) {
       return this.readOnPage('The camera\'s frame could not be handed to the worker.', err);
@@ -764,6 +820,7 @@ export class EngineBackend implements Backend {
       metresWaitingFor: tracker ? tracker.metres_waiting_for() : remote ? remote.metres.waiting : '',
       metresProgress: tracker ? tracker.metres_progress() : remote ? remote.metres.progress : 0,
       thread: remote ? 'worker' : 'page',
+      backdrop: this.backdrop && this.backdrop.works ? 'frame' : 'video',
       tracker,
     };
   }

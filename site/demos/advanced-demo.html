@@ -40,11 +40,13 @@ three: yes
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, newTracker,
+      CameraBackdrop, backdropFromAddress,
     } from './assets/quar-demo.js?v=0';
 
     const HISTORY_SECONDS = 8;
 
     let THREE, engine, video, grabber, tracker, renderer, scene, camera;
+    let backdrop = null;
     let previousRotation = null;
     let previousTime = 0;
     let cameraRate = 0;        // degrees per second, from consecutive tracker poses
@@ -95,8 +97,11 @@ three: yes
     }
 
     function processFrame() {
+      const taken = backdrop ? backdrop.take(video) : 0;
       const frame = grabber.grab();
       const pose = tracker.process_frame(frame.data, grabber.width, grabber.height);
+      // The picture of this frame is drawn with the pose found in it.
+      if (backdrop) backdrop.show(taken);
       const now = performance.now();
 
       if (pose) {
@@ -180,6 +185,18 @@ three: yes
       THREE = await loadThree();
       ({ video } = await startCamera());
       $('stage').prepend(video);
+      // On an iPhone the video alone reaches the screen about a frame before
+      // what is drawn for it: the frame the tracker is given is drawn in step
+      // with the scene instead (?backdrop=video in the address: the video).
+      if (backdropFromAddress() !== 'video') {
+        const made = new CameraBackdrop();
+        if (made.works) {
+          video.after(made.canvas);
+          backdrop = made;
+        } else {
+          made.dispose();
+        }
+      }
 
       scene = new THREE.Scene();
       camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
@@ -205,6 +222,7 @@ three: yes
       window.addEventListener('resize', fit);
       onVideoFrame(video, processFrame);
       (function render() {
+        if (backdrop) backdrop.draw();
         renderer.render(scene, camera);
         drawChart();
         requestAnimationFrame(render);

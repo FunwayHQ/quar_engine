@@ -21,8 +21,8 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Toy ship", "description": "A tank of water in AR, in the phone's browser: a toy steamer sails round an island in it and rocks on the waves you make. Built with A-Frame.", "url": "https://engine.quar.pro/ship-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=74a1e2e67b">
-  <script src="assets/vendor/aframe.min.js?v=74a1e2e67b"></script>
+  <link rel="stylesheet" href="assets/quar.css?v=ab13984520">
+  <script src="assets/vendor/aframe.min.js?v=ab13984520"></script>
 </head>
 <body class="demo">
   <script>
@@ -65,6 +65,7 @@
         <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
         <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
         <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
         <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
         <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
         <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
@@ -94,12 +95,12 @@
   </main>
 
   <script type="module">
-    import { registerAFrame, aframeSession } from './assets/quar-sdk.js?v=74a1e2e67b';
-    import { registerShipTank, TANK } from './assets/quar-ship.js?v=74a1e2e67b';
+    import { registerAFrame, aframeSession } from './assets/quar-sdk.js?v=ab13984520';
+    import { registerShipTank, TANK } from './assets/quar-ship.js?v=ab13984520';
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, showHint, levelLabel, Coaching,
       landingOn,
-    } from './assets/quar-demo.js?v=74a1e2e67b';
+    } from './assets/quar-demo.js?v=ab13984520';
 
     // First, before anything is awaited: A-Frame starts its scene once the
     // page has loaded, and needs to know the components by then.

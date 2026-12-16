@@ -1684,6 +1684,271 @@ class Thumbnails {
 }
 
 /**
+ * The camera's picture drawn by the page, in step with what is drawn over it.
+ *
+ * A `<video>` element shows each camera frame as soon as the browser has it
+ * (Safari on an iPhone draws it on a layer of its own), while the page draws
+ * the scene for that frame only once the tracker has been through it. On a
+ * recording from an iPhone 13 Pro in Safari (2026-12-16) the page heard of a
+ * frame 7 ms after it was taken (2 to 16), and the tracker took 6 ms more:
+ * what was drawn reached the screen about a frame after the picture it
+ * belonged to, and every tremor of the hand showed as the drawing shaking
+ * against the picture, while the poses themselves stayed within 0.05 px of
+ * the picture they were found in (`tools/replay.mjs --slide`). The browser's
+ * own AR draws the two together, and was steadier on the Android phone.
+ *
+ * So the frame given to the tracker is kept on the graphics chip as it is
+ * read (`take`), shown once its pose has been put in the world (`show`), and
+ * drawn (`draw`) on a canvas of its own, behind the page's, in the frame in
+ * which the scene is drawn with that pose. The canvas is the frame's own size
+ * and covers the stage as the video does, so the picture is as sharp as the
+ * video's.
+ */
+/** `?backdrop=frame|video` in the page's address, or undefined. */
+function backdropFromAddress(search = typeof location === 'undefined' ? '' : location.search) {
+    const value = new URLSearchParams(search).get('backdrop');
+    return value === 'frame' || value === 'video' ? value : undefined;
+}
+const VERTEX$2 = `
+attribute vec2 corner;
+varying vec2 at;
+void main() {
+  // The picture's top row at the top of the canvas.
+  at = vec2(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5);
+  gl_Position = vec4(corner, 0.0, 1.0);
+}`;
+const FRAGMENT$2 = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D picture;
+varying vec2 at;
+void main() {
+  gl_FragColor = vec4(texture2D(picture, at).rgb, 1.0);
+}`;
+/**
+ * The camera's picture on a canvas of its own (`canvas`, to be put in the
+ * stage just above the video and below the page's canvas). Where WebGL
+ * cannot be had, or a frame cannot be kept, `works` is false and the canvas
+ * stays hidden: the video beneath shows as it always did.
+ */
+class CameraBackdrop {
+    constructor() {
+        this.gl = null;
+        this.textures = [null, null];
+        this.sizes = [
+            [0, 0],
+            [0, 0],
+        ];
+        /** The slot shown, or -1. */
+        this.shown = -1;
+        /** The slot taken and not yet shown, or -1. */
+        this.pending = -1;
+        /** Frames taken so far; the pending one's number. */
+        this.taken = 0;
+        this.pendingNumber = 0;
+        this.lost = false;
+        this.failed = false;
+        /** A frame was drawn in the frame drawn now (for a photo). */
+        this.drawnNow = false;
+        /** When a frame was last shown (`performance.now()`), or -Infinity. */
+        this.shownTime = -Infinity;
+        this.contextLost = (event) => {
+            // Asked back: the browser gives it back once it can. The video shows meanwhile.
+            event.preventDefault();
+            this.lost = true;
+            this.shown = -1;
+            this.pending = -1;
+            this.canvas.style.visibility = 'hidden';
+        };
+        this.contextRestored = () => {
+            this.lost = false;
+            this.setUp();
+        };
+        const canvas = document.createElement('canvas');
+        canvas.width = 2;
+        canvas.height = 2;
+        canvas.className = 'stage-layer backdrop';
+        // As the video is styled, so that the picture covers the stage the same
+        // way on any page; hidden until it holds a frame.
+        Object.assign(canvas.style, {
+            position: 'absolute',
+            inset: '0',
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            pointerEvents: 'none',
+            visibility: 'hidden',
+        });
+        this.canvas = canvas;
+        canvas.addEventListener('webglcontextlost', this.contextLost);
+        canvas.addEventListener('webglcontextrestored', this.contextRestored);
+        this.setUp();
+    }
+    /** Whether frames can be kept and drawn here. */
+    get works() {
+        return this.gl !== null && !this.failed;
+    }
+    /** When a frame was last shown (`performance.now()`), or -Infinity before the first. */
+    get shownAt() {
+        return this.shownTime;
+    }
+    /** Whether the canvas showed a frame in the frame drawn now (`draw` was called and drew). */
+    get drawn() {
+        return this.drawnNow;
+    }
+    /**
+     * Keep the source's present frame. Call it as the tracker's frame is read,
+     * so that both are the same camera frame. Returns the frame's number for
+     * `show`, or 0 where it could not be kept.
+     */
+    take(source) {
+        const gl = this.gl;
+        if (!gl || this.lost || this.failed)
+            return 0;
+        const width = source.videoWidth;
+        const height = source.videoHeight;
+        if (!width || !height)
+            return 0;
+        const slot = this.shown === 0 ? 1 : 0;
+        gl.bindTexture(gl.TEXTURE_2D, this.textures[slot]);
+        try {
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+        }
+        catch (err) {
+            this.fail('The camera\'s frame could not be kept for drawing', err);
+            return 0;
+        }
+        this.sizes[slot] = [width, height];
+        this.pending = slot;
+        this.taken += 1;
+        this.pendingNumber = this.taken;
+        return this.taken;
+    }
+    /**
+     * From the next drawing on, show the frame `take` numbered: once its pose
+     * is where the scene is drawn from. A number other than the last taken is
+     * passed over.
+     */
+    show(frame) {
+        if (frame === 0 || frame !== this.pendingNumber || this.pending < 0)
+            return;
+        this.shown = this.pending;
+        this.pending = -1;
+        this.shownTime = performance.now();
+    }
+    /** Keep the present frame and show it at once (a frame the tracker is not given). */
+    showNow(source) {
+        this.show(this.take(source));
+    }
+    /**
+     * Draw the frame shown. Call it in every frame drawn, before the scene is,
+     * so that the two reach the screen together, and a photo taken once the
+     * scene is drawn finds the picture still on the canvas.
+     */
+    draw() {
+        this.drawnNow = false;
+        const gl = this.gl;
+        if (!gl || this.lost || this.failed || this.shown < 0)
+            return false;
+        const [width, height] = this.sizes[this.shown];
+        const { canvas } = this;
+        if (canvas.width !== width || canvas.height !== height) {
+            canvas.width = width;
+            canvas.height = height;
+        }
+        gl.viewport(0, 0, width, height);
+        gl.bindTexture(gl.TEXTURE_2D, this.textures[this.shown]);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        if (canvas.style.visibility !== 'visible')
+            canvas.style.visibility = 'visible';
+        this.drawnNow = true;
+        return true;
+    }
+    /** Let the canvas and its context go. */
+    dispose() {
+        const { canvas } = this;
+        canvas.removeEventListener('webglcontextlost', this.contextLost);
+        canvas.removeEventListener('webglcontextrestored', this.contextRestored);
+        const lose = this.gl?.getExtension('WEBGL_lose_context');
+        if (lose)
+            lose.loseContext();
+        this.gl = null;
+        canvas.remove();
+    }
+    setUp() {
+        const gl = this.canvas.getContext('webgl', {
+            alpha: false,
+            antialias: false,
+            depth: false,
+            stencil: false,
+            premultipliedAlpha: false,
+            preserveDrawingBuffer: false,
+        });
+        if (!gl) {
+            this.gl = null;
+            return;
+        }
+        try {
+            const shader = (kind, source) => {
+                const made = gl.createShader(kind);
+                if (!made)
+                    throw new Error('No shader');
+                gl.shaderSource(made, source);
+                gl.compileShader(made);
+                if (!gl.getShaderParameter(made, gl.COMPILE_STATUS))
+                    throw new Error(gl.getShaderInfoLog(made) || 'The shader did not compile');
+                return made;
+            };
+            const program = gl.createProgram();
+            if (!program)
+                throw new Error('No program');
+            gl.attachShader(program, shader(gl.VERTEX_SHADER, VERTEX$2));
+            gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAGMENT$2));
+            gl.linkProgram(program);
+            if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+                throw new Error(gl.getProgramInfoLog(program) || 'The program did not link');
+            gl.useProgram(program);
+            gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+            const corner = gl.getAttribLocation(program, 'corner');
+            gl.enableVertexAttribArray(corner);
+            gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
+            gl.uniform1i(gl.getUniformLocation(program, 'picture'), 0);
+            gl.activeTexture(gl.TEXTURE0);
+            for (let slot = 0; slot < 2; slot += 1) {
+                const texture = gl.createTexture();
+                gl.bindTexture(gl.TEXTURE_2D, texture);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+                this.textures[slot] = texture;
+            }
+            gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+            gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+            if (gl.getError() !== gl.NO_ERROR)
+                throw new Error('WebGL would not be set up');
+            this.gl = gl;
+        }
+        catch (err) {
+            this.gl = gl;
+            this.fail('The camera\'s picture cannot be drawn by the page', err);
+        }
+    }
+    fail(why, err) {
+        if (!this.failed)
+            console.warn(`[QUAR] ${why}; the browser shows the camera's video instead.`, err);
+        this.failed = true;
+        this.shown = -1;
+        this.pending = -1;
+        this.canvas.style.visibility = 'hidden';
+    }
+}
+
+/**
  * The phone's motion sensors, handed to the engine raw.
  *
  * Nothing is converted here, on purpose: browsers disagree about which axis
@@ -2153,6 +2418,11 @@ const PICTURE_INTEREST_MS = 1500;
 /** While which way up the camera's frames come is not told: a small picture of the page's to tell it by at most this often, and this many before the page reads the frames itself. */
 const THUMBNAIL_EVERY_MS = 500;
 const MOST_THUMBNAILS = 20;
+/**
+ * How long the picture drawn behind the scene waits for the tracker's answer
+ * before the newest camera frame is shown as it is (a worker held up).
+ */
+const BACKDROP_PATIENCE_MS = 400;
 /** The engine's surfaces, in the session's world. */
 function surfacesInWorld(surfaces, levelling) {
     return surfaces.map((surface) => {
@@ -2274,6 +2544,10 @@ class EngineBackend {
         /** The field of view the tracker was given. */
         this.fieldOfView = 70;
         this.video = null;
+        /** The camera's picture drawn in step with the scene (`backdrop`: 'frame'); null where the video shows. */
+        this.backdrop = null;
+        /** When the last camera frame came (`performance.now()`). */
+        this.frameCameAt = -Infinity;
         this.stream = null;
         this.grabber = null;
         /** For the camera's pictures, where the page reads them. */
@@ -2346,6 +2620,18 @@ class EngineBackend {
         this.video = video;
         this.stream = stream;
         this.options.stage.prepend(video);
+        // The picture drawn by the page, in step with the scene (see
+        // backdrop.ts), just above the video, which shows wherever it cannot be.
+        if ((this.options.backdrop ?? 'frame') === 'frame') {
+            const backdrop = new CameraBackdrop();
+            if (backdrop.works) {
+                video.after(backdrop.canvas);
+                this.backdrop = backdrop;
+            }
+            else {
+                backdrop.dispose();
+            }
+        }
         this.makeTracker();
         // A phone turned between portrait and landscape gives frames of
         // another shape: a new tracker, and a new world.
@@ -2404,6 +2690,8 @@ class EngineBackend {
         window.removeEventListener('resize', this.fitToStage);
         stopCamera(this.stream);
         this.stream = null;
+        this.backdrop?.dispose();
+        this.backdrop = null;
         this.video?.remove();
         this.video = null;
         this.dropTracker();
@@ -2421,6 +2709,17 @@ class EngineBackend {
         this.tracking = 'starting';
     }
     update() {
+        const { backdrop, video } = this;
+        if (backdrop && video) {
+            // A tracker that has not answered for a while (a worker held up)
+            // leaves the newest camera frame shown as it is, rather than a picture
+            // that stands still.
+            const waited = performance.now() - backdrop.shownAt;
+            if (waited > BACKDROP_PATIENCE_MS && waited < Infinity && this.frameCameAt > backdrop.shownAt)
+                backdrop.showNow(video);
+            // The frame whose pose the scene is about to be drawn from.
+            backdrop.draw();
+        }
         const fresh = this.fresh;
         this.fresh = false;
         this.pictureNow = this.picture;
@@ -2434,10 +2733,11 @@ class EngineBackend {
         this.videoNow = null;
     }
     /**
-     * The video as it is now, which is what is drawn behind the scene in this
-     * frame, seen through the lens the tracker assumes, from where the camera
-     * is drawn from: what is found in it and put in the world from there lines
-     * up with the picture.
+     * The video as it is now, seen through the lens the tracker assumes, from
+     * where the camera is drawn from: what is found in it and put in the world
+     * from there lines up with the picture. On the page that is the frame just
+     * tracked, drawn behind the scene; with the tracker in a worker the
+     * picture drawn may be a frame or two older.
      */
     cameraFrame() {
         const { video, videoNow } = this;
@@ -2543,7 +2843,7 @@ class EngineBackend {
         camera.updateProjectionMatrix();
     }
     compose(canvas, longest) {
-        const { video } = this;
+        const { video, backdrop } = this;
         const drawn = this.options.renderer.domElement;
         if (!video || !video.videoWidth || !video.videoHeight || !drawn.width || !drawn.height)
             return false;
@@ -2555,10 +2855,14 @@ class EngineBackend {
         const context = canvas.getContext('2d');
         if (!context)
             return false;
-        // The camera's picture covers the view, centred, as the stage shows it;
-        // the scene, just drawn, goes over it.
-        const backdrop = coverRect(video.videoWidth, video.videoHeight, size.width, size.height);
-        context.drawImage(video, backdrop.x, backdrop.y, backdrop.w, backdrop.h);
+        // The camera's picture covers the view, centred, as the stage shows it
+        // (the frame drawn behind the scene, where the page draws it); the
+        // scene, just drawn, goes over it.
+        const frame = backdrop && backdrop.drawn ? backdrop.canvas : null;
+        const width = frame ? frame.width : video.videoWidth;
+        const height = frame ? frame.height : video.videoHeight;
+        const rect = coverRect(width, height, size.width, size.height);
+        context.drawImage(frame ?? video, rect.x, rect.y, rect.w, rect.h);
         context.drawImage(drawn, 0, 0, size.width, size.height);
         return true;
     }
@@ -2580,6 +2884,7 @@ class EngineBackend {
     /** One camera frame: to the tracker, and the pose and what is held into the world. */
     track(at, metadata) {
         const { grabber, tracker, remote } = this;
+        this.frameCameAt = performance.now();
         if (!grabber || !this.made)
             return;
         // Every camera frame, tracked or not, for modules that look at the video.
@@ -2593,6 +2898,7 @@ class EngineBackend {
             if (this.frameSource === 'camera' && this.handOver(remote, at, metadata))
                 return;
             const grabStart = performance.now();
+            const taken = this.keepFrame();
             const frame = grabber.grab();
             const grabMs = performance.now() - grabStart;
             // The picture of the same camera frame, read now and given the frame's
@@ -2603,12 +2909,15 @@ class EngineBackend {
                 this.meter.tick(result.engineMs, grabMs, metadata);
                 noteGyroReading(remote.gyro);
                 this.apply(remoteOutcome(result), () => picture);
+                this.backdrop?.show(taken);
             });
             return;
         }
         if (!tracker)
             return;
         const grabStart = performance.now();
+        // The picture drawn behind the scene is this same frame (see backdrop.ts).
+        const taken = this.keepFrame();
         const frame = grabber.grab();
         const began = performance.now();
         const pose = trackFrame(tracker, frame, at, metadata);
@@ -2623,6 +2932,12 @@ class EngineBackend {
         };
         // The picture is read only once there is a pose to give it.
         this.apply(outcome, () => this.readPicture());
+        this.backdrop?.show(taken);
+    }
+    /** Keep the video's present frame for drawing behind the scene; its number for \`show\`, or 0. */
+    keepFrame() {
+        const { backdrop, video } = this;
+        return backdrop && video ? backdrop.take(video) : 0;
     }
     /**
      * Hand the camera's own frame to the worker, unread. False where the page
@@ -2637,8 +2952,11 @@ class EngineBackend {
         if (!remote.turnKnown) {
             // Which way up the frames come is told by a small picture of the same
             // frame as the page shows it; until it is told, the tracker waits.
-            if (began - this.thumbnailAt < THUMBNAIL_EVERY_MS)
+            if (began - this.thumbnailAt < THUMBNAIL_EVERY_MS) {
+                // Not for the tracker: nothing waits for a pose, so it is shown as it comes.
+                this.backdrop?.showNow(video);
                 return true;
+            }
             if (!this.thumbnails || this.thumbnailsTaken >= MOST_THUMBNAILS) {
                 return this.readOnPage(`Which way up the camera's frames come could not be told (${this.lastUnread || 'no answer'}).`);
             }
@@ -2647,6 +2965,7 @@ class EngineBackend {
             this.thumbnailsTaken += 1;
         }
         let frame;
+        const taken = this.keepFrame();
         try {
             frame = new VideoFrame(video);
         }
@@ -2662,6 +2981,7 @@ class EngineBackend {
                 this.meter.tick(result.engineMs, handMs + result.readMs, metadata);
                 noteGyroReading(remote.gyro);
                 this.apply(remoteOutcome(result), () => picture);
+                this.backdrop?.show(taken);
             });
         }
         catch (err) {
@@ -2819,6 +3139,7 @@ class EngineBackend {
             metresWaitingFor: tracker ? tracker.metres_waiting_for() : remote ? remote.metres.waiting : '',
             metresProgress: tracker ? tracker.metres_progress() : remote ? remote.metres.progress : 0,
             thread: remote ? 'worker' : 'page',
+            backdrop: this.backdrop && this.backdrop.works ? 'frame' : 'video',
             tracker,
         };
     }
@@ -7275,4 +7596,4 @@ function serveTracker(engine, scope = self) {
     });
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PictureWay, PointerRay, SurfaceOutlines, TargetAnchor, TrackerWorker, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PictureWay, PointerRay, SurfaceOutlines, TargetAnchor, TrackerWorker, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, backdropFromAddress, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };

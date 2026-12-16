@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Camera and gyroscope", "description": "How fast the camera tracker says the phone is turning, beside what its gyroscope measures, live in the browser: a look inside the QUAR engine.", "url": "https://engine.quar.pro/advanced-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=74a1e2e67b">
+  <link rel="stylesheet" href="assets/quar.css?v=ab13984520">
   <style>
     .chart {
       position: absolute;
@@ -77,18 +77,20 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=74a1e2e67b" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ab13984520" } }
   </script>
 
   <script type="module">
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, newTracker,
-    } from './assets/quar-demo.js?v=74a1e2e67b';
+      CameraBackdrop, backdropFromAddress,
+    } from './assets/quar-demo.js?v=ab13984520';
 
     const HISTORY_SECONDS = 8;
 
     let THREE, engine, video, grabber, tracker, renderer, scene, camera;
+    let backdrop = null;
     let previousRotation = null;
     let previousTime = 0;
     let cameraRate = 0;        // degrees per second, from consecutive tracker poses
@@ -139,8 +141,11 @@
     }
 
     function processFrame() {
+      const taken = backdrop ? backdrop.take(video) : 0;
       const frame = grabber.grab();
       const pose = tracker.process_frame(frame.data, grabber.width, grabber.height);
+      // The picture of this frame is drawn with the pose found in it.
+      if (backdrop) backdrop.show(taken);
       const now = performance.now();
 
       if (pose) {
@@ -224,6 +229,18 @@
       THREE = await loadThree();
       ({ video } = await startCamera());
       $('stage').prepend(video);
+      // On an iPhone the video alone reaches the screen about a frame before
+      // what is drawn for it: the frame the tracker is given is drawn in step
+      // with the scene instead (?backdrop=video in the address: the video).
+      if (backdropFromAddress() !== 'video') {
+        const made = new CameraBackdrop();
+        if (made.works) {
+          video.after(made.canvas);
+          backdrop = made;
+        } else {
+          made.dispose();
+        }
+      }
 
       scene = new THREE.Scene();
       camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
@@ -249,6 +266,7 @@
       window.addEventListener('resize', fit);
       onVideoFrame(video, processFrame);
       (function render() {
+        if (backdrop) backdrop.draw();
         renderer.render(scene, camera);
         drawChart();
         requestAnimationFrame(render);

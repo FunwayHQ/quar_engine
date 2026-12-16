@@ -2,7 +2,8 @@
 
 Everything here was built after 14 December and has not yet been seen on a
 phone. It is in the order it is most worth trying, the outdoor parts first.
-Every page is on the live site from version 0.6.0 on.
+Every page is on the live site from version 0.6.0 on, and check 5 from the
+update that followed it on the same day.
 
 For each page, tell me which phone and which browser, and take a
 screenshot with **More** open. More says what ran (the browser's own AR,
@@ -75,7 +76,28 @@ or QUAR's engine), and how fast. That is the part I cannot see from here.
 
 ## Anywhere
 
-### 5. The watch on the wrist (the iPhone, then the A51)
+### 5. Held still, the drawing should no longer shake (the iPhone)
+
+On QUAR's engine the camera's picture is now drawn by the page, in the same
+frame as what is drawn over it. Before, the picture reached the screen
+about a frame ahead of the drawing, and every tremor of the hand showed as
+the drawing shaking. Adding `?backdrop=video` to an address shows the
+picture the old way, to compare.
+
+- <https://engine.quar.pro/6dof-demo.html> against
+  <https://engine.quar.pro/6dof-demo.html?backdrop=video>: hold the phone
+  as still as you can, then sway it slowly. The cube and the points should
+  stay on the picture with the first address, and shake with the second as
+  before.
+- The same with <https://engine.quar.pro/ar-demo.html> and
+  <https://engine.quar.pro/ar-demo.html?backdrop=video>. More says
+  **Camera's picture**: "Drawn in step with the tracker", or "Shown by the
+  browser as it comes" with `?backdrop=video`.
+- Does the picture itself look as smooth and as sharp as before?
+- If it still shakes, a recording made while holding still (the record
+  page) is the most useful thing to send.
+
+### 6. The watch on the wrist (the iPhone, then the A51)
 
 <https://engine.quar.pro/hands-demo.html>
 
@@ -90,7 +112,7 @@ or QUAR's engine), and how fast. That is the part I cannot see from here.
 - Screenshot of More: **The hand model runs on**, **Model time a frame**,
   **Frames looked at a second**, **Forearm, measured in the picture**.
 
-### 6. The toy railway (on a floor or a table)
+### 7. The toy railway (on a floor or a table)
 
 <https://engine.quar.pro/railway-demo.html>
 
@@ -98,7 +120,7 @@ or QUAR's engine), and how fast. That is the part I cannot see from here.
   **Move**. Does it stay put while you walk round it? Do the trains run
   smoothly?
 
-### 7. QUAR's engine in a worker (the A51, in Chrome)
+### 8. QUAR's engine in a worker (the A51, in Chrome)
 
 <https://engine.quar.pro/hit-testing.html?tracking=engine>
 
@@ -107,8 +129,12 @@ or QUAR's engine), and how fast. That is the part I cannot see from here.
   (does it reach "In use"?), **Motion readings**.
 - Is it better than last time? You wrote then that it worked, but worse
   than the browser's own AR.
+- More: **Camera's picture**. The picture now moves at the pace the
+  engine keeps, so on this phone it may look less smooth than before.
+  Compare with
+  <https://engine.quar.pro/hit-testing.html?tracking=engine&backdrop=video>.
 
-### 8. The tutorials' finished pages (a few, either phone)
+### 9. The tutorials' finished pages (a few, either phone)
 
 - <https://engine.quar.pro/tutorials/try/first-page.html>: a cube ahead.
 - <https://engine.quar.pro/tutorials/try/floors-and-tables.html>: the ring,
@@ -118,7 +144,7 @@ or QUAR's engine), and how fast. That is the part I cannot see from here.
 - <https://engine.quar.pro/tutorials/try/hands.html>: a light on the tip of
   the index finger, which turns gold when you pinch.
 
-### 9. Photos and video on QUAR's engine (the iPhone)
+### 10. Photos and video on QUAR's engine (the iPhone)
 
 - In any page above, take a photo and a short video. Do they come out the
   right way up, with the place and what you put there? Does the video play

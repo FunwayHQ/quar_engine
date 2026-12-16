@@ -60,6 +60,8 @@ export { EngineAnchors } from './engine/anchors';
 export type { AnchorTracker } from './engine/anchors';
 export { surfacesInWorld, landingInWorld } from './engine/EngineBackend';
 export { cameraErrorMessage, frameTime, onVideoFrame, onVideoResize, startCamera, stopCamera } from './engine/camera';
+export { CameraBackdrop, backdropFromAddress } from './engine/backdrop';
+export type { BackdropMode, BackdropSource } from './engine/backdrop';
 export type { CameraOptions, VideoFrameInfo } from './engine/camera';
 export { FrameGrabber, coverRect, processingSize } from './engine/frames';
 export type { FrameWay } from './engine/frames';

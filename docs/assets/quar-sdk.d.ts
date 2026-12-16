@@ -505,6 +505,96 @@ declare function trackFrame(tracker: WasmTracker6DoF, frame: RgbaFrame, at: numb
 declare function engineFocal(frameWidth: number, frameHeight: number, fieldOfView?: number): number;
 
 /**
+ * The camera's picture drawn by the page, in step with what is drawn over it.
+ *
+ * A `<video>` element shows each camera frame as soon as the browser has it
+ * (Safari on an iPhone draws it on a layer of its own), while the page draws
+ * the scene for that frame only once the tracker has been through it. On a
+ * recording from an iPhone 13 Pro in Safari (2026-12-16) the page heard of a
+ * frame 7 ms after it was taken (2 to 16), and the tracker took 6 ms more:
+ * what was drawn reached the screen about a frame after the picture it
+ * belonged to, and every tremor of the hand showed as the drawing shaking
+ * against the picture, while the poses themselves stayed within 0.05 px of
+ * the picture they were found in (`tools/replay.mjs --slide`). The browser's
+ * own AR draws the two together, and was steadier on the Android phone.
+ *
+ * So the frame given to the tracker is kept on the graphics chip as it is
+ * read (`take`), shown once its pose has been put in the world (`show`), and
+ * drawn (`draw`) on a canvas of its own, behind the page's, in the frame in
+ * which the scene is drawn with that pose. The canvas is the frame's own size
+ * and covers the stage as the video does, so the picture is as sharp as the
+ * video's.
+ */
+/**
+ * How the engine shows the camera's picture: 'frame', the frame the tracker
+ * was given, drawn in step with the scene; 'video', the camera's `<video>` as
+ * the browser plays it (as until 0.6.0).
+ */
+type BackdropMode = 'frame' | 'video';
+/** `?backdrop=frame|video` in the page's address, or undefined. */
+declare function backdropFromAddress(search?: string): BackdropMode | undefined;
+/** What a frame source has to give: its size and its pixels for WebGL. */
+type BackdropSource = HTMLVideoElement;
+/**
+ * The camera's picture on a canvas of its own (`canvas`, to be put in the
+ * stage just above the video and below the page's canvas). Where WebGL
+ * cannot be had, or a frame cannot be kept, `works` is false and the canvas
+ * stays hidden: the video beneath shows as it always did.
+ */
+declare class CameraBackdrop {
+    readonly canvas: HTMLCanvasElement;
+    private gl;
+    private readonly textures;
+    private readonly sizes;
+    /** The slot shown, or -1. */
+    private shown;
+    /** The slot taken and not yet shown, or -1. */
+    private pending;
+    /** Frames taken so far; the pending one's number. */
+    private taken;
+    private pendingNumber;
+    private lost;
+    private failed;
+    /** A frame was drawn in the frame drawn now (for a photo). */
+    private drawnNow;
+    /** When a frame was last shown (`performance.now()`), or -Infinity. */
+    private shownTime;
+    constructor();
+    /** Whether frames can be kept and drawn here. */
+    get works(): boolean;
+    /** When a frame was last shown (`performance.now()`), or -Infinity before the first. */
+    get shownAt(): number;
+    /** Whether the canvas showed a frame in the frame drawn now (`draw` was called and drew). */
+    get drawn(): boolean;
+    /**
+     * Keep the source's present frame. Call it as the tracker's frame is read,
+     * so that both are the same camera frame. Returns the frame's number for
+     * `show`, or 0 where it could not be kept.
+     */
+    take(source: BackdropSource): number;
+    /**
+     * From the next drawing on, show the frame `take` numbered: once its pose
+     * is where the scene is drawn from. A number other than the last taken is
+     * passed over.
+     */
+    show(frame: number): void;
+    /** Keep the present frame and show it at once (a frame the tracker is not given). */
+    showNow(source: BackdropSource): void;
+    /**
+     * Draw the frame shown. Call it in every frame drawn, before the scene is,
+     * so that the two reach the screen together, and a photo taken once the
+     * scene is drawn finds the picture still on the canvas.
+     */
+    draw(): boolean;
+    /** Let the canvas and its context go. */
+    dispose(): void;
+    private setUp;
+    private fail;
+    private readonly contextLost;
+    private readonly contextRestored;
+}
+
+/**
  * What an AR session reports, the same on both back ends.
  *
  * Everything is in the session's world (see `world.ts`): Y up, the origin
@@ -586,6 +676,19 @@ interface ARSessionOptions {
      * tracker, the page does: read `details.thread`.
      */
     engineThread?: EngineThread;
+    /**
+     * Engine: how the camera's picture is shown. 'frame' (the default): the
+     * frame the tracker was given, drawn on a canvas of the session's own just
+     * above the camera's video, in the same frame as the scene is drawn with
+     * that frame's pose, so that the two reach the screen together. 'video':
+     * the camera's `<video>` as the browser plays it, as until version 0.6.0;
+     * on an iPhone the picture then reached the screen about a frame before
+     * what was drawn for it, and with every tremor of the hand the drawing
+     * shook against the picture. Where the page cannot draw the picture, the
+     * video shows (`details.backdrop`). The browser's AR draws its own picture.
+     * `backdropFromAddress()` reads `?backdrop=frame|video`.
+     */
+    backdrop?: BackdropMode;
     /**
      * Whether the page reads the camera's picture (`cameraPicture()`), to look
      * for QR codes or pictures in it, or has a module look at the camera
@@ -835,6 +938,12 @@ interface EngineDetails {
     metresProgress: number;
     /** Where the tracker runs: on the page's main thread, or in a worker. */
     thread: 'page' | 'worker';
+    /**
+     * How the camera's picture is shown: 'frame', the frame the tracker was
+     * given, drawn in step with the scene; 'video', the browser's video as it
+     * plays (asked for, or where the page cannot draw the picture).
+     */
+    backdrop: BackdropMode;
     /** The tracker itself, for anything more, where it runs on the page; null where it runs in a worker. */
     tracker: WasmTracker6DoF | null;
 }
@@ -2468,5 +2577,5 @@ declare class TrackerWorker implements AnchorTracker, MotionSink, OrientationSin
     push_orientation(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void;
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PictureWay, PointerRay, SurfaceOutlines, TargetAnchor, TrackerWorker, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };
-export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPointer, ARPreference, ARRecording, ARRecordingOptions, ARSessionOptions, ARSurface, ARTrackingState, AnchorTracker, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, Holdable, KeptGyroReading, MotionWatcher, OrientationWatcher, PictureLook, PictureWayState, PointerRayOptions, PointerSource, RgbaFrame, SensorReading, SurfaceColours, TargetSighting, ToWorker, VideoFrameInfo, WorkerScope };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PictureWay, PointerRay, SurfaceOutlines, TargetAnchor, TrackerWorker, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, backdropFromAddress, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };
+export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPointer, ARPreference, ARRecording, ARRecordingOptions, ARSessionOptions, ARSurface, ARTrackingState, AnchorTracker, BackdropMode, BackdropSource, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, Holdable, KeptGyroReading, MotionWatcher, OrientationWatcher, PictureLook, PictureWayState, PointerRayOptions, PointerSource, RgbaFrame, SensorReading, SurfaceColours, TargetSighting, ToWorker, VideoFrameInfo, WorkerScope };

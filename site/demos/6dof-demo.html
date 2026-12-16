@@ -68,12 +68,15 @@ three: yes
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, Meter, newTracker, cameraFieldOfView, setCameraFieldOfView,
-      watchMotion, trackFrame, gyroLabel, metresWords,
+      watchMotion, trackFrame, gyroLabel, metresWords, CameraBackdrop, backdropFromAddress,
     } from './assets/quar-demo.js?v=0';
 
     const MAX_MAP_POINTS = 500;
 
     let THREE, engine, video, grabber, tracker, motion;
+    // The frame the tracker is given, drawn in step with the scene (null:
+    // the video shows, as with ?backdrop=video in the address).
+    let backdrop = null;
     // The engine has measured the scene's distance from the phone's motion.
     let measured = false;
     let renderer, scene, camera, mapCloud;
@@ -167,12 +170,15 @@ three: yes
 
     function processFrame(at, metadata) {
       const grabbing = performance.now();
+      const taken = backdrop ? backdrop.take(video) : 0;
       const frame = grabber.grab();
       const began = performance.now();
       const pose = trackFrame(tracker, frame, at, metadata);
       const elapsed = performance.now() - began;
 
       if (pose) applyPose(camera, pose);
+      // The picture of this frame is drawn with the pose found in it.
+      if (backdrop) backdrop.show(taken);
       // Once the engine has measured how far away the scene is, the slider
       // shows it.
       if (!measured && tracker.units() === 'metres') {
@@ -215,6 +221,7 @@ three: yes
     }
 
     function render() {
+      if (backdrop) backdrop.draw();
       renderer.render(scene, camera);
       requestAnimationFrame(render);
     }
@@ -225,6 +232,17 @@ three: yes
       THREE = await loadThree();
       ({ video } = await startCamera());
       $('stage').prepend(video);
+      // On an iPhone the video alone reaches the screen about a frame before
+      // what is drawn for it, and the shapes shake against the picture.
+      if (backdropFromAddress() !== 'video') {
+        const made = new CameraBackdrop();
+        if (made.works) {
+          video.after(made.canvas);
+          backdrop = made;
+        } else {
+          made.dispose();
+        }
+      }
 
       buildScene();
       createTracker();

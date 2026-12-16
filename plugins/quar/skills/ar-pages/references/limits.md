@@ -18,7 +18,9 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   (so not on an iPhone); following a picture or a label round a bottle; the
   engine in a worker on a slow Android phone, which is what the worker is
   for; distances measured with the accelerometer; hands as they are now
-  placed (below).
+  placed (below); the camera's picture drawn in step with the scene on the
+  engine (since 2026-12-16; before, a hand's tremor showed as the drawing
+  shaking on an iPhone).
 - **Only in an emulator** (IWER's Meta Quest 3, with its controllers):
   headsets. Drawn for both eyes and aimed with a controller there; hands
   are taken as controllers are, untried, and gaze and pinch (Apple Vision
@@ -67,7 +69,9 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   the page (8 to 9 frames a second); an iPhone takes 3 to 5 ms. The session
   runs the engine in a worker on Chromium's browsers (Chrome, Samsung
   Internet) so that the page keeps its sensor readings coming, but that has
-  not been tried on the phone.
+  not been tried on the phone. The camera's picture is drawn in step with
+  the scene, so where the engine falls behind the camera the picture moves
+  at the engine's pace.
 - **No light estimate.** Light is estimated on the browser's AR only.
 
 ## The browser's AR (Android with ARCore)

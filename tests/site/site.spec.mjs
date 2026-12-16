@@ -2010,13 +2010,16 @@ test('walls: a wall is found and outlined, and a picture hangs on it', async ({ 
 // On Chromium the session runs the engine's tracker in a worker and hands it
 // the camera's own frames to read; where the browser cannot hand them over,
 // the page reads them; `?thread=page` keeps the tracker on the page, as on an
-// iPhone. All three have to find the same room.
+// iPhone. All three have to find the same room. Each draws the camera's
+// picture itself, the frame the tracker was given, in step with the scene;
+// a fourth shows the camera's video as the browser plays it (?backdrop=video).
 const THREADS = [
   { name: 'in a worker', address: '/hit-testing.html', runs: 'In a worker', reads: / ms, in the worker$/ },
   { name: 'in a worker, the page reading the frames', address: '/hit-testing.html', runs: 'In a worker', reads: / ms, through (WebGL|a canvas)$/, noVideoFrame: true },
   { name: 'on the page', address: '/hit-testing.html?thread=page', runs: 'On the page', reads: / ms, through (WebGL|a canvas)$/ },
+  { name: 'the browser\'s video behind', address: '/hit-testing.html?backdrop=video', runs: 'In a worker', reads: / ms, in the worker$/, backdrop: 'video' },
 ];
-for (const { name, address, runs, reads, noVideoFrame } of THREADS) {
+for (const { name, address, runs, reads, noVideoFrame, backdrop = 'frame' } of THREADS) {
   test(`hit testing: the surfaces the engine finds are outlined, and the ring lies on what it lands on (${name})`, async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await cameraInRoom(page);
@@ -2034,6 +2037,58 @@ for (const { name, address, runs, reads, noVideoFrame } of THREADS) {
     await expect(page.locator('[data-engine="ms"]')).toHaveText(/^\d+\.\d ms$/);
     await expect(page.locator('[data-engine="frames"]')).toHaveText(/^[1-9]\d*/, { timeout: 10_000 });
     await expect(page.locator('[data-engine="grab"]')).toHaveText(reads);
+    // How the camera's picture is shown, said in "More" too.
+    await expect(page.locator('[data-engine="backdrop"]')).toHaveText(backdrop === 'frame' ? 'Drawn in step with the tracker' : 'Shown by the browser as it comes');
+    expect(await page.evaluate(() => window.quarDemo.session.details.backdrop)).toBe(backdrop);
+    if (backdrop === 'frame') {
+      // The frame drawn behind the scene is the room as the video shows it,
+      // the same way up (read while it is still on the canvas, in a frame
+      // being drawn): a frame or two apart at most, as the room moves on. The
+      // room is speckled evenly, so the speckles themselves are compared
+      // (zero-mean correlation of small grey copies), not the brightness.
+      await expect(page.locator('canvas.backdrop')).toBeVisible();
+      const seen = await page.evaluate(() => new Promise((resolve) => {
+        const SIDE = 64;
+        const grey = (source) => {
+          const small = document.createElement('canvas');
+          small.width = SIDE;
+          small.height = SIDE;
+          const context = small.getContext('2d');
+          context.drawImage(source, 0, 0, SIDE, SIDE);
+          const { data } = context.getImageData(0, 0, SIDE, SIDE);
+          const out = [];
+          for (let i = 0; i < data.length; i += 4) out.push((data[i] + data[i + 1] + data[i + 2]) / 3);
+          return out;
+        };
+        const alike = (a, b) => {
+          const meanA = a.reduce((sum, v) => sum + v, 0) / a.length;
+          const meanB = b.reduce((sum, v) => sum + v, 0) / b.length;
+          let ab = 0;
+          let aa = 0;
+          let bb = 0;
+          for (let i = 0; i < a.length; i += 1) {
+            ab += (a[i] - meanA) * (b[i] - meanB);
+            aa += (a[i] - meanA) ** 2;
+            bb += (b[i] - meanB) ** 2;
+          }
+          return ab / Math.sqrt(aa * bb || 1);
+        };
+        const stop = window.quarDemo.session.onFrame(() => {
+          stop();
+          const drawn = grey(document.querySelector('canvas.backdrop'));
+          const video = grey(document.querySelector('video.backdrop'));
+          const upsideDown = video.map((_, i) => video[(SIDE - 1 - Math.floor(i / SIDE)) * SIDE + (i % SIDE)]);
+          resolve({ mean: drawn.reduce((a, b) => a + b, 0) / drawn.length, alike: alike(drawn, video), upsideDown: alike(drawn, upsideDown) });
+        });
+      }));
+      console.log(`the frame drawn against the video: ${JSON.stringify(seen)}`);
+      expect(seen.mean).toBeGreaterThan(20);
+      expect(seen.alike).toBeGreaterThan(0.5);
+      expect(seen.alike).toBeGreaterThan(seen.upsideDown + 0.3);
+    } else {
+      await expect(page.locator('canvas.backdrop')).toHaveCount(0);
+      await expect(page.locator('video.backdrop')).toBeVisible();
+    }
 
     // The floor and the wall show; the middle of the picture is on the wall.
     await expect(page.locator('#surfaces')).toHaveText(/[1-9]\d* level, [1-9]\d* upright/, { timeout: 120_000 });

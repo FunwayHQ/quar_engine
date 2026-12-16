@@ -4,6 +4,53 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **On the engine the camera's picture is drawn in step with the scene**
+  (`CameraBackdrop`, `sdk/src/session/engine/backdrop.ts`). Asked for on
+  2026-12-16 from an iPhone 13 Pro in Safari: in the 6DoF demo, "it's
+  shaking too much when the phone is still", in the other demos too, and
+  "the camera feed is not shaking like that"; the Android phone, on the
+  browser's own AR, was steadier.
+  - The cause, from the recording that came with it (241 frames over 8 s,
+    made with 0.5.0). The tracker's poses are steady against the pictures
+    they were found in: replayed with `tools/replay.mjs --slide`, objects
+    pinned to 246 points shift together by 0.05 px a frame typically (95%
+    under 0.19). Held still, the picture turned 0.4 to 0.5 px between
+    frames (the hand's tremor). The page heard of each frame a median 7 ms
+    after it was taken (2 to 16), and the engine took 6 ms more. The
+    picture was the camera's `<video>`, which Safari shows as soon as a
+    frame comes, on a layer of its own, while the scene for that frame was
+    drawn only at the next drawing after the tracker had been through it.
+    What was drawn reached the screen about a frame after its picture, so
+    the tremor showed as the drawing shaking against the picture. The
+    browser's own AR draws the two together.
+  - Now the frame the tracker is given is kept on the graphics chip as it
+    is read (`take`). It is shown once its pose is in the world (`show`)
+    and drawn on a canvas of its own (`stage-layer backdrop`, just above
+    the video, the frame's own size, covering the stage as the video
+    does). It is drawn in the same frame as the scene drawn from that pose
+    (`draw`, in the back end's `update`), so the two reach the screen
+    together. Photos and video take the frame drawn.
+  - With the tracker in a worker, the picture waits for the worker's
+    answer. After 400 ms without one, the newest frame is shown as it is
+    (`BACKDROP_PATIENCE_MS`). Where the tracker falls behind the camera,
+    the picture now moves at the tracker's pace rather than the camera's.
+  - Where WebGL cannot be had, the video shows as before.
+  - The option `backdrop: 'frame' | 'video'`, with `?backdrop=video` in a
+    demo's address (`backdropFromAddress`), shows the video as the browser
+    plays it, to compare the two on a phone. `details.backdrop` says which
+    is shown, and so does "Camera's picture" under "More" in the demos.
+  - The demos that drive the engine themselves (6DoF tracking, basic
+    tracking, camera and gyroscope) do the same.
+  - Tested in headless Chromium: the hit-testing demo in the made-up room,
+    four ways (the tracker in a worker reading the camera's frames, in a
+    worker given pixels, on the page, and `?backdrop=video`). The frame
+    drawn matches the video at a correlation of 0.68 to 0.74 against about
+    0 for its mirror image. The SDK's unit tests (`backdrop.test.ts`) cover
+    which frame is drawn when, a lost context and a frame that cannot be
+    kept. **Not yet seen on a phone.**
+
 ## [0.6.0] - 2026-12-16
 
 This release does six things:

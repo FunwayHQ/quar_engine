@@ -13,20 +13,23 @@ import {
   ARSession,
   ARSessionError,
   PointerRay,
+  backdropFromAddress,
   coverRect,
   engineFocal,
   onVideoFrame as onEachVideoFrame,
   preferenceFromAddress,
   threadFromAddress,
-} from './quar-sdk.js?v=74a1e2e67b';
+} from './quar-sdk.js?v=ab13984520';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
 // show the engine's insides run the same code as the AR session does.
 export {
+  CameraBackdrop,
   Coaching,
   DEFAULT_FIELD_OF_VIEW,
   FrameGrabber,
+  backdropFromAddress,
   cameraFieldOfView,
   coverRect,
   engineFocal,
@@ -49,14 +52,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=74a1e2e67b';
+} from './quar-sdk.js?v=ab13984520';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=74a1e2e67b', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=74a1e2e67b', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=ab13984520', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=ab13984520', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=74a1e2e67b', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=ab13984520', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -187,7 +190,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=74a1e2e67b';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=ab13984520';
 
 // ------------------------------------------------------ a target's size
 
@@ -377,7 +380,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=74a1e2e67b');
+    face = await import('./quar-face.js?v=ab13984520');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -429,7 +432,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=74a1e2e67b'), import('./quar-face.js?v=74a1e2e67b')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=ab13984520'), import('./quar-face.js?v=ab13984520')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -486,7 +489,7 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   const THREE = await loadThree();
   let module;
   try {
-    module = await import('./quar-sky.js?v=74a1e2e67b');
+    module = await import('./quar-sky.js?v=ab13984520');
   } catch (err) {
     throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
   }
@@ -510,13 +513,14 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
 /**
  * The session's options as every demo gives them, with `options` added: the
  * engine as this page loads it, the back end and the tracker's thread as
- * the address chooses (`?tracking=`, `?thread=`), and the worker script
- * that runs the tracker off the page's main thread.
+ * the address chooses (`?tracking=`, `?thread=`, and `?backdrop=video` for
+ * the camera's video as the browser plays it), and the worker script that
+ * runs the tracker off the page's main thread.
  */
 export function sessionOptions(options = {}) {
   return {
     engine: loadEngine, prefer: preferenceFromAddress(), engineWorker: TRACKER_WORKER_URL,
-    engineThread: threadFromAddress(), ...cameraFromAddress(), ...layersFromAddress(), ...options,
+    engineThread: threadFromAddress(), backdrop: backdropFromAddress(), ...cameraFromAddress(), ...layersFromAddress(), ...options,
   };
 }
 
@@ -751,6 +755,7 @@ function showEngineDetails(session) {
   const rate = details.sensorRate;
   const words = {
     thread: details.thread === 'worker' ? 'In a worker' : 'On the page',
+    backdrop: details.backdrop === 'frame' ? 'Drawn in step with the tracker' : 'Shown by the browser as it comes',
     ms: `${details.engineMs.toFixed(1)} ms`,
     frames: details.cameraFps === null ? details.fps.toFixed(0) : `${details.fps.toFixed(0)} of the camera's ${details.cameraFps.toFixed(0)}`,
     grab: `${details.grabMs.toFixed(1)} ms, ${{ webgl: 'through WebGL', worker: 'in the worker' }[details.frameWay] ?? 'through a canvas'}`,

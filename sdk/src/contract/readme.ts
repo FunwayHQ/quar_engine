@@ -23,6 +23,11 @@ import {
   CoordinateUtils,
   checkCompatibility,
   setCameraFieldOfView,
+  CameraBackdrop,
+  backdropFromAddress,
+  onVideoFrame,
+  trackFrame,
+  FrameGrabber,
 } from '../index';
 import type { ARHit, ARSurface, ARFrame, ARCapabilities, ARLight, EngineDetails, ARCameraPicture } from '../index';
 import { turnedOver, Coaching, COACHING_SETTLE_MS, adviceFor, coachingState } from '../index';
@@ -40,7 +45,7 @@ import { Hands, HandOccluder, HAND_JOINT_NAMES, HAND_SIZE, registerHandsAFrame, 
 import type { Hand, HandJointName, HandsCamera } from '../modules/hands';
 import { Sky, SkyLayer, SkyMask, SKY_GLSL, registerSkyAFrame, aframeSky, aframeSkyMask, SKY_AFRAME_COMPONENTS } from '../modules/sky';
 import type { SkyDetails, SkyFrame } from '../modules/sky';
-import type { ARCameraFrame } from '../index';
+import type { ARCameraFrame, BackdropMode, WasmTracker6DoF } from '../index';
 
 declare const wasm: typeof Engine;
 declare const canvas: HTMLCanvasElement;
@@ -801,4 +806,39 @@ export async function theSkyModuleInAFrame(): Promise<void> {
   const sceneMask: SkyMask = await aframeSkyMask(document.querySelector('a-scene')!);
   const names: readonly string[] = SKY_AFRAME_COMPONENTS;
   void [sceneMask, names];
+}
+
+/** "The camera's picture, drawn in step", in a page that drives the engine itself. */
+export function theCameraPictureInStep(
+  tracker: WasmTracker6DoF,
+  grabber: FrameGrabber,
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.PerspectiveCamera,
+): void {
+  const backdrop = new CameraBackdrop();
+  if (backdrop.works) video.after(backdrop.canvas);
+
+  onVideoFrame(video, (at, metadata) => {
+    const taken = backdrop.take(video); // the frame the tracker is given
+    const pose = trackFrame(tracker, grabber.grab(), at, metadata);
+    if (pose) {
+      const [x, y, z, w] = pose.rotation;
+      const [tx, ty, tz] = pose.translation;
+      camera.quaternion.set(x, -y, -z, w);
+      camera.position.set(tx, -ty, -tz);
+    }
+    backdrop.show(taken); // drawn from the next frame drawn on
+  });
+
+  renderer.setAnimationLoop(() => {
+    backdrop.draw(); // first, in the same frame as the scene
+    renderer.render(scene, camera);
+  });
+
+  const mode: BackdropMode | undefined = backdropFromAddress();
+  const session = null as unknown as ARSession;
+  const shown: BackdropMode | undefined = session.details?.backdrop;
+  void ARSession.create({ renderer, scene, camera, stage, engine: loadEngine, backdrop: mode ?? 'frame' });
+  void shown;
 }

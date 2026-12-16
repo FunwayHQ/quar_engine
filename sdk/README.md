@@ -135,9 +135,9 @@ on which A-Frame's own Three.js puts the browser's AR pose).
 | `hold(object)`, `release(object)`, `releaseAll()`, `holds(object)`, `held` | Keep an object of the scene where it is now, while the back end puts its world right (on the engine's anchors, or the browser's). The object's own position and turn are taken for its place, so it has to sit in the scene itself. When the engine puts its world in metres, a held object is made larger or smaller with it, so it keeps its size against the scene. `held` lists what is held. |
 | `located(object)` | Whether the back end knows where a held object is against what the camera sees now. On the engine it does not while the tracker stands on a part of its map that it has not tied to the object's (after a swing that smeared the picture): the object is drawn at a best guess until its surroundings are seen again. |
 | `light` | The light in the room, where the browser estimates it: `{ direction, intensity, harmonics }`. Null on the engine. |
-| `details` | The engine's readings for a readout: points followed, milliseconds per frame, frames per second, the gyroscope's status in words and how often its readings come (`sensorRate`), mapped points, the scene distance (`scale`), the measure of distances (`units`, `metresWaitingFor`: `motion`, `readings`, `times`, `tracking` or nothing while it measures; `metresProgress`, 0 to 1), where the tracker runs (`thread`: `page` or `worker`), and the tracker itself where it runs on the page (null in a worker). Null on WebXR. |
+| `details` | The engine's readings for a readout: points followed, milliseconds per frame, frames per second, the gyroscope's status in words and how often its readings come (`sensorRate`), mapped points, the scene distance (`scale`), the measure of distances (`units`, `metresWaitingFor`: `motion`, `readings`, `times`, `tracking` or nothing while it measures; `metresProgress`, 0 to 1), where the tracker runs (`thread`: `page` or `worker`), how the camera's picture is shown (`backdrop`: `frame`, drawn in step with the scene, or `video`, below), and the tracker itself where it runs on the page (null in a worker). Null on WebXR. |
 | `cameraPicture()` | The camera's picture of the frame being drawn, to look for QR codes or pictures in (below): `{ data, width, height, fx, fy, cx, cy, position, rotation, orientationKnown, readMs }`. Null where the page did not ask for pictures, the browser does not hand them over (`can.cameraPicture`), or none came with this frame. |
-| `cameraFrame()` | The camera's new frame in the frame being drawn, for a module that looks at it (the hands): `{ image, width, height, fx, fy, cx, cy, position, rotation, time }`. On the engine, the camera's video as it is drawn behind the scene, every camera frame; on the browser's AR, the camera's picture once its way up is known (it needs `cameraPicture`); null in the desktop preview and in the frames in between. |
+| `cameraFrame()` | The camera's new frame in the frame being drawn, for a module that looks at it (the hands): `{ image, width, height, fx, fy, cx, cy, position, rotation, time }`. On the engine, the camera's video, every camera frame: with the tracker on the page, the frame drawn behind the scene; with the tracker in a worker, the picture drawn behind the scene may be a frame or two older; on the browser's AR, the camera's picture once its way up is known (it needs `cameraPicture`); null in the desktop preview and in the frames in between. |
 | `photo(options?)`, `record(options?)`, `recording` | A photo of the AR view, or a recording of it (below). |
 | `beforeDraw(time, xrFrame?)`, `afterDraw(time)` | For a page that runs the frame loop itself (`loop: 'page'`): before the scene is drawn (the camera and what is held are put where they are, and `onFrame` is called; false while the session takes no part in the frame), and after (photos and recordings). On WebXR, `xrFrame` is the browser's frame. |
 | `onEnd`, `onReset`, `onSelect`, `onError` | The session ended; the world started afresh (engine: the phone was turned between portrait and landscape, and nothing is held any more); the person tapped the AR view where the page is not shown over it; an error stopped the session. Each returns a function that removes the callback. |
@@ -176,7 +176,6 @@ meanwhile. `words` puts the page's own sentence in place of a topic's usual
 one, and `options` may be changed at any time (a page that no longer needs
 a floor once its thing stands on one). `adviceFor(coachingState(session),
 options)` gives the advice of the moment, unsettled.
-
 ### Photos and video
 
 `photo()` puts the camera's picture and the scene together as they are
@@ -517,6 +516,56 @@ last one; a hit test at a point of the screen asked about for the first
 time is answered from the next frame on. If the worker cannot run the
 tracker, the page does (`details.thread` says which).
 
+### The camera's picture, drawn in step
+
+On the engine the camera's picture is drawn by the session, not by the
+browser. The browser shows a `<video>` as soon as each frame comes (Safari
+on an iPhone draws it on a layer of its own), while the scene for that
+frame can be drawn only once the tracker has been through it. Shown that
+way, what was drawn reached the screen about a frame after the picture it
+belonged to. On a recording from an iPhone 13 Pro in Safari the page heard
+of a frame 7 ms after it was taken and the tracker took 6 ms more. The
+poses stayed within 0.05 px of the picture they were found in, yet every
+tremor of a hand held still showed as the drawing shaking against the
+picture.
+
+So the session keeps the frame the tracker is given (`CameraBackdrop`) and
+draws it on a canvas of its own, just above the video. It is drawn in the
+same frame as the scene drawn from that frame's pose, so the two reach the
+screen together. Photos and video take the frame drawn. Where the tracker
+falls behind the camera, the picture moves at the tracker's pace. Where a
+worker leaves it waiting for 400 ms, the newest frame is shown as it is.
+Where the page cannot draw it, the video shows. `backdrop: 'video'` shows
+the video as the browser plays it, as before version 0.6.0;
+`backdropFromAddress()` reads `?backdrop=frame|video` from the address, to
+compare the two on a phone. `details.backdrop` says which is shown. On
+WebXR the browser draws its own picture with the scene. This has not yet
+been seen on a phone.
+
+A page that drives the engine itself can do the same:
+
+```js
+const backdrop = new CameraBackdrop();
+if (backdrop.works) video.after(backdrop.canvas);
+
+onVideoFrame(video, (at, metadata) => {
+  const taken = backdrop.take(video); // the frame the tracker is given
+  const pose = trackFrame(tracker, grabber.grab(), at, metadata);
+  if (pose) {
+    const [x, y, z, w] = pose.rotation;
+    const [tx, ty, tz] = pose.translation;
+    camera.quaternion.set(x, -y, -z, w);
+    camera.position.set(tx, -ty, -tz);
+  }
+  backdrop.show(taken); // drawn from the next frame drawn on
+});
+
+renderer.setAnimationLoop(() => {
+  backdrop.draw(); // first, in the same frame as the scene
+  renderer.render(scene, camera);
+});
+```
+
 ### The engine's path, piece by piece
 
 The engine back end is built from parts a page can use by itself, as the
@@ -527,6 +576,8 @@ site's demos of the engine's insides do:
 - `FrameGrabber`, which gives frames at the camera's own aspect ratio, read
   through a canvas or through WebGL, whichever proves faster. Also
   `processingSize` and `coverRect`.
+- `CameraBackdrop`, the camera's picture drawn in step with the scene
+  (above), and `backdropFromAddress`.
 - `requestSensorAccess`, `watchMotion` and `watchOrientation`, which hand
   the gyroscope and the orientation sensor, raw, to every tracker made with
   `newTracker`. Also `gyroLabel`.

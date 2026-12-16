@@ -16,6 +16,7 @@
 import type { Object3D, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import type { Quat, Vec3 } from './world';
 import type { EngineModule } from './engine/tracker';
+import type { BackdropMode } from './engine/backdrop';
 import type { WasmTracker6DoF } from '../ar/Tracker6DoF';
 
 export type { Quat, Vec3 };
@@ -91,6 +92,19 @@ export interface ARSessionOptions {
    * tracker, the page does: read `details.thread`.
    */
   engineThread?: EngineThread;
+  /**
+   * Engine: how the camera's picture is shown. 'frame' (the default): the
+   * frame the tracker was given, drawn on a canvas of the session's own just
+   * above the camera's video, in the same frame as the scene is drawn with
+   * that frame's pose, so that the two reach the screen together. 'video':
+   * the camera's `<video>` as the browser plays it, as until version 0.6.0;
+   * on an iPhone the picture then reached the screen about a frame before
+   * what was drawn for it, and with every tremor of the hand the drawing
+   * shook against the picture. Where the page cannot draw the picture, the
+   * video shows (`details.backdrop`). The browser's AR draws its own picture.
+   * `backdropFromAddress()` reads `?backdrop=frame|video`.
+   */
+  backdrop?: BackdropMode;
   /**
    * Whether the page reads the camera's picture (`cameraPicture()`), to look
    * for QR codes or pictures in it, or has a module look at the camera
@@ -349,6 +363,12 @@ export interface EngineDetails {
   metresProgress: number;
   /** Where the tracker runs: on the page's main thread, or in a worker. */
   thread: 'page' | 'worker';
+  /**
+   * How the camera's picture is shown: 'frame', the frame the tracker was
+   * given, drawn in step with the scene; 'video', the browser's video as it
+   * plays (asked for, or where the page cannot draw the picture).
+   */
+  backdrop: BackdropMode;
   /** The tracker itself, for anything more, where it runs on the page; null where it runs in a worker. */
   tracker: WasmTracker6DoF | null;
 }

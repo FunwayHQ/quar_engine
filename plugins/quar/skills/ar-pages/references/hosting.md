@@ -86,6 +86,7 @@ gyroscope and sensor rates) say most of what goes wrong.
 | `?tracking=preview` | The made-up room, to try a page at a desk without a phone. It is not tracking: the room never loses its place. |
 | `?thread=page` | The engine on the page's own thread rather than in the worker (Chromium's browsers use the worker otherwise). |
 | `?thread=worker` | The engine in the worker wherever there is one. |
+| `?backdrop=video` | On the engine, the camera's picture as the browser plays it, rather than drawn in step with the scene (only where the page passes `backdropFromAddress()` to the session; the starter pages do not). |
 
 The starter pages pass these to the session (`preferenceFromAddress()`,
 `threadFromAddress()`); keep that in a page made from them.
