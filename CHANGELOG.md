@@ -100,6 +100,22 @@ All notable changes to QUAR Engine are documented in this file.
     which frame is drawn when, a lost context and a frame that cannot be
     kept. **Not yet seen on a phone.**
 
+### Fixed
+
+- **The sky forgets what it saw before the world was levelled.** On the
+  engine, the sky module could look at the camera before the phone's
+  orientation sensor had levelled the session's world: on a slow machine,
+  while the tracker's worker was still starting. When the world was then
+  levelled it turned under what had been seen, by as much as the phone was
+  tilted at the start, so for a moment the sky was known in the wrong
+  directions, and the map of the sky all round kept it there for seconds.
+  The module now lets go of the view and the map when the session's world
+  is levelled (`levelled` turning true; a session that does not say is left
+  alone), and looks again. This was the sky test that failed on CI for
+  0.6.0: the sky 40 degrees up ahead came out unknown. The test now holds
+  the orientation sensor back until the sky has been seen, and fails that
+  way without the fix. **Not yet seen on a phone.**
+
 ## [0.6.0] - 2026-12-16
 
 This release does six things:

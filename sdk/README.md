@@ -1194,7 +1194,9 @@ startButton.onclick = () => session.start(); // the sky follows it
   (0 to 1, 0.5 unless given). It is also written into a map of the world's
   directions, a degree each, which says where the sky is beyond the edge of
   the view, and behind the person; what is not seen again fades in some
-  seconds. `forget()` lets both go, as the session's `onReset` does.
+  seconds. `forget()` lets both go, as the session's `onReset` does, and
+  so does the session's world being levelled (on the engine it turns under
+  what was seen, by as much as the phone was tilted at the start).
 - **What the sky reports**: `ready`; `share`, how much of the view was sky
   in the last look; `skyAt(direction)`, how likely a direction of the world
   is sky (0 to 1, or null where none has been seen); `onFrame`, with every

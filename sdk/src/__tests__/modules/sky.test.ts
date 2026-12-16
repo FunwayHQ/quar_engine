@@ -237,6 +237,8 @@ function sessionStandIn(model: ReturnType<typeof skyStandIn>) {
       return () => resets.delete(callback);
     }),
     cameraFrame: () => frame,
+    /** Whether the world has been levelled (undefined: a session that does not say). */
+    levelled: undefined as boolean | undefined,
     /** A frame drawn `step` ms after the last, with a new camera frame turned `rotation` (or none). */
     draw(rotation: Quat | null, lens = LENS, step = 33) {
       clock += step;
@@ -566,6 +568,30 @@ describe('Sky', () => {
     expect(sky.view.framing).toBeNull();
     // The map still says where the sky was.
     expect(sky.skyAt(unit([0, 0.5, -1]))).toBeCloseTo(1, 5);
+  });
+
+  it('forgets the sky seen before the world was levelled, which turned under it', async () => {
+    const { session, sky } = await skyWith();
+    // Before the world is levelled: the phone tilted up 20 degrees at the
+    // start, taken as level.
+    session.levelled = false;
+    session.draw(pose(0, 0));
+    expect(sky.skyAt(unit([0, 0.5, -1]))).toBeCloseTo(1, 5);
+    // Levelled: the world turned by the tilt under what was seen.
+    session.levelled = true;
+    session.draw(null);
+    expect(sky.skyAt(unit([0, 0.5, -1]))).toBeNull();
+    expect(sky.share).toBe(0);
+    // Seen again in the levelled world, and kept from then on.
+    session.draw(pose(0, 20));
+    expect(sky.skyAt(unit([0, 0.5, -1]))).toBeCloseTo(1, 5);
+    session.draw(pose(0, 20));
+    expect(sky.skyAt(unit([0, 0.5, -1]))).toBeCloseTo(1, 5);
+    // A session that does not say whether its world is levelled: nothing is let go.
+    const other = await skyWith();
+    other.session.draw(pose(0, 20));
+    other.session.draw(null);
+    expect(other.sky.skyAt(unit([0, 0.5, -1]))).toBeCloseTo(1, 5);
   });
 
   it('runs on the processor when the graphics chip fails on a frame', async () => {

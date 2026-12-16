@@ -296,6 +296,13 @@ interface SkyCamera {
     cameraFrame(): ARCameraFrame | null;
     /** Called when tracking starts afresh and the world with it (the AR session has it). */
     onReset?(callback: () => void): () => void;
+    /**
+     * Whether the world has been levelled by the phone's sense of gravity (the
+     * AR session has it). On the engine the world is turned when it is, by as
+     * much as the phone was tilted at the start, and the sky seen before is
+     * then let go: it lies in the old world's directions.
+     */
+    readonly levelled?: boolean;
 }
 /** How the sky is looked for. */
 interface SkyOptions {
@@ -502,6 +509,8 @@ declare class Sky {
     readonly map: SkyMap;
     private readonly sessions;
     private lastSession;
+    /** Whether each session's world was levelled at the last frame drawn. */
+    private readonly levelledBefore;
     private readonly smoothing;
     private readonly every;
     private readonly factory;

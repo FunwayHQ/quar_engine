@@ -5722,7 +5722,8 @@ async function cameraInAPark(page, { yaw = -70, pitch = 20, width = 360, height 
     setInterval(() => {
       const [want, now] = [window.skyCam, window.skyCamNow];
       for (const k of ['yaw', 'pitch']) now[k] += Math.max(-1, Math.min(1, want[k] - now[k]));
-      window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: 90 + now.pitch, gamma: 0 }));
+      // `skyCamSilent`: the orientation sensor says nothing (yet).
+      if (!window.skyCamSilent) window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: 90 + now.pitch, gamma: 0 }));
     }, 1000 / 30);
     navigator.mediaDevices.getUserMedia = async () => {
       const canvas = document.createElement('canvas');
@@ -5887,11 +5888,19 @@ test.describe('the sky', () => {
   test('sky effects: the sky is found where the park\'s is, in a levelled world, and each look is drawn in it', async ({ page, baseURL }, testInfo) => {
     test.setTimeout(300_000);
     await cameraInAPark(page);
+    // The orientation sensor held back until the sky has been seen, so that
+    // the world is levelled after the first looks and turns under them, as
+    // it did on CI (2026-12-16), where the tracker's worker began late: the
+    // sky read straight after was nowhere ahead.
+    await page.addInitScript(() => (window.skyCamSilent = true));
     const { problems, requests } = watch(page);
     await page.goto('/sky-demo.html?delegate=cpu');
     await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
     await page.click('#start-btn');
     await expect(page.locator('#start')).toBeHidden({ timeout: 60_000 });
+    await page.waitForFunction(() => window.quarDemo.sky.ready && window.quarDemo.sky.share > 0.05, null, { timeout: 120_000 });
+    expect(await page.evaluate(() => window.quarDemo.session.levelled)).toBe(false);
+    await page.evaluate(() => (window.skyCamSilent = false));
     await page.waitForFunction(() => window.quarDemo.sky.ready && window.quarDemo.sky.share > 0.05 && window.quarDemo.session.levelled, null, { timeout: 120_000 });
     await expect(page.locator('#state')).toHaveText('Sky found');
 

@@ -1132,6 +1132,8 @@ class Sky {
         /** Where the sky has been seen, all round. */
         this.map = new SkyMap();
         this.lastSession = null;
+        /** Whether each session's world was levelled at the last frame drawn. */
+        this.levelledBefore = new Map();
         /** The model's bytes as fetched, for the copy laid out for landscape. */
         this.modelBytes = null;
         this.portrait = null;
@@ -1272,6 +1274,17 @@ class Sky {
         if (this.closed)
             return;
         const time = performance.now();
+        // The world levelled since the sky was seen has turned under it (on the
+        // engine, by as much as the phone was tilted at the start): what was
+        // seen lies in the old world's directions. On a slow machine no look
+        // came between the turn and a reading, and the sky 40 degrees up ahead
+        // was read where the old world had it, out of the view (CI, 2026-12-16).
+        const levelled = session.levelled;
+        if (typeof levelled === 'boolean') {
+            if (levelled && this.levelledBefore.get(session) === false)
+                this.forget();
+            this.levelledBefore.set(session, levelled);
+        }
         const frame = session.cameraFrame();
         let looked = false;
         if (frame) {
