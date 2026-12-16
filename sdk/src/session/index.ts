@@ -42,6 +42,7 @@ export type {
   ARPreference,
   ARRecording,
   ARRecordingOptions,
+  ARScaleFrom,
   ARSessionOptions,
   ARSurface,
   ARTrackingState,

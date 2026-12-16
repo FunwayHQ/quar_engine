@@ -6,6 +6,71 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **Lighter frames for a slow phone, to compare by hand** (2026-12-16). On
+  the Galaxy A51 in Chrome, hit testing on QUAR's engine
+  (`?tracking=engine`) ran the tracker in its worker for the first time:
+  the motion readings came 60 a second, at most 22 ms apart (5 or 6 a
+  second with the tracker on the page), and the gyroscope came into use
+  there for the first time. But reading each frame took 50.7 ms and the
+  engine 79.9 (55 to 58 on the page), so only 5 of the camera's 9 frames a
+  second were tracked. At that rate the four markers placed drifted, the
+  ring on the floor read "26 cm up", and the measure of metres waited for
+  steady tracking. To find which sizes serve that phone, the session takes
+  `cameraSize` (the longer side of the picture asked of the camera, 1280 at
+  16:9 unless given; smaller is cheaper to read, and softer to look at),
+  `details` gives `frameSize` and `videoSize`, and the demos on the session
+  take `?video=` (the camera's picture) and `?frames=` (the tracker's
+  frames, 640 unless given), only together with `?tracking=engine`; "More"
+  says the sizes used ("Picture sizes"). Nothing changes by default. Any
+  default that follows from it is to apply only where the engine was asked
+  for explicitly, and only on a phone that proves slow (the user's rule):
+  not on an iPhone, which runs the engine by default and fast, nor on the
+  browser's own AR.
+- **A page can say how high the phone is held, and the engine's world is
+  sized by the floor it finds** (phase 10, step 6, 2026-12-16). Until the
+  accelerometer has measured distances, which takes a few seconds of moving
+  the phone side to side, the engine's units are its own: the typical point
+  of the scene is taken to be 1.5 of them away. A phone held still, or
+  turned on the spot, is never measured. (The floor itself is found only
+  once the phone has travelled a little, a step or so, so a phone held
+  quite still gets no sizes from the height either.)
+  - `phoneHeight` (metres), an option of the SDK's session and a property a
+    page can change as it runs. On the engine, once it has found the floor
+    in a levelled world, the session makes the world as many times larger
+    as puts where the phone started that high above the floor's middle
+    (measured along up, as `aboveFloor` reads heights). It does so with the
+    tracker's own `set_scale`, between two frames (in the worker, a
+    `rescale` message ahead of the frame), and calls `onRescale(factor)`
+    with the next frame, as when the world is put in metres; held things
+    grow with the world, and keep their size against the scene.
+  - Again for another floor (the real one, where a table top was taken for
+    it first), for another height, and where the same floor, fitted again,
+    has come a tenth from the height (`HEIGHT_DRIFT`). Within 1% nothing is
+    done, and a floor that would make the world more than four times larger
+    or smaller is not believed (`MOST_RESIZE`). Never once the world is in
+    metres: `set_scale` would take it out of them. Each sizing begins the
+    stretch of the metres measure being gathered again (those compared
+    already are kept, in the new units).
+  - `units` stays `'assumed'`. The new `scaleFrom` says what sizes go by:
+    `'metres'`, `'height'` or `'scene'`. The browser's AR and the desktop
+    preview are in metres and leave the height aside.
+  - The hit-testing demo had done the same sum itself, from its "Floor below
+    the phone" slider (1.2 m unless set), without touching the engine's
+    world. It now hands the slider to the session, and moving it sizes the
+    world again. The rocket keeps its own way (the ground under its ring,
+    never a table top).
+  - In the site tests' made-up room with a table (no motion readings, so
+    distances are never measured): told 1.2 m, the session sizes the world
+    once the floor is found, and the table reads 73 cm above the floor (75
+    in the room). Told 1.8 m as it runs, the world is made 1.487 times
+    larger with the next frame, and the floor then lies 1.800 below where
+    the phone started. The floor there was fitted 1.6 degrees off level: its
+    middle lay 1.21 below along up and 1.29 along its normal, which is why
+    the sizing goes along up. In the room without a table the wall 4 m away
+    reads 3.5 to 4.5 m with the tracker in a worker and on the page. Not
+    tried on a phone. Sizes are as right as the height: a phone held at
+    1.4 m taken for 1.2 m makes everything a seventh small.
+
 - **The QUAR skill for Claude Code starts from the tutorials' pages too**
   (2026-12-16, "Now we can update the skill if needed").
   - `get-quar.mjs --page <name>`, as many as wanted, puts a tutorial's

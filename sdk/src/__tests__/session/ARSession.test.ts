@@ -114,6 +114,7 @@ describe('ARSession.create', () => {
     const session = await ARSession.create(options().options);
     expect(session.backend).toBe('webxr');
     expect(session.units).toBe('metres');
+    expect(session.scaleFrom).toBe('metres');
     expect(session.levelled).toBe(true);
   });
 
@@ -122,7 +123,29 @@ describe('ARSession.create', () => {
     const session = await ARSession.create(options().options);
     expect(session.backend).toBe('engine');
     expect(session.units).toBe('assumed');
+    expect(session.scaleFrom).toBe('scene');
     expect(session.levelled).toBe(false);
+  });
+
+  it('keeps how high the phone is held, as the page gives it and changes it, and nothing that is not a height', async () => {
+    browserWithoutAR();
+    const told = await ARSession.create(options({ phoneHeight: 1.3 }).options);
+    expect(told.phoneHeight).toBe(1.3);
+    // Not sized until the engine has found a floor.
+    expect(told.scaleFrom).toBe('scene');
+    told.phoneHeight = 1.5;
+    expect(told.phoneHeight).toBe(1.5);
+    told.phoneHeight = -1;
+    expect(told.phoneHeight).toBeNull();
+    told.phoneHeight = Number.NaN;
+    expect(told.phoneHeight).toBeNull();
+    expect((await ARSession.create(options().options)).phoneHeight).toBeNull();
+    expect((await ARSession.create(options({ phoneHeight: 0 }).options)).phoneHeight).toBeNull();
+    // The browser's AR is in metres whatever the page says.
+    browserWithAR(true);
+    const browser = await ARSession.create(options({ phoneHeight: 1.3 }).options);
+    expect(browser.phoneHeight).toBe(1.3);
+    expect(browser.scaleFrom).toBe('metres');
   });
 
   it('runs on the engine when asked to, without asking the browser', async () => {

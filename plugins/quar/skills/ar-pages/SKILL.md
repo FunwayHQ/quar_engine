@@ -173,7 +173,10 @@ page on the phones it is for before handing it over.
    part of the map the camera is on is measured again. Held things grow
    with the world; any other length the page keeps (a path, a distance,
    something not held) must be multiplied by `factor`, each time. Do not
-   promise real sizes on the engine before `units` is `'metres'`.
+   promise real sizes on the engine before `units` is `'metres'`. A page
+   that knows how high the phone is held can say so (`phoneHeight`, in
+   metres): once the engine has found the floor, sizes go by it
+   (`scaleFrom` is `'height'`, `units` stays `'assumed'`).
 6. **Tell the person what to do.** `new Coaching(session, options)` and
    `coaching.update()` in `onFrame` give one sentence at a time, in the
    order tracking needs it: slow down, more detail in view, move a little

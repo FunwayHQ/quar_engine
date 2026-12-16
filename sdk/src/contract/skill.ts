@@ -58,6 +58,14 @@ export function lengthsKept(session: ARSession): void {
   void [orbit, sizes];
 }
 
+export function sizedByHeight(session: ARSession): void {
+  // How high the phone is held above the floor, in metres: on the engine,
+  // once it has found the floor, sizes go by it until they are measured.
+  session.phoneHeight = 1.4;
+  const roughly = session.scaleFrom !== 'metres'; // 'height' or 'scene'
+  void roughly;
+}
+
 export function photosAndVideo(session: ARSession): void {
   // After session.start(): what the back end can do is known for certain then.
   shutter.hidden = !session.can.photo;

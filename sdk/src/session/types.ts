@@ -78,6 +78,29 @@ export interface ARSessionOptions {
   /** Engine: the longer side of the frames given to the tracker, in pixels (640). */
   processingSize?: number;
   /**
+   * Engine: the longer side of the picture asked of the camera, in pixels
+   * (1280; the camera gives what it has nearest, at 16:9). Smaller makes
+   * each frame cheaper to read, which counts on a slow phone, and makes the
+   * picture on the screen and in photos softer.
+   */
+  cameraSize?: number;
+  /**
+   * Engine: how high the phone is held above the floor when the session
+   * starts, in metres (about 1.2 to 1.4 for a person standing), for sizes
+   * before the person has moved the phone side to side. Until the engine
+   * has measured distances from that motion, the floor it finds sizes the
+   * world: it is made larger or smaller (`onRescale`) so that the floor lies
+   * this far below where the phone started, and again where another floor
+   * is found later (the real one, where a table top was taken for it) or
+   * the page changes the height (`phoneHeight`). `units` stays 'assumed' and
+   * `scaleFrom` says 'height': sizes are as right as the height, and a table
+   * top taken for the floor puts them out until the real floor is found.
+   * Not given: the engine's own units, in which the typical point of the
+   * scene is 1.5 away. The browser's AR and the desktop preview are in
+   * metres, and leave it aside.
+   */
+  phoneHeight?: number;
+  /**
    * Engine: a worker script that runs the tracker (one that loads the engine
    * and calls `serveTracker`), so that it can run off the page's main
    * thread. On a slow phone the engine takes most of every frame there, and
@@ -155,6 +178,15 @@ export interface ARSessionOptions {
 
 /** Who runs the frame loop: the session, or the page (see `ARSessionOptions.loop`). */
 export type ARLoop = 'session' | 'page';
+
+/**
+ * What the size of the session's world goes by: 'metres' (the browser's AR,
+ * the desktop preview, and the engine once it has measured distances from
+ * the phone's motion); 'height' (the engine, sized by the floor it found and
+ * the height the page gave, `phoneHeight`); 'scene' (the engine's own units,
+ * in which the typical point of the scene is 1.5 away).
+ */
+export type ARScaleFrom = 'metres' | 'height' | 'scene';
 
 /** What the session's back end can do. */
 export interface ARCapabilities {
@@ -369,6 +401,9 @@ export interface EngineDetails {
   metresMeasuredAgain: number;
   /** Where the tracker runs: on the page's main thread, or in a worker. */
   thread: 'page' | 'worker';
+  /** The size of the frames given to the tracker (`processingSize` along the longer side), and of the camera's picture as it comes; null before the camera has started. */
+  frameSize: { width: number; height: number } | null;
+  videoSize: { width: number; height: number } | null;
   /**
    * How the camera's picture is shown: 'frame', the frame the tracker was
    * given, drawn in step with the scene; 'video', the browser's video as it

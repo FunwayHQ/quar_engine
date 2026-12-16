@@ -37,6 +37,8 @@ class StandInTracker {
   metric = false;
   applied = 0;
   again = 0;
+  /** The typical point of the scene is this far away. */
+  scale = 1.5;
 
   constructor(readonly width: number, readonly height: number) {
     heard.push(`made ${width}x${height}`);
@@ -151,7 +153,12 @@ class StandInTracker {
   }
 
   get_scale(): number {
-    return 1.5;
+    return this.scale;
+  }
+
+  set_scale(scale: number): void {
+    heard.push(`scale ${scale}`);
+    this.scale = scale;
   }
 
   gyro_status(): string {
@@ -355,6 +362,22 @@ describe('TrackerWorker with serveTracker', () => {
     expect((await track(remote, 70)).metres).toEqual({ units: 'metres', waiting: '', progress: 1, applied: 0, again: 1 });
   });
 
+  it('makes the world larger between frames when the page asks, before the frame asked after it', async () => {
+    const remote = await TrackerWorker.start('tracker-worker.js');
+    remote.begin(4, 2, 70, null);
+    await track(remote, 10);
+    remote.rescale(2);
+    remote.rescale(Number.NaN); // not a factor: not even sent
+    remote.rescale(0);
+    const after = await track(remote, 20);
+    expect(heard.slice(-2)).toEqual(['scale 3', 'frame 20 32 4x2']);
+    expect(workers[0].posted.filter((message) => message.type === 'rescale')).toHaveLength(1);
+    expect(after.scale).toBe(3);
+    expect(remote.scale).toBe(3);
+    // The engine's own measure did not change it: the page, which asked, knows.
+    expect(after.metres.applied).toBe(0);
+  });
+
   it('sends the surfaces when they change, and not otherwise', async () => {
     const remote = await TrackerWorker.start('tracker-worker.js');
     remote.begin(4, 2, 70, null);
@@ -451,9 +474,11 @@ describe('TrackerWorker with serveTracker', () => {
     scope.give({ type: 'begin', generation: 2, width: 4, height: 2, fieldOfView: 70, gyroReading: null });
     scope.give({ type: 'frame', generation: 1, seq: 1, data: new ArrayBuffer(32), width: 4, height: 2, time: 8, hits: [] });
     scope.give({ type: 'place', generation: 1, id: 0, x: 0, y: 0, z: 0 });
+    scope.give({ type: 'rescale', generation: 1, factor: 2 });
     await settle();
     expect(scope.sent.map((message) => message.type)).toEqual(['ready']);
     expect(engineAnchors).toEqual([]);
+    expect(heard.filter((said) => said.startsWith('scale'))).toEqual([]);
   });
 
   it('says what went wrong in the worker, and is ready for the next frame', async () => {

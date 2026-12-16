@@ -149,6 +149,15 @@ then settles, and the corners of the view coral too.
   engine keeps, so on this phone it may look less smooth than before.
   Compare with
   <https://engine.quar.pro/hit-testing.html?tracking=engine&backdrop=video>.
+- Seen on 2026-12-16: in a worker, the gyroscope in use, 60 motion
+  readings a second, but 5 of the camera's 9 frames tracked (reading 50.7
+  ms, the engine 79.9): very slow, the markers drifted. Lighter frames, to
+  compare (More: **Picture sizes**, **Frames tracked per second**,
+  **Reading the picture**, **Engine**; do the markers stay put?):
+  - <https://engine.quar.pro/hit-testing.html?tracking=engine&video=640>
+    (a smaller picture from the camera; the tracker's frames as before)
+  - <https://engine.quar.pro/hit-testing.html?tracking=engine&video=640&frames=480>
+    (smaller frames for the tracker as well)
 
 ### 10. The tutorials' finished pages (a few, either phone)
 

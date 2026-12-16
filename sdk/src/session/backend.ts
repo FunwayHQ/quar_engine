@@ -4,7 +4,19 @@
  */
 
 import type { Object3D } from 'three';
-import type { ARBackendName, ARCameraFrame, ARCameraPicture, ARCapabilities, ARHit, ARLight, ARPointer, ARSurface, ARTrackingState, EngineDetails } from './types';
+import type {
+  ARBackendName,
+  ARCameraFrame,
+  ARCameraPicture,
+  ARCapabilities,
+  ARHit,
+  ARLight,
+  ARPointer,
+  ARScaleFrom,
+  ARSurface,
+  ARTrackingState,
+  EngineDetails,
+} from './types';
 import type { Vec3 } from './world';
 
 /** What a back end tells the session. */
@@ -25,6 +37,14 @@ export interface Backend {
   readonly name: ARBackendName;
   /** 'metres', or 'assumed' (the engine, until it has measured distances). */
   readonly units: 'metres' | 'assumed';
+  /** What the world's size goes by (see `ARSession.scaleFrom`). */
+  readonly scaleFrom: ARScaleFrom;
+  /**
+   * How high the phone was held above the floor when the session started,
+   * in metres, to size the world by until distances are measured (the
+   * engine; see `ARSessionOptions.phoneHeight`); null: not told.
+   */
+  setPhoneHeight(metres: number | null): void;
   /** What it can do; known for certain only once started. */
   readonly can: ARCapabilities;
   readonly tracking: ARTrackingState;

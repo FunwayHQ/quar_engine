@@ -219,6 +219,17 @@ export class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink
     this.done = done;
   }
 
+  /**
+   * Make the tracker's world `factor` times larger about its origin
+   * (`set_scale`), before the next frame: the frame posted after this is
+   * the first tracked in the new units. Its result does not say so: the
+   * page, which asked, knows.
+   */
+  rescale(factor: number): void {
+    if (!(Number.isFinite(factor) && factor > 0)) return;
+    this.post({ type: 'rescale', generation: this.generation, factor });
+  }
+
   /** Let the worker go. */
   terminate(): void {
     this.post({ type: 'end' });

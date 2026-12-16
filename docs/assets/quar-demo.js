@@ -22,7 +22,7 @@ import {
   preferenceFromAddress,
   slowDownAdvice,
   threadFromAddress,
-} from './quar-sdk.js?v=3dd94ccd2e';
+} from './quar-sdk.js?v=024c6a0fdf';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -59,14 +59,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=3dd94ccd2e';
+} from './quar-sdk.js?v=024c6a0fdf';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=3dd94ccd2e', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=3dd94ccd2e', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=024c6a0fdf', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=024c6a0fdf', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=3dd94ccd2e', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=024c6a0fdf', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -197,7 +197,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=3dd94ccd2e';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=024c6a0fdf';
 
 // ------------------------------------------------------ a target's size
 
@@ -387,7 +387,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=3dd94ccd2e');
+    face = await import('./quar-face.js?v=024c6a0fdf');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -439,7 +439,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=3dd94ccd2e'), import('./quar-face.js?v=3dd94ccd2e')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=024c6a0fdf'), import('./quar-face.js?v=024c6a0fdf')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -496,7 +496,7 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   const THREE = await loadThree();
   let module;
   try {
-    module = await import('./quar-sky.js?v=3dd94ccd2e');
+    module = await import('./quar-sky.js?v=024c6a0fdf');
   } catch (err) {
     throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
   }
@@ -527,8 +527,37 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
 export function sessionOptions(options = {}) {
   return {
     engine: loadEngine, prefer: preferenceFromAddress(), engineWorker: TRACKER_WORKER_URL,
-    engineThread: threadFromAddress(), backdrop: backdropFromAddress(), ...cameraFromAddress(), ...layersFromAddress(), ...options,
+    engineThread: threadFromAddress(), backdrop: backdropFromAddress(), ...cameraFromAddress(), ...layersFromAddress(),
+    ...sizesFromAddress(), ...options,
   };
+}
+
+/**
+ * Lighter frames for a slow phone, as the address says, and only where it
+ * asks for the engine as well (`?tracking=engine`): `?video=640` asks
+ * the camera for a picture 640 pixels across (1280 unless given), and
+ * `?frames=480` gives the engine's tracker frames 480 across (640). Each
+ * frame is then cheaper to read and to track, and the picture softer.
+ * Added on 2026-12-16 for the Galaxy A51, where the tracker in its worker
+ * took about 130 ms a frame while the camera brought one every 111, so that
+ * it took only every other frame: a way to compare sizes there by hand. The
+ * user's rule for any default that follows: lighter frames only where the
+ * engine was asked for, and only on a phone that proves slow. "Picture
+ * sizes" under "More" says what was used.
+ */
+function sizesFromAddress() {
+  const address = new URLSearchParams(location.search);
+  if (preferenceFromAddress() !== 'engine') return {};
+  const size = (name, least, most) => {
+    const value = Number(address.get(name));
+    return Number.isInteger(value) && value >= least && value <= most ? value : undefined;
+  };
+  const sizes = {};
+  const video = size('video', 320, 1920);
+  const frames = size('frames', 240, 960);
+  if (video) sizes.cameraSize = video;
+  if (frames) sizes.processingSize = frames;
+  return sizes;
 }
 
 /**
@@ -787,6 +816,9 @@ function showEngineDetails(session) {
     grab: `${details.grabMs.toFixed(1)} ms, ${{ webgl: 'through WebGL', worker: 'in the worker' }[details.frameWay] ?? 'through a canvas'}`,
     gyro: details.gyro,
     readings: rate ? `${rate.perSecond.toFixed(0)} a second, up to ${rate.longestGap.toFixed(0)} ms apart` : 'None',
+    sizes: details.frameSize && details.videoSize
+      ? `Tracked at ${details.frameSize.width} × ${details.frameSize.height}, from the camera's ${details.videoSize.width} × ${details.videoSize.height}`
+      : 'Not started',
     distances: distancesLabel(session),
   };
   for (const el of document.querySelectorAll('[data-engine]')) {

@@ -1311,6 +1311,17 @@ class TrackerWorker {
         this.busy = true;
         this.done = done;
     }
+    /**
+     * Make the tracker's world `factor` times larger about its origin
+     * (`set_scale`), before the next frame: the frame posted after this is
+     * the first tracked in the new units. Its result does not say so: the
+     * page, which asked, knows.
+     */
+    rescale(factor) {
+        if (!(Number.isFinite(factor) && factor > 0))
+            return;
+        this.post({ type: 'rescale', generation: this.generation, factor });
+    }
     /** Let the worker go. */
     terminate() {
         this.post({ type: 'end' });
@@ -1945,6 +1956,104 @@ class CameraBackdrop {
         this.shown = -1;
         this.pending = -1;
         this.canvas.style.visibility = 'hidden';
+    }
+}
+
+/**
+ * The engine's world sized by how high the phone is held (`phoneHeight`).
+ *
+ * One camera cannot measure distances. Until the engine has measured them
+ * from the phone's motion (its accelerometer, over a few seconds of moving
+ * side to side), its world is in units of its own: the typical point of the
+ * scene is taken to be 1.5 of them away. A page that knows, or guesses, how
+ * high the phone was held above the floor when the session started has a
+ * better guess than that once the engine has found the floor: the world is
+ * made larger or smaller so that the floor lies that far below where the
+ * phone started. Sizes are then as right as the height, and no better: the
+ * world is still not in metres, and the measure from the phone's motion goes
+ * on and replaces the guess.
+ *
+ * This decides when, and by how much. The engine back end tells the tracker
+ * (`set_scale`) just before its next frame, and the page hears of it with
+ * that frame (`onRescale`), as it does when the engine puts its world in
+ * metres.
+ */
+/**
+ * Once the world is sized, the same floor at the same height sizes it again
+ * only where it has come this far from the height, as a share: a floor
+ * fitted again to more points moves a little, and each sizing restarts the
+ * measure from the phone's motion that is under way (two seconds of it).
+ */
+const HEIGHT_DRIFT = 0.1;
+/** A world within this share of the size the height says needs no sizing. */
+const SIZED_WITHIN = 0.01;
+/** A floor that would make the world more than this many times larger, or smaller, is not believed. */
+const MOST_RESIZE = 4;
+/**
+ * The floor among the surfaces found, and how far below the world's origin
+ * (where the phone started) its middle lies, along `up`; null where no floor
+ * has been found, or it does not lie below the origin.
+ *
+ * Measured as `ARSession.aboveFloor` measures heights, so that once the
+ * world is sized, where the phone started reads as high above the floor as
+ * the page said. Not along the floor's own normal: in the site tests'
+ * made-up room the floor was fitted 1.6 degrees off level, and its middle
+ * lay 1.21 below where the phone started along up, 1.29 along its normal.
+ */
+function floorSeen(surfaces, up) {
+    const floor = surfaces.find((surface) => surface.floor && !surface.upright);
+    const length = Math.hypot(up[0], up[1], up[2]);
+    if (!floor || !(length > 0))
+        return null;
+    const c = floor.centre;
+    const below = -(c[0] * up[0] + c[1] * up[1] + c[2] * up[2]) / length;
+    return below > 0 ? { id: floor.id, below } : null;
+}
+/** A height in metres, or null where it is not one. */
+function heightOf(metres) {
+    return typeof metres === 'number' && Number.isFinite(metres) && metres > 0 ? metres : null;
+}
+class HeightSizing {
+    constructor(height) {
+        /** The floor and the height the world was last sized by; null before it was. */
+        this.by = null;
+        this.told = heightOf(height);
+    }
+    /** How high the phone was held above the floor when the session started, in metres; null where the page has not said. */
+    get height() {
+        return this.told;
+    }
+    /** A new height (a positive number of metres); anything else leaves sizing aside from now on. */
+    set height(metres) {
+        this.told = heightOf(metres);
+    }
+    /** Whether the world has been sized by the height (or found to be as large as it says). */
+    get sized() {
+        return this.by !== null;
+    }
+    /** A new world: nothing has sized it. */
+    reset() {
+        this.by = null;
+    }
+    /**
+     * After a frame, with the floor found (if any): how many times larger the
+     * world is to be made for the floor to lie as far below where the phone
+     * started as the height says, or 0 for no change. The first floor sizes
+     * the world; another floor (the real one, where a table top was taken for
+     * it) or another height sizes it again; the same floor at the same height
+     * only where it has come `HEIGHT_DRIFT` from it.
+     */
+    update(floor) {
+        const height = this.told;
+        if (height === null || !floor || !(floor.below > 0))
+            return 0;
+        const factor = height / floor.below;
+        if (!(factor > 1 / MOST_RESIZE && factor < MOST_RESIZE))
+            return 0;
+        const by = this.by;
+        const same = by !== null && by.floor === floor.id && by.height === height;
+        this.by = { floor: floor.id, height };
+        return Math.abs(factor - 1) > (same ? HEIGHT_DRIFT : SIZED_WITHIN) ? factor : 0;
     }
 }
 
@@ -2731,7 +2840,14 @@ class EngineBackend {
         this.points = 0;
         /** The tracker has put its world in metres. */
         this.metric = false;
+        /** How many times larger the tracker's world is to be made before its next frame (by the height); 0 for no change. */
+        this.toResize = 0;
+        /** How many times larger it was made before the frame being tracked, to be told with that frame; 0 for none. */
+        this.resized = 0;
+        /** The world has been sized by the height: in the frame in which it was made larger or smaller, or found as large as the height says. */
+        this.sizedByHeight = false;
         this.meter = new Meter();
+        this.sizing = new HeightSizing(options.phoneHeight);
         this.can = {
             surfaces: true,
             anchors: true,
@@ -2745,6 +2861,20 @@ class EngineBackend {
     /** 'metres' once the tracker has measured distances with the accelerometer. */
     get units() {
         return this.metric ? 'metres' : 'assumed';
+    }
+    /** Metres once measured; before that the floor and the height the page gave, once they have sized the world; else the engine's own units. */
+    get scaleFrom() {
+        if (this.metric)
+            return 'metres';
+        return this.sizedByHeight ? 'height' : 'scene';
+    }
+    /**
+     * A new height. Where the world has been sized by the height before, it is
+     * sized again with the next frame in which a floor is found (by the change,
+     * where it is the same floor).
+     */
+    setPhoneHeight(metres) {
+        this.sizing.height = metres;
     }
     get levelled() {
         if (this.tracker)
@@ -2795,7 +2925,14 @@ class EngineBackend {
     /** The engine on the page, then the camera. */
     async startOnPage() {
         this.engine = await loadEngine(this.options.engine);
-        return startCamera();
+        return startCamera(this.cameraAsked());
+    }
+    /** The picture asked of the camera: `cameraSize` along the longer side, at 16:9, where the page gives one. */
+    cameraAsked() {
+        const size = this.options.cameraSize;
+        if (typeof size !== 'number' || !Number.isFinite(size) || size <= 0)
+            return {};
+        return { width: Math.round(size), height: Math.round((size * 9) / 16) };
     }
     /**
      * The worker, which loads its own engine while the camera starts. If the
@@ -2809,7 +2946,7 @@ class EngineBackend {
         });
         let camera;
         try {
-            camera = await startCamera();
+            camera = await startCamera(this.cameraAsked());
         }
         catch (err) {
             void starting.then((remote) => remote?.terminate());
@@ -2972,6 +3109,10 @@ class EngineBackend {
         this.pictureNow = null;
         this.points = 0;
         this.metric = false;
+        this.sizing.reset();
+        this.toResize = 0;
+        this.resized = 0;
+        this.sizedByHeight = false;
         this.turns.reset();
         this.tracking = 'starting';
         if (this.tracker) {
@@ -3057,6 +3198,7 @@ class EngineBackend {
             // pose when that comes back (where the last frame had one: without a
             // pose a picture is no use).
             const picture = this.posed ? this.readPicture() : null;
+            this.resize();
             remote.track(frame, frameTime(at, metadata), (result) => {
                 this.meter.tick(result.engineMs, grabMs, metadata);
                 noteGyroReading(remote.gyro);
@@ -3072,6 +3214,7 @@ class EngineBackend {
         const taken = this.keepFrame();
         const frame = grabber.grab();
         const began = performance.now();
+        this.resize();
         const pose = trackFrame(tracker, frame, at, metadata);
         this.meter.tick(performance.now() - began, began - grabStart, metadata);
         const up = tracker.up_source() !== 'assumed' ? tracker.get_up() : null;
@@ -3085,6 +3228,41 @@ class EngineBackend {
         // The picture is read only once there is a pose to give it.
         this.apply(outcome, () => this.readPicture());
         this.backdrop?.show(taken);
+    }
+    /**
+     * Make the tracker's world as large as the phone's height says, just
+     * before the frame about to be tracked (decided after the frame before:
+     * see `sizeByHeight`), so that everything the page sees changes with
+     * that frame, which says so (`resized`). In the worker the message goes
+     * ahead of the frame, and is done before it.
+     */
+    resize() {
+        const factor = this.toResize;
+        if (!(factor > 0))
+            return;
+        this.toResize = 0;
+        if (this.tracker)
+            this.tracker.set_scale(this.tracker.get_scale() * factor);
+        else if (this.remote)
+            this.remote.rescale(factor);
+        else
+            return;
+        this.resized = this.resized > 0 ? this.resized * factor : factor;
+    }
+    /**
+     * After a frame: whether the floor found, and the height the page gave,
+     * want the world larger or smaller (see `HeightSizing`). Not once the
+     * world is in metres, nor before the world is levelled (the engine tells a
+     * floor from a wall by up), nor while a change waits for its frame.
+     */
+    sizeByHeight() {
+        if (this.metric || this.toResize > 0 || this.sizing.height === null || !this.levelled)
+            return;
+        const factor = this.sizing.update(floorSeen(this.surfaces(), this.up()));
+        if (factor > 0)
+            this.toResize = factor;
+        else if (this.sizing.sized)
+            this.sizedByHeight = true;
     }
     /** Keep the video's present frame for drawing behind the scene; its number for \`show\`, or 0. */
     keepFrame() {
@@ -3129,6 +3307,7 @@ class EngineBackend {
         // pose when that comes back (where the last frame had one).
         const picture = this.posed ? this.readPicture() : null;
         try {
+            this.resize();
             remote.trackVideoFrame(frame, grabber.width, grabber.height, frameTime(at, metadata), thumbnail, (result) => {
                 this.meter.tick(result.engineMs, handMs + result.readMs, metadata);
                 noteGyroReading(remote.gyro);
@@ -3195,12 +3374,20 @@ class EngineBackend {
         this.fresh = true;
         this.anchors.update();
         this.metric = outcome.units === 'metres';
-        // The world was made larger or smaller with this frame (put in metres),
-        // or the part of the map the camera stands on (measured again): what is
-        // held on it has been carried along; the page hears of it to carry
-        // anything else it keeps in the world's units.
-        if (outcome.rescaled > 0)
-            this.host.rescaled(outcome.rescaled);
+        // The world was made larger or smaller with this frame: sized by the
+        // phone's height just before it, put in metres, or (the part of the map
+        // the camera stands on) measured again. What is held on it has been
+        // carried along; the page hears of it to carry anything else it keeps
+        // in the world's units.
+        const resized = this.resized;
+        this.resized = 0;
+        if (resized > 0)
+            this.sizedByHeight = true;
+        const factor = resized > 0 && outcome.rescaled > 0 ? resized * outcome.rescaled : resized > 0 ? resized : outcome.rescaled;
+        if (factor > 0)
+            this.host.rescaled(factor);
+        // Whether the next frame is to make it larger or smaller, by the height.
+        this.sizeByHeight();
         this.points = outcome.points;
         if (!this.posed)
             this.tracking = 'starting';
@@ -3303,6 +3490,8 @@ class EngineBackend {
             metresProgress: tracker ? tracker.metres_progress() : remote ? remote.metres.progress : 0,
             metresMeasuredAgain: tracker ? tracker.metres_measured_again() : remote ? remote.metres.again : 0,
             thread: remote ? 'worker' : 'page',
+            frameSize: this.grabber ? { width: this.grabber.width, height: this.grabber.height } : null,
+            videoSize: this.video && this.video.videoWidth ? { width: this.video.videoWidth, height: this.video.videoHeight } : null,
             backdrop: this.backdrop && this.backdrop.works ? 'frame' : 'video',
             tracker,
         };
@@ -3920,6 +4109,7 @@ class WebXRBackend {
         this.host = host;
         this.name = 'webxr';
         this.units = 'metres';
+        this.scaleFrom = 'metres';
         this.levelled = true;
         this.can = { surfaces: false, anchors: false, light: false, cameraPicture: false, overlay: false, photo: false, video: false };
         this.tracking = 'starting';
@@ -4728,6 +4918,8 @@ class WebXRBackend {
     details() {
         return null;
     }
+    /** The browser's world is in metres: a phone's height has nothing to size. */
+    setPhoneHeight() { }
 }
 /** The inverse of a 4x4 matrix in column order, or null if it has none. */
 function invert4(m) {
@@ -5847,6 +6039,7 @@ class PreviewBackend {
         this.host = host;
         this.name = 'preview';
         this.units = 'metres';
+        this.scaleFrom = 'metres';
         this.levelled = true;
         this.tracking = 'starting';
         this.painter = null;
@@ -6014,6 +6207,8 @@ class PreviewBackend {
     details() {
         return null;
     }
+    /** The made-up room is in metres: a phone's height has nothing to size. */
+    setPhoneHeight() { }
     cameraPicture() {
         return null;
     }
@@ -6135,6 +6330,7 @@ class ARSession {
         /** Whether the frame being drawn is one the session took part in (`beforeDraw` said so). */
         this.drawing = false;
         this.capture = new SessionCapture();
+        this.height = heightOf(options.phoneHeight);
         this.host = {
             reset: () => this.resets.call(),
             rescaled: (factor) => this.rescales.call(factor),
@@ -6145,9 +6341,14 @@ class ARSession {
         this.backendInUse = this.makeBackend(backend);
     }
     makeBackend(name) {
+        let made;
         if (name === 'preview')
-            return new PreviewBackend(this.options, this.host);
-        return name === 'webxr' ? new WebXRBackend(this.options, this.host) : new EngineBackend(this.options, this.host);
+            made = new PreviewBackend(this.options, this.host);
+        else
+            made = name === 'webxr' ? new WebXRBackend(this.options, this.host) : new EngineBackend(this.options, this.host);
+        // The height as it stands now, where the page has changed it since.
+        made.setPhoneHeight(this.height);
+        return made;
     }
     /** Which back end runs the session: 'engine', 'webxr' or 'preview'. */
     get backend() {
@@ -6160,6 +6361,34 @@ class ARSession {
      */
     get units() {
         return this.backendInUse.units;
+    }
+    /**
+     * What the world's size goes by. 'metres': it is in metres (the browser's
+     * AR, the desktop preview, the engine once it has measured distances).
+     * 'height': on the engine, until then, the floor it found and how high the
+     * page says the phone was held (`phoneHeight`): roughly metres, as right
+     * as that height. 'scene': the engine's own units, in which the typical
+     * point of the scene is 1.5 away.
+     */
+    get scaleFrom() {
+        return this.backendInUse.scaleFrom;
+    }
+    /**
+     * How high the phone was held above the floor when the session started,
+     * in metres, as the page has said (see `ARSessionOptions.phoneHeight`);
+     * null where it has not. Set it while the session runs (when the person
+     * says how tall they are, say): on the engine, until distances are
+     * measured, the world is then made larger or smaller to match, with the
+     * next frame in which a floor is found (`onRescale`). Anything but a
+     * positive number leaves the height aside from then on, and the world as
+     * it is.
+     */
+    get phoneHeight() {
+        return this.height;
+    }
+    set phoneHeight(metres) {
+        this.height = heightOf(metres);
+        this.backendInUse.setPhoneHeight(this.height);
     }
     /** What the back end can do. Known for certain once the session has started. */
     get can() {
@@ -6347,7 +6576,11 @@ class ARSession {
      * 'metres'), and again whenever it measures the part of its map the
      * camera is on and finds it has come away from metres (only that part is
      * made larger or smaller then, with the camera: a part of the map seen
-     * apart from it, after the picture was lost, keeps its own). The camera,
+     * apart from it, after the picture was lost, keeps its own). Before that,
+     * where the page said how high the phone is held (`phoneHeight`), when
+     * the engine has found the floor (the world sized so that it lies that
+     * far below where the phone started), when it finds another, and when the
+     * page changes the height. The camera,
      * the surfaces and the hit tests are in the new units from that frame on,
      * and what is held is carried along and made `factor` times larger with
      * it, so it keeps its place and size against the scene. Anything else
@@ -7771,6 +8004,10 @@ function serveTracker(engine, scope = self) {
                 if (tracker && message.generation === generation)
                     return videoFrame(message, tracker);
                 message.frame.close();
+                return;
+            case 'rescale':
+                if (tracker && message.generation === generation)
+                    tracker.set_scale(tracker.get_scale() * message.factor);
                 return;
             case 'place': {
                 if (!tracker || message.generation !== generation)

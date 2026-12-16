@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Toy rocket", "description": "A toy rocket in AR, in the phone's browser: stand it on the floor or a table, launch it, follow it up, and watch it come down under a parachute.", "url": "https://engine.quar.pro/rocket-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=3dd94ccd2e">
+  <link rel="stylesheet" href="assets/quar.css?v=024c6a0fdf">
   <style>
     /* Three readings share the bar. If they do not all fit, it is the state
        word that gives way: the brackets say the same thing in colour. */
@@ -72,6 +72,7 @@
         <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
         <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
         <div data-backend="engine"><dt>Reading the picture</dt><dd data-engine="grab">0 ms</dd></div>
+        <div data-backend="engine"><dt>Picture sizes</dt><dd data-engine="sizes">Not started</dd></div>
         <div data-backend="engine"><dt>Motion readings</dt><dd data-engine="readings">None</dd></div>
         <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
       </dl>
@@ -100,15 +101,15 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=3dd94ccd2e" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=024c6a0fdf" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, dashedRing,
-    } from './assets/quar-demo.js?v=3dd94ccd2e';
-    import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=3dd94ccd2e';
+    } from './assets/quar-demo.js?v=024c6a0fdf';
+    import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=024c6a0fdf';
 
     // The site is built 0.46 units tall; at this size the rocket stands
     // 55 cm high on a pad 54 cm across, and climbs to about 1.7 m: a toy for

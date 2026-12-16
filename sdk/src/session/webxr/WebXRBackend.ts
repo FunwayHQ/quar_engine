@@ -163,6 +163,7 @@ export async function webxrSupported(): Promise<boolean> {
 export class WebXRBackend implements Backend {
   readonly name = 'webxr' as const;
   readonly units = 'metres' as const;
+  readonly scaleFrom = 'metres' as const;
   readonly levelled = true;
   can: ARCapabilities = { surfaces: false, anchors: false, light: false, cameraPicture: false, overlay: false, photo: false, video: false };
   tracking: ARTrackingState = 'starting';
@@ -955,6 +956,9 @@ export class WebXRBackend implements Backend {
   details(): EngineDetails | null {
     return null;
   }
+
+  /** The browser's world is in metres: a phone's height has nothing to size. */
+  setPhoneHeight(): void {}
 }
 
 /** The inverse of a 4x4 matrix in column order, or null if it has none. */

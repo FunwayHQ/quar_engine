@@ -8,7 +8,7 @@ Yes. A WebAR page made with QUAR runs in Safari on an iPhone, where QUAR's own e
 
 ### And on Android?
 
-On an Android phone whose browser has AR of its own (Chrome or Samsung Internet, with Google's ARCore), the pages that place things run on that, in real metres; elsewhere they run on QUAR's engine. The same page does both. As of December 2026, the toy rocket, walls, hit testing, photos and video have been tried on one Android phone, a Samsung Galaxy A51 in Chrome.
+On an Android phone whose browser has AR of its own (Chrome or Samsung Internet, with Google's ARCore), the pages that place things run on that, in real metres; elsewhere they run on QUAR's engine. The same page does both. As of December 2026, the toy rocket, walls, hit testing, photos and video have been tried on one Android phone, a Samsung Galaxy A51 in Chrome. QUAR's engine, asked for in the address there, tracked only 5 frames a second, too few to keep what was placed from drifting.
 
 ### Does it need markers?
 

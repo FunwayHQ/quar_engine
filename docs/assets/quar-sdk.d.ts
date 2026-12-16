@@ -671,6 +671,29 @@ interface ARSessionOptions {
     /** Engine: the longer side of the frames given to the tracker, in pixels (640). */
     processingSize?: number;
     /**
+     * Engine: the longer side of the picture asked of the camera, in pixels
+     * (1280; the camera gives what it has nearest, at 16:9). Smaller makes
+     * each frame cheaper to read, which counts on a slow phone, and makes the
+     * picture on the screen and in photos softer.
+     */
+    cameraSize?: number;
+    /**
+     * Engine: how high the phone is held above the floor when the session
+     * starts, in metres (about 1.2 to 1.4 for a person standing), for sizes
+     * before the person has moved the phone side to side. Until the engine
+     * has measured distances from that motion, the floor it finds sizes the
+     * world: it is made larger or smaller (`onRescale`) so that the floor lies
+     * this far below where the phone started, and again where another floor
+     * is found later (the real one, where a table top was taken for it) or
+     * the page changes the height (`phoneHeight`). `units` stays 'assumed' and
+     * `scaleFrom` says 'height': sizes are as right as the height, and a table
+     * top taken for the floor puts them out until the real floor is found.
+     * Not given: the engine's own units, in which the typical point of the
+     * scene is 1.5 away. The browser's AR and the desktop preview are in
+     * metres, and leave it aside.
+     */
+    phoneHeight?: number;
+    /**
      * Engine: a worker script that runs the tracker (one that loads the engine
      * and calls `serveTracker`), so that it can run off the page's main
      * thread. On a slow phone the engine takes most of every frame there, and
@@ -747,6 +770,14 @@ interface ARSessionOptions {
 }
 /** Who runs the frame loop: the session, or the page (see `ARSessionOptions.loop`). */
 type ARLoop = 'session' | 'page';
+/**
+ * What the size of the session's world goes by: 'metres' (the browser's AR,
+ * the desktop preview, and the engine once it has measured distances from
+ * the phone's motion); 'height' (the engine, sized by the floor it found and
+ * the height the page gave, `phoneHeight`); 'scene' (the engine's own units,
+ * in which the typical point of the scene is 1.5 away).
+ */
+type ARScaleFrom = 'metres' | 'height' | 'scene';
 /** What the session's back end can do. */
 interface ARCapabilities {
     /** Floors, table tops and walls are reported (`surfaces`). */
@@ -953,6 +984,15 @@ interface EngineDetails {
     metresMeasuredAgain: number;
     /** Where the tracker runs: on the page's main thread, or in a worker. */
     thread: 'page' | 'worker';
+    /** The size of the frames given to the tracker (`processingSize` along the longer side), and of the camera's picture as it comes; null before the camera has started. */
+    frameSize: {
+        width: number;
+        height: number;
+    } | null;
+    videoSize: {
+        width: number;
+        height: number;
+    } | null;
     /**
      * How the camera's picture is shown: 'frame', the frame the tracker was
      * given, drawn in step with the scene; 'video', the browser's video as it
@@ -1078,6 +1118,8 @@ declare class ARSession {
     /** Whether the frame being drawn is one the session took part in (`beforeDraw` said so). */
     private drawing;
     private readonly capture;
+    /** How high the phone was held above the floor at the start, in metres, where the page has said (`phoneHeight`). */
+    private height;
     /**
      * Whether this browser has AR of its own (`immersive-ar`). Ask before the
      * tap, to say on the start button what will run.
@@ -1099,6 +1141,27 @@ declare class ARSession {
      * the tracker's own units, roughly metres).
      */
     get units(): 'metres' | 'assumed';
+    /**
+     * What the world's size goes by. 'metres': it is in metres (the browser's
+     * AR, the desktop preview, the engine once it has measured distances).
+     * 'height': on the engine, until then, the floor it found and how high the
+     * page says the phone was held (`phoneHeight`): roughly metres, as right
+     * as that height. 'scene': the engine's own units, in which the typical
+     * point of the scene is 1.5 away.
+     */
+    get scaleFrom(): ARScaleFrom;
+    /**
+     * How high the phone was held above the floor when the session started,
+     * in metres, as the page has said (see `ARSessionOptions.phoneHeight`);
+     * null where it has not. Set it while the session runs (when the person
+     * says how tall they are, say): on the engine, until distances are
+     * measured, the world is then made larger or smaller to match, with the
+     * next frame in which a floor is found (`onRescale`). Anything but a
+     * positive number leaves the height aside from then on, and the world as
+     * it is.
+     */
+    get phoneHeight(): number | null;
+    set phoneHeight(metres: number | null);
     /** What the back end can do. Known for certain once the session has started. */
     get can(): ARCapabilities;
     get running(): boolean;
@@ -1160,7 +1223,11 @@ declare class ARSession {
      * 'metres'), and again whenever it measures the part of its map the
      * camera is on and finds it has come away from metres (only that part is
      * made larger or smaller then, with the camera: a part of the map seen
-     * apart from it, after the picture was lost, keeps its own). The camera,
+     * apart from it, after the picture was lost, keeps its own). Before that,
+     * where the page said how high the phone is held (`phoneHeight`), when
+     * the engine has found the floor (the world sized so that it lies that
+     * far below where the phone started), when it finds another, and when the
+     * page changes the height. The camera,
      * the surfaces and the hit tests are in the new units from that frame on,
      * and what is held is carried along and made `factor` times larger with
      * it, so it keeps its place and size against the scene. Anything else
@@ -2519,6 +2586,15 @@ type ToWorker =
     time: number;
     hits: number[];
 }
+/**
+ * Make the world `factor` times larger about its origin (`set_scale`),
+ * between frames, as the page has decided (sized by the phone's height).
+ */
+ | {
+    type: 'rescale';
+    generation: number;
+    factor: number;
+}
 /** Keep a place on an anchor; `id` is the page's own number for it. */
  | {
     type: 'place';
@@ -2710,6 +2786,13 @@ declare class TrackerWorker implements AnchorTracker, MotionSink, OrientationSin
      * Throws, with the frame closed, where the browser cannot hand it over.
      */
     trackVideoFrame(frame: VideoFrame, width: number, height: number, time: number, thumbnail: Grey | null, done: (result: FrameResult) => void): void;
+    /**
+     * Make the tracker's world `factor` times larger about its origin
+     * (`set_scale`), before the next frame: the frame posted after this is
+     * the first tracked in the new units. Its result does not say so: the
+     * page, which asked, knows.
+     */
+    rescale(factor: number): void;
     /** Let the worker go. */
     terminate(): void;
     /** Up, in the engine's axes, as of the last frame. */
@@ -2736,4 +2819,4 @@ declare class TrackerWorker implements AnchorTracker, MotionSink, OrientationSin
 }
 
 export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PictureWay, PointerRay, SettledAdvice, SurfaceOutlines, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, backdropFromAddress, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, currentMotionWatcher, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };
-export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPointer, ARPreference, ARRecording, ARRecordingOptions, ARSessionOptions, ARSurface, ARTrackingState, AnchorTracker, BackdropMode, BackdropSource, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, Holdable, KeptGyroReading, MotionWatcher, OrientationWatcher, PictureLook, PictureWayState, PointerRayOptions, PointerSource, RgbaFrame, SensorReading, SurfaceColours, TargetSighting, ToWorker, VideoFrameInfo, WorkerScope };
+export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPointer, ARPreference, ARRecording, ARRecordingOptions, ARScaleFrom, ARSessionOptions, ARSurface, ARTrackingState, AnchorTracker, BackdropMode, BackdropSource, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, Holdable, KeptGyroReading, MotionWatcher, OrientationWatcher, PictureLook, PictureWayState, PointerRayOptions, PointerSource, RgbaFrame, SensorReading, SurfaceColours, TargetSighting, ToWorker, VideoFrameInfo, WorkerScope };

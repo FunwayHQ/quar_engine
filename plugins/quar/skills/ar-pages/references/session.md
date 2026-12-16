@@ -29,7 +29,8 @@ This page says what a page author needs of them, and why.
 | `prefer` | `'auto'` (the default: WebXR where the browser offers AR, else the engine), `'engine'`, `'webxr'`, or `'preview'` (the made-up room, at a desk; `'auto'` never chooses it). `preferenceFromAddress()` reads `?tracking=`. |
 | `engineWorker`, `engineThread` | A worker script that runs the engine off the page (get-quar.mjs writes `quar/quar-engine-worker.js`), and where to run it: `'auto'` (the worker on Chromium's browsers, the page on Safari), `'page'` or `'worker'`. `threadFromAddress()` reads `?thread=`. On a slow Android phone the engine takes most of each frame, and a busy page is handed next to no motion sensor readings; in a worker it leaves the page free. |
 | `backdrop` | On the engine, how the camera's picture is shown: `'frame'` (the default) draws the frame the engine tracked, in the same frame as the scene drawn from its pose, so the two reach the screen together; `'video'` shows the camera's video as the browser plays it, which on an iPhone reached the screen about a frame before the drawing, so a hand's tremor showed as the drawing shaking. `backdropFromAddress()` reads `?backdrop=`. Leave it unless comparing the two. |
-| `fieldOfView`, `processingSize` | The engine's lens along the picture's longer side, in degrees (70, or the one remembered on the device), and the size of the frames it tracks (640). Leave them unless measured. |
+| `fieldOfView`, `processingSize`, `cameraSize` | The engine's lens along the picture's longer side, in degrees (70, or the one remembered on the device), the size of the frames it tracks (640), and of the picture asked of the camera (1280). Leave them unless measured: smaller frames are cheaper on a slow phone, and the picture softer. |
+| `phoneHeight` | How high the phone is held above the floor, in metres: on the engine, once it has found the floor, its world is sized by it until distances are measured (below). Leave it out unless the page knows, or asks. |
 | `cameraPicture`, `pictureSize` | Whether the page reads the camera's picture (`'wanted'`, or `'needed'`: on `'auto'`, where the browser's AR will not hand it over, the engine runs instead), and its longer side (960). |
 | `capture` | Whether the page takes photos or video of the AR view. On WebXR this asks the browser for camera access, which it may ask the person about, or refuse. |
 | `learnCameraWayUp`, `projectionLayers` | WebXR details; leave them. |
@@ -177,9 +178,30 @@ session.onRescale((factor) => {
 const sizes = session.units === 'metres' ? 'real sizes' : 'sizes roughly right';
 ```
 
+A page that wants sizes before the person has moved the phone side to
+side (held still or turned on the spot, the phone is never measured) can
+say how high it is held above the floor, as an option or as the session
+runs. Once the engine has found the floor (which takes a step or so: a
+surface is mapped only while the phone travels), its world is made larger or
+smaller so that where the phone started lies that high above it, and
+`onRescale` is called; again for another floor (the real one, where a table
+top was taken for it first) or another height. `units` stays `'assumed'`:
+such sizes are as right as the height (a phone held at 1.4 m taken for 1.2
+makes everything a seventh small), and the measure from the motion replaces
+them. Not tried on a phone.
+
+<!-- compiled in sdk/src/contract/skill.ts -->
+```js
+// How high the phone is held above the floor, in metres: on the engine,
+// once it has found the floor, sizes go by it until they are measured.
+session.phoneHeight = 1.4;
+const roughly = session.scaleFrom !== 'metres'; // 'height' or 'scene'
+```
+
 A thing meant to be shown at its real size can only be on WebXR, or on the
 engine once `units` is `'metres'`; until then, size it by how far away it
-is placed (`hit.distance`), and say that sizes are approximate. Coaching
+is placed (`hit.distance`), or by the height, and say that sizes are
+approximate. Coaching
 with `metres: true` asks for the motion. The measure has been checked on
 recordings from an iPhone and in simulation, and once against something of
 known size: on an iPhone a bank card came out about 7% short. Measuring
@@ -330,8 +352,9 @@ a bug report needs: `points` followed, `engineMs` a frame, `fps`, `gyro`
 (the gyroscope's status in words), `sensorRate` (how often its readings
 come, and the longest gap), `mapPoints`, `scale` (how far the typical point
 of the scene is, in the world's units), `units`, `metresWaitingFor`,
-`metresProgress`, `thread` (`'page'` or `'worker'`), `frameWay`, and
-`backdrop` (`'frame'`, the picture drawn in step with the scene, or
+`metresProgress`, `thread` (`'page'` or `'worker'`), `frameWay`,
+`frameSize` and `videoSize` (the tracker's frames and the camera's
+picture), and `backdrop` (`'frame'`, the picture drawn in step with the scene, or
 `'video'`).
 
 <!-- compiled in sdk/src/contract/skill.ts -->

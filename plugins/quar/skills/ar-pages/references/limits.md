@@ -51,7 +51,9 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   unexplained. A phone held still, or only turned, is never measured, and
   neither is one whose browser hands the page fewer than about ten motion
   readings a second (seen on the slow Android phone, with the engine on the
-  page).
+  page). A page can give the phone's height above the floor instead
+  (`phoneHeight`), which sizes the world once the floor is found: as right
+  as that height, and not tried on a phone.
 - **Depth needs a step to the side.** Until the phone has moved a little
   sideways the engine has no map, finds no surfaces and lands no hit tests
   on them. Turning on the spot, or tilting down at a floor without moving,

@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Lungs and smoking", "description": "A pair of lungs in AR, in the phone's browser: what forty years of smoking does to them, and what stopping does and does not undo. A teaching sketch.", "url": "https://engine.quar.pro/lungs-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=3dd94ccd2e">
+  <link rel="stylesheet" href="assets/quar.css?v=024c6a0fdf">
   <style>
     /* The story: where it is, in words, and the years on a slider, above
        the buttons once the lungs are placed. It and the photo and record
@@ -304,6 +304,7 @@
         <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
         <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
         <div data-backend="engine"><dt>Reading the picture</dt><dd data-engine="grab">0 ms</dd></div>
+        <div data-backend="engine"><dt>Picture sizes</dt><dd data-engine="sizes">Not started</dd></div>
         <div data-backend="engine"><dt>Motion readings</dt><dd data-engine="readings">None</dd></div>
         <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
       </dl>
@@ -357,16 +358,16 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=3dd94ccd2e" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=024c6a0fdf" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-    } from './assets/quar-demo.js?v=3dd94ccd2e';
+    } from './assets/quar-demo.js?v=024c6a0fdf';
     import {
       buildLungKit, LungDisplay, lungState, stageWords, prepareRenderer,
-    } from './assets/quar-lungs.js?v=3dd94ccd2e';
+    } from './assets/quar-lungs.js?v=024c6a0fdf';
 
     /** How long the story takes to play from start to end, in seconds. */
     const PLAY_SECONDS = 25;

@@ -22,7 +22,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Hit testing", "description": "Web AR hit testing in the phone's browser: aim at a floor, a table top or a wall and place markers on it. Surfaces are found as you move.", "url": "https://engine.quar.pro/hit-testing.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="../docs/assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../docs/assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../docs/assets/quar.css?v=3dd94ccd2e">
+  <link rel="stylesheet" href="../docs/assets/quar.css?v=024c6a0fdf">
 </head>
 <body class="demo">
   <script>
@@ -68,6 +68,7 @@
         <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
         <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
         <div data-backend="engine"><dt>Reading the picture</dt><dd data-engine="grab">0 ms</dd></div>
+        <div data-backend="engine"><dt>Picture sizes</dt><dd data-engine="sizes">Not started</dd></div>
         <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
         <div data-backend="engine"><dt>Motion readings</dt><dd data-engine="readings">None</dd></div>
         <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
@@ -97,38 +98,44 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "../docs/assets/vendor/three.module.min.js?v=3dd94ccd2e" } }
+  { "imports": { "three": "../docs/assets/vendor/three.module.min.js?v=024c6a0fdf" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, dashedRing, heightLine, heightWords,
-    } from '../docs/assets/quar-demo.js?v=3dd94ccd2e';
-    import { SurfaceOutlines } from '../docs/assets/quar-sdk.js?v=3dd94ccd2e';
+    } from '../docs/assets/quar-demo.js?v=024c6a0fdf';
+    import { SurfaceOutlines } from '../docs/assets/quar-sdk.js?v=024c6a0fdf';
 
     let THREE, session, camera, floor, reticle, guess, raycaster, markers, outlines, coaching, cone, hit = null;
     let frames = 0;
     // How many of the session's units make a metre. On WebXR they are
     // metres, and on the engine once it has measured distances from the
     // phone's motion. Until then, once the engine has found the floor, the
-    // floor says (it lies as far below where the phone started as the
-    // slider is set to). Null until either, and the units are taken for
-    // metres as they stand.
+    // session sizes its world so that the floor lies as far below where the
+    // phone started as the slider is set to (`phoneHeight`), and its units
+    // are taken for metres. Null until either: a surface is then named
+    // without a distance.
     let unitsPerMetre = null;
+
+    /** How many of the session's units make a metre, as far as is known (see above). */
+    function knownMetre() {
+      return session.scaleFrom === 'scene' ? null : 1;
+    }
 
     /** What sizes and distances go by, in words. */
     function sizesWords() {
       if (session.backend === 'preview') return 'Metres, in the made-up room';
       if (session.units === 'metres') return session.backend === 'webxr' ? 'Metres, as the browser measures them' : 'Metres, measured from the phone\'s motion';
-      return unitsPerMetre ? 'The floor the engine found, and the distance set above' : 'The tracker\'s own units, taken for metres';
+      return session.scaleFrom === 'height' ? 'The floor the engine found, and the distance set above' : 'The tracker\'s own units, taken for metres';
     }
 
     /** Everything found and placed belonged to the world before: a new one has begun. */
     function forget() {
       outlines.clear();
       clearMarkers();
-      unitsPerMetre = session.units === 'metres' ? 1 : null;
+      unitsPerMetre = knownMetre();
       frames = 0;
       setText('surfaces', session.can.surfaces ? 'None yet' : 'Not outlined by this browser');
       setText('sizes', sizesWords());
@@ -171,12 +178,7 @@
         const { level, upright } = outlines.count;
         if (session.can.surfaces) setText('surfaces', level + upright ? `${level} level, ${upright} upright` : 'None yet');
         setText('level', levelLabel(session));
-        if (session.units !== 'metres') {
-          // How far below where the phone started the floor was found.
-          const found = outlines.floor;
-          const below = found ? -(found.centre[0] * found.normal[0] + found.centre[1] * found.normal[1] + found.centre[2] * found.normal[2]) : 0;
-          unitsPerMetre = below > 0.05 ? below / parseFloat($('floor').value) : null;
-        }
+        unitsPerMetre = knownMetre();
         setText('sizes', sizesWords());
       }
 
@@ -284,7 +286,9 @@
       setText('placed', '0');
     }
 
-    const ready = prepareSession({ capture: true }).then((prepared) => {
+    // How high the phone is held above the floor: the slider's, which can
+    // be changed as the session runs.
+    const ready = prepareSession({ capture: true, phoneHeight: parseFloat($('floor').value) }).then((prepared) => {
       ({ THREE, session, camera } = prepared);
       wireCapture(session);
       raycaster = new THREE.Raycaster();
@@ -310,10 +314,11 @@
       });
       session.onFrame(onFrame);
       session.onReset(forget);
-      // The engine has measured distances and put its world in metres. The
-      // markers go with it; what is worked out here every frame follows.
+      // The engine has sized its world by the floor and the height set
+      // above, or measured distances and put it in metres. The markers go
+      // with it; what is worked out here every frame follows.
       session.onRescale(() => {
-        unitsPerMetre = 1;
+        unitsPerMetre = knownMetre();
         setText('sizes', sizesWords());
       });
       // Where the browser shows its AR without the page over it, a tap on
@@ -333,6 +338,12 @@
     $('floor').addEventListener('input', (event) => {
       const metres = parseFloat(event.target.value);
       $('floor-value').textContent = `${metres.toFixed(1)} m`;
+    });
+    // Once let go: the engine sizes its world again by the new height.
+    $('floor').addEventListener('change', (event) => {
+      ready.then(({ session: running }) => {
+        running.phoneHeight = parseFloat(event.target.value);
+      });
     });
   </script>
 </body>

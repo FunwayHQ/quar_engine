@@ -36,6 +36,7 @@ three: yes
         <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
         <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
         <div data-backend="engine"><dt>Reading the picture</dt><dd data-engine="grab">0 ms</dd></div>
+        <div data-backend="engine"><dt>Picture sizes</dt><dd data-engine="sizes">Not started</dd></div>
         <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
         <div data-backend="engine"><dt>Motion readings</dt><dd data-engine="readings">None</dd></div>
         <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
@@ -66,23 +67,29 @@ three: yes
     // How many of the session's units make a metre. On WebXR they are
     // metres, and on the engine once it has measured distances from the
     // phone's motion. Until then, once the engine has found the floor, the
-    // floor says (it lies as far below where the phone started as the
-    // slider is set to). Null until either, and the units are taken for
-    // metres as they stand.
+    // session sizes its world so that the floor lies as far below where the
+    // phone started as the slider is set to (`phoneHeight`), and its units
+    // are taken for metres. Null until either: a surface is then named
+    // without a distance.
     let unitsPerMetre = null;
+
+    /** How many of the session's units make a metre, as far as is known (see above). */
+    function knownMetre() {
+      return session.scaleFrom === 'scene' ? null : 1;
+    }
 
     /** What sizes and distances go by, in words. */
     function sizesWords() {
       if (session.backend === 'preview') return 'Metres, in the made-up room';
       if (session.units === 'metres') return session.backend === 'webxr' ? 'Metres, as the browser measures them' : 'Metres, measured from the phone\'s motion';
-      return unitsPerMetre ? 'The floor the engine found, and the distance set above' : 'The tracker\'s own units, taken for metres';
+      return session.scaleFrom === 'height' ? 'The floor the engine found, and the distance set above' : 'The tracker\'s own units, taken for metres';
     }
 
     /** Everything found and placed belonged to the world before: a new one has begun. */
     function forget() {
       outlines.clear();
       clearMarkers();
-      unitsPerMetre = session.units === 'metres' ? 1 : null;
+      unitsPerMetre = knownMetre();
       frames = 0;
       setText('surfaces', session.can.surfaces ? 'None yet' : 'Not outlined by this browser');
       setText('sizes', sizesWords());
@@ -125,12 +132,7 @@ three: yes
         const { level, upright } = outlines.count;
         if (session.can.surfaces) setText('surfaces', level + upright ? `${level} level, ${upright} upright` : 'None yet');
         setText('level', levelLabel(session));
-        if (session.units !== 'metres') {
-          // How far below where the phone started the floor was found.
-          const found = outlines.floor;
-          const below = found ? -(found.centre[0] * found.normal[0] + found.centre[1] * found.normal[1] + found.centre[2] * found.normal[2]) : 0;
-          unitsPerMetre = below > 0.05 ? below / parseFloat($('floor').value) : null;
-        }
+        unitsPerMetre = knownMetre();
         setText('sizes', sizesWords());
       }
 
@@ -238,7 +240,9 @@ three: yes
       setText('placed', '0');
     }
 
-    const ready = prepareSession({ capture: true }).then((prepared) => {
+    // How high the phone is held above the floor: the slider's, which can
+    // be changed as the session runs.
+    const ready = prepareSession({ capture: true, phoneHeight: parseFloat($('floor').value) }).then((prepared) => {
       ({ THREE, session, camera } = prepared);
       wireCapture(session);
       raycaster = new THREE.Raycaster();
@@ -264,10 +268,11 @@ three: yes
       });
       session.onFrame(onFrame);
       session.onReset(forget);
-      // The engine has measured distances and put its world in metres. The
-      // markers go with it; what is worked out here every frame follows.
+      // The engine has sized its world by the floor and the height set
+      // above, or measured distances and put it in metres. The markers go
+      // with it; what is worked out here every frame follows.
       session.onRescale(() => {
-        unitsPerMetre = 1;
+        unitsPerMetre = knownMetre();
         setText('sizes', sizesWords());
       });
       // Where the browser shows its AR without the page over it, a tap on
@@ -287,5 +292,11 @@ three: yes
     $('floor').addEventListener('input', (event) => {
       const metres = parseFloat(event.target.value);
       $('floor-value').textContent = `${metres.toFixed(1)} m`;
+    });
+    // Once let go: the engine sizes its world again by the new height.
+    $('floor').addEventListener('change', (event) => {
+      ready.then(({ session: running }) => {
+        running.phoneHeight = parseFloat(event.target.value);
+      });
     });
 </script>

@@ -69,6 +69,11 @@ export type ToWorker =
    * picture of it to tell that by.
    */
   | { type: 'videoframe'; generation: number; seq: number; frame: FrameLike; thumbnail: Grey | null; width: number; height: number; time: number; hits: number[] }
+  /**
+   * Make the world `factor` times larger about its origin (`set_scale`),
+   * between frames, as the page has decided (sized by the phone's height).
+   */
+  | { type: 'rescale'; generation: number; factor: number }
   /** Keep a place on an anchor; `id` is the page's own number for it. */
   | { type: 'place'; generation: number; id: number; x: number; y: number; z: number }
   | { type: 'remove'; generation: number; id: number }
@@ -337,6 +342,9 @@ export function serveTracker(engine: EngineModule | Promise<EngineModule>, scope
       case 'videoframe':
         if (tracker && message.generation === generation) return videoFrame(message, tracker);
         message.frame.close();
+        return;
+      case 'rescale':
+        if (tracker && message.generation === generation) tracker.set_scale(tracker.get_scale() * message.factor);
         return;
       case 'place': {
         if (!tracker || message.generation !== generation) return;

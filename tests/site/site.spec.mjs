@@ -2108,8 +2108,9 @@ for (const { name, address, runs, reads, noVideoFrame, backdrop = 'frame' } of T
     await expect(page.locator('#level')).toHaveText('Motion sensor');
     await expect(page.locator('#rests-on')).toHaveText('A wall');
     await expect(page.locator('#floor-from')).toHaveText(/^A surface the engine found \(\d+ points\)$|^A wall, past what is mapped of it$/);
-    // The floor the engine found lies 1.2 m below the camera, as the slider
-    // has it, and that says what a metre is: the wall is 4 m away.
+    // The session sizes the engine's world so that the floor it found lies
+    // 1.2 m below where the phone started, as the slider has it
+    // (`phoneHeight`), and that says what a metre is: the wall is 4 m away.
     await expect(page.locator('#sizes')).toHaveText(/^The floor the engine found/);
     await expect(page.locator('#aim')).toHaveText(/^Wall, \d+\.\d m$/);
     const away = parseFloat((await page.locator('#aim').textContent()).slice('Wall, '.length));
@@ -2125,7 +2126,44 @@ for (const { name, address, runs, reads, noVideoFrame, backdrop = 'frame' } of T
   });
 }
 
-test('hit testing: on a table the ring says how high it is above the floor, and on the floor that it is the floor', async ({ page }, testInfo) => {
+// Lighter frames for a slow phone (2026-12-16, for the Galaxy A51, where the
+// tracker in its worker took about 130 ms a frame): `?video=` asks the camera
+// for a smaller picture and `?frames=` gives the tracker smaller frames, and
+// only where the address asks for the engine as well. The made-up room's
+// camera is 360 by 640 whatever it is asked for, so what the page asked of
+// it is noted where it asks.
+for (const { address, asked, tracked } of [
+  { address: '/hit-testing.html?tracking=engine&video=640&frames=480', asked: [640, 360], tracked: '270 × 480' },
+  { address: '/hit-testing.html?video=640&frames=480', asked: [1280, 720], tracked: '360 × 640' },
+]) {
+  test(`hit testing: the camera and the tracker given the sizes the address asks for, with the engine asked for too (${address})`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await cameraInRoom(page);
+    await page.addInitScript(() => {
+      const given = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = (constraints) => {
+        window.askedOfTheCamera = constraints;
+        return given(constraints);
+      };
+    });
+    const { problems } = watch(page);
+    await page.goto(address);
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    const video = await page.evaluate(() => window.askedOfTheCamera.video);
+    expect([video.width.ideal, video.height.ideal]).toEqual(asked);
+    await page.click('.readout-more');
+    await expect(page.locator('[data-engine="sizes"]')).toHaveText(`Tracked at ${tracked}, from the camera's 360 × 640`, { timeout: 20_000 });
+    const [width, height] = tracked.split(' × ').map(Number);
+    expect(await page.evaluate(() => window.quarDemo.session.details.frameSize)).toEqual({ width, height });
+    // And the room is tracked at that size.
+    await expect.poll(() => page.evaluate(() => window.quarDemo.session.details.points), { timeout: 30_000 }).toBeGreaterThan(30);
+    await expect(page.locator('[data-engine="frames"]')).toHaveText(/^[1-9]\d*/, { timeout: 10_000 });
+    expect(problems).toEqual([]);
+  });
+}
+
+test('hit testing: told how high the phone is held, the ring says how high a table is above the floor before any distance is measured, and on the floor that it is the floor', async ({ page }, testInfo) => {
   test.setTimeout(360_000);
   // A phone 1.2 m above the floor, looking 35 degrees down at a table top
   // 75 cm high. As it steps 60 cm to the right and back, the middle of the
@@ -2154,10 +2192,56 @@ test('hit testing: on a table the ring says how high it is above the floor, and 
   expect(seen.up).toBeLessThan(95);
   expect(seen.restsOn).toMatch(/^Something level, \d+ cm above the floor$/);
   await page.screenshot({ path: testInfo.outputPath('hit-testing-table.png') });
+  // What sized the world: the floor the engine found and the height the
+  // page gave the session (the slider's 1.2 m, `phoneHeight`). The room
+  // reports no motion, so distances are never measured: the units stay
+  // assumed, and the floor lies 1.2 below where the phone started, within
+  // the tenth by which a floor fitted again may move before it sizes the
+  // world again (and a frame's lag before it does).
+  const sized = await page.evaluate(() => {
+    const { session } = window.quarDemo;
+    // Along the floor's own normal, for the log: the sizing goes along up.
+    const { centre: c, normal: n } = session.floor;
+    const along = Math.abs(c[0] * n[0] + c[1] * n[1] + c[2] * n[2]);
+    const tilt = (Math.acos(Math.min(1, Math.abs(n[0] * session.up[0] + n[1] * session.up[1] + n[2] * session.up[2]))) * 180) / Math.PI;
+    return { from: session.scaleFrom, units: session.units, height: session.phoneHeight, below: session.aboveFloor([0, 0, 0]), along, tilt };
+  });
+  console.log(`hit testing at a table: sized by ${sized.from}, the floor ${sized.below.toFixed(3)} below the start (${sized.along.toFixed(3)} along its normal, ${sized.tilt.toFixed(1)} degrees off level)`);
+  expect({ from: sized.from, units: sized.units, height: sized.height }).toEqual({ from: 'height', units: 'assumed', height: 1.2 });
+  expect(Math.abs(sized.below - 1.2)).toBeLessThan(0.15);
+  await expect(page.locator('#sizes')).toHaveText('The floor the engine found, and the distance set above');
   // Off the table's edge, the floor. (Paced, the room is slow to get there
   // on a busy machine: eight at once on a laptop, over 30 s in 3 runs of 12.)
   await expect(page.locator('#aim')).toHaveText(/^Floor, \d\.\d m$/, { timeout: 120_000 });
   await expect(page.locator('#rests-on')).toHaveText('The floor');
+  // Told the phone is held at 1.8 m, the session makes its world as many
+  // times larger with the next frame, and says so (`onRescale`): the
+  // floor then lies 1.8 below where the phone started.
+  const factor = page.evaluate(() => new Promise((resolve) => {
+    const { session } = window.quarDemo;
+    const stop = session.onRescale((times) => {
+      // Only once the new height has reached the session.
+      if (session.phoneHeight !== 1.8) return;
+      stop();
+      resolve(times);
+    });
+  }));
+  // (Read the floor first: the world is made as many times larger as takes
+  // the floor from where it then lies to 1.8 below. It may be fitted again
+  // in the frames between, by a little.)
+  const before = await page.evaluate(() => window.quarDemo.session.aboveFloor([0, 0, 0]));
+  await page.locator('#floor').evaluate((slider) => {
+    slider.value = '1.8';
+    slider.dispatchEvent(new Event('input'));
+    slider.dispatchEvent(new Event('change'));
+  });
+  const times = await factor;
+  const after = await page.evaluate(() => window.quarDemo.session.aboveFloor([0, 0, 0]));
+  console.log(`hit testing at a table: the floor ${before.toFixed(3)} below the start, told 1.8 m, the world made ${times.toFixed(3)} times larger, the floor then ${after.toFixed(3)} below`);
+  expect(Math.abs(times * before - 1.8)).toBeLessThan(0.1);
+  expect(Math.abs(after - 1.8)).toBeLessThan(0.1);
+  await expect(page.locator('#floor-value')).toHaveText('1.8 m');
+  expect(await page.evaluate(() => window.quarDemo.session.phoneHeight)).toBe(1.8);
   expect(problems).toEqual([]);
 });
 

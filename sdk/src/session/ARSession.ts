@@ -40,6 +40,7 @@ import type {
   ARPreference,
   ARRecording,
   ARRecordingOptions,
+  ARScaleFrom,
   ARSessionOptions,
   ARSurface,
   ARTrackingState,
@@ -50,6 +51,7 @@ import type { Vec3 } from './world';
 import { SessionCapture } from './capture';
 import { ARSessionError } from './errors';
 import { EngineBackend } from './engine/EngineBackend';
+import { heightOf } from './engine/height';
 import { WebXRBackend, webxrSupported } from './webxr/WebXRBackend';
 import { PreviewBackend } from './preview/PreviewBackend';
 
@@ -102,6 +104,8 @@ export class ARSession {
   /** Whether the frame being drawn is one the session took part in (`beforeDraw` said so). */
   private drawing = false;
   private readonly capture = new SessionCapture();
+  /** How high the phone was held above the floor at the start, in metres, where the page has said (`phoneHeight`). */
+  private height: number | null;
 
   /**
    * Whether this browser has AR of its own (`immersive-ar`). Ask before the
@@ -128,6 +132,7 @@ export class ARSession {
   }
 
   private constructor(private readonly options: ARSessionOptions, backend: ARBackendName) {
+    this.height = heightOf(options.phoneHeight);
     this.host = {
       reset: () => this.resets.call(),
       rescaled: (factor) => this.rescales.call(factor),
@@ -139,8 +144,12 @@ export class ARSession {
   }
 
   private makeBackend(name: ARBackendName): Backend {
-    if (name === 'preview') return new PreviewBackend(this.options, this.host);
-    return name === 'webxr' ? new WebXRBackend(this.options, this.host) : new EngineBackend(this.options, this.host);
+    let made: Backend;
+    if (name === 'preview') made = new PreviewBackend(this.options, this.host);
+    else made = name === 'webxr' ? new WebXRBackend(this.options, this.host) : new EngineBackend(this.options, this.host);
+    // The height as it stands now, where the page has changed it since.
+    made.setPhoneHeight(this.height);
+    return made;
   }
 
   /** Which back end runs the session: 'engine', 'webxr' or 'preview'. */
@@ -155,6 +164,37 @@ export class ARSession {
    */
   get units(): 'metres' | 'assumed' {
     return this.backendInUse.units;
+  }
+
+  /**
+   * What the world's size goes by. 'metres': it is in metres (the browser's
+   * AR, the desktop preview, the engine once it has measured distances).
+   * 'height': on the engine, until then, the floor it found and how high the
+   * page says the phone was held (`phoneHeight`): roughly metres, as right
+   * as that height. 'scene': the engine's own units, in which the typical
+   * point of the scene is 1.5 away.
+   */
+  get scaleFrom(): ARScaleFrom {
+    return this.backendInUse.scaleFrom;
+  }
+
+  /**
+   * How high the phone was held above the floor when the session started,
+   * in metres, as the page has said (see `ARSessionOptions.phoneHeight`);
+   * null where it has not. Set it while the session runs (when the person
+   * says how tall they are, say): on the engine, until distances are
+   * measured, the world is then made larger or smaller to match, with the
+   * next frame in which a floor is found (`onRescale`). Anything but a
+   * positive number leaves the height aside from then on, and the world as
+   * it is.
+   */
+  get phoneHeight(): number | null {
+    return this.height;
+  }
+
+  set phoneHeight(metres: number | null) {
+    this.height = heightOf(metres);
+    this.backendInUse.setPhoneHeight(this.height);
   }
 
   /** What the back end can do. Known for certain once the session has started. */
@@ -342,7 +382,11 @@ export class ARSession {
    * 'metres'), and again whenever it measures the part of its map the
    * camera is on and finds it has come away from metres (only that part is
    * made larger or smaller then, with the camera: a part of the map seen
-   * apart from it, after the picture was lost, keeps its own). The camera,
+   * apart from it, after the picture was lost, keeps its own). Before that,
+   * where the page said how high the phone is held (`phoneHeight`), when
+   * the engine has found the floor (the world sized so that it lies that
+   * far below where the phone started), when it finds another, and when the
+   * page changes the height. The camera,
    * the surfaces and the hit tests are in the new units from that frame on,
    * and what is held is carried along and made `factor` times larger with
    * it, so it keeps its place and size against the scene. Anything else

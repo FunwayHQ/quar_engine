@@ -32,6 +32,7 @@ const MOST_PIXEL_RATIO = 2;
 export class PreviewBackend implements Backend {
   readonly name = 'preview' as const;
   readonly units = 'metres' as const;
+  readonly scaleFrom = 'metres' as const;
   readonly levelled = true;
   readonly can: ARCapabilities;
   tracking: ARTrackingState = 'starting';
@@ -220,6 +221,9 @@ export class PreviewBackend implements Backend {
   details(): EngineDetails | null {
     return null;
   }
+
+  /** The made-up room is in metres: a phone's height has nothing to size. */
+  setPhoneHeight(): void {}
 
   cameraPicture(): ARCameraPicture | null {
     return null;

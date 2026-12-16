@@ -20,7 +20,7 @@ QUAR's makers wrote this page. What it says of 8th Wall is taken from 8th Wall's
 | The sky | New in December 2026, as an optional module that runs 8th Wall's own sky model on Google's MediaPipe; seen on a phone once, at dusk, where bare branches came out blotchy | Sky effects |
 | Hands | New in December 2026, as an optional module on Google's MediaPipe, with either camera. On a phone a watch first sat off the wrist, then on it, though often not squarely; on the latest try it sat better and stayed when the phone came close, but its strap was at times cut short, which has been put right since and not yet tried on a phone | Not included |
 | AR tied to places on a map | No | Not included (VPS and Maps) |
-| Distances in metres | On the browser's own AR. On QUAR's engine, measured with the accelerometer; checked on a phone once, against a bank card on an iPhone, which came out about 7% short | With its scale set to `absolute`, once the scale has been estimated; the default is `responsive` |
+| Distances in metres | On the browser's own AR. On QUAR's engine, measured with the accelerometer; checked on a phone once, against a bank card on an iPhone, which came out about 7% short. Until then a page can size the world roughly, by how high the phone is held, once the floor is found (not yet tried on a phone) | With its scale set to `absolute`, once the scale has been estimated; the default is `responsive` |
 | Hosted platform and editor | None: a page is plain files on any HTTPS host | The hosted platform, its cloud editor and the web Studio closed on 28 February 2026. There is a desktop app |
 
 8th Wall's README says it "is now community-driven".
