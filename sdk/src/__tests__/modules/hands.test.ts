@@ -1054,7 +1054,9 @@ describe('Hands', () => {
     draw(8500);
     expect(hands.keptHand('right')).toBeNull();
 
-    // Kept again, then no camera frame for over half a second: nothing to look for the arm in, so let go.
+    // Kept again, then no camera frame for over half a second (a page held up): still kept, and
+    // its arm compared again once frames come back; none for two seconds: nothing to look for the
+    // arm in, so let go.
     now = there;
     for (let time = 8600; time <= 9200; time += 100) draw(time);
     now = result([]);
@@ -1062,8 +1064,34 @@ describe('Hands', () => {
     expect(hands.keptHand('right')).not.toBeNull();
     clock = 9900;
     session.draw(null);
+    expect(hands.keptHand('right')).not.toBeNull();
+    expect(watch.visible).toBe(true);
+    close(watch.position.toArray(), wasAt, 0.003);
+    for (let time = 10_000; time <= 10_400; time += 100) draw(time);
+    expect(hands.keptHand('right')).not.toBeNull();
+    expect(watch.visible).toBe(true);
+    clock = 12_500;
+    session.draw(null);
     expect(hands.keptHand('right')).toBeNull();
     expect(watch.visible).toBe(false);
+
+    // Followed, then no camera frame for over half a second: the hand is let go (nothing to follow
+    // it in) but kept, as when the model loses it, and the watch stays; the frames back, the hand
+    // found again.
+    now = there;
+    for (let time = 12_600; time <= 13_200; time += 100) draw(time);
+    expect(hands.hand('right')).not.toBeNull();
+    const followedAt = watch.position.toArray();
+    clock = 13_800;
+    session.draw(null);
+    expect(hands.hand('right')).toBeNull();
+    expect(hands.keptHand('right')).not.toBeNull();
+    expect(watch.visible).toBe(true);
+    close(watch.position.toArray(), followedAt, 1e-12);
+    draw(13_900);
+    expect(hands.hand('right')).not.toBeNull();
+    expect(hands.keptHand('right')).toBeNull();
+    expect(watch.visible).toBe(true);
   });
 
   it('keeps no hand that nothing asks to keep', async () => {

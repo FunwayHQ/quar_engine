@@ -1590,7 +1590,11 @@ declare const COACHING_WORDS: Readonly<Record<CoachingTopic, string>>;
 declare const COACHING_SETTLE_MS: Readonly<Record<CoachingTopic, number>>;
 /** Advice once shown stays at least this long (ms)... */
 declare const COACHING_SHOWN_AT_LEAST_MS = 2000;
-/** ...and until it has not been wanted for this long (ms), unless other advice has settled. */
+/**
+ * ...and until it has not been wanted for this long (ms), unless other
+ * advice has settled: from the first update that no longer wanted it, so
+ * that a page held up between two updates is not taken for time unwanted.
+ */
 declare const COACHING_GONE_AFTER_MS = 700;
 /** A session as coaching sees it. */
 declare function coachingState(session: CoachedSession): CoachingState;
@@ -1610,9 +1614,12 @@ declare function adviceFor(state: CoachingState, options?: CoachingOptions): Coa
  * Advice settled in time, so that it neither flickers nor lingers: advice
  * is shown once it has been wanted for its topic's settling time
  * (`COACHING_SETTLE_MS`), and stays at least `COACHING_SHOWN_AT_LEAST_MS`
- * and until it has not been wanted for `COACHING_GONE_AFTER_MS`. `Coaching`
- * settles a session's advice this way; a page that drives the engine
- * itself can settle its own (`slowDownAdvice`):
+ * and until it has not been wanted for `COACHING_GONE_AFTER_MS`, counted
+ * from the first update that no longer wanted it. (Counted from the last
+ * that did, a page held up for 0.7 s let the advice to slow down go at the
+ * first frame after, while the phone still turned: the turn meter had no
+ * fresh reading yet.) `Coaching` settles a session's advice this way; a
+ * page that drives the engine itself can settle its own (`slowDownAdvice`):
  *
  * ```ts
  * const settled = new SettledAdvice();
@@ -1624,7 +1631,8 @@ declare class SettledAdvice {
     private wantedSince;
     private shownTopic;
     private shownSince;
-    private shownLastWanted;
+    /** The first update since it was last wanted that did not want what is shown. */
+    private shownUnwantedSince;
     private shown;
     /** The advice the last `settle` (or `update`) gave. */
     get advice(): CoachingAdvice | null;

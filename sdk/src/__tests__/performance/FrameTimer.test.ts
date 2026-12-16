@@ -202,13 +202,21 @@ describe('measure', () => {
 
 describe('measureAsync', () => {
   it('should measure async function execution', async () => {
-    const { result, timeMs } = await measureAsync(async () => {
-      await new Promise(resolve => setTimeout(resolve, 10));
-      return 'done';
-    });
+    // A clock of our own, as above: a 10 ms timer once took 87 ms to fire
+    // while twelve test files were being compiled at once.
+    const clock = jest.spyOn(performance, 'now');
+    try {
+      clock.mockReturnValue(200);
+      const { result, timeMs } = await measureAsync(async () => {
+        await new Promise(resolve => setTimeout(resolve, 1));
+        clock.mockReturnValue(212.5);
+        return 'done';
+      });
 
-    expect(result).toBe('done');
-    expect(timeMs).toBeGreaterThanOrEqual(9);
-    expect(timeMs).toBeLessThan(50);
+      expect(result).toBe('done');
+      expect(timeMs).toBeCloseTo(12.5);
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

@@ -245,7 +245,28 @@ describe('advice settled in time', () => {
     later.settle(detail, 10_000);
     expect(later.settle(null, 10_000 + COACHING_GONE_AFTER_MS - 1)).toEqual(detail);
     expect(later.settle(detail, 10_000 + COACHING_GONE_AFTER_MS)).toEqual(detail);
-    expect(later.settle(null, 20_000)).toBeNull();
+    // A page held up between two updates: no time unwanted yet.
+    expect(later.settle(null, 20_000)).toEqual(detail);
+    expect(later.settle(null, 20_000 + COACHING_GONE_AFTER_MS - 1)).toEqual(detail);
+    expect(later.settle(null, 20_000 + COACHING_GONE_AFTER_MS)).toBeNull();
+  });
+
+  it('keeps the advice to slow down through a page held up while the phone turns', () => {
+    const settled = new SettledAdvice();
+    const tooFast = slowDownAdvice(150)!;
+    for (let t = 0; t <= 2500; t += 16) settled.settle(tooFast, t);
+    // The page is held up for a second; the first frame after it finds no
+    // fresh reading of the turn yet...
+    expect(settled.settle(slowDownAdvice(null), 3500)).toEqual(tooFast);
+    // ...and the next, one.
+    expect(settled.settle(tooFast, 3516)).toEqual(tooFast);
+    // Let go once the turn has stopped for 0.7 s of frames.
+    let t = 3516;
+    while (t < 3516 + COACHING_GONE_AFTER_MS) {
+      t += 16;
+      expect(settled.settle(slowDownAdvice(0), t)).toEqual(tooFast);
+    }
+    expect(settled.settle(slowDownAdvice(0), t + 16)).toBeNull();
   });
 
   it('puts other advice in its place once that has settled', () => {

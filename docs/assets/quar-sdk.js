@@ -7090,7 +7090,11 @@ const COACHING_SETTLE_MS = {
 };
 /** Advice once shown stays at least this long (ms)... */
 const COACHING_SHOWN_AT_LEAST_MS = 2000;
-/** ...and until it has not been wanted for this long (ms), unless other advice has settled. */
+/**
+ * ...and until it has not been wanted for this long (ms), unless other
+ * advice has settled: from the first update that no longer wanted it, so
+ * that a page held up between two updates is not taken for time unwanted.
+ */
 const COACHING_GONE_AFTER_MS = 700;
 /** A session as coaching sees it. */
 function coachingState(session) {
@@ -7183,9 +7187,12 @@ function adviceFor(state, options = {}) {
  * Advice settled in time, so that it neither flickers nor lingers: advice
  * is shown once it has been wanted for its topic's settling time
  * (`COACHING_SETTLE_MS`), and stays at least `COACHING_SHOWN_AT_LEAST_MS`
- * and until it has not been wanted for `COACHING_GONE_AFTER_MS`. `Coaching`
- * settles a session's advice this way; a page that drives the engine
- * itself can settle its own (`slowDownAdvice`):
+ * and until it has not been wanted for `COACHING_GONE_AFTER_MS`, counted
+ * from the first update that no longer wanted it. (Counted from the last
+ * that did, a page held up for 0.7 s let the advice to slow down go at the
+ * first frame after, while the phone still turned: the turn meter had no
+ * fresh reading yet.) `Coaching` settles a session's advice this way; a
+ * page that drives the engine itself can settle its own (`slowDownAdvice`):
  *
  * ```ts
  * const settled = new SettledAdvice();
@@ -7198,7 +7205,8 @@ class SettledAdvice {
         this.wantedSince = 0;
         this.shownTopic = null;
         this.shownSince = 0;
-        this.shownLastWanted = 0;
+        /** The first update since it was last wanted that did not want what is shown. */
+        this.shownUnwantedSince = null;
         this.shown = null;
     }
     /** The advice the last `settle` (or `update`) gave. */
@@ -7210,6 +7218,7 @@ class SettledAdvice {
         this.wantedTopic = null;
         this.shownTopic = null;
         this.shown = null;
+        this.shownUnwantedSince = null;
     }
     /** From the advice wanted at `now` to the advice shown. */
     settle(wanted, now) {
@@ -7220,7 +7229,7 @@ class SettledAdvice {
         }
         // What is shown and still wanted stays, as it now stands (its progress).
         if (wanted && topic === this.shownTopic) {
-            this.shownLastWanted = now;
+            this.shownUnwantedSince = null;
             this.shown = wanted;
             return wanted;
         }
@@ -7228,17 +7237,21 @@ class SettledAdvice {
         if (wanted && now - this.wantedSince >= COACHING_SETTLE_MS[wanted.topic]) {
             this.shownTopic = wanted.topic;
             this.shownSince = now;
-            this.shownLastWanted = now;
+            this.shownUnwantedSince = null;
             this.shown = wanted;
             return wanted;
         }
         // Otherwise what is shown stays a moment, then goes.
-        if (this.shown &&
-            (now - this.shownSince < COACHING_SHOWN_AT_LEAST_MS || now - this.shownLastWanted < COACHING_GONE_AFTER_MS)) {
-            return this.shown;
+        if (this.shown) {
+            if (this.shownUnwantedSince === null)
+                this.shownUnwantedSince = now;
+            if (now - this.shownSince < COACHING_SHOWN_AT_LEAST_MS || now - this.shownUnwantedSince < COACHING_GONE_AFTER_MS) {
+                return this.shown;
+            }
         }
         this.shownTopic = null;
         this.shown = null;
+        this.shownUnwantedSince = null;
         return null;
     }
 }

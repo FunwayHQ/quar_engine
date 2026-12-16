@@ -234,6 +234,40 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- **A watch kept while its hand is out of view no longer goes when the
+  camera's frames stall for half a second** (2026-12-16). The hands module
+  let every hand go, kept ones too, once no camera frame had come for
+  500 ms (`STALE_MS`). A hand kept for something that stays now goes only
+  after 2 s without frames (`KEPT_WITHOUT_FRAMES_MS`), its arm compared
+  again once frames come back, and a hand followed when the frames stall
+  is kept as when the model loses it. Found in the site test of the watch
+  kept out of view, which lost it in two runs of four when two ran at
+  once: with MediaPipe on the processor in both, the page drew two or
+  three frames a second, and camera frames reached the hands module 0.6
+  to 0.7 s apart (0.2 to 0.5 s with one test running). Four runs of two
+  at once now all pass. A phone's camera gives thirty frames a second, so
+  there only a page held up that long would show it. The test now waits
+  for the hand to be let go before it looks (once, the model's first look
+  at the arm alone still found the hand there), and its step bringing the
+  camera nearer reads the hand only where the model has it.
+- **Advice is no longer let go by a page held up** (2026-12-16). Advice
+  that has been shown goes once it has not been wanted for 0.7 s
+  (`COACHING_GONE_AFTER_MS`); that time was counted from the last update
+  that wanted it, so a page held up for 0.7 s let the advice go at the
+  first frame after, before any fresh reading had come: the advice to slow
+  down went while the phone still turned. It is now counted from the first
+  update that no longer wants it (`SettledAdvice`, which `Coaching` and
+  `slowDownCoach` use). Found when the slow-down test on the browser's AR
+  failed once in the whole site suite here, and three of twelve when run
+  three times over. The test's emulated phone is now turned to where it is
+  at each frame's own time, as IWER begins the frame: turned by a timer of
+  the page's, a page held up handed the session a pose from before the
+  hold with a time after it, and the turn read as slow (75 degrees a second
+  for 180). The engine's test holds its made-up picture still (one that
+  slides over the desk was now and then read as travel, and a point
+  mapped, after which there was rightly no travel to ask for: 1 run in 8),
+  and the rates are read until one comes. Run six at a time, six times
+  each, all four pass.
 - **The hands demo's watch strap is no longer cut off just past its case**
   (2026-12-16, from the user's fifth try on a phone, a photo and a video:
   "It's better, but still crops the model sometimes too much"). Where the

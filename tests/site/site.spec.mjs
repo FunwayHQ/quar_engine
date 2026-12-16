@@ -739,8 +739,8 @@ async function cameraShowingAHand(page, { width = 480, height = 640, fovY = 70, 
  * bottle's axis that far straight ahead and upright, as the page's camera
  * (70 degrees across the frame) sees it.
  */
-async function cameraShowing(page, picture, { width, degrees, round = null }) {
-  await page.addInitScript(({ picture, width, degrees, round }) => {
+async function cameraShowing(page, picture, { width, degrees, round = null, still = false }) {
+  await page.addInitScript(({ picture, width, degrees, round, still }) => {
     const canvas = document.createElement('canvas');
     canvas.width = 1280;
     canvas.height = 720;
@@ -789,7 +789,9 @@ async function cameraShowing(page, picture, { width, degrees, round = null }) {
       ctx.fillStyle = '#a0522d'; ctx.fillRect(1080, 520, 140, 90);
       ctx.fillStyle = '#3c6e47'; ctx.fillRect(140, 560, 90, 90);
       if (!window.hideTarget && image.complete && image.naturalWidth) {
-        ctx.translate(640 + 12 * Math.sin(time / 700), 360 + 6 * Math.cos(time / 900));
+        // The picture slides a little over the desk, unless it is to stand still.
+        const sway = still ? 0 : 1;
+        ctx.translate(640 + sway * 12 * Math.sin(time / 700), 360 + sway * 6 * Math.cos(time / 900));
         ctx.rotate((degrees * Math.PI) / 180);
         if (round) {
           columns ??= columnsRound();
@@ -811,7 +813,7 @@ async function cameraShowing(page, picture, { width, degrees, round = null }) {
     requestAnimationFrame(draw);
     const stream = canvas.captureStream(30);
     navigator.mediaDevices.getUserMedia = async () => stream;
-  }, { picture, width, degrees, round });
+  }, { picture, width, degrees, round, still });
 }
 
 test('landing page: the live tracker runs and holds the cube', async ({ page, baseURL }) => {
@@ -5226,6 +5228,8 @@ test.describe('hands', () => {
       const pose = { ...start, pitch: 60 - 2 * step, at: [0, -0.03 + 0.002 * step, -0.32 + 0.01 * step] };
       await page.evaluate((poses) => (window.handPoses = poses), [pose]);
       await page.waitForTimeout(300);
+      // Read where the model has the hand: it can lose it for a look (below).
+      await page.waitForFunction(() => window.quarDemo.hands.hand('right'), null, { timeout: 5_000 });
       sizes.push(await page.evaluate(() => {
         const { looks, hands } = window.quarDemo;
         const hand = hands.hand('right');
@@ -5240,10 +5244,12 @@ test.describe('hands', () => {
     }
     console.log(`brought nearer: ${rounded(sizes)}`);
     // The hand's number is not held: on a busy machine (the model taking a
-    // fifth of a second a look) it lost the hand for a look at most steps
-    // and found it again where it was, under a new number, with its arm as
-    // measured, so the watch kept its size and its place, which is what a
-    // person sees (2026-12-15: numbers 18 to 23 over the nine steps).
+    // fifth of a second a look, and the drawn camera's frames coming five
+    // times a second, now and then half a second apart) it lost the hand
+    // for a look at most steps and found it again where it was, under a
+    // new number, with its arm as measured, so the watch kept its size and
+    // its place, which is what a person sees (2026-12-15: numbers 18 to 23
+    // over the nine steps).
     for (const size of sizes) {
       expect(size).not.toBeNull();
       expect(size.forearm).toEqual(sizes[0].forearm);
@@ -5329,7 +5335,27 @@ test.describe('hands', () => {
     // A second more on the hand, for how its arm looks there to be noted.
     await page.waitForTimeout(1000);
     await page.evaluate((poses) => (window.handPoses = poses), [{ ...last, armOnly: true }]);
-    await page.waitForFunction(() => !window.quarDemo.hands.hand('right'), null, { timeout: 10_000 });
+    // Once the model has let the hand go and nothing else is taken for a
+    // hand: in one run of eight, the model's first look at the arm alone
+    // still found a hand there, the other way round, for a look or two.
+    const settled = await page.evaluate(async () => {
+      const { hands } = window.quarDemo;
+      const seen = [];
+      const began = performance.now();
+      while (performance.now() - began < 10_000) {
+        const state = {
+          at: Math.round(performance.now() - began),
+          found: hands.hands.map((hand) => `${hand.side} ${hand.id}`),
+          kept: Boolean(hands.keptHand('right')),
+        };
+        if (!seen.length || JSON.stringify({ ...seen.at(-1), at: 0 }) !== JSON.stringify({ ...state, at: 0 })) seen.push(state);
+        if (!state.found.length && state.kept) return { ok: true, seen };
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return { ok: false, seen };
+    });
+    console.log(`the arm alone, until the hand is let go: ${JSON.stringify(settled.seen)}`);
+    expect(settled.ok).toBe(true);
     const kept = [];
     for (let i = 0; i < 8; i += 1) {
       kept.push(await page.evaluate(() => {
@@ -5339,6 +5365,9 @@ test.describe('hands', () => {
         return {
           found: hands.hands.length,
           kept: Boolean(hand),
+          // How long since the last camera frame (the drawn camera's come
+          // five times a second here, now and then half a second apart).
+          sinceFrame: Math.round(performance.now() - hands.lastCameraFrame),
           shown: watch.visible && watch.children.every((child) => child.visible),
           hider: looks.occluders.right.object.visible,
           onTheArm: Boolean(hand) && watch.position.toArray().every((v, k) => Math.abs(v - hand.forearm.position[k]) < 1e-9),
@@ -5348,7 +5377,7 @@ test.describe('hands', () => {
       }));
       await page.waitForTimeout(250);
     }
-    console.log(`the hand out of view: ${rounded(kept.map(({ position, ...rest }) => rest))}`);
+    console.log(`the hand out of view: ${JSON.stringify(kept.map(({ position, hint, ...rest }) => rest))}`);
     for (const one of kept) {
       expect(one.found).toBe(0);
       expect(one.kept).toBe(true);
@@ -8666,7 +8695,10 @@ test.describe('slowing down', () => {
   test('on the engine: asked before anything else while the gyroscope says the phone turns too fast, then let go', async ({ page }) => {
     test.setTimeout(150_000);
     await gyroscopeSaying(page, 150);
-    await cameraShowing(page, '/assets/demo-target.jpg', { width: 520, degrees: 0 });
+    // The picture stands still: one that slides over the desk is now and then
+    // read as travel, and a point mapped (1 in 8 runs, 2026-12-16), after
+    // which there is rightly no travel to ask for.
+    await cameraShowing(page, '/assets/demo-target.jpg', { width: 520, degrees: 0, still: true });
     const { problems } = watch(page);
     await page.goto('/ar-demo.html');
     await page.click('#start-btn');
@@ -8677,25 +8709,27 @@ test.describe('slowing down', () => {
     await expect.poll(() => page.evaluate(() => window.quarDemo.session.tracking), { timeout: 30_000 }).toBe('tracking');
     // Held still, the picture never maps (one camera sees depth only once
     // it travels): coaching asks for a little travel, and nothing more.
-    await expect(page.locator('#hint')).toHaveAttribute('data-coaching', 'depth', { timeout: 30_000 }).catch(async (error) => {
+    const askedForTravel = (timeout) => expect(page.locator('#hint')).toHaveAttribute('data-coaching', 'depth', { timeout }).catch(async (error) => {
       const stood = await page.evaluate(() => {
         const { session } = window.quarDemo;
         const d = session.details;
-        return { tracking: session.tracking, turnRate: session.turnRate, mapPoints: d?.mapPoints, points: d?.points, thread: d?.thread, gyro: d?.gyro };
+        return { tracking: session.tracking, turnRate: session.turnRate, mapPoints: d?.mapPoints, points: d?.points, thread: d?.thread, gyro: d?.gyro, held: session.held.length };
       });
       throw new Error(`${error.message}\nThe session stood so: ${JSON.stringify(stood)}`);
     });
+    await askedForTravel(30_000);
     expect(await page.evaluate(() => window.quarDemo.session.turnRate ?? 0)).toBeLessThan(10);
 
     await noteTheHint(page);
     await page.evaluate(() => { window.spinning = true; });
     await askedToSlowDown(page);
-    expect(await page.evaluate(() => window.quarDemo.session.turnRate)).toBeCloseTo(150, 5);
+    // (Polled: a page held up for 0.3 s has no fresh reading of the turn.)
+    await expect.poll(() => page.evaluate(() => window.quarDemo.session.turnRate), { timeout: 2_000 }).toBeCloseTo(150, 5);
     await page.waitForTimeout(800);
     await page.evaluate(() => { window.spinning = false; window.slowDownTimes.stopped = performance.now(); });
     await noLongerAsked(page);
     // And back to what the tracking needs.
-    await expect(page.locator('#hint')).toHaveAttribute('data-coaching', 'depth', { timeout: 10_000 });
+    await askedForTravel(10_000);
     await expect(page.locator('#hint')).toBeVisible();
     expect(problems).toEqual([]);
   });
@@ -8729,33 +8763,39 @@ test.describe('slowing down', () => {
     await page.click('#start-btn');
     await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
     await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+    // (Read until a rate comes: with frames more than 0.3 s apart, on a busy
+    // machine, there is none, and the session rightly says null.)
+    const stillRate = () => expect.poll(() => page.evaluate(() => window.quarDemo.session.turnRate), { timeout: 5_000 }).toBeLessThan(1);
     await page.waitForTimeout(1_000);
-    expect(await page.evaluate(() => window.quarDemo.session.turnRate)).toBeLessThan(1);
+    await stillRate();
 
-    // The phone swung round on the spot at 180 degrees a second, its
-    // orientation set by the clock, at every frame and between them (a pose
-    // that stood still for one frame would read as a moment of no turn).
+    // The phone swung round on the spot at 180 degrees a second, turned to
+    // where it is at each frame's own time as IWER begins the frame, before
+    // it places the viewer. (Turned by a timer of the page's, a page held up
+    // handed a pose from before the hold with a time after it, and the turn
+    // read as slow: 75 degrees a second once, with the suite running.)
     await noteTheHint(page);
     await page.evaluate(() => {
+      const device = window.xrDevice;
+      const own = Object.getOwnPropertySymbols(device).map((key) => device[key]).find((state) => typeof state?.onFrameStart === 'function');
+      const frameStart = own.onFrameStart;
       const began = performance.now();
-      const turn = () => {
-        const angle = (Math.PI * (performance.now() - began)) / 1000;
-        window.xrDevice.quaternion.set(0, Math.sin(angle / 2), 0, Math.cos(angle / 2));
+      own.onFrameStart = (frame) => {
+        const angle = (Math.PI * (frame.predictedDisplayTime - began)) / 1000;
+        device.quaternion.set(0, Math.sin(angle / 2), 0, Math.cos(angle / 2));
+        frameStart(frame);
       };
-      window.spin = setInterval(turn, 4);
-      const each = () => { if (window.spin) { turn(); requestAnimationFrame(each); } };
-      requestAnimationFrame(each);
+      window.stopSpinning = () => { own.onFrameStart = frameStart; };
     });
     await askedToSlowDown(page);
-    expect(await page.evaluate(() => window.quarDemo.session.turnRate)).toBeGreaterThan(90);
+    await expect.poll(() => page.evaluate(() => window.quarDemo.session.turnRate), { timeout: 2_000 }).toBeCloseTo(180, 0);
     await page.waitForTimeout(500);
     await page.evaluate(() => {
-      clearInterval(window.spin);
-      window.spin = null;
+      window.stopSpinning();
       window.slowDownTimes.stopped = performance.now();
     });
     await noLongerAsked(page);
-    expect(await page.evaluate(() => window.quarDemo.session.turnRate)).toBeLessThan(1);
+    await stillRate();
     expect(problems).toEqual([]);
   });
 

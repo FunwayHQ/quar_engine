@@ -43,8 +43,17 @@ const KEEP_ASKED_MS = 1000;
 /** The most hands followed. */
 export const MOST_HANDS = 2;
 
-/** Hands are let go when no camera frame has come for this long (the session ended, or the camera stalled). */
+/** Hands are let go when no camera frame has come for this long (the session ended, or the camera stalled)... */
 const STALE_MS = 500;
+/**
+ * ...but a hand kept for something that stays (`keptHand`) only after this
+ * long: until frames come back there is nothing to say that its arm has
+ * gone, and a page slowed down to two or three frames a second let the
+ * watch go while the arm was still in view (the site's test with two such
+ * tests at once, MediaPipe on the processor in both: frames came 0.6 to
+ * 0.7 s apart).
+ */
+const KEPT_WITHOUT_FRAMES_MS = 2000;
 
 /** A hand found again is one whose palm is within this share of the picture of where a hand was a look ago. */
 const SAME_HAND = 0.2;
@@ -443,11 +452,16 @@ export class Hands {
       }
       this.checkKept(frame, time);
     } else if (time - this.lastCameraFrame > STALE_MS) {
-      for (const old of this.followed) this.lost.push(lostOf(old));
+      // No picture to follow the hands in: they are let go, and kept where
+      // something asks to stay, as when the model loses them.
+      for (const old of this.followed) {
+        this.lost.push(lostOf(old));
+        this.keep(old, time);
+      }
       this.followed = [];
       this.found = [];
-      // Nor is a hand kept with no picture to look for its arm in.
-      this.kept = {};
+      // Nor is a hand kept for long with no picture to look for its arm in.
+      if (time - this.lastCameraFrame > KEPT_WITHOUT_FRAMES_MS) this.kept = {};
     }
     this.follow();
     this.frames.callSafely({ time, looked, hands: this.found });
