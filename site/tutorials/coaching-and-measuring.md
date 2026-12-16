@@ -44,7 +44,7 @@ The two ends are small spheres, held like the boxes of tutorial 2. The tape is a
 
 <!-- code: coaching-and-measuring.html#mark -->
 
-Each frame the page reads where the ends are, rather than remembering where it put them: the tracking may have moved them since, as it corrects itself.
+Each frame the page reads where the ends are, rather than remembering where it put them: the tracking may have moved them since, as it corrects itself. Under a metre the length is given to a tenth of a centimetre, so that the tape can be checked against something of known size, such as a bank card (8.56 cm long).
 
 <!-- code: coaching-and-measuring.html#length -->
 

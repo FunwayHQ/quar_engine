@@ -23,6 +23,14 @@
  *                       them (default: as on the device; recordings made
  *                       before the engine took them did not give them)
  *                       (QUAR_STRETCHES=1 lists every two seconds compared)
+ *   --code-size <cm>    a QR code of this width (in centimetres, from the
+ *                       outer edge of one corner square to the other's) was
+ *                       in view: read it in every frame with the engine's QR
+ *                       reader, and set the engine's distances against it
+ *                       (the code's width in the engine's world, and the
+ *                       camera's distance to it); the sheet to print is
+ *                       docs/assets/quar-measuring-sheet.svg
+ *                       (QUAR_CODE_FRAMES=1 lists every frame)
  *   --slide             measure how far a virtual object would slide against
  *                       the picture (takes a few seconds)
  *   --surfaces          list the floors, table tops and walls the engine
@@ -1227,6 +1235,205 @@ function reportMetres(shown, frames, log) {
   }
 }
 
+// --------------------------------------------------- a code of known size
+
+/**
+ * The QR code read in each frame by the engine's own reader, through the
+ * lens the tracker is given (its field of view along the longer side):
+ * `{ seen, lens }`, `seen[i]` null or `{ text, px, corners, centre,
+ * distance }` for the largest code read whose tilt was measured (corners in
+ * the reader's order, top left, top right, bottom right, bottom left of the
+ * code itself; `distance` in metres, from the code's size).
+ */
+function readCodes(engine, session, frameFiles, fieldOfView, codeSize) {
+  const { width, height } = session.processing;
+  const f = Math.max(width, height) / 2 / Math.tan((fieldOfView * Math.PI) / 360);
+  const lens = { f, cx: width / 2, cy: height / 2 };
+  const detector = new engine.QrDetectorHandle();
+  detector.set_intrinsics(f, f, lens.cx, lens.cy);
+  detector.set_qr_size(codeSize);
+  const rgba = new Uint8ClampedArray(width * height * 4).fill(255);
+  const seen = frameFiles.map((file) => {
+    const { grey } = readPgm(file());
+    for (let i = 0, o = 0; i < grey.length; i += 1, o += 4) {
+      rgba[o] = grey[i];
+      rgba[o + 1] = grey[i];
+      rgba[o + 2] = grey[i];
+    }
+    let best = null;
+    for (const qr of detector.detect(rgba, width, height)) {
+      if (qr.decoded && qr.tilt_measured && qr.has_pose && (!best || qr.size_pixels > best.size_pixels)) best = qr;
+    }
+    if (!best) return null;
+    const corners = [
+      [best.corner_tl_x, best.corner_tl_y], [best.corner_tr_x, best.corner_tr_y],
+      [best.corner_br_x, best.corner_br_y], [best.corner_bl_x, best.corner_bl_y],
+    ];
+    const centre = diagonalsMeet(corners);
+    if (!centre) return null;
+    return { text: best.text, px: best.size_pixels, corners, centre, distance: Math.hypot(best.pose_tx, best.pose_ty, best.pose_tz) };
+  });
+  detector.free();
+  return { seen, lens };
+}
+
+/** Where the diagonals of a quadrilateral meet: the middle of a square seen in perspective. */
+function diagonalsMeet([a, b, c, d]) {
+  const r = [c[0] - a[0], c[1] - a[1]];
+  const q = [d[0] - b[0], d[1] - b[1]];
+  const cross = r[0] * q[1] - r[1] * q[0];
+  if (Math.abs(cross) < 1e-9) return null;
+  const s = ((b[0] - a[0]) * q[1] - (b[1] - a[1]) * q[0]) / cross;
+  return [a[0] + s * r[0], a[1] + s * r[1]];
+}
+
+/** The line of sight through pixel `at` of a frame whose pose is `pose`: `{ from, along }`, in the world. */
+function sightLine(lens, pose, at) {
+  const along = apply(quaternionToMatrix(pose.rotation), [(at[0] - lens.cx) / lens.f, (at[1] - lens.cy) / lens.f, 1]);
+  const length = norm(along);
+  return { from: pose.translation, along: along.map((v) => v / length) };
+}
+
+/**
+ * The point that lines of sight pass nearest, in the least squares, with
+ * those that pass it further than three times the typical angle (and over a
+ * tenth of a degree) left out once: `{ point, kept, opening }`, `opening`
+ * the widest angle between two of the lines kept (radians); null where the
+ * lines are too nearly parallel to meet anywhere.
+ */
+function whereLinesMeet(lines) {
+  const meet = (some) => {
+    const a = new Array(9).fill(0);
+    const b = [0, 0, 0];
+    for (const { from, along } of some) {
+      for (let i = 0; i < 3; i += 1) {
+        for (let j = 0; j < 3; j += 1) {
+          const p = (i === j ? 1 : 0) - along[i] * along[j];
+          a[i * 3 + j] += p;
+          b[i] += p * from[j];
+        }
+      }
+    }
+    const inverse = invert3(a);
+    return inverse ? apply(inverse, b) : null;
+  };
+  const off = (point, { from, along }) => {
+    const to = [point[0] - from[0], point[1] - from[1], point[2] - from[2]];
+    const cos = (to[0] * along[0] + to[1] * along[1] + to[2] * along[2]) / Math.max(norm(to), 1e-12);
+    return Math.acos(Math.max(-1, Math.min(1, cos)));
+  };
+  let point = meet(lines);
+  if (!point) return null;
+  const typical = percentile(lines.map((line) => off(point, line)), 0.5);
+  const kept = lines.filter((line) => off(point, line) <= Math.max(3 * typical, (0.1 * Math.PI) / 180));
+  point = kept.length >= 2 ? meet(kept) : null;
+  if (!point) return null;
+  // The widest angle between two lines kept, from the directions furthest
+  // apart about their middle.
+  const middle = [0, 1, 2].map((i) => kept.reduce((s, line) => s + line.along[i], 0));
+  const m = norm(middle);
+  const cosines = kept.map(({ along }) => (along[0] * middle[0] + along[1] * middle[1] + along[2] * middle[2]) / m);
+  const opening = 2 * Math.acos(Math.max(-1, Math.min(1, Math.min(...cosines))));
+  return { point, kept: kept.length, opening };
+}
+
+/**
+ * The code of known size placed in the engine's world from the frames
+ * given (`sightings`: `{ i, pose, code }`, poses in one unit): its width
+ * there, and for each frame the camera's distance to its middle by the
+ * engine against the distance its size gives. Null where it cannot be
+ * placed: fewer than ten sightings, or a camera that moved too little about
+ * it (lines of sight opening under three degrees).
+ */
+function placeCode(lens, sightings) {
+  if (sightings.length < 10) return null;
+  const centre = whereLinesMeet(sightings.map((s) => sightLine(lens, s.pose, s.code.centre)));
+  if (!centre || centre.opening < (3 * Math.PI) / 180) return { opening: centre ? centre.opening : 0 };
+  const corners = [0, 1, 2, 3].map((k) => whereLinesMeet(sightings.map((s) => sightLine(lens, s.pose, s.code.corners[k]))));
+  if (corners.some((c) => !c)) return { opening: centre.opening };
+  const between = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const sides = [0, 1, 2, 3].map((k) => between(corners[k].point, corners[(k + 1) % 4].point));
+  const distances = sightings.map((s) => ({
+    i: s.i,
+    px: s.code.px,
+    code: s.code.distance,
+    engine: between(centre.point, s.pose.translation),
+  }));
+  return { opening: centre.opening, width: sides.reduce((s, v) => s + v, 0) / 4, sides, distances };
+}
+
+/**
+ * `--code-size`: the engine's distances set against a QR code of known
+ * size in view (`codeSize`, its width in metres, from the outer edge of one
+ * corner square to the outer edge of the other, as on the sheet to print,
+ * docs/assets/quar-measuring-sheet.svg).
+ *
+ * The engine's own reader finds the code in every frame, and its size says
+ * how far the camera is from it. Its corners and its middle, seen from
+ * every frame, are placed in the engine's world through the poses of the
+ * replay. Two measures of the engine's units against metres follow: the
+ * code's width there against its true width (as a measuring tape between
+ * its corners would read it), and the camera's distance to its middle by
+ * the engine against the distance by its size. A lens taken a little too
+ * wide or too narrow changes both distances alike (they scale with the
+ * focal length) and leaves the width as it is, so neither ratio leans on
+ * the lens being right. The frames after the world was put in metres are
+ * placed on their own, and those before it on their own, in the engine's
+ * units then. `QUAR_CODE_FRAMES=1` lists every frame.
+ */
+function reportCode(engine, session, frameFiles, frames, settings, results, codeSize, log) {
+  const { seen, lens } = readCodes(engine, session, frameFiles, settings.fieldOfView, codeSize);
+  const read = seen.filter(Boolean);
+  const cm = (m) => (m * 100).toFixed(1);
+  const seconds = (i) => ((frames[i].at - frames[0].at) / 1000).toFixed(1);
+  const texts = [...new Set(read.map((c) => c.text))];
+  if (!read.length) {
+    log(`\nQR code of ${cm(codeSize)} cm: not read in any frame (a code is read where it is about 70 pixels across or more, and turned less than 40 degrees or so from facing the camera).`);
+    return { read: 0, metres: null, assumed: null };
+  }
+  const px = read.map((c) => c.px);
+  log(`\nQR code of ${cm(codeSize)} cm (${texts.map((t) => JSON.stringify(t)).join(', ')}): read in ${read.length} of ${seen.length} frames, typically ${percentile(px, 0.5).toFixed(0)} pixels across (${Math.min(...px).toFixed(0)} to ${Math.max(...px).toFixed(0)}).`);
+
+  const sightings = (units) => results
+    .map((r, i) => ({ i, pose: r.pose, units: r.units, code: seen[i] }))
+    .filter((s) => s.pose && s.code && s.units === units);
+  const describe = (placed, sights, name, unit) => {
+    if (!placed) {
+      log(`  ${name}: read in ${sights.length} frames with a pose, too few to place the code (ten are needed).`);
+      return null;
+    }
+    if (!placed.width) {
+      log(`  ${name}: the camera moved too little about the code to place it (its lines of sight open ${degrees(placed.opening).toFixed(1)} degrees; three are needed).`);
+      return null;
+    }
+    const ratios = placed.distances.map((d) => d.engine / d.code);
+    const byWidth = placed.width / codeSize;
+    const byDistance = percentile(ratios, 0.5);
+    const near = percentile(placed.distances.map((d) => d.code), 0.5);
+    const first = sights[0].i;
+    const last = sights[sights.length - 1].i;
+    log(`  ${name} (frames ${first} to ${last}, ${seconds(first)} to ${seconds(last)} s; ${sights.length} sightings, their lines of sight opening ${degrees(placed.opening).toFixed(0)} degrees):`);
+    log(`    the code is ${unit === 'metres' ? `${cm(placed.width)} cm` : `${placed.width.toFixed(3)} units`} wide in the engine's world: ${byWidth.toFixed(3)} ${unit === 'metres' ? 'times its true width' : 'units to a true metre'}.`);
+    log(`    The camera's distance to it by the engine, against by its size (typically ${near.toFixed(2)} m): ${byDistance.toFixed(3)} typically, ${percentile(ratios, 0.1).toFixed(3)} to ${percentile(ratios, 0.9).toFixed(3)} in nine frames of ten.`);
+    if (ratios.length >= 30) {
+      const third = Math.floor(ratios.length / 3);
+      log(`    Over the frames: ${percentile(ratios.slice(0, third), 0.5).toFixed(3)} in the first third, ${percentile(ratios.slice(third, 2 * third), 0.5).toFixed(3)} in the middle one, ${percentile(ratios.slice(2 * third), 0.5).toFixed(3)} in the last.`);
+    }
+    if (process.env.QUAR_CODE_FRAMES) {
+      for (const d of placed.distances) {
+        log(`      frame ${String(d.i).padStart(4)} (${seconds(d.i).padStart(5)} s): ${d.px.toFixed(0).padStart(4)} px, by its size ${d.code.toFixed(3)} m, by the engine ${d.engine.toFixed(3)} ${unit === 'metres' ? 'm' : 'units'}: ${(d.engine / d.code).toFixed(3)}`);
+      }
+    }
+    return { width: placed.width, byWidth, byDistance, sightings: sights.length, opening: placed.opening, distances: placed.distances };
+  };
+  const inMetres = sightings('metres');
+  const inUnits = sightings('assumed');
+  const metres = inMetres.length ? describe(placeCode(lens, inMetres), inMetres, 'With the world in metres', 'metres') : null;
+  if (!inMetres.length) log('  The world was never put in metres while the code was in view.');
+  const assumed = inUnits.length ? describe(placeCode(lens, inUnits), inUnits, inMetres.length ? 'Before that, in the units the engine assumed' : 'In the units the engine assumed', 'units') : null;
+  return { read: read.length, metres, assumed };
+}
+
 // ------------------------------------------------------------------- main
 
 function parseArguments(argv) {
@@ -1252,13 +1459,17 @@ function parseArguments(argv) {
       if (value === 'none') options.gyroReading = null;
       else if ((order === 'webkit' || order === 'standard') && Number.isFinite(Number(delay)) && delay !== '') options.gyroReading = { order, delay: Number(delay) };
       else throw new Error('--gyro-reading takes "none", or an axis order and a delay such as "webkit:38".');
+    } else if (arg === '--code-size') {
+      const centimetres = Number(argv[++i]);
+      if (!(centimetres > 0 && centimetres < 500)) throw new Error('--code-size takes the code\'s width in centimetres, such as 14.');
+      options.codeSize = centimetres / 100;
     } else if (arg === '--slide') options.slide = true;
     else if (arg === '--surfaces' || arg === '--floor') options.surfaces = true; // --floor is the older name
     else if (arg === '--csv') options.csv = argv[++i];
     else if (!arg.startsWith('--') && !options.file) options.file = arg;
     else throw new Error(`Unknown option ${arg}`);
   }
-  if (!options.file) throw new Error('Usage: node tools/replay.mjs <recording.zip> [--pkg dir] [--smoothing 0..1] [--scale x] [--fov degrees] [--fov-search] [--gyro on|off] [--gyro-reading none|order:ms] [--metres on|off] [--slide] [--surfaces] [--csv file]');
+  if (!options.file) throw new Error('Usage: node tools/replay.mjs <recording.zip> [--pkg dir] [--smoothing 0..1] [--scale x] [--fov degrees] [--fov-search] [--gyro on|off] [--gyro-reading none|order:ms] [--metres on|off] [--code-size cm] [--slide] [--surfaces] [--csv file]');
   return options;
 }
 
@@ -1365,6 +1576,9 @@ export async function replay(options, log = console.log) {
   }
 
   if (shown.metresUse) reportMetres(shown, frames, log);
+  // Against a code of known size, by the poses the engine gave (unsmoothed:
+  // what it measured, rather than what it showed).
+  const code = options.codeSize ? reportCode(engine, session, frameFiles, frames, settings, unsmoothed.results, options.codeSize, log) : null;
 
   const fromMap = shown.results.filter((r) => r.report && r.report.map_points > 0);
   if (fromMap.length) {
@@ -1403,7 +1617,7 @@ export async function replay(options, log = console.log) {
     writeFileSync(options.csv, `${rows.join('\n')}\n`);
     log(`\nWrote ${options.csv}`);
   }
-  return { session, shown, unsmoothed, cameraOnly, gyro, slide, surfaces, search, asRecorded, up };
+  return { session, shown, unsmoothed, cameraOnly, gyro, slide, surfaces, search, asRecorded, up, code };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

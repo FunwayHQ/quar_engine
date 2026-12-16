@@ -6,6 +6,44 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **A check of the engine's metres against a QR code of known size**
+  (phase 10, first part, 2026-12-16). On the iPhone the tutorials'
+  measuring tape read a bank card (85.6 mm) as 8 cm, about 7% short: one
+  measurement, with nothing to say where the shortfall comes from. These
+  are the means to measure it on recordings.
+  - A sheet to print, `docs/assets/quar-measuring-sheet.svg` (written by
+    `scripts/measuring_sheet.py` when the site is built): the site's
+    address as a QR code 14 cm wide, and a line 10 cm long to check that
+    the printer kept the size.
+  - The record page looks for a QR code in every tenth frame, with the
+    engine's own reader, and says when one is in view and how many pixels
+    across ("QR code in view", under More, and the hint once a code has
+    been seen). Its length is set under More, from 8 to 30 seconds, and
+    kept on the device (`quar-record-seconds`).
+  - `tools/replay.mjs --code-size <cm>` reads the code in every frame of a
+    recording and places its corners and its middle in the engine's world
+    by the poses of the replay, the frames before and after the world was
+    put in metres apart. It reports two measures of the engine's metres:
+    the code's width there against its true width, and the camera's
+    distance to it by the engine against the distance its size gives
+    (`QUAR_CODE_FRAMES=1`, every frame). A lens taken a little wrong moves
+    both distances alike and leaves the width as it is, so neither leans on
+    the field of view.
+  - In the built package's tests the sheet, as the site serves it, is held
+    up 60 cm from a phone swayed side to side in a room in metres: read in
+    all 360 frames, about 98 pixels across, it says a true metre comes out
+    as 1.007 in the engine's world by its width and by its distance, where
+    the true poses say 1.004.
+  - The measuring tape reads tenths of a centimetre under a metre ("8.1
+    cm"), so that it can be checked against something of known size.
+  - What the iPhone recordings show, with nothing of known size in view:
+    the accelerometer agrees best with the frames 10 to 20 ms later than
+    the gyroscope's delay puts them (a scratch sweep of the engine's own
+    comparison, not kept). Allowing for that would raise the measure of
+    metres by 0.2 to 1.3%; noise in the tracker's positions could account
+    for at most another 0.3 to 1.6%. Neither explains 7%, so nothing in the
+    engine was changed for it.
+
 - **Coaching asks to slow down when the phone turns too fast to follow**
   (`tooFast`, the first of its topics). Asked for on 2026-12-16: "I want to
   add a special hint when the phone is moving too fast to all the demos";
@@ -91,6 +129,24 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Changed
 
+- **What the pages say of the sky: seen on a phone once, at dusk, and
+  measured at night** (2026-12-16). A photo from the user, taken with the
+  sky demo's shutter at dusk in a park: the sky found through bare trees,
+  and the night, the northern lights and the planet drawn only there, the
+  trunks, the ground and the buildings in front; thin branches taken for
+  sky and clumps of twigs for not-sky (the model sees the picture at 144 by
+  256), so the planet had soft dark holes and its ring was smeared. Then
+  the model on ten CC0 night panoramas from Poly Haven, each seen as a
+  phone held upright sees it, exposed brighter and darker: a blue night sky
+  over a lit city square, a modern quarter at dusk or a suburban street
+  found well (looking up, 65 to 91% of the view taken for sky, with clean
+  edges round buildings and leafy trees); bare trees taken whole for
+  not-sky; an overcast city sky lit orange by street lamps hardly found (2
+  to 14%), a purple-grey cloudy one only in patches; dark cloud straight
+  overhead and a starry sky often missed looking up, though found near the
+  horizon. The landing page, its questions, the README, `llms.txt`, the
+  comparison with 8th Wall and the skill's limits say so. Nothing in the
+  module changed.
 - **A hand is placed by its palm as the model marks it** (`PALM_SHAPE`,
   `sdk/src/modules/hands/geometry.ts`). The placing fitted an average
   palm made from where the joints of a hand are; MediaPipe marks the wrist
@@ -178,6 +234,27 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- **The hands demo's watch strap is no longer cut off just past its case**
+  (2026-12-16, from the user's fifth try on a phone, a photo and a video:
+  "It's better, but still crops the model sometimes too much"). Where the
+  arm was not measured within a second and a half (on the video, the back
+  of the hand up, with a sleeve near the wrist), the watch was shown round
+  an average arm and kept that strap, as it should once set; but the
+  hider, which hides what lies behind the arm, followed the arm as the
+  hands module measured it a moment later (wider, on the user's arm) and
+  swallowed the strap just past the lugs. On the video the strap showed to
+  the arm's outline for under a second, then was cut. Now the hider goes
+  round the arm the strap was made for (`armUnderTheWatch`), and a watch
+  shown round an average arm while it waited is fitted once more when the
+  arm is measured, its case staying a real watch's size. The site test of
+  hands lying tilted away hands the looks a hand whose arm is not measured
+  for four seconds, then measured: the watch round an average arm, then
+  round the arm measured and nothing else, and the hider as wide as the
+  strap's arm in every frame shown; it fails on the code before. The same
+  video showed a watch kept while the hand was out of view staying off the
+  wrist for about 0.9 s when the arm moved along its length (the check
+  compares colours, the same all along an arm): left as it is, and noted
+  in CLAUDE.md's known limits. **Not yet seen on a phone.**
 - **The sky forgets what it saw before the world was levelled.** On the
   engine, the sky module could look at the camera before the phone's
   orientation sensor had levelled the session's world: on a slow machine,

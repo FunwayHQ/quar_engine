@@ -209,8 +209,10 @@
         : `${length.toFixed(2)} units, not yet in metres`;
     }
 
+    // Tenths of a centimetre under a metre: enough to check the
+    // tape against something of known size.
     function inMetres(metres) {
-      if (metres < 1) return `${Math.round(metres * 100)} cm`;
+      if (metres < 1) return `${(metres * 100).toFixed(1)} cm`;
       return `${metres.toFixed(2)} m`;
     }
     // [/length]

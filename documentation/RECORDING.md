@@ -15,7 +15,8 @@ so a tracking problem can be studied, and a fix checked, without the phone.
   objects on it, a bookshelf, a patterned floor. A blank wall gives the
   tracker nothing to hold on to (unless a blank wall is the problem you want
   to show).
-- Each recording is a file of about 40 MB.
+- A recording lasts 8 seconds unless you set it longer (up to 30) under
+  **More**, and makes a file of about 5 MB for each second.
 - The file contains the camera pictures. Look at what is in view before you
   record, and before you send the file to anyone.
 
@@ -32,8 +33,8 @@ so a tracking problem can be studied, and a fix checked, without the phone.
    phone's gyroscope is read, and the recording notes that it did.) Tap
    **More** again to close the panel.
 4. Get into position for the movement you want to record.
-5. Tap **Record 8 seconds**. Tracking restarts at that moment (the cube jumps
-   back in front of you) and the bar counts down.
+5. Tap **Record 8 seconds** (or as many as you set). Tracking restarts at
+   that moment (the cube jumps back in front of you) and the bar counts down.
 6. Make the movement. Keep going until the countdown ends.
 7. The page packs the file, which takes a few seconds. Then tap
    **Share recording** (and choose AirDrop, Mail, a messenger...) or
@@ -69,11 +70,16 @@ only while the phone moves past it.
 For distances in metres, which the engine measures with the accelerometer,
 one more:
 
-- **Something of known size, swayed past.** Lay a printed QR code (or
-  anything whose size you know: a sheet of A4 paper, a book) where the
-  camera sees it from about a metre, and sway the phone side to side, about
-  a hand's width either way, for the whole 8 seconds. Note the code's size.
-  The code says how far away things really are, which is what the
+- **A code of known size, swayed past.** Print
+  <https://engine.quar.pro/assets/quar-measuring-sheet.svg> at actual size
+  (100%, not "fit to page"), and check that the line at its foot is 10 cm
+  long; if it is not, measure the code (from the outer edge of one black
+  corner square to the outer edge of the other) and note that. Lay it flat
+  or fix it to a wall, set the length to 20 seconds under **More**, and
+  come near enough for the hint to say the code is about 100 pixels across
+  (40 to 60 cm away). Then record while swaying the phone side to side, a
+  hand's width or two, for about ten seconds, and step back and forth for
+  the rest. The code says how far away things really are, which is what the
   accelerometer's answer is checked against.
 
 Smooth, unhurried movement is best. Very fast movement blurs the picture and
@@ -145,6 +151,23 @@ accelerometer's readings went to the engine, and they are given to it again
 in the replay unless `--metres off`. With `QUAR_STRETCHES=1` in front of the
 command it lists every stretch of two seconds compared with the
 accelerometer.
+
+To check those metres against a QR code of known size in view (the sheet
+above has one 14 cm wide):
+
+```bash
+node tools/replay.mjs recording.zip --code-size 14
+```
+
+The engine's own QR reader finds the code in every frame, and its size says
+how far the camera was from it. The code is placed in the engine's world by
+the poses of the replay, and the report gives two measures of a true metre
+there, once the world is in metres: the code's width against its true width,
+and the camera's distance to it by the engine against the distance its size
+gives. Near 1 is right; 0.93 would mean the engine's metres come out 7%
+short. The frames before the world was put in metres are measured apart, in
+the engine's own units. With `QUAR_CODE_FRAMES=1` in front of the command it
+lists every frame.
 
 A recording made from 2026-12-13 on (format version 3) also says which
 readings of the orientation sensor the engine had been given before each

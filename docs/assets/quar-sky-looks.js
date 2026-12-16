@@ -29,7 +29,7 @@
  * (`bringHere`).
  */
 
-import { LoadingDots } from './quar-demo.js?v=8baa422b84';
+import { LoadingDots } from './quar-demo.js?v=f8a2e5b6a7';
 
 /** The groups and their parts, in the order the page offers them. */
 export const SKY_GROUPS = {

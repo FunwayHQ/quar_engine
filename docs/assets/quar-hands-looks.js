@@ -13,15 +13,16 @@
  * runs from the wrist (`at: 'forearm'`), along it where the wrist is bent.
  * The strap is fitted once for each hand
  * followed, and the watch is shown from then on: once the arm is measured,
- * or round an average arm if it has not been in a second and a half. A
+ * or round an average arm if it has not been in a second and a half (and
+ * then round the arm as measured, once it is). A
  * hand's own axes: y along the hand
  * towards the middle finger, z out of the palm, x across (towards the thumb
  * on a right hand, the little finger on a left one). The world's y is up:
  * along gravity on the back camera, the picture's up on the front one.
  */
 
-import { FINGERTIPS, FOREARM_RADII, HandOccluder } from './quar-hands.js?v=8baa422b84';
-import { LoadingDots } from './quar-demo.js?v=8baa422b84';
+import { FINGERTIPS, FOREARM_RADII, HandOccluder } from './quar-hands.js?v=f8a2e5b6a7';
+import { LoadingDots } from './quar-demo.js?v=f8a2e5b6a7';
 
 /** The looks, in the order the page offers them. */
 export const LOOKS = ['watch', 'flame', 'sparks', 'points'];
@@ -40,9 +41,11 @@ export const armScale = (hand) => (hand?.forearm ? hand.forearm.radii[0] / FOREA
  * model's looks at the hand (a slow device looks less often, and measures
  * as often as it looks), for its arm to be measured: four measures that
  * agree, taken over half a second, usually come within 0.6 to 1 s. It is
- * then shown round an average arm. Either way its strap is kept as it was
- * fitted while the hand is followed: asked for on 2026-12-15, "Once it is
- * set, it's scale should not change".
+ * then shown round an average arm until the arm is measured, and its strap
+ * is fitted round the arm as measured once that comes. From then on the
+ * strap is kept as it was fitted while the hand is followed: asked for on
+ * 2026-12-15, "Once it is set, it's scale should not change". The case is
+ * a real watch's size throughout.
  */
 const WATCH_WAITS_MS = 1500;
 const WATCH_WAITS_LOOKS = 10;
@@ -228,10 +231,18 @@ function roundTheArm(THREE, forearm, camera, arm) {
   return -Math.sign(round) * (from - seen);
 }
 
-/** The hand with its forearm turned about its own length by `round` (radians), as the watch is: the hider round the arm as the strap is. */
-function turnedArm(THREE, hand, round) {
+/**
+ * The hand with its forearm as the watch has it, for the hider: as wide as
+ * the arm its strap was made for (`arm` times an average one), and turned
+ * about its own length by `round` (radians), as the watch is. A hider wider
+ * than the strap's arm swallows the strap just past the case: on a phone
+ * (2026-12-16) the watch was shown round an average arm while the arm was
+ * being measured, the hider grew to the arm measured a moment later (1.25
+ * times average), and the strap was cut off at the lugs.
+ */
+function armUnderTheWatch(THREE, hand, round, arm) {
   const turn = new THREE.Quaternion().fromArray(hand.forearm.rotation).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), round));
-  return { ...hand, forearm: { ...hand.forearm, rotation: turn.toArray() } };
+  return { ...hand, forearm: { ...hand.forearm, radii: [FOREARM[0] * arm, FOREARM[1] * arm], rotation: turn.toArray() } };
 }
 /** The date's window, at three: its middle, its width and its height. */
 const DATE_WINDOW = [0.0116, 0.003, 0.0023];
@@ -1610,9 +1621,10 @@ export class HandLooks {
 
   /**
    * How wide the arm the watch on `hand` of `side` goes round, against an
-   * average one: set once for each hand followed; null while it waits for
-   * the arm to be measured. `looked`: whether the model looked at the hand
-   * in this frame.
+   * average one: once for each hand followed, as the arm is measured; null
+   * while it waits for that. A watch shown round an average arm while the
+   * arm was not yet measured is fitted once more when it is, and then no
+   * more. `looked`: whether the model looked at the hand in this frame.
    */
   watchArm(side, hand, now, looked) {
     if (!hand) return this.fitted[side]?.arm ?? null;
@@ -1622,13 +1634,11 @@ export class HandLooks {
       fit = this.fitted[side] = { id: hand.id, arm: null, measured: false, since: now, looks: 0 };
     }
     if (looked) fit.looks += 1;
-    if (fit.arm === null) {
-      if (hand.forearm?.measured) {
-        fit.arm = armScale(hand);
-        fit.measured = true;
-      } else if (now - fit.since >= WATCH_WAITS_MS && fit.looks >= WATCH_WAITS_LOOKS) {
-        fit.arm = 1;
-      }
+    if (!fit.measured && hand.forearm?.measured) {
+      fit.arm = armScale(hand);
+      fit.measured = true;
+    } else if (fit.arm === null && now - fit.since >= WATCH_WAITS_MS && fit.looks >= WATCH_WAITS_LOOKS) {
+      fit.arm = 1;
     }
     return fit.arm;
   }
@@ -1654,9 +1664,10 @@ export class HandLooks {
       if (this.look !== 'watch' || arm === null) this.round[side] = 0;
       else if (hand?.forearm) this.round[side] = roundTheArm(THREE, hand.forearm, cameraAt, arm);
       watch.turned.rotation.set(0, this.round[side], 0);
-      // The hider stays with the watch where the hand is kept, and turns with it about the arm.
+      // The hider stays with the watch where the hand is kept, goes round the arm its strap was made for, and turns with it about the arm.
       const hidden = hand ?? (this.look === 'watch' ? this.hands.keptHand(side) : null);
-      this.occluders[side].update(hidden?.forearm && this.round[side] !== 0 ? turnedArm(THREE, hidden, this.round[side]) : hidden);
+      const withWatch = this.look === 'watch' && arm !== null && hidden?.forearm;
+      this.occluders[side].update(withWatch ? armUnderTheWatch(THREE, hidden, this.round[side], watch.arm) : hidden);
       // Nothing hides behind a hand drawn as points: the forearm drawn see-through has to show.
       if (this.look === 'points') {
         this.occluders[side].object.visible = false;

@@ -21,7 +21,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "coaching-and-measuring.html",
-  "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\"\n    content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n  <title>A measuring tape</title>\n  <script type=\"importmap\">\n    { \"imports\": { \"three\": \"./vendor/three.module.min.js\" } }\n  </script>\n  <style>\n    html, body {\n      margin: 0; height: 100%;\n      background: #000; color: #fff;\n      font: 16px/1.4 system-ui, sans-serif;\n    }\n    #stage { position: fixed; inset: 0; overflow: hidden; }\n    #scene {\n      position: absolute; inset: 0;\n      width: 100%; height: 100%; display: block;\n    }\n    #hint {\n      position: absolute; left: 16px; right: 16px; margin: 0 auto;\n      bottom: calc(env(safe-area-inset-bottom) + 96px);\n      max-width: 420px; padding: 10px 14px; border-radius: 12px;\n      background: rgba(0, 0, 0, 0.6); text-align: center;\n    }\n    #hint.slow-down {\n      background: #ff7a7a; color: #130c22;\n    }\n    #length {\n      position: absolute; left: 0; right: 0; margin: 0;\n      top: calc(env(safe-area-inset-top) + 16px);\n      text-align: center; font-size: 28px; font-weight: 700;\n      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);\n    }\n    #actions {\n      position: absolute; left: 0; right: 0;\n      bottom: calc(env(safe-area-inset-bottom) + 28px);\n      display: flex; justify-content: center; gap: 12px;\n    }\n    button {\n      font: inherit; padding: 12px 28px; border: 0;\n      border-radius: 999px; background: #fff; color: #000;\n    }\n    button:disabled { opacity: 0.45; }\n    #start {\n      position: fixed; inset: 0; padding: 24px;\n      display: flex; flex-direction: column; gap: 12px;\n      align-items: center; justify-content: center;\n      background: #111; text-align: center;\n    }\n    [hidden] { display: none !important; }\n    #start-error { color: #ff9a8a; max-width: 30em; }\n  </style>\n</head>\n<body>\n  <main>\n    <div id=\"stage\">\n      <canvas id=\"scene\"></canvas>\n      <p id=\"length\"></p>\n      <p id=\"hint\" hidden></p>\n      <div id=\"actions\" hidden>\n        <button id=\"mark-btn\" type=\"button\" disabled>Mark</button>\n        <button id=\"clear-btn\" type=\"button\">Clear</button>\n      </div>\n    </div>\n\n    <div id=\"start\">\n      <h1>A measuring tape</h1>\n      <p>Mark two places, and read how far apart they are.</p>\n      <button id=\"start-btn\" type=\"button\" disabled>Start</button>\n      <p id=\"start-error\" hidden></p>\n    </div>\n  </main>\n\n  <script type=\"module\">\n    import * as THREE from 'three';\n    import {\n      ARSession, Coaching, preferenceFromAddress, threadFromAddress,\n    } from './quar/quar-sdk.js';\n\n    const $ = (id) => document.getElementById(id);\n\n    const renderer = new THREE.WebGLRenderer({\n      canvas: $('scene'), alpha: true, antialias: true,\n    });\n    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));\n    const scene = new THREE.Scene();\n    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);\n    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2.5));\n\n    // A dot where the middle of the view lands, on any surface.\n    const aim = new THREE.Mesh(\n      new THREE.SphereGeometry(0.008, 16, 12),\n      new THREE.MeshBasicMaterial({ color: 0xffffff }),\n    );\n    aim.visible = false;\n    scene.add(aim);\n\n    // The two ends, and the tape between them.\n    const ends = [];\n    const tape = new THREE.Line(\n      new THREE.BufferGeometry().setFromPoints([\n        new THREE.Vector3(), new THREE.Vector3(),\n      ]),\n      new THREE.LineBasicMaterial({ color: 0xffb84d }),\n    );\n    tape.visible = false;\n    scene.add(tape);\n\n    const session = await ARSession.create({\n      renderer, scene, camera,\n      stage: $('stage'),\n      engine: async () => {\n        const engine = await import('./quar/pkg/quar_engine.js');\n        await engine.default({\n          module_or_path: './quar/pkg/quar_engine_bg.wasm',\n        });\n        return engine;\n      },\n      engineWorker: './quar/quar-engine-worker.js',\n      prefer: preferenceFromAddress(),\n      engineThread: threadFromAddress(),\n    });\n    window.ar = { THREE, renderer, scene, camera, session };\n\n    // Advice in the order the tracking needs it, then a surface of any\n    // kind, then the motion that measures distances.\n    const coaching = new Coaching(session, {\n      surfaces: 'any', metres: true,\n    });\n\n    let hit = null;\n    // Words the page has to say for a moment, and until when.\n    let told = '';\n    let toldUntil = 0;\n\n    session.onFrame(() => {\n      hit = session.hitTest();\n      aim.visible = hit !== null;\n      if (hit) aim.position.fromArray(hit.position);\n      $('mark-btn').disabled = hit === null;\n      showLength();\n      showHint();\n    });\n\n    function showHint() {\n      const advice = coaching.update();\n      let words = '';\n      if (advice) {\n        words = advice.words;\n        // While distances are measured: how far it has come.\n        if (advice.progress !== null) {\n          words += ` (${Math.round(advice.progress * 100)}%)`;\n        }\n      } else if (Date.now() < toldUntil) {\n        words = told;\n      } else if (ends.length < 2) {\n        words = ends.length === 0\n          ? 'Point at where to measure from, and tap Mark.'\n          : 'Now point at where to measure to, and tap Mark.';\n      }\n      if ($('hint').textContent !== words) $('hint').textContent = words;\n      $('hint').hidden = words === '';\n      // Slowing down comes first, and in a warning colour.\n      const slow = advice !== null && advice.topic === 'tooFast';\n      $('hint').classList.toggle('slow-down', slow);\n    }\n\n    function mark() {\n      if (!session.running || hit === null) return;\n      if (ends.length === 2) clear(); // a third mark starts again\n      const end = new THREE.Mesh(\n        new THREE.SphereGeometry(0.012, 16, 12),\n        new THREE.MeshStandardMaterial({ color: 0xffb84d }),\n      );\n      end.position.fromArray(hit.position);\n      scene.add(end);\n      session.hold(end);\n      ends.push(end);\n    }\n\n    function showLength() {\n      tape.visible = ends.length === 2;\n      if (ends.length < 2) {\n        $('length').textContent = '';\n        return;\n      }\n      // Read from the ends every frame: the tracking may have moved them.\n      const [a, b] = ends.map((end) => end.position);\n      tape.geometry.setFromPoints([a, b]);\n      const length = a.distanceTo(b);\n      $('length').textContent = session.units === 'metres'\n        ? inMetres(length)\n        : `${length.toFixed(2)} units, not yet in metres`;\n    }\n\n    function inMetres(metres) {\n      if (metres < 1) return `${Math.round(metres * 100)} cm`;\n      return `${metres.toFixed(2)} m`;\n    }\n\n    // Once, on the engine: the world has just been put in metres, every\n    // position in it made `factor` times larger. Held things moved with\n    // it. This page keeps no lengths of its own, so it only says so.\n    session.onRescale((factor) => {\n      told = 'Distances are now in metres.';\n      toldUntil = Date.now() + 3000;\n      console.log(`World made ${factor.toFixed(3)} times as large`);\n    });\n\n    function clear() {\n      for (const end of ends) {\n        session.release(end);\n        scene.remove(end);\n      }\n      ends.length = 0;\n    }\n\n    $('mark-btn').addEventListener('click', mark);\n    $('clear-btn').addEventListener('click', clear);\n    session.onSelect(() => {\n      if (!session.can.overlay) mark();\n    });\n    session.onReset(clear);\n\n    $('start-btn').addEventListener('click', async () => {\n      $('start-btn').disabled = true;\n      $('start-error').hidden = true;\n      try {\n        await session.start();\n      } catch (err) {\n        $('start-error').textContent = err.message;\n        $('start-error').hidden = false;\n        $('start-btn').disabled = false;\n        return;\n      }\n      $('start').hidden = true;\n      $('actions').hidden = false;\n    });\n    $('start-btn').disabled = false;\n\n    session.onEnd(() => {\n      clear();\n      $('start').hidden = false;\n      $('actions').hidden = true;\n      $('hint').hidden = true;\n      $('start-btn').disabled = false;\n    });\n    session.onError((err) => {\n      console.error(err);\n      $('hint').textContent = 'Tracking stopped. Reload to start.';\n      $('hint').hidden = false;\n    });\n  </script>\n</body>\n</html>\n"
+  "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\"\n    content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n  <title>A measuring tape</title>\n  <script type=\"importmap\">\n    { \"imports\": { \"three\": \"./vendor/three.module.min.js\" } }\n  </script>\n  <style>\n    html, body {\n      margin: 0; height: 100%;\n      background: #000; color: #fff;\n      font: 16px/1.4 system-ui, sans-serif;\n    }\n    #stage { position: fixed; inset: 0; overflow: hidden; }\n    #scene {\n      position: absolute; inset: 0;\n      width: 100%; height: 100%; display: block;\n    }\n    #hint {\n      position: absolute; left: 16px; right: 16px; margin: 0 auto;\n      bottom: calc(env(safe-area-inset-bottom) + 96px);\n      max-width: 420px; padding: 10px 14px; border-radius: 12px;\n      background: rgba(0, 0, 0, 0.6); text-align: center;\n    }\n    #hint.slow-down {\n      background: #ff7a7a; color: #130c22;\n    }\n    #length {\n      position: absolute; left: 0; right: 0; margin: 0;\n      top: calc(env(safe-area-inset-top) + 16px);\n      text-align: center; font-size: 28px; font-weight: 700;\n      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);\n    }\n    #actions {\n      position: absolute; left: 0; right: 0;\n      bottom: calc(env(safe-area-inset-bottom) + 28px);\n      display: flex; justify-content: center; gap: 12px;\n    }\n    button {\n      font: inherit; padding: 12px 28px; border: 0;\n      border-radius: 999px; background: #fff; color: #000;\n    }\n    button:disabled { opacity: 0.45; }\n    #start {\n      position: fixed; inset: 0; padding: 24px;\n      display: flex; flex-direction: column; gap: 12px;\n      align-items: center; justify-content: center;\n      background: #111; text-align: center;\n    }\n    [hidden] { display: none !important; }\n    #start-error { color: #ff9a8a; max-width: 30em; }\n  </style>\n</head>\n<body>\n  <main>\n    <div id=\"stage\">\n      <canvas id=\"scene\"></canvas>\n      <p id=\"length\"></p>\n      <p id=\"hint\" hidden></p>\n      <div id=\"actions\" hidden>\n        <button id=\"mark-btn\" type=\"button\" disabled>Mark</button>\n        <button id=\"clear-btn\" type=\"button\">Clear</button>\n      </div>\n    </div>\n\n    <div id=\"start\">\n      <h1>A measuring tape</h1>\n      <p>Mark two places, and read how far apart they are.</p>\n      <button id=\"start-btn\" type=\"button\" disabled>Start</button>\n      <p id=\"start-error\" hidden></p>\n    </div>\n  </main>\n\n  <script type=\"module\">\n    import * as THREE from 'three';\n    import {\n      ARSession, Coaching, preferenceFromAddress, threadFromAddress,\n    } from './quar/quar-sdk.js';\n\n    const $ = (id) => document.getElementById(id);\n\n    const renderer = new THREE.WebGLRenderer({\n      canvas: $('scene'), alpha: true, antialias: true,\n    });\n    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));\n    const scene = new THREE.Scene();\n    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);\n    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2.5));\n\n    // A dot where the middle of the view lands, on any surface.\n    const aim = new THREE.Mesh(\n      new THREE.SphereGeometry(0.008, 16, 12),\n      new THREE.MeshBasicMaterial({ color: 0xffffff }),\n    );\n    aim.visible = false;\n    scene.add(aim);\n\n    // The two ends, and the tape between them.\n    const ends = [];\n    const tape = new THREE.Line(\n      new THREE.BufferGeometry().setFromPoints([\n        new THREE.Vector3(), new THREE.Vector3(),\n      ]),\n      new THREE.LineBasicMaterial({ color: 0xffb84d }),\n    );\n    tape.visible = false;\n    scene.add(tape);\n\n    const session = await ARSession.create({\n      renderer, scene, camera,\n      stage: $('stage'),\n      engine: async () => {\n        const engine = await import('./quar/pkg/quar_engine.js');\n        await engine.default({\n          module_or_path: './quar/pkg/quar_engine_bg.wasm',\n        });\n        return engine;\n      },\n      engineWorker: './quar/quar-engine-worker.js',\n      prefer: preferenceFromAddress(),\n      engineThread: threadFromAddress(),\n    });\n    window.ar = { THREE, renderer, scene, camera, session };\n\n    // Advice in the order the tracking needs it, then a surface of any\n    // kind, then the motion that measures distances.\n    const coaching = new Coaching(session, {\n      surfaces: 'any', metres: true,\n    });\n\n    let hit = null;\n    // Words the page has to say for a moment, and until when.\n    let told = '';\n    let toldUntil = 0;\n\n    session.onFrame(() => {\n      hit = session.hitTest();\n      aim.visible = hit !== null;\n      if (hit) aim.position.fromArray(hit.position);\n      $('mark-btn').disabled = hit === null;\n      showLength();\n      showHint();\n    });\n\n    function showHint() {\n      const advice = coaching.update();\n      let words = '';\n      if (advice) {\n        words = advice.words;\n        // While distances are measured: how far it has come.\n        if (advice.progress !== null) {\n          words += ` (${Math.round(advice.progress * 100)}%)`;\n        }\n      } else if (Date.now() < toldUntil) {\n        words = told;\n      } else if (ends.length < 2) {\n        words = ends.length === 0\n          ? 'Point at where to measure from, and tap Mark.'\n          : 'Now point at where to measure to, and tap Mark.';\n      }\n      if ($('hint').textContent !== words) $('hint').textContent = words;\n      $('hint').hidden = words === '';\n      // Slowing down comes first, and in a warning colour.\n      const slow = advice !== null && advice.topic === 'tooFast';\n      $('hint').classList.toggle('slow-down', slow);\n    }\n\n    function mark() {\n      if (!session.running || hit === null) return;\n      if (ends.length === 2) clear(); // a third mark starts again\n      const end = new THREE.Mesh(\n        new THREE.SphereGeometry(0.012, 16, 12),\n        new THREE.MeshStandardMaterial({ color: 0xffb84d }),\n      );\n      end.position.fromArray(hit.position);\n      scene.add(end);\n      session.hold(end);\n      ends.push(end);\n    }\n\n    function showLength() {\n      tape.visible = ends.length === 2;\n      if (ends.length < 2) {\n        $('length').textContent = '';\n        return;\n      }\n      // Read from the ends every frame: the tracking may have moved them.\n      const [a, b] = ends.map((end) => end.position);\n      tape.geometry.setFromPoints([a, b]);\n      const length = a.distanceTo(b);\n      $('length').textContent = session.units === 'metres'\n        ? inMetres(length)\n        : `${length.toFixed(2)} units, not yet in metres`;\n    }\n\n    // Tenths of a centimetre under a metre: enough to check the\n    // tape against something of known size.\n    function inMetres(metres) {\n      if (metres < 1) return `${(metres * 100).toFixed(1)} cm`;\n      return `${metres.toFixed(2)} m`;\n    }\n\n    // Once, on the engine: the world has just been put in metres, every\n    // position in it made `factor` times larger. Held things moved with\n    // it. This page keeps no lengths of its own, so it only says so.\n    session.onRescale((factor) => {\n      told = 'Distances are now in metres.';\n      toldUntil = Date.now() + 3000;\n      console.log(`World made ${factor.toFixed(3)} times as large`);\n    });\n\n    function clear() {\n      for (const end of ends) {\n        session.release(end);\n        scene.remove(end);\n      }\n      ends.length = 0;\n    }\n\n    $('mark-btn').addEventListener('click', mark);\n    $('clear-btn').addEventListener('click', clear);\n    session.onSelect(() => {\n      if (!session.can.overlay) mark();\n    });\n    session.onReset(clear);\n\n    $('start-btn').addEventListener('click', async () => {\n      $('start-btn').disabled = true;\n      $('start-error').hidden = true;\n      try {\n        await session.start();\n      } catch (err) {\n        $('start-error').textContent = err.message;\n        $('start-error').hidden = false;\n        $('start-btn').disabled = false;\n        return;\n      }\n      $('start').hidden = true;\n      $('actions').hidden = false;\n    });\n    $('start-btn').disabled = false;\n\n    session.onEnd(() => {\n      clear();\n      $('start').hidden = false;\n      $('actions').hidden = true;\n      $('hint').hidden = true;\n      $('start-btn').disabled = false;\n    });\n    session.onError((err) => {\n      console.error(err);\n      $('hint').textContent = 'Tracking stopped. Reload to start.';\n      $('hint').hidden = false;\n    });\n  </script>\n</body>\n</html>\n"
  },
  {
   "path": "qr-code.html",
@@ -57,7 +57,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=8baa422b84"
+  "url": "../assets/quar-sdk.js?v=f8a2e5b6a7"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -65,11 +65,11 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=8baa422b84"
+  "url": "../pkg/quar_engine.js?v=f8a2e5b6a7"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=8baa422b84"
+  "url": "../pkg/quar_engine_bg.wasm?v=f8a2e5b6a7"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -77,7 +77,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=8baa422b84"
+  "url": "../assets/vendor/three.module.min.js?v=f8a2e5b6a7"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -85,7 +85,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/aframe.min.js",
-  "url": "../assets/vendor/aframe.min.js?v=8baa422b84"
+  "url": "../assets/vendor/aframe.min.js?v=f8a2e5b6a7"
  },
  {
   "path": "vendor/LICENSE-aframe.txt",
@@ -119,7 +119,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=8baa422b84"
+  "url": "../assets/vendor/three.module.min.js?v=f8a2e5b6a7"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -127,7 +127,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "quar/quar-face.js",
-  "url": "../assets/quar-face.js?v=8baa422b84"
+  "url": "../assets/quar-face.js?v=f8a2e5b6a7"
  },
  {
   "path": "quar/quar-face.d.ts",
@@ -135,7 +135,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "quar/quar-hands.js",
-  "url": "../assets/quar-hands.js?v=8baa422b84"
+  "url": "../assets/quar-hands.js?v=f8a2e5b6a7"
  },
  {
   "path": "quar/quar-hands.d.ts",
@@ -197,7 +197,7 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=8baa422b84"
+  "url": "../assets/quar-sdk.js?v=f8a2e5b6a7"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -205,11 +205,11 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=8baa422b84"
+  "url": "../pkg/quar_engine.js?v=f8a2e5b6a7"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=8baa422b84"
+  "url": "../pkg/quar_engine_bg.wasm?v=f8a2e5b6a7"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -217,7 +217,7 @@ export const SKY_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=8baa422b84"
+  "url": "../assets/vendor/three.module.min.js?v=f8a2e5b6a7"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -225,7 +225,7 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/quar-sky.js",
-  "url": "../assets/quar-sky.js?v=8baa422b84"
+  "url": "../assets/quar-sky.js?v=f8a2e5b6a7"
  },
  {
   "path": "quar/quar-sky.d.ts",

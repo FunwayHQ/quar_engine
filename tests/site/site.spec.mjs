@@ -2652,6 +2652,38 @@ test('record a session: the file replays to exactly the poses that were shown', 
   expect(problems).toEqual([]);
 });
 
+test('record a session: a QR code in view is said, with its width, and the length is kept', async ({ page }) => {
+  // The landing page's code, as the sheet to print has it, 370 px wide
+  // with its margin in a 1280 px frame: the code itself about 140 px across
+  // in the frames the engine is given.
+  await cameraShowing(page, '/assets/demo-qr.svg', { width: 370, degrees: -20 });
+  const { problems } = watch(page);
+  await page.goto('/record.html');
+  // The sheet to print is linked from "More", and served.
+  const sheet = await page.request.get('/assets/quar-measuring-sheet.svg');
+  expect(sheet.ok()).toBe(true);
+  expect(await sheet.text()).toContain('width="190mm"');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#hint')).toHaveText(/^QR code in view, \d+ pixels across\. Press Record, then move the phone side to side in front of it\.$/, { timeout: 20_000 });
+  const across = Number((await page.locator('#hint').textContent()).match(/(\d+) pixels/)[1]);
+  expect(across).toBeGreaterThan(110);
+  expect(across).toBeLessThan(170);
+  await page.click('.readout-more');
+  await expect(page.locator('#code')).toHaveText(/^\d+ px across$/);
+  await expect(page.locator('#details a[href="assets/quar-measuring-sheet.svg"]')).toBeVisible();
+
+  // The length, from 8 seconds to 12, on the button and kept on the device.
+  await expect(page.locator('#record-btn')).toHaveText('Record 8 seconds');
+  await page.locator('#length').fill('12');
+  await expect(page.locator('#length-value')).toHaveText('12 s');
+  await expect(page.locator('#record-btn')).toHaveText('Record 12 seconds');
+  await page.reload();
+  await expect(page.locator('#record-btn')).toHaveText('Record 12 seconds');
+  await expect(page.locator('#length-value')).toHaveText('12 s');
+  expect(problems).toEqual([]);
+});
+
 test('6DoF demo: the field of view is adjustable and remembered', async ({ page }) => {
   const { problems } = watch(page);
   await page.goto('/6dof-demo.html');
@@ -5219,6 +5251,67 @@ test.describe('hands', () => {
       expect(size.shown).toBe(true);
       expect(size.onTheArm).toBe(true);
     }
+
+    // An arm measured late (on a phone, 2026-12-16, the back of the hand up
+    // with a sleeve near the wrist): the watch is shown round an average arm
+    // after a second and a half, and fitted round the arm as measured once
+    // that comes, once. The hider goes round the arm the strap was made for
+    // in every frame: it had grown to the arm measured while the strap
+    // stayed round an average one, and hid the strap just past the case.
+    // The hand is handed to the looks under a number of its own, its arm
+    // not yet measured, then as measured.
+    await page.evaluate(() => {
+      const { hands, looks, module } = window.quarDemo;
+      const own = Object.getPrototypeOf(hands).hand.bind(hands);
+      window.armLate = { measured: false };
+      hands.hand = (side) => {
+        const hand = own(side);
+        if (!hand || side !== 'right') return hand;
+        const forearm = window.armLate.measured ? hand.forearm : { ...hand.forearm, radii: [...module.FOREARM_RADII], measured: false };
+        return { ...hand, id: -1, forearm };
+      };
+      looks.fitted.right = null;
+    });
+    const late = await page.evaluate(async () => {
+      const { hands, looks, module } = window.quarDemo;
+      // The hider's forearm: the one cylinder that is not one of the bones.
+      const hider = looks.occluders.right.object.children.find((part) => !part.isInstancedMesh && part.geometry.type === 'CylinderGeometry');
+      const frames = [];
+      const sample = () => frames.push({
+        measured: window.armLate.measured,
+        shown: looks.watches.right.object.children.every((child) => child.visible),
+        watch: looks.watches.right.arm,
+        hider: hider.scale.x,
+      });
+      const run = (ms) => new Promise((resolve) => {
+        const end = performance.now() + ms;
+        const tick = () => {
+          sample();
+          if (performance.now() < end) requestAnimationFrame(tick);
+          else resolve();
+        };
+        requestAnimationFrame(tick);
+      });
+      await run(4000);
+      window.armLate.measured = true;
+      await run(1500);
+      const real = Object.getPrototypeOf(hands).hand.call(hands, 'right');
+      return { frames, arm: real && real.forearm.radii[0] / module.FOREARM_RADII[0], average: module.FOREARM_RADII[0] };
+    });
+    await page.evaluate(() => {
+      delete window.quarDemo.hands.hand;
+      window.quarDemo.looks.fitted.right = null;
+    });
+    const shownLate = late.frames.filter((frame) => frame.shown);
+    const arms = [...new Set(shownLate.map((frame) => frame.watch))];
+    console.log(`an arm measured late: measured ${rounded(late.arm)}, the watch's arms ${rounded(arms)}, ${shownLate.length} of ${late.frames.length} frames shown`);
+    expect(late.arm).toBeGreaterThan(1.02);
+    // Round an average arm while the arm was not measured, then round the arm as measured, and nothing else.
+    expect(shownLate.some((frame) => !frame.measured && frame.watch === 1)).toBe(true);
+    expect(arms).toEqual([1, late.arm]);
+    expect(late.frames.at(-1)).toMatchObject({ shown: true, watch: late.arm });
+    // The hider round the strap's arm (a millimetre more) whenever the watch shows.
+    for (const frame of shownLate) expect(Math.abs(frame.hider - (late.average * frame.watch + 0.001))).toBeLessThan(1e-9);
 
     // The phone brought so close to the watch that the hand leaves the
     // picture (asked for on 2026-12-16: "When I want to have a look at the
@@ -8151,7 +8244,7 @@ test.describe('the tutorials', () => {
     expect(ends.length).toBe(2);
     const length = apart(ends[0], ends[1]);
     expect(length).toBeGreaterThan(0.1);
-    await expect(page.locator('#length')).toHaveText(length < 1 ? `${Math.round(length * 100)} cm` : `${length.toFixed(2)} m`);
+    await expect(page.locator('#length')).toHaveText(length < 1 ? `${(length * 100).toFixed(1)} cm` : `${length.toFixed(2)} m`);
     await expect(page.locator('#hint')).toBeHidden();
     onlyThisSite(requests, baseURL);
     expect(problems).toEqual([]);

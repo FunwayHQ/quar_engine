@@ -20,9 +20,9 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Coaching, and real sizes", "description": "A measuring tape. QUAR's coaching tells the person how to move the phone, and the page learns when its world is in metres.", "url": "https://engine.quar.pro/tutorials/coaching-and-measuring.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 4, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
   <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../assets/quar.css?v=8baa422b84">
-  <link rel="stylesheet" href="../assets/quar-site.css?v=8baa422b84">
-  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=8baa422b84">
+  <link rel="stylesheet" href="../assets/quar.css?v=f8a2e5b6a7">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=f8a2e5b6a7">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=f8a2e5b6a7">
 </head>
 <body class="site tutorials">
   <a class="skip" href="#text">Skip to the text</a>
@@ -115,7 +115,7 @@ scene.add(tape);</code></pre></figure>
   session.hold(end);
   ends.push(end);
 }</code></pre></figure>
-<p>Each frame the page reads where the ends are, rather than remembering where it put them: the tracking may have moved them since, as it corrects itself.</p>
+<p>Each frame the page reads where the ends are, rather than remembering where it put them: the tracking may have moved them since, as it corrects itself. Under a metre the length is given to a tenth of a centimetre, so that the tape can be checked against something of known size, such as a bank card (8.56 cm long).</p>
 <figure class="cut"><figcaption>coaching-and-measuring.html</figcaption><pre class="code" tabindex="0"><code>function showLength() {
   tape.visible = ends.length === 2;
   if (ends.length &lt; 2) {
@@ -131,8 +131,10 @@ scene.add(tape);</code></pre></figure>
     : `${length.toFixed(2)} units, not yet in metres`;
 }
 
+<span class="note">// Tenths of a centimetre under a metre: enough to check the</span>
+<span class="note">// tape against something of known size.</span>
 function inMetres(metres) {
-  if (metres &lt; 1) return `${Math.round(metres * 100)} cm`;
+  if (metres &lt; 1) return `${(metres * 100).toFixed(1)} cm`;
   return `${metres.toFixed(2)} m`;
 }</code></pre></figure>
 <h2 id="units">Units</h2>
@@ -351,8 +353,10 @@ session.onRescale((factor) =&gt; {
         : `${length.toFixed(2)} units, not yet in metres`;
     }
 
+    <span class="note">// Tenths of a centimetre under a metre: enough to check the</span>
+    <span class="note">// tape against something of known size.</span>
     function inMetres(metres) {
-      if (metres &lt; 1) return `${Math.round(metres * 100)} cm`;
+      if (metres &lt; 1) return `${(metres * 100).toFixed(1)} cm`;
       return `${metres.toFixed(2)} m`;
     }
 

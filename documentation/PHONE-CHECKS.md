@@ -2,8 +2,9 @@
 
 Everything here was built after 14 December and has not yet been seen on a
 phone. It is in the order it is most worth trying, the outdoor parts first.
-Every page is on the live site from version 0.6.0 on, and checks 5 and 6
-from the two updates that followed it on the same day.
+Every page is on the live site from version 0.6.0 on, checks 5 and 6
+from the two updates that followed it on the same day, and check 12 (a
+sheet to print) once it is published.
 
 For each page, tell me which phone and which browser, and take a
 screenshot with **More** open. More says what ran (the browser's own AR,
@@ -164,6 +165,28 @@ then settles, and the corners of the view coral too.
 - In any page above, take a photo and a short video. Do they come out the
   right way up, with the place and what you put there? Does the video play
   in Photos?
+
+### 12. A code of known size, to check the distances (the iPhone)
+
+The bank card on the measuring tape read about 7% short. These two
+recordings say whether the engine's metres are short, and by how much.
+
+- Print <https://engine.quar.pro/assets/quar-measuring-sheet.svg> at
+  actual size (100%, not "fit to page"). Measure the line at its foot: it
+  should be 10 cm. If it is not, measure the code itself, from the outer
+  edge of one black corner square to the outer edge of the other, and tell
+  me that width.
+- Lay it flat on a table, or fix it to a wall, in good light.
+- Open <https://engine.quar.pro/record.html>, open **More** and set
+  **Length** to 20 seconds. Point the phone at the sheet: the hint says when
+  the code is in view and how many pixels wide. Come near enough for about
+  100 (roughly 40 to 60 cm away).
+- First recording: press **Record**, then move the phone side to side, a
+  hand's width or two, with the code in view, for about ten seconds; then
+  step back and forth for the rest. Save it and send me the zip.
+- Second recording: the code in view as you press **Record**, then walk
+  about the room for a quarter of a minute, and come back to the code for
+  the last few seconds.
 
 ## When something goes wrong
 

@@ -120,14 +120,22 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   sat on the edge of the wrist: a hand lost while its arm is still in the
   picture can now be kept (`attach(…, { whenLost: 'stay' })`,
   `keptHand(side)`), and hands are placed by the palm as the model marks
-  it (2.8% too far on drawn hands, against 7.1%). Not yet on a phone.
+  it (2.8% too far on drawn hands, against 7.1%). On a fifth try
+  (2026-12-16) that was better, but the demo's watch strap was at times
+  cut off just past its case: the hider (`HandOccluder`) had grown to the
+  arm measured while the strap stayed round an average arm. Size what
+  goes round the arm from the same `hand.forearm.radii` the hider takes,
+  as the hands tutorial's band does. Not yet on a phone since.
 - The sky is a third optional module (`quar-sky.js`, 2026-12-16), on the
   same MediaPipe with 8th Wall's sky model (MIT): it finds the sky in the
   AR session's back camera (`Sky`, `SkyMask`, `SkyLayer`,
   `registerSkyAFrame`), so that a new sky and things far off are drawn
-  only where the real sky is. It has not been tried on a phone: it has
-  been measured only in a desktop browser on one park's panorama and on
-  the emulated WebXR phone.
+  only where the real sky is. It has been seen on a phone once, at dusk
+  (2026-12-16): found through bare trees, but with the branches blotchy,
+  since the model looks at a small picture. On night panoramas a clear
+  night sky is found well, and a cloudy city sky lit orange by street
+  lamps hardly at all. Otherwise it has been measured only in a desktop
+  browser on panoramas and on the emulated WebXR phone.
 - get-quar.mjs fetches none of the three modules, nor MediaPipe or the
   models, and this skill has no starter page for them: point the person
   to the site's demos (`face-demo.html`, `hands-demo.html`,

@@ -28,7 +28,10 @@ Five things are kept in step here, in this order.
    docs/sitemap.xml; docs/llms.txt, from site/llms.md; docs/robots.txt; and
    docs/CNAME, the site's host for GitHub Pages. The landing page's
    share is written between its `<!-- [found] -->` lines, and its questions
-   (site/questions.md) between its `<!-- [questions] -->` lines.
+   (site/questions.md) between its `<!-- [questions] -->` lines. With them,
+   the sheet to print for checking distances, a QR code of the site's
+   address of known size (docs/assets/quar-measuring-sheet.svg, drawn by
+   scripts/measuring_sheet.py).
 
 5. Version tags. GitHub Pages lets browsers reuse a file for ten minutes
    without asking again. After an update, a visitor can therefore get a new
@@ -49,6 +52,7 @@ import pathlib
 import re
 import sys
 
+import measuring_sheet
 import site_compare
 import site_found
 import site_tutorials
@@ -257,7 +261,7 @@ def landing_page(text):
 
 
 def found_files():
-    """docs/sitemap.xml, docs/llms.txt, docs/robots.txt and docs/CNAME, by path."""
+    """docs/sitemap.xml, docs/llms.txt, docs/robots.txt, docs/CNAME and the measuring sheet, by path."""
     demos = []
     for source in sorted((SITE / "demos").glob("*.html")):
         fields, _ = read_demo(source)
@@ -272,6 +276,7 @@ def found_files():
         DOCS / "llms.txt": site_found.llms_txt(intro, tutorials, compared, demos),
         DOCS / "robots.txt": site_found.robots_txt(),
         DOCS / "CNAME": site_found.cname(),
+        DOCS / "assets" / "quar-measuring-sheet.svg": measuring_sheet.sheet_svg(site_found.SITE_URL),
     }
 
 

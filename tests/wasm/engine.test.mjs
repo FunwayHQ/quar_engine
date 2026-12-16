@@ -1081,15 +1081,122 @@ function swayed(t) {
 }
 
 /**
+ * The sheet to print for checking distances, as the site serves it
+ * (docs/assets/quar-measuring-sheet.svg, drawn by
+ * scripts/measuring_sheet.py): its code's modules (`dark[row][column]`),
+ * the code's width in metres, and where its top left corner lies on the
+ * page, in metres from the page's.
+ */
+function measuringSheet() {
+  const svg = readFileSync(path.join(repo, 'docs', 'assets', 'quar-measuring-sheet.svg'), 'utf8');
+  const page = svg.match(/width="([\d.]+)mm" height="([\d.]+)mm"/);
+  const group = svg.match(/<g transform="translate\(([\d.]+) ([\d.]+)\) scale\(([\d.]+)\)"[^>]*><path fill="#000" d="([^"]+)"\/><\/g>/);
+  assert.ok(page && group, 'the sheet has a page size and a code');
+  const runs = [...group[4].matchAll(/M(\d+) (\d+)h(\d+)v1h-\d+z/g)].map((m) => m.slice(1).map(Number));
+  // The bottom row always holds dark modules: a finder pattern's.
+  const n = Math.max(...runs.map(([, row]) => row)) + 1;
+  const dark = Array.from({ length: n }, () => new Array(n).fill(false));
+  for (const [column, row, run] of runs) for (let k = 0; k < run; k += 1) dark[row][column + k] = true;
+  return {
+    dark,
+    width: Number(page[1]) / 1000,
+    height: Number(page[2]) / 1000,
+    code: (n * Number(group[3])) / 1000,
+    codeAt: [Number(group[1]) / 1000, Number(group[2]) / 1000],
+  };
+}
+
+/**
+ * The sheet printed and held up 60 cm from where the swayed phone starts,
+ * squarely to it, a little below its eye: the sheet, with the world place
+ * of its top left corner and the directions of its edges (`right`, `down`),
+ * and where the middle of its code is.
+ */
+const heldSheet = (() => {
+  const sheet = measuringSheet();
+  const tilt = (12 * Math.PI) / 180;
+  const centre = [0, 0.6 * Math.sin(tilt), 0.6 * Math.cos(tilt)];
+  const right = [1, 0, 0];
+  const down = [0, Math.cos(tilt), -Math.sin(tilt)];
+  const corner = [0, 1, 2].map((i) => centre[i] - right[i] * (sheet.width / 2) - down[i] * (sheet.height / 2));
+  const along = [sheet.codeAt[0] + sheet.code / 2, sheet.codeAt[1] + sheet.code / 2];
+  const codeCentre = [0, 1, 2].map((i) => corner[i] + right[i] * along[0] + down[i] * along[1]);
+  return { ...sheet, corner, right, down, codeCentre };
+})();
+
+/**
+ * Draws the sheet over a frame of the room as the camera (R, C) sees it,
+ * in perspective: white paper and the code's dark modules, nine samples to
+ * a pixel, with a little noise. Nothing of the room stands in front of it.
+ */
+function drawSheet(rgba, k, R, C, sheet, random) {
+  const { width, height } = SIM;
+  const normal = [
+    sheet.right[1] * sheet.down[2] - sheet.right[2] * sheet.down[1],
+    sheet.right[2] * sheet.down[0] - sheet.right[0] * sheet.down[2],
+    sheet.right[0] * sheet.down[1] - sheet.right[1] * sheet.down[0],
+  ];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const toCorner = [0, 1, 2].map((i) => sheet.corner[i] - C[i]);
+  const reach = dot(normal, toCorner);
+  // Where the page's corners fall, to look only there.
+  const xs = [];
+  const ys = [];
+  for (const [u, v] of [[0, 0], [sheet.width, 0], [0, sheet.height], [sheet.width, sheet.height]]) {
+    const p = [0, 1, 2].map((i) => sheet.corner[i] + sheet.right[i] * u + sheet.down[i] * v);
+    const [x, y, z] = project(k, R, C, p);
+    if (z <= 0) return;
+    xs.push(x);
+    ys.push(y);
+  }
+  const n = sheet.dark.length;
+  const module = sheet.code / n;
+  const sample = (px, py) => {
+    const camera = [(px - k.cx) / k.fx, (py - k.cy) / k.fy, 1];
+    const along = [0, 1, 2].map((i) => R[i * 3] * camera[0] + R[i * 3 + 1] * camera[1] + R[i * 3 + 2] * camera[2]);
+    const t = reach / dot(normal, along);
+    if (!(t > 0)) return null;
+    const off = [0, 1, 2].map((i) => C[i] + along[i] * t - sheet.corner[i]);
+    const [u, v] = [dot(sheet.right, off), dot(sheet.down, off)];
+    if (u < 0 || v < 0 || u > sheet.width || v > sheet.height) return null;
+    const [column, row] = [Math.floor((u - sheet.codeAt[0]) / module), Math.floor((v - sheet.codeAt[1]) / module)];
+    const inCode = column >= 0 && row >= 0 && column < n && row < n;
+    return inCode && sheet.dark[row][column] ? 25 : 235;
+  };
+  for (let y = Math.max(0, Math.floor(Math.min(...ys))); y <= Math.min(height - 1, Math.ceil(Math.max(...ys))); y += 1) {
+    for (let x = Math.max(0, Math.floor(Math.min(...xs))); x <= Math.min(width - 1, Math.ceil(Math.max(...xs))); x += 1) {
+      let on = 0;
+      let sum = 0;
+      for (const sy of [-1 / 3, 0, 1 / 3]) {
+        for (const sx of [-1 / 3, 0, 1 / 3]) {
+          const value = sample(x + sx, y + sy);
+          if (value !== null) {
+            on += 1;
+            sum += value;
+          }
+        }
+      }
+      if (!on) continue;
+      const at = (y * width + x) * 4;
+      const grey = (sum + (9 - on) * rgba[at]) / 9 + (random() - 0.5) * 3;
+      rgba[at] = grey;
+      rgba[at + 1] = grey;
+      rgba[at + 2] = grey;
+    }
+  }
+}
+
+/**
  * The swayed phone recorded as the record page records it, its sensors as
  * an iPhone gives them: the gyroscope's rates about X, Y and Z, and the
  * accelerometer's readings with the sign reversed, a little noise and bias
  * on them, from a few centimetres beside the camera; both 60 times a
  * second, together, as one `devicemotion` event. Frames are stamped 40 ms
- * after the motion they show. Gives what the tracker said along the way,
+ * after the motion they show. With `sheet`, the sheet to print is held up
+ * in the room (`heldSheet`). Gives what the tracker said along the way,
  * and the true poses.
  */
-async function swayedRecording(file, { seconds }) {
+async function swayedRecording(file, { seconds, sheet = null }) {
   const k = intrinsics();
   const renderer = new sim.FrameRenderer(metreRoom, k);
   const tracker = new engine.Tracker6DoFHandle(SIM.width, SIM.height);
@@ -1137,11 +1244,13 @@ async function swayedRecording(file, { seconds }) {
   let given = 0;
   let tilted = 0;
   const frames = Math.round(seconds * 30);
+  const paper = sim.mulberry32(11);
   for (let i = 0; i < frames; i += 1) {
     const captured = 1000 + (i * 1000) / 30;
     const at = captured + 40;
     const { R, C } = poseAt(captured);
     const rgba = renderer.render(R, C);
+    if (sheet) drawSheet(rgba, k, R, C, sheet, paper);
     while (given < motion.length && motion[given][1] <= at) {
       const sample = motion[given];
       tracker.push_rotation_rate(sample[0], sample[2], sample[3], sample[4], 0);
@@ -1195,6 +1304,26 @@ async function swayedRecording(file, { seconds }) {
   return { gyro, log, truth, said };
 }
 
+/**
+ * How long a true metre comes out in the tracker's world from frame `from`
+ * on: the true places of the camera, in the first frame's camera axes,
+ * against the tracker's (least squares).
+ */
+function trueMetre(log, truth, from) {
+  const first = truth[0];
+  let along = 0;
+  let squared = 0;
+  for (let i = from; i < log.length; i += 1) {
+    if (!log[i].pose) continue;
+    const moved = [0, 1, 2].map((j) => truth[i].C[j] - first.C[j]);
+    const place = [0, 1, 2].map((j) => first.R[j] * moved[0] + first.R[3 + j] * moved[1] + first.R[6 + j] * moved[2]);
+    const told = log[i].pose.translation;
+    along += told[0] * place[0] + told[1] * place[1] + told[2] * place[2];
+    squared += place[0] * place[0] + place[1] * place[1] + place[2] * place[2];
+  }
+  return along / squared;
+}
+
 test('a phone swayed side to side puts the world in metres, and a recording of it replays exactly', async (t) => {
   const folder = mkdtempSync(path.join(tmpdir(), 'quar-recording-'));
   const file = path.join(folder, 'synthetic-metres.zip');
@@ -1212,20 +1341,8 @@ test('a phone swayed side to side puts the world in metres, and a recording of i
     const factor = said[applied].applied;
     assert.ok(factor > 1.15, `every position multiplied by ${factor}`);
 
-    // From then on the camera is where it truly is, in metres: the true
-    // places in the first frame's camera axes against the tracker's.
-    const first = truth[0];
-    let along = 0;
-    let squared = 0;
-    for (let i = applied; i < log.length; i += 1) {
-      if (!log[i].pose) continue;
-      const moved = [0, 1, 2].map((j) => truth[i].C[j] - first.C[j]);
-      const place = [0, 1, 2].map((j) => first.R[j] * moved[0] + first.R[3 + j] * moved[1] + first.R[6 + j] * moved[2]);
-      const told = log[i].pose.translation;
-      along += told[0] * place[0] + told[1] * place[1] + told[2] * place[2];
-      squared += place[0] * place[0] + place[1] * place[1] + place[2] * place[2];
-    }
-    const metresPerMetre = along / squared;
+    // From then on the camera is where it truly is, in metres.
+    const metresPerMetre = trueMetre(log, truth, applied);
     t.diagnostic(`put in metres at frame ${applied}, every position multiplied by ${factor.toFixed(3)}; then a true metre comes out as ${metresPerMetre.toFixed(3)}`);
     assert.ok(Math.abs(metresPerMetre - 1) < 0.1, `a true metre comes out as ${metresPerMetre.toFixed(3)}`);
 
@@ -1250,6 +1367,53 @@ test('a phone swayed side to side puts the world in metres, and a recording of i
     rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test('the sheet to print, held up while the phone sways, measures the engine\'s metres in a replay', async (t) => {
+  // The sheet as the site serves it: a code of the site's address, 14 cm
+  // wide, read by the engine as such.
+  assert.equal(heldSheet.code, 0.14);
+  const folder = mkdtempSync(path.join(tmpdir(), 'quar-recording-'));
+  const file = path.join(folder, 'synthetic-sheet.zip');
+  try {
+    const { log, truth, said } = await swayedRecording(file, { seconds: 12, sheet: heldSheet });
+    const applied = said.findIndex((s) => s.applied > 0);
+    assert.ok(applied > 0, 'put in metres');
+    const metresPerMetre = trueMetre(log, truth, applied);
+
+    const lines = [];
+    const result = await replay(replayOptions(file, { codeSize: 0.14 }), (line) => lines.push(line));
+    const report = lines.join('\n');
+    t.diagnostic(report.slice(report.indexOf('QR code of')));
+    assert.ok(result.asRecorded);
+    assert.match(report, /QR code of 14\.0 cm \("https:\/\/engine\.quar\.pro\/"\): read in \d+ of 360 frames/);
+    const { metres, assumed } = result.code;
+    assert.ok(result.code.read > 300, `read in ${result.code.read} frames`);
+    assert.ok(metres && assumed, 'placed before and after the world was put in metres');
+
+    // The code's own distance, from its size, is the true one.
+    const trueDistance = (i) => Math.hypot(...[0, 1, 2].map((j) => heldSheet.codeCentre[j] - truth[i].C[j]));
+    const off = metres.distances.map((d) => Math.abs(d.code / trueDistance(d.i) - 1));
+    assert.ok(percentile(off, 0.5) < 0.01, `the code's distance typically ${(percentile(off, 0.5) * 100).toFixed(2)}% from the truth`);
+
+    // Its width in the engine's world, and the camera's distance to it,
+    // say how long a true metre is there, as the true poses do.
+    t.diagnostic(`a true metre comes out as ${metresPerMetre.toFixed(3)} by the camera's travel, ${metres.byWidth.toFixed(3)} by the code's width, ${metres.byDistance.toFixed(3)} by its distance`);
+    assert.ok(Math.abs(metres.byWidth - metresPerMetre) < 0.03, `by its width ${metres.byWidth.toFixed(3)}, truly ${metresPerMetre.toFixed(3)}`);
+    assert.ok(Math.abs(metres.byDistance - metresPerMetre) < 0.03, `by its distance ${metres.byDistance.toFixed(3)}, truly ${metresPerMetre.toFixed(3)}`);
+    // Before the world was put in metres, the same in the engine's units,
+    // which were smaller by the factor applied.
+    const factor = said[applied].applied;
+    assert.ok(Math.abs((assumed.byWidth * factor) / metres.byWidth - 1) < 0.05, `before: ${assumed.byWidth.toFixed(3)} units, times ${factor.toFixed(3)}`);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+/** The value below which a share `p` of `values` lie. */
+function percentile(values, p) {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
+}
 
 test('the tracker in a worker sees what it would on the page, and says the same', async () => {
   // The SDK's worker side (`serveTracker`, as the session's worker script

@@ -1,7 +1,7 @@
 title: Record a session
 lede: Save a few seconds of what the camera and the motion sensors saw, as a file. Attach it when you report a tracking problem, so the problem can be replayed and studied.
 description: Record a few seconds of what a phone's camera and motion sensors saw, as a file, to report a tracking problem with the QUAR engine so it can be replayed.
-note: Nothing is uploaded. The recording is a file on this device, about 40 MB, and it is yours to send or delete.
+note: Nothing is uploaded. The recording is a file on this device, about 5 MB for each second recorded, and it is yours to send or delete.
 three: yes
 
 <stage>
@@ -22,10 +22,17 @@ three: yes
       <dl>
         <div><dt>Motion sensors</dt><dd id="sensors">Waiting</dd></div>
         <div><dt>Gyroscope</dt><dd id="gyro">None</dd></div>
+        <div><dt>QR code in view</dt><dd id="code">None</dd></div>
         <div><dt>Frames recorded</dt><dd id="frames">0</dd></div>
         <div><dt>File size</dt><dd id="size">n/a</dd></div>
       </dl>
-      <p>A recording holds every camera frame of those seconds in black and white, at the size the engine works on, the phone's motion sensor readings, and the engine's answers. Replayed, it reproduces the session exactly.</p>
+      <div class="row">
+        <label for="length">Length</label>
+        <input type="range" id="length" min="8" max="30" step="1" value="8">
+        <output id="length-value" for="length">8 s</output>
+      </div>
+      <p>A recording holds every camera frame of those seconds in black and white, at the size the engine works on, the phone's motion sensor readings, and the engine's answers. Replayed, it reproduces the session exactly. Each second makes about 5 MB; the length is remembered on this device.</p>
+      <p>To check the distances the engine measures, print <a href="assets/quar-measuring-sheet.svg">a QR code of known size</a> at actual size, set the length to 20 seconds, and record while moving the phone side to side 40 to 70 cm from the code. The page says when the code is in view and how many pixels wide it is: under about 70, it is too far off to be read well.</p>
       <p>The file stays on this device until you share or send it yourself.</p>
     </section>
 
@@ -51,10 +58,31 @@ three: yes
     // turns faster than the picture can be followed (by the gyroscope).
     const slowDown = slowDownCoach();
     // What the page says when there is no need to slow down ('' for nothing).
-    let pageHint = $('hint').textContent;
+    const START_HINT = $('hint').textContent;
+    let pageHint = START_HINT;
 
-    const RECORD_MS = 8000;
-    const MAX_FRAMES = 600; // a guard, should the camera run faster than expected
+    // How long a recording lasts: 8 seconds unless set under "More", where
+    // it is kept on this device.
+    const LENGTH_KEY = 'quar-record-seconds';
+    let seconds = 8;
+    try {
+      const kept = Number(localStorage.getItem(LENGTH_KEY));
+      if (Number.isInteger(kept) && kept >= 8 && kept <= 30) seconds = kept;
+    } catch (err) {
+      // Storage refused: 8 seconds.
+    }
+    let recordingSeconds = seconds;
+    const MAX_FRAMES_A_SECOND = 75; // a guard, should the camera run faster than expected
+    const recordWords = () => `Record ${seconds} seconds`;
+
+    // A QR code in view, looked for in every tenth frame: the check of the
+    // engine's distances (tools/replay.mjs --code-size) reads it in the
+    // recorded frames, which it can only do where the code is near enough.
+    const CODE_EVERY = 10;
+    let detector = null;
+    let code = null; // what the last look found: { px, read }, or null
+    let codeSeen = false; // whether a code has been in view since the page began
+    let looks = 0;
 
     let THREE, engine, video, stream, grabber, tracker, renderer, scene, camera;
     let recorder = null;
@@ -96,14 +124,16 @@ three: yes
           at, metadata, time, pose, points, ms: elapsed, gyro: tracker.gyro_status(),
           up: tracker.get_up(), surfaces: tracker.surface_count(),
         });
-        const left = Math.max(0, Math.ceil((RECORD_MS - recorder.elapsed) / 1000));
+        const left = Math.max(0, Math.ceil((recordingSeconds * 1000 - recorder.elapsed) / 1000));
         setState('searching', `Recording ${left}`);
         setText('frames', String(recorder.frames.length));
-        if (recorder.elapsed >= RECORD_MS || recorder.frames.length >= MAX_FRAMES) finishRecording();
+        if (recorder.elapsed >= recordingSeconds * 1000
+          || recorder.frames.length >= recordingSeconds * MAX_FRAMES_A_SECOND) finishRecording();
       } else if (points >= 40) setState('tracking', 'Tracking');
       else if (points >= 8) setState('searching', 'Few features');
       else setState('lost', 'No features');
-      showHint(slowDown(), { otherwise: pageHint });
+      lookForCode(frame);
+      showHint(slowDown(), { otherwise: hintWords() });
 
       if (meter.tick(elapsed)) {
         setText('points', String(points));
@@ -111,7 +141,32 @@ three: yes
         const seen = sensors.motion.length > 0;
         setText('sensors', seen ? 'Recording them' : 'None on this device');
         setText('gyro', motion.label(tracker));
+        setText('code', code ? (code.read ? `${Math.round(code.px)} px across` : 'Too small to read') : 'None');
       }
+    }
+
+    function lookForCode(frame) {
+      looks += 1;
+      if (!detector || looks % CODE_EVERY !== 0) return;
+      // The largest of those read, else the largest found.
+      let best = null;
+      for (const qr of detector.detect(frame.data, grabber.width, grabber.height)) {
+        const better = !best || (qr.decoded && !best.decoded)
+          || (qr.decoded === best.decoded && qr.size_pixels > best.size_pixels);
+        if (better) best = qr;
+      }
+      code = best ? { px: best.size_pixels, read: best.decoded } : null;
+      if (code) codeSeen = true;
+    }
+
+    // Once a QR code has been in view, what the page says before and while
+    // it records is about the code.
+    function hintWords() {
+      if (!codeSeen || (pageHint !== START_HINT && pageHint !== '')) return pageHint;
+      let words = 'No QR code in view.';
+      if (code && !code.read) words = 'A QR code is in view, too small to read: come nearer.';
+      else if (code) words = `QR code in view, ${Math.round(code.px)} pixels across${code.px < 70 ? ': come nearer' : ''}.`;
+      return pageHint === START_HINT ? `${words} Press Record, then move the phone side to side in front of it.` : words;
     }
 
     function startRecording() {
@@ -143,6 +198,7 @@ three: yes
       forgetRecording();
       $('record-btn').disabled = true;
       pageHint = '';
+      recordingSeconds = seconds;
       recorder.begin();
     }
 
@@ -157,7 +213,7 @@ three: yes
         console.error(err);
         pageHint = 'The recording could not be packed. This device may be short of memory; reload and try again.';
         $('record-btn').disabled = false;
-        $('record-btn').textContent = 'Record 8 seconds';
+        $('record-btn').textContent = recordWords();
         return;
       }
       setText('size', `${(recordingFile.size / 1e6).toFixed(1)} MB`);
@@ -193,6 +249,7 @@ three: yes
       const orientation = await watchOrientation();
       sensors.start(motion, orientation);
       engine = await loadEngine();
+      detector = new engine.QrDetectorHandle();
       THREE = await loadThree();
       ({ video, stream } = await startCamera());
       $('stage').prepend(video);
@@ -231,6 +288,19 @@ three: yes
     });
 
     $('record-btn').addEventListener('click', startRecording);
+    $('length').value = String(seconds);
+    $('length-value').textContent = `${seconds} s`;
+    $('record-btn').textContent = recordWords();
+    $('length').addEventListener('input', () => {
+      seconds = Number($('length').value);
+      $('length-value').textContent = `${seconds} s`;
+      try {
+        localStorage.setItem(LENGTH_KEY, String(seconds));
+      } catch (err) {
+        // Not kept: it holds until the page is left.
+      }
+      if (/^Record \d+ seconds$/.test($('record-btn').textContent)) $('record-btn').textContent = recordWords();
+    });
     $('share-btn').addEventListener('click', async () => {
       if (!recordingFile) return;
       try {
