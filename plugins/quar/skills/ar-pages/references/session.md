@@ -43,6 +43,7 @@ This page says what a page author needs of them, and why.
 | `start()`, `end()`, `running` | Start from a tap (first thing in the handler), stop. |
 | `backend`, `can` | `'engine'`, `'webxr'` or `'preview'`, and what it offers: `{ surfaces, anchors, light, cameraPicture, overlay, photo, video }`. Both are known for certain only after `start()`. |
 | `tracking`, `levelled`, `up` | `'starting'`, `'tracking'`, `'limited'` or `'lost'`; whether the world's up is gravity's yet (always on WebXR; on the engine once the orientation sensor has been heard from); up in the world. |
+| `turnRate` | How fast the phone has turned over the last fifth of a second, in degrees a second, or null where nothing says (never in the made-up room). Coaching asks the person to slow down from 90 on. |
 | `onFrame(callback)` | Once per frame drawn, before it is drawn, with `{ time, delta, tracked }`. `tracked` is false on a frame with nothing new (the engine tracks the camera's 30 frames a second while the screen may draw 60 or more): work that follows the tracking can skip those. |
 | `hitTest(x?, y?)` | What the line of sight through a point of the stage lands on (0 to 1 across and down; without a point, where the person aims: the middle of the view on a phone, a controller's ray on a headset): `{ position, normal, upright, distance, kind, surface, points }` or null. `kind` is `'surface'` (a surface found), or on the engine `'points'` (mapped points lying level together, no surface yet) or `'beyond'` (a floor or wall continued past what is mapped of it). On WebXR a point other than the middle is answered from the next frame on. |
 | `pointer()` | On a headset, the ray of the controller or hand that aims (`{ origin, direction, hand }`): the one whose trigger or pinch came last, the right hand's at first. Null on a phone, on the engine and in the made-up room. `new PointerRay(THREE)` draws it: add its `object` to the scene and call `update(session)` every frame. |
@@ -176,8 +177,9 @@ A thing meant to be shown at its real size can only be on WebXR, or on the
 engine once `units` is `'metres'`; until then, size it by how far away it
 is placed (`hit.distance`), and say that sizes are approximate. Coaching
 with `metres: true` asks for the motion. The measure has been checked on
-recordings from an iPhone and in simulation, not against anything of known
-size, and a phone that hands the page few sensor readings never measures.
+recordings from an iPhone and in simulation, and once against something of
+known size: on an iPhone a bank card came out about 7% short. A phone that
+hands the page few sensor readings never measures.
 
 ## Photos and video
 
@@ -265,22 +267,40 @@ session.onFrame(({ tracked }) => {
 
 `loadEngine` here is the same loader the session is given
 (`async () => { const engine = await import('./quar/pkg/quar_engine.js'); await engine.default(); return engine; }`).
+
+This is a sketch of the reading. For a page, start from the QR tutorial's
+page (`get-quar.mjs --page qr-code`), which does what the sketch leaves
+out, with two helpers the session's bundle exports:
+
+- `TargetAnchor` places a code (or a picture) of known size in the world.
+  The code's pose is in metres, and the engine's world is in its own units
+  until `units` is `'metres'`, so on the engine the anchor measures how
+  many units make a metre from two sightings of the code a few centimetres
+  apart, and guesses until then.
+- `PictureWay` says which way up to look at the picture. On WebXR the
+  browser does not say: until the session has learned it from how the
+  picture moves as the phone turns, `orientationKnown` is false.
+  `PictureWay` tries both ways until a code reads, and remembers the way on
+  the device (`turnedOver(picture)` gives the other way by hand).
+
+The page also holds the thing where the code was last seen once it goes
+out of view, and forgets the sightings when the world starts afresh or is
+levelled.
+
 Things to know:
 
 - On WebXR the picture comes only where the browser grants camera access
-  (`can.cameraPicture`), it costs a few milliseconds a frame, and its way up
-  is not said: until the session has learned it from how the picture moves
-  as the phone turns, `orientationKnown` is false and `turnedOver(picture)`
-  (exported) gives the other way. Try both until a code reads.
-- The code's pose is in metres; the engine's world is in its own units
-  until `units` is `'metres'`, so on the engine the code's place is right
-  in direction and roughly right in distance only. QUAR's own QR demo
-  measures the units from two sightings of a code of known size.
+  (`can.cameraPicture`), and reading it costs a few milliseconds a frame:
+  the tutorial's page reads it ten times a second there.
+- On the engine the picture is read only while the page keeps asking for it
+  (within the last 1.5 s): the first `cameraPicture()` after a pause gives
+  null, and the next frame tracked has one.
 - QR codes of versions 1 to 6 are read. Image targets
   (`ImageTargetDetectorHandle.add_template(id, rgba, width, height,
   widthInMetres)`, then `track(...)` each picture) want the picture
   registered at about the frame's size; a label round a bottle or a cup is
-  `add_curved_template`. See the engine's declarations for both.
+  `add_curved_template`. The picture tutorial's page (`--page picture`) does
+  both; the engine's declarations say the rest.
 
 ## Light
 
@@ -303,8 +323,11 @@ own lights for it.
 `session.details` is null on WebXR. On the engine it says what a readout or
 a bug report needs: `points` followed, `engineMs` a frame, `fps`, `gyro`
 (the gyroscope's status in words), `sensorRate` (how often its readings
-come, and the longest gap), `mapPoints`, `units`, `metresWaitingFor`,
-`metresProgress`, `thread` (`'page'` or `'worker'`), `frameWay`.
+come, and the longest gap), `mapPoints`, `scale` (how far the typical point
+of the scene is, in the world's units), `units`, `metresWaitingFor`,
+`metresProgress`, `thread` (`'page'` or `'worker'`), `frameWay`, and
+`backdrop` (`'frame'`, the picture drawn in step with the scene, or
+`'video'`).
 
 <!-- compiled in sdk/src/contract/skill.ts -->
 ```js

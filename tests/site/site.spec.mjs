@@ -7174,10 +7174,11 @@ test('A-Frame on a headset\'s own AR: the ring where a controller points, its ra
 
 /**
  * The QUAR skill for Claude Code (plugins/quar/skills/ar-pages) hands people
- * starter pages to begin from. Here they are set up as a person's own site
- * would be: get-quar.mjs puts QUAR's files beside them (from this checkout),
- * and a server of their own serves the folder. Nothing may be requested from
- * any other server. The room's camera imports the simulation from the site's
+ * starter pages to begin from, and the tutorials' finished pages
+ * (get-quar.mjs --page). Here they are set up as a person's own site would
+ * be: get-quar.mjs puts QUAR's files beside them (from this checkout), and a
+ * server of their own serves the folder. Nothing may be requested from any
+ * other server. The room's camera imports the simulation from the site's
  * folder, so that one file is put beside the pages too.
  */
 test.describe('the QUAR skill\'s starter pages', () => {
@@ -7188,7 +7189,7 @@ test.describe('the QUAR skill\'s starter pages', () => {
 
   test.beforeAll(async () => {
     folder = fs.mkdtempSync(path.join(os.tmpdir(), 'quar-starter-'));
-    execFileSync(process.execPath, [path.join(skill, 'scripts', 'get-quar.mjs'), folder, '--from', repo, '--aframe'], { stdio: 'pipe' });
+    execFileSync(process.execPath, [path.join(skill, 'scripts', 'get-quar.mjs'), folder, '--from', repo, '--aframe', '--page', 'walls'], { stdio: 'pipe' });
     for (const name of fs.readdirSync(path.join(skill, 'assets'))) {
       fs.copyFileSync(path.join(skill, 'assets', name), path.join(folder, name));
     }
@@ -7394,6 +7395,34 @@ test.describe('the QUAR skill\'s starter pages', () => {
     await page.waitForTimeout(1500);
     const after = await state();
     expect(apart(after.placed[0], placed.placed[0])).toBeLessThan(0.1);
+    expect(elsewhere(requests)).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('a tutorial\'s page that get-quar.mjs --page put beside the files: the walls page hangs its picture in the made-up room', async ({ page }) => {
+    const { problems, requests } = watch(page);
+    await page.goto(`${origin}/walls.html?tracking=preview`);
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#hang-btn')).toBeEnabled({ timeout: 10_000 });
+    await page.click('#hang-btn');
+    const picture = await page.evaluate(() => {
+      const { session, THREE } = window.ar;
+      const hung = session.held[session.held.length - 1];
+      return {
+        count: session.held.length,
+        at: hung.position.toArray(),
+        out: new THREE.Vector3(0, 0, 1).applyQuaternion(hung.quaternion).toArray(),
+        plumb: new THREE.Vector3(0, 1, 0).applyQuaternion(hung.quaternion).toArray(),
+      };
+    });
+    expect(picture.count).toBe(1);
+    // On the wall ahead, 4.5 m away, a centimetre out from it, plumb.
+    expect(picture.at[2]).toBeCloseTo(-4.49, 3);
+    expect(picture.out[2]).toBeGreaterThan(0.9999);
+    expect(picture.plumb[1]).toBeGreaterThan(0.9999);
+    // Its photo is the picture get-quar.mjs put beside it.
+    expect(requests.some((url) => url === `${origin}/picture.jpg`)).toBe(true);
     expect(elsewhere(requests)).toEqual([]);
     expect(problems).toEqual([]);
   });

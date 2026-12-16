@@ -1,9 +1,9 @@
 // The QUAR skill's get-quar.mjs (plugins/quar/skills/ar-pages/scripts):
 // what it writes, from a checkout and from GitHub (a stand-in server, so
 // that the test needs no network), and that the folder it fills, which is
-// meant to be published, says nothing of this machine; that it comes through
-// a proxy where one is named, and says what else to try where GitHub cannot
-// be reached.
+// meant to be published, says nothing of this machine; the tutorials' pages
+// it puts beside the files (--page); that it comes through a proxy where one
+// is named, and says what else to try where GitHub cannot be reached.
 //
 //   node --test tests/skill/get-quar.test.mjs
 import { test } from 'node:test';
@@ -113,6 +113,18 @@ function sameAsRepository(folder, pairs) {
   for (const [from, to] of pairs) {
     assert.ok(fs.readFileSync(path.join(repo, from)).equals(fs.readFileSync(path.join(folder, to))), `${to} is ${from}`);
   }
+}
+
+/**
+ * A tutorial's finished page as the repository has it, without the lines
+ * that only mark its parts (the rule scripts/site_tutorials.py builds by),
+ * and how many such lines it has.
+ */
+function withoutMarkers(name) {
+  const marker = /^\s*(?:\/\/|<!--|\/\*)\s*\[\/?[a-z0-9-]+\]\s*(?:-->|\*\/)?\s*$/;
+  const lines = fs.readFileSync(path.join(repo, 'site', 'tutorials', 'pages', `${name}.html`), 'utf8').split('\n');
+  const kept = lines.filter((line) => !marker.test(line));
+  return { text: kept.join('\n'), dropped: lines.length - kept.length };
 }
 
 /** What SOURCE.txt must never hold: where this machine keeps things. */
@@ -263,6 +275,74 @@ test('where GitHub cannot be reached, it says what else to try', async () => {
     ? /Node was told to go through the proxy named in HTTP_PROXY\./
     : /A proxy is named in HTTP_PROXY, and Node v[\d.]+ does not go through one: Node 22\.21 and later do\./);
   assert.deepEqual(filesIn(folder), []);
+  fs.rmSync(folder, { recursive: true, force: true });
+});
+
+test('--page puts a tutorial\'s finished page beside the files, without its marker lines, with what it needs, and never over the person\'s own', async () => {
+  const folder = emptyFolder();
+  const run = await getQuar([folder, '--from', repo, '--page', 'qr-code', '--page', 'picture', '--page', 'aframe']);
+  assert.equal(run.code, 0, run.stderr);
+  for (const name of ['qr-code', 'picture', 'aframe']) {
+    const { text, dropped } = withoutMarkers(name);
+    assert.ok(dropped > 0, `${name}.html has marker lines in the repository`);
+    const page = fs.readFileSync(path.join(folder, `${name}.html`), 'utf8');
+    assert.equal(page, text, `${name}.html is the tutorial's page without its marker lines`);
+    // Everything it loads from beside it is there.
+    for (const [, file] of page.matchAll(/["'](\.\/[^"'?#\s]+)["']/g)) {
+      assert.ok(fs.existsSync(path.join(folder, file)), `${name}.html names ${file}`);
+    }
+  }
+  // The picture the picture tutorial looks for, and A-Frame for its page.
+  sameAsRepository(folder, [...FILES, ...THREE, ...AFRAME, ['docs/assets/demo-target.jpg', 'picture.jpg']]);
+  const source = fs.readFileSync(path.join(folder, 'quar', 'SOURCE.txt'), 'utf8');
+  assert.match(source, /Asked for with --page: qr-code\.html, picture\.html, aframe\.html, the finished\npages of QUAR's tutorials/);
+  saysNothingOfThisMachine(source);
+
+  // Again, over a page and a picture of the person's own: both are kept.
+  fs.writeFileSync(path.join(folder, 'qr-code.html'), 'my page');
+  fs.writeFileSync(path.join(folder, 'picture.jpg'), 'my picture');
+  const again = await getQuar([folder, '--from', repo, '--page', 'qr-code', '--page', 'picture']);
+  assert.equal(again.code, 0, again.stderr);
+  assert.equal(fs.readFileSync(path.join(folder, 'qr-code.html'), 'utf8'), 'my page');
+  assert.equal(fs.readFileSync(path.join(folder, 'picture.jpg'), 'utf8'), 'my picture');
+  assert.match(again.stderr, /qr-code\.html is there already; kept as it is/);
+  assert.match(again.stderr, /picture\.jpg is there already; kept as it is/);
+
+  // A page that loads Three.js brings it, --no-three or not.
+  const without = emptyFolder();
+  const three = await getQuar([without, '--from', repo, '--no-three', '--page', 'walls']);
+  assert.equal(three.code, 0, three.stderr);
+  assert.match(three.stderr, /walls\.html loads Three\.js; fetching it after all/);
+  sameAsRepository(without, THREE);
+  for (const made of [folder, without]) fs.rmSync(made, { recursive: true, force: true });
+});
+
+test('--page refuses, before writing anything, a page that needs files it does not fetch, and a page that is not there', async () => {
+  const folder = emptyFolder();
+  const modules = await getQuar([folder, '--from', repo, '--page', 'hands']);
+  assert.equal(modules.code, 1);
+  assert.match(modules.stderr, /hands\.html needs quar\/quar-face\.js, quar\/quar-hands\.js, .*which get-quar\.mjs does not fetch\. .*"Download faces and hands"/);
+  const missing = await getQuar([folder, '--from', repo, '--page', 'no-such-page']);
+  assert.equal(missing.code, 1);
+  assert.match(missing.stderr, /there is no tutorial page no-such-page in the repository at the checkout/);
+  assert.deepEqual(filesIn(folder), []);
+  const named = await getQuar([folder, '--from', repo, '--page', '../walls']);
+  assert.equal(named.code, 2);
+  assert.match(named.stderr, /--page takes the name of a tutorial page, such as qr-code, not \.\.\/walls/);
+  fs.rmSync(folder, { recursive: true, force: true });
+});
+
+test('from GitHub, a tutorial\'s page comes from the same commit as the files', async (t) => {
+  const commit = 'c'.repeat(40);
+  const github = await standInGitHub(t, commit);
+  const folder = emptyFolder();
+  const run = await getQuar([folder, '--page', 'walls'], { QUAR_GITHUB: github.base });
+  assert.equal(run.code, 0, run.stderr);
+  for (const file of ['site/tutorials/pages/walls.html', 'docs/assets/demo-target.jpg', 'docs/assets/quar-sdk.js']) {
+    assert.ok(github.asked.includes(`/FunwayHQ/quar_engine/${commit}/${file}`), `${file} asked for at the commit`);
+  }
+  assert.equal(fs.readFileSync(path.join(folder, 'walls.html'), 'utf8'), withoutMarkers('walls').text);
+  sameAsRepository(folder, [...FILES, ...THREE, ['docs/assets/demo-target.jpg', 'picture.jpg']]);
   fs.rmSync(folder, { recursive: true, force: true });
 });
 

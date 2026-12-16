@@ -48,13 +48,32 @@ it in place. Keep that skeleton and replace the box with the person's
 content: their model (`GLTFLoader` from Three.js's examples, hosted with the
 site like the rest), their scene, their buttons.
 
+For a page about one of the following, start instead from the finished page
+of QUAR's tutorial on it. Each is written for the same folder as the
+starters, and get-quar.mjs puts it beside the files (`--page <name>`,
+below). QUAR's own tests run each on the engine, and all but the measuring
+tape on the browser's AR too:
+
+| `--page` | A page that |
+|---|---|
+| `qr-code` | stands a thing on a QR code at the code's real size, and keeps it there when the code is gone |
+| `picture` | finds a picture and follows it, with a frame laid on it, or a band round a bottle it is wrapped round. It looks for `picture.jpg`: put the person's own in its place (one with plenty of detail: the engine refuses one with too little) and give its width in the address (`?width=20` for 20 cm) |
+| `walls` | outlines the surfaces found and hangs a photo (`picture.jpg`) plumb on a wall |
+| `coaching-and-measuring` | is a measuring tape: coaching tells the person how to move the phone, and distances are given once the world is in metres |
+| `photos-and-video` | takes a photo or a video of what the person sees, with a sheet to share or save it |
+
+The tutorial's text explains its page step by step, at
+`https://engine.quar.pro/tutorials/<name>.html`. The other tutorials teach
+what the starters hold, and those of QUAR's optional modules need files
+get-quar.mjs does not fetch (see "What QUAR does not do yet").
+
 ## Get QUAR's files
 
 ```bash
-node "${CLAUDE_SKILL_DIR}/scripts/get-quar.mjs" <site folder> [--aframe] [--no-three] [--ref <commit>]
+node "${CLAUDE_SKILL_DIR}/scripts/get-quar.mjs" <site folder> [--aframe] [--no-three] [--page <name>] [--ref <commit>]
 ```
 
-It writes two folders into the site folder and touches nothing else:
+It writes two folders into the site folder:
 
 - `quar/`: the session (`quar-sdk.js`, its declarations in `quar-sdk.d.ts`),
   the engine (`pkg/quar_engine.js` and its `.wasm`), a worker that runs the
@@ -62,6 +81,11 @@ It writes two folders into the site folder and touches nothing else:
   `SOURCE.txt`, which says which commit they came from;
 - `vendor/`: Three.js r187, and A-Frame 1.8 with `--aframe` (an A-Frame page
   needs no Three.js of its own: `--aframe --no-three`).
+
+It touches nothing else in the folder, but for the tutorial pages asked for:
+`--page qr-code` (as many as wanted) writes `qr-code.html` beside the two
+folders, from the same commit, with what the page needs besides (A-Frame, or
+`picture.jpg`). A page or picture already there is never written over.
 
 The starter pages expect exactly these paths beside them. Without `--ref`
 the files come from the repository's main branch, every one from the same
@@ -251,8 +275,11 @@ function place() {
 
 To stand things only on floors and table tops, place only when
 `!hit.upright` (and ask coaching for `surfaces: 'level'`); for walls,
-`hit.upright`. `session.aboveFloor(hit.position)` says how high a place is
-above the floor once one is found, which tells a table top from the floor.
+`hit.upright`, and to hang something plumb, `wallAxes(hit.normal,
+session.up)` (exported) gives the X, Y and Z of what is hung: `across` the
+wall, `plumb` up it and `out` of it. `session.aboveFloor(hit.position)`
+says how high a place is above the floor once one is found, which tells a
+table top from the floor.
 
 The tap:
 
@@ -365,9 +392,10 @@ The code, and the rest of the engine's interface, are in
 Say so plainly when a request runs into these; do not promise them:
 
 - On the engine, sizes are approximate until the phone has been moved side
-  to side for a few seconds, and the measure has not been checked against
-  anything of known size. Phones that hand the page few sensor readings
-  (seen on a slow Android phone) never measure.
+  to side for a few seconds, and the measure has been checked against
+  something of known size once: on an iPhone a bank card came out about 7%
+  short. Phones that hand the page few sensor readings (seen on a slow
+  Android phone) never measure.
 - A surface is found only where there is something on it to see, and only
   once the phone has moved a little while looking at it: a bare white wall
   or a plain floor gives nothing. Until the real floor has been seen, the
@@ -376,8 +404,8 @@ Say so plainly when a request runs into these; do not promise them:
   the page closes. There is no shared AR between phones, and no occlusion
   of virtual things by real ones. Faces, hands and the sky come as
   optional modules, new (faces seen working on an iPhone and an Android
-  phone, hands tried on a phone, the sky not yet), which this skill does
-  not set up yet (see [references/limits.md](references/limits.md)).
+  phone, hands tried on a phone, the sky seen once at dusk), which this
+  skill does not set up yet (see [references/limits.md](references/limits.md)).
 - WebXR has been tried on one Android phone, and A-Frame on that phone and
   an iPhone; photos on the engine only in a desktop browser; headsets only
   in an emulator.

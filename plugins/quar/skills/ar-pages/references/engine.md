@@ -32,8 +32,9 @@ stretched, about 640 px on the longer side. Its field of view (degrees
 along the longer side, 70 by default) should be about right: guessing a
 lens narrower than the real one is the costly mistake (on an iPhone, whose
 lens is about 70, a guess of 60 put the turn three to five times further
-from the gyroscope's), and changing it restarts tracking. When the picture changes shape (the phone turned between portrait
-and landscape) tracking starts afresh with a new tracker:
+from the gyroscope's), and changing it restarts tracking. When the picture
+changes shape (the phone turned between portrait and landscape) tracking
+starts afresh with a new tracker:
 
 <!-- from assets/engine-page.html -->
 ```js
@@ -80,6 +81,27 @@ function track(metadata) {
 The scene's camera must see what the picture shows: the picture covers the
 stage (`object-fit: cover`), so the camera's vertical field of view is that
 of the part of the frame that shows (`fitView` in the page).
+
+The starter shows the camera's `<video>` as the browser plays it, and on an
+iPhone that is a fault. Safari puts each camera frame on the screen as soon
+as it comes, while the scene for that frame is drawn only once the tracker
+has been through it: the drawing reaches the screen about a frame after its
+picture, and a hand's tremor shows as the drawing shaking against the
+picture while the phone is held still. The session's engine back end draws
+the frame it tracked behind the scene instead, in step with it (its
+`backdrop` option, `'frame'` unless told). A page of its own can do the
+same with `CameraBackdrop` from `./quar/quar-sdk.js`:
+
+- make one at the start (`new CameraBackdrop()`); where its `works` is
+  false, `dispose()` it and keep the video;
+- put its `canvas` just after the video, styled as the video is (covering
+  the stage, `object-fit: cover`);
+- call `take(video)` as the tracker's frame is read, and `show(number)`
+  with what `take` returned once that frame's pose is on the camera;
+- call `draw()` in every frame drawn, just before the scene is drawn.
+
+The engine's own demos draw that way. The shaking was seen on an iPhone;
+drawing in step has not been seen on a phone yet.
 
 Reading frames through a 2D canvas on the page's thread is the simple way;
 on a slow Android phone it took 77 ms a frame. The session's engine back

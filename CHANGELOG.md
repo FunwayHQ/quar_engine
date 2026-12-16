@@ -6,6 +6,36 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **The QUAR skill for Claude Code starts from the tutorials' pages too**
+  (2026-12-16, "Now we can update the skill if needed").
+  - `get-quar.mjs --page <name>`, as many as wanted, puts a tutorial's
+    finished page beside QUAR's files, from the same commit, without the
+    lines that only mark its parts for the tutorial's text, and with what
+    it needs besides: A-Frame, or `picture.jpg` (the picture the picture
+    tutorial looks for and the walls tutorial hangs). It never writes over
+    a page or picture already there. Before writing anything, it refuses a
+    page that needs files it does not fetch (faces, hands and the sky,
+    whose downloads it names instead).
+  - `SKILL.md` offers five pages to start from where the starters do not
+    fit: a QR code, a picture or a label round a bottle, walls, the
+    measuring tape, and photos and video.
+  - Tests: the skill's own tests hold every page it offers to a tutorial's
+    finished page that needs only what the script fetches. The script's
+    tests run it from the checkout and from a stand-in for GitHub, the
+    page from the same commit as the files. The site tests run the walls
+    page fetched this way in the made-up room.
+  - Brought up to date with what happened since: the measure of metres
+    checked once against a bank card (about 7% short); the sky seen once,
+    at dusk; `TargetAnchor` and `PictureWay` for standing things on codes
+    and pictures; `wallAxes` for hanging them plumb; `turnRate`; the
+    camera's picture on the engine read only while the page asked for one
+    in the last 1.5 s; and `details.scale` and `details.backdrop`.
+  - The reference on the engine by itself says that its starter page
+    shows the camera's video as the browser plays it, which on an iPhone
+    puts the drawing a frame behind its picture, and how `CameraBackdrop`
+    draws the two in step, as the engine's own demos do (not yet seen on a
+    phone).
+
 - **A check of the engine's metres against a QR code of known size**
   (phase 10, first part, 2026-12-16). On the iPhone the tutorials'
   measuring tape read a bank card (85.6 mm) as 8 cm, about 7% short: one

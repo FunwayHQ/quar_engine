@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Puts QUAR's files in a folder, beside the page that uses them:
 //
-//   node get-quar.mjs <folder> [--ref <tag, branch or commit>] [--from <checkout>] [--aframe] [--no-three]
+//   node get-quar.mjs <folder> [--ref <tag, branch or commit>] [--from <checkout>] [--aframe] [--no-three] [--page <name> ...]
 //
 // It writes two folders inside <folder> and touches nothing else there:
 //
@@ -12,6 +12,15 @@
 //            and SOURCE.txt, which says where all this came from
 //   vendor/  Three.js r187, and with --aframe A-Frame 1.8, as the QUAR site
 //            hosts them, with their licences (--no-three leaves Three.js out)
+//
+// but for the pages asked for with --page: each of QUAR's tutorials ends in
+// a finished page, written for a folder laid out as this one is, which the
+// QUAR site's tests run. --page qr-code puts that
+// tutorial's page beside the folders as qr-code.html, from the same commit,
+// with what it needs besides (A-Frame, or the picture a page looks for, as
+// picture.jpg). A page or picture already in <folder> is never written over.
+// The pages of the optional modules (faces, hands, the sky) need files this
+// script does not fetch, and are refused.
 //
 // The files come from the QUAR repository on GitHub, at the branch main
 // unless --ref names another branch, a tag or a commit, all of them from one
@@ -75,6 +84,21 @@ const AFRAME = [
   ['docs/assets/vendor/LICENSE-aframe.txt', 'vendor/LICENSE-aframe.txt', true],
 ];
 
+// Where QUAR's tutorials keep their finished pages in the repository.
+const TUTORIAL_PAGES = 'site/tutorials/pages';
+// A line of a tutorial page that only marks a part of it for the tutorial's
+// text (`// [name]`, `<!-- [/name] -->`, `/* [name] */`), left out as the
+// site's downloads leave it out.
+const MARKER = /^\s*(?:\/\/|<!--|\/\*)\s*\[\/?[a-z0-9-]+\]\s*(?:-->|\*\/)?\s*$/;
+// A file a page names beside it, such as './quar/quar-sdk.js'.
+const BESIDE = /["'](\.\/[^"'?#\s]+)["']/g;
+// What a tutorial page may name besides QUAR's files and the libraries, and
+// where it is in the repository: the picture that the picture tutorial
+// looks for and the walls tutorial hangs.
+const PAGE_FILES = {
+  'picture.jpg': 'docs/assets/demo-target.jpg',
+};
+
 // The worker the session's `engineWorker` option names. The engine and the
 // session are found beside it, so it is written here rather than copied
 // from the site, whose folders are laid out differently.
@@ -89,17 +113,21 @@ serveTracker(init().then(() => engine));
 
 function usage(problem) {
   if (problem) console.error(`get-quar: ${problem}`);
-  console.error('Usage: node get-quar.mjs <folder> [--ref <tag, branch or commit>] [--from <checkout>] [--aframe] [--no-three]');
+  console.error('Usage: node get-quar.mjs <folder> [--ref <tag, branch or commit>] [--from <checkout>] [--aframe] [--no-three] [--page <name> ...]');
   process.exit(2);
 }
 
 function readArguments(args) {
-  const options = { folder: null, ref: 'main', from: process.env.QUAR_FROM || null, aframe: false, three: true };
+  const options = { folder: null, ref: 'main', from: process.env.QUAR_FROM || null, aframe: false, three: true, pages: [] };
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (arg === '--ref') options.ref = args[(i += 1)] ?? usage('--ref needs a value');
     else if (arg === '--from') options.from = args[(i += 1)] ?? usage('--from needs a value');
-    else if (arg === '--aframe') options.aframe = true;
+    else if (arg === '--page') {
+      const name = args[(i += 1)] ?? usage('--page needs the name of a tutorial page, such as qr-code');
+      if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) usage(`--page takes the name of a tutorial page, such as qr-code, not ${name}`);
+      if (!options.pages.includes(name)) options.pages.push(name);
+    } else if (arg === '--aframe') options.aframe = true;
     else if (arg === '--no-three') options.three = false;
     else if (arg === '--help' || arg === '-h') usage();
     else if (arg.startsWith('-')) usage(`unknown option ${arg}`);
@@ -183,6 +211,53 @@ async function readFromRepository(file, { from, at }) {
   return Buffer.from(await response.arrayBuffer());
 }
 
+/**
+ * The tutorial pages asked for, without their marker lines, each with the
+ * files it names besides QUAR's and the libraries' (read here too). Turns on
+ * A-Frame, or Three.js, where a page needs it. Refuses a page that needs a
+ * file this script does not fetch, before anything is written.
+ */
+async function readPages(options, where) {
+  const ours = new Set([...QUAR, ...THREE, ...AFRAME].map(([, place]) => place).concat('quar/quar-engine-worker.js'));
+  const pages = [];
+  const files = new Map();
+  for (const name of options.pages) {
+    const bytes = await readFromRepository(`${TUTORIAL_PAGES}/${name}.html`, options);
+    if (bytes === null) throw new Error(`there is no tutorial page ${name} in the repository at ${where}`);
+    const text = bytes.toString('utf8').split('\n').filter((line) => !MARKER.test(line)).join('\n');
+    const named = [...new Set([...text.matchAll(BESIDE)].map((found) => found[1].slice(2)))];
+    const missing = named.filter((file) => !ours.has(file) && !Object.hasOwn(PAGE_FILES, file));
+    if (missing.length) {
+      const modules = missing.some((file) => /^(quar\/quar-(face|hands|sky)\.|vendor\/mediapipe\/|models\/)/.test(file));
+      throw new Error(`${name}.html needs ${missing.join(', ')}, which get-quar.mjs does not fetch`
+        + (modules ? '. QUAR\'s optional modules, Google\'s MediaPipe and the models come in the downloads of QUAR\'s tutorials ("Download faces and hands", "Download the sky")' : ''));
+    }
+    if (named.some((file) => AFRAME.some(([, place]) => place === file))) options.aframe = true;
+    if (named.some((file) => THREE.some(([, place]) => place === file)) && !options.three) {
+      console.warn(`get-quar: ${name}.html loads Three.js; fetching it after all`);
+      options.three = true;
+    }
+    for (const file of named.filter((place) => Object.hasOwn(PAGE_FILES, place) && !files.has(place))) {
+      const found = await readFromRepository(PAGE_FILES[file], options);
+      if (found === null) throw new Error(`${PAGE_FILES[file]} is not in the repository at ${where}`);
+      files.set(file, found);
+    }
+    pages.push({ name, text });
+  }
+  return { pages, files };
+}
+
+/** Writes `bytes` at `place` in `folder`, unless a file is there already. */
+async function writeNew(folder, place, bytes, written) {
+  try {
+    await fs.writeFile(path.join(folder, place), bytes, { flag: 'wx' });
+    written.push(place);
+  } catch (err) {
+    if (err.code !== 'EEXIST') throw err;
+    console.warn(`get-quar: ${place} is there already; kept as it is`);
+  }
+}
+
 /** Which commit a checkout stands at, where git can say. */
 function commitOf(checkout) {
   try {
@@ -208,6 +283,7 @@ async function main() {
     source = `https://github.com/${REPOSITORY} at ${options.ref}${commit && commit !== options.ref ? ` (commit ${commit})` : ''}`;
   }
   const where = options.from ? 'the checkout' : options.ref;
+  const { pages, files } = await readPages(options, where);
 
   const wanted = [...QUAR, ...(options.three ? THREE : []), ...(options.aframe ? AFRAME : [])];
   const written = [];
@@ -230,9 +306,19 @@ async function main() {
     `These files came from ${source}, on ${new Date().toISOString().slice(0, 10)},`,
     'put here by get-quar.mjs (the QUAR skill for Claude Code). To bring them',
     'up to date, run it again: it replaces quar/ and vendor/ file by file.',
+    ...(pages.length ? [
+      '',
+      `Asked for with --page: ${pages.map(({ name }) => `${name}.html`).join(', ')}, the finished`,
+      `${pages.length > 1 ? 'pages of QUAR\'s tutorials' : 'page of a QUAR tutorial'} (site/tutorials/pages/ in the repository),`,
+      'from the same commit. A page or picture already beside these folders is',
+      'never written over: once there, it is the site\'s own.',
+    ] : []),
     '',
   ].join('\n'));
   written.push('quar/SOURCE.txt');
+
+  for (const [place, bytes] of files) await writeNew(folder, place, bytes, written);
+  for (const { name, text } of pages) await writeNew(folder, `${name}.html`, text, written);
 
   console.log(`get-quar: wrote ${written.length} files into ${folder}:`);
   for (const place of written) console.log(`  ${place}`);
