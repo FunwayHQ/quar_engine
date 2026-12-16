@@ -175,23 +175,46 @@ declare const FINGERTIPS: readonly number[];
  * How large a hand is taken to be: the four bones of its palm, from the
  * wrist to each knuckle, this long on average, in metres. It is the size
  * MediaPipe's model gives a hand it sees well (9.6 to 10.3 cm on a drawn
- * hand held palm on, turned, tilted and further off, 2026-12-15). Seen from
+ * hand held palm on, turned, tilted and further off, 2026-12-15), and the
+ * generic hands' of the WebXR input profiles from joint to joint. Seen from
  * the back, the same drawn hand came out half that size, which put it at
- * half its distance: a hand does not change size, so its points are made
- * this size before they are placed.
+ * half its distance: a hand does not change size, so the model's points
+ * are made one size before they are placed, that of the average palm as
+ * the model marks it (`PALM_SHAPE`, 0.932 times this).
  */
 declare const HAND_SIZE = 0.098;
 /** How large the hand of these points is: the average length of the four bones of its palm, from the wrist to each knuckle. */
 declare function handSize(points: ArrayLike<HandModelPoint>): number;
 /**
- * The palm of an average right hand, its wrist and four knuckles (`PALM`),
- * in the hand's own axes as `handAxes` gives them (x across, towards the
- * thumb; y from the wrist to the middle finger's knuckle; z out of the
- * palm), in metres, `HAND_SIZE` large: the mean of the generic hands of the
- * WebXR input profiles (`@webxr-input-profiles/assets` 1.0.20, MIT), the
- * left one mirrored. A left hand's palm is its mirror image (x the other
- * way). The palm bends little, so its shape is known better than the
- * model's guess of it.
+ * The palm of an average right hand as the model marks it, its wrist and
+ * four knuckles (`PALM`), in the hand's own axes as `handAxes` gives them
+ * (x across, towards the thumb; y from the wrist to the middle finger's
+ * knuckle; z out of the palm), in metres. A left hand's palm is its mirror
+ * image (x the other way). The palm bends little, so its shape is known
+ * better than the model's guess of it.
+ *
+ * Made from the mean of the generic hands of the WebXR input profiles
+ * (`@webxr-input-profiles/assets` 1.0.20, MIT; the left one mirrored),
+ * `HAND_SIZE` large, with each point moved to where MediaPipe 0.10.35 marks
+ * it on them: read off 770 looks at 44 poses of the drawn hands of the site
+ * tests (2026-12-16), each mark taken back onto the palm's plane, weighed
+ * by how squarely the palm faced the camera. The model marks the wrist
+ * about 1.7 cm along the hand from the joint and the knuckles about 1 cm
+ * towards the fingers, so the palm it sees is 7% smaller than its joints
+ * (`HAND_SIZE` times 0.932) and shorter for its width: 1.37 times as long
+ * from the wrist to the middle knuckle as the knuckles are wide, against
+ * the joints' 1.50.
+ *
+ * Fitted to the joints' palm, the drawn hands came out 7% too far typically
+ * (15% at the 90th percentile; a real hand photographed beside a card of
+ * known size, 6%); fitted to this one, 2.8% (8%), and 3 to 4% at poses left
+ * out of the reading. The palm's facing came out 8.2 degrees off typically,
+ * against 9.2: 2 degrees nearer on hands tilted, 6 to 7 on hands turned
+ * aside and on hands both tilted and turned (whose 90th percentile fell from
+ * 26 to 15), 1 further on hands facing the camera or seen from the back. A
+ * right hand turned 50 degrees aside is now read turned the other way, as
+ * the left one was already (see `handPlacements`): the 90th percentile over
+ * all the poses rose from 26 to 32 degrees by it.
  */
 declare const PALM_SHAPE: readonly Vec3[];
 /** A point as the model gives it. */
@@ -225,7 +248,8 @@ interface HandInCamera {
 /**
  * The hand's points in front of the camera, from where the model saw them
  * (`landmarks`, 0 to 1 across and down the picture) and how they lie about
- * the hand's middle (`world`, metres, made `HAND_SIZE` first), for a hand
+ * the hand's middle (`world`, metres, made the size of the average palm as
+ * the model marks it first, `PALM_SHAPE`), for a hand
  * of `side`. Null where the hand would be behind the camera or the points
  * say nothing (too few of them, or all in one place).
  *
@@ -586,6 +610,10 @@ interface HandsCamera {
     onFrame(callback: (frame: unknown) => void): () => void;
     /** The camera's new frame in the frame being drawn, with its lens and where the camera was; null in the others. */
     cameraFrame(): ARCameraFrame | null;
+    /** Called when the session's world begins afresh (the AR session has it): hands kept after they were lost are let go. */
+    onReset?(callback: () => void): () => void;
+    /** Whether the world has been levelled by the phone's sense of gravity (the AR session has it): hands kept from before are let go when it is. */
+    readonly levelled?: boolean;
 }
 /** A hand found in the camera's picture. */
 interface Hand {
@@ -720,6 +748,14 @@ interface HandAttachment {
      * `Hand.forearm`), or one of its 21 points (by name or number).
      */
     at?: 'wrist' | 'palm' | 'forearm' | HandJointName | number;
+    /**
+     * When the hand is lost: 'hide' it (unless given), or 'stay' where it was
+     * for as long as the hand is kept, while the camera's picture still shows
+     * its arm there (see `Hands.keptHand`). For what is worn on the wrist,
+     * which a person brings the phone close to look at: the fingers then
+     * leave the view, and the model loses the hand.
+     */
+    whenLost?: 'hide' | 'stay';
 }
 
 /**
@@ -735,7 +771,9 @@ interface HandAttachment {
  * those of an average hand. From look to look a hand is kept to the way
  * its picture was read and its pose is steadied (see `steady.ts`). Its
  * forearm is measured in the picture once, so that what goes round it can
- * be made as wide as the arm seen (see `forearm.ts`).
+ * be made as wide as the arm seen (see `forearm.ts`). A hand lost while its
+ * arm is still in view (the phone brought close to the wrist) can be kept
+ * where it was, with what is worn on it (see `kept.ts`).
  *
  * @example
  * ```ts
@@ -775,6 +813,12 @@ declare class Hands {
     private followed;
     private lost;
     private found;
+    /** Hands lost lately, as they were last placed, kept while their arms are still seen there (`keptHand`), by side. */
+    private kept;
+    /** When `keptHand` was last asked for (the page's clock). */
+    private keepAsked;
+    /** Whether each session's world was levelled at the last frame drawn: a world levelled since has turned under what is kept. */
+    private readonly levelledBefore;
     /** What the forearm is read from, and how long the last measure took (milliseconds), to measure less often where it is slow. */
     private readonly armPicture;
     private armMs;
@@ -802,16 +846,33 @@ declare class Hands {
     get hands(): readonly Hand[];
     /** A hand: the left, the right (the likelier one, where the model says two are), or the one followed longest ('any', unless given). */
     hand(which?: HandSide | 'any'): Hand | null;
+    /**
+     * A hand lost lately, as it was when last placed, kept while the camera's
+     * picture still shows its arm where it was: the left, the right, or the
+     * one lost last ('any', unless given). The model finds a hand by its palm
+     * and fingers, and loses it when they leave the view, as when the phone
+     * is brought close to the wrist; its arm is compared with the picture
+     * four times a second where something worn on it would sit (see
+     * `kept.ts`). Null while that hand is found (`hand`), and once its arm is
+     * no longer seen there. Hands are kept only while something is attached
+     * with `whenLost: 'stay'`, or while this is asked for (each frame).
+     */
+    keptHand(which?: HandSide | 'any'): Hand | null;
+    private keptOf;
+    /** Whether lost hands are kept: while something attached asks to stay, or `keptHand` is asked for. */
+    private get keeping();
     /** What the hands report about themselves, for a readout. */
     get details(): HandsDetails;
     /**
      * Keep `object` on a hand: on its wrist, the middle of its palm or one of
      * its points, turned as the hand is (y along the hand towards the fingers,
      * z out of the palm), in every frame. It is shown while that hand is found
-     * and hidden otherwise. It must be a child of the scene itself; its
-     * children are in the hand's own axes, in metres.
+     * and, when the hand is lost, hidden, or with `whenLost: 'stay'` left
+     * where it was for as long as the hand is kept (`keptHand`). It must be a
+     * child of the scene itself; its children are in the hand's own axes, in
+     * metres.
      */
-    attach(object: Object3D, { hand, at }?: HandAttachment): void;
+    attach(object: Object3D, { hand, at, whenLost }?: HandAttachment): void;
     /** Stop keeping `object` on a hand; it stays where it was. */
     detach(object: Object3D): void;
     /** Whether `object` is kept on a hand. */
@@ -826,8 +887,12 @@ declare class Hands {
     /** The model failed on a frame: on the graphics chip, chosen here, the processor is tried; otherwise the hands are given up. */
     private modelFailed;
     private tell;
-    /** The hands of a look, each followed on from the last look where it can be. */
+    /** The hands of a look (at `time`, as the model was told; `now` on the page's clock), each followed on from the last look where it can be. */
     private take;
+    /** A followed hand lost at `now`: kept as it was, where something asks for that and its arm was looked at lately. */
+    private keep;
+    /** Each kept hand's arm compared with `frame` now and then (at `now`, the page's clock): let go once it is no longer seen where it was. */
+    private checkKept;
     /** The hand lost lately nearest to where a hand is seen now, taken from those lost; null where none is near enough. */
     private lostNear;
     private follow;

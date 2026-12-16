@@ -499,7 +499,11 @@ async function cameraShowingAFace(page, { width = 480, height = 640 } = {}) {
  * `{ side, yaw, pitch, roll, at }`, at rest with its palm to the camera and
  * its fingers up, then turned about y, x and z (degrees, R = Ry Rx Rz), the
  * middle of its palm (of its wrist and its four knuckles) `at` [x, y, z] in
- * metres from the camera (looking along -z, y up). `window.handLens.fovY`
+ * metres from the camera (looking along -z, y up); with `armOnly: true` the
+ * hand is cut off at its wrist joint, leaving the wrist (the hand's surface
+ * reaches 2.2 cm behind that joint) and the forearm, as when the phone is
+ * brought so close to the wrist that the hand leaves the picture.
+ * `window.handLens.fovY`
  * may be changed as it runs (another camera, another lens).
  * `window.handsDrawn` is the last frame drawn: the poses, and each hand's
  * 21 points in pixels of the frame and in metres from the camera, and its
@@ -538,19 +542,23 @@ async function cameraShowingAHand(page, { width = 480, height = 640, fovY = 70, 
       const middle = [0, 1, 2].map((k) => palm.reduce((sum, i) => sum + hand.joints[i][k], 0) / palm.length);
       rest[side] = { turn, middle };
     }
+    // How far along the hand from its wrist joint each point is (vAlong): where `armOnly` cuts.
     const VS = `
       attribute vec3 aPos; attribute vec3 aNormal;
       uniform mat4 uModel; uniform mat4 uProj;
-      varying vec3 vNormal;
+      uniform vec3 uWrist; uniform vec3 uAlong;
+      varying vec3 vNormal; varying float vAlong;
       void main() {
         vNormal = mat3(uModel) * aNormal;
+        vAlong = dot(aPos - uWrist, uAlong);
         gl_Position = uProj * uModel * vec4(aPos, 1.0);
       }`;
     const FS = `
       precision mediump float;
-      varying vec3 vNormal;
-      uniform vec3 uLight;
+      varying vec3 vNormal; varying float vAlong;
+      uniform vec3 uLight; uniform float uCut;
       void main() {
+        if (vAlong > uCut) discard;
         vec3 skin = vec3(${SKIN.map((c) => (c / 255).toFixed(3))});
         vec3 n = normalize(vNormal);
         if (!gl_FrontFacing) n = -n;
@@ -689,6 +697,9 @@ async function cameraShowingAHand(page, { width = 480, height = 640, fovY = 70, 
           // p_camera = r (p - middle) + at
           const t = [0, 1, 2].map((i) => pose.at[i] - (r[i * 3] * middle[0] + r[i * 3 + 1] * middle[1] + r[i * 3 + 2] * middle[2]));
           gl.uniformMatrix4fv(uniform('uModel'), false, [r[0], r[3], r[6], 0, r[1], r[4], r[7], 0, r[2], r[5], r[8], 0, t[0], t[1], t[2], 1]);
+          gl.uniform3fv(uniform('uWrist'), hands[pose.side].joints[0]);
+          gl.uniform3fv(uniform('uAlong'), hands[pose.side].axes.along);
+          gl.uniform1f(uniform('uCut'), pose.armOnly ? 0 : 1e3);
           for (const m of built.meshes[pose.side]) {
             for (const [name, b] of [['aPos', m.pos], ['aNormal', m.nor]]) {
               const where = gl.getAttribLocation(built.program, name);
@@ -5057,7 +5068,8 @@ test.describe('hands', () => {
         const armFrom = new THREE.Vector3(...drawn.arm.from).multiplyScalar(grow);
         const armRuns = new THREE.Vector3(...drawn.arm.runs);
         const onArm = armFrom.clone().addScaledVector(armRuns, wrist.clone().sub(armFrom).dot(armRuns));
-        const { x, y, z } = looks.watches[side].head.position;
+        // The case's place on the arm, turned about it as the watch is to keep it on the arm as seen.
+        const { x, y, z } = looks.watches[side].head.position.clone().applyQuaternion(looks.watches[side].turned.quaternion);
         const belongs = onArm.clone().add(across.clone().multiplyScalar(x)).add(along.clone().multiplyScalar(y)).add(out.clone().multiplyScalar(z));
         const head = looks.watches[side].head.getWorldPosition(new THREE.Vector3()).applyMatrix4(camera.matrixWorldInverse);
         // Which way the arm runs as seen, against the drawn arm (degrees):
@@ -5087,6 +5099,8 @@ test.describe('hands', () => {
           armOff: Math.abs(offset.x * drawnRuns.y - offset.y * drawnRuns.x) / palmSeen,
           armAlong: Math.abs(offset.dot(drawnRuns)) / palmSeen,
           scale: looks.watches[side].object.scale.x,
+          // How far the watch is turned about the arm to keep its case on the arm as seen (degrees).
+          round: (looks.round[side] * 180) / Math.PI,
           // The strap fitted round the arm measured, not round an average arm after waiting for it.
           arm: looks.watches[side].arm,
           measured: looks.fitted[side].measured,
@@ -5205,6 +5219,60 @@ test.describe('hands', () => {
       expect(size.shown).toBe(true);
       expect(size.onTheArm).toBe(true);
     }
+
+    // The phone brought so close to the watch that the hand leaves the
+    // picture (asked for on 2026-12-16: "When I want to have a look at the
+    // watch details, the watch disappears"): the model loses the hand, and
+    // the watch stays where it was, with its hider, while the arm is still
+    // seen there; the hint says why. Then the arm taken away too: the watch
+    // goes within about a second (two looks at the arm, a quarter of a
+    // second apart, and the frames between).
+    const last = { ...start, pitch: 44, at: [0, -0.014, -0.24] };
+    await page.evaluate((poses) => (window.handPoses = poses), [last]);
+    await page.waitForFunction(() => {
+      const { looks, hands } = window.quarDemo;
+      return hands.hand('right') && looks.watches.right.object.visible && looks.watches.right.object.children.every((child) => child.visible);
+    }, null, { timeout: 10_000 });
+    // A second more on the hand, for how its arm looks there to be noted.
+    await page.waitForTimeout(1000);
+    await page.evaluate((poses) => (window.handPoses = poses), [{ ...last, armOnly: true }]);
+    await page.waitForFunction(() => !window.quarDemo.hands.hand('right'), null, { timeout: 10_000 });
+    const kept = [];
+    for (let i = 0; i < 8; i += 1) {
+      kept.push(await page.evaluate(() => {
+        const { looks, hands } = window.quarDemo;
+        const hand = hands.keptHand('right');
+        const watch = looks.watches.right.object;
+        return {
+          found: hands.hands.length,
+          kept: Boolean(hand),
+          shown: watch.visible && watch.children.every((child) => child.visible),
+          hider: looks.occluders.right.object.visible,
+          onTheArm: Boolean(hand) && watch.position.toArray().every((v, k) => Math.abs(v - hand.forearm.position[k]) < 1e-9),
+          position: watch.position.toArray(),
+          hint: document.querySelector('#hint').hidden ? '' : document.querySelector('#hint').textContent.trim(),
+        };
+      }));
+      await page.waitForTimeout(250);
+    }
+    console.log(`the hand out of view: ${rounded(kept.map(({ position, ...rest }) => rest))}`);
+    for (const one of kept) {
+      expect(one.found).toBe(0);
+      expect(one.kept).toBe(true);
+      expect(one.shown).toBe(true);
+      expect(one.hider).toBe(true);
+      expect(one.onTheArm).toBe(true);
+      expect(one.position).toEqual(kept[0].position);
+    }
+    expect(kept.at(-1).hint).toBe('Your hand is out of view, so the watch stays where your wrist was.');
+    // Nothing in the picture where the arm was: let go.
+    const gone = Date.now();
+    await page.evaluate(() => (window.handPoses = []));
+    await page.waitForFunction(() => {
+      const { looks, hands } = window.quarDemo;
+      return !hands.keptHand('right') && !looks.watches.right.object.visible && !looks.occluders.right.object.visible;
+    }, null, { timeout: 5_000 });
+    console.log(`the arm taken away: the watch gone ${Date.now() - gone} ms later`);
     expect(problems).toEqual([]);
   });
 
@@ -5350,7 +5418,7 @@ test.describe('hands', () => {
       const arrow = new THREE.Vector3(0, 1, 0).applyQuaternion(shown.arrow.quaternion);
       // The arm and the band on the forearm as the module has it: along the arm, from where it passes the wrist.
       const armTurn = new THREE.Quaternion().fromArray(hand.forearm.rotation);
-      const band = new THREE.Vector3(0, -0.027, 0).applyQuaternion(armTurn).add(new THREE.Vector3().fromArray(hand.forearm.position));
+      const band = new THREE.Vector3(0, -0.02, 0).applyQuaternion(armTurn).add(new THREE.Vector3().fromArray(hand.forearm.position));
       // The dots stay about as large on the screen near or far: their radius in shares of the distance to them.
       shown.dots.getMatrixAt(8, matrix);
       const dot = new THREE.Vector3().setFromMatrixScale(matrix).x;
@@ -8431,16 +8499,22 @@ test.describe('slowing down', () => {
 
   /**
    * The gyroscope says the phone turns at `rate` degrees a second while
-   * `window.spinning` is true, and hardly at all otherwise: sixty readings a
+   * `window.spinning` is true, and that it is held still otherwise (a
+   * tremor of half a degree a second about nothing): sixty readings a
    * second, as an iPhone gives them. (The picture does not turn with it: the
    * engine leaves out a gyroscope that disagrees with the picture, and the
-   * hint goes by the rates alone.)
+   * hint goes by the rates alone.) Until 2026-12-16 "still" was a steady
+   * turn of 4 degrees a second, which no phone held still reads: before a
+   * flat picture a turn and a step to the side look alike, so after a few
+   * seconds the engine took that gyroscope up for a while, read the turn
+   * the picture did not show as travel, and began a map (on CI, 319 points),
+   * and the hint asking for travel never came.
    */
   async function gyroscopeSaying(page, rate) {
     await page.addInitScript((rate) => {
       window.spinning = false;
       setInterval(() => {
-        const r = window.spinning ? rate : 4;
+        const r = window.spinning ? rate : 0.5 * Math.sin((2 * Math.PI * 5 * performance.now()) / 1000);
         window.dispatchEvent(new DeviceMotionEvent('devicemotion', {
           rotationRate: { alpha: 0.6 * r, beta: 0.8 * r, gamma: 0 },
           interval: 16,

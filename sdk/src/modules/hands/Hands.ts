@@ -11,7 +11,9 @@
  * those of an average hand. From look to look a hand is kept to the way
  * its picture was read and its pose is steadied (see `steady.ts`). Its
  * forearm is measured in the picture once, so that what goes round it can
- * be made as wide as the arm seen (see `forearm.ts`).
+ * be made as wide as the arm seen (see `forearm.ts`). A hand lost while its
+ * arm is still in view (the phone brought close to the wrist) can be kept
+ * where it was, with what is worn on it (see `kept.ts`).
  *
  * @example
  * ```ts
@@ -30,9 +32,13 @@ import { ModelLoad, type ModelLoading } from '../mediapipe';
 import { Callbacks, LastSecond } from '../util';
 import { ArmFollower, armInHand, ForearmGauge, ForearmPicture, forearmFrom, forearmInFrame, measureEvery } from './forearm';
 import { HAND_JOINT_NAMES, HAND_POINTS, handInWorld, handPlacements, palmMiddle, pointsApart, type HandModelPoint, type HandSide, type Vec3 } from './geometry';
+import { armLook, KeptHand, LEAST_SEEN, LOOK_EVERY_MS, LOOK_FRESH_MS, placesSeen, type ArmLook } from './kept';
 import { loadHandLandmarker, type HandLandmarker, type HandLandmarkerFactory, type HandModelResult } from './landmarker';
 import { cameraToWorld, HandFollower, inverse, multiply } from './steady';
 import type { Hand, HandAttachment, HandsCamera, HandsDetails, HandsFrame, HandsOptions } from './types';
+
+/** Hands lost are kept while `keptHand` has been asked for this lately (milliseconds), or something attached asks to stay. */
+const KEEP_ASKED_MS = 1000;
 
 /** The most hands followed. */
 export const MOST_HANDS = 2;
@@ -135,6 +141,8 @@ interface Followed {
   arm: ArmFollower;
   /** Its pose, steadied from look to look. */
   follower: HandFollower;
+  /** How its arm looked where something worn on it would sit, and when (the page's clock): what it is compared with if it is lost. */
+  look: { at: number; colours: ArmLook } | null;
 }
 
 /** A hand lost lately: where it was last seen, when, what was known of its side, its forearm and its pose. */
@@ -186,6 +194,12 @@ export class Hands {
   private followed: Followed[] = [];
   private lost: Lost[] = [];
   private found: Hand[] = [];
+  /** Hands lost lately, as they were last placed, kept while their arms are still seen there (`keptHand`), by side. */
+  private kept: Partial<Record<HandSide, KeptHand>> = {};
+  /** When `keptHand` was last asked for (the page's clock). */
+  private keepAsked = -Infinity;
+  /** Whether each session's world was levelled at the last frame drawn: a world levelled since has turned under what is kept. */
+  private readonly levelledBefore = new Map<HandsCamera, boolean>();
   /** What the forearm is read from, and how long the last measure took (milliseconds), to measure less often where it is slow. */
   private readonly armPicture = new ForearmPicture();
   private armMs = 0;
@@ -194,7 +208,7 @@ export class Hands {
   /** When the last camera frame came (page time), to let go of hands when frames stop. */
   private lastCameraFrame = -Infinity;
   private readonly looks = new LastSecond();
-  private readonly attached = new Map<Object3D, { hand: HandSide | 'any'; at: 'wrist' | 'palm' | 'forearm' | number }>();
+  private readonly attached = new Map<Object3D, { hand: HandSide | 'any'; at: 'wrist' | 'palm' | 'forearm' | number; whenLost: 'hide' | 'stay' }>();
   private readonly frames = new Callbacks<[HandsFrame]>();
   private readonly errors = new Callbacks<[unknown]>();
   private readonly stopFrames: Array<() => void>;
@@ -220,6 +234,10 @@ export class Hands {
       make: (bytes, delegate) => this.factory({ files: mediapipe, model: bytes.model, wasm: bytes.wasm, delegate, hands: this.most }),
     });
     this.stopFrames = sessions.map((session) => session.onFrame(() => this.frame(session)));
+    // A world begun afresh: what is kept was placed in the old one.
+    for (const session of sessions) {
+      if (typeof session.onReset === 'function') this.stopFrames.push(session.onReset(() => (this.kept = {})));
+    }
   }
 
   /** Load MediaPipe and the model (begun by `create`). Rejects with a message for people. */
@@ -278,6 +296,36 @@ export class Hands {
     return best;
   }
 
+  /**
+   * A hand lost lately, as it was when last placed, kept while the camera's
+   * picture still shows its arm where it was: the left, the right, or the
+   * one lost last ('any', unless given). The model finds a hand by its palm
+   * and fingers, and loses it when they leave the view, as when the phone
+   * is brought close to the wrist; its arm is compared with the picture
+   * four times a second where something worn on it would sit (see
+   * `kept.ts`). Null while that hand is found (`hand`), and once its arm is
+   * no longer seen there. Hands are kept only while something is attached
+   * with `whenLost: 'stay'`, or while this is asked for (each frame).
+   */
+  keptHand(which: HandSide | 'any' = 'any'): Hand | null {
+    this.keepAsked = performance.now();
+    return this.keptOf(which);
+  }
+
+  private keptOf(which: HandSide | 'any'): Hand | null {
+    if (which !== 'any') return this.kept[which]?.hand ?? null;
+    const { left, right } = this.kept;
+    if (left && right) return (left.since >= right.since ? left : right).hand;
+    return (left ?? right)?.hand ?? null;
+  }
+
+  /** Whether lost hands are kept: while something attached asks to stay, or `keptHand` is asked for. */
+  private get keeping(): boolean {
+    if (performance.now() - this.keepAsked < KEEP_ASKED_MS) return true;
+    for (const attachment of this.attached.values()) if (attachment.whenLost === 'stay') return true;
+    return false;
+  }
+
   /** What the hands report about themselves, for a readout. */
   get details(): HandsDetails {
     const now = performance.now();
@@ -293,11 +341,16 @@ export class Hands {
    * Keep `object` on a hand: on its wrist, the middle of its palm or one of
    * its points, turned as the hand is (y along the hand towards the fingers,
    * z out of the palm), in every frame. It is shown while that hand is found
-   * and hidden otherwise. It must be a child of the scene itself; its
-   * children are in the hand's own axes, in metres.
+   * and, when the hand is lost, hidden, or with `whenLost: 'stay'` left
+   * where it was for as long as the hand is kept (`keptHand`). It must be a
+   * child of the scene itself; its children are in the hand's own axes, in
+   * metres.
    */
-  attach(object: Object3D, { hand = 'any', at = 'palm' }: HandAttachment = {}): void {
+  attach(object: Object3D, { hand = 'any', at = 'palm', whenLost = 'hide' }: HandAttachment = {}): void {
     if (hand !== 'any' && hand !== 'left' && hand !== 'right') throw new ARSessionError(`A hand is 'left', 'right' or 'any', not '${String(hand)}'.`);
+    if (whenLost !== 'hide' && whenLost !== 'stay') {
+      throw new ARSessionError(`What is attached to a hand is hidden when the hand is lost ('hide') or stays where it was ('stay'), not '${String(whenLost)}'.`);
+    }
     let place: 'wrist' | 'palm' | 'forearm' | number;
     if (at === 'wrist' || at === 'palm' || at === 'forearm') place = at;
     else if (typeof at === 'number') {
@@ -307,7 +360,7 @@ export class Hands {
       place = HAND_JOINT_NAMES.indexOf(at);
       if (place < 0) throw new ARSessionError(`A hand has no point '${String(at)}': it has the wrist, the palm, the forearm and ${HAND_JOINT_NAMES.join(', ')}.`);
     }
-    this.attached.set(object, { hand, at: place });
+    this.attached.set(object, { hand, at: place, whenLost });
     object.visible = false;
     this.follow();
   }
@@ -342,6 +395,7 @@ export class Hands {
     this.followed = [];
     this.lost = [];
     this.found = [];
+    this.kept = {};
     for (const object of this.attached.keys()) object.visible = false;
     this.attached.clear();
   }
@@ -351,6 +405,12 @@ export class Hands {
   private frame(session: HandsCamera): void {
     if (this.closed) return;
     const time = performance.now();
+    // The world levelled since (the engine, once it knows which way is up): what is kept has turned with it.
+    const levelled = session.levelled;
+    if (typeof levelled === 'boolean') {
+      if (levelled && this.levelledBefore.get(session) === false) this.kept = {};
+      this.levelledBefore.set(session, levelled);
+    }
     const frame = session.cameraFrame();
     let looked = false;
     if (frame) {
@@ -360,6 +420,7 @@ export class Hands {
         this.followed = [];
         this.lost = [];
         this.found = [];
+        this.kept = {};
       }
       this.lastCameraFrame = time;
       const landmarker = this.landmarker;
@@ -376,14 +437,17 @@ export class Hands {
         }
         if (result) {
           this.looks.note(performance.now(), performance.now() - began);
-          this.take(result, frame, at);
+          this.take(result, frame, at, time);
           looked = true;
         }
       }
-    } else if (this.followed.length && time - this.lastCameraFrame > STALE_MS) {
+      this.checkKept(frame, time);
+    } else if (time - this.lastCameraFrame > STALE_MS) {
       for (const old of this.followed) this.lost.push(lostOf(old));
       this.followed = [];
       this.found = [];
+      // Nor is a hand kept with no picture to look for its arm in.
+      this.kept = {};
     }
     this.follow();
     this.frames.callSafely({ time, looked, hands: this.found });
@@ -419,8 +483,8 @@ export class Hands {
     else console.error(err);
   }
 
-  /** The hands of a look, each followed on from the last look where it can be. */
-  private take(result: HandModelResult, frame: ARCameraFrame, time: number): void {
+  /** The hands of a look (at `time`, as the model was told; `now` on the page's clock), each followed on from the last look where it can be. */
+  private take(result: HandModelResult, frame: ARCameraFrame, time: number, now: number): void {
     const before = this.followed;
     // What the model says of each hand.
     const said: Array<{ landmarks: HandModelPoint[]; world: HandModelPoint[]; side: HandSide; score: number; seen: [number, number] }> = [];
@@ -456,10 +520,12 @@ export class Hands {
     }
     this.lost = this.lost.filter((lost) => time - lost.time < 2 * SIDE_MEMORY_MS && lost.time <= time);
     for (const old of before) {
-      if (!taken.has(old)) this.lost.push(lostOf(old));
+      if (taken.has(old)) continue;
+      this.lost.push(lostOf(old));
+      this.keep(old, now);
     }
 
-    const now: Followed[] = [];
+    const placed: Followed[] = [];
     said.forEach((look, i) => {
       const { landmarks, world, seen } = look;
       const match = matches[i];
@@ -488,6 +554,7 @@ export class Hands {
       if (!steady) {
         // Not placed this time: remembered as lost, so that its side, its forearm and its pose are kept if it is placed again.
         if (match ?? lost) this.lost.push({ seen, time, leftness, side, gauge, arm, follower });
+        if (match) this.keep(match, now);
         return;
       }
       const filter = this.smoothing > 0 ? match?.filter ?? new PointFilter(0.4 + (1 - this.smoothing) * 3, 25) : null;
@@ -524,13 +591,36 @@ export class Hands {
         landmarks,
         worldLandmarks: world,
       };
-      const followed = { hand, seen, filter, leftness, time, gauge, arm, follower };
-      now.push(match ? Object.assign(match, followed) : followed);
+      // How its arm looks where something worn on it would sit, now and then: what it is compared with if it is lost.
+      let armLooked = match?.look ?? null;
+      if (this.keeping && (!armLooked || now - armLooked.at >= LOOK_EVERY_MS)) {
+        const colours = armLook(frame, this.armPicture, hand.forearm);
+        if (colours && placesSeen(colours) >= LEAST_SEEN) armLooked = { at: now, colours };
+      }
+      const followed = { hand, seen, filter, leftness, time, gauge, arm, follower, look: armLooked };
+      placed.push(match ? Object.assign(match, followed) : followed);
     });
     // The hand followed longest first.
-    now.sort((a, b) => a.hand.id - b.hand.id);
-    this.followed = now;
-    this.found = now.map((followed) => followed.hand);
+    placed.sort((a, b) => a.hand.id - b.hand.id);
+    this.followed = placed;
+    this.found = placed.map((followed) => followed.hand);
+    // A hand found is no longer kept.
+    for (const hand of this.found) delete this.kept[hand.side];
+  }
+
+  /** A followed hand lost at `now`: kept as it was, where something asks for that and its arm was looked at lately. */
+  private keep(old: Followed, now: number): void {
+    const look = old.look;
+    if (!this.keeping || !look || now - look.at > LOOK_FRESH_MS || placesSeen(look.colours) < LEAST_SEEN) return;
+    this.kept[old.hand.side] = new KeptHand(old.hand, look.colours, now);
+  }
+
+  /** Each kept hand's arm compared with `frame` now and then (at `now`, the page's clock): let go once it is no longer seen where it was. */
+  private checkKept(frame: ARCameraFrame, now: number): void {
+    for (const side of ['left', 'right'] as const) {
+      const kept = this.kept[side];
+      if (kept && !kept.check(frame, this.armPicture, now)) delete this.kept[side];
+    }
   }
 
   /** The hand lost lately nearest to where a hand is seen now, taken from those lost; null where none is near enough. */
@@ -550,7 +640,7 @@ export class Hands {
 
   private follow(): void {
     for (const [object, at] of this.attached) {
-      const hand = this.hand(at.hand);
+      const hand = this.hand(at.hand) ?? (at.whenLost === 'stay' ? this.keptOf(at.hand) : null);
       object.visible = Boolean(hand);
       if (!hand) continue;
       if (at.at === 'forearm') {

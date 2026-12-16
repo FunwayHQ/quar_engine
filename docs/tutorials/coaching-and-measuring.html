@@ -20,9 +20,9 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Coaching, and real sizes", "description": "A measuring tape. QUAR's coaching tells the person how to move the phone, and the page learns when its world is in metres.", "url": "https://engine.quar.pro/tutorials/coaching-and-measuring.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 4, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
   <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../assets/quar.css?v=2b8983d89d">
-  <link rel="stylesheet" href="../assets/quar-site.css?v=2b8983d89d">
-  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=2b8983d89d">
+  <link rel="stylesheet" href="../assets/quar.css?v=8baa422b84">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=8baa422b84">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=8baa422b84">
 </head>
 <body class="site tutorials">
   <a class="skip" href="#text">Skip to the text</a>
@@ -139,7 +139,7 @@ function inMetres(metres) {
 <p><code>session.units</code> says what a unit of the world is:</p>
 <ul><li><code>'metres'</code> on Android's own AR, where ARCore measures distances, and in the made-up room;</li><li><code>'assumed'</code> on the QUAR engine at first. One camera cannot see how far away things are, so the engine assumes the scene it sees is about one and a half units away. A unit is then only roughly a metre: a lot less in a small room, more outdoors.</li></ul>
 <p>The engine measures real distances with the phone's accelerometer: it compares how the phone moved, as the camera saw it, with how it accelerated. That takes a few seconds of moving the phone side to side, which coaching asks for. On recordings from an iPhone in which the phone moved, the world was put in metres after 6 seconds or so. Then <code>session.units</code> becomes <code>'metres'</code>, once.</p>
-<aside class="lesson-note"><p>Metres from the accelerometer have been checked in simulation and on recordings from one iPhone, not yet against anything of known size. Until they have been, take a length measured on the QUAR engine as an estimate. On Android's own AR the length is ARCore's.</p></aside>
+<aside class="lesson-note"><p>Metres from the accelerometer have been checked in simulation, on recordings from one iPhone, and once against something of known size: on an iPhone, this page measured a bank card about 7% short. Until more has been measured, take a length measured on the QUAR engine as an estimate. On Android's own AR the length is ARCore's.</p></aside>
 <h2 id="when-the-world-is-put-in-metres">When the world is put in metres</h2>
 <p>The engine puts its world in metres by making it larger (or smaller) about its origin, all at once: every position is multiplied by a factor. The session calls <code>onRescale(factor)</code> once, in that frame, before <code>onFrame</code>.</p>
 <p>What the session holds is moved and scaled for you. What the page keeps itself in world units (a length, a position, a path) it must multiply by <code>factor</code>. This page keeps none, since it reads the ends each frame, so it only tells the person:</p>

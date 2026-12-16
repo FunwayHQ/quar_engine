@@ -20,8 +20,8 @@
  * along gravity on the back camera, the picture's up on the front one.
  */
 
-import { FINGERTIPS, FOREARM_RADII, HandOccluder } from './quar-hands.js?v=2b8983d89d';
-import { LoadingDots } from './quar-demo.js?v=2b8983d89d';
+import { FINGERTIPS, FOREARM_RADII, HandOccluder } from './quar-hands.js?v=8baa422b84';
+import { LoadingDots } from './quar-demo.js?v=8baa422b84';
 
 /** The looks, in the order the page offers them. */
 export const LOOKS = ['watch', 'flame', 'sparks', 'points'];
@@ -149,8 +149,13 @@ function seeded(seed) {
  * three. The strap, its buckle and the shadow are in the hand's.
  */
 
-/** How far behind the wrist joint the strap goes round the forearm, along the hand, in metres. */
-const STRAP_AT = -0.027;
+/**
+ * How far behind the wrist joint the strap goes round the forearm, along
+ * the hand, in metres: where the case sits. It was 2.7 cm until 2026-12-16,
+ * when on a phone the case sat on a jacket's cuff, further up the arm than
+ * a watch is worn.
+ */
+const STRAP_AT = -0.02;
 /** How far out from the hider's forearm the strap's inside lies, and the shadow on the skin (the hider stands 1 mm out). */
 const STRAP_OFF = 0.0017;
 const SHADOW_OFF = 0.0014;
@@ -160,6 +165,74 @@ const headZ = (arm) => -(FOREARM[1] * arm + 0.001) + 0.0002 - 0.0041;
 const strapEnd = (arm) => [0.02, headZ(arm) + 0.0033];
 const DIAL_Z = 0.0016;
 const DIAL_RADIUS = 0.0163;
+/** The crystal over the dial: its rim's radius, how high above the case's middle it begins, and how high its dome rises. */
+const CRYSTAL = [0.0167, 0.0036, 0.0013];
+
+/**
+ * How far from the arm's middle line, against the arm's half-width as seen,
+ * the top of the crystal may be seen before the watch is turned about the
+ * arm (see `roundTheArm`).
+ */
+const CASE_WITHIN = 0.75;
+/**
+ * How far round from the back of the arm the camera may be before the case
+ * is left where the arm's placing has it (radians): beyond this the camera
+ * sees the palm's side of the arm, and the case belongs behind the arm, as
+ * a real one would be.
+ */
+const ROUND_UNTIL = (120 * Math.PI) / 180;
+
+/**
+ * How far round from facing the camera the case may be seen before the
+ * watch is turned about the arm, on an arm `arm` times as wide as an
+ * average one (radians): where the top of its crystal, the part that
+ * stands out furthest, would be seen `CASE_WITHIN` of the way from the
+ * arm's middle line to its outline. About 39 degrees on an average arm, 42
+ * on one 1.25 times as wide.
+ */
+function caseLimit(arm) {
+  const across = FOREARM[0] * arm;
+  const thick = FOREARM[1] * arm;
+  const out = -headZ(arm) + CRYSTAL[1] + CRYSTAL[2];
+  const k = CASE_WITHIN;
+  return Math.asin(Math.sqrt((k * k * across * across) / (out * out + k * k * (across * across - thick * thick))));
+}
+
+/**
+ * How far to turn the watch about the arm (radians, about the arm's own y,
+ * as `hand.forearm` has it), so that its case is seen on the arm: 0 while
+ * the case is seen within `caseLimit` of facing the camera, and while the
+ * camera sees the palm's side of the arm (beyond `ROUND_UNTIL`). Between
+ * the two the case is seen no further round than the limit at first, and
+ * goes round with the arm the faster the nearer the palm's side comes, so
+ * that it is behind the arm by then.
+ *
+ * Which way the arm is turned about its length is the least certain part
+ * of a hand's placing. On a phone (2026-12-16) the case sat on the edge of
+ * the wrist, half off the arm, where the placing had the back of the wrist
+ * 40 to 60 degrees from facing the camera and the picture showed it facing
+ * the camera nearly squarely. `camera`: where the camera is, in the world.
+ */
+function roundTheArm(THREE, forearm, camera, arm) {
+  const to = new THREE.Vector3().subVectors(camera, new THREE.Vector3().fromArray(forearm.position));
+  to.applyQuaternion(new THREE.Quaternion().fromArray(forearm.rotation).invert());
+  if (Math.hypot(to.x, to.z) < 1e-6) return 0;
+  // From the back of the arm (the case's side, its -z) round to the camera: towards +x is positive.
+  const round = Math.atan2(to.x, -to.z);
+  const from = Math.abs(round);
+  const limit = caseLimit(arm);
+  if (from <= limit || from >= ROUND_UNTIL) return 0;
+  const t = (from - limit) / (ROUND_UNTIL - limit);
+  const seen = limit + (ROUND_UNTIL - limit) * t * t;
+  // A turn about +y takes the case (on -z) towards -x: turn the other way to bring it towards the camera.
+  return -Math.sign(round) * (from - seen);
+}
+
+/** The hand with its forearm turned about its own length by `round` (radians), as the watch is: the hider round the arm as the strap is. */
+function turnedArm(THREE, hand, round) {
+  const turn = new THREE.Quaternion().fromArray(hand.forearm.rotation).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), round));
+  return { ...hand, forearm: { ...hand.forearm, rotation: turn.toArray() } };
+}
 /** The date's window, at three: its middle, its width and its height. */
 const DATE_WINDOW = [0.0116, 0.003, 0.0023];
 
@@ -389,7 +462,7 @@ function capGeometry(THREE) {
 
 /** The crystal: a shallow dome on the bezel. */
 function crystalGeometry(THREE) {
-  const [rim, base, dome] = [0.0167, 0.0036, 0.0013];
+  const [rim, base, dome] = CRYSTAL;
   const radius = (rim * rim + dome * dome) / (2 * dome);
   const crystal = new THREE.SphereGeometry(radius, 96, 6, 0, Math.PI * 2, 0, Math.asin(rim / radius));
   crystal.rotateX(Math.PI / 2);
@@ -957,12 +1030,16 @@ function strapFor(THREE, arm) {
  * fingers on a left wrist, as watches are worn). Keep it on the wrist
  * (`attach` at 'wrist'); `tick(date)` sets its hands and its date;
  * `fit(arm)` puts its strap round a forearm `arm` times as wide as an
- * average one, the case staying its own size.
+ * average one, the case staying its own size. Everything but the outer
+ * group (`object`) is in `turned`, which turns about the arm.
  */
 function makeWatch(THREE, side) {
   const { materials, geometries } = watchKit(THREE);
   const watch = new THREE.Group();
   watch.name = `watch-${side}`;
+  // The strap and the case turn about the arm together (see `roundTheArm`).
+  const turned = new THREE.Group();
+  watch.add(turned);
   const add = (parent, geometry, material, order = 0) => {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.renderOrder = order;
@@ -971,11 +1048,11 @@ function makeWatch(THREE, side) {
   };
   let fitted = 1;
   let strap = strapFor(THREE, fitted);
-  const strapTop = add(watch, strap.top, materials.strap);
-  const strapRest = add(watch, strap.rest, materials.edge);
-  const buckle = add(watch, strap.buckle, materials.polished);
-  const keeper = add(watch, strap.keeper, materials.edge);
-  const shade = add(watch, strap.sleeve, strap.shadow, 1);
+  const strapTop = add(turned, strap.top, materials.strap);
+  const strapRest = add(turned, strap.rest, materials.edge);
+  const buckle = add(turned, strap.buckle, materials.polished);
+  const keeper = add(turned, strap.keeper, materials.edge);
+  const shade = add(turned, strap.sleeve, strap.shadow, 1);
 
   // The head, on the back of the wrist (the hand's -z): its own +z out of the dial, +y to twelve, +x to three.
   const head = new THREE.Group();
@@ -983,7 +1060,7 @@ function makeWatch(THREE, side) {
   const three = side === 'left' ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, -1, 0);
   head.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(three, twelve, new THREE.Vector3(0, 0, -1)));
   head.position.set(0, STRAP_AT, headZ(fitted));
-  watch.add(head);
+  turned.add(head);
   add(head, geometries.middle, materials.satin);
   add(head, geometries.polished, materials.polished);
   add(head, geometries.stone, materials.stone);
@@ -1027,6 +1104,7 @@ function makeWatch(THREE, side) {
   };
   return {
     object: watch,
+    turned,
     tick,
     head,
     fit,
@@ -1412,7 +1490,7 @@ class HandPoints {
 
     // The forearm back from the wrist, along the arm as it was seen (else
     // straight on from the hand), as wide as it was measured, and the band
-    // where the watch has its strap (2.7 cm back from the wrist), round it.
+    // where the watch has its strap (2 cm back from the wrist), round it.
     const grown = armScale(hand);
     const [across, thick] = hand.forearm?.radii ?? FOREARM;
     turn.fromArray(hand.forearm?.rotation ?? hand.palm.rotation);
@@ -1459,14 +1537,18 @@ export class HandLooks {
     this.occluders = { left: new HandOccluder(THREE, { grow: 0.001 }), right: new HandOccluder(THREE, { grow: 0.001 }) };
     for (const occluder of Object.values(this.occluders)) scene.add(occluder.object);
 
-    // A watch on each wrist, on the forearm as it runs: the hands module keeps them there.
+    // A watch on each wrist, on the forearm as it runs: the hands module keeps them there, and
+    // keeps each where it was while its hand is lost with its arm still in view (the phone
+    // brought close to look at the watch: the fingers leave the view).
     this.watches = {};
     // Each watch's strap, fitted once for the hand wearing it: { id, arm (null until set), measured, since, looks }.
     this.fitted = { left: null, right: null };
+    // How far each watch is turned about its arm to keep its case on the arm as seen (radians; see `roundTheArm`).
+    this.round = { left: 0, right: 0 };
     for (const side of ['left', 'right']) {
       const watch = makeWatch(THREE, side);
       scene.add(watch.object);
-      hands.attach(watch.object, { hand: side, at: 'forearm' });
+      hands.attach(watch.object, { hand: side, at: 'forearm', whenLost: 'stay' });
       this.watches[side] = watch;
     }
 
@@ -1559,14 +1641,22 @@ export class HandLooks {
     this.time += dt;
     this.lastDt = dt;
     const now = performance.now();
+    this.camera.updateWorldMatrix(true, false);
+    const cameraAt = this.camera.getWorldPosition(new THREE.Vector3());
     for (const side of ['left', 'right']) {
       const hand = this.hands.hand(side);
-      this.occluders[side].update(hand);
       // The watch's strap round the arm as wide as it was measured (the hands module places the watch, and sizes nothing), shown once that is known.
       const arm = this.watchArm(side, hand, now, looked);
       const watch = this.watches[side];
       if (arm !== null) watch.fit(arm);
       for (const child of watch.object.children) child.visible = this.look === 'watch' && arm !== null;
+      // The case kept on the arm as seen while the hand is followed; a watch kept where a lost hand was stays as it was.
+      if (this.look !== 'watch' || arm === null) this.round[side] = 0;
+      else if (hand?.forearm) this.round[side] = roundTheArm(THREE, hand.forearm, cameraAt, arm);
+      watch.turned.rotation.set(0, this.round[side], 0);
+      // The hider stays with the watch where the hand is kept, and turns with it about the arm.
+      const hidden = hand ?? (this.look === 'watch' ? this.hands.keptHand(side) : null);
+      this.occluders[side].update(hidden?.forearm && this.round[side] !== 0 ? turnedArm(THREE, hidden, this.round[side]) : hidden);
       // Nothing hides behind a hand drawn as points: the forearm drawn see-through has to show.
       if (this.look === 'points') {
         this.occluders[side].object.visible = false;

@@ -52,7 +52,7 @@ import { armAlong, drawArm } from './drawnArm';
  * An open right hand, its palm to the camera and its fingers up, in the
  * camera's axes (x right, y down, z away), in metres about its middle: what
  * MediaPipe's world points are like. Its palm is the module's average palm
- * (`PALM_SHAPE`, which is `HAND_SIZE` large), so it is placed exactly.
+ * (`PALM_SHAPE`, as the model marks one), so it is placed exactly.
  */
 const OPEN_RIGHT: Vec3[] = centred(
   handOn(PALM_SHAPE, [
@@ -229,7 +229,8 @@ describe('a hand in front of the camera', () => {
   it('takes every hand for an average one, whatever size the model gives it', () => {
     const at: Vec3 = [0.03, 0.02, 0.45];
     const { landmarks, world } = seenAt(OPEN_RIGHT, at);
-    expect(handSize(world)).toBeCloseTo(HAND_SIZE, 12);
+    // An average hand as the model marks it: its palm 7% smaller than its joints.
+    expect(handSize(world) / HAND_SIZE).toBeCloseTo(0.932, 3);
     // Half the size, as the model once gave the back of a drawn hand: the
     // same distance, and the same points.
     const half = world.map((p) => ({ x: p.x / 2, y: p.y / 2, z: p.z / 2 }));
@@ -345,8 +346,9 @@ describe('a hand in front of the camera', () => {
     if (!both.mirror) throw new Error('no mirror image');
     // The model's way is the hand's (31 degrees from facing the camera). Its mirror image is turned the
     // other way about the line of sight, as far as the picture lets it: held to the mirror of the
-    // model's turn, the palm is pulled back by the picture, seen this near (29 degrees from the hand,
-    // 2 from facing the camera, when this was written).
+    // model's turn, the palm is pulled back by the picture, seen this near (40 degrees from the hand,
+    // 13 from facing the camera the other way, when this was written; 29 and 2 with the palm of the
+    // joints, before the palm as the model marks it).
     expect(degreesBetween(outOfPalm(both.model.points, 'right'), outOfPalm(truth, 'right'))).toBeLessThan(5);
     expect(degreesBetween(outOfPalm(both.mirror.points, 'right'), outOfPalm(truth, 'right'))).toBeGreaterThan(20);
     expect(facing(both.mirror.points)).toBeLessThan(facing(truth) - 15);
@@ -360,10 +362,13 @@ describe('a hand in front of the camera', () => {
     }
     const seenPalm = Math.hypot((landmarks[9].x - landmarks[0].x) * LENS.width, (landmarks[9].y - landmarks[0].y) * LENS.height);
     expect(both.palmPixels).toBeCloseTo(seenPalm, 9);
-    // The model gone over to the mirror image (its shape reflected in depth about the line of sight): the two readings change places.
+    // The model gone over to the mirror image (its shape reflected in depth about the line of sight): the two
+    // readings change places. Held to turns that are mirror images of each other only roughly, the two readings
+    // of the side the hand is not on come out apart (13 degrees, 5 with the palm of the joints); the reading of
+    // the side it is on stays with the hand (5 degrees).
     const flipped = read(flattened(shape, at, -0.5));
     if (!flipped.mirror) throw new Error('no mirror image');
-    expect(degreesBetween(outOfPalm(flipped.model.points, 'right'), outOfPalm(both.mirror.points, 'right'))).toBeLessThan(8);
+    expect(degreesBetween(outOfPalm(flipped.model.points, 'right'), outOfPalm(both.mirror.points, 'right'))).toBeLessThan(16);
     expect(degreesBetween(outOfPalm(flipped.mirror.points, 'right'), outOfPalm(truth, 'right'))).toBeLessThan(8);
   });
 
@@ -410,13 +415,13 @@ describe('a hand in front of the camera', () => {
     expect(leftAxes.x.x).toBeGreaterThan(0.95);
     // Points in a line say nothing of which way the palm faces.
     expect(handAxes(new Float32Array(63), 'right')).toBeNull();
-    // The average palm is the hand's own axes, and an average hand's size.
+    // The average palm is the hand's own axes, and an average hand's palm as the model marks it: 7% smaller than its joints.
     const palm = new Float64Array(63);
     [0, 5, 9, 13, 17].forEach((point, k) => palm.set(PALM_SHAPE[k], point * 3));
     const own = axes(handAxes(palm, 'right') as Quat);
     expect(own.x.x).toBeCloseTo(1, 6);
     expect(own.y.y).toBeCloseTo(1, 6);
-    expect(handSize(Array.from({ length: 21 }, (_, i) => ({ x: palm[i * 3], y: palm[i * 3 + 1], z: palm[i * 3 + 2] })))).toBeCloseTo(HAND_SIZE, 12);
+    expect(handSize(Array.from({ length: 21 }, (_, i) => ({ x: palm[i * 3], y: palm[i * 3 + 1], z: palm[i * 3 + 2] }))) / HAND_SIZE).toBeCloseTo(0.932, 3);
   });
 
   it('finds the middle and length of the palm, and how open the hand is', () => {
@@ -647,6 +652,7 @@ const FILES = { bundle: 'mp/vision_bundle.js', loader: 'mp/vision_wasm_internal.
 /** A session that hands over a camera frame when told to draw one: the camera's video (not yet playing), or a picture it is shown. */
 function sessionStandIn() {
   const callbacks = new Set<(frame: unknown) => void>();
+  const resets = new Set<() => void>();
   let frame: ARCameraFrame | null = null;
   const video = document.createElement('video');
   let picture: ImageData | null = null;
@@ -655,6 +661,16 @@ function sessionStandIn() {
       callbacks.add(callback);
       return () => callbacks.delete(callback);
     }),
+    onReset: (callback: () => void) => {
+      resets.add(callback);
+      return () => resets.delete(callback);
+    },
+    /** The world begun afresh, as the AR session's is when tracking starts again. */
+    reset() {
+      for (const callback of [...resets]) callback();
+    },
+    /** Whether the world has been levelled (undefined: a session that does not say). */
+    levelled: undefined as boolean | undefined,
     cameraFrame: () => frame,
     /** What the camera's frames show from now on, as the browser's AR hands its picture over (null: the video). */
     show(image: ImageData | null) {
@@ -943,6 +959,134 @@ describe('Hands', () => {
     close(band.position.toArray(), found.forearm.position, 1e-6);
     close(band.quaternion.toArray(), found.forearm.rotation, 1e-6);
     expect(() => hands.attach(new THREE.Group(), { at: 'elbow' as never })).toThrow(/forearm/);
+  });
+
+  it('keeps a thing asked to stay where its hand was lost while the arm is still seen there, and lets it go once it is not', async () => {
+    const at: Vec3 = [0.02, -0.06, 0.42];
+    const there = result([{ shape: OPEN_RIGHT, at, side: 'Right' }]);
+    let now = there;
+    const mediapipe = standIn(() => now);
+    const { session, hands } = await handsWith(mediapipe);
+    let clock = 0;
+    jest.spyOn(performance, 'now').mockImplementation(() => clock);
+    const draw = (time: number, place: { position?: Vec3; rotation?: Quat } = {}) => {
+      clock = time;
+      session.draw(time, place);
+    };
+    const watch = new THREE.Group();
+    const ring = new THREE.Group();
+    hands.attach(watch, { hand: 'right', at: 'forearm', whenLost: 'stay' });
+    hands.attach(ring, { hand: 'right', at: 'wrist' });
+    expect(() => hands.attach(new THREE.Group(), { whenLost: 'fade' as never })).toThrow(/'stay'/);
+    // The picture: the hand, and its arm running straight on from it.
+    const seen = seenAt(OPEN_RIGHT, at);
+    const placed = handInCamera(seen.landmarks, seen.world, LENS, 'right');
+    if (!placed) throw new Error('not placed');
+    const lines = forearmLines(placed.points, LENS, 'right') as ForearmLine[];
+    const wrist = seen.landmarks[0];
+    const knuckle = seen.landmarks[9];
+    const hand = { centre: [((wrist.x + knuckle.x) / 2) * 640, ((wrist.y + knuckle.y) / 2) * 480] as [number, number], radius: 0.6 * Math.hypot((knuckle.x - wrist.x) * 640, (knuckle.y - wrist.y) * 480) };
+    const withArm = new ImageData(new Uint8ClampedArray(drawArm(640, 480, armAlong(lines, 1, { hand })).data), 640, 480);
+    const bare = new ImageData(640, 480);
+    for (let i = 0; i < bare.data.length; i += 4) bare.data.set([92, 104, 120, 255], i);
+    session.show(withArm);
+    for (let time = 100; time <= 1000; time += 100) draw(time);
+    expect(watch.visible).toBe(true);
+    const wasAt = watch.position.toArray();
+    const wasTurned = watch.quaternion.toArray();
+
+    // The model loses the hand (its fingers out of view, say) while its arm is still there: the
+    // watch stays where it was, for as long as that lasts; the ring, not asked to stay, goes.
+    now = result([]);
+    for (let time = 1100; time <= 4000; time += 100) draw(time);
+    expect(hands.hands).toEqual([]);
+    expect(hands.hand('right')).toBeNull();
+    expect(hands.keptHand('right')).not.toBeNull();
+    expect(hands.keptHand('left')).toBeNull();
+    expect(hands.keptHand()).toBe(hands.keptHand('right'));
+    expect(watch.visible).toBe(true);
+    expect(ring.visible).toBe(false);
+    close(watch.position.toArray(), wasAt, 1e-12);
+    close(watch.quaternion.toArray(), wasTurned, 1e-12);
+
+    // The arm gone from there: let go at the second look that finds it gone (a look every quarter
+    // second at most while it is seen, a tenth of a second after one that does not see it).
+    session.show(bare);
+    draw(4100);
+    expect(watch.visible).toBe(true);
+    draw(4200);
+    expect(watch.visible).toBe(false);
+    expect(hands.keptHand('right')).toBeNull();
+
+    // Found again: on the hand once more (a new hand after so long, its arm taken straight on until it is seen); lost again, kept again.
+    session.show(withArm);
+    now = there;
+    draw(4500);
+    expect(watch.visible).toBe(true);
+    close(watch.position.toArray(), wasAt, 0.003);
+    for (let time = 4600; time <= 5200; time += 100) draw(time);
+    now = result([]);
+    for (let time = 5300; time <= 6000; time += 100) draw(time);
+    expect(watch.visible).toBe(true);
+    // The camera moved 6 cm to one side: the arm is not where the kept hand would be seen now.
+    for (let time = 6100; time <= 6700; time += 100) draw(time, { position: [0.06, 0, 0] });
+    expect(watch.visible).toBe(false);
+
+    // Kept again, then the world begun afresh: let go at once.
+    now = there;
+    for (let time = 6800; time <= 7400; time += 100) draw(time);
+    now = result([]);
+    draw(7500);
+    expect(hands.keptHand('right')).not.toBeNull();
+    session.reset();
+    draw(7600);
+    expect(watch.visible).toBe(false);
+    expect(hands.keptHand('right')).toBeNull();
+
+    // Kept again, then the world levelled (the engine, once it knows which way is up): let go.
+    session.levelled = false;
+    now = there;
+    for (let time = 7700; time <= 8300; time += 100) draw(time);
+    now = result([]);
+    draw(8400);
+    expect(hands.keptHand('right')).not.toBeNull();
+    session.levelled = true;
+    draw(8500);
+    expect(hands.keptHand('right')).toBeNull();
+
+    // Kept again, then no camera frame for over half a second: nothing to look for the arm in, so let go.
+    now = there;
+    for (let time = 8600; time <= 9200; time += 100) draw(time);
+    now = result([]);
+    draw(9300);
+    expect(hands.keptHand('right')).not.toBeNull();
+    clock = 9900;
+    session.draw(null);
+    expect(hands.keptHand('right')).toBeNull();
+    expect(watch.visible).toBe(false);
+  });
+
+  it('keeps no hand that nothing asks to keep', async () => {
+    let now = result([{ shape: OPEN_RIGHT, at: [0.02, -0.06, 0.42], side: 'Right' }]);
+    const mediapipe = standIn(() => now);
+    const { session, hands } = await handsWith(mediapipe);
+    let clock = 0;
+    jest.spyOn(performance, 'now').mockImplementation(() => clock);
+    const ring = new THREE.Group();
+    hands.attach(ring, { hand: 'right', at: 'wrist' });
+    const skin = new ImageData(640, 480);
+    for (let i = 0; i < skin.data.length; i += 4) skin.data.set([214, 160, 138, 255], i);
+    session.show(skin);
+    for (let time = 100; time <= 1000; time += 100) {
+      clock = time;
+      session.draw(time);
+    }
+    now = result([]);
+    clock = 1100;
+    session.draw(1100);
+    // Nothing attached asked to stay, and no one asked for kept hands while it was followed.
+    expect(hands.keptHand('right')).toBeNull();
+    expect(ring.visible).toBe(false);
   });
 
   it('times its looks as MediaPipe needs them: later each time', async () => {
@@ -1309,6 +1453,64 @@ describe('the hands components for A-Frame', () => {
 
     handsComponent.remove();
     expect(session.listening).toBe(0);
+  });
+
+  it('keeps what is on a lost hand where it was, and its hider, with whenLost: stay', async () => {
+    const aframe = aframeStandIn();
+    const at: Vec3 = [0.02, -0.06, 0.42];
+    const there = result([{ shape: OPEN_RIGHT, at, side: 'Right' }]);
+    let now = there;
+    const mediapipe = standIn(() => now);
+    registerHandsAFrame(aframe, { mediapipe: FILES, model: 'm.task', landmarker: mediapipe.factory, delegate: 'cpu', smoothing: 0 });
+    const scene = new THREE.Scene();
+    const sceneEl = entity('a-scene', scene);
+    sceneEl.sceneEl = sceneEl;
+    sceneEl.setAttribute('quar-face', '');
+    const session = sessionStandIn();
+    keepSceneSession(sceneEl, session);
+    component(aframe, 'quar-hands', sceneEl, {});
+    const hands = await aframeHands(sceneEl);
+    await hands.prepare();
+    let clock = 0;
+    jest.spyOn(performance, 'now').mockImplementation(() => clock);
+    const draw = (time: number) => {
+      clock = time;
+      session.draw(time);
+    };
+    // The hand and its arm in the picture.
+    const seen = seenAt(OPEN_RIGHT, at);
+    const placed = handInCamera(seen.landmarks, seen.world, LENS, 'right');
+    if (!placed) throw new Error('not placed');
+    const lines = forearmLines(placed.points, LENS, 'right') as ForearmLine[];
+    const wrist = seen.landmarks[0];
+    const knuckle = seen.landmarks[9];
+    const hand = { centre: [((wrist.x + knuckle.x) / 2) * 640, ((wrist.y + knuckle.y) / 2) * 480] as [number, number], radius: 0.6 * Math.hypot((knuckle.x - wrist.x) * 640, (knuckle.y - wrist.y) * 480) };
+    session.show(new ImageData(new Uint8ClampedArray(drawArm(640, 480, armAlong(lines, 1, { hand })).data), 640, 480));
+
+    const watchEl = entity();
+    watchEl.sceneEl = sceneEl;
+    scene.add(watchEl.object3D);
+    const watch = component(aframe, 'quar-hand', watchEl, { hand: 'right', at: 'forearm', whenLost: 'stay' });
+    const hiderEl = entity();
+    hiderEl.sceneEl = sceneEl;
+    scene.add(hiderEl.object3D);
+    const hider = component(aframe, 'quar-hand-occluder', hiderEl, { hand: 'right', whenLost: 'stay' });
+    const tipEl = entity();
+    tipEl.sceneEl = sceneEl;
+    scene.add(tipEl.object3D);
+    const tip = component(aframe, 'quar-hand', tipEl, { hand: 'right', at: 'indexTip', whenLost: 'linger' });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    watch.tick();
+    hider.tick();
+    tip.tick();
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/quar-hand: whenLost is 'hide' or 'stay'/));
+    for (let time = 100; time <= 1000; time += 100) draw(time);
+    expect([watchEl.object3D.visible, (hider.occluder as HandOccluder).object.visible, tipEl.object3D.visible]).toEqual([true, true, true]);
+
+    // Lost, its arm still in view: the watch and the hider stay, the tip (taken as 'hide') goes.
+    now = result([]);
+    for (let time = 1100; time <= 2000; time += 100) draw(time);
+    expect([watchEl.object3D.visible, (hider.occluder as HandOccluder).object.visible, tipEl.object3D.visible]).toEqual([true, true, false]);
   });
 
   it('takes the session at once where the scene has one already', async () => {

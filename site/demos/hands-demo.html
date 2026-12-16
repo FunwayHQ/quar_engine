@@ -293,6 +293,8 @@ three: yes
         if (!picture) return ['Waiting for the camera\'s picture from the browser\'s AR.'];
         if (!picture.orientationKnown) return ['Turn the phone a little, so that the page can tell which way up the camera\'s picture comes.'];
       }
+      // The hand lost while its arm is still in view (the phone brought close to the watch): the watch stays where it was.
+      if (!found.length && looks.look === 'watch' && hands.keptHand()) return ['Your hand is out of view, so the watch stays where your wrist was.'];
       if (!found.length) return [front.running ? 'Show a hand to the camera, fingers spread.' : 'Hold a hand up in front of the camera, fingers spread.'];
       const hand = found[0];
       if (looks.look === 'watch' && looks.watchWaits(hand.side)) return ['Measuring your wrist for the watch. Hold your hand still a moment.'];

@@ -19,6 +19,10 @@ export interface HandsCamera {
   onFrame(callback: (frame: unknown) => void): () => void;
   /** The camera's new frame in the frame being drawn, with its lens and where the camera was; null in the others. */
   cameraFrame(): ARCameraFrame | null;
+  /** Called when the session's world begins afresh (the AR session has it): hands kept after they were lost are let go. */
+  onReset?(callback: () => void): () => void;
+  /** Whether the world has been levelled by the phone's sense of gravity (the AR session has it): hands kept from before are let go when it is. */
+  readonly levelled?: boolean;
 }
 
 /** A hand found in the camera's picture. */
@@ -152,6 +156,14 @@ export interface HandAttachment {
    * `Hand.forearm`), or one of its 21 points (by name or number).
    */
   at?: 'wrist' | 'palm' | 'forearm' | HandJointName | number;
+  /**
+   * When the hand is lost: 'hide' it (unless given), or 'stay' where it was
+   * for as long as the hand is kept, while the camera's picture still shows
+   * its arm there (see `Hands.keptHand`). For what is worn on the wrist,
+   * which a person brings the phone close to look at: the fingers then
+   * leave the view, and the model loses the hand.
+   */
+  whenLost?: 'hide' | 'stay';
 }
 
 export type { Forearm, HandJointName, HandModelPoint, HandSide, ModelLoading as HandsLoading };

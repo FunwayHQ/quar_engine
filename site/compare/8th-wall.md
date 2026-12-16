@@ -18,9 +18,9 @@ QUAR's makers wrote this page. What it says of 8th Wall is taken from 8th Wall's
 | Image targets | Flat, and wrapped round cylinders and cones | Flat, cylindrical and conical |
 | Faces | New in December 2026, as an optional module on Google's MediaPipe; seen working on an iPhone and an Android phone | Face effects |
 | The sky | New in December 2026, as an optional module that runs 8th Wall's own sky model on Google's MediaPipe; not yet tried on a phone | Sky effects |
-| Hands | New in December 2026, as an optional module on Google's MediaPipe, with either camera. On a phone a watch first sat off the wrist, and now sits on it; the latest changes, which hold it steady at one size, have not been tried on a phone yet | Not included |
+| Hands | New in December 2026, as an optional module on Google's MediaPipe, with either camera. On a phone a watch first sat off the wrist, then on it, though often not squarely, and it went when the phone came close; the latest changes, which keep it there and are meant to place it better, have not been tried on a phone yet | Not included |
 | AR tied to places on a map | No | Not included (VPS and Maps) |
-| Distances in metres | On the browser's own AR. On QUAR's engine, measured with the accelerometer; not yet checked on a phone | With its scale set to `absolute`, once the scale has been estimated; the default is `responsive` |
+| Distances in metres | On the browser's own AR. On QUAR's engine, measured with the accelerometer; checked on a phone once, against a bank card on an iPhone, which came out about 7% short | With its scale set to `absolute`, once the scale has been estimated; the default is `responsive` |
 | Hosted platform and editor | None: a page is plain files on any HTTPS host | The hosted platform, its cloud editor and the web Studio closed on 28 February 2026. There is a desktop app |
 
 8th Wall's README says it "is now community-driven".
@@ -50,7 +50,7 @@ QUAR's world tracking is in its repository with everything else, under the same 
 
 ## What QUAR does not have
 
-- Time on phones for its modules. Faces have been seen working on an iPhone and an Android phone. On a phone a watch first sat off the wrist, and now sits on it, but the latest changes to hands have not been tried there; nor has the sky.
+- Time on phones for its modules. Faces have been seen working on an iPhone and an Android phone. On a phone a watch first sat off the wrist, then on it, though often not squarely; the latest changes to hands have not been tried there, nor has the sky.
 - AR tied to places on a map.
 - An editor, a hosted platform or a package on npm. The [tutorials' starter](../tutorials/) is a download with everything a page needs.
 - Much time on phones. As of December 2026 its demos have been tried by eye on one iPhone and one Android phone; most of what it does has been measured in simulated rooms and on recordings from a phone. [What works, and what does not yet](../#status) has the details.

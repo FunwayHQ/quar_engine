@@ -17,8 +17,8 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
 - **Not yet on a phone**: photos and video on the engine
   (so not on an iPhone); following a picture or a label round a bottle; the
   engine in a worker on a slow Android phone, which is what the worker is
-  for; distances measured with the accelerometer; hands as they are now
-  placed (below); the camera's picture drawn in step with the scene on the
+  for; distances measured with the accelerometer, but for one check
+  (below); hands as they are now placed (below); the camera's picture drawn in step with the scene on the
   engine (since 2026-12-16; before, a hand's tremor showed as the drawing
   shaking on an iPhone); coaching's advice to slow down (`tooFast`, since
   2026-12-16), whose threshold, 90 degrees a second, comes from recordings
@@ -42,9 +42,10 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   The world's units are taken to be about metres until the person has moved
   the phone side to side for a few seconds with something near in view;
   then the accelerometer puts the world in metres, once. That has been
-  checked on recordings and in simulation, not against anything of known
-  size, and on one recording it gave a scale that looks wrong and is
-  unexplained. A phone held still, or only turned, is never measured, and
+  checked on recordings and in simulation, and once against something of
+  known size: on an iPhone (2026-12-16) a bank card came out about 7%
+  short, for reasons not yet known. On one recording it gave a scale that
+  looks wrong and is unexplained. A phone held still, or only turned, is never measured, and
   neither is one whose browser hands the page fewer than about ten motion
   readings a second (seen on the slow Android phone, with the engine on the
   page).
@@ -114,7 +115,12 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   the wrist bends (`hand.forearm.position` and `rotation`, and
   `at: 'forearm'`), which a phone has not yet shown; the rest has been
   measured only in a desktop browser with drawn hands and on the emulated
-  WebXR phone. Both are new (2026-12-15).
+  WebXR phone. Both are new (2026-12-15). On a fourth try (2026-12-16) the
+  watch went when the phone was brought close to look at it, and often
+  sat on the edge of the wrist: a hand lost while its arm is still in the
+  picture can now be kept (`attach(…, { whenLost: 'stay' })`,
+  `keptHand(side)`), and hands are placed by the palm as the model marks
+  it (2.8% too far on drawn hands, against 7.1%). Not yet on a phone.
 - The sky is a third optional module (`quar-sky.js`, 2026-12-16), on the
   same MediaPipe with 8th Wall's sky model (MIT): it finds the sky in the
   AR session's back camera (`Sky`, `SkyMask`, `SkyLayer`,

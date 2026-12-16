@@ -61,7 +61,7 @@ const STRAIGHT_WITHIN = 0.08;
 /** ...on this many of the lines at least. */
 const AGREEING = 4;
 /** A colour (its two shares of hue) this far from the palm's is not skin. */
-const SKIN_APART = 0.22;
+export const SKIN_APART = 0.22;
 /** What lies between the two edges has to be skin in at least this share. */
 const SKIN_BETWEEN = 0.75;
 /** The two edges' middle may be off the average arm's middle by this share of the arm's half-width at most. */
@@ -293,7 +293,7 @@ function feature(r: number, g: number, b: number): [number, number, number] {
 }
 
 /** How far apart two colours' hues are (lightness aside). */
-function hueApart(a: readonly number[], b: readonly number[]): number {
+export function hueApart(a: readonly number[], b: readonly number[]): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1]);
 }
 

@@ -64,10 +64,12 @@ const PALM: readonly number[] = [0, 5, 9, 13, 17];
  * How large a hand is taken to be: the four bones of its palm, from the
  * wrist to each knuckle, this long on average, in metres. It is the size
  * MediaPipe's model gives a hand it sees well (9.6 to 10.3 cm on a drawn
- * hand held palm on, turned, tilted and further off, 2026-12-15). Seen from
+ * hand held palm on, turned, tilted and further off, 2026-12-15), and the
+ * generic hands' of the WebXR input profiles from joint to joint. Seen from
  * the back, the same drawn hand came out half that size, which put it at
- * half its distance: a hand does not change size, so its points are made
- * this size before they are placed.
+ * half its distance: a hand does not change size, so the model's points
+ * are made one size before they are placed, that of the average palm as
+ * the model marks it (`PALM_SHAPE`, 0.932 times this).
  */
 export const HAND_SIZE = 0.098;
 
@@ -84,28 +86,51 @@ export function handSize(points: ArrayLike<HandModelPoint>): number {
 }
 
 /**
- * The palm of an average right hand, its wrist and four knuckles (`PALM`),
- * in the hand's own axes as `handAxes` gives them (x across, towards the
- * thumb; y from the wrist to the middle finger's knuckle; z out of the
- * palm), in metres, `HAND_SIZE` large: the mean of the generic hands of the
- * WebXR input profiles (`@webxr-input-profiles/assets` 1.0.20, MIT), the
- * left one mirrored. A left hand's palm is its mirror image (x the other
- * way). The palm bends little, so its shape is known better than the
- * model's guess of it.
+ * The palm of an average right hand as the model marks it, its wrist and
+ * four knuckles (`PALM`), in the hand's own axes as `handAxes` gives them
+ * (x across, towards the thumb; y from the wrist to the middle finger's
+ * knuckle; z out of the palm), in metres. A left hand's palm is its mirror
+ * image (x the other way). The palm bends little, so its shape is known
+ * better than the model's guess of it.
+ *
+ * Made from the mean of the generic hands of the WebXR input profiles
+ * (`@webxr-input-profiles/assets` 1.0.20, MIT; the left one mirrored),
+ * `HAND_SIZE` large, with each point moved to where MediaPipe 0.10.35 marks
+ * it on them: read off 770 looks at 44 poses of the drawn hands of the site
+ * tests (2026-12-16), each mark taken back onto the palm's plane, weighed
+ * by how squarely the palm faced the camera. The model marks the wrist
+ * about 1.7 cm along the hand from the joint and the knuckles about 1 cm
+ * towards the fingers, so the palm it sees is 7% smaller than its joints
+ * (`HAND_SIZE` times 0.932) and shorter for its width: 1.37 times as long
+ * from the wrist to the middle knuckle as the knuckles are wide, against
+ * the joints' 1.50.
+ *
+ * Fitted to the joints' palm, the drawn hands came out 7% too far typically
+ * (15% at the 90th percentile; a real hand photographed beside a card of
+ * known size, 6%); fitted to this one, 2.8% (8%), and 3 to 4% at poses left
+ * out of the reading. The palm's facing came out 8.2 degrees off typically,
+ * against 9.2: 2 degrees nearer on hands tilted, 6 to 7 on hands turned
+ * aside and on hands both tilted and turned (whose 90th percentile fell from
+ * 26 to 15), 1 further on hands facing the camera or seen from the back. A
+ * right hand turned 50 degrees aside is now read turned the other way, as
+ * the left one was already (see `handPlacements`): the 90th percentile over
+ * all the poses rose from 26 to 32 degrees by it.
  */
-export const PALM_SHAPE: readonly Vec3[] = sizedAsAverage([
+export const PALM_SHAPE: readonly Vec3[] = [
   [0, 0, 0],
-  [0.02313, 0.10035, 0.00867],
-  [0, 0.10128, 0],
-  [-0.0215, 0.09333, 0.00159],
-  [-0.04167, 0.08126, 0.00703],
-]);
+  [0.02321, 0.09678, 0.00879],
+  [0, 0.09224, 0],
+  [-0.0215, 0.08495, 0.00148],
+  [-0.04065, 0.07499, 0.00681],
+];
 
-/** A wrist and four knuckles made `HAND_SIZE` large, as `handSize` measures a hand. */
-function sizedAsAverage(palm: Vec3[]): Vec3[] {
-  const size = [1, 2, 3, 4].reduce((sum, k) => sum + Math.hypot(...sub(palm[k], palm[0])), 0) / 4;
-  return palm.map((p) => scale(p, HAND_SIZE / size));
-}
+/**
+ * How large the model's own shape of a hand is made before it is placed:
+ * the size of the average palm as the model marks it (`PALM_SHAPE`, 0.932
+ * times `HAND_SIZE`), so that the fingers hang from its knuckles at their
+ * length (see `handInCamera`, step 3).
+ */
+const MARKED_SIZE = [1, 2, 3, 4].reduce((sum, k) => sum + Math.hypot(...sub(PALM_SHAPE[k], PALM_SHAPE[0])), 0) / 4;
 
 /**
  * Where each point's finger joins the palm, to hang it from: the thumb at
@@ -174,7 +199,8 @@ export interface HandPlacements {
 /**
  * The hand's points in front of the camera, from where the model saw them
  * (`landmarks`, 0 to 1 across and down the picture) and how they lie about
- * the hand's middle (`world`, metres, made `HAND_SIZE` first), for a hand
+ * the hand's middle (`world`, metres, made the size of the average palm as
+ * the model marks it first, `PALM_SHAPE`), for a hand
  * of `side`. Null where the hand would be behind the camera or the points
  * say nothing (too few of them, or all in one place).
  *
@@ -222,7 +248,7 @@ export function handPlacements(landmarks: ArrayLike<HandModelPoint>, world: Arra
   const count = Math.min(landmarks.length, world.length, HAND_POINTS);
   if (count < 4) return null;
   const size = count === HAND_POINTS ? handSize(world) : 0;
-  const grow = size > 1e-4 ? HAND_SIZE / size : 1;
+  const grow = size > 1e-4 ? MARKED_SIZE / size : 1;
   // Each point's line of sight: x and y over z.
   const sights: Sight[] = [];
   for (let i = 0; i < count; i += 1) {
@@ -394,7 +420,7 @@ export function pointsApart(points: ArrayLike<number>, world: ArrayLike<HandMode
   const count = Math.min(Math.floor(points.length / 3), world.length);
   if (!(a < count && b < count)) return Infinity;
   const size = count === HAND_POINTS ? handSize(world) : 0;
-  const grow = size > 1e-4 ? HAND_SIZE / size : 1;
+  const grow = size > 1e-4 ? MARKED_SIZE / size : 1;
   // Into the axes the model's shape is in: along the line of sight to the palm (the camera's, with fewer points than a hand's).
   let back: Turn = NO_TURN;
   if (count === HAND_POINTS) {

@@ -87,14 +87,14 @@ interface QuarHands {
 
 interface QuarHand {
   el: AFrameEntity;
-  data: { hand: string; at: string };
+  data: { hand: string; at: string; whenLost: string };
   on: Hands | null;
   as: string;
 }
 
 interface QuarHandOccluder {
   el: AFrameEntity;
-  data: { hand: string; grow: number; forearm: number };
+  data: { hand: string; grow: number; forearm: number; whenLost: string };
   occluder: HandOccluder | null;
   on: Hands | null;
   stop: (() => void) | null;
@@ -102,6 +102,13 @@ interface QuarHandOccluder {
 
 const SIDES: readonly string[] = ['any', 'left', 'right'];
 const DELEGATES: readonly string[] = ['auto', 'gpu', 'cpu'];
+
+/** `whenLost` as an attribute gives it, checked. */
+function whenLostOf(value: string, component: string): 'hide' | 'stay' {
+  if (value === 'hide' || value === 'stay') return value;
+  console.warn(`${component}: whenLost is 'hide' or 'stay', not '${value}'; it is taken as 'hide'.`);
+  return 'hide';
+}
 
 /** `hand` as an attribute gives it, checked. */
 function sideOf(value: string, component: string): HandSide | 'any' {
@@ -203,6 +210,8 @@ export function registerHandsAFrame(aframe: AFrameLike, options: AFrameHandsOpti
       hand: { type: 'string', default: 'any' },
       // 'wrist', 'palm', 'forearm', one of the 21 points by name (as HAND_JOINT_NAMES has them) or by number.
       at: { type: 'string', default: 'palm' },
+      // When the hand is lost: 'hide', or 'stay' where it was while its arm is still seen there.
+      whenLost: { type: 'string', default: 'hide' },
     },
     init() {
       this.on = null;
@@ -212,16 +221,17 @@ export function registerHandsAFrame(aframe: AFrameLike, options: AFrameHandsOpti
     tick() {
       const hands = handsOf(this.el);
       if (!hands) return;
-      const as = `${this.data.hand}:${this.data.at}`;
+      const as = `${this.data.hand}:${this.data.at}:${this.data.whenLost}`;
       if (this.on === hands && this.as === as && hands.attaches(this.el.object3D)) return;
       this.on?.detach(this.el.object3D);
       this.on = hands;
       this.as = as;
+      const whenLost = whenLostOf(this.data.whenLost, 'quar-hand');
       try {
-        hands.attach(this.el.object3D, { hand: sideOf(this.data.hand, 'quar-hand'), at: placeOf(this.data.at) });
+        hands.attach(this.el.object3D, { hand: sideOf(this.data.hand, 'quar-hand'), at: placeOf(this.data.at), whenLost });
       } catch (err) {
         console.warn(`quar-hand: ${err instanceof Error ? err.message : String(err)} It is put in the palm.`);
-        hands.attach(this.el.object3D, { hand: sideOf(this.data.hand, 'quar-hand'), at: 'palm' });
+        hands.attach(this.el.object3D, { hand: sideOf(this.data.hand, 'quar-hand'), at: 'palm', whenLost });
       }
     },
     remove() {
@@ -235,6 +245,8 @@ export function registerHandsAFrame(aframe: AFrameLike, options: AFrameHandsOpti
       hand: { type: 'string', default: 'any' },
       grow: { type: 'number', default: 0 },
       forearm: { type: 'number', default: 0.25 },
+      // When the hand is lost: 'hide', or 'stay' with what is worn on it (a quar-hand with whenLost: stay).
+      whenLost: { type: 'string', default: 'hide' },
     },
     init() {
       this.occluder = null;
@@ -259,9 +271,11 @@ export function registerHandsAFrame(aframe: AFrameLike, options: AFrameHandsOpti
       this.stop?.();
       this.on = hands;
       const side = sideOf(this.data.hand, 'quar-hand-occluder');
+      const stays = whenLostOf(this.data.whenLost, 'quar-hand-occluder') === 'stay';
+      const handNow = () => hands.hand(side) ?? (stays ? hands.keptHand(side) : null);
       // Moved in the session's frame, once the hands of that frame are known, before the scene is drawn.
-      this.stop = hands.onFrame(() => this.occluder?.update(hands.hand(side)));
-      this.occluder?.update(hands.hand(side));
+      this.stop = hands.onFrame(() => this.occluder?.update(handNow()));
+      this.occluder?.update(handNow());
     },
     remove() {
       this.stop?.();

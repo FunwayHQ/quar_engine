@@ -726,10 +726,12 @@ const PALM$1 = [0, 5, 9, 13, 17];
  * How large a hand is taken to be: the four bones of its palm, from the
  * wrist to each knuckle, this long on average, in metres. It is the size
  * MediaPipe's model gives a hand it sees well (9.6 to 10.3 cm on a drawn
- * hand held palm on, turned, tilted and further off, 2026-12-15). Seen from
+ * hand held palm on, turned, tilted and further off, 2026-12-15), and the
+ * generic hands' of the WebXR input profiles from joint to joint. Seen from
  * the back, the same drawn hand came out half that size, which put it at
- * half its distance: a hand does not change size, so its points are made
- * this size before they are placed.
+ * half its distance: a hand does not change size, so the model's points
+ * are made one size before they are placed, that of the average palm as
+ * the model marks it (`PALM_SHAPE`, 0.932 times this).
  */
 const HAND_SIZE = 0.098;
 /** How large the hand of these points is: the average length of the four bones of its palm, from the wrist to each knuckle. */
@@ -745,27 +747,50 @@ function handSize(points) {
     return sum / 4;
 }
 /**
- * The palm of an average right hand, its wrist and four knuckles (`PALM`),
- * in the hand's own axes as `handAxes` gives them (x across, towards the
- * thumb; y from the wrist to the middle finger's knuckle; z out of the
- * palm), in metres, `HAND_SIZE` large: the mean of the generic hands of the
- * WebXR input profiles (`@webxr-input-profiles/assets` 1.0.20, MIT), the
- * left one mirrored. A left hand's palm is its mirror image (x the other
- * way). The palm bends little, so its shape is known better than the
- * model's guess of it.
+ * The palm of an average right hand as the model marks it, its wrist and
+ * four knuckles (`PALM`), in the hand's own axes as `handAxes` gives them
+ * (x across, towards the thumb; y from the wrist to the middle finger's
+ * knuckle; z out of the palm), in metres. A left hand's palm is its mirror
+ * image (x the other way). The palm bends little, so its shape is known
+ * better than the model's guess of it.
+ *
+ * Made from the mean of the generic hands of the WebXR input profiles
+ * (`@webxr-input-profiles/assets` 1.0.20, MIT; the left one mirrored),
+ * `HAND_SIZE` large, with each point moved to where MediaPipe 0.10.35 marks
+ * it on them: read off 770 looks at 44 poses of the drawn hands of the site
+ * tests (2026-12-16), each mark taken back onto the palm's plane, weighed
+ * by how squarely the palm faced the camera. The model marks the wrist
+ * about 1.7 cm along the hand from the joint and the knuckles about 1 cm
+ * towards the fingers, so the palm it sees is 7% smaller than its joints
+ * (`HAND_SIZE` times 0.932) and shorter for its width: 1.37 times as long
+ * from the wrist to the middle knuckle as the knuckles are wide, against
+ * the joints' 1.50.
+ *
+ * Fitted to the joints' palm, the drawn hands came out 7% too far typically
+ * (15% at the 90th percentile; a real hand photographed beside a card of
+ * known size, 6%); fitted to this one, 2.8% (8%), and 3 to 4% at poses left
+ * out of the reading. The palm's facing came out 8.2 degrees off typically,
+ * against 9.2: 2 degrees nearer on hands tilted, 6 to 7 on hands turned
+ * aside and on hands both tilted and turned (whose 90th percentile fell from
+ * 26 to 15), 1 further on hands facing the camera or seen from the back. A
+ * right hand turned 50 degrees aside is now read turned the other way, as
+ * the left one was already (see `handPlacements`): the 90th percentile over
+ * all the poses rose from 26 to 32 degrees by it.
  */
-const PALM_SHAPE = sizedAsAverage([
+const PALM_SHAPE = [
     [0, 0, 0],
-    [0.02313, 0.10035, 0.00867],
-    [0, 0.10128, 0],
-    [-0.0215, 0.09333, 0.00159],
-    [-0.04167, 0.08126, 0.00703],
-]);
-/** A wrist and four knuckles made `HAND_SIZE` large, as `handSize` measures a hand. */
-function sizedAsAverage(palm) {
-    const size = [1, 2, 3, 4].reduce((sum, k) => sum + Math.hypot(...sub$1(palm[k], palm[0])), 0) / 4;
-    return palm.map((p) => scale$1(p, HAND_SIZE / size));
-}
+    [0.02321, 0.09678, 0.00879],
+    [0, 0.09224, 0],
+    [-0.0215, 0.08495, 0.00148],
+    [-0.04065, 0.07499, 0.00681],
+];
+/**
+ * How large the model's own shape of a hand is made before it is placed:
+ * the size of the average palm as the model marks it (`PALM_SHAPE`, 0.932
+ * times `HAND_SIZE`), so that the fingers hang from its knuckles at their
+ * length (see `handInCamera`, step 3).
+ */
+const MARKED_SIZE = [1, 2, 3, 4].reduce((sum, k) => sum + Math.hypot(...sub$1(PALM_SHAPE[k], PALM_SHAPE[0])), 0) / 4;
 /**
  * Where each point's finger joins the palm, to hang it from: the thumb at
  * the wrist, each other finger at its knuckle (the palm's own points at
@@ -787,7 +812,8 @@ const PALM_HELD = 0.012;
 /**
  * The hand's points in front of the camera, from where the model saw them
  * (`landmarks`, 0 to 1 across and down the picture) and how they lie about
- * the hand's middle (`world`, metres, made `HAND_SIZE` first), for a hand
+ * the hand's middle (`world`, metres, made the size of the average palm as
+ * the model marks it first, `PALM_SHAPE`), for a hand
  * of `side`. Null where the hand would be behind the camera or the points
  * say nothing (too few of them, or all in one place).
  *
@@ -835,7 +861,7 @@ function handPlacements(landmarks, world, lens, side) {
     if (count < 4)
         return null;
     const size = count === HAND_POINTS ? handSize(world) : 0;
-    const grow = size > 1e-4 ? HAND_SIZE / size : 1;
+    const grow = size > 1e-4 ? MARKED_SIZE / size : 1;
     // Each point's line of sight: x and y over z.
     const sights = [];
     for (let i = 0; i < count; i += 1) {
@@ -996,7 +1022,7 @@ function pointsApart(points, world, a, b) {
     if (!(a < count && b < count))
         return Infinity;
     const size = count === HAND_POINTS ? handSize(world) : 0;
-    const grow = size > 1e-4 ? HAND_SIZE / size : 1;
+    const grow = size > 1e-4 ? MARKED_SIZE / size : 1;
     // Into the axes the model's shape is in: along the line of sight to the palm (the camera's, with fewer points than a hand's).
     let back = NO_TURN;
     if (count === HAND_POINTS) {
@@ -2620,7 +2646,7 @@ function bendOf(along) {
 }
 // ------------------------------------------------------------ the picture
 /** The arm is read at about this many pixels from its middle to its edge (an average arm's): enough to see its edges, and little to read. */
-const READ_HALF = 40;
+const READ_HALF$1 = 40;
 /** Where the palm's colour is taken: this share of the way from the wrist to the middle finger's knuckle, in a disc this share of that distance across. */
 const PALM_ALONG = 0.4;
 const PALM_DISC = 0.15;
@@ -2726,7 +2752,7 @@ function forearmInFrame(frame, picture, points, landmarks, side, handTurn) {
             }
         }
     }
-    const read = picture.read(frame, box, Math.min(1, READ_HALF / Math.max(widest, 1e-6)));
+    const read = picture.read(frame, box, Math.min(1, READ_HALF$1 / Math.max(widest, 1e-6)));
     if (!read)
         return null;
     const { offset } = read;
@@ -2744,6 +2770,158 @@ function forearmInFrame(frame, picture, points, landmarks, side, handTurn) {
     if (!skin)
         return null;
     return findForearm(read.pixels, lens, straight, skin);
+}
+
+/**
+ * A hand kept after it is lost, while its arm is still there.
+ *
+ * The model finds a hand by its palm and fingers. Brought close to look at
+ * what is worn on the wrist, the phone loses them from view, and the model
+ * the hand, while the arm is still where it was. So a hand that is lost is
+ * kept as it was last placed, and its arm is looked at now and then where
+ * something worn on it would sit (`ARM_ALONG`, `ARM_ACROSS`): a dozen small
+ * patches, compared with how the same places looked while the hand was
+ * followed. While most of them look as they did, the arm is taken to be
+ * still there. Their hue is compared, not their lightness: a phone brought
+ * close shades the arm, and the camera's exposure changes with it. A sleeve
+ * under the watch is compared as a sleeve: what is looked for is the arm as
+ * it was seen, not skin.
+ */
+/**
+ * Where the arm is looked at: this far behind where its middle line passes
+ * the wrist, in metres, under and behind a watch (its case sits 2 cm behind
+ * the wrist in the demo)... Not nearer: where the model puts the wrist can
+ * lie on the heel of the hand (on the drawn hands of the site tests, 2 cm
+ * along the hand from the joint), which is gone with the hand.
+ */
+const ARM_ALONG = [0.02, 0.03, 0.04, 0.05];
+/** ...and this far across it either side of its middle, in shares of its half-width (inside its outline however it is turned). */
+const ARM_ACROSS = [-0.5, 0, 0.5];
+/** Each patch's radius, a share of the arm's half-width as seen. */
+const PATCH = 0.2;
+/** The arm is read at about this many pixels from its middle to its edge: enough for a dozen colours. */
+const READ_HALF = 12;
+/** A followed hand's arm is looked at this often at most (milliseconds), for what to compare with once it is lost. */
+const LOOK_EVERY_MS = 300;
+/** A lost hand is kept only if its arm was looked at this lately before (milliseconds). */
+const LOOK_FRESH_MS = 1000;
+/** A kept hand's arm is compared with the picture this often (milliseconds)... */
+const CHECK_EVERY_MS = 250;
+/** ...and this soon again once it was not seen there: an arm that has gone is let go the sooner. */
+const CHECK_AGAIN_MS = 100;
+/** The share of the places seen both times that must look as they did... */
+const SAME_SHARE = 0.6;
+/** ...of at least this many: with fewer in the picture, nothing is decided. */
+const LEAST_SEEN = 4;
+/** A kept hand is let go once its arm has not been seen where it was in this many checks running. */
+const MISSES = 2;
+/**
+ * Where a point of the session's world is seen in a camera frame: its
+ * pixels across and down, and how far ahead of the camera it is; null
+ * behind the camera or nearly beside it.
+ */
+function seenInFrame(frame, p) {
+    const back = [-frame.rotation[0], -frame.rotation[1], -frame.rotation[2], frame.rotation[3]];
+    // In a Three.js camera's axes: x right, y up, looking along -z.
+    const [x, y, z] = turn(back, [p[0] - frame.position[0], p[1] - frame.position[1], p[2] - frame.position[2]]);
+    const ahead = -z;
+    if (!(ahead > 0.01))
+        return null;
+    return [frame.cx + (frame.fx * x) / ahead, frame.cy - (frame.fy * y) / ahead, ahead];
+}
+/**
+ * How the arm of `forearm` (where it passes the wrist and how it runs, in
+ * the session's world, and how wide it is) looks in `frame`, where
+ * something worn on it would sit; null where none of it can be read.
+ */
+function armLook(frame, picture, forearm) {
+    // The arm's own axes: y along it towards the hand, x across.
+    const toHand = turn(forearm.rotation, [0, 1, 0]);
+    const across = turn(forearm.rotation, [1, 0, 0]);
+    const half = forearm.radii[0];
+    const focal = Math.sqrt(frame.fx * frame.fy);
+    const places = [];
+    let box = [Infinity, Infinity, -Infinity, -Infinity];
+    let widest = 0;
+    for (const along of ARM_ALONG) {
+        for (const share of ARM_ACROSS) {
+            const p = [0, 1, 2].map((k) => forearm.position[k] - toHand[k] * along + across[k] * share * half);
+            const seen = seenInFrame(frame, p);
+            if (!seen) {
+                places.push(null);
+                continue;
+            }
+            const halfSeen = (focal * half) / seen[2];
+            const radius = Math.max(1, halfSeen * PATCH);
+            places.push({ at: [seen[0], seen[1]], radius });
+            widest = Math.max(widest, halfSeen);
+            box = [Math.min(box[0], seen[0] - radius), Math.min(box[1], seen[1] - radius), Math.max(box[2], seen[0] + radius), Math.max(box[3], seen[1] + radius)];
+        }
+    }
+    if (!(widest > 0) || box[2] < 0 || box[3] < 0 || box[0] > frame.width || box[1] > frame.height)
+        return null;
+    const read = picture.read(frame, box, Math.min(1, READ_HALF / widest));
+    if (!read)
+        return null;
+    const { pixels, offset, scale } = read;
+    return places.map((place) => place ? skinColour(pixels, [(place.at[0] - offset[0]) * scale, (place.at[1] - offset[1]) * scale], Math.max(0.5, place.radius * scale)) : null);
+}
+/** How many places look as they did (`same`), of those seen both times (`seen`): by their hue, lightness aside. */
+function lookAlike(before, now) {
+    let same = 0;
+    let seen = 0;
+    for (let i = 0; i < Math.min(before.length, now.length); i += 1) {
+        const a = before[i];
+        const b = now[i];
+        if (!a || !b)
+            continue;
+        seen += 1;
+        if (hueApart(a, b) <= SKIN_APART)
+            same += 1;
+    }
+    return { same, seen };
+}
+/** How many places of a look were in the picture. */
+function placesSeen(look) {
+    return look.reduce((count, colour) => count + (colour ? 1 : 0), 0);
+}
+/**
+ * A hand lost, as it was last placed, kept while its arm is still seen
+ * where it was (`check`).
+ */
+class KeptHand {
+    /** `hand` as it was last placed, lost at `now`; `look`, how its arm looked then (`armLook`). */
+    constructor(hand, look, now) {
+        this.hand = hand;
+        this.look = look;
+        this.misses = 0;
+        this.since = now;
+        this.checked = now;
+    }
+    /**
+     * Whether it is still kept, after its arm has been compared with `frame`
+     * (at most every `CHECK_EVERY_MS`, or `CHECK_AGAIN_MS` after a look that
+     * did not see it): false once the arm has not been seen where it was in
+     * `MISSES` checks running. Where the picture cannot tell (the arm's place
+     * out of view, the picture unread), it is kept.
+     */
+    check(frame, picture, now) {
+        if (now - this.checked < (this.misses > 0 ? CHECK_AGAIN_MS : CHECK_EVERY_MS))
+            return true;
+        this.checked = now;
+        const seen = armLook(frame, picture, this.hand.forearm);
+        if (!seen)
+            return true;
+        const { same, seen: both } = lookAlike(this.look, seen);
+        if (both < LEAST_SEEN)
+            return true;
+        if (same >= SAME_SHARE * both) {
+            this.misses = 0;
+            return true;
+        }
+        this.misses += 1;
+        return this.misses < MISSES;
+    }
 }
 
 /**
@@ -2785,7 +2963,9 @@ const loadHandLandmarker = async (options) => {
  * those of an average hand. From look to look a hand is kept to the way
  * its picture was read and its pose is steadied (see `steady.ts`). Its
  * forearm is measured in the picture once, so that what goes round it can
- * be made as wide as the arm seen (see `forearm.ts`).
+ * be made as wide as the arm seen (see `forearm.ts`). A hand lost while its
+ * arm is still in view (the phone brought close to the wrist) can be kept
+ * where it was, with what is worn on it (see `kept.ts`).
  *
  * @example
  * ```ts
@@ -2796,6 +2976,8 @@ const loadHandLandmarker = async (options) => {
  * });
  * ```
  */
+/** Hands lost are kept while `keptHand` has been asked for this lately (milliseconds), or something attached asks to stay. */
+const KEEP_ASKED_MS = 1000;
 /** The most hands followed. */
 const MOST_HANDS = 2;
 /** Hands are let go when no camera frame has come for this long (the session ended, or the camera stalled). */
@@ -2899,6 +3081,12 @@ class Hands {
         this.followed = [];
         this.lost = [];
         this.found = [];
+        /** Hands lost lately, as they were last placed, kept while their arms are still seen there (`keptHand`), by side. */
+        this.kept = {};
+        /** When `keptHand` was last asked for (the page's clock). */
+        this.keepAsked = -Infinity;
+        /** Whether each session's world was levelled at the last frame drawn: a world levelled since has turned under what is kept. */
+        this.levelledBefore = new Map();
         /** What the forearm is read from, and how long the last measure took (milliseconds), to measure less often where it is slow. */
         this.armPicture = new ForearmPicture();
         this.armMs = 0;
@@ -2931,6 +3119,11 @@ class Hands {
             make: (bytes, delegate) => this.factory({ files: mediapipe, model: bytes.model, wasm: bytes.wasm, delegate, hands: this.most }),
         });
         this.stopFrames = sessions.map((session) => session.onFrame(() => this.frame(session)));
+        // A world begun afresh: what is kept was placed in the old one.
+        for (const session of sessions) {
+            if (typeof session.onReset === 'function')
+                this.stopFrames.push(session.onReset(() => (this.kept = {})));
+        }
     }
     /** Load MediaPipe and the model (begun by `create`). Rejects with a message for people. */
     prepare() {
@@ -2981,6 +3174,38 @@ class Hands {
                 best = hand;
         return best;
     }
+    /**
+     * A hand lost lately, as it was when last placed, kept while the camera's
+     * picture still shows its arm where it was: the left, the right, or the
+     * one lost last ('any', unless given). The model finds a hand by its palm
+     * and fingers, and loses it when they leave the view, as when the phone
+     * is brought close to the wrist; its arm is compared with the picture
+     * four times a second where something worn on it would sit (see
+     * `kept.ts`). Null while that hand is found (`hand`), and once its arm is
+     * no longer seen there. Hands are kept only while something is attached
+     * with `whenLost: 'stay'`, or while this is asked for (each frame).
+     */
+    keptHand(which = 'any') {
+        this.keepAsked = performance.now();
+        return this.keptOf(which);
+    }
+    keptOf(which) {
+        if (which !== 'any')
+            return this.kept[which]?.hand ?? null;
+        const { left, right } = this.kept;
+        if (left && right)
+            return (left.since >= right.since ? left : right).hand;
+        return (left ?? right)?.hand ?? null;
+    }
+    /** Whether lost hands are kept: while something attached asks to stay, or `keptHand` is asked for. */
+    get keeping() {
+        if (performance.now() - this.keepAsked < KEEP_ASKED_MS)
+            return true;
+        for (const attachment of this.attached.values())
+            if (attachment.whenLost === 'stay')
+                return true;
+        return false;
+    }
     /** What the hands report about themselves, for a readout. */
     get details() {
         const now = performance.now();
@@ -2995,12 +3220,17 @@ class Hands {
      * Keep `object` on a hand: on its wrist, the middle of its palm or one of
      * its points, turned as the hand is (y along the hand towards the fingers,
      * z out of the palm), in every frame. It is shown while that hand is found
-     * and hidden otherwise. It must be a child of the scene itself; its
-     * children are in the hand's own axes, in metres.
+     * and, when the hand is lost, hidden, or with `whenLost: 'stay'` left
+     * where it was for as long as the hand is kept (`keptHand`). It must be a
+     * child of the scene itself; its children are in the hand's own axes, in
+     * metres.
      */
-    attach(object, { hand = 'any', at = 'palm' } = {}) {
+    attach(object, { hand = 'any', at = 'palm', whenLost = 'hide' } = {}) {
         if (hand !== 'any' && hand !== 'left' && hand !== 'right')
             throw new ARSessionError(`A hand is 'left', 'right' or 'any', not '${String(hand)}'.`);
+        if (whenLost !== 'hide' && whenLost !== 'stay') {
+            throw new ARSessionError(`What is attached to a hand is hidden when the hand is lost ('hide') or stays where it was ('stay'), not '${String(whenLost)}'.`);
+        }
         let place;
         if (at === 'wrist' || at === 'palm' || at === 'forearm')
             place = at;
@@ -3014,7 +3244,7 @@ class Hands {
             if (place < 0)
                 throw new ARSessionError(`A hand has no point '${String(at)}': it has the wrist, the palm, the forearm and ${HAND_JOINT_NAMES.join(', ')}.`);
         }
-        this.attached.set(object, { hand, at: place });
+        this.attached.set(object, { hand, at: place, whenLost });
         object.visible = false;
         this.follow();
     }
@@ -3046,6 +3276,7 @@ class Hands {
         this.followed = [];
         this.lost = [];
         this.found = [];
+        this.kept = {};
         for (const object of this.attached.keys())
             object.visible = false;
         this.attached.clear();
@@ -3055,6 +3286,13 @@ class Hands {
         if (this.closed)
             return;
         const time = performance.now();
+        // The world levelled since (the engine, once it knows which way is up): what is kept has turned with it.
+        const levelled = session.levelled;
+        if (typeof levelled === 'boolean') {
+            if (levelled && this.levelledBefore.get(session) === false)
+                this.kept = {};
+            this.levelledBefore.set(session, levelled);
+        }
         const frame = session.cameraFrame();
         let looked = false;
         if (frame) {
@@ -3064,6 +3302,7 @@ class Hands {
                 this.followed = [];
                 this.lost = [];
                 this.found = [];
+                this.kept = {};
             }
             this.lastCameraFrame = time;
             const landmarker = this.landmarker;
@@ -3081,16 +3320,19 @@ class Hands {
                 }
                 if (result) {
                     this.looks.note(performance.now(), performance.now() - began);
-                    this.take(result, frame, at);
+                    this.take(result, frame, at, time);
                     looked = true;
                 }
             }
+            this.checkKept(frame, time);
         }
-        else if (this.followed.length && time - this.lastCameraFrame > STALE_MS) {
+        else if (time - this.lastCameraFrame > STALE_MS) {
             for (const old of this.followed)
                 this.lost.push(lostOf(old));
             this.followed = [];
             this.found = [];
+            // Nor is a hand kept with no picture to look for its arm in.
+            this.kept = {};
         }
         this.follow();
         this.frames.callSafely({ time, looked, hands: this.found });
@@ -3124,8 +3366,8 @@ class Hands {
         else
             console.error(err);
     }
-    /** The hands of a look, each followed on from the last look where it can be. */
-    take(result, frame, time) {
+    /** The hands of a look (at `time`, as the model was told; `now` on the page's clock), each followed on from the last look where it can be. */
+    take(result, frame, time, now) {
         const before = this.followed;
         // What the model says of each hand.
         const said = [];
@@ -3165,10 +3407,12 @@ class Hands {
         }
         this.lost = this.lost.filter((lost) => time - lost.time < 2 * SIDE_MEMORY_MS && lost.time <= time);
         for (const old of before) {
-            if (!taken.has(old))
-                this.lost.push(lostOf(old));
+            if (taken.has(old))
+                continue;
+            this.lost.push(lostOf(old));
+            this.keep(old, now);
         }
-        const now = [];
+        const placed = [];
         said.forEach((look, i) => {
             const { landmarks, world, seen } = look;
             const match = matches[i];
@@ -3200,6 +3444,8 @@ class Hands {
                 // Not placed this time: remembered as lost, so that its side, its forearm and its pose are kept if it is placed again.
                 if (match ?? lost)
                     this.lost.push({ seen, time, leftness, side, gauge, arm, follower });
+                if (match)
+                    this.keep(match, now);
                 return;
             }
             const filter = this.smoothing > 0 ? match?.filter ?? new PointFilter(0.4 + (1 - this.smoothing) * 3, 25) : null;
@@ -3236,13 +3482,38 @@ class Hands {
                 landmarks,
                 worldLandmarks: world,
             };
-            const followed = { hand, seen, filter, leftness, time, gauge, arm, follower };
-            now.push(match ? Object.assign(match, followed) : followed);
+            // How its arm looks where something worn on it would sit, now and then: what it is compared with if it is lost.
+            let armLooked = match?.look ?? null;
+            if (this.keeping && (!armLooked || now - armLooked.at >= LOOK_EVERY_MS)) {
+                const colours = armLook(frame, this.armPicture, hand.forearm);
+                if (colours && placesSeen(colours) >= LEAST_SEEN)
+                    armLooked = { at: now, colours };
+            }
+            const followed = { hand, seen, filter, leftness, time, gauge, arm, follower, look: armLooked };
+            placed.push(match ? Object.assign(match, followed) : followed);
         });
         // The hand followed longest first.
-        now.sort((a, b) => a.hand.id - b.hand.id);
-        this.followed = now;
-        this.found = now.map((followed) => followed.hand);
+        placed.sort((a, b) => a.hand.id - b.hand.id);
+        this.followed = placed;
+        this.found = placed.map((followed) => followed.hand);
+        // A hand found is no longer kept.
+        for (const hand of this.found)
+            delete this.kept[hand.side];
+    }
+    /** A followed hand lost at `now`: kept as it was, where something asks for that and its arm was looked at lately. */
+    keep(old, now) {
+        const look = old.look;
+        if (!this.keeping || !look || now - look.at > LOOK_FRESH_MS || placesSeen(look.colours) < LEAST_SEEN)
+            return;
+        this.kept[old.hand.side] = new KeptHand(old.hand, look.colours, now);
+    }
+    /** Each kept hand's arm compared with `frame` now and then (at `now`, the page's clock): let go once it is no longer seen where it was. */
+    checkKept(frame, now) {
+        for (const side of ['left', 'right']) {
+            const kept = this.kept[side];
+            if (kept && !kept.check(frame, this.armPicture, now))
+                delete this.kept[side];
+        }
     }
     /** The hand lost lately nearest to where a hand is seen now, taken from those lost; null where none is near enough. */
     lostNear(seen, time) {
@@ -3261,7 +3532,7 @@ class Hands {
     }
     follow() {
         for (const [object, at] of this.attached) {
-            const hand = this.hand(at.hand);
+            const hand = this.hand(at.hand) ?? (at.whenLost === 'stay' ? this.keptOf(at.hand) : null);
             object.visible = Boolean(hand);
             if (!hand)
                 continue;
@@ -3547,6 +3818,13 @@ function handsOf(el) {
 }
 const SIDES = ['any', 'left', 'right'];
 const DELEGATES = ['auto', 'gpu', 'cpu'];
+/** `whenLost` as an attribute gives it, checked. */
+function whenLostOf(value, component) {
+    if (value === 'hide' || value === 'stay')
+        return value;
+    console.warn(`${component}: whenLost is 'hide' or 'stay', not '${value}'; it is taken as 'hide'.`);
+    return 'hide';
+}
 /** `hand` as an attribute gives it, checked. */
 function sideOf(value, component) {
     if (SIDES.includes(value))
@@ -3648,6 +3926,8 @@ function registerHandsAFrame(aframe, options) {
             hand: { type: 'string', default: 'any' },
             // 'wrist', 'palm', 'forearm', one of the 21 points by name (as HAND_JOINT_NAMES has them) or by number.
             at: { type: 'string', default: 'palm' },
+            // When the hand is lost: 'hide', or 'stay' where it was while its arm is still seen there.
+            whenLost: { type: 'string', default: 'hide' },
         },
         init() {
             this.on = null;
@@ -3658,18 +3938,19 @@ function registerHandsAFrame(aframe, options) {
             const hands = handsOf(this.el);
             if (!hands)
                 return;
-            const as = `${this.data.hand}:${this.data.at}`;
+            const as = `${this.data.hand}:${this.data.at}:${this.data.whenLost}`;
             if (this.on === hands && this.as === as && hands.attaches(this.el.object3D))
                 return;
             this.on?.detach(this.el.object3D);
             this.on = hands;
             this.as = as;
+            const whenLost = whenLostOf(this.data.whenLost, 'quar-hand');
             try {
-                hands.attach(this.el.object3D, { hand: sideOf(this.data.hand, 'quar-hand'), at: placeOf(this.data.at) });
+                hands.attach(this.el.object3D, { hand: sideOf(this.data.hand, 'quar-hand'), at: placeOf(this.data.at), whenLost });
             }
             catch (err) {
                 console.warn(`quar-hand: ${err instanceof Error ? err.message : String(err)} It is put in the palm.`);
-                hands.attach(this.el.object3D, { hand: sideOf(this.data.hand, 'quar-hand'), at: 'palm' });
+                hands.attach(this.el.object3D, { hand: sideOf(this.data.hand, 'quar-hand'), at: 'palm', whenLost });
             }
         },
         remove() {
@@ -3682,6 +3963,8 @@ function registerHandsAFrame(aframe, options) {
             hand: { type: 'string', default: 'any' },
             grow: { type: 'number', default: 0 },
             forearm: { type: 'number', default: 0.25 },
+            // When the hand is lost: 'hide', or 'stay' with what is worn on it (a quar-hand with whenLost: stay).
+            whenLost: { type: 'string', default: 'hide' },
         },
         init() {
             this.occluder = null;
@@ -3707,9 +3990,11 @@ function registerHandsAFrame(aframe, options) {
             this.stop?.();
             this.on = hands;
             const side = sideOf(this.data.hand, 'quar-hand-occluder');
+            const stays = whenLostOf(this.data.whenLost, 'quar-hand-occluder') === 'stay';
+            const handNow = () => hands.hand(side) ?? (stays ? hands.keptHand(side) : null);
             // Moved in the session's frame, once the hands of that frame are known, before the scene is drawn.
-            this.stop = hands.onFrame(() => this.occluder?.update(hands.hand(side)));
-            this.occluder?.update(hands.hand(side));
+            this.stop = hands.onFrame(() => this.occluder?.update(handNow()));
+            this.occluder?.update(handNow());
         },
         remove() {
             this.stop?.();

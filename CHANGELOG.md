@@ -52,8 +52,84 @@ All notable changes to QUAR Engine are documented in this file.
     seconds from when it came and until the turn had been over for 0.7 s,
     then let go. In the made-up room it is never asked, however fast the
     view is dragged round. **Not yet seen on a phone.**
+- **A watch stays on the wrist while its hand is out of view** (the hands
+  module's `whenLost: 'stay'`, and `keptHand(side)`). Asked for on
+  2026-12-16 with a video from the hands demo: "When I want to have a look
+  at the watch details, the watch disappears. Can we make it stay even if
+  the hand is lost?" The user's choice: kept where the wrist was, with its
+  hider, until the hand is found again or the picture stops showing the arm
+  under the watch.
+  - Brought close to the wrist, the phone loses the palm and the fingers
+    from view, and the model loses the hand while the arm is still there.
+    A lost hand is now kept as it was last placed while the picture shows
+    its arm where it was: twelve small patches, 2 to 5 cm behind the wrist
+    and across the arm (`ARM_ALONG`, `ARM_ACROSS` in `hands/kept.ts`),
+    compared by hue with how the same places looked while the hand was
+    followed (looked at every 300 ms then). Every 250 ms the patches in the
+    picture are compared; while 60% of at least four look as they did, the
+    arm is taken to be there. Two checks running without it, 100 ms apart,
+    and the hand is let go. Hue and not lightness, because a phone brought
+    close shades the arm and the camera's exposure follows; a sleeve under
+    the watch is compared as a sleeve.
+  - `attach(object, { whenLost: 'stay' })` leaves the object where it was
+    for as long as its hand is kept (`'hide'`, the default, hides it as
+    before); `keptHand(side)` gives the kept hand, as it was last placed,
+    for a page's own drawing (the hider), and keeps lost hands while it is
+    asked for. A kept hand goes when its side is found again, when the
+    cameras are switched, when no camera frame has come for half a second,
+    at `close()`, and when the session's world is reset or levelled. On the
+    back camera the tracker keeps the watch still while the phone moves; on
+    the front camera it stays put on the screen. In A-Frame, `quar-hand`
+    and `quar-hand-occluder` take `whenLost: stay`.
+  - The demo's watch and its hider stay; the hint says "Your hand is out of
+    view, so the watch stays where your wrist was."
+  - Tested in unit tests (a kept hand, its arm compared, let go when the
+    arm goes, when frames stop, on a reset) and in the site tests (the
+    drawn hand cut off at the wrist, the arm left in view: the watch stays
+    and is let go once the arm is taken away too). **Not yet seen on a
+    phone.**
 
 ### Changed
+
+- **A hand is placed by its palm as the model marks it** (`PALM_SHAPE`,
+  `sdk/src/modules/hands/geometry.ts`). The placing fitted an average
+  palm made from where the joints of a hand are; MediaPipe marks the wrist
+  about 1.7 cm further along the hand and the knuckles about 1 cm towards
+  the fingers, so the palm it sees is 7% smaller and shorter for its width
+  (1.37 times as long as wide, against 1.50). The new palm was read off 770
+  of the model's looks at 44 poses of the site tests' drawn hands. On those
+  looks, hands now come out 2.8% too far typically, against 7.1% (8% at
+  the 90th percentile, against 15%; 3 to 4% at poses left out of the
+  reading). A real hand photographed beside a card of known size had come
+  out 6% too far. The palm's facing comes out 8.2 degrees off typically,
+  against 9.2: 2 degrees nearer on hands tilted away, 6 to 7 on hands
+  turned aside, and on hands both tilted and turned 7 nearer (their 90th
+  percentile 15 degrees, against 26); a degree further on hands facing the
+  camera or seen from the back. A right hand turned 50 degrees aside is
+  now read turned the other way, as the left one already was (the model's
+  own reading decides there, and on those looks it was wrong): over all
+  the poses the 90th percentile rose from 26 to 32 degrees by it. A
+  stronger hold of the palm to the model's own turn was tried and made
+  every measure worse. The model's shape is made the new palm's size
+  before it is placed, so the fingers hang from its knuckles at their
+  length.
+- **The hands demo's watch sits 2 cm behind the wrist** (2.7 cm until now:
+  on a phone it sat on a jacket's cuff), and **its case is kept on the arm
+  as seen** (`roundTheArm` in `quar-hands-looks.js`). Which way the arm is
+  turned about its length is the least certain part of a hand's placing,
+  and on a phone the case sat on the edge of the wrist, half off the arm.
+  Where the placing has the case more than about 40 degrees round from
+  facing the camera (`caseLimit`: where the top of its crystal would be
+  seen three quarters of the way from the arm's middle line to its
+  outline, as the arm is placed), the watch is turned about the arm, with
+  its hider, so that it is seen no further round. Towards the palm's side
+  it goes round faster, and from 120 degrees round (`ROUND_UNTIL`) it is
+  where the placing has it: behind the arm, as a real watch would be. A
+  kept watch keeps its turn. On a video of a hand turning over and back it
+  turns the watch 3 to 18 degrees while the hand is on its side; on the two
+  photos from the phone the placing had the case 20 degrees round, and it
+  does nothing there. It goes by the arm as placed, not by the picture: a
+  misplaced arm takes the case with it. **Not yet seen on a phone.**
 
 - **On the engine the camera's picture is drawn in step with the scene**
   (`CameraBackdrop`, `sdk/src/session/engine/backdrop.ts`). Asked for on
@@ -115,6 +191,16 @@ All notable changes to QUAR Engine are documented in this file.
   0.6.0: the sky 40 degrees up ahead came out unknown. The test now holds
   the orientation sensor back until the sky has been seen, and fails that
   way without the fix. **Not yet seen on a phone.**
+- **The site test of slowing down on the engine holds its phone still as a
+  phone is held** (`gyroscopeSaying` in `tests/site/site.spec.mjs`). It had
+  the gyroscope say a steady turn of 4 degrees a second for "still". Before
+  a flat picture a turn and a step to the side look alike, so after a few
+  seconds the engine took that gyroscope up, read the turn the picture did
+  not show as travel, and began a map (319 points on CI), and the hint
+  asking for travel that the test waits for never came: the test failed on
+  CI for `e1933fb`. "Still" is now a tremor of half a degree a second
+  (5 Hz): no map forms in 40 s and the hint stays, as on a phone held
+  still.
 
 ## [0.6.0] - 2026-12-16
 
