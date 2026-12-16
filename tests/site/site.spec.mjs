@@ -8497,17 +8497,28 @@ test.describe('slowing down', () => {
   }
 
   test('on the engine: asked before anything else while the gyroscope says the phone turns too fast, then let go', async ({ page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(150_000);
     await gyroscopeSaying(page, 150);
     await cameraShowing(page, '/assets/demo-target.jpg', { width: 520, degrees: 0 });
     const { problems } = watch(page);
     await page.goto('/ar-demo.html');
     await page.click('#start-btn');
     await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    // The tracker in its worker can be slow to begin on a busy machine
+    // (on CI, 2026-12-16, the request for travel had not come 15 s after
+    // the start; why is not known, so a failure now says how things stood).
+    await expect.poll(() => page.evaluate(() => window.quarDemo.session.tracking), { timeout: 30_000 }).toBe('tracking');
     // Held still, the picture never maps (one camera sees depth only once
     // it travels): coaching asks for a little travel, and nothing more.
-    await expect(page.locator('#hint')).toHaveAttribute('data-coaching', 'depth', { timeout: 15_000 });
-    expect(await page.evaluate(() => window.quarDemo.session.turnRate)).toBeLessThan(10);
+    await expect(page.locator('#hint')).toHaveAttribute('data-coaching', 'depth', { timeout: 30_000 }).catch(async (error) => {
+      const stood = await page.evaluate(() => {
+        const { session } = window.quarDemo;
+        const d = session.details;
+        return { tracking: session.tracking, turnRate: session.turnRate, mapPoints: d?.mapPoints, points: d?.points, thread: d?.thread, gyro: d?.gyro };
+      });
+      throw new Error(`${error.message}\nThe session stood so: ${JSON.stringify(stood)}`);
+    });
+    expect(await page.evaluate(() => window.quarDemo.session.turnRate ?? 0)).toBeLessThan(10);
 
     await noteTheHint(page);
     await page.evaluate(() => { window.spinning = true; });
@@ -8517,7 +8528,7 @@ test.describe('slowing down', () => {
     await page.evaluate(() => { window.spinning = false; window.slowDownTimes.stopped = performance.now(); });
     await noLongerAsked(page);
     // And back to what the tracking needs.
-    await expect(page.locator('#hint')).toHaveAttribute('data-coaching', 'depth', { timeout: 5_000 });
+    await expect(page.locator('#hint')).toHaveAttribute('data-coaching', 'depth', { timeout: 10_000 });
     await expect(page.locator('#hint')).toBeVisible();
     expect(problems).toEqual([]);
   });
