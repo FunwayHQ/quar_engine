@@ -29,13 +29,14 @@ Three.js and A-Frame in ./vendor/. On the site it is served from
 docs/tutorials/try/ with those paths turned into the site's own, and in
 its zip as it is (markers taken out of both).
 
-There are two zips (DOWNLOADS), both put together in the reader's browser
-by docs/assets/quar-starter.js: the starter, and faces and hands, whose
-MediaPipe and models (23 MB) the other tutorials do not need. A tutorial
-says which holds its page (`download:`, the starter unless given), and
-`<!-- starter -->` or `<!-- starter: faces-and-hands -->` offers one. The
-two are laid out alike: a file both hold is at the same path, the same
-bytes, so either can be unpacked over the other.
+There are three zips (DOWNLOADS), all put together in the reader's browser
+by docs/assets/quar-starter.js: the starter; faces and hands, whose
+MediaPipe and models (23 MB) the other tutorials do not need; and the sky,
+with MediaPipe again, the sky model, and QUAR's session and engine. A
+tutorial says which holds its page (`download:`, the starter unless given),
+and `<!-- starter -->` or `<!-- starter: <name> -->` offers one. They are
+laid out alike: a file two hold is at the same path, the same bytes, so
+any can be unpacked over another.
 """
 import html
 import json
@@ -68,10 +69,22 @@ DOWNLOADS = {
         "button": "Download faces and hands",
         "says": "A zip of about {size}, put together in your browser from this site's own files.",
     },
+    "sky": {
+        "folder": "quar-sky",
+        "readme": "README-sky.txt",
+        "export": "SKY_FILES",
+        "button": "Download the sky",
+        "says": "A zip of about {size}, put together in your browser from this site's own files.",
+    },
 }
 STARTER = ("starter",)
 FACES_AND_HANDS = ("faces-and-hands",)
-BOTH = ("starter", "faces-and-hands")
+SKY = ("sky",)
+# QUAR's session and engine: the starter's, and the sky's.
+SESSION = ("starter", "sky")
+# MediaPipe: faces and hands, and the sky.
+MEDIAPIPE_ZIPS = ("faces-and-hands", "sky")
+ALL = tuple(DOWNLOADS)
 
 # MediaPipe's runtime as the face and hands modules use it (named by its
 # version, untagged: a new version is a new folder).
@@ -82,14 +95,14 @@ MEDIAPIPE = "vendor/mediapipe/0.10.35/"
 # site's file instead.
 READER_FILES = [
     # reader's path, the site's path (from docs/), whether the site tags it, the zips that hold it
-    ("quar/quar-sdk.js", "assets/quar-sdk.js", True, STARTER),
-    ("quar/quar-sdk.d.ts", "assets/quar-sdk.d.ts", False, STARTER),
-    ("quar/pkg/quar_engine.js", "pkg/quar_engine.js", True, STARTER),
-    ("quar/pkg/quar_engine_bg.wasm", "pkg/quar_engine_bg.wasm", True, STARTER),
-    ("quar/pkg/quar_engine.d.ts", "pkg/quar_engine.d.ts", False, STARTER),
-    ("quar/quar-engine-worker.js", "assets/quar-engine-worker.js", True, STARTER),
-    ("vendor/three.module.min.js", "assets/vendor/three.module.min.js", True, BOTH),
-    ("vendor/LICENSE-three.txt", "assets/vendor/LICENSE-three.txt", False, BOTH),
+    ("quar/quar-sdk.js", "assets/quar-sdk.js", True, SESSION),
+    ("quar/quar-sdk.d.ts", "assets/quar-sdk.d.ts", False, SESSION),
+    ("quar/pkg/quar_engine.js", "pkg/quar_engine.js", True, SESSION),
+    ("quar/pkg/quar_engine_bg.wasm", "pkg/quar_engine_bg.wasm", True, SESSION),
+    ("quar/pkg/quar_engine.d.ts", "pkg/quar_engine.d.ts", False, SESSION),
+    ("quar/quar-engine-worker.js", "assets/quar-engine-worker.js", True, SESSION),
+    ("vendor/three.module.min.js", "assets/vendor/three.module.min.js", True, ALL),
+    ("vendor/LICENSE-three.txt", "assets/vendor/LICENSE-three.txt", False, ALL),
     ("vendor/aframe.min.js", "assets/vendor/aframe.min.js", True, STARTER),
     ("vendor/LICENSE-aframe.txt", "assets/vendor/LICENSE-aframe.txt", False, STARTER),
     ("picture.jpg", "assets/demo-target.jpg", False, STARTER),
@@ -98,8 +111,10 @@ READER_FILES = [
     ("quar/quar-face.d.ts", "assets/quar-face.d.ts", False, FACES_AND_HANDS),
     ("quar/quar-hands.js", "assets/quar-hands.js", True, FACES_AND_HANDS),
     ("quar/quar-hands.d.ts", "assets/quar-hands.d.ts", False, FACES_AND_HANDS),
+    ("quar/quar-sky.js", "assets/quar-sky.js", True, SKY),
+    ("quar/quar-sky.d.ts", "assets/quar-sky.d.ts", False, SKY),
     *(
-        (MEDIAPIPE + name, "assets/" + MEDIAPIPE + name, False, FACES_AND_HANDS)
+        (MEDIAPIPE + name, "assets/" + MEDIAPIPE + name, False, MEDIAPIPE_ZIPS)
         for name in ("vision_bundle.js", "vision_wasm_internal.js", "vision_wasm_internal.wasm", "LICENSE.txt")
     ),
     *(
@@ -109,6 +124,10 @@ READER_FILES = [
             "hand_landmarker-float16-1.task", "hand_landmarker-float16-1.txt",
             "LICENSE-Apache-2.0.txt",
         )
+    ),
+    *(
+        ("models/" + name, "assets/models/" + name, False, SKY)
+        for name in ("sky_segmenter-8thwall-float16-1.tflite", "sky_segmenter-8thwall-float16-1.txt", "LICENSE-8thwall.txt")
     ),
 ]
 
@@ -639,7 +658,7 @@ def download_files(root, source, tutorials, pages):
         files += [{"path": t["fields"]["page"], "text": pages[t["fields"]["page"]].text} for t in holds]
         files.append({"path": download["readme"], "text": (source / "starter" / download["readme"]).read_text(encoding="utf-8")})
         files.append({"path": "quar/LICENSE.txt", "text": (root / "LICENSE").read_text(encoding="utf-8")})
-        if name == "starter":
+        if name in SESSION:
             files.append({"path": "quar/quar-engine-worker.js", "text": worker_text})
         for reader, site, tagged, zips in READER_FILES:
             if name not in zips or reader == "quar/quar-engine-worker.js":
@@ -662,9 +681,9 @@ def download_files(root, source, tutorials, pages):
         lists.append(f"export const {download['export']} = {json.dumps(files, indent=1, ensure_ascii=False)};\n")
     module = (
         "// Written by scripts/build-site.py from site/tutorials/: what the zips of\n"
-        "// the tutorials hold, the starter and faces and hands. A file with `text`\n"
-        "// is put in as it is; one with `url` is fetched from the site (relative to\n"
-        "// this module). Do not edit: run the script.\n"
+        "// the tutorials hold, the starter, faces and hands, and the sky. A file\n"
+        "// with `text` is put in as it is; one with `url` is fetched from the site\n"
+        "// (relative to this module). Do not edit: run the script.\n"
         + "".join(lists)
     )
     return module, sizes

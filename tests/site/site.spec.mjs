@@ -21,7 +21,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'face-demo.html', 'hands-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'record.html',
 ];
@@ -5642,6 +5642,548 @@ test.describe('hands', () => {
   });
 });
 
+// ------------------------------------------------------------------ the sky
+
+/** A park (tests/site/pictures/README.txt: CC0, Poly Haven), as an equirectangular panorama, its sky clear. */
+const PARK = fs.readFileSync(path.join(repo, 'tests', 'site', 'pictures', 'rooitou-park.jpg'));
+
+/**
+ * A phone's back camera standing in the park: Chromium's camera replaced by
+ * the panorama (`PARK`) as a camera sees it, `width` by `height` and
+ * `fovY` degrees across its height. `window.skyCam` ({ yaw, pitch } in
+ * degrees: yaw from the panorama's middle towards +X, as the session's
+ * world turns, and pitch up) is where the phone is to point; it turns
+ * there at 30 degrees a second, as a hand would (`window.skyCamNow`): a
+ * jump of the picture would lose the tracker's pose. The orientation sensor
+ * says how far the phone is pitched. `window.skyTruth()` says how much of
+ * the picture shows the park's sky, by its colour: blue, as nothing else in
+ * the park is.
+ */
+async function cameraInAPark(page, { yaw = -70, pitch = 20, width = 360, height = 640, fovY = 70 } = {}) {
+  await page.route('**/a-park.jpg', (route) => route.fulfill({ contentType: 'image/jpeg', body: PARK }));
+  await page.addInitScript(({ yaw, pitch, width, height, fovY }) => {
+    window.skyCam = { yaw, pitch };
+    window.skyCamNow = { yaw, pitch };
+    setInterval(() => {
+      const [want, now] = [window.skyCam, window.skyCamNow];
+      for (const k of ['yaw', 'pitch']) now[k] += Math.max(-1, Math.min(1, want[k] - now[k]));
+      window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: 90 + now.pitch, gamma: 0 }));
+    }, 1000 / 30);
+    navigator.mediaDevices.getUserMedia = async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const gl = canvas.getContext('webgl', { preserveDrawingBuffer: true });
+      const image = new Image();
+      image.src = '/a-park.jpg';
+      await image.decode();
+      const shader = (type, source) => {
+        const made = gl.createShader(type);
+        gl.shaderSource(made, source);
+        gl.compileShader(made);
+        return made;
+      };
+      const program = gl.createProgram();
+      gl.attachShader(program, shader(gl.VERTEX_SHADER, 'attribute vec2 p; varying vec2 v; void main() { v = p; gl_Position = vec4(p, 0.0, 1.0); }'));
+      // Each pixel's line of sight, turned by the phone, read from the panorama.
+      gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `precision highp float;
+        varying vec2 v; uniform sampler2D t; uniform mat3 R; uniform vec2 k;
+        void main() {
+          vec3 d = normalize(R * vec3(v.x * k.x, v.y * k.y, -1.0));
+          float lon = atan(d.x, -d.z);
+          float lat = asin(clamp(d.y, -1.0, 1.0));
+          gl_FragColor = texture2D(t, vec2(lon / 6.2831853 + 0.5, 0.5 - lat / 3.1415927));
+        }`));
+      gl.linkProgram(program);
+      gl.useProgram(program);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      const where = gl.getAttribLocation(program, 'p');
+      gl.enableVertexAttribArray(where);
+      gl.vertexAttribPointer(where, 2, gl.FLOAT, false, 0, 0);
+      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const ky = Math.tan((fovY / 2) * (Math.PI / 180));
+      gl.uniform2f(gl.getUniformLocation(program, 'k'), (ky * width) / height, ky);
+      const turn = gl.getUniformLocation(program, 'R');
+      const draw = () => {
+        const yawNow = (-window.skyCamNow.yaw * Math.PI) / 180;
+        const pitchNow = (window.skyCamNow.pitch * Math.PI) / 180;
+        const [cy, sy, cp, sp] = [Math.cos(yawNow), Math.sin(yawNow), Math.cos(pitchNow), Math.sin(pitchNow)];
+        // Turned about Y by the yaw after X by the pitch, column by column.
+        gl.uniformMatrix3fv(turn, false, new Float32Array([cy, 0, -sy, sy * sp, cp, cy * sp, sy * cp, -sp, cy * cp]));
+        gl.viewport(0, 0, width, height);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      };
+      window.skyTruth = () => {
+        const pixels = new Uint8Array(width * height * 4);
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        let sky = 0;
+        for (let i = 0; i < pixels.length; i += 4) if (pixels[i + 2] > pixels[i] + 25 && pixels[i + 2] > pixels[i + 1] + 5) sky += 1;
+        return sky / (width * height);
+      };
+      setInterval(draw, 1000 / 30);
+      draw();
+      return canvas.captureStream(30);
+    };
+  }, { yaw, pitch, width, height, fovY });
+}
+
+/**
+ * A picture of the park as a camera `fovY` degrees across took it, from
+ * `yaw` and `pitch` (as `cameraInAPark` has them): a PNG, square (the
+ * emulated camera of the browser's AR shows a picture as a square).
+ */
+async function pictureOfThePark(context, { yaw, pitch, fovY, size = 512 }) {
+  const maker = await context.newPage();
+  await cameraInAPark(maker, { yaw, pitch, fovY, width: size, height: size });
+  await maker.route('**/a-park.html', (route) => route.fulfill({ contentType: 'text/html', body: '<!DOCTYPE html><html lang="en"><title>A park</title></html>' }));
+  await maker.goto('/a-park.html');
+  const png = await maker.evaluate(async () => {
+    const video = document.createElement('video');
+    video.muted = true;
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: true });
+    await video.play();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    for (const track of video.srcObject.getTracks()) track.stop();
+    return canvas.toDataURL('image/png');
+  });
+  await maker.close();
+  return Buffer.from(png.slice(png.indexOf(',') + 1), 'base64');
+}
+
+/**
+ * The mean colour of a band of a copy (`smallCopy`), from `top` to `bottom`
+ * of its height and over the middle half of its width, with its luminance
+ * (0 to 255) and how far its colour is from grey (the largest of red,
+ * green and blue less the smallest).
+ */
+function band(copy, top, bottom) {
+  const sum = [0, 0, 0];
+  let count = 0;
+  for (let y = Math.floor(top * copy.height); y < Math.ceil(bottom * copy.height); y += 1) {
+    for (let x = Math.floor(copy.width / 4); x < Math.ceil((copy.width * 3) / 4); x += 1) {
+      for (let c = 0; c < 3; c += 1) sum[c] += copy.data[(y * copy.width + x) * 4 + c];
+      count += 1;
+    }
+  }
+  const [r, g, b] = sum.map((v) => v / count);
+  return { r, g, b, light: 0.2126 * r + 0.7152 * g + 0.0722 * b, colour: Math.max(r, g, b) - Math.min(r, g, b) };
+}
+
+/**
+ * The sky's and the ground's bands of the stage as shown, the page's own
+ * readout and buttons hidden for the moment: the top fifth, and the bottom
+ * tenth.
+ */
+async function skyAndGround(page) {
+  const style = await page.addStyleTag({ content: '#stage > :not(video):not(#scene) { visibility: hidden !important; }' });
+  const png = (await page.locator('#stage').screenshot()).toString('base64');
+  await style.evaluate((tag) => tag.remove());
+  const copy = await smallCopy(page, { png }, 60);
+  return { sky: band(copy, 0.02, 0.2), ground: band(copy, 0.88, 0.98) };
+}
+
+/** How the sky stands in the sky demo: the model's, the session's and the looks'. */
+function skyNow(page) {
+  return page.evaluate(() => {
+    const { sky, session, looks, camera, THREE } = window.quarDemo;
+    const along = (az, el) => [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)];
+    const DEG = Math.PI / 180;
+    camera.updateMatrixWorld();
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
+    // Through the view, near its top and near its bottom.
+    const through = (y) => new THREE.Vector3(0, y, 0.5).unproject(camera).sub(camera.position).normalize().toArray();
+    return {
+      ready: sky.ready,
+      share: sky.share,
+      truth: window.skyTruth(),
+      levelled: session.levelled,
+      backend: session.backend,
+      // Straight ahead of where the phone started, high and low.
+      high: sky.skyAt(along(0, 40 * DEG)),
+      low: sky.skyAt(along(0, -10 * DEG)),
+      top: sky.skyAt(through(0.8)),
+      bottom: sky.skyAt(through(-0.8)),
+      heading: (Math.atan2(forward.x, -forward.z) * 180) / Math.PI,
+      levels: looks.state().levels,
+      moon: looks.uniforms.uMoonDir.value.angleTo(forward) * (180 / Math.PI),
+    };
+  });
+}
+
+/** Wait until the looks named are shown in full (`levels` 1). */
+async function shownInFull(page, ...names) {
+  await page.waitForFunction((names) => names.every((name) => window.quarDemo.looks.levels[name] === 1), names, { timeout: 60_000 });
+}
+
+test.describe('the sky', () => {
+  // The sky's layer is worked out for every pixel of the view, which the
+  // processor (SwiftShader) does slowly: drawn at one pixel per pixel.
+  test.use({ deviceScaleFactor: 1 });
+
+  test('sky effects: the sky is found where the park\'s is, in a levelled world, and each look is drawn in it', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    await cameraInAPark(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/sky-demo.html?delegate=cpu');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 60_000 });
+    await page.waitForFunction(() => window.quarDemo.sky.ready && window.quarDemo.sky.share > 0.05 && window.quarDemo.session.levelled, null, { timeout: 120_000 });
+    await expect(page.locator('#state')).toHaveText('Sky found');
+
+    // As much of the picture as is sky, and the sky where it is: above the
+    // trees ahead and not on the grass, in the world as in the view.
+    const found = await skyNow(page);
+    console.log(`found: ${rounded(found)}`);
+    expect(found.backend).toBe('engine');
+    expect(Math.abs(found.share - found.truth)).toBeLessThan(0.1);
+    expect(found.high).toBeGreaterThan(0.8);
+    expect(found.low).toBeLessThan(0.2);
+    expect(found.top).toBeGreaterThan(0.8);
+    expect(found.bottom).toBeLessThan(0.2);
+
+    // The camera's own picture, with nothing drawn over it.
+    await page.evaluate(() => (window.quarDemo.scene.visible = false));
+    await page.waitForTimeout(1500);
+    const plain = await skyAndGround(page);
+    await page.evaluate(() => (window.quarDemo.scene.visible = true));
+    console.log(`the park: ${rounded(plain)}`);
+    expect(plain.sky.b).toBeGreaterThan(plain.sky.r + 30);
+
+    // The night: the sky dark, the Moon where the phone points, the grass still there.
+    await shownInFull(page, 'night', 'moon', 'meteors');
+    await page.waitForTimeout(1000);
+    const night = await skyAndGround(page);
+    console.log(`the night: ${rounded(night)}`);
+    expect(night.sky.light).toBeLessThan(plain.sky.light * 0.35);
+    // The grass under the night's veil: darker, and still there.
+    expect(night.ground.light).toBeLessThan(plain.ground.light * 0.9);
+    expect(night.ground.light).toBeGreaterThan(plain.ground.light * 0.2);
+    expect((await skyNow(page)).moon).toBeLessThan(3);
+    await page.screenshot({ path: testInfo.outputPath('night.png') });
+
+    // A photo is the view as shown: the night's sky over the park's grass.
+    await page.click('#photo-btn');
+    await expect(page.locator('#capture-sheet')).toBeVisible({ timeout: 20_000 });
+    const photo = await smallCopy(page, { selector: '.capture-view img' }, 60);
+    await page.click('#close-btn');
+    await expect(page.locator('#capture-sheet')).toBeHidden();
+    const [photoSky, photoGround] = [band(photo, 0.02, 0.2), band(photo, 0.88, 0.98)];
+    console.log(`the photo: ${rounded({ photoSky, photoGround })}`);
+    expect(photoSky.light).toBeLessThan(plain.sky.light * 0.35);
+    expect(Math.abs(photoGround.light - night.ground.light)).toBeLessThan(20);
+
+    // Turned 30 degrees to the right, things are brought where the phone points.
+    await page.evaluate(() => (window.skyCam.yaw = -40));
+    await page.waitForFunction(() => window.skyCamNow.yaw === -40, null, { timeout: 30_000 });
+    await page.waitForTimeout(2000);
+    await page.click('#here-btn');
+    const turned = await skyNow(page);
+    console.log(`turned: ${rounded(turned)}`);
+    expect(Math.abs(turned.heading - 30)).toBeLessThan(6);
+    expect(turned.moon).toBeLessThan(3);
+    // The northern lights and the planet beside the Moon.
+    await page.check('#part-aurora');
+    await page.check('#part-planet');
+    await shownInFull(page, 'aurora', 'planet');
+    await page.screenshot({ path: testInfo.outputPath('aurora-and-planet.png') });
+
+    // Snow: a grey sky, and the grass whitening as the snow settles.
+    await page.check('#group-weather');
+    await expect(page.locator('#part-snow')).toBeChecked();
+    await shownInFull(page, 'snow');
+    await page.evaluate(() => (window.quarDemo.looks.snowCover = 0.85));
+    await page.waitForTimeout(2500);
+    const snow = await skyAndGround(page);
+    console.log(`snow: ${rounded(snow)}`);
+    expect(snow.sky.colour).toBeLessThan(plain.sky.colour * 0.5);
+    expect(snow.ground.light).toBeGreaterThan(plain.ground.light + 40);
+    expect(snow.ground.colour).toBeLessThan(plain.ground.colour * 0.6);
+    await page.screenshot({ path: testInfo.outputPath('snow.png') });
+
+    // A storm: a dark grey sky, and lightning now and then.
+    await page.check('#part-storm');
+    await shownInFull(page, 'storm');
+    await expect(page.locator('#part-snow')).not.toBeChecked();
+    const storm = await skyAndGround(page);
+    console.log(`the storm: ${rounded(storm)}`);
+    expect(storm.sky.light).toBeLessThan(plain.sky.light * 0.6);
+    expect(storm.sky.colour).toBeLessThan(plain.sky.colour * 0.5);
+    await page.waitForFunction(() => window.quarDemo.looks.flash > 0.5, null, { timeout: 30_000, polling: 16 });
+    await page.screenshot({ path: testInfo.outputPath('storm.png') });
+
+    // The rainbow: the clouds clear.
+    await page.check('#part-rainbow');
+    await shownInFull(page, 'rainbow');
+    await page.waitForTimeout(3000);
+    const rainbow = await skyAndGround(page);
+    console.log(`the rainbow: ${rounded(rainbow)}`);
+    expect(rainbow.sky.light).toBeGreaterThan(storm.sky.light + 20);
+    await page.screenshot({ path: testInfo.outputPath('rainbow.png') });
+
+    // Flying: balloons in view, then lanterns at dusk, and the airship.
+    await page.check('#group-flying');
+    await expect(page.locator('#part-balloons')).toBeChecked();
+    await shownInFull(page, 'balloons');
+    const inView = await page.evaluate(() => {
+      const { looks, camera, THREE } = window.quarDemo;
+      return looks.balloons.balloons.filter((balloon) => {
+        const at = balloon.group.getWorldPosition(new THREE.Vector3()).project(camera);
+        return balloon.group.visible && Math.abs(at.x) < 1 && Math.abs(at.y) < 1 && at.z < 1;
+      }).length;
+    });
+    expect(inView).toBeGreaterThanOrEqual(2);
+    await page.screenshot({ path: testInfo.outputPath('balloons.png') });
+    await page.check('#part-lanterns');
+    await page.check('#part-airship');
+    await shownInFull(page, 'lanterns', 'airship', 'dusk');
+    await page.screenshot({ path: testInfo.outputPath('lanterns-and-airship.png') });
+
+    // "More" says where the model runs, how long it takes, and how much of the view is sky.
+    await page.click('.readout-more');
+    await expect(page.locator('#delegate')).toHaveText('The processor');
+    await expect(page.locator('#model-time')).toHaveText(/^\d+\.\d ms$/);
+    await expect(page.locator('#sky-in-view')).toHaveText(/^\d+% of the picture$/);
+    await expect(page.locator('#framing')).toHaveText('Upright, all of it');
+    console.log(`the model: ${await page.locator('#model-time').textContent()} a look, ${await page.locator('#looked').textContent()} looks a second`);
+    await page.click('.readout-more');
+
+    expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v='))).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  // MediaPipe's runtime and the sky model come to 13.7 MB (about 6 over the
+  // wire): while they come, the start screen says how far they have come,
+  // beside a skyline in dots that lights up from the top as they do, and so
+  // does the view where the camera is started first.
+  test('sky effects: how far the sky model has come, on the start screen and over the view started meanwhile', async ({ page, context }) => {
+    test.setTimeout(180_000);
+    await cameraInAPark(page);
+    const { problems } = watch(page);
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Network.enable');
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: 1_500_000, uploadThroughput: 1_000_000 });
+    await page.goto('/sky-demo.html?delegate=cpu');
+    await expect(page.locator('#loading')).toBeVisible({ timeout: 30_000 });
+
+    const bar = page.locator('#loading-bar');
+    const counted = [];
+    await expect.poll(async () => {
+      const now = Number(await bar.getAttribute('aria-valuenow'));
+      counted.push(now);
+      return now;
+    }, { timeout: 60_000, intervals: [250] }).toBeGreaterThanOrEqual(20);
+    console.log(`counted on the start screen: ${counted.join(', ')}`);
+    expect(counted.some((share) => share > 0 && share < 20)).toBe(true);
+    expect(counted).toEqual([...counted].sort((a, b) => a - b));
+    await expect(page.locator('#loading-words')).toHaveText(/^Getting the sky model ready: \d+%$/);
+    const dotted = await page.locator('#loading-sky').evaluate((canvas) => {
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      let lit = 0;
+      for (let i = 3; i < data.length; i += 4) if (data[i] > 0) lit += 1;
+      return { lit, of: canvas.width * canvas.height };
+    });
+    expect(dotted.lit).toBeGreaterThan(dotted.of * 0.02);
+
+    // The camera started before the model has come: the view says how far it has come too.
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#loading-view')).toBeVisible();
+    await expect(page.locator('#hint')).toHaveText(/^(Getting the sky model ready: \d+%|Starting the sky model)$/, { timeout: 10_000 });
+    await expect(page.locator('#hint')).toHaveAttribute('data-loading', '');
+
+    // Once it is ready, the dots go and the sky is found.
+    await page.waitForFunction(() => window.quarDemo.sky.loading.stage === 'ready', null, { timeout: 150_000 });
+    await expect(page.locator('#loading-view')).toBeHidden({ timeout: 5_000 });
+    await expect(page.locator('#state')).toHaveText('Sky found', { timeout: 60_000 });
+    await expect(page.locator('#hint')).not.toHaveAttribute('data-loading');
+    await page.evaluate(() => window.quarDemo.session.end());
+    await expect(page.locator('#start')).toBeVisible();
+    await expect(page.locator('#loading-words')).toHaveText('The sky model is ready');
+    await expect(bar).toHaveAttribute('aria-valuenow', '100');
+    expect(problems).toEqual([]);
+  });
+
+  test('sky effects on the browser\'s own AR: once the way up of the camera\'s picture is known, the sky is found in it, along its lines of sight', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(240_000);
+    // The park, level, as a camera 90 degrees across took it, shown 2.4 m
+    // wide 1.2 m ahead of the emulated phone: as wide as it was taken, so
+    // that each line of sight from the phone meets the park's picture where
+    // the panorama has it.
+    const png = await pictureOfThePark(page.context(), { yaw: -70, pitch: 0, fovY: 90 });
+    await page.route('**/assets/a-park.png', (route) => route.fulfill({ contentType: 'image/png', body: png }));
+    await phoneWithWebXR(page, { camera: { picture: '/assets/a-park.png', side: 2.4, at: [0, 0, -1.2], fovy: 60, longest: 1280, bottomUp: true } });
+    const { problems, requests } = watch(page);
+    await page.goto('/sky-demo.html?delegate=cpu');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+    await expect(page.locator('#xr-features')).toContainText('camera-access');
+    // Until the way up of the browser's picture is known, the sky is not looked for in it.
+    await page.waitForFunction(() => window.quarDemo.sky.ready, null, { timeout: 120_000 });
+    await expect(page.locator('#hint')).toHaveText('Turn the phone a little, so that the page can tell which way up the camera\'s picture comes.', { timeout: 20_000 });
+    expect(await page.evaluate(() => window.quarDemo.sky.view.framing)).toBeNull();
+    // The way up is learned from the phone's turning in the hands' and the
+    // photos' tests. The emulated picture is drawn by its two corners, which
+    // is exact while the phone is held level, but not for a picture as wide
+    // as this one once the phone tilts: here the way up is remembered, as on
+    // a phone where an earlier visit learned it. The session takes it up
+    // within a second.
+    await page.evaluate(() => localStorage.setItem('quar-camera-picture', 'as-read'));
+    await expect.poll(() => page.evaluate(() => window.quarDemo.session.backendInUse.wayUp.known), { timeout: 10_000 }).toBe(true);
+    await expect(page.locator('#state')).toHaveText('Sky found', { timeout: 60_000 });
+    await page.waitForTimeout(1500);
+    const seen = await page.evaluate(() => {
+      const { sky } = window.quarDemo;
+      const along = (el) => [0, Math.sin((el * Math.PI) / 180), -Math.cos((el * Math.PI) / 180)];
+      return { share: sky.share, high: sky.skyAt(along(20)), low: sky.skyAt(along(-20)) };
+    });
+    // How much of what the view sees of the park's picture is sky, by its
+    // colour: the picture spans 90 degrees each way (512 pixels), the view
+    // 60 degrees high and as wide as the stage's shape allows.
+    seen.truth = await page.evaluate(async ({ png, aspect }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      const across = 256 * Math.tan(Math.PI / 6) * aspect;
+      const high = 256 * Math.tan(Math.PI / 6);
+      const { data } = ctx.getImageData(Math.round(256 - across), Math.round(256 - high), Math.round(2 * across), Math.round(2 * high));
+      let sky = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i + 2] > data[i] + 25 && data[i + 2] > data[i + 1] + 5) sky += 1;
+      return sky / (data.length / 4);
+    }, { png: png.toString('base64'), aspect: 390 / 844 });
+    console.log(`on the browser's AR: ${rounded(seen)}`);
+    // The park's picture is level, its horizon across the middle of the view.
+    expect(Math.abs(seen.share - seen.truth)).toBeLessThan(0.1);
+    expect(seen.high).toBeGreaterThan(0.8);
+    expect(seen.low).toBeLessThan(0.2);
+    await shownInFull(page, 'night', 'moon');
+    await page.screenshot({ path: testInfo.outputPath('webxr-sky.png') });
+
+    // The AR view ended by the browser: the start screen again.
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 20_000 });
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  // The sky module's A-Frame components, on a page of the test's own,
+  // served beside the site's pages and loading what they load, with the
+  // site's own tag: the scene's AR session (the engine here), a sky of two
+  // colours over the park with the rest of the picture dimmed, a red ball
+  // high up ahead and a green one low down ahead, both drawn only where
+  // the sky is.
+  test('sky effects in A-Frame: a sky of the page\'s colours where the park\'s is, and things drawn only where the sky is', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(200_000);
+    await cameraInAPark(page, { pitch: 10 });
+    const { problems, requests } = watch(page);
+    const tag = siteTag();
+    await page.route('**/sky-components.html', (route) => route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The sky module's A-Frame components</title>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
+  <style>html, body { margin: 0; height: 100%; overflow: hidden; } #stage { position: fixed; inset: 0; }</style>
+  <script src="assets/vendor/aframe.min.js?v=${tag}"></script>
+</head>
+<body>
+  <div id="stage">
+    <a-scene embedded quar-ar quar-sky="delegate: cpu" vr-mode-ui="enabled: false" xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
+      <a-entity camera="far: 3000"></a-entity>
+      <a-entity id="layer" quar-sky-layer="top: #0b1030; horizon: #3b3f7a; dim: 0.4"></a-entity>
+      <a-sphere id="high" quar-sky-mask position="0 400 -500" radius="40" material="shader: flat; color: #ff0000"></a-sphere>
+      <a-sphere id="low" quar-sky-mask position="0 -9 -50" radius="4" material="shader: flat; color: #00ff00"></a-sphere>
+    </a-scene>
+  </div>
+  <button id="start" type="button" style="position: fixed; left: 10px; bottom: 10px; z-index: 5">Start</button>
+  <script type="module">
+    import { aframeSession, registerAFrame } from './assets/quar-sdk.js?v=${tag}';
+    import { aframeSky, registerSkyAFrame } from './assets/quar-sky.js?v=${tag}';
+    import { skyOptions, sessionOptions } from './assets/quar-demo.js?v=${tag}';
+    registerAFrame(AFRAME, sessionOptions());
+    registerSkyAFrame(AFRAME, skyOptions());
+    const scene = document.querySelector('a-scene');
+    aframeSession(scene).then((session) => {
+      window.arSession = session;
+      document.getElementById('start').addEventListener('click', () => session.start().then(() => (window.started = true)));
+    });
+    aframeSky(scene).then((sky) => (window.sky = sky));
+  </script>
+</body>
+</html>`,
+    }));
+    await page.goto('/sky-components.html');
+    await page.waitForFunction(() => window.arSession && window.sky, null, { timeout: 60_000 });
+    await page.click('#start');
+    await page.waitForFunction(() => window.started && window.sky.ready && window.sky.share > 0.05 && window.arSession.levelled, null, { timeout: 120_000 });
+    await page.waitForTimeout(2000);
+
+    // Where each ball is drawn on the stage, and what is drawn there.
+    const where = await page.evaluate(() => {
+      const scene = document.querySelector('a-scene');
+      const THREE = AFRAME.THREE;
+      const stage = document.getElementById('stage').getBoundingClientRect();
+      const onStage = (id) => {
+        const at = document.getElementById(id).object3D.getWorldPosition(new THREE.Vector3());
+        const ndc = at.clone().project(scene.camera);
+        return { x: (ndc.x + 1) / 2, y: (1 - ndc.y) / 2, sky: window.sky.skyAt(at.sub(scene.camera.getWorldPosition(new THREE.Vector3())).toArray()) };
+      };
+      return { high: onStage('high'), low: onStage('low'), cameraAt: scene.camera.el.object3D.position.toArray().map((v) => Math.abs(v) < 0.5), lookControls: scene.camera.el.hasAttribute('look-controls'), stage: [stage.width, stage.height] };
+    });
+    console.log(`A-Frame: ${rounded(where)}`);
+    expect(where.high.sky).toBeGreaterThan(0.8);
+    expect(where.low.sky).toBeLessThan(0.2);
+    for (const ball of [where.high, where.low]) {
+      expect(ball.x).toBeGreaterThan(0.1);
+      expect(ball.x).toBeLessThan(0.9);
+      expect(ball.y).toBeGreaterThan(0.05);
+      expect(ball.y).toBeLessThan(0.95);
+    }
+    expect(where).toMatchObject({ cameraAt: [true, true, true], lookControls: false });
+    const copy = await smallCopy(page, { png: (await page.locator('#stage').screenshot()).toString('base64') }, 120);
+    const pixel = ({ x, y }) => {
+      const i = (Math.round(y * copy.height) * copy.width + Math.round(x * copy.width)) * 4;
+      return copy.data.slice(i, i + 3);
+    };
+    const [high, low] = [pixel(where.high), pixel(where.low)];
+    console.log(`drawn: the high ball ${high.join(', ')}, the low one ${low.join(', ')}`);
+    // The red ball where the sky is; not the green one, on the grass.
+    expect(high[0]).toBeGreaterThan(200);
+    expect(high[1]).toBeLessThan(60);
+    expect(low[1]).toBeLessThan(low[0] + 120);
+    // The sky in the page's colours, deep blue; the grass dimmed.
+    const sky = band(copy, 0.2, 0.35);
+    const ground = band(copy, 0.9, 0.98);
+    console.log(`A-Frame's sky ${rounded(sky)}, grass ${rounded(ground)}`);
+    expect(sky.b).toBeGreaterThan(sky.r + 20);
+    expect(sky.light).toBeLessThan(80);
+    expect(ground.g).toBeGreaterThan(ground.b);
+    await page.screenshot({ path: testInfo.outputPath('aframe-sky.png') });
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+});
+
 test('on the browser\'s own AR: a picture 40 cm wide hangs on a wall, and the cube stands ahead', async ({ page }) => {
   test.setTimeout(120_000);
   await phoneWithWebXR(page);
@@ -6754,7 +7296,7 @@ test.describe('the tutorials', () => {
   const order = fs.readFileSync(path.join(source, 'index.md'), 'utf8').match(/^order: (.+)$/m)[1].split(',').map((name) => name.trim());
   /** Each tutorial's finished page, by the tutorial's name. */
   const finished = Object.fromEntries(order.map((name) => [name, fs.readFileSync(path.join(source, `${name}.md`), 'utf8').match(/^page: (.+)$/m)[1].trim()]));
-  /** The zip each tutorial's finished page comes in, by the tutorial's name: the starter, or faces and hands. */
+  /** The zip each tutorial's finished page comes in, by the tutorial's name: the starter, faces and hands, or the sky. */
   const zipOf = Object.fromEntries(order.map((name) => [name, (fs.readFileSync(path.join(source, `${name}.md`), 'utf8').match(/^download: (.+)$/m) || [null, 'starter'])[1].trim()]));
   /** The finished pages a zip holds. */
   const pagesIn = (zip) => order.filter((name) => zipOf[name] === zip).map((name) => finished[name]);
@@ -6815,10 +7357,13 @@ test.describe('the tutorials', () => {
     expect(listed).toEqual(order.map((name) => `${name}.html`));
     await expect(page.locator('#starter-btn')).toBeEnabled();
     await expect(page.locator('#faces-and-hands-btn')).toBeEnabled();
-    // Each button says how large its zip comes out, the second the larger.
+    await expect(page.locator('#sky-btn')).toBeEnabled();
+    // Each button says how large its zip comes out: faces and hands, and
+    // the sky, larger than the starter.
     const sizes = await page.locator('.starter-status').evaluateAll((all) => all.map((status) => Number(status.textContent.match(/about ([\d.]+) MB/)[1])));
-    expect(sizes).toHaveLength(2);
+    expect(sizes).toHaveLength(3);
     expect(sizes[1]).toBeGreaterThan(sizes[0]);
+    expect(sizes[2]).toBeGreaterThan(sizes[0]);
   });
 
   for (const name of ['index', ...order]) {
@@ -6860,11 +7405,12 @@ test.describe('the tutorials', () => {
     for (const needed of ['index.html', 'README.txt', 'quar/SOURCE.txt', 'quar/LICENSE.txt', 'vendor/LICENSE-three.txt', 'vendor/LICENSE-aframe.txt', 'quar/quar-sdk.d.ts', 'quar/pkg/quar_engine.d.ts']) {
       expect(names).toContain(needed);
     }
-    // Faces and hands come in a zip of their own: none of their pages, their
-    // modules, MediaPipe or its models is in the starter.
-    for (const file of pagesIn('faces-and-hands')) expect(names).not.toContain(file);
+    // Faces and hands, and the sky, come in zips of their own: none of their
+    // pages, their modules, MediaPipe or its models is in the starter.
+    for (const file of [...pagesIn('faces-and-hands'), ...pagesIn('sky')]) expect(names).not.toContain(file);
     expect(pagesIn('faces-and-hands')).toEqual(['faces.html', 'hands.html']);
-    expect(names.filter((name) => /mediapipe|^models\/|\.task$|quar-face|quar-hands/.test(name))).toEqual([]);
+    expect(pagesIn('sky')).toEqual(['sky.html']);
+    expect(names.filter((name) => /mediapipe|^models\/|\.task$|\.tflite$|quar-face|quar-hands|quar-sky/.test(name))).toEqual([]);
     // The engine and the session are the site's own, byte for byte.
     expect(files['quar/pkg/quar_engine_bg.wasm'].equals(fs.readFileSync(path.join(repo, 'docs', 'pkg', 'quar_engine_bg.wasm')))).toBe(true);
     expect(files['quar/quar-sdk.js'].equals(fs.readFileSync(path.join(repo, 'docs', 'assets', 'quar-sdk.js')))).toBe(true);
@@ -7092,8 +7638,8 @@ test.describe('the tutorials', () => {
     expect(problems).toEqual([]);
   });
 
-  test('the face and hands pages give the sizes of MediaPipe\'s WebAssembly and of their models as they are', () => {
-    for (const file of pagesIn('faces-and-hands')) {
+  test('the face, hands and sky pages give the sizes of MediaPipe\'s WebAssembly and of their models as they are', () => {
+    for (const file of [...pagesIn('faces-and-hands'), ...pagesIn('sky')]) {
       const text = asWritten(file);
       const wasm = text.match(/wasm: '\.\/([^']+)',\s*wasmSize: (\d+),/);
       const model = text.match(/model: '\.\/([^']+)',\s*modelSize: (\d+),/);
@@ -7103,6 +7649,189 @@ test.describe('the tutorials', () => {
         expect(Number(size), `${file}: ${reader}`).toBe(fs.statSync(path.join(repo, 'docs', 'assets', reader)).size);
       }
     }
+  });
+
+  test.describe('the sky tutorial', () => {
+    // Drawn at one pixel per pixel: the sky's layer is worked out for every
+    // pixel of the view, which this browser draws without a graphics chip.
+    test.use({ deviceScaleFactor: 1 });
+
+    // The sky needs QUAR's session and engine, MediaPipe and the sky model,
+    // which neither of the other zips holds all of, so it comes in a zip of
+    // its own. It is laid out as they are, a file two of them hold is the
+    // same file, and it runs by itself.
+    test('the sky: a zip of its own, laid out as the others, unpacked by itself and served, its page finds the park\'s sky', async ({ page }) => {
+      test.setTimeout(300_000);
+      await cameraInAPark(page);
+      await page.goto('/tutorials/');
+      const files = await downloaded(page, 'sky', 'quar-sky');
+      const starter = await downloaded(page, 'starter', 'quar-starter');
+      const facesAndHands = await downloaded(page, 'faces-and-hands', 'quar-faces-and-hands');
+      const names = Object.keys(files);
+      // Its finished page as a reader writes it, and every file it names.
+      expect(pagesIn('sky')).toEqual(['sky.html']);
+      for (const file of pagesIn('sky')) {
+        expect(files[file].toString('utf8')).toBe(asWritten(file));
+        for (const [, named] of asWritten(file).matchAll(/["'](\.\/[^"'?#\s]+)["']/g)) {
+          expect(names, `${file} names ${named}`).toContain(named.slice(2));
+        }
+      }
+      for (const needed of [
+        'README-sky.txt', 'quar/SOURCE-sky.txt', 'quar/LICENSE.txt', 'quar/quar-sky.d.ts', 'quar/quar-sdk.d.ts', 'quar/pkg/quar_engine.d.ts',
+        'vendor/LICENSE-three.txt', 'vendor/mediapipe/0.10.35/LICENSE.txt', 'models/LICENSE-8thwall.txt', 'models/sky_segmenter-8thwall-float16-1.txt',
+      ]) {
+        expect(names).toContain(needed);
+      }
+      // MediaPipe, the model, the sky module, the session and the engine are the site's own, byte for byte.
+      for (const [inZip, onSite] of [
+        ['vendor/mediapipe/0.10.35/vision_wasm_internal.wasm', 'assets/vendor/mediapipe/0.10.35/vision_wasm_internal.wasm'],
+        ['models/sky_segmenter-8thwall-float16-1.tflite', 'assets/models/sky_segmenter-8thwall-float16-1.tflite'],
+        ['quar/quar-sky.js', 'assets/quar-sky.js'],
+        ['quar/quar-sdk.js', 'assets/quar-sdk.js'],
+        ['quar/pkg/quar_engine_bg.wasm', 'pkg/quar_engine_bg.wasm'],
+      ]) {
+        expect(files[inZip].equals(fs.readFileSync(path.join(repo, 'docs', onSite))), inZip).toBe(true);
+      }
+      // What it shares with the starter is QUAR's session and engine, the
+      // worker, Three.js and the licences; with faces and hands, MediaPipe,
+      // Three.js and the licences: the same files at the same places, and
+      // nothing more, so no zip's index, README or SOURCE is written over.
+      const withStarter = names.filter((name) => name in starter).sort();
+      expect(withStarter).toEqual([
+        'quar/LICENSE.txt', 'quar/pkg/quar_engine.d.ts', 'quar/pkg/quar_engine.js', 'quar/pkg/quar_engine_bg.wasm', 'quar/quar-engine-worker.js',
+        'quar/quar-sdk.d.ts', 'quar/quar-sdk.js', 'vendor/LICENSE-three.txt', 'vendor/three.module.min.js',
+      ]);
+      for (const name of withStarter) expect(files[name].equals(starter[name]), name).toBe(true);
+      const withFaces = names.filter((name) => name in facesAndHands).sort();
+      expect(withFaces).toEqual([
+        'quar/LICENSE.txt', 'vendor/LICENSE-three.txt', 'vendor/mediapipe/0.10.35/LICENSE.txt', 'vendor/mediapipe/0.10.35/vision_bundle.js',
+        'vendor/mediapipe/0.10.35/vision_wasm_internal.js', 'vendor/mediapipe/0.10.35/vision_wasm_internal.wasm', 'vendor/three.module.min.js',
+      ]);
+      for (const name of withFaces) expect(files[name].equals(facesAndHands[name]), name).toBe(true);
+      expect(files['quar/SOURCE-sky.txt'].toString('utf8')).toContain('sky model');
+      // The zip's own worker loads the engine from beside it.
+      expect(files['quar/quar-engine-worker.js'].toString('utf8')).toContain("from './pkg/quar_engine.js'");
+
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'quar-tutorial-sky-'));
+      try {
+        for (const [name, data] of Object.entries(files)) {
+          const to = path.join(folder, name);
+          fs.mkdirSync(path.dirname(to), { recursive: true });
+          fs.writeFileSync(to, data);
+        }
+        const server = await serveFolder(folder, 0);
+        const origin = `http://127.0.0.1:${server.address().port}`;
+        try {
+          const { problems, requests } = watch(page);
+          // The page as a reader has it (the model where the browser can
+          // run it: here on the processor's WebGL), in the park.
+          await page.goto(`${origin}/sky.html`);
+          await expect(page.locator('#loading-words')).toHaveText('The sky model is ready.', { timeout: 90_000 });
+          await start(page);
+          await page.waitForFunction(() => window.ar.sky.share > 0.05 && window.ar.session.levelled, null, { timeout: 120_000 });
+          await expect.poll(() => page.evaluate(() => window.ar.session.details && window.ar.session.details.thread), { timeout: 30_000 }).toBe('worker');
+          const seen = await page.evaluate(() => ({ backend: window.ar.session.backend, share: window.ar.sky.share, truth: window.skyTruth(), delegate: window.ar.sky.details.delegate }));
+          console.log(`the sky page from the zip: ${rounded(seen)}`);
+          expect(seen.backend).toBe('engine');
+          expect(Math.abs(seen.share - seen.truth)).toBeLessThan(0.1);
+          expect(requests.filter((url) => !url.startsWith(`${origin}/`) && !/^(data|blob):/.test(url))).toEqual([]);
+          expect(problems).toEqual([]);
+        } finally {
+          server.close();
+        }
+      } finally {
+        fs.rmSync(folder, { recursive: true, force: true });
+      }
+    });
+
+    /**
+     * Where the tutorial's Moon is, in degrees: from straight ahead of the
+     * camera, round from the way it faces, and up from the horizon; how far
+     * up the camera faces; and the sky there.
+     */
+    function moonSeen(page) {
+      return page.evaluate(() => {
+        const { camera, moon, sky, THREE } = window.ar;
+        camera.updateMatrixWorld();
+        const at = camera.getWorldPosition(new THREE.Vector3());
+        const towards = moon.position.clone().sub(at).normalize();
+        const forward = camera.getWorldDirection(new THREE.Vector3());
+        const ndc = moon.position.clone().project(camera);
+        const DEG = 180 / Math.PI;
+        const round = (Math.atan2(towards.x, -towards.z) - Math.atan2(forward.x, -forward.z)) * DEG;
+        return {
+          off: towards.angleTo(forward) * DEG,
+          round: Math.abs(((round + 540) % 360) - 180),
+          up: Math.asin(towards.y) * DEG,
+          facingUp: Math.asin(forward.y) * DEG,
+          sky: sky.skyAt(towards.toArray()),
+          // Where it is drawn, as shares of the stage across and down.
+          x: (ndc.x + 1) / 2,
+          y: (1 - ndc.y) / 2,
+        };
+      });
+    }
+
+    test('a night sky over the roofs: the park\'s sky turned to night, the rest veiled, the Moon where the phone points and brought round', async ({ page, baseURL }, testInfo) => {
+      test.setTimeout(300_000);
+      await cameraInAPark(page, { pitch: 25 });
+      await onTheProcessor(page, 'sky.html');
+      const { problems, requests } = watch(page);
+      await page.goto('/tutorials/try/sky.html');
+      // The start screen says how far the model has come, and when it is ready.
+      await expect(page.locator('#loading-words')).toHaveText('The sky model is ready.', { timeout: 90_000 });
+      expect(await page.locator('#loading').evaluate((bar) => bar.value)).toBe(1);
+      await start(page);
+      await expect(page.locator('#moon-btn')).toBeVisible();
+      await page.waitForFunction(() => window.ar.sky.share > 0.05 && window.ar.session.levelled, null, { timeout: 120_000 });
+      expect(await page.evaluate(() => [window.ar.session.backend, window.ar.sky.details.delegate])).toEqual(['engine', 'cpu']);
+      expect(Math.abs((await page.evaluate(() => window.ar.sky.share - window.skyTruth())))).toBeLessThan(0.1);
+      await expect(page.locator('#note')).toBeHidden({ timeout: 10_000 });
+
+      // The Moon where the phone pointed once the world was levelled.
+      const moon = await moonSeen(page);
+      console.log(`the Moon: ${rounded(moon)}`);
+      expect(moon.off).toBeLessThan(3);
+      expect(moon.sky).toBeGreaterThan(0.8);
+
+      // The camera's own picture, with nothing drawn over it; then the night.
+      await page.evaluate(() => (window.ar.scene.visible = false));
+      await page.waitForTimeout(1500);
+      const plain = await skyAndGround(page);
+      await page.evaluate(() => (window.ar.scene.visible = true));
+      await page.waitForTimeout(1500);
+      const night = await skyAndGround(page);
+      console.log(`the park ${rounded(plain)}, the night ${rounded(night)}`);
+      expect(night.sky.light).toBeLessThan(plain.sky.light * 0.35);
+      expect(night.ground.light).toBeLessThan(plain.ground.light * 0.7);
+      expect(night.ground.light).toBeGreaterThan(plain.ground.light * 0.2);
+      // The Moon drawn: pale where it is, over the night's dark blue.
+      const copy = await smallCopy(page, { png: (await page.locator('#stage').screenshot()).toString('base64') }, 120);
+      const k = (Math.round(moon.y * copy.height) * copy.width + Math.round(moon.x * copy.width)) * 4;
+      const drawn = copy.data.slice(k, k + 3);
+      console.log(`the Moon drawn ${drawn.join(', ')}`);
+      expect(Math.min(...drawn)).toBeGreaterThan(170);
+      await page.screenshot({ path: testInfo.outputPath('night-sky.png') });
+
+      // Turned a little way round, the Moon is brought to where the phone
+      // points: the way it faces, and at least 15 degrees up.
+      await page.evaluate(() => (window.skyCam = { yaw: -40, pitch: 25 }));
+      await page.waitForTimeout(2500);
+      expect((await moonSeen(page)).off).toBeGreaterThan(15);
+      await page.click('#moon-btn');
+      const brought = await moonSeen(page);
+      console.log(`the Moon brought round: ${rounded(brought)}`);
+      expect(brought.round).toBeLessThan(1);
+      expect(Math.abs(brought.up - Math.max(brought.facingUp, 15))).toBeLessThan(1);
+      expect(brought.off).toBeLessThan(3);
+      // Looking down at the grass, the page asks for the sky; looking up again, it says nothing.
+      await page.evaluate(() => (window.skyCam = { yaw: -40, pitch: -45 }));
+      await expect(page.locator('#note')).toHaveText('Point the phone at the sky.', { timeout: 30_000 });
+      await page.evaluate(() => (window.skyCam = { yaw: -40, pitch: 25 }));
+      await expect(page.locator('#note')).toBeHidden({ timeout: 30_000 });
+      onlyThisSite(requests, baseURL);
+      expect(problems).toEqual([]);
+    });
   });
 
   test('first page, in the made-up room: the cube a metre ahead, turning', async ({ page, baseURL }) => {

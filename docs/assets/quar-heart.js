@@ -3037,7 +3037,7 @@ export class HeartDisplay {
 }
 
 /** The module that plays the heart sounds, on the browser's audio thread. */
-const SOUND_MODULE = './quar-heart-sound.js?v=08b93a49a8';
+const SOUND_MODULE = './quar-heart-sound.js?v=0e34b18d00';
 /** About how long after a frame is drawn it is seen: one frame at 60 a second (ms). */
 const SEEN_AFTER = 16;
 /** How often the audio thread is told where the beat is, at most (ms), unless the beat's length changes. */

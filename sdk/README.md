@@ -1023,6 +1023,156 @@ headless Chromium, with a drawn hand as the camera's picture and MediaPipe
 on the processor. The demo has been tried on a phone three times (the main
 README says how it went); these components have not been.
 
+## The sky: an optional module
+
+`quar-sky.js` is a third file of its own, built from `src/modules/sky/` by
+`npm run build:site` into `docs/assets/`, with its declarations
+(`quar-sky.d.ts`). It finds the sky in the camera's picture of the AR
+session with 8th Wall's sky model (MIT: the model their sky effects ran),
+run by Google's MediaPipe in the page, and keeps it in the session's world,
+so that a new sky, or anything far off, is drawn only where the real sky
+is, behind roofs and trees. It shares MediaPipe's runtime with the face and
+hands modules; the model is
+`docs/assets/models/sky_segmenter-8thwall-float16-1.tflite` (2.5 MB). The
+two come to about 14 MB on a first visit, about 6 MB where the server
+compresses the WebAssembly.
+
+```typescript
+import * as THREE from 'three';
+import { ARSession } from './quar-sdk.js';
+import { Sky, SkyLayer, SkyMask } from './quar-sky.js';
+
+// The camera sees far: the sky is far off.
+const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 1000);
+
+// The AR session as usual, asking for the camera's picture: on the
+// browser's AR the sky is looked for in it. A small one does.
+const session = await ARSession.create({
+  renderer, scene, camera, stage, engine: loadEngine,
+  cameraPicture: 'needed',
+  pictureSize: 384,
+});
+
+// The sky, in that session's camera: the model begins to load at once.
+const sky = await Sky.create({
+  session,
+  mediapipe: {
+    bundle: 'mediapipe/vision_bundle.js',
+    loader: 'mediapipe/vision_wasm_internal.js',
+    wasm: 'mediapipe/vision_wasm_internal.wasm',
+  },
+  model: 'models/sky_segmenter-8thwall-float16-1.tflite',
+});
+const mask = new SkyMask(THREE, sky);
+
+// A night sky where the real one is, and the rest of the picture veiled.
+const night = new SkyLayer(THREE, mask, {
+  fragment: `
+    vec4 skyColour(vec3 d) {
+      return vec4(mix(vec3(0.1, 0.1, 0.3), vec3(0.0, 0.0, 0.1), d.y), 1.0);
+    }
+    vec4 groundColour(vec3 d, float ground) {
+      return vec4(0.0, 0.0, 0.02, 0.5);
+    }`,
+});
+scene.add(night.object);
+
+// The Moon, ahead of where the phone started, 20 degrees up: seen only
+// where the sky is.
+const moon = new THREE.Mesh(
+  new THREE.SphereGeometry(25),
+  new THREE.MeshBasicMaterial({ color: '#f2ecdc' }),
+);
+moon.position.set(0, 171, -470);
+mask.apply(moon.material);
+scene.add(moon);
+
+startButton.onclick = () => session.start(); // the sky follows it
+```
+
+- **Where it is looked for**: in the camera of the AR session, every camera
+  frame while the model takes little time, and never for more than a third
+  of the time (`every` sets the least time between two looks, in
+  milliseconds). On the engine, in the camera's video as the tracker's lens
+  sees it; on the browser's AR, in its camera's picture, which needs
+  `cameraPicture` and camera access (some phones refuse it), once the
+  session has learned which way up the picture comes. The desktop preview
+  has no camera, and finds no sky. `session` may name several sessions, one
+  running at a time (a face session made with `faces: 0` gives the front
+  camera).
+- **The picture as the model sees it**: upright, the sky at its top,
+  whichever way the phone is held. The camera's frame is turned by quarter
+  turns by which way is up in the world (`details.turn`), and made 144
+  pixels wide and 256 high, or 256 by 144 for a picture wider than it is
+  high (through a copy of the model laid out for that, made in memory from
+  the bytes fetched). A frame of another shape is squeezed up to 1.35 times,
+  and its middle cut out beyond that.
+- **Steadied, and kept all round**: each look is carried to where the same
+  lines of sight fall in the next (the sky is so far off that only the
+  camera's turn moves it) and mixed with it, as much as `smoothing` says
+  (0 to 1, 0.5 unless given). It is also written into a map of the world's
+  directions, a degree each, which says where the sky is beyond the edge of
+  the view, and behind the person; what is not seen again fades in some
+  seconds. `forget()` lets both go, as the session's `onReset` does.
+- **What the sky reports**: `ready`; `share`, how much of the view was sky
+  in the last look; `skyAt(direction)`, how likely a direction of the world
+  is sky (0 to 1, or null where none has been seen); `onFrame`, with every
+  frame drawn once its sky is known, before the scene is drawn; `details`
+  (where the model runs, its time a look, looks a second, the share and the
+  turn); `loading`, `onLoading` and `modelSize` as for faces (2,528,624 for
+  this model); `onError`; `close()`.
+- **`SkyMask`** hands the sky to Three.js. `apply(material)` draws one of
+  Three.js's own materials only where the sky is (its alpha multiplied by
+  how much the direction from the camera is sky; the material is made
+  transparent). A `ShaderMaterial` includes `mask.glsl` (`SKY_GLSL`) and
+  `mask.uniforms` instead, and multiplies by `quarSkyAt(direction)` itself.
+  `edges` (two likelihoods, [0.35, 0.65] unless given) sets how hard the
+  sky's edges are.
+- **`SkyLayer`** draws a new sky before anything else, all over the view,
+  and keeps itself round the camera. Its `fragment` defines
+  `vec4 skyColour(vec3 direction)`, the colour where the sky is, and may
+  define `vec4 groundColour(vec3 direction, float ground)`, what is laid
+  over the rest of the picture. Both are premultiplied and shown as they
+  are, without tone mapping, and each is worked out only where it shows.
+  `uniforms` holds the fragment's own. The camera's picture lies under the
+  page's canvas: the rest of it can be darkened evenly and given colour, no
+  more.
+
+In A-Frame, three components, on the scene's AR session (`quar-ar`):
+
+```html
+<a-scene embedded quar-ar quar-sky xr-mode-ui="enabled: false"
+         device-orientation-permission-ui="enabled: false">
+  <a-entity camera="far: 3000"></a-entity>
+  <a-entity quar-sky-layer="top: #0b1030; horizon: #3b3f7a; dim: 0.4"></a-entity>
+  <a-sphere quar-sky-mask position="0 300 -800" radius="60" color="#f4ecd8"></a-sphere>
+</a-scene>
+```
+
+```typescript
+import { registerAFrame } from './quar-sdk.js';
+import { registerSkyAFrame, aframeSky } from './quar-sky.js';
+
+// At the top of a module script, before anything is awaited.
+registerAFrame(AFRAME, { engine: loadEngine, cameraPicture: 'needed' });
+registerSkyAFrame(AFRAME, { mediapipe, model });
+
+const found = await aframeSky(document.querySelector('a-scene')!);
+found.onFrame(({ share }) => console.log(Math.round(share * 100), '% sky'));
+```
+
+| Component | On | What it does |
+|---|---|---|
+| `quar-sky` | `<a-scene>`, beside `quar-ar` | Looks for the sky in the camera of the scene's session. Attributes `delegate` and `smoothing` come before the options given to `registerSkyAFrame`. |
+| `quar-sky-layer` | an entity of its own | A new sky where the real one is: a picture (`src`, an equirectangular panorama as `a-sky` takes it, turned by `turn` degrees) or two colours (`top`, `horizon`), at `opacity`; the rest of the picture darkened by `dim` (0 to 1) in `dimColour`. |
+| `quar-sky-mask` | an entity | Its meshes, and its children's, drawn only where the sky is. |
+
+`SKY_AFRAME_COMPONENTS` names them, and `aframeSkyMask(sceneEl)` gives the
+scene's mask for materials of the page's own. The site's sky demo
+(`docs/sky-demo.html`) and these components run in the site's tests in
+headless Chromium, with a real park's panorama as the camera's picture and
+MediaPipe on the processor. Neither has been tried on a phone.
+
 ## Modules
 
 ### IMU (`imu/`)

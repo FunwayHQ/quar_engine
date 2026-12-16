@@ -1,24 +1,26 @@
 /**
  * The tutorials' zips, put together in the browser from this site's own
  * files, so that what a reader downloads is always what the tutorials run:
- * the QUAR starter (QUAR, Three.js, A-Frame and most finished pages), and
- * faces and hands (their two pages, the face and hands modules, MediaPipe
- * and its models, Three.js). What goes in each is listed by
+ * the QUAR starter (QUAR, Three.js, A-Frame and most finished pages); faces
+ * and hands (their two pages, the face and hands modules, MediaPipe and its
+ * models, Three.js); and the sky (its page, QUAR, the sky module, MediaPipe
+ * and the sky model, Three.js). What goes in each is listed by
  * scripts/build-site.py (quar-starter-files.js), the finished pages as a
  * reader writes them. This file fetches what is not written there, and
  * packs it all.
  *
  * On a page with a `#starter-btn` button (and `#starter-status` beside it),
  * the button downloads quar-starter.zip; `#faces-and-hands-btn` (and
- * `#faces-and-hands-status`), quar-faces-and-hands.zip.
+ * `#faces-and-hands-status`), quar-faces-and-hands.zip; `#sky-btn` (and
+ * `#sky-status`), quar-sky.zip.
  */
 
-import { FACES_AND_HANDS_FILES, STARTER_FILES } from './quar-starter-files.js?v=08b93a49a8';
+import { FACES_AND_HANDS_FILES, SKY_FILES, STARTER_FILES } from './quar-starter-files.js?v=0e34b18d00';
 
 /**
  * The zips, by name: the folder each unpacks into, what it holds, and its
- * own SOURCE and README files. The two are laid out alike, and a file both
- * hold is the same file, so either can be unpacked over the other; these
+ * own SOURCE and README files. They are laid out alike, and a file two of
+ * them hold is the same file, so any can be unpacked over another; these
  * two files are named apart for that.
  */
 export const DOWNLOADS = {
@@ -36,6 +38,14 @@ export const DOWNLOADS = {
     source: 'quar/SOURCE-faces-and-hands.txt',
     readme: 'README-faces-and-hands.txt',
     what: "QUAR's faces and hands as the tutorials there\nuse them, with MediaPipe and its models",
+    again: 'download the zip again and copy its quar/,\nvendor/ and models/ folders over these.',
+  },
+  sky: {
+    folder: 'quar-sky',
+    files: SKY_FILES,
+    source: 'quar/SOURCE-sky.txt',
+    readme: 'README-sky.txt',
+    what: "QUAR's sky as the tutorial there uses it, with\nQUAR's AR session and engine, MediaPipe and the\nsky model",
     again: 'download the zip again and copy its quar/,\nvendor/ and models/ folders over these.',
   },
 };
@@ -144,7 +154,7 @@ function sourceText(download, date) {
 }
 
 /**
- * A zip (`name`: 'starter' unless given, or 'faces-and-hands').
+ * A zip (`name`: 'starter' unless given, 'faces-and-hands' or 'sky').
  * `onProgress(done, all)` is told as the files come. Throws if a file
  * cannot be fetched.
  */

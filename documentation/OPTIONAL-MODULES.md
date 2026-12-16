@@ -1,6 +1,6 @@
 # Phase 9: faces, hands and the sky, as optional modules
 
-Decided on 2026-12-14, in answers to questions. Faces were built on 2026-12-15 ("Faces, as built", below), with two more decisions taken on the way, and seen working on an iPhone the same day; hands and the sky are not begun.
+Decided on 2026-12-14, in answers to questions. Faces were built on 2026-12-15 ("Faces, as built", below), with two more decisions taken on the way, and seen working on an iPhone the same day. Hands were built the same day and reworked after three reports from a phone ("Hands, as built"). The sky was built on 2026-12-16 ("The sky, as built") and has not been tried on a phone.
 
 The user's instruction: phase 9 is made of optional modules, not part of the core. The core is the engine (`quar_engine`, the WebAssembly tracker) and the SDK's AR session (`quar-sdk.js`). A page that uses no module downloads nothing more than it does today.
 
@@ -119,8 +119,8 @@ Demos:
 
 - **MediaPipe in Safari on the iPhone**: its GPU path needs WebGL 2, and its behaviour in Safari has not been tried here.
 - **The Galaxy A51's speed**: the QUAR engine already takes 55 to 58 ms a frame there. A face model on the processor may take as long again.
-- **8th Wall's sky model in MediaPipe's segmenter**: it is untried. If the segmenter does not take the model as it is, the model has to be run another way or converted.
-- **The repository grows by about 28 MB** (the runtime as hosted at 0.10.35, 11.6 MB; faces, 3.8; hands, 7.8; the sky, 5.0), and again with each new MediaPipe version kept. Faces have added 15.4 MB, and hands 7.8 more.
+- **8th Wall's sky model in MediaPipe's segmenter**: it is untried. If the segmenter does not take the model as it is, the model has to be run another way or converted. (It did not take it as it was, for want of metadata, which is now written into the file: see "The sky, as built".)
+- **The repository grows by about 28 MB** (the runtime as hosted at 0.10.35, 11.6 MB; faces, 3.8; hands, 7.8; the sky, 5.0), and again with each new MediaPipe version kept. Faces have added 15.4 MB, hands 7.8 more, and the sky 2.5 more (a smaller file than the one weighed above).
 - **Test pictures**: faces and hands drawn from 3D models may not be found as real ones are, and the licences of what is used have to be checked.
 
 ## Faces, as built (2026-12-15)
@@ -203,6 +203,37 @@ The checks, as done:
 - MediaPipe takes 82 to 116 ms a frame on the processor in headless Chromium.
 
 Seen on a phone: once (2026-12-15), the watch off the wrist and too small; placed afresh the same day. A second photo followed, on a hand held palm up, taken with the new placing (where the strap was drawn says so): the strap was on the wrist, but narrower than the wrist. The forearm measured in the picture and the steady side followed from the user's video. A third report followed too: "the watch is on the wrist now, but sometimes it gets too big", and shaking. It led to the filtered pose, the arm set once, and the case at its real size, and the forearm followed where the wrist bends came after. None of these has been seen on a phone.
+
+## The sky, as built (2026-12-16)
+
+Begun at the user's word, "continue to the sky effects". Asked before building, with every option taken: which looks (for the night "Stars and the Moon, Northern lights, Shooting stars, A giant planet"; for the weather "Snow that settles, Rain and a thunderstorm, A rainbow after rain"; flying "Hot-air balloons, Paper lanterns, An airship"), how they are offered ("Three groups") and how the tutorial's files come ("A zip of its own").
+
+Files:
+
+- The module: `sdk/src/modules/sky/`, built into `docs/assets/quar-sky.js` (85 KB, 24 KB gzipped) with `quar-sky.d.ts`. CI checks that both are the build of their sources. It shares `mediapipe.ts` and `util.ts` with the other two, and carries its own copy.
+- The model: not the file weighed above (`semantics_fp32.tflite`, 5.0 MB, among their test data), but `reality/engine/semantics/data/semantics_mobilenetv3_separable_quarter_fp16.tflite`, the one their engine embeds for its sky effects ("semanticsnetportrait"): a MobileNetV3 network at a quarter of its width, in 16-bit floats, 2.5 MB. It carries no terms of its own; their README puts the repository under the MIT licence, SLAM aside. Hosted as `docs/assets/models/sky_segmenter-8thwall-float16-1.tflite`, with their licence and a note of where it came from and what was changed.
+
+What it does, and how it differs from the plan above:
+
+- **MediaPipe's segmenter would not take the model as it was.** It refuses a model with float input unless the model's metadata says how to scale the picture's values, and 8th Wall's has none: their engine scales the picture itself, to 0..1. `sdk/tflite-metadata.mjs` writes that metadata (TFLite Support's, `TFLITE_METADATA`) into the file, in front of the original, whose bytes are kept. `npm run vendor:mediapipe` checks the hash as fetched and as hosted.
+- **A copy of the model for wide pictures.** The model looks at upright pictures 144 wide and 256 high. On 213 views of three real panoramas (CC0, Poly Haven), a wide frame turned on its side for it agreed with the model's own upright reading of the same directions at 0.49 to 0.55 (the sky's intersection over union), some views at 0. The network is all convolutions, so swapping the sizes written into the file gives the same network looking at 256 by 144 (`landscapeModel`, made in memory the first time a wide picture is wanted): 0.97. A frame of another shape is squeezed up to 1.35 times (3:4 at 0.98, 9:20 at 0.99), and its middle cut out beyond that.
+- **Upright whichever way the phone is held**: the frame is turned by quarter turns by which way is up in the world, so a phone on its side with its screen locked still shows the model the sky at the top.
+- **The sky kept all round**, not only in the frame: each look is steadied against the last, carried over by the camera's turn, and written into a map of the world's directions, a degree each, whose trust halves every 10 s out of view. What is drawn in the sky can then be masked where the last look did not reach: at the edge of the view while the phone turns, and behind the person.
+- **The layer between the picture and the scene**, as planned. But the camera's picture lies under the page's canvas (a video on the engine; the browser's own drawing on its AR), so the layer can darken the rest of the picture evenly and add colour to it, no more.
+- **Things in the sky are far off**, kept round the camera wherever it goes, so they stand in the same directions as the phone moves, whatever the world's units. They are not placed in the session's world at a distance.
+- **On the page, not in a worker**, as for faces and hands, and never for more than a third of the time unless the page says otherwise.
+- **The demo** (`docs/sky-demo.html`, with `docs/assets/quar-sky-looks.js`): the three groups and ten looks chosen, new things where the phone points and "Bring here". The new skies are one shader, each look weighed by a uniform so that one passes into the next without the real sky showing between them; its noise comes from a picture of random numbers (a fetch is cheaper on a phone than hashing whole numbers) and the Milky Way is drawn once into a picture of its own. The page draws at most one and a half pixels to each of its own, where the other demos draw two. On this Mac's Intel graphics chip the layer then took 2.2 to 3.5 ms a draw at 390 by 780 pixels (3.0 to 5.7 before); not measured on a phone.
+- **The tutorial** ("A night sky over the roofs") and its zip of its own: about 6.4 MB. Before building it I had told the user about 14 MB; MediaPipe's WebAssembly compresses to about a third of its size in the zip.
+
+The checks, as done:
+
+- The test picture is a real photograph, not a drawing: Greg Zaal's "Rooitou Park" from Poly Haven (CC0), a panorama of a park with a clear sky, trees and houses round it, shown as a phone's back camera would see it. How much of each view is sky is counted from the panorama's own blue pixels.
+- On the engine, with the model on the processor in headless Chromium: the share of the view that is sky within 0.1 of the panorama's (0.629 against 0.626), the sky high ahead and none on the grass, in the world as in the view; every look drawn and measured against the park's own picture; a photo; things brought where the phone turned. The model took 27.8 ms a look there, three looks a second.
+- On the browser's own AR, emulated by IWER with camera access: 0.337 against 0.336. The emulated camera draws the picture by its two corners, which is exact only while the phone is level, so the page could not learn the way up from motion there, and the test hands it over as remembered on the device. The learning stays tested by the hands and the photo tests.
+- In A-Frame: the layer's colours where the park's sky is, and a ball drawn only in the sky.
+- 8th Wall's own test photographs were looked at on this machine only (their terms are their repository's), and are not kept.
+
+Seen on a phone: not yet.
 
 ## Sources (as read on 2026-12-14)
 

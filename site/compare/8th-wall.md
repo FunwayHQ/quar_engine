@@ -4,7 +4,7 @@ heading: QUAR Engine and 8th Wall, compared
 summary: 8th Wall's hosted platform closed in February 2026, and its world tracking is now a closed binary. QUAR Engine is open source throughout, world tracking included, and much younger. Here are the two side by side.
 description: 8th Wall's hosted platform closed in February 2026 and its world tracking is now a closed binary. How QUAR Engine, open source throughout, compares, from each one's own pages.
 published: 2026-12-14
-checked: 2026-12-15
+checked: 2026-12-16
 ---
 
 QUAR's makers wrote this page. What it says of 8th Wall is taken from 8th Wall's own pages and one news article, listed under [Sources](#sources) as they read on the day shown above. If something here is out of date, or unfair to 8th Wall, please [open an issue](https://github.com/FunwayHQ/quar_engine/issues).
@@ -17,8 +17,8 @@ QUAR's makers wrote this page. What it says of 8th Wall is taken from 8th Wall's
 | History | Young: version 0.5.0, December 2026 | Previously a paid service; Niantic bought it in 2022 |
 | Image targets | Flat, and wrapped round cylinders and cones | Flat, cylindrical and conical |
 | Faces | New in December 2026, as an optional module on Google's MediaPipe; seen working on an iPhone and an Android phone | Face effects |
-| The sky | Not yet | Sky effects |
-| Hands | New in December 2026, as an optional module on Google's MediaPipe, with either camera; tried twice on a phone: first a watch sat off the wrist, and once a hand was placed afresh it sat on the wrist but was drawn too small | Not included |
+| The sky | New in December 2026, as an optional module that runs 8th Wall's own sky model on Google's MediaPipe; not yet tried on a phone | Sky effects |
+| Hands | New in December 2026, as an optional module on Google's MediaPipe, with either camera. On a phone a watch first sat off the wrist, and now sits on it; the latest changes, which hold it steady at one size, have not been tried on a phone yet | Not included |
 | AR tied to places on a map | No | Not included (VPS and Maps) |
 | Distances in metres | On the browser's own AR. On QUAR's engine, measured with the accelerometer; not yet checked on a phone | With its scale set to `absolute`, once the scale has been estimated; the default is `responsive` |
 | Hosted platform and editor | None: a page is plain files on any HTTPS host | The hosted platform, its cloud editor and the web Studio closed on 28 February 2026. There is a desktop app |
@@ -35,7 +35,7 @@ QUAR's world tracking is in its repository with everything else, under the same 
 
 ## Where 8th Wall is ahead
 
-- **The sky, and faces with a record.** Sky effects and face effects are in its open-source engine. QUAR has no sky effects yet, and its face module, new in December 2026, has been seen working on two phones and measured on none.
+- **The sky and faces, with a record.** Sky effects and face effects are in its open-source engine. QUAR's face module, new in December 2026, has been seen working on two phones and measured on none; its sky module, newer still, has not been tried on a phone.
 - **A long record.** 8th Wall was a paid service before it was opened up, and Niantic bought it in 2022. QUAR is young: version 0.5.0 came out in December 2026, and its demos have been tried by eye on one iPhone and one Android phone.
 - **An app to build in.** 8th Wall has a desktop app. QUAR has no editor: a page is HTML and JavaScript, written in whatever editor you use.
 
@@ -50,14 +50,14 @@ QUAR's world tracking is in its repository with everything else, under the same 
 
 ## What QUAR does not have
 
-- The sky. Its face and hands modules are new: faces have been seen working on an iPhone and an Android phone, and hands were tried twice on a phone: first a watch sat off the wrist, and once how a hand is placed was redone it sat on the wrist but was drawn too small.
+- Time on phones for its modules. Faces have been seen working on an iPhone and an Android phone. On a phone a watch first sat off the wrist, and now sits on it, but the latest changes to hands have not been tried there; nor has the sky.
 - AR tied to places on a map.
 - An editor, a hosted platform or a package on npm. The [tutorials' starter](../tutorials/) is a download with everything a page needs.
 - Much time on phones. As of December 2026 its demos have been tried by eye on one iPhone and one Android phone; most of what it does has been measured in simulated rooms and on recordings from a phone. [What works, and what does not yet](../#status) has the details.
 
 ## Coming from 8th Wall
 
-QUAR's interface is its own, so a page is rewritten rather than converted. If it is a Three.js or A-Frame scene, what it shows can stay; the AR around it changes. The tutorials begin with [Your first AR page](../tutorials/first-page.html) and go on to floors and tables, walls, [a tower on a QR code](../tutorials/qr-code.html) and [a label round a bottle](../tutorials/picture.html); [The same in A-Frame](../tutorials/aframe.html) builds the first two again as an A-Frame scene. Every [demo](../#demos) runs in the phone's browser.
+QUAR's interface is its own, so a page is rewritten rather than converted. If it is a Three.js or A-Frame scene, what it shows can stay; the AR around it changes. The tutorials begin with [Your first AR page](../tutorials/first-page.html) and go on to floors and tables, walls, [a tower on a QR code](../tutorials/qr-code.html) and [a label round a bottle](../tutorials/picture.html); [The same in A-Frame](../tutorials/aframe.html) builds the first two again as an A-Frame scene. QUAR finds the sky with the model 8th Wall's own sky effects ran; [A night sky over the roofs](../tutorials/sky.html) shows how a page uses it. Every [demo](../#demos) runs in the phone's browser.
 
 ## Sources
 

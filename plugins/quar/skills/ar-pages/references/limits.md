@@ -87,10 +87,11 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
 
 - Nothing is kept between visits or shared between phones: no saved
   anchors, maps or scenes, no multi-user AR.
-- No body tracking, no sky, no depth of the real scene, so real things
-  do not hide virtual ones (a page can draw a stand-in for a known real
-  object into the depth buffer only, as QUAR's bottle label demo does, and
-  the face and hands modules hide what is behind a head or a hand).
+- No body tracking, no depth of the real scene, so real things do not
+  hide virtual ones (a page can draw a stand-in for a known real object
+  into the depth buffer only, as QUAR's bottle label demo does; the face
+  and hands modules hide what is behind a head or a hand, and the sky
+  module draws only where the sky is).
 - Faces and hands are optional modules, apart from the AR session, on
   Google's MediaPipe (0.10.35), which runs in the page. `quar-face.js` has
   a session of its own for the front camera (`FaceSession`) and A-Frame
@@ -108,11 +109,21 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   `at: 'forearm'`), which a phone has not yet shown; the rest has been
   measured only in a desktop browser with drawn hands and on the emulated
   WebXR phone. Both are new (2026-12-15).
-  get-quar.mjs does not fetch either, nor MediaPipe or the models, and this
-  skill has no starter page for them: point the person to the site's demos
-  (`face-demo.html`, `hands-demo.html`) and to the SDK's README ("Faces: an
-  optional module", "Hands: an optional module"), and do not write a face
-  or hands page from memory.
+- The sky is a third optional module (`quar-sky.js`, 2026-12-16), on the
+  same MediaPipe with 8th Wall's sky model (MIT): it finds the sky in the
+  AR session's back camera (`Sky`, `SkyMask`, `SkyLayer`,
+  `registerSkyAFrame`), so that a new sky and things far off are drawn
+  only where the real sky is. It has not been tried on a phone: it has
+  been measured only in a desktop browser on one park's panorama and on
+  the emulated WebXR phone.
+- get-quar.mjs fetches none of the three modules, nor MediaPipe or the
+  models, and this skill has no starter page for them: point the person
+  to the site's demos (`face-demo.html`, `hands-demo.html`,
+  `sky-demo.html`), to the tutorials' downloads ("Download faces and
+  hands", "Download the sky"), which hold each module with MediaPipe and
+  its model, and to the SDK's README ("Faces: an optional module",
+  "Hands: an optional module", "The sky: an optional module"). Do not
+  write a face, hands or sky page from memory.
 - QR codes: versions 1 to 6, digits, capitals and bytes. Image targets:
   register the picture at about the camera frame's size; a picture seen
   larger than it was registered is not found. A label round a bottle or cup

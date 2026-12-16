@@ -2,7 +2,7 @@
 
 > An open-source WebAR SDK: markerless AR in the browser, with no app. A camera tracker written in Rust and compiled to WebAssembly (about 300 KB gzipped), and a TypeScript SDK whose AR session runs a page on that engine on an iPhone, and on the browser's own AR (WebXR) on Android phones that have Google's ARCore. Open source under the MIT licence. Everything runs on the device: nothing is uploaded.
 
-What it does, as of 2026-12-15:
+What it does, as of 2026-12-16:
 
 - Follows the camera in six degrees of freedom (turning and moving) from the camera's picture, helped by the gyroscope where the browser gives it. No markers are needed.
 - Finds floors, table tops and walls, answers hit tests on them, and keeps placed things on anchors that move with the map when it is put right.
@@ -11,17 +11,18 @@ What it does, as of 2026-12-15:
 - Coaches the person holding the phone, takes photos and videos of what is shown, and runs in A-Frame scenes (seen working on an iPhone and an Android phone) and on headsets' browsers (tried only in an emulator).
 - Finds faces in the front camera's picture, as an optional module (2026-12-15) that a page loads only if it shows faces: glasses, hats, masks and make-up follow the face as it turns and changes expression. Google's MediaPipe (release 0.10.35, hosted with the site) runs in the page; the picture is sent nowhere.
 - Finds hands, as a second optional module (2026-12-15), in the camera of either session (the back camera, on the engine or on the browser's own AR where it hands its picture over, or the front camera): each hand's 21 points in the same world as everything else, which hand it is, how open it is, and things kept on it. MediaPipe's hand model runs in the page.
+- Finds the sky in the back camera's picture, as a third optional module (2026-12-16), and keeps it in the session's world all round: a new sky (a starry night, snow, a storm, a rainbow) is drawn where the real one is, and things far off (the Moon, balloons, an airship) go behind roofs and trees. The model is 8th Wall's own (MIT licence), run by MediaPipe in the page.
 
-Where it has been tried, as of 2026-12-15:
+Where it has been tried, as of 2026-12-16:
 
 - On an iPhone in Safari: hit testing, walls, the toy rocket, the QR anchor, and the face demo (2026-12-15). Seven recordings from that iPhone have been replayed through the engine on a laptop, to measure it.
 - On a Samsung Galaxy A51 in Chrome, on the browser's own AR: the rocket, walls, hit testing, and photos and video.
 - On an Android phone (which, and in which browser, was not said): the face demo (2026-12-15).
 - On both of those phones, the iPhone and the Galaxy A51 (the browsers not said): the A-Frame scene and the toy ship, both written in A-Frame (2026-12-15).
 - On a phone (which, and in which browser, was not said): the hands demo three times (2026-12-15). First a watch sat off the wrist and too small. How a hand is placed was then redone (how far it is tilted and how far off it is now come from where the wrist and knuckles are seen, on an average palm); on the second try, on a hand held palm up, the watch's strap sat on the wrist but was drawn narrower than the wrist. The forearm was then measured in the camera's picture and the watch sized by it; on the third try the watch sat on the wrist but was at times too large, and shook. Since then a hand's pose is filtered, the arm's width is set once (between 0.8 and 1.25 times an average arm), the watch's case is drawn at a real watch's size with its strap round the arm, and the forearm's own line is found in the picture and followed where the wrist bends (as little bend as the picture allows: one camera cannot see a bend towards it). That has been run on one person's video on a laptop, not yet on a phone.
-- Everything else, including finding its place again after the picture is lost, metres from the accelerometer, image targets, faces (which have only been seen working on phones) and hands (above), has been measured in simulated rooms, on replays of the recordings, and in headless browsers, not yet on a phone.
+- Everything else, including finding its place again after the picture is lost, metres from the accelerometer, image targets, faces (which have only been seen working on phones), hands (above) and the sky, has been measured in simulated rooms, on replays of the recordings, and in headless browsers, not yet on a phone. The sky has been tried only on a park's panorama shown to a headless browser as its camera.
 
-What it does not do yet: the sky; AR tied to places on a map; it is not published on npm (the tutorials' starter download has everything, and faces and hands come in a download of their own with MediaPipe and its models).
+What it does not do yet: AR tied to places on a map; it is not published on npm (the tutorials' starter download has everything; faces and hands, and the sky, come in downloads of their own with MediaPipe and their models).
 
 ## Docs
 

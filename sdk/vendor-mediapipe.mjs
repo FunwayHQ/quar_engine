@@ -9,6 +9,11 @@
 //     2.0), which the package leaves out, from MediaPipe's repository at the
 //     same release.
 //   docs/assets/models/<name>.task  each model, from Google's model storage.
+//   docs/assets/models/sky_segmenter-8thwall-float16-1.tflite  8th Wall's
+//     sky model (MIT), from their repository at one commit, with the
+//     metadata MediaPipe's image segmenter needs written into it
+//     (tflite-metadata.mjs: the picture's values scaled to 0..1, as 8th
+//     Wall's engine scales them); and their licence beside it.
 //
 // What is fetched is checked against the SHA-256 written here.
 //
@@ -24,7 +29,7 @@
 // Both are named by their version and never changed in place, so a page
 // names them without the site's version tag: a new version is a new folder
 // or a new name, and a browser keeps the old ones for as long as they are
-// used. (The runtime is 11.2 MB, the face model 3.8 MB and the hand model 7.8 MB: a tag that changed
+// used. (The runtime is 11.2 MB, the face model 3.8 MB, the hand model 7.8 MB and the sky model 2.5 MB: a tag that changed
 // with every publication of the site would have them fetched again each time.)
 //
 // `npm run vendor:mediapipe` copies the runtime again, and fetches a file
@@ -33,6 +38,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { describeModel, withSegmenterMetadata } from './tflite-metadata.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const docs = join(here, '..', 'docs', 'assets');
@@ -60,6 +66,33 @@ const MODELS = [
     sha256: 'fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1',
   },
 ];
+
+/** 8th Wall's repository at the commit the sky model is taken from (2026-12-04). */
+const EIGHTH_WALL = '8thwall/8thwall/ca19df562879772ce77a3a3797384b7de51462f9';
+
+/**
+ * The sky model: 8th Wall's (`reality/engine/semantics/data/`, the model
+ * their sky effects ran, which their engine names "semanticsnetportrait"),
+ * hashed as fetched and as written here with its metadata.
+ */
+const SKY = {
+  file: 'sky_segmenter-8thwall-float16-1.tflite',
+  url: `https://media.githubusercontent.com/media/${EIGHTH_WALL}/reality/engine/semantics/data/semantics_mobilenetv3_separable_quarter_fp16.tflite`,
+  fetched: 'b25bebe3ec1b7390feec937d1e4eafb3d6f2104d584a738c0bdf6486030b70a0',
+  sha256: 'bc9ca6c23b4f1c9636933baee9f3df06c53e2f72a38ea30d55cfe92b4be933f0',
+  metadata: {
+    name: 'Sky segmenter (8th Wall)',
+    description: '8th Wall\'s semantics model: how likely each pixel of an upright portrait picture (144 by 256) is to show the sky, and 19 other classes. Metadata added by QUAR Engine so that MediaPipe scales the picture to 0..1, as 8th Wall\'s engine does.',
+    licence: 'MIT (Copyright 2026 Niantic Spatial, Inc.)',
+    mean: 0,
+    std: 255,
+  },
+  licence: {
+    file: 'LICENSE-8thwall.txt',
+    url: `https://raw.githubusercontent.com/${EIGHTH_WALL}/LICENSE`,
+    sha256: '0a320756838ccfc28f5652e81e9d20dec1a23428c1841d9d378af5f44c7b5cde',
+  },
+};
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
@@ -99,3 +132,25 @@ mkdirSync(models, { recursive: true });
 for (const model of MODELS) {
   console.log(`${model.file}: ${await fetched(join(models, model.file), model.url, model.sha256)}`);
 }
+
+// The sky model: fetched as 8th Wall keep it, checked, its metadata written
+// in, and checked again.
+const skyPath = join(models, SKY.file);
+if (existsSync(skyPath) && sha256(readFileSync(skyPath)) === SKY.sha256) {
+  console.log(`${SKY.file}: as named`);
+} else {
+  const response = await fetch(SKY.url);
+  if (!response.ok) throw new Error(`${SKY.url}: ${response.status}`);
+  const original = new Uint8Array(await response.arrayBuffer());
+  if (sha256(original) !== SKY.fetched) throw new Error(`${SKY.url}: SHA-256 ${sha256(original)}, not ${SKY.fetched} as named here`);
+  const about = describeModel(original);
+  const shape = (tensor) => `${tensor.type} [${tensor.shape.join(', ')}]`;
+  if (shape(about.inputs[0]) !== 'float32 [1, 256, 144, 3]' || shape(about.outputs[0]) !== 'float32 [1, 256, 144, 20]') {
+    throw new Error(`${SKY.file}: takes ${shape(about.inputs[0])} and gives ${shape(about.outputs[0])}, not the sky model's shapes`);
+  }
+  const written = withSegmenterMetadata(original, SKY.metadata);
+  if (sha256(written) !== SKY.sha256) throw new Error(`${SKY.file}: written with SHA-256 ${sha256(written)}, not ${SKY.sha256} as named here`);
+  writeFileSync(skyPath, written);
+  console.log(`${SKY.file}: fetched (${original.length} bytes) and written with its metadata (${written.length} bytes)`);
+}
+console.log(`${SKY.licence.file}: ${await fetched(join(models, SKY.licence.file), SKY.licence.url, SKY.licence.sha256)}`);

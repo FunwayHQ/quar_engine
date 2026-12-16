@@ -18,7 +18,7 @@ import {
   onVideoFrame as onEachVideoFrame,
   preferenceFromAddress,
   threadFromAddress,
-} from './quar-sdk.js?v=08b93a49a8';
+} from './quar-sdk.js?v=0e34b18d00';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -49,14 +49,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=08b93a49a8';
+} from './quar-sdk.js?v=0e34b18d00';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=08b93a49a8', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=08b93a49a8', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=0e34b18d00', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=0e34b18d00', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=08b93a49a8', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=0e34b18d00', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -187,7 +187,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=08b93a49a8';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=0e34b18d00';
 
 // ------------------------------------------------------ a target's size
 
@@ -377,7 +377,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=08b93a49a8');
+    face = await import('./quar-face.js?v=0e34b18d00');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -429,7 +429,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=08b93a49a8'), import('./quar-face.js?v=08b93a49a8')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=0e34b18d00'), import('./quar-face.js?v=0e34b18d00')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -445,6 +445,64 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   const front = await faceModule.FaceSession.create({ THREE, renderer, scene, camera, stage, faces: 0, ...forFront });
   const hands = await handsModule.Hands.create({ session: [session, front], ...handsOptions(forHands) });
   const prepared = { THREE, renderer, scene, camera, session, front, hands, module: handsModule, face: faceModule };
+  window.quarDemo = prepared;
+  return prepared;
+}
+
+// --------------------------------------------------------- the sky module
+
+/**
+ * Where the site hosts what the sky module (`quar-sky.js`) runs: the face
+ * module's MediaPipe, shared, and 8th Wall's sky model (MIT), named by its
+ * version like MediaPipe's models, with its size in bytes for the same
+ * reason.
+ */
+export const SKY_FILES = {
+  mediapipe: FACE_FILES.mediapipe,
+  model: 'assets/models/sky_segmenter-8thwall-float16-1.tflite',
+  modelSize: 2528624,
+};
+
+/**
+ * The sky's options as the demos give them, with `options` added: where
+ * MediaPipe and the model are, and where the model runs as the address says
+ * (`?delegate=gpu` or `?delegate=cpu`).
+ */
+export function skyOptions(options = {}) {
+  const delegate = new URLSearchParams(location.search).get('delegate');
+  return { ...SKY_FILES, ...(delegate === 'gpu' || delegate === 'cpu' ? { delegate } : {}), ...options };
+}
+
+/**
+ * What the sky demo needs before the tap: Three.js, a renderer on the
+ * page's `#scene` canvas, a scene, a camera that sees far, the AR session
+ * for the back camera (with its camera's picture, which the sky is looked
+ * for in on the browser's AR: a small one does, since the model looks at
+ * 256 by 144), then the sky on it and its mask for Three.js. The sky module
+ * is loaded here and nowhere else, and its model starts loading at once.
+ * `session` and `sky`: more options for each.
+ */
+export async function prepareSky({ near = 0.05, far = 4000, session: forSession = {}, sky: forSky = {} } = {}) {
+  const THREE = await loadThree();
+  let module;
+  try {
+    module = await import('./quar-sky.js?v=0e34b18d00');
+  } catch (err) {
+    throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
+  }
+  const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), alpha: true, antialias: true });
+  // The sky is worked out for every pixel of the view: at most one and a
+  // half to each of the page's, where the other demos draw two.
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, 1, near, far);
+  const session = await ARSession.create({
+    renderer, scene, camera, stage: $('stage'),
+    ...sessionOptions({ cameraPicture: 'needed', pictureSize: 384, ...forSession }),
+  });
+  const sky = await module.Sky.create({ session, ...skyOptions(forSky) });
+  const mask = new module.SkyMask(THREE, sky);
+  const prepared = { THREE, renderer, scene, camera, session, sky, mask, module };
   window.quarDemo = prepared;
   return prepared;
 }

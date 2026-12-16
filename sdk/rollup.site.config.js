@@ -89,4 +89,31 @@ export default [{
   },
   plugins: [dts({ tsconfig: './tsconfig.json' })],
   external: ['three'],
+}, {
+  // The sky module (docs/assets/quar-sky.js), the third optional module: it
+  // rides on the AR session, and is handed the page's Three.js where it
+  // draws. MediaPipe and the model are not in it.
+  input: 'src/modules/sky/index.ts',
+  output: {
+    file: '../docs/assets/quar-sky.js',
+    format: 'es',
+    banner: '// Built from sdk/src/modules/sky by `npm run build:site` (in sdk/). Do not edit by hand.',
+  },
+  plugins: [
+    resolve(),
+    typescript({
+      tsconfig: './tsconfig.json',
+      compilerOptions: { declaration: false, declarationDir: undefined, sourceMap: false, outDir: '../docs/assets' },
+    }),
+  ],
+  external: ['three'],
+}, {
+  input: 'src/modules/sky/index.ts',
+  output: {
+    file: '../docs/assets/quar-sky.d.ts',
+    format: 'es',
+    banner: '// The declarations of quar-sky.js, built from sdk/src/modules/sky by `npm run build:site` (in sdk/). Do not edit by hand.',
+  },
+  plugins: [dts({ tsconfig: './tsconfig.json' })],
+  external: ['three'],
 }];

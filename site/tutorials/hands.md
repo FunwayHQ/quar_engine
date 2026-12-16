@@ -98,4 +98,4 @@ What has been tried: QUAR's hands demo, on the same module, has been tried on a 
 
 <!-- page: hands.html -->
 
-Next: the same pages as tutorials 1 and 2, as an A-Frame scene.
+Next: a night sky over the roofs, where the back camera sees the sky.

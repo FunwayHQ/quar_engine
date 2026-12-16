@@ -1,7 +1,7 @@
 // Written by scripts/build-site.py from site/tutorials/: what the zips of
-// the tutorials hold, the starter and faces and hands. A file with `text`
-// is put in as it is; one with `url` is fetched from the site (relative to
-// this module). Do not edit: run the script.
+// the tutorials hold, the starter, faces and hands, and the sky. A file
+// with `text` is put in as it is; one with `url` is fetched from the site
+// (relative to this module). Do not edit: run the script.
 export const STARTER_FILES = [
  {
   "path": "index.html",
@@ -57,7 +57,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=08b93a49a8"
+  "url": "../assets/quar-sdk.js?v=0e34b18d00"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -65,11 +65,11 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=08b93a49a8"
+  "url": "../pkg/quar_engine.js?v=0e34b18d00"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=08b93a49a8"
+  "url": "../pkg/quar_engine_bg.wasm?v=0e34b18d00"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -77,7 +77,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=08b93a49a8"
+  "url": "../assets/vendor/three.module.min.js?v=0e34b18d00"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -85,7 +85,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/aframe.min.js",
-  "url": "../assets/vendor/aframe.min.js?v=08b93a49a8"
+  "url": "../assets/vendor/aframe.min.js?v=0e34b18d00"
  },
  {
   "path": "vendor/LICENSE-aframe.txt",
@@ -119,7 +119,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=08b93a49a8"
+  "url": "../assets/vendor/three.module.min.js?v=0e34b18d00"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -127,7 +127,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "quar/quar-face.js",
-  "url": "../assets/quar-face.js?v=08b93a49a8"
+  "url": "../assets/quar-face.js?v=0e34b18d00"
  },
  {
   "path": "quar/quar-face.d.ts",
@@ -135,7 +135,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "quar/quar-hands.js",
-  "url": "../assets/quar-hands.js?v=08b93a49a8"
+  "url": "../assets/quar-hands.js?v=0e34b18d00"
  },
  {
   "path": "quar/quar-hands.d.ts",
@@ -176,5 +176,87 @@ export const FACES_AND_HANDS_FILES = [
  {
   "path": "models/LICENSE-Apache-2.0.txt",
   "url": "../assets/models/LICENSE-Apache-2.0.txt"
+ }
+];
+export const SKY_FILES = [
+ {
+  "path": "sky.html",
+  "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\"\n    content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n  <title>A night sky over the roofs</title>\n  <script type=\"importmap\">\n    { \"imports\": { \"three\": \"./vendor/three.module.min.js\" } }\n  </script>\n  <style>\n    html, body {\n      margin: 0; height: 100%;\n      background: #000; color: #fff;\n      font: 16px/1.4 system-ui, sans-serif;\n    }\n    #stage { position: fixed; inset: 0; overflow: hidden; }\n    #scene {\n      position: absolute; inset: 0;\n      width: 100%; height: 100%; display: block;\n    }\n    #note {\n      position: absolute; left: 16px; right: 16px; margin: 0 auto;\n      top: calc(env(safe-area-inset-top) + 16px);\n      max-width: 420px; padding: 10px 14px; border-radius: 12px;\n      background: rgba(0, 0, 0, 0.6); text-align: center;\n    }\n    button {\n      font: inherit; padding: 12px 28px; border: 0;\n      border-radius: 999px; background: #fff; color: #000;\n    }\n    button:disabled { opacity: 0.45; }\n    #moon-btn {\n      position: absolute; left: 50%; transform: translateX(-50%);\n      bottom: calc(env(safe-area-inset-bottom) + 24px);\n    }\n    #start {\n      position: fixed; inset: 0; padding: 24px;\n      display: flex; flex-direction: column; gap: 12px;\n      align-items: center; justify-content: center;\n      background: #111; text-align: center;\n    }\n    #loading { width: min(320px, 80vw); }\n    [hidden] { display: none !important; }\n    #start-error { color: #ff9a8a; max-width: 30em; }\n  </style>\n</head>\n<body>\n  <main>\n    <div id=\"stage\">\n      <canvas id=\"scene\"></canvas>\n      <p id=\"note\" role=\"status\" hidden></p>\n      <button id=\"moon-btn\" type=\"button\" hidden>Bring the Moon here</button>\n    </div>\n\n    <div id=\"start\">\n      <h1>A night sky over the roofs</h1>\n      <p>Point the phone at the sky: it turns to a starry night, with\n        the Moon behind the roofs and trees. The camera's picture stays\n        on this device.</p>\n      <p id=\"loading-words\">Loading the sky model.</p>\n      <progress id=\"loading\" max=\"1\" aria-labelledby=\"loading-words\">\n      </progress>\n      <button id=\"start-btn\" type=\"button\" disabled>Start</button>\n      <p id=\"start-error\" hidden></p>\n    </div>\n  </main>\n\n  <script type=\"module\">\n    import * as THREE from 'three';\n    import {\n      ARSession, preferenceFromAddress, threadFromAddress,\n    } from './quar/quar-sdk.js';\n    import { Sky, SkyLayer, SkyMask } from './quar/quar-sky.js';\n\n    const $ = (id) => document.getElementById(id);\n\n    const renderer = new THREE.WebGLRenderer({\n      canvas: $('scene'), alpha: true, antialias: true,\n    });\n    // The sky is worked out for every pixel: at most one and a half to\n    // each of the page's.\n    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));\n    const scene = new THREE.Scene();\n    // The sky is far off: the camera sees to a kilometre.\n    const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 1000);\n\n    const session = await ARSession.create({\n      renderer, scene, camera,\n      stage: $('stage'),\n      engine: async () => {\n        const engine = await import('./quar/pkg/quar_engine.js');\n        await engine.default({\n          module_or_path: './quar/pkg/quar_engine_bg.wasm',\n        });\n        return engine;\n      },\n      engineWorker: './quar/quar-engine-worker.js',\n      prefer: preferenceFromAddress(),\n      engineThread: threadFromAddress(),\n      // On the browser's own AR the sky is looked for in the camera's\n      // picture, which it hands over only with camera access. Refused,\n      // the page runs on the engine instead.\n      cameraPicture: 'needed',\n      pictureSize: 384,\n    });\n\n    // The sky, looked for in the session's camera, with MediaPipe and\n    // 8th Wall's sky model from this folder.\n    const sky = await Sky.create({\n      session,\n      mediapipe: {\n        bundle: './vendor/mediapipe/0.10.35/vision_bundle.js',\n        loader: './vendor/mediapipe/0.10.35/vision_wasm_internal.js',\n        wasm: './vendor/mediapipe/0.10.35/vision_wasm_internal.wasm',\n        wasmSize: 11153617,\n      },\n      model: './models/sky_segmenter-8thwall-float16-1.tflite',\n      modelSize: 2528624,\n    });\n    // The sky for Three.js: textures and uniforms any material can\n    // be drawn through.\n    const mask = new SkyMask(THREE, sky);\n\n    // MediaPipe and the model began to load when the sky was set up.\n    const LOADED = {\n      ready: 'The sky model is ready.',\n      failed: 'The sky model cannot run here.',\n    };\n    sky.onLoading(({ stage, share }) => {\n      if (share !== null) $('loading').value = share;\n      if (LOADED[stage]) $('loading-words').textContent = LOADED[stage];\n    });\n\n    // A night sky where the real sky is, and a dark veil over the rest\n    // of the picture. Each function is given a direction in the world;\n    // colours are premultiplied by their alpha.\n    const night = new SkyLayer(THREE, mask, {\n      uniforms: { uTime: { value: 0 } },\n      fragment: /* glsl */ `\n        uniform float uTime;\n        float hash(vec3 p) {\n          return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719)))\n            * 43758.5453);\n        }\n        vec4 skyColour(vec3 d) {\n          // Violet at the horizon, deep blue overhead.\n          float up = sqrt(clamp(d.y, 0.0, 1.0));\n          vec3 low = vec3(0.16, 0.1, 0.3);\n          vec3 high = vec3(0.01, 0.02, 0.08);\n          vec3 colour = mix(low, high, up);\n          // The sky in cells a quarter of a degree across: a star in\n          // one cell in fifty, round, its own brightness, twinkling.\n          vec3 cell = floor(d * 240.0);\n          float star = step(0.98, hash(cell));\n          float r = length(d - normalize(cell + 0.5)) * 240.0;\n          float disc = 1.0 - smoothstep(0.1, 0.45, r);\n          float phase = hash(cell + 7.0) * 40.0;\n          float twinkle = 0.65 + 0.35 * sin(uTime * 3.0 + phase);\n          float bright = hash(cell + 3.0);\n          colour += vec3(star * disc * twinkle * bright);\n          return vec4(colour, 1.0);\n        }\n        vec4 groundColour(vec3 d, float ground) {\n          return vec4(vec3(0.01, 0.02, 0.06) * 0.6, 0.6);\n        }\n      `,\n    });\n    scene.add(night.object);\n    session.onFrame(({ time }) => {\n      night.material.uniforms.uTime.value = time / 1000;\n    });\n\n    // The Moon, half a kilometre off: drawn only where the sky is, so\n    // that it goes behind the roofs and trees in the picture.\n    const moon = new THREE.Mesh(\n      new THREE.SphereGeometry(25, 32, 16),\n      new THREE.MeshBasicMaterial({ color: 0xf2ecdc }),\n    );\n    mask.apply(moon.material);\n    scene.add(moon);\n\n    // Where the phone points, at least 15 degrees above the horizon.\n    function bringTheMoon() {\n      const ahead = camera.getWorldDirection(new THREE.Vector3());\n      const around = Math.atan2(ahead.x, -ahead.z);\n      const up = Math.max(Math.asin(ahead.y), (15 * Math.PI) / 180);\n      moon.position.set(\n        Math.sin(around) * Math.cos(up),\n        Math.sin(up),\n        -Math.cos(around) * Math.cos(up),\n      ).multiplyScalar(500).add(camera.position);\n    }\n\n    // Once the world is levelled, which way is up is known: the Moon\n    // goes where the phone points then, and again at the button.\n    let placed = false;\n    session.onFrame(({ tracked }) => {\n      if (!placed && tracked && session.levelled) {\n        placed = true;\n        bringTheMoon();\n      }\n    });\n    $('moon-btn').addEventListener('click', bringTheMoon);\n    // Where the page is not shown over the AR view, a tap on the view.\n    session.onSelect(bringTheMoon);\n\n    window.ar = {\n      THREE, renderer, scene, camera, session, sky, mask, night, moon,\n    };\n\n    // What the person should know, said only when it changes.\n    function advice() {\n      if (!sky.ready) return 'Loading the sky model.';\n      if (session.backend === 'webxr') {\n        const picture = session.cameraPicture();\n        if (picture && !picture.orientationKnown) {\n          return 'Turn the phone a little, so that the page can tell'\n            + ' which way up the camera\\'s picture comes.';\n        }\n      }\n      if (sky.share < 0.03) return 'Point the phone at the sky.';\n      return '';\n    }\n    let said = null;\n    session.onFrame(() => {\n      const words = advice();\n      if (words === said) return;\n      said = words;\n      $('note').textContent = words;\n      $('note').hidden = !words;\n    });\n\n    $('start-btn').addEventListener('click', async () => {\n      $('start-btn').disabled = true;\n      $('start-error').hidden = true;\n      try {\n        await session.start(); // first, while the tap still counts\n      } catch (err) {\n        $('start-error').textContent = err.message;\n        $('start-error').hidden = false;\n        $('start-btn').disabled = false;\n        return;\n      }\n      $('start').hidden = true;\n      $('moon-btn').hidden = false;\n    });\n    $('start-btn').disabled = false;\n\n    sky.onError((err) => {\n      $('note').textContent = err.message;\n      $('note').hidden = false;\n    });\n    session.onEnd(() => {\n      placed = false;\n      $('start').hidden = false;\n      $('moon-btn').hidden = true;\n      $('start-btn').disabled = false;\n    });\n  </script>\n</body>\n</html>\n"
+ },
+ {
+  "path": "README-sky.txt",
+  "text": "QUAR sky\n========\n\nThe finished page of QUAR's tutorial on the sky, with what it needs. It is\na web site of its own: serve it as it is, and open its page in a browser.\n\nWhat is in it\n\n  sky.html               a night sky over the roofs, with the Moon behind\n                         them\n  quar/                  QUAR's AR session (quar-sdk.js) and engine (pkg/),\n                         the engine's worker, the sky module (quar-sky.js),\n                         their types (.d.ts), and QUAR's licence\n  vendor/                Three.js, and Google's MediaPipe 0.10.35\n                         (mediapipe/), each with its licence\n  models/                8th Wall's sky model, a note on where it came from\n                         and what was changed in it, and its licence (MIT)\n\nIt is laid out as the QUAR starter is, and every file the two share is the\nsame file: copy this folder's contents into the starter's folder to have\nthem all in one. The same goes for the faces and hands zip.\n\nTrying the page on this computer\n\n  In a terminal, in this folder:\n\n    python3 -m http.server 8000\n\n  (or `npx serve`, or any server of static files), then open\n  http://localhost:8000/sky.html in Chrome, Edge, Firefox or Safari. A\n  browser lets a page use the camera on localhost, but a laptop's camera\n  seldom sees the sky: the page is for a phone's back camera.\n\nTrying the page on a phone\n\n  A phone gives the camera and the motion sensors only to a page served\n  over HTTPS. Two ways:\n\n  - Put the folder on an HTTPS host. GitHub Pages is free: push the folder\n    to a repository, and in its settings choose Pages, then the branch.\n  - Android, with Chrome, over a USB cable: on the computer open\n    chrome://inspect/#devices, choose \"Port forwarding\", forward port 8000\n    to localhost:8000, then open http://localhost:8000/sky.html on the\n    phone.\n\nWhat runs where\n\n  On an iPhone, and on any phone whose browser has no AR of its own, the\n  page runs on the QUAR engine. On an Android phone with Google's ARCore,\n  Chrome has AR of its own, and the page runs on that instead, where the\n  browser grants the page its camera's picture (only some phones do);\n  elsewhere it runs on the engine.\n\n  The camera's picture is looked at by MediaPipe, in the page: it goes\n  nowhere. A first visit downloads about 16 MB (MediaPipe's WebAssembly,\n  11 MB, the sky model, 2.5 MB, and QUAR), or about 6.5 MB where the server\n  compresses what it sends. The browser needs WebAssembly with SIMD:\n  Safari 16.4, Chrome 91, or later.\n\n  This is MediaPipe 0.10.35, not a later one: from 1.0 on, MediaPipe's\n  tasks send Google usage metrics from the visitor's browser, and Google\n  asks pages to get their visitors' consent. 0.10.35 sends none.\n\nThe tutorials: https://engine.quar.pro/tutorials/\nQUAR: https://github.com/FunwayHQ/quar_engine (MIT licence, quar/LICENSE.txt)\nMediaPipe: Google's, Apache 2.0 (vendor/mediapipe/0.10.35/LICENSE.txt)\nThe sky model: 8th Wall's, MIT (models/LICENSE-8thwall.txt)\n"
+ },
+ {
+  "path": "quar/LICENSE.txt",
+  "text": "MIT License\n\nCopyright (c) 2026 Funway Interactive SRL\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n"
+ },
+ {
+  "path": "quar/quar-engine-worker.js",
+  "text": "// The QUAR engine's tracker in a worker (the AR session's `engineWorker`).\n// On a slow phone the engine takes most of every camera frame; here it\n// leaves the page free to be handed the motion sensors' readings.\nimport init, * as engine from './pkg/quar_engine.js';\nimport { serveTracker } from './quar-sdk.js';\n\nserveTracker(init().then(() => engine));\n"
+ },
+ {
+  "path": "quar/quar-sdk.js",
+  "url": "../assets/quar-sdk.js?v=0e34b18d00"
+ },
+ {
+  "path": "quar/quar-sdk.d.ts",
+  "url": "../assets/quar-sdk.d.ts"
+ },
+ {
+  "path": "quar/pkg/quar_engine.js",
+  "url": "../pkg/quar_engine.js?v=0e34b18d00"
+ },
+ {
+  "path": "quar/pkg/quar_engine_bg.wasm",
+  "url": "../pkg/quar_engine_bg.wasm?v=0e34b18d00"
+ },
+ {
+  "path": "quar/pkg/quar_engine.d.ts",
+  "url": "../pkg/quar_engine.d.ts"
+ },
+ {
+  "path": "vendor/three.module.min.js",
+  "url": "../assets/vendor/three.module.min.js?v=0e34b18d00"
+ },
+ {
+  "path": "vendor/LICENSE-three.txt",
+  "url": "../assets/vendor/LICENSE-three.txt"
+ },
+ {
+  "path": "quar/quar-sky.js",
+  "url": "../assets/quar-sky.js?v=0e34b18d00"
+ },
+ {
+  "path": "quar/quar-sky.d.ts",
+  "url": "../assets/quar-sky.d.ts"
+ },
+ {
+  "path": "vendor/mediapipe/0.10.35/vision_bundle.js",
+  "url": "../assets/vendor/mediapipe/0.10.35/vision_bundle.js"
+ },
+ {
+  "path": "vendor/mediapipe/0.10.35/vision_wasm_internal.js",
+  "url": "../assets/vendor/mediapipe/0.10.35/vision_wasm_internal.js"
+ },
+ {
+  "path": "vendor/mediapipe/0.10.35/vision_wasm_internal.wasm",
+  "url": "../assets/vendor/mediapipe/0.10.35/vision_wasm_internal.wasm"
+ },
+ {
+  "path": "vendor/mediapipe/0.10.35/LICENSE.txt",
+  "url": "../assets/vendor/mediapipe/0.10.35/LICENSE.txt"
+ },
+ {
+  "path": "models/sky_segmenter-8thwall-float16-1.tflite",
+  "url": "../assets/models/sky_segmenter-8thwall-float16-1.tflite"
+ },
+ {
+  "path": "models/sky_segmenter-8thwall-float16-1.txt",
+  "url": "../assets/models/sky_segmenter-8thwall-float16-1.txt"
+ },
+ {
+  "path": "models/LICENSE-8thwall.txt",
+  "url": "../assets/models/LICENSE-8thwall.txt"
  }
 ];
