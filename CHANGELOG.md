@@ -4,6 +4,52 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-16
+
+This release does six things:
+
+- **Finding its place again.** After the lens was covered or the phone
+  swung about, the engine finds where it is in its map from the picture
+  alone. When the camera comes back to what it mapped first, after a walk
+  round a room, the walk's drift is taken out.
+- **Real distances without a marker.** Moved side to side for a few
+  seconds, the phone's accelerometer puts the engine's world in metres.
+- **Pictures followed**, several at once, and labels round a bottle or a
+  cup.
+- **The layer around the tracker.** Coaching that says what to do next,
+  photos and video, A-Frame components, headsets through the browser's own
+  AR, and a made-up room for working on a page at a desk.
+- **Faces, hands and the sky**, as optional modules on Google's MediaPipe,
+  hosted with the site and kept out of the engine and the AR session: a
+  page that uses none of them downloads none of it.
+- **Learning it, and finding it.** Twelve tutorials, each ending in a
+  finished page that the site's tests run, with three downloads put
+  together in the browser. The site moved to engine.quar.pro, every page
+  says what it is to search engines and AI assistants, and a dated
+  comparison sets QUAR beside 8th Wall. A Claude Code plugin carries a
+  skill for building AR pages with QUAR.
+
+New demos: lungs and smoking, a beating heart, a toy ship in A-Frame, a toy
+railway, and faces, hands and the sky.
+
+What has been seen on phones, by eye:
+- the QR anchor on both phones, its tower staying once placed (2026-12-13);
+- photos and video on the Android phone, on the browser's own AR, and the
+  heart's sound on a phone (2026-12-14);
+- faces on the iPhone and on Android, and the A-Frame demo and the toy ship
+  on both phones (2026-12-15);
+- the hands demo, three times, each report leading to a change; the latest
+  changes have not been seen.
+
+Not yet seen on a phone: finding its place again, distances from the
+accelerometer, pictures followed, the engine in a worker on the Android
+phone, headsets, the toy railway, the sky and the tutorials' finished
+pages. They were measured in simulated rooms, on replays of the recordings
+made on the phones, with an emulator for the browser's own AR, and in a
+desktop browser. `documentation/PHONE-CHECKS.md` lists what to try.
+
+Nothing is published on crates.io or npm.
+
 ### The sky, the third optional module (2026-12-16)
 
 - **Asked for** after the forearm's round: "continue to the sky effects", the last of phase 9's three modules (decided on 2026-12-14 in `documentation/OPTIONAL-MODULES.md`: 8th Wall's sky model, which is MIT, run by MediaPipe). Which looks the demo has, how they are offered and how the tutorial's files come were the user's choices (below).
@@ -3640,6 +3686,8 @@ Nothing is published on crates.io or npm.
 
 | Version | WASM Size (gzip) | Tests | Features |
 |---------|------------------|-------|----------|
+| 0.6.0   | ~302KB           | 641 Rust, 751 SDK | Finding its place again, metres from the accelerometer, pictures followed and labels, coaching, photos and video, A-Frame, faces, hands and the sky |
+| 0.5.0   | ~255KB           | 659 Rust, 468 SDK | Surfaces, anchors, one AR session on the engine or the browser's own AR |
 | 0.4.0   | ~205KB           | 627 Rust, 540 SDK | Tracking that is checked against ground truth, gyroscope, map, QR reading |
 | 0.3.0   | ~51KB            | 493 Rust, 440+ SDK | Lighting |
 | 0.2.0   | ~48KB            | 426 Rust, 440 SDK | BA, LC, Planes |

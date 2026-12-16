@@ -67,7 +67,7 @@ The starter pages expect exactly these paths beside them. Without `--ref`
 the files come from the repository's main branch, every one from the same
 commit (the session and the engine must be built together). QUAR changes
 often: once a page works, pin the commit `SOURCE.txt` names with `--ref`.
-The release tags up to v0.5.0 predate the starter pages (no coaching, no
+The release tags before v0.6.0 predate the starter pages (no coaching, no
 worker, no A-Frame), so do not pin those.
 
 Run it as a command of its own, as written above: the skill lets that run

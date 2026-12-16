@@ -1,0 +1,131 @@
+# What to try on a phone (2026-12-16)
+
+Everything here was built after 14 December and has not yet been seen on a
+phone. It is in the order it is most worth trying, the outdoor parts first.
+Every page is on the live site from version 0.6.0 on.
+
+For each page, tell me which phone and which browser, and take a
+screenshot with **More** open. More says what ran (the browser's own AR,
+or QUAR's engine), and how fast. That is the part I cannot see from here.
+
+## Outdoors
+
+### 1. The sky (both phones)
+
+<https://engine.quar.pro/sky-demo.html>
+
+- Wait on the start screen until the model has loaded (it counts up), then
+  start, and point the phone at the sky.
+- **Night**: the sky should turn to a starry night only where the real sky
+  is. Roofs, trees and lamp posts stay as they are, a little darker.
+- Put the Moon just above a roof (**Bring here** puts it where the phone
+  points), then lower the phone until the roof's edge crosses the Moon. It
+  should go behind the roof.
+- Turn right round and back. The night should still be where the sky is,
+  and the Moon where you left it.
+- Hold the phone on its side for a while: the sky should still be found.
+- **Weather**: Snow (does the white settle on the ground, and not on the
+  walls?), Storm (does the lightning light up the street?), Rainbow.
+- **Flying**: Balloons, Lanterns (a dusk sky), Airship.
+- If you can, try a cloudy sky, a glass building, and bare branches against
+  the sky.
+- Screenshot of More: **Tracking by**, **The sky model runs on**, **Model
+  time a look**, **Looks a second**, **The picture looked at**. And: did it
+  feel smooth, or jerky?
+- Where the sky's edge is wrong (night drawn on a wall, or a roof turned
+  into sky), the photo button takes exactly what you see: send it.
+- On the A51 in Chrome, the sky needs camera access, which Chrome may ask
+  for. If More says QUAR's engine is tracking, access was refused or not
+  offered. If the page asks for a little turn of the phone, turn it a
+  little.
+
+### 2. The sky tutorial's page (one phone is enough)
+
+<https://engine.quar.pro/tutorials/try/sky.html>
+
+- Start, and point the phone at the sky: a night sky, with the Moon. Turn a
+  little, then press **Bring the Moon here**.
+- Point the phone at the ground: "Point the phone at the sky." should show.
+  Point it up again: the words go.
+
+### 3. Distances in metres (the iPhone)
+
+<https://engine.quar.pro/hit-testing.html>
+
+- Stand about 3 metres from a brick or stone wall: something with texture.
+  Count your steps, or measure.
+- Start, then move the phone side to side, a hand's width, for a few
+  seconds, until the hint stops asking for it and More's **Distances** says
+  "In metres, from the phone's motion".
+- Aim the ring at the wall. What distance does it read? Then at the ground
+  a few steps ahead: does that distance look right? The reading is how far
+  the ring is from the phone.
+
+### 4. Finding its place again (the iPhone)
+
+<https://engine.quar.pro/wall-demo.html>
+
+- Hang a picture on a textured wall. Cover the lens with your hand, take a
+  step or two to the side, and uncover it facing the same wall. Does the
+  picture come back to its place within a second or so?
+- If you have a minute, the same as a recording:
+  <https://engine.quar.pro/record.html>. Look at the wall for a few seconds
+  while moving a little, cover the lens, step aside, uncover it facing the
+  same wall, then stop and save. Send me the zip.
+
+## Anywhere
+
+### 5. The watch on the wrist (the iPhone, then the A51)
+
+<https://engine.quar.pro/hands-demo.html>
+
+- **Watch**, palm up, then back up. Bend the wrist up and down: the watch
+  should follow the arm, not the hand.
+- Hold the wrist still and bring the phone nearer. The watch should stay
+  put, and keep its size.
+- **Points**: the arm drawn along your arm, with a band where the strap
+  goes. The hint says how far the wrist is bent.
+- With a sleeve down to the wrist, the arm is taken to go straight on from
+  the hand, at an average width. That is expected.
+- Screenshot of More: **The hand model runs on**, **Model time a frame**,
+  **Frames looked at a second**, **Forearm, measured in the picture**.
+
+### 6. The toy railway (on a floor or a table)
+
+<https://engine.quar.pro/railway-demo.html>
+
+- Place it, and watch both trains. Try **Stop** and **Go**, **Whistle** and
+  **Move**. Does it stay put while you walk round it? Do the trains run
+  smoothly?
+
+### 7. QUAR's engine in a worker (the A51, in Chrome)
+
+<https://engine.quar.pro/hit-testing.html?tracking=engine>
+
+- Screenshot of More: **Engine runs** (it should say in a worker),
+  **Reading the picture**, **Frames tracked per second**, **Gyroscope**
+  (does it reach "In use"?), **Motion readings**.
+- Is it better than last time? You wrote then that it worked, but worse
+  than the browser's own AR.
+
+### 8. The tutorials' finished pages (a few, either phone)
+
+- <https://engine.quar.pro/tutorials/try/first-page.html>: a cube ahead.
+- <https://engine.quar.pro/tutorials/try/floors-and-tables.html>: the ring,
+  and things placed with a tap.
+- <https://engine.quar.pro/tutorials/try/faces.html>: glasses and a red
+  nose (the front camera).
+- <https://engine.quar.pro/tutorials/try/hands.html>: a light on the tip of
+  the index finger, which turns gold when you pinch.
+
+### 9. Photos and video on QUAR's engine (the iPhone)
+
+- In any page above, take a photo and a short video. Do they come out the
+  right way up, with the place and what you put there? Does the video play
+  in Photos?
+
+## When something goes wrong
+
+A screenshot with More open, which phone and browser, and what you did
+just before. For anything about tracking, a recording from the record page
+says more than anything else (`documentation/RECORDING.md` says how).

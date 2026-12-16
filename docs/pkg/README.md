@@ -6,18 +6,24 @@
 
 # QUAR Engine
 
-**Markerless AR camera tracking for the browser, in Rust and WebAssembly**
+**An open-source WebAR SDK: markerless AR in the browser on iPhone and Android, with camera tracking in Rust and WebAssembly**
 
 **Landing page, with a live tracker and all the demos: [engine.quar.pro](https://engine.quar.pro/)**
+
+**New to AR? The [tutorials](https://engine.quar.pro/tutorials/) go from a first page to things on floors, walls, QR codes, pictures, faces, hands and the sky, with a starter folder to download**
 
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![WASM](https://img.shields.io/badge/WebAssembly-Ready-blueviolet.svg)](https://webassembly.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-659%20Rust%20%7C%20474%20SDK-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/Tests-641%20Rust%20%7C%20646%20SDK-brightgreen.svg)](#testing)
 
-QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 276 KB gzipped), and runs entirely on the device.
+QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 300 KB gzipped), and runs entirely on the device.
 
 Its TypeScript SDK puts the engine and the browser's own AR (WebXR) behind one AR session. A page written on it runs on the engine on an iPhone, and on the browser's AR on an Android phone that has Google's ARCore.
+
+Optional modules sit beside the core, each a file of its own that a page loads only if it needs it. The first is for faces: glasses, hats, masks and make-up on the front camera's picture. The second is for hands, with either camera: a watch on the wrist, a flame in the palm, sparks from the fingertips. The third is for the sky: a starry night, snow or balloons where the real sky is, behind roofs and trees. All three run on Google's MediaPipe in the page itself; the sky's model is 8th Wall's own.
+
+Coming from 8th Wall? [QUAR Engine and 8th Wall, compared](https://engine.quar.pro/compare/8th-wall.html) sets the two side by side, from each one's own pages.
 
 ## Features
 
@@ -28,24 +34,31 @@ Working, and checked against simulated scenes with known answers:
 - **Gyroscope for rotation** - tells a turn from a step sideways, which a camera alone often cannot, and keeps the orientation going when the picture gives nothing to hold on to. Browsers disagree about the gyroscope's axes and timing, so the engine weighs every way of reading it against the picture (which of them explains how the tracked points moved, as a turn or as a turn and a step) before using one, and leaves the gyroscope out if none does. A page can hand back what was found last time (`set_gyro_reading`), and the gyroscope is then in use from the first frame
 - **Checked on recordings from a phone** - a session can be recorded on the device and replayed bit for bit on a laptop, where a tool measures how far virtual objects would slide against the picture
 - **QR codes** - found on light or dark backgrounds, turned or tilted; read up to version 6 (41 modules a side: digits, capitals, bytes, with error correction); located with their distance and tilt. Checked against codes written by an independent encoder
+- **Distances in metres from the accelerometer** - one camera cannot measure distance, but the phone's accelerometer can say how far the phone moved. Given its readings raw (`push_acceleration`), the engine compares them with its own account of the motion over stretches of two seconds, and once four agree it puts its world in metres (`units()`), anchors and surfaces included. It takes a few seconds of moving the phone side to side. In two simulated rooms a metre of travel then comes out as 0.999 and 1.043; on the iPhone recordings in which the phone travelled, it measured after 6 seconds or so. Not yet checked against anything of known size, nor tried live on a phone
 - **Scale from a known target** - a QR code or image target of known size, seen from two places, tells the tracker how many of its units make a metre
-- **Image targets** - ORB matching, RANSAC homography, planar pose
+- **Image targets** - a known picture is found (ORB matching, RANSAC homography, planar pose), then followed from frame to frame: its points are carried on by optical flow and measured against the picture itself, which places it more exactly than finding it afresh (corners about 0.1 px out against 0.7 to 0.9) at less than half the cost. Several pictures can be registered; those not in view are looked for in turn. A picture wrapped round a bottle or a cup (a cylinder or a cone) is found and followed too, with the object's pose and the label's curved outline. Measured on drawn pictures, not yet on a phone
 - **Floors, table tops and walls** - the engine finds the flat parts of the scene in its map, level ones and upright ones, each with an outline and a number that it keeps, and says what a line of sight lands on (`surfaces()`, `hit_test(x, y)`). Which way is up it learns from the phone's orientation sensor, given raw like the gyroscope. In a simulated room the floor, a table and two walls come out within 2 degrees of how they lie and 2% of where they are; on the recordings from a phone it finds the floors, a desk top, a shelf front and a monitor
 - **What is placed stays where it was put** - a place handed to the engine as an anchor (`place_anchor`) is carried along whenever the tracker corrects its map. In simulated rooms a thing hung on a wall is within a pixel of its place after the phone has turned to another wall, been walked along it with footfalls that jolt it, and turned back; and after two swings of the arm fast enough to smear the picture, a thing stood on the floor and one hung on a wall are both within 2.5 px of theirs
 - **Finding its place again** - after the picture is lost (a hand over the lens, a phone put down and picked up a step away), the tracker recognises what it mapped wherever the camera now is, and takes its place from it; what was placed goes back to its place. Every mapped point keeps a description of how it looks (ORB, turned upright by gravity, at four sizes), and the place comes from three recognised points at a time (P3P), checked against the gyroscope and against the rest of the map. In simulated rooms, after a hand covered the lens for three seconds while the holder walked a metre back and most of one aside, what was hung is within 0.2 px of its place, with or without the motion sensors; in another room made the same way the tracker is not fooled. Not yet tried on a phone
 - **One AR session for iPhone and Android** - the SDK's `ARSession` runs on this engine, or on the browser's own AR (WebXR) where the phone has it, and reports the same thing on both: a level world with its origin where the phone started, floors, table tops and walls, what the middle of the screen lands on, and objects held in place. On WebXR the units are metres. The demos that place things are built on it. Checked with an emulated WebXR phone (IWER, Meta's emulator, standing in a furnished office)
+- **Coaching** - the SDK's `Coaching` says what the person holding the phone should do next, one thing at a time: point at something with more detail, look back at what was placed, move a little to one side so the engine sees depth, find a floor or a wall, move side to side to measure distances. The demos show it beside a small phone making the motion asked for. Not yet tried on a phone
+- **Photos and video** - the session takes a photo of what it shows, the camera's picture and the scene together, or records it as a video (MP4 where the browser makes it, else WebM). On the browser's own AR only where it hands its camera picture to the page; which way up that picture comes, the session learns from how it moves as the phone tilts. The demos that place things have a shutter and a record button. Checked in headless Chromium and on the emulated WebXR phone; not yet tried on a phone
+- **A-Frame** - the same session runs in an A-Frame scene, through four components: one on the scene, one that keeps an entity where it was put, a ring that lands where the middle of the view does, and the outlines of the surfaces found. A-Frame 1.8 is hosted with the site, and two demos are written in it (shapes put on surfaces, and a toy ship in a tank of water). Checked on the engine and on the emulated WebXR phone, and both demos seen working on an iPhone and on a Samsung Galaxy A51
+- **Faces, an optional module** - `quar-face.js`, a file of its own, runs Google's MediaPipe (release 0.10.35, hosted with the site, as is its face model) on the front camera's picture in the page: each face's place and turn, its 478 points in metres and 52 expression weights; things kept on a face or on one of its points; the face's own surface to paint (a mask, make-up); and the head hiding what is behind it. Photos and video are saved as others see the face, while the view is shown as a mirror would. A-Frame components too. Checked in headless Chromium against a drawn head whose every point is known: its points lie on average 2.9 to 3.7% of the distance between the eyes from where they are drawn, and its distance is within 1 to 3.5%. Seen working on an iPhone and on Android
+- **Hands, an optional module** - `quar-hands.js`, another file of its own, runs MediaPipe's hand model in the page on the camera of a session the page already has: the AR session's back camera (on the engine, and on the browser's AR where it hands its camera picture over) or the face session's front camera. For each hand: which hand it is, its 21 points in the session's world, the wrist and the palm with the hand's own axes, how open it is and how far apart thumb and finger are; things kept on a hand or on one of its points; the hand and forearm hiding what is behind them. A-Frame components too. Checked in headless Chromium against drawn hands whose every point is known: their points lie 5.4 to 6.8% of the palm's length from where they are drawn, and their distance within 10% of an average hand's (within 15% for hands lying tilted away, as on a table); on the emulated WebXR phone, 5.5%. Tried three times on a phone (see below). The forearm is measured in the camera's picture, and where it runs: the watch's strap and the hand's hider go round the arm as seen, along it where the wrist is bent; a hand keeps its side while the model wavers. On one person's phone video, run on a laptop, the arm measured 1.2 to 1.35 times an average one with the palm up, and the hand was called a left one throughout, where it had been called a right one for a moment twice. Not yet tried on a phone
+- **The sky, an optional module** - `quar-sky.js`, a third file of its own, runs 8th Wall's sky model (MIT licence; the model their sky effects ran) on MediaPipe's runtime, in the page, on the back camera of the AR session: on the engine, and on the browser's own AR where it hands its camera picture over. Each look is turned so that the sky is at the top whichever way the phone is held, steadied from look to look, and written into a map of the world's directions, so that the sky behind the person, or at the edge of the view, is still known. `SkyMask` hands Three.js where the sky is, so that a new sky (`SkyLayer`), or anything far off, is drawn only there, behind roofs and trees. A-Frame components too. Checked in headless Chromium on a real park's panorama (CC0) shown as the camera's picture: the share of the picture that is sky within 0.01 of the panorama's own, on the engine and on the emulated WebXR phone. Not yet tried on a phone
 - **Lighting estimation** - ambient and directional light, colour temperature
 - **Feature detection and ORB descriptors** - 256-bit binary descriptors with Hamming distance matching
 
 In the repository as modules with unit tests, but not yet connected to the tracker or the demos:
 
-- **Accelerometer fusion** - IMU preintegration and scale estimation
+- **IMU preintegration** - the accelerometer and gyroscope integrated between keyframes (the measure of metres does without it)
 - **Bundle adjustment** - Levenberg-Marquardt optimization (a local adjustment was tried in the tracker and brought no measurable gain; see the changelog)
 
 ### Limits to know about
 
 - **The field of view must be about right.** The tracker assumes 70 degrees along the longer side of the frame, which is what an iPhone's main camera measures. Assuming a lens 10 degrees too narrow makes the pose several times shakier (too wide costs little); set it with `set_field_of_view`. `tools/replay.mjs --fov-search` finds it from a recording.
-- **Scale is relative.** One camera cannot measure distance, so positions are scaled so that the typical scene point is `scale` units away (1.5 by default; `set_scale` changes it).
+- **Scale is relative until the accelerometer has measured it.** One camera cannot measure distance, so positions are scaled so that the typical scene point is `scale` units away (1.5 by default; `set_scale` changes it). Given the accelerometer, the engine puts its world in metres once the phone has been moved side to side for a few seconds; held still, or turned on the spot, it never does, and on a phone whose page is handed fewer than about ten readings a second it cannot. It measures once: the map's scale can drift afterwards (5% on one recording).
 - **Drift is held down, not removed.** The map keeps the error from growing while the camera stays near what it has mapped, and when the camera comes back to a part of the map it had looked away from, the drift picked up meanwhile is taken out again, wherever in the picture that part appears, provided it is seen from about the side and from a distance not too unlike the one it was mapped from. After the picture is lost, or while the pose rests on nothing it mapped, the map is recognised anywhere in the picture (see above), if it is seen from about the side and from between half and twice the distance it was mapped from. After a walk round a room, what was mapped at the start is found again wherever it appears in the picture, and the drift gathered on the way is taken out (its scale too, where that has drifted). Coming back from the other side, the map is not recognised, and tracking goes on from wherever it thinks it is. A rough walk, with footfalls that smear the picture, costs a few pixels while it lasts.
 - **What is placed has to be put on an anchor.** A thing left at a fixed position stays there while the map around it is corrected, and ends up beside its place. Parts of the map that were never seen together (the floor before a fast swing of the arm, the wall after it) stay apart, and a thing anchored on one is drawn at a best guess while the tracker is in the other.
 - **Anchors and the newest repairs of the map have been tried on a phone only by eye** (finding a part of the map again anywhere in the picture, putting slipped points back): on an iPhone the wall and rocket demos, which keep what they place on anchors, work. Taking out the drift of a walk round a room has not been tried on a phone at all. They are measured in simulated rooms and on replays of the recordings.
@@ -53,6 +66,9 @@ In the repository as modules with unit tests, but not yet connected to the track
 - **Surfaces have been tried on a phone only by eye.** On an iPhone, hit testing, walls and the rocket work. They are measured in simulated rooms and on replays of the recordings.
 - **Without a gyroscope, a flat scene is read wrongly.** A camera passing over a floor that fills the picture cannot tell travelling from turning by the picture alone; in simulation the orientation ends up to 22 degrees off. With the gyroscope the same path is tracked to within 0.1 degrees. A page that is refused the motion sensors tracks rooms with depth in them, not bare floors.
 - **Real-phone evidence is thin.** Seven recordings from one iPhone, replayed on a laptop, and what was seen on two phones; besides that, simulated scenes and desktop Chrome. On Android (a Samsung Galaxy A51) the engine runs and tracks, at about 10 frames a second, and the gyroscope stays unchecked there because the busy page is handed too few of its readings; the toy rocket and the wall demo work there on the browser's own AR. The AR session now runs the engine in a worker on such browsers, which reads the camera's frames itself and leaves the page free to be handed the readings (measured in desktop Chrome with a slowed processor; not yet tried on the phone). Recordings from real devices are very welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Faces have been seen on two phones, by eye.** The face demo works on an iPhone and on an Android phone (2026-12-15); nothing was measured there. Everything measured is from headless Chromium on a laptop, on a drawn head, with MediaPipe on the processor. Sizes and distances are those of an average face (MediaPipe fits its mean face to what it sees), so a large face is taken to be nearer than it is. The module needs WebAssembly with SIMD (Safari 16.4 or later, Chrome 91 or later), and a first visit downloads about 7 MB.
+- **Hands have been tried three times on a phone.** First the watch on a hand lying back up stood off the wrist and too small. How a hand is placed was redone the same day (its tilt and distance from where the wrist and knuckles are seen); on the second try, on a hand held palm up, the watch's strap sat on the wrist but was drawn narrower than the wrist. The forearm was then measured in the picture and the watch sized to it; on the third try the watch sat on the wrist but was at times too large, and shook. A hand's pose is now filtered, the arm's width set once, the watch's case drawn at a real watch's size with its strap round the arm, and the arm's own line followed where the wrist bends, which a phone has not yet shown. It needs the arm's skin seen just behind the wrist: with a sleeve down to the wrist the arm stays an average one, straight on from the hand. One camera cannot see a bend towards it or away from it, so the arm is taken to bend as little as the picture allows, and a new bend is followed about half a second late. The hands demo's "Points" view shows what the model finds, and the hand as it is placed from it. A palm facing the camera and turned to one side can still be read as turned to the other. Everything measured is from headless Chromium on a laptop, on drawn hands, with MediaPipe on the processor, where the model took 82 to 116 ms a frame. Every hand is taken to be an average one (9.8 cm from the wrist to the knuckles), so a child's hand is taken to be further off than it is. On the browser's own AR the hands need camera access, which only some phones grant, and the page has to learn which way up the browser hands its picture over, from a little turn of the phone, before the first hand is found. A first visit downloads about 11 MB.
+- **The sky has not been tried on a phone.** Everything measured is from headless Chromium on a laptop, on one park's panorama, with the model on the processor (about 28 ms a look there, three looks a second). How the model fares on other skies (dusk, fog, a city at night) has not been measured. The sky is found in the back camera's picture only: on the browser's own AR that needs camera access, which only some phones grant, and a little turn of the phone, so that the page learns which way up the picture comes. Everything drawn in the sky is far off, so it stands in the same directions as the phone moves; nothing is placed on the ground but the snow's cover. A first visit downloads about 16 MB with QUAR and Three.js (about 6.5 MB from a server that compresses what it sends).
 - **The browser's own AR has been tried on one phone.** On a Samsung Galaxy A51 the wall and rocket demos work on it. Beyond that it is tested against an emulator, which does not cover the page shown over the AR view, taps on the view, light estimation, or how well ARCore itself tracks. Where the browser grants camera access, the QR anchor demo reads codes in the browser's camera picture; that is tested with camera access emulated, and not yet tried on a phone. The image target demo does the same with pictures, tested the same way. The QR detection demo stays on the engine everywhere.
 
 ## Live Demos
@@ -66,19 +82,32 @@ Start at the **[landing page](https://engine.quar.pro/)**: it runs the tracker o
 | [Hit testing](https://engine.quar.pro/hit-testing.html) | The floors, table tops and walls the engine finds, outlined; markers placed on whichever the ring lands on (an assumed floor until one is found) |
 | [Walls](https://engine.quar.pro/wall-demo.html) | Point at a wall with something on it, step sideways, and hang a picture on it |
 | [Toy rocket](https://engine.quar.pro/rocket-demo.html) | Stand a rocket on the floor, launch it, follow it up; it lands by parachute |
+| [A-Frame scene](https://engine.quar.pro/aframe-demo.html) | The same session in a scene written in A-Frame: put shapes on a floor, a table or a wall |
+| [Toy ship](https://engine.quar.pro/ship-demo.html) | A small tank of water on a table or the floor, with a toy steamer sailing round an island in it; make waves and watch it rock. Written in A-Frame |
+| [Toy railway](https://engine.quar.pro/railway-demo.html) | A wooden railway on the floor or a table: two trains run round their own loops, through a tunnel, past a station and over a level crossing whose barriers come down as the train comes. Not yet tried on a phone |
+| [Lungs and smoking](https://engine.quar.pro/lungs-demo.html) | A pair of lungs on a table, through forty years of smoking and twenty after stopping, with the airways inside and a healthy pair beside them for comparison. A teaching sketch, not measured from anyone's lungs |
 | [Basic tracking](https://engine.quar.pro/basic-tracking.html) | The shortest complete example |
 | [QR detection](https://engine.quar.pro/qr-target-demo.html) | Outline a QR code, read what it says and estimate its distance |
 | [QR anchor](https://engine.quar.pro/qr-tracking-demo.html) | A 3D object that stands on a QR code, tilts with it, and stays in place when the code leaves the view or is taken away |
-| [Image target](https://engine.quar.pro/image-target-demo.html) | Lay a frame on a picture you choose, and keep it there when the picture leaves the view |
+| [Image target](https://engine.quar.pro/image-target-demo.html) | Lay a frame on a picture you choose, flat or wrapped round a bottle, and keep it there when the picture leaves the view |
+| [Face effects](https://engine.quar.pro/face-demo.html) | Glasses and a top hat, a painted mask or make-up on your face, with the front camera; the hat lifts when you raise your eyebrows. Google's MediaPipe finds the face on the phone itself |
+| [Hand effects](https://engine.quar.pro/hands-demo.html) | A watch that tells the time on your wrist, a little flame over an open palm, or sparks from your fingertips, with the back camera or the front one |
+| [Sky effects](https://engine.quar.pro/sky-demo.html) | The real sky turned into a starry night with the Moon, a snowfall, a storm or a rainbow, or filled with balloons, lanterns and an airship, behind roofs and trees. 8th Wall's sky model finds the sky, on the phone itself |
 | [Lighting estimation](https://engine.quar.pro/lighting-estimation.html) | A sphere lit the way the camera sees the room |
 | [Feature detection](https://engine.quar.pro/feature-demo.html) | FAST corners, drawn live |
 | [Camera and gyroscope](https://engine.quar.pro/advanced-demo.html) | The tracker's turn rate against the gyroscope's |
 | [Worker thread](https://engine.quar.pro/worker-demo.html) | The tracker in a Web Worker, compared with the main thread |
 | [Record a session](https://engine.quar.pro/record.html) | Save a few seconds of frames and sensor readings to a file that `tools/replay.mjs` replays exactly |
 
-On an Android phone whose browser has AR of its own (Chrome or Samsung Internet, with Google's ARCore), the AR cube, hit testing, walls and toy rocket run on that, in metres, and so do the QR anchor and the image target where the browser hands the page its camera picture; each says under "More" what it runs on. Add `?tracking=engine` to the address to run this engine there instead. The other demos show the engine's insides and run on it everywhere.
+On an Android phone whose browser has AR of its own (Chrome or Samsung Internet, with Google's ARCore), the AR cube, hit testing, walls, toy rocket, A-Frame scene, toy ship and toy railway run on that, in metres, and so do the QR anchor and the image target where the browser hands the page its camera picture; each says under "More" what it runs on. Add `?tracking=engine` to the address to run this engine there instead. On a computer, `?tracking=preview` runs those that need no camera picture in a made-up room, to try a page without a phone (it shows nothing of how tracking does). Headsets' browsers run the same pages on their own AR, aimed with a controller; that has been tried only in an emulator. The other demos show the engine's insides and run on it everywhere.
 
 For the QR demos, open the [demo QR code](https://engine.quar.pro/assets/demo-qr.svg) on another screen and point the phone at it; for the image target demo, the [demo picture](https://engine.quar.pro/assets/demo-target.jpg). Set the code's size under "More" to its size as shown.
+
+## Tutorials
+
+Twelve [tutorials](https://engine.quar.pro/tutorials/), for web developers making their first AR page: a cube in the room; things on floors and tables; a photo hung on a wall; coaching and real sizes (a measuring tape); a tower on a QR code; a frame on a picture, or a label round a bottle; photos and video; glasses on a face; a light on a fingertip and a band round the wrist; a night sky over the roofs; the same in A-Frame; and the engine by itself, with recording a session to report a tracking problem. Each ends in a finished page, with a QR code of its address to open it on a phone. The index's "Download the starter" puts a folder together in the browser from the site's own files: the SDK, the engine, Three.js, A-Frame and every finished page but those of faces, hands and the sky, ready to serve. Faces and hands come in a zip of their own, laid out the same way ("Download faces and hands"): their two pages, the face and hands modules, MediaPipe 0.10.35 with its face and hand models, and Three.js, about 13 MB where the starter is about 1.2. The sky comes in a third ("Download the sky", about 6.4 MB): its page, the sky module, the AR session and the engine, MediaPipe 0.10.35 with 8th Wall's sky model, and Three.js.
+
+Every piece of code a tutorial shows is cut from its finished page when the site is built (`scripts/site_tutorials.py`, sources in `site/tutorials/`), and the site tests run each finished page in a made-up room and, where it places things, on an emulated phone; those of faces and hands before a drawn head and drawn hands, and the sky's in a park's panorama. The finished pages have not been tried on a phone.
 
 ## Quick Start
 
@@ -109,7 +138,7 @@ console.log('QUAR Engine:', version());
 
 // Create 6DoF tracker
 const tracker = new Tracker6DoFHandle(640, 480);
-tracker.set_scale(1.5);          // how far away the scene is, in metres (a single camera cannot measure it)
+tracker.set_scale(1.5);          // how far away the scene is, in metres (a camera cannot measure it; the accelerometer can, below)
 tracker.set_field_of_view(70);   // the camera's field of view along the frame's longer side, in degrees (70 is the default)
 
 // The gyroscope, exactly as the browser reports it. Nothing is converted:
@@ -122,6 +151,13 @@ window.addEventListener('devicemotion', (event) => {
   if (r && r.alpha !== null) {
     tracker.push_rotation_rate(event.timeStamp, r.alpha, r.beta, r.gamma, screen.orientation.angle);
   }
+  // The accelerometer, raw too. Once the phone has been moved side to side
+  // for a few seconds, the engine puts its world in metres
+  // (tracker.units() === 'metres').
+  const a = event.acceleration;
+  const g = event.accelerationIncludingGravity;
+  tracker.push_acceleration(event.timeStamp, a?.x ?? NaN, a?.y ?? NaN, a?.z ?? NaN,
+    g?.x ?? NaN, g?.y ?? NaN, g?.z ?? NaN, screen.orientation.angle);
 });
 
 // The orientation sensor, raw as well: the engine learns from it which way
@@ -212,6 +248,32 @@ placeButton.onclick = () => session.hold(marker); // kept in place while the wor
 
 The site's placing demos load the session as one file, `docs/assets/quar-sdk.js` (`npm run build:site` in `sdk/`).
 
+In an A-Frame scene the session comes from components (`registerAFrame`, then `quar-ar` on the scene and `quar-hold` on what is placed); [sdk/README.md](sdk/README.md#a-frame) shows how.
+
+The face module is a second file, `docs/assets/quar-face.js` (with `quar-face.d.ts`), built the same way from `sdk/src/modules/face/`, with a session of its own (`FaceSession`) and A-Frame components (`registerFaceAFrame`); [sdk/README.md](sdk/README.md#faces-an-optional-module) shows how. Google's MediaPipe and its face model are hosted beside it, in `docs/assets/vendor/mediapipe/0.10.35/` and `docs/assets/models/` (Apache 2.0; `npm run vendor:mediapipe` copies them and checks each file's hash). Later releases of MediaPipe send Google metrics from the visitor's browser, so 0.10.35 is the one hosted.
+
+The hands module is a third file, `docs/assets/quar-hands.js` (with `quar-hands.d.ts`), built from `sdk/src/modules/hands/`. It has no session of its own: `Hands` looks in the camera of the AR session or of a face session, and `registerHandsAFrame` adds its components; [sdk/README.md](sdk/README.md#hands-an-optional-module) shows how. Its model, MediaPipe's hand landmarker, is hosted in `docs/assets/models/` beside the face model.
+
+The sky module is a fourth file, `docs/assets/quar-sky.js` (with `quar-sky.d.ts`), built from `sdk/src/modules/sky/`. It rides on the AR session (`Sky.create({ session, ... })`); `SkyMask` and `SkyLayer` draw with Three.js, and `registerSkyAFrame` adds its components; [sdk/README.md](sdk/README.md#the-sky-an-optional-module) shows how. Its model is 8th Wall's (MIT, `docs/assets/models/sky_segmenter-8thwall-float16-1.tflite`, with its licence and a note of where it came from). MediaPipe's image segmenter will not run a model whose metadata does not say how to scale the picture, and 8th Wall's has none: `npm run vendor:mediapipe` fetches it, checks its hash, writes that metadata into it (`sdk/tflite-metadata.mjs`) and checks the result's hash. Nothing else in the file is changed.
+
+### Building AR pages with Claude Code
+
+This repository is also a plugin marketplace for [Claude Code](https://code.claude.com), with one plugin, `quar`. Its skill, `ar-pages`, teaches Claude to build AR pages with QUAR: it starts from tested starter pages (Three.js, A-Frame, or the engine by itself), copies QUAR's files into the site with a script (no CDN), and knows the rules that are easy to get wrong and what QUAR cannot do yet. In Claude Code:
+
+```text
+/plugin marketplace add FunwayHQ/quar_engine
+/plugin install quar@quar-engine
+```
+
+On Claude Code 2.1.275 or later, `/plugin install quar --marketplace FunwayHQ/quar_engine` does both. From a shell, a checkout of only the plugin's folders:
+
+```bash
+claude plugin marketplace add FunwayHQ/quar_engine --sparse .claude-plugin plugins
+claude plugin install quar@quar-engine
+```
+
+Then ask for an AR page in your own words ("a page where my phone stands a cube on the floor"), or call the skill by name: `/quar:ar-pages`. `claude plugin marketplace update quar-engine`, then `claude plugin update quar@quar-engine`, brings it up to date: it follows this repository's main branch. The plugin lives in [`plugins/quar/`](plugins/quar/).
+
 ## Architecture
 
 Based on [ORB-SLAM3](https://github.com/UZ-SLAMLab/ORB_SLAM3) (Campos et al., IEEE T-RO 2021):
@@ -267,17 +329,22 @@ quar_engine/
 |   +-- adaptive/           # Quality controller
 +-- sdk/                    # TypeScript SDK
 |   +-- src/
-|       +-- session/        # ARSession: the engine back end and the WebXR back end, one world
+|       +-- session/        # ARSession: the engine back end and the WebXR back end, one world; A-Frame components
+|       +-- modules/face/   # The face module (quar-face.js): Google's MediaPipe behind a session of its own; A-Frame components
+|       +-- modules/hands/  # The hands module (quar-hands.js): hands in the camera of either session; A-Frame components
+|       +-- modules/sky/    # The sky module (quar-sky.js): the sky in the AR session's camera, kept all round; A-Frame components
 |       +-- ar/             # Tracker6DoF: the engine's tracker wrapped
 |       +-- lighting/       # LightingManager
 |       +-- imu/            # IMUManager, filters
 |       +-- worker/         # The tracker in a Web Worker
 |       +-- debug/          # DebugOverlay
 +-- docs/                   # The site GitHub Pages serves: landing page, demos, the built engine
-+-- site/                   # Sources of the demo pages (a shared layout and one file per demo)
-+-- scripts/build-site.py   # Builds docs/ from site/, the example copies and the version tags
++-- site/                   # Sources of the demo pages (a shared layout and one file per demo) and of the tutorials
++-- scripts/build-site.py   # Builds docs/ from site/, the example copies and the version tags (the tutorials with site_tutorials.py)
 +-- examples/               # Three of the demos, with paths that work from this folder
-+-- tests/                  # Ground-truth tests (Rust), tests of the built engine (Node) and of the site (Playwright)
++-- tests/                  # Ground-truth tests (Rust), tests of the built engine (Node), of the site (Playwright) and of the Claude Code plugin (Node)
++-- plugins/quar/           # The Claude Code plugin: the ar-pages skill, its starter pages and get-quar.mjs
++-- .claude-plugin/         # This repository as a Claude Code plugin marketplace
 +-- tools/replay.mjs        # Replays a session recorded on a phone
 +-- benches/                # Performance benchmarks
 ```
@@ -287,8 +354,8 @@ quar_engine/
 | Metric | Target | Current |
 |--------|--------|---------|
 | Tracking loop | <16 ms (60 FPS) | 7-16 ms per frame on a laptop (480x360 to 640x480); typically 3-5 ms on an iPhone at 360x640 (three recordings made with version 0.4.0, gyroscope and map in use) |
-| WASM binary | <300 KB gzipped | 674 KB / 276 KB gzipped |
-| JS bindings | - | 91 KB |
+| WASM binary | <300 KB gzipped | 733 KB / 301.6 KB gzipped |
+| JS bindings | - | 102 KB |
 | Feature detection | <5 ms (640x480) | 2-3 ms on a laptop |
 | Motion-to-photon | <30 ms | Not measured |
 
@@ -326,9 +393,10 @@ cargo clippy -- -D warnings
 
 The project has comprehensive test coverage:
 
-- **Rust**: 535 unit tests, plus 80 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, look for the floor, table and walls of a simulated room, check that things hung on a wall or stood on a floor are in their places again after the camera has looked away, been swung about, been carried on a rough walk or had its lens covered on a walk, read QR codes written by an independent encoder, and find a picture where it is drawn and not in a QR code
-- **SDK**: 527 TypeScript tests with Jest (22 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
-- **Built engine and site**: the WebAssembly package itself in Node (`tests/wasm`), and the landing page and every demo in headless Chromium with a fake camera (`tests/site`, Playwright). The demos that place things run there on both of the AR session's back ends: on the engine with a camera in a made-up room, and on the browser's own AR with IWER as the phone (for the QR anchor, with the browser's camera access emulated: a code drawn where the phone's view sees it)
+- **Rust**: 544 unit tests, plus 97 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, with frames handed over unevenly as a busy page does, put the world in metres with a simulated accelerometer, look for the floor, table and walls of a simulated room, check that things hung on a wall or stood on a floor are in their places again after the camera has looked away, been swung about, been carried on a rough walk or had its lens covered on a walk, read QR codes written by an independent encoder, and find a picture where it is drawn and not in a QR code, follow it as it moves, find several in turn, and find and follow a label round a bottle or a cup
+- **SDK**: 674 TypeScript tests with Jest (29 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
+- **Built engine and site**: the WebAssembly package itself in Node (`tests/wasm`), and the landing page and every demo in headless Chromium with a fake camera (`tests/site`, Playwright). The demos that place things run there on both of the AR session's back ends: on the engine with a camera in a made-up room, and on the browser's own AR with IWER as the phone (for the QR anchor, with the browser's camera access emulated: a code drawn where the phone's view sees it). The face demo and the face module's A-Frame components run there with a drawn head as the front camera, whose every point is known, and MediaPipe on the processor; the hands demo and the hands module's components with drawn hands, on both cameras, and on the emulated WebXR phone with a picture of a drawn hand as its camera's picture; the sky demo and the sky module's components with a real park's panorama (CC0) as the camera's picture, on the engine and on the emulated WebXR phone. The tutorials' finished pages run there the same way, and the starter is downloaded, unpacked and served by itself. Every page is also checked for what it says about itself (description, link preview, structured data, the sitemap and `llms.txt`), with axe for accessibility at a phone's width and a laptop's, and the landing page for how much it downloads
+- **The Claude Code plugin**: its starter pages, set up as a site would set them up, on both back ends in the same tests; its manifests, the skill's code against those pages and against a compiled contract, and `get-quar.mjs` in Node (`tests/skill`)
 
 ```bash
 # Run all Rust tests
@@ -339,6 +407,9 @@ cargo test -- --nocapture
 
 # Run SDK tests
 cd sdk && npm test
+
+# Test the Claude Code plugin
+node --test tests/skill/get-quar.test.mjs tests/skill/skill.test.mjs
 ```
 
 ## Requirements
@@ -346,7 +417,7 @@ cd sdk && npm test
 - **Rust**: stable, 1.87 or later
 - **wasm-pack**: For WASM compilation
 - **Node.js**: 18+ (for SDK development)
-- **Browser**: Chrome 90+, Safari 14+, Firefox 90+; for the browser's own AR, Chrome or Samsung Internet on an Android phone with Google Play Services for AR
+- **Browser**: Chrome 90+, Safari 14+, Firefox 90+; for the browser's own AR, Chrome or Samsung Internet on an Android phone with Google Play Services for AR; for the face, hands and sky modules, WebAssembly with SIMD (Chrome 91+, Safari 16.4+)
 - **HTTPS**: Required for camera/sensor access
 
 ## Contributing

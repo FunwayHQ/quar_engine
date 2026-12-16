@@ -1,6 +1,6 @@
 {
   "name": "@quar/sdk",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "TypeScript wrappers and Three.js helpers for the QUAR WebAR engine",
   "type": "module",
   "main": "dist/quar-sdk.cjs",
