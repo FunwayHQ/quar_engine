@@ -39,6 +39,7 @@ const REPORT: FrameReport = {
   metres_stretch: 0,
   metres_agreement: 0,
   metres_applied: 0,
+  metres_again: false,
 };
 
 // A floor 1.2 below the camera and a wall 3 ahead, as the engine gives them
@@ -99,6 +100,7 @@ const createMockWasmTracker = () => {
     metres_waiting_for: jest.fn().mockReturnValue('motion'),
     metres_progress: jest.fn().mockReturnValue(0.25),
     metres_per_unit: jest.fn().mockReturnValue(NaN),
+    metres_measured_again: jest.fn().mockReturnValue(0),
     frame_report: jest.fn().mockReturnValue(REPORT),
     gyro_status: jest.fn().mockReturnValue('checking'),
     gyro_waiting_for: jest.fn().mockReturnValue(''),
@@ -268,6 +270,7 @@ describe('Tracker6DoF', () => {
       expect(tracker.metresWaitingFor).toBe('motion');
       expect(tracker.metresProgress).toBe(0.25);
       expect(tracker.metresPerUnit).toBeNull(); // no stretch has agreed
+      expect(tracker.metresMeasuredAgain).toBe(0);
     });
 
     it('and once it is', () => {
@@ -276,12 +279,14 @@ describe('Tracker6DoF', () => {
       handle.metres_waiting_for.mockReturnValue('');
       handle.metres_progress.mockReturnValue(1);
       handle.metres_per_unit.mockReturnValue(1.02);
+      handle.metres_measured_again.mockReturnValue(2);
       const tracker = new Tracker6DoF(handle);
 
       expect(tracker.units).toBe('metres');
       expect(tracker.metresWaitingFor).toBeNull();
       expect(tracker.metresProgress).toBe(1);
       expect(tracker.metresPerUnit).toBe(1.02);
+      expect(tracker.metresMeasuredAgain).toBe(2);
       expect(tracker.getStats().units).toBe('metres');
     });
 

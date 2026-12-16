@@ -7,7 +7,7 @@
     content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>A measuring tape</title>
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=2b26124b5e" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=3dd94ccd2e" } }
   </script>
   <style>
     html, body {
@@ -79,7 +79,7 @@
     import * as THREE from 'three';
     import {
       ARSession, Coaching, preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=2b26124b5e';
+    } from '../../assets/quar-sdk.js?v=3dd94ccd2e';
 
     const $ = (id) => document.getElementById(id);
 
@@ -114,13 +114,13 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=2b26124b5e');
+        const engine = await import('../../pkg/quar_engine.js?v=3dd94ccd2e');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=2b26124b5e',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=3dd94ccd2e',
         });
         return engine;
       },
-      engineWorker: '../../assets/quar-engine-worker.js?v=2b26124b5e',
+      engineWorker: '../../assets/quar-engine-worker.js?v=3dd94ccd2e',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
     });
@@ -204,11 +204,19 @@
       return `${metres.toFixed(2)} m`;
     }
 
-    // Once, on the engine: the world has just been put in metres, every
-    // position in it made `factor` times larger. Held things moved with
-    // it. This page keeps no lengths of its own, so it only says so.
+    // On the engine: the world has just been put in metres, every
+    // position in it made `factor` times larger; or, later, the part of
+    // it the camera is on, measured again. Held things moved with it.
+    // This page keeps no lengths of its own, so it only says so.
+    let measures = 0;
+    session.onReset(() => {
+      measures = 0;
+    });
     session.onRescale((factor) => {
-      told = 'Distances are now in metres.';
+      measures += 1;
+      told = measures === 1
+        ? 'Distances are now in metres.'
+        : 'Distances measured again.';
       toldUntil = Date.now() + 3000;
       console.log(`World made ${factor.toFixed(3)} times as large`);
     });

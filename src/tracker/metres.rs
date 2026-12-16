@@ -26,6 +26,17 @@
 //! On the four recordings from an iPhone in which the phone travelled, the
 //! correlation was 0.96 to 1.00 in every stretch that counted; held still,
 //! or only turned, no stretch agreed.
+//!
+//! Once the world is in metres the stretches go on being compared, each
+//! noting the part of the map the tracker stood on while it was measured.
+//! One camera's map can come away from the scale it was given: slowly, as
+//! it grows into what the camera had not seen, or at once, where a part of
+//! the map was begun after the picture was lost and its scale could only be
+//! guessed. Where the latest stretches on the part the tracker stands on
+//! agree, as for the first measure, on a ratio that stands clearly apart
+//! from 1, that part (and not the rest of the world, which may well be
+//! right) is made larger or smaller about the world's origin, with the
+//! camera (`Measured::Part`).
 
 use std::collections::VecDeque;
 
@@ -54,6 +65,15 @@ pub const SPREAD: f64 = 0.1;
 /// ...and how well the ratio must be known (as a share of it). Stretches
 /// overlap by half, so two of them are taken to say as much as one.
 pub const SURE: f64 = 0.04;
+/// Once the world is in metres, the part of the map the tracker stands on
+/// is measured again from the latest of its stretches (at least
+/// `STRETCHES`, at most this many)...
+pub const AGAIN_LATEST: usize = 4;
+/// ...and made larger or smaller where they agree (as for the first
+/// measure: `SPREAD`, `SURE`) on a ratio at least this far from 1 (a share)...
+pub const AGAIN_LEAST: f64 = 0.05;
+/// ...and this many times as far from 1 as the ratio could be out.
+pub const AGAIN_CLEAR: f64 = 3.0;
 /// The most stretches kept.
 const KEPT: usize = 12;
 /// Readings further apart than this (milliseconds) leave a hole in the
@@ -138,6 +158,18 @@ struct Frame {
     centre: Vec3,
 }
 
+/// What the measure asks of the tracker, when it asks anything.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Measured {
+    /// Make the world this many times larger about its origin: it is then
+    /// in metres. Asked once.
+    World(f64),
+    /// Make the part of the map the tracker stands on this many times
+    /// larger about the world's origin, with the camera: it had come away
+    /// from metres. The world's units stay what they are.
+    Part(f64),
+}
+
 /// What a stretch came to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stretch {
@@ -148,6 +180,9 @@ pub struct Stretch {
     /// How far the phone moved by the accelerometer (metres, rms, once the
     /// quadratic is taken out).
     pub motion_m: f64,
+    /// The part of the map the tracker stood on (see the tracker's
+    /// `island`): its positions are in that part's units.
+    pub part: u32,
     /// Sums over the stretch: of the tracker's account squared, and of the
     /// two accounts multiplied.
     seen: f64,
@@ -161,6 +196,11 @@ pub struct Metres {
     frames: VecDeque<Frame>,
     /// Where (readings' clock) the stretch being gathered begins.
     from: Option<f64>,
+    /// The part of the map the frames being gathered were placed on.
+    part: u32,
+    /// How many times a part of the map has been measured again and made
+    /// larger or smaller.
+    again: u32,
     /// Stretches that agreed, in the world's present units.
     stretches: VecDeque<Stretch>,
     units: Units,
@@ -188,6 +228,8 @@ impl Metres {
             readings: VecDeque::new(),
             frames: VecDeque::new(),
             from: None,
+            part: 0,
+            again: 0,
             stretches: VecDeque::new(),
             units: Units::Assumed,
             told: false,
@@ -207,6 +249,7 @@ impl Metres {
         self.units = Units::Assumed;
         self.told = false;
         self.last = None;
+        self.again = 0;
     }
 
     /// Add a reading as the browser gave it: the event's time in
@@ -271,19 +314,27 @@ impl Metres {
         if self.units == Units::Metres {
             1.0
         } else {
-            (self.stretches.len() as f64 / STRETCHES as f64).min(1.0)
+            (self.on_this_part().count() as f64 / STRETCHES as f64).min(1.0)
         }
     }
 
-    /// Metres per unit of the world, by the stretches that agreed so far
-    /// (once the world is in metres, close to 1 while the map keeps its
-    /// scale). `None` before any has.
+    /// Metres per unit of the world, by the stretches on the part of the
+    /// map the tracker stands on that agreed so far (once the world is in
+    /// metres, since that part was last measured: close to 1 while it keeps
+    /// its scale). `None` before any has.
     pub fn per_unit(&self) -> Option<f64> {
         let (seen, both) = self
             .stretches
             .iter()
+            .filter(|s| s.part == self.part)
             .fold((0.0, 0.0), |(seen, both), s| (seen + s.seen, both + s.both));
         (seen > 0.0).then(|| (both / seen).abs())
+    }
+
+    /// How many times a part of the map has been measured again and made
+    /// larger or smaller since the world was put in metres.
+    pub fn measured_again(&self) -> u32 {
+        self.again
     }
 
     /// Whether the readings come with their sign reversed (as WebKit gives
@@ -323,6 +374,31 @@ impl Metres {
         }
     }
 
+    /// The part of the map `from` has been carried over into the part
+    /// `into`, every position of it multiplied by `size` (and turned and
+    /// moved): what its stretches found is put in the units of `into`, and
+    /// counts for it from now on. (Where the tracker stood on `from`, the
+    /// stretch being gathered is cut short at the next frame, which stands
+    /// on `into`.)
+    pub fn carried(&mut self, from: u32, into: u32, size: f64) {
+        if !(size.is_finite() && size > 0.0) {
+            self.stretches.retain(|stretch| stretch.part != from);
+            return;
+        }
+        for stretch in self.stretches.iter_mut().filter(|s| s.part == from) {
+            stretch.per_unit /= size;
+            stretch.seen *= size * size;
+            stretch.both *= size;
+            stretch.part = into;
+        }
+    }
+
+    /// What was found on the part of the map `part` no longer counts.
+    pub fn forget(&mut self, part: u32) {
+        self.interrupt();
+        self.stretches.retain(|stretch| stretch.part != part);
+    }
+
     /// The page has set a scale of its own (every position multiplied by
     /// `factor`). Before the world is in metres, the measure goes on and
     /// will replace the page's guess; after, the page's word holds and the
@@ -339,11 +415,13 @@ impl Metres {
     /// readings' clock (the page's), `delay_ms` how much later than the
     /// motion it shows it is stamped, its orientation (camera to world) and
     /// position, whether there is a map (`mapped`: the world's units are the
-    /// map's scale, and before it they are not settled) and whether its pose
+    /// map's scale, and before it they are not settled), whether its pose
     /// runs on from the frame before (`steady`: not held back, lost, found
-    /// again or put right). Returns the factor by which to multiply every
-    /// position for the world to be in metres, once, when the measure is
-    /// taken.
+    /// again or put right) and the part of the map it stands on. Returns
+    /// what the tracker is to do for its world to be in metres: make the
+    /// world larger or smaller, once, when the measure is taken, and after
+    /// that the part it stands on, where that has come away from metres.
+    #[allow(clippy::too_many_arguments)]
     pub fn note_frame(
         &mut self,
         time_ms: Option<f64>,
@@ -352,8 +430,15 @@ impl Metres {
         centre: &Vec3,
         mapped: bool,
         steady: bool,
-    ) -> Option<f64> {
+        part: u32,
+    ) -> Option<Measured> {
         self.last = None;
+        if part != self.part {
+            // A stretch is measured on one part of the map: the tracker's
+            // positions on another are in units of that part's own.
+            self.interrupt();
+            self.part = part;
+        }
         let Some(time_ms) = time_ms.filter(|t| t.is_finite()) else {
             self.waiting = Waiting::Times;
             self.interrupt();
@@ -422,8 +507,17 @@ impl Metres {
         while self.stretches.len() > KEPT {
             self.stretches.pop_front();
         }
-        if self.units == Units::Metres || self.told {
+        if self.told {
             return None;
+        }
+        if self.units == Units::Metres {
+            let factor = self.again(part)?;
+            // What was found on this part, and the frames being gathered,
+            // are in its old units.
+            self.stretches.retain(|stretch| stretch.part != part);
+            self.interrupt();
+            self.again += 1;
+            return Some(Measured::Part(factor));
         }
         let ratio = self.agreed()?;
         // The world goes into metres; what was found, and the frames being
@@ -432,34 +526,52 @@ impl Metres {
         self.reversed = Some(ratio < 0.0);
         self.stretches.clear();
         self.interrupt();
-        Some(ratio.abs())
+        Some(Measured::World(ratio.abs()))
     }
 
-    /// The ratio the stretches agree on (with its sign), if they agree
-    /// well enough for the world to be put in metres.
-    fn agreed(&self) -> Option<f64> {
-        if self.stretches.len() < STRETCHES {
+    /// Once the world is in metres: the factor by which the part of the map
+    /// `part` is to be made larger for it to be in metres again, if its
+    /// latest stretches say so clearly.
+    fn again(&self, part: u32) -> Option<f64> {
+        // The sign the readings come with is known by now: a stretch with
+        // the other agrees with nothing.
+        let sign = if self.reversed? { -1.0 } else { 1.0 };
+        let latest: Vec<&Stretch> = self
+            .stretches
+            .iter()
+            .rev()
+            .filter(|s| s.part == part && s.per_unit * sign > 0.0)
+            .take(AGAIN_LATEST)
+            .collect();
+        // (The latest first: `summed` does not mind the order.)
+        if latest.len() < STRETCHES {
             return None;
         }
-        let positive = self.stretches.iter().all(|s| s.per_unit > 0.0);
-        let negative = self.stretches.iter().all(|s| s.per_unit < 0.0);
+        let (ratio, spread, sure) = summed(latest.into_iter());
+        let off = (ratio.abs() - 1.0).abs();
+        (spread <= SPREAD && sure <= SURE && off >= AGAIN_LEAST && off >= AGAIN_CLEAR * sure)
+            .then_some(ratio.abs())
+    }
+
+    /// The stretches measured on the part of the map the tracker stands on.
+    fn on_this_part(&self) -> impl Iterator<Item = &Stretch> + Clone {
+        self.stretches.iter().filter(move |s| s.part == self.part)
+    }
+
+    /// The ratio the stretches on the part of the map the tracker stands on
+    /// agree on (with its sign), if they agree well enough for the world to
+    /// be put in metres. (Parts of the map begun after the picture was lost
+    /// have scales of their own until they are put together.)
+    fn agreed(&self) -> Option<f64> {
+        if self.on_this_part().count() < STRETCHES {
+            return None;
+        }
+        let positive = self.on_this_part().all(|s| s.per_unit > 0.0);
+        let negative = self.on_this_part().all(|s| s.per_unit < 0.0);
         if !positive && !negative {
             return None;
         }
-        // Each stretch weighs as much as the tracker saw of its motion.
-        let total: f64 = self.stretches.iter().map(|s| s.seen).sum();
-        let ratio = self.stretches.iter().map(|s| s.both).sum::<f64>() / total;
-        let spread = (self
-            .stretches
-            .iter()
-            .map(|s| s.seen * (s.per_unit - ratio).powi(2))
-            .sum::<f64>()
-            / total)
-            .sqrt()
-            / ratio.abs();
-        let squares: f64 = self.stretches.iter().map(|s| s.seen * s.seen).sum();
-        let count = total * total / squares;
-        let sure = spread / (0.5 * count).max(1.0).sqrt();
+        let (ratio, spread, sure) = summed(self.on_this_part());
         (spread <= SPREAD && sure <= SURE).then_some(ratio)
     }
 
@@ -548,10 +660,32 @@ impl Metres {
             per_unit: sf / ss,
             agreement: sf / (ss * ff).sqrt(),
             motion_m: (ff / frames.len() as f64).sqrt(),
+            part: self.part,
             seen: ss,
             both: sf,
         })
     }
+}
+
+/// What stretches of one sign say together: their ratio (each weighing as
+/// much as the tracker saw of its motion), how far their ratios spread (rms,
+/// as a share of it), and how well the ratio is known (as a share of it;
+/// stretches overlap by half, so two of them are taken to say as much as
+/// one).
+fn summed<'a>(stretches: impl Iterator<Item = &'a Stretch> + Clone) -> (f64, f64, f64) {
+    let total: f64 = stretches.clone().map(|s| s.seen).sum();
+    let ratio = stretches.clone().map(|s| s.both).sum::<f64>() / total;
+    let spread = (stretches
+        .clone()
+        .map(|s| s.seen * (s.per_unit - ratio).powi(2))
+        .sum::<f64>()
+        / total)
+        .sqrt()
+        / ratio.abs();
+    let squares: f64 = stretches.map(|s| s.seen * s.seen).sum();
+    let count = total * total / squares;
+    let sure = spread / (0.5 * count).max(1.0).sqrt();
+    (ratio, spread, sure)
 }
 
 /// A reading in the rear camera's axes (X right, Y down, Z forward), from
@@ -692,10 +826,29 @@ mod tests {
     /// Run `seconds` of a phone at 30 frames a second; return the factor
     /// the measure asked for (and at which second), and the measure.
     fn run(phone: &Phone, seconds: f64) -> (Option<(f64, f64)>, Metres) {
+        let (asked, metres) = run_drifting(phone, seconds, &|_| 1.0);
+        let taken = asked.iter().find_map(|(asked, at)| match asked {
+            Measured::World(factor) => Some((*factor, *at)),
+            Measured::Part(_) => None,
+        });
+        (taken, metres)
+    }
+
+    /// As `run`, with the tracker's map coming away from the scale it was
+    /// given as the session goes on: at `t` seconds its positions are
+    /// `drift(t)` times what they would be. Every factor asked for is
+    /// applied to the positions from then on; all that was asked is
+    /// returned, with when.
+    fn run_drifting(
+        phone: &Phone,
+        seconds: f64,
+        drift: &dyn Fn(f64) -> f64,
+    ) -> (Vec<(Measured, f64)>, Metres) {
         let mut metres = Metres::new();
         let up = Vec3::new(0.0, -1.0, 0.0);
         let mut next_reading = -0.2;
-        let mut taken = None;
+        let mut asked = Vec::new();
+        let mut applied = 1.0;
         let mut noise = 0x2545F4914F6CDD1Du64;
         let mut wobble = || {
             noise ^= noise << 13;
@@ -739,19 +892,25 @@ mod tests {
                 metres.push(t * 1000.0, linear, with_gravity, 0.0);
                 next_reading += phone.every_ms / 1000.0;
             }
-            let centre = place(shown).0.scale(1.0 / phone.per_unit);
-            if let Some(factor) = metres.note_frame(
+            let centre = place(shown)
+                .0
+                .scale(drift(shown) * applied / phone.per_unit);
+            if let Some(measured) = metres.note_frame(
                 Some(stamped_ms),
                 phone.delay_ms,
                 &turned(shown),
                 &centre,
                 true,
                 true,
+                0,
             ) {
-                taken.get_or_insert((factor, shown));
+                applied *= match measured {
+                    Measured::World(factor) | Measured::Part(factor) => factor,
+                };
+                asked.push((measured, shown));
             }
         }
-        (taken, metres)
+        (asked, metres)
     }
 
     #[test]
@@ -822,11 +981,12 @@ mod tests {
             &Vec3::zero(),
             true,
             true,
+            0,
         );
         assert_eq!(none, None);
         assert_eq!(metres.waiting_for(), Waiting::Readings);
         metres.push(0.0, [0.0; 3], [f64::NAN; 3], 0.0);
-        metres.note_frame(None, 40.0, &Mat3::identity(), &Vec3::zero(), true, true);
+        metres.note_frame(None, 40.0, &Mat3::identity(), &Vec3::zero(), true, true, 0);
         assert_eq!(metres.waiting_for(), Waiting::Times);
     }
 
@@ -851,6 +1011,7 @@ mod tests {
                 &sway(shown).0,
                 true,
                 steady,
+                0,
             );
             assert_eq!(taken, None);
         }
@@ -863,13 +1024,13 @@ mod tests {
         metres.push(0.0, [0.0; 3], [f64::NAN; 3], 0.0);
         for i in 0..UNSTEADY_FRAMES {
             let t = Some(i as f64 * 33.0);
-            metres.note_frame(t, 0.0, &Mat3::identity(), &Vec3::zero(), false, true);
+            metres.note_frame(t, 0.0, &Mat3::identity(), &Vec3::zero(), false, true, 0);
         }
         assert_eq!(metres.waiting_for(), Waiting::Motion);
         // Mapped, but every frame held back.
         for i in 0..UNSTEADY_FRAMES {
             let t = Some(1000.0 + i as f64 * 33.0);
-            metres.note_frame(t, 0.0, &Mat3::identity(), &Vec3::zero(), true, false);
+            metres.note_frame(t, 0.0, &Mat3::identity(), &Vec3::zero(), true, false, 0);
         }
         assert_eq!(metres.waiting_for(), Waiting::Tracking);
     }
@@ -882,6 +1043,7 @@ mod tests {
                 per_unit: -0.5,
                 agreement: -0.99,
                 motion_m: 0.02,
+                part: 0,
                 seen: 4.0,
                 both: -2.0,
             });
@@ -892,6 +1054,67 @@ mod tests {
         assert!((metres.per_unit().unwrap() - 0.25).abs() < 1e-12);
         metres.rescaled(None);
         assert_eq!(metres.per_unit(), None);
+    }
+
+    #[test]
+    fn a_world_that_keeps_its_scale_is_measured_once() {
+        let (asked, metres) = run_drifting(&Phone::iphone(0.7), 30.0, &|_| 1.0);
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert!(matches!(asked[0].0, Measured::World(_)));
+        assert_eq!(metres.measured_again(), 0);
+        let since = metres.per_unit().expect("stretches agreed since");
+        assert!((since - 1.0).abs() < 0.03, "{since}");
+    }
+
+    #[test]
+    fn a_part_that_comes_away_from_metres_is_measured_again() {
+        // From 12 s on, a unit of the map is 1.15 metres: what the tracker
+        // maps there is 15% too small.
+        let drift = |t: f64| if t < 12.0 { 1.0 } else { 1.0 / 1.15 };
+        let (asked, metres) = run_drifting(&Phone::iphone(0.7), 24.0, &drift);
+        assert!(matches!(asked[0].0, Measured::World(_)), "{asked:?}");
+        let again: Vec<(f64, f64)> = asked
+            .iter()
+            .filter_map(|(asked, at)| match asked {
+                Measured::Part(factor) => Some((*factor, *at)),
+                Measured::World(_) => None,
+            })
+            .collect();
+        assert_eq!(again.len(), 1, "{asked:?}");
+        let (factor, at) = again[0];
+        assert!((factor - 1.15).abs() < 0.03, "{factor}");
+        assert!(at > 12.0 && at < 19.0, "measured again at {at} s");
+        assert_eq!(metres.measured_again(), 1);
+        assert_eq!(metres.units(), Units::Metres);
+    }
+
+    #[test]
+    fn a_part_carried_over_takes_its_stretches_with_it() {
+        let mut metres = Metres::new();
+        let stretch = |part: u32, per_unit: f64| Stretch {
+            per_unit,
+            agreement: 0.99,
+            motion_m: 0.02,
+            part,
+            seen: 4.0,
+            both: 4.0 * per_unit,
+        };
+        metres.units = Units::Metres;
+        metres.reversed = Some(false);
+        metres.part = 0;
+        for _ in 0..3 {
+            metres.stretches.push_back(stretch(0, 1.0));
+            metres.stretches.push_back(stretch(1, 0.8));
+        }
+        // On part 0, only part 0's stretches count.
+        assert!((metres.per_unit().unwrap() - 1.0).abs() < 1e-12);
+        // Part 1 is carried into part 0, every position of it made 0.8
+        // times as large: a unit of it was 0.8 metres, and is now 1.
+        metres.carried(1, 0, 0.8);
+        assert!((metres.per_unit().unwrap() - 1.0).abs() < 1e-12);
+        assert!(metres.stretches.iter().all(|s| s.part == 0));
+        // Six that agree on 1 ask for nothing.
+        assert_eq!(metres.again(0), None);
     }
 
     #[test]

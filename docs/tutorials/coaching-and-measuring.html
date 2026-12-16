@@ -20,9 +20,9 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Coaching, and real sizes", "description": "A measuring tape. QUAR's coaching tells the person how to move the phone, and the page learns when its world is in metres.", "url": "https://engine.quar.pro/tutorials/coaching-and-measuring.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 4, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
   <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../assets/quar.css?v=2b26124b5e">
-  <link rel="stylesheet" href="../assets/quar-site.css?v=2b26124b5e">
-  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=2b26124b5e">
+  <link rel="stylesheet" href="../assets/quar.css?v=3dd94ccd2e">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=3dd94ccd2e">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=3dd94ccd2e">
 </head>
 <body class="site tutorials">
   <a class="skip" href="#text">Skip to the text</a>
@@ -143,13 +143,22 @@ function inMetres(metres) {
 <p>The engine measures real distances with the phone's accelerometer: it compares how the phone moved, as the camera saw it, with how it accelerated. That takes a few seconds of moving the phone side to side, which coaching asks for. On recordings from an iPhone in which the phone moved, the world was put in metres after 6 seconds or so. Then <code>session.units</code> becomes <code>'metres'</code>, once.</p>
 <aside class="lesson-note"><p>Metres from the accelerometer have been checked in simulation, on recordings from one iPhone, and once against something of known size: on an iPhone, this page measured a bank card about 7% short. Until more has been measured, take a length measured on the QUAR engine as an estimate. On Android's own AR the length is ARCore's.</p></aside>
 <h2 id="when-the-world-is-put-in-metres">When the world is put in metres</h2>
-<p>The engine puts its world in metres by making it larger (or smaller) about its origin, all at once: every position is multiplied by a factor. The session calls <code>onRescale(factor)</code> once, in that frame, before <code>onFrame</code>.</p>
-<p>What the session holds is moved and scaled for you. What the page keeps itself in world units (a length, a position, a path) it must multiply by <code>factor</code>. This page keeps none, since it reads the ends each frame, so it only tells the person:</p>
-<figure class="cut"><figcaption>coaching-and-measuring.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// Once, on the engine: the world has just been put in metres, every</span>
-<span class="note">// position in it made `factor` times larger. Held things moved with</span>
-<span class="note">// it. This page keeps no lengths of its own, so it only says so.</span>
+<p>The engine puts its world in metres by making it larger (or smaller) about its origin, all at once: every position is multiplied by a factor. The session calls <code>onRescale(factor)</code> in that frame, before <code>onFrame</code>.</p>
+<p>The engine goes on measuring afterwards. Where the part of its map the camera is on has clearly come away from metres, for instance a part it mapped after the picture was lost, whose scale it could only guess, it makes that part larger or smaller in the same way, and the session calls <code>onRescale(factor)</code> again. Measuring again has been tried only in simulation.</p>
+<p>What the session holds is moved and scaled for you. What the page keeps itself in world units (a length, a position, a path) it must multiply by <code>factor</code>, each time. This page keeps none, since it reads the ends each frame, so it only tells the person:</p>
+<figure class="cut"><figcaption>coaching-and-measuring.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// On the engine: the world has just been put in metres, every</span>
+<span class="note">// position in it made `factor` times larger; or, later, the part of</span>
+<span class="note">// it the camera is on, measured again. Held things moved with it.</span>
+<span class="note">// This page keeps no lengths of its own, so it only says so.</span>
+let measures = 0;
+session.onReset(() =&gt; {
+  measures = 0;
+});
 session.onRescale((factor) =&gt; {
-  told = 'Distances are now in metres.';
+  measures += 1;
+  told = measures === 1
+    ? 'Distances are now in metres.'
+    : 'Distances measured again.';
   toldUntil = Date.now() + 3000;
   console.log(`World made ${factor.toFixed(3)} times as large`);
 });</code></pre></figure>
@@ -360,11 +369,19 @@ session.onRescale((factor) =&gt; {
       return `${metres.toFixed(2)} m`;
     }
 
-    <span class="note">// Once, on the engine: the world has just been put in metres, every</span>
-    <span class="note">// position in it made `factor` times larger. Held things moved with</span>
-    <span class="note">// it. This page keeps no lengths of its own, so it only says so.</span>
+    <span class="note">// On the engine: the world has just been put in metres, every</span>
+    <span class="note">// position in it made `factor` times larger; or, later, the part of</span>
+    <span class="note">// it the camera is on, measured again. Held things moved with it.</span>
+    <span class="note">// This page keeps no lengths of its own, so it only says so.</span>
+    let measures = 0;
+    session.onReset(() =&gt; {
+      measures = 0;
+    });
     session.onRescale((factor) =&gt; {
-      told = 'Distances are now in metres.';
+      measures += 1;
+      told = measures === 1
+        ? 'Distances are now in metres.'
+        : 'Distances measured again.';
       toldUntil = Date.now() + 3000;
       console.log(`World made ${factor.toFixed(3)} times as large`);
     });

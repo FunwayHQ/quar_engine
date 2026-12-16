@@ -29,9 +29,14 @@ class StandInTracker {
   frames = 0;
   upSource = 'assumed';
   surfacesChanged = 1;
-  /** With the fourth frame the stand-in puts its world in metres, every position made 0.8 as large. */
+  /**
+   * With the fourth frame the stand-in puts its world in metres, every
+   * position made 0.8 as large; with the sixth it measures the part it
+   * stands on again, and makes it 1.1 times as large.
+   */
   metric = false;
   applied = 0;
+  again = 0;
 
   constructor(readonly width: number, readonly height: number) {
     heard.push(`made ${width}x${height}`);
@@ -72,6 +77,10 @@ class StandInTracker {
     return this.metric ? 1 : 0.5;
   }
 
+  metres_measured_again(): number {
+    return this.again;
+  }
+
   frame_report() {
     return { metres_applied: this.applied };
   }
@@ -88,6 +97,10 @@ class StandInTracker {
     if (this.frames === 4) {
       this.metric = true;
       this.applied = 0.8;
+    }
+    if (this.frames === 6) {
+      this.again += 1;
+      this.applied = 1.1;
     }
     return this.frames === 1 ? null : { rotation: [0, 0, 0, 1], translation: [0.1 * this.frames, 0, 0] };
   }
@@ -320,23 +333,26 @@ describe('TrackerWorker with serveTracker', () => {
     expect(remote.gyro.gyro_delay_ms()).toBe(41.5);
   });
 
-  it('says how the measure of metres stands, and the frame in which the world was put in metres', async () => {
+  it('says how the measure of metres stands, and the frames in which the world was put in metres and measured again', async () => {
     const remote = await TrackerWorker.start('tracker-worker.js');
-    expect(remote.metres).toEqual({ units: 'assumed', waiting: 'readings', progress: 0, applied: 0 }); // before any frame
+    expect(remote.metres).toEqual({ units: 'assumed', waiting: 'readings', progress: 0, applied: 0, again: 0 }); // before any frame
     remote.begin(4, 2, 70, null);
     await track(remote, 10);
     remote.place_anchor(1, 2, 3);
     const before = await track(remote, 20);
-    expect(before.metres).toEqual({ units: 'assumed', waiting: 'motion', progress: 0.5, applied: 0 });
+    expect(before.metres).toEqual({ units: 'assumed', waiting: 'motion', progress: 0.5, applied: 0, again: 0 });
     expect(remote.anchor_pose(0)?.scale).toBe(1);
     await track(remote, 30);
     const measured = await track(remote, 40);
-    expect(measured.metres).toEqual({ units: 'metres', waiting: '', progress: 1, applied: 0.8 });
+    expect(measured.metres).toEqual({ units: 'metres', waiting: '', progress: 1, applied: 0.8, again: 0 });
     expect(remote.metres.units).toBe('metres');
     // The anchor was made smaller with the world.
     expect(remote.anchor_pose(0)?.scale).toBe(0.8);
     // Only in that frame.
     expect((await track(remote, 50)).metres.applied).toBe(0);
+    // The part of the map it stands on measured again, in its own frame.
+    expect((await track(remote, 60)).metres).toEqual({ units: 'metres', waiting: '', progress: 1, applied: 1.1, again: 1 });
+    expect((await track(remote, 70)).metres).toEqual({ units: 'metres', waiting: '', progress: 1, applied: 0, again: 1 });
   });
 
   it('sends the surfaces when they change, and not otherwise', async () => {

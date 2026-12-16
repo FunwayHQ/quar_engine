@@ -156,12 +156,16 @@ first: one camera cannot measure distance, so the typical point in view is
 taken to be 1.5 units away, which makes a unit roughly a metre. Once the
 person has moved the phone side to side for a few seconds with something
 near enough in view, the engine compares the accelerometer's account of the
-motion with the picture's and puts its world in metres, once:
-`onRescale(factor)` is called before that frame's `onFrame`. Camera,
+motion with the picture's and puts its world in metres:
+`onRescale(factor)` is called before that frame's `onFrame`. It goes on
+measuring, and calls `onRescale` again where the part of its map the camera
+is on has clearly come away from metres (a part mapped after the picture
+was lost, whose scale the engine could only guess): only that part is made
+larger or smaller then, with the camera and what is held on it. Camera,
 surfaces, hit tests and held things are in the new units from then on, and
-held things are made `factor` times larger with the world so that they keep
-their size against the scene. Anything else the page keeps in world units
-is the page's to multiply:
+held things are made `factor` times larger so that they keep their size
+against the scene. Anything else the page keeps in world units is the
+page's to multiply, every time:
 
 <!-- compiled in sdk/src/contract/skill.ts -->
 ```js
@@ -178,8 +182,9 @@ engine once `units` is `'metres'`; until then, size it by how far away it
 is placed (`hit.distance`), and say that sizes are approximate. Coaching
 with `metres: true` asks for the motion. The measure has been checked on
 recordings from an iPhone and in simulation, and once against something of
-known size: on an iPhone a bank card came out about 7% short. A phone that
-hands the page few sensor readings never measures.
+known size: on an iPhone a bank card came out about 7% short. Measuring
+again has been tried only in simulation. A phone that hands the page few
+sensor readings never measures.
 
 ## Photos and video
 

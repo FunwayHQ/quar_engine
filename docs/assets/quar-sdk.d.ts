@@ -308,9 +308,17 @@ interface FrameReport {
     metres_agreement: number;
     /**
      * With this frame the world was put in metres: every position was
-     * multiplied by this. 0 in every other frame.
+     * multiplied by this (about the world's origin). Also when the part of
+     * the map the tracker stands on was measured again (`metres_again`). 0 in
+     * every other frame.
      */
     metres_applied: number;
+    /**
+     * What `metres_applied` multiplied was the part of the map the tracker
+     * stands on, with the camera's poses and what was anchored on it, and not
+     * the whole world: measured again, it had come away from metres.
+     */
+    metres_again: boolean;
 }
 /**
  * The engine's `Tracker6DoFHandle`, as far as this wrapper uses it.
@@ -324,6 +332,7 @@ interface WasmTracker6DoF {
     metres_waiting_for(): string;
     metres_progress(): number;
     metres_per_unit(): number;
+    metres_measured_again(): number;
     frame_report(): FrameReport;
     gyro_status(): string;
     gyro_waiting_for(): string;
@@ -936,6 +945,12 @@ interface EngineDetails {
     metresWaitingFor: string;
     /** How far the measure has come: 0 to 1 (1 once the world is in metres). */
     metresProgress: number;
+    /**
+     * How many times, since the world was put in metres, the part of the map
+     * the camera stood on was measured again and made larger or smaller,
+     * having come away from metres (`onRescale` was called each time).
+     */
+    metresMeasuredAgain: number;
     /** Where the tracker runs: on the page's main thread, or in a worker. */
     thread: 'page' | 'worker';
     /**
@@ -1140,14 +1155,18 @@ declare class ARSession {
     onReset(callback: () => void): () => void;
     /**
      * Call `callback(factor)` when the world is made larger or smaller about
-     * its origin: on the engine, once, when it has measured distances with the
+     * its origin: on the engine, when it has measured distances with the
      * accelerometer and puts its world in metres (`units` then reads
-     * 'metres'). The camera, the surfaces and the hit tests are in the new
-     * units from that frame on, and what is held is carried along and made
-     * `factor` times larger with it, so it keeps its place and size against
-     * the scene. Anything else the page keeps in the world's units (a
-     * distance, a path, an object not held) should be multiplied by `factor`
-     * too. Called before that frame's `onFrame` callbacks.
+     * 'metres'), and again whenever it measures the part of its map the
+     * camera is on and finds it has come away from metres (only that part is
+     * made larger or smaller then, with the camera: a part of the map seen
+     * apart from it, after the picture was lost, keeps its own). The camera,
+     * the surfaces and the hit tests are in the new units from that frame on,
+     * and what is held is carried along and made `factor` times larger with
+     * it, so it keeps its place and size against the scene. Anything else
+     * the page keeps in the world's units (a distance, a path, an object not
+     * held) should be multiplied by `factor` too. Called before that frame's
+     * `onFrame` callbacks.
      */
     onRescale(callback: (factor: number) => void): () => void;
     /**
@@ -2532,8 +2551,14 @@ interface MetresState {
     /** What the measure waits for (`metres_waiting_for`). */
     waiting: string;
     progress: number;
-    /** Every position was multiplied by this with this frame, putting the world in metres; else 0. */
+    /**
+     * Every position was multiplied by this with this frame (the world put in
+     * metres, or the part of the map the tracker stands on measured again);
+     * else 0.
+     */
     applied: number;
+    /** How many times a part of the map has been measured again (`metres_measured_again`). */
+    again: number;
 }
 /** What the line of sight through a pixel landed on, from the frame's pose. */
 interface HitState {

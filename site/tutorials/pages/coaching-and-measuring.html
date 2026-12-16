@@ -218,11 +218,19 @@
     // [/length]
 
     // [rescale]
-    // Once, on the engine: the world has just been put in metres, every
-    // position in it made `factor` times larger. Held things moved with
-    // it. This page keeps no lengths of its own, so it only says so.
+    // On the engine: the world has just been put in metres, every
+    // position in it made `factor` times larger; or, later, the part of
+    // it the camera is on, measured again. Held things moved with it.
+    // This page keeps no lengths of its own, so it only says so.
+    let measures = 0;
+    session.onReset(() => {
+      measures = 0;
+    });
     session.onRescale((factor) => {
-      told = 'Distances are now in metres.';
+      measures += 1;
+      told = measures === 1
+        ? 'Distances are now in metres.'
+        : 'Distances measured again.';
       toldUntil = Date.now() + 3000;
       console.log(`World made ${factor.toFixed(3)} times as large`);
     });

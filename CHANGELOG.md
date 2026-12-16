@@ -36,6 +36,57 @@ All notable changes to QUAR Engine are documented in this file.
     draws the two in step, as the engine's own demos do (not yet seen on a
     phone).
 
+- **The engine measures distances again as its map grows** (phase 10,
+  step 4, 2026-12-16). Until now the world was put in metres once, and the
+  map's scale was left to drift afterwards.
+  - Once the world is in metres, the accelerometer's two-second stretches
+    go on being compared with the tracker's positions, each noting the
+    part of the map the tracker stood on. Where the latest four on the
+    part it stands on agree as for the first measure (within 10%, their
+    ratio known to 4%), on a ratio at least 5% from 1 (`AGAIN_LEAST`) and
+    three times as far from 1 as it could be out (`AGAIN_CLEAR`), that part
+    is made larger or smaller about the world's origin, with the camera,
+    the surfaces resting on it and what was anchored on it
+    (`rescale_own_part`). The rest of the map is left as it was.
+  - The plan said the whole world would be rescaled. Only the part the
+    camera stands on is: the likeliest cause is a part of the map begun
+    after the picture was lost, whose scale the tracker could only guess
+    (it takes the scene to be as far off as it had been lately), while the
+    parts measured before it are right, and rescaling the whole world would
+    put them wrong.
+  - The first measure, too, counts only the stretches of the part the
+    tracker stands on, and a part carried over into another takes its
+    stretches with it, in the other's units.
+  - `frame_report().metres_again` is true in the frame in which a part was
+    measured again (`metres_applied` gives the factor, as for the first
+    measure), and `metres_measured_again()` counts them. The session calls
+    `onRescale(factor)` again each time (`details.metresMeasuredAgain`;
+    `metresMeasuredAgain` on the SDK's `Tracker6DoF`). "More" in the demos
+    says "measured again once" (or so many times), the tutorials'
+    measuring tape says "Distances measured again.", and its tutorial
+    explains it.
+  - `tools/replay.mjs` reports each measure again (`result.measuredAgain`,
+    the table's `metres_again`), and `--pkg <dir>` replays with another
+    build of the engine.
+  - In simulation (`tests/metres_ground_truth.rs`): a phone swayed in front
+    of a wall is put in metres at 5.2 s, then turned round to the wall
+    behind, half as far, with a hand over the lens for the turn's 1.5 s.
+    Mapped after the picture was lost, the part behind came out 1.8 times
+    too large; it was measured again 5.3 s after the turn, and a metre
+    there then came out as 1.005. Turned back to the first wall, the
+    tracker stands on its first part again, whose scale was never touched
+    (a metre 1.004 to 1.006), and what was anchored before the turn has
+    its place and its size (made larger by the first measure alone).
+    Turned round in 4 s with nothing over the lens, the part begun in the
+    middle of the turn came out 1.15 times too large and was measured again
+    3.4 s after the turn (1.005 afterwards). A phone swayed in front of one
+    wall for 12 s is measured once and not again.
+  - On the ten recordings (eight from the iPhone, two from the A51) the
+    poses are the same to the last digit, and the first measure comes in
+    the same frame by the same factor. They are 8 seconds long and the
+    first measure comes after about 6, so none holds more than one stretch
+    after it: they say nothing of measuring again. Not tried on a phone.
+
 - **A check of the engine's metres against a QR code of known size**
   (phase 10, first part, 2026-12-16). On the iPhone the tutorials'
   measuring tape read a bank card (85.6 mm) as 8 cm, about 7% short: one
@@ -158,6 +209,10 @@ All notable changes to QUAR Engine are documented in this file.
     phone.**
 
 ### Changed
+
+- **The hands tutorial says what five tries on a phone showed**
+  (2026-12-16). It still said the demo had been tried three times, the
+  third with the watch growing too large and shaking.
 
 - **What the pages say of the sky: seen on a phone once, at dusk, and
   measured at night** (2026-12-16). A photo from the user, taken with the

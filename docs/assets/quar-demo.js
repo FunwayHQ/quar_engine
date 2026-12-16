@@ -22,7 +22,7 @@ import {
   preferenceFromAddress,
   slowDownAdvice,
   threadFromAddress,
-} from './quar-sdk.js?v=2b26124b5e';
+} from './quar-sdk.js?v=3dd94ccd2e';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -59,14 +59,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=2b26124b5e';
+} from './quar-sdk.js?v=3dd94ccd2e';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=2b26124b5e', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=2b26124b5e', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=3dd94ccd2e', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=3dd94ccd2e', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=2b26124b5e', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=3dd94ccd2e', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -197,7 +197,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=2b26124b5e';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=3dd94ccd2e';
 
 // ------------------------------------------------------ a target's size
 
@@ -387,7 +387,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=2b26124b5e');
+    face = await import('./quar-face.js?v=3dd94ccd2e');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -439,7 +439,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=2b26124b5e'), import('./quar-face.js?v=2b26124b5e')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=3dd94ccd2e'), import('./quar-face.js?v=3dd94ccd2e')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -496,7 +496,7 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   const THREE = await loadThree();
   let module;
   try {
-    module = await import('./quar-sky.js?v=2b26124b5e');
+    module = await import('./quar-sky.js?v=3dd94ccd2e');
   } catch (err) {
     throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
   }
@@ -693,15 +693,20 @@ export function distancesLabel(session) {
   if (session.backend === 'preview') return 'In metres, in the made-up room';
   const details = session.details;
   if (!details) return 'Not started';
-  return metresWords(details.units, details.metresWaitingFor, Boolean(details.sensorRate));
+  return metresWords(details.units, details.metresWaitingFor, Boolean(details.sensorRate), details.metresMeasuredAgain);
 }
 
 /**
  * The engine's measure of distances in words, from what the tracker says of
- * it (`units()`, `metres_waiting_for()`) and whether motion readings come.
+ * it (`units()`, `metres_waiting_for()`), whether motion readings come, and
+ * how many times a part of its map has been measured again since
+ * (`metres_measured_again()`).
  */
-export function metresWords(units, waiting, readingsCome) {
-  if (units === 'metres') return 'In metres, from the phone\'s motion';
+export function metresWords(units, waiting, readingsCome, again = 0) {
+  if (units === 'metres') {
+    if (!(again > 0)) return 'In metres, from the phone\'s motion';
+    return `In metres, from the phone's motion (measured again ${again === 1 ? 'once' : `${again} times`})`;
+  }
   switch (waiting) {
     case 'motion': return 'Move the phone side to side';
     case 'readings': return readingsCome ? 'Motion readings come too far apart' : 'No motion readings';

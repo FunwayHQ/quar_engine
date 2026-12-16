@@ -94,7 +94,7 @@ The model needs WebAssembly with SIMD (Safari 16.4 or later, Chrome 91 or later)
 
 Open the page on a phone, or on a laptop with a camera. Hold your hand up with its palm to the camera, a little way off, then turn it over, and pinch.
 
-What has been tried: QUAR's hands demo, on the same module, has been tried on a phone three times. The third time its watch sat on the wrist, but at times it grew too large, and it shook. What was changed after that, the hand's pose held steadier, the arm measured once and followed where the wrist bends, has not yet been tried on a phone, and nor has this finished page. The site's tests run it in a desktop browser, before drawn hands whose points are known, and check that the light is drawn on the point the model found.
+What has been tried: QUAR's hands demo, on the same module, has been tried on a phone five times. On the fifth its watch stayed on the wrist, even with the phone brought close to look at it, though its strap was at times cut off just past the case. That has been put right since, and not yet tried on a phone, and nor has this finished page. The site's tests run it in a desktop browser, before drawn hands whose points are known, and check that the light is drawn on the point the model found.
 
 <!-- page: hands.html -->
 

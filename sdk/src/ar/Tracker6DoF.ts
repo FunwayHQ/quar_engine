@@ -258,9 +258,17 @@ export interface FrameReport {
   metres_agreement: number;
   /**
    * With this frame the world was put in metres: every position was
-   * multiplied by this. 0 in every other frame.
+   * multiplied by this (about the world's origin). Also when the part of
+   * the map the tracker stands on was measured again (`metres_again`). 0 in
+   * every other frame.
    */
   metres_applied: number;
+  /**
+   * What `metres_applied` multiplied was the part of the map the tracker
+   * stands on, with the camera's poses and what was anchored on it, and not
+   * the whole world: measured again, it had come away from metres.
+   */
+  metres_again: boolean;
 }
 
 /**
@@ -319,6 +327,7 @@ export interface WasmTracker6DoF {
   metres_waiting_for(): string;
   metres_progress(): number;
   metres_per_unit(): number;
+  metres_measured_again(): number;
   frame_report(): FrameReport;
   gyro_status(): string;
   gyro_waiting_for(): string;
@@ -577,14 +586,25 @@ export class Tracker6DoF {
   }
 
   /**
-   * Metres per unit of the world by the accelerometer so far, or null
-   * before any stretch of motion has agreed. Before the world is put in
-   * metres it is the factor it would be made larger by; after, it stays
-   * near 1 for as long as the map keeps its scale.
+   * Metres per unit of the world by the accelerometer so far, on the part
+   * of the map the camera stands on, or null before any stretch of motion
+   * there has agreed. Before the world is put in metres it is the factor it
+   * would be made larger by; after, it stays near 1 for as long as that
+   * part keeps its scale, and where it clearly does not, the part is
+   * measured again (`metresMeasuredAgain`).
    */
   get metresPerUnit(): number | null {
     const perUnit = this.ensureNotDisposed().metres_per_unit();
     return Number.isFinite(perUnit) ? perUnit : null;
+  }
+
+  /**
+   * How many times, since the world was put in metres, the part of the map
+   * the camera stood on was measured again and made larger or smaller
+   * (`frameReport().metres_again` says in which frames).
+   */
+  get metresMeasuredAgain(): number {
+    return this.ensureNotDisposed().metres_measured_again();
   }
 
   /**

@@ -252,7 +252,12 @@ field of view let go of all of them.
   away, 1.5 unless `set_scale` says otherwise) until the accelerometer has
   put the world in metres (`'metres'`); `metres_waiting_for()` (`'motion'`,
   `'readings'`, `'times'`, `'tracking'`, or `''` while measuring) and
-  `metres_progress()` say how that stands. `set_scale` afterwards takes the
+  `metres_progress()` say how that stands. The engine goes on measuring:
+  where the part of the map the camera is on has clearly come away from
+  metres, it makes that part larger or smaller, with the camera and its
+  anchors (`frame_report().metres_applied` gives the factor, as when the
+  world was put in metres, and `metres_again` is true;
+  `metres_measured_again()` counts). `set_scale` afterwards takes the
   world out of metres.
 - `get_map_points()`, `get_settled_map_points()`: the map's points, flat.
 

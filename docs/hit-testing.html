@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Hit testing", "description": "Web AR hit testing in the phone's browser: aim at a floor, a table top or a wall and place markers on it. Surfaces are found as you move.", "url": "https://engine.quar.pro/hit-testing.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=2b26124b5e">
+  <link rel="stylesheet" href="assets/quar.css?v=3dd94ccd2e">
 </head>
 <body class="demo">
   <script>
@@ -96,15 +96,15 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=2b26124b5e" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=3dd94ccd2e" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn, dashedRing, heightLine, heightWords,
-    } from './assets/quar-demo.js?v=2b26124b5e';
-    import { SurfaceOutlines } from './assets/quar-sdk.js?v=2b26124b5e';
+    } from './assets/quar-demo.js?v=3dd94ccd2e';
+    import { SurfaceOutlines } from './assets/quar-sdk.js?v=3dd94ccd2e';
 
     let THREE, session, camera, floor, reticle, guess, raycaster, markers, outlines, coaching, cone, hit = null;
     let frames = 0;

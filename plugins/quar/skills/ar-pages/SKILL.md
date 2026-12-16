@@ -169,10 +169,11 @@ page on the phones it is for before handing it over.
    `'assumed'`, about metres: the typical point in view is taken to be 1.5
    units away) until the person has moved the phone side to side for a few
    seconds; the engine then puts its world in metres, and
-   `session.onRescale(factor)` is called once. Held things grow with the
-   world; any other length the page keeps (a path, a distance, something
-   not held) must be multiplied by `factor`. Do not promise real sizes on
-   the engine before `units` is `'metres'`.
+   `session.onRescale(factor)` is called. It is called again whenever the
+   part of the map the camera is on is measured again. Held things grow
+   with the world; any other length the page keeps (a path, a distance,
+   something not held) must be multiplied by `factor`, each time. Do not
+   promise real sizes on the engine before `units` is `'metres'`.
 6. **Tell the person what to do.** `new Coaching(session, options)` and
    `coaching.update()` in `onFrame` give one sentence at a time, in the
    order tracking needs it: slow down, more detail in view, move a little
@@ -394,8 +395,9 @@ Say so plainly when a request runs into these; do not promise them:
 - On the engine, sizes are approximate until the phone has been moved side
   to side for a few seconds, and the measure has been checked against
   something of known size once: on an iPhone a bank card came out about 7%
-  short. Phones that hand the page few sensor readings (seen on a slow
-  Android phone) never measure.
+  short. Measuring again as the map grows has been tried only in
+  simulation. Phones that hand the page few sensor readings (seen on a
+  slow Android phone) never measure.
 - A surface is found only where there is something on it to see, and only
   once the phone has moved a little while looking at it: a bare white wall
   or a plain floor gives nothing. Until the real floor has been seen, the

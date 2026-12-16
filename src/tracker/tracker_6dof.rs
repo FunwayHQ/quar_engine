@@ -32,7 +32,7 @@ use super::gyro::{rotation_vector, AxisOrder, Gyro, GyroStatus, Weighing};
 use super::linalg::{rotation_matrix_to_quaternion, Mat3, Vec2, Vec3};
 use super::map::{meeting_point, turned_about, Glance, Looks, Map, MapPoint, Patch};
 use super::map_pose::{pose_from_map, MapFit, RotationPrior};
-use super::metres::{Metres, Units, Waiting, USUAL_DELAY_MS};
+use super::metres::{Measured, Metres, Units, Waiting, USUAL_DELAY_MS};
 use super::pose_filter::PoseSmoother;
 use super::pyramid::build_pyramid;
 use super::rotation_fit::{fit_rotation_ransac, RotationFit};
@@ -251,8 +251,13 @@ pub struct FrameReport {
     pub metres_stretch: f32,
     pub metres_agreement: f32,
     /// The world was put in metres in this frame: every position was
-    /// multiplied by this. 0 otherwise.
+    /// multiplied by this (about the world's origin). 0 otherwise.
     pub metres_applied: f32,
+    /// What `metres_applied` multiplied was not the whole world but the
+    /// part of the map the tracker stands on (with the camera's poses and
+    /// what was anchored on it): measured again, it had come away from
+    /// metres. The rest of the map was left as it was.
+    pub metres_again: bool,
 }
 
 impl Default for FrameReport {
@@ -277,6 +282,7 @@ impl Default for FrameReport {
             metres_stretch: 0.0,
             metres_agreement: 0.0,
             metres_applied: 0.0,
+            metres_again: false,
         }
     }
 }
@@ -582,22 +588,88 @@ impl Tracker6DoF {
         let rotation = quaternion_to_mat3(&self.current_pose.rotation);
         let centre = pose_position(&self.current_pose);
         // (`previous_frame_time_ms` is this frame's time by now.)
-        let factor = self.metres.note_frame(
+        let measured = self.metres.note_frame(
             self.previous_frame_time_ms,
             delay_ms,
             &rotation,
             &centre,
             self.map.len() > 0,
             steady,
+            self.island,
         );
         if let Some(stretch) = self.metres.last_stretch() {
             self.frame_report.metres_stretch = stretch.per_unit as f32;
             self.frame_report.metres_agreement = stretch.agreement as f32;
         }
-        if let Some(factor) = factor {
-            self.rescale_world(self.scale * factor as f32);
-            self.frame_report.metres_applied = factor as f32;
+        match measured {
+            Some(Measured::World(factor)) => {
+                self.rescale_world(self.scale * factor as f32);
+                self.frame_report.metres_applied = factor as f32;
+            }
+            Some(Measured::Part(factor)) => {
+                self.rescale_own_part(factor);
+                self.frame_report.metres_applied = factor as f32;
+                self.frame_report.metres_again = true;
+            }
+            None => {}
         }
+    }
+
+    /// Make the part of the map the tracker stands on `factor` times larger
+    /// about the world's origin: the accelerometer says it has come away
+    /// from metres. Everything that goes with it is made larger with it, as
+    /// `rescale_world` does for the whole world (its points and surfaces,
+    /// what was anchored on it, the camera's poses, where the followed
+    /// points were first seen, how far the scene has been lately), so that
+    /// nothing moves in the picture, and a page multiplies what it keeps in
+    /// the world's units by the same factor (`FrameReport::metres_applied`).
+    /// The rest of the map, which may well be right, is left as it is: a
+    /// part begun after the picture was lost has a scale of its own,
+    /// guessed. The scene distance (`scale`) stays: it is the world's, in
+    /// metres, which this part is brought back to.
+    fn rescale_own_part(&mut self, factor: f64) {
+        if !factor.is_finite() || factor <= 0.0 || (factor - 1.0).abs() < 1e-9 {
+            return;
+        }
+        let same = Mat3::identity();
+        let origin = Vec3::zero();
+        self.map
+            .carry_over(self.island, self.island, &same, factor, &origin);
+        self.carry_anchors(Some(self.island), self.island, &same, factor, &origin);
+        // What was found on this part goes with it (surfaces are found
+        // again from the points every few frames).
+        self.surfaces.rescale_part(
+            factor,
+            self.frame_count,
+            &self.surface_points,
+            self.island,
+            self.scale as f64,
+        );
+        for point in self
+            .surface_points
+            .iter_mut()
+            .filter(|point| point.part == self.island)
+        {
+            point.position = point.position.scale(factor);
+        }
+        self.scene_depth_lately *= factor;
+        self.recent_step *= factor;
+        for pose in [
+            &mut self.current_pose,
+            &mut self.keyframe_pose,
+            &mut self.shown_pose,
+        ] {
+            for value in &mut pose.translation {
+                *value = (*value as f64 * factor) as f32;
+            }
+        }
+        for track in &mut self.tracks {
+            if let Some(first) = &mut track.first_seen {
+                first.centre = first.centre.scale(factor);
+            }
+        }
+        // The smoother would take the change for a leap and glide after it.
+        self.smoother.reset();
     }
 
     /// Process a frame, saying when the camera captured it: milliseconds on
@@ -690,6 +762,13 @@ impl Tracker6DoF {
     /// sign to the standard (as WebKit does), once that is known.
     pub fn acceleration_reversed(&self) -> Option<bool> {
         self.metres.reversed()
+    }
+
+    /// How many times, since the world was put in metres, the part of the
+    /// map the tracker stood on was measured again and made larger or
+    /// smaller (`FrameReport::metres_again`).
+    pub fn metres_measured_again(&self) -> u32 {
+        self.metres.measured_again()
     }
 
     /// Give the tracker a reading of the orientation sensor exactly as a
@@ -895,6 +974,7 @@ impl Tracker6DoF {
             .map(|(_, point)| SurfacePoint {
                 position: point.position,
                 settled: point.opened >= mapping::SETTLED_PARALLAX,
+                part: point.island,
             })
             .collect();
         // A place that was mapped more than once counts once.
@@ -1737,6 +1817,8 @@ impl Tracker6DoF {
     /// Forget the map. Tracking carries on from the keyframe and begins a
     /// new map as the camera moves.
     pub fn clear_map_points(&mut self) {
+        // The next map sets a scale of its own.
+        self.metres.rescaled(None);
         self.map.clear();
         self.forget_surfaces();
         self.scene_depth_lately = self.scale as f64;

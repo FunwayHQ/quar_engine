@@ -214,18 +214,28 @@ impl Tracker6DoFHandle {
 
     /// Metres per unit of the world, by the accelerometer so far: before the
     /// world is put in metres, the factor it would be multiplied by; after,
-    /// close to 1 for as long as the map keeps its scale. NaN before any
-    /// stretch of motion has agreed.
+    /// by the stretches on the part of the map the camera is on since it
+    /// was last measured, close to 1 for as long as that part keeps its
+    /// scale. NaN before any stretch of motion has agreed.
     #[wasm_bindgen]
     pub fn metres_per_unit(&self) -> f64 {
         self.tracker.metres_per_unit().unwrap_or(f64::NAN)
+    }
+
+    /// How many times, since the world was put in metres, the part of the
+    /// map the camera was on had come away from metres and was measured
+    /// again (see `frame_report().metres_again`).
+    #[wasm_bindgen]
+    pub fn metres_measured_again(&self) -> u32 {
+        self.tracker.metres_measured_again()
     }
 
     /// What the tracker made of the frame last processed, for looking inside
     /// it: `{ mode, new_keyframe, matches, turn_inliers, travel_inliers,
     /// parallax_deg, travel_share, gyro_gap_deg, gyro_used, gyro_evidence,
     /// map_points, map_refound, map_size, map_reseated, map_parted,
-    /// relocalized, metres_stretch, metres_agreement, metres_applied }`.
+    /// relocalized, metres_stretch, metres_agreement, metres_applied,
+    /// metres_again }`.
     ///
     /// `mode` is how the frame was explained relative to the keyframe:
     /// "first", "turned" (the camera only turned since the keyframe),
@@ -248,8 +258,16 @@ impl Tracker6DoFHandle {
     /// accelerometer's readings were held against the tracker's motion in
     /// this frame, the metres per unit they came to (with the readings'
     /// sign) and how closely they agreed (a correlation; 0 otherwise);
-    /// `metres_applied` is the factor every position was multiplied by when
-    /// the world was put in metres in this frame (0 otherwise).
+    /// `metres_applied` is the factor every position was multiplied by, about
+    /// the world's origin, when the world was put in metres in this frame
+    /// (0 otherwise). Once in metres, the part of the map the camera is on
+    /// goes on being measured, and where it has come away from metres it is
+    /// made larger or smaller the same way: `metres_applied` is then that
+    /// factor too, `metres_again` is true, and the rest of the map (other
+    /// parts, seen apart from this one) is left as it was. Either way, what
+    /// was anchored there grows with it (`anchor_pose(id).scale`), nothing
+    /// moves in the picture, and a page multiplies what it keeps in the
+    /// world's units by the factor.
     #[wasm_bindgen]
     pub fn frame_report(&self) -> JsValue {
         serde_wasm_bindgen::to_value(&self.tracker.frame_report()).unwrap_or(JsValue::NULL)

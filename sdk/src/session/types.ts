@@ -361,6 +361,12 @@ export interface EngineDetails {
   metresWaitingFor: string;
   /** How far the measure has come: 0 to 1 (1 once the world is in metres). */
   metresProgress: number;
+  /**
+   * How many times, since the world was put in metres, the part of the map
+   * the camera stood on was measured again and made larger or smaller,
+   * having come away from metres (`onRescale` was called each time).
+   */
+  metresMeasuredAgain: number;
   /** Where the tracker runs: on the page's main thread, or in a worker. */
   thread: 'page' | 'worker';
   /**

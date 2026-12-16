@@ -61,9 +61,11 @@ The engine measures real distances with the phone's accelerometer: it compares h
 
 ## When the world is put in metres
 
-The engine puts its world in metres by making it larger (or smaller) about its origin, all at once: every position is multiplied by a factor. The session calls `onRescale(factor)` once, in that frame, before `onFrame`.
+The engine puts its world in metres by making it larger (or smaller) about its origin, all at once: every position is multiplied by a factor. The session calls `onRescale(factor)` in that frame, before `onFrame`.
 
-What the session holds is moved and scaled for you. What the page keeps itself in world units (a length, a position, a path) it must multiply by `factor`. This page keeps none, since it reads the ends each frame, so it only tells the person:
+The engine goes on measuring afterwards. Where the part of its map the camera is on has clearly come away from metres, for instance a part it mapped after the picture was lost, whose scale it could only guess, it makes that part larger or smaller in the same way, and the session calls `onRescale(factor)` again. Measuring again has been tried only in simulation.
+
+What the session holds is moved and scaled for you. What the page keeps itself in world units (a length, a position, a path) it must multiply by `factor`, each time. This page keeps none, since it reads the ends each frame, so it only tells the person:
 
 <!-- code: coaching-and-measuring.html#rescale -->
 

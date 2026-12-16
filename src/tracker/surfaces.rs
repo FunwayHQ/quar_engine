@@ -219,6 +219,8 @@ pub(crate) struct SurfacePoint {
     /// Whether its place is known well (its sight lines stood well apart
     /// when it was placed).
     pub settled: bool,
+    /// The part of the map it belongs to.
+    pub part: u32,
 }
 
 /// A plane through some points: where it is, which way it faces, two
@@ -630,7 +632,39 @@ impl Surfaces {
     /// `changed`): in this frame, or in the next where it had changed in
     /// this one already, so that the number is one no page has seen yet.
     pub fn rescale(&mut self, factor: f64, frame: u32) {
-        for surface in &mut self.found {
+        self.rescale_where(factor, frame, |_| true);
+    }
+
+    /// Make the surfaces that rest on the part of the map `part` (more of
+    /// the points of `points` that each takes up belong to it than to any
+    /// other part) `factor` times larger about the origin, as that part has
+    /// been. `points` are the points of the last look, as they were.
+    pub fn rescale_part(
+        &mut self,
+        factor: f64,
+        frame: u32,
+        points: &[SurfacePoint],
+        part: u32,
+        scale: f64,
+    ) {
+        self.rescale_where(factor, frame, |surface| {
+            let (mut on_it, mut elsewhere) = (0, 0);
+            for point in points
+                .iter()
+                .filter(|point| surface.takes_up(&point.position, scale))
+            {
+                if point.part == part {
+                    on_it += 1;
+                } else {
+                    elsewhere += 1;
+                }
+            }
+            on_it > elsewhere
+        });
+    }
+
+    fn rescale_where(&mut self, factor: f64, frame: u32, which: impl Fn(&Surface) -> bool) {
+        for surface in self.found.iter_mut().filter(|surface| which(surface)) {
             surface.changed = frame.max(surface.changed + 1);
             surface.centre = surface.centre.scale(factor);
             surface.plane.centre = surface.plane.centre.scale(factor);
@@ -1709,6 +1743,7 @@ mod tests {
         SurfacePoint {
             position: Vec3::new(x, y, z),
             settled: true,
+            part: 0,
         }
     }
 
@@ -2149,6 +2184,7 @@ mod tests {
                         2.0 + 0.2 * (i / 4) as f64,
                     ),
                     settled: i < well,
+                    part: 0,
                 })
                 .collect()
         };
@@ -2220,6 +2256,7 @@ mod tests {
             .map(|point| SurfacePoint {
                 position: point.position.scale(2.0),
                 settled: true,
+                part: 0,
             })
             .collect();
         surfaces.look(&doubled, &UP, &eye(), 2.0 * SCALE, 2);
@@ -2239,6 +2276,7 @@ mod tests {
                 points.push(SurfacePoint {
                     position: Vec3::new(x + 0.004 * again as f64, 1.1, z - 0.003 * again as f64),
                     settled: again > 0,
+                    part: 0,
                 });
             }
         }

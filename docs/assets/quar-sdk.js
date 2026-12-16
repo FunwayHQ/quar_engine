@@ -1334,7 +1334,7 @@ class TrackerWorker {
     }
     /** How the measure of metres stood after the last frame. */
     get metres() {
-        return this.latest ? this.latest.metres : { units: 'assumed', waiting: 'readings', progress: 0, applied: 0 };
+        return this.latest ? this.latest.metres : { units: 'assumed', waiting: 'readings', progress: 0, applied: 0, again: 0 };
     }
     /**
      * What the line of sight through a pixel of the frames lands on, from the
@@ -3195,8 +3195,9 @@ class EngineBackend {
         this.fresh = true;
         this.anchors.update();
         this.metric = outcome.units === 'metres';
-        // The world was made larger or smaller with this frame (put in metres):
-        // what is held has been carried along; the page hears of it to carry
+        // The world was made larger or smaller with this frame (put in metres),
+        // or the part of the map the camera stands on (measured again): what is
+        // held on it has been carried along; the page hears of it to carry
         // anything else it keeps in the world's units.
         if (outcome.rescaled > 0)
             this.host.rescaled(outcome.rescaled);
@@ -3300,6 +3301,7 @@ class EngineBackend {
             units: this.units,
             metresWaitingFor: tracker ? tracker.metres_waiting_for() : remote ? remote.metres.waiting : '',
             metresProgress: tracker ? tracker.metres_progress() : remote ? remote.metres.progress : 0,
+            metresMeasuredAgain: tracker ? tracker.metres_measured_again() : remote ? remote.metres.again : 0,
             thread: remote ? 'worker' : 'page',
             backdrop: this.backdrop && this.backdrop.works ? 'frame' : 'video',
             tracker,
@@ -6340,14 +6342,18 @@ class ARSession {
     }
     /**
      * Call `callback(factor)` when the world is made larger or smaller about
-     * its origin: on the engine, once, when it has measured distances with the
+     * its origin: on the engine, when it has measured distances with the
      * accelerometer and puts its world in metres (`units` then reads
-     * 'metres'). The camera, the surfaces and the hit tests are in the new
-     * units from that frame on, and what is held is carried along and made
-     * `factor` times larger with it, so it keeps its place and size against
-     * the scene. Anything else the page keeps in the world's units (a
-     * distance, a path, an object not held) should be multiplied by `factor`
-     * too. Called before that frame's `onFrame` callbacks.
+     * 'metres'), and again whenever it measures the part of its map the
+     * camera is on and finds it has come away from metres (only that part is
+     * made larger or smaller then, with the camera: a part of the map seen
+     * apart from it, after the picture was lost, keeps its own). The camera,
+     * the surfaces and the hit tests are in the new units from that frame on,
+     * and what is held is carried along and made `factor` times larger with
+     * it, so it keeps its place and size against the scene. Anything else
+     * the page keeps in the world's units (a distance, a path, an object not
+     * held) should be multiplied by `factor` too. Called before that frame's
+     * `onFrame` callbacks.
      */
     onRescale(callback) {
         return this.rescales.add(callback);
@@ -7677,6 +7683,7 @@ function serveTracker(engine, scope = self) {
                 waiting: live.metres_waiting_for(),
                 progress: live.metres_progress(),
                 applied: live.frame_report().metres_applied,
+                again: live.metres_measured_again(),
             },
             engineMs,
             readMs,

@@ -1229,10 +1229,26 @@ function reportMetres(shown, frames, log) {
   } else {
     log(`  Distances: not put in metres (waiting for ${m.waiting || 'nothing'}; ${Math.round(m.progress * 4)} of the 4 stretches needed agreed${Number.isNaN(m.perUnit) ? '' : `, at ${m.perUnit.toFixed(3)} m per unit`}).`);
   }
+  for (const i of measuredAgain(shown.results)) {
+    log(`  Measured again at frame ${i} (${seconds(i)} s): the part of the map the camera was on, with the camera, made ${shown.results[i].report.metres_applied.toFixed(3)} times as large.`);
+  }
   log(`  ${stretches.length} stretches of two seconds compared with the accelerometer, ${agreed.length} agreeing (correlation 0.9 or more).`);
   if (process.env.QUAR_STRETCHES) {
     for (const s of stretches) log(`    frame ${String(s.i).padStart(3)} (${seconds(s.i).padStart(5)} s): ${s.perUnit.toFixed(3).padStart(7)} m per unit, agreement ${s.agreement.toFixed(3)}`);
   }
+}
+
+/**
+ * The frames in which the part of the map the camera was on was measured
+ * again with the accelerometer and made larger or smaller (with the
+ * camera), once the world was in metres: each begins a reckoning of its own.
+ */
+function measuredAgain(results) {
+  const frames = [];
+  results.forEach((r, i) => {
+    if (r.report && r.report.metres_applied > 0 && r.report.metres_again) frames.push(i);
+  });
+  return frames;
 }
 
 // --------------------------------------------------- a code of known size
@@ -1426,12 +1442,22 @@ function reportCode(engine, session, frameFiles, frames, settings, results, code
     }
     return { width: placed.width, byWidth, byDistance, sightings: sights.length, opening: placed.opening, distances: placed.distances };
   };
-  const inMetres = sightings('metres');
+  // Each time the engine measured the part of the map the camera was on
+  // again, the camera's positions changed scale: sightings either side are
+  // placed apart.
+  const again = measuredAgain(results);
+  const reckoning = (i) => again.filter((at) => at <= i).length;
+  const inAnyMetres = sightings('metres');
+  const inMetres = inAnyMetres.filter((s) => reckoning(s.i) === 0);
   const inUnits = sightings('assumed');
   const metres = inMetres.length ? describe(placeCode(lens, inMetres), inMetres, 'With the world in metres', 'metres') : null;
-  if (!inMetres.length) log('  The world was never put in metres while the code was in view.');
-  const assumed = inUnits.length ? describe(placeCode(lens, inUnits), inUnits, inMetres.length ? 'Before that, in the units the engine assumed' : 'In the units the engine assumed', 'units') : null;
-  return { read: read.length, metres, assumed };
+  if (!inAnyMetres.length) log('  The world was never put in metres while the code was in view.');
+  const measured = again.map((at, k) => {
+    const sights = inAnyMetres.filter((s) => reckoning(s.i) === k + 1);
+    return sights.length ? describe(placeCode(lens, sights), sights, `After it was measured again at frame ${at} (${seconds(at)} s)`, 'metres') : null;
+  });
+  const assumed = inUnits.length ? describe(placeCode(lens, inUnits), inUnits, inAnyMetres.length ? 'Before that, in the units the engine assumed' : 'In the units the engine assumed', 'units') : null;
+  return { read: read.length, metres, again: measured, assumed };
 }
 
 // ------------------------------------------------------------------- main
@@ -1597,7 +1623,7 @@ export async function replay(options, log = console.log) {
   const search = options.fovSearch ? searchFieldOfView(engine, session, frameFiles, { ...settings, gyro: false, metres: false }, log) : null;
 
   if (options.csv) {
-    const rows = ['frame,at_ms,points,device_ms,gyro,mode,new_keyframe,matches,turn_inliers,travel_inliers,parallax_deg,travel_share,gyro_gap_deg,map_points,map_refound,map_size,gyro_evidence,slide_px,qx,qy,qz,qw,x,y,z,raw_qx,raw_qy,raw_qz,raw_qw,raw_x,raw_y,raw_z,map_reseated,map_parted,relocalized,metres_stretch,metres_agreement,metres_applied,units,scale'];
+    const rows = ['frame,at_ms,points,device_ms,gyro,mode,new_keyframe,matches,turn_inliers,travel_inliers,parallax_deg,travel_share,gyro_gap_deg,map_points,map_refound,map_size,gyro_evidence,slide_px,qx,qy,qz,qw,x,y,z,raw_qx,raw_qy,raw_qz,raw_qw,raw_x,raw_y,raw_z,map_reseated,map_parted,relocalized,metres_stretch,metres_agreement,metres_applied,units,scale,metres_again'];
     const cells = (pose) => (pose ? [...pose.rotation, ...pose.translation].join(',') : ',,,,,,');
     const told = (report) => (report
       ? [report.mode, report.new_keyframe ? 1 : 0, report.matches, report.turn_inliers, report.travel_inliers, report.parallax_deg, report.travel_share, report.gyro_gap_deg, report.map_points ?? '', report.map_refound ?? '', report.map_size ?? '', report.gyro_evidence ?? ''].join(',')
@@ -1610,7 +1636,7 @@ export async function replay(options, log = console.log) {
         ? `${r.report.map_reseated ?? ''},${r.report.map_parted ?? ''},${r.report.relocalized === undefined ? '' : r.report.relocalized ? 1 : 0}`
         : ',,';
       const metres = r.report
-        ? `${r.report.metres_stretch ?? ''},${r.report.metres_agreement ?? ''},${r.report.metres_applied ?? ''},${r.units},${r.scale}`
+        ? `${r.report.metres_stretch ?? ''},${r.report.metres_agreement ?? ''},${r.report.metres_applied ?? ''},${r.units},${r.scale},${r.report.metres_again ? 1 : 0}`
         : `,,,${r.units},${r.scale}`;
       rows.push(`${i},${frames[i].at},${r.points},${frames[i].ms ?? ''},${r.gyro},${told(r.report)},${slid},${cells(r.pose)},${cells(unsmoothed.results[i].pose)},${held},${metres}`);
     });

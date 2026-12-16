@@ -212,7 +212,7 @@ three: yes
       const readings = motion.rate();
       setText('gyro-readings', readings ? `${readings.perSecond.toFixed(0)} a second, up to ${readings.longestGap.toFixed(0)} ms apart` : 'None');
       setText('distances', tracker.units() === 'metres' || !measured
-        ? metresWords(tracker.units(), tracker.metres_waiting_for(), Boolean(readings))
+        ? metresWords(tracker.units(), tracker.metres_waiting_for(), Boolean(readings), tracker.metres_measured_again())
         : 'As set');
       setText('parallax', `${tracker.get_last_parallax().toFixed(1)}°`);
       setText('gyro', motion.label(tracker));

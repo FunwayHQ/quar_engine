@@ -1479,6 +1479,7 @@ test('the tracker in a worker sees what it would on the page, and says the same'
     assert.deepEqual(said.hits, [{ x: middle[0], y: middle[1], landing: direct.hit_test(...middle) ?? null }]);
     assert.deepEqual(said.metres, {
       units: direct.units(), waiting: direct.metres_waiting_for(), progress: direct.metres_progress(), applied: direct.frame_report().metres_applied,
+      again: direct.metres_measured_again(),
     });
     if (anchor !== null && i > 120) {
       const kept = direct.anchor_pose(anchor);

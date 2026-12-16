@@ -337,14 +337,18 @@ export class ARSession {
 
   /**
    * Call `callback(factor)` when the world is made larger or smaller about
-   * its origin: on the engine, once, when it has measured distances with the
+   * its origin: on the engine, when it has measured distances with the
    * accelerometer and puts its world in metres (`units` then reads
-   * 'metres'). The camera, the surfaces and the hit tests are in the new
-   * units from that frame on, and what is held is carried along and made
-   * `factor` times larger with it, so it keeps its place and size against
-   * the scene. Anything else the page keeps in the world's units (a
-   * distance, a path, an object not held) should be multiplied by `factor`
-   * too. Called before that frame's `onFrame` callbacks.
+   * 'metres'), and again whenever it measures the part of its map the
+   * camera is on and finds it has come away from metres (only that part is
+   * made larger or smaller then, with the camera: a part of the map seen
+   * apart from it, after the picture was lost, keeps its own). The camera,
+   * the surfaces and the hit tests are in the new units from that frame on,
+   * and what is held is carried along and made `factor` times larger with
+   * it, so it keeps its place and size against the scene. Anything else
+   * the page keeps in the world's units (a distance, a path, an object not
+   * held) should be multiplied by `factor` too. Called before that frame's
+   * `onFrame` callbacks.
    */
   onRescale(callback: (factor: number) => void): () => void {
     return this.rescales.add(callback);

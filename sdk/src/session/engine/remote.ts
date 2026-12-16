@@ -248,7 +248,7 @@ export class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink
 
   /** How the measure of metres stood after the last frame. */
   get metres(): MetresState {
-    return this.latest ? this.latest.metres : { units: 'assumed', waiting: 'readings', progress: 0, applied: 0 };
+    return this.latest ? this.latest.metres : { units: 'assumed', waiting: 'readings', progress: 0, applied: 0, again: 0 };
   }
 
   /**

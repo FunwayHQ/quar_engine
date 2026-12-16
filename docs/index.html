@@ -23,8 +23,8 @@
   <!-- [/found] -->
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=2b26124b5e">
-  <link rel="stylesheet" href="assets/quar-site.css?v=2b26124b5e">
+  <link rel="stylesheet" href="assets/quar.css?v=3dd94ccd2e">
+  <link rel="stylesheet" href="assets/quar-site.css?v=3dd94ccd2e">
 </head>
 <body class="site">
   <a class="skip" href="#demos">Skip to the demos</a>
@@ -256,7 +256,7 @@
               <li><strong>Finding its place again.</strong> After a hand has covered the lens, or the phone was put down and picked up a step away, the tracker recognises what it mapped wherever the camera now is, and what was placed is back in its place. Checked in simulated rooms; not yet tried on a phone.</li>
               <li><strong>Floors, table tops and walls,</strong> found in the tracker's map as the phone moves past them, each with an outline, and what a line of sight lands on. Checked in a simulated room and on replays of the recordings; the demos that use them work on an iPhone.</li>
               <li><strong>One page for iPhone and Android.</strong> The demos that place things are written once, on the AR session of the project's TypeScript SDK. It runs on this engine, or on the browser's own AR where the phone has it, and both describe the same level world. The walls and the toy rocket work on an iPhone, on this engine, and on an Android phone, on the browser's own AR. The demos say what to do next, one thing at a time: point at something with more detail, move a little to one side, find a floor or a wall. And they take photos and videos of what they show, the camera's picture and the scene together (on the browser's own AR, where it hands its picture to the page).</li>
-              <li><strong>Distances in metres,</strong> from the phone's accelerometer, once the phone has been moved side to side for a few seconds: the demos that place things ask for it. Checked in simulated rooms and on replays of the iPhone recordings, and once live on an iPhone, against a bank card, which came out about 7% short.</li>
+              <li><strong>Distances in metres,</strong> from the phone's accelerometer, once the phone has been moved side to side for a few seconds: the demos that place things ask for it, and measured again as the map grows. Checked in simulated rooms and on replays of the iPhone recordings, and once live on an iPhone, against a bank card, which came out about 7% short; measuring again only in simulation.</li>
               <li><strong>QR codes,</strong> found on light or dark backgrounds, turned or tilted, and read (up to 41 modules a side), with their distance and tilt. A code of known size also tells the tracker how big its world is.</li>
               <li><strong>Known pictures,</strong> recognised and outlined, with distance and orientation, then followed from frame to frame, which places them more exactly at less than half the cost; several can be registered at once, and a picture can be a label round a bottle or a cup. Checked on drawn pictures.</li>
               <li><strong>Faces, as an optional module.</strong> Glasses, a hat, a painted mask or make-up on the face in the front camera's picture, following it as it turns and changes expression. Google's MediaPipe finds the face on the phone itself, and a page that shows no faces loads none of it. Checked in a headless browser against a drawn head whose every point is known, and seen working on an iPhone and on an Android phone.</li>
@@ -341,6 +341,6 @@ if (pose) {
   </footer>
 
   <noscript><p class="wrap">The live tracker above and the camera demos need JavaScript.</p></noscript>
-  <script type="module" src="assets/quar-hero.js?v=2b26124b5e"></script>
+  <script type="module" src="assets/quar-hero.js?v=3dd94ccd2e"></script>
 </body>
 </html>

@@ -127,7 +127,11 @@ interface Outcome {
   points: number;
   /** The world's units after the frame ('metres' or 'assumed'). */
   units: string;
-  /** With this frame the world was made this many times larger (put in metres); else 0. */
+  /**
+   * With this frame the world was made this many times larger (put in
+   * metres), or the part of the map the tracker stands on (measured again);
+   * else 0.
+   */
   rescaled: number;
 }
 
@@ -726,8 +730,9 @@ export class EngineBackend implements Backend {
     this.fresh = true;
     this.anchors.update();
     this.metric = outcome.units === 'metres';
-    // The world was made larger or smaller with this frame (put in metres):
-    // what is held has been carried along; the page hears of it to carry
+    // The world was made larger or smaller with this frame (put in metres),
+    // or the part of the map the camera stands on (measured again): what is
+    // held on it has been carried along; the page hears of it to carry
     // anything else it keeps in the world's units.
     if (outcome.rescaled > 0) this.host.rescaled(outcome.rescaled);
 
@@ -835,6 +840,7 @@ export class EngineBackend implements Backend {
       units: this.units,
       metresWaitingFor: tracker ? tracker.metres_waiting_for() : remote ? remote.metres.waiting : '',
       metresProgress: tracker ? tracker.metres_progress() : remote ? remote.metres.progress : 0,
+      metresMeasuredAgain: tracker ? tracker.metres_measured_again() : remote ? remote.metres.again : 0,
       thread: remote ? 'worker' : 'page',
       backdrop: this.backdrop && this.backdrop.works ? 'frame' : 'video',
       tracker,

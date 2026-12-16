@@ -91,8 +91,14 @@ export interface MetresState {
   /** What the measure waits for (`metres_waiting_for`). */
   waiting: string;
   progress: number;
-  /** Every position was multiplied by this with this frame, putting the world in metres; else 0. */
+  /**
+   * Every position was multiplied by this with this frame (the world put in
+   * metres, or the part of the map the tracker stands on measured again);
+   * else 0.
+   */
   applied: number;
+  /** How many times a part of the map has been measured again (`metres_measured_again`). */
+  again: number;
 }
 
 /** What the line of sight through a pixel landed on, from the frame's pose. */
@@ -245,6 +251,7 @@ export function serveTracker(engine: EngineModule | Promise<EngineModule>, scope
         waiting: live.metres_waiting_for(),
         progress: live.metres_progress(),
         applied: live.frame_report().metres_applied,
+        again: live.metres_measured_again(),
       },
       engineMs,
       readMs,

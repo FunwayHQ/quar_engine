@@ -41,11 +41,14 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
 - **Sizes are approximate at first.** One camera cannot measure distance.
   The world's units are taken to be about metres until the person has moved
   the phone side to side for a few seconds with something near in view;
-  then the accelerometer puts the world in metres, once. That has been
-  checked on recordings and in simulation, and once against something of
-  known size: on an iPhone (2026-12-16) a bank card came out about 7%
-  short, for reasons not yet known. On one recording it gave a scale that
-  looks wrong and is unexplained. A phone held still, or only turned, is never measured, and
+  then the accelerometer puts the world in metres, and goes on measuring:
+  where the part of the map the camera is on has clearly come away from
+  metres, that part is measured again (`onRescale` is called again; tried
+  only in simulation). The first measure has been checked on recordings and
+  in simulation, and once against something of known size: on an iPhone
+  (2026-12-16) a bank card came out about 7% short, for reasons not yet
+  known. On one recording it gave a scale that looks wrong and is
+  unexplained. A phone held still, or only turned, is never measured, and
   neither is one whose browser hands the page fewer than about ten motion
   readings a second (seen on the slow Android phone, with the engine on the
   page).

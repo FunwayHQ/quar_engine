@@ -8,6 +8,12 @@
 //! is in units of its own; after it, how far the tracker says the camera
 //! went must be how far it went.
 //!
+//! Then the phone is turned round to the wall behind with a hand over the
+//! lens, swayed there and turned back: what the tracker maps of the wall
+//! behind begins a part of the map of its own, whose scale it can only
+//! guess, and the measure goes on to put that part (and only that part) in
+//! metres again.
+//!
 //! `cargo test --release --test metres_ground_truth -- --ignored --nocapture report`
 //! prints every session, stretch by stretch with `QUAR_STRETCHES=1`.
 
@@ -30,6 +36,8 @@ const FRAME_MS: f64 = 1000.0 / 30.0;
 const FLOOR: f64 = 1.3;
 const BACK_WALL: f64 = 2.6;
 const LEFT_WALL: f64 = -1.6;
+/// The wall behind the camera as it starts, nearer than the one ahead.
+const WALL_BEHIND: f64 = -1.3;
 
 /// How the phone is held.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -43,6 +51,32 @@ enum Hand {
     /// Turned to and fro on the spot (by the wrist: the camera moves a
     /// little on the arc).
     Turning,
+    /// Swayed at the wall ahead until `TURN_AT`, then turned round to the
+    /// wall behind, which is half as far, in `over` seconds, swayed there
+    /// (side to side as it is seen), and, from `back_at` seconds if given,
+    /// turned back to the wall ahead in as long and swayed there again.
+    TurnedRound { over: f64, back_at: Option<f64> },
+}
+
+/// When a phone held `TurnedRound` begins to turn, in seconds.
+const TURN_AT: f64 = 8.0;
+/// How long it takes to turn round (seconds).
+const TURN_OVER: f64 = 1.5;
+/// When the phone turned round with the lens covered is turned back.
+const BACK_AT: f64 = 17.0;
+
+/// How far round (degrees) a phone held `hand` has been turned from the
+/// wall ahead at `t` seconds, by the person rather than by the hand's sway.
+fn turned_round(hand: Hand, t: f64) -> f64 {
+    let Hand::TurnedRound { over, back_at } = hand else {
+        return 0.0;
+    };
+    let smooth = |s: f64| {
+        let s = s.clamp(0.0, 1.0);
+        s * s * (3.0 - 2.0 * s)
+    };
+    let back = back_at.map_or(0.0, |at| smooth((t - at) / over));
+    -180.0 * (smooth((t - TURN_AT) / over) - back)
 }
 
 /// The camera in the room at `t` seconds.
@@ -52,15 +86,20 @@ fn held(hand: Hand, t: f64) -> (Mat3, Vec3) {
         0.0015 * (TAU * 0.8 * t + 1.0).sin(),
         0.001 * (TAU * 1.1 * t + 2.0).sin(),
     );
+    let sway = Vec3::new(
+        0.15 * (TAU * 0.45 * t).sin() + 0.02 * (TAU * 1.7 * t + 1.0).sin(),
+        0.03 * (TAU * 0.9 * t + 0.5).sin(),
+        0.04 * (TAU * 0.35 * t + 2.0).sin(),
+    );
     let (yaw, centre) = match hand {
-        Hand::Swaying => (
-            4.0 * (TAU * 0.3 * t).sin(),
-            Vec3::new(
-                0.15 * (TAU * 0.45 * t).sin() + 0.02 * (TAU * 1.7 * t + 1.0).sin(),
-                0.03 * (TAU * 0.9 * t + 0.5).sin(),
-                0.04 * (TAU * 0.35 * t + 2.0).sin(),
-            ),
-        ),
+        Hand::Swaying => (4.0 * (TAU * 0.3 * t).sin(), sway),
+        Hand::TurnedRound { .. } => {
+            let round = turned_round(hand, t);
+            (
+                round + 4.0 * (TAU * 0.3 * t).sin(),
+                rot_y(round.to_radians()).mul_vec(&sway),
+            )
+        }
         Hand::Still => (0.5 * (TAU * 0.3 * t).sin(), Vec3::zero()),
         Hand::Turning => {
             // About a wrist 12 cm behind and below the camera.
@@ -111,6 +150,23 @@ fn room_places() -> Vec<Vec3> {
             1.2 + 1.2 * rng.uniform(),
         ));
     }
+    // Behind the camera as it starts, and so never in view of a phone that
+    // is not turned round: the wall there and the floor before it. (Added
+    // last, so that every place and texture before them is as it was.)
+    for _ in 0..450 {
+        places.push(Vec3::new(
+            rng.symmetric(1.6),
+            -1.2 + 2.5 * rng.uniform(),
+            WALL_BEHIND,
+        ));
+    }
+    for _ in 0..150 {
+        places.push(Vec3::new(
+            rng.symmetric(1.6),
+            FLOOR,
+            WALL_BEHIND + 0.8 * rng.uniform(),
+        ));
+    }
     places
 }
 
@@ -124,6 +180,8 @@ struct Take {
     every_ms: f64,
     /// A thing is placed on an anchor this many seconds in.
     anchor_at: Option<f64>,
+    /// While the lens is covered, if it is (seconds from, to).
+    covered: Option<(f64, f64)>,
 }
 
 impl Take {
@@ -134,6 +192,18 @@ impl Take {
             accel: AccelModel::iphone(),
             every_ms: 1000.0 / 60.0,
             anchor_at: Some(1.5),
+            covered: None,
+        }
+    }
+
+    /// Swayed at the wall ahead, then turned round to the wall behind in
+    /// `over` seconds, with the lens covered while it turns if `covered`.
+    fn turned_round(over: f64, covered: bool, back_at: Option<f64>) -> Self {
+        Take {
+            hand: Hand::TurnedRound { over, back_at },
+            seconds: back_at.map_or(18.0, |at| at + over + 8.0),
+            covered: covered.then_some((TURN_AT, TURN_AT + over)),
+            ..Take::swaying()
         }
     }
 }
@@ -147,6 +217,12 @@ struct Session {
     truth: Vec<Vec3>,
     /// When the world was put in metres (seconds), and by what factor.
     measured: Option<(f64, f64)>,
+    /// Every time the world (or the part of it the tracker stood on) was
+    /// made larger or smaller by the measure: second, factor.
+    applied: Vec<(f64, f64)>,
+    /// Those of them after the first, when the part of the map the tracker
+    /// stood on was measured again: second, factor.
+    again: Vec<(f64, f64)>,
     /// Stretches compared: second, metres per unit, agreement.
     stretches: Vec<(f64, f64, f64)>,
     /// The anchor: its number, and where it was placed (tracker's world).
@@ -163,6 +239,33 @@ impl Session {
             truth += self.truth[i].dot(&self.truth[i]);
         }
         both / truth
+    }
+
+    /// The tracker's units per metre over frames `from..to`, by how far it
+    /// says the camera moved about its middle place in them against how far
+    /// it did: the scale of what it maps there, whatever drift went before.
+    fn local_units_per_metre(&self, from: usize, to: usize) -> f64 {
+        let to = to.min(self.truth.len());
+        let middle = |places: &[Vec3]| {
+            places[from..to]
+                .iter()
+                .fold(Vec3::zero(), |sum, place| sum.add(place))
+                .scale(1.0 / (to - from) as f64)
+        };
+        let (estimated, true_middle) = (middle(&self.estimates), middle(&self.truth));
+        let (mut both, mut truth) = (0.0, 0.0);
+        for i in from..to {
+            let e = self.estimates[i].sub(&estimated);
+            let t = self.truth[i].sub(&true_middle);
+            both += e.dot(&t);
+            truth += t.dot(&t);
+        }
+        both / truth
+    }
+
+    /// The frame shown at `seconds`.
+    fn frame_at(seconds: f64) -> usize {
+        (seconds * 1000.0 / FRAME_MS).round() as usize
     }
 
     /// The first frame after the world was put in metres.
@@ -201,6 +304,8 @@ fn run(take: &Take) -> Session {
         estimates: Vec::new(),
         truth: Vec::new(),
         measured: None,
+        applied: Vec::new(),
+        again: Vec::new(),
         stretches: Vec::new(),
         anchor: None,
     };
@@ -218,6 +323,20 @@ fn run(take: &Take) -> Session {
             1.5,
             &mut noise,
         );
+        let covered = take
+            .covered
+            .is_some_and(|(from, to)| shown_ms / 1000.0 >= from && shown_ms / 1000.0 < to);
+        let frame = if covered {
+            // A hand over the lens: a dark picture with the sensor's noise.
+            let mut dark = frame;
+            for pixel in dark.chunks_mut(4) {
+                let value = (14.0 + noise.symmetric(1.5)).round() as u8;
+                pixel[..3].fill(value);
+            }
+            dark
+        } else {
+            frame
+        };
         let stamped_ms = shown_ms + gyro.frame_delay_ms;
         while next_rate_ms <= stamped_ms {
             let (alpha, beta, gamma) =
@@ -253,7 +372,14 @@ fn run(take: &Take) -> Session {
             ));
         }
         if report.metres_applied != 0.0 {
-            session.measured = Some((shown_ms / 1000.0, report.metres_applied as f64));
+            let applied = (shown_ms / 1000.0, report.metres_applied as f64);
+            if report.metres_again {
+                session.again.push(applied);
+            } else {
+                assert!(session.measured.is_none(), "put in metres twice");
+                session.measured = Some(applied);
+            }
+            session.applied.push(applied);
         }
         if take
             .anchor_at
@@ -279,6 +405,13 @@ fn run(take: &Take) -> Session {
 fn swaying() -> &'static Session {
     static SESSION: OnceLock<Session> = OnceLock::new();
     SESSION.get_or_init(|| run(&Take::swaying()))
+}
+
+/// Swayed at the wall ahead, turned round to the wall behind with the lens
+/// covered, swayed there, and turned back in the open.
+fn turned_round_and_back() -> &'static Session {
+    static SESSION: OnceLock<Session> = OnceLock::new();
+    SESSION.get_or_init(|| run(&Take::turned_round(TURN_OVER, true, Some(BACK_AT))))
 }
 
 /// `cargo test --release --test metres_ground_truth -- --ignored --nocapture report`
@@ -357,6 +490,70 @@ fn report() {
     }
 }
 
+/// `cargo test --release --test metres_ground_truth -- --ignored --nocapture turned_round_report`
+#[test]
+#[ignore]
+fn turned_round_report() {
+    let cases: [(&str, Take); 6] = [
+        ("swaying ahead only", Take::swaying()),
+        ("turned round in 4 s", Take::turned_round(4.0, false, None)),
+        (
+            "turned round in 4 s, and back",
+            Take::turned_round(4.0, false, Some(BACK_AT)),
+        ),
+        (
+            "turned round in 1.5 s",
+            Take::turned_round(TURN_OVER, false, None),
+        ),
+        (
+            "turned round, lens covered",
+            Take::turned_round(TURN_OVER, true, None),
+        ),
+        (
+            "turned round, covered, and back",
+            Take::turned_round(TURN_OVER, true, Some(BACK_AT)),
+        ),
+    ];
+    for (name, take) in cases.iter() {
+        let session = run(take);
+        let frames = session.truth.len();
+        println!(
+            "{name}: {:.0} s, units {}, waiting '{}'",
+            take.seconds,
+            session.tracker.units().name(),
+            session.tracker.metres_waiting_for().name()
+        );
+        for (at, factor) in &session.applied {
+            let again = session.again.contains(&(*at, *factor));
+            println!(
+                "    {} {factor:.3} times as large at {at:.2} s",
+                if again {
+                    "measured again, its part made"
+                } else {
+                    "put in metres, made"
+                }
+            );
+        }
+        // The local scale, second by second (two-second windows).
+        let mut line = String::from("    units per metre, by two seconds:");
+        let mut at = 0.0;
+        while at + 2.0 <= take.seconds + 1e-9 {
+            let (from, to) = (
+                Session::frame_at(at),
+                Session::frame_at(at + 2.0).min(frames),
+            );
+            line += &format!(" {:.0}:{:.3}", at, session.local_units_per_metre(from, to));
+            at += 2.0;
+        }
+        println!("{line}");
+        if std::env::var("QUAR_STRETCHES").is_ok() {
+            for (at, per_unit, agreement) in &session.stretches {
+                println!("    {at:5.2} s  {per_unit:7.3} m per unit  agreement {agreement:6.3}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_phone_swayed_in_a_room_puts_the_world_in_metres() {
     let session = swaying();
@@ -377,12 +574,67 @@ fn a_phone_swayed_in_a_room_puts_the_world_in_metres() {
     assert!((after - 1.0).abs() < 0.07, "{after:.3} units per metre");
     // The readings came as WebKit gives them.
     assert_eq!(tracker.acceleration_reversed(), Some(true));
-    // And what it says since keeps close to the world's units.
+    // And what it says since keeps close to the world's units...
     let check = tracker.metres_per_unit().expect("stretches agreed since");
     assert!(
         (check - 1.0).abs() < 0.1,
         "{check:.3} metres per unit since"
     );
+    // ...so it was measured once, and not again.
+    assert!(
+        session.again.is_empty(),
+        "measured again: {:?}",
+        session.again
+    );
+    assert_eq!(tracker.metres_measured_again(), 0);
+}
+
+#[test]
+fn a_part_mapped_after_the_picture_was_lost_is_measured_again() {
+    let session = turned_round_and_back();
+    let (first_at, _) = session.measured.expect("put in metres before the turn");
+    assert!(first_at < TURN_AT, "put in metres only at {first_at:.1} s");
+    // The wall behind is half as far as the wall ahead. Mapped after the
+    // picture was lost, its part of the map was taken to be as far off as
+    // the scene had been lately: about twice as large as it is.
+    let turned = TURN_AT + TURN_OVER;
+    let &(again_at, factor) = session.again.first().expect("measured again");
+    assert!(
+        again_at > turned && again_at < BACK_AT,
+        "measured again at {again_at:.1} s"
+    );
+    assert_eq!(session.again.len(), 1, "{:?}", session.again);
+    assert_eq!(session.tracker.metres_measured_again(), 1);
+    let (from, to) = (Session::frame_at(turned + 1.0), Session::frame_at(again_at));
+    let before = session.local_units_per_metre(from, to);
+    assert!(
+        (factor * before - 1.0).abs() < 0.1,
+        "its part made {factor:.3} times as large, where {before:.3} units made a metre"
+    );
+    // Afterwards, in metres.
+    let after = session.local_units_per_metre(to + 1, Session::frame_at(BACK_AT));
+    assert!((after - 1.0).abs() < 0.07, "{after:.3} units per metre");
+}
+
+#[test]
+fn turned_back_what_was_anchored_before_the_turn_keeps_its_place_and_its_size() {
+    let session = turned_round_and_back();
+    let (_, factor) = session.measured.expect("measured");
+    let (id, placed) = session.anchor.expect("an anchor was placed");
+    // Made larger with the world once, and not when the part mapped behind
+    // the camera was measured again.
+    let (now, _, scaled) = session.tracker.anchor(id).expect("kept");
+    assert!((scaled - factor).abs() < 1e-6, "{scaled} against {factor}");
+    let expected = placed.scale(factor);
+    assert!(
+        now.sub(&expected).norm() < 0.02 * expected.norm(),
+        "{now:?} against {expected:?}"
+    );
+    assert!(session.tracker.anchor_is_located(id));
+    // And the camera is back in metres.
+    let from = Session::frame_at(BACK_AT + TURN_OVER + 1.0);
+    let after = session.local_units_per_metre(from, session.truth.len());
+    assert!((after - 1.0).abs() < 0.07, "{after:.3} units per metre");
 }
 
 #[test]
