@@ -9887,9 +9887,12 @@ test.describe('the tutorials', () => {
     await start(page);
     await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 120_000 });
     await page.click('#place-btn');
-    await expect.poll(() => tutorialState(page).then((state) => state.held.length)).toBe(1);
+    // Held at once; located from the worker's next answer, which comes
+    // with the next frame it has tracked (on CI, once, not before the
+    // first look).
+    await expect.poll(() => tutorialState(page).then((state) => [state.held.length, state.located[0]])).toEqual([1, true]);
     const state = await tutorialState(page);
-    expect([state.backend, state.thread, state.located[0]]).toEqual(['engine', 'worker', true]);
+    expect([state.backend, state.thread]).toEqual(['engine', 'worker']);
     expect((await doorwaySides(page)).placed).toBe(true);
     onlyThisSite(requests, baseURL);
     expect(problems).toEqual([]);
