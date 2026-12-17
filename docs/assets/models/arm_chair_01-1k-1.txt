@@ -1,0 +1,50 @@
+arm_chair_01-1k-1.glb
+
+"Arm Chair 01" by Kirill Sannikov, from Poly Haven: a Victorian armchair
+of carved, dark varnished wood with a grey upholstered seat, 85 cm wide,
+77 cm deep and 107 cm high, in metres, its front facing +z. 5,626
+triangles, with its colour, normal and occlusion-roughness-metalness
+pictures at 1024 by 1024 (JPEG). The sample model of QUAR's tutorial
+"A model of your own" (site/tutorials/model.md), which loads it with
+Three.js's GLTFLoader (../vendor/GLTFLoader.min.js); in the tutorials'
+starter it is model.glb, with this note as model.txt.
+
+From:     https://polyhaven.com/a/ArmChair_01, the glTF with 1K textures,
+          as Poly Haven's API lists it (https://api.polyhaven.com/files/ArmChair_01)
+Read:     2026-12-17 (sdk/vendor-model.mjs checks every file's SHA-256)
+Fetched:  SHA-256 of each file, as fetched
+  ArmChair_01_1k.gltf                   2,643 bytes
+    91e39d5b35f36c8074b7b6432f6fd77f5f1a257c4d6af3924c0b263eb674286b
+    https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/ArmChair_01/ArmChair_01_1k.gltf
+  ArmChair_01.bin                     154,012 bytes
+    42a4206ea8bb3f7c3c1500ca3e408e084e8687cd3cc9cbf095b3344e215e0db6
+    https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/ArmChair_01/ArmChair_01.bin
+  textures/Armchair_01_nor_gl_1k.jpg  289,916 bytes
+    f5e4a43a12e79537e53e27c2bd4c5296b3e191cd6b301afce9fafd9d38238dde
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/ArmChair_01/Armchair_01_nor_gl_1k.jpg
+  textures/Armchair_01_diff_1k.jpg    184,246 bytes
+    db30fc9ab61ac50c91ab7573583d2855a2910df1ecade02b89e3e8ab8d4e4c2d
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/ArmChair_01/Armchair_01_diff_1k.jpg
+  textures/Armchair_01_arm_1k.jpg     138,327 bytes
+    d272c68e8180f2a381314ac0cef5a9165d15d951a0558cb40a17af71cf6a51c6
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/ArmChair_01/Armchair_01_arm_1k.jpg
+
+Changed here (sdk/vendor-model.mjs, `npm run vendor:model`):
+- Packed into one binary glTF (GLB), so that a page loads it in one
+  request: the .bin and the three pictures are in its binary chunk as
+  fetched, byte for byte (nothing decoded or encoded again), and the JSON
+  names them there instead of as files beside it.
+- The material's occlusion texture added. Poly Haven packs ambient
+  occlusion, roughness and metalness into one picture ("arm": red, green,
+  blue); their glTF reads roughness and metalness from it, and now the
+  occlusion in its red channel as well, which is where glTF's
+  occlusionTexture reads it.
+Nothing else: the mesh, its size and its pictures are Poly Haven's.
+Size:     768,212 bytes as hosted (about 728 KB gzipped: its pictures are
+          JPEG already)
+SHA-256:  036b553cf2816ccf85d67de36d58fc0fb864689a872078c8cef298b1e4ed8cc8 as hosted
+
+Licence: CC0 1.0 Universal (public domain dedication), as Poly Haven
+publishes all its assets: https://polyhaven.com/license and
+https://creativecommons.org/publicdomain/zero/1.0/. No credit is required;
+it is given here because it is due.

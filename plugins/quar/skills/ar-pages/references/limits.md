@@ -24,7 +24,10 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   2026-12-16), whose threshold, 90 degrees a second, comes from recordings
   of a hand looking about and from simulated swings, not from a phone; a
   page that draws by the stencil buffer (the doorway to the sea of the
-  `portal` page, since 2026-12-17), and its photos on the browser's AR.
+  `portal` page, since 2026-12-17), and its photos on the browser's AR; a
+  glTF model loaded and stood on the floor at its real size (the `model`
+  page, since 2026-12-17): how long a model takes to load and to draw on a
+  phone, and how its size comes out there, have not been seen.
 - **Only in an emulator** (IWER's Meta Quest 3, with its controllers):
   headsets. Drawn for both eyes and aimed with a controller there; hands
   are taken as controllers are, untried, and gaze and pinch (Apple Vision

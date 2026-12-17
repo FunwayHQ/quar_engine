@@ -50,7 +50,7 @@ Why hold it? The tracking keeps correcting itself. On the QUAR engine, when the 
 
 The session holds an object by its own position, so it must sit in the scene itself, not in a group that is moved or turned.
 
-> On the QUAR engine the world is in the engine's own units until it has measured distances, and a unit is only roughly a metre: the box can come out larger or smaller than 12 cm. [Tutorial 4](coaching-and-measuring.html) is about real sizes.
+> On the QUAR engine the world is in the engine's own units until it has measured distances, and a unit is only roughly a metre: the box can come out larger or smaller than 12 cm. [Tutorial 5](coaching-and-measuring.html) is about real sizes.
 
 ## When the tracking is unsure
 
@@ -74,4 +74,4 @@ In the made-up room (`?tracking=preview`) there is a table 75 cm high ahead of y
 
 <!-- page: floors-and-tables.html -->
 
-Next, walls: they are found the same way, but a picture hangs on a wall rather than standing on it.
+Next: a model of your own, loaded from a glTF file, standing on the floor at its real size.

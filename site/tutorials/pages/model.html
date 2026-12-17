@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>A model of your own</title>
+  <!-- [importmap] -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js",
+        "three/addons/loaders/GLTFLoader.js":
+          "./vendor/GLTFLoader.min.js"
+      }
+    }
+  </script>
+  <!-- [/importmap] -->
+  <style>
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #hint {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      bottom: calc(env(safe-area-inset-bottom) + 96px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    #actions {
+      position: absolute; left: 0; right: 0;
+      bottom: calc(env(safe-area-inset-bottom) + 28px);
+      display: flex; justify-content: center; gap: 12px;
+    }
+    button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    [hidden] { display: none !important; }
+    #loading { color: #c9c3d8; max-width: 30em; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  </style>
+</head>
+<body>
+  <main>
+    <div id="stage">
+      <canvas id="scene"></canvas>
+      <p id="hint" hidden></p>
+      <div id="actions" hidden>
+        <button id="place-btn" type="button" disabled>Place</button>
+        <button id="move-btn" type="button" hidden>Move</button>
+      </div>
+    </div>
+
+    <div id="start">
+      <h1>A model of your own</h1>
+      <p>Stand an armchair on the floor, at its real size.</p>
+      <p id="loading" role="status">Loading the model.</p>
+      <button id="start-btn" type="button" disabled>Start</button>
+      <p id="start-error" hidden></p>
+    </div>
+  </main>
+
+  <script type="module">
+    import * as THREE from 'three';
+    // [import]
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    // [/import]
+    import {
+      ARSession, preferenceFromAddress, threadFromAddress,
+    } from './quar/quar-sdk.js';
+
+    const $ = (id) => document.getElementById(id);
+
+    // [renderer]
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true,
+    });
+    // Shadows: Three.js draws none unless asked.
+    renderer.shadowMap.enabled = true;
+    // [/renderer]
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+    // Light from all round: brighter from above than from below.
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.5));
+
+    // The ring that shows where the model would stand.
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    );
+    ring.visible = false;
+    scene.add(ring);
+
+    // [load]
+    let holder = null; // the model on its base, once loaded
+    let size = null; // its width, height and depth
+    let mixer = null; // what plays its animations, if it has any
+    let status = 'Loading the model.'; // said until it is ready
+
+    async function loadModel(address) {
+      const loader = new GLTFLoader();
+      try {
+        const gltf = await loader.loadAsync(address, (event) => {
+          // The length the server gave may be the compressed one,
+          // shorter than what arrives: the share stops at 99%.
+          if (!event.lengthComputable) return;
+          const share = Math.min(event.loaded / event.total, 0.99);
+          say(`Loading the model: ${Math.round(share * 100)}%`);
+        });
+        const model = gltf.scene;
+        // [measure]
+        // The box round the model's own vertices (true: not round
+        // the boxes of its parts, which can be larger).
+        const box = new THREE.Box3().setFromObject(model, true);
+        if (box.isEmpty()) throw new Error('it has nothing to draw');
+        size = box.getSize(new THREE.Vector3());
+        // [/measure]
+        holder = onItsBase(model, box);
+        castAShadow(holder);
+        // [animate]
+        // Its own animations, all of them at once, from the start.
+        if (gltf.animations.length > 0) {
+          mixer = new THREE.AnimationMixer(model);
+          for (const clip of gltf.animations) {
+            mixer.clipAction(clip).play();
+          }
+        }
+        // [/animate]
+        say('');
+      } catch (err) {
+        say(`The model could not be loaded: ${err.message}`);
+      }
+    }
+
+    function say(words) {
+      status = words;
+      $('loading').textContent = words || 'The model is ready.';
+    }
+
+    loadModel('./model.glb'); // not awaited: the page goes on
+    // [/load]
+
+    // [holder]
+    // A holder for the model: a group whose origin is the middle of
+    // the model's base. The model is moved inside it so that its base
+    // sits on that point. The holder is what is placed, held and
+    // sized: the model stands on what it is put on, and is made
+    // larger or smaller about its base.
+    function onItsBase(model, box) {
+      const base = box.getCenter(new THREE.Vector3());
+      base.y = box.min.y;
+      model.position.sub(base);
+      const group = new THREE.Group();
+      group.add(model);
+      return group;
+    }
+    // [/holder]
+
+    // [shadow]
+    // A light from above that casts the model's shadow, and a floor
+    // that shows nothing but that shadow. Both go in the holder, so
+    // that they are placed, held and sized with the model.
+    function castAShadow(group) {
+      const reach = Math.max(size.x, size.y, size.z);
+      group.traverse((part) => {
+        if (part.isMesh) part.castShadow = true;
+      });
+      // From above, in front of the model and to its right.
+      const sun = new THREE.DirectionalLight(0xffffff, 2);
+      sun.position.set(0.5, 2, 1).setLength(2 * reach);
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(1024, 1024);
+      // The shadow is worked out in a box round the model, as the
+      // light sees it: a camera of its own.
+      const view = sun.shadow.camera;
+      view.left = view.bottom = -reach;
+      view.right = view.top = reach;
+      view.far = 4 * reach;
+      view.updateProjectionMatrix();
+      group.add(sun, sun.target); // it shines at the holder's origin
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(4 * reach, 4 * reach)
+          .rotateX(-Math.PI / 2),
+        new THREE.ShadowMaterial({ opacity: 0.35 }),
+      );
+      floor.receiveShadow = true;
+      group.add(floor);
+    }
+    // [/shadow]
+
+    const session = await ARSession.create({
+      renderer, scene, camera,
+      stage: $('stage'),
+      engine: async () => {
+        const engine = await import('./quar/pkg/quar_engine.js');
+        await engine.default({
+          module_or_path: './quar/pkg/quar_engine_bg.wasm',
+        });
+        return engine;
+      },
+      engineWorker: './quar/quar-engine-worker.js',
+      prefer: preferenceFromAddress(),
+      engineThread: threadFromAddress(),
+      // [height]
+      // On the engine, sizes by the phone held 1.4 m above the floor.
+      phoneHeight: 1.4,
+      // [/height]
+    });
+
+    // [frame]
+    let hit = null; // where the model would stand, or null
+    let placed = false;
+
+    session.onFrame((frame) => {
+      if (mixer) mixer.update(frame.delta); // seconds since the last
+      if (!placed) {
+        const landing = session.hitTest();
+        // Only level ground takes the model: a floor, a table top.
+        hit = landing && !landing.upright ? landing : null;
+        ring.visible = hit !== null;
+        if (hit) ring.position.fromArray(hit.position);
+        showHint(landing);
+      } else {
+        showHint(null);
+      }
+      $('place-btn').disabled = hit === null || holder === null;
+    });
+    // [/frame]
+
+    // [hint]
+    function showHint(landing) {
+      let words = '';
+      if (holder === null) {
+        words = status; // loading, or why it could not be loaded
+      } else if (placed) {
+        words = sizeWords();
+      } else if (landing === null) {
+        words = 'Point at the floor and move the phone slowly '
+          + 'from side to side.';
+      } else if (landing.upright) {
+        words = 'That is a wall. Point lower, at the floor.';
+      }
+      if ($('hint').textContent !== words) $('hint').textContent = words;
+      $('hint').hidden = words === '';
+    }
+
+    // What its size goes by.
+    function sizeWords() {
+      const across = (metres) => (metres < 1
+        ? `${Math.round(metres * 100)} cm`
+        : `${metres.toFixed(2)} m`);
+      if (session.scaleFrom === 'metres') {
+        return `At its real size: ${across(size.x)} wide `
+          + `and ${across(size.y)} high.`;
+      }
+      if (session.scaleFrom === 'height') {
+        return 'At its real size if the phone was held '
+          + `${session.phoneHeight} m above the floor at the start.`;
+      }
+      return 'At a guessed size, until the floor is found.';
+    }
+    // [/hint]
+
+    // [place]
+    function place() {
+      if (!session.running || hit === null || holder === null) return;
+      if (placed) return;
+      holder.position.fromArray(hit.position);
+      // Turned about the vertical so that its front faces the person:
+      // back along the way the camera looks and the way the top of the
+      // screen points, together. Looking straight down at the floor,
+      // the first says nothing, and the second says it all. (glTF's
+      // front is +z: turned by this angle, +z points back that way.)
+      const turn = camera.getWorldQuaternion(new THREE.Quaternion());
+      const away = new THREE.Vector3(0, 1, -1).applyQuaternion(turn);
+      holder.rotation.set(0, Math.atan2(-away.x, -away.z), 0);
+      holder.scale.setScalar(1); // its own size, in the world's units
+      scene.add(holder); // in the scene itself, not inside a group
+      session.hold(holder); // kept there as the tracking corrects itself
+      placed = true;
+      ring.visible = false;
+      $('place-btn').hidden = true;
+      $('move-btn').hidden = false;
+    }
+
+    function takeUp() {
+      if (placed) {
+        session.release(holder);
+        scene.remove(holder);
+      }
+      placed = false;
+      hit = null;
+      $('place-btn').hidden = false;
+      $('move-btn').hidden = true;
+    }
+    // [/place]
+
+    // [rescale]
+    // The world made larger or smaller (sized by the phone's height
+    // once the floor is found, put in metres from the phone's motion):
+    // the session has made the model as much larger, so that it keeps
+    // its size against the room. Back to its real size, about its
+    // base, which stays where it stands.
+    session.onRescale(() => {
+      if (placed) holder.scale.setScalar(1);
+    });
+    // [/rescale]
+
+    $('place-btn').addEventListener('click', place);
+    $('move-btn').addEventListener('click', takeUp);
+    // A new world: where the model stood means nothing.
+    session.onReset(takeUp);
+    // Where the browser's AR hides the page (a headset), a tap or a
+    // trigger pull on the view places the model.
+    session.onSelect(() => {
+      if (!session.can.overlay) place();
+    });
+
+    window.ar = {
+      THREE, renderer, scene, camera, session,
+      get holder() { return holder; },
+      get size() { return size; },
+      get mixer() { return mixer; },
+      get placed() { return placed; },
+    };
+
+    $('start-btn').addEventListener('click', async () => {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        await session.start(); // first, while the tap still counts
+      } catch (err) {
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+      $('actions').hidden = false;
+    });
+    $('start-btn').disabled = false;
+
+    session.onEnd(() => {
+      takeUp();
+      $('start').hidden = false;
+      $('actions').hidden = true;
+      $('hint').hidden = true;
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) => {
+      console.error(err);
+      $('hint').textContent = 'Tracking stopped. Reload to start.';
+      $('hint').hidden = false;
+    });
+  </script>
+</body>
+</html>

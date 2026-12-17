@@ -81,7 +81,7 @@ On the QUAR engine the tracking can only hold the tower if the room around the c
 
 ## When the world is put in metres
 
-On the QUAR engine the world is put in metres once the phone has been moved side to side for a few seconds ([tutorial 4](coaching-and-measuring.html)). The anchor and the page's guess go with it. A held tower is moved and scaled by the session:
+On the QUAR engine the world is put in metres once the phone has been moved side to side for a few seconds ([tutorial 5](coaching-and-measuring.html)). The anchor and the page's guess go with it. A held tower is moved and scaled by the session:
 
 <!-- code: qr-code.html#rescale -->
 

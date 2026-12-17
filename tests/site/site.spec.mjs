@@ -7751,7 +7751,7 @@ test.describe('the QUAR skill\'s starter pages', () => {
 
   test.beforeAll(async () => {
     folder = fs.mkdtempSync(path.join(os.tmpdir(), 'quar-starter-'));
-    execFileSync(process.execPath, [path.join(skill, 'scripts', 'get-quar.mjs'), folder, '--from', repo, '--aframe', '--page', 'walls'], { stdio: 'pipe' });
+    execFileSync(process.execPath, [path.join(skill, 'scripts', 'get-quar.mjs'), folder, '--from', repo, '--aframe', '--page', 'walls', '--page', 'model'], { stdio: 'pipe' });
     for (const name of fs.readdirSync(path.join(skill, 'assets'))) {
       fs.copyFileSync(path.join(skill, 'assets', name), path.join(folder, name));
     }
@@ -7992,6 +7992,30 @@ test.describe('the QUAR skill\'s starter pages', () => {
     expect(elsewhere(requests)).toEqual([]);
     expect(problems).toEqual([]);
   });
+
+  test('the model tutorial\'s page that get-quar.mjs --page put beside the files: its armchair, from beside it, stands on the table in the made-up room', async ({ page }) => {
+    const { problems, requests } = watch(page);
+    await page.goto(`${origin}/model.html?tracking=preview`);
+    await expect(page.locator('#loading')).toHaveText('The model is ready.', { timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await dragTheRoom(page, 0, -360);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await page.click('#place-btn');
+    const standing = await page.evaluate(() => {
+      const { session, holder } = window.ar;
+      return { count: session.held.length, at: holder.position.toArray(), scale: holder.scale.toArray() };
+    });
+    expect(standing.count).toBe(1);
+    expect(standing.at[1]).toBeCloseTo(-0.75, 3);
+    expect(standing.scale).toEqual([1, 1, 1]);
+    // The model and the loader get-quar.mjs put beside it.
+    for (const file of ['model.glb', 'vendor/GLTFLoader.min.js']) {
+      expect(requests.some((url) => url === `${origin}/${file}`), file).toBe(true);
+    }
+    expect(elsewhere(requests)).toEqual([]);
+    expect(problems).toEqual([]);
+  });
 });
 
 /** The files of a zip, by name: deflated or stored, as the starter's are. */
@@ -8140,6 +8164,69 @@ function handTutorialAt(page, pose) {
   }, pose);
 }
 
+/**
+ * A glTF model of the tests' own, as a GLB: a box 20 cm across standing on
+ * its base, named "box", that rises 10 cm and comes down again every two
+ * seconds (its own animation, "rise").
+ */
+function risingBox() {
+  const [a, h] = [0.1, 0.2];
+  const positions = new Float32Array([
+    -a, 0, -a, a, 0, -a, a, 0, a, -a, 0, a,
+    -a, h, -a, a, h, -a, a, h, a, -a, h, a,
+  ]);
+  // Each face counterclockwise seen from outside.
+  const indices = new Uint16Array([
+    0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 3, 2, 6, 3, 6, 7,
+    1, 0, 4, 1, 4, 5, 2, 1, 5, 2, 5, 6, 0, 3, 7, 0, 7, 4,
+  ]);
+  const times = new Float32Array([0, 1, 2]);
+  const places = new Float32Array([0, 0, 0, 0, 0.1, 0, 0, 0, 0]);
+  // Each part a whole number of four bytes long, one after the other.
+  const parts = [positions, indices, times, places].map((array) => Buffer.from(array.buffer));
+  const views = [];
+  let length = 0;
+  for (const part of parts) {
+    views.push({ buffer: 0, byteOffset: length, byteLength: part.length });
+    length += part.length;
+  }
+  const json = Buffer.from(JSON.stringify({
+    asset: { version: '2.0', generator: 'QUAR site tests' },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ name: 'box', mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1, material: 0 }] }],
+    materials: [{ pbrMetallicRoughness: { baseColorFactor: [0.9, 0.45, 0.2, 1], metallicFactor: 0, roughnessFactor: 0.6 } }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 8, type: 'VEC3', min: [-a, 0, -a], max: [a, h, a] },
+      { bufferView: 1, componentType: 5123, count: 36, type: 'SCALAR' },
+      { bufferView: 2, componentType: 5126, count: 3, type: 'SCALAR', min: [0], max: [2] },
+      { bufferView: 3, componentType: 5126, count: 3, type: 'VEC3' },
+    ],
+    bufferViews: views,
+    buffers: [{ byteLength: length }],
+    animations: [{
+      name: 'rise',
+      samplers: [{ input: 2, output: 3, interpolation: 'LINEAR' }],
+      channels: [{ sampler: 0, target: { node: 0, path: 'translation' } }],
+    }],
+  }));
+  // A chunk: its length, its kind, and its bytes (the JSON padded with spaces).
+  const chunk = (kind, bytes, pad) => {
+    const padded = Buffer.concat([bytes, Buffer.alloc((4 - (bytes.length % 4)) % 4, pad)]);
+    const head = Buffer.alloc(8);
+    head.writeUInt32LE(padded.length, 0);
+    head.writeUInt32LE(kind, 4);
+    return Buffer.concat([head, padded]);
+  };
+  const body = Buffer.concat([chunk(0x4e4f534a, json, 0x20), chunk(0x004e4942, Buffer.concat(parts), 0)]);
+  const header = Buffer.alloc(12);
+  header.writeUInt32LE(0x46546c67, 0); // glTF
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(12 + body.length, 8);
+  return Buffer.concat([header, body]);
+}
+
 test.describe('the tutorials', () => {
   const source = path.join(repo, 'site', 'tutorials');
   const order = fs.readFileSync(path.join(source, 'index.md'), 'utf8').match(/^order: (.+)$/m)[1].split(',').map((name) => name.trim());
@@ -8265,6 +8352,11 @@ test.describe('the tutorials', () => {
     expect(files['quar/quar-sdk.js'].equals(fs.readFileSync(path.join(repo, 'docs', 'assets', 'quar-sdk.js')))).toBe(true);
     // The starter's own worker loads the engine from beside it.
     expect(files['quar/quar-engine-worker.js'].toString('utf8')).toContain("from './pkg/quar_engine.js'");
+    // Three.js's glTF loader and the model tutorial's armchair, the site's
+    // own, with the note of where the armchair came from.
+    expect(files['vendor/GLTFLoader.min.js'].equals(fs.readFileSync(path.join(repo, 'docs', 'assets', 'vendor', 'GLTFLoader.min.js')))).toBe(true);
+    expect(files['model.glb'].equals(fs.readFileSync(path.join(repo, 'docs', 'assets', 'models', 'arm_chair_01-1k-1.glb')))).toBe(true);
+    expect(files['model.txt'].toString('utf8')).toContain('CC0');
 
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'quar-tutorial-starter-'));
     try {
@@ -8291,6 +8383,10 @@ test.describe('the tutorials', () => {
         await start(page);
         await expect.poll(() => page.evaluate(() => window.ar.session.details && window.ar.session.details.thread), { timeout: 30_000 }).toBe('worker');
         expect(await page.evaluate(() => window.ar.session.backend)).toBe('engine');
+        // The model tutorial's page loads its armchair from beside it.
+        await page.goto(`${origin}/model.html?tracking=preview`);
+        await expect(page.locator('#loading')).toHaveText('The model is ready.', { timeout: 30_000 });
+        expect(requests.filter((url) => url.startsWith(`${origin}/`) && /\/(model\.glb|vendor\/GLTFLoader\.min\.js)$/.test(url))).toHaveLength(2);
         expect(requests.filter((url) => !url.startsWith(`${origin}/`) && !/^(data|blob):/.test(url))).toEqual([]);
         expect(problems).toEqual([]);
       } finally {
@@ -8783,6 +8879,273 @@ test.describe('the tutorials', () => {
     const after = await tutorialState(page);
     expect(apart(after.held[0], placed.held[0])).toBeLessThan(0.001);
     expect(after.located).toEqual([true]);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await tutorialState(page)).held).toEqual([]);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  /** The model tutorial's page: the model as it was loaded, and as it stands. */
+  function modelNow(page) {
+    return page.evaluate(() => {
+      const { session, camera, THREE, holder, size, mixer, placed } = window.ar;
+      const words = document.getElementById('loading').textContent;
+      if (!holder) return { loaded: false, words };
+      holder.updateMatrixWorld(true);
+      // The model alone: the holder holds its light and the floor its shadow
+      // falls on as well.
+      const box = new THREE.Box3().setFromObject(holder.children[0], true);
+      const eye = camera.getWorldPosition(new THREE.Vector3());
+      const front = new THREE.Vector3(0, 0, 1).applyQuaternion(holder.quaternion);
+      const toEye = eye.clone().sub(holder.position).setY(0).normalize();
+      return {
+        loaded: true,
+        words,
+        placed,
+        size: size.toArray(),
+        animated: mixer !== null,
+        at: holder.position.toArray(),
+        scale: holder.scale.toArray(),
+        lowest: box.min.y,
+        high: box.max.y - box.min.y,
+        // Its front towards the phone, seen from above, and level.
+        facing: front.dot(toEye),
+        level: Math.abs(front.y),
+        held: session.held.includes(holder),
+        located: placed ? session.located(holder) : null,
+        above: placed ? session.aboveFloor(holder.position.toArray()) : null,
+        eye: eye.toArray(),
+        scaleFrom: session.scaleFrom,
+        units: session.units,
+        backend: session.backend,
+        thread: session.details ? session.details.thread : null,
+      };
+    });
+  }
+
+  /** The armchair's width, height and depth in metres, as the page measures it. */
+  const ARMCHAIR = [0.848, 1.065, 0.766];
+
+  test('a model of your own, in the made-up room: the armchair on the table and on the floor, on its base, at its real size, facing the phone', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(150_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/model.html?tracking=preview');
+    await expect(page.locator('#loading')).toHaveText('The model is ready.', { timeout: 30_000 });
+    await start(page);
+    // The view turned to look at a point of the room, in one drag.
+    const lookAt = async (target) => {
+      const [dx, dy] = await page.evaluate((target) => {
+        const { camera, THREE } = window.ar;
+        const eye = camera.getWorldPosition(new THREE.Vector3());
+        const facing = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
+        const to = new THREE.Vector3(...target).sub(eye);
+        // How far round to the left, and how far up, in radians.
+        const round = (v) => Math.atan2(-v.x, -v.z);
+        const up = (v) => Math.atan2(v.y, Math.hypot(v.x, v.z));
+        const left = round(to) - round(facing);
+        const perRadian = document.getElementById('stage').getBoundingClientRect().height / ((camera.fov * Math.PI) / 180);
+        return [Math.atan2(Math.sin(left), Math.cos(left)), up(to) - up(facing)].map((angle) => Math.round(angle * perRadian));
+      }, target);
+      await dragTheRoom(page, dx, dy, 2);
+    };
+    const walk = async (key, until) => {
+      await page.keyboard.down(key);
+      await expect.poll(async () => until((await modelNow(page)).eye), { timeout: 30_000 }).toBe(true);
+      await page.keyboard.up(key);
+    };
+    // The armchair as loaded: 85 cm wide, 1.07 m high, 77 cm deep, with no
+    // animation of its own.
+    const loaded = await modelNow(page);
+    expect(apart(loaded.size, ARMCHAIR)).toBeLessThan(0.002);
+    expect(loaded.animated).toBe(false);
+    // Looking ahead the view lands on the wall: no place for it.
+    await expect(page.locator('#hint')).toHaveText('That is a wall. Point lower, at the floor.', { timeout: 10_000 });
+    // On the table top, 75 cm high.
+    await dragTheRoom(page, 0, -360);
+    await expect.poll(() => tutorialState(page).then((state) => state.ring && state.ring[1]), { timeout: 10_000 }).toBeCloseTo(-0.75, 3);
+    await page.click('#place-btn');
+    const onTable = await modelNow(page);
+    expect([onTable.placed, onTable.held, onTable.located, onTable.units, onTable.scaleFrom]).toEqual([true, true, true, 'metres', 'metres']);
+    expect(onTable.scale).toEqual([1, 1, 1]);
+    // Its base on the table top, its own height, upright, facing the phone.
+    expect(Math.abs(onTable.lowest - -0.75)).toBeLessThan(1e-4);
+    expect(Math.abs(onTable.high - loaded.size[1])).toBeLessThan(1e-4);
+    expect(onTable.level).toBeLessThan(1e-9);
+    expect(onTable.facing).toBeGreaterThan(0.99);
+    await expect(page.locator('#hint')).toHaveText('At its real size: 85 cm wide and 1.07 m high.');
+    // Moved: taken up, and put down on the floor in front of the table.
+    await page.click('#move-btn');
+    expect((await tutorialState(page)).held).toEqual([]);
+    await walk('KeyS', (at) => at[2] > 0.9);
+    await lookAt([0, -1.5, -0.4]);
+    await expect.poll(() => tutorialState(page).then((state) => state.ring && state.ring[1]), { timeout: 10_000 }).toBeCloseTo(-1.5, 3);
+    await page.click('#place-btn');
+    const onFloor = await modelNow(page);
+    expect([onFloor.held, onFloor.located, onFloor.scale]).toEqual([true, true, [1, 1, 1]]);
+    expect(Math.abs(onFloor.lowest - -1.5)).toBeLessThan(1e-4);
+    expect(onFloor.facing).toBeGreaterThan(0.99);
+    // Seen from in front, then from the side: it stays where it was put.
+    await lookAt([onFloor.at[0], -1.0, onFloor.at[2]]);
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: testInfo.outputPath('model-tutorial-placed.png') });
+    await walk('KeyD', (at) => at[0] > 1.2);
+    await lookAt([onFloor.at[0], -1.0, onFloor.at[2]]);
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: testInfo.outputPath('model-tutorial-at-an-angle.png') });
+    const after = await modelNow(page);
+    expect(apart(after.at, onFloor.at)).toBeLessThan(1e-6);
+    expect(after.located).toBe(true);
+    await page.click('#move-btn');
+    expect((await tutorialState(page)).held).toEqual([]);
+    await expect(page.locator('#place-btn')).toBeVisible();
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('a model of your own, in the made-up room: a model with an animation of its own plays it, and its loading is said as it comes', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    const { problems, requests } = watch(page);
+    await page.route('**/assets/models/arm_chair_01-1k-1.glb', (route) => route.fulfill({ body: risingBox(), contentType: 'model/gltf-binary' }));
+    // What the start screen says of the model, each time it changes, from
+    // the moment the page has it.
+    await page.addInitScript(() => {
+      window.loadingSaid = [];
+      new MutationObserver(() => {
+        const words = document.getElementById('loading');
+        const said = window.loadingSaid;
+        if (words && words.textContent !== said[said.length - 1]) said.push(words.textContent);
+      }).observe(document, { childList: true, characterData: true, subtree: true });
+    });
+    await page.goto('/tutorials/try/model.html?tracking=preview');
+    await expect(page.locator('#loading')).toHaveText('The model is ready.', { timeout: 30_000 });
+    const said = await page.evaluate(() => window.loadingSaid);
+    expect(said[0]).toBe('Loading the model.');
+    expect(said.some((words) => /^Loading the model: \d\d?%$/.test(words)), said.join(' / ')).toBe(true);
+    expect(said[said.length - 1]).toBe('The model is ready.');
+    const loaded = await modelNow(page);
+    expect(loaded.animated).toBe(true);
+    expect(apart(loaded.size, [0.2, 0.2, 0.2])).toBeLessThan(1e-6);
+    await start(page);
+    // The box rises and falls within the model, moved by its own animation.
+    const heights = [];
+    for (let i = 0; i < 8; i += 1) {
+      heights.push(await page.evaluate(() => window.ar.holder.getObjectByName('box').position.y));
+      await page.waitForTimeout(200);
+    }
+    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(0.01);
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...heights)).toBeLessThanOrEqual(0.1 + 1e-6);
+    // Placed on the table, its base where it was measured at rest.
+    await dragTheRoom(page, 0, -360);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await page.click('#place-btn');
+    expect(Math.abs((await modelNow(page)).at[1] - -0.75)).toBeLessThan(1e-4);
+    await expect(page.locator('#hint')).toHaveText('At its real size: 20 cm wide and 20 cm high.');
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('a model of your own: a model that cannot be had is said so, plainly, and nothing can be placed', async ({ page, baseURL }) => {
+    const { problems, requests } = watch(page);
+    await page.route('**/assets/models/arm_chair_01-1k-1.glb', (route) => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not found' }));
+    await page.goto('/tutorials/try/model.html?tracking=preview');
+    const why = /^The model could not be loaded: fetch for ".+\/assets\/models\/arm_chair_01-1k-1\.glb" responded with 404\b/;
+    await expect(page.locator('#loading')).toHaveText(why, { timeout: 30_000 });
+    await start(page);
+    await expect(page.locator('#hint')).toHaveText(why);
+    // The table in view takes nothing: there is nothing to place.
+    await dragTheRoom(page, 0, -360);
+    await expect.poll(() => tutorialState(page).then((state) => state.ring && state.ring[1]), { timeout: 10_000 }).toBeCloseTo(-0.75, 3);
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    onlyThisSite(requests, baseURL);
+    // Nothing went wrong but the missing model, and the browser's word on it.
+    expect(problems.filter((problem) => !/\b404\b/.test(problem))).toEqual([]);
+  });
+
+  test('a model of your own, on the engine: on the floor the engine finds, at its real size by the phone\'s height, and again when told another height', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    // A phone looking 35 degrees down at a floor 1.2 m below it.
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/model.html');
+    await expect(page.locator('#loading')).toHaveText('The model is ready.', { timeout: 30_000 });
+    await start(page);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#place-btn');
+    await expect.poll(() => modelNow(page).then((state) => state.held)).toBe(true);
+    // Once the floor is found, the world is sized by the phone held 1.4 m
+    // above it, and the model is at its real size there (placed before, it
+    // was put back to it when the world was sized).
+    await expect.poll(() => modelNow(page).then((state) => state.scaleFrom), { timeout: 60_000 }).toBe('height');
+    await expect(page.locator('#hint')).toHaveText('At its real size if the phone was held 1.4 m above the floor at the start.', { timeout: 10_000 });
+    const placed = await modelNow(page);
+    expect([placed.backend, placed.thread, placed.units, placed.located]).toEqual(['engine', 'worker', 'assumed', true]);
+    expect(placed.scale).toEqual([1, 1, 1]);
+    // Told the phone was held at 1.8 m, the session makes its world, and the
+    // model with it, as many times larger; the page puts the model back to
+    // its real size, standing where it stood.
+    const factor = page.evaluate(() => new Promise((resolve) => {
+      const { session } = window.ar;
+      const stop = session.onRescale((times) => {
+        if (session.phoneHeight !== 1.8) return;
+        stop();
+        resolve(times);
+      });
+    }));
+    await page.evaluate(() => {
+      window.ar.session.phoneHeight = 1.8;
+    });
+    const times = await factor;
+    const resized = await modelNow(page);
+    console.log(`a model of your own, on the engine: placed ${placed.above.toFixed(3)} above the floor found, the world made ${times.toFixed(3)} times larger for 1.8 m, then ${resized.above.toFixed(3)} above it`);
+    expect(Math.abs(Math.log(times))).toBeGreaterThan(0.1);
+    expect(resized.scale).toEqual([1, 1, 1]);
+    // Its height its own (the world, levelled again, may tilt it by a hair).
+    expect(Math.abs(resized.high - placed.high)).toBeLessThan(1e-3);
+    expect(Math.abs(resized.above)).toBeLessThan(0.15);
+    await expect(page.locator('#hint')).toHaveText('At its real size if the phone was held 1.8 m above the floor at the start.');
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('a model of your own, on the browser\'s own AR: the armchair on the floor at its real size, facing the phone, held while the phone walks, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/model.html');
+    await expect(page.locator('#loading')).toHaveText('The model is ready.', { timeout: 30_000 });
+    await start(page);
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await expect.poll(() => tutorialState(page).then((state) => state.ring && apart(state.ring, [0.5, -1.55, 0.5])), { timeout: 10_000 }).toBeLessThan(0.02);
+    await press(page, 'place-btn');
+    const placed = await modelNow(page);
+    expect([placed.backend, placed.units, placed.scaleFrom, placed.held, placed.located]).toEqual(['webxr', 'metres', 'metres', true, true]);
+    expect(apart(placed.at, [0.5, -1.55, 0.5])).toBeLessThan(0.02);
+    expect(placed.scale).toEqual([1, 1, 1]);
+    // On its base on the floor, its own height, and from straight above its
+    // front faces the bottom of the screen: +z.
+    expect(Math.abs(placed.lowest - placed.at[1])).toBeLessThan(1e-4);
+    expect(Math.abs(placed.high - placed.size[1])).toBeLessThan(1e-4);
+    const front = await page.evaluate(() => new window.ar.THREE.Vector3(0, 0, 1).applyQuaternion(window.ar.holder.quaternion).toArray());
+    expect(front[2]).toBeGreaterThan(0.999);
+    await expect(page.locator('#hint')).toHaveText('At its real size: 85 cm wide and 1.07 m high.');
+    // Walked round, it stays.
+    await holdPhone(page, { x: 1.0, z: 0.5, down: 60 });
+    await page.waitForTimeout(1000);
+    const after = await modelNow(page);
+    expect(apart(after.at, placed.at)).toBeLessThan(0.001);
+    expect(after.located).toBe(true);
+    // Seen from in front and to the side, turned towards it.
+    await page.evaluate(([x, z, round, down]) => {
+      const [p, q] = [(-down * Math.PI) / 360, (round * Math.PI) / 360];
+      window.xrDevice.position.set(x, window.xrDevice.position.y, z);
+      window.xrDevice.quaternion.set(Math.cos(q) * Math.sin(p), Math.sin(q) * Math.cos(p), -Math.sin(q) * Math.sin(p), Math.cos(q) * Math.cos(p));
+    }, [1.3, 1.4, 41.6, 39.7]);
+    await page.waitForTimeout(1000);
+    await page.screenshot({ path: testInfo.outputPath('model-tutorial-webxr.png') });
+    expect(apart((await modelNow(page)).at, placed.at)).toBeLessThan(0.001);
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible();
     expect((await tutorialState(page)).held).toEqual([]);

@@ -45,8 +45,8 @@ the engine, and in an emulated Android phone on WebXR.
 Each shows a start screen, a ring where the middle of the view lands, words
 that say what to do next, and a Place button that puts a box there and keeps
 it in place. Keep that skeleton and replace the box with the person's
-content: their model (`GLTFLoader` from Three.js's examples, hosted with the
-site like the rest), their scene, their buttons.
+content: their model (`GLTFLoader`, which get-quar.mjs puts in `vendor/`;
+the `model` page below shows it all), their scene, their buttons.
 
 For a page about one of the following, start instead from the finished page
 of QUAR's tutorial on it. Each is written for the same folder as the
@@ -56,6 +56,7 @@ tape on the browser's AR too:
 
 | `--page` | A page that |
 |---|---|
+| `model` | loads a glTF model (`model.glb`, an armchair; put the person's own in its place) with progress and errors said, stands it on its base where the ring lands on level ground, facing the person, at its real size, plays its own animations if it has any, and gives it a light and a shadow on the real floor |
 | `qr-code` | stands a thing on a QR code at the code's real size, and keeps it there when the code is gone |
 | `picture` | finds a picture and follows it, with a frame laid on it, or a band round a bottle it is wrapped round. It looks for `picture.jpg`: put the person's own in its place (one with plenty of detail: the engine refuses one with too little) and give its width in the address (`?width=20` for 20 cm) |
 | `walls` | outlines the surfaces found and hangs a photo (`picture.jpg`) plumb on a wall |
@@ -81,13 +82,15 @@ It writes two folders into the site folder:
   the engine (`pkg/quar_engine.js` and its `.wasm`), a worker that runs the
   engine off the page (`quar-engine-worker.js`), the licence, and
   `SOURCE.txt`, which says which commit they came from;
-- `vendor/`: Three.js r187, and A-Frame 1.8 with `--aframe` (an A-Frame page
-  needs no Three.js of its own: `--aframe --no-three`).
+- `vendor/`: Three.js r187 with its glTF loader (`GLTFLoader.min.js`), and
+  A-Frame 1.8 with `--aframe` (an A-Frame page needs no Three.js of its own:
+  `--aframe --no-three`).
 
 It touches nothing else in the folder, but for the tutorial pages asked for:
 `--page qr-code` (as many as wanted) writes `qr-code.html` beside the two
-folders, from the same commit, with what the page needs besides (A-Frame, or
-`picture.jpg`). A page or picture already there is never written over.
+folders, from the same commit, with what the page needs besides (A-Frame,
+`picture.jpg`, or `model.glb` with `model.txt`, which says where the model
+came from). A page, picture or model already there is never written over.
 
 The starter pages expect exactly these paths beside them. Without `--ref`
 the files come from the repository's main branch, every one from the same

@@ -159,7 +159,7 @@ test('every tutorial page the skill offers is a finished page with its tutorial,
   const body = read(path.join(skill, 'SKILL.md'));
   const offered = [...body.matchAll(/^\| `([a-z0-9]+(?:-[a-z0-9]+)*)` \|/gm)].map((row) => row[1]);
   assert.ok(offered.length >= 5, `SKILL.md offers tutorial pages in a table (found ${offered.join(', ')})`);
-  const fetched = new Set(['picture.jpg', 'vendor/three.module.min.js', 'vendor/aframe.min.js']);
+  const fetched = new Set(['picture.jpg', 'model.glb', 'vendor/three.module.min.js', 'vendor/GLTFLoader.min.js', 'vendor/aframe.min.js']);
   for (const name of offered) {
     const page = path.join(repo, 'site', 'tutorials', 'pages', `${name}.html`);
     assert.ok(fs.existsSync(page), `${name} is a tutorial's finished page`);

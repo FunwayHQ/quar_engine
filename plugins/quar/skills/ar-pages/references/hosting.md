@@ -6,7 +6,8 @@
 site/
   index.html     a starter page, made the person's own
   quar/          from get-quar.mjs: the session, the engine, the worker
-  vendor/        from get-quar.mjs: Three.js r187, A-Frame 1.8 with --aframe
+  vendor/        from get-quar.mjs: Three.js r187 and its glTF loader,
+                 A-Frame 1.8 with --aframe
   models/ ...    the page's own files
 ```
 
@@ -93,26 +94,41 @@ The starter pages pass these to the session (`preferenceFromAddress()`,
 
 ## Models
 
-Three.js's glTF loader is not in `vendor/`. It has to come from the same
-Three.js release as `vendor/three.module.min.js`, r187, with the two files
-it imports, into `vendor/addons/`:
-
-```bash
-mkdir -p vendor/addons/loaders vendor/addons/utils
-curl -fsSL -o vendor/addons/loaders/GLTFLoader.js https://raw.githubusercontent.com/mrdoob/three.js/r187/examples/jsm/loaders/GLTFLoader.js
-curl -fsSL -o vendor/addons/utils/BufferGeometryUtils.js https://raw.githubusercontent.com/mrdoob/three.js/r187/examples/jsm/utils/BufferGeometryUtils.js
-curl -fsSL -o vendor/addons/utils/SkeletonUtils.js https://raw.githubusercontent.com/mrdoob/three.js/r187/examples/jsm/utils/SkeletonUtils.js
-```
-
-The page's import map then reads
-`{ "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }`,
+Three.js's glTF loader comes in `vendor/` with Three.js: `GLTFLoader.min.js`,
+made from the same release (r187) as the QUAR site hosts it, with the two
+files it imports bundled in. The page's import map gives it the name
+Three.js's own manual uses,
+`{ "imports": { "three": "./vendor/three.module.min.js", "three/addons/loaders/GLTFLoader.js": "./vendor/GLTFLoader.min.js" } }`,
 and `import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'` loads
-it. A model compressed with Draco or KTX2 needs those decoders too, hosted
-the same way; an uncompressed `.glb` does not. A-Frame has a loader built in
-(`gltf-model`). Keep models small: they come over a phone's connection.
-QUAR's own pages draw their things from Three.js shapes and load no models,
-so this path is not in QUAR's tests.
+it. The loader imports `three` by that name, so it uses the page's own copy:
+a second copy of Three.js would not draw what the first loaded.
 
-Load a model before the tap, with the rest of the page, so that the tap can
-start the session at once; put the loaded scene (`gltf.scene`) where the
-ring is and hold it as the starters hold their box.
+Start a page that shows a model from the tutorial page `model`
+(`--page model`, which brings `model.glb`, an armchair, and `model.txt`,
+where it came from). QUAR's own tests run it on both back ends and in the
+made-up room. It loads the model as the page opens, before the tap, saying
+how far it has come and why it failed if it does; measures it
+(`new THREE.Box3().setFromObject(model, true)`) and puts it in a group whose
+origin is the middle of its base, so that it stands on what it is put on;
+places that group where the ring lands on level ground, turned about the
+vertical to face the person, and holds it; keeps it at its real size where
+the world is in metres or sized by the phone's height (`phoneHeight`, and
+`onRescale` setting the group's scale back to 1, since the session makes
+what it holds as much larger as the world); plays `gltf.animations` with an
+`AnimationMixer`, moved on by `frame.delta`; and casts its shadow on the
+real floor through a plane of `ShadowMaterial`. glTF is in metres, +Y up,
+its front towards +Z.
+
+A model compressed with Draco (`KHR_draco_mesh_compression`), meshoptimizer
+(`EXT_meshopt_compression`) or KTX2 pictures (`KHR_texture_basisu`) needs a
+decoder handed to the loader before it loads (`setDRACOLoader`,
+`setMeshoptDecoder`, `setKTX2Loader`), which get-quar.mjs does not fetch.
+Host it as Three.js r187's `examples/jsm/` has it, in the same layout under
+`vendor/addons/`, with `"three/addons/": "./vendor/addons/"` added to the
+import map (the more specific name of the loader above still wins), and
+with the decoder's own WebAssembly from `examples/jsm/libs/`. Without one,
+the loader says what is missing ("No DRACOLoader instance provided"). An
+uncompressed `.glb` needs none. A-Frame has a loader built in
+(`gltf-model`), with its own copy of Three.js. Keep models small: they come
+over a phone's connection, and a picture 4096 pixels across takes about
+64 MB of the graphics chip's memory once decoded (1024 across, about 4 MB).

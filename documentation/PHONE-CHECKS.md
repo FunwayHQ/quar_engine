@@ -4,8 +4,9 @@ Everything here was built after 14 December and has not yet been seen on a
 phone. It is in the order it is most worth trying, the outdoor parts first.
 Every page is on the live site from version 0.6.0 on, checks 5 and 6
 from the two updates that followed it on the same day, checks 12 to
-15 from the updates of 16 and 17 December, and check 16 from the update
-that adds the door to the sea.
+15 from the updates of 16 and 17 December, check 16 from the update
+that adds the door to the sea, and check 17 from the one that adds the
+tutorial on models.
 
 For each page, tell me which phone and which browser, and take a
 screenshot with **More** open. More says what ran (the browser's own AR,
@@ -280,6 +281,31 @@ room to walk: two or three steps in front of the door and two behind it.
 - How smooth is it? A screenshot of **More** in the sea: **Frames per
   second** and **The sea drawn** ("Lighter" means the phone was found slow
   in the first seconds and draws fewer fish from then on).
+
+### 17. A model of your own (both phones)
+
+The new tutorial's page stands an armchair from a glTF file on the floor,
+at its real size, with its shadow. It has not been tried on a phone. The
+armchair is 0.77 MB to download.
+
+<https://engine.quar.pro/tutorials/try/model.html>
+
+- How long does the start screen take to say "The model is ready."? Does
+  it count up while it loads ("Loading the model: 40%")?
+- On the A51 (the browser's own AR): point at the floor until the ring
+  shows, and tap **Place**. Does the armchair stand on the floor, neither
+  sunk into it nor floating, facing you? Does it look the size of a real
+  armchair (85 cm wide, 1.07 m high)? The hint should say "At its real
+  size: 85 cm wide and 1.07 m high."
+- On the iPhone (QUAR's engine): the same. If it is placed before the
+  floor is found, the hint says "At a guessed size, until the floor is
+  found."; once found, "At its real size if the phone was held 1.4 m above
+  the floor at the start." Does it then look its real size beside you
+  (as much too small or too large as the phone was held lower or higher
+  than 1.4 m), still standing on the floor?
+- Walk round it: does it stay where it was put, with its shadow under it?
+  Does it look much brighter or darker than the room?
+- Tap **Move**, and place it on a table: does it stand on the table top?
 
 ## When something goes wrong
 

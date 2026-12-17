@@ -30,7 +30,13 @@ const FILES = [
 ];
 const THREE = [
   ['docs/assets/vendor/three.module.min.js', 'vendor/three.module.min.js'],
+  ['docs/assets/vendor/GLTFLoader.min.js', 'vendor/GLTFLoader.min.js'],
   ['docs/assets/vendor/LICENSE-three.txt', 'vendor/LICENSE-three.txt'],
+];
+/** The model the model tutorial's page loads, and the note of where it came from. */
+const MODEL = [
+  ['docs/assets/models/arm_chair_01-1k-1.glb', 'model.glb'],
+  ['docs/assets/models/arm_chair_01-1k-1.txt', 'model.txt'],
 ];
 const AFRAME = [
   ['docs/assets/vendor/aframe.min.js', 'vendor/aframe.min.js'],
@@ -317,6 +323,34 @@ test('--page puts a tutorial\'s finished page beside the files, without its mark
   for (const made of [folder, without]) fs.rmSync(made, { recursive: true, force: true });
 });
 
+test('--page model brings the model the page loads and its note, and never a note beside a model of the person\'s own', async () => {
+  const folder = emptyFolder();
+  const run = await getQuar([folder, '--from', repo, '--page', 'model']);
+  assert.equal(run.code, 0, run.stderr);
+  const { text } = withoutMarkers('model');
+  assert.equal(fs.readFileSync(path.join(folder, 'model.html'), 'utf8'), text);
+  for (const [, file] of text.matchAll(/["'](\.\/[^"'?#\s]+)["']/g)) {
+    assert.ok(fs.existsSync(path.join(folder, file)), `model.html names ${file}`);
+  }
+  // The loader comes with Three.js; the model and its note beside the page.
+  sameAsRepository(folder, [...FILES, ...THREE, ...MODEL]);
+  assert.deepEqual(filesIn(folder), [
+    ...[...FILES, ...THREE, ...MODEL].map(([, to]) => to), 'model.html', 'quar/SOURCE.txt', 'quar/quar-engine-worker.js',
+  ].sort());
+  assert.match(fs.readFileSync(path.join(folder, 'quar', 'SOURCE.txt'), 'utf8'), /A page, picture or model already beside these\nfolders is never written over/);
+
+  // Beside a model of the person's own: it is kept, and no note of another
+  // model is put beside it.
+  const own = emptyFolder();
+  fs.writeFileSync(path.join(own, 'model.glb'), 'my model');
+  const again = await getQuar([own, '--from', repo, '--page', 'model']);
+  assert.equal(again.code, 0, again.stderr);
+  assert.equal(fs.readFileSync(path.join(own, 'model.glb'), 'utf8'), 'my model');
+  assert.equal(fs.existsSync(path.join(own, 'model.txt')), false);
+  assert.match(again.stderr, /model\.glb is there already; kept as it is/);
+  for (const made of [folder, own]) fs.rmSync(made, { recursive: true, force: true });
+});
+
 test('--page refuses, before writing anything, a page that needs files it does not fetch, and a page that is not there', async () => {
   const folder = emptyFolder();
   const modules = await getQuar([folder, '--from', repo, '--page', 'hands']);
@@ -336,13 +370,13 @@ test('from GitHub, a tutorial\'s page comes from the same commit as the files', 
   const commit = 'c'.repeat(40);
   const github = await standInGitHub(t, commit);
   const folder = emptyFolder();
-  const run = await getQuar([folder, '--page', 'walls'], { QUAR_GITHUB: github.base });
+  const run = await getQuar([folder, '--page', 'walls', '--page', 'model'], { QUAR_GITHUB: github.base });
   assert.equal(run.code, 0, run.stderr);
-  for (const file of ['site/tutorials/pages/walls.html', 'docs/assets/demo-target.jpg', 'docs/assets/quar-sdk.js']) {
+  for (const file of ['site/tutorials/pages/walls.html', 'site/tutorials/pages/model.html', 'docs/assets/demo-target.jpg', ...MODEL.map(([from]) => from), 'docs/assets/quar-sdk.js']) {
     assert.ok(github.asked.includes(`/FunwayHQ/quar_engine/${commit}/${file}`), `${file} asked for at the commit`);
   }
-  assert.equal(fs.readFileSync(path.join(folder, 'walls.html'), 'utf8'), withoutMarkers('walls').text);
-  sameAsRepository(folder, [...FILES, ...THREE, ['docs/assets/demo-target.jpg', 'picture.jpg']]);
+  for (const name of ['walls', 'model']) assert.equal(fs.readFileSync(path.join(folder, `${name}.html`), 'utf8'), withoutMarkers(name).text);
+  sameAsRepository(folder, [...FILES, ...THREE, ...MODEL, ['docs/assets/demo-target.jpg', 'picture.jpg']]);
   fs.rmSync(folder, { recursive: true, force: true });
 });
 

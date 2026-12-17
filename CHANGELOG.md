@@ -6,6 +6,60 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **A tutorial: a model of your own** (`tutorials/model.html`, the third of
+  fifteen, 2026-12-17). Asked for the same day: "We need a tutorial on using
+  GLB/GLTF model among others".
+  - An armchair from a glTF file stands where the ring lands on level
+    ground, on its base, facing the phone, at its real size, with its
+    shadow on the real floor. The text says what glTF and GLB are (metres,
+    +y up, the front towards +z), where models come from (Poly Haven's CC0
+    models, Blender's export), how the page loads one (the loader and its
+    name in the import map, the model loading as the page opens, how far it
+    has come and why it failed said plainly), the box round it and a holder
+    whose origin is the middle of its base, placing and holding the holder,
+    its real size (metres on the browser's AR and in the made-up room; on
+    the engine the phone's height once the floor is found, `phoneHeight`,
+    and the holder's scale put back to 1 in `onRescale`, since the session
+    makes what it holds as much larger as the world), its own animations
+    (an `AnimationMixer` for `gltf.animations`; the armchair has none), a
+    light and a shadow, compressed models (Draco, meshoptimizer and KTX2
+    need decoders this page does not host) and A-Frame's `gltf-model`.
+  - **Three.js's glTF loader is hosted with the site**
+    (`docs/assets/vendor/GLTFLoader.min.js`, 47.8 KB, 13.8 KB gzipped):
+    `GLTFLoader` from Three.js r187's examples with the two files it
+    imports bundled in, `three` left for the page's import map to resolve,
+    minified, under Three.js's own licence comment. `npm run vendor:three`
+    builds it beside `three.module.min.js`, which comes out the same byte
+    for byte. Pages name it `three/addons/loaders/GLTFLoader.js` in their
+    import map, as Three.js's manual does.
+  - **The armchair**: "Arm Chair 01" by Kirill Sannikov, from Poly Haven,
+    CC0 (`docs/assets/models/arm_chair_01-1k-1.glb`, 768,212 bytes; 5,626
+    triangles, three pictures 1024 across). Its glTF files as downloaded
+    (five, 768,444 bytes in all) are packed into one GLB without being
+    decoded again, and the occlusion map in its pictures, which its
+    material did not use, is given to it. `npm run vendor:model`
+    (`sdk/vendor-model.mjs`, no dependencies) fetches them from Poly Haven,
+    checks each one's SHA-256 and makes the same GLB again, checked by its
+    own; the note beside it (`arm_chair_01-1k-1.txt`) says where it came
+    from and what was changed.
+  - The starter holds the loader, the armchair (`model.glb`) and its note
+    (`model.txt`); it comes out at about 1.9 MB, where it was 1.2. The
+    Claude Code skill: get-quar.mjs puts the loader in `vendor/` with
+    Three.js, and `--page model` brings the page with `model.glb` and its
+    note (never the note beside a model of the person's own); SKILL.md
+    offers the page, and the skill's section on models now starts from it
+    rather than fetching the loader by hand.
+  - Site tests: in the made-up room (on the table and on the floor, its
+    base on the surface within 0.1 mm, its own height, facing the phone,
+    held while the eye walks round it; a model of the tests' own with an
+    animation of its own plays it, and its loading is said as it comes; a
+    model that cannot be had is said so, and nothing can be placed), on
+    the engine (at its real size by the phone's height, and again when
+    told another height), on the browser's AR (IWER: on the floor 1.55 m
+    below at its real size, facing the phone, held within 1 mm while the
+    phone walks, gone when the AR view ends), from the unpacked starter,
+    and as get-quar.mjs puts it beside a site. Not tried on a phone.
+
 - **The door to the sea** (`portal-demo.html`, 2026-12-17). Asked for the
   same day: "can we make a nice high end portal demo and tutorial ?"; the
   user's choices: under the sea, a door that opens, and stepping inside.

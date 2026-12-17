@@ -10,15 +10,18 @@
 //            WebAssembly and its declarations), a worker script that runs
 //            the engine off the page (quar-engine-worker.js), the licence,
 //            and SOURCE.txt, which says where all this came from
-//   vendor/  Three.js r187, and with --aframe A-Frame 1.8, as the QUAR site
-//            hosts them, with their licences (--no-three leaves Three.js out)
+//   vendor/  Three.js r187 with its glTF loader (GLTFLoader.min.js), and with
+//            --aframe A-Frame 1.8, as the QUAR site hosts them, with their
+//            licences (--no-three leaves Three.js out)
 //
 // but for the pages asked for with --page: each of QUAR's tutorials ends in
 // a finished page, written for a folder laid out as this one is, which the
 // QUAR site's tests run. --page qr-code puts that
 // tutorial's page beside the folders as qr-code.html, from the same commit,
-// with what it needs besides (A-Frame, or the picture a page looks for, as
-// picture.jpg). A page or picture already in <folder> is never written over.
+// with what it needs besides (A-Frame, the picture a page looks for, as
+// picture.jpg, or the model a page loads, as model.glb, with a note of where
+// it came from, model.txt). A page, picture or model already in <folder> is
+// never written over.
 // The pages of the optional modules (faces, hands, the sky) need files this
 // script does not fetch, and are refused.
 //
@@ -65,8 +68,9 @@ function proxyFor(url) {
 }
 
 // Where a file is in the repository, where it goes in <folder>, and whether
-// a page cannot do without it (declarations are for reading and editors; a
-// ref from before they were built has none).
+// a page cannot do without it (declarations are for reading and editors, and
+// the glTF loader is for pages that load models; a ref from before they were
+// added has none).
 const QUAR = [
   ['docs/assets/quar-sdk.js', 'quar/quar-sdk.js', true],
   ['docs/assets/quar-sdk.d.ts', 'quar/quar-sdk.d.ts', false],
@@ -77,6 +81,7 @@ const QUAR = [
 ];
 const THREE = [
   ['docs/assets/vendor/three.module.min.js', 'vendor/three.module.min.js', true],
+  ['docs/assets/vendor/GLTFLoader.min.js', 'vendor/GLTFLoader.min.js', false],
   ['docs/assets/vendor/LICENSE-three.txt', 'vendor/LICENSE-three.txt', true],
 ];
 const AFRAME = [
@@ -94,9 +99,17 @@ const MARKER = /^\s*(?:\/\/|<!--|\/\*)\s*\[\/?[a-z0-9-]+\]\s*(?:-->|\*\/)?\s*$/;
 const BESIDE = /["'](\.\/[^"'?#\s]+)["']/g;
 // What a tutorial page may name besides QUAR's files and the libraries, and
 // where it is in the repository: the picture that the picture tutorial
-// looks for and the walls tutorial hangs.
+// looks for and the walls tutorial hangs, and the model that the model
+// tutorial loads.
 const PAGE_FILES = {
   'picture.jpg': 'docs/assets/demo-target.jpg',
+  'model.glb': 'docs/assets/models/arm_chair_01-1k-1.glb',
+};
+// What goes beside such a file, and where it is in the repository: the
+// model's note (where it came from, its author and its licence). Written
+// only where the file itself is: never beside a model of the person's own.
+const ALONG_WITH = {
+  'model.glb': [['model.txt', 'docs/assets/models/arm_chair_01-1k-1.txt']],
 };
 
 // The worker the session's `engineWorker` option names. The engine and the
@@ -213,14 +226,16 @@ async function readFromRepository(file, { from, at }) {
 
 /**
  * The tutorial pages asked for, without their marker lines, each with the
- * files it names besides QUAR's and the libraries' (read here too). Turns on
- * A-Frame, or Three.js, where a page needs it. Refuses a page that needs a
- * file this script does not fetch, before anything is written.
+ * files it names besides QUAR's and the libraries' (read here too), and
+ * what goes beside them. Turns on A-Frame, or Three.js, where a page needs
+ * it. Refuses a page that needs a file this script does not fetch, before
+ * anything is written.
  */
 async function readPages(options, where) {
   const ours = new Set([...QUAR, ...THREE, ...AFRAME].map(([, place]) => place).concat('quar/quar-engine-worker.js'));
   const pages = [];
   const files = new Map();
+  const alongside = new Map();
   for (const name of options.pages) {
     const bytes = await readFromRepository(`${TUTORIAL_PAGES}/${name}.html`, options);
     if (bytes === null) throw new Error(`there is no tutorial page ${name} in the repository at ${where}`);
@@ -241,20 +256,29 @@ async function readPages(options, where) {
       const found = await readFromRepository(PAGE_FILES[file], options);
       if (found === null) throw new Error(`${PAGE_FILES[file]} is not in the repository at ${where}`);
       files.set(file, found);
+      const more = [];
+      for (const [place, from] of ALONG_WITH[file] ?? []) {
+        const bytes = await readFromRepository(from, options);
+        if (bytes === null) throw new Error(`${from} is not in the repository at ${where}`);
+        more.push([place, bytes]);
+      }
+      alongside.set(file, more);
     }
     pages.push({ name, text });
   }
-  return { pages, files };
+  return { pages, files, alongside };
 }
 
-/** Writes `bytes` at `place` in `folder`, unless a file is there already. */
+/** Writes `bytes` at `place` in `folder`, unless a file is there already; says whether it did. */
 async function writeNew(folder, place, bytes, written) {
   try {
     await fs.writeFile(path.join(folder, place), bytes, { flag: 'wx' });
     written.push(place);
+    return true;
   } catch (err) {
     if (err.code !== 'EEXIST') throw err;
     console.warn(`get-quar: ${place} is there already; kept as it is`);
+    return false;
   }
 }
 
@@ -283,7 +307,7 @@ async function main() {
     source = `https://github.com/${REPOSITORY} at ${options.ref}${commit && commit !== options.ref ? ` (commit ${commit})` : ''}`;
   }
   const where = options.from ? 'the checkout' : options.ref;
-  const { pages, files } = await readPages(options, where);
+  const { pages, files, alongside } = await readPages(options, where);
 
   const wanted = [...QUAR, ...(options.three ? THREE : []), ...(options.aframe ? AFRAME : [])];
   const written = [];
@@ -310,14 +334,17 @@ async function main() {
       '',
       `Asked for with --page: ${pages.map(({ name }) => `${name}.html`).join(', ')}, the finished`,
       `${pages.length > 1 ? 'pages of QUAR\'s tutorials' : 'page of a QUAR tutorial'} (site/tutorials/pages/ in the repository),`,
-      'from the same commit. A page or picture already beside these folders is',
-      'never written over: once there, it is the site\'s own.',
+      'from the same commit. A page, picture or model already beside these',
+      'folders is never written over: once there, it is the site\'s own.',
     ] : []),
     '',
   ].join('\n'));
   written.push('quar/SOURCE.txt');
 
-  for (const [place, bytes] of files) await writeNew(folder, place, bytes, written);
+  for (const [place, bytes] of files) {
+    if (!(await writeNew(folder, place, bytes, written))) continue;
+    for (const [beside, more] of alongside.get(place)) await writeNew(folder, beside, more, written);
+  }
   for (const { name, text } of pages) await writeNew(folder, `${name}.html`, text, written);
 
   console.log(`get-quar: wrote ${written.length} files into ${folder}:`);

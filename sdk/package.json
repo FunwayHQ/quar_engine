@@ -28,6 +28,7 @@
     "build:site": "rollup -c rollup.site.config.js",
     "vendor:three": "rollup -c rollup.three.config.js",
     "vendor:mediapipe": "node vendor-mediapipe.mjs",
+    "vendor:model": "node vendor-model.mjs",
     "dev": "rollup -c -w",
     "test": "jest",
     "test:watch": "jest --watch",
