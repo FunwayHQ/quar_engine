@@ -131,7 +131,7 @@ In the made-up room (`?tracking=preview`) the world is in metres from the start.
 
 On a phone, point at the floor and move the phone slowly from side to side until the ring appears, and Place. On the QUAR engine the armchair is at a guessed size until the floor is found, and the hint says so; once the floor is found, it is put at its real size where it stands.
 
-> This page has not yet been tried on a phone, and nor has any of QUAR's pages that loads a model: how long one takes to load and to draw on a phone has not been measured.
+> This page has not yet been tried on a phone. The demo "Your own 3D model", which loads the same armchair, works on an iPhone; how long a model takes to load and to draw on a phone has not been measured.
 
 <!-- page: model.html -->
 

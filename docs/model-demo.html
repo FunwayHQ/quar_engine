@@ -338,7 +338,7 @@
       <p>Move it with one finger on it: it slides along the floor or table under your finger, and onto another. Turn it with two fingers anywhere on the view, and pinch them together or apart to make it smaller or larger, from a tenth of its real size to ten times. As the pinch passes its real size it stops there for a moment; Real size puts it back. With a mouse, in the made-up room: drag it to move it, hold Shift and drag to turn it, and turn the wheel over it to size it.</p>
       <p>The turn and size buttons do what two fingers do, a press at a time: Turn left and Turn right turn it 15 degrees, and Smaller and Larger make it a fifth smaller or a quarter larger, stopping at its real size on the way. Move takes it up, to place it somewhere else: placed again, it keeps the size you chose.</p>
       <p>Your model: a .glb file, or a .gltf file chosen together with the files it names. It is read on this device and goes nowhere: nothing is uploaded. Its own animations play. A model made in centimetres or inches comes out far too large: say what it was made in under Made in. Models compressed with Draco, meshoptimizer or KTX2 cannot be read here, and a large one (tens of megabytes, pictures 4096 across) can be too much for a phone.</p>
-      <p>It has not yet been tried on a phone: how smoothly a model is drawn there, and how the fingers feel, is not known.</p>
+      <p>On an iPhone, pinching, twisting, dragging and the buttons work. It has not yet been tried on Android, and how smoothly a model is drawn on a phone has not been measured.</p>
       <p data-backend="engine">The model goes on level ground the engine has found under the ring: a floor or a table top. Once the engine has found the floor, the model is drawn at its real size, taking the phone to be held 1.4 m above the floor when you started; once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds), it goes by those instead. Until either, its size is a guess from how far away it is, and the size you give it with your fingers is kept as a share of that guess.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the model is its real size. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
       <p>The light and the shadow are the model's own, not the room's.</p>
@@ -390,7 +390,7 @@
       <p class="start-lede">Stand an armchair on your floor at its real size, in the fabric you choose, or a glTF model of your own. Move it with a finger; turn it and pinch it larger or smaller with two, or with buttons.</p>
       <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
-      <p class="start-note">Not yet tried on a phone. Uses the camera and the motion sensor. A model of your own is read on this device: nothing is uploaded.</p>
+      <p class="start-note">On an iPhone the fingers and the buttons work; not yet tried on Android. Uses the camera and the motion sensor. A model of your own is read on this device: nothing is uploaded.</p>
       <a class="start-back" href="index.html">All demos</a>
     </section>
   </main>

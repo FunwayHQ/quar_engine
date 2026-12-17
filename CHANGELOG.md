@@ -90,11 +90,13 @@ All notable changes to QUAR Engine are documented in this file.
     below and on a wall, a press that ends a pinch under way). The Claude Code
     skill names it (`references/session.md`, compiled in
     `sdk/src/contract/skill.ts`) and offers the tutorial's page
-    (`--page gestures`). Not tried on a phone: the site tests drive it in
-    the made-up room with the mouse, and with pointer events made in the
-    page on the engine and on IWER (which shows no page over its AR view
-    and hands the page no touches, so those test the helper, not a
-    browser's overlay).
+    (`--page gestures`). On the iPhone, in the demo, the pinch, the twist,
+    a drag with one finger and the buttons work, by the user's word the
+    same evening ("gestures work fine on iPhone"); not tried on Android.
+    Otherwise the site tests drive it in the made-up room with the mouse,
+    and with pointer events made in the page on the engine and on IWER
+    (which shows no page over its AR view and hands the page no touches,
+    so those test the helper, not a browser's overlay).
 
 - **A tutorial: move, turn and size with your fingers**
   (`tutorials/gestures.html`, the fourth of sixteen, 2026-12-17), after "A

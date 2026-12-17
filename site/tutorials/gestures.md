@@ -132,7 +132,7 @@ In the made-up room (`?tracking=preview`), walk back with S, drag the view down 
 
 On a phone, point at the floor and move the phone slowly from side to side until the ring appears, and Place. Pinch the armchair smaller and larger, turn it with two fingers, and drag it with one; then do the same with the buttons. On the QUAR engine its size is a guess until the floor is found, and the words at the top say so; then they say what its size goes by.
 
-> This page has not yet been tried on a phone, and nor has any of QUAR's gestures: how a pinch and a drag feel on a phone's screen, and how the browser's AR on Android hands taps and fingers to the page, are not known.
+> This page has not yet been tried on a phone. The same gestures have, in the demo "Your own 3D model": on an iPhone a pinch, a twist, a drag and the buttons work. How the browser's AR on Android hands taps and fingers to the page is not known yet.
 
 <!-- page: gestures.html -->
 

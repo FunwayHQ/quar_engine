@@ -26,8 +26,10 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   page that draws by the stencil buffer (the doorway to the sea of the
   `portal` page, since 2026-12-17), and its photos on the browser's AR; a
   glTF model loaded and stood on the floor at its real size (the `model`
-  page, since 2026-12-17): how long a model takes to load and to draw on a
-  phone, and how its size comes out there, have not been seen.
+  page, since 2026-12-17; the demo that loads the same armchair, and hands
+  it to the fingers and to buttons, works on an iPhone): how long a model
+  takes to load and to draw on a phone, and how its size comes out there,
+  have not been seen.
 - **Only in an emulator** (IWER's Meta Quest 3, with its controllers):
   headsets. Drawn for both eyes and aimed with a controller there; hands
   are taken as controllers are, untried, and gaze and pinch (Apple Vision
@@ -50,7 +52,7 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   where the part of the map the camera is on has clearly come away from
   metres, that part is measured again (`onRescale` is called again; tried
   only in simulation). The first measure has been checked on recordings and
-  in simulation, and twice against something of known size, on an iPhone:
+  in simulation, and three times against something of known size, on an iPhone:
   a bank card came out about 7% short (2026-12-16) and an A4 sheet 6.4%
   short (2026-12-17). The way each stretch was worked out took the
   tracker's positions as exact, which makes distances short; it was changed

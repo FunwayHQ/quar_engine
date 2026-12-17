@@ -421,10 +421,12 @@ It has not been tried on a phone.
 The armchair again, now handed to your fingers: one finger on it drags it,
 two fingers turn it, and a pinch makes it smaller or larger, stopping for a
 moment at its real size. Four buttons down the left edge do the same a
-press at a time, for anyone who cannot pinch or twist. None of it has been
-tried on a phone: on a computer it was tried with a mouse, the keyboard
-and clicks, and with fingers made up by the test in the page, never with a
-phone's fingers.
+press at a time, for anyone who cannot pinch or twist. On the iPhone (the
+evening of 17 December) you said the gestures work fine: the pinch and the
+twist, a drag with one finger, and the buttons, in this demo. Still to try
+there: Move, then Place again at the size chosen, and whether the armchair
+looks its real size (85 cm wide, 1.07 m high). On the A51 none of it has
+been tried.
 
 <https://engine.quar.pro/model-demo.html>
 
