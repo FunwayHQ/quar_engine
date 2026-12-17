@@ -57,7 +57,7 @@ Each frame the page reads where the ends are, rather than remembering where it p
 
 The engine measures real distances with the phone's accelerometer: it compares how the phone moved, as the camera saw it, with how it accelerated. That takes a few seconds of moving the phone side to side, which coaching asks for. On recordings from an iPhone in which the phone moved, the world was put in metres after 6 seconds or so. Then `session.units` becomes `'metres'`, once.
 
-> Metres from the accelerometer have been checked in simulation, on recordings from one iPhone, and once against something of known size: on an iPhone, this page measured a bank card about 7% short. Until more has been measured, take a length measured on the QUAR engine as an estimate. On Android's own AR the length is ARCore's.
+> Metres from the accelerometer have been checked in simulation, on recordings from one iPhone, and twice against something of known size: on an iPhone, this page measured a bank card about 7% short and an A4 sheet 6.4% short. The engine has worked the measure out differently since (2026-12-17; on those recordings it comes out 0.2 to 6% larger), which has not yet been tried on a phone. Until more has been measured, take a length measured on the QUAR engine as an estimate. On Android's own AR the length is ARCore's.
 
 ## When the world is put in metres
 

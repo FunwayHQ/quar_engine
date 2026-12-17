@@ -402,9 +402,11 @@ Say so plainly when a request runs into these; do not promise them:
 
 - On the engine, sizes are approximate until the phone has been moved side
   to side for a few seconds, and the measure has been checked against
-  something of known size once: on an iPhone a bank card came out about 7%
-  short. Measuring again as the map grows has been tried only in
-  simulation. Phones that hand the page few sensor readings (seen on a
+  something of known size twice: on an iPhone a bank card and an A4 sheet
+  came out 6 to 7% short. The way it is worked out was changed afterwards
+  (2026-12-17; on recordings from that iPhone it now comes out 0.2 to 6%
+  larger), and that has not yet been tried on a phone. Measuring again as
+  the map grows has been tried only in simulation. Phones that hand the page few sensor readings (seen on a
   slow Android phone) never measure.
 - A surface is found only where there is something on it to see, and only
   once the phone has moved a little while looking at it: a bare white wall

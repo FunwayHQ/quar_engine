@@ -6,8 +6,9 @@ Every page is on the live site from version 0.6.0 on, checks 5 and 6
 from the two updates that followed it on the same day, checks 12 to
 15 from the updates of 16 and 17 December, check 16 from the update
 that adds the door to the sea, check 17 from the one that adds the
-tutorial on models, and check 18 from the one that sets things put down
-on a dashed outline on the floor once it is found.
+tutorial on models, check 18 from the one that sets things put down on a
+dashed outline on the floor once it is found, and check 19 from the one
+that puts the measure of distances right.
 
 For each page, tell me which phone and which browser, and take a
 screenshot with **More** open. More says what ran (the browser's own AR,
@@ -182,8 +183,9 @@ then settles, and the corners of the view coral too.
 
 ### 12. A code of known size, to check the distances (the iPhone)
 
-The bank card on the measuring tape read about 7% short. These two
-recordings say whether the engine's metres are short, and by how much.
+The bank card on the measuring tape read about 7% short, and an A4 sheet
+6.4%. These two recordings say whether the engine's metres are still
+short after check 19's change, and by how much.
 
 - Print <https://engine.quar.pro/assets/quar-measuring-sheet.svg> at
   actual size (100%, not "fit to page"). Measure the line at its foot: it
@@ -352,6 +354,40 @@ phone.
 - On a bare, plain floor the engine may never find it, and the thing
   then stays where it was put down, as before. Say if that happens, and
   what the floor was like.
+
+### 19. Distances again, now the measure is put right (the iPhone)
+
+Twice the measuring tape read short: a bank card about 7% (16 December),
+and the long side of an A4 sheet 6.4% (27.8 cm for 29.7, 17 December).
+The way the engine worked out each stretch of motion made distances short
+wherever its own positions were off, which on the recordings from your
+iPhone is most of the time, and that has been changed. On those recordings
+the new measure comes out 0.2 to 6.1% larger than the old one. If your
+sessions with the card and the sheet were like those recordings, the A4
+sheet should now read about 27.9 to 29.5 cm, and the card 80 to 85 mm.
+It has not been tried on a phone.
+
+<https://engine.quar.pro/tutorials/try/coaching-and-measuring.html>
+
+- Reload the page first, so that the new engine is the one that runs.
+- As before: lay the A4 sheet on a table in good light, start, and move
+  the phone side to side, a hand's width, until the page says it measures
+  in metres. Put the tape's ends on the sheet's two short edges. What does
+  it read? Then the bank card along its long side. A screenshot of each,
+  please.
+- Then twice more, starting afresh each time (reload the page), measuring
+  the A4 sheet only, with the side to side motion done differently:
+  - First, move your whole arm and keep the phone square to the table,
+    not turning it at all.
+  - Then, keep your elbow still and turn the wrist from side to side.
+
+  Tell me which reading went with which. The accelerometer is a few
+  centimetres from the camera, so a phone turned as it is swayed moves the
+  one more or less than the other. The engine does not allow for that
+  (where the accelerometer sits in your phone is not known), and on the
+  recordings it could change a measure by a few percent either way.
+- If you have the time, check 12's recordings with the printed sheet would
+  say the most: from them I can measure the engine's metres frame by frame.
 
 ## When something goes wrong
 

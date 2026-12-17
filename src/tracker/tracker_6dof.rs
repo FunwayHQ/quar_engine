@@ -248,10 +248,13 @@ pub struct FrameReport {
     pub relocalized: bool,
     /// Where a stretch of the accelerometer's readings was compared with
     /// the tracker's motion in this frame: metres per unit of the world,
-    /// with the sign the readings came with, and how closely the two
-    /// accounts agreed (a correlation). 0 for both otherwise.
+    /// with the sign the readings came with, how closely the two accounts
+    /// agreed (a correlation), and how much later than the frames the
+    /// readings were found to show the same motion (milliseconds). 0 for
+    /// all three otherwise.
     pub metres_stretch: f32,
     pub metres_agreement: f32,
+    pub metres_lag: f32,
     /// The world was put in metres in this frame: every position was
     /// multiplied by this (about the world's origin). 0 otherwise.
     pub metres_applied: f32,
@@ -288,6 +291,7 @@ impl Default for FrameReport {
             relocalized: false,
             metres_stretch: 0.0,
             metres_agreement: 0.0,
+            metres_lag: 0.0,
             metres_applied: 0.0,
             metres_again: false,
             spread_over: 0,
@@ -613,6 +617,7 @@ impl Tracker6DoF {
         if let Some(stretch) = self.metres.last_stretch() {
             self.frame_report.metres_stretch = stretch.per_unit as f32;
             self.frame_report.metres_agreement = stretch.agreement as f32;
+            self.frame_report.metres_lag = stretch.lag_ms as f32;
         }
         match measured {
             Some(Measured::World(factor)) => {

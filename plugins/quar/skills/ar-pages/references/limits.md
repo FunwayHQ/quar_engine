@@ -17,8 +17,8 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
 - **Not yet on a phone**: photos and video on the engine
   (so not on an iPhone); following a picture or a label round a bottle; the
   engine in a worker on a slow Android phone, which is what the worker is
-  for; distances measured with the accelerometer, but for one check
-  (below); hands as they are now placed (below); the camera's picture drawn in step with the scene on the
+  for; distances measured with the accelerometer as they are worked out
+  since 2026-12-17 (two checks before, below); hands as they are now placed (below); the camera's picture drawn in step with the scene on the
   engine (since 2026-12-16; before, a hand's tremor showed as the drawing
   shaking on an iPhone); coaching's advice to slow down (`tooFast`, since
   2026-12-16), whose threshold, 90 degrees a second, comes from recordings
@@ -50,9 +50,13 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   where the part of the map the camera is on has clearly come away from
   metres, that part is measured again (`onRescale` is called again; tried
   only in simulation). The first measure has been checked on recordings and
-  in simulation, and once against something of known size: on an iPhone
-  (2026-12-16) a bank card came out about 7% short, for reasons not yet
-  known. On one recording it gave a scale that looks wrong and is
+  in simulation, and twice against something of known size, on an iPhone:
+  a bank card came out about 7% short (2026-12-16) and an A4 sheet 6.4%
+  short (2026-12-17). The way each stretch was worked out took the
+  tracker's positions as exact, which makes distances short; it was changed
+  on 2026-12-17, and on recordings from that iPhone the measure now comes
+  out 0.2 to 6% larger. Whether that accounts for the shortfall has not yet
+  been tried on a phone. On one recording it gave a scale that looks wrong and is
   unexplained. A phone held still, or only turned, is never measured, and
   neither is one whose browser hands the page fewer than about ten motion
   readings a second (seen on the slow Android phone, with the engine on the

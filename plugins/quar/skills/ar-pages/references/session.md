@@ -203,9 +203,12 @@ engine once `units` is `'metres'`; until then, size it by how far away it
 is placed (`hit.distance`), or by the height, and say that sizes are
 approximate. Coaching
 with `metres: true` asks for the motion. The measure has been checked on
-recordings from an iPhone and in simulation, and once against something of
-known size: on an iPhone a bank card came out about 7% short. Measuring
-again has been tried only in simulation. A phone that hands the page few
+recordings from an iPhone and in simulation, and twice against something
+of known size, on an iPhone: a bank card and an A4 sheet came out 6 to 7%
+short. The way the engine works it out was changed afterwards
+(2026-12-17; on the recordings it now comes out 0.2 to 6% larger), and
+that has not yet been tried on a phone. Measuring again has been tried
+only in simulation. A phone that hands the page few
 sensor readings never measures.
 
 ## Photos and video

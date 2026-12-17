@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "AR cube", "description": "A cube that stays where it was put in the room, in the phone's browser with no app to install: the simplest page made with QUAR's AR session.", "url": "https://engine.quar.pro/ar-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=0ff128c54b">
+  <link rel="stylesheet" href="assets/quar.css?v=fb0bacc3b6">
 </head>
 <body class="demo">
   <script>
@@ -87,13 +87,13 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=0ff128c54b" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=fb0bacc3b6" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, showHint, Coaching,
-    } from './assets/quar-demo.js?v=0ff128c54b';
+    } from './assets/quar-demo.js?v=fb0bacc3b6';
 
     let THREE, session, camera, level, cube, coaching;
     let levelled = false; // the grid and the cube stand level by the world's "up"

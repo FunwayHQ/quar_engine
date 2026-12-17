@@ -1873,8 +1873,8 @@ export class Tracker6DoFHandle {
      * it: `{ mode, new_keyframe, matches, turn_inliers, travel_inliers,
      * parallax_deg, travel_share, gyro_gap_deg, gyro_used, gyro_evidence,
      * map_points, map_refound, map_size, map_reseated, map_parted,
-     * relocalized, metres_stretch, metres_agreement, metres_applied,
-     * metres_again, spread_over }`.
+     * relocalized, metres_stretch, metres_agreement, metres_lag,
+     * metres_applied, metres_again, spread_over }`.
      *
      * `mode` is how the frame was explained relative to the keyframe:
      * "first", "turned" (the camera only turned since the keyframe),
@@ -1896,7 +1896,9 @@ export class Tracker6DoFHandle {
      * `metres_stretch` and `metres_agreement` are, where two seconds of the
      * accelerometer's readings were held against the tracker's motion in
      * this frame, the metres per unit they came to (with the readings'
-     * sign) and how closely they agreed (a correlation; 0 otherwise);
+     * sign) and how closely they agreed (a correlation; 0 otherwise), and
+     * `metres_lag` how much later than the frames the readings were found
+     * to show the same motion (milliseconds);
      * `metres_applied` is the factor every position was multiplied by, about
      * the world's origin, when the world was put in metres in this frame
      * (0 otherwise). Once in metres, the part of the map the camera is on

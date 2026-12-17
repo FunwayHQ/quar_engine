@@ -1218,7 +1218,7 @@ function reportMetres(shown, frames, log) {
   const m = shown.metresUse;
   const stretches = [];
   shown.results.forEach((r, i) => {
-    if (r.report && r.report.metres_stretch) stretches.push({ i, perUnit: r.report.metres_stretch, agreement: r.report.metres_agreement });
+    if (r.report && r.report.metres_stretch) stretches.push({ i, perUnit: r.report.metres_stretch, agreement: r.report.metres_agreement, lag: r.report.metres_lag });
   });
   const agreed = stretches.filter((s) => Math.abs(s.agreement) >= 0.9);
   const applied = shown.results.findIndex((r) => r.report && r.report.metres_applied > 0);
@@ -1234,7 +1234,7 @@ function reportMetres(shown, frames, log) {
   }
   log(`  ${stretches.length} stretches of two seconds compared with the accelerometer, ${agreed.length} agreeing (correlation 0.9 or more).`);
   if (process.env.QUAR_STRETCHES) {
-    for (const s of stretches) log(`    frame ${String(s.i).padStart(3)} (${seconds(s.i).padStart(5)} s): ${s.perUnit.toFixed(3).padStart(7)} m per unit, agreement ${s.agreement.toFixed(3)}`);
+    for (const s of stretches) log(`    frame ${String(s.i).padStart(3)} (${seconds(s.i).padStart(5)} s): ${s.perUnit.toFixed(3).padStart(7)} m per unit, agreement ${s.agreement.toFixed(3)}${s.lag === undefined ? '' : `, the readings ${s.lag.toFixed(1)} ms later`}`);
   }
 }
 
@@ -1629,7 +1629,7 @@ export async function replay(options, log = console.log) {
   const search = options.fovSearch ? searchFieldOfView(engine, session, frameFiles, { ...settings, gyro: false, metres: false }, log) : null;
 
   if (options.csv) {
-    const rows = ['frame,at_ms,points,device_ms,gyro,mode,new_keyframe,matches,turn_inliers,travel_inliers,parallax_deg,travel_share,gyro_gap_deg,map_points,map_refound,map_size,gyro_evidence,slide_px,qx,qy,qz,qw,x,y,z,raw_qx,raw_qy,raw_qz,raw_qw,raw_x,raw_y,raw_z,map_reseated,map_parted,relocalized,metres_stretch,metres_agreement,metres_applied,units,scale,metres_again,spread_over'];
+    const rows = ['frame,at_ms,points,device_ms,gyro,mode,new_keyframe,matches,turn_inliers,travel_inliers,parallax_deg,travel_share,gyro_gap_deg,map_points,map_refound,map_size,gyro_evidence,slide_px,qx,qy,qz,qw,x,y,z,raw_qx,raw_qy,raw_qz,raw_qw,raw_x,raw_y,raw_z,map_reseated,map_parted,relocalized,metres_stretch,metres_agreement,metres_applied,units,scale,metres_again,spread_over,metres_lag'];
     const cells = (pose) => (pose ? [...pose.rotation, ...pose.translation].join(',') : ',,,,,,');
     const told = (report) => (report
       ? [report.mode, report.new_keyframe ? 1 : 0, report.matches, report.turn_inliers, report.travel_inliers, report.parallax_deg, report.travel_share, report.gyro_gap_deg, report.map_points ?? '', report.map_refound ?? '', report.map_size ?? '', report.gyro_evidence ?? ''].join(',')
@@ -1642,8 +1642,8 @@ export async function replay(options, log = console.log) {
         ? `${r.report.map_reseated ?? ''},${r.report.map_parted ?? ''},${r.report.relocalized === undefined ? '' : r.report.relocalized ? 1 : 0}`
         : ',,';
       const metres = r.report
-        ? `${r.report.metres_stretch ?? ''},${r.report.metres_agreement ?? ''},${r.report.metres_applied ?? ''},${r.units},${r.scale},${r.report.metres_again ? 1 : 0},${r.report.spread_over ?? ''}`
-        : `,,,${r.units},${r.scale},,`;
+        ? `${r.report.metres_stretch ?? ''},${r.report.metres_agreement ?? ''},${r.report.metres_applied ?? ''},${r.units},${r.scale},${r.report.metres_again ? 1 : 0},${r.report.spread_over ?? ''},${r.report.metres_lag ?? ''}`
+        : `,,,${r.units},${r.scale},,,`;
       rows.push(`${i},${frames[i].at},${r.points},${frames[i].ms ?? ''},${r.gyro},${told(r.report)},${slid},${cells(r.pose)},${cells(unsmoothed.results[i].pose)},${held},${metres}`);
     });
     writeFileSync(options.csv, `${rows.join('\n')}\n`);

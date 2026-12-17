@@ -14,6 +14,44 @@
 //! fits each best, and what is left of the motion, the sway and steps of a
 //! hand, is compared. The ratio of the one to the other is metres per unit.
 //!
+//! How the ratio is worked out matters, because neither account is exact.
+//! Fitting the accelerometer's account to the tracker's (the sum of their
+//! products over the tracker's sum of squares) is right only where the
+//! tracker's account is: the disagreement that lies in the tracker's
+//! positions (the jitter of each frame, a step where a new keyframe is
+//! taken, a wander over a second) makes that ratio short by the share of
+//! the motion it amounts to, and the world too small. Fitting the other
+//! way about (the accelerometer's sum of squares over the sum of products)
+//! is right only where the accelerometer's account is exact, and long by
+//! the share its own noise amounts to. On the iPhone's recordings the
+//! accelerometer's own noise (0.2 to 0.4 mm a frame in its account, held
+//! still) came to a few percent of the disagreement at most, which lay
+//! mostly in the tracker's positions: steps where a keyframe was taken and
+//! offsets over a second or so, which the accelerometer did not feel (by the
+//! forward fit, a bank card and an A4 sheet measured 6 to 7% short). So each
+//! stretch's ratio is the reverse fit with the accelerometer's own noise
+//! taken out: the noise its readings would leave in its account
+//! (`noise_energy`, at `ACCEL_NOISE`, or more where the readings have shown
+//! more even at their quietest: `Metres::noise`) is set against the
+//! disagreement, and only the rest is put down to the tracker. Where the
+//! readings' noise could account for all of it, this is the forward fit.
+//! The ratio lies between the two fits, as the true ratio does wherever the
+//! errors of each account have nothing to do with the motion.
+//!
+//! The accelerometer's readings may also show the motion a little later
+//! than the frames do (as the gyroscope's delay puts them; on an iPhone, up
+//! to 32 ms later): a lag makes the forward fit short and the reverse one
+//! long. So within each stretch the accelerometer's account is made with
+//! the frames taken that much later, the lag (`LAG_FROM_MS` to
+//! `LAG_TO_MS`) that makes the two agree best.
+//!
+//! What this does not take out: the accelerometer is not where the camera
+//! is (a few centimetres away, `tests/common`'s `AccelModel::lever`), and a
+//! phone turned as it is swayed moves the one more or less than the other.
+//! On the recordings an accelerometer 5 cm below the camera would have
+//! changed single stretches' ratios by -3.5 to +9.6%, depending on how the
+//! hand turned the phone. Where the phone's accelerometer sits is not known.
+//!
 //! A stretch counts only where the two accounts agree closely (a
 //! correlation of `AGREEMENT` once the quadratics are taken out) and the
 //! phone moved enough for the accelerometer to say so (`LEAST_MOTION_M`).
@@ -24,7 +62,7 @@
 //! once.
 //!
 //! On the four recordings from an iPhone in which the phone travelled, the
-//! correlation was 0.96 to 1.00 in every stretch that counted; held still,
+//! correlation was 0.97 to 1.00 in every stretch that counted; held still,
 //! or only turned, no stretch agreed.
 //!
 //! Once the world is in metres the stretches go on being compared, each
@@ -88,6 +126,20 @@ const UNSTEADY_FRAMES: u32 = 15;
 /// in milliseconds, where the gyroscope has not said (an iPhone's frames
 /// come 27 to 42 ms late; the ratio changed by 3% between 0 and 70).
 pub const USUAL_DELAY_MS: f64 = 40.0;
+/// The accelerometer's noise taken at least (metres per second squared, rms,
+/// on each axis of each reading): an iPhone's readings held still show 0.02
+/// to 0.03. Where the readings have shown more even at their quietest, that
+/// is taken instead.
+pub const ACCEL_NOISE: f64 = 0.03;
+/// How much later than the frames (as the delay puts them) the readings are
+/// looked for showing the same motion, milliseconds: from...
+pub const LAG_FROM_MS: f64 = -40.0;
+/// ...to...
+pub const LAG_TO_MS: f64 = 80.0;
+/// ...in steps of (and then between the steps).
+const LAG_STEP_MS: f64 = 8.0;
+/// Readings in each window over which the readings' noise is estimated.
+const QUIET_READINGS: usize = 15;
 
 /// What the world's units are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,13 +232,19 @@ pub struct Stretch {
     /// How far the phone moved by the accelerometer (metres, rms, once the
     /// quadratic is taken out).
     pub motion_m: f64,
+    /// How much later than the frames the readings were found to show the
+    /// same motion, in milliseconds (see `LAG_FROM_MS`).
+    pub lag_ms: f64,
     /// The part of the map the tracker stood on (see the tracker's
     /// `island`): its positions are in that part's units.
     pub part: u32,
-    /// Sums over the stretch: of the tracker's account squared, and of the
-    /// two accounts multiplied.
+    /// Sums over the stretch: of the tracker's account squared, of the two
+    /// accounts multiplied, and of the accelerometer's account squared less
+    /// what the accelerometer's own noise would leave of the disagreement.
+    /// The ratio is `felt / both`.
     seen: f64,
     both: f64,
+    felt: f64,
 }
 
 /// The measure of metres per unit (see the module's documentation).
@@ -214,6 +272,29 @@ pub struct Metres {
     reversed: Option<bool>,
     /// The stretch finished with the last frame, if one was.
     last: Option<Stretch>,
+    /// The least noise the readings have shown (metres per second squared,
+    /// rms, see `noise_of`), over windows of `QUIET_READINGS`, and how many
+    /// readings have come since the last window.
+    quietest: Option<f64>,
+    since_quiet: usize,
+    /// Work each stretch out otherwise, for the tests to set the ways side
+    /// by side.
+    #[cfg(test)]
+    fit: Fit,
+}
+
+/// How a stretch's ratio is worked out (in the tests).
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Fit {
+    /// As `compare` does.
+    Now,
+    /// As before 2026-12-17: the forward fit, with no lag (but with the
+    /// cubic between readings, `between`).
+    Forward,
+    /// The reverse fit, with the lag: the accelerometer's account taken to
+    /// be exact.
+    Reverse,
 }
 
 impl Default for Metres {
@@ -237,11 +318,16 @@ impl Metres {
             unsteady: 0,
             reversed: None,
             last: None,
+            quietest: None,
+            since_quiet: 0,
+            #[cfg(test)]
+            fit: Fit::Now,
         }
     }
 
     /// Tracking starts afresh: the world is in units of its own again. The
-    /// readings are kept, and so is the sign they were found to come with.
+    /// readings are kept, and so is the sign they were found to come with
+    /// (and how noisy they are).
     pub fn reset(&mut self) {
         self.frames.clear();
         self.from = None;
@@ -292,6 +378,25 @@ impl Metres {
         {
             self.readings.pop_front();
         }
+        self.since_quiet += 1;
+        if self.since_quiet >= QUIET_READINGS {
+            self.since_quiet = 0;
+            let window = self.readings.len().saturating_sub(QUIET_READINGS);
+            let latest: Vec<&Reading> = self.readings.range(window..).collect();
+            if let Some(noise) = noise_of(&latest) {
+                self.quietest = Some(self.quietest.map_or(noise, |q| q.min(noise)));
+            }
+        }
+    }
+
+    /// The accelerometer's noise taken for the readings (metres per second
+    /// squared, rms, each axis of each reading): `ACCEL_NOISE`, or the least
+    /// they have shown (`noise_of`, over windows of `QUIET_READINGS`) if that
+    /// is more. Readings taken while the phone moves show some of its motion
+    /// as well, so this errs high, and a ratio worked out with it errs
+    /// towards the forward fit (see the module's documentation).
+    pub fn noise(&self) -> f64 {
+        self.quietest.map_or(ACCEL_NOISE, |q| q.max(ACCEL_NOISE))
     }
 
     /// What the world's units are.
@@ -323,12 +428,16 @@ impl Metres {
     /// metres, since that part was last measured: close to 1 while it keeps
     /// its scale). `None` before any has.
     pub fn per_unit(&self) -> Option<f64> {
-        let (seen, both) = self
+        // Each stretch weighs as much as it says of the motion, whatever its
+        // sign (before the sign is known, stretches of both may be kept).
+        let (felt, both) = self
             .stretches
             .iter()
             .filter(|s| s.part == self.part)
-            .fold((0.0, 0.0), |(seen, both), s| (seen + s.seen, both + s.both));
-        (seen > 0.0).then(|| (both / seen).abs())
+            .fold((0.0, 0.0), |(felt, both), s| {
+                (felt + s.felt, both + s.both.abs())
+            });
+        (both > 0.0).then(|| felt / both)
     }
 
     /// How many times a part of the map has been measured again and made
@@ -357,9 +466,10 @@ impl Metres {
 
     /// The world has been rescaled by `factor` (every position multiplied
     /// by it), by the page or as parts of the map were put together: what
-    /// the stretches found is put in the new units. `None`: the world's
-    /// scale changed by an amount not known (the map began again), and what
-    /// was found is let go.
+    /// the stretches found is put in the new units (the accelerometer's
+    /// account, in metres, stays as it was). `None`: the world's scale
+    /// changed by an amount not known (the map began again), and what was
+    /// found is let go.
     pub fn rescaled(&mut self, factor: Option<f64>) {
         self.interrupt();
         match factor {
@@ -608,84 +718,338 @@ impl Metres {
             return Err(Waiting::Readings);
         }
 
-        // Each reading in the world, by the tracker's orientation then.
-        let world: Vec<Vec3> = readings
-            .iter()
-            .map(|r| {
-                let device =
-                    (if linear { r.linear } else { r.with_gravity }).unwrap_or(Vec3::zero());
-                orientation_at(&frames, r.t_ms).mul_vec(&camera_axes(&device, r.screen_angle))
-            })
-            .collect();
-        // Integrated twice, from the first reading on.
-        let mut places = Vec::with_capacity(world.len());
-        places.push(Vec3::zero());
-        let mut speed = Vec3::zero();
-        for i in 1..world.len() {
-            let dt = (readings[i].t_ms - readings[i - 1].t_ms) / 1000.0;
-            let new_speed = speed.add(&world[i - 1].add(&world[i]).scale(0.5 * dt));
-            places.push(places[i - 1].add(&speed.add(&new_speed).scale(0.5 * dt)));
-            speed = new_speed;
-        }
-        // Where that puts the phone at each frame.
-        let felt: Vec<Vec3> = frames
-            .iter()
-            .map(|frame| {
-                let after = readings
-                    .partition_point(|r| r.t_ms < frame.t_ms)
-                    .clamp(1, readings.len() - 1);
-                let (a, b) = (readings[after - 1].t_ms, readings[after].t_ms);
-                let share = ((frame.t_ms - a) / (b - a)).clamp(0.0, 1.0);
-                places[after - 1]
-                    .scale(1.0 - share)
-                    .add(&places[after].scale(share))
-            })
-            .collect();
         let times: Vec<f64> = frames.iter().map(|frame| frame.t_ms).collect();
         let seen: Vec<Vec3> = frames.iter().map(|frame| frame.centre).collect();
-        let (Some(seen), Some(felt)) = (detrended(&times, &seen), detrended(&times, &felt)) else {
+        let Some(seen) = detrended(&times, &seen) else {
             return Err(Waiting::Tracking);
         };
-
-        let (mut ss, mut sf, mut ff) = (0.0, 0.0, 0.0);
-        for (s, f) in seen.iter().zip(&felt) {
-            ss += s.dot(s);
-            sf += s.dot(f);
-            ff += f.dot(f);
-        }
-        if ss <= 0.0 || ff <= 0.0 {
+        let ss: f64 = seen.iter().map(|s| s.dot(s)).sum();
+        if ss <= 0.0 {
             return Err(Waiting::Motion);
         }
+
+        // The accelerometer's account with the frames taken `lag` ms later,
+        // where the readings cover them: the lag that makes the two agree
+        // best, on a grid and then between its steps.
+        let turns = Orientations::of(&frames);
+        let account = |lag: f64| self.felt_account(&turns, &seen, linear, lag);
+        let mut best: Option<Account> = None;
+        let mut grid: Vec<(f64, f64)> = Vec::new();
+        let steps = ((LAG_TO_MS - LAG_FROM_MS) / LAG_STEP_MS).round() as usize;
+        for step in 0..=steps {
+            let lag = LAG_FROM_MS + step as f64 * LAG_STEP_MS;
+            #[cfg(test)]
+            if self.fit == Fit::Forward && lag != 0.0 {
+                continue;
+            }
+            let Some(tried) = account(lag) else {
+                continue;
+            };
+            grid.push((lag, tried.agreement(ss).abs()));
+            if best
+                .as_ref()
+                .is_none_or(|b| tried.agreement(ss).abs() > b.agreement(ss).abs())
+            {
+                best = Some(tried);
+            }
+        }
+        let Some(mut best) = best else {
+            return Err(Waiting::Motion);
+        };
+        if let Some(at) = grid.iter().position(|(lag, _)| *lag == best.lag) {
+            if at > 0
+                && at + 1 < grid.len()
+                && (grid[at + 1].0 - grid[at - 1].0 - 2.0 * LAG_STEP_MS).abs() < 1e-9
+            {
+                let (a, b, c) = (grid[at - 1].1, grid[at].1, grid[at + 1].1);
+                let curve = a - 2.0 * b + c;
+                if curve < 0.0 {
+                    let between = best.lag + 0.5 * (a - c) / curve * LAG_STEP_MS;
+                    if let Some(tried) = account(between) {
+                        if tried.agreement(ss).abs() >= best.agreement(ss).abs() {
+                            best = tried;
+                        }
+                    }
+                }
+            }
+        }
+
+        let Account {
+            lag,
+            both: sf,
+            felt: ff,
+            readings: taken,
+        } = best;
+        if ff <= 0.0 || sf == 0.0 {
+            return Err(Waiting::Motion);
+        }
+        // What the two accounts disagree on, and how much of it the
+        // accelerometer's own noise would come to: the rest is put down to
+        // the tracker's positions.
+        let disagreement = (ff - sf * sf / ss).max(0.0);
+        let shifted: Vec<f64> = times.iter().map(|t| t + lag).collect();
+        let noise = noise_energy(&taken, &shifted, self.noise());
+        let share = if disagreement > 0.0 {
+            (noise / disagreement).min(1.0)
+        } else {
+            1.0
+        };
+        #[cfg(test)]
+        let share = match self.fit {
+            Fit::Now => share,
+            Fit::Forward => 1.0,
+            Fit::Reverse => 0.0,
+        };
+        let felt = ff - share * disagreement;
         Ok(Stretch {
-            per_unit: sf / ss,
+            per_unit: felt / sf,
             agreement: sf / (ss * ff).sqrt(),
             motion_m: (ff / frames.len() as f64).sqrt(),
+            lag_ms: lag,
             part: self.part,
             seen: ss,
             both: sf,
+            felt,
+        })
+    }
+
+    /// The accelerometer's account of the frames' motion (stripped of its
+    /// quadratic as `seen`, the tracker's, has been), with the frames taken
+    /// `lag` ms later than their times: its sums with `seen`, or `None` where
+    /// the readings do not cover the frames so taken.
+    fn felt_account(
+        &self,
+        turns: &Orientations,
+        seen: &[Vec3],
+        linear: bool,
+        lag: f64,
+    ) -> Option<Account> {
+        let frames = turns.frames;
+        let (first, last) = (frames.first()?.t_ms + lag, frames.last()?.t_ms + lag);
+        let readings: Vec<&Reading> = self
+            .readings
+            .iter()
+            .filter(|r| r.t_ms >= first - HOLE_MS && r.t_ms <= last + HOLE_MS)
+            .collect();
+        let covered = readings.first().is_some_and(|r| r.t_ms <= first)
+            && readings.last().is_some_and(|r| r.t_ms >= last)
+            && readings
+                .windows(2)
+                .all(|pair| pair[1].t_ms - pair[0].t_ms <= HOLE_MS);
+        if !covered || readings.len() < 2 {
+            return None;
+        }
+        // Each reading in the world, by the tracker's orientation when it
+        // shows the phone (`lag` earlier).
+        let mut world = Vec::with_capacity(readings.len());
+        for r in &readings {
+            let device = if linear { r.linear } else { r.with_gravity }?;
+            world.push(
+                turns
+                    .at(r.t_ms - lag)
+                    .mul_vec(&camera_axes(&device, r.screen_angle)),
+            );
+        }
+        // Integrated twice, from the first reading on.
+        let times: Vec<f64> = readings.iter().map(|r| r.t_ms).collect();
+        let (places, speeds) = integrated(&times, &world);
+        // Where that puts the phone at each frame.
+        let felt: Vec<Vec3> = frames
+            .iter()
+            .map(|frame| between(&times, &places, &speeds, frame.t_ms + lag))
+            .collect();
+        let frame_times: Vec<f64> = frames.iter().map(|frame| frame.t_ms).collect();
+        let felt = detrended(&frame_times, &felt)?;
+        let (mut both, mut squared) = (0.0, 0.0);
+        for (s, f) in seen.iter().zip(&felt) {
+            both += s.dot(f);
+            squared += f.dot(f);
+        }
+        Some(Account {
+            lag,
+            both,
+            felt: squared,
+            readings: times,
         })
     }
 }
 
+/// The accelerometer's account of a stretch with the frames taken `lag` ms
+/// later: its sums with the tracker's, and the times of the readings it was
+/// made from.
+struct Account {
+    lag: f64,
+    both: f64,
+    felt: f64,
+    readings: Vec<f64>,
+}
+
+impl Account {
+    /// Its correlation with the tracker's account, whose sum of squares is
+    /// `seen`.
+    fn agreement(&self, seen: f64) -> f64 {
+        if self.felt > 0.0 {
+            self.both / (seen * self.felt).sqrt()
+        } else {
+            0.0
+        }
+    }
+}
+
+/// The tracker's orientations over a stretch, and the turn from each frame to
+/// the next, for the orientation at any time between them.
+struct Orientations<'a> {
+    frames: &'a [&'a Frame],
+    turns: Vec<Vec3>,
+}
+
+impl<'a> Orientations<'a> {
+    fn of(frames: &'a [&'a Frame]) -> Self {
+        let turns = frames
+            .windows(2)
+            .map(|pair| rotation_vector(&pair[0].rotation.transpose().mul(&pair[1].rotation)))
+            .collect();
+        Orientations { frames, turns }
+    }
+
+    /// The orientation at a time, turned evenly between the frames either
+    /// side (the first's or the last's beyond them).
+    fn at(&self, t_ms: f64) -> Mat3 {
+        let frames = self.frames;
+        let after = frames.partition_point(|frame| frame.t_ms < t_ms);
+        if after == 0 {
+            return frames[0].rotation;
+        }
+        if after >= frames.len() {
+            return frames[frames.len() - 1].rotation;
+        }
+        let (a, b) = (frames[after - 1], frames[after]);
+        let share = (t_ms - a.t_ms) / (b.t_ms - a.t_ms);
+        a.rotation
+            .mul(&rotation_from_vector(&self.turns[after - 1].scale(share)))
+    }
+}
+
 /// What stretches of one sign say together: their ratio (each weighing as
-/// much as the tracker saw of its motion), how far their ratios spread (rms,
-/// as a share of it), and how well the ratio is known (as a share of it;
+/// much as it says of the motion), how far their ratios spread (rms, as a
+/// share of it), and how well the ratio is known (as a share of it;
 /// stretches overlap by half, so two of them are taken to say as much as
 /// one).
 fn summed<'a>(stretches: impl Iterator<Item = &'a Stretch> + Clone) -> (f64, f64, f64) {
-    let total: f64 = stretches.clone().map(|s| s.seen).sum();
-    let ratio = stretches.clone().map(|s| s.both).sum::<f64>() / total;
+    let total: f64 = stretches.clone().map(|s| s.both.abs()).sum();
+    let ratio = stretches.clone().map(|s| s.felt).sum::<f64>()
+        / stretches.clone().map(|s| s.both).sum::<f64>();
     let spread = (stretches
         .clone()
-        .map(|s| s.seen * (s.per_unit - ratio).powi(2))
+        .map(|s| s.both.abs() * (s.per_unit - ratio).powi(2))
         .sum::<f64>()
         / total)
         .sqrt()
         / ratio.abs();
-    let squares: f64 = stretches.map(|s| s.seen * s.seen).sum();
+    let squares: f64 = stretches.map(|s| s.both * s.both).sum();
     let count = total * total / squares;
     let sure = spread / (0.5 * count).max(1.0).sqrt();
     (ratio, spread, sure)
+}
+
+/// How noisy readings are (metres per second squared, rms, each axis of
+/// each reading), from their third differences (each four readings running,
+/// weighed -1, 3, -3, 1): the middle of their sizes. A hand's sway hardly
+/// changes over four readings, but its tremor and footfalls do, so readings
+/// taken while the phone is carried come out noisier than they are (on the
+/// iPhone's recordings typically 0.04 to 0.12 in motion, against 0.024 held
+/// still; their quietest quarter of a second 0.015 to 0.036). `None` where
+/// the readings leave a hole or lack the values.
+fn noise_of(readings: &[&Reading]) -> Option<f64> {
+    if readings.len() < 4
+        || readings
+            .windows(2)
+            .any(|pair| pair[1].t_ms - pair[0].t_ms > HOLE_MS)
+    {
+        return None;
+    }
+    let linear = readings.iter().all(|r| r.linear.is_some());
+    let values: Vec<Vec3> = readings
+        .iter()
+        .map(|r| if linear { r.linear } else { r.with_gravity })
+        .collect::<Option<_>>()?;
+    let mut sizes: Vec<f64> = values
+        .windows(4)
+        .flat_map(|four| {
+            let d = four[3].sub(&four[0]).add(&four[1].sub(&four[2]).scale(3.0));
+            [d.x.abs(), d.y.abs(), d.z.abs()]
+        })
+        .collect();
+    sizes.sort_unstable_by(f64::total_cmp);
+    let middle = sizes[sizes.len() / 2];
+    // For white noise each difference has 20 times its variance; the middle
+    // of the sizes of a normal variable is 0.6745 of its spread.
+    Some(middle / 0.6745 / 20f64.sqrt())
+}
+
+/// What white noise of `sigma` (metres per second squared, rms) on each axis
+/// of readings taken at `readings` (milliseconds) leaves in the
+/// accelerometer's account: integrated twice, placed at the frames' times
+/// `at` and stripped of its quadratic as the account is, its expected sum of
+/// squares over the frames (square metres).
+fn noise_energy(readings: &[f64], at: &[f64], sigma: f64) -> f64 {
+    let n = readings.len();
+    if n < 2 || at.is_empty() {
+        return 0.0;
+    }
+    let mut pushed = vec![Vec3::zero(); n];
+    let mut total = 0.0;
+    for one in 0..n {
+        // A reading of 1 at `one` alone, integrated twice as the readings
+        // are and placed at the frames as they are.
+        pushed[one] = Vec3::new(1.0, 0.0, 0.0);
+        let (places, speeds) = integrated(readings, &pushed);
+        pushed[one] = Vec3::zero();
+        let felt: Vec<Vec3> = at
+            .iter()
+            .map(|t| between(readings, &places, &speeds, *t))
+            .collect();
+        if let Some(left) = detrended(at, &felt) {
+            total += left.iter().map(|v| v.x * v.x).sum::<f64>();
+        }
+    }
+    3.0 * sigma * sigma * total
+}
+
+/// Accelerations at `times` (milliseconds) integrated twice from the first
+/// on (trapezoids): where the phone was then and how fast it went, from
+/// where and how fast it went at the first.
+fn integrated(times: &[f64], pushed: &[Vec3]) -> (Vec<Vec3>, Vec<Vec3>) {
+    let mut places = Vec::with_capacity(times.len());
+    let mut speeds = Vec::with_capacity(times.len());
+    places.push(Vec3::zero());
+    speeds.push(Vec3::zero());
+    for i in 1..times.len() {
+        let dt = (times[i] - times[i - 1]) / 1000.0;
+        let speed = speeds[i - 1].add(&pushed[i - 1].add(&pushed[i]).scale(0.5 * dt));
+        places.push(places[i - 1].add(&speeds[i - 1].add(&speed).scale(0.5 * dt)));
+        speeds.push(speed);
+    }
+    (places, speeds)
+}
+
+/// Where the phone was at `t` (milliseconds) between the integrated
+/// readings either side (the first's or the last's beyond them), by where
+/// it was and how fast it went at each (a cubic: drawn straight between the
+/// two, a sway of 2 Hz would come out half a percent short where a frame
+/// fell halfway between readings 60 a second).
+fn between(times: &[f64], places: &[Vec3], speeds: &[Vec3], t: f64) -> Vec3 {
+    let after = times.partition_point(|r| *r < t).clamp(1, times.len() - 1);
+    let (a, b) = (after - 1, after);
+    let h = times[b] - times[a];
+    let s = ((t - times[a]) / h).clamp(0.0, 1.0);
+    let h = h / 1000.0;
+    let (s2, s3) = (s * s, s * s * s);
+    places[a]
+        .scale(2.0 * s3 - 3.0 * s2 + 1.0)
+        .add(&speeds[a].scale((s3 - 2.0 * s2 + s) * h))
+        .add(&places[b].scale(-2.0 * s3 + 3.0 * s2))
+        .add(&speeds[b].scale((s3 - s2) * h))
 }
 
 /// A reading in the rear camera's axes (X right, Y down, Z forward), from
@@ -696,22 +1060,6 @@ fn camera_axes(device: &Vec3, screen_angle: f64) -> Vec3 {
     let screen_x = device.x * cos - device.y * sin;
     let screen_y = device.x * sin + device.y * cos;
     Vec3::new(screen_x, -screen_y, -device.z)
-}
-
-/// The tracker's orientation at a time, turned evenly between the frames
-/// either side (the first's or the last's beyond them).
-fn orientation_at(frames: &[&Frame], t_ms: f64) -> Mat3 {
-    let after = frames.partition_point(|frame| frame.t_ms < t_ms);
-    if after == 0 {
-        return frames[0].rotation;
-    }
-    if after >= frames.len() {
-        return frames[frames.len() - 1].rotation;
-    }
-    let (a, b) = (frames[after - 1], frames[after]);
-    let share = (t_ms - a.t_ms) / (b.t_ms - a.t_ms);
-    let turn = rotation_vector(&a.rotation.transpose().mul(&b.rotation));
-    a.rotation.mul(&rotation_from_vector(&turn.scale(share)))
 }
 
 /// What is left of `values` (one at each time) once the quadratic in time
@@ -808,6 +1156,30 @@ mod tests {
         delay_ms: f64,
         /// The phone is held still.
         still: bool,
+        /// How large the sway is (1: `sway`'s).
+        sway: f64,
+        /// Each axis of each reading is off by up to this, evenly (metres
+        /// per second squared: rms 0.58 of it).
+        noise: f64,
+        /// The readings show the phone this much later than the frames do
+        /// (milliseconds).
+        lag_ms: f64,
+        /// The tracker's positions are off (metres, each axis, rms): by
+        /// jitter, frame by frame...
+        jitter_m: f64,
+        /// ...by a wander over a second or two...
+        wander_m: f64,
+        /// ...and by steps every half second, as where a keyframe is taken
+        /// (each axis up to this, evenly).
+        steps_m: f64,
+        /// Where the errors and the noise begin.
+        seed: u64,
+        /// How the stretches are worked out.
+        fit: Fit,
+        /// Only compare stretches: the world is never put in metres (as
+        /// where the page has said what its scale is), and every stretch is
+        /// in the tracker's first units.
+        compare_only: bool,
     }
 
     impl Phone {
@@ -819,57 +1191,108 @@ mod tests {
                 every_ms: 1000.0 / 60.0,
                 delay_ms: 35.0,
                 still: false,
+                sway: 1.0,
+                noise: 0.02,
+                lag_ms: 0.0,
+                jitter_m: 0.0,
+                wander_m: 0.0,
+                steps_m: 0.0,
+                seed: 0x2545F4914F6CDD1D,
+                fit: Fit::Now,
+                compare_only: false,
             }
+        }
+    }
+
+    /// Numbers from -1 to 1, evenly, from a seed.
+    struct Numbers(u64);
+
+    impl Numbers {
+        /// Seeds that differ little give numbers that do not.
+        fn from_seed(seed: u64) -> Self {
+            let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            Numbers((z ^ (z >> 31)) | 1)
+        }
+
+        fn next(&mut self) -> f64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 % 2001) as f64 / 1000.0 - 1.0
         }
     }
 
     /// Run `seconds` of a phone at 30 frames a second; return the factor
     /// the measure asked for (and at which second), and the measure.
     fn run(phone: &Phone, seconds: f64) -> (Option<(f64, f64)>, Metres) {
-        let (asked, metres) = run_drifting(phone, seconds, &|_| 1.0);
-        let taken = asked.iter().find_map(|(asked, at)| match asked {
+        let (asked, metres, _) = run_drifting(phone, seconds, &|_| 1.0);
+        (first_measure(&asked), metres)
+    }
+
+    /// The factor the world was put in metres with, and when.
+    fn first_measure(asked: &[(Measured, f64)]) -> Option<(f64, f64)> {
+        asked.iter().find_map(|(asked, at)| match asked {
             Measured::World(factor) => Some((*factor, *at)),
             Measured::Part(_) => None,
-        });
-        (taken, metres)
+        })
     }
 
     /// As `run`, with the tracker's map coming away from the scale it was
     /// given as the session goes on: at `t` seconds its positions are
     /// `drift(t)` times what they would be. Every factor asked for is
     /// applied to the positions from then on; all that was asked is
-    /// returned, with when.
+    /// returned, with when, and every stretch compared.
     fn run_drifting(
         phone: &Phone,
         seconds: f64,
         drift: &dyn Fn(f64) -> f64,
-    ) -> (Vec<(Measured, f64)>, Metres) {
+    ) -> (Vec<(Measured, f64)>, Metres, Vec<Stretch>) {
         let mut metres = Metres::new();
+        metres.fit = phone.fit;
+        metres.told = phone.compare_only;
         let up = Vec3::new(0.0, -1.0, 0.0);
         let mut next_reading = -0.2;
         let mut asked = Vec::new();
+        let mut compared = Vec::new();
         let mut applied = 1.0;
-        let mut noise = 0x2545F4914F6CDD1Du64;
-        let mut wobble = || {
-            noise ^= noise << 13;
-            noise ^= noise >> 7;
-            noise ^= noise << 17;
-            (noise % 2001) as f64 / 1000.0 - 1.0
-        };
+        let mut noise = Numbers::from_seed(phone.seed);
+        let mut errors = Numbers::from_seed(phone.seed ^ 0x5851_F42D_4C95_7F2D);
         let place = |t: f64| {
             if phone.still {
                 (Vec3::zero(), Vec3::zero())
             } else {
-                sway(t)
+                let (at, pushed) = sway(t);
+                (at.scale(phone.sway), pushed.scale(phone.sway))
             }
         };
+        // The tracker's errors: a wander of three slow waves on each axis
+        // (rms `wander_m`), steps every half second, and jitter.
+        let phases: Vec<f64> = (0..9).map(|_| errors.next() * TAU).collect();
+        let wander = |t: f64| {
+            let wave = |axis: usize| {
+                [0.31, 0.77, 1.23]
+                    .iter()
+                    .enumerate()
+                    .map(|(k, hz)| (TAU * hz * t + phases[3 * axis + k]).sin())
+                    .sum::<f64>()
+                    * phone.wander_m
+                    / 1.5f64.sqrt()
+            };
+            Vec3::new(wave(0), wave(1), wave(2))
+        };
+        let mut step = Vec3::zero();
+        let jitter = phone.jitter_m * 3f64.sqrt();
         let frames = (seconds * 30.0) as usize;
         for i in 0..frames {
             let shown = i as f64 / 30.0;
             let stamped_ms = shown * 1000.0 + phone.delay_ms;
             while next_reading * 1000.0 <= stamped_ms {
                 let t = next_reading;
-                let world = place(t).1;
+                // What the readings show at `t` happened `lag_ms` before.
+                let then = t - phone.lag_ms / 1000.0;
+                let world = place(then).1;
                 let felt = if phone.gravity_only {
                     // What an accelerometer feels: its acceleration and the
                     // floor's push against gravity.
@@ -877,8 +1300,9 @@ mod tests {
                 } else {
                     world
                 };
-                let mut device = device_axes(&turned(t).transpose().mul_vec(&felt));
-                device = device.add(&Vec3::new(wobble(), wobble(), wobble()).scale(0.02));
+                let mut device = device_axes(&turned(then).transpose().mul_vec(&felt));
+                device = device
+                    .add(&Vec3::new(noise.next(), noise.next(), noise.next()).scale(phone.noise));
                 if phone.reversed {
                     device = device.scale(-1.0);
                 }
@@ -892,8 +1316,15 @@ mod tests {
                 metres.push(t * 1000.0, linear, with_gravity, 0.0);
                 next_reading += phone.every_ms / 1000.0;
             }
+            if i % 15 == 0 {
+                step = Vec3::new(errors.next(), errors.next(), errors.next()).scale(phone.steps_m);
+            }
+            let off = wander(shown)
+                .add(&step)
+                .add(&Vec3::new(errors.next(), errors.next(), errors.next()).scale(jitter));
             let centre = place(shown)
                 .0
+                .add(&off)
                 .scale(drift(shown) * applied / phone.per_unit);
             if let Some(measured) = metres.note_frame(
                 Some(stamped_ms),
@@ -909,8 +1340,22 @@ mod tests {
                 };
                 asked.push((measured, shown));
             }
+            compared.extend(metres.last_stretch());
         }
-        (asked, metres)
+        (asked, metres, compared)
+    }
+
+    /// The first measure made over each of `seeds` (mean, and each),
+    /// with a phone made by `phone` from the seed.
+    fn first_measures(seeds: u64, phone: &dyn Fn(u64) -> Phone) -> (f64, Vec<f64>) {
+        let taken: Vec<f64> = (1..=seeds)
+            .map(|seed| {
+                let phone = phone(seed);
+                let (taken, _) = run(&phone, 10.0);
+                taken.expect("the measure is taken").0 / phone.per_unit
+            })
+            .collect();
+        (taken.iter().sum::<f64>() / taken.len() as f64, taken)
     }
 
     #[test]
@@ -1043,9 +1488,11 @@ mod tests {
                 per_unit: -0.5,
                 agreement: -0.99,
                 motion_m: 0.02,
+                lag_ms: 0.0,
                 part: 0,
                 seen: 4.0,
                 both: -2.0,
+                felt: 1.0,
             });
         }
         assert_eq!(metres.per_unit(), Some(0.5));
@@ -1058,7 +1505,7 @@ mod tests {
 
     #[test]
     fn a_world_that_keeps_its_scale_is_measured_once() {
-        let (asked, metres) = run_drifting(&Phone::iphone(0.7), 30.0, &|_| 1.0);
+        let (asked, metres, _) = run_drifting(&Phone::iphone(0.7), 30.0, &|_| 1.0);
         assert_eq!(asked.len(), 1, "{asked:?}");
         assert!(matches!(asked[0].0, Measured::World(_)));
         assert_eq!(metres.measured_again(), 0);
@@ -1071,7 +1518,7 @@ mod tests {
         // From 12 s on, a unit of the map is 1.15 metres: what the tracker
         // maps there is 15% too small.
         let drift = |t: f64| if t < 12.0 { 1.0 } else { 1.0 / 1.15 };
-        let (asked, metres) = run_drifting(&Phone::iphone(0.7), 24.0, &drift);
+        let (asked, metres, _) = run_drifting(&Phone::iphone(0.7), 24.0, &drift);
         assert!(matches!(asked[0].0, Measured::World(_)), "{asked:?}");
         let again: Vec<(f64, f64)> = asked
             .iter()
@@ -1095,9 +1542,11 @@ mod tests {
             per_unit,
             agreement: 0.99,
             motion_m: 0.02,
+            lag_ms: 0.0,
             part,
             seen: 4.0,
             both: 4.0 * per_unit,
+            felt: 4.0 * per_unit * per_unit,
         };
         metres.units = Units::Metres;
         metres.reversed = Some(false);
@@ -1127,6 +1576,240 @@ mod tests {
         metres.reset();
         assert_eq!(metres.units(), Units::Assumed);
         assert_eq!(metres.reversed(), Some(true));
+    }
+
+    /// A hand whose phone's tracker is off as on the iPhone's recordings:
+    /// jitter, a wander and steps at keyframes, together a few percent of a
+    /// smaller sway than `sway`'s (the two accounts' correlation is then 0.97
+    /// to 0.99, as there).
+    fn rough_tracker(seed: u64) -> Phone {
+        Phone {
+            sway: 0.6,
+            jitter_m: 0.001,
+            wander_m: 0.003,
+            steps_m: 0.002,
+            seed,
+            ..Phone::iphone(0.7)
+        }
+    }
+
+    /// A sway of 2 mm (rms) with the accelerometer's noise at the level
+    /// taken for it: its noise is a few percent of what it feels.
+    fn noisy_accelerometer(seed: u64) -> Phone {
+        Phone {
+            sway: 0.06,
+            noise: ACCEL_NOISE * 3f64.sqrt(),
+            seed,
+            ..Phone::iphone(0.7)
+        }
+    }
+
+    /// Readings that show the phone 25 ms after the frames do.
+    fn late_readings(seed: u64) -> Phone {
+        Phone {
+            lag_ms: 25.0,
+            seed,
+            ..Phone::iphone(0.7)
+        }
+    }
+
+    /// All of these at once.
+    fn all_together(seed: u64) -> Phone {
+        Phone {
+            noise: ACCEL_NOISE * 3f64.sqrt(),
+            lag_ms: 25.0,
+            ..rough_tracker(seed)
+        }
+    }
+
+    /// What the stretches of `seconds` of each of `seeds` phones say
+    /// together, worked out `fit`'s way, against the truth (1 is right): a
+    /// stretch's errors happen to go with or against the motion, and over
+    /// half a minute and several hands what is left is the way's own.
+    fn in_the_long_run(seeds: u64, seconds: f64, fit: Fit, phone: &dyn Fn(u64) -> Phone) -> f64 {
+        let (mut felt, mut both) = (0.0, 0.0);
+        let mut truth = 0.0;
+        for seed in 1..=seeds {
+            let phone = Phone {
+                fit,
+                compare_only: true,
+                ..phone(seed)
+            };
+            truth = phone.per_unit;
+            let (asked, _, compared) = run_drifting(&phone, seconds, &|_| 1.0);
+            assert!(asked.is_empty());
+            for stretch in compared
+                .iter()
+                .filter(|s| s.agreement.abs() >= AGREEMENT && s.motion_m >= LEAST_MOTION_M)
+            {
+                felt += stretch.felt;
+                both += stretch.both.abs();
+            }
+        }
+        felt / both / truth
+    }
+
+    /// `cargo test --lib metres::tests::report -- --ignored --nocapture`:
+    /// each kind of error, the measure as now, as before, and by the
+    /// reverse fit alone; over half a minute, and as first taken.
+    #[test]
+    #[ignore]
+    fn report() {
+        let kinds: [(&str, &dyn Fn(u64) -> Phone); 4] = [
+            ("a rough tracker", &rough_tracker),
+            ("a noisy accelerometer", &noisy_accelerometer),
+            ("late readings", &late_readings),
+            ("all together", &all_together),
+        ];
+        for (name, phone) in kinds {
+            let long = |fit| in_the_long_run(8, 30.0, fit, phone);
+            println!(
+                "{name}: over 30 s, now {:.4}, before {:.4}, reverse {:.4}",
+                long(Fit::Now),
+                long(Fit::Forward),
+                long(Fit::Reverse)
+            );
+            let (now, each) = first_measures(12, phone);
+            let before = |seed| Phone {
+                fit: Fit::Forward,
+                ..phone(seed)
+            };
+            let (was, each_was) = first_measures(12, &before);
+            println!("  first taken: now {now:.4} {each:.3?}\n  before {was:.4} {each_was:.3?}");
+        }
+        // What working a stretch out costs (with --release, as shipped): a
+        // stretch's readings and frames, compared again and again.
+        let mut metres = Metres::new();
+        for i in 0..140 {
+            let t = -0.2 + i as f64 / 60.0;
+            let a = device_axes(&sway(t).1);
+            metres.push(t * 1000.0, [a.x, a.y, a.z], [f64::NAN; 3], 0.0);
+        }
+        for i in 0..61 {
+            let t = i as f64 / 30.0;
+            metres.frames.push_back(Frame {
+                t_ms: t * 1000.0,
+                rotation: Mat3::identity(),
+                centre: sway(t).0,
+            });
+        }
+        let runs = 200;
+        let started = std::time::Instant::now();
+        for _ in 0..runs {
+            assert!(metres.compare(0.0, 2000.0).is_ok());
+        }
+        let each = started.elapsed().as_secs_f64() * 1000.0 / runs as f64;
+        println!("a stretch of 61 frames and 140 readings worked out in {each:.3} ms");
+    }
+
+    #[test]
+    fn errors_in_the_trackers_positions_do_not_make_the_world_small() {
+        let now = in_the_long_run(8, 30.0, Fit::Now, &rough_tracker);
+        let before = in_the_long_run(8, 30.0, Fit::Forward, &rough_tracker);
+        assert!(before < 0.98, "the forward fit made it {before}");
+        assert!((now - 1.0).abs() < 0.01, "{now}");
+        let (first, each) = first_measures(12, &rough_tracker);
+        assert!((first - 1.0).abs() < 0.02, "{first} ({each:?})");
+    }
+
+    #[test]
+    fn the_accelerometers_noise_is_not_put_down_to_the_tracker() {
+        let now = in_the_long_run(8, 30.0, Fit::Now, &noisy_accelerometer);
+        let reverse = in_the_long_run(8, 30.0, Fit::Reverse, &noisy_accelerometer);
+        assert!(reverse > 1.015, "the reverse fit made it {reverse}");
+        assert!((now - 1.0).abs() < 0.01, "{now}");
+    }
+
+    #[test]
+    fn a_lag_in_the_readings_is_found() {
+        let (now, each) = first_measures(4, &late_readings);
+        for one in &each {
+            assert!((one - 1.0).abs() < 0.01, "{each:?}");
+        }
+        let before = |seed| Phone {
+            fit: Fit::Forward,
+            ..late_readings(seed)
+        };
+        let (was, _) = first_measures(4, &before);
+        assert!(was < 0.99, "the forward fit was {was}");
+        assert!((now - 1.0).abs() < 0.005, "{now}");
+        let (_, _, compared) = run_drifting(&late_readings(1), 10.0, &|_| 1.0);
+        for stretch in compared {
+            assert!((stretch.lag_ms - 25.0).abs() < 6.0, "{stretch:?}");
+        }
+    }
+
+    #[test]
+    fn all_of_it_at_once() {
+        let now = in_the_long_run(8, 30.0, Fit::Now, &all_together);
+        let before = in_the_long_run(8, 30.0, Fit::Forward, &all_together);
+        assert!(before < 0.97, "the forward fit made it {before}");
+        assert!((now - 1.0).abs() < 0.01, "{now}");
+        let (first, each) = first_measures(12, &all_together);
+        assert!((first - 1.0).abs() < 0.02, "{first} ({each:?})");
+    }
+
+    #[test]
+    fn the_noise_taken_for_the_readings_is_their_quietest() {
+        // Noisier than `ACCEL_NOISE` even held still: that is taken, or
+        // most of it (the least of twenty windows' estimates comes out
+        // below the truth).
+        let mut metres = Metres::new();
+        let mut noise = Numbers::from_seed(7);
+        for i in 0..300 {
+            let a = [noise.next(), noise.next(), noise.next()].map(|v| v * 0.1);
+            metres.push(i as f64 * 1000.0 / 60.0, a, [f64::NAN; 3], 0.0);
+        }
+        let taken = metres.noise() / (0.1 / 3f64.sqrt());
+        assert!(taken > 0.6 && taken <= 1.0, "{taken}");
+        // Quieter: `ACCEL_NOISE` stands.
+        let phone = Phone {
+            noise: 0.01,
+            still: true,
+            ..Phone::iphone(1.0)
+        };
+        let (_, metres) = run(&phone, 4.0);
+        assert_eq!(metres.noise(), ACCEL_NOISE);
+    }
+
+    #[test]
+    fn the_noise_left_in_the_accelerometers_account_is_as_worked_out() {
+        // Readings of nothing but noise, through the account itself, against
+        // `noise_energy`.
+        let frames: Vec<Frame> = (0..61)
+            .map(|i| Frame {
+                t_ms: i as f64 * 1000.0 / 30.0,
+                rotation: Mat3::identity(),
+                centre: Vec3::new(i as f64, 0.0, 0.0),
+            })
+            .collect();
+        let frames: Vec<&Frame> = frames.iter().collect();
+        let turns = Orientations::of(&frames);
+        let seen = detrended(
+            &frames.iter().map(|f| f.t_ms).collect::<Vec<_>>(),
+            &frames.iter().map(|f| f.centre).collect::<Vec<_>>(),
+        )
+        .unwrap();
+        let sigma = 0.05;
+        let (mut total, mut worked_out) = (0.0, 0.0);
+        let trials = 300;
+        for trial in 0..trials {
+            let mut metres = Metres::new();
+            let mut noise = Numbers::from_seed(1000 + trial);
+            for i in 0..140 {
+                let a = [noise.next(), noise.next(), noise.next()].map(|v| v * sigma * 3f64.sqrt());
+                metres.push(-200.0 + i as f64 * 1000.0 / 60.0, a, [f64::NAN; 3], 0.0);
+            }
+            let account = metres.felt_account(&turns, &seen, true, 0.0).unwrap();
+            total += account.felt;
+            let times: Vec<f64> = frames.iter().map(|f| f.t_ms).collect();
+            worked_out = noise_energy(&account.readings, &times, sigma);
+        }
+        let mean = total / trials as f64;
+        assert!(
+            (mean / worked_out - 1.0).abs() < 0.1,
+            "{mean} against {worked_out}"
+        );
     }
 
     #[test]

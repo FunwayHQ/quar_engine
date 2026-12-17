@@ -38,6 +38,7 @@ const REPORT: FrameReport = {
   relocalized: false,
   metres_stretch: 0,
   metres_agreement: 0,
+  metres_lag: 0,
   metres_applied: 0,
   metres_again: false,
   spread_over: 0,

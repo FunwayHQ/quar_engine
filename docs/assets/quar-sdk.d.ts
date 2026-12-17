@@ -307,6 +307,12 @@ interface FrameReport {
     /** How well that stretch's motion matched the tracker's: -1 to 1. */
     metres_agreement: number;
     /**
+     * How much later than the frames the accelerometer's readings were found
+     * to show the same motion in that stretch, in milliseconds (0 if none
+     * ended).
+     */
+    metres_lag: number;
+    /**
      * With this frame the world was put in metres: every position was
      * multiplied by this (about the world's origin). Also when the part of
      * the map the tracker stands on was measured again (`metres_again`). 0 in

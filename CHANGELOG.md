@@ -388,7 +388,10 @@ All notable changes to QUAR Engine are documented in this file.
     comparison, not kept). Allowing for that would raise the measure of
     metres by 0.2 to 1.3%; noise in the tracker's positions could account
     for at most another 0.3 to 1.6%. Neither explains 7%, so nothing in the
-    engine was changed for it.
+    engine was changed for it. (That counted only the jitter of the
+    tracker's positions from frame to frame; see "Distances measured with
+    the accelerometer are no longer made short by the tracker's own
+    errors", 2026-12-17.)
 
 - **Coaching asks to slow down when the phone turns too fast to follow**
   (`tooFast`, the first of its topics). Asked for on 2026-12-16: "I want to
@@ -610,6 +613,106 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- **Distances measured with the accelerometer are no longer made short by
+  the tracker's own errors** (2026-12-17). Twice the tutorials' measuring
+  tape read short on the user's iPhone (Safari, on the engine): a bank card
+  (85.6 mm) about 80 mm, about 7% short (6 to 8%; 2026-12-16), and the long
+  side of an A4 sheet (297 mm) 27.8 cm, 6.4% short (5 to 8%, by where the
+  marks sat at the sheet's edges; 2026-12-17). Asked what to do, the user
+  chose to have it put right now and to measure the A4 sheet again once
+  this is published.
+  - **What was wrong.** Each two-second stretch's metres per unit was the
+    fit of the accelerometer's account of the motion to the tracker's
+    (`sf / ss`: the sum of their products over the tracker's sum of
+    squares), and stretches were pooled the same way. That fit takes the
+    tracker's positions as exact: whatever of the two accounts'
+    disagreement lies in them makes it short, by the share of the motion
+    the disagreement amounts to. The stretches that counted on the iPhone
+    recordings in which the phone travelled agreed at 0.96 to 1.00
+    (correlation), which leaves room for 0 to 8%.
+  - **Where the disagreement lay** (the eight iPhone recordings, the 14
+    stretches that counted in which the phone moved 13 mm or more, in four
+    recordings; scratch scripts through the engine's own comparison, not
+    kept). 66 to 86% of it changes over five frames or more: steps where a
+    keyframe was taken, offsets over a second or so. The jitter of the
+    tracker's positions from frame to frame (0.4 to 0.9 mm on each axis)
+    made up 3 to 18% of it, and the accelerometer's own noise, at what its
+    readings show held still (0.02 to 0.03 m/s²; at 0.03, 0.4 mm a frame in
+    its account), 0.5 to 3%. Most of it is therefore in the tracker's
+    positions, where the old fit puts none of it.
+    The readings also agreed best with the frames 6 to 28 ms later than the
+    gyroscope's delay puts them (one stretch 8 ms earlier), which moved
+    single stretches' fits by -7 to +2%. What was said on 2026-12-16, that
+    noise in the tracker's positions could account for at most 0.3 to 1.6%,
+    counted its jitter only.
+  - **What it is now** (`compare` in `src/tracker/metres.rs`). Within each
+    stretch, the lag from -40 to 80 ms at which the two accounts agree best
+    is found (every 8 ms, then between; `LAG_FROM_MS`, `LAG_TO_MS`), and
+    the accelerometer's account is made with the frames taken that much
+    later, the phone placed between readings by a cubic through where it
+    was and how fast it went (`between`). The ratio is the accelerometer's
+    sum of squares, less what of the disagreement its own noise would leave
+    in it, over the sum of products: the fit the other way about, with the
+    accelerometer's noise taken out. That noise is worked out for each
+    stretch's own readings (`noise_energy`: white noise of 0.03 m/s² on
+    each axis, `ACCEL_NOISE`, or what the readings have shown at their
+    quietest if more, `Metres::noise`, integrated twice, placed at the
+    frames and stripped of its quadratic as the readings are). Where it
+    could account for all of the disagreement, the ratio is the old fit.
+    Stretches are pooled the same way (`Σ felt / Σ sf`, each weighed by its
+    sum of products), and the gates (`AGREEMENT`, `LEAST_MOTION_M`,
+    `SPREAD`, `SURE`) and measuring again work on the new ratio unchanged.
+    `frame_report().metres_lag` gives the lag found (`metres_lag` in the
+    SDK's `FrameReport`), and `tools/replay.mjs` gives it with each stretch
+    (`QUAR_STRETCHES=1`) and in its CSV.
+  - **In simulation** (`metres.rs`'s unit tests: a phone swayed side to
+    side, the stretches of eight hands over 30 s each, and the first
+    measures of twelve). A tracker whose positions are off by jitter of
+    1 mm, a wander of 3 mm and steps every half second, as on the
+    recordings: the old way 4.1% short (its first measures 4.2%), now 0.1%
+    long (0.2%). An accelerometer whose noise is 0.03 m/s² on a sway of
+    2 mm, the tracker exact: the fit the other way about 2.9% long, now
+    0.5% (the old way 0.2%). Readings that show the motion 25 ms late: the
+    old way 1.5% short (2.0% at first), now 0.2% short (the lag found
+    within 6 ms). All of it at once: 5.3% short (6.1% at first), now 0.1%
+    long (0.3%). Single first measures of a rough tracker still range from 0.94
+    to 1.06 (0.90 to 1.01 before): the measure is right on average, not
+    each time. `tests/metres_ground_truth.rs` passes as it did: in metres
+    at 5.2 s, a metre afterwards 1.000 units (0.999). In the built
+    package's tests a true metre comes out as 1.045 (1.043) in the swayed
+    room, and with the sheet held up 1.003 (1.004) by the camera's travel,
+    1.006 (1.007) by the code's width and by its distance.
+  - **On the recordings** (all ten replayed with the accelerometer, the
+    engine before and after). The poses are the same to the last digit
+    until the world is put in metres, which happens in the same frame, and
+    the same after it but for the factor, which is larger: sideways 1.014
+    (1.007), over a floor 0.731 (0.725), round a shelf 1.173 (1.114), 0.6,
+    0.9 and 5.3% larger; from starts 6 and 12 frames in, 0.2 to 4.2% where
+    the world is put in metres. The one stretch that agrees in the
+    recording of 2026-12-16 (the iPhone of the two checks, held nearly
+    still for the shaking it showed) says 0.817 where it said 0.770, 6.1%
+    more. The stretches of a recording agree more closely sideways (1.012
+    to 1.018, where they were 0.998 to 1.088: the first one's readings came
+    24 ms late) and over a floor (0.712 to 0.737, where 0.704 to 0.739), and
+    about as closely round the shelf. The slide is the same, and the A51's
+    two recordings are not measured either way.
+  - **What the A4 sheet should read now.** If the sessions of the checks
+    were like the recordings, 0.2 to 6.1% more: 27.9 to 29.5 cm (29.7 in
+    truth), and the card 80 to 85 mm. Not yet tried on a phone
+    (`documentation/PHONE-CHECKS.md`, check 19). Less than that would point
+    elsewhere. The accelerometer sits a few centimetres from the camera,
+    and a phone turned as it is swayed moves the one more or less than the
+    other: on the recordings an accelerometer 5 cm below the camera would
+    have changed single stretches by -3.5 to +9.6%, a lever fitted to each
+    stretch came out different every time, and where the accelerometer
+    sits in the phone is not known, so nothing is taken out for it. The
+    map's scale may also change after the measure, and the tape's marks
+    land where hit tests put them.
+  - **What it costs.** Working a stretch out, once a second, took 1.4 ms
+    natively on a busy laptop (61 frames and 140 readings); the replays'
+    time per frame, with other work on the machine, varied more from run to
+    run than between the two engines. The engine is 3.5 KB larger gzipped.
+
 - **A thing put down on a dashed outline is set on the floor once the
   engine finds it under it** (2026-12-17). From the user, on an iPhone 13
   Pro in Safari with QUAR's engine tracking: "In some cases the door moves
@@ -669,6 +772,7 @@ All notable changes to QUAR Engine are documented in this file.
     solid outline (the floor found) held through a slow half turn and a
     brisk one, the sea drawn at a steady 30 frames a second (the user, by
     eye): what slid was the door on the guess.
+
 - **A watch kept while its hand is out of view no longer goes when the
   camera's frames stall for half a second** (2026-12-16). The hands module
   let every hand go, kept ones too, once no camera frame had come for

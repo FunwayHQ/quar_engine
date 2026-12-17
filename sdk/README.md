@@ -491,9 +491,12 @@ What still differs between the two, by design or by what the browser gives:
   `units` stays `assumed`, `onRescale` is called), and again for another
   floor (the real one, where a table top was taken for it first) or another
   height. Those sizes are as right as the height, and the measure from the
-  phone's motion replaces them. The measure has been checked live once, on
+  phone's motion replaces them. The measure has been checked live twice, on
   an iPhone: the tutorials' measuring tape read a bank card (85.6 mm) about
-  7% short. The height has not been tried on a phone.
+  7% short and an A4 sheet 6.4% short. The way the engine works it out was
+  then changed (2026-12-17; on recordings from that iPhone it now comes out
+  0.2 to 6% larger), which has not yet been tried on a phone. The height
+  has not been tried on a phone either.
 - **Level.** WebXR's world is level from the start. The engine's is
   levelled once the orientation sensor has been heard from (`levelled`).
   Before that, up is the screen's up as it was at the start.
