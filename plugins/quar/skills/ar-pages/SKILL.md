@@ -61,6 +61,7 @@ tape on the browser's AR too:
 | `walls` | outlines the surfaces found and hangs a photo (`picture.jpg`) plumb on a wall |
 | `coaching-and-measuring` | is a measuring tape: coaching tells the person how to move the phone, and distances are given once the world is in metres |
 | `coaching-of-your-own` | puts a rug on the floor at its real size, and shows which of coaching's advice is wanted and which is shown, in order, with the page's own words put among it |
+| `portal` | stands a doorway on the floor with the sea behind it, drawn only where the doorway is seen (the stencil buffer, a clipping plane, the order things are drawn in), and lets the person walk through it into the sea and back out |
 | `photos-and-video` | takes a photo or a video of what the person sees, with a sheet to share or save it |
 
 The tutorial's text explains its page step by step, at

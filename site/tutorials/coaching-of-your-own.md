@@ -115,4 +115,4 @@ On an iPhone, watch the topics as you start. Depth lights up and is ringed, then
 
 <!-- page: coaching-of-your-own.html -->
 
-Next: something of known size, a QR code, which gives a page metres without waiting.
+Next: a doorway on the floor with the sea behind it, drawn only where the doorway is seen.

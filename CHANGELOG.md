@@ -6,6 +6,70 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **The door to the sea** (`portal-demo.html`, 2026-12-17). Asked for the
+  same day: "can we make a nice high end portal demo and tutorial ?"; the
+  user's choices: under the sea, a door that opens, and stepping inside.
+  - A door of the demo's own design: a teal lacquered leaf with a porthole,
+    a brass knob and a brushed brass kick plate, in a painted frame with
+    casings, plinths and a cornice, on a stone step. On the AR session in
+    Three.js, placed as the railway is: on level ground under an outline of
+    its footprint (dashed on the engine where the floor is only assumed),
+    its front towards the phone, held by the session. Its real size (the
+    doorway 90 cm wide and 2.05 m high) where the world is in metres, and
+    on the engine once the floor is found, by the phone taken to be held
+    1.4 m above it (`phoneHeight`); before then, sized by how far away it
+    is put. "More" says which.
+  - "Open the door" swings it into the room. Behind it is the sea: sand
+    with the sun's light rippling on it, light shafts, fog, rocks, coral,
+    kelp, a shoal of sardines, reef fish, a manta ray, marine snow and
+    bubbles. **It is drawn only where the doorway is seen**, by the
+    stencil buffer: the doorway, drawn after the door, writes 1 into it,
+    and the sea is drawn only there, cut off at the door's plane. From
+    behind, the door is only a door. The sea's light and drifting motes
+    spill through the doorway onto the real floor.
+  - **Walking through the doorway** turns it over: the sea all round, and
+    the room through the doorway behind; walking back turns it back. The
+    doorway's mask is a shallow box in the frame's depth, open on the
+    phone's side: a flat one would come nearer than the camera's near
+    plane as the phone passed through it, and the sea would blink out.
+  - Photos and video, coaching and the advice to slow down. A lighter
+    drawing (fewer fish, less snow, fewer bubbles and light shafts) where
+    frames come slowly in the first seconds after the door is placed, kept
+    on the device; `?detail=full|lite` chooses. Nothing is downloaded for
+    it: the door and the sea are made from simple shapes when the page
+    opens, their textures drawn then (`docs/assets/quar-portal.js`, 28 KB
+    gzipped).
+  - Site tests: on the engine in the made-up room (the dashed outline,
+    then the door on the floor found at its real size by the phone's
+    height, opened, the sea drawn through the doorway and nothing on the
+    floor in front of it, read back in the frame it was drawn, taken up),
+    on IWER (at its real size on the floor
+    1.55 m below, facing the phone; walked through in steps into the sea,
+    the room through the doorway when turned round and the sea away from
+    it, the door held within 1 mm, back out, gone when the AR view ends;
+    and a photo, with camera access emulated, showing the sea through the
+    doorway and the camera's picture above the door), and at a desk in the
+    made-up room (on the floor at its real size, opened, the sea through
+    the doorway and the room's wall above it on the stage and in a photo,
+    walked through and back, the photo and record buttons clear of the
+    readout and the page's buttons at seven phone sizes). Not tried on a
+    phone, and the page says so.
+
+- **A tutorial: a door to the sea** (`tutorials/portal.html`, the sixth of
+  fourteen, 2026-12-17). A doorway on the floor with the sea behind it,
+  drawn only where the doorway is seen. The text teaches the stencil buffer
+  (a renderer made with `stencil: true`, a mask that writes only into it,
+  the sea drawn where it is 1), the order things are drawn in
+  (`renderOrder`, a group's included), a clipping plane at the doorway, fog
+  that the room's things do not take, and stepping through: the three
+  things turned over, and the plane moved out of the way rather than taken
+  off, so that no shader is made again. Its page is in the starter, and the
+  Claude Code skill offers it (`get-quar.mjs --page portal`). Site tests:
+  in the made-up room (the sea through the doorway and the room above it,
+  walked through, the room through the doorway once turned round, and back
+  out), on the engine, and on the browser's AR (IWER: walked through and
+  back, held within 1 mm). Not tried on a phone.
+
 - **A tutorial on coaching of your own** (`tutorials/coaching-of-your-own.html`,
   the fifth of thirteen, 2026-12-16). A rug of 120 by 170 cm put on the floor
   at its real size, with coaching's seven topics shown above the view in
@@ -356,6 +420,19 @@ All notable changes to QUAR Engine are documented in this file.
     phone.**
 
 ### Changed
+
+- **A photo on the browser's AR keeps the page's stencil**
+  (`sdk/src/session/webxr/WebXRBackend.ts`, 2026-12-17). There a photo is
+  the camera's picture with the scene drawn again over it, into a render
+  target of the session's own. That target had no stencil buffer, and
+  WebGL passes every stencil test where there is none: a page that draws by
+  the stencil, as the door to the sea does, would have photographed its sea
+  all round the door. The target now has a stencil buffer where the
+  renderer's canvas has one (`captureTargetOptions`), and its depth and
+  stencil are both cleared before the scene is drawn into it. Unit tests
+  of the target's options; the door's photo on IWER with camera access
+  emulated. The demos' `prepareSession` takes `stencil` for the renderer
+  (Three.js makes its canvas without one unless asked).
 
 - **The engine tutorial draws the camera's picture in step with the scene**
   (`tutorials/engine.html`, and the Claude Code skill's starter engine page,

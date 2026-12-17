@@ -7,7 +7,7 @@
     content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Floors and tables</title>
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=b57cbbea6f" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=9d1498260b" } }
   </script>
   <style>
     html, body {
@@ -69,7 +69,7 @@
     import * as THREE from 'three';
     import {
       ARSession, preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=b57cbbea6f';
+    } from '../../assets/quar-sdk.js?v=9d1498260b';
 
     const $ = (id) => document.getElementById(id);
 
@@ -94,13 +94,13 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=b57cbbea6f');
+        const engine = await import('../../pkg/quar_engine.js?v=9d1498260b');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=b57cbbea6f',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=9d1498260b',
         });
         return engine;
       },
-      engineWorker: '../../assets/quar-engine-worker.js?v=b57cbbea6f',
+      engineWorker: '../../assets/quar-engine-worker.js?v=9d1498260b',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
     });

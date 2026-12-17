@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>A door to the sea: QUAR tutorials</title>
+  <meta name="description" content="A doorway on the floor with the sea behind it, seen only through the opening. Walk into the sea and back out. The stencil buffer, a clipping plane, draw order and stepping through.">
+  <link rel="canonical" href="https://engine.quar.pro/tutorials/portal.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="A door to the sea: QUAR tutorials">
+  <meta property="og:description" content="A doorway on the floor with the sea behind it, seen only through the opening. Walk into the sea and back out. The stencil buffer, a clipping plane, draw order and stepping through.">
+  <meta property="og:url" content="https://engine.quar.pro/tutorials/portal.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "A door to the sea", "description": "A doorway on the floor with the sea behind it, seen only through the opening. Walk into the sea and back out. The stencil buffer, a clipping plane, draw order and stepping through.", "url": "https://engine.quar.pro/tutorials/portal.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 6, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
+  <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
+  <link rel="stylesheet" href="../assets/quar.css?v=9d1498260b">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=9d1498260b">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=9d1498260b">
+</head>
+<body class="site tutorials">
+  <a class="skip" href="#text">Skip to the text</a>
+
+  <header class="wrap site-header">
+    <a class="site-logo" href="../" aria-label="QUAR Engine, home">
+      <img src="../assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+    </a>
+    <nav class="site-nav" aria-label="Sections">
+      <a href="../#demos">Demos</a>
+      <a href="./">Tutorials</a>
+      <a class="nav-optional" href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="wrap" id="text">
+<article class="lesson"><header class="lesson-head"><p class="lesson-place"><a href="./">Tutorials</a>, 6 of 14</p><h1>A door to the sea</h1><p class="lesson-lede">A doorway on the floor with the sea behind it, seen only through the opening. Walk into the sea and back out. The stencil buffer, a clipping plane, draw order and stepping through.</p></header><aside class="try" aria-labelledby="try-title"><div class="try-code try-far"><svg class="qr" viewBox="0 0 41 41" role="img" aria-label="QR code of the finished page's address, engine.quar.pro/tutorials/try/portal.html" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect width="41" height="41" fill="#fff"/><path fill="#000" d="M4 4h7v1h-7zM12 4h2v1h-2zM15 4h1v1h-1zM17 4h2v1h-2zM21 4h1v1h-1zM26 4h1v1h-1zM30 4h7v1h-7zM4 5h1v1h-1zM10 5h1v1h-1zM12 5h1v1h-1zM17 5h2v1h-2zM22 5h5v1h-5zM28 5h1v1h-1zM30 5h1v1h-1zM36 5h1v1h-1zM4 6h1v1h-1zM6 6h3v1h-3zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h2v1h-2zM17 6h2v1h-2zM20 6h1v1h-1zM23 6h1v1h-1zM25 6h3v1h-3zM30 6h1v1h-1zM32 6h3v1h-3zM36 6h1v1h-1zM4 7h1v1h-1zM6 7h3v1h-3zM10 7h1v1h-1zM15 7h2v1h-2zM18 7h1v1h-1zM20 7h1v1h-1zM22 7h1v1h-1zM24 7h2v1h-2zM27 7h2v1h-2zM30 7h1v1h-1zM32 7h3v1h-3zM36 7h1v1h-1zM4 8h1v1h-1zM6 8h3v1h-3zM10 8h1v1h-1zM12 8h1v1h-1zM15 8h1v1h-1zM17 8h1v1h-1zM19 8h3v1h-3zM25 8h1v1h-1zM28 8h1v1h-1zM30 8h1v1h-1zM32 8h3v1h-3zM36 8h1v1h-1zM4 9h1v1h-1zM10 9h1v1h-1zM13 9h2v1h-2zM16 9h1v1h-1zM19 9h2v1h-2zM22 9h2v1h-2zM27 9h2v1h-2zM30 9h1v1h-1zM36 9h1v1h-1zM4 10h7v1h-7zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h1v1h-1zM28 10h1v1h-1zM30 10h7v1h-7zM13 11h3v1h-3zM17 11h1v1h-1zM19 11h2v1h-2zM22 11h1v1h-1zM26 11h1v1h-1zM4 12h1v1h-1zM7 12h8v1h-8zM16 12h1v1h-1zM18 12h1v1h-1zM21 12h1v1h-1zM24 12h1v1h-1zM26 12h4v1h-4zM32 12h1v1h-1zM34 12h3v1h-3zM9 13h1v1h-1zM12 13h1v1h-1zM14 13h6v1h-6zM21 13h3v1h-3zM25 13h3v1h-3zM32 13h3v1h-3zM7 14h1v1h-1zM10 14h3v1h-3zM15 14h1v1h-1zM17 14h1v1h-1zM19 14h2v1h-2zM24 14h2v1h-2zM27 14h1v1h-1zM30 14h1v1h-1zM32 14h3v1h-3zM36 14h1v1h-1zM6 15h1v1h-1zM8 15h1v1h-1zM11 15h1v1h-1zM13 15h2v1h-2zM17 15h1v1h-1zM19 15h1v1h-1zM22 15h3v1h-3zM26 15h3v1h-3zM31 15h1v1h-1zM34 15h3v1h-3zM5 16h1v1h-1zM8 16h1v1h-1zM10 16h1v1h-1zM13 16h1v1h-1zM16 16h2v1h-2zM21 16h1v1h-1zM28 16h1v1h-1zM30 16h1v1h-1zM35 16h2v1h-2zM6 17h3v1h-3zM12 17h1v1h-1zM17 17h2v1h-2zM21 17h7v1h-7zM29 17h1v1h-1zM31 17h1v1h-1zM33 17h1v1h-1zM5 18h2v1h-2zM8 18h1v1h-1zM10 18h1v1h-1zM15 18h1v1h-1zM19 18h1v1h-1zM21 18h1v1h-1zM23 18h2v1h-2zM30 18h1v1h-1zM33 18h1v1h-1zM7 19h1v1h-1zM11 19h3v1h-3zM17 19h1v1h-1zM20 19h1v1h-1zM24 19h1v1h-1zM26 19h1v1h-1zM28 19h2v1h-2zM31 19h1v1h-1zM33 19h2v1h-2zM36 19h1v1h-1zM4 20h1v1h-1zM6 20h2v1h-2zM10 20h2v1h-2zM15 20h2v1h-2zM18 20h2v1h-2zM22 20h1v1h-1zM24 20h1v1h-1zM26 20h7v1h-7zM5 21h2v1h-2zM9 21h1v1h-1zM12 21h1v1h-1zM14 21h1v1h-1zM17 21h1v1h-1zM19 21h1v1h-1zM21 21h3v1h-3zM30 21h1v1h-1zM32 21h1v1h-1zM34 21h3v1h-3zM4 22h1v1h-1zM6 22h2v1h-2zM10 22h1v1h-1zM12 22h1v1h-1zM16 22h2v1h-2zM19 22h7v1h-7zM27 22h1v1h-1zM31 22h1v1h-1zM33 22h2v1h-2zM36 22h1v1h-1zM8 23h2v1h-2zM11 23h1v1h-1zM14 23h1v1h-1zM20 23h1v1h-1zM24 23h1v1h-1zM27 23h1v1h-1zM32 23h5v1h-5zM5 24h6v1h-6zM12 24h1v1h-1zM15 24h2v1h-2zM19 24h2v1h-2zM22 24h2v1h-2zM28 24h1v1h-1zM31 24h1v1h-1zM33 24h1v1h-1zM36 24h1v1h-1zM4 25h3v1h-3zM9 25h1v1h-1zM12 25h1v1h-1zM14 25h2v1h-2zM21 25h1v1h-1zM26 25h2v1h-2zM29 25h1v1h-1zM32 25h3v1h-3zM4 26h1v1h-1zM7 26h2v1h-2zM10 26h3v1h-3zM16 26h1v1h-1zM18 26h1v1h-1zM23 26h3v1h-3zM27 26h4v1h-4zM33 26h4v1h-4zM4 27h1v1h-1zM8 27h2v1h-2zM14 27h1v1h-1zM16 27h1v1h-1zM18 27h2v1h-2zM21 27h1v1h-1zM23 27h2v1h-2zM27 27h1v1h-1zM29 27h1v1h-1zM34 27h2v1h-2zM4 28h3v1h-3zM8 28h1v1h-1zM10 28h1v1h-1zM12 28h3v1h-3zM17 28h1v1h-1zM27 28h6v1h-6zM35 28h2v1h-2zM12 29h10v1h-10zM25 29h2v1h-2zM28 29h1v1h-1zM32 29h1v1h-1zM34 29h2v1h-2zM4 30h7v1h-7zM12 30h1v1h-1zM14 30h2v1h-2zM19 30h1v1h-1zM21 30h1v1h-1zM23 30h3v1h-3zM27 30h2v1h-2zM30 30h1v1h-1zM32 30h1v1h-1zM34 30h1v1h-1zM4 31h1v1h-1zM10 31h1v1h-1zM12 31h3v1h-3zM17 31h2v1h-2zM21 31h2v1h-2zM24 31h1v1h-1zM27 31h2v1h-2zM32 31h5v1h-5zM4 32h1v1h-1zM6 32h3v1h-3zM10 32h1v1h-1zM12 32h5v1h-5zM18 32h4v1h-4zM24 32h1v1h-1zM26 32h7v1h-7zM36 32h1v1h-1zM4 33h1v1h-1zM6 33h3v1h-3zM10 33h1v1h-1zM12 33h1v1h-1zM14 33h3v1h-3zM18 33h1v1h-1zM20 33h3v1h-3zM26 33h2v1h-2zM29 33h1v1h-1zM31 33h1v1h-1zM33 33h4v1h-4zM4 34h1v1h-1zM6 34h3v1h-3zM10 34h1v1h-1zM14 34h2v1h-2zM18 34h2v1h-2zM21 34h1v1h-1zM23 34h3v1h-3zM29 34h1v1h-1zM31 34h3v1h-3zM35 34h2v1h-2zM4 35h1v1h-1zM10 35h1v1h-1zM13 35h2v1h-2zM16 35h1v1h-1zM18 35h1v1h-1zM22 35h2v1h-2zM26 35h2v1h-2zM29 35h8v1h-8zM4 36h7v1h-7zM12 36h1v1h-1zM14 36h1v1h-1zM16 36h1v1h-1zM18 36h2v1h-2zM21 36h1v1h-1zM27 36h7v1h-7z"/></svg><span class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div><div class="try-text"><h2 class="try-title" id="try-title">The finished page</h2><p class="try-far">Point your phone's camera at the code to open the page there.</p><p><a class="btn btn-primary" href="try/portal.html">Open the finished page</a></p><p class="try-room try-far">No phone to hand? <a href="try/portal.html?tracking=preview">Try it in a made-up room</a> on this computer.</p><p class="try-address try-far">engine.quar.pro/tutorials/try/portal.html</p></div></aside><div class="lesson-text"><p>A portal is a doorway into somewhere else. This page stands one on the floor: through the opening you see the sea, and round it the room as it is. Walk through the doorway and you are in the sea, with the room behind you through the doorway. Walk back through it and you are in the room again.</p>
+<p>Nothing here is new to the tracking: the doorway is placed and held as the boxes of <a href="floors-and-tables.html">Floors and tables</a> were. What is new is how it is drawn. Three things do it: the stencil buffer, the order things are drawn in, and a clipping plane.</p>
+<h2 id="a-stencil-buffer">A stencil buffer</h2>
+<p>Besides its colours and depths, a canvas can keep a stencil buffer: a small number for every pixel, which drawing can write and test. Three.js asks for none unless told to, so the renderer is made with <code>stencil: true</code>:</p>
+<figure class="cut"><figcaption>portal.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// A stencil buffer: Three.js gives the canvas none unless asked.</span>
+const renderer = new THREE.WebGLRenderer({
+  canvas: $('scene'), alpha: true, antialias: true, stencil: true,
+});
+<span class="note">// Materials may be cut off by planes of their own.</span>
+renderer.localClippingEnabled = true;</code></pre></figure>
+<p><code>localClippingEnabled</code> lets a material be cut off by planes of its own, which the sea is, below.</p>
+<h2 id="the-doorway-and-its-mask">The doorway and its mask</h2>
+<p>The doorway is a frame of three boxes, 80 cm wide and 2 m high inside, in a group whose origin is at its foot:</p>
+<figure class="cut"><figcaption>portal.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The doorway: 80 cm wide and 2 m high, in a frame. Its foot is</span>
+<span class="note">// at the group's origin, and its front faces +z.</span>
+const WIDE = 0.8;
+const HIGH = 2.0;
+const door = new THREE.Group();
+const wood = new THREE.MeshStandardMaterial({
+  color: 0xe8dcc4, fog: false,
+});
+for (const [w, h, x, y] of [
+  [0.08, HIGH, -0.44, HIGH / 2],   <span class="note">// the left post</span>
+  [0.08, HIGH, 0.44, HIGH / 2],    <span class="note">// the right post</span>
+  [0.96, 0.08, 0, HIGH + 0.04],    <span class="note">// the head</span>
+]) {
+  const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.12),
+    wood);
+  part.position.set(x, y, 0);
+  door.add(part);
+}</code></pre></figure>
+<p>Behind the opening stands its mask: a box the size of the opening and 10 cm deep, drawn from the inside only (<code>BackSide</code>). It draws no colour and no depth. Where its inside is seen, it writes a 1 into the stencil buffer: <code>stencilFunc: AlwaysStencilFunc</code> lets every pixel pass, and <code>stencilZPass: ReplaceStencilOp</code> writes <code>stencilRef</code> into the pixels that also pass the depth test. Seen from in front, the inside of the box shows exactly through the opening.</p>
+<figure class="cut"><figcaption>portal.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The doorway's mask: a box the size of the opening and 10 cm</span>
+<span class="note">// deep, behind it. It draws no colour and no depth: only a 1 into</span>
+<span class="note">// the stencil buffer, wherever its inside is seen. From in front,</span>
+<span class="note">// the inside of the box is seen through the opening, and only there.</span>
+const box = new THREE.BoxGeometry(WIDE, HIGH, 0.1);
+box.translate(0, HIGH / 2, -0.05);
+const mask = new THREE.Mesh(
+  box,
+  new THREE.MeshBasicMaterial({
+    side: THREE.BackSide, <span class="note">// its inside</span>
+    colorWrite: false,
+    depthWrite: false,
+    stencilWrite: true,
+    stencilRef: 1,
+    stencilFunc: THREE.AlwaysStencilFunc,
+    stencilZPass: THREE.ReplaceStencilOp, <span class="note">// write the 1</span>
+  }),
+);
+mask.renderOrder = 1; <span class="note">// after the frame, before the sea</span>
+door.add(mask);</code></pre></figure>
+<p>Why a box, and not a flat rectangle in the opening? As you walk through, a flat rectangle comes nearer than the camera's near plane before you pass it, and for a frame or two nothing would be drawn: the room would flash through. The back of a box 10 cm deep is still 10 cm ahead of you as you pass the opening.</p>
+<h2 id="the-sea-by-the-stencil">The sea, by the stencil</h2>
+<p>Everything of the sea is drawn after the mask, and tested against the stencil: <code>stencilFunc: EqualStencilFunc</code> with <code>stencilRef: 1</code> draws a pixel only where the stencil holds a 1, which is only where the doorway is seen. In Three.js, <code>stencilWrite: true</code> is what turns the stencil test on, for reading as well as writing; the operations are left as they are, which keep the stencil unchanged.</p>
+<p>Each material of the sea goes through one function, which also gives it the clipping plane:</p>
+<figure class="cut"><figcaption>portal.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The sea, in a group drawn after the mask: a group's renderOrder</span>
+<span class="note">// counts for everything inside it.</span>
+const sea = new THREE.Group();
+sea.renderOrder = 2;
+door.add(sea);
+<span class="note">// The plane the sea is cut off at.</span>
+const plane = new THREE.Plane();
+const seaMaterials = [];
+
+<span class="note">// A material of the sea: drawn only where the stencil holds a 1,</span>
+<span class="note">// and only beyond the plane.</span>
+function ofTheSea(material) {
+  material.stencilWrite = true; <span class="note">// turns the stencil test on</span>
+  material.stencilRef = 1;
+  material.stencilFunc = THREE.EqualStencilFunc;
+  material.clippingPlanes = [plane];
+  seaMaterials.push(material);
+  return material;
+}</code></pre></figure>
+<p>The order things are drawn in is Three.js's <code>renderOrder</code>: lower first. The frame has 0, the mask 1, and the sea's group 2. A group's <code>renderOrder</code> counts for everything inside it, so all the sea is drawn after the mask, whatever is in it. Without that, Three.js draws opaque things nearest first, and the sea could be drawn before the mask had written anything.</p>
+<p>The sea itself is a ball of water seen from inside, sand, rocks and kelp:</p>
+<figure class="cut"><figcaption>portal.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// Water all round: a ball seen from inside, dark below, light above.</span>
+const ball = new THREE.SphereGeometry(30, 32, 16);
+const deep = new THREE.Color(0x05324a);
+const light = new THREE.Color(0x52c4d8);
+const colours = [];
+for (let i = 0; i &lt; ball.attributes.position.count; i += 1) {
+  const up = ball.attributes.position.getY(i) / 30; <span class="note">// -1 to 1</span>
+  const colour = deep.clone().lerp(light, (up + 1) / 2);
+  colours.push(colour.r, colour.g, colour.b);
+}
+ball.setAttribute('color',
+  new THREE.Float32BufferAttribute(colours, 3));
+const water = new THREE.Mesh(ball, ofTheSea(
+  new THREE.MeshBasicMaterial({
+    vertexColors: true, side: THREE.BackSide,
+    depthWrite: false, fog: false,
+  }),
+));
+water.renderOrder = -1; <span class="note">// first in the sea, behind everything in it</span>
+sea.add(water);
+
+<span class="note">// Sand, pale under the water, with rocks and kelp on it, behind</span>
+<span class="note">// the doorway and round it.</span>
+const sand = new THREE.Mesh(
+  new THREE.CircleGeometry(25, 48).rotateX(-Math.PI / 2),
+  ofTheSea(new THREE.MeshStandardMaterial({ color: 0x9ccbbf })),
+);
+sea.add(sand);
+const stone = ofTheSea(new THREE.MeshStandardMaterial({
+  color: 0x4d6f6c, flatShading: true,
+}));
+for (const [x, z, size] of [[-1.1, -2.4, 0.45], [1.4, -3.2, 0.6],
+  [0.2, -6.4, 0.9], [-2.4, -4.6, 0.8], [2.1, 1.8, 0.6],
+  [-2.8, 0.8, 0.7], [3.0, -0.6, 0.8]]) {
+  const rock = new THREE.Mesh(
+    new THREE.DodecahedronGeometry(size, 1), stone);
+  rock.position.set(x, size * 0.2, z);
+  rock.scale.y = 0.6;
+  sea.add(rock);
+}
+const kelp = [];
+const green = ofTheSea(new THREE.MeshStandardMaterial({
+  color: 0x4f8a3c, side: THREE.DoubleSide,
+}));
+for (const [x, z, high] of [[-1.4, -2.0, 2.4], [-0.8, -2.7, 2.0],
+  [1.7, -2.4, 2.6], [1.9, -3.0, 2.2], [-1.9, 1.4, 2.5],
+  [2.6, 0.6, 2.2], [-2.6, -1.2, 2.8]]) {
+  const blade = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.12, high).translate(0, high / 2, 0),
+    green);
+  blade.position.set(x, 0, z);
+  sea.add(blade);
+  kelp.push(blade);
+}</code></pre></figure>
+<p>and fish swimming round behind the doorway:</p>
+<figure class="cut"><figcaption>portal.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// Fish swimming round behind the doorway: a body and a tail each,</span>
+<span class="note">// the tail a child of the body. (Meshes, not groups: a group</span>
+<span class="note">// inside the sea would start a renderOrder of its own.)</span>
+const body = new THREE.SphereGeometry(0.1, 16, 8)
+  .scale(0.35, 0.6, 1.4);
+const tail = new THREE.ConeGeometry(0.06, 0.1, 4)
+  .rotateX(Math.PI / 2).scale(0.25, 1, 1).translate(0, 0, -0.17);
+const scales = ofTheSea(new THREE.MeshStandardMaterial({
+  color: 0xf2a03d, roughness: 0.4,
+}));
+const fish = [];
+for (let i = 0; i &lt; 12; i += 1) {
+  const one = new THREE.Mesh(body, scales);
+  one.add(new THREE.Mesh(tail, scales));
+  sea.add(one);
+  fish.push(one);
+}
+
+function swim(seconds) {
+  fish.forEach((one, i) =&gt; {
+    const a = seconds * 0.35 + i * 0.2;
+    const r = 1.6 + 0.25 * Math.sin(i * 2.3);
+    one.position.set(
+      0.3 + r * Math.cos(a),
+      1.1 + 0.35 * Math.sin(i * 1.7),
+      -4.4 + r * Math.sin(a),
+    );
+    <span class="note">// Facing the way it swims: round the ring.</span>
+    one.rotation.y = Math.atan2(-Math.sin(a), Math.cos(a));
+  });
+  kelp.forEach((blade, i) =&gt; {
+    blade.rotation.z = 0.12 * Math.sin(seconds * 0.8 + i);
+  });
+}</code></pre></figure>
+<p>A group inside the sea's group would start an order of its own, at 0, and what is in it would be drawn before the mask. So each fish is a mesh, with its tail a mesh inside it.</p>
+<p>The sea is hazy, and far things in it fade into the water's colour. Fog in Three.js is the scene's, so what stands in the room, the frame and the ring, is made with <code>fog: false</code>:</p>
+<figure class="cut"><figcaption>portal.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The sea's haze, the colour of the water at the horizon. The fog</span>
+<span class="note">// is the scene's: what stands in the room is told not to take it</span>
+<span class="note">// (fog: false).</span>
+scene.fog = new THREE.FogExp2(0x3a93a5, 0.1);</code></pre></figure>
+<h2 id="cut-off-at-the-door">Cut off at the door</h2>
+<p>The stencil keeps the sea within the doorway as seen. It does not keep the sea behind the door: the sand and the rocks reach all round, and what of them lies in front of the door's plane would show in the doorway as if it stood in the room, between you and the opening.</p>
+<p>A clipping plane cuts the sea off there. Three.js keeps what lies on the side of a plane its normal points to, so the plane passes through the door's foot with its normal pointing behind the door, into the sea. It is set each frame, from where the doorway is held.</p>
+<h2 id="stepping-through">Stepping through</h2>
+<p>Each frame the camera's position is taken into the door's own coordinates. In front of the door <code>z</code> is more than 0, behind it less. When <code>z</code> changes sign between two frames, the page works out where the camera passed the door's plane, and if that was within the opening, the camera has stepped through: from the front, into the sea; from behind, back into the room. Passing the plane anywhere else, round the frame, changes nothing.</p>
+<figure class="cut"><figcaption>portal.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// Which side of the door the camera is on, in the door's own</span>
+<span class="note">// coordinates: in front of it z is more than 0, behind it less.</span>
+let inside = false; <span class="note">// in the sea</span>
+let last = null; <span class="note">// where the camera was a frame ago</span>
+const eye = new THREE.Vector3();
+
+function cross() {
+  door.updateWorldMatrix(true, false);
+  door.worldToLocal(camera.getWorldPosition(eye));
+  if (last !== null &amp;&amp; (last.z &gt; 0) !== (eye.z &gt; 0)) {
+    <span class="note">// Where it passed the door's plane: in the opening?</span>
+    const f = last.z / (last.z - eye.z);
+    const x = last.x + (eye.x - last.x) * f;
+    const y = last.y + (eye.y - last.y) * f;
+    if (Math.abs(x) &lt; WIDE / 2 &amp;&amp; y &gt; 0 &amp;&amp; y &lt; HIGH) {
+      inside = eye.z &lt; 0; <span class="note">// through from the front: into the sea</span>
+    }
+  }
+  last = eye.clone();
+}</code></pre></figure>
+<p>In the sea, three things turn over:</p>
+<ul><li>the mask is mirrored to the front of the door's plane (<code>scale.z = -1</code>), so that from the sea's side its inside shows through the opening;</li><li>the sea is drawn where the stencil does not hold a 1 (<code>NotEqualStencilFunc</code>): everywhere but the doorway, where the room shows through;</li><li>nothing of the sea is cut off. The plane is moved far below rather than taken away: a material with another number of clipping planes needs its shader made again, which takes a moment on a phone.</li></ul>
+<p>From behind the door, in the room, there is no doorway: the mask and the sea are hidden, and the doorway is only a frame.</p>
+<figure class="cut"><figcaption>portal.html</figcaption><pre class="code" tabindex="0"><code>const UP = new THREE.Vector3(0, 1, 0);
+
+<span class="note">// The mask, the sea's stencil test and its plane, for the side</span>
+<span class="note">// the camera is on.</span>
+function setSides() {
+  <span class="note">// In the sea, the mask is in front of the door's plane.</span>
+  mask.scale.z = inside ? -1 : 1;
+  <span class="note">// Behind the door, in the room: no doorway and no sea.</span>
+  mask.visible = inside || eye.z &gt; 0;
+  sea.visible = mask.visible;
+  for (const material of seaMaterials) {
+    material.stencilFunc = inside
+      ? THREE.NotEqualStencilFunc <span class="note">// everywhere but the doorway</span>
+      : THREE.EqualStencilFunc; <span class="note">// only in the doorway</span>
+  }
+  if (inside) {
+    plane.set(UP, 1e6); <span class="note">// far below: nothing is cut off</span>
+  } else {
+    <span class="note">// Cut off at the door's plane; kept behind it.</span>
+    const back = new THREE.Vector3(0, 0, -1)
+      .transformDirection(door.matrixWorld);
+    const at = door.getWorldPosition(new THREE.Vector3());
+    plane.setFromNormalAndCoplanarPoint(back, at);
+  }
+}</code></pre></figure>
+<p>The frame itself is drawn on both sides: from the sea, it stands in the water round the doorway.</p>
+<h2 id="placing-it">Placing it</h2>
+<p>The ring is the one of <a href="floors-and-tables.html">Floors and tables</a>, on level ground. Placed, the doorway goes where the ring is, turned about the vertical so that its front faces the person holding the phone, and is held. Which way that is comes from where the camera looks and where the top of the screen points, taken together: the first alone would leave a doorway placed from straight above facing any way at all.</p>
+<figure class="cut"><figcaption>portal.html</figcaption><pre class="code" tabindex="0"><code>function place() {
+  if (!session.running || hit === null || placed) return;
+  door.position.fromArray(hit.position);
+  <span class="note">// Turned about the vertical so that its front faces the person:</span>
+  <span class="note">// back along the way the camera looks and the way the top of the</span>
+  <span class="note">// screen points, together. Looking straight down at the floor,</span>
+  <span class="note">// the first says nothing, and the second says it all.</span>
+  const turn = camera.getWorldQuaternion(new THREE.Quaternion());
+  const away = new THREE.Vector3(0, 1, -1).applyQuaternion(turn);
+  door.rotation.set(0, Math.atan2(-away.x, -away.z), 0);
+  scene.add(door); <span class="note">// in the scene itself, not inside a group</span>
+  session.hold(door); <span class="note">// kept there as the tracking corrects itself</span>
+  placed = true;
+  inside = false;
+  last = null;
+  ring.visible = false;
+  $('place-btn').hidden = true;
+  $('move-btn').hidden = false;
+}
+
+function takeUp() {
+  if (placed) {
+    session.release(door);
+    scene.remove(door);
+  }
+  placed = false;
+  inside = false;
+  hit = null;
+  $('place-btn').hidden = false;
+  $('move-btn').hidden = true;
+}</code></pre></figure>
+<p>Each frame, before the doorway is placed, the page asks where the middle of the view lands; afterwards it works out the side of the door the camera is on, and sets the sea for it:</p>
+<figure class="cut"><figcaption>portal.html</figcaption><pre class="code" tabindex="0"><code>let hit = null; <span class="note">// where the doorway would stand, or null</span>
+let placed = false;
+
+session.onFrame(() =&gt; {
+  if (placed) {
+    cross();
+    setSides();
+    swim(performance.now() / 1000);
+  } else {
+    const landing = session.hitTest();
+    hit = landing &amp;&amp; !landing.upright ? landing : null;
+    ring.visible = hit !== null;
+    if (hit) ring.position.fromArray(hit.position);
+  }
+  $('place-btn').disabled = hit === null;
+  showHint();
+});</code></pre></figure>
+<figure class="cut"><figcaption>portal.html</figcaption><pre class="code" tabindex="0"><code>function showHint() {
+  let words = '';
+  if (!placed) {
+    if (hit === null) {
+      words = 'Point at the floor and move the phone slowly '
+        + 'from side to side.';
+    }
+  } else if (inside) {
+    words = 'You are in the sea. Turn round: the room is through '
+      + 'the doorway. Walk back through it to leave.';
+  } else if (eye.z &gt; 0) {
+    words = 'Walk through the doorway into the sea.';
+  } else {
+    words = 'This is the back of the doorway. Go round to its front.';
+  }
+  if ($('hint').textContent !== words) $('hint').textContent = words;
+  $('hint').hidden = words === '';
+}</code></pre></figure>
+<aside class="lesson-note"><p>The doorway is made in metres. On Android's own AR the world is in metres. On the QUAR engine it is not, until the engine has measured distances from the phone's motion; meanwhile <code>phoneHeight</code> sizes the world by the phone held 1.4 m above the floor, once the floor is found. The doorway is then its real size as nearly as that height is right.</p></aside>
+<figure class="cut"><figcaption>portal.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// On the engine, sizes by the phone held 1.4 m above the floor.</span>
+phoneHeight: 1.4,</code></pre></figure>
+<h2 id="try-it">Try it</h2>
+<p>In the made-up room (<code>?tracking=preview</code>), drag the view down to the floor beside the table, place the doorway and walk through it with W. Turn round with a drag to see the room through it, and walk back out.</p>
+<p>On a phone, find the floor first: point at it and move the phone slowly from side to side until the ring appears. Place the doorway two or three steps away, with room behind it to walk into, and walk through the opening holding the phone in front of you.</p>
+<aside class="lesson-note"><p>This page has not yet been tried on a phone. Once you are through the doorway, the sea is drawn at every pixel the doorway does not cover, and a phone's graphics chip may find that slower than the room alone.</p></aside>
+<details class="whole-page"><summary>The whole page, <code>portal.html</code></summary><pre class="code" tabindex="0"><code>&lt;!DOCTYPE html&gt;
+&lt;html lang="en"&gt;
+&lt;head&gt;
+  &lt;meta charset="utf-8"&gt;
+  &lt;meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover"&gt;
+  &lt;title&gt;A door to the sea&lt;/title&gt;
+  &lt;script type="importmap"&gt;
+    { "imports": { "three": "./vendor/three.module.min.js" } }
+  &lt;/script&gt;
+  &lt;style&gt;
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #hint {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      bottom: calc(env(safe-area-inset-bottom) + 96px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    #actions {
+      position: absolute; left: 0; right: 0;
+      bottom: calc(env(safe-area-inset-bottom) + 28px);
+      display: flex; justify-content: center; gap: 12px;
+    }
+    button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    [hidden] { display: none !important; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;main&gt;
+    &lt;div id="stage"&gt;
+      &lt;canvas id="scene"&gt;&lt;/canvas&gt;
+      &lt;p id="hint" hidden&gt;&lt;/p&gt;
+      &lt;div id="actions" hidden&gt;
+        &lt;button id="place-btn" type="button" disabled&gt;Place&lt;/button&gt;
+        &lt;button id="move-btn" type="button" hidden&gt;Move&lt;/button&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+
+    &lt;div id="start"&gt;
+      &lt;h1&gt;A door to the sea&lt;/h1&gt;
+      &lt;p&gt;Stand a doorway on the floor, then walk through it.&lt;/p&gt;
+      &lt;button id="start-btn" type="button" disabled&gt;Start&lt;/button&gt;
+      &lt;p id="start-error" hidden&gt;&lt;/p&gt;
+    &lt;/div&gt;
+  &lt;/main&gt;
+
+  &lt;script type="module"&gt;
+    import * as THREE from 'three';
+    import {
+      ARSession, preferenceFromAddress, threadFromAddress,
+    } from './quar/quar-sdk.js';
+
+    const $ = (id) =&gt; document.getElementById(id);
+
+    <span class="note">// A stencil buffer: Three.js gives the canvas none unless asked.</span>
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true, stencil: true,
+    });
+    <span class="note">// Materials may be cut off by planes of their own.</span>
+    renderer.localClippingEnabled = true;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 2));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+    sun.position.set(1, 3, 2);
+    scene.add(sun);
+    <span class="note">// The sea's haze, the colour of the water at the horizon. The fog</span>
+    <span class="note">// is the scene's: what stands in the room is told not to take it</span>
+    <span class="note">// (fog: false).</span>
+    scene.fog = new THREE.FogExp2(0x3a93a5, 0.1);
+
+    <span class="note">// The ring that shows where the doorway would stand.</span>
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }),
+    );
+    ring.visible = false;
+    scene.add(ring);
+
+    <span class="note">// The doorway: 80 cm wide and 2 m high, in a frame. Its foot is</span>
+    <span class="note">// at the group's origin, and its front faces +z.</span>
+    const WIDE = 0.8;
+    const HIGH = 2.0;
+    const door = new THREE.Group();
+    const wood = new THREE.MeshStandardMaterial({
+      color: 0xe8dcc4, fog: false,
+    });
+    for (const [w, h, x, y] of [
+      [0.08, HIGH, -0.44, HIGH / 2],   <span class="note">// the left post</span>
+      [0.08, HIGH, 0.44, HIGH / 2],    <span class="note">// the right post</span>
+      [0.96, 0.08, 0, HIGH + 0.04],    <span class="note">// the head</span>
+    ]) {
+      const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.12),
+        wood);
+      part.position.set(x, y, 0);
+      door.add(part);
+    }
+
+    <span class="note">// The doorway's mask: a box the size of the opening and 10 cm</span>
+    <span class="note">// deep, behind it. It draws no colour and no depth: only a 1 into</span>
+    <span class="note">// the stencil buffer, wherever its inside is seen. From in front,</span>
+    <span class="note">// the inside of the box is seen through the opening, and only there.</span>
+    const box = new THREE.BoxGeometry(WIDE, HIGH, 0.1);
+    box.translate(0, HIGH / 2, -0.05);
+    const mask = new THREE.Mesh(
+      box,
+      new THREE.MeshBasicMaterial({
+        side: THREE.BackSide, <span class="note">// its inside</span>
+        colorWrite: false,
+        depthWrite: false,
+        stencilWrite: true,
+        stencilRef: 1,
+        stencilFunc: THREE.AlwaysStencilFunc,
+        stencilZPass: THREE.ReplaceStencilOp, <span class="note">// write the 1</span>
+      }),
+    );
+    mask.renderOrder = 1; <span class="note">// after the frame, before the sea</span>
+    door.add(mask);
+
+    <span class="note">// The sea, in a group drawn after the mask: a group's renderOrder</span>
+    <span class="note">// counts for everything inside it.</span>
+    const sea = new THREE.Group();
+    sea.renderOrder = 2;
+    door.add(sea);
+    <span class="note">// The plane the sea is cut off at.</span>
+    const plane = new THREE.Plane();
+    const seaMaterials = [];
+
+    <span class="note">// A material of the sea: drawn only where the stencil holds a 1,</span>
+    <span class="note">// and only beyond the plane.</span>
+    function ofTheSea(material) {
+      material.stencilWrite = true; <span class="note">// turns the stencil test on</span>
+      material.stencilRef = 1;
+      material.stencilFunc = THREE.EqualStencilFunc;
+      material.clippingPlanes = [plane];
+      seaMaterials.push(material);
+      return material;
+    }
+
+    <span class="note">// Water all round: a ball seen from inside, dark below, light above.</span>
+    const ball = new THREE.SphereGeometry(30, 32, 16);
+    const deep = new THREE.Color(0x05324a);
+    const light = new THREE.Color(0x52c4d8);
+    const colours = [];
+    for (let i = 0; i &lt; ball.attributes.position.count; i += 1) {
+      const up = ball.attributes.position.getY(i) / 30; <span class="note">// -1 to 1</span>
+      const colour = deep.clone().lerp(light, (up + 1) / 2);
+      colours.push(colour.r, colour.g, colour.b);
+    }
+    ball.setAttribute('color',
+      new THREE.Float32BufferAttribute(colours, 3));
+    const water = new THREE.Mesh(ball, ofTheSea(
+      new THREE.MeshBasicMaterial({
+        vertexColors: true, side: THREE.BackSide,
+        depthWrite: false, fog: false,
+      }),
+    ));
+    water.renderOrder = -1; <span class="note">// first in the sea, behind everything in it</span>
+    sea.add(water);
+
+    <span class="note">// Sand, pale under the water, with rocks and kelp on it, behind</span>
+    <span class="note">// the doorway and round it.</span>
+    const sand = new THREE.Mesh(
+      new THREE.CircleGeometry(25, 48).rotateX(-Math.PI / 2),
+      ofTheSea(new THREE.MeshStandardMaterial({ color: 0x9ccbbf })),
+    );
+    sea.add(sand);
+    const stone = ofTheSea(new THREE.MeshStandardMaterial({
+      color: 0x4d6f6c, flatShading: true,
+    }));
+    for (const [x, z, size] of [[-1.1, -2.4, 0.45], [1.4, -3.2, 0.6],
+      [0.2, -6.4, 0.9], [-2.4, -4.6, 0.8], [2.1, 1.8, 0.6],
+      [-2.8, 0.8, 0.7], [3.0, -0.6, 0.8]]) {
+      const rock = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(size, 1), stone);
+      rock.position.set(x, size * 0.2, z);
+      rock.scale.y = 0.6;
+      sea.add(rock);
+    }
+    const kelp = [];
+    const green = ofTheSea(new THREE.MeshStandardMaterial({
+      color: 0x4f8a3c, side: THREE.DoubleSide,
+    }));
+    for (const [x, z, high] of [[-1.4, -2.0, 2.4], [-0.8, -2.7, 2.0],
+      [1.7, -2.4, 2.6], [1.9, -3.0, 2.2], [-1.9, 1.4, 2.5],
+      [2.6, 0.6, 2.2], [-2.6, -1.2, 2.8]]) {
+      const blade = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.12, high).translate(0, high / 2, 0),
+        green);
+      blade.position.set(x, 0, z);
+      sea.add(blade);
+      kelp.push(blade);
+    }
+
+    <span class="note">// Fish swimming round behind the doorway: a body and a tail each,</span>
+    <span class="note">// the tail a child of the body. (Meshes, not groups: a group</span>
+    <span class="note">// inside the sea would start a renderOrder of its own.)</span>
+    const body = new THREE.SphereGeometry(0.1, 16, 8)
+      .scale(0.35, 0.6, 1.4);
+    const tail = new THREE.ConeGeometry(0.06, 0.1, 4)
+      .rotateX(Math.PI / 2).scale(0.25, 1, 1).translate(0, 0, -0.17);
+    const scales = ofTheSea(new THREE.MeshStandardMaterial({
+      color: 0xf2a03d, roughness: 0.4,
+    }));
+    const fish = [];
+    for (let i = 0; i &lt; 12; i += 1) {
+      const one = new THREE.Mesh(body, scales);
+      one.add(new THREE.Mesh(tail, scales));
+      sea.add(one);
+      fish.push(one);
+    }
+
+    function swim(seconds) {
+      fish.forEach((one, i) =&gt; {
+        const a = seconds * 0.35 + i * 0.2;
+        const r = 1.6 + 0.25 * Math.sin(i * 2.3);
+        one.position.set(
+          0.3 + r * Math.cos(a),
+          1.1 + 0.35 * Math.sin(i * 1.7),
+          -4.4 + r * Math.sin(a),
+        );
+        <span class="note">// Facing the way it swims: round the ring.</span>
+        one.rotation.y = Math.atan2(-Math.sin(a), Math.cos(a));
+      });
+      kelp.forEach((blade, i) =&gt; {
+        blade.rotation.z = 0.12 * Math.sin(seconds * 0.8 + i);
+      });
+    }
+
+    const session = await ARSession.create({
+      renderer, scene, camera,
+      stage: $('stage'),
+      engine: async () =&gt; {
+        const engine = await import('./quar/pkg/quar_engine.js');
+        await engine.default({
+          module_or_path: './quar/pkg/quar_engine_bg.wasm',
+        });
+        return engine;
+      },
+      engineWorker: './quar/quar-engine-worker.js',
+      prefer: preferenceFromAddress(),
+      engineThread: threadFromAddress(),
+      <span class="note">// On the engine, sizes by the phone held 1.4 m above the floor.</span>
+      phoneHeight: 1.4,
+    });
+
+    <span class="note">// Which side of the door the camera is on, in the door's own</span>
+    <span class="note">// coordinates: in front of it z is more than 0, behind it less.</span>
+    let inside = false; <span class="note">// in the sea</span>
+    let last = null; <span class="note">// where the camera was a frame ago</span>
+    const eye = new THREE.Vector3();
+
+    function cross() {
+      door.updateWorldMatrix(true, false);
+      door.worldToLocal(camera.getWorldPosition(eye));
+      if (last !== null &amp;&amp; (last.z &gt; 0) !== (eye.z &gt; 0)) {
+        <span class="note">// Where it passed the door's plane: in the opening?</span>
+        const f = last.z / (last.z - eye.z);
+        const x = last.x + (eye.x - last.x) * f;
+        const y = last.y + (eye.y - last.y) * f;
+        if (Math.abs(x) &lt; WIDE / 2 &amp;&amp; y &gt; 0 &amp;&amp; y &lt; HIGH) {
+          inside = eye.z &lt; 0; <span class="note">// through from the front: into the sea</span>
+        }
+      }
+      last = eye.clone();
+    }
+
+    const UP = new THREE.Vector3(0, 1, 0);
+
+    <span class="note">// The mask, the sea's stencil test and its plane, for the side</span>
+    <span class="note">// the camera is on.</span>
+    function setSides() {
+      <span class="note">// In the sea, the mask is in front of the door's plane.</span>
+      mask.scale.z = inside ? -1 : 1;
+      <span class="note">// Behind the door, in the room: no doorway and no sea.</span>
+      mask.visible = inside || eye.z &gt; 0;
+      sea.visible = mask.visible;
+      for (const material of seaMaterials) {
+        material.stencilFunc = inside
+          ? THREE.NotEqualStencilFunc <span class="note">// everywhere but the doorway</span>
+          : THREE.EqualStencilFunc; <span class="note">// only in the doorway</span>
+      }
+      if (inside) {
+        plane.set(UP, 1e6); <span class="note">// far below: nothing is cut off</span>
+      } else {
+        <span class="note">// Cut off at the door's plane; kept behind it.</span>
+        const back = new THREE.Vector3(0, 0, -1)
+          .transformDirection(door.matrixWorld);
+        const at = door.getWorldPosition(new THREE.Vector3());
+        plane.setFromNormalAndCoplanarPoint(back, at);
+      }
+    }
+
+    let hit = null; <span class="note">// where the doorway would stand, or null</span>
+    let placed = false;
+
+    session.onFrame(() =&gt; {
+      if (placed) {
+        cross();
+        setSides();
+        swim(performance.now() / 1000);
+      } else {
+        const landing = session.hitTest();
+        hit = landing &amp;&amp; !landing.upright ? landing : null;
+        ring.visible = hit !== null;
+        if (hit) ring.position.fromArray(hit.position);
+      }
+      $('place-btn').disabled = hit === null;
+      showHint();
+    });
+
+    function showHint() {
+      let words = '';
+      if (!placed) {
+        if (hit === null) {
+          words = 'Point at the floor and move the phone slowly '
+            + 'from side to side.';
+        }
+      } else if (inside) {
+        words = 'You are in the sea. Turn round: the room is through '
+          + 'the doorway. Walk back through it to leave.';
+      } else if (eye.z &gt; 0) {
+        words = 'Walk through the doorway into the sea.';
+      } else {
+        words = 'This is the back of the doorway. Go round to its front.';
+      }
+      if ($('hint').textContent !== words) $('hint').textContent = words;
+      $('hint').hidden = words === '';
+    }
+
+    function place() {
+      if (!session.running || hit === null || placed) return;
+      door.position.fromArray(hit.position);
+      <span class="note">// Turned about the vertical so that its front faces the person:</span>
+      <span class="note">// back along the way the camera looks and the way the top of the</span>
+      <span class="note">// screen points, together. Looking straight down at the floor,</span>
+      <span class="note">// the first says nothing, and the second says it all.</span>
+      const turn = camera.getWorldQuaternion(new THREE.Quaternion());
+      const away = new THREE.Vector3(0, 1, -1).applyQuaternion(turn);
+      door.rotation.set(0, Math.atan2(-away.x, -away.z), 0);
+      scene.add(door); <span class="note">// in the scene itself, not inside a group</span>
+      session.hold(door); <span class="note">// kept there as the tracking corrects itself</span>
+      placed = true;
+      inside = false;
+      last = null;
+      ring.visible = false;
+      $('place-btn').hidden = true;
+      $('move-btn').hidden = false;
+    }
+
+    function takeUp() {
+      if (placed) {
+        session.release(door);
+        scene.remove(door);
+      }
+      placed = false;
+      inside = false;
+      hit = null;
+      $('place-btn').hidden = false;
+      $('move-btn').hidden = true;
+    }
+
+    $('place-btn').addEventListener('click', place);
+    $('move-btn').addEventListener('click', takeUp);
+    <span class="note">// A new world: where the doorway stood means nothing.</span>
+    session.onReset(takeUp);
+    <span class="note">// Where the browser's AR hides the page (a headset), a tap or a</span>
+    <span class="note">// trigger pull on the view places the doorway.</span>
+    session.onSelect(() =&gt; {
+      if (!session.can.overlay) place();
+    });
+
+    window.ar = {
+      THREE, renderer, scene, camera, session, door, mask, sea,
+      seaMaterials,
+      sides: () =&gt; ({ placed, inside, eye: eye.toArray() }),
+    };
+
+    $('start-btn').addEventListener('click', async () =&gt; {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        await session.start(); <span class="note">// first, while the tap still counts</span>
+      } catch (err) {
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+      $('actions').hidden = false;
+    });
+    $('start-btn').disabled = false;
+
+    session.onEnd(() =&gt; {
+      takeUp();
+      $('start').hidden = false;
+      $('actions').hidden = true;
+      $('hint').hidden = true;
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) =&gt; {
+      console.error(err);
+      $('hint').textContent = 'Tracking stopped. Reload to start.';
+      $('hint').hidden = false;
+    });
+  &lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;</code></pre></details>
+<p>Next: something of known size, a QR code, which gives a page metres without waiting.</p></div><nav class="lesson-steps" aria-label="Tutorials before and after"><a class="lesson-step-link before" href="coaching-of-your-own.html" rel="prev"><span>Before</span>Coaching of your own</a><a class="lesson-step-link after" href="qr-code.html" rel="next"><span>Next</span>A tower on a QR code</a></nav></article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>QUAR Engine is open source under the MIT licence.</p>
+      <nav class="footer-links" aria-label="Project links">
+        <a href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">The SDK's reference</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/CHANGELOG.md">Changelog</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

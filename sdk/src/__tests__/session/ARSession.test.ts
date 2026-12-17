@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { ARSession, preferenceFromAddress } from '../../session/ARSession';
 import { ARSessionError } from '../../session/errors';
 import { SurfaceOutlines } from '../../session/SurfaceOutlines';
-import { webxrSupported } from '../../session/webxr/WebXRBackend';
+import { captureTargetOptions, webxrSupported } from '../../session/webxr/WebXRBackend';
 import type { ARFrame, ARHit, ARPointer, ARSessionOptions, ARSurface } from '../../session/types';
 
 type XRStandIn = {
@@ -105,6 +105,21 @@ describe('webxrSupported', () => {
     await expect(webxrSupported()).resolves.toBe(false);
     browserWithAR(new Error('SecurityError'));
     await expect(webxrSupported()).resolves.toBe(false);
+  });
+});
+
+describe('a photo\'s render target on the browser\'s AR', () => {
+  const context = (attributes: WebGLContextAttributes | null) => ({ getContextAttributes: () => attributes });
+
+  it('has a stencil buffer where the renderer\'s canvas has one', () => {
+    expect(captureTargetOptions(context({ stencil: true }))).toEqual({ colorSpace: 'srgb', samples: 4, depthBuffer: true, stencilBuffer: true });
+  });
+
+  it('has none where the canvas has none, or cannot say', () => {
+    expect(captureTargetOptions(context({ stencil: false })).stencilBuffer).toBe(false);
+    expect(captureTargetOptions(context({})).stencilBuffer).toBe(false);
+    expect(captureTargetOptions(context(null)).stencilBuffer).toBe(false);
+    expect(captureTargetOptions(null).stencilBuffer).toBe(false);
   });
 });
 

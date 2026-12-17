@@ -3,8 +3,9 @@
 Everything here was built after 14 December and has not yet been seen on a
 phone. It is in the order it is most worth trying, the outdoor parts first.
 Every page is on the live site from version 0.6.0 on, checks 5 and 6
-from the two updates that followed it on the same day, and checks 12 to
-15 from the updates of 16 and 17 December.
+from the two updates that followed it on the same day, checks 12 to
+15 from the updates of 16 and 17 December, and check 16 from the update
+that adds the door to the sea.
 
 For each page, tell me which phone and which browser, and take a
 screenshot with **More** open. More says what ran (the browser's own AR,
@@ -248,6 +249,37 @@ It has not been tried on a phone.
   once.
 - Swing the phone quickly: does Too fast light up, with the hint in coral,
   and go about two seconds after you stop?
+
+### 16. The door to the sea (both phones)
+
+A door on the floor that opens onto the sea, drawn only where the doorway
+is seen, and walked through. It has not been tried on a phone. It needs
+room to walk: two or three steps in front of the door and two behind it.
+
+<https://engine.quar.pro/portal-demo.html>
+
+- On the iPhone (QUAR's engine): point at the floor and move the phone a
+  little to one side until the outline is drawn solid, then tap **Place the
+  door** two or three steps away. Does **More** say "Real size if the phone
+  is held 1.4 m above the floor"? Does the door look about two metres high
+  beside you? (If you hold the phone higher or lower than 1.4 m, it should
+  look as much too small or too large.)
+- On the A51 (the browser's own AR): the same; **More** should say "Real
+  size", and the outline is solid from the start.
+- Tap **Open the door**. Is the sea seen only through the doorway, with the
+  room all round the door? Walk round to its back: is it only a door from
+  there?
+- From the front, walk slowly through the doorway with the phone held out
+  in front of you. Does **You are** turn to "In the sea", with the sea all
+  round? Does anything flicker, go black or show the room as the phone
+  passes through the opening? Turn round: is the room through the doorway?
+  Walk back out: the room again?
+- Take a photo from in front of the open door, and one from in the sea
+  looking back. On the A51 the photo buttons show only where Chrome lets
+  the page have the camera's picture.
+- How smooth is it? A screenshot of **More** in the sea: **Frames per
+  second** and **The sea drawn** ("Lighter" means the phone was found slow
+  in the first seconds and draws fewer fish from then on).
 
 ## When something goes wrong
 

@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<!-- Built by scripts/build-site.py from site/layout.html and site/demos/portal-demo.html: edit those, not this file. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Door to the sea | QUAR Engine</title>
+  <meta name="description" content="A portal in AR, in the phone&#x27;s browser: a door on your floor opens onto the sea. Walk through into the sea, and back out into the room.">
+  <link rel="canonical" href="https://engine.quar.pro/portal-demo.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Door to the sea | QUAR Engine">
+  <meta property="og:description" content="A portal in AR, in the phone&#x27;s browser: a door on your floor opens onto the sea. Walk through into the sea, and back out into the room.">
+  <meta property="og:url" content="https://engine.quar.pro/portal-demo.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Door to the sea", "description": "A portal in AR, in the phone's browser: a door on your floor opens onto the sea. Walk through into the sea, and back out into the room.", "url": "https://engine.quar.pro/portal-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
+  <link rel="stylesheet" href="assets/quar.css?v=9d1498260b">
+  <style>
+    /* Three readings share the bar. If they do not all fit, it is the state
+       word that gives way: the brackets say the same thing in colour. */
+    .readout-values > div:not(:first-child) { flex: none; }
+
+    /* The photo and record buttons. Held upright, they stand at the foot of
+       the view on the right, above the buttons, where they keep off the
+       doorway; on its side they keep to the right edge as on every demo. */
+    .dock {
+      display: contents;
+    }
+
+    @media (orientation: portrait) {
+      .dock {
+        position: absolute;
+        left: calc(var(--safe-left) + 10px);
+        right: calc(var(--safe-right) + 10px);
+        bottom: calc(var(--safe-bottom) + 74px);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 14px;
+        /* A tap beside the buttons still reaches the view. */
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .dock > * {
+        pointer-events: auto;
+      }
+
+      .dock > .capture-rail {
+        position: static;
+        transform: none;
+        margin-right: 12px;
+      }
+    }
+
+    /* Upright but short (a small phone, the browser's bars shown): the
+       buttons side by side. */
+    @media (orientation: portrait) and (max-height: 620px) {
+      .dock > .capture-rail {
+        flex-direction: row;
+      }
+    }
+  </style>
+</head>
+<body class="demo">
+  <script>
+    // If this page's code does not load completely, say so on the start
+    // screen instead of leaving a button that does nothing.
+    window.addEventListener('error', function () {
+      var start = document.getElementById('start');
+      var box = document.getElementById('start-error');
+      if (!start || start.hidden || !box || !box.hidden) return;
+      box.textContent = 'This page did not load completely. Reload it. If that does not help, wait a few minutes and try again.';
+      box.hidden = false;
+    });
+  </script>
+  <main class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Door</dt><dd id="door">Not placed</dd></div>
+        <div><dt>You are</dt><dd id="where">In the room</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>The outline lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt>Size</dt><dd id="size">Not placed</dd></div>
+        <div><dt>You are</dt><dd id="side">In the room</dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div><dt>The sea drawn</dt><dd id="detail">In full</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>A door of this demo's own design, standing on a stone step, drawn on this phone from simple shapes: nothing is downloaded for it. Open it, and behind it is the sea: sand with the sun's light rippling on it, rocks and coral, kelp, a shoal of sardines, reef fish and a manta ray. The sea is drawn only where the doorway is seen, so from behind, the door is only a door. Walk through the doorway and you are in the sea, with the room behind you through the door; walk back through it to leave.</p>
+      <p>It has not yet been tried on a phone: how smoothly it runs there is not known. Where frames come slowly in the first seconds after the door is placed, fewer fish and less of the sea's drift are drawn from then on, on this device; <code>?detail=full</code> in the address draws it all again.</p>
+      <p data-backend="engine">The door goes on level ground the engine has found under the outline. Where nothing has been found, the floor is taken to be 1.2 m below where the phone was when you started, and the outline is drawn dashed: move the phone a step to the side while it looks at the floor, and the engine finds it. Once the floor is found, the door is drawn at its real size, about 2.3 m tall, taking the phone to be held 1.4 m above the floor; once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds), it goes by those instead. Until either, the door is drawn as large as a door would look from where you stand.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the door is its real size, its doorway 90 cm wide and 2.05 m high. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+      <p>The light and the shadows are the door's own, not the room's.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at the floor.</p>
+
+    <div class="dock" id="dock"></div>
+
+    <footer class="actions" id="actions" hidden>
+      <button class="btn btn-primary" type="button" id="place-btn" disabled>Place the door</button>
+      <button class="btn btn-primary" type="button" id="open-btn" hidden>Open the door</button>
+      <button class="btn" type="button" id="move-btn" hidden>Move</button>
+    </footer>
+
+    <section class="start" id="start">
+      <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>Door to the sea</h1>
+      <p class="start-lede">Stand a door on the floor and open it: behind it is the sea. Walk through the doorway into it, turn round, and the room is behind you through the door.</p>
+      <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">Not yet tried on a phone. Uses the camera and the motion sensor. Nothing leaves this device.</p>
+      <a class="start-back" href="index.html">All demos</a>
+    </section>
+  </main>
+
+  <script type="importmap">
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=9d1498260b" } }
+  </script>
+
+  <script type="module">
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      landingOn,
+    } from './assets/quar-demo.js?v=9d1498260b';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=9d1498260b';
+    import { Portal, doorOutline, DOOR, VIEW_DISTANCE } from './assets/quar-portal.js?v=9d1498260b';
+
+    /**
+     * On the engine, where no level ground has been found under the
+     * outline: the floor is taken to be this far below where the phone was
+     * at the start, in the session's units.
+     */
+    const ASSUMED_FLOOR = 1.2;
+    /**
+     * How high above the floor the phone is taken to be held, in metres: by
+     * someone standing, looking at a door. Once the engine has found the
+     * floor, its world is sized by it, until it has measured distances from
+     * the phone's motion.
+     */
+    const PHONE_HEIGHT = 1.4;
+    /** The demo's own words for what coaching asks. */
+    const COACHING_WORDS = {
+      detail: 'The tracking needs detail to hold on to. Keep a rug or some furniture in view.',
+      lookBack: 'Point the camera back at the door.',
+    };
+    /** Where the lighter drawing is kept on the device, once this device has proved slow. */
+    const DETAIL_KEY = 'quar-portal-detail';
+    /** A frame that takes longer than this, typically, in the seconds after the door is placed: the lighter drawing from then on. */
+    const SLOW_FRAME = 0.045;
+    /** Where the phone is, in words: for the readout, and in full for "More". */
+    const WHERE = {
+      room: ['In the room', 'In the room, in front of the door'],
+      behind: ['Behind it', 'In the room, behind the door: the sea is seen only from its front'],
+      sea: ['In the sea', 'In the sea: the room is behind you, through the doorway'],
+    };
+
+    /** What the address asks for: 'full', 'lite' or null. */
+    const askedDetail = (() => {
+      const asked = new URLSearchParams(location.search).get('detail');
+      return asked === 'full' || asked === 'lite' ? asked : null;
+    })();
+
+    /** How much of the sea to draw: as the address asks, else as this device was found to manage. */
+    function chooseDetail() {
+      try {
+        if (askedDetail === 'full') localStorage.removeItem(DETAIL_KEY);
+        if (askedDetail) return askedDetail;
+        return localStorage.getItem(DETAIL_KEY) === 'lite' ? 'lite' : 'full';
+      } catch {
+        return askedDetail || 'full';
+      }
+    }
+
+    let THREE, session, camera, renderer, portal, reticle, solid, dashed, coaching, raycaster, floor, up;
+    let light;              // lights the door with its soft room, the first time it is placed
+    let hit = null;         // where the outline is: { position, distance }
+    let assumed = false;    // on a floor taken to be there, not found
+    let placed = false;     // the door is in the room
+    let sizedBy = null;     // what its size went by when it was placed: the session's `scaleFrom`
+    let placedFrom = null;  // how far away it was placed, in the session's units
+    let placedAt = 0;       // when, by the page's clock
+    let detail = chooseDetail();
+    let lighter = null;     // why the lighter drawing is used: 'address' or 'slow'
+    let watchingFrames = false;
+    let frameTimes = [];
+    let drawn = 0;
+    let since = performance.now();
+    if (detail === 'lite') lighter = askedDetail === 'lite' ? 'address' : 'slow';
+
+    /** Whether the session knows where the phone is well enough to put something in the room, and where. */
+    function canPlace() {
+      return Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    /**
+     * How large to draw it: its real size where the session's sizes are
+     * real (metres, or the engine's world sized by how high the phone is
+     * held); else as large as a door of its size would look from `distance`
+     * away.
+     */
+    function sizeFor(distance) {
+      if (session.scaleFrom !== 'scene') return 1;
+      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
+    }
+
+    /**
+     * Which way the door faces where it stands, at `at`: its front towards
+     * the phone; seen from straight above, towards the bottom of the
+     * screen, where the person holding the phone stands.
+     */
+    function facing(at) {
+      camera.updateMatrixWorld();
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const towards = eye.clone().sub(at).projectOnPlane(up);
+      if (towards.length() < 0.2 * eye.distanceTo(at)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      towards.normalize();
+      const right = new THREE.Vector3().crossVectors(up, towards);
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+    }
+
+    /** Where the outline is: on level ground under the middle of the screen, or on the engine a floor taken to be there. */
+    function aim() {
+      // The session's world is levelled by gravity once the motion sensor
+      // has been heard from (on WebXR, from the start).
+      up.fromArray(session.up);
+      const landing = session.hitTest();
+      const ground = landing && !landing.upright ? landing : null;
+      hit = null;
+      assumed = false;
+      if (ground) {
+        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
+        setText('aim', landingOn(session, ground).words);
+      } else if (session.backend === 'engine') {
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        floor.normal.copy(up);
+        floor.constant = ASSUMED_FLOOR;
+        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
+        if (at && at.distanceTo(raycaster.ray.origin) < 8) {
+          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin) };
+          assumed = true;
+          setText('aim', 'A floor taken to be there');
+        } else {
+          setText('aim', 'Nothing level yet');
+        }
+      } else {
+        setText('aim', 'Nothing level yet');
+      }
+      if (hit) {
+        const size = sizeFor(hit.distance);
+        reticle.position.copy(hit.position).addScaledVector(up, 0.002 * size);
+        reticle.quaternion.copy(facing(hit.position));
+        reticle.scale.setScalar(size);
+      }
+      solid.visible = !assumed;
+      dashed.visible = assumed;
+      reticle.visible = Boolean(hit);
+    }
+
+    // The door where the outline is, its front towards the phone, shut,
+    // held there as the tracking puts itself right.
+    function place() {
+      if (placed || !canPlace()) return;
+      portal.root.position.copy(hit.position);
+      portal.root.quaternion.copy(facing(hit.position));
+      portal.root.scale.setScalar(sizeFor(hit.distance));
+      light();
+      portal.reset();
+      portal.root.visible = true;
+      sizedBy = session.scaleFrom;
+      placedFrom = hit.distance;
+      placedAt = performance.now();
+      session.hold(portal.root);
+      placed = true;
+      reticle.visible = false;
+      frameTimes = [];
+      watchingFrames = detail === 'full' && !askedDetail;
+      showPlaced();
+    }
+
+    function takeUp() {
+      placed = false;
+      if (portal) {
+        session.release(portal.root);
+        portal.root.visible = false;
+        portal.reset();
+      }
+      showPlaced();
+    }
+
+    function toggleDoor() {
+      if (!placed) return;
+      portal.toggle();
+      showPlaced();
+    }
+
+    /** Where the phone is: in front of the door, behind it, or in the sea. */
+    function whereWords() {
+      if (!placed) return WHERE.room;
+      if (portal.inside) return WHERE.sea;
+      return portal.behind ? WHERE.behind : WHERE.room;
+    }
+
+    function sizeWords() {
+      if (!placed) return 'Not placed';
+      const doorway = `the doorway ${Math.round(DOOR.width * 100)} cm wide and ${DOOR.height.toFixed(2)} m high`;
+      if (sizedBy === 'metres') return `Real size, ${doorway}`;
+      if (sizedBy === 'height') return `Real size if the phone is held ${PHONE_HEIGHT.toFixed(1)} m above the floor: ${doorway}`;
+      return session.scaleFrom === 'scene' ? 'Guessed from the distance' : 'Guessed. Place it again for its real size';
+    }
+
+    function detailWords() {
+      if (detail === 'full') return 'In full';
+      return lighter === 'address' ? 'Lighter, as the address asks' : 'Lighter, for this device';
+    }
+
+    function showPlaced() {
+      $('place-btn').hidden = placed;
+      $('open-btn').hidden = !placed;
+      $('move-btn').hidden = !placed;
+      setText('open-btn', placed && portal.isOpen ? 'Close the door' : 'Open the door');
+      showWords();
+    }
+
+    function showWords() {
+      setText('door', placed ? portal.doing : 'Not placed');
+      const [short, long] = whereWords();
+      setText('where', short);
+      setText('side', long);
+      setText('size', sizeWords());
+      setText('detail', detailWords());
+    }
+
+    /** What to do next, once the door stands. */
+    function doorHint() {
+      if (portal.inside) return 'You are in the sea. Turn round: the room is through the doorway. Walk back through it to leave.';
+      if (portal.behind) return 'This is the back of the door. Go round to its front.';
+      if (!portal.isOpen) return 'Open the door, then walk through it.';
+      return portal.opened > 0.5 ? 'Walk through the doorway into the sea.' : '';
+    }
+
+    /**
+     * The first seconds after the door is placed tell whether this device
+     * draws the sea in full quickly enough. If not, the lighter drawing from
+     * then on, and on later visits.
+     */
+    function watchDrawing(delta) {
+      if (!watchingFrames || !placed) return;
+      const age = (performance.now() - placedAt) / 1000;
+      if (age < 0.6) return;
+      if (age < 3.6) {
+        frameTimes.push(delta);
+        return;
+      }
+      watchingFrames = false;
+      if (frameTimes.length < 8) return;
+      const sorted = [...frameTimes].sort((a, b) => a - b);
+      const typical = sorted[Math.floor(sorted.length / 2)];
+      if (typical <= SLOW_FRAME) return;
+      detail = 'lite';
+      lighter = 'slow';
+      portal.setDetail('lite');
+      try {
+        localStorage.setItem(DETAIL_KEY, 'lite');
+      } catch {
+        // Not kept: the next visit finds out again.
+      }
+      showWords();
+    }
+
+    /** A new world has begun, or the session ended: back to aiming. */
+    function forget() {
+      hit = null;
+      if (reticle) reticle.visible = false;
+      takeUp();
+    }
+
+    function onFrame({ delta, tracked }) {
+      drawn += 1;
+      // What follows the tracker, once per tracked frame (the engine tracks
+      // the camera's frames, fewer than the screen draws).
+      if (tracked) {
+        showTracking(session);
+        if (!placed) aim();
+        // Until it is placed: what the tracking needs, the floor found,
+        // where to aim, distances measured. Once it is placed, only what
+        // keeps it in its place.
+        coaching.options = placed
+          ? { depth: false, words: COACHING_WORDS }
+          : { surfaces: 'level', metres: true, words: COACHING_WORDS };
+        showHint(coaching.update(), placed ? { aim: doorHint() } : {
+          aim: !hit ? 'Point the camera at the floor.'
+            : assumed ? 'Move the phone a step to the side to find what is under the outline.' : '',
+          otherwise: 'Put the outline where the door should stand.',
+        });
+        $('place-btn').disabled = !canPlace();
+      }
+      // The leaf swings, and which side of the door the phone is on is
+      // worked out from where the camera is drawn from in this frame: on
+      // every frame drawn, so that a step through the doorway is never
+      // missed between two.
+      if (placed) {
+        const inside = portal.inside;
+        portal.update(delta, camera, renderer);
+        if (portal.inside !== inside) showWords();
+        watchDrawing(delta);
+      }
+
+      const now = performance.now();
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showWords();
+      drawn = 0;
+      since = now;
+    }
+
+    // A stencil buffer for the canvas: the sea is drawn only where the
+    // doorway has been drawn into it. A far plane far enough for the sea's
+    // distance at any size the door is drawn at.
+    const ready = prepareSession({ capture: true, stencil: true, far: 400, phoneHeight: PHONE_HEIGHT }).then((prepared) => {
+      ({ THREE, session, camera, renderer } = prepared);
+      const { scene } = prepared;
+      wireCapture(session, { dock: $('dock') });
+      // The door throws soft shadows on itself and on the floor, and its
+      // lacquer and brass reflect a soft room of the demo's own, made when it
+      // is first placed. (This also lets materials be cut off by a plane,
+      // which the sea is, at the door.)
+      light = prepareRenderer(THREE, renderer, scene);
+      raycaster = new THREE.Raycaster();
+      up = new THREE.Vector3(0, 1, 0);
+      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
+
+      portal = new Portal(THREE, { detail });
+      portal.root.visible = false;
+      scene.add(portal.root);
+
+      // The outline to aim with: the door's step and the way its leaf
+      // swings, dashed where the floor under it is only assumed.
+      reticle = new THREE.Group();
+      solid = doorOutline(THREE);
+      dashed = doorOutline(THREE, { dashed: true });
+      dashed.visible = false;
+      reticle.add(solid, dashed);
+      reticle.visible = false;
+      scene.add(reticle);
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      // Where the browser shows its AR without the page over it, a tap on
+      // the view places the door, then opens and shuts it.
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        if (!placed) place();
+        else toggleDoor();
+      });
+      Object.assign(window.quarDemo, {
+        portal,
+        portalNow: () => {
+          const stage = $('stage').getBoundingClientRect();
+          return {
+            placed,
+            sizedBy,
+            holds: session.holds(portal.root),
+            located: session.located(portal.root),
+            visible: portal.root.visible,
+            root: portal.root.position.toArray(),
+            scale: portal.root.scale.x,
+            placedFrom,
+            ring: reticle.visible ? reticle.position.toArray() : null,
+            assumed,
+            stage: [stage.width, stage.height],
+            opening: placed ? portal.openingOnScreen(camera, stage.width, stage.height) : null,
+            ...portal.state(),
+          };
+        },
+      });
+      return prepared;
+    });
+
+    wireSessionStart(ready, { started: forget, ended: forget });
+
+    $('place-btn').addEventListener('click', place);
+    $('open-btn').addEventListener('click', toggleDoor);
+    $('move-btn').addEventListener('click', () => {
+      if (portal) takeUp();
+    });
+  </script>
+</body>
+</html>

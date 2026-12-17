@@ -21,7 +21,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'record.html',
 ];
@@ -3558,6 +3558,467 @@ test('toy railway at a desk: on the made-up room\'s table at its real size, the 
   expect(problems).toEqual([]);
 });
 
+/** The door to the sea as it stands: where it is, how big, whether it is held, how far open, and which side of it the phone is on. */
+function portalNow(page) {
+  return page.evaluate(() => window.quarDemo.portalNow());
+}
+
+/**
+ * Where points are seen on the stage: points in the metres of a door's own
+ * group (`door`, else the demo's door: its foot at the origin, its front
+ * towards +z), the bounds of all of them in the stage's CSS pixels, clamped
+ * to the stage; null where one is behind the camera.
+ */
+function seenOnStage(page, points, door = null) {
+  return page.evaluate(({ points, door }) => {
+    const { camera, THREE } = door ? window.ar : window.quarDemo;
+    const group = door ? window.ar[door] : window.quarDemo.portal.root;
+    const stage = document.getElementById('stage').getBoundingClientRect();
+    group.updateMatrixWorld(true);
+    camera.updateMatrixWorld();
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const point of points) {
+      const v = new THREE.Vector3(...point).applyMatrix4(group.matrixWorld).project(camera);
+      if (v.z > 1 || v.z < -1) return null;
+      const [x, y] = [((v.x + 1) / 2) * stage.width, ((1 - v.y) / 2) * stage.height];
+      box.splice(0, 4, Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x), Math.max(box[3], y));
+    }
+    return [Math.max(0, box[0]), Math.max(0, box[1]), Math.min(stage.width, box[2]), Math.min(stage.height, box[3])];
+  }, { points, door });
+}
+
+/**
+ * The mean colour of regions of a picture of the stage: the stage as shown
+ * (the page's readout, hint and buttons hidden for the moment; with `whole`
+ * the whole page, where the browser's AR has taken the page's canvas out of
+ * the stage to show it over the page), or with `photo` the photo the page
+ * shows, drawn at the stage's size. Each region is `[left, top, right,
+ * bottom]` in the stage's CSS pixels; each colour `{ r, g, b, cyan }`,
+ * `cyan` how much greener and bluer than red it is (the sea's water and
+ * sand: the room's walls, floor and the made-up room's grey are not), or
+ * null where the region is under 4 pixels across.
+ */
+async function stageColours(page, regions, { photo = false, whole = false } = {}) {
+  let png = null;
+  if (!photo) {
+    const style = await page.addStyleTag({ content: '#readout, #details, #hint, #actions, #dock, .viewfinder { visibility: hidden !important; }' });
+    png = (await (whole ? page.screenshot() : page.locator('#stage').screenshot())).toString('base64');
+    await style.evaluate((tag) => tag.remove());
+  }
+  return page.evaluate(async ({ png, regions }) => {
+    let image = document.querySelector('.capture-view img');
+    if (png) {
+      image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+    }
+    await image.decode();
+    const stage = document.getElementById('stage').getBoundingClientRect();
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [Math.round(stage.width), Math.round(stage.height)];
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const colours = {};
+    for (const [name, region] of Object.entries(regions)) {
+      const [left, top, right, bottom] = (region || [0, 0, 0, 0]).map(Math.round);
+      const [x, y] = [Math.max(0, left), Math.max(0, top)];
+      const [w, h] = [Math.min(canvas.width, right) - x, Math.min(canvas.height, bottom) - y];
+      if (w < 4 || h < 4) {
+        colours[name] = null;
+        continue;
+      }
+      const data = ctx.getImageData(x, y, w, h).data;
+      const sum = [0, 0, 0];
+      for (let i = 0; i < data.length; i += 4) for (let c = 0; c < 3; c += 1) sum[c] += data[i + c];
+      const [r, g, b] = sum.map((v) => Math.round(v / (data.length / 4)));
+      colours[name] = { r, g, b, cyan: Math.round((g + b) / 2 - r) };
+    }
+    return colours;
+  }, { png, regions });
+}
+
+/**
+ * What the door to the sea's canvas drew, read back in the very frame it
+ * was drawn: the engine's camera never stops moving, and a screenshot
+ * comes a moment after the frame a projection was made in, when the open
+ * door may stand where the sea was. Each area is door-local points (the
+ * bounds of where they are seen) or `{ view: [left, top, right, bottom] }`
+ * in shares of the view. For each: `alpha`, how much of it the page
+ * covered (0 where only the camera's picture shows), and the colour of
+ * what it drew there with its `cyan`; null where the area is behind the
+ * camera or under 12 by 8 pixels on the stage. With `tutorial`, the door
+ * to the sea tutorial's page (`window.ar`) instead of the demo.
+ */
+function drawnThere(page, areas, { tutorial = false } = {}) {
+  return page.evaluate(([areas, tutorial]) => new Promise((resolve) => {
+    // The demo's door, or the tutorial page's.
+    const { renderer, THREE, ...rest } = tutorial ? window.ar : window.quarDemo;
+    const door = tutorial ? rest.door : rest.portal.root;
+    const render = renderer.render;
+    renderer.render = function (scene, camera) {
+      render.call(this, scene, camera);
+      renderer.render = render;
+      const gl = renderer.getContext();
+      const [width, height] = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+      const pixels = new Uint8Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      const ratio = renderer.getPixelRatio();
+      door.updateMatrixWorld(true);
+      const result = {};
+      for (const [name, area] of Object.entries(areas)) {
+        result[name] = null;
+        // Bounds in the drawing buffer, its rows from the bottom.
+        let box = null;
+        if (area.view) {
+          const [left, top, right, bottom] = area.view;
+          box = [left * width, (1 - bottom) * height, right * width, (1 - top) * height];
+        } else {
+          box = [Infinity, Infinity, -Infinity, -Infinity];
+          for (const point of area) {
+            const v = new THREE.Vector3(...point).applyMatrix4(door.matrixWorld).project(camera);
+            if (v.z > 1 || v.z < -1) box = null;
+            if (!box) break;
+            const [x, y] = [((v.x + 1) / 2) * width, ((v.y + 1) / 2) * height];
+            box = [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x), Math.max(box[3], y)];
+          }
+        }
+        if (!box) continue;
+        const [left, bottom] = [Math.max(0, Math.round(box[0])), Math.max(0, Math.round(box[1]))];
+        const [right, top] = [Math.min(width, Math.round(box[2])), Math.min(height, Math.round(box[3]))];
+        if (right - left < 12 * ratio || top - bottom < 8 * ratio) continue;
+        const sum = [0, 0, 0, 0];
+        for (let y = bottom; y < top; y += 1) {
+          for (let x = left; x < right; x += 1) for (let c = 0; c < 4; c += 1) sum[c] += pixels[(y * width + x) * 4 + c];
+        }
+        // The canvas's colours are multiplied by its alpha: what was drawn
+        // is the sum of the colour over the sum of the cover.
+        const cover = sum[3] / 255;
+        const [r, g, b] = sum.slice(0, 3).map((v) => (cover > 0 ? Math.round(v / cover) : 0));
+        result[name] = {
+          alpha: Math.round((cover / ((right - left) * (top - bottom))) * 1000) / 1000,
+          r, g, b, cyan: Math.round((g + b) / 2 - r),
+          box: [left, height - top, right, height - bottom].map((v) => Math.round(v / ratio)),
+        };
+      }
+      resolve(result);
+    };
+  }), [areas, tutorial]);
+}
+
+/** The middle of a doorway seen on the stage (`opening`, as `portalNow` gives it): a quarter of its width in from each side, a sixth of its height seen from its top and bottom. */
+function middleOf(opening, stage) {
+  const [left, right] = [Math.max(0, opening.left), Math.min(stage[0], opening.right)];
+  const [top, bottom] = [Math.max(0, opening.top), Math.min(stage[1], opening.bottom)];
+  const [across, high] = [right - left, bottom - top];
+  return [left + across / 4, top + high / 6, right - across / 4, bottom - high / 6];
+}
+
+/** What the sea looks like to `stageColours`, and what the room does. */
+const SEA_CYAN = 30;
+const ROOM_CYAN = 15;
+
+test('door to the sea on the engine: on the floor the engine found, at its real size by the phone\'s height, opened, the sea through the doorway and the room round it', async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
+  // A phone looking 35 degrees down at a floor 1.2 m below it, held still
+  // for its first 8 seconds: until it moves, the engine maps nothing, and
+  // the outline lies on a floor taken to be there. (Moving from the start,
+  // the engine once found the floor before the test had seen that.)
+  await cameraInRoom(page, 35, { still: 8 });
+  const { problems } = watch(page);
+  await page.goto('/portal-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+
+  // Until the engine has found the floor, the outline lies dashed on a
+  // floor taken to be there.
+  await expect.poll(() => page.evaluate(() => window.quarDemo.portalNow().assumed), { timeout: 30_000 }).toBe(true);
+  await expect(page.locator('#aim')).toHaveText('A floor taken to be there');
+  // Once the camera has travelled a little, the engine finds it, and the
+  // session sizes its world by the phone held 1.4 m above it.
+  await expect(page.locator('#aim')).toHaveText(/^(The floor|Something level)/, { timeout: 120_000 });
+  await expect.poll(() => page.evaluate(() => window.quarDemo.session.scaleFrom), { timeout: 30_000 }).toBe('height');
+  await page.click('#place-btn');
+  await expect(page.locator('#door')).toHaveText('Shut');
+  const placed = await portalNow(page);
+  expect([placed.holds, placed.visible, placed.sizedBy, placed.scale]).toEqual([true, true, 'height', 1]);
+  await expect(page.locator('#size')).toHaveText('Real size if the phone is held 1.4 m above the floor: the doorway 90 cm wide and 2.05 m high');
+  // From the front, the doorway is masked behind the door's plane, and the
+  // sea is drawn only where the doorway is.
+  expect([placed.mask, placed.seaStencil, placed.seaDrawn, placed.inside, placed.behind]).toEqual(['behind', 'equal', true, false, false]);
+
+  await page.click('#open-btn');
+  await expect(page.locator('#door')).toHaveText('Open', { timeout: 15_000 });
+  await expect(page.locator('#open-btn')).toHaveText('Close the door');
+
+  // Through the doorway, the sea, drawn by the page; on the floor between
+  // the phone and the door, nothing drawn: the camera's picture of the
+  // room. (The phone looks 35 degrees down, so the top of the view is level
+  // with it: the lower part of the doorway, where the sea's sand is seen.
+  // Without the stencil the sea would lie under the floor in front of the
+  // door as well, beyond the door's plane.)
+  const seen = await drawnThere(page, {
+    sea: [[-0.25, 0.15, 0], [0.25, 0.15, 0], [-0.25, 0.7, 0], [0.25, 0.7, 0]],
+    room: { view: [0.2, 0.86, 0.8, 0.98] },
+  });
+  await page.screenshot({ path: testInfo.outputPath('portal-engine.png') });
+  console.log(`door to the sea on the engine: placed ${placed.placedFrom.toFixed(2)} m away; drawn through the doorway ${JSON.stringify(seen.sea)}, and in front of it ${JSON.stringify(seen.room)}`);
+  expect(seen.sea.alpha).toBeGreaterThan(0.95);
+  expect(seen.sea.cyan).toBeGreaterThan(SEA_CYAN);
+  expect(seen.room.alpha).toBeLessThan(0.1);
+
+  // Move: taken up, and the outline back to put it down again.
+  await page.click('#move-btn');
+  await expect(page.locator('#door')).toHaveText('Not placed');
+  await expect(page.locator('#place-btn')).toBeVisible();
+  const taken = await portalNow(page);
+  expect([taken.holds, taken.visible]).toEqual([false, false]);
+  expect(problems).toEqual([]);
+});
+
+test('door to the sea on the browser\'s own AR: at its real size on the floor, held while the phone walks through it into the sea and out again, gone when the AR view ends', async ({ page }, testInfo) => {
+  test.setTimeout(150_000);
+  await phoneWithWebXR(page);
+  const { problems } = watch(page);
+  await page.goto('/portal-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+
+  // Over open floor, looking straight down: the outline on the floor, 1.55 m
+  // below, and the door put down there facing the bottom of the screen (+z).
+  await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+  await expect.poll(async () => {
+    const ring = (await portalNow(page)).ring;
+    return ring && Math.hypot(ring[0] - 0.5, ring[1] + 1.55, ring[2] - 0.5) < 0.02;
+  }, { timeout: 10_000 }).toBe(true);
+  await press(page, 'place-btn');
+  await expect(page.locator('#door')).toHaveText('Shut');
+  await expect(page.locator('#size')).toHaveText('Real size, the doorway 90 cm wide and 2.05 m high');
+  const placed = await portalNow(page);
+  expect([placed.holds, placed.sizedBy, placed.scale]).toEqual([true, 'metres', 1]);
+  const front = await page.evaluate(() => {
+    const { portal, THREE } = window.quarDemo;
+    return new THREE.Vector3(0, 0, 1).applyQuaternion(portal.root.quaternion).toArray();
+  });
+  expect(front[2]).toBeGreaterThan(0.999);
+  await press(page, 'open-btn');
+  await expect(page.locator('#door')).toHaveText('Open', { timeout: 15_000 });
+
+  // In front of it, looking at the doorway: the sea through it.
+  await holdPhone(page, { x: 0.5, z: 1.25, down: 15 });
+  await expect(page.locator('#where')).toHaveText('In the room');
+  const before = await portalNow(page);
+  const ahead = await stageColours(page, { sea: middleOf(before.opening, before.stage) }, { whole: true });
+  expect(ahead.sea.cyan).toBeGreaterThan(SEA_CYAN);
+
+  // Through the doorway, a step at a time: into the sea.
+  for (const z of [1.0, 0.75, 0.5, 0.25, 0, -0.25, -0.4]) {
+    await holdPhone(page, { x: 0.5, z, down: 0 });
+    await page.waitForTimeout(250);
+  }
+  await expect(page.locator('#where')).toHaveText('In the sea');
+  await expect(page.locator('#hint')).toHaveText('You are in the sea. Turn round: the room is through the doorway. Walk back through it to leave.');
+  const inside = await portalNow(page);
+  expect([inside.inside, inside.mask, inside.seaStencil, inside.leafStencil, inside.crossings]).toEqual([true, 'in front', 'not equal', 'equal', { in: 1, out: 0 }]);
+  // The door stays where it was put.
+  expect(Math.hypot(...inside.root.map((v, i) => v - placed.root[i]))).toBeLessThan(0.001);
+  expect(inside.located).toBe(true);
+  // Away from the door, where the room's table and wall are, the sea.
+  const stage = inside.stage;
+  const away = await stageColours(page, { sea: [stage[0] * 0.25, stage[1] * 0.3, stage[0] * 0.75, stage[1] * 0.7] }, { whole: true });
+  await page.screenshot({ path: testInfo.outputPath('portal-webxr-sea.png') });
+  // Turned round: the room through the doorway.
+  await page.evaluate(() => window.xrDevice.quaternion.set(0, 1, 0, 0));
+  await page.waitForTimeout(500);
+  const turned = await portalNow(page);
+  const back = await stageColours(page, { room: middleOf(turned.opening, turned.stage) }, { whole: true });
+  console.log(`door to the sea on WebXR: through the doorway ${JSON.stringify(ahead.sea)}; in the sea, away from it ${JSON.stringify(away.sea)}, through it ${JSON.stringify(back.room)}`);
+  expect(away.sea.cyan).toBeGreaterThan(SEA_CYAN);
+  expect(back.room.cyan).toBeLessThan(ROOM_CYAN);
+  await page.screenshot({ path: testInfo.outputPath('portal-webxr-back.png') });
+
+  // And back through it into the room.
+  for (const z of [-0.25, 0, 0.25, 0.5, 0.75, 1.0]) {
+    await holdPhone(page, { x: 0.5, z, down: 0 });
+    await page.evaluate(() => window.xrDevice.quaternion.set(0, 1, 0, 0));
+    await page.waitForTimeout(250);
+  }
+  await expect(page.locator('#where')).toHaveText('In the room');
+  const out = await portalNow(page);
+  expect([out.inside, out.mask, out.seaStencil, out.crossings]).toEqual([false, 'behind', 'equal', { in: 1, out: 1 }]);
+  expect(Math.hypot(...out.root.map((v, i) => v - placed.root[i]))).toBeLessThan(0.001);
+
+  // Leaving the AR view brings the start screen back, and the door goes.
+  await page.evaluate(() => window.xrSession.end());
+  await expect(page.locator('#start')).toBeVisible();
+  await expect(page.locator('#door')).toHaveText('Not placed');
+  expect((await portalNow(page)).visible).toBe(false);
+  expect(problems).toEqual([]);
+});
+
+test('door to the sea on the browser\'s own AR: a photo shows the sea through the doorway and the camera\'s picture above the door', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  // Camera access emulated, the browser's picture a plain wall (what it
+  // shows is far off and a centimetre wide): whatever of the sea the photo
+  // shows is the page's drawing, drawn again for the photo into a target of
+  // the session's own, which needs a stencil as the canvas has one.
+  await phoneWithWebXR(page, { camera: { picture: '/assets/demo-qr.svg', side: 0.01, at: [0, 0, -20], fovy: 60, longest: 1280, bottomUp: true } });
+  const { problems } = watch(page);
+  await page.goto('/portal-demo.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+  await expect(page.locator('#xr-features')).toContainText('camera-access');
+  await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+  await expect.poll(async () => {
+    const ring = (await portalNow(page)).ring;
+    return ring && Math.hypot(ring[0] - 0.5, ring[1] + 1.55, ring[2] - 0.5) < 0.02;
+  }, { timeout: 10_000 }).toBe(true);
+  await press(page, 'place-btn');
+  await press(page, 'open-btn');
+  await expect(page.locator('#door')).toHaveText('Open', { timeout: 15_000 });
+  // In front of it, looking up at its head: the doorway's top, the frame's
+  // head, and the wall above it.
+  await holdPhone(page, { x: 0.5, z: 1.3, down: -30 });
+  await page.waitForTimeout(500);
+  const regions = {
+    sea: await seenOnStage(page, [[-0.25, 1.6, 0], [0.25, 1.6, 0], [-0.25, 1.95, 0], [0.25, 1.95, 0]]),
+    above: await seenOnStage(page, [[-0.25, 2.45, 0], [0.25, 2.45, 0], [-0.25, 2.7, 0], [0.25, 2.7, 0]]),
+  };
+  const shown = await stageColours(page, regions, { whole: true });
+  await press(page, 'photo-btn');
+  await expect(page.locator('#capture-sheet')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('#capture-caption')).toHaveText('Photo');
+  const photo = await stageColours(page, regions, { photo: true });
+  console.log(`door to the sea on WebXR, a photo: shown, through the doorway ${JSON.stringify(shown.sea)}, above the door ${JSON.stringify(shown.above)}; in the photo ${JSON.stringify(photo.sea)} and ${JSON.stringify(photo.above)}`);
+  expect(photo.sea.cyan).toBeGreaterThan(SEA_CYAN);
+  expect(photo.above.cyan).toBeLessThan(ROOM_CYAN);
+  await page.screenshot({ path: testInfo.outputPath('portal-webxr-photo.png') });
+  expect(problems).toEqual([]);
+});
+
+test('door to the sea at a desk: on the made-up room\'s floor at its real size, opened onto the sea, walked through and back, a photo, the buttons clear of each other', async ({ page }, testInfo) => {
+  test.setTimeout(300_000);
+  const { problems } = watch(page);
+  await page.goto('/portal-demo.html?tracking=preview');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#backend')).toHaveText('A made-up room (preview)');
+  const look = (yaw, pitch) => page.evaluate(([yaw, pitch]) => {
+    const { camera } = window.quarDemo;
+    const perRadian = document.getElementById('stage').getBoundingClientRect().height / ((camera.fov * Math.PI) / 180);
+    return [Math.round(yaw * perRadian), Math.round(pitch * perRadian)];
+  }, [yaw, pitch]).then(([dx, dy]) => dragTheRoom(page, dx, dy, 2));
+  // Walked in a hurry (Shift): the sea is slow to draw on the processor,
+  // and each frame counts for a tenth of a second at most.
+  const walk = async (key, until) => {
+    await page.keyboard.down('Shift');
+    await page.keyboard.down(key);
+    await expect.poll(async () => until((await previewState(page)).camera), { timeout: 30_000 }).toBe(true);
+    await page.keyboard.up(key);
+    await page.keyboard.up('Shift');
+  };
+
+  // To the left of the table, by the wall behind: open floor ahead, to the
+  // wall ahead. A look down at it, 2.6 m ahead.
+  await walk('KeyA', (at) => at[0] < -1.75);
+  await walk('KeyS', (at) => at[2] > 1.15);
+  const down = Math.atan2(1.5, 2.6);
+  await look(0, -down);
+  await expect(page.locator('#aim')).toHaveText(/^The floor/, { timeout: 10_000 });
+  await page.click('#place-btn');
+  await expect(page.locator('#door')).toHaveText('Shut');
+  await expect(page.locator('#size')).toHaveText('Real size, the doorway 90 cm wide and 2.05 m high');
+  const placed = await portalNow(page);
+  expect([placed.holds, placed.located, placed.sizedBy, placed.scale]).toEqual([true, true, 'metres', 1]);
+  expect(Math.abs(placed.root[1] + 1.5)).toBeLessThan(0.01);
+
+  // Looking up at it, opened: the sea through the doorway, and the room's
+  // wall above the door.
+  await look(0, down - 0.14);
+  await page.click('#open-btn');
+  await expect(page.locator('#door')).toHaveText('Open', { timeout: 15_000 });
+  const open = await portalNow(page);
+  const regions = {
+    sea: middleOf(open.opening, open.stage),
+    room: [open.opening.frameLeft + 10, 4, open.opening.frameRight - 10, open.opening.frameTop - 10],
+  };
+  const shown = await stageColours(page, regions);
+  expect(shown.sea.cyan).toBeGreaterThan(SEA_CYAN);
+  expect(shown.room.cyan).toBeLessThan(ROOM_CYAN);
+  await page.screenshot({ path: testInfo.outputPath('portal-desk-open.png') });
+
+  // A photo, with the sea in the doorway and the room round it.
+  await page.click('#photo-btn');
+  await expect(page.locator('#capture-sheet')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('#capture-caption')).toHaveText('Photo');
+  await expect(page.locator('#save-btn')).toHaveAttribute('download', /^quar-photo-\d{8}-\d{6}\.jpg$/);
+  const photo = await stageColours(page, regions, { photo: true });
+  console.log(`door to the sea at a desk: through the doorway ${JSON.stringify(shown.sea)}, above the door ${JSON.stringify(shown.room)}; in the photo ${JSON.stringify(photo.sea)} and ${JSON.stringify(photo.room)}`);
+  expect(photo.sea.cyan).toBeGreaterThan(SEA_CYAN);
+  expect(photo.room.cyan).toBeLessThan(ROOM_CYAN);
+  await page.click('#close-btn');
+  await expect(page.locator('#capture-sheet')).toBeHidden();
+
+  // Walked through: in the sea, the sea all round.
+  await walk('KeyW', (at) => at[2] < -3.6);
+  await expect(page.locator('#where')).toHaveText('In the sea');
+  const inside = await portalNow(page);
+  expect([inside.inside, inside.mask, inside.seaStencil, inside.crossings]).toEqual([true, 'in front', 'not equal', { in: 1, out: 0 }]);
+  // All the middle of the view is drawn by the page: the sea, and nothing
+  // of the room. (Its colour is not held there: the walk ends where the
+  // sardines and the reef fish swim, and a fish close by fills the view.)
+  const ahead = await drawnThere(page, { sea: { view: [0.2, 0.25, 0.8, 0.75] } });
+  expect(ahead.sea.alpha).toBeGreaterThan(0.95);
+  // Turned round: the room through the doorway, and the sea round the door.
+  await look(Math.PI / 2, 0);
+  await look(Math.PI / 2, 0);
+  const turned = await portalNow(page);
+  const back = await stageColours(page, {
+    room: middleOf(turned.opening, turned.stage),
+    sea: [turned.opening.frameLeft + 10, 4, turned.opening.frameRight - 10, turned.opening.frameTop - 10],
+  });
+  console.log(`door to the sea at a desk, in the sea: ahead ${JSON.stringify(ahead.sea)}; turned round, through the doorway ${JSON.stringify(back.room)}, above the door ${JSON.stringify(back.sea)}`);
+  expect(back.room.cyan).toBeLessThan(ROOM_CYAN);
+  expect(back.sea.cyan).toBeGreaterThan(SEA_CYAN);
+  await page.screenshot({ path: testInfo.outputPath('portal-desk-back.png') });
+
+  // Walked back through it: in the room again.
+  await walk('KeyW', (at) => at[2] > 0.2);
+  await expect(page.locator('#where')).toHaveText('In the room');
+  expect((await portalNow(page)).crossings).toEqual({ in: 1, out: 1 });
+
+  // The photo and record buttons keep off the readout and the buttons at
+  // the foot of the view, upright and on its side.
+  const boxes = () => page.evaluate(() => {
+    const box = (id) => {
+      const el = document.getElementById(id);
+      if (!el || !el.getClientRects().length) return null;
+      const { top, bottom, left, right } = el.getBoundingClientRect();
+      return { top, bottom, left, right };
+    };
+    return { buttons: [box('photo-btn'), box('record-btn')], others: { readout: box('readout'), actions: box('actions') } };
+  });
+  const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  for (const [width, height] of [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(async () => {
+      const { buttons, others } = await boxes();
+      const clashes = [];
+      buttons.forEach((button, i) => {
+        const name = i ? 'record' : 'photo';
+        if (!button) {
+          clashes.push(`${name} not shown`);
+          return;
+        }
+        if (button.left < 0 || button.top < 0 || button.right > width || button.bottom > height) clashes.push(`${name} off the screen`);
+        for (const [what, other] of Object.entries(others)) if (other && meet(button, other)) clashes.push(`${name} on the ${what}`);
+      });
+      return clashes;
+    }, { message: `at ${width} by ${height}` }).toEqual([]);
+  }
+  expect(problems).toEqual([]);
+});
+
 /** The lungs demo as it stands: where the lungs are, how big, and what the story has done to them. */
 function lungsState(page) {
   return page.evaluate(() => {
@@ -7048,7 +7509,7 @@ test('on a headset\'s own AR: both eyes drawn, the ring where a controller point
  * way. Done in drags of at most 300 px from the middle of the stage, so that
  * the pointer stays on it.
  */
-async function dragTheRoom(page, dx, dy) {
+async function dragTheRoom(page, dx, dy, steps = 12) {
   const stage = await page.locator('#stage').boundingBox();
   const x = stage.x + stage.width / 2;
   const y = stage.y + stage.height * 0.55;
@@ -7056,7 +7517,7 @@ async function dragTheRoom(page, dx, dy) {
   for (let i = 0; i < drags; i += 1) {
     await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(x + dx / drags, y + dy / drags, { steps: 12 });
+    await page.mouse.move(x + dx / drags, y + dy / drags, { steps });
     await page.mouse.up();
   }
 }
@@ -8642,6 +9103,145 @@ test.describe('the tutorials', () => {
     await expect(page.locator('#start')).toBeVisible();
     await expect(page.locator('#coaching')).toBeHidden();
     expect(await page.evaluate(() => [window.ar.rug, window.ar.session.held.length])).toEqual([null, 0]);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  /** The door to the sea's page: whether its doorway is placed, whether the camera is in the sea, and the camera in the doorway's own metres. */
+  const doorwaySides = (page) => page.evaluate(() => window.ar.sides());
+
+  test('a door to the sea, in the made-up room: the doorway on the floor, the sea through it and the room round it, walked through and back', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(150_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/portal.html?tracking=preview');
+    await start(page);
+    const look = (yaw, pitch) => page.evaluate(([yaw, pitch]) => {
+      const { camera } = window.ar;
+      const perRadian = document.getElementById('stage').getBoundingClientRect().height / ((camera.fov * Math.PI) / 180);
+      return [Math.round(yaw * perRadian), Math.round(pitch * perRadian)];
+    }, [yaw, pitch]).then(([dx, dy]) => dragTheRoom(page, dx, dy, 2));
+    const walk = async (key, until) => {
+      await page.keyboard.down('Shift');
+      await page.keyboard.down(key);
+      await expect.poll(async () => until((await tutorialState(page)).camera), { timeout: 30_000 }).toBe(true);
+      await page.keyboard.up(key);
+      await page.keyboard.up('Shift');
+    };
+    // Looking ahead the view lands on the wall: no ring.
+    await expect(page.locator('#hint')).toHaveText('Point at the floor and move the phone slowly from side to side.', { timeout: 10_000 });
+    // To the left of the table, by the wall behind, and a look down at the
+    // open floor 2.6 m ahead.
+    await walk('KeyA', (at) => at[0] < -1.75);
+    await walk('KeyS', (at) => at[2] > 1.15);
+    const down = Math.atan2(1.5, 2.6);
+    await look(0, -down);
+    await expect.poll(() => tutorialState(page).then((state) => state.ring && state.ring[1]), { timeout: 10_000 }).toBeCloseTo(-1.5, 3);
+    await page.click('#place-btn');
+    const placed = await tutorialState(page);
+    expect(placed.held.length).toBe(1);
+    expect(placed.held[0][1]).toBeCloseTo(-1.5, 3);
+    expect(placed.located).toEqual([true]);
+    await expect(page.locator('#hint')).toHaveText('Walk through the doorway into the sea.');
+
+    // Looking up at it: the sea through the doorway, the room's wall above it.
+    await look(0, down - 0.14);
+    await page.waitForTimeout(300);
+    const regions = async (inThe, round) => {
+      const opening = await seenOnStage(page, [[-0.2, 0.5, 0], [0.2, 0.5, 0], [-0.2, 1.5, 0], [0.2, 1.5, 0]], 'door');
+      const head = await seenOnStage(page, [[-0.48, 2.08, 0.06], [0.48, 2.08, 0.06]], 'door');
+      return { [inThe]: opening, [round]: [head[0], 4, head[2], head[1] - 10] };
+    };
+    const shown = await stageColours(page, await regions('sea', 'room'));
+    expect(shown.sea.cyan).toBeGreaterThan(SEA_CYAN);
+    expect(shown.room.cyan).toBeLessThan(ROOM_CYAN);
+    await page.screenshot({ path: testInfo.outputPath('portal-tutorial-front.png') });
+
+    // Through it: in the sea, the sea all round.
+    await walk('KeyW', (at) => at[2] < -3.6);
+    expect((await doorwaySides(page)).inside).toBe(true);
+    await expect(page.locator('#hint')).toHaveText('You are in the sea. Turn round: the room is through the doorway. Walk back through it to leave.');
+    // All the middle of the view is drawn by the page, and above eye level,
+    // where no fish swims, it is the water. (The walk ends where the fish
+    // swim round, and one close by fills the middle of the view.)
+    const ahead = await drawnThere(page, { sea: { view: [0.2, 0.25, 0.8, 0.75] }, water: { view: [0.1, 0.06, 0.9, 0.2] } }, { tutorial: true });
+    expect(ahead.sea.alpha).toBeGreaterThan(0.95);
+    expect(ahead.water.alpha).toBeGreaterThan(0.95);
+    expect(ahead.water.cyan).toBeGreaterThan(SEA_CYAN);
+    // Turned round: the room through the doorway, the sea above it.
+    await look(Math.PI / 2, 0);
+    await look(Math.PI / 2, 0);
+    await page.waitForTimeout(300);
+    const back = await stageColours(page, await regions('room', 'sea'));
+    console.log(`a door to the sea, the tutorial's page: through the doorway ${JSON.stringify(shown.sea)}, above it ${JSON.stringify(shown.room)}; in the sea ${JSON.stringify(ahead.sea)}, above eye level ${JSON.stringify(ahead.water)}; turned round, through the doorway ${JSON.stringify(back.room)}, above it ${JSON.stringify(back.sea)}`);
+    expect(back.room.cyan).toBeLessThan(ROOM_CYAN);
+    expect(back.sea.cyan).toBeGreaterThan(SEA_CYAN);
+    await page.screenshot({ path: testInfo.outputPath('portal-tutorial-back.png') });
+
+    // Back through it: in the room again, the doorway where it was put.
+    await walk('KeyW', (at) => at[2] > 0.2);
+    expect((await doorwaySides(page)).inside).toBe(false);
+    await expect(page.locator('#hint')).toHaveText('Walk through the doorway into the sea.');
+    expect(apart((await tutorialState(page)).held[0], placed.held[0])).toBeLessThan(1e-6);
+    // Move takes it up.
+    await page.click('#move-btn');
+    expect((await tutorialState(page)).held).toEqual([]);
+    await expect(page.locator('#place-btn')).toBeVisible();
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('a door to the sea, on the engine: the doorway stood on level ground the engine has found', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    // A phone looking 35 degrees down at a floor 1.2 m below it.
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/portal.html');
+    await start(page);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#place-btn');
+    await expect.poll(() => tutorialState(page).then((state) => state.held.length)).toBe(1);
+    const state = await tutorialState(page);
+    expect([state.backend, state.thread, state.located[0]]).toEqual(['engine', 'worker', true]);
+    expect((await doorwaySides(page)).placed).toBe(true);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('a door to the sea, on the browser\'s own AR: the doorway on the floor, held while the phone walks through it and back, gone when the AR view ends', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/portal.html');
+    await start(page);
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await expect.poll(() => tutorialState(page).then((state) => state.ring && apart(state.ring, [0.5, -1.55, 0.5])), { timeout: 10_000 }).toBeLessThan(0.02);
+    await press(page, 'place-btn');
+    const placed = await tutorialState(page);
+    expect([placed.backend, placed.units]).toEqual(['webxr', 'metres']);
+    expect(apart(placed.held[0], [0.5, -1.55, 0.5])).toBeLessThan(0.02);
+    // Looking straight down, its front faces the bottom of the screen: +z.
+    const front = await page.evaluate(() => new window.ar.THREE.Vector3(0, 0, 1).applyQuaternion(window.ar.door.quaternion).toArray());
+    expect(front[2]).toBeGreaterThan(0.999);
+    // In front of it, then through it a step at a time: into the sea.
+    for (const z of [1.25, 1.0, 0.75, 0.5, 0.25, 0, -0.25, -0.4]) {
+      await holdPhone(page, { x: 0.5, z, down: 0 });
+      await page.waitForTimeout(250);
+    }
+    expect((await doorwaySides(page)).inside).toBe(true);
+    await expect(page.locator('#hint')).toHaveText('You are in the sea. Turn round: the room is through the doorway. Walk back through it to leave.');
+    const inside = await tutorialState(page);
+    expect(apart(inside.held[0], placed.held[0])).toBeLessThan(0.001);
+    expect(inside.located).toEqual([true]);
+    // And back out.
+    for (const z of [-0.25, 0, 0.25, 0.5, 0.75]) {
+      await holdPhone(page, { x: 0.5, z, down: 0 });
+      await page.waitForTimeout(250);
+    }
+    expect((await doorwaySides(page)).inside).toBe(false);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await tutorialState(page)).held).toEqual([]);
     onlyThisSite(requests, baseURL);
     expect(problems).toEqual([]);
   });

@@ -80,6 +80,18 @@ const WAY_UP_EVERY = 2;
 /** A render target as Three.js makes one: the class is taken from the one it draws the browser's frames into. */
 type RenderTargetMaker = new (width: number, height: number, options?: Record<string, unknown>) => WebGLRenderTarget;
 
+/**
+ * The options a photo's render target is made with: sRGB, as the screen
+ * (Three.js draws into a target in linear light, and a target that stores
+ * sRGB encodes it as it is written); smoothed edges and a depth buffer, as
+ * the renderer's own; and a stencil buffer where the renderer's canvas has
+ * one, so that a page that draws by the stencil (a doorway drawn first, a
+ * world only where it was) photographs as it is seen.
+ */
+export function captureTargetOptions(context: { getContextAttributes(): WebGLContextAttributes | null } | null): Record<string, unknown> {
+  return { colorSpace: 'srgb', samples: 4, depthBuffer: true, stencilBuffer: context?.getContextAttributes()?.stencil === true };
+}
+
 /** A pose as position and turn. */
 interface Placement {
   p: Vec3;
@@ -522,7 +534,9 @@ export class WebXRBackend implements Backend {
       renderer.resetState();
       renderer.setRenderTarget(target);
       renderer.autoClear = false;
-      renderer.clearDepth();
+      // Depth and stencil cleared, the picture kept: the stencil may hold
+      // what the last photo's page drew into it.
+      renderer.clear(false, true, true);
       renderer.render(scene, camera);
       if (this.capturePixels.length !== size.width * size.height * 4) this.capturePixels = new Uint8Array(size.width * size.height * 4);
       pixels = this.capturePixels;
@@ -558,10 +572,7 @@ export class WebXRBackend implements Backend {
     const Maker = (drawingTo as { constructor?: RenderTargetMaker } | null)?.constructor;
     if (!drawingTo || typeof Maker !== 'function') throw new ARSessionError('A photo cannot be drawn here: Three.js draws the browser\'s frames in a way this does not know.');
     kept?.dispose();
-    // sRGB, as the screen: Three.js draws into a target in linear light, and
-    // a target that stores sRGB encodes it as it is written. Smoothed edges,
-    // as the renderer's own.
-    this.captureTarget = new Maker(width, height, { colorSpace: 'srgb', samples: 4, depthBuffer: true });
+    this.captureTarget = new Maker(width, height, captureTargetOptions(this.options.renderer.getContext()));
     return this.captureTarget;
   }
 

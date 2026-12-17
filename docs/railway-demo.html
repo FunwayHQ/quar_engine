@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Toy railway", "description": "A wooden toy railway in AR, in the phone's browser: two trains run round their loops, through a tunnel, past a station and over a level crossing.", "url": "https://engine.quar.pro/railway-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=b57cbbea6f">
+  <link rel="stylesheet" href="assets/quar.css?v=9d1498260b">
   <style>
     /* Three readings share the bar. If they do not all fit, it is the state
        word that gives way: the brackets say the same thing in colour. */
@@ -140,16 +140,16 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=b57cbbea6f" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=9d1498260b" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn,
-    } from './assets/quar-demo.js?v=b57cbbea6f';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=b57cbbea6f';
-    import { Railway, Whistle, footprintOutline, VIEW_DISTANCE } from './assets/quar-railway.js?v=b57cbbea6f';
+    } from './assets/quar-demo.js?v=9d1498260b';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=9d1498260b';
+    import { Railway, Whistle, footprintOutline, VIEW_DISTANCE } from './assets/quar-railway.js?v=9d1498260b';
 
     /**
      * On the engine, where no level ground has been found under the
