@@ -42,7 +42,7 @@ three: yes
         <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
       </dl>
       <p>Flat parts of the scene are found as you move: level ones (a floor, a table top), outlined in green, and upright ones (a wall, the front of a cupboard), outlined in amber. The ring lies on whichever the middle of the picture lands on, and markers stay there as you move. Once the floor has been found, anything level above it says how high it is, and a marker put there has a dashed line down to the floor.</p>
-      <p data-backend="engine">The engine finds a surface once the phone has travelled a step or so while looking at it, and only where there is something on it to see: a bare white wall gives it nothing to hold on to. A table top with only a few things on it is taken up from those few once they are spread round where the ring would go. Until anything shows, the floor is taken to be level, the distance you set above below the phone, and the ring is drawn dashed. Which way is down comes from the phone's motion sensor.</p>
+      <p data-backend="engine">The engine finds a surface once the phone has travelled a step or so while looking at it, and only where there is something on it to see: a bare white wall gives it nothing to hold on to. A table top with only a few things on it is taken up from those few once they are spread round where the ring would go. Until anything shows, the floor is taken to be level, the distance you set above below the phone, and the ring is drawn dashed. A marker placed on the dashed ring may stand further off or nearer than the floor it seems to stand on, and slide a little as you move; once the engine finds what is under it, it is moved onto that, staying where you see it. Which way is down comes from the phone's motion sensor.</p>
       <p data-backend="engine">One camera cannot measure distance, but the phone's motion sensor can tell how far the phone moves. Move it side to side for a few seconds with something near enough in view, and the engine compares the two and gives distances in metres from then on. Until then, once the engine has found the floor, the distance you set above says how big its world is; before that a surface it lands on is named without a distance. The engine takes the lowest level surface it has found for the floor: if that is a table top, with the real floor out of view, those metres are out until the floor has been seen too.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here: it measures distances in metres, finds the surfaces and keeps the markers in place. Where it does not outline surfaces, the ring still lands on them. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
     </section>
@@ -58,11 +58,12 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, dashedRing, heightLine, heightWords,
+      landingOn, dashedRing, heightLine, heightWords, GuessedFloor,
     } from './assets/quar-demo.js?v=0';
     import { SurfaceOutlines } from './assets/quar-sdk.js?v=0';
 
     let THREE, session, camera, floor, reticle, guess, raycaster, markers, outlines, coaching, cone, hit = null;
+    let guesses; // markers placed on the floor taken to be there, until what is under them is found
     let frames = 0;
     // How many of the session's units make a metre. On WebXR they are
     // metres, and on the engine once it has measured distances from the
@@ -190,44 +191,81 @@ three: yes
         ring.scale.setScalar(far);
       }
       $('place-btn').disabled = !hit;
-      // What the tracking needs first; without a surface to aim at, how to
-      // find one; on a floor only taken to be there, how to find what is
-      // under the ring; then how to have distances measured, until they are.
-      const aim = !hit ? 'Aim at the floor or a table top.'
-        : hit.assumed ? 'Move the phone a step to the side to find what is under the ring.' : '';
+      // Markers placed on the floor taken to be there are set on what the
+      // engine finds under them.
+      guesses.update();
+      // What the tracking needs first; a marker just set on what was found
+      // under it; without a surface to aim at, how to find one; on a floor
+      // only taken to be there, how to find what is under the ring, or
+      // under a marker; then how to have distances measured, until they are.
+      const marking = guesses.hint('marker');
+      const aim = guesses.news ? marking
+        : !hit ? 'Aim at the floor or a table top.'
+          : hit.assumed ? 'Move the phone a step to the side to find what is under the ring.' : marking;
       showHint(coaching.update(), { aim });
       setText('aim', aimWords());
     }
 
     function placeMarker() {
       if (!hit) return;
-      // The marker is a group at the hit point. In it, a cone standing on the
-      // surface: its axis along the way the surface faces (up from a floor,
-      // out from a wall), its base on the hit point.
       const marker = new THREE.Group();
-      marker.position.copy(hit.position);
-      const shape = new THREE.Mesh(
-        cone,
-        new THREE.MeshStandardMaterial({ color: markers.children.length % 2 ? 0xffb84d : 0x9a4fd8, roughness: 0.4 }),
-      );
-      shape.scale.setScalar(hit.size); // 20 cm tall where a metre is known
-      shape.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), hit.normal);
-      shape.position.copy(hit.normal).multiplyScalar(0.1 * hit.size);
-      marker.add(shape);
-      // On something above the floor (a table top): a line down to the
-      // floor, with how far that is where it can be said.
-      const height = hit.on.what === 'raised' ? session.aboveFloor(hit.position.toArray()) : null;
-      if (height > 0) {
-        const down = new THREE.Vector3().fromArray(session.up).negate();
-        marker.add(heightLine(THREE, down, height, hit.size, hit.on.above !== null ? heightWords(hit.on.above) : null));
-      }
+      marker.userData.colour = markers.children.length % 2 ? 0xffb84d : 0x9a4fd8;
+      fillMarker(marker, hit);
       markers.add(marker);
       // Kept in place against the world as the tracking puts itself right.
       session.hold(marker);
+      // On a floor only taken to be there: moved onto what the engine finds
+      // under it, where it is seen, sized as one placed there would be.
+      if (hit.assumed) {
+        guesses.watch(marker, {
+          set: (ground) => fillMarker(marker, {
+            position: ground.position,
+            normal: ground.normal,
+            size: unitsPerMetre || ground.distance / 1.5,
+            on: landingOn(session, ground.landing, unitsPerMetre),
+          }),
+        });
+      }
       setText('placed', String(markers.children.length));
     }
 
+    /**
+     * The marker, a group at `at.position`. In it, a cone standing on the
+     * surface: its axis along the way the surface faces (`at.normal`: up
+     * from a floor, out from a wall), its base on the place, `at.size` a
+     * metre's worth. On something above the floor (a table top), a line down
+     * to the floor, with how far that is where it can be said.
+     */
+    function fillMarker(marker, at) {
+      for (const part of [...marker.children]) {
+        marker.remove(part);
+        part.traverse((piece) => {
+          if (piece.material) {
+            if (piece.material.map) piece.material.map.dispose();
+            piece.material.dispose();
+          }
+          if (piece.geometry && piece.geometry !== cone) piece.geometry.dispose();
+        });
+      }
+      marker.position.copy(at.position);
+      marker.quaternion.identity();
+      marker.scale.setScalar(1);
+      // For the tests: how large it was made, and how far off it was then.
+      Object.assign(marker.userData, { size: at.size, distance: at.position.distanceTo(camera.position) });
+      const shape = new THREE.Mesh(cone, new THREE.MeshStandardMaterial({ color: marker.userData.colour, roughness: 0.4 }));
+      shape.scale.setScalar(at.size); // 20 cm tall where a metre is known
+      shape.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), at.normal);
+      shape.position.copy(at.normal).multiplyScalar(0.1 * at.size);
+      marker.add(shape);
+      const height = at.on.what === 'raised' ? session.aboveFloor(at.position.toArray()) : null;
+      if (height > 0) {
+        const down = new THREE.Vector3().fromArray(session.up).negate();
+        marker.add(heightLine(THREE, down, height, at.size, at.on.above !== null ? heightWords(at.on.above) : null));
+      }
+    }
+
     function clearMarkers() {
+      guesses.clear();
       session.releaseAll();
       markers.traverse((part) => {
         if (part.material) {
@@ -258,6 +296,8 @@ three: yes
       guess.visible = false;
       cone = new THREE.ConeGeometry(0.06, 0.2, 24);
       markers = new THREE.Group();
+      guesses = new GuessedFloor(THREE, session, camera);
+      Object.assign(window.quarDemo, { guesses, markers });
       // Lit from above.
       prepared.scene.add(outlines.group, reticle, guess, markers, new THREE.HemisphereLight(0xffffff, 0x6a5a8a, 1.6));
 

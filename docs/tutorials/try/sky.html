@@ -7,7 +7,7 @@
     content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>A night sky over the roofs</title>
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=838a90ebf3" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=0ff128c54b" } }
   </script>
   <style>
     html, body {
@@ -71,8 +71,8 @@
     import * as THREE from 'three';
     import {
       ARSession, preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=838a90ebf3';
-    import { Sky, SkyLayer, SkyMask } from '../../assets/quar-sky.js?v=838a90ebf3';
+    } from '../../assets/quar-sdk.js?v=0ff128c54b';
+    import { Sky, SkyLayer, SkyMask } from '../../assets/quar-sky.js?v=0ff128c54b';
 
     const $ = (id) => document.getElementById(id);
 
@@ -90,13 +90,13 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=838a90ebf3');
+        const engine = await import('../../pkg/quar_engine.js?v=0ff128c54b');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=838a90ebf3',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=0ff128c54b',
         });
         return engine;
       },
-      engineWorker: '../../assets/quar-engine-worker.js?v=838a90ebf3',
+      engineWorker: '../../assets/quar-engine-worker.js?v=0ff128c54b',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
       // On the browser's own AR the sky is looked for in the camera's

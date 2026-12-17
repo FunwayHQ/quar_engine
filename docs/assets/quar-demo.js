@@ -22,7 +22,7 @@ import {
   preferenceFromAddress,
   slowDownAdvice,
   threadFromAddress,
-} from './quar-sdk.js?v=838a90ebf3';
+} from './quar-sdk.js?v=0ff128c54b';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -59,14 +59,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=838a90ebf3';
+} from './quar-sdk.js?v=0ff128c54b';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=838a90ebf3', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=838a90ebf3', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=0ff128c54b', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=0ff128c54b', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=838a90ebf3', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=0ff128c54b', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -197,7 +197,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=838a90ebf3';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=0ff128c54b';
 
 // ------------------------------------------------------ a target's size
 
@@ -390,7 +390,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=838a90ebf3');
+    face = await import('./quar-face.js?v=0ff128c54b');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -442,7 +442,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=838a90ebf3'), import('./quar-face.js?v=838a90ebf3')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=0ff128c54b'), import('./quar-face.js?v=0ff128c54b')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -499,7 +499,7 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   const THREE = await loadThree();
   let module;
   try {
-    module = await import('./quar-sky.js?v=838a90ebf3');
+    module = await import('./quar-sky.js?v=0ff128c54b');
   } catch (err) {
     throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
   }
@@ -707,6 +707,176 @@ export function heightLine(THREE, down, height, size, words) {
     group.add(label);
   }
   return group;
+}
+
+/** How long the hint says that something was set on the ground found under it, in milliseconds. */
+const SET_NEWS_MS = 3000;
+/** Two looks at the ground under a thing agree where they would put it within this share of its distance... */
+const LOOKS_AGREE = 0.05;
+/** ...the first of them no older than this, in milliseconds. */
+const LOOK_FRESH_MS = 1000;
+/** Ground this near where a thing stands, as a share of its distance, is the ground it stands on already. */
+const ALREADY_ON_IT = 0.03;
+/** Ground more than this many times nearer or further than where a thing stands is not believed. */
+const MOST_OFF = 4;
+/** The stage is asked about in squares this many CSS pixels a side: the middle of the one a thing's base is seen in. */
+const ASK_IN_SQUARES_PX = 12;
+
+/**
+ * Things put down on a floor taken to be there, before the engine had found
+ * anything under them (the dashed outline or ring), set on the ground it
+ * finds under them later.
+ *
+ * Until the engine has found something level under the ring, the demos take
+ * the floor to be a set distance below where the phone started, in the
+ * tracker's own units, which are not metres: one unit is whatever makes the
+ * scene's typical point 1.5 units away. A floor 1.4 m below a phone that
+ * looks a few steps ahead is nearer than that, so a thing put down on the
+ * guess stands further off than the floor it seems to stand on, and slides
+ * partly with the phone as it moves. Sizing the world afterwards (by the
+ * phone's height, or in metres) makes the thing as much larger with it, so
+ * it keeps that depth.
+ *
+ * Once the engine finds level ground where a thing's base is seen (a
+ * surface, a level patch of mapped points, or a floor's plane continued;
+ * never a wall), in two looks that agree, the thing is moved along the line
+ * of sight from where the camera is then, through its base, onto that
+ * ground: its base stays where it is seen. The nearest level ground on that
+ * line is taken, a table top in front of the floor included, since that is
+ * what the base is seen on. A base out of view waits until it is in view.
+ * The thing is then held by the session at its new place, and never moved
+ * by this again. On a plain floor the engine never finds, it stays on the
+ * guess.
+ *
+ * `watch(object, { base, set })` as a thing is put down on the guess (and
+ * held by the session): `base()` gives where it stands (a THREE.Vector3 in
+ * the world; its position unless given), and `set(ground)` puts it on the
+ * ground found and sizes it by the page's own rules, from `{ position,
+ * normal, distance, landing, moved, on }` (the place for its base, the
+ * ground's normal, its distance from the camera, the hit as the session
+ * gives it with that place, whether it moved, and `landingOn`'s answer);
+ * returning false leaves it waiting. `update()` once a tracked frame;
+ * `forget(object)` or `clear()` when it is taken up or a new world begins.
+ * `hint(name)` is what the hint over the view should say about it.
+ */
+export class GuessedFloor {
+  constructor(THREE, session, camera, { stage = $('stage') } = {}) {
+    this.THREE = THREE;
+    this.session = session;
+    this.camera = camera;
+    this.stage = stage;
+    this.watched = new Map();
+    /** What was set, for the hint and the tests: `{ name, time, from, to, eye, moved, on, kind }`. */
+    this.events = [];
+  }
+
+  /** Watch a thing that stands on the guess (see above). */
+  watch(object, { base = null, set }) {
+    this.watched.set(object, { base: base ?? (() => object.position.clone()), set, look: null });
+  }
+
+  /** It was taken up: no longer watched. */
+  forget(object) {
+    this.watched.delete(object);
+  }
+
+  /** Nothing watched, nothing to say: a new world, or everything taken up. */
+  clear() {
+    this.watched.clear();
+    this.events = [];
+  }
+
+  /** Whether a thing still stands on the guess. */
+  waits(object) {
+    return this.watched.has(object);
+  }
+
+  /** How many things still stand on the guess. */
+  get waiting() {
+    return this.watched.size;
+  }
+
+  /** Whether something was set on the ground found under it a moment ago. */
+  get news() {
+    return this.recent().length > 0;
+  }
+
+  recent(now = performance.now()) {
+    return this.events.filter((event) => now - event.time < SET_NEWS_MS);
+  }
+
+  /**
+   * What the hint should say, for things called `one` (and `many`): that
+   * one was set on the ground found, for a few seconds after; while one
+   * waits, how to have the ground under it found; else nothing.
+   */
+  hint(one, many = `${one}s`, now = performance.now()) {
+    const recent = this.recent(now);
+    if (recent.length > 0) {
+      const on = recent.at(-1).on === 'floor' ? 'the floor' : 'level ground';
+      return `${recent.length > 1 ? `The ${many} are` : `The ${one} is`} now on ${on} the engine found.`;
+    }
+    if (this.watched.size === 0) return '';
+    return `Move the phone a step to the side to find the floor under the ${this.watched.size > 1 ? many : one}.`;
+  }
+
+  /**
+   * Once a tracked frame: looks for the ground under each thing that waits,
+   * and sets those it has found. Returns them.
+   */
+  update(now = performance.now()) {
+    const done = [];
+    if (this.watched.size === 0) return done;
+    const { THREE, session, camera } = this;
+    const box = this.stage ? this.stage.getBoundingClientRect() : null;
+    if (!box || box.width <= 0 || box.height <= 0) return done;
+    camera.updateMatrixWorld();
+    const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+    // A point of the stage as the middle of its square: asked about frame
+    // after frame while the base is seen in it (the engine in a worker
+    // answers a point from the frame after it is first asked about).
+    const square = (share, size) => Math.min(1, ((Math.floor((share * size) / ASK_IN_SQUARES_PX) + 0.5) * ASK_IN_SQUARES_PX) / size);
+    for (const [object, watched] of [...this.watched]) {
+      const base = watched.base();
+      // In view: in front of the camera, and on the stage.
+      if (base.clone().applyMatrix4(camera.matrixWorldInverse).z >= 0) continue;
+      const seen = base.clone().project(camera);
+      if (Math.abs(seen.x) > 1 || Math.abs(seen.y) > 1) continue;
+      const landing = session.hitTest(square((seen.x + 1) / 2, box.width), square((1 - seen.y) / 2, box.height));
+      if (!landing || landing.upright) continue;
+      // Where the line of sight through the base meets that ground.
+      const normal = new THREE.Vector3().fromArray(landing.normal).normalize();
+      const ray = base.clone().sub(eye);
+      const across = ray.dot(normal);
+      if (Math.abs(across) < 1e-9) continue;
+      const share = new THREE.Vector3().fromArray(landing.position).sub(eye).dot(normal) / across;
+      if (!(share > 1 / MOST_OFF && share < MOST_OFF)) continue;
+      const moved = Math.abs(share - 1) > ALREADY_ON_IT;
+      const at = moved ? eye.clone().addScaledVector(ray, share) : base.clone();
+      const distance = at.distanceTo(eye);
+      const look = watched.look;
+      watched.look = { at, time: now };
+      if (!look || now - look.time > LOOK_FRESH_MS || look.at.distanceTo(at) > LOOKS_AGREE * distance) continue;
+      const hit = { ...landing, position: at.toArray(), distance };
+      const ground = { position: at, normal, distance, landing: hit, moved, on: landingOn(session, hit) };
+      if (watched.set(ground) === false) {
+        watched.look = null;
+        continue;
+      }
+      this.watched.delete(object);
+      // Held again where it is now: on the engine, an anchor there.
+      session.hold(object);
+      this.events.push({ name: object.name, time: now, from: base.toArray(), to: at.toArray(), eye: eye.toArray(), moved, on: ground.on.what, kind: landing.kind });
+      if (this.events.length > 16) this.events.shift();
+      done.push(object);
+    }
+    return done;
+  }
+
+  /** For the tests: how many wait, and what was set. */
+  state() {
+    return { waiting: this.watched.size, events: this.events.map((event) => ({ ...event })) };
+  }
 }
 
 const TRACKING_WORDS = {

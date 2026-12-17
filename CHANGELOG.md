@@ -610,6 +610,65 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- **A thing put down on a dashed outline is set on the floor once the
+  engine finds it under it** (2026-12-17). From the user, on an iPhone 13
+  Pro in Safari with QUAR's engine tracking: "In some cases the door moves
+  as I move (sea demo)", and earlier the same day "Door to the sea works
+  fine although drifts a bit after you turn around". The door had been
+  put down while its outline was dashed, and it slid partly with them,
+  the way they moved but less.
+  - The cause. Until the engine has found something level under the
+    outline or ring, the door to the sea, the toy railway, the rocket's
+    pad and the markers of hit testing go down on a floor taken to be a
+    set distance below where the phone started (1.2), in the tracker's
+    units, which are not metres: one is whatever puts the scene's typical
+    point 1.5 units away. In the made-up room of the site tests, a phone
+    1.2 m above the floor looking 35 degrees down, the guess was twice as
+    far as the floor. A door put down on it stood 4.2 m off where the
+    floor it seemed to stand on was 2.1 m off, and slid against the
+    picture about 15 px for each 10 cm the phone moved sideways. When the
+    floor was found and the world sized by the phone's height, the door
+    was made as much larger with the world and kept that depth: 65 px off
+    its place after 0.44 m of travel.
+  - Now (`GuessedFloor` in `quar-demo.js`, beside `dashedRing` and
+    `landingOn`; the guessed floor is the demos' own, and the session, the
+    tutorials and the skill have none): once a tracked frame the engine is
+    asked what lies where the thing's base is seen. Once two looks within
+    a second agree within 5% of the distance on level ground there (a
+    surface, a level patch of mapped points, or a floor's plane continued;
+    never a wall), the thing is moved along the line of sight from where
+    the camera is, through its base, onto that ground, so that its base
+    stays where it is seen, and held there afresh. It is done once, and
+    only for a thing put down on the guess. The nearest level ground on the
+    line of sight is taken, a table top in front of the floor included,
+    since that is what the base is seen on; a base out of view waits; on a
+    plain floor the engine never finds, the thing stays on the guess.
+  - Its size, as each demo sizes a thing put down there: the door at its
+    real size where sizes are real (by the phone held 1.4 m above the
+    floor, or in metres), the railway by its distance, the rocket by the
+    floor's distance below the phone, a marker as one placed there then. A
+    door that stands on ground the engine found now takes its real size
+    whenever the session sizes its world, however it got there; before, one
+    put down on a level patch of mapped points before the world was sized
+    kept the size it was given.
+  - The hint says, while it waits, "Move the phone a step to the side to
+    find the floor under the door." (the railway, the pad, the marker), and
+    for three seconds after, "The door is now on the floor the engine
+    found."; under "More" the door's and the railway's size reads
+    "Guessed, until the floor under it is found" meanwhile.
+  - Measured in the made-up room, three runs for each of the four, in a
+    new block of site tests ("a thing put down on a floor taken to be
+    there"): on the guess each stood 2.02 to 2.20 times as far as the
+    floor where it was seen, and slid 15 to 16 px for each 10 cm of
+    travel. It was set on the floor 0.03 to 0.17 s of the room after the
+    floor was found, its base seen exactly where it was in that frame and
+    0.2 to 0.8 px from where it was in the frame before; then as far as
+    the floor where it is seen (0.99 to 1.01 of it), and 0.3 to 1.4 px off
+    its place after 0.38 to 0.46 m of travel. Not tried on a phone. On
+    the iPhone the same day, before this change, a door put down on a
+    solid outline (the floor found) held through a slow half turn and a
+    brisk one, the sea drawn at a steady 30 frames a second (the user, by
+    eye): what slid was the door on the guess.
 - **A watch kept while its hand is out of view no longer goes when the
   camera's frames stall for half a second** (2026-12-16). The hands module
   let every hand go, kept ones too, once no camera frame had come for

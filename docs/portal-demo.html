@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Door to the sea", "description": "A portal in AR, in the phone's browser: a door on your floor opens onto the sea. Walk through into the sea, and back out into the room.", "url": "https://engine.quar.pro/portal-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=838a90ebf3">
+  <link rel="stylesheet" href="assets/quar.css?v=0ff128c54b">
   <style>
     /* Three readings share the bar. If they do not all fit, it is the state
        word that gives way: the brackets say the same thing in colour. */
@@ -112,8 +112,8 @@
         <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
       </dl>
       <p>A door of this demo's own design, standing on a stone step, drawn on this phone from simple shapes: nothing is downloaded for it. Open it, and behind it is the sea: sand with the sun's light rippling on it, rocks and coral, kelp, a shoal of sardines, reef fish and a manta ray. The sea is drawn only where the doorway is seen, so from behind, the door is only a door. Walk through the doorway and you are in the sea, with the room behind you through the door; walk back through it to leave.</p>
-      <p>It has not yet been tried on a phone: how smoothly it runs there is not known. Where frames come slowly in the first seconds after the door is placed, fewer fish and less of the sea's drift are drawn from then on, on this device; <code>?detail=full</code> in the address draws it all again.</p>
-      <p data-backend="engine">The door goes on level ground the engine has found under the outline. Where nothing has been found, the floor is taken to be 1.2 m below where the phone was when you started, and the outline is drawn dashed: move the phone a step to the side while it looks at the floor, and the engine finds it. Once the floor is found, the door is drawn at its real size, about 2.3 m tall, taking the phone to be held 1.4 m above the floor; once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds), it goes by those instead. Until either, the door is drawn as large as a door would look from where you stand.</p>
+      <p>On an iPhone in Safari the sea was drawn at a steady 30 frames a second; it has not yet been tried on Android, where how smoothly it runs is not known. Where frames come slowly in the first seconds after the door is placed, fewer fish and less of the sea's drift are drawn from then on, on this device; <code>?detail=full</code> in the address draws it all again.</p>
+      <p data-backend="engine">The door goes on level ground the engine has found under the outline. Where nothing has been found, the floor is taken to be a set distance below where the phone was when you started, and the outline is drawn dashed: move the phone a step to the side while it looks at the floor, and the engine finds it. A door put down on the dashed outline may stand further off or nearer than the floor it seems to stand on, and slide a little as you move; once the engine finds the floor under it, it is moved onto it, staying where you see it. Once the floor is found, the door is drawn at its real size, about 2.3 m tall, taking the phone to be held 1.4 m above the floor; once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds), it goes by those instead. Until either, the door is drawn as large as a door would look from where you stand.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the door is its real size, its doorway 90 cm wide and 2.05 m high. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
       <p>The light and the shadows are the door's own, not the room's.</p>
     </section>
@@ -134,22 +134,22 @@
       <p class="start-lede">Stand a door on the floor and open it: behind it is the sea. Walk through the doorway into it, turn round, and the room is behind you through the door.</p>
       <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
-      <p class="start-note">Not yet tried on a phone. Uses the camera and the motion sensor. Nothing leaves this device.</p>
+      <p class="start-note">Tried on an iPhone; not yet on Android. Uses the camera and the motion sensor. Nothing leaves this device.</p>
       <a class="start-back" href="index.html">All demos</a>
     </section>
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=838a90ebf3" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=0ff128c54b" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn,
-    } from './assets/quar-demo.js?v=838a90ebf3';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=838a90ebf3';
-    import { Portal, doorOutline, DOOR, VIEW_DISTANCE } from './assets/quar-portal.js?v=838a90ebf3';
+      landingOn, GuessedFloor,
+    } from './assets/quar-demo.js?v=0ff128c54b';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=0ff128c54b';
+    import { Portal, doorOutline, DOOR, VIEW_DISTANCE } from './assets/quar-portal.js?v=0ff128c54b';
 
     /**
      * On the engine, where no level ground has been found under the
@@ -198,10 +198,12 @@
     }
 
     let THREE, session, camera, renderer, portal, reticle, solid, dashed, coaching, raycaster, floor, up;
+    let guesses;            // a door put down on the floor taken to be there, until the floor under it is found
     let light;              // lights the door with its soft room, the first time it is placed
     let hit = null;         // where the outline is: { position, distance }
     let assumed = false;    // on a floor taken to be there, not found
     let placed = false;     // the door is in the room
+    let fromGuess = false;  // and was put down on a floor taken to be there
     let sizedBy = null;     // what its size went by when it was placed: the session's `scaleFrom`
     let placedFrom = null;  // how far away it was placed, in the session's units
     let placedAt = 0;       // when, by the page's clock
@@ -301,14 +303,32 @@
       placedAt = performance.now();
       session.hold(portal.root);
       placed = true;
+      // On a floor only taken to be there: moved onto the floor once the
+      // engine finds it under the door, where the door is seen.
+      fromGuess = assumed;
+      if (assumed) guesses.watch(portal.root, { set: setOnGround });
       reticle.visible = false;
       frameTimes = [];
       watchingFrames = detail === 'full' && !askedDetail;
       showPlaced();
     }
 
+    /**
+     * The floor found under a door put down on the guess: the door stands
+     * on it, where it is seen, at its real size where the session's sizes
+     * are real, else as large as it would look from there.
+     */
+    function setOnGround(ground) {
+      portal.root.position.copy(ground.position);
+      portal.root.scale.setScalar(sizeFor(ground.distance));
+      sizedBy = session.scaleFrom;
+      placedFrom = ground.distance;
+      showWords();
+    }
+
     function takeUp() {
       placed = false;
+      if (guesses) guesses.clear();
       if (portal) {
         session.release(portal.root);
         portal.root.visible = false;
@@ -333,6 +353,7 @@
     function sizeWords() {
       if (!placed) return 'Not placed';
       const doorway = `the doorway ${Math.round(DOOR.width * 100)} cm wide and ${DOOR.height.toFixed(2)} m high`;
+      if (guesses.waits(portal.root)) return 'Guessed, until the floor under it is found';
       if (sizedBy === 'metres') return `Real size, ${doorway}`;
       if (sizedBy === 'height') return `Real size if the phone is held ${PHONE_HEIGHT.toFixed(1)} m above the floor: ${doorway}`;
       return session.scaleFrom === 'scene' ? 'Guessed from the distance' : 'Guessed. Place it again for its real size';
@@ -411,13 +432,15 @@
       if (tracked) {
         showTracking(session);
         if (!placed) aim();
+        else guesses.update();
         // Until it is placed: what the tracking needs, the floor found,
         // where to aim, distances measured. Once it is placed, only what
-        // keeps it in its place.
+        // keeps it in its place, and while it stands on the guess, how to
+        // have the floor under it found.
         coaching.options = placed
           ? { depth: false, words: COACHING_WORDS }
           : { surfaces: 'level', metres: true, words: COACHING_WORDS };
-        showHint(coaching.update(), placed ? { aim: doorHint() } : {
+        showHint(coaching.update(), placed ? { aim: guesses.hint('door') || doorHint() } : {
           aim: !hit ? 'Point the camera at the floor.'
             : assumed ? 'Move the phone a step to the side to find what is under the outline.' : '',
           otherwise: 'Put the outline where the door should stand.',
@@ -463,6 +486,7 @@
       portal = new Portal(THREE, { detail });
       portal.root.visible = false;
       scene.add(portal.root);
+      guesses = new GuessedFloor(THREE, session, camera);
 
       // The outline to aim with: the door's step and the way its leaf
       // swings, dashed where the floor under it is only assumed.
@@ -477,6 +501,17 @@
       coaching = new Coaching(session);
       session.onFrame(onFrame);
       session.onReset(forget);
+      // The world made larger or smaller: sized by the phone's height once
+      // the floor is found, or put in metres from the phone's motion. The
+      // session has made the door as much larger, keeping its size against
+      // the room; a door that stands on ground the engine found is now drawn
+      // at its real size instead, about its foot, which stays where it is.
+      session.onRescale(() => {
+        if (!placed || guesses.waits(portal.root) || session.scaleFrom === 'scene') return;
+        portal.root.scale.setScalar(1);
+        sizedBy = session.scaleFrom;
+        showWords();
+      });
       // Where the browser shows its AR without the page over it, a tap on
       // the view places the door, then opens and shuts it.
       session.onSelect(() => {
@@ -486,6 +521,7 @@
       });
       Object.assign(window.quarDemo, {
         portal,
+        guesses,
         portalNow: () => {
           const stage = $('stage').getBoundingClientRect();
           return {
@@ -499,6 +535,8 @@
             placedFrom,
             ring: reticle.visible ? reticle.position.toArray() : null,
             assumed,
+            // On the guess: 'waiting' for the floor under it, 'set' on it once found.
+            guess: !placed || !fromGuess ? null : guesses.waits(portal.root) ? 'waiting' : 'set',
             stage: [stage.width, stage.height],
             opening: placed ? portal.openingOnScreen(camera, stage.width, stage.height) : null,
             ...portal.state(),

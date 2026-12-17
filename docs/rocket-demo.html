@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Toy rocket", "description": "A toy rocket in AR, in the phone's browser: stand it on the floor or a table, launch it, follow it up, and watch it come down under a parachute.", "url": "https://engine.quar.pro/rocket-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=838a90ebf3">
+  <link rel="stylesheet" href="assets/quar.css?v=0ff128c54b">
   <style>
     /* Three readings share the bar. If they do not all fit, it is the state
        word that gives way: the brackets say the same thing in colour. */
@@ -76,7 +76,7 @@
         <div data-backend="engine"><dt>Motion readings</dt><dd data-engine="readings">None</dd></div>
         <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
       </dl>
-      <p data-backend="engine">Which way is down comes from the motion sensor. Where the engine has found level ground under the ring, a floor or a table top, the pad goes down on that. The rocket stands 55 cm tall: the engine knows how big that is once it has measured distances from the phone's motion (move the phone side to side for a few seconds), and until then the floor's distance below the phone, which you set above, says it, on a table top too. Where no ground has been found, the floor is taken to be that distance below the phone at the moment you start, and the ring is drawn dashed. The engine finds the floor once the phone has travelled a step or so while looking at it.</p>
+      <p data-backend="engine">Which way is down comes from the motion sensor. Where the engine has found level ground under the ring, a floor or a table top, the pad goes down on that. The rocket stands 55 cm tall: the engine knows how big that is once it has measured distances from the phone's motion (move the phone side to side for a few seconds), and until then the floor's distance below the phone, which you set above, says it, on a table top too. Where no ground has been found, the floor is taken to be that distance below the phone at the moment you start, and the ring is drawn dashed. The engine finds the floor once the phone has travelled a step or so while looking at it. A pad put down on the dashed ring may stand further off or nearer than the floor it seems to stand on, and slide a little as you move; once the engine finds the floor under it, it is moved onto it, staying where you see it, and the rocket is sized again by the floor's distance below the phone.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here: it finds the floor and measures it, so the rocket stands 55 cm tall. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
       <p>The shadow shows where the rocket is above the floor. Its light is the demo's own, not the room's.</p>
     </section>
@@ -101,15 +101,15 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=838a90ebf3" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=0ff128c54b" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, dashedRing,
-    } from './assets/quar-demo.js?v=838a90ebf3';
-    import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=838a90ebf3';
+      landingOn, dashedRing, GuessedFloor,
+    } from './assets/quar-demo.js?v=0ff128c54b';
+    import { buildLaunchSite, Flight, PAD_RADIUS, PAD_THICKNESS } from './assets/quar-rocket.js?v=0ff128c54b';
 
     // The site is built 0.46 units tall; at this size the rocket stands
     // 55 cm high on a pad 54 cm across, and climbs to about 1.7 m: a toy for
@@ -122,9 +122,11 @@
     };
 
     let THREE, session, camera, floor, up, reticle, solid, dashed, raycaster, parts, flight, coaching;
+    let guesses;          // a pad put down on the floor taken to be there, until the floor under it is found
     let hit = null;       // where the middle of the screen meets level ground
     let assumed = false;  // nothing found there: a floor taken to be there
     let placed = false;   // the pad is down
+    let fromGuess = false; // and was put down on a floor taken to be there
     let frames = 0;
     // How many of the session's units make a metre. On WebXR they are
     // metres, and on the engine once it has measured distances from the
@@ -158,15 +160,48 @@
       parts.site.visible = true;
       // Kept in place against the world as the tracking puts itself right.
       session.hold(parts.site);
+      // On a floor only taken to be there: moved onto the floor once the
+      // engine finds it under the pad, where the pad is seen.
+      fromGuess = assumed;
+      if (assumed) guesses.watch(parts.site, { base: padFoot, set: setOnGround });
       flight.arrive();
       placed = true;
       showActions();
+    }
+
+    /** Where the pad stands: under the middle of its top, which is where the site is. */
+    function padFoot() {
+      const siteUp = new THREE.Vector3(0, 1, 0).applyQuaternion(parts.site.quaternion);
+      return parts.site.position.clone().addScaledVector(siteUp, -PAD_THICKNESS * parts.site.scale.x);
+    }
+
+    /**
+     * The ground found under a pad put down on the guess: the pad stands on
+     * it, where it is seen, and the rocket is sized again as the ring sizes
+     * it, by the floor's distance below the phone (the floor's own where the
+     * ground is something level above it).
+     */
+    function setOnGround(ground) {
+      const metric = session.units === 'metres';
+      const below = -ground.position.dot(new THREE.Vector3().fromArray(session.up));
+      if (!metric && !(below > 0.05)) return false;
+      const on = landingOn(session, ground.landing, metric ? 1 : null);
+      const floorBelow = on.what === 'raised' ? below + session.aboveFloor(ground.landing.position) : below;
+      unitsPerMetre = metric ? 1 : floorBelow / parseFloat($('floor').value);
+      parts.resize(SIZE * unitsPerMetre);
+      const siteUp = new THREE.Vector3(0, 1, 0).applyQuaternion(parts.site.quaternion);
+      parts.site.position.copy(ground.position).addScaledVector(siteUp, PAD_THICKNESS * SIZE * unitsPerMetre);
+      if (on.what === 'raised') setText('floor-from', 'The floor the engine found');
+      else setText('floor-from', ground.landing.kind === 'beyond' ? 'The floor, past what is mapped of it' : `The map (${ground.landing.points} points)`);
+      setText('rests-on', landingOn(session, ground.landing, unitsPerMetre).words);
+      return true;
     }
 
     // Back to aiming.
     function takeUp() {
       placed = false;
       hit = null;
+      if (guesses) guesses.clear();
       session.release(parts.site);
       parts.site.visible = false;
       flight.reset();
@@ -245,15 +280,18 @@
         showTracking(session);
         frames += 1;
         if (!placed) aim();
+        else guesses.update();
         // Until the pad is down: what the tracking needs, a floor found,
         // where to aim, distances measured. Once it is down, only what keeps
-        // it in its place.
+        // it in its place, and while it stands on the guess, how to have the
+        // floor under it found.
         coaching.options = placed
           ? { depth: false, words: COACHING_WORDS_ON_THE_PAD }
           : { surfaces: 'level', metres: true, words: COACHING_WORDS_ON_THE_PAD };
         const advice = coaching.update();
         // Nothing to say during a flight, but to slow down.
-        showHint(placed && !flight.onPad && advice?.topic !== 'tooFast' ? null : advice, placed ? {} : {
+        const inFlight = placed && !flight.onPad;
+        showHint(inFlight && advice?.topic !== 'tooFast' ? null : advice, placed ? { aim: inFlight ? '' : guesses.hint('pad') } : {
           aim: !hit ? 'Aim at the floor or a table top.'
             : assumed ? 'Move the phone a step to the side to find what is under the ring.' : '',
           otherwise: 'Put the ring where the rocket should stand.',
@@ -307,6 +345,22 @@
       parts.site.visible = false;
       flight = new Flight(THREE, parts);
       prepared.scene.add(reticle, parts.site);
+      guesses = new GuessedFloor(THREE, session, camera);
+      Object.assign(window.quarDemo, {
+        guesses,
+        rocketNow: () => ({
+          placed,
+          assumed,
+          // On the guess: 'waiting' for the floor under it, 'set' on it once found.
+          guess: !placed || !fromGuess ? null : guesses.waits(parts.site) ? 'waiting' : 'set',
+          holds: session.holds(parts.site),
+          site: parts.site.position.toArray(),
+          foot: padFoot().toArray(),
+          scale: parts.site.scale.x,
+          unitsPerMetre,
+          ring: reticle.visible ? reticle.position.toArray() : null,
+        }),
+      });
 
       coaching = new Coaching(session);
       session.onFrame(onFrame);

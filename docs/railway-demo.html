@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Toy railway", "description": "A wooden toy railway in AR, in the phone's browser: two trains run round their loops, through a tunnel, past a station and over a level crossing.", "url": "https://engine.quar.pro/railway-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=838a90ebf3">
+  <link rel="stylesheet" href="assets/quar.css?v=0ff128c54b">
   <style>
     /* Three readings share the bar. If they do not all fit, it is the state
        word that gives way: the brackets say the same thing in colour. */
@@ -112,7 +112,7 @@
       </dl>
       <p>A wooden railway of this demo's own design, drawn on this phone from simple shapes: nothing is downloaded for it. Two loops of beech track that never meet. On the outer one an engine with its tender and two carriages stops at the station on every round; the barriers of the level crossing come down as it comes, and the signal at the end of the platform is raised to let it go. On the inner one a small tank engine pulls two wagons round the water tower.</p>
       <p>It has not yet been tried on a phone: how smoothly it runs there is not known.</p>
-      <p data-backend="engine">The railway goes down on level ground the engine has found under the outline, a floor or a table top. Where nothing has been found, the floor is taken to be 1.2 m below where the phone was when you started, and the outline is drawn dashed: move the phone a step to the side while it looks at the floor, and the engine finds it. The railway is its real size, about 90 by 57 cm, once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds); until then it is drawn as large as a railway of that size would look from where you stand.</p>
+      <p data-backend="engine">The railway goes down on level ground the engine has found under the outline, a floor or a table top. Where nothing has been found, the floor is taken to be 1.2 m below where the phone was when you started, and the outline is drawn dashed: move the phone a step to the side while it looks at the floor, and the engine finds it. A railway put down on the dashed outline may stand further off or nearer than the floor it seems to lie on, and slide a little as you move; once the engine finds the floor under it, it is moved onto it, staying where you see it. The railway is its real size, about 90 by 57 cm, once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds); until then it is drawn as large as a railway of that size would look from where you stand.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the railway is its real size, about 90 by 57 cm. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
       <p>The whistle is made on this phone by the browser, not recorded, and sounds only when you tap it. The light and the shadows are the railway's own, not the room's.</p>
     </section>
@@ -140,16 +140,16 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=838a90ebf3" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=0ff128c54b" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn,
-    } from './assets/quar-demo.js?v=838a90ebf3';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=838a90ebf3';
-    import { Railway, Whistle, footprintOutline, VIEW_DISTANCE } from './assets/quar-railway.js?v=838a90ebf3';
+      landingOn, GuessedFloor,
+    } from './assets/quar-demo.js?v=0ff128c54b';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=0ff128c54b';
+    import { Railway, Whistle, footprintOutline, VIEW_DISTANCE } from './assets/quar-railway.js?v=0ff128c54b';
 
     /**
      * On the engine, where no level ground has been found under the
@@ -166,10 +166,12 @@
     const WHISTLE_WORDS = { blown: 'Made on this phone', none: 'Not in this browser' };
 
     let THREE, session, camera, railway, reticle, solid, dashed, coaching, raycaster, floor, up;
+    let guesses;          // a railway put down on the floor taken to be there, until the floor under it is found
     let light;            // lights the railway with its soft room, the first time it is placed
     let hit = null;       // where the outline is: { position, distance }
     let assumed = false;  // on a floor taken to be there, not found
     let placed = false;   // the railway is in the room
+    let fromGuess = false; // and was put down on a floor taken to be there
     let metric = false;   // and was placed at its real size
     let placedFrom = null; // how far away it was placed, in the session's units
     let frames = 0;
@@ -261,12 +263,29 @@
       placedFrom = hit.distance;
       session.hold(railway.root);
       placed = true;
+      // On a floor only taken to be there: moved onto the floor once the
+      // engine finds it under the railway, where the railway is seen.
+      fromGuess = assumed;
+      if (assumed) guesses.watch(railway.root, { set: setOnGround });
       reticle.visible = false;
       showPlaced();
     }
 
+    /**
+     * The ground found under a railway put down on the guess: the railway
+     * lies on it, where it is seen, sized as when it is placed.
+     */
+    function setOnGround(ground) {
+      railway.root.position.copy(ground.position);
+      railway.root.scale.setScalar(sizeFor(ground.distance));
+      metric = session.units === 'metres';
+      placedFrom = ground.distance;
+      showWords();
+    }
+
     function takeUp() {
       placed = false;
+      if (guesses) guesses.clear();
       if (railway) {
         session.release(railway.root);
         railway.root.visible = false;
@@ -289,6 +308,7 @@
     function sizeWords() {
       if (!placed) return 'Not placed';
       const { width, depth } = railway.footprint;
+      if (guesses.waits(railway.root)) return 'Guessed, until the floor under it is found';
       if (metric) return `Real size, about ${Math.round(width * 100)} by ${Math.round(depth * 100)} cm`;
       return session.units === 'metres' ? 'Guessed. Place it again for its real size' : 'Guessed from the distance';
     }
@@ -324,13 +344,15 @@
         showTracking(session);
         frames += 1;
         if (!placed) aim();
+        else guesses.update();
         // Until it is placed: what the tracking needs, the floor or a table
         // found, where to aim, distances measured. Once it is placed, only
-        // what keeps it in its place.
+        // what keeps it in its place, and while it lies on the guess, how to
+        // have the floor under it found.
         coaching.options = placed
           ? { depth: false, words: COACHING_WORDS }
           : { surfaces: 'level', metres: true, words: COACHING_WORDS };
-        showHint(coaching.update(), placed ? {} : {
+        showHint(coaching.update(), placed ? { aim: guesses.hint('railway') } : {
           aim: !hit ? 'Point the camera at the floor or a table.'
             : assumed ? 'Move the phone a step to the side to find what is under the outline.' : '',
           otherwise: 'Put the outline where the railway should go.',
@@ -364,6 +386,7 @@
       railway = new Railway(THREE);
       railway.root.visible = false;
       scene.add(railway.root);
+      guesses = new GuessedFloor(THREE, session, camera);
 
       // The outline to aim with: the railway's own footprint, dashed where
       // the floor under it is only assumed.
@@ -387,6 +410,7 @@
       });
       Object.assign(window.quarDemo, {
         railway,
+        guesses,
         railwayNow: () => ({
           placed,
           metric,
@@ -398,6 +422,8 @@
           placedFrom,
           ring: reticle.visible ? reticle.position.toArray() : null,
           assumed,
+          // On the guess: 'waiting' for the floor under it, 'set' on it once found.
+          guess: !placed || !fromGuess ? null : guesses.waits(railway.root) ? 'waiting' : 'set',
           ...railway.state(),
         }),
       });

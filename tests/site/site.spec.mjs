@@ -1536,7 +1536,9 @@ const ROOM = `
  * standard names them. With `still` (seconds) the camera holds its place
  * that long before it sets off. With `table`, the room has a table in it.
  * With `paced`, the room moves on a thirtieth of a second for each picture
- * drawn, not by the clock (not with `sway`).
+ * drawn, not by the clock (not with `sway`). The page is told where the
+ * camera truly is in the picture drawn last (`window.roomPose`, `{ R, C }`
+ * as `roomCamera` gives them, and `window.roomSeconds`).
  */
 async function cameraInRoom(page, down = 0, { sway = 0, still = 0, table = false, paced = false } = {}) {
   await page.addInitScript(`
@@ -1600,6 +1602,10 @@ async function cameraInRoom(page, down = 0, { sway = 0, still = 0, table = false
           drawn = now;
           const seconds = ${paced} && ${sway} === 0 ? pictures / 30 : (performance.now() - began) / 1000;
           pictures += 1;
+          // Where the room's camera truly is, for tests that hold what is
+          // drawn against the room itself (\`seenInRoom\`).
+          window.roomSeconds = seconds;
+          window.roomPose = camera.pose(seconds);
           ctx.putImageData(new ImageData(camera.render(seconds), width, height), 0, 0);
         }
         requestAnimationFrame(draw);
@@ -3772,6 +3778,325 @@ test('door to the sea on the engine: on the floor the engine found, at its real 
   const taken = await portalNow(page);
   expect([taken.holds, taken.visible]).toEqual([false, false]);
   expect(problems).toEqual([]);
+});
+
+/**
+ * Things put down on a floor taken to be there (the dashed outline or ring,
+ * before the engine has found anything under it), and set on the floor the
+ * engine finds under them later (`GuessedFloor` in `quar-demo.js`). On an
+ * iPhone a door put down that way "moves as I move": it stood further off
+ * than the floor it seemed to stand on, and slid partly with the phone.
+ */
+test.describe('a thing put down on a floor taken to be there', () => {
+  // One pixel per pixel: the room is paced by the pictures drawn, and the
+  // processor draws the door and the railway slowly (below).
+  test.use({ deviceScaleFactor: 1 });
+
+  /** How long the made-up room's camera holds still: until it moves, the engine maps nothing, and things go down on the guess. */
+  const STILL = 5;
+  /**
+   * How far the room's camera has gone to the right this long after it set
+   * off: 0.6 m and back in 12 s, still for a moment at either end (6 s, 12
+   * s, and so on), where the picture the tracker had and the room's
+   * camera as last drawn are the same.
+   */
+  const along = (t) => 0.3 * (1 - Math.cos((2 * Math.PI * Math.max(0, t)) / 12));
+  /**
+   * Each demo's thing: its page, where it stands as the page has it (the
+   * place for its base), whether it waits or was set, whether the outline
+   * (or ring) lies on the floor taken to be there, and for the door and the
+   * railway the name of what to leave undrawn while the test waits (the
+   * processor takes seconds a frame to draw the door, and a fifth of a
+   * second the railway, and the room would hardly move).
+   */
+  const THINGS = {
+    door: { path: '/portal-demo.html', base: 'window.quarDemo.portal.root.position.toArray()', guess: 'window.quarDemo.portalNow().guess', assumed: 'window.quarDemo.portalNow().assumed', undrawn: 'portal' },
+    railway: { path: '/railway-demo.html', base: 'window.quarDemo.railway.root.position.toArray()', guess: 'window.quarDemo.railwayNow().guess', assumed: 'window.quarDemo.railwayNow().assumed', undrawn: 'railway' },
+    pad: { path: '/rocket-demo.html', base: 'window.quarDemo.rocketNow().foot', guess: 'window.quarDemo.rocketNow().guess', assumed: 'window.quarDemo.rocketNow().assumed' },
+    marker: {
+      path: '/hit-testing.html',
+      base: 'window.quarDemo.markers.children[0]?.position.toArray() ?? null',
+      guess: '!window.quarDemo.markers.children[0] ? null : window.quarDemo.guesses.waiting ? "waiting" : "set"',
+      assumed: 'document.getElementById("aim").textContent === "Assumed floor"',
+    },
+  };
+
+  /** Draw a thing (by the name of its group), or not. */
+  function drawThing(page, name, on) {
+    return page.evaluate(({ name, on }) => {
+      window.quarDemo.scene.getObjectByName(name).traverse((part) => {
+        if (part.material) for (const material of [part.material].flat()) material.visible = on;
+      });
+    }, { name, on });
+  }
+
+  /**
+   * A thing put down on the guess, in the made-up room looking 35 degrees
+   * down at its floor 1.2 m below (paced, held still for `STILL` seconds),
+   * then followed while the camera sets off, the engine finds the floor and
+   * the thing is set on it, until the camera is still for a moment at an
+   * end of its path at least 0.3 m from where it was then (`end`). Every
+   * tracked frame is noted: the camera as the session has it, the thing's
+   * base, what the hint said, the floor found, and where the room's camera
+   * was in the picture drawn last (the tracker's picture may be a picture
+   * or two older: 5 mm a picture at most, about 1.5 px at the floor seen,
+   * and nothing at an end of the path). Returns what was measured:
+   * - `atTheMove`: its base in the frame it was set, before and after, as
+   *   that frame's camera sees them, and in the frame before against the
+   *   frame it was set in, in px of the stage;
+   * - `aboveTheFloor`: its base's height above the floor found, as a share
+   *   of its distance from the camera;
+   * - `depth`: its distance from the camera against that of the room's floor
+   *   where it is seen, each in heights of the camera above the floor (the
+   *   engine's floor found and the room's 1.2 m), before it was set, as it
+   *   was set, and at `end`;
+   * - `slide`: how far its base is seen from the point of the room's floor
+   *   it was seen on (the truth), on the guess from placing until it was set
+   *   and from then until `end`, in px, with the room camera's travel;
+   * - `hints`: what the hint said on the guess, and from when it was set.
+   */
+  async function onTheGuess(page, which) {
+    const thing = THINGS[which];
+    await cameraInRoom(page, 35, { still: STILL, paced: true });
+    await page.goto(thing.path);
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await page.evaluate(({ base, guess }) => {
+      const { session, camera, guesses } = window.quarDemo;
+      const baseNow = new Function(`return ${base};`);
+      const guessNow = new Function(`return ${guess};`);
+      window.guessed = [];
+      session.onFrame(({ tracked }) => {
+        if (!tracked || !window.roomPose) return;
+        camera.updateMatrixWorld();
+        const floor = session.floor;
+        const hint = document.getElementById('hint');
+        window.guessed.push({
+          cam: camera.position.toArray(),
+          q: camera.quaternion.toArray(),
+          proj: camera.projectionMatrix.toArray(),
+          base: baseNow(),
+          guess: guessNow(),
+          set: guesses.events.length,
+          floor: floor ? { centre: floor.centre, normal: floor.normal } : null,
+          up: session.up,
+          scaleFrom: session.scaleFrom,
+          hint: hint.hidden ? '' : hint.textContent,
+          room: { R: window.roomPose.R, C: window.roomPose.C, seconds: window.roomSeconds },
+        });
+      });
+    }, thing);
+    if (thing.undrawn) await drawThing(page, thing.undrawn, false);
+    // Nothing found yet: the outline (or ring) on the floor taken to be there.
+    await expect.poll(() => page.evaluate(`Boolean(${thing.assumed})`), { timeout: 30_000 }).toBe(true);
+    await expect(page.locator('#place-btn')).toBeEnabled();
+    await page.click('#place-btn');
+    await expect.poll(() => page.evaluate(thing.guess)).toBe('waiting');
+    // Set on the floor once the engine finds it under the thing.
+    await expect.poll(() => page.evaluate(thing.guess), { timeout: 150_000 }).toBe('set');
+    // Then until the room's camera is still at an end of its path, at least
+    // 0.3 m from where it was then: the far end, as a rule.
+    const setAt = (await page.evaluate(() => window.guessed.find((frame) => frame.set > 0).room.seconds)) - STILL;
+    let end = 6;
+    while (end <= setAt || Math.abs(along(end) - along(setAt)) < 0.3) end += 6;
+    await expect.poll(() => page.evaluate(() => window.roomSeconds), { timeout: 120_000 }).toBeGreaterThan(STILL + end + 0.2);
+    return page.evaluate(({ STILL, end }) => {
+      const { THREE, guesses } = window.quarDemo;
+      const frames = window.guessed;
+      const stage = document.getElementById('stage').getBoundingClientRect();
+      const v = (a) => new THREE.Vector3(...a);
+      // Where a point is seen on the stage, by the session's camera in a frame.
+      const onStage = (p, frame) => {
+        const view = new THREE.Matrix4().compose(v(frame.cam), new THREE.Quaternion(...frame.q), new THREE.Vector3(1, 1, 1)).invert();
+        const seen = v(p).applyMatrix4(view).applyMatrix4(new THREE.Matrix4().fromArray(frame.proj));
+        return [((seen.x + 1) / 2) * stage.width, ((1 - seen.y) / 2) * stage.height];
+      };
+      const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+      // The room's camera: 360 by 640, 70 degrees along the longer side, its
+      // picture covering the stage; its floor 1.2 m below it.
+      const f = 320 / Math.tan((35 * Math.PI) / 180);
+      const cover = Math.max(stage.width / 360, stage.height / 640);
+      const [ox, oy] = [(stage.width - 360 * cover) / 2, (stage.height - 640 * cover) / 2];
+      const truly = (T, { R, C }) => {
+        const d = [T[0] - C[0], T[1] - C[1], T[2] - C[2]];
+        const p = [0, 1, 2].map((i) => R[i] * d[0] + R[3 + i] * d[1] + R[6 + i] * d[2]);
+        return [(f * p[0] / p[2] + 180) * cover + ox, (f * p[1] / p[2] + 320) * cover + oy];
+      };
+      const floorSeen = (s, { R, C }) => {
+        const look = [((s[0] - ox) / cover - 180) / f, ((s[1] - oy) / cover - 320) / f, 1];
+        const d = [0, 1, 2].map((i) => R[3 * i] * look[0] + R[3 * i + 1] * look[1] + R[3 * i + 2] * look[2]);
+        const t = (1.2 - C[1]) / d[1];
+        return { T: [C[0] + t * d[0], C[1] + t * d[1], C[2] + t * d[2]], distance: t * Math.hypot(...d) };
+      };
+      // How far the base is seen from the room's floor point it was seen on in frame `from`.
+      const slide = (from, to) => {
+        const { T } = floorSeen(onStage(frames[from].base, frames[from]), frames[from].room);
+        const last = frames[to];
+        return {
+          px: +apart(onStage(last.base, last), truly(T, last.room)).toFixed(1),
+          travel: +v(last.room.C).distanceTo(v(frames[from].room.C)).toFixed(3),
+        };
+      };
+      // A place's distance from the camera against the room floor's where it is seen, in camera heights.
+      const depth = (place, k) => {
+        const frame = frames[k];
+        if (!frame.floor) return null;
+        const below = -v(frame.floor.centre).dot(v(frame.up).normalize());
+        const { distance } = floorSeen(onStage(place, frame), frame.room);
+        return +((v(place).distanceTo(v(frame.cam)) / below) / (distance / 1.2)).toFixed(3);
+      };
+      const placedK = frames.findIndex((frame) => frame.guess === 'waiting');
+      const setK = frames.findIndex((frame) => frame.set > 0);
+      const event = guesses.events[0];
+      // The end of the path: the frame nearest it.
+      const nearest = (frame) => Math.abs(frame.room.seconds - STILL - end);
+      const endK = frames.reduce((best, frame, k) => (k > setK && nearest(frame) < nearest(frames[best]) ? k : best), setK);
+      // The floor found, in the frame it was set or the first after it that has one.
+      const floorK = frames.findIndex((frame, k) => k >= setK && frame.floor);
+      const floorAt = frames[floorK];
+      const normal = v(floorAt.floor.normal).normalize();
+      const baseThen = frames[floorK].base;
+      return {
+        event: { moved: event.moved, on: event.on, kind: event.kind },
+        rooms: {
+          placed: frames[placedK].room.seconds,
+          floor: frames.find((frame) => frame.floor)?.room.seconds ?? null,
+          set: frames[setK].room.seconds,
+          end: frames[endK].room.seconds,
+        },
+        scaleFromWhenSet: frames[setK].scaleFrom,
+        atTheMove: {
+          inTheFrame: +apart(onStage(event.from, frames[setK]), onStage(event.to, frames[setK])).toFixed(2),
+          fromTheFrameBefore: +apart(onStage(frames[setK - 1].base, frames[setK - 1]), onStage(frames[setK].base, frames[setK])).toFixed(2),
+        },
+        aboveTheFloor: +(v(baseThen).sub(v(floorAt.floor.centre)).dot(normal) / v(baseThen).distanceTo(v(floorAt.cam))).toFixed(4),
+        depth: { before: depth(event.from, setK), set: depth(event.to, setK), end: depth(frames[endK].base, endK) },
+        slide: { onTheGuess: slide(placedK, setK - 1), afterwards: slide(setK, endK) },
+        hints: {
+          onTheGuess: [...new Set(frames.slice(placedK, setK).map((frame) => frame.hint))],
+          set: [...new Set(frames.slice(setK).map((frame) => frame.hint))],
+        },
+      };
+    }, { STILL, end });
+  }
+
+  /**
+   * What every thing must show: put down on the guess, the hint said how to
+   * have the floor under it found; set on the floor the engine found, moved
+   * along the line of sight through its base (its base seen where it was),
+   * the hint saying so; then as far from the camera as the room's floor
+   * where it is seen, and no longer sliding.
+   */
+  function expectSetOnTheFloor(seen, name, { waiting = [] } = {}) {
+    // The test is meaningful: the thing was put down off the floor.
+    expect(seen.event.moved).toBe(true);
+    expect(['surface', 'points', 'beyond']).toContain(seen.event.kind);
+    expect(seen.hints.onTheGuess).toEqual(expect.arrayContaining([expect.stringMatching(new RegExp(`^(Move the phone a step to the side to find the floor under the ${name}\\.|${waiting.join('|')})$`))]));
+    expect(seen.hints.set).toEqual(expect.arrayContaining([expect.stringMatching(new RegExp(`^The ${name} is now on (the floor|level ground) the engine found\\.$`))]));
+    // Its base seen where it was: exactly in the frame it moved (along the
+    // line of sight), and against the frame before by no more than the
+    // camera's own motion between two tracked frames moves things there
+    // (a few pictures apart at most: 5 mm and 0.04 degrees a picture, about
+    // 1.5 px; set straight down onto the floor instead, it would have
+    // jumped hundreds).
+    expect(seen.atTheMove.inTheFrame).toBeLessThan(0.5);
+    expect(seen.atTheMove.fromTheFrameBefore).toBeLessThan(6);
+    // On the floor found: within 3% of its distance of the floor's plane
+    // (it lands on what the engine found at its base, a surface, a level
+    // patch of mapped points or a floor continued; a patch lies a little
+    // off the floor's fitted plane: 3% of the distance in height is 5% in
+    // depth looking 35 degrees down, about 1.5 px of slide per 10 cm).
+    expect(Math.abs(seen.aboveTheFloor)).toBeLessThan(0.03);
+    // As far as the room's floor where it is seen, within a tenth (on the
+    // guess, twice as far in this room): a tenth would slide it at most 3
+    // px per 10 cm of travel sideways, against 15 on the guess.
+    expect(seen.depth.end).toBeGreaterThan(0.9);
+    expect(seen.depth.end).toBeLessThan(1.1);
+    // No longer sliding with the phone: within 10 px of the room's floor
+    // point it was seen on when it was set, after the camera has travelled
+    // 0.3 m or more sideways (on the guess, the door ended 65 px off over
+    // 0.44 m).
+    expect(seen.slide.afterwards.travel).toBeGreaterThan(0.29);
+    expect(seen.slide.afterwards.px).toBeLessThan(10);
+  }
+
+  test('the door is set on the floor found under it, at its real size by the phone\'s height, and no longer slides', async ({ page }, testInfo) => {
+    test.setTimeout(300_000);
+    const { problems } = watch(page);
+    const seen = await onTheGuess(page, 'door');
+    console.log(`the door on the guess: ${JSON.stringify(seen)}`);
+    expectSetOnTheFloor(seen, 'door');
+    // At its real size, by the phone held 1.4 m above the floor found.
+    const now = await portalNow(page);
+    expect([now.guess, now.holds, now.located, now.scale, now.sizedBy]).toEqual(['set', true, true, 1, 'height']);
+    await expect(page.locator('#size')).toHaveText('Real size if the phone is held 1.4 m above the floor: the doorway 90 cm wide and 2.05 m high');
+    await drawThing(page, 'portal', true);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await page.screenshot({ path: testInfo.outputPath('door-set-on-the-floor.png') });
+    // Taken up: nothing left waiting or to say.
+    await page.click('#move-btn');
+    await expect(page.locator('#door')).toHaveText('Not placed');
+    expect(await page.evaluate(() => window.quarDemo.guesses.state())).toEqual({ waiting: 0, events: [] });
+    expect(problems).toEqual([]);
+  });
+
+  test('the railway is set on the floor found under it, sized by its distance, and no longer slides', async ({ page }) => {
+    test.setTimeout(300_000);
+    const { problems } = watch(page);
+    const seen = await onTheGuess(page, 'railway');
+    console.log(`the railway on the guess: ${JSON.stringify(seen)}`);
+    expectSetOnTheFloor(seen, 'railway');
+    // Sized by its new distance, as one put down there would be.
+    const now = await page.evaluate(() => window.quarDemo.railwayNow());
+    expect([now.guess, now.holds, now.located]).toEqual(['set', true, true]);
+    expect(now.scale).toBeCloseTo(Math.min(3, Math.max(0.3, now.placedFrom / 1.6)), 6);
+    await expect(page.locator('#size')).not.toHaveText('Guessed, until the floor under it is found');
+    expect(problems).toEqual([]);
+  });
+
+  test('the rocket\'s pad is set on the floor found under it, the rocket sized by the floor\'s distance below the phone, and no longer slides', async ({ page }) => {
+    test.setTimeout(300_000);
+    const { problems } = watch(page);
+    const seen = await onTheGuess(page, 'pad');
+    console.log(`the pad on the guess: ${JSON.stringify(seen)}`);
+    expectSetOnTheFloor(seen, 'pad');
+    // The rocket sized as the ring sizes it: the floor the distance set
+    // below the phone (1.2 m).
+    const now = await page.evaluate(() => {
+      const { session, THREE } = window.quarDemo;
+      const below = -new THREE.Vector3(...window.quarDemo.rocketNow().foot).dot(new THREE.Vector3(...session.up).normalize());
+      return { ...window.quarDemo.rocketNow(), below };
+    });
+    expect([now.guess, now.holds]).toEqual(['set', true]);
+    expect(now.unitsPerMetre).toBeCloseTo(now.below / 1.2, 2);
+    expect(now.scale).toBeCloseTo(1.2 * now.unitsPerMetre, 6);
+    // And it still flies.
+    await page.click('#launch-btn');
+    await expect(page.locator('#rocket')).not.toHaveText('Ready', { timeout: 10_000 });
+    expect(problems).toEqual([]);
+  });
+
+  test('a marker is set on the floor found under it, and no longer slides', async ({ page }) => {
+    test.setTimeout(300_000);
+    const { problems } = watch(page);
+    const seen = await onTheGuess(page, 'marker');
+    console.log(`the marker on the guess: ${JSON.stringify(seen)}`);
+    expectSetOnTheFloor(seen, 'marker', { waiting: ['Move the phone a step to the side to find what is under the ring\\.'] });
+    // Sized as one placed there then: a metre's worth by the phone's height
+    // once the world is sized by it, else by its distance.
+    const marker = await page.evaluate(() => {
+      const { markers, session } = window.quarDemo;
+      const [marker] = markers.children;
+      return { held: session.holds(marker), size: marker.userData.size, distance: marker.userData.distance };
+    });
+    expect(marker.held).toBe(true);
+    expect(marker.size).toBeCloseTo(seen.scaleFromWhenSet === 'scene' ? marker.distance / 1.5 : 1, 6);
+    // Cleared: nothing left waiting or to say.
+    await page.click('#clear-btn');
+    await expect(page.locator('#placed')).toHaveText('0');
+    expect(await page.evaluate(() => window.quarDemo.guesses.state())).toEqual({ waiting: 0, events: [] });
+    expect(problems).toEqual([]);
+  });
 });
 
 test('door to the sea on the browser\'s own AR: at its real size on the floor, held while the phone walks through it into the sea and out again, gone when the AR view ends', async ({ page }, testInfo) => {

@@ -5,8 +5,9 @@ phone. It is in the order it is most worth trying, the outdoor parts first.
 Every page is on the live site from version 0.6.0 on, checks 5 and 6
 from the two updates that followed it on the same day, checks 12 to
 15 from the updates of 16 and 17 December, check 16 from the update
-that adds the door to the sea, and check 17 from the one that adds the
-tutorial on models.
+that adds the door to the sea, check 17 from the one that adds the
+tutorial on models, and check 18 from the one that sets things put down
+on a dashed outline on the floor once it is found.
 
 For each page, tell me which phone and which browser, and take a
 screenshot with **More** open. More says what ran (the browser's own AR,
@@ -137,6 +138,8 @@ then settles, and the corners of the view coral too.
 - Place it, and watch both trains. Try **Stop** and **Go**, **Whistle** and
   **Move**. Does it stay put while you walk round it? Do the trains run
   smoothly?
+- On the iPhone, place it once while its outline is still dashed: see
+  check 18.
 
 ### 9. QUAR's engine in a worker (the A51, in Chrome)
 
@@ -254,7 +257,12 @@ It has not been tried on a phone.
 ### 16. The door to the sea (both phones)
 
 A door on the floor that opens onto the sea, drawn only where the doorway
-is seen, and walked through. It has not been tried on a phone. It needs
+is seen, and walked through. Tried on the iPhone (2026-12-17, the user,
+by eye): the sea at a steady 30 frames a second; put down on a dashed
+outline, the door slid partly with the phone (check 18); put down on a
+solid one, it held through a slow half turn (4 to 5 s) and a brisk one
+(about 2 s), and the advice to slow down showed in the brisk one. Not
+yet tried on the A51. It needs
 room to walk: two or three steps in front of the door and two behind it.
 
 <https://engine.quar.pro/portal-demo.html>
@@ -281,6 +289,8 @@ room to walk: two or three steps in front of the door and two behind it.
 - How smooth is it? A screenshot of **More** in the sea: **Frames per
   second** and **The sea drawn** ("Lighter" means the phone was found slow
   in the first seconds and draws fewer fish from then on).
+- On the iPhone, place it once while the outline is still dashed, as you
+  did when it moved with you: see check 18.
 
 ### 17. A model of your own (both phones)
 
@@ -306,6 +316,42 @@ armchair is 0.77 MB to download.
 - Walk round it: does it stay where it was put, with its shadow under it?
   Does it look much brighter or darker than the room?
 - Tap **Move**, and place it on a table: does it stand on the table top?
+
+### 18. Things put down before the floor is found (the iPhone)
+
+On QUAR's engine the door, the railway, the rocket's pad and the markers
+of hit testing can be put down while their outline or ring is still
+dashed: on a floor taken to be there, before the engine has found it.
+Such a thing could stand further off than the floor it seemed to stand
+on, and slide with you as you moved ("In some cases the door moves as I
+move"). Now it is moved onto the floor as soon as the engine finds the
+floor under it, staying where you see it. It has not been tried on a
+phone.
+
+<https://engine.quar.pro/portal-demo.html>, then
+<https://engine.quar.pro/railway-demo.html>,
+<https://engine.quar.pro/rocket-demo.html> and
+<https://engine.quar.pro/hit-testing.html>
+
+- Start with the phone held still, looking at the floor a few steps
+  ahead, and put the thing down while its outline (or ring) is still
+  dashed. The hint should say "Move the phone a step to the side to find
+  the floor under the door." (the railway, the pad, the marker), and
+  **More** should give its size as "Guessed, until the floor under it is
+  found" (the door and the railway).
+- Move the phone a step to one side, slowly, still looking at the floor
+  under the thing. When the floor is found, the thing should not jump on
+  the screen: where it stands stays where it was, and at most its size
+  changes (the door takes its real size, about two metres high; the
+  railway and the rocket should look about the same size as before).
+  The hint says "The door is now on the floor the engine found." for a
+  few seconds.
+- Then walk a few steps to the side and round it: does it stay put on
+  the floor now, rather than drift with you? Turn away and back: is it
+  still where it was?
+- On a bare, plain floor the engine may never find it, and the thing
+  then stays where it was put down, as before. Say if that happens, and
+  what the floor was like.
 
 ## When something goes wrong
 
