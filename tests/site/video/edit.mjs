@@ -1,0 +1,201 @@
+/**
+ * The two cuts, shot by shot: when each shot is on, which clip it shows from
+ * where (`in`, seconds into the clip), the words over it and its tag. The
+ * compositor draws the words, tags, phones and the end card from this; the
+ * render places the clips under them from it. 96 beats a minute in 4/4: a bar
+ * is 2.5 s, and every cut falls on a bar line.
+ *
+ * To put a phone's screen recording in place of a shot: trim it to the shot's
+ * length (or longer), save it as 30 frames a second, and point the shot's
+ * `clip` at its file (an absolute path, or a name in shots/). A phone held
+ * upright fills the drawn phone if it is 9 by 20 (1080 by 2400, say); another
+ * shape is scaled to cover the screen and cropped in the middle. The
+ * vertical cut takes the middle 1080 by 1920 of a 1080 by 2400 clip, or `y`
+ * pixels from its top. Then `node tests/site/video/render.mjs`.
+ *
+ * The vertical cut's shots before a simulated camera are the `-hd` clips:
+ * filmed at 1080 by 2400 (`shots-camera.mjs --hd`), which the screencast can
+ * only do slowed down (see `screencast` in lib.mjs); the wide cut's are filmed
+ * in real time at the size its drawn phone shows them.
+ *
+ * To add a shot of the made-up room: give `SHOTS` in shots-room.mjs a function
+ * for it (open the page with `openRoom`, aim the view, press the page's own
+ * buttons, then `film` 5.5 s), and run `node tests/site/video/shots-room.mjs
+ * <name>`: it writes shots/<name>.mp4 at 1080 by 2400 and its note, which
+ * serve both cuts. Then give it a place below. Each cut is as long as its
+ * music, so a new shot takes the bars of another: put it in another's place,
+ * or shorten a long one by a bar and move every shot and every line of words
+ * after it along by 2.5 s up to the next long one. `checkCut` (at the end of
+ * this file) says what is wrong if the shots no longer tile the cut on bar
+ * lines, words overlap or fall between beats, or a shot has the wrong number
+ * of clips for its layout. Then `node tests/site/video/render.mjs wide
+ * vertical` and `node tests/site/video/sheet.mjs wide vertical`.
+ */
+
+export const BAR = 2.5;
+
+/** The tags: said in a corner while what is shown was rendered, not filmed. */
+const ROOM = 'Made-up room';
+const CAMERA = 'Simulated camera';
+const PARK = "A park's panorama";
+const HAND = 'Drawn hand';
+const HEAD = 'Drawn head';
+const SKETCH = 'A teaching sketch';
+const SIMULATED = 'Simulated room';
+
+/**
+ * The night sky's dither: Gaussian noise of this strength on its clip (see
+ * render.mjs). Its glow round the Moon is a dark gradient of a few levels,
+ * which the web's 8 bits of 4:2:0 otherwise draw in rings.
+ *
+ * (The sky's shots were once cropped 4% about the middle, to hide a pale
+ * stepped strip of the park's daylight down the right edge: the sky module
+ * keeps the sky it has seen all round, and a view turned into sky it had never
+ * seen showed daylight at that edge until its next look. shots-camera.mjs now
+ * looks over the turn's path before filming it, and the strip is gone from
+ * every frame used, so the shots are shown whole. It comes back late in each
+ * clip, where the sky seen first has faded from the module's map: from frame
+ * 152 of the wide cut's clip, which is why that shot begins at 0.05 s and ends
+ * at frame 151, and from frame 145 of the vertical cut's, which uses frames 5
+ * to 79.)
+ */
+const SKY_DITHER = 4;
+
+export const CUTS = {
+  wide: {
+    name: 'wide',
+    size: [1920, 1080],
+    seconds: 60,
+    music: 'quar-theme-60s.wav',
+    shots: [
+      { start: 0, end: 5, layout: 'phone', clips: [{ clip: 'portal', in: 0.1 }], tag: ROOM, what: 'The door to the sea swings open in the made-up room; a slow push towards the doorway' },
+      { start: 5, end: 10, layout: 'phones', clips: [{ clip: 'phones-left', in: 0.25 }, { clip: 'phones-right', in: 0.25 }], tag: ROOM, what: 'The same page (the toy ship) in two phones', labels: ["iPhone: QUAR's own engine", "Android: the browser's own AR"] },
+      { start: 10, end: 12.5, layout: 'phone', clips: [{ clip: 'hit', in: 0.35 }], tag: ROOM, what: 'Hit testing: surfaces outlined as they are found, the ring landing on the table' },
+      { start: 12.5, end: 15, layout: 'phone', clips: [{ clip: 'railway', in: 0.25 }], tag: ROOM, what: 'The toy railway on the table, its trains running' },
+      { start: 15, end: 17.5, layout: 'phone', clips: [{ clip: 'rocket', in: 0.2 }], tag: ROOM, what: 'The rocket lifting off the floor' },
+      { start: 17.5, end: 20, layout: 'phone', clips: [{ clip: 'wall', in: 0.25 }], tag: ROOM, what: 'A picture hung on a wall' },
+      { start: 20, end: 22.5, layout: 'phone', clips: [{ clip: 'qr', in: 0.5 }], tag: CAMERA, what: "The QR anchor's tower standing on a code" },
+      { start: 22.5, end: 25, layout: 'phone', clips: [{ clip: 'target', in: 0.5 }], tag: CAMERA, what: "The image target's frame laid on a picture" },
+      { start: 25, end: 27.5, layout: 'phone', clips: [{ clip: 'bottle', in: 0.5 }], tag: CAMERA, what: "A band round a bottle's label" },
+      { start: 27.5, end: 32.5, layout: 'phone', clips: [{ clip: 'sky', in: 0.05, dither: SKY_DITHER }], tag: PARK, what: "The park's sky turned to night, with the Moon" },
+      { start: 32.5, end: 35, layout: 'phone', clips: [{ clip: 'watch', in: 0.5 }], tag: HAND, what: 'A watch on a drawn hand' },
+      { start: 35, end: 37.5, layout: 'phone', clips: [{ clip: 'glasses', in: 0.5 }], tag: HEAD, what: 'Glasses on the drawn head' },
+      { start: 37.5, end: 42.5, layout: 'phone', clips: [{ clip: 'heart', in: 0 }], tag: SKETCH, what: 'The heart beating, then cut open' },
+      { start: 42.5, end: 45, layout: 'phone', clips: [{ clip: 'lungs', in: 0.1 }], tag: SKETCH, what: 'The lungs through years of smoking' },
+      { start: 45, end: 55, layout: 'engine', clips: [{ clip: 'engine', in: 0 }], tag: SIMULATED, what: "The landing page's live engine: the real tracker on its simulated room" },
+      { start: 55, end: 60, layout: 'card', clips: [], tag: null, what: 'End card: the logo, its brackets closing in on the music\'s arrival' },
+    ],
+    words: [
+      { start: 0, end: 5, text: 'AR in the browser.' },
+      { start: 5, end: 10, text: 'No app. One page for iPhone and Android.' },
+      { start: 10, end: 15, text: 'Floors, tables and walls, found as you move.' },
+      { start: 15, end: 20, text: 'What you place stays put.' },
+      { start: 20, end: 27.5, text: 'QR codes and pictures too.' },
+      { start: 27.5, end: 37.5, text: 'Faces, hands and the sky, as modules.' },
+      { start: 37.5, end: 45, text: 'For teaching, too: a heart that beats, and lungs through years of smoking.' },
+      { start: 45, end: 47.5, text: 'Three.js or A-Frame.' },
+      { start: 47.5, end: 52.5, text: 'The engine is about 300 KB and runs on the phone.' },
+      { start: 52.5, end: 55, text: 'Open source, MIT.' },
+    ],
+    card: { start: 55 },
+  },
+
+  vertical: {
+    name: 'vertical',
+    size: [1080, 1920],
+    seconds: 30,
+    music: 'quar-theme-30s.wav',
+    shots: [
+      { start: 0, end: 5, layout: 'full', clips: [{ clip: 'portal', in: 0.1 }], tag: ROOM, what: 'The door to the sea swings open in the made-up room' },
+      { start: 5, end: 7.5, layout: 'full', clips: [{ clip: 'railway', in: 0.25 }], tag: ROOM, what: 'The toy railway on the table, its trains running' },
+      { start: 7.5, end: 10, layout: 'full', clips: [{ clip: 'rocket', in: 0.2 }], tag: ROOM, what: 'The rocket lifting off the floor' },
+      { start: 10, end: 12.5, layout: 'full', clips: [{ clip: 'qr-hd', in: 0.5 }], tag: CAMERA, what: "The QR anchor's tower standing on a code" },
+      { start: 12.5, end: 15, layout: 'full', clips: [{ clip: 'sky-hd', in: 0.15, dither: SKY_DITHER }], tag: PARK, what: "The park's sky turned to night, with the Moon" },
+      { start: 15, end: 17.5, layout: 'full', clips: [{ clip: 'watch-hd', in: 0.5 }], tag: HAND, what: 'A watch on a drawn hand' },
+      // The heart stands low in its picture: the crop's foot, so that it stands above the words.
+      { start: 17.5, end: 20, layout: 'full', clips: [{ clip: 'heart', in: 0, y: 480 }], tag: SKETCH, what: 'The heart beating' },
+      { start: 20, end: 25, layout: 'engine', clips: [{ clip: 'engine', in: 0 }], tag: SIMULATED, what: "The landing page's live engine" },
+      { start: 25, end: 30, layout: 'card', clips: [], tag: null, what: 'End card' },
+    ],
+    words: [
+      { start: 0, end: 2.5, text: 'AR in the browser.' },
+      { start: 2.5, end: 5, text: 'No app. One page for iPhone and Android.' },
+      { start: 5, end: 10, text: 'Floors, tables and walls, found as you move.' },
+      { start: 10, end: 12.5, text: 'QR codes and pictures too.' },
+      { start: 12.5, end: 17.5, text: 'Faces, hands and the sky, as modules.' },
+      { start: 17.5, end: 20, text: 'For teaching, too.' },
+      { start: 20, end: 21.25, text: 'Three.js or A-Frame.' },
+      { start: 21.25, end: 23.75, text: 'About 300 KB, runs on the phone.' },
+      { start: 23.75, end: 25, text: 'Open source, MIT.' },
+    ],
+    card: { start: 25 },
+  },
+};
+
+/** Where the footage goes, in each cut's pixels. Integers, so that ffmpeg places them exactly. */
+export const GEOMETRY = {
+  wide: {
+    // One phone: a 9 by 20 screen 405 by 900, in a body 13 px round it.
+    phone: { screens: [{ x: 1118, y: 90, w: 405, h: 900 }], bezel: 13, radius: 64 },
+    // Two phones side by side, smaller, with a label under each.
+    phones: { screens: [{ x: 931, y: 112, w: 342, h: 760 }, { x: 1367, y: 112, w: 342, h: 760 }], bezel: 11, radius: 56 },
+    // The landing page's live view, as the page shows it, without a phone.
+    engine: { screens: [{ x: 880, y: 0, w: 900, h: 0 }] },
+  },
+  vertical: {
+    full: { screens: [{ x: 0, y: 0, w: 1080, h: 1920 }] },
+    engine: { screens: [{ x: 40, y: 300, w: 1000, h: 0 }] },
+  },
+};
+
+/** The shots of a cut with their placements worked out (the engine's height from its clip's shape). */
+export function placements(cut, clipSize) {
+  const geometry = GEOMETRY[cut.name];
+  const out = [];
+  for (const shot of cut.shots) {
+    if (shot.layout === 'card') continue;
+    shot.clips.forEach((use, i) => {
+      const screen = { ...geometry[shot.layout].screens[i] };
+      const size = clipSize(use.clip);
+      if (shot.layout === 'engine') {
+        screen.h = Math.round((screen.w * size.height) / size.width / 2) * 2;
+        screen.y = cut.name === 'wide' ? Math.round((cut.size[1] - screen.h) / 2) : screen.y;
+      }
+      out.push({ ...use, start: shot.start, end: shot.end, layout: shot.layout, screen, size });
+    });
+  }
+  return out;
+}
+
+/** The clips each layout shows. */
+const CLIPS_FOR = { phone: 1, phones: 2, engine: 1, full: 1, card: 0 };
+
+/**
+ * Throws, saying what is wrong, unless the cut's shots tile it from 0 to its
+ * length on bar lines, its words lie within it on beat lines (a quarter of a
+ * bar) without overlapping, and each shot has as many clips as its layout
+ * shows. Run on every cut when this file is loaded.
+ */
+export function checkCut(cut) {
+  const on = (t, step) => Math.abs(t / step - Math.round(t / step)) < 1e-6;
+  const where = (s) => `${cut.name} cut, ${s.start} to ${s.end} s`;
+  let at = 0;
+  for (const shot of cut.shots) {
+    if (Math.abs(shot.start - at) > 1e-6) throw new Error(`${where(shot)}: begins at ${shot.start} s, where the shot before ends at ${at} s`);
+    if (!(shot.end > shot.start)) throw new Error(`${where(shot)}: ends before it begins`);
+    if (!on(shot.start, BAR) || !on(shot.end, BAR)) throw new Error(`${where(shot)}: a shot begins and ends on a bar line (every ${BAR} s)`);
+    if (!(shot.layout in CLIPS_FOR)) throw new Error(`${where(shot)}: no layout called ${shot.layout}`);
+    if ((shot.clips || []).length !== CLIPS_FOR[shot.layout]) throw new Error(`${where(shot)}: the ${shot.layout} layout shows ${CLIPS_FOR[shot.layout]} clip(s), and the shot has ${(shot.clips || []).length}`);
+    at = shot.end;
+  }
+  if (Math.abs(at - cut.seconds) > 1e-6) throw new Error(`${cut.name} cut: its shots end at ${at} s, and the cut (its music) at ${cut.seconds} s`);
+  let said = 0;
+  for (const line of cut.words) {
+    if (line.start < said - 1e-6) throw new Error(`${where(line)}: "${line.text}" begins before the words before it end (${said} s)`);
+    if (!(line.end > line.start) || line.end > cut.card.start + 1e-6) throw new Error(`${where(line)}: "${line.text}" must end after it begins and before the end card (${cut.card.start} s)`);
+    if (!on(line.start, BAR / 4) || !on(line.end, BAR / 4)) throw new Error(`${where(line)}: "${line.text}" begins and ends on a beat (every ${BAR / 4} s)`);
+    said = line.end;
+  }
+}
+
+for (const cut of Object.values(CUTS)) checkCut(cut);

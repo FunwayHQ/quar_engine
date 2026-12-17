@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>QUAR Engine video: the layer over the footage</title>
+<!--
+  Everything the video draws over its footage, for any time t: the night
+  violet with holes where the footage shows, the drawn phones, the words, the
+  tags, the labels and the end card. `setup(cut)` takes a cut from edit.mjs
+  (with where its footage goes); `renderAt(t)` draws the frame for t and
+  returns a key that changes whenever the frame does. Nothing here moves by
+  itself: no CSS animation or transition, so a frame is the same however it
+  is reached. render.mjs photographs it with a transparent background and
+  ffmpeg lays it over the footage.
+-->
+<style>
+  @font-face {
+    font-family: "Atkinson Hyperlegible Next";
+    src: url("/fonts/AtkinsonHyperlegibleNext-latin.woff2") format("woff2");
+    font-weight: 200 800;
+    font-display: block;
+  }
+
+  :root {
+    --ink: #130c22;
+    --ink-raised: #1d1433;
+    --ink-line: #35285a;
+    --violet: #9a4fd8;
+    --violet-hi: #a855e0;
+    --violet-lo: #7b3fe4;
+    --lilac: #cdb2f5;
+    --frame: #eef0ff;
+    --text: #d9d3e8;
+    --muted: #a99fbe;
+  }
+
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    overflow: hidden;
+  }
+
+  body {
+    position: relative;
+    font-family: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: geometricPrecision;
+  }
+
+  #frame,
+  #scrim,
+  #card {
+    position: absolute;
+    inset: 0;
+  }
+
+  .words {
+    position: absolute;
+    margin: 0;
+    color: var(--frame);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.06;
+    text-wrap: balance;
+  }
+
+  .label {
+    position: absolute;
+    transform: translateX(-50%);
+    color: var(--text);
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .label b {
+    color: var(--frame);
+    font-weight: 800;
+  }
+
+  .tag {
+    position: absolute;
+    display: none;
+    padding: 8px 17px 10px;
+    border: 1.5px solid var(--ink-line);
+    border-radius: 999px;
+    background: rgba(19, 12, 34, 0.78);
+    color: var(--muted);
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+
+  #card {
+    display: none;
+    background: var(--ink);
+  }
+
+  #card .logo {
+    position: absolute;
+    overflow: visible;
+  }
+
+  #card .line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    margin: 0;
+    text-align: center;
+  }
+
+  #card .start {
+    color: var(--text);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  #card .address {
+    color: var(--frame);
+    font-weight: 800;
+    letter-spacing: -0.025em;
+  }
+
+  #card .plugin {
+    color: var(--muted);
+    font-weight: 500;
+  }
+</style>
+</head>
+<body>
+<svg id="frame" xmlns="http://www.w3.org/2000/svg"></svg>
+<div id="scrim"></div>
+<p class="words" id="words"></p>
+<div id="labels"></div>
+<div class="tag" id="tag"></div>
+<div id="card">
+  <svg class="logo" id="logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 270"></svg>
+  <p class="line start" id="card-start">Start with the tutorials</p>
+  <p class="line address" id="card-address">engine.quar.pro</p>
+  <p class="line plugin" id="card-plugin">A Claude Code plugin writes AR pages with it.</p>
+</div>
+<script>
+  const SVG = 'http://www.w3.org/2000/svg';
+  const $ = (id) => document.getElementById(id);
+
+  /** CSS's cubic-bezier(x1, y1, x2, y2), as a function of the share of time gone. */
+  function bezier(x1, y1, x2, y2) {
+    const at = (a, b, s) => 3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3;
+    const slope = (a, b, s) => 3 * a * (1 - s) ** 2 + 6 * (b - a) * s * (1 - s) + 3 * (1 - b) * s * s;
+    return (x) => {
+      if (x <= 0) return 0;
+      if (x >= 1) return 1;
+      let s = x;
+      for (let i = 0; i < 12; i += 1) {
+        const d = slope(x1, x2, s);
+        if (Math.abs(d) < 1e-6) break;
+        s -= (at(x1, x2, s) - x) / d;
+        s = Math.min(1, Math.max(0, s));
+      }
+      return at(y1, y2, s);
+    };
+  }
+  /** The site's own: its brackets close in on what they frame with this. */
+  const closeIn = bezier(0.16, 1, 0.3, 1);
+
+  const FADE_IN = 0.25;
+  const FADE_OUT = 0.2;
+  const ramp = (t, start, end, rise = FADE_IN, fall = FADE_OUT) => {
+    if (t < start || t >= end) return 0;
+    return Math.min(1, (t - start) / rise, (end - t) / fall);
+  };
+  const round = (value, step = 0.004) => Math.round(value / step) * step;
+
+  let cut = null;
+  let placed = [];
+
+  /** A rounded rectangle as a path (clockwise). */
+  function rounded({ x, y, w, h }, r) {
+    return `M${x + r},${y}H${x + w - r}A${r},${r} 0 0 1 ${x + w},${y + r}V${y + h - r}A${r},${r} 0 0 1 ${x + w - r},${y + h}`
+      + `H${x + r}A${r},${r} 0 0 1 ${x},${y + h - r}V${y + r}A${r},${r} 0 0 1 ${x + r},${y}Z`;
+  }
+
+  function element(name, attributes, parent) {
+    const made = document.createElementNS(SVG, name);
+    for (const [key, value] of Object.entries(attributes)) made.setAttribute(key, value);
+    parent.appendChild(made);
+    return made;
+  }
+
+  /**
+   * The frame for a layout: the night violet everywhere but where footage
+   * shows, and round each screen a phone's body. The phones are generic: a
+   * slab of glass in a thin band, its screen's corners rounded; nothing more.
+   */
+  function drawFrame(layout, screens, { bezel = 0, radius = 0 } = {}) {
+    const svg = $('frame');
+    svg.replaceChildren();
+    const [w, h] = cut.size;
+    svg.setAttribute('width', w);
+    svg.setAttribute('height', h);
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    if (layout === 'full') return;
+    const all = `M0,0H${w}V${h}H0Z`;
+    const inner = Math.max(0, radius - bezel);
+    const holes = screens.map((screen) => (layout === 'card' ? '' : rounded(screen, layout === 'engine' ? 0 : inner))).join('');
+    const defs = element('defs', {}, svg);
+    const clip = element('clipPath', { id: 'outside' }, defs);
+    element('path', { d: all + holes, 'clip-rule': 'evenodd' }, clip);
+    element('path', { d: all + holes, fill: '#130c22', 'fill-rule': 'evenodd' }, svg);
+    if (layout !== 'phone' && layout !== 'phones') return;
+    // A faint violet glow behind the phones, kept off their screens.
+    const glow = element('radialGradient', { id: 'glow', cx: '50%', cy: '50%', r: '50%' }, defs);
+    element('stop', { offset: '0', 'stop-color': '#9a4fd8', 'stop-opacity': '0.16' }, glow);
+    element('stop', { offset: '1', 'stop-color': '#9a4fd8', 'stop-opacity': '0' }, glow);
+    const left = Math.min(...screens.map((s) => s.x)) - bezel;
+    const right = Math.max(...screens.map((s) => s.x + s.w)) + bezel;
+    const top = Math.min(...screens.map((s) => s.y)) - bezel;
+    const bottom = Math.max(...screens.map((s) => s.y + s.h)) + bezel;
+    element('ellipse', {
+      cx: (left + right) / 2, cy: (top + bottom) / 2, rx: (right - left) * 0.95, ry: (bottom - top) * 0.62,
+      fill: 'url(#glow)', 'clip-path': 'url(#outside)',
+    }, svg);
+    for (const screen of screens) {
+      const body = { x: screen.x - bezel, y: screen.y - bezel, w: screen.w + 2 * bezel, h: screen.h + 2 * bezel };
+      // The glass round the screen, black with a little violet.
+      element('path', { d: rounded(body, radius) + rounded(screen, inner), fill: '#07050d', 'fill-rule': 'evenodd' }, svg);
+      // The band round the edge, and a fine light line on it.
+      element('path', { d: rounded(body, radius), fill: 'none', stroke: '#2f2550', 'stroke-width': 4 }, svg);
+      element('path', {
+        d: rounded({ x: body.x + 1.5, y: body.y + 1.5, w: body.w - 3, h: body.h - 3 }, radius - 1.5),
+        fill: 'none', stroke: '#5a4a86', 'stroke-width': 1, 'stroke-opacity': 0.7,
+      }, svg);
+    }
+  }
+
+  /** The logo's letters, and its four brackets drawn `apart` units further out than in the logo. */
+  function drawLogo(apart) {
+    const logo = $('logo');
+    logo.querySelectorAll('.bracket').forEach((b) => b.remove());
+    const g = logo.querySelector('#logo-space');
+    // In the logo's own space (y up), the brackets' corners are at (±407, ±127), each arm 88 long.
+    for (const [sx, sy] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
+      const cx = sx * (407 + apart);
+      const cy = sy * (127 + apart);
+      const d = `M${cx - sx * 88},${cy}L${cx},${cy}L${cx},${cy - sy * 88}`;
+      element('path', { class: 'bracket', d, fill: 'none', stroke: '#eef0ff', 'stroke-width': 16, 'stroke-linejoin': 'round', 'stroke-linecap': 'butt' }, g);
+    }
+  }
+
+  function setup(data) {
+    cut = data;
+    placed = data.placed;
+    const [w, h] = cut.size;
+    document.body.style.width = `${w}px`;
+    document.body.style.height = `${h}px`;
+    // The logo's letters, from the site's own logo; its brackets are drawn here.
+    const logo = $('logo');
+    logo.innerHTML = data.logoLetters;
+    lastLayout = null;
+    return true;
+  }
+
+  let lastLayout = null;
+
+  function layoutFor(shot) {
+    const geometry = cut.geometry[shot.layout] || {};
+    const screens = placed.filter((p) => p.start === shot.start).map((p) => p.screen);
+    return { geometry, screens };
+  }
+
+  function placeWords(shot) {
+    const words = $('words');
+    const wide = cut.name === 'wide';
+    if (wide) {
+      const width = shot.layout === 'engine' ? 640 : shot.layout === 'phones' ? 690 : 760;
+      Object.assign(words.style, { left: '150px', width: `${width}px`, top: '50%', bottom: '', transform: 'translateY(-50%)', fontSize: '84px' });
+    } else {
+      Object.assign(words.style, { left: '72px', width: '936px', top: '', bottom: '392px', transform: '', fontSize: '78px' });
+    }
+  }
+
+  function placeTag() {
+    const tag = $('tag');
+    if (cut.name === 'wide') Object.assign(tag.style, { right: '56px', bottom: '48px', left: '', top: '', fontSize: '24px' });
+    else Object.assign(tag.style, { left: '64px', top: '196px', right: '', bottom: '', fontSize: '28px' });
+  }
+
+  function drawCard(t) {
+    const start = cut.card.start;
+    const [w, h] = cut.size;
+    const wide = cut.name === 'wide';
+    const logo = $('logo');
+    const logoWidth = wide ? 700 : 860;
+    const logoHeight = (logoWidth * 270) / 830;
+    const logoTop = wide ? 230 : 560;
+    Object.assign(logo.style, { left: `${(w - logoWidth) / 2}px`, top: `${logoTop}px`, width: `${logoWidth}px`, height: `${logoHeight}px` });
+    // The brackets stand off the logo, then close in on it on the downbeat, as the site's do on a subject.
+    const share = closeIn((t - start) / 0.9);
+    const apart = round(90 * (1 - share), 0.05);
+    drawLogo(apart);
+    const below = logoTop + logoHeight;
+    const lines = [
+      ['card-start', wide ? 44 : 50, below + (wide ? 96 : 150), 0.55],
+      ['card-address', wide ? 96 : 104, below + (wide ? 160 : 222), 0.75],
+      ['card-plugin', wide ? 31 : 36, below + (wide ? 300 : 380), 1.15],
+    ];
+    const shown = [];
+    for (const [id, size, top, after] of lines) {
+      const line = $(id);
+      const opacity = round(Math.min(1, Math.max(0, (t - start - after) / 0.35)));
+      Object.assign(line.style, { fontSize: `${size}px`, top: `${top}px`, opacity: String(opacity) });
+      if (!wide && id === 'card-plugin') Object.assign(line.style, { left: '90px', right: '90px', lineHeight: '1.3' });
+      shown.push(opacity.toFixed(3));
+    }
+    return `card|${apart}|${shown.join(',')}`;
+  }
+
+  /** Draw the frame for time t (seconds); returns a key that changes whenever the frame does. */
+  function renderAt(t) {
+    const shot = cut.shots.find((s) => t >= s.start - 1e-6 && t < s.end - 1e-6) || cut.shots[cut.shots.length - 1];
+    const index = cut.shots.indexOf(shot);
+    if (lastLayout !== index) {
+      lastLayout = index;
+      const { geometry, screens } = layoutFor(shot);
+      drawFrame(shot.layout, screens, geometry);
+      placeWords(shot);
+      placeTag();
+      // Labels under the two phones.
+      const labels = $('labels');
+      labels.replaceChildren();
+      if (shot.labels) {
+        shot.labels.forEach((text, i) => {
+          const screen = screens[i];
+          const label = document.createElement('div');
+          label.className = 'label';
+          const [first, ...rest] = text.split(': ');
+          label.innerHTML = `<b>${first}:</b> ${rest.join(': ')}`;
+          label.style.left = `${screen.x + screen.w / 2}px`;
+          label.style.top = `${screen.y + screen.h + (geometry.bezel || 0) + 30}px`;
+          labels.appendChild(label);
+        });
+      }
+      const tag = $('tag');
+      tag.textContent = shot.tag || '';
+      tag.style.display = shot.tag ? 'block' : 'none';
+      // Under the words on the full-frame shots of the upright cut, a veil of night violet.
+      $('scrim').style.background = shot.layout === 'full'
+        ? 'linear-gradient(to bottom, rgba(19,12,34,0) 52%, rgba(19,12,34,0.62) 70%, rgba(19,12,34,0.8) 100%)'
+        : 'none';
+      $('card').style.display = shot.layout === 'card' ? 'block' : 'none';
+    }
+    if (shot.layout === 'card') {
+      $('words').style.opacity = '0';
+      return `${index}|${drawCard(t)}`;
+    }
+    const said = cut.words.find((w) => t >= w.start - 1e-6 && t < w.end - 1e-6);
+    const words = $('words');
+    let opacity = 0;
+    if (said) {
+      // A number keeps its unit on its line ("300 KB").
+      const text = said.text.replace(/(\d) (KB)\b/g, '$1\u00a0$2');
+      if (words.textContent !== text) words.textContent = text;
+      // Words that go on from the shot before, or into the card, do not fade at the cut.
+      opacity = round(ramp(t, said.start, said.end));
+    }
+    words.style.opacity = String(opacity);
+    return `${index}|${said ? said.text : ''}|${opacity.toFixed(3)}`;
+  }
+
+  window.setup = setup;
+  window.renderAt = renderAt;
+</script>
+</body>
+</html>
