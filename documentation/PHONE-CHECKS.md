@@ -7,8 +7,9 @@ from the two updates that followed it on the same day, checks 12 to
 15 from the updates of 16 and 17 December, check 16 from the update
 that adds the door to the sea, check 17 from the one that adds the
 tutorial on models, check 18 from the one that sets things put down on a
-dashed outline on the floor once it is found, and check 19 from the one
-that puts the measure of distances right.
+dashed outline on the floor once it is found, check 19 from the one that
+puts the measure of distances right, and check 20 from the one that adds
+moving, turning and sizing with the fingers.
 
 For each page, tell me which phone and which browser, and take a
 screenshot with **More** open. More says what ran (the browser's own AR,
@@ -388,6 +389,66 @@ It has not been tried on a phone.
   recordings it could change a measure by a few percent either way.
 - If you have the time, check 12's recordings with the printed sheet would
   say the most: from them I can measure the engine's metres frame by frame.
+
+### 20. Your own 3D model, moved, turned and sized with the fingers (both phones)
+
+The armchair again, now handed to your fingers: one finger on it drags it,
+two fingers turn it, and a pinch makes it smaller or larger, stopping for a
+moment at its real size. Four buttons down the left edge do the same a
+press at a time, for anyone who cannot pinch or twist. None of it has been
+tried on a phone: on a computer it was tried with a mouse, the keyboard
+and clicks, and with fingers made up by the test in the page, never with a
+phone's fingers.
+
+<https://engine.quar.pro/model-demo.html>
+
+- On the A51 (the browser's own AR): point at the floor until the ring
+  shows, and tap **Place it**. Then pinch on the armchair with two
+  fingers. Does it get smaller or larger, staying on its feet where it
+  stands? Does the badge at the top say "56%" and "of its real size", or
+  whatever size it is? Pinch back towards its real size: do you feel it
+  stop at "Real size" for a moment before it goes on? Does **Real size**
+  put it back?
+- Twist two fingers: does it turn the way your fingers turn, without
+  changing size? Pinch without twisting: does it change size without
+  turning?
+- Put one finger on it and drag: does it slide along the floor under your
+  finger, without jumping to it, and without bobbing up and down? Drag it
+  onto a table: does it go up onto the table top? Lift your finger: does it
+  stay where you left it while you walk round it?
+- Does a drag or a pinch ever place it again, or do anything a tap would?
+  Does the page itself zoom or scroll under your fingers (it should not)?
+- The buttons on the left (both phones): **Turn left** and **Turn right**
+  should turn it 15 degrees a press, the way their arrows go as seen from
+  above; **Smaller** and **Larger** should make it a fifth smaller or a
+  quarter larger, and stop at "Real size" on the way. Are they easy to hit
+  with a thumb, and do they stay clear of the photo and record buttons and
+  the fabrics, held upright and on its side? Does pressing one ever place
+  the armchair again or move it?
+- Make it smaller with a pinch or the buttons, tap **Move**, and place it
+  again: does it come back at the size you chose, not its real size? (Real
+  size is the way back.)
+- If you use VoiceOver or TalkBack: do the buttons say "Turn left",
+  "Smaller" and so on, and is the size read out after a press or a pinch?
+- Pick a fabric: does the seat, the back and the arm pads change colour
+  while the wood stays as it was? Does it look like upholstery, or like
+  paint?
+- On the iPhone (QUAR's engine): the same. **Place it** stays greyed out
+  until the engine has found the floor or a table (move the phone a little
+  side to side while pointing at it). Does the badge say "of its real size"
+  once the floor is found? A tap on the view does nothing on the engine:
+  that is expected.
+- **Your model** (either phone): pick a .glb file from the phone, if you
+  have one. Does it stand where the armchair stood, and does the card say
+  its size? If it is far too large or small, does the hint ask what it was
+  made in, and does **Made in** put it right?
+- The tutorial's page, the same with less around it:
+  <https://engine.quar.pro/tutorials/try/gestures.html>. The size at the
+  top of the view should say "Real size" at first, and a share of it once
+  you pinch; its four buttons are in a row under it.
+- A screenshot of **More** after pinching, and say how the pinch felt:
+  too eager, too slow, the stop at real size too long or too short; and
+  whether 15 degrees and a quarter are the right steps for the buttons.
 
 ## When something goes wrong
 

@@ -20,7 +20,7 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
-  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'lungs-demo.html',
+  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'model-demo.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'lungs-demo.html',
   'heart-demo.html', 'railway-demo.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'record.html',
@@ -8494,10 +8494,11 @@ function handTutorialAt(page, pose) {
 /**
  * A glTF model of the tests' own, as a GLB: a box 20 cm across standing on
  * its base, named "box", that rises 10 cm and comes down again every two
- * seconds (its own animation, "rise").
+ * seconds (its own animation, "rise"). With `larger`, as many times
+ * larger: 100 for a box made in centimetres, which glTF takes for metres.
  */
-function risingBox() {
-  const [a, h] = [0.1, 0.2];
+function risingBox(larger = 1) {
+  const [a, h] = [0.1 * larger, 0.2 * larger];
   const positions = new Float32Array([
     -a, 0, -a, a, 0, -a, a, 0, a, -a, 0, a,
     -a, h, -a, a, h, -a, a, h, a, -a, h, a,
@@ -8508,7 +8509,7 @@ function risingBox() {
     1, 0, 4, 1, 4, 5, 2, 1, 5, 2, 5, 6, 0, 3, 7, 0, 7, 4,
   ]);
   const times = new Float32Array([0, 1, 2]);
-  const places = new Float32Array([0, 0, 0, 0, 0.1, 0, 0, 0, 0]);
+  const places = new Float32Array([0, 0, 0, 0, 0.1 * larger, 0, 0, 0, 0]);
   // Each part a whole number of four bytes long, one after the other.
   const parts = [positions, indices, times, places].map((array) => Buffer.from(array.buffer));
   const views = [];
@@ -8553,6 +8554,613 @@ function risingBox() {
   header.writeUInt32LE(12 + body.length, 8);
   return Buffer.concat([header, body]);
 }
+
+// --------------------------------- moving, turning and sizing with the fingers
+
+/**
+ * The share of its real size the gesture helper makes of a thing at `start`
+ * sized by `ratio` (the helper's `sizedShare`, written again here: a stop at
+ * real size, 7% of the way either side of it, and nothing under a tenth or
+ * over ten times).
+ */
+function sizedShare(start, ratio) {
+  const hold = Math.log(1.07);
+  const s = Math.log(start);
+  const at = Math.abs(s) < 1e-9 ? 0 : s > 0 ? s + hold : s - hold;
+  const pinched = at + Math.log(ratio);
+  let out = Math.abs(pinched) <= hold ? 0 : pinched - Math.sign(pinched) * hold;
+  out = Math.min(Math.log(10), Math.max(Math.log(0.1), out));
+  return out === 0 ? 1 : Math.exp(out);
+}
+
+/** The helper sizes nothing until two fingers have come 4% apart or together, and gives that back: what a pinch by `ratio` sizes by. */
+const pinchedBy = (ratio) => (ratio < 1 ? ratio * 1.04 : ratio / 1.04);
+
+/** Record the wheel's turns as the page is given them, for `wheelOver`. */
+async function countTheWheel(page) {
+  await page.addInitScript(() => {
+    window.wheeled = [];
+    window.addEventListener('wheel', (event) => window.wheeled.push(event.deltaY), { capture: true, passive: true });
+  });
+}
+
+/**
+ * Turn the mouse's wheel by `deltaY` over a point of the page and wait until
+ * the gesture helper of the page's `window[global]` has done with it: how
+ * far the page was told the wheel went (a browser hands it over in its own
+ * pixels, which are not the mouse's).
+ */
+async function wheelOver(page, [x, y], deltaY, global) {
+  const before = await page.evaluate(() => window.wheeled.length);
+  await page.mouse.move(x, y);
+  await page.mouse.wheel(0, deltaY);
+  await expect.poll(() => page.evaluate(() => window.wheeled.length), { timeout: 15_000 }).toBeGreaterThan(before);
+  await expect.poll(() => page.evaluate((global) => window[global].gestures.active, global), { timeout: 15_000 }).toBe(null);
+  return page.evaluate((before) => window.wheeled.slice(before).reduce((sum, delta) => sum + delta, 0), before);
+}
+
+/**
+ * Fingers on the view, made as pointer events in the page and dispatched on
+ * the element `target` (a selector): the view's canvas on the engine, the
+ * stage on the browser's AR (where IWER covers the page and hands it no
+ * touches), a button to see that it is left alone. Each finger is a list of
+ * points of the page in CSS pixels: where it goes down, then where it is at
+ * each step, a frame apart; then all lift where they are. This tests what
+ * the page and the gesture helper do with fingers, not how a phone's
+ * browser hands them over.
+ */
+async function fingersOn(page, target, strokes) {
+  await page.evaluate(async ({ target, strokes }) => {
+    const element = document.querySelector(target);
+    const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    const send = (type, finger, [x, y]) => element.dispatchEvent(new PointerEvent(type, {
+      pointerId: 100 + finger,
+      pointerType: 'touch',
+      isPrimary: finger === 0,
+      clientX: x,
+      clientY: y,
+      button: type === 'pointermove' ? -1 : 0,
+      buttons: type === 'pointerup' ? 0 : 1,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    }));
+    strokes.forEach((points, finger) => send('pointerdown', finger, points[0]));
+    await frame();
+    for (let step = 1; step < Math.max(...strokes.map((points) => points.length)); step += 1) {
+      strokes.forEach((points, finger) => {
+        if (step < points.length) send('pointermove', finger, points[step]);
+      });
+      await frame();
+    }
+    strokes.forEach((points, finger) => send('pointerup', finger, points[points.length - 1]));
+    await frame();
+  }, { target, strokes });
+}
+
+/**
+ * Two fingers about `centre` (CSS pixels): from `from` (how far apart, and
+ * at what angle in degrees, clockwise on the screen) to `to`, in `steps`.
+ */
+function twoFingers(centre, { from = [200, 0], to = [100, 0], steps = 10 } = {}) {
+  const fingers = [[], []];
+  for (let i = 0; i <= steps; i += 1) {
+    const apart = from[0] + ((to[0] - from[0]) * i) / steps;
+    const angle = ((from[1] + ((to[1] - from[1]) * i) / steps) * Math.PI) / 180;
+    const half = [(apart / 2) * Math.cos(angle), (apart / 2) * Math.sin(angle)];
+    fingers[0].push([centre[0] - half[0], centre[1] - half[1]]);
+    fingers[1].push([centre[0] + half[0], centre[1] + half[1]]);
+  }
+  return fingers;
+}
+
+/** One finger from `from` to `to` (CSS pixels), in `steps`. */
+function oneFinger(from, to, steps = 10) {
+  return [Array.from({ length: steps + 1 }, (_, i) => [from[0] + ((to[0] - from[0]) * i) / steps, from[1] + ((to[1] - from[1]) * i) / steps])];
+}
+
+/** Where a point of the world is seen on the page, in CSS pixels, by the session of `window[global]`; null behind the camera. */
+function seenOnPage(page, point, global) {
+  return page.evaluate(({ point, global }) => {
+    const seen = window[global].session.seenAt(point);
+    if (!seen) return null;
+    const stage = document.getElementById('stage').getBoundingClientRect();
+    return [stage.left + seen[0] * stage.width, stage.top + seen[1] * stage.height];
+  }, { point, global });
+}
+
+/** Note each change the gesture helper of `window[global]` tells the page of, in `window.told`. */
+function noteGestures(page, global) {
+  return page.evaluate((global) => {
+    window.told = [];
+    window[global].gestures.onGesture((change) => window.told.push([change.phase, change.kind, change.along]));
+  }, global);
+}
+
+/** Turn the made-up room's view to look at a point of the room, in one drag (the page's `window[global]`). */
+async function lookTowards(page, target, global) {
+  const [dx, dy] = await page.evaluate(({ target, global }) => {
+    const { camera, THREE } = window[global];
+    const eye = camera.getWorldPosition(new THREE.Vector3());
+    const facing = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
+    const to = new THREE.Vector3(...target).sub(eye);
+    // How far round to the left, and how far up, in radians.
+    const round = (v) => Math.atan2(-v.x, -v.z);
+    const up = (v) => Math.atan2(v.y, Math.hypot(v.x, v.z));
+    const left = round(to) - round(facing);
+    const perRadian = document.getElementById('stage').getBoundingClientRect().height / ((camera.fov * Math.PI) / 180);
+    return [Math.atan2(Math.sin(left), Math.cos(left)), up(to) - up(facing)].map((angle) => Math.round(angle * perRadian));
+  }, { target, global });
+  await dragTheRoom(page, dx, dy, 2);
+}
+
+/** Walk the made-up room with a key held until the camera's place passes `until`. */
+async function walkTill(page, key, until, global) {
+  await page.keyboard.down(key);
+  await expect.poll(async () => until(await page.evaluate((global) => {
+    const { camera, THREE } = window[global];
+    return camera.getWorldPosition(new THREE.Vector3()).toArray();
+  }, global)), { timeout: 30_000 }).toBe(true);
+  await page.keyboard.up(key);
+}
+
+// ----------------------------------------------------- your own 3D model
+
+test.describe('your own 3D model', () => {
+  /** The armchair's width, height and depth in metres. */
+  const ARMCHAIR = [0.848, 1.065, 0.766];
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  const modelNow = (page) => page.evaluate(() => window.quarDemo.modelNow());
+
+  /** The mean colour of the armchair's back cushion as the stage shows it. */
+  async function cushionColour(page) {
+    const region = await page.evaluate(() => {
+      const { camera, THREE, piece } = window.quarDemo;
+      const stage = document.getElementById('stage').getBoundingClientRect();
+      piece.root.updateMatrixWorld(true);
+      const box = [Infinity, Infinity, -Infinity, -Infinity];
+      for (const point of [[-0.12, 0.62, -0.24], [0.12, 0.86, -0.24]]) {
+        const v = new THREE.Vector3(...point).applyMatrix4(piece.root.matrixWorld).project(camera);
+        const [x, y] = [((v.x + 1) / 2) * stage.width, ((1 - v.y) / 2) * stage.height];
+        box.splice(0, 4, Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x), Math.max(box[3], y));
+      }
+      return box;
+    });
+    return (await stageColours(page, { cushion: region })).cushion;
+  }
+
+  test('in the made-up room: the armchair on the floor at its real size, its fabric changed, sized with the wheel and put back, a model of the visitor\'s own read on the device and its units put right', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const { problems, requests } = watch(page);
+    const sent = [];
+    page.on('request', (request) => {
+      if (request.method() !== 'GET') sent.push(`${request.method()} ${request.url()}`);
+    });
+    await countTheWheel(page);
+    await page.goto('/model-demo.html?tracking=preview');
+    await expect.poll(() => modelNow(page).then((state) => state.name), { timeout: 30_000 }).toBe('Armchair');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    // Back from the table, looking down at the floor in front of it.
+    await walkTill(page, 'KeyS', (at) => at[2] > 0.9, 'quarDemo');
+    await lookTowards(page, [0, -1.5, -0.6], 'quarDemo');
+    // (The ring lies a millimetre or so above the floor, so as not to flicker with it.)
+    await expect.poll(() => modelNow(page).then((state) => state.ring && state.ring[1]), { timeout: 20_000 }).toBeCloseTo(-1.5, 2);
+    await expect(page.locator('#place-btn')).toBeEnabled();
+    await page.click('#place-btn');
+    const placed = await modelNow(page);
+    // At its real size, on its base on the floor, held there, facing the phone.
+    expect([placed.placed, placed.holds, placed.located, placed.scale, placed.share, placed.caught, placed.sizeFrom]).toEqual([true, true, true, 1, 1, true, 'metres']);
+    expect(apart(placed.size, ARMCHAIR)).toBeLessThan(0.002);
+    expect(Math.abs(placed.lowest - -1.5)).toBeLessThan(1e-4);
+    const front = await page.evaluate(() => {
+      const { piece, camera, THREE } = window.quarDemo;
+      const ahead = new THREE.Vector3(0, 0, 1).applyQuaternion(piece.root.quaternion);
+      const toEye = camera.getWorldPosition(new THREE.Vector3()).sub(piece.root.position).setY(0).normalize();
+      return ahead.dot(toEye);
+    });
+    expect(front).toBeGreaterThan(0.99);
+    // Its shadow falls on the floor under it.
+    expect(await page.evaluate(() => {
+      const { piece, renderer } = window.quarDemo;
+      let floor = false;
+      piece.root.traverse((part) => {
+        if (part.isMesh && part.material.isShadowMaterial && part.receiveShadow) floor = true;
+      });
+      return renderer.shadowMap.enabled && floor;
+    })).toBe(true);
+    await expect(page.locator('#share')).toHaveText('Real size');
+    await expect(page.locator('#card-dims')).toHaveText('85 cm × 1.07 m × 77 cm');
+    await expect(page.locator('#real-btn')).toBeHidden();
+    // Its fabric: the cushions dyed, the grey of the model as it was made at first.
+    const linen = await cushionColour(page);
+    for (const [fabric, name] of [['teal', 'Teal'], ['oxblood', 'Oxblood']]) {
+      await page.click(`#fabrics label:has(input[value="${fabric}"])`);
+      await expect(page.locator('#fabric-name')).toHaveText(name);
+      expect((await modelNow(page)).fabric).toBe(fabric);
+    }
+    await page.click('#fabrics label:has(input[value="teal"])');
+    await page.waitForTimeout(500);
+    const teal = await cushionColour(page);
+    await page.click('#fabrics label:has(input[value="oxblood"])');
+    await page.waitForTimeout(500);
+    const oxblood = await cushionColour(page);
+    console.log(`your own 3D model: the back cushion ${JSON.stringify({ linen, teal, oxblood })}`);
+    expect(Math.abs(linen.cyan)).toBeLessThan(12);
+    expect(teal.cyan).toBeGreaterThan(20);
+    expect(oxblood.r - (oxblood.g + oxblood.b) / 2).toBeGreaterThan(20);
+    // The wheel over it makes it smaller, about its base: its size said large.
+    // (What the badge over the view says is noted as it shows: it goes 1.5 s
+    // after the size stops changing, which a busy machine lets pass before
+    // the test has read it.)
+    await page.evaluate(() => {
+      const badge = document.getElementById('size-badge');
+      window.badgeSaid = [];
+      new MutationObserver(() => {
+        if (!badge.hidden) window.badgeSaid.push([document.getElementById('badge-share').textContent, document.getElementById('badge-of').textContent]);
+      }).observe(badge, { attributes: true, childList: true, subtree: true, characterData: true });
+    });
+    const middle = await seenOnPage(page, [placed.at[0], placed.at[1] + 0.5, placed.at[2]], 'quarDemo');
+    const wheeled = await wheelOver(page, middle, 600, 'quarDemo');
+    await page.screenshot({ path: testInfo.outputPath('model-demo-sized.png') });
+    const smaller = await modelNow(page);
+    const expected = sizedShare(1, Math.exp(-0.002 * wheeled));
+    expect(Math.abs(smaller.share - expected)).toBeLessThan(1e-9);
+    expect(smaller.share).toBeLessThan(0.9);
+    expect(apart(smaller.at, placed.at)).toBeLessThan(1e-9);
+    expect(Math.abs(smaller.lowest - -1.5)).toBeLessThan(1e-4);
+    const percent = `${Math.round(expected * 100)}%`;
+    const said = await page.evaluate(() => window.badgeSaid);
+    expect(said.length).toBeGreaterThan(0);
+    expect(said[said.length - 1]).toEqual([percent, 'of its real size']);
+    await expect(page.locator('#share')).toHaveText(percent);
+    // The turn and size buttons do what two fingers do, a press at a time,
+    // named for screen readers. From the size the wheel left, Larger makes
+    // it a quarter larger at a press, about its base, until a press would
+    // pass its real size: it stops there, and the next goes on from it.
+    // Each size is said once it settles, for a screen reader.
+    await expect(page.getByRole('group', { name: 'Turn and size the model' })).toBeVisible();
+    for (const name of ['Turn left', 'Turn right', 'Smaller', 'Larger']) {
+      await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+    }
+    const larger = page.getByRole('button', { name: 'Larger', exact: true });
+    let share = smaller.share;
+    for (let presses = 0; presses < 12 && share !== 1; presses += 1) {
+      await larger.click();
+      share = share * 1.25 >= 1 ? 1 : share * 1.25;
+      const now = await modelNow(page);
+      expect(Math.abs(now.share - share)).toBeLessThan(1e-9);
+      expect(apart(now.at, placed.at)).toBeLessThan(1e-9);
+      expect(now.holds).toBe(true);
+      await expect(page.locator('#size-said')).toHaveText(share === 1 ? 'Real size' : `${Math.round(share * 100)}% of its real size`);
+    }
+    expect(share).toBe(1);
+    let now = await modelNow(page);
+    expect([now.share, now.caught, now.scale]).toEqual([1, true, 1]);
+    await expect(page.locator('#share')).toHaveText('Real size');
+    await expect(page.locator('#real-btn')).toBeHidden();
+    await larger.click();
+    now = await modelNow(page);
+    expect(Math.abs(now.share - 1.25)).toBeLessThan(1e-12);
+    expect(Math.abs(now.lowest - -1.5)).toBeLessThan(1e-4);
+    await expect(page.locator('#share')).toHaveText('125%');
+    await expect(page.locator('#size-said')).toHaveText('125% of its real size');
+    // Turn left and Turn right: 15 degrees about its base at a press,
+    // anticlockwise and clockwise seen from above, held where it stands.
+    // From the keyboard: Tab goes from one button to the next, and Enter
+    // or Space presses it.
+    const yawOf = (turn) => (2 * Math.atan2(turn[1], turn[3]) * 180) / Math.PI;
+    const roundBy = (from, to) => ((((to - from) % 360) + 540) % 360) - 180;
+    const facingFrom = yawOf(now.turn);
+    await page.locator('#left-btn').focus();
+    await page.keyboard.press('Enter');
+    now = await modelNow(page);
+    expect(Math.abs(roundBy(facingFrom, yawOf(now.turn)) - 15)).toBeLessThan(1e-6);
+    expect(Math.hypot(now.turn[0], now.turn[2])).toBeLessThan(1e-9);
+    expect(apart(now.at, placed.at)).toBeLessThan(1e-9);
+    expect([now.holds, now.located]).toEqual([true, true]);
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement.id)).toBe('right-btn');
+    await page.keyboard.press('Space');
+    await page.keyboard.press('Space');
+    now = await modelNow(page);
+    expect(Math.abs(roundBy(facingFrom, yawOf(now.turn)) - -15)).toBeLessThan(1e-6);
+    expect(Math.abs(now.share - 1.25)).toBeLessThan(1e-12);
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement.id)).toBe('smaller-btn');
+    await page.keyboard.press('Enter');
+    now = await modelNow(page);
+    expect([now.share, now.caught]).toEqual([1, true]);
+    await page.keyboard.press('Enter');
+    now = await modelNow(page);
+    expect(Math.abs(now.share - 0.8)).toBeLessThan(1e-12);
+    await expect(page.locator('#size-said')).toHaveText('80% of its real size');
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement.id)).toBe('larger-btn');
+    // Taken up with Move and placed again where the ring is: at the size
+    // chosen for it, not its real size.
+    await page.click('#move-btn');
+    now = await modelNow(page);
+    expect(now.placed).toBe(false);
+    expect(Math.abs(now.kept - 0.8)).toBeLessThan(1e-12);
+    await expect(page.locator('#adjust')).toBeHidden();
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await page.click('#place-btn');
+    now = await modelNow(page);
+    expect(now.placed).toBe(true);
+    expect(Math.abs(now.share - 0.8)).toBeLessThan(1e-12);
+    expect(Math.abs(now.scale - 0.8)).toBeLessThan(1e-12);
+    expect(apart(now.at, placed.at)).toBeLessThan(1e-6);
+    expect(Math.abs(now.lowest - -1.5)).toBeLessThan(1e-4);
+    await expect(page.locator('#share')).toHaveText('80%');
+    await expect(page.locator('#adjust')).toBeVisible();
+    // And back to its real size.
+    await expect(page.locator('#real-btn')).toBeVisible();
+    await page.click('#real-btn');
+    expect((await modelNow(page)).share).toBe(1);
+    await expect(page.locator('#badge-share')).toHaveText('100%');
+    await expect(page.locator('#badge-of')).toHaveText('Real size');
+    await expect(page.locator('#real-btn')).toBeHidden();
+    // A model of the visitor's own, read on this device: where the armchair
+    // stood, at its real size, its own animation playing.
+    await page.setInputFiles('#file', { name: 'box.glb', mimeType: 'model/gltf-binary', buffer: risingBox() });
+    await expect.poll(() => modelNow(page).then((state) => state.name), { timeout: 15_000 }).toBe('box');
+    const box = await modelNow(page);
+    expect(apart(box.size, [0.2, 0.2, 0.2])).toBeLessThan(1e-6);
+    expect([box.clips, box.dyeable, box.scale, box.share, box.holds]).toEqual([['rise'], false, 1, 1, true]);
+    expect(apart(box.at, placed.at)).toBeLessThan(1e-9);
+    await expect(page.locator('#card-name')).toHaveText('box');
+    await expect(page.locator('#card-dims')).toHaveText('20 cm × 20 cm × 20 cm');
+    await expect(page.locator('#fabrics')).toBeHidden();
+    await expect(page.locator('#made-in-row')).toBeVisible();
+    await expect(page.locator('#armchair-btn')).toBeVisible();
+    const heights = [];
+    for (let i = 0; i < 6; i += 1) {
+      heights.push(await page.evaluate(() => window.quarDemo.piece.root.getObjectByName('box').position.y));
+      await page.waitForTimeout(250);
+    }
+    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(0.01);
+    // One made in centimetres, which glTF takes for metres: twenty metres
+    // across, until the page is told.
+    await page.setInputFiles('#file', { name: 'crate.glb', mimeType: 'model/gltf-binary', buffer: risingBox(100) });
+    await expect.poll(() => modelNow(page).then((state) => state.name), { timeout: 15_000 }).toBe('crate');
+    await expect(page.locator('#hint')).toHaveText('This model is 20 m across. If it was made in centimetres or inches, say so under Made in.');
+    await page.selectOption('#made-in', 'cm');
+    const crate = await modelNow(page);
+    expect(apart(crate.size, [0.2, 0.2, 0.2])).toBeLessThan(1e-6);
+    expect(crate.made).toBe(0.01);
+    expect(Math.abs(crate.lowest - -1.5)).toBeLessThan(0.11);
+    await expect(page.locator('#card-dims')).toHaveText('20 cm × 20 cm × 20 cm');
+    // The hint no longer asks (it goes; what it said is left in it, hidden).
+    await expect.poll(() => page.evaluate(() => {
+      const hint = document.getElementById('hint');
+      return hint.hidden ? '' : hint.textContent;
+    })).not.toContain('Made in');
+    // A file that is no model: said so, and what was shown stays.
+    await page.setInputFiles('#file', { name: 'notes.glb', mimeType: 'model/gltf-binary', buffer: Buffer.from('These are notes, not a model.') });
+    await expect(page.locator('#hint')).toContainText('Your model could not be read:');
+    expect((await modelNow(page)).name).toBe('crate');
+    // Back to the armchair, in the fabric chosen for it.
+    await page.click('#armchair-btn');
+    await expect.poll(() => modelNow(page).then((state) => state.name)).toBe('Armchair');
+    const again = await modelNow(page);
+    expect([again.fabric, again.dyeable, again.scale, again.holds]).toEqual(['oxblood', true, 1, true]);
+    expect(apart(again.size, ARMCHAIR)).toBeLessThan(0.002);
+    // Taken up.
+    await page.click('#move-btn');
+    expect((await modelNow(page)).placed).toBe(false);
+    await expect(page.locator('#place-btn')).toBeVisible();
+    // Nothing was sent anywhere: every request a read of the site, or of the
+    // files read on this device.
+    expect(sent).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v='))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the turn and size buttons, shown only while there is a model, clear of the photo and record buttons, the readout, the hint and the model\'s card at seven phone sizes', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    const { problems } = watch(page);
+    await page.goto('/model-demo.html?tracking=preview');
+    await expect.poll(() => modelNow(page).then((state) => state.name), { timeout: 30_000 }).toBe('Armchair');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    // Nothing to act on yet: no buttons.
+    await expect(page.locator('#adjust')).toBeHidden();
+    await walkTill(page, 'KeyS', (at) => at[2] > 0.9, 'quarDemo');
+    await lookTowards(page, [0, -1.5, -0.6], 'quarDemo');
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 20_000 });
+    await page.click('#place-btn');
+    await expect(page.locator('#adjust')).toBeVisible();
+    // The footer's own box takes no presses and draws nothing: what is
+    // measured is what it holds, the model's card and the page's buttons.
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      const footer = [...document.querySelectorAll('#actions .buttons > *')].map((element) => [element.id, box(element)]);
+      return {
+        buttons: ['left-btn', 'right-btn', 'smaller-btn', 'larger-btn'].map((id) => {
+          const at = box($(id));
+          const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+          return [id, at, Boolean(pressed && pressed.closest('button') === $(id))];
+        }),
+        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')), card: box($('model-card')), ...Object.fromEntries(footer) },
+      };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    // Upright: an iPhone with Safari's bars, the same without, the A51 in
+    // Chrome, a small iPhone with its bars. On its side: three phones. The
+    // hint is the one shown once the model stands, before it is touched.
+    for (const [width, height] of [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]]) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(async () => {
+        const { buttons, others } = await boxes();
+        const clashes = [];
+        if (!others.photo || !others.record) clashes.push('photo and record not shown');
+        if (!others.hint) clashes.push('the hint not shown');
+        if (!others.card || !others['move-btn']) clashes.push('the card and Move not shown');
+        for (const [id, button, reached] of buttons) {
+          if (!button) {
+            clashes.push(`${id} not shown`);
+            continue;
+          }
+          if (button.left < 0 || button.top < 0 || button.right > width || button.bottom > height) clashes.push(`${id} off the screen`);
+          if (button.right - button.left < 44 || button.bottom - button.top < 44) clashes.push(`${id} smaller than a fingertip`);
+          if (!reached) clashes.push(`${id} not what a press on it reaches`);
+          for (const [what, other] of Object.entries(others)) if (other && meet(button, other)) clashes.push(`${id} on the ${what}`);
+        }
+        return clashes;
+      }, { message: `at ${width} by ${height}` }).toEqual([]);
+      if (width === 390 && height === 844) {
+        await page.screenshot({ path: testInfo.outputPath('model-demo-buttons.png') });
+        // The start screen's checks never see them: the same checks on them
+        // here, shown, and on what says the size.
+        const found = await new AxeBuilder({ page }).include('#adjust').include('#size-said').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+        expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+      }
+    }
+    // Taken up: the buttons go with it.
+    await page.click('#move-btn');
+    await expect(page.locator('#adjust')).toBeHidden();
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: nothing can be placed until the engine has found level ground, then the armchair stands on it, at its real size by the phone\'s height', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    // A phone looking 35 degrees down at a floor 1.2 m below it.
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/model-demo.html');
+    await expect.poll(() => modelNow(page).then((state) => state.name), { timeout: 30_000 }).toBe('Armchair');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    // Nothing found yet: no ring, and nothing to place on.
+    const early = await modelNow(page);
+    expect(early.ring).toBe(null);
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#place-btn');
+    await expect.poll(() => modelNow(page).then((state) => state.holds)).toBe(true);
+    await expect.poll(() => modelNow(page).then((state) => state.sizeFrom), { timeout: 60_000 }).toBe('height');
+    const placed = await modelNow(page);
+    expect([placed.share, placed.caught, placed.scale]).toEqual([1, true, 1]);
+    // On an anchor of the engine's: the tracker in its worker places it with
+    // the next frame it is given, and says where it is from then on.
+    await expect.poll(() => modelNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    const above = await page.evaluate(() => {
+      const { session, piece } = window.quarDemo;
+      return session.aboveFloor(piece.root.position.toArray());
+    });
+    expect(Math.abs(above)).toBeLessThan(0.15);
+    await expect(page.locator('#share')).toHaveText('Real size');
+    // A press of Larger and of Turn left, as two fingers would: held again
+    // as it now is, on a new anchor of the engine's.
+    await page.click('#larger-btn');
+    let now = await modelNow(page);
+    expect(Math.abs(now.share - 1.25)).toBeLessThan(1e-12);
+    expect(Math.abs(now.scale - 1.25)).toBeLessThan(1e-12);
+    await expect(page.locator('#share')).toHaveText('125%');
+    await expect(page.locator('#size-said')).toHaveText('125% of its real size, by the phone\'s height');
+    const yawOf = (turn) => (2 * Math.atan2(turn[1], turn[3]) * 180) / Math.PI;
+    const facingFrom = yawOf(now.turn);
+    await page.click('#left-btn');
+    now = await modelNow(page);
+    // (The engine turns what it holds a little when it puts its own world
+    // right, hence the half degree.)
+    expect(Math.abs(((((yawOf(now.turn) - facingFrom) % 360) + 540) % 360) - 180 - 15)).toBeLessThan(0.5);
+    expect(now.holds).toBe(true);
+    await expect.poll(() => modelNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    // Taken up with Move and placed again: at the size chosen for it.
+    await page.click('#move-btn');
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#place-btn');
+    now = await modelNow(page);
+    expect([now.placed, now.holds]).toEqual([true, true]);
+    expect(Math.abs(now.share - 1.25)).toBeLessThan(1e-12);
+    await expect(page.locator('#share')).toHaveText('125%');
+    await page.click('.readout-more');
+    await expect(page.locator('#size-from')).toHaveText('The phone held 1.4 m above the floor');
+    expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v=') && !url.endsWith('/assets/quar-sim.js'))).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: on the floor at its real size, a pinch shows its size, held while the phone walks, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/model-demo.html');
+    await expect.poll(() => modelNow(page).then((state) => state.name), { timeout: 30_000 }).toBe('Armchair');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await press(page, 'place-btn');
+    const placed = await modelNow(page);
+    expect([placed.holds, placed.located, placed.scale, placed.sizeFrom]).toEqual([true, true, 1, 'metres']);
+    expect(apart(placed.at, [0.5, -1.55, 0.5])).toBeLessThan(0.02);
+    // Two fingers pinched together on the view (pointer events dispatched on
+    // the stage, as fingers on the page shown over the AR view would come:
+    // IWER has no such page, so this tests the logic, not the browser's
+    // overlay): half as far apart, and the armchair about half its size.
+    const middle = await seenOnPage(page, [placed.at[0], placed.at[1] + 0.5, placed.at[2]], 'quarDemo');
+    await fingersOn(page, '#stage', twoFingers(middle, { from: [200, 0], to: [100, 0] }));
+    const pinched = await modelNow(page);
+    const expected = sizedShare(1, pinchedBy(0.5));
+    expect(Math.abs(pinched.share - expected)).toBeLessThan(1e-9);
+    expect(apart(pinched.at, placed.at)).toBeLessThan(1e-9);
+    await expect(page.locator('#badge-share')).toHaveText(`${Math.round(expected * 100)}%`);
+    await expect(page.locator('#badge-of')).toHaveText('of its real size');
+    // Held where it is, at the size chosen, while the phone walks round it.
+    expect(pinched.holds).toBe(true);
+    await holdPhone(page, { x: 1.0, z: 0.5, down: 60 });
+    await page.waitForTimeout(1000);
+    const after = await modelNow(page);
+    expect(apart(after.at, placed.at)).toBeLessThan(0.001);
+    expect([after.located, after.share]).toEqual([true, pinched.share]);
+    // A press of Larger and of Turn left. They are page controls, not the
+    // view: IWER shows no page over its view, so they are pressed with
+    // element.click().
+    await press(page, 'larger-btn');
+    const larger = await modelNow(page);
+    expect(Math.abs(larger.share - pinched.share * 1.25)).toBeLessThan(1e-12);
+    await expect(page.locator('#size-said')).toHaveText(`${Math.round(larger.share * 100)}% of its real size`);
+    await press(page, 'left-btn');
+    const turned = await modelNow(page);
+    const yawOf = (turn) => (2 * Math.atan2(turn[1], turn[3]) * 180) / Math.PI;
+    expect(Math.abs(((((yawOf(turned.turn) - yawOf(larger.turn)) % 360) + 540) % 360) - 180 - 15)).toBeLessThan(1e-6);
+    expect(apart(turned.at, after.at)).toBeLessThan(1e-9);
+    // Held again where it stands, on a new anchor of the browser's, at the
+    // size and the turn given.
+    await page.waitForTimeout(500);
+    const held = await modelNow(page);
+    expect(apart(held.at, after.at)).toBeLessThan(0.001);
+    expect([held.holds, held.located]).toEqual([true, true]);
+    expect(Math.abs(held.scale - larger.share)).toBeLessThan(1e-12);
+    expect(Math.abs(((((yawOf(held.turn) - yawOf(larger.turn)) % 360) + 540) % 360) - 180 - 15)).toBeLessThan(0.1);
+    await page.screenshot({ path: testInfo.outputPath('model-demo-webxr.png') });
+    // Taken up with Move and placed again where the ring is, the phone
+    // back over the floor looking straight down: at the size chosen for it.
+    await press(page, 'move-btn');
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await press(page, 'place-btn');
+    const again = await modelNow(page);
+    expect([again.placed, again.holds]).toEqual([true, true]);
+    expect(Math.abs(again.share - larger.share)).toBeLessThan(1e-12);
+    expect(Math.abs(again.scale - larger.share)).toBeLessThan(1e-12);
+    expect(apart(again.at, [0.5, -1.55, 0.5])).toBeLessThan(0.02);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await modelNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+});
 
 test.describe('the tutorials', () => {
   const source = path.join(repo, 'site', 'tutorials');
@@ -9473,6 +10081,445 @@ test.describe('the tutorials', () => {
     await page.waitForTimeout(1000);
     await page.screenshot({ path: testInfo.outputPath('model-tutorial-webxr.png') });
     expect(apart((await modelNow(page)).at, placed.at)).toBeLessThan(0.001);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await tutorialState(page)).held).toEqual([]);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  /** The gestures tutorial's armchair: where it stands, how it is turned, its size, and what the page says of it. */
+  function chairNow(page) {
+    return page.evaluate(() => {
+      const { session, gestures, holder, camera, THREE, placed } = window.ar;
+      const front = new THREE.Vector3(0, 0, 1).applyQuaternion(holder.quaternion);
+      const size = document.getElementById('size');
+      return {
+        placed,
+        at: holder.position.toArray(),
+        scale: holder.scale.toArray(),
+        // How far round about up it is turned, counter-clockwise seen from above.
+        yaw: (Math.atan2(front.x, front.z) * 180) / Math.PI,
+        level: Math.abs(front.y),
+        share: gestures.share,
+        caught: gestures.caught,
+        sizeFrom: gestures.sizeFrom,
+        active: gestures.active,
+        held: session.holds(holder),
+        located: placed ? session.located(holder) : null,
+        above: placed && session.floor ? session.aboveFloor(holder.position.toArray()) : null,
+        says: size.hidden ? null : size.textContent,
+        ringed: size.classList.contains('real'),
+        realButton: !document.getElementById('real-btn').hidden,
+        hint: document.getElementById('hint').hidden ? '' : document.getElementById('hint').textContent,
+        facing: new THREE.Vector3(0, 0, -1).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).toArray(),
+        told: window.told ? window.told.slice() : [],
+        backend: session.backend,
+      };
+    });
+  }
+  /** The turn from one way round about up to another, in degrees, the short way. */
+  const turnedBy = (from, to) => ((((to - from) % 360) + 540) % 360) - 180;
+
+  test('move, turn and size with your fingers, in the made-up room: a click places the armchair, the wheel over it sizes it about its base and stops at its real size, a drag takes it onto the table, Shift and a drag turn it', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const { problems, requests } = watch(page);
+    await countTheWheel(page);
+    await page.goto('/tutorials/try/gestures.html?tracking=preview');
+    await expect(page.locator('#loading')).toHaveText('The model is ready.', { timeout: 30_000 });
+    await start(page);
+    await noteGestures(page, 'ar');
+    // Back from the table, looking down at the floor in front of it, with
+    // the table in view: found, like the floor.
+    await walkTill(page, 'KeyS', (at) => at[2] > 0.9, 'ar');
+    await lookTowards(page, [0, -1.5, -0.6], 'ar');
+    await expect.poll(() => tutorialState(page).then((state) => state.ring && state.ring[1]), { timeout: 20_000 }).toBeCloseTo(-1.5, 3);
+    await expect.poll(() => page.evaluate(() => window.ar.session.surfaces.map((surface) => surface.label).sort()), { timeout: 20_000 }).toEqual(['floor', 'table', 'wall']);
+    await expect(page.locator('#hint')).toHaveText('Tap Place, or the view, to stand it there.');
+    // A click on the view is a select: it places the armchair where the ring is.
+    const ring = (await tutorialState(page)).ring;
+    const stage = await page.locator('#stage').boundingBox();
+    await page.mouse.click(stage.x + stage.width / 2, stage.y + stage.height / 2);
+    await expect.poll(() => chairNow(page).then((chair) => chair.placed)).toBe(true);
+    const placed = await chairNow(page);
+    expect(apart(placed.at, ring)).toBeLessThan(1e-9);
+    expect([placed.scale, placed.share, placed.caught, placed.sizeFrom, placed.held, placed.located]).toEqual([[1, 1, 1], 1, true, 'metres', true, true]);
+    expect([placed.says, placed.ringed, placed.realButton]).toEqual(['Real size', true, false]);
+    await expect(page.locator('#hint')).toHaveText('Drag it to move it. Shift and a drag on it turn it; the wheel over it sizes it.');
+    const view = placed.facing;
+    // The wheel over it, towards you: smaller, about its base, which stays on the floor.
+    const middle = await seenOnPage(page, [placed.at[0], placed.at[1] + 0.5, placed.at[2]], 'ar');
+    let wheeled = await wheelOver(page, middle, 700, 'ar');
+    let chair = await chairNow(page);
+    let expected = sizedShare(1, Math.exp(-0.002 * wheeled));
+    console.log(`move, turn and size: the page was told the wheel went ${wheeled} for 700 turned`);
+    expect(Math.abs(chair.share - expected)).toBeLessThan(1e-9);
+    expect(chair.share).toBeLessThan(0.8);
+    expect(chair.scale.every((v) => Math.abs(v - expected) < 1e-9)).toBe(true);
+    expect(apart(chair.at, placed.at)).toBeLessThan(1e-9);
+    expect([chair.says, chair.ringed, chair.realButton, chair.held]).toEqual([`${Math.round(expected * 100)}% of its real size`, false, true, true]);
+    // Once the fingers (here the wheel) have had it, the hint has said its piece.
+    await expect(page.locator('#hint')).toBeHidden();
+    await page.screenshot({ path: testInfo.outputPath('gestures-tutorial-sized.png') });
+    // Back the other way, a little past its real size: it stops there.
+    const passed = wheeled / 700; // how much of the wheel's turn the page is told of
+    const into = Math.log(1.07) / 2 - (Math.log(chair.share) - Math.log(1.07));
+    wheeled = await wheelOver(page, middle, -into / 0.002 / passed, 'ar');
+    chair = await chairNow(page);
+    expect(sizedShare(expected, Math.exp(-0.002 * wheeled))).toBe(1);
+    expect([chair.share, chair.caught, chair.says, chair.ringed, chair.realButton]).toEqual([1, true, 'Real size', true, false]);
+    // No smaller than a tenth of its real size.
+    await wheelOver(page, middle, 6000, 'ar');
+    chair = await chairNow(page);
+    expect(Math.abs(chair.share - 0.1)).toBeLessThan(1e-9);
+    expect(chair.says).toBe('10% of its real size');
+    // The buttons do what two fingers do, a press at a time: in a row under
+    // the size, named for screen readers. Larger makes it a quarter larger
+    // at a press, about its base, until a press would pass its real size:
+    // it stops there, and the next goes on from it.
+    await expect(page.getByRole('group', { name: 'Turn and size it' })).toBeVisible();
+    for (const name of ['Turn left', 'Turn right', 'Smaller', 'Larger']) {
+      await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+    }
+    await page.evaluate(() => {
+      window.told.length = 0;
+    });
+    const larger = page.getByRole('button', { name: 'Larger', exact: true });
+    for (let step = 1; step <= 10; step += 1) {
+      await larger.click();
+      expect(Math.abs((await chairNow(page)).share - 0.1 * 1.25 ** step)).toBeLessThan(1e-9);
+    }
+    await larger.click();
+    chair = await chairNow(page);
+    expect([chair.share, chair.caught, chair.says, chair.ringed, chair.realButton]).toEqual([1, true, 'Real size', true, false]);
+    await larger.click();
+    chair = await chairNow(page);
+    expect(Math.abs(chair.share - 1.25)).toBeLessThan(1e-12);
+    expect(chair.scale.every((v) => Math.abs(v - chair.share) < 1e-12)).toBe(true);
+    expect(apart(chair.at, placed.at)).toBeLessThan(1e-9);
+    expect([chair.says, chair.held, chair.located]).toEqual(['125% of its real size', true, true]);
+    expect(chair.told.length).toBe(12);
+    expect(chair.told.every(([phase, kind]) => phase === 'change' && kind === 'size')).toBe(true);
+    // Back to its real size with a press of Real size.
+    await page.click('#real-btn');
+    chair = await chairNow(page);
+    expect([chair.share, chair.scale, chair.says, chair.realButton]).toEqual([1, [1, 1, 1], 'Real size', false]);
+    // Turn left and Turn right: 15 degrees about its base at a press,
+    // anticlockwise and clockwise seen from above, held where it stands.
+    // From the keyboard: Tab goes from one button to the next, and Enter
+    // or Space presses it.
+    const facingFrom = chair.yaw;
+    await page.locator('#left-btn').focus();
+    await page.keyboard.press('Enter');
+    chair = await chairNow(page);
+    expect(Math.abs(turnedBy(facingFrom, chair.yaw) - 15)).toBeLessThan(1e-6);
+    expect(chair.level).toBeLessThan(1e-9);
+    expect(apart(chair.at, placed.at)).toBeLessThan(1e-9);
+    expect([chair.held, chair.located, chair.share]).toEqual([true, true, 1]);
+    expect(chair.told[chair.told.length - 1]).toEqual(['change', 'turn', null]);
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement.id)).toBe('right-btn');
+    await page.keyboard.press('Space');
+    await page.keyboard.press('Space');
+    chair = await chairNow(page);
+    expect(Math.abs(turnedBy(facingFrom, chair.yaw) - -15)).toBeLessThan(1e-6);
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement.id)).toBe('smaller-btn');
+    await page.keyboard.press('Enter');
+    chair = await chairNow(page);
+    expect(Math.abs(chair.share - 0.8)).toBeLessThan(1e-12);
+    expect(chair.says).toBe('80% of its real size');
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement.id)).toBe('larger-btn');
+    await page.keyboard.press('Enter');
+    chair = await chairNow(page);
+    expect([chair.share, chair.caught, chair.says]).toEqual([1, true, 'Real size']);
+    await page.screenshot({ path: testInfo.outputPath('gestures-tutorial-buttons.png') });
+    // The start screen's checks never see them: the same checks on them
+    // here, shown, and on the size they change.
+    const found = await new AxeBuilder({ page }).include('#adjust').include('#size').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+    expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+    // A doll's chair, dragged by its base onto the table top: the view does not turn.
+    wheeled = await wheelOver(page, middle, 1600, 'ar');
+    expected = sizedShare(1, Math.exp(-0.002 * wheeled));
+    expect(Math.abs((await chairNow(page)).share - expected)).toBeLessThan(1e-9);
+    await page.evaluate(() => {
+      window.told.length = 0;
+    });
+    const base = await seenOnPage(page, placed.at, 'ar');
+    const onTable = await seenOnPage(page, [0.1, -0.75, -1.5], 'ar');
+    await page.mouse.move(...base);
+    await page.mouse.down();
+    await page.mouse.move(...onTable, { steps: 15 });
+    await page.mouse.up();
+    chair = await chairNow(page);
+    expect(Math.abs(chair.at[1] - -0.75)).toBeLessThan(1e-6);
+    expect(Math.hypot(chair.at[0] - 0.1, chair.at[2] - -1.5)).toBeLessThan(0.02);
+    expect([chair.held, chair.located, chair.share]).toEqual([true, true, expected]);
+    expect(apart(chair.facing, view)).toBeLessThan(1e-9);
+    expect(chair.told[0]).toEqual(['start', 'move', null]);
+    expect(chair.told.some(([phase, kind, along]) => phase === 'change' && kind === 'move' && along === 'surface')).toBe(true);
+    expect(chair.told[chair.told.length - 1]).toEqual(['end', 'move', null]);
+    // Turned with Shift and a drag on it: nothing as the drag begins (no
+    // jump), then a turn of a whole view's width is a whole turn, so an
+    // eighth of the width an eighth of a turn.
+    const turnFrom = chair.yaw;
+    // Pressed where nothing of the page's lies over it: seen from here,
+    // the row of buttons under the size can stand over the table top, and
+    // where the eye stopped walking varies a little from run to run.
+    let onIt = null;
+    for (const up of [0.1, 0.07, 0.04, 0.01]) {
+      const point = await seenOnPage(page, [chair.at[0], chair.at[1] + up, chair.at[2]], 'ar');
+      const free = await page.evaluate(([x, y]) => {
+        const there = document.elementFromPoint(x, y);
+        return Boolean(there) && !there.closest('button, a, input, select, textarea, [role="group"], [data-xr-ui]');
+      }, point);
+      if (free) {
+        onIt = point;
+        break;
+      }
+    }
+    expect(onIt, 'a point on the chair that no control covers').not.toBeNull();
+    await page.keyboard.down('Shift');
+    await page.mouse.move(...onIt);
+    await page.mouse.down();
+    await page.mouse.move(onIt[0] + 10, onIt[1]);
+    const begun = await chairNow(page);
+    expect(begun.active).toBe('turn');
+    expect(Math.abs(turnedBy(turnFrom, begun.yaw))).toBeLessThan(1e-6);
+    await page.mouse.move(onIt[0] + 10 + stage.width / 8, onIt[1], { steps: 8 });
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    const turned = await chairNow(page);
+    expect(Math.abs(turnedBy(turnFrom, turned.yaw) - 45)).toBeLessThan(0.5);
+    expect(turned.level).toBeLessThan(1e-9);
+    expect(apart(turned.at, chair.at)).toBeLessThan(1e-9);
+    expect(apart(turned.facing, view)).toBeLessThan(1e-9);
+    expect(turned.held).toBe(true);
+    // A press that starts on one of the page's buttons moves neither it nor the view.
+    await page.evaluate(() => {
+      window.told.length = 0;
+    });
+    const button = await page.locator('#move-btn').boundingBox();
+    await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(button.x + button.width / 2 - 120, button.y - 160, { steps: 8 });
+    await page.mouse.up();
+    const after = await chairNow(page);
+    expect([after.told, after.placed, after.share]).toEqual([[], true, turned.share]);
+    expect(apart(after.at, turned.at)).toBeLessThan(1e-9);
+    expect(apart(after.facing, view)).toBeLessThan(1e-9);
+    // Taken up: the buttons go with it.
+    await page.click('#move-btn');
+    expect((await tutorialState(page)).held).toEqual([]);
+    await expect(page.locator('#size')).toBeHidden();
+    await expect(page.locator('#adjust')).toBeHidden();
+    // Placed again where the ring is: at the size chosen for it, not its
+    // real size.
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await page.click('#place-btn');
+    const again = await chairNow(page);
+    expect([again.placed, again.held, again.located]).toEqual([true, true, true]);
+    expect(Math.abs(again.share - turned.share)).toBeLessThan(1e-12);
+    expect(again.scale.every((v) => Math.abs(v - turned.share) < 1e-12)).toBe(true);
+    expect(apart(again.at, ring)).toBeLessThan(1e-6);
+    expect([again.says, again.realButton]).toEqual([`${Math.round(turned.share * 100)}% of its real size`, true]);
+    await expect(page.locator('#adjust')).toBeVisible();
+    await page.click('#move-btn');
+    expect((await tutorialState(page)).held).toEqual([]);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('move, turn and size with your fingers, on the engine: pinched to about half its real size by the phone\'s height, kept so when the world is sized again, dragged along the floor and turned with two fingers', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    // A phone looking 35 degrees down at a floor 1.2 m below it.
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/gestures.html');
+    await expect(page.locator('#loading')).toHaveText('The model is ready.', { timeout: 30_000 });
+    await start(page);
+    // Nothing level found yet: nothing to place on.
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 120_000 });
+    await expect(page.locator('#hint')).toHaveText('Tap Place to stand it there.');
+    await page.click('#place-btn');
+    await expect.poll(() => chairNow(page).then((chair) => chair.held)).toBe(true);
+    // Sized by the phone held 1.4 m above the floor, once the engine has found it.
+    await expect.poll(() => chairNow(page).then((chair) => chair.sizeFrom), { timeout: 60_000 }).toBe('height');
+    const placed = await chairNow(page);
+    expect([placed.backend, placed.share, placed.caught, placed.says, placed.ringed]).toEqual(['engine', 1, true, 'Real size, by the phone\'s height', true]);
+    await expect(page.locator('#hint')).toHaveText('Pinch it smaller or larger, and turn it, with two fingers. Drag it with one.');
+    await noteGestures(page, 'ar');
+    // Two fingers pinched to half as far apart: about half its real size.
+    const middle = await seenOnPage(page, [placed.at[0], placed.at[1] + 0.3, placed.at[2]], 'ar');
+    await fingersOn(page, '#scene', twoFingers(middle, { from: [200, 0], to: [100, 0] }));
+    const expected = sizedShare(1, pinchedBy(0.5));
+    let chair = await chairNow(page);
+    expect(Math.abs(chair.share - expected)).toBeLessThan(1e-9);
+    expect(chair.scale.every((v) => Math.abs(v - expected) < 1e-9)).toBe(true);
+    expect([chair.says, chair.ringed, chair.realButton, chair.held]).toEqual([`${Math.round(expected * 100)}% of its real size, by the phone's height`, false, true, true]);
+    expect(chair.told.map(([phase, kind]) => `${phase} ${kind}`)).toContain('start pinch');
+    expect(chair.told[chair.told.length - 1]).toEqual(['end', 'pinch', null]);
+    // Told the phone was held at 1.8 m, the session sizes its world again,
+    // and the armchair keeps the share of its real size chosen.
+    const times = page.evaluate(() => new Promise((resolve) => {
+      const { session } = window.ar;
+      const stop = session.onRescale((factor) => {
+        if (session.phoneHeight !== 1.8) return;
+        stop();
+        resolve(factor);
+      });
+    }));
+    await page.evaluate(() => {
+      window.ar.session.phoneHeight = 1.8;
+    });
+    const factor = await times;
+    chair = await chairNow(page);
+    console.log(`move, turn and size, on the engine: the world made ${factor.toFixed(3)} times larger for 1.8 m; the armchair ${chair.share.toFixed(4)} of its real size, ${chair.above === null ? '?' : chair.above.toFixed(3)} above the floor`);
+    expect(Math.abs(Math.log(factor))).toBeGreaterThan(0.1);
+    expect(Math.abs(chair.share - expected)).toBeLessThan(1e-12);
+    expect(chair.scale.every((v) => Math.abs(v - expected) < 1e-9)).toBe(true);
+    expect(chair.says).toBe(`${Math.round(expected * 100)}% of its real size, by the phone's height`);
+    // One finger on it drags it along the floor.
+    const before = chair;
+    const from = await seenOnPage(page, [before.at[0], before.at[1] + 0.2 * expected, before.at[2]], 'ar');
+    await fingersOn(page, '#scene', oneFinger(from, [from[0] + 60, from[1] + 20], 10));
+    chair = await chairNow(page);
+    console.log(`move, turn and size, on the engine: dragged ${apart(chair.at, before.at).toFixed(3)} along the floor, ${chair.above === null ? '?' : chair.above.toFixed(3)} above it`);
+    expect(apart(chair.at, before.at)).toBeGreaterThan(0.03);
+    expect(Math.abs(chair.at[1] - before.at[1])).toBeLessThan(0.05);
+    expect(chair.held).toBe(true);
+    expect(Math.abs(chair.share - expected)).toBeLessThan(1e-12);
+    // Held on a new anchor where it was left: the tracker in its worker
+    // places it with the next frame it is given.
+    await expect.poll(() => chairNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    // Two fingers turned 30 degrees clockwise: turned 25 (the first 5 do
+    // nothing), clockwise seen from above.
+    const yaw = chair.yaw;
+    const centre = await seenOnPage(page, [chair.at[0], chair.at[1] + 0.2 * expected, chair.at[2]], 'ar');
+    await fingersOn(page, '#scene', twoFingers(centre, { from: [160, 0], to: [160, 30] }));
+    chair = await chairNow(page);
+    expect(Math.abs(turnedBy(yaw, chair.yaw) - -25)).toBeLessThan(0.5);
+    expect(Math.abs(chair.share - expected)).toBeLessThan(1e-12);
+    expect(chair.held).toBe(true);
+    // Fingers that come down on one of the page's buttons are the button's,
+    // though the armchair is behind them.
+    await page.evaluate(() => {
+      window.told.length = 0;
+    });
+    const behind = await seenOnPage(page, [chair.at[0], chair.at[1] + 0.2 * expected, chair.at[2]], 'ar');
+    await fingersOn(page, '#move-btn', oneFinger(behind, [behind[0] + 80, behind[1]], 6));
+    const after = await chairNow(page);
+    expect([after.told, after.placed, after.share, after.held]).toEqual([[], true, chair.share, true]);
+    // Not turned by the fingers. (The engine turns what it holds a little
+    // when it puts its own world right: 0.03 degrees once, between the two
+    // readings.)
+    expect(Math.abs(turnedBy(chair.yaw, after.yaw))).toBeLessThan(0.5);
+    // A press of Larger and of Turn left, as two fingers would: held again
+    // as it now is, on a new anchor of the engine's.
+    await page.click('#larger-btn');
+    const larger = await chairNow(page);
+    expect(Math.abs(larger.share - expected * 1.25)).toBeLessThan(1e-12);
+    expect(larger.says).toBe(`${Math.round(larger.share * 100)}% of its real size, by the phone's height`);
+    await page.click('#left-btn');
+    const pressed = await chairNow(page);
+    expect(Math.abs(turnedBy(larger.yaw, pressed.yaw) - 15)).toBeLessThan(0.5);
+    expect(pressed.held).toBe(true);
+    await expect.poll(() => chairNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    // Taken up with Move and placed again: at the size chosen for it.
+    await page.click('#move-btn');
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#place-btn');
+    await expect.poll(() => chairNow(page).then((state) => state.held)).toBe(true);
+    const again = await chairNow(page);
+    expect(Math.abs(again.share - larger.share)).toBeLessThan(1e-12);
+    expect(again.says).toBe(larger.says);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('move, turn and size with your fingers, on the browser\'s own AR: pinched, dragged and turned by pointer events on the stage, held where it was left while the phone walks', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/gestures.html');
+    await expect(page.locator('#loading')).toHaveText('The model is ready.', { timeout: 30_000 });
+    await start(page);
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await press(page, 'place-btn');
+    const placed = await chairNow(page);
+    expect([placed.backend, placed.sizeFrom, placed.share, placed.says, placed.held, placed.located]).toEqual(['webxr', 'metres', 1, 'Real size', true, true]);
+    expect(apart(placed.at, [0.5, -1.55, 0.5])).toBeLessThan(0.02);
+    await noteGestures(page, 'ar');
+    // IWER shows no page over its AR view and hands the page no touches:
+    // these fingers are pointer events dispatched on the stage, the root of
+    // the page shown over the view. They test what the gesture helper does
+    // with fingers on the browser's AR, not the browser's overlay itself.
+    const top = await seenOnPage(page, [placed.at[0], placed.at[1] + 0.9, placed.at[2]], 'ar');
+    await fingersOn(page, '#stage', twoFingers(top, { from: [200, 0], to: [100, 0] }));
+    const expected = sizedShare(1, pinchedBy(0.5));
+    let chair = await chairNow(page);
+    expect(Math.abs(chair.share - expected)).toBeLessThan(1e-9);
+    expect(apart(chair.at, placed.at)).toBeLessThan(1e-9);
+    expect(chair.says).toBe(`${Math.round(expected * 100)}% of its real size`);
+    await page.screenshot({ path: testInfo.outputPath('gestures-tutorial-webxr-pinched.png') });
+    // Dragged along the floor with one finger on it, looking straight down.
+    const on = await seenOnPage(page, [chair.at[0], chair.at[1] + 0.5 * expected, chair.at[2]], 'ar');
+    await fingersOn(page, '#stage', oneFinger(on, [on[0] + 100, on[1]], 10));
+    const moved = await chairNow(page);
+    console.log(`move, turn and size, on the browser's AR: dragged to ${moved.at.map((v) => v.toFixed(3)).join(', ')}`);
+    expect(moved.at[0] - placed.at[0]).toBeGreaterThan(0.1);
+    expect(Math.abs(moved.at[1] - -1.55)).toBeLessThan(0.02);
+    expect(Math.abs(moved.at[2] - placed.at[2])).toBeLessThan(0.05);
+    expect([moved.held, moved.located]).toEqual([true, true]);
+    expect(Math.abs(moved.share - expected)).toBeLessThan(1e-12);
+    expect(moved.told.some(([phase, kind]) => phase === 'change' && kind === 'move')).toBe(true);
+    // Two fingers turned 30 degrees clockwise: 25 degrees clockwise seen from above.
+    const centre = await seenOnPage(page, [moved.at[0], moved.at[1] + 0.5 * expected, moved.at[2]], 'ar');
+    await fingersOn(page, '#stage', twoFingers(centre, { from: [160, 0], to: [160, 30] }));
+    chair = await chairNow(page);
+    expect(Math.abs(turnedBy(moved.yaw, chair.yaw) - -25)).toBeLessThan(0.5);
+    expect(apart(chair.at, moved.at)).toBeLessThan(1e-9);
+    // Held on the browser's anchor where it was left, while the phone walks.
+    await holdPhone(page, { x: 1.2, z: 0.6, down: 60 });
+    await page.waitForTimeout(1000);
+    const after = await chairNow(page);
+    expect(apart(after.at, chair.at)).toBeLessThan(0.001);
+    expect([after.located, after.held]).toEqual([true, true]);
+    expect(Math.abs(after.share - expected)).toBeLessThan(1e-12);
+    await page.screenshot({ path: testInfo.outputPath('gestures-tutorial-webxr.png') });
+    // A press of Larger and of Turn left. They are page controls, not the
+    // view: IWER shows no page over its view, so they are pressed with
+    // element.click().
+    await press(page, 'larger-btn');
+    const larger = await chairNow(page);
+    expect(Math.abs(larger.share - expected * 1.25)).toBeLessThan(1e-12);
+    expect(larger.says).toBe(`${Math.round(larger.share * 100)}% of its real size`);
+    await press(page, 'left-btn');
+    const pressed = await chairNow(page);
+    expect(Math.abs(turnedBy(larger.yaw, pressed.yaw) - 15)).toBeLessThan(1e-6);
+    expect(apart(pressed.at, after.at)).toBeLessThan(1e-9);
+    // Held again where it stands, on a new anchor of the browser's, at the
+    // size and the turn given.
+    await page.waitForTimeout(500);
+    const held = await chairNow(page);
+    expect(apart(held.at, after.at)).toBeLessThan(0.001);
+    expect([held.located, held.held]).toEqual([true, true]);
+    expect(held.scale.every((v) => Math.abs(v - larger.share) < 1e-12)).toBe(true);
+    expect(Math.abs(turnedBy(larger.yaw, held.yaw) - 15)).toBeLessThan(0.1);
+    // Taken up with Move and placed again where the ring is, the phone
+    // back over the floor looking straight down: at the size chosen for it.
+    await press(page, 'move-btn');
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await press(page, 'place-btn');
+    const again = await chairNow(page);
+    expect([again.placed, again.held]).toEqual([true, true]);
+    expect(Math.abs(again.share - larger.share)).toBeLessThan(1e-12);
+    expect(again.scale.every((v) => Math.abs(v - larger.share) < 1e-12)).toBe(true);
+    expect(apart(again.at, [0.5, -1.55, 0.5])).toBeLessThan(0.02);
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible();
     expect((await tutorialState(page)).held).toEqual([]);

@@ -12,7 +12,7 @@
 
 import * as THREE from 'three';
 import type * as Engine from '../../../docs/pkg/quar_engine';
-import { ARSession, SurfaceOutlines, Coaching } from '../index';
+import { ARSession, SurfaceOutlines, Coaching, Gestures } from '../index';
 
 declare const renderer: THREE.WebGLRenderer;
 declare const scene: THREE.Scene;
@@ -22,6 +22,9 @@ declare const marker: THREE.Object3D;
 declare const shutter: HTMLButtonElement;
 declare const recordButton: HTMLButtonElement;
 declare const loadEngine: () => Promise<typeof Engine>;
+declare const chair: THREE.Object3D;
+declare const sizeLabel: HTMLElement;
+declare const realSizeButton: HTMLButtonElement;
 
 export function surfaceOutlines(session: ARSession): void {
   const outlines = new SurfaceOutlines(THREE); // floors and table tops green, walls amber
@@ -64,6 +67,20 @@ export function sizedByHeight(session: ARSession): void {
   session.phoneHeight = 1.4;
   const roughly = session.scaleFrom !== 'metres'; // 'height' or 'scene'
   void roughly;
+}
+
+export function fingers(session: ARSession): Gestures {
+  // One finger drags what was placed over level ground, two turn it, and a
+  // pinch makes it larger or smaller about its base, stopping at its real
+  // size on the way (a mouse does the same in the made-up room).
+  const gestures = new Gestures(session, { on: 'level' });
+  gestures.take(chair); // once it stands where it should, at its real size
+  gestures.onGesture(({ share, caught, sizeFrom }) => {
+    const of = sizeFrom === 'guess' ? 'its guessed size' : 'its real size';
+    sizeLabel.textContent = caught ? 'Real size' : `${Math.round(share * 100)}% of ${of}`;
+  });
+  realSizeButton.addEventListener('click', () => gestures.setShare(1));
+  return gestures;
 }
 
 export function photosAndVideo(session: ARSession): void {

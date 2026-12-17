@@ -133,12 +133,27 @@ const FLOOR_BELOW = 0.3;
 const ON_PLANE = 0.03;
 const NEAR_OUTLINE = 0.05;
 
-/** A line of sight that is waited on: its hit test source and what it found last. */
+/** A line of sight that is waited on: its hit test source, what it found last, and the frame it was last asked for in. */
 interface Sight {
   source: XRHitTestSource | null;
-  asked: boolean;
+  asked: number;
   hit: ARHit | null;
 }
+
+/**
+ * Lines of sight through points other than the middle of the view, each
+ * with a hit test source of its own that the browser answers every frame: a
+ * finger dragging a thing asks through a new point in nearly every frame.
+ * At most `MOST_SIGHTS` are kept, one more is set up every
+ * `NEW_SIGHT_EVERY` frames at most (a point asked for meanwhile is answered
+ * null, and asked again), and one not asked for in `SIGHT_FORGOTTEN`
+ * frames is let go.
+ */
+const MOST_SIGHTS = 8;
+const NEW_SIGHT_EVERY = 4;
+const SIGHT_FORGOTTEN = 30;
+/** The middle of the view, whose line of sight is kept from the start to the end. */
+const MIDDLE = '0.500 0.500';
 
 /** A controller or a hand the person may aim with, and what its ray lands on. */
 interface Pointer {
@@ -191,6 +206,8 @@ export class WebXRBackend implements Backend {
   /** The inverse of the first view's projection, for lines of sight through other points of the screen. */
   private unproject: Float32Array | null = null;
   private readonly sights = new Map<string, Sight>();
+  /** The frame in which the last line of sight through a point other than the middle was set up. */
+  private lastNewSight = -Infinity;
   /** The controllers and hands (a headset's), each with its line of sight. */
   private readonly pointers = new Map<XRInputSource, Pointer>();
   /** The one the person aims with: the one that last acted, or the first found (the right hand's, if any). */
@@ -398,7 +415,14 @@ export class WebXRBackend implements Backend {
     camera.position.set(this.viewer.p[0], this.viewer.p[1], this.viewer.p[2]);
     camera.quaternion.set(this.viewer.q[0], this.viewer.q[1], this.viewer.q[2], this.viewer.q[3]);
 
-    for (const sight of this.sights.values()) sight.hit = sight.source ? this.hitFrom(xrFrame, sight.source) : null;
+    for (const [key, sight] of this.sights) {
+      if (key !== MIDDLE && this.frameCount - sight.asked > SIGHT_FORGOTTEN) {
+        sight.source?.cancel();
+        this.sights.delete(key);
+        continue;
+      }
+      sight.hit = sight.source ? this.hitFrom(xrFrame, sight.source) : null;
+    }
     for (const [source, pointer] of this.pointers) {
       pointer.sight.hit = pointer.sight.source ? this.hitFrom(xrFrame, pointer.sight.source) : null;
       const ray = xrFrame.getPose(source.targetRaySpace, this.space);
@@ -651,16 +675,28 @@ export class WebXRBackend implements Backend {
   private sight(x: number, y: number): Sight | null {
     const key = `${x.toFixed(3)} ${y.toFixed(3)}`;
     let sight = this.sights.get(key);
-    if (sight) return sight;
+    if (sight) {
+      sight.asked = this.frameCount;
+      return sight;
+    }
     const { session, viewerSpace } = this;
     if (!session || !viewerSpace || typeof session.requestHitTestSource !== 'function') return null;
     let offsetRay: XRRay | undefined;
-    if (Math.abs(x - 0.5) > 1e-3 || Math.abs(y - 0.5) > 1e-3) {
+    if (key !== MIDDLE) {
+      // One more at a time, and the one asked for least lately makes room.
+      if (this.frameCount - this.lastNewSight < NEW_SIGHT_EVERY) return null;
+      const others = [...this.sights].filter(([k]) => k !== MIDDLE);
+      if (others.length >= MOST_SIGHTS) {
+        const [oldest, least] = others.reduce((a, b) => (b[1].asked < a[1].asked ? b : a));
+        least.source?.cancel();
+        this.sights.delete(oldest);
+      }
       const direction = this.directionThrough(x, y);
       if (!direction || typeof XRRay === 'undefined') return null; // asked again next frame
       offsetRay = new XRRay({ x: 0, y: 0, z: 0, w: 1 }, { x: direction[0], y: direction[1], z: direction[2], w: 0 });
+      this.lastNewSight = this.frameCount;
     }
-    sight = { source: null, asked: true, hit: null };
+    sight = { source: null, asked: this.frameCount, hit: null };
     this.sights.set(key, sight);
     const made = sight;
     const request = session.requestHitTestSource(offsetRay ? { space: viewerSpace, offsetRay } : { space: viewerSpace });
@@ -751,7 +787,7 @@ export class WebXRBackend implements Backend {
     const session = this.session;
     for (const source of added) {
       if (source.targetRayMode !== 'tracked-pointer' || this.pointers.has(source) || !session || typeof session.requestHitTestSource !== 'function') continue;
-      const pointer: Pointer = { sight: { source: null, asked: true, hit: null }, ray: null };
+      const pointer: Pointer = { sight: { source: null, asked: this.frameCount, hit: null }, ray: null };
       this.pointers.set(source, pointer);
       const request = session.requestHitTestSource({ space: source.targetRaySpace });
       request?.then(

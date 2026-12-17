@@ -15,7 +15,7 @@
  * `#sky-status`), quar-sky.zip.
  */
 
-import { FACES_AND_HANDS_FILES, SKY_FILES, STARTER_FILES } from './quar-starter-files.js?v=fb0bacc3b6';
+import { FACES_AND_HANDS_FILES, SKY_FILES, STARTER_FILES } from './quar-starter-files.js?v=12481217ae';
 
 /**
  * The zips, by name: the folder each unpacks into, what it holds, and its

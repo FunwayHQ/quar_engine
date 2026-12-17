@@ -38,6 +38,8 @@ import type { ARPhotoOptions, ARRecording, ARRecordingOptions } from '../index';
 import { AFRAME_COMPONENTS, aframeSession, registerAFrame } from '../index';
 import type { AFrameLike, EngineModule } from '../index';
 import { PointerRay } from '../index';
+import { Gestures, GESTURE_QUIET_MS, GRAB_MARGIN_PX, SIZE_CATCH, SIZE_LEAST, SIZE_MOST } from '../index';
+import type { ARSightLine, GestureChange, GestureKind, GestureSizeFrom } from '../index';
 import { PictureWay, TargetAnchor } from '../index';
 import type { ARPointer, PointerRayOptions } from '../index';
 import { FaceSession, FaceMesh, FaceOccluder, HEAD_SHAPE, registerFaceAFrame, aframeFaceSession, FACE_AFRAME_COMPONENTS } from '../modules/face';
@@ -74,6 +76,57 @@ declare const loadEngine: () => Promise<EngineModule>;
 declare const placeMarker: (hit: ARHit) => void;
 declare const mediapipe: MediaPipeFiles;
 declare const model: string;
+declare const sizeLabel: HTMLElement;
+declare const chair: THREE.Object3D;
+declare const realSizeButton: HTMLButtonElement;
+declare const largerButton: HTMLButtonElement;
+declare const turnLeftButton: HTMLButtonElement;
+
+/** The README's fingers on a placed thing. */
+export function gestures(session: ARSession, scene: THREE.Scene): void {
+  const gestures = new Gestures(session); // things that stand on floors and tables
+  gestures.onGesture(({ phase, share, caught, sizeFrom }) => {
+    if (phase === 'end') return;
+    const size = caught ? 'Real size' : `${Math.round(share * 100)}% of real size`;
+    sizeLabel.textContent = sizeFrom === 'guess' ? `${size}, a guess` : size;
+  });
+
+  placeButton.onclick = () => {
+    const hit = session.hitTest();
+    if (!hit) return;
+    chair.position.fromArray(hit.position); // its origin at its base
+    scene.add(chair);
+    session.hold(chair);
+    gestures.take(chair); // from now on the fingers move, turn and size it
+  };
+  realSizeButton.onclick = () => gestures.setShare(1);
+  // The same without a pinch or a twist, a press at a time (WCAG 2.5.1).
+  largerButton.onclick = () => gestures.sizeBy(1.25);
+  turnLeftButton.onclick = () => gestures.turnBy(15);
+
+  // What the list and the paragraph after it name.
+  const hung = new Gestures(session, { on: 'upright', realScale: 1, guessScale: () => 0.8, least: 0.5, most: 2, gap: 0.01 });
+  const stop: () => void = hung.onGesture((change: GestureChange) => {
+    const kind: GestureKind = change.kind;
+    const from: GestureSizeFrom = change.sizeFrom;
+    const along: 'surface' | 'plane' | null = change.along;
+    const object: THREE.Object3D = change.object;
+    void [kind, from, along, object];
+  });
+  const now: GestureKind | null = gestures.active;
+  const taken: THREE.Object3D | null = gestures.object;
+  const share: number = gestures.share;
+  gestures.measure();
+  gestures.drop();
+  hung.detach();
+  stop();
+  const limits: number[] = [SIZE_LEAST, SIZE_MOST, SIZE_CATCH, GRAB_MARGIN_PX, GESTURE_QUIET_MS];
+  // The session's lines of sight.
+  const sight: ARSightLine | null = session.lineOfSight(0.5, 0.5);
+  const seen: [number, number] | null = session.seenAt([0, 0, -1]);
+  const stage: HTMLElement = session.stage;
+  void [now, taken, share, limits, sight, seen, stage];
+}
 
 export function coaching(session: ARSession): void {
   const coaching = new Coaching(session, { surfaces: 'level', metres: true });

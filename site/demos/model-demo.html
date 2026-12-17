@@ -1,0 +1,820 @@
+title: Your own 3D model
+lede: Stand an armchair on your floor at its real size, in the fabric you choose, or a glTF model of your own. Move it with a finger; turn it and pinch it larger or smaller with two, or with buttons.
+description: A 3D model in your room in the phone's browser: an armchair at its real size in the fabric you choose, or your own GLB or glTF, moved, turned and sized with your fingers.
+note: Not yet tried on a phone. Uses the camera and the motion sensor. A model of your own is read on this device: nothing is uploaded.
+three: yes
+gltf: yes
+
+<style>
+    /* Two readings share the bar (the model's name is on its card at the
+       foot). If they do not fit, it is the state word that gives way: the
+       brackets say the same thing in colour. */
+    .readout-values > div:not(:first-child) { flex: none; }
+
+    /* The model's card and the buttons, one above the other at the foot of
+       the view. Between them the view is the view's: a press there may take
+       the model. */
+    .actions {
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .actions > * {
+      pointer-events: auto;
+    }
+
+    .buttons {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    /* The model: its name and size, and what can be changed about it. */
+    .model-card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      max-width: min(100%, 420px);
+      padding: 8px 12px;
+      border-radius: 12px;
+      background: rgba(19, 12, 34, 0.78);
+      color: var(--frame);
+      font-size: 0.875rem;
+      line-height: 1.3;
+      text-align: center;
+    }
+
+    .model-card p {
+      margin: 0;
+    }
+
+    .model-card b {
+      font-weight: 700;
+    }
+
+    .model-dims {
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* The fabrics: swatches in a row, the chosen one ringed. Each is a radio
+       button laid over its swatch, named by words only a screen reader
+       says; the chosen one's name stands beside them. */
+    .fabrics {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      min-width: 0;
+    }
+
+    .fabrics legend,
+    .fabrics .name,
+    .file-input,
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .fabrics label {
+      position: relative;
+      display: block;
+    }
+
+    .fabrics input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .swatch {
+      display: block;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--swatch);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+    }
+
+    .fabrics input:checked + .swatch {
+      box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--frame);
+    }
+
+    .fabrics input:focus-visible + .swatch {
+      outline: 3px solid var(--lilac);
+      outline-offset: 4px;
+    }
+
+    .fabric-name {
+      min-width: 6.5em;
+      font-weight: 600;
+      text-align: left;
+    }
+
+    .made-in {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .made-in select {
+      max-width: 15rem;
+      min-height: 36px;
+      padding: 0 8px;
+      border: 1.5px solid var(--ink-line);
+      border-radius: 8px;
+      background: var(--ink);
+      color: var(--frame);
+      font: 600 0.875rem var(--font);
+    }
+
+    .link-btn {
+      appearance: none;
+      padding: 4px 2px;
+      border: 0;
+      background: none;
+      color: var(--lilac);
+      font: 600 0.875rem var(--font);
+      text-decoration: underline;
+      cursor: pointer;
+    }
+
+    /* The file chooser: a button that is a label for the file input. */
+    .file-btn:focus-within {
+      outline: 3px solid var(--lilac);
+      outline-offset: 2px;
+    }
+
+    /* How large the model is, while fingers size it: large, under the hint,
+       lit as the pinch passes its real size. */
+    .size-badge {
+      position: absolute;
+      top: calc(var(--safe-top) + 140px);
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-width: 9rem;
+      margin: 0;
+      padding: 8px 18px 10px;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.82);
+      color: var(--frame);
+      text-align: center;
+      z-index: 19;
+      pointer-events: none;
+    }
+
+    .size-badge b {
+      font-size: 2rem;
+      font-weight: 800;
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .size-badge span {
+      color: var(--muted);
+      font-size: 0.875rem;
+    }
+
+    .size-badge[data-caught="yes"] {
+      box-shadow: 0 0 0 2px var(--lilac);
+    }
+
+    .size-badge[data-caught="yes"] span {
+      color: var(--lilac);
+      font-weight: 700;
+    }
+
+    .details select {
+      max-width: 12rem;
+    }
+
+    /* Turn and size with a press, for those who cannot twist or pinch: down
+       the left edge, as photo and record go down the right. The gaps
+       between the buttons are the view's. */
+    .adjust-rail {
+      position: absolute;
+      top: 50%;
+      left: calc(var(--safe-left) + 14px);
+      transform: translateY(-50%);
+      display: grid;
+      grid-template-columns: 46px;
+      gap: 8px;
+      z-index: 20;
+      pointer-events: none;
+    }
+
+    .adjust-btn {
+      appearance: none;
+      display: grid;
+      place-items: center;
+      width: 46px;
+      height: 46px;
+      padding: 0;
+      border: 2px solid var(--frame);
+      border-radius: 50%;
+      background: rgba(19, 12, 34, 0.6);
+      color: var(--frame);
+      box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
+      cursor: pointer;
+      pointer-events: auto;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .adjust-btn svg {
+      width: 24px;
+      height: 24px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2.2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    /* The turns, then the sizes. */
+    .adjust-btn.sizes {
+      margin-top: 8px;
+    }
+
+    .adjust-btn:active {
+      transform: scale(0.94);
+    }
+
+    .adjust-btn:focus-visible {
+      outline: 3px solid var(--lilac);
+      outline-offset: 3px;
+    }
+
+    /* Held upright on a short screen, two by two: half as tall, between the
+       hint and the model's card. */
+    @media (orientation: portrait) and (max-height: 620px) {
+      .adjust-rail {
+        grid-template-columns: 46px 46px;
+      }
+
+      .adjust-btn.sizes {
+        margin-top: 0;
+      }
+    }
+</style>
+
+<stage>
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Size</dt><dd id="share">Not placed</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>The model</dt><dd id="name">Armchair</dd></div>
+        <div><dt>At its real size</dt><dd id="real">Loading</dd></div>
+        <div><dt>As shown</dt><dd id="shown">Not placed</dd></div>
+        <div><dt>Its size goes by</dt><dd id="size-from">Not placed</dd></div>
+        <div><dt>Its own animations</dt><dd id="animations">None</dd></div>
+        <div><dt>The ring lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>The armchair is "Arm Chair 01" by Kirill Sannikov, from Poly Haven, free for anyone to use (CC0): a Victorian chair of carved, varnished wood, 85 cm wide and 1.07 m high. Its fabric is dyed on this phone: what is grey in its picture takes the colour chosen, and the wood stays as it was made.</p>
+      <p>Move it with one finger on it: it slides along the floor or table under your finger, and onto another. Turn it with two fingers anywhere on the view, and pinch them together or apart to make it smaller or larger, from a tenth of its real size to ten times. As the pinch passes its real size it stops there for a moment; Real size puts it back. With a mouse, in the made-up room: drag it to move it, hold Shift and drag to turn it, and turn the wheel over it to size it.</p>
+      <p>The turn and size buttons do what two fingers do, a press at a time: Turn left and Turn right turn it 15 degrees, and Smaller and Larger make it a fifth smaller or a quarter larger, stopping at its real size on the way. Move takes it up, to place it somewhere else: placed again, it keeps the size you chose.</p>
+      <p>Your model: a .glb file, or a .gltf file chosen together with the files it names. It is read on this device and goes nowhere: nothing is uploaded. Its own animations play. A model made in centimetres or inches comes out far too large: say what it was made in under Made in. Models compressed with Draco, meshoptimizer or KTX2 cannot be read here, and a large one (tens of megabytes, pictures 4096 across) can be too much for a phone.</p>
+      <p>It has not yet been tried on a phone: how smoothly a model is drawn there, and how the fingers feel, is not known.</p>
+      <p data-backend="engine">The model goes on level ground the engine has found under the ring: a floor or a table top. Once the engine has found the floor, the model is drawn at its real size, taking the phone to be held 1.4 m above the floor when you started; once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds), it goes by those instead. Until either, its size is a guess from how far away it is, and the size you give it with your fingers is kept as a share of that guess.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the model is its real size. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+      <p>The light and the shadow are the model's own, not the room's.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at the floor or a table.</p>
+
+    <p class="size-badge" id="size-badge" aria-hidden="true" hidden><b id="badge-share">100%</b><span id="badge-of">Real size</span></p>
+    <p class="said" id="size-said" role="status"></p>
+
+    <div class="adjust-rail" id="adjust" role="group" aria-label="Turn and size the model" hidden>
+      <button class="adjust-btn" type="button" id="left-btn" aria-label="Turn left" title="Turn left">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.05 8.05A7 7 0 1 0 12 6"/><path d="M15 3l-3 3 3 3"/></svg>
+      </button>
+      <button class="adjust-btn" type="button" id="right-btn" aria-label="Turn right" title="Turn right">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.95 8.05A7 7 0 1 1 12 6"/><path d="M9 3l3 3-3 3"/></svg>
+      </button>
+      <button class="adjust-btn sizes" type="button" id="smaller-btn" aria-label="Smaller" title="Smaller">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>
+      </button>
+      <button class="adjust-btn" type="button" id="larger-btn" aria-label="Larger" title="Larger">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg>
+      </button>
+    </div>
+
+    <footer class="actions" id="actions" hidden>
+      <div class="model-card" id="model-card" data-xr-ui>
+        <p><b id="card-name">Armchair</b> <span class="model-dims" id="card-dims"></span></p>
+        <fieldset class="fabrics" id="fabrics" hidden>
+          <legend>Fabric</legend>
+        </fieldset>
+        <p class="made-in" id="made-in-row" hidden>
+          <label for="made-in">Made in</label>
+          <select id="made-in"></select>
+        </p>
+        <button class="link-btn" type="button" id="armchair-btn" hidden>Back to the armchair</button>
+      </div>
+      <div class="buttons">
+        <button class="btn btn-primary" type="button" id="place-btn" disabled>Place it</button>
+        <button class="btn" type="button" id="real-btn" hidden>Real size</button>
+        <button class="btn" type="button" id="move-btn" hidden>Move</button>
+        <label class="btn file-btn" id="file-btn">Your model<input class="file-input" type="file" id="file" multiple accept=".glb,.gltf,.bin,.jpg,.jpeg,.png,.webp,model/gltf-binary,model/gltf+json"></label>
+      </div>
+    </footer>
+</stage>
+
+<script>
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      landingOn,
+    } from './assets/quar-demo.js?v=0';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import { Gestures } from './assets/quar-sdk.js?v=0';
+    import {
+      ARMCHAIR, FABRICS, MADE_IN, TOO_LARGE, TOO_SMALL, Showpiece, readModel, lengthWords, sizeWords,
+    } from './assets/quar-model.js?v=0';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    /**
+     * How high above the floor the phone is taken to be held, in metres: by
+     * someone standing, looking down at a chair. Once the engine has found
+     * the floor, its world is sized by it, until it has measured distances
+     * from the phone's motion.
+     */
+    const PHONE_HEIGHT = 1.4;
+    /**
+     * On the engine, before either: the model is drawn as large as it would
+     * look from this far away, in metres, where it is placed (a chair is
+     * looked at from about two metres).
+     */
+    const VIEW_DISTANCE = 2;
+    /** How long the size stays shown once the fingers have let go, in milliseconds. */
+    const BADGE_MS = 1500;
+    /** What a press on Turn left or Turn right does, in degrees; and on Larger, as many times larger (Smaller, as many times smaller). */
+    const TURN_STEP = 15;
+    const SIZE_STEP = 1.25;
+    /** The demo's own words for what coaching asks. */
+    const COACHING_WORDS = {
+      detail: 'The tracking needs detail to hold on to. Keep a rug or some furniture in view.',
+      lookBack: 'Point the camera back at the model.',
+    };
+    /** How to place it, by what tracks: the engine has no tap on the view, the browser's AR and the made-up room have. */
+    const PLACE_WORDS = {
+      engine: 'Put the ring where it should stand, and place it.',
+      webxr: 'Put the ring where it should stand, and place it there, or tap the view.',
+      preview: 'Put the ring where it should stand, and place it there, or click the view.',
+    };
+    /** What sizes go by, in words. */
+    const SIZE_FROM = {
+      metres: 'Metres',
+      height: `The phone held ${PHONE_HEIGHT.toFixed(1)} m above the floor`,
+      guess: 'A guess from how far away it is',
+    };
+
+    let THREE, session, camera, scene, piece, gestures, coaching, ring;
+    let light;            // the soft room the model reflects, made when it is first placed
+    let armchair = null;  // the armchair as read, kept to be shown again
+    let hit = null;       // where the ring is: { position, distance }
+    let placed = false;   // the model is in the room
+    let kept = 1;         // the share of its real size chosen: kept when it is taken up, for placing it again
+    let reading = 'Loading the armchair.'; // what is being read, or why it could not be: said in the hint
+    let gestured = 0;     // gestures made, and buttons pressed, since it was placed
+    let badgeUntil = 0;   // the size is shown until then
+    let frames = 0;
+    let drawn = 0;
+    let since = performance.now();
+
+    /** Whether the session knows where the phone is well enough to put something in the room. */
+    function canPlace() {
+      return Boolean(hit) && piece.model !== null && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    /** How large to draw it, where it is placed: its real size where sizes are known, else a guess from its distance. */
+    function sizeFor(distance) {
+      if (session.scaleFrom !== 'scene') return 1;
+      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
+    }
+
+    /**
+     * Which way the model faces where it stands, at `at`: its front (+z, as
+     * glTF has it) towards the phone; seen from straight above, towards the
+     * bottom of the screen, where the person holding the phone stands.
+     */
+    function facing(at) {
+      const up = new THREE.Vector3().fromArray(session.up);
+      camera.updateMatrixWorld();
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const towards = eye.clone().sub(at).projectOnPlane(up);
+      if (towards.length() < 0.2 * eye.distanceTo(at)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      towards.normalize();
+      const right = new THREE.Vector3().crossVectors(up, towards);
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+    }
+
+    /** Where the ring is: on level ground under the middle of the view, as large as the model's footprint. */
+    function aim() {
+      const landing = session.hitTest();
+      const ground = landing && !landing.upright ? landing : null;
+      hit = ground ? { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance } : null;
+      setText('aim', ground ? landingOn(session, ground).words : landing ? 'A wall' : 'Nothing level yet');
+      ring.visible = Boolean(hit) && piece.model !== null;
+      if (!ring.visible) return;
+      const up = new THREE.Vector3().fromArray(session.up);
+      const across = 0.5 * Math.hypot(piece.size.x, piece.size.z) * sizeFor(hit.distance);
+      ring.position.copy(hit.position).addScaledVector(up, 0.002 * across);
+      ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+      ring.scale.setScalar(across);
+    }
+
+    // The model where the ring is, its front towards the phone, held there
+    // as the tracking puts itself right, and handed to the fingers. Placed
+    // again after Move, it keeps the size chosen for it.
+    function place() {
+      if (placed || !canPlace()) return;
+      light();
+      const root = piece.root;
+      root.position.copy(hit.position);
+      root.quaternion.copy(facing(hit.position));
+      root.scale.setScalar(sizeFor(hit.distance));
+      root.visible = true;
+      session.hold(root);
+      gestures.take(root);
+      placed = true;
+      gestured = 0;
+      ring.visible = false;
+      if (kept !== 1) gestures.setShare(kept);
+      showPlaced();
+    }
+
+    function takeUp() {
+      if (placed && gestures) kept = gestures.share;
+      placed = false;
+      if (gestures) gestures.drop();
+      if (piece) {
+        session.release(piece.root);
+        piece.root.visible = false;
+      }
+      showPlaced();
+    }
+
+    /** A model read: shown where the last one was, at its real size, or ready to be placed. */
+    function show(gltf, name, options) {
+      try {
+        piece.show(gltf, name, options);
+      } catch (err) {
+        reading = `This model could not be shown: ${err.message}.`;
+        showModel();
+        return;
+      }
+      reading = '';
+      $('made-in').value = MADE_IN[0].id;
+      // Another model: at its own real size.
+      kept = 1;
+      if (placed) {
+        // The same holder, measured again, at its real size.
+        gestures.take(piece.root);
+        gestures.setShare(1);
+      }
+      showModel();
+    }
+
+    /** The armchair, read once and kept. */
+    async function showArmchair() {
+      if (armchair) {
+        show(armchair, ARMCHAIR.name, { fabrics: true, keep: true });
+        return;
+      }
+      reading = 'Loading the armchair.';
+      showModel();
+      try {
+        const { gltf } = await readModel(THREE, GLTFLoader, ARMCHAIR.address, (share) => {
+          reading = `Loading the armchair: ${Math.round(share * 100)}%`;
+        });
+        armchair = gltf;
+        show(armchair, ARMCHAIR.name, { fabrics: true, keep: true });
+      } catch (err) {
+        reading = `The armchair could not be loaded: ${err.message}.`;
+        showModel();
+      }
+    }
+
+    /** The visitor's own model, from the files chosen: read on this device. */
+    async function showYours(files) {
+      if (!files || files.length === 0) return;
+      reading = 'Reading your model on this device.';
+      showModel();
+      try {
+        const { gltf, name } = await readModel(THREE, GLTFLoader, files, (share) => {
+          reading = `Reading your model on this device: ${Math.round(share * 100)}%`;
+        });
+        show(gltf, name);
+      } catch (err) {
+        reading = `Your model could not be read: ${err.message}.`;
+        showModel();
+        // What was shown before stays.
+        window.setTimeout(() => {
+          if (reading.startsWith('Your model could not be read')) {
+            reading = '';
+            showModel();
+          }
+        }, 8000);
+      }
+    }
+
+    /** Its size as a share of its real size, in words: { share, of } for the badge, and short for the readout. */
+    function shareWords() {
+      const percent = `${Math.round(gestures.share * 100)}%`;
+      const from = gestures.sizeFrom;
+      if (from === 'guess') return { share: percent, of: 'of its guessed size', short: `${percent}, guessed` };
+      if (gestures.caught) return { share: '100%', of: from === 'height' ? 'Real size, by the phone\'s height' : 'Real size', short: 'Real size' };
+      return { share: percent, of: from === 'height' ? 'of its real size, by the phone\'s height' : 'of its real size', short: percent };
+    }
+
+    /** What it is called, its size, and what can be changed about it. */
+    function showModel() {
+      const ready = piece.model !== null;
+      setText('name', ready ? piece.name : 'None yet');
+      setText('card-name', ready ? piece.name : 'No model yet');
+      setText('card-dims', ready ? `${lengthWords(piece.size.x)} × ${lengthWords(piece.size.y)} × ${lengthWords(piece.size.z)}` : '');
+      setText('real', ready ? sizeWords(piece.size) : 'Not read');
+      setText('animations', !ready || piece.clips.length === 0 ? 'None' : `${piece.clips.length} playing: ${piece.clips.map((clip) => clip.name || 'unnamed').join(', ')}`);
+      $('fabrics').hidden = !piece.dyeable;
+      $('made-in-row').hidden = !ready || piece.dyeable;
+      $('armchair-btn').hidden = !ready || piece.dyeable;
+      showSize();
+    }
+
+    function showSize() {
+      if (!placed) {
+        setText('share', 'Not placed');
+        setText('shown', 'Not placed');
+        setText('size-from', 'Not placed');
+      } else {
+        setText('share', shareWords().short);
+        const shown = piece.size.clone().multiplyScalar(gestures.share);
+        setText('shown', gestures.sizeFrom === 'guess' ? 'Not known yet' : sizeWords(shown));
+        setText('size-from', SIZE_FROM[gestures.sizeFrom]);
+      }
+      $('real-btn').hidden = !placed || gestures.caught;
+    }
+
+    function showPlaced() {
+      $('place-btn').hidden = placed;
+      $('move-btn').hidden = !placed;
+      $('adjust').hidden = !placed;
+      showSize();
+    }
+
+    /** The size, large, while fingers size it, and a moment after. */
+    function showBadge() {
+      const words = shareWords();
+      setText('badge-share', words.share);
+      setText('badge-of', words.of);
+      $('size-badge').dataset.caught = gestures.caught ? 'yes' : 'no';
+      $('size-badge').hidden = false;
+      badgeUntil = performance.now() + BADGE_MS;
+    }
+
+    /** The size, said to a screen reader once it has settled: after a pinch or the wheel, or a press. */
+    function sayShare() {
+      const words = shareWords();
+      setText('size-said', gestures.caught && gestures.sizeFrom !== 'guess' ? words.of : `${words.share} ${words.of}`);
+    }
+
+    /** The hint while it stands: how to move it, until it has been; a size that looks like a mistake of units. */
+    function placedWords() {
+      const longest = Math.max(piece.size.x, piece.size.y, piece.size.z);
+      if (!piece.dyeable && piece.made === 1 && longest > TOO_LARGE) {
+        return `This model is ${lengthWords(longest)} across. If it was made in centimetres or inches, say so under Made in.`;
+      }
+      if (!piece.dyeable && piece.made === 1 && longest < TOO_SMALL) {
+        return `This model is ${lengthWords(longest)} across. If it was made at another scale, say so under Made in.`;
+      }
+      if (gestured > 0) return '';
+      return session.backend === 'preview'
+        ? 'Drag it to move it. Hold Shift and drag to turn it; turn the wheel over it to size it. Or use the turn and size buttons.'
+        : 'Drag it with one finger. Turn it and pinch it smaller or larger with two, or use the turn and size buttons.';
+    }
+
+    /** A new world has begun, or the session ended: back to aiming. */
+    function forget() {
+      frames = 0;
+      hit = null;
+      if (ring) ring.visible = false;
+      takeUp();
+    }
+
+    function onFrame({ delta, tracked }) {
+      drawn += 1;
+      if (tracked) {
+        showTracking(session);
+        frames += 1;
+        if (!placed) aim();
+        // Until it is placed: what the tracking needs, the floor or a table
+        // found, where to aim. Once it is placed, only what keeps it there.
+        coaching.options = placed
+          ? { depth: false, words: COACHING_WORDS }
+          : { surfaces: 'level', words: COACHING_WORDS };
+        showHint(coaching.update(), placed ? { otherwise: reading || placedWords() } : {
+          aim: reading || (!hit ? 'Point the camera at the floor or a table.' : ''),
+          otherwise: PLACE_WORDS[session.backend] ?? PLACE_WORDS.engine,
+        });
+        $('place-btn').disabled = !canPlace();
+      }
+      // Its animations, and its shadow kept to its size.
+      piece.update(delta);
+      if (!$('size-badge').hidden && !gestures.active && performance.now() > badgeUntil) $('size-badge').hidden = true;
+
+      const now = performance.now();
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showSize();
+      drawn = 0;
+      since = now;
+    }
+
+    // The fabrics, as swatches, and what a model may have been made in.
+    for (const fabric of FABRICS) {
+      const label = document.createElement('label');
+      label.innerHTML = `<input type="radio" name="fabric" value="${fabric.id}"><span class="swatch" style="--swatch: ${fabric.swatch ?? fabric.colour}"></span><span class="name">${fabric.name}</span>`;
+      $('fabrics').append(label);
+    }
+    const chosenName = document.createElement('output');
+    chosenName.className = 'fabric-name';
+    chosenName.id = 'fabric-name';
+    $('fabrics').append(chosenName);
+    $('fabrics').querySelector('input').checked = true;
+    chosenName.textContent = FABRICS[0].name;
+    for (const unit of MADE_IN) $('made-in').add(new Option(unit.words, unit.id));
+
+    const ready = prepareSession({ capture: true, phoneHeight: PHONE_HEIGHT }).then((prepared) => {
+      ({ THREE, session, camera, scene } = prepared);
+      const { renderer } = prepared;
+      wireCapture(session);
+      // The model throws soft shadows on the floor, and its varnish reflects
+      // a soft room of the demo's own, made when it is first placed.
+      light = prepareRenderer(THREE, renderer, scene);
+
+      piece = new Showpiece(THREE);
+      piece.root.visible = false;
+      scene.add(piece.root);
+
+      // The ring to aim with, as large as the model's footprint.
+      ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.92, 1, 64).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: 0xeef0ff, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+      );
+      ring.visible = false;
+      scene.add(ring);
+
+      // The fingers: one moves it along what it stands on, two turn it and
+      // size it about its base.
+      gestures = new Gestures(session);
+      gestures.onGesture((change) => {
+        if (change.phase === 'start') gestured += 1;
+        if (change.kind === 'pinch' || change.kind === 'size') {
+          showBadge();
+          // Said once it settles: at the end of a pinch, or at once for a press.
+          if (change.phase === 'end' || !gestures.active) sayShare();
+        }
+        showSize();
+      });
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      // A tap on the view (a click in the made-up room) places the model
+      // where the ring is. A drag or a pinch is never a tap: it places
+      // nothing.
+      session.onSelect(() => {
+        if (!placed) place();
+      });
+      showArmchair();
+      Object.assign(window.quarDemo, {
+        piece,
+        gestures,
+        GLTFLoader,
+        modelNow: () => {
+          const root = piece.root;
+          root.updateMatrixWorld(true);
+          const box = piece.model ? new THREE.Box3().setFromObject(piece.model, true) : null;
+          return {
+            name: piece.model ? piece.name : null,
+            reading,
+            placed,
+            holds: session.holds(root),
+            located: placed ? session.located(root) : null,
+            at: root.position.toArray(),
+            turn: root.quaternion.toArray(),
+            scale: root.scale.x,
+            share: gestures.share,
+            caught: gestures.caught,
+            kept,
+            sizeFrom: gestures.sizeFrom,
+            active: gestures.active,
+            gestured,
+            size: piece.size.toArray(),
+            made: piece.made,
+            lowest: box ? box.min.y : null,
+            box: box ? [box.min.toArray(), box.max.toArray()] : null,
+            fabric: piece.fabric,
+            dyeable: piece.dyeable,
+            clips: piece.clips.map((clip) => clip.name),
+            ring: ring.visible ? ring.position.toArray() : null,
+          };
+        },
+      });
+      return prepared;
+    });
+
+    wireSessionStart(ready, {
+      // A new session: the model at its real size again.
+      started: () => {
+        kept = 1;
+        forget();
+      },
+      ended: forget,
+    });
+
+    // A press for what two fingers do: turn it a step, or size it a step,
+    // stopping at its real size on the way as a pinch does.
+    for (const [id, act] of [
+      ['left-btn', () => gestures.turnBy(TURN_STEP)],
+      ['right-btn', () => gestures.turnBy(-TURN_STEP)],
+      ['smaller-btn', () => gestures.sizeBy(1 / SIZE_STEP)],
+      ['larger-btn', () => gestures.sizeBy(SIZE_STEP)],
+    ]) {
+      $(id).addEventListener('click', () => {
+        if (!gestures || !placed) return;
+        gestured += 1;
+        act();
+      });
+    }
+
+    $('place-btn').addEventListener('click', place);
+    $('move-btn').addEventListener('click', () => {
+      if (piece) takeUp();
+    });
+    $('real-btn').addEventListener('click', () => {
+      if (gestures) gestures.setShare(1);
+    });
+    $('fabrics').addEventListener('change', (event) => {
+      if (!piece || event.target.name !== 'fabric') return;
+      piece.setFabric(event.target.value);
+      $('fabric-name').textContent = FABRICS.find((fabric) => fabric.id === event.target.value).name;
+    });
+    $('made-in').addEventListener('change', () => {
+      if (!piece || !piece.model) return;
+      piece.setMadeIn(MADE_IN.find((unit) => unit.id === $('made-in').value).factor);
+      // The same share of the size it now has, measured again for the fingers.
+      if (placed) gestures.take(piece.root);
+      showModel();
+    });
+    $('armchair-btn').addEventListener('click', () => {
+      if (piece) showArmchair();
+    });
+    $('file').addEventListener('change', () => {
+      const files = [...$('file').files];
+      // The same file can be chosen again.
+      $('file').value = '';
+      if (piece) showYours(files);
+    });
+</script>

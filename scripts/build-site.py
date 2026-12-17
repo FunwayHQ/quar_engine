@@ -75,6 +75,20 @@ IMPORT_MAP = (
     "\n"
 )
 
+# How a demo that reads glTF models brings in Three.js's loader for them as
+# well (`gltf: yes`): one file, made from the same release as Three.js.
+GLTF_IMPORT_MAP = (
+    '  <script type="importmap">\n'
+    "  {\n"
+    '    "imports": {\n'
+    '      "three": "./assets/vendor/three.module.min.js?v=0",\n'
+    '      "three/addons/loaders/GLTFLoader.js": "./assets/vendor/GLTFLoader.min.js?v=0"\n'
+    "    }\n"
+    "  }\n"
+    "  </script>\n"
+    "\n"
+)
+
 # How a demo written in A-Frame brings it in: a copy hosted with the site,
 # loaded in the head, so that A-Frame knows its elements before the page's
 # scene is read.
@@ -92,7 +106,7 @@ def read_demo(path):
     """A demo's source: its fields, and its blocks of markup as they stand.
 
     The file opens with `name: value` lines (title, lede, note; optionally
-    heading, button, three, aframe), then has blocks, each between a line `<name>`
+    heading, button, description, three, gltf, aframe), then has blocks, each between a line `<name>`
     and a line `</name>` at the left margin: `stage` (what is on the stage:
     canvas, viewfinder, readout, panels), `script` (the page's module),
     and optionally `style` and `start` (something more on the start screen).
@@ -128,7 +142,7 @@ def read_demo(path):
     for name in ("stage", "script"):
         if name not in blocks:
             raise SourceError(f"{path.name}: no <{name}> block")
-    unknown = set(fields) - {"title", "heading", "lede", "description", "note", "button", "three", "aframe"}
+    unknown = set(fields) - {"title", "heading", "lede", "description", "note", "button", "three", "gltf", "aframe"}
     if unknown:
         raise SourceError(f"{path.name}: unknown field(s) {', '.join(sorted(unknown))}")
     return fields, {name: "".join(line + "\n" for line in lines) for name, lines in blocks.items()}
@@ -146,7 +160,11 @@ def demo_page(layout, name, fields, blocks):
         "style": "  <style>\n" + blocks["style"] + "  </style>\n" if "style" in blocks else "",
         "stage": blocks["stage"],
         "start": blocks.get("start", ""),
-        "importmap": IMPORT_MAP if fields.get("three", "no") == "yes" else "",
+        "importmap": (
+            GLTF_IMPORT_MAP if fields.get("gltf", "no") == "yes"
+            else IMPORT_MAP if fields.get("three", "no") == "yes"
+            else ""
+        ),
         "head": AFRAME_SCRIPT if fields.get("aframe", "no") == "yes" else "",
         "script": blocks["script"],
         "found": site_found.demo_tags(name, fields["title"], fields.get("description", fields["lede"])),

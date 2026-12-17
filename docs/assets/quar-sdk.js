@@ -289,6 +289,138 @@ class SessionCapture {
 }
 
 /**
+ * What the gestures helper (`Gestures`) tells the rest of the session.
+ * Internal: pages use `Gestures`.
+ *
+ * - A tap on the view is a select (`onSelect`); a press that became a drag
+ *   or a pinch is not. On the browser's AR the page is shown over the view
+ *   and its pointer events come as they do anywhere, but the browser also
+ *   makes a "select" of the touch once it ends, whatever the finger did
+ *   meanwhile, and it may come just before the page hears the finger lift
+ *   or a little after. The session offers each select to the gate: while
+ *   fingers are on the thing it waits, and is let through if they made a
+ *   tap of it, dropped if a drag or a pinch; for `GESTURE_QUIET_MS` after a
+ *   drag or a pinch, a select is taken for its end and dropped too.
+ * - A press the helper takes (on the thing it moves) is not the desktop
+ *   preview's to turn the view with, nor a wheel turn over it to walk with.
+ */
+/** How long after a gesture's fingers lift a select is still taken for its end, in milliseconds. */
+const GESTURE_QUIET_MS = 400;
+class SelectGate {
+    constructor() {
+        this.holding = false;
+        this.quietUntil = -Infinity;
+        /** A select that came while fingers were down: delivered if they made a tap. */
+        this.waiting = null;
+    }
+    /** Fingers have taken something: no select until they are lifted. */
+    hold() {
+        this.holding = true;
+        this.waiting = null;
+    }
+    /**
+     * The fingers are lifted; selects pass again `quietMs` from `now` (0: at
+     * once, as after a tap, and a select that came while they were down is
+     * delivered now).
+     */
+    free(now, quietMs) {
+        if (!this.holding)
+            return;
+        this.holding = false;
+        this.quietUntil = now + quietMs;
+        const waiting = this.waiting;
+        this.waiting = null;
+        if (waiting && quietMs <= 0)
+            waiting();
+    }
+    /** Whether a select at `now` is a tap of its own, not the end of a gesture. */
+    passes(now) {
+        return !this.holding && now >= this.quietUntil;
+    }
+    /** A select at `now`: `deliver` is called now, when the fingers lift (if a tap), or never (the end of a gesture). */
+    offer(now, deliver) {
+        if (this.holding)
+            this.waiting = deliver;
+        else if (now >= this.quietUntil)
+            deliver();
+    }
+}
+const gates = new WeakMap();
+/** The gate of a session, made the first time it is asked for. */
+function selectGate(session) {
+    let gate = gates.get(session);
+    if (!gate) {
+        gate = new SelectGate();
+        gates.set(session, gate);
+    }
+    return gate;
+}
+const taken = new WeakSet();
+/** A press (or a wheel turn) that the gestures helper has taken for itself. */
+function takeEvent(event) {
+    taken.add(event);
+}
+/** Whether the gestures helper took `event` (it sees events first: it listens as they come down). */
+function eventTaken(event) {
+    return taken.has(event);
+}
+
+/**
+ * Lines of sight through points of the stage, and where a point of the world
+ * is seen on the stage, from the camera the session moves. Every back end
+ * gives that camera the view's projection over the whole stage (the engine
+ * and the desktop preview set it to cover the stage; on the browser's AR,
+ * Three.js puts the view's own projection on it as it draws), so a point of
+ * the stage, 0 to 1 across and down, is a point of the camera's picture.
+ *
+ * Nothing here needs Three.js: the camera's matrices are read as the numbers
+ * they hold.
+ */
+/** A 4x4 matrix as Three.js keeps it (column by column) times the point `[x, y, z, w]`. */
+function times(m, x, y, z, w) {
+    return [
+        m[0] * x + m[4] * y + m[8] * z + m[12] * w,
+        m[1] * x + m[5] * y + m[9] * z + m[13] * w,
+        m[2] * x + m[6] * y + m[10] * z + m[14] * w,
+        m[3] * x + m[7] * y + m[11] * z + m[15] * w,
+    ];
+}
+/**
+ * The line of sight from `camera` through the point (`x`, `y`) of the stage,
+ * each from 0 to 1 across and down. Null where the camera's matrices say
+ * nothing (none set yet).
+ */
+function lineOfSight(camera, x, y) {
+    camera.updateWorldMatrix(true, false);
+    const world = camera.matrixWorld.elements;
+    // A point of the line in the camera's own space, back through the
+    // projection (between the near and the far planes), then into the world.
+    const [cx, cy, cz, cw] = times(camera.projectionMatrixInverse.elements, 2 * x - 1, 1 - 2 * y, 0.5, 1);
+    if (!(Math.abs(cw) > 1e-12))
+        return null;
+    const [px, py, pz] = times(world, cx / cw, cy / cw, cz / cw, 1);
+    const origin = [world[12], world[13], world[14]];
+    const way = [px - origin[0], py - origin[1], pz - origin[2]];
+    const length = Math.hypot(way[0], way[1], way[2]);
+    if (!(length > 1e-12))
+        return null;
+    return { origin, direction: [way[0] / length, way[1] / length, way[2] / length] };
+}
+/**
+ * Where `camera` sees the point `position` of the world on the stage, each
+ * from 0 to 1 across and down (outside that range where it is beside the
+ * view); null where it is behind the camera.
+ */
+function seenAt(camera, position) {
+    camera.updateWorldMatrix(true, false);
+    const [vx, vy, vz, vw] = times(camera.matrixWorldInverse.elements, position[0], position[1], position[2], 1);
+    const [x, y, , w] = times(camera.projectionMatrix.elements, vx, vy, vz, vw);
+    if (!(w > 1e-9))
+        return null;
+    return [(x / w + 1) / 2, (1 - y / w) / 2];
+}
+
+/**
  * The camera's pictures as the session hands them over (`cameraPicture()`):
  * the size they are read at, the camera's focal length and middle in their
  * pixels, and turning one over.
@@ -3821,7 +3953,7 @@ function unlikeness(before, after, dx, dy) {
     return sum / area;
 }
 /** The minimum of a parabola through three values at -1, 0 and 1, within half a step either way. */
-function between(left, middle, right) {
+function between$1(left, middle, right) {
     const curve = left - 2 * middle + right;
     if (!(curve > 0) || !Number.isFinite(left) || !Number.isFinite(right))
         return 0;
@@ -3876,8 +4008,8 @@ function shiftBetween(before, after, reach = WAY_UP_REACH) {
     }
     if (!Number.isFinite(fine.cost))
         return null;
-    const across = between(unlikeness(before, after, fine.dx - 1, fine.dy), fine.cost, unlikeness(before, after, fine.dx + 1, fine.dy));
-    const down = between(unlikeness(before, after, fine.dx, fine.dy - 1), fine.cost, unlikeness(before, after, fine.dx, fine.dy + 1));
+    const across = between$1(unlikeness(before, after, fine.dx - 1, fine.dy), fine.cost, unlikeness(before, after, fine.dx + 1, fine.dy));
+    const down = between$1(unlikeness(before, after, fine.dx, fine.dy - 1), fine.cost, unlikeness(before, after, fine.dx, fine.dy + 1));
     return { dx: fine.dx + across, dy: fine.dy + down, clear };
 }
 /** `v` turned by the unit quaternion `q` ([x, y, z, w]). */
@@ -4101,7 +4233,21 @@ const moved = (a, b) => Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1], a.p[2] - b.
  * (the browser's hit tests reach a little past the outlines it reports).
  */
 const ON_PLANE = 0.03;
-const NEAR_OUTLINE = 0.05;
+const NEAR_OUTLINE$1 = 0.05;
+/**
+ * Lines of sight through points other than the middle of the view, each
+ * with a hit test source of its own that the browser answers every frame: a
+ * finger dragging a thing asks through a new point in nearly every frame.
+ * At most `MOST_SIGHTS` are kept, one more is set up every
+ * `NEW_SIGHT_EVERY` frames at most (a point asked for meanwhile is answered
+ * null, and asked again), and one not asked for in `SIGHT_FORGOTTEN`
+ * frames is let go.
+ */
+const MOST_SIGHTS = 8;
+const NEW_SIGHT_EVERY = 4;
+const SIGHT_FORGOTTEN = 30;
+/** The middle of the view, whose line of sight is kept from the start to the end. */
+const MIDDLE = '0.500 0.500';
 /** Whether this browser offers AR sessions. */
 async function webxrSupported() {
     const xr = typeof navigator !== 'undefined' ? navigator.xr : undefined;
@@ -4135,6 +4281,8 @@ class WebXRBackend {
         /** The inverse of the first view's projection, for lines of sight through other points of the screen. */
         this.unproject = null;
         this.sights = new Map();
+        /** The frame in which the last line of sight through a point other than the middle was set up. */
+        this.lastNewSight = -Infinity;
         /** The controllers and hands (a headset's), each with its line of sight. */
         this.pointers = new Map();
         /** The one the person aims with: the one that last acted, or the first found (the right hand's, if any). */
@@ -4343,8 +4491,14 @@ class WebXRBackend {
         const camera = this.options.poseTarget ?? this.options.camera;
         camera.position.set(this.viewer.p[0], this.viewer.p[1], this.viewer.p[2]);
         camera.quaternion.set(this.viewer.q[0], this.viewer.q[1], this.viewer.q[2], this.viewer.q[3]);
-        for (const sight of this.sights.values())
+        for (const [key, sight] of this.sights) {
+            if (key !== MIDDLE && this.frameCount - sight.asked > SIGHT_FORGOTTEN) {
+                sight.source?.cancel();
+                this.sights.delete(key);
+                continue;
+            }
             sight.hit = sight.source ? this.hitFrom(xrFrame, sight.source) : null;
+        }
         for (const [source, pointer] of this.pointers) {
             pointer.sight.hit = pointer.sight.source ? this.hitFrom(xrFrame, pointer.sight.source) : null;
             const ray = xrFrame.getPose(source.targetRaySpace, this.space);
@@ -4607,19 +4761,31 @@ class WebXRBackend {
     sight(x, y) {
         const key = `${x.toFixed(3)} ${y.toFixed(3)}`;
         let sight = this.sights.get(key);
-        if (sight)
+        if (sight) {
+            sight.asked = this.frameCount;
             return sight;
+        }
         const { session, viewerSpace } = this;
         if (!session || !viewerSpace || typeof session.requestHitTestSource !== 'function')
             return null;
         let offsetRay;
-        if (Math.abs(x - 0.5) > 1e-3 || Math.abs(y - 0.5) > 1e-3) {
+        if (key !== MIDDLE) {
+            // One more at a time, and the one asked for least lately makes room.
+            if (this.frameCount - this.lastNewSight < NEW_SIGHT_EVERY)
+                return null;
+            const others = [...this.sights].filter(([k]) => k !== MIDDLE);
+            if (others.length >= MOST_SIGHTS) {
+                const [oldest, least] = others.reduce((a, b) => (b[1].asked < a[1].asked ? b : a));
+                least.source?.cancel();
+                this.sights.delete(oldest);
+            }
             const direction = this.directionThrough(x, y);
             if (!direction || typeof XRRay === 'undefined')
                 return null; // asked again next frame
             offsetRay = new XRRay({ x: 0, y: 0, z: 0, w: 1 }, { x: direction[0], y: direction[1], z: direction[2], w: 0 });
+            this.lastNewSight = this.frameCount;
         }
-        sight = { source: null, asked: true, hit: null };
+        sight = { source: null, asked: this.frameCount, hit: null };
         this.sights.set(key, sight);
         const made = sight;
         const request = session.requestHitTestSource(offsetRay ? { space: viewerSpace, offsetRay } : { space: viewerSpace });
@@ -4677,7 +4843,7 @@ class WebXRBackend {
             const off = Math.abs((p[0] - c[0]) * n[0] + (p[1] - c[1]) * n[1] + (p[2] - c[2]) * n[2]);
             if (off > ON_PLANE || (best && off >= best.off))
                 continue;
-            if (outsideOutline(surface.outline, n, p) > NEAR_OUTLINE)
+            if (outsideOutline(surface.outline, n, p) > NEAR_OUTLINE$1)
                 continue;
             best = { id: surface.id, off };
         }
@@ -4711,7 +4877,7 @@ class WebXRBackend {
         for (const source of added) {
             if (source.targetRayMode !== 'tracked-pointer' || this.pointers.has(source) || !session || typeof session.requestHitTestSource !== 'function')
                 continue;
-            const pointer = { sight: { source: null, asked: true, hit: null }, ray: null };
+            const pointer = { sight: { source: null, asked: this.frameCount, hit: null }, ray: null };
             this.pointers.set(source, pointer);
             const request = session.requestHitTestSource({ space: source.targetRaySpace });
             request?.then((made) => {
@@ -5032,7 +5198,7 @@ function surfaceOf(panel, changed) {
     };
 }
 /** Where the line from `origin` along `direction` (a unit vector) first meets something of the room, or null. */
-function meet(origin, direction) {
+function meet$1(origin, direction) {
     let best = null;
     for (const panel of PANELS) {
         // The table top is its slab's top face, below.
@@ -5096,7 +5262,7 @@ function enter(origin, direction, block) {
  * where it meets the ceiling, or a surface not yet found.
  */
 function landing(origin, direction, found) {
-    const met = meet(origin, direction);
+    const met = meet$1(origin, direction);
     if (!met)
         return null;
     const { panel } = met;
@@ -5194,7 +5360,9 @@ class Finding {
  * drag on the view to look round (the room keeps up with the pointer), W A S D
  * or the arrow keys to walk, Q and E to crouch and rise, Shift to hurry, the
  * wheel to step forward or back. A click on the view that does not drag is a
- * select, as a tap on a phone's AR view is.
+ * select, as a tap on a phone's AR view is. A press or a wheel turn that the
+ * gestures helper took (on the thing it moves) does not turn the view or
+ * walk; a click on the thing is still a select.
  */
 /** Walking pace, and how fast the eye rises or sinks, in metres a second. */
 const WALK = 1.2;
@@ -5218,7 +5386,7 @@ const UP = ['KeyE'];
 const HURRY = ['ShiftLeft', 'ShiftRight'];
 const WALKING_KEYS = new Set([...FORWARD, ...BACK, ...LEFT, ...RIGHT, ...DOWN, ...UP, ...HURRY]);
 /** Elements a press on which is the page's, not the view's. */
-const THE_PAGES = 'button, a, input, select, textarea, label, summary, [contenteditable], [data-xr-ui]';
+const THE_PAGES$1 = 'button, a, input, select, textarea, label, summary, [contenteditable], [data-xr-ui]';
 function editing(target) {
     if (!(target instanceof Element))
         return false;
@@ -5238,13 +5406,14 @@ class PreviewControls {
         /** Whether the person has looked round or walked yet. */
         this.moved = false;
         this.keys = new Set();
+        /** The press under way; `taken` where the gestures helper has it, and the view does not turn. */
         this.drag = null;
         this.press = (event) => {
             if (event.button !== 0 || this.drag)
                 return;
-            if (event.target instanceof Element && event.target.closest(THE_PAGES))
+            if (event.target instanceof Element && event.target.closest(THE_PAGES$1))
                 return;
-            this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY, travelled: 0, at: performance.now() };
+            this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY, travelled: 0, at: performance.now(), taken: eventTaken(event) };
             try {
                 this.stage.setPointerCapture(event.pointerId);
             }
@@ -5261,6 +5430,9 @@ class PreviewControls {
             drag.x = event.clientX;
             drag.y = event.clientY;
             drag.travelled += Math.hypot(dx, dy);
+            // A thing dragged by the gestures helper, not the room.
+            if (drag.taken)
+                return;
             // The room is dragged: to the right, and the view turns left.
             this.yaw += dx * this.turnPerPixel;
             this.pitch = Math.max(-STEEPEST, Math.min(STEEPEST, this.pitch + dy * this.turnPerPixel));
@@ -5276,7 +5448,7 @@ class PreviewControls {
                 this.clicked();
         };
         this.roll = (event) => {
-            if (event.target instanceof Element && event.target.closest(THE_PAGES))
+            if (eventTaken(event) || (event.target instanceof Element && event.target.closest(THE_PAGES$1)))
                 return;
             event.preventDefault();
             // Lines, pages or pixels; up (away from the person) is forward.
@@ -6345,7 +6517,9 @@ class ARSession {
             reset: () => this.resets.call(),
             rescaled: (factor) => this.rescales.call(factor),
             ended: () => this.stopLoop(true),
-            select: () => this.selects.call(),
+            // Not the end of a drag or a pinch (`Gestures`), which the browser's
+            // AR also makes a select of.
+            select: () => selectGate(this).offer(performance.now(), () => this.selects.call()),
             error: (err) => this.fail(err),
         };
         this.backendInUse = this.makeBackend(backend);
@@ -6363,6 +6537,10 @@ class ARSession {
     /** Which back end runs the session: 'engine', 'webxr' or 'preview'. */
     get backend() {
         return this.backendInUse.name;
+    }
+    /** The element the AR view fills (`stage` in the options). */
+    get stage() {
+        return this.options.stage;
     }
     /**
      * 'metres' (WebXR; the engine once it has measured distances with the
@@ -6603,8 +6781,10 @@ class ARSession {
     }
     /**
      * Call `callback` for a tap on the AR view where the page has no control
-     * (WebXR). Where the browser does not show the page over its AR view
-     * (`can.overlay` false), this is the only way a person can act.
+     * (WebXR; a click in the desktop preview). Where the browser does not show
+     * the page over its AR view (`can.overlay` false), this is the only way a
+     * person can act. A press that `Gestures` made a drag or a pinch of is no
+     * tap, though the browser's AR makes a select of it too.
      */
     onSelect(callback) {
         return this.selects.add(callback);
@@ -6623,7 +6803,10 @@ class ARSession {
      *
      * With `x` and `y`, the line through that point of the stage, each from 0
      * to 1 across and down (the other 0.5 where one is left out). On WebXR a
-     * point other than the middle is answered from the next frame on.
+     * point other than the middle is answered from the next frame on, and
+     * the browser is asked about eight such points at most at a time (one
+     * more every fourth frame; one not asked about for half a second is let
+     * go): a point that moves with a finger is answered only where it rests.
      */
     hitTest(x, y) {
         if (!this.isRunning)
@@ -6631,6 +6814,23 @@ class ARSession {
         if (x === undefined && y === undefined)
             return this.backendInUse.aim();
         return this.backendInUse.hitTest(x ?? 0.5, y ?? 0.5);
+    }
+    /**
+     * The line of sight through a point of the stage, each from 0 to 1 across
+     * and down, in the session's world: from the camera, the way one long.
+     * Null before the session runs. Unlike `hitTest`, answered at once on
+     * every back end, from where the camera is drawn from in this frame.
+     */
+    lineOfSight(x, y) {
+        return this.isRunning ? lineOfSight(this.options.camera, x, y) : null;
+    }
+    /**
+     * Where a point of the session's world is seen on the stage, each from 0
+     * to 1 across and down (beyond that where it is outside the view); null
+     * where it is behind the camera, or before the session runs.
+     */
+    seenAt(position) {
+        return this.isRunning ? seenAt(this.options.camera, position) : null;
     }
     /**
      * Where the controller or hand the person aims with points, in the
@@ -7289,6 +7489,842 @@ function registerAFrame(aframe, options = {}) {
     aframe.registerComponent('quar-reticle', reticle);
     aframe.registerComponent('quar-surfaces', surfaces);
     aframe.registerComponent('quar-pointer', pointer);
+}
+
+/**
+ * Moving, turning and sizing what was placed, with the fingers.
+ *
+ * - **One finger on the thing** drags it along what it stands on: the
+ *   session's hit test where the finger is, on the same kind of surface
+ *   (level for something standing, upright for something hung); where that
+ *   says nothing, a surface found there; failing both, the plane it stood
+ *   on, continued. Something standing slides on along its own plane over
+ *   places found a little higher or lower (`SAME_LEVEL`), and steps up or
+ *   down only where the difference is clear.
+ * - **Two fingers anywhere on the view** turn it (about up, or about the
+ *   wall's normal for something hung: clockwise on the screen is clockwise
+ *   as seen) and, pinched, make it smaller or larger about its origin, which
+ *   should be its base.
+ * - **With a mouse** (the desktop preview): a drag that starts on the thing
+ *   moves it, and one that starts elsewhere still turns the view; Shift and
+ *   a drag on it turns it (a drag across the whole view is a whole turn);
+ *   the wheel over it, or a trackpad's pinch anywhere on the view, sizes it.
+ *
+ * Sizes are shares of the thing's real size. Where the session knows sizes
+ * (`scaleFrom` 'metres', or on the engine 'height': by how high the phone is
+ * held) 1 is its real size; before that, on the engine, it is a guess, and
+ * `sizeFrom` says so. A pinch that passes real size stops at it for a while
+ * (`SIZE_CATCH`); a pinch goes no smaller than `SIZE_LEAST` and no larger
+ * than `SIZE_MOST`. The share chosen outlives a change of the world's units
+ * (`onRescale`): a thing pinched to half its guessed size before the engine
+ * knew sizes is half its real size afterwards.
+ *
+ * - **Buttons of the page's own** can do what two fingers do, for those who
+ *   cannot pinch or twist: `sizeBy` a step (stopping at real size on the
+ *   way, as a pinch does) and `turnBy` some degrees. To move it without a
+ *   drag, a page takes it up (`drop`) and places it again where the person
+ *   points.
+ *
+ * A tap stays a tap (`onSelect`). A press that became a drag or a pinch
+ * never reaches `onSelect`, on any back end (`gate.ts`). The page's own
+ * controls (buttons, links, fields, `[data-xr-ui]`) are left alone.
+ *
+ * What is moved stays held (`hold`): let go while fingers turn or move it,
+ * and held again where it is left (a new anchor on the engine, the
+ * browser's own on WebXR).
+ *
+ * Nothing here imports Three.js: the thing's position, turn and scale are
+ * set through its own methods, and the camera is the session's.
+ */
+/** A tap: a press that moves less than this many pixels, and lifts within this long. As the preview's click. */
+const TAP_PX = 6;
+const TAP_MS = 500;
+/**
+ * How small and how large a pinch makes a thing, as shares of its real
+ * size: a tenth and ten times. Smaller, most things are smaller than a
+ * fingertip on the screen at arm's length, and can be neither seen nor
+ * taken again; larger, they are larger than a room, and the camera ends up
+ * inside them.
+ */
+const SIZE_LEAST = 0.1;
+const SIZE_MOST = 10;
+/**
+ * How far a pinch passing real size goes on before the size leaves it: 7%
+ * of the fingers' distance either way (as a natural logarithm). Enough to
+ * feel, and to stop at on purpose; little enough not to hold up a pinch.
+ */
+const SIZE_CATCH = Math.log(1.07);
+/**
+ * Two fingers turn the thing only once they have turned this much (in
+ * degrees), and size it only once their distance has changed this much (as
+ * a natural logarithm: 4%): a pinch does not turn it, nor a twist size it.
+ */
+const TWIST_DEAD_DEG = 5;
+const PINCH_DEAD = Math.log(1.04);
+/** How far round the thing, on the screen, a press still takes it, in pixels. */
+const GRAB_MARGIN_PX = 24;
+/** The wheel's turns within this long of each other are one gesture, in milliseconds. */
+const WHEEL_GESTURE_MS = 250;
+/** How much the wheel sizes for each pixel it turns: a mouse's notch (100) about a fifth; a trackpad's pinch (Ctrl) more. */
+const WHEEL_PER_PIXEL = 0.002;
+const PINCH_WHEEL_PER_PIXEL = 0.01;
+/** A plane met at less than this (the sine of 3 degrees) is met too far away to say where. */
+const GRAZING = 0.05;
+/** How far a drag may take the thing: this many times as far as it was. */
+const FARTHEST = 10;
+/** How far outside a found surface's outline a line of sight may meet it, in the world's units. */
+const NEAR_OUTLINE = 0.05;
+/** A level surface faces up within this (the cosine of 45 degrees). */
+const LEVEL_ENOUGH = 0.7;
+/**
+ * A level place under the finger that lies no further above or below the
+ * plane the thing stands on than this share of its distance is that plane:
+ * the thing slides on along it. What the engine finds level under a finger
+ * lies a little above or below the floor it belongs to (in the site tests'
+ * made-up room, once a tenth of a unit below it, 0.7 along), and a thing
+ * dragged across such places stepped up and down with them. A table top (75 cm up, a metre
+ * or two away) is clearly another level; a step lower than a tenth of its
+ * distance is not.
+ */
+const SAME_LEVEL = 0.1;
+/** Elements a press on which is the page's, not the view's: as the browser's AR and the preview have them. */
+const THE_PAGES = 'button, a, input, select, textarea, label, details, summary, [role="button"], [contenteditable], [data-xr-ui]';
+/** Whether a press that moved `moved` pixels and lifted after `ms` milliseconds is a tap. */
+function isTap(moved, ms) {
+    return moved < TAP_PX && ms < TAP_MS;
+}
+/** The turn from the angle `from` to the angle `to`, the short way round (radians, -pi to pi). */
+function turnBetween(from, to) {
+    return Math.atan2(Math.sin(to - from), Math.cos(to - from));
+}
+/** From one finger to the other on the screen: the angle (radians, clockwise, since the screen's y goes down) and the distance. */
+function between(a, b) {
+    return { angle: Math.atan2(b.y - a.y, b.x - a.x), distance: Math.hypot(b.x - a.x, b.y - a.y) };
+}
+/** Is an element the page's own control, a press on which is not the view's? */
+function isThePages(target) {
+    return typeof Element !== 'undefined' && target instanceof Element && Boolean(target.closest(THE_PAGES));
+}
+/**
+ * The share of real size that `start` becomes when sized by `ratio` (how
+ * many times further apart the fingers are than when the pinch began). The
+ * pinch is followed on a scale with a stretch `hold` long either side of
+ * real size, all of which is real size: a pinch passing it stops there until
+ * it has gone `hold` further, then goes on from it without a jump. The share
+ * is kept between `least` and `most`.
+ */
+function sizedShare(start, ratio, { least = SIZE_LEAST, most = SIZE_MOST, hold = SIZE_CATCH } = {}) {
+    const s = Math.log(start);
+    const at = Math.abs(s) < 1e-9 ? 0 : s > 0 ? s + hold : s - hold;
+    const pinched = at + Math.log(ratio);
+    let out = Math.abs(pinched) <= hold ? 0 : pinched - Math.sign(pinched) * hold;
+    out = Math.min(Math.log(most), Math.max(Math.log(least), out));
+    return out === 0 ? { share: 1, caught: true } : { share: Math.exp(out), caught: false };
+}
+/** The turn by `angle` radians about the unit vector `axis`. */
+function about(axis, angle) {
+    const s = Math.sin(angle / 2);
+    return [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(angle / 2)];
+}
+/** The shortest turn from the unit vector `a` to the unit vector `b` (half a turn about `fallback` where they are opposite). */
+function turnFromTo(a, b, fallback) {
+    const d = dot(a, b);
+    if (d < -0.999999)
+        return about(fallback, Math.PI);
+    const c = cross(a, b);
+    return normalizeQuat([c[0], c[1], c[2], 1 + d]);
+}
+/** Where a line of sight meets a plane, how far along it; null behind it, or met at too shallow an angle to say. */
+function meet(sight, point, normal) {
+    const across = dot(sight.direction, normal);
+    if (Math.abs(across) < GRAZING)
+        return null;
+    const t = ((point[0] - sight.origin[0]) * normal[0] + (point[1] - sight.origin[1]) * normal[1] + (point[2] - sight.origin[2]) * normal[2]) / across;
+    return t > 0 ? t : null;
+}
+function along(sight, t) {
+    return [sight.origin[0] + sight.direction[0] * t, sight.origin[1] + sight.direction[1] * t, sight.origin[2] + sight.direction[2] * t];
+}
+/** Whether a line from `o` along `d` meets the box from `min` to `max` ahead of `o`. */
+function meetsBox(o, d, min, max) {
+    let near = -Infinity;
+    let far = Infinity;
+    for (let i = 0; i < 3; i += 1) {
+        if (Math.abs(d[i]) < 1e-12) {
+            if (o[i] < min[i] || o[i] > max[i])
+                return false;
+            continue;
+        }
+        let t0 = (min[i] - o[i]) / d[i];
+        let t1 = (max[i] - o[i]) / d[i];
+        if (t0 > t1)
+            [t0, t1] = [t1, t0];
+        near = Math.max(near, t0);
+        far = Math.min(far, t1);
+        if (near > far)
+            return false;
+    }
+    return far >= 0;
+}
+/**
+ * One finger moves it, two turn and size it; in the desktop preview a mouse
+ * does the same. Make one for the session (before or after it starts), and
+ * `take` what was placed.
+ *
+ * @example
+ * ```typescript
+ * const gestures = new Gestures(session);
+ * session.hold(chair);
+ * gestures.take(chair);
+ * gestures.onGesture((change) => {
+ *   hint.textContent = change.caught ? 'Real size' : `${Math.round(change.share * 100)}% of its real size`;
+ * });
+ * realSize.onclick = () => gestures.setShare(1);
+ * // The same without a pinch or a twist: a step for each press.
+ * larger.onclick = () => gestures.sizeBy(1.25);
+ * turnLeft.onclick = () => gestures.turnBy(15);
+ * ```
+ */
+class Gestures {
+    constructor(session, options = {}) {
+        this.session = session;
+        this.thing = null;
+        this.chosen = 1;
+        this.guess = 1;
+        /** The thing's box, in its own axes before its scale: what a press must meet to take it. */
+        this.box = null;
+        this.fingers = new Map();
+        /** The first finger's press, where it went down on the thing. */
+        this.press = null;
+        this.gesture = null;
+        /** Whether the session's selects are held back until the fingers lift, and whether what they did was a tap. */
+        this.holdingSelects = false;
+        this.tapped = false;
+        this.listeners = new Set();
+        this.stops = [];
+        this.noZoom = (event) => {
+            if (this.thing)
+                event.preventDefault();
+        };
+        this.down = (event) => {
+            const object = this.thing;
+            if (!object || !this.session.running)
+                return;
+            if (event.button !== 0 || isThePages(event.target))
+                return;
+            // A new press with no other: whatever was left of the last is gone.
+            if (event.isPrimary && this.fingers.size)
+                this.cancel();
+            if (this.fingers.size >= 2)
+                return;
+            const now = performance.now();
+            this.fingers.set(event.pointerId, { id: event.pointerId, x: event.clientX, y: event.clientY, x0: event.clientX, y0: event.clientY, at: now });
+            if (this.fingers.size === 1) {
+                const [x, y] = this.fraction(event.clientX, event.clientY);
+                if (!this.onTheThing(x, y))
+                    return;
+                this.press = { id: event.pointerId, shift: event.shiftKey };
+                this.tapped = true;
+            }
+            else {
+                this.beginPinch();
+                this.tapped = false;
+            }
+            takeEvent(event);
+            this.holdSelects();
+            try {
+                this.session.stage.setPointerCapture(event.pointerId);
+            }
+            catch {
+                // A pointer that has already gone: the gesture ends with it.
+            }
+        };
+        this.moved = (event) => {
+            const finger = this.fingers.get(event.pointerId);
+            if (!finger)
+                return;
+            finger.x = event.clientX;
+            finger.y = event.clientY;
+            const gesture = this.gesture;
+            if (gesture?.kind === 'pinch') {
+                if (gesture.ids.includes(event.pointerId))
+                    this.pinched(gesture);
+                takeEvent(event);
+                return;
+            }
+            const press = this.press;
+            if (!press || press.id !== event.pointerId)
+                return;
+            takeEvent(event);
+            if (!gesture) {
+                if (Math.hypot(finger.x - finger.x0, finger.y - finger.y0) < TAP_PX)
+                    return;
+                this.tapped = false;
+                if (press.shift)
+                    this.beginTurn(finger);
+                else
+                    this.beginMove(finger);
+                return;
+            }
+            if (gesture.kind === 'turn')
+                this.turned(gesture, finger);
+            // A move follows the finger with each frame drawn, from where the camera is then.
+        };
+        this.up = (event) => {
+            const finger = this.fingers.get(event.pointerId);
+            if (!finger)
+                return;
+            const gesture = this.gesture;
+            // A move ends where the finger lifts, though no frame came since it last moved.
+            // (Not where the browser took the pointer away: it may say nothing of where.)
+            if (gesture?.kind === 'move' && gesture.id === event.pointerId && event.type === 'pointerup') {
+                finger.x = event.clientX;
+                finger.y = event.clientY;
+                this.follow();
+            }
+            this.fingers.delete(event.pointerId);
+            const now = performance.now();
+            if (gesture?.kind === 'pinch' && gesture.ids.includes(event.pointerId))
+                this.end();
+            else if (this.press?.id === event.pointerId) {
+                if (gesture)
+                    this.end();
+                // A tap on the thing is a select like any other; a press held long is neither.
+                else if (event.type !== 'pointerup' || !isTap(Math.hypot(finger.x - finger.x0, finger.y - finger.y0), now - finger.at))
+                    this.tapped = false;
+                this.press = null;
+            }
+            if (this.fingers.size === 0)
+                this.freeSelects(now);
+        };
+        this.wheel = (event) => {
+            const object = this.thing;
+            if (!object || !this.session.running || isThePages(event.target))
+                return;
+            const [x, y] = this.fraction(event.clientX, event.clientY);
+            // Over the thing, or a trackpad's pinch (the browser gives it as the wheel with Ctrl) anywhere.
+            if (!event.ctrlKey && !this.onTheThing(x, y))
+                return;
+            event.preventDefault();
+            takeEvent(event);
+            const now = performance.now();
+            let gesture = this.gesture;
+            if (gesture && gesture.kind !== 'size')
+                return;
+            if (!gesture) {
+                gesture = { kind: 'size', share0: this.chosen, log: 0, last: now };
+                this.gesture = gesture;
+                this.tell('start', 'size');
+            }
+            const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1);
+            gesture.log -= pixels * (event.ctrlKey ? PINCH_WHEEL_PER_PIXEL : WHEEL_PER_PIXEL);
+            gesture.last = now;
+            const { share } = sizedShare(gesture.share0, Math.exp(gesture.log), this.options);
+            this.applyShare(share);
+            this.tell('change', 'size');
+        };
+        this.options = {
+            on: options.on ?? 'level',
+            realScale: options.realScale ?? 1,
+            guessScale: options.guessScale,
+            least: options.least ?? SIZE_LEAST,
+            most: options.most ?? SIZE_MOST,
+            gap: options.gap ?? 0,
+        };
+        const stage = session.stage;
+        // Listened to as events come down, before the preview's own controls
+        // (on the stage, as they go back up) see them.
+        stage.addEventListener('pointerdown', this.down, true);
+        stage.addEventListener('pointermove', this.moved, true);
+        stage.addEventListener('pointerup', this.up, true);
+        stage.addEventListener('pointercancel', this.up, true);
+        stage.addEventListener('wheel', this.wheel, { capture: true, passive: false });
+        // Safari's own pinch, which would zoom the page.
+        stage.addEventListener('gesturestart', this.noZoom);
+        stage.addEventListener('gesturechange', this.noZoom);
+        // The browser neither scrolls nor zooms for fingers on the view: they
+        // are the page's (scrolling inside the page's own panels still works).
+        this.touchAction = stage.style.touchAction;
+        stage.style.touchAction = 'none';
+        // The world starting afresh, or the session ending: nothing is held any
+        // more, and the thing means nothing where it stood.
+        const forget = () => {
+            this.cancel(false);
+            this.thing = null;
+            this.box = null;
+        };
+        this.stops.push(session.onFrame(() => this.frame()), session.onRescale((factor) => this.rescaled(factor)), session.onReset(forget), session.onEnd(forget));
+    }
+    /** What the fingers move, turn and size: one thing at a time. */
+    get object() {
+        return this.thing;
+    }
+    /** The gesture in progress, or null. */
+    get active() {
+        return this.gesture ? this.gesture.kind : null;
+    }
+    /** Its size as a share of its real size (1: its real size; while `sizeFrom` is 'guess', of what is taken for it). */
+    get share() {
+        return this.chosen;
+    }
+    /** Whether it is at its real size. */
+    get caught() {
+        return this.chosen === 1;
+    }
+    /** What sizes go by now: 'metres', 'height' (the engine, by how high the phone is held) or 'guess'. */
+    get sizeFrom() {
+        const from = this.session.scaleFrom;
+        return from === 'metres' ? 'metres' : from === 'height' ? 'height' : 'guess';
+    }
+    /**
+     * Take `object` to be moved, turned and sized (the one taken before is
+     * let go, and stays where it is). It must stand in the scene itself, its
+     * origin at its base (its back, for something hung), as for `hold`; it is
+     * held if it is not yet. Its share is worked out from its scale as it is.
+     */
+    take(object) {
+        if (this.thing !== object) {
+            this.drop();
+            this.thing = object;
+            const given = this.options.guessScale;
+            this.guess = typeof given === 'function' ? given() : given ?? (this.sizeFrom === 'guess' ? object.scale.x : this.options.realScale);
+            if (!(this.guess > 0))
+                this.guess = this.options.realScale;
+            this.chosen = object.scale.x / this.base();
+        }
+        // Taken again (its model changed, say): measured again, its size as chosen.
+        this.measure();
+        if (this.session.running && !this.session.holds(object))
+            this.session.hold(object);
+    }
+    /** Let go of the thing taken: it stays where it is, held as it is. */
+    drop() {
+        this.cancel();
+        this.thing = null;
+        this.box = null;
+    }
+    /** Make it `share` times its real size (1: its real size), about its origin, within the limits. */
+    setShare(share) {
+        if (!this.thing || !(share > 0))
+            return;
+        this.cancel();
+        this.applyShare(Math.min(this.options.most, Math.max(this.options.least, share)));
+        this.tell('change', 'size');
+    }
+    /**
+     * Make it `ratio` times larger (below 1, smaller) about its origin, within
+     * the limits: a step, for a button that does what a pinch does. A step
+     * that would pass its real size stops at it, as a pinch does, and the next
+     * goes on from it. The page is told as for `setShare` (`kind` 'size').
+     */
+    sizeBy(ratio) {
+        if (!this.thing || !(ratio > 0) || !Number.isFinite(ratio))
+            return;
+        const from = Math.log(this.chosen);
+        const at = Math.abs(from) < 1e-6 ? 0 : from;
+        let to = at + Math.log(ratio);
+        if (at !== 0 && (Math.sign(to) !== Math.sign(at) || Math.abs(to) < 1e-6))
+            to = 0;
+        this.setShare(to === 0 ? 1 : Math.exp(to));
+    }
+    /**
+     * Turn it by `degrees` about up (about the wall's normal, for something
+     * hung), as seen from where the camera is: anticlockwise for a positive
+     * angle, clockwise for a negative one. For a button that does what two
+     * fingers' twist does. It is held again as it now is, and the page is told
+     * (`kind` 'turn').
+     */
+    turnBy(degrees) {
+        const object = this.thing;
+        if (!object || !Number.isFinite(degrees) || degrees === 0)
+            return;
+        this.cancel();
+        const sight = this.session.lineOfSight(0.5, 0.5);
+        const axis = this.axisTowards(object, sight ? sight.origin : [0, 0, 0]);
+        const q = normalizeQuat(multiply$1(about(axis, (degrees * Math.PI) / 180), [object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w]));
+        object.quaternion.set(q[0], q[1], q[2], q[3]);
+        // The session keeps what it holds turned as it was when it was held.
+        if (this.session.running)
+            this.session.hold(object);
+        this.tell('change', 'turn');
+    }
+    /**
+     * Measure the thing again, for what a press must meet (after its model
+     * was changed, say). Done when it is taken.
+     */
+    measure() {
+        const object = this.thing;
+        this.box = null;
+        if (!object)
+            return;
+        object.updateWorldMatrix(true, true);
+        const at = [object.position.x, object.position.y, object.position.z];
+        const back = conjugate$1([object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w]);
+        const scale = [object.scale.x || 1, object.scale.y || 1, object.scale.z || 1];
+        const min = [Infinity, Infinity, Infinity];
+        const max = [-Infinity, -Infinity, -Infinity];
+        object.traverseVisible((part) => {
+            const mesh = part;
+            if (!mesh.isMesh || !mesh.geometry)
+                return;
+            const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]);
+            // The floor its shadow falls on, and what only hides what is behind it, are not the thing.
+            if (materials.every((material) => !material || material.isShadowMaterial || material.colorWrite === false))
+                return;
+            if (!mesh.geometry.boundingBox)
+                mesh.geometry.computeBoundingBox();
+            const box = mesh.geometry.boundingBox;
+            if (!box)
+                return;
+            const m = mesh.matrixWorld.elements;
+            for (const x of [box.min.x, box.max.x]) {
+                for (const y of [box.min.y, box.max.y]) {
+                    for (const z of [box.min.z, box.max.z]) {
+                        const world = [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]];
+                        const own = rotate$2(back, [world[0] - at[0], world[1] - at[1], world[2] - at[2]]);
+                        for (let i = 0; i < 3; i += 1) {
+                            const v = own[i] / scale[i];
+                            min[i] = Math.min(min[i], v);
+                            max[i] = Math.max(max[i], v);
+                        }
+                    }
+                }
+            }
+        });
+        if (min.every(Number.isFinite) && max.every(Number.isFinite))
+            this.box = { min, max };
+    }
+    /** Call `callback` when a gesture starts, changes the thing, and ends. Returns a function that stops the calls. */
+    onGesture(callback) {
+        this.listeners.add(callback);
+        return () => {
+            this.listeners.delete(callback);
+        };
+    }
+    /** Stop: the stage is the page's again, and the session's callbacks are let go. */
+    detach() {
+        this.drop();
+        const stage = this.session.stage;
+        stage.removeEventListener('pointerdown', this.down, true);
+        stage.removeEventListener('pointermove', this.moved, true);
+        stage.removeEventListener('pointerup', this.up, true);
+        stage.removeEventListener('pointercancel', this.up, true);
+        stage.removeEventListener('wheel', this.wheel, true);
+        stage.removeEventListener('gesturestart', this.noZoom);
+        stage.removeEventListener('gesturechange', this.noZoom);
+        stage.style.touchAction = this.touchAction;
+        for (const stop of this.stops.splice(0))
+            stop();
+        this.listeners.clear();
+    }
+    /** The scale at which the thing is the size it is taken to be at a share of 1. */
+    base() {
+        return this.sizeFrom === 'guess' ? this.guess : this.options.realScale;
+    }
+    applyShare(share) {
+        this.chosen = share;
+        this.thing?.scale.setScalar(share * this.base());
+    }
+    tell(phase, kind, at = null) {
+        const object = this.thing;
+        if (!object)
+            return;
+        const change = { phase, kind, object, share: this.chosen, caught: this.chosen === 1, sizeFrom: this.sizeFrom, along: at };
+        for (const listener of [...this.listeners])
+            listener(change);
+    }
+    /** A point of the stage, 0 to 1 across and down, from the page's coordinates. */
+    fraction(x, y) {
+        const rect = this.session.stage.getBoundingClientRect();
+        return [(x - rect.left) / Math.max(1, rect.width), (y - rect.top) / Math.max(1, rect.height)];
+    }
+    /** Whether a press at the point (`x`, `y`) of the stage is on the thing (or within `GRAB_MARGIN_PX` of it). */
+    onTheThing(x, y) {
+        const object = this.thing;
+        const box = this.box;
+        if (!object || !box || !object.parent)
+            return false;
+        const sight = this.session.lineOfSight(x, y);
+        if (!sight)
+            return false;
+        const height = Math.max(1, this.session.stage.getBoundingClientRect().height);
+        const beside = this.session.lineOfSight(x, y + 1 / height);
+        const perPixel = beside ? Math.acos(Math.min(1, dot(sight.direction, beside.direction))) : 0.002;
+        const q = [object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w];
+        const scale = [object.scale.x || 1, object.scale.y || 1, object.scale.z || 1];
+        const at = [object.position.x, object.position.y, object.position.z];
+        const middle = rotate$2(q, [0, 1, 2].map((i) => ((box.min[i] + box.max[i]) / 2) * scale[i]));
+        const distance = Math.hypot(at[0] + middle[0] - sight.origin[0], at[1] + middle[1] - sight.origin[1], at[2] + middle[2] - sight.origin[2]);
+        const margin = distance * Math.tan(Math.min(0.5, GRAB_MARGIN_PX * perPixel));
+        // The line of sight in the thing's own axes, before its scale.
+        const back = conjugate$1(q);
+        const o = rotate$2(back, [sight.origin[0] - at[0], sight.origin[1] - at[1], sight.origin[2] - at[2]]);
+        const d = rotate$2(back, sight.direction);
+        const own = (v) => [v[0] / scale[0], v[1] / scale[1], v[2] / scale[2]];
+        const grown = (v, sign) => [0, 1, 2].map((i) => v[i] + (sign * margin) / Math.abs(scale[i]));
+        return meetsBox(own(o), own(d), grown(box.min, -1), grown(box.max, 1));
+    }
+    /** The way out of what the thing stands on: up for something standing, its +Z for something hung. */
+    normalOfThing(object) {
+        if (this.options.on === 'level')
+            return this.session.up;
+        return rotate$2([object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w], [0, 0, 1]);
+    }
+    /** The axis to turn about, pointing at the camera. */
+    axisTowards(object, eye) {
+        const axis = this.normalOfThing(object);
+        const toEye = [eye[0] - object.position.x, eye[1] - object.position.y, eye[2] - object.position.z];
+        return dot(axis, toEye) >= 0 ? axis : [-axis[0], -axis[1], -axis[2]];
+    }
+    /** Whether a surface of this kind and facing is one the thing may stand on. */
+    fits(upright, normal) {
+        if (this.options.on === 'upright')
+            return upright;
+        return !upright && dot(normal, this.session.up) > LEVEL_ENOUGH;
+    }
+    holdSelects() {
+        if (this.holdingSelects)
+            return;
+        this.holdingSelects = true;
+        selectGate(this.session).hold();
+    }
+    freeSelects(now) {
+        if (!this.holdingSelects)
+            return;
+        this.holdingSelects = false;
+        selectGate(this.session).free(now, this.tapped ? 0 : GESTURE_QUIET_MS);
+        this.tapped = false;
+    }
+    /** Let go of the thing while fingers have it: the session would put it back where its anchor is with every frame. */
+    loosen(object) {
+        if (this.session.holds(object))
+            this.session.release(object);
+    }
+    beginMove(finger) {
+        const object = this.thing;
+        if (!object)
+            return;
+        const at = [object.position.x, object.position.y, object.position.z];
+        const [x0, y0] = this.fraction(finger.x0, finger.y0);
+        const seen = this.session.seenAt(at);
+        const sight = this.session.lineOfSight(x0, y0);
+        const normal = this.normalOfThing(object);
+        const gap = this.options.gap;
+        const distance = sight ? Math.hypot(at[0] - sight.origin[0], at[1] - sight.origin[1], at[2] - sight.origin[2]) : 1;
+        this.gesture = {
+            kind: 'move',
+            id: finger.id,
+            // Where the thing's base is seen from where the finger went down: kept as the finger moves.
+            offset: seen ? [seen[0] - x0, seen[1] - y0] : [0, 0],
+            plane: { point: [at[0] - normal[0] * gap, at[1] - normal[1] * gap, at[2] - normal[2] * gap], normal },
+            reach: Math.max(1, FARTHEST * distance),
+        };
+        this.loosen(object);
+        this.tell('start', 'move');
+        this.follow();
+    }
+    beginTurn(finger) {
+        const object = this.thing;
+        if (!object)
+            return;
+        const sight = this.session.lineOfSight(0.5, 0.5);
+        const eye = sight ? sight.origin : [0, 0, 0];
+        this.gesture = {
+            kind: 'turn',
+            id: finger.id,
+            x0: finger.x,
+            q0: [object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w],
+            axis: this.axisTowards(object, eye),
+            // Standing, its near side follows the mouse; hung, its top does.
+            sign: this.options.on === 'level' ? 1 : -1,
+        };
+        this.loosen(object);
+        this.tell('start', 'turn');
+    }
+    turned(gesture, finger) {
+        const object = this.thing;
+        if (!object)
+            return;
+        const width = Math.max(1, this.session.stage.getBoundingClientRect().width);
+        const angle = (gesture.sign * 2 * Math.PI * (finger.x - gesture.x0)) / width;
+        const q = normalizeQuat(multiply$1(about(gesture.axis, angle), gesture.q0));
+        object.quaternion.set(q[0], q[1], q[2], q[3]);
+        this.tell('change', 'turn');
+    }
+    beginPinch() {
+        const object = this.thing;
+        const [a, b] = [...this.fingers.values()];
+        if (!object || !a || !b)
+            return;
+        // A move or a turn by the first finger ends where the second comes.
+        if (this.gesture && this.gesture.kind !== 'pinch')
+            this.tell('end', this.gesture.kind);
+        this.press = null;
+        const sight = this.session.lineOfSight(0.5, 0.5);
+        const { angle, distance } = between(a, b);
+        this.gesture = {
+            kind: 'pinch',
+            ids: [a.id, b.id],
+            last: angle,
+            twist: 0,
+            turning: null,
+            distance0: Math.max(1, distance),
+            sizing: null,
+            share0: this.chosen,
+            q0: [object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w],
+            axis: this.axisTowards(object, sight ? sight.origin : [0, 0, 0]),
+        };
+        this.loosen(object);
+        this.tell('start', 'pinch');
+    }
+    pinched(gesture) {
+        const object = this.thing;
+        const a = this.fingers.get(gesture.ids[0]);
+        const b = this.fingers.get(gesture.ids[1]);
+        if (!object || !a || !b)
+            return;
+        const { angle, distance } = between(a, b);
+        gesture.twist += turnBetween(gesture.last, angle);
+        gesture.last = angle;
+        const dead = (TWIST_DEAD_DEG * Math.PI) / 180;
+        if (gesture.turning === null && Math.abs(gesture.twist) > dead)
+            gesture.turning = Math.sign(gesture.twist) * dead;
+        const twisted = gesture.turning === null ? 0 : gesture.twist - gesture.turning;
+        const spread = Math.log(Math.max(1, distance) / gesture.distance0);
+        if (gesture.sizing === null && Math.abs(spread) > PINCH_DEAD)
+            gesture.sizing = Math.sign(spread) * PINCH_DEAD;
+        const sized = gesture.sizing === null ? 0 : spread - gesture.sizing;
+        // Clockwise on the screen is clockwise as seen: the other way about an axis that points at the eye.
+        const q = normalizeQuat(multiply$1(about(gesture.axis, -twisted), gesture.q0));
+        object.quaternion.set(q[0], q[1], q[2], q[3]);
+        this.applyShare(sizedShare(gesture.share0, Math.exp(sized), this.options).share);
+        this.tell('change', 'pinch');
+    }
+    /** Where the finger (and the base, as it was seen from it) now points the thing should stand. */
+    follow() {
+        const gesture = this.gesture;
+        const object = this.thing;
+        if (gesture?.kind !== 'move' || !object)
+            return;
+        const finger = this.fingers.get(gesture.id);
+        if (!finger)
+            return;
+        const [fx, fy] = this.fraction(finger.x, finger.y);
+        const x = Math.min(1, Math.max(0, fx + gesture.offset[0]));
+        const y = Math.min(1, Math.max(0, fy + gesture.offset[1]));
+        const landing = this.landingAt(x, y, gesture);
+        if (!landing)
+            return;
+        const gap = this.options.gap;
+        if (this.options.on === 'upright') {
+            // Onto another wall: turned to face out of it, plumb as before.
+            const out = this.normalOfThing(object);
+            if (dot(out, landing.normal) < 0.9998) {
+                const q = normalizeQuat(multiply$1(turnFromTo(out, landing.normal, this.session.up), [object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w]));
+                object.quaternion.set(q[0], q[1], q[2], q[3]);
+            }
+        }
+        const normal = this.options.on === 'level' ? this.session.up : landing.normal;
+        object.position.set(landing.point[0] + normal[0] * gap, landing.point[1] + normal[1] * gap, landing.point[2] + normal[2] * gap);
+        gesture.plane = { point: landing.point, normal };
+        this.tell('change', 'move', landing.along);
+    }
+    /** What the line of sight through (`x`, `y`) lands on that the thing could stand on, within reach. */
+    landingAt(x, y, gesture) {
+        const sight = this.session.lineOfSight(x, y);
+        if (!sight)
+            return null;
+        const towardsEye = (n) => (dot(n, sight.direction) > 0 ? [-n[0], -n[1], -n[2]] : n);
+        const inReach = (p) => Math.hypot(p[0] - sight.origin[0], p[1] - sight.origin[1], p[2] - sight.origin[2]) <= gesture.reach;
+        // What the session's hit test says there.
+        const hit = this.session.hitTest(x, y);
+        if (hit && this.fits(hit.upright, towardsEye(hit.normal)) && inReach(hit.position)) {
+            return this.sameLevel({ point: [...hit.position], normal: towardsEye(hit.normal), along: 'surface' }, sight, gesture);
+        }
+        // A surface found that the line of sight meets, within its outline.
+        let best = null;
+        for (const surface of this.session.surfaces) {
+            const normal = towardsEye(surface.normal);
+            if (!this.fits(surface.upright, normal))
+                continue;
+            const t = meet(sight, surface.centre, surface.normal);
+            if (t === null || t > gesture.reach || (best && t >= best.t))
+                continue;
+            const point = along(sight, t);
+            if (outsideOutline(surface.outline, surface.normal, point) > NEAR_OUTLINE)
+                continue;
+            best = { t, landing: { point, normal, along: 'surface' } };
+        }
+        if (best)
+            return this.sameLevel(best.landing, sight, gesture);
+        // The plane it stood on, continued.
+        const t = meet(sight, gesture.plane.point, gesture.plane.normal);
+        if (t === null || t > gesture.reach)
+            return null;
+        return { point: along(sight, t), normal: towardsEye(gesture.plane.normal), along: 'plane' };
+    }
+    /**
+     * For something standing: a landing within `SAME_LEVEL` of its distance
+     * above or below the plane it stands on is taken on that plane, where the
+     * line of sight meets it, so that it slides on rather than stepping up and
+     * down with every place found a little higher or lower.
+     */
+    sameLevel(landing, sight, gesture) {
+        if (this.options.on !== 'level')
+            return landing;
+        const { point, normal } = gesture.plane;
+        const rise = dot([landing.point[0] - point[0], landing.point[1] - point[1], landing.point[2] - point[2]], normal);
+        const distance = Math.hypot(landing.point[0] - sight.origin[0], landing.point[1] - sight.origin[1], landing.point[2] - sight.origin[2]);
+        if (Math.abs(rise) > SAME_LEVEL * distance)
+            return landing;
+        const t = meet(sight, point, normal);
+        if (t === null || t > gesture.reach)
+            return landing;
+        return { point: along(sight, t), normal: landing.normal, along: landing.along };
+    }
+    frame() {
+        const gesture = this.gesture;
+        if (!gesture)
+            return;
+        if (gesture.kind === 'move')
+            this.follow();
+        else if (gesture.kind === 'size' && performance.now() - gesture.last > WHEEL_GESTURE_MS)
+            this.end();
+    }
+    /** The gesture in progress ends: the thing is held where it is (unless `hold` is false: the world has gone). */
+    end(hold = true) {
+        const gesture = this.gesture;
+        const object = this.thing;
+        this.gesture = null;
+        if (!gesture || !object)
+            return;
+        if (hold && this.session.running && !this.session.holds(object))
+            this.session.hold(object);
+        this.tell('end', gesture.kind);
+    }
+    /** Whatever fingers were doing stops, and the session's selects are free again. */
+    cancel(hold = true) {
+        this.end(hold);
+        this.press = null;
+        this.fingers.clear();
+        this.freeSelects(performance.now());
+    }
+    rescaled(factor) {
+        const object = this.thing;
+        if (!object)
+            return;
+        const gesture = this.gesture;
+        // Let go while fingers have it, it was not carried along with the world: carry it.
+        if (gesture && !this.session.holds(object))
+            object.position.multiplyScalar(factor);
+        if (gesture?.kind === 'move') {
+            const p = gesture.plane.point;
+            gesture.plane.point = [p[0] * factor, p[1] * factor, p[2] * factor];
+            gesture.reach *= factor;
+        }
+        // The size chosen, in the new units: the session made it `factor` times larger with the world.
+        this.applyShare(this.chosen);
+    }
 }
 
 /**
@@ -8085,4 +9121,4 @@ function serveTracker(engine, scope = self) {
     });
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PictureWay, PointerRay, SettledAdvice, SurfaceOutlines, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, backdropFromAddress, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, currentMotionWatcher, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, GESTURE_QUIET_MS, GRAB_MARGIN_PX, Gestures, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, backdropFromAddress, between, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, currentMotionWatcher, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, lineOfSight, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, seenAt, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, sizedShare, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };

@@ -13,7 +13,8 @@ What is in it
                          page's main thread, and the licence
   vendor/                Three.js with its glTF loader, and A-Frame, with
                          their licences
-  model.glb              the armchair the model tutorial loads (CC0), and
+  model.glb              the armchair the model and gestures tutorials
+                         load (CC0), and
   model.txt              where it came from
   picture.jpg            the picture the picture tutorial looks for
   qr-code.svg            a QR code for the QR code tutorial

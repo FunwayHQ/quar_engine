@@ -3,11 +3,14 @@
  * drag on the view to look round (the room keeps up with the pointer), W A S D
  * or the arrow keys to walk, Q and E to crouch and rise, Shift to hurry, the
  * wheel to step forward or back. A click on the view that does not drag is a
- * select, as a tap on a phone's AR view is.
+ * select, as a tap on a phone's AR view is. A press or a wheel turn that the
+ * gestures helper took (on the thing it moves) does not turn the view or
+ * walk; a click on the thing is still a select.
  */
 
 import { FLOOR_Y, ROOM, TABLE } from './room';
 import type { Quat, Vec3 } from '../world';
+import { eventTaken } from '../gate';
 
 /** Walking pace, and how fast the eye rises or sinks, in metres a second. */
 const WALK = 1.2;
@@ -51,7 +54,8 @@ export class PreviewControls {
   /** Whether the person has looked round or walked yet. */
   moved = false;
   private readonly keys = new Set<string>();
-  private drag: { id: number; x: number; y: number; travelled: number; at: number } | null = null;
+  /** The press under way; `taken` where the gestures helper has it, and the view does not turn. */
+  private drag: { id: number; x: number; y: number; travelled: number; at: number; taken: boolean } | null = null;
 
   constructor(private readonly stage: HTMLElement, private readonly clicked: () => void) {}
 
@@ -154,7 +158,7 @@ export class PreviewControls {
   private readonly press = (event: PointerEvent): void => {
     if (event.button !== 0 || this.drag) return;
     if (event.target instanceof Element && event.target.closest(THE_PAGES)) return;
-    this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY, travelled: 0, at: performance.now() };
+    this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY, travelled: 0, at: performance.now(), taken: eventTaken(event) };
     try {
       this.stage.setPointerCapture(event.pointerId);
     } catch {
@@ -170,6 +174,8 @@ export class PreviewControls {
     drag.x = event.clientX;
     drag.y = event.clientY;
     drag.travelled += Math.hypot(dx, dy);
+    // A thing dragged by the gestures helper, not the room.
+    if (drag.taken) return;
     // The room is dragged: to the right, and the view turns left.
     this.yaw += dx * this.turnPerPixel;
     this.pitch = Math.max(-STEEPEST, Math.min(STEEPEST, this.pitch + dy * this.turnPerPixel));
@@ -184,7 +190,7 @@ export class PreviewControls {
   };
 
   private readonly roll = (event: WheelEvent): void => {
-    if (event.target instanceof Element && event.target.closest(THE_PAGES)) return;
+    if (eventTaken(event) || (event.target instanceof Element && event.target.closest(THE_PAGES))) return;
     event.preventDefault();
     // Lines, pages or pixels; up (away from the person) is forward.
     const per = event.deltaMode === 1 ? 0.05 : event.deltaMode === 2 ? 1 : 0.002;

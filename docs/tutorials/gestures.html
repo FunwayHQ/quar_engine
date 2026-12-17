@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Move, turn and size with your fingers: QUAR tutorials</title>
+  <meta name="description" content="Pinch the armchair larger or smaller, stopping at its real size; turn it with two fingers, or with buttons; drag it with one. QUAR&#x27;s gesture helper, on a phone and at a desk.">
+  <link rel="canonical" href="https://engine.quar.pro/tutorials/gestures.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Move, turn and size with your fingers: QUAR tutorials">
+  <meta property="og:description" content="Pinch the armchair larger or smaller, stopping at its real size; turn it with two fingers, or with buttons; drag it with one. QUAR&#x27;s gesture helper, on a phone and at a desk.">
+  <meta property="og:url" content="https://engine.quar.pro/tutorials/gestures.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Move, turn and size with your fingers", "description": "Pinch the armchair larger or smaller, stopping at its real size; turn it with two fingers, or with buttons; drag it with one. QUAR's gesture helper, on a phone and at a desk.", "url": "https://engine.quar.pro/tutorials/gestures.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 4, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
+  <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
+  <link rel="stylesheet" href="../assets/quar.css?v=12481217ae">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=12481217ae">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=12481217ae">
+</head>
+<body class="site tutorials">
+  <a class="skip" href="#text">Skip to the text</a>
+
+  <header class="wrap site-header">
+    <a class="site-logo" href="../" aria-label="QUAR Engine, home">
+      <img src="../assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+    </a>
+    <nav class="site-nav" aria-label="Sections">
+      <a href="../#demos">Demos</a>
+      <a href="./">Tutorials</a>
+      <a class="nav-optional" href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="wrap" id="text">
+<article class="lesson"><header class="lesson-head"><p class="lesson-place"><a href="./">Tutorials</a>, 4 of 16</p><h1>Move, turn and size with your fingers</h1><p class="lesson-lede">Pinch the armchair larger or smaller, stopping at its real size; turn it with two fingers, or with buttons; drag it with one. QUAR's gesture helper, on a phone and at a desk.</p></header><aside class="try" aria-labelledby="try-title"><div class="try-code try-far"><svg class="qr" viewBox="0 0 41 41" role="img" aria-label="QR code of the finished page's address, engine.quar.pro/tutorials/try/gestures.html" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect width="41" height="41" fill="#fff"/><path fill="#000" d="M4 4h7v1h-7zM12 4h2v1h-2zM16 4h3v1h-3zM21 4h1v1h-1zM25 4h2v1h-2zM30 4h7v1h-7zM4 5h1v1h-1zM10 5h1v1h-1zM12 5h2v1h-2zM17 5h2v1h-2zM22 5h3v1h-3zM26 5h1v1h-1zM28 5h1v1h-1zM30 5h1v1h-1zM36 5h1v1h-1zM4 6h1v1h-1zM6 6h3v1h-3zM10 6h1v1h-1zM12 6h4v1h-4zM17 6h2v1h-2zM20 6h1v1h-1zM23 6h1v1h-1zM25 6h1v1h-1zM27 6h1v1h-1zM30 6h1v1h-1zM32 6h3v1h-3zM36 6h1v1h-1zM4 7h1v1h-1zM6 7h3v1h-3zM10 7h1v1h-1zM13 7h3v1h-3zM18 7h1v1h-1zM20 7h1v1h-1zM22 7h1v1h-1zM24 7h2v1h-2zM27 7h2v1h-2zM30 7h1v1h-1zM32 7h3v1h-3zM36 7h1v1h-1zM4 8h1v1h-1zM6 8h3v1h-3zM10 8h1v1h-1zM12 8h3v1h-3zM17 8h1v1h-1zM19 8h3v1h-3zM25 8h2v1h-2zM30 8h1v1h-1zM32 8h3v1h-3zM36 8h1v1h-1zM4 9h1v1h-1zM10 9h1v1h-1zM13 9h1v1h-1zM15 9h2v1h-2zM19 9h2v1h-2zM22 9h2v1h-2zM27 9h2v1h-2zM30 9h1v1h-1zM36 9h1v1h-1zM4 10h7v1h-7zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h1v1h-1zM28 10h1v1h-1zM30 10h7v1h-7zM13 11h1v1h-1zM17 11h1v1h-1zM19 11h2v1h-2zM22 11h1v1h-1zM26 11h3v1h-3zM4 12h1v1h-1zM7 12h8v1h-8zM16 12h1v1h-1zM18 12h1v1h-1zM21 12h1v1h-1zM24 12h1v1h-1zM26 12h1v1h-1zM28 12h2v1h-2zM32 12h1v1h-1zM34 12h3v1h-3zM4 13h1v1h-1zM7 13h2v1h-2zM11 13h1v1h-1zM13 13h1v1h-1zM15 13h1v1h-1zM17 13h3v1h-3zM21 13h3v1h-3zM26 13h2v1h-2zM32 13h3v1h-3zM9 14h5v1h-5zM15 14h3v1h-3zM19 14h2v1h-2zM24 14h1v1h-1zM27 14h1v1h-1zM29 14h2v1h-2zM32 14h3v1h-3zM36 14h1v1h-1zM4 15h1v1h-1zM6 15h1v1h-1zM17 15h1v1h-1zM19 15h1v1h-1zM22 15h3v1h-3zM27 15h5v1h-5zM34 15h3v1h-3zM4 16h4v1h-4zM9 16h4v1h-4zM15 16h3v1h-3zM21 16h1v1h-1zM24 16h1v1h-1zM26 16h1v1h-1zM30 16h2v1h-2zM35 16h2v1h-2zM6 17h4v1h-4zM11 17h1v1h-1zM13 17h1v1h-1zM18 17h1v1h-1zM21 17h5v1h-5zM27 17h1v1h-1zM29 17h1v1h-1zM31 17h1v1h-1zM33 17h1v1h-1zM4 18h1v1h-1zM7 18h1v1h-1zM9 18h2v1h-2zM18 18h2v1h-2zM21 18h1v1h-1zM23 18h1v1h-1zM30 18h1v1h-1zM33 18h1v1h-1zM4 19h4v1h-4zM11 19h1v1h-1zM14 19h5v1h-5zM20 19h1v1h-1zM26 19h1v1h-1zM29 19h1v1h-1zM31 19h1v1h-1zM33 19h2v1h-2zM36 19h1v1h-1zM4 20h3v1h-3zM8 20h1v1h-1zM10 20h1v1h-1zM16 20h2v1h-2zM19 20h1v1h-1zM22 20h3v1h-3zM26 20h7v1h-7zM5 21h1v1h-1zM7 21h1v1h-1zM13 21h1v1h-1zM16 21h1v1h-1zM18 21h2v1h-2zM21 21h3v1h-3zM25 21h1v1h-1zM30 21h1v1h-1zM32 21h1v1h-1zM34 21h3v1h-3zM6 22h2v1h-2zM9 22h2v1h-2zM14 22h1v1h-1zM18 22h7v1h-7zM27 22h1v1h-1zM30 22h2v1h-2zM33 22h2v1h-2zM36 22h1v1h-1zM4 23h6v1h-6zM12 23h1v1h-1zM15 23h4v1h-4zM20 23h1v1h-1zM24 23h1v1h-1zM27 23h1v1h-1zM30 23h1v1h-1zM32 23h5v1h-5zM4 24h2v1h-2zM9 24h3v1h-3zM13 24h8v1h-8zM22 24h2v1h-2zM31 24h1v1h-1zM33 24h1v1h-1zM36 24h1v1h-1zM4 25h1v1h-1zM6 25h4v1h-4zM12 25h3v1h-3zM18 25h1v1h-1zM21 25h1v1h-1zM23 25h1v1h-1zM26 25h2v1h-2zM29 25h1v1h-1zM32 25h3v1h-3zM4 26h1v1h-1zM7 26h2v1h-2zM10 26h3v1h-3zM15 26h2v1h-2zM18 26h1v1h-1zM25 26h1v1h-1zM27 26h4v1h-4zM33 26h4v1h-4zM4 27h1v1h-1zM6 27h2v1h-2zM9 27h1v1h-1zM11 27h1v1h-1zM14 27h1v1h-1zM19 27h1v1h-1zM21 27h1v1h-1zM24 27h1v1h-1zM27 27h1v1h-1zM29 27h1v1h-1zM34 27h3v1h-3zM4 28h4v1h-4zM10 28h2v1h-2zM16 28h1v1h-1zM27 28h6v1h-6zM35 28h2v1h-2zM12 29h1v1h-1zM14 29h1v1h-1zM17 29h5v1h-5zM25 29h2v1h-2zM28 29h1v1h-1zM32 29h1v1h-1zM34 29h2v1h-2zM4 30h7v1h-7zM12 30h1v1h-1zM14 30h2v1h-2zM17 30h1v1h-1zM19 30h1v1h-1zM21 30h1v1h-1zM23 30h6v1h-6zM30 30h1v1h-1zM32 30h1v1h-1zM34 30h1v1h-1zM4 31h1v1h-1zM10 31h1v1h-1zM12 31h4v1h-4zM21 31h2v1h-2zM24 31h1v1h-1zM26 31h3v1h-3zM32 31h5v1h-5zM4 32h1v1h-1zM6 32h3v1h-3zM10 32h1v1h-1zM12 32h1v1h-1zM15 32h3v1h-3zM19 32h3v1h-3zM24 32h1v1h-1zM26 32h7v1h-7zM36 32h1v1h-1zM4 33h1v1h-1zM6 33h3v1h-3zM10 33h1v1h-1zM12 33h2v1h-2zM17 33h1v1h-1zM20 33h5v1h-5zM27 33h1v1h-1zM29 33h1v1h-1zM31 33h1v1h-1zM33 33h4v1h-4zM4 34h1v1h-1zM6 34h3v1h-3zM10 34h1v1h-1zM13 34h1v1h-1zM15 34h5v1h-5zM21 34h1v1h-1zM23 34h3v1h-3zM29 34h1v1h-1zM31 34h3v1h-3zM35 34h2v1h-2zM4 35h1v1h-1zM10 35h1v1h-1zM14 35h2v1h-2zM22 35h2v1h-2zM26 35h2v1h-2zM29 35h8v1h-8zM4 36h7v1h-7zM12 36h2v1h-2zM18 36h2v1h-2zM21 36h1v1h-1zM23 36h1v1h-1zM27 36h2v1h-2zM30 36h4v1h-4z"/></svg><span class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div><div class="try-text"><h2 class="try-title" id="try-title">The finished page</h2><p class="try-far">Point your phone's camera at the code to open the page there.</p><p><a class="btn btn-primary" href="try/gestures.html">Open the finished page</a></p><p class="try-room try-far">No phone to hand? <a href="try/gestures.html?tracking=preview">Try it in a made-up room</a> on this computer.</p><p class="try-address try-far">engine.quar.pro/tutorials/try/gestures.html</p></div></aside><div class="lesson-text"><p><a href="model.html">A model of your own</a> stands an armchair on the floor at its real size. Someone looking at it wants more than that: to see it larger or smaller, turned towards the window, a step to the left. This page hands it to their fingers with QUAR's gesture helper, <code>Gestures</code>:</p>
+<ul><li>two fingers pinched apart or together make it larger or smaller, about its base;</li><li>two fingers turned turn it about the vertical;</li><li>one finger on it drags it along the floor, or onto a table.</li></ul>
+<p>In the made-up room, at a desk, a mouse does the same, and buttons do what two fingers do for anyone who cannot pinch or twist. Most of this tutorial is about the first: how large it is, what "real size" means while the tracking is still finding out, and how a person gets back to it.</p>
+<h2 id="handing-it-to-the-fingers">Handing it to the fingers</h2>
+<p>The helper comes with the session:</p>
+<figure class="cut"><figcaption>gestures.html</figcaption><pre class="code" tabindex="0"><code>import {
+  ARSession, Gestures, preferenceFromAddress, threadFromAddress,
+} from './quar/quar-sdk.js';</code></pre></figure>
+<p>Make one for the session, once, and say what should happen when it changes something:</p>
+<figure class="cut"><figcaption>gestures.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// Fingers on the view move, turn and size what they are given:</span>
+<span class="note">// one finger on it drags it, two turn it and pinch it smaller or</span>
+<span class="note">// larger. Made once, for the session.</span>
+const gestures = new Gestures(session);
+let gestured = false; <span class="note">// whether the fingers have had it yet</span>
+
+gestures.onGesture(() =&gt; {
+  gestured = true;
+  showSize();
+});</code></pre></figure>
+<p>It listens to the stage, the element the session was given, and to nothing else. It tells the browser neither to scroll nor to zoom the page for fingers on the view (<code>touch-action: none</code>), and leaves the page's own controls alone: buttons, links, fields, and anything marked <code>data-xr-ui</code>. A press on Place is a press on Place, whatever is behind it.</p>
+<p>It moves, turns and sizes one thing at a time: the one it is given with <code>take</code>. The page gives it the holder as it places it, and takes it back with <code>drop</code>:</p>
+<figure class="cut"><figcaption>gestures.html</figcaption><pre class="code" tabindex="0"><code>let kept = 1; <span class="note">// the size chosen, as a share of its real size</span>
+
+function place() {
+  if (!session.running || hit === null || holder === null) return;
+  if (placed) return;
+  holder.position.fromArray(hit.position);
+  const turn = camera.getWorldQuaternion(new THREE.Quaternion());
+  const away = new THREE.Vector3(0, 1, -1).applyQuaternion(turn);
+  holder.rotation.set(0, Math.atan2(-away.x, -away.z), 0);
+  holder.scale.setScalar(1);
+  scene.add(holder);
+  session.hold(holder);
+  gestures.take(holder); <span class="note">// from now on, the fingers have it</span>
+  <span class="note">// Placed again after Move: at the size chosen before.</span>
+  if (kept !== 1) gestures.setShare(kept);
+  placed = true;
+  ring.visible = false;
+  $('place-btn').hidden = true;
+  $('move-btn').hidden = false;
+  showSize();
+}
+
+function takeUp() {
+  if (placed) {
+    kept = gestures.share; <span class="note">// kept for placing it again</span>
+    gestures.drop(); <span class="note">// the fingers let go of it</span>
+    session.release(holder);
+    scene.remove(holder);
+  }
+  placed = false;
+  hit = null;
+  $('place-btn').hidden = false;
+  $('move-btn').hidden = true;
+  showSize();
+}</code></pre></figure>
+<p>The holder is the one <a href="model.html">A model of your own</a> made: a group whose origin is the middle of the model's base. The helper moves that point along what the model stands on, turns the model about it and sizes the model about it, so that the armchair stays standing on the floor whatever the fingers do. <code>drop</code> leaves it where it is, held by the session. Taken up with Move and placed again, it comes back at the size chosen for it (<code>kept</code>), and Real size, below, is the way back to its real size.</p>
+<h2 id="larger-or-smaller-with-a-pinch">Larger or smaller, with a pinch</h2>
+<p>Two fingers on the view, anywhere, pinched apart: the armchair grows. Pinched together: it shrinks. It grows up from its base, so it never sinks into the floor or lifts off it.</p>
+<p>How large it is, the helper says as a share of its real size, <code>gestures.share</code>: 1 is its real size, 0.5 half of it. What "real size" goes by is <code>gestures.sizeFrom</code>:</p>
+<ul><li><code>'metres'</code>: the world is in metres. On the browser's own AR (Android) and in the made-up room it always is, and on the QUAR engine once it has measured distances from the phone's motion.</li><li><code>'height'</code>: on the QUAR engine, once the floor is found, the world is sized by the phone taken to be held 1.4 m above it (<code>phoneHeight</code>, as in <a href="model.html">A model of your own</a>).</li><li><code>'guess'</code>: on the QUAR engine before either. The size the model was placed at is taken for its real size, and the page says it is a guess.</li></ul>
+<p>The page shows it at the top of the view, in words:</p>
+<figure class="cut"><figcaption>gestures.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// How large it is: a share of its real size, and what that goes by.</span>
+function showSize() {
+  const percent = `${Math.round(gestures.share * 100)}%`;
+  let words;
+  if (gestures.sizeFrom === 'guess') {
+    words = `${percent} of its guessed size`;
+  } else if (gestures.caught) {
+    words = 'Real size'; <span class="note">// a pinch passing it stops here a moment</span>
+  } else {
+    words = `${percent} of its real size`;
+  }
+  if (gestures.sizeFrom === 'height') {
+    words += ', by the phone\'s height';
+  }
+  <span class="note">// Written only when it changes: a screen reader says it then.</span>
+  if ($('size').textContent !== words) $('size').textContent = words;
+  $('size').classList.toggle('real', gestures.caught);
+  $('size').hidden = !placed;
+  $('adjust').hidden = !placed;
+  $('real-btn').hidden = !placed || gestures.caught;
+}</code></pre></figure>
+<figure class="cut"><figcaption>gestures.html</figcaption><pre class="code" tabindex="0"><code><span class="note">/* Its size, large, at the top of the view. */</span>
+#size {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  top: calc(env(safe-area-inset-top) + 20px);
+  margin: 0; padding: 8px 18px; border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6); white-space: nowrap;
+  font-size: 20px; font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+<span class="note">/* At its real size: ringed. */</span>
+#size.real { box-shadow: 0 0 0 2px #fff; }</code></pre></figure>
+<h3 id="a-stop-at-its-real-size">A stop at its real size</h3>
+<p>A pinch that passes the model's real size stops there. The fingers go on 7% further apart or closer together (<code>SIZE_CATCH</code>) before the size moves on, from its real size, without a jump: enough to feel, and to stop at on purpose, and too little to hold up a pinch that means to go further. <code>gestures.caught</code> is true while it is there, and the page then says "Real size" and rings the words.</p>
+<h3 id="and-a-way-back-to-it">And a way back to it</h3>
+<p>The Real size button shows whenever it is not at its real size, and puts it back, about its base:</p>
+<figure class="cut"><figcaption>gestures.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// Back to its real size, about its base.</span>
+$('real-btn').addEventListener('click', () =&gt; gestures.setShare(1));</code></pre></figure>
+<p><code>setShare</code> takes any share: <code>gestures.setShare(0.5)</code> makes it half its real size.</p>
+<h3 id="how-small-and-how-large">How small and how large</h3>
+<p>A pinch makes it no smaller than a tenth of its real size and no larger than ten times (<code>SIZE_LEAST</code>, <code>SIZE_MOST</code>). At a tenth the armchair is 8.5 cm wide: from a couple of metres it is smaller on the screen than a fingertip, and hard to see or to take hold of again. At ten times it is over 10 m tall, larger than any room, and the phone ends up inside it. A page can choose its own: <code>new Gestures(session, { least: 0.5, most: 2 })</code> for a sofa that should stay sofa-sized.</p>
+<h3 id="when-the-world-changes-its-size">When the world changes its size</h3>
+<p>On the QUAR engine the world is made larger or smaller as the tracking learns more: once the floor is found (by the phone's height), and once distances are measured from the phone's motion (in metres). Each time, the session makes what it holds as much larger, so that it keeps its size against the room. <a href="model.html">A model of your own</a> then put its armchair back to its real size. Here the person may have chosen another size, and the helper keeps it: an armchair pinched to half its guessed size is half its real size once sizes are known, at the place it stands. The page only says so:</p>
+<figure class="cut"><figcaption>gestures.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The world made larger or smaller (sized by the phone's height,</span>
+<span class="note">// then put in metres): the helper keeps the share chosen, so that</span>
+<span class="note">// a chair pinched to half its guessed size is half its real size</span>
+<span class="note">// now. Only the words change.</span>
+session.onRescale(() =&gt; {
+  if (placed) showSize();
+});</code></pre></figure>
+<p>The helper was made before this was registered, so its own <code>onRescale</code> comes first, and the page reads the share and <code>sizeFrom</code> as they now are.</p>
+<aside class="lesson-note"><p>Sized by the phone's height, "real size" is as right as that height: held at 1.2 m, not 1.4, the armchair comes out a seventh too small. On the QUAR engine, distances in metres from the phone's motion have been checked once against something of known size, about 7% short.</p></aside>
+<h2 id="without-two-fingers">Without two fingers</h2>
+<p>Not everyone can pinch or twist: a hand that shakes, a stylus, a switch, a screen reader. The Web Content Accessibility Guidelines ask that what two fingers do can also be done with one pointer and no path to trace (WCAG 2.1, 2.5.1 Pointer Gestures, level A). Four buttons under the size do it, a press at a time:</p>
+<figure class="cut"><figcaption>gestures.html</figcaption><pre class="code" tabindex="0"><code>&lt;div id="adjust" role="group" aria-label="Turn and size it" hidden&gt;
+  &lt;button id="left-btn" type="button" aria-label="Turn left"
+    title="Turn left"&gt;↺&lt;/button&gt;
+  &lt;button id="right-btn" type="button" aria-label="Turn right"
+    title="Turn right"&gt;↻&lt;/button&gt;
+  &lt;button id="smaller-btn" type="button" aria-label="Smaller"
+    title="Smaller"&gt;−&lt;/button&gt;
+  &lt;button id="larger-btn" type="button" aria-label="Larger"
+    title="Larger"&gt;+&lt;/button&gt;
+&lt;/div&gt;</code></pre></figure>
+<figure class="cut"><figcaption>gestures.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The same without two fingers: a press turns it 15 degrees, or</span>
+<span class="note">// makes it a step smaller or larger. A step that would pass its</span>
+<span class="note">// real size stops there, as a pinch does. The page hears of each</span>
+<span class="note">// press through onGesture, as of the fingers.</span>
+const press = (id, act) =&gt; $(id).addEventListener('click', act);
+press('left-btn', () =&gt; gestures.turnBy(15));
+press('right-btn', () =&gt; gestures.turnBy(-15));
+press('smaller-btn', () =&gt; gestures.sizeBy(1 / 1.25));
+press('larger-btn', () =&gt; gestures.sizeBy(1.25));</code></pre></figure>
+<p><code>turnBy(degrees)</code> turns it about the vertical, about its base: anticlockwise as seen from above for a positive angle. <code>sizeBy(ratio)</code> makes it that many times larger. A step that would pass its real size stops there, as a pinch does, and the next press goes on from it, within the pinch's limits. Both go the way a pinch goes: <code>share</code>, <code>caught</code> and the words at the top follow, <code>onGesture</code> hears of each press (<code>kind</code> 'turn' or 'size'), and the armchair is held where it now is.</p>
+<p>The glyphs say nothing to a screen reader, so each button has a name (<code>aria-label</code>), and the size's words are a status (<code>role="status"</code>) that is read out as it changes. <code>showSize</code>, above, writes them only when they change, so that the same words are not said again, and shows the buttons (<code>#adjust</code>) only while there is an armchair to act on. They stand in a row under the size:</p>
+<figure class="cut"><figcaption>gestures.html</figcaption><pre class="code" tabindex="0"><code><span class="note">/* The buttons in a row under its size, each a finger wide. */</span>
+#adjust {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  top: calc(env(safe-area-inset-top) + 76px);
+  display: flex; gap: 10px;
+}
+#adjust button {
+  width: 48px; height: 48px; padding: 0;
+  font-size: 24px; line-height: 1;
+}</code></pre></figure>
+<p>A drag has its way without a path too: Move, then Place where the ring is. Placed again, the armchair keeps the size chosen for it.</p>
+<h2 id="turning-it">Turning it</h2>
+<p>Two fingers turned, as if turning a key, turn the armchair about the vertical, the way the fingers go: clockwise on the screen is clockwise seen from above.</p>
+<p>A pinch seldom keeps its fingers at one angle, nor a turn at one distance. So the helper turns nothing until the fingers have turned 5 degrees (<code>TWIST_DEAD_DEG</code>), and sizes nothing until their distance has changed by 4% (<code>PINCH_DEAD</code>). Past those, one gesture can do both.</p>
+<h2 id="moving-it">Moving it</h2>
+<p>One finger on the armchair drags it. "On it" is on the box round it, or within about 24 pixels of it (<code>GRAB_MARGIN_PX</code>): a finger is wide, and an armchair from across a room is small. The armchair goes where the line of sight beside the finger meets level ground, keeping the place under the finger that the finger first took: the session's hit test there, a surface it has found, or failing both the plane the armchair stood on, carried on. Over places found a little higher or lower than the floor it stands on (no more than a tenth of their distance: what the QUAR engine finds level lies a little off the floor), it slides on at the floor's height rather than stepping up and down with them. A table top is clearly another level, so it can be dragged from the floor onto a table, and back down.</p>
+<p>A finger that goes down beside it does nothing to it: it may be a tap.</p>
+<p>While fingers have it, the session does not hold it. When they let go, it is held where it was left: on a new anchor on the QUAR engine, on one of the browser's own anchors on its AR.</p>
+<h2 id="a-tap-is-still-a-tap">A tap is still a tap</h2>
+<figure class="cut"><figcaption>gestures.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// A tap on the view places the model where the ring is. A drag or</span>
+<span class="note">// a pinch is never a tap, so it never places anything.</span>
+session.onSelect(() =&gt; place());</code></pre></figure>
+<p><code>onSelect</code> is called for a tap on the view on the browser's own AR, and for a click in the made-up room: a press that moves less than 6 pixels and lifts within half a second. (On the QUAR engine there is no select: Place does it.) A press that became a drag or a pinch never reaches <code>onSelect</code>, and neither does one in the 0.4 s after a gesture ends (<code>GESTURE_QUIET_MS</code>): on the browser's AR, its own word that a finger was lifted can come just after the page hears it lift. A tap on the armchair itself is a tap like any other.</p>
+<h2 id="with-a-mouse-at-a-desk">With a mouse, at a desk</h2>
+<p>In the made-up room (<code>?tracking=preview</code>) a drag already turns the view and the wheel walks. So the helper takes only what starts on the armchair:</p>
+<ul><li>a drag that starts on it moves it; one that starts elsewhere turns the view, as before;</li><li>Shift and a drag on it turn it: a drag across the whole view is a whole turn;</li><li>the wheel over it makes it larger or smaller (a mouse's notch by about a fifth), with the same stop at its real size; a trackpad's pinch, which the browser hands the page as the wheel with Ctrl held, does so anywhere on the view.</li></ul>
+<p>Nothing of the helper's listens to the keyboard: the buttons are how a keyboard turns and sizes it (Tab to one, then Enter or Space).</p>
+<h2 id="a-thing-on-a-wall">A thing on a wall</h2>
+<p><code>new Gestures(session, { on: 'upright' })</code> is for a picture hung on a wall, its origin at its back and its +z out of the wall, as in <a href="walls.html">Walls</a>. One finger drags it along walls, onto another wall too, turned to face out of it and still plumb; two fingers turn it about the wall's normal and size it about its back.</p>
+<h2 id="what-it-tells-the-page">What it tells the page</h2>
+<p><code>onGesture</code> is called when fingers take the thing (<code>phase</code> 'start'), each time they change it ('change') and when they let go ('end'), with what they did (<code>kind</code>: 'move', 'pinch', 'turn' for Shift and a drag or <code>turnBy</code>, or 'size' for the wheel, <code>setShare</code> and <code>sizeBy</code>), the share, <code>caught</code> and <code>sizeFrom</code>, and for a move what it found to stand on (<code>along</code>: 'surface', or 'plane' where it went on along the plane it stood on). <code>gestures.active</code> says which gesture is under way, if any, for a page that should hold something back meanwhile. <code>gestures.detach()</code> gives the stage back.</p>
+<h2 id="try-it">Try it</h2>
+<p>In the made-up room (<code>?tracking=preview</code>), walk back with S, drag the view down to the floor in front of the table, and click the view to place the armchair. Turn the wheel over it: it grows and shrinks, stopping at its real size on the way. Shrink it to a doll's chair and drag it onto the table. Hold Shift and drag it to turn it towards you, then press Real size. Press Larger twice and Turn left, then Move and place it again: it keeps the size you gave it.</p>
+<p>On a phone, point at the floor and move the phone slowly from side to side until the ring appears, and Place. Pinch the armchair smaller and larger, turn it with two fingers, and drag it with one; then do the same with the buttons. On the QUAR engine its size is a guess until the floor is found, and the words at the top say so; then they say what its size goes by.</p>
+<aside class="lesson-note"><p>This page has not yet been tried on a phone, and nor has any of QUAR's gestures: how a pinch and a drag feel on a phone's screen, and how the browser's AR on Android hands taps and fingers to the page, are not known.</p></aside>
+<details class="whole-page"><summary>The whole page, <code>gestures.html</code></summary><pre class="code" tabindex="0"><code>&lt;!DOCTYPE html&gt;
+&lt;html lang="en"&gt;
+&lt;head&gt;
+  &lt;meta charset="utf-8"&gt;
+  &lt;meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover"&gt;
+  &lt;title&gt;Move, turn and size with your fingers&lt;/title&gt;
+  &lt;script type="importmap"&gt;
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js",
+        "three/addons/loaders/GLTFLoader.js":
+          "./vendor/GLTFLoader.min.js"
+      }
+    }
+  &lt;/script&gt;
+  &lt;style&gt;
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #hint {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      bottom: calc(env(safe-area-inset-bottom) + 96px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    <span class="note">/* Its size, large, at the top of the view. */</span>
+    #size {
+      position: absolute; left: 50%; transform: translateX(-50%);
+      top: calc(env(safe-area-inset-top) + 20px);
+      margin: 0; padding: 8px 18px; border-radius: 999px;
+      background: rgba(0, 0, 0, 0.6); white-space: nowrap;
+      font-size: 20px; font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    <span class="note">/* At its real size: ringed. */</span>
+    #size.real { box-shadow: 0 0 0 2px #fff; }
+    <span class="note">/* The buttons in a row under its size, each a finger wide. */</span>
+    #adjust {
+      position: absolute; left: 50%; transform: translateX(-50%);
+      top: calc(env(safe-area-inset-top) + 76px);
+      display: flex; gap: 10px;
+    }
+    #adjust button {
+      width: 48px; height: 48px; padding: 0;
+      font-size: 24px; line-height: 1;
+    }
+    #actions {
+      position: absolute; left: 0; right: 0;
+      bottom: calc(env(safe-area-inset-bottom) + 28px);
+      display: flex; justify-content: center; gap: 12px;
+    }
+    button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    [hidden] { display: none !important; }
+    #loading { color: #c9c3d8; max-width: 30em; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;main&gt;
+    &lt;div id="stage"&gt;
+      &lt;canvas id="scene"&gt;&lt;/canvas&gt;
+      &lt;p id="size" role="status" hidden&gt;&lt;/p&gt;
+      &lt;div id="adjust" role="group" aria-label="Turn and size it" hidden&gt;
+        &lt;button id="left-btn" type="button" aria-label="Turn left"
+          title="Turn left"&gt;↺&lt;/button&gt;
+        &lt;button id="right-btn" type="button" aria-label="Turn right"
+          title="Turn right"&gt;↻&lt;/button&gt;
+        &lt;button id="smaller-btn" type="button" aria-label="Smaller"
+          title="Smaller"&gt;−&lt;/button&gt;
+        &lt;button id="larger-btn" type="button" aria-label="Larger"
+          title="Larger"&gt;+&lt;/button&gt;
+      &lt;/div&gt;
+      &lt;p id="hint" hidden&gt;&lt;/p&gt;
+      &lt;div id="actions" hidden&gt;
+        &lt;button id="place-btn" type="button" disabled&gt;Place&lt;/button&gt;
+        &lt;button id="real-btn" type="button" hidden&gt;Real size&lt;/button&gt;
+        &lt;button id="move-btn" type="button" hidden&gt;Move&lt;/button&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+
+    &lt;div id="start"&gt;
+      &lt;h1&gt;Move, turn and size with your fingers&lt;/h1&gt;
+      &lt;p&gt;Stand an armchair on the floor, then pinch it smaller or
+        larger, turn it and drag it about.&lt;/p&gt;
+      &lt;p id="loading" role="status"&gt;Loading the model.&lt;/p&gt;
+      &lt;button id="start-btn" type="button" disabled&gt;Start&lt;/button&gt;
+      &lt;p id="start-error" hidden&gt;&lt;/p&gt;
+    &lt;/div&gt;
+  &lt;/main&gt;
+
+  &lt;script type="module"&gt;
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import {
+      ARSession, Gestures, preferenceFromAddress, threadFromAddress,
+    } from './quar/quar-sdk.js';
+
+    const $ = (id) =&gt; document.getElementById(id);
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true,
+    });
+    renderer.shadowMap.enabled = true;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.5));
+
+    <span class="note">// The ring that shows where the model would stand.</span>
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    );
+    ring.visible = false;
+    scene.add(ring);
+
+    <span class="note">// The armchair in a holder whose origin is the middle of its base,</span>
+    <span class="note">// with a light and its shadow, as in "A model of your own".</span>
+    let holder = null;
+    let status = 'Loading the model.';
+
+    async function loadModel(address) {
+      try {
+        const gltf = await new GLTFLoader().loadAsync(address);
+        const model = gltf.scene;
+        const box = new THREE.Box3().setFromObject(model, true);
+        if (box.isEmpty()) throw new Error('it has nothing to draw');
+        const base = box.getCenter(new THREE.Vector3());
+        base.y = box.min.y;
+        model.position.sub(base);
+        model.traverse((part) =&gt; {
+          if (part.isMesh) part.castShadow = true;
+        });
+        holder = new THREE.Group();
+        holder.add(model);
+        castAShadow(holder, box.getSize(new THREE.Vector3()));
+        say('');
+      } catch (err) {
+        say(`The model could not be loaded: ${err.message}`);
+      }
+    }
+
+    function castAShadow(group, size) {
+      const reach = Math.max(size.x, size.y, size.z);
+      const sun = new THREE.DirectionalLight(0xffffff, 2);
+      sun.position.set(0.5, 2, 1).setLength(2 * reach);
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(1024, 1024);
+      const view = sun.shadow.camera;
+      view.left = view.bottom = -reach;
+      view.right = view.top = reach;
+      view.far = 4 * reach;
+      view.updateProjectionMatrix();
+      group.add(sun, sun.target);
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(4 * reach, 4 * reach)
+          .rotateX(-Math.PI / 2),
+        new THREE.ShadowMaterial({ opacity: 0.35 }),
+      );
+      floor.receiveShadow = true;
+      group.add(floor);
+    }
+
+    function say(words) {
+      status = words;
+      $('loading').textContent = words || 'The model is ready.';
+    }
+
+    loadModel('./model.glb');
+
+    const session = await ARSession.create({
+      renderer, scene, camera,
+      stage: $('stage'),
+      engine: async () =&gt; {
+        const engine = await import('./quar/pkg/quar_engine.js');
+        await engine.default({
+          module_or_path: './quar/pkg/quar_engine_bg.wasm',
+        });
+        return engine;
+      },
+      engineWorker: './quar/quar-engine-worker.js',
+      prefer: preferenceFromAddress(),
+      engineThread: threadFromAddress(),
+      <span class="note">// On the engine, sizes by the phone held 1.4 m above the floor.</span>
+      phoneHeight: 1.4,
+    });
+
+    <span class="note">// Fingers on the view move, turn and size what they are given:</span>
+    <span class="note">// one finger on it drags it, two turn it and pinch it smaller or</span>
+    <span class="note">// larger. Made once, for the session.</span>
+    const gestures = new Gestures(session);
+    let gestured = false; <span class="note">// whether the fingers have had it yet</span>
+
+    gestures.onGesture(() =&gt; {
+      gestured = true;
+      showSize();
+    });
+
+    <span class="note">// How large it is: a share of its real size, and what that goes by.</span>
+    function showSize() {
+      const percent = `${Math.round(gestures.share * 100)}%`;
+      let words;
+      if (gestures.sizeFrom === 'guess') {
+        words = `${percent} of its guessed size`;
+      } else if (gestures.caught) {
+        words = 'Real size'; <span class="note">// a pinch passing it stops here a moment</span>
+      } else {
+        words = `${percent} of its real size`;
+      }
+      if (gestures.sizeFrom === 'height') {
+        words += ', by the phone\'s height';
+      }
+      <span class="note">// Written only when it changes: a screen reader says it then.</span>
+      if ($('size').textContent !== words) $('size').textContent = words;
+      $('size').classList.toggle('real', gestures.caught);
+      $('size').hidden = !placed;
+      $('adjust').hidden = !placed;
+      $('real-btn').hidden = !placed || gestures.caught;
+    }
+
+    <span class="note">// The world made larger or smaller (sized by the phone's height,</span>
+    <span class="note">// then put in metres): the helper keeps the share chosen, so that</span>
+    <span class="note">// a chair pinched to half its guessed size is half its real size</span>
+    <span class="note">// now. Only the words change.</span>
+    session.onRescale(() =&gt; {
+      if (placed) showSize();
+    });
+
+    let hit = null; <span class="note">// where the model would stand, or null</span>
+    let placed = false;
+
+    session.onFrame(() =&gt; {
+      if (!placed) {
+        const landing = session.hitTest();
+        <span class="note">// Only level ground the tracking has found: a floor, a table.</span>
+        hit = landing &amp;&amp; !landing.upright ? landing : null;
+        ring.visible = hit !== null;
+        if (hit) ring.position.fromArray(hit.position);
+      }
+      $('place-btn').disabled = hit === null || holder === null;
+      showHint();
+    });
+
+    function showHint() {
+      let words = '';
+      if (holder === null) {
+        words = status; <span class="note">// loading, or why it could not be loaded</span>
+      } else if (!placed) {
+        words = hit === null
+          ? 'Point at the floor and move the phone slowly.'
+          : session.backend === 'engine'
+            ? 'Tap Place to stand it there.'
+            : 'Tap Place, or the view, to stand it there.';
+      } else if (!gestured) {
+        words = session.backend === 'preview'
+          ? 'Drag it to move it. Shift and a drag on it turn it; '
+            + 'the wheel over it sizes it.'
+          : 'Pinch it smaller or larger, and turn it, with two '
+            + 'fingers. Drag it with one.';
+      }
+      if ($('hint').textContent !== words) $('hint').textContent = words;
+      $('hint').hidden = words === '';
+    }
+
+    let kept = 1; <span class="note">// the size chosen, as a share of its real size</span>
+
+    function place() {
+      if (!session.running || hit === null || holder === null) return;
+      if (placed) return;
+      holder.position.fromArray(hit.position);
+      const turn = camera.getWorldQuaternion(new THREE.Quaternion());
+      const away = new THREE.Vector3(0, 1, -1).applyQuaternion(turn);
+      holder.rotation.set(0, Math.atan2(-away.x, -away.z), 0);
+      holder.scale.setScalar(1);
+      scene.add(holder);
+      session.hold(holder);
+      gestures.take(holder); <span class="note">// from now on, the fingers have it</span>
+      <span class="note">// Placed again after Move: at the size chosen before.</span>
+      if (kept !== 1) gestures.setShare(kept);
+      placed = true;
+      ring.visible = false;
+      $('place-btn').hidden = true;
+      $('move-btn').hidden = false;
+      showSize();
+    }
+
+    function takeUp() {
+      if (placed) {
+        kept = gestures.share; <span class="note">// kept for placing it again</span>
+        gestures.drop(); <span class="note">// the fingers let go of it</span>
+        session.release(holder);
+        scene.remove(holder);
+      }
+      placed = false;
+      hit = null;
+      $('place-btn').hidden = false;
+      $('move-btn').hidden = true;
+      showSize();
+    }
+
+    <span class="note">// Back to its real size, about its base.</span>
+    $('real-btn').addEventListener('click', () =&gt; gestures.setShare(1));
+
+    <span class="note">// The same without two fingers: a press turns it 15 degrees, or</span>
+    <span class="note">// makes it a step smaller or larger. A step that would pass its</span>
+    <span class="note">// real size stops there, as a pinch does. The page hears of each</span>
+    <span class="note">// press through onGesture, as of the fingers.</span>
+    const press = (id, act) =&gt; $(id).addEventListener('click', act);
+    press('left-btn', () =&gt; gestures.turnBy(15));
+    press('right-btn', () =&gt; gestures.turnBy(-15));
+    press('smaller-btn', () =&gt; gestures.sizeBy(1 / 1.25));
+    press('larger-btn', () =&gt; gestures.sizeBy(1.25));
+
+    <span class="note">// A tap on the view places the model where the ring is. A drag or</span>
+    <span class="note">// a pinch is never a tap, so it never places anything.</span>
+    session.onSelect(() =&gt; place());
+
+    $('place-btn').addEventListener('click', place);
+    $('move-btn').addEventListener('click', takeUp);
+    session.onReset(takeUp);
+
+    window.ar = {
+      THREE, renderer, scene, camera, session, gestures,
+      get holder() { return holder; },
+      get placed() { return placed; },
+    };
+
+    $('start-btn').addEventListener('click', async () =&gt; {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        await session.start(); <span class="note">// first, while the tap still counts</span>
+      } catch (err) {
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+      $('actions').hidden = false;
+    });
+    $('start-btn').disabled = false;
+
+    session.onEnd(() =&gt; {
+      takeUp();
+      kept = 1; <span class="note">// started again, it stands at its real size</span>
+      $('start').hidden = false;
+      $('actions').hidden = true;
+      $('hint').hidden = true;
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) =&gt; {
+      console.error(err);
+      $('hint').textContent = 'Tracking stopped. Reload to start.';
+      $('hint').hidden = false;
+    });
+  &lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;</code></pre></details>
+<p>Next, walls: they are found the same way as floors, but a picture hangs on a wall rather than standing on it.</p></div><nav class="lesson-steps" aria-label="Tutorials before and after"><a class="lesson-step-link before" href="model.html" rel="prev"><span>Before</span>A model of your own</a><a class="lesson-step-link after" href="walls.html" rel="next"><span>Next</span>Walls</a></nav></article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>QUAR Engine is open source under the MIT licence.</p>
+      <nav class="footer-links" aria-label="Project links">
+        <a href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">The SDK's reference</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/CHANGELOG.md">Changelog</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

@@ -132,6 +132,7 @@ on which A-Frame's own Three.js puts the browser's AR pose).
 | `turnRate` | How fast the phone has turned over the last fifth of a second, in degrees a second, or null where that is not known: on the engine by the gyroscope (else by the turn between poses), on the browser's AR by the turn between its poses (each measured over a tenth of a second at least: a phone's AR can hand over one pose in two frames running), never in the desktop preview. From `TOO_FAST_DEG_PER_S` (90) the picture is smeared too much to be followed, and coaching asks the person to slow down (below). |
 | `onFrame(callback)` | Called once per frame drawn, before it is drawn, with `{ time, delta, tracked }`. `tracked` is false for a frame with nothing new: the engine tracks the camera's frames (30 a second, as a rule) while the page draws at the screen's rate. |
 | `hitTest(x?, y?)` | What the line of sight through a point of the stage (0 to 1 across it; the middle where only one is given) lands on: `{ position, normal, upright, distance, kind, surface, points }`, or null. Without arguments, where the person aims: the middle of the view on a phone, the ray of a controller or hand on a headset (below). `kind` is `surface` (a surface found), or on the engine `points` (mapped points that lie level together but are no surface yet) or `beyond` (a floor or a wall continued past what is mapped of it). |
+| `lineOfSight(x, y)`, `seenAt(position)`, `stage` | The line of sight through a point of the stage (`{ origin, direction }` in the session's world), and where a point of the world is seen on the stage (`[x, y]`, 0 to 1 across and down; null behind the camera): both from where the camera is drawn from in this frame, answered at once on every back end, null before the session runs. `stage` is the element the AR view fills. |
 | `pointer()` | On a headset, the ray of the controller or hand the person aims with: `{ origin, direction, hand }` in the session's world (`hand` is `left`, `right` or `none`). Null on a phone and on the engine. |
 | `surfaces`, `floor` | The floors, table tops and walls found: `{ id, upright, floor, centre, normal, outline, area, changed, label }`. `outline` is the corners in order, flat. `changed` is another number whenever the outline is: redraw by it. `label` is what the browser takes the surface for (`floor`, `wall`, `table`, ...), where it says. |
 | `hold(object)`, `release(object)`, `releaseAll()`, `holds(object)`, `held` | Keep an object of the scene where it is now, while the back end puts its world right (on the engine's anchors, or the browser's). The object's own position and turn are taken for its place, so it has to sit in the scene itself. When the engine puts its world in metres, a held object is made larger or smaller with it, so it keeps its size against the scene. `held` lists what is held. |
@@ -144,6 +145,105 @@ on which A-Frame's own Three.js puts the browser's AR pose).
 | `beforeDraw(time, xrFrame?)`, `afterDraw(time)` | For a page that runs the frame loop itself (`loop: 'page'`): before the scene is drawn (the camera and what is held are put where they are, and `onFrame` is called; false while the session takes no part in the frame), and after (photos and recordings). On WebXR, `xrFrame` is the browser's frame. |
 | `onEnd`, `onReset`, `onSelect`, `onError` | The session ended; the world started afresh (engine: the phone was turned between portrait and landscape, and nothing is held any more); the person tapped the AR view where the page is not shown over it; an error stopped the session. Each returns a function that removes the callback. |
 | `onRescale(callback)` | The engine has measured distances and made its world larger or smaller about its origin to put it in metres: `callback(factor)`, before that frame's `onFrame`. It goes on measuring, and calls back again whenever the part of its map the camera is on has clearly come away from metres (only that part is made larger or smaller then, with the camera and what is held on it; `details.metresMeasuredAgain` counts these). Before it measures, where the page gave `phoneHeight`, it calls back when its world is sized by the floor it found, and again for another floor or another height. The camera, surfaces, hit tests and held objects are in the new units from then on; anything else the page keeps in the world's units (a distance, a path, an object not held) should be multiplied by `factor` too, each time. |
+
+### Moving, turning and sizing with the fingers
+
+`Gestures` lets the person move, turn and size what the page has placed,
+with the fingers on a phone and with the mouse in the made-up room:
+
+```typescript
+import { Gestures } from '@quar/sdk';
+
+const gestures = new Gestures(session); // things that stand on floors and tables
+gestures.onGesture(({ phase, share, caught, sizeFrom }) => {
+  if (phase === 'end') return;
+  const size = caught ? 'Real size' : `${Math.round(share * 100)}% of real size`;
+  sizeLabel.textContent = sizeFrom === 'guess' ? `${size}, a guess` : size;
+});
+
+placeButton.onclick = () => {
+  const hit = session.hitTest();
+  if (!hit) return;
+  chair.position.fromArray(hit.position); // its origin at its base
+  scene.add(chair);
+  session.hold(chair);
+  gestures.take(chair); // from now on the fingers move, turn and size it
+};
+realSizeButton.onclick = () => gestures.setShare(1);
+// The same without a pinch or a twist, a press at a time (WCAG 2.5.1).
+largerButton.onclick = () => gestures.sizeBy(1.25);
+turnLeftButton.onclick = () => gestures.turnBy(15);
+```
+
+- **One finger on the thing** drags it along what it stands on: the
+  session's hit test where the finger is, on the same kind of surface
+  (level for a thing that stands; with `on: 'upright'`, a wall for a thing
+  hung on one, which is turned to face out of the next wall it is dragged
+  onto). Where the hit test says nothing, a surface found there; failing
+  both, the plane it stood on, continued. A thing that stands slides on
+  along its own plane over places found no more than a tenth of their
+  distance above or below it (what the engine finds level lies a little
+  off the floor it belongs to), and steps onto a table top.
+  A press within 24 px of the thing (`GRAB_MARGIN_PX`) takes it.
+- **Two fingers anywhere on the view** turn it about up (about the wall's
+  normal for a thing hung), clockwise on the screen clockwise as seen, and
+  pinched make it smaller or larger about its origin, which should be its
+  base (its back, for a thing hung). They turn it only once they have
+  turned 5 degrees, and size it only once they have come 4% nearer or
+  further apart, so that a pinch does not turn it nor a twist size it.
+- **With a mouse** (the made-up room, `prefer: 'preview'`): a drag that
+  starts on the thing moves it, and one that starts elsewhere still turns
+  the view; Shift and a drag on the thing turns it (a drag across the whole
+  view is a whole turn); the wheel over it, or a trackpad's pinch anywhere
+  on the view, sizes it.
+- **Sizes are shares of its real size** (`share`, 1 at real size).
+  `realScale` is the thing's scale at its real size (1 unless given). Where
+  the session knows sizes (`scaleFrom` is `metres`, or on the engine
+  `height`: by how high the phone is held), that is its real size; before
+  that, on the engine, `sizeFrom` is `guess`, and the share is of the size
+  it was placed at (`guessScale`, unless given the scale it had when it was
+  taken). A pinch that passes real size stops there until the fingers have
+  gone 7% further (`SIZE_CATCH`), and `setShare(1)` puts it back. It goes no
+  smaller than a tenth of its real size and no larger than ten times
+  (`SIZE_LEAST`, `SIZE_MOST`; `least` and `most` to change them): smaller,
+  most things are smaller than a fingertip at arm's length; larger, larger
+  than a room. The share chosen outlives a change of the world's units
+  (`onRescale`): pinched to half its guessed size before the engine knew
+  sizes, it is half its real size afterwards.
+- **Buttons for what two fingers do**, for anyone who cannot pinch or
+  twist (WCAG 2.1's 2.5.1 asks that what two fingers do can be done with
+  one pointer and no path): `sizeBy(ratio)` makes it as many times larger
+  about its origin, within the limits, and a step that would pass its real
+  size stops there, as a pinch does; `turnBy(degrees)` turns it about up
+  (about the wall's normal for a thing hung), anticlockwise as seen for a
+  positive angle, and holds it again as it now is. Both end what fingers
+  were doing. To move it without a drag, a page takes it up (`drop`,
+  `release`) and places it again where the person points.
+- **A tap stays a tap.** A press that moves less than 6 px and lifts within
+  half a second is `onSelect` as before, on the thing or off it, where the
+  back end has a select (the browser's AR and the made-up room; the engine
+  has none). A press that
+  became a drag or a pinch never is, on any back end: the browser's AR also
+  makes a select of a touch on the page shown over its view, and the
+  session drops the one that ends a gesture (or comes within 0.4 s of its
+  end, `GESTURE_QUIET_MS`).
+- **The page's own controls are left alone** (buttons, links, fields,
+  `[data-xr-ui]`), and so is the thing once `drop()` is called.
+- **What is moved stays held**: let go while the fingers move or turn it,
+  and held again where it is left (a new anchor on the engine, the
+  browser's own on WebXR).
+
+`onGesture` is told when a gesture starts, each time it changes the thing
+and when it ends: `{ phase, kind, object, share, caught, sizeFrom, along }`,
+`kind` being `move`, `pinch` (two fingers), `turn` (Shift and a drag,
+`turnBy`) or `size` (the wheel, `setShare`, `sizeBy`), and `along` saying
+for a move whether its
+new place was found on a surface (`surface`) or on the plane it stood on
+(`plane`). `active` is the gesture in progress, `object` what was taken,
+`measure()` measures it again after its model was changed (it is measured
+when taken), and `detach()` stops the helper. Make one for each session;
+it takes one thing at a time (`take` lets go of the one before, which stays
+where it is). None of it has been tried on a phone yet.
 
 ### Coaching
 

@@ -13,6 +13,26 @@ export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions } from
 export { SurfaceOutlines } from './SurfaceOutlines';
 export { PointerRay } from './PointerRay';
 export {
+  GESTURE_QUIET_MS,
+  GRAB_MARGIN_PX,
+  Gestures,
+  PINCH_DEAD,
+  SIZE_CATCH,
+  SIZE_LEAST,
+  SIZE_MOST,
+  TAP_MS,
+  TAP_PX,
+  TWIST_DEAD_DEG,
+  between,
+  isTap,
+  isThePages,
+  sizedShare,
+  turnBetween,
+} from './gestures';
+export type { GestureChange, GestureKind, GestureOptions, GestureSession, GestureSizeFrom } from './gestures';
+export { lineOfSight, seenAt } from './sight';
+export type { ARSightLine, SeeingCamera } from './sight';
+export {
   Coaching,
   COACHING_GONE_AFTER_MS,
   COACHING_SETTLE_MS,

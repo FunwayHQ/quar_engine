@@ -1087,6 +1087,52 @@ interface ARCameraFrame {
 type Holdable = Object3D;
 
 /**
+ * Lines of sight through points of the stage, and where a point of the world
+ * is seen on the stage, from the camera the session moves. Every back end
+ * gives that camera the view's projection over the whole stage (the engine
+ * and the desktop preview set it to cover the stage; on the browser's AR,
+ * Three.js puts the view's own projection on it as it draws), so a point of
+ * the stage, 0 to 1 across and down, is a point of the camera's picture.
+ *
+ * Nothing here needs Three.js: the camera's matrices are read as the numbers
+ * they hold.
+ */
+
+/** What is read of a camera. Three.js's `PerspectiveCamera` has it. */
+interface SeeingCamera {
+    readonly matrixWorld: {
+        readonly elements: ArrayLike<number>;
+    };
+    readonly matrixWorldInverse: {
+        readonly elements: ArrayLike<number>;
+    };
+    readonly projectionMatrix: {
+        readonly elements: ArrayLike<number>;
+    };
+    readonly projectionMatrixInverse: {
+        readonly elements: ArrayLike<number>;
+    };
+    updateWorldMatrix(updateParents: boolean, updateChildren: boolean): void;
+}
+/** A line of sight: from where, and which way (one long), in the session's world. */
+interface ARSightLine {
+    origin: Vec3$1;
+    direction: Vec3$1;
+}
+/**
+ * The line of sight from `camera` through the point (`x`, `y`) of the stage,
+ * each from 0 to 1 across and down. Null where the camera's matrices say
+ * nothing (none set yet).
+ */
+declare function lineOfSight(camera: SeeingCamera, x: number, y: number): ARSightLine | null;
+/**
+ * Where `camera` sees the point `position` of the world on the stage, each
+ * from 0 to 1 across and down (outside that range where it is beside the
+ * view); null where it is behind the camera.
+ */
+declare function seenAt(camera: SeeingCamera, position: ArrayLike<number>): [number, number] | null;
+
+/**
  * One AR session, written once, run by whichever back end the phone has.
  *
  * - **The engine** (this project's Rust core): the camera through
@@ -1150,6 +1196,8 @@ declare class ARSession {
     private makeBackend;
     /** Which back end runs the session: 'engine', 'webxr' or 'preview'. */
     get backend(): ARBackendName;
+    /** The element the AR view fills (`stage` in the options). */
+    get stage(): HTMLElement;
     /**
      * 'metres' (WebXR; the engine once it has measured distances with the
      * accelerometer, see `onRescale`), or 'assumed' (the engine until then:
@@ -1253,8 +1301,10 @@ declare class ARSession {
     onRescale(callback: (factor: number) => void): () => void;
     /**
      * Call `callback` for a tap on the AR view where the page has no control
-     * (WebXR). Where the browser does not show the page over its AR view
-     * (`can.overlay` false), this is the only way a person can act.
+     * (WebXR; a click in the desktop preview). Where the browser does not show
+     * the page over its AR view (`can.overlay` false), this is the only way a
+     * person can act. A press that `Gestures` made a drag or a pinch of is no
+     * tap, though the browser's AR makes a select of it too.
      */
     onSelect(callback: () => void): () => void;
     /** Call `callback` with what went wrong when an error stops the session. */
@@ -1269,9 +1319,25 @@ declare class ARSession {
      *
      * With `x` and `y`, the line through that point of the stage, each from 0
      * to 1 across and down (the other 0.5 where one is left out). On WebXR a
-     * point other than the middle is answered from the next frame on.
+     * point other than the middle is answered from the next frame on, and
+     * the browser is asked about eight such points at most at a time (one
+     * more every fourth frame; one not asked about for half a second is let
+     * go): a point that moves with a finger is answered only where it rests.
      */
     hitTest(x?: number, y?: number): ARHit | null;
+    /**
+     * The line of sight through a point of the stage, each from 0 to 1 across
+     * and down, in the session's world: from the camera, the way one long.
+     * Null before the session runs. Unlike `hitTest`, answered at once on
+     * every back end, from where the camera is drawn from in this frame.
+     */
+    lineOfSight(x: number, y: number): ARSightLine | null;
+    /**
+     * Where a point of the session's world is seen on the stage, each from 0
+     * to 1 across and down (beyond that where it is outside the view); null
+     * where it is behind the camera, or before the session runs.
+     */
+    seenAt(position: ArrayLike<number>): [number, number] | null;
     /**
      * Where the controller or hand the person aims with points, in the
      * session's world: on a headset, in the browser's AR. Null on a phone, and
@@ -1575,6 +1641,323 @@ declare class PointerRay {
     /** Follow the pointer the session aims with, to where `hitTest()` lands; hidden where there is none. */
     update(session: PointerSource): void;
     dispose(): void;
+}
+
+/**
+ * What the gestures helper (`Gestures`) tells the rest of the session.
+ * Internal: pages use `Gestures`.
+ *
+ * - A tap on the view is a select (`onSelect`); a press that became a drag
+ *   or a pinch is not. On the browser's AR the page is shown over the view
+ *   and its pointer events come as they do anywhere, but the browser also
+ *   makes a "select" of the touch once it ends, whatever the finger did
+ *   meanwhile, and it may come just before the page hears the finger lift
+ *   or a little after. The session offers each select to the gate: while
+ *   fingers are on the thing it waits, and is let through if they made a
+ *   tap of it, dropped if a drag or a pinch; for `GESTURE_QUIET_MS` after a
+ *   drag or a pinch, a select is taken for its end and dropped too.
+ * - A press the helper takes (on the thing it moves) is not the desktop
+ *   preview's to turn the view with, nor a wheel turn over it to walk with.
+ */
+/** How long after a gesture's fingers lift a select is still taken for its end, in milliseconds. */
+declare const GESTURE_QUIET_MS = 400;
+
+/**
+ * Moving, turning and sizing what was placed, with the fingers.
+ *
+ * - **One finger on the thing** drags it along what it stands on: the
+ *   session's hit test where the finger is, on the same kind of surface
+ *   (level for something standing, upright for something hung); where that
+ *   says nothing, a surface found there; failing both, the plane it stood
+ *   on, continued. Something standing slides on along its own plane over
+ *   places found a little higher or lower (`SAME_LEVEL`), and steps up or
+ *   down only where the difference is clear.
+ * - **Two fingers anywhere on the view** turn it (about up, or about the
+ *   wall's normal for something hung: clockwise on the screen is clockwise
+ *   as seen) and, pinched, make it smaller or larger about its origin, which
+ *   should be its base.
+ * - **With a mouse** (the desktop preview): a drag that starts on the thing
+ *   moves it, and one that starts elsewhere still turns the view; Shift and
+ *   a drag on it turns it (a drag across the whole view is a whole turn);
+ *   the wheel over it, or a trackpad's pinch anywhere on the view, sizes it.
+ *
+ * Sizes are shares of the thing's real size. Where the session knows sizes
+ * (`scaleFrom` 'metres', or on the engine 'height': by how high the phone is
+ * held) 1 is its real size; before that, on the engine, it is a guess, and
+ * `sizeFrom` says so. A pinch that passes real size stops at it for a while
+ * (`SIZE_CATCH`); a pinch goes no smaller than `SIZE_LEAST` and no larger
+ * than `SIZE_MOST`. The share chosen outlives a change of the world's units
+ * (`onRescale`): a thing pinched to half its guessed size before the engine
+ * knew sizes is half its real size afterwards.
+ *
+ * - **Buttons of the page's own** can do what two fingers do, for those who
+ *   cannot pinch or twist: `sizeBy` a step (stopping at real size on the
+ *   way, as a pinch does) and `turnBy` some degrees. To move it without a
+ *   drag, a page takes it up (`drop`) and places it again where the person
+ *   points.
+ *
+ * A tap stays a tap (`onSelect`). A press that became a drag or a pinch
+ * never reaches `onSelect`, on any back end (`gate.ts`). The page's own
+ * controls (buttons, links, fields, `[data-xr-ui]`) are left alone.
+ *
+ * What is moved stays held (`hold`): let go while fingers turn or move it,
+ * and held again where it is left (a new anchor on the engine, the
+ * browser's own on WebXR).
+ *
+ * Nothing here imports Three.js: the thing's position, turn and scale are
+ * set through its own methods, and the camera is the session's.
+ */
+
+/** A tap: a press that moves less than this many pixels, and lifts within this long. As the preview's click. */
+declare const TAP_PX = 6;
+declare const TAP_MS = 500;
+/**
+ * How small and how large a pinch makes a thing, as shares of its real
+ * size: a tenth and ten times. Smaller, most things are smaller than a
+ * fingertip on the screen at arm's length, and can be neither seen nor
+ * taken again; larger, they are larger than a room, and the camera ends up
+ * inside them.
+ */
+declare const SIZE_LEAST = 0.1;
+declare const SIZE_MOST = 10;
+/**
+ * How far a pinch passing real size goes on before the size leaves it: 7%
+ * of the fingers' distance either way (as a natural logarithm). Enough to
+ * feel, and to stop at on purpose; little enough not to hold up a pinch.
+ */
+declare const SIZE_CATCH: number;
+/**
+ * Two fingers turn the thing only once they have turned this much (in
+ * degrees), and size it only once their distance has changed this much (as
+ * a natural logarithm: 4%): a pinch does not turn it, nor a twist size it.
+ */
+declare const TWIST_DEAD_DEG = 5;
+declare const PINCH_DEAD: number;
+/** How far round the thing, on the screen, a press still takes it, in pixels. */
+declare const GRAB_MARGIN_PX = 24;
+
+/** What the helper asks of the session (`ARSession` has it all). */
+interface GestureSession {
+    readonly backend: ARBackendName;
+    readonly running: boolean;
+    readonly scaleFrom: ARScaleFrom;
+    readonly up: Vec3$1;
+    readonly surfaces: ARSurface[];
+    readonly stage: HTMLElement;
+    hitTest(x?: number, y?: number): ARHit | null;
+    lineOfSight(x: number, y: number): ARSightLine | null;
+    seenAt(position: ArrayLike<number>): [number, number] | null;
+    hold(object: Object3D): boolean;
+    release(object: Object3D): void;
+    holds(object: Object3D): boolean;
+    onFrame(callback: (frame: ARFrame) => void): () => void;
+    onRescale(callback: (factor: number) => void): () => void;
+    onReset(callback: () => void): () => void;
+    onEnd(callback: () => void): () => void;
+}
+interface GestureOptions {
+    /**
+     * What things stand on: 'level' (a floor, a table top; turned about up)
+     * or 'upright' (hung on a wall, their +Z out of it; turned about the
+     * wall's normal, and turned to face another wall they are dragged onto).
+     */
+    on?: 'level' | 'upright';
+    /** The thing's scale at its real size, where sizes are known: 1 unless given. */
+    realScale?: number;
+    /**
+     * Its scale at what is taken for its real size while sizes are guessed
+     * (the engine, before it knows them): unless given, the scale it has when
+     * it is taken. A function is asked each time a thing is taken.
+     */
+    guessScale?: number | (() => number);
+    /** The smallest and largest share of its real size a pinch makes it (`SIZE_LEAST`, `SIZE_MOST`). */
+    least?: number;
+    most?: number;
+    /** How far its origin stands off what it is moved onto, along the surface's normal (0: on it). */
+    gap?: number;
+}
+/** What fingers did: moved it (one finger, a mouse drag), turned and sized it (two), turned it (Shift and a drag, `turnBy`), sized it (the wheel, `setShare`, `sizeBy`). */
+type GestureKind = 'move' | 'pinch' | 'turn' | 'size';
+/** What sizes go by: metres; the phone's height (the engine, until it has measured distances); or a guess. */
+type GestureSizeFrom = 'metres' | 'height' | 'guess';
+interface GestureChange {
+    /** 'start': fingers took the thing; 'change': it moved, turned or changed size; 'end': it was let go, and is held where it is. */
+    phase: 'start' | 'change' | 'end';
+    kind: GestureKind;
+    object: Object3D;
+    /** Its size as a share of its real size (1: its real size). */
+    share: number;
+    /** Whether it is at its real size: a pinch passing it stops there for a while. */
+    caught: boolean;
+    sizeFrom: GestureSizeFrom;
+    /**
+     * For a move: what its new place was found on, 'surface' (a hit test or
+     * a surface found) or 'plane' (the plane it stood on, continued); null
+     * where nothing was in reach (it stayed), and for the other kinds.
+     */
+    along: 'surface' | 'plane' | null;
+}
+/** Whether a press that moved `moved` pixels and lifted after `ms` milliseconds is a tap. */
+declare function isTap(moved: number, ms: number): boolean;
+/** The turn from the angle `from` to the angle `to`, the short way round (radians, -pi to pi). */
+declare function turnBetween(from: number, to: number): number;
+/** From one finger to the other on the screen: the angle (radians, clockwise, since the screen's y goes down) and the distance. */
+declare function between(a: {
+    x: number;
+    y: number;
+}, b: {
+    x: number;
+    y: number;
+}): {
+    angle: number;
+    distance: number;
+};
+/** Is an element the page's own control, a press on which is not the view's? */
+declare function isThePages(target: EventTarget | null): boolean;
+/**
+ * The share of real size that `start` becomes when sized by `ratio` (how
+ * many times further apart the fingers are than when the pinch began). The
+ * pinch is followed on a scale with a stretch `hold` long either side of
+ * real size, all of which is real size: a pinch passing it stops there until
+ * it has gone `hold` further, then goes on from it without a jump. The share
+ * is kept between `least` and `most`.
+ */
+declare function sizedShare(start: number, ratio: number, { least, most, hold }?: {
+    least?: number;
+    most?: number;
+    hold?: number;
+}): {
+    share: number;
+    caught: boolean;
+};
+/**
+ * One finger moves it, two turn and size it; in the desktop preview a mouse
+ * does the same. Make one for the session (before or after it starts), and
+ * `take` what was placed.
+ *
+ * @example
+ * ```typescript
+ * const gestures = new Gestures(session);
+ * session.hold(chair);
+ * gestures.take(chair);
+ * gestures.onGesture((change) => {
+ *   hint.textContent = change.caught ? 'Real size' : `${Math.round(change.share * 100)}% of its real size`;
+ * });
+ * realSize.onclick = () => gestures.setShare(1);
+ * // The same without a pinch or a twist: a step for each press.
+ * larger.onclick = () => gestures.sizeBy(1.25);
+ * turnLeft.onclick = () => gestures.turnBy(15);
+ * ```
+ */
+declare class Gestures {
+    private readonly session;
+    private thing;
+    private chosen;
+    private guess;
+    /** The thing's box, in its own axes before its scale: what a press must meet to take it. */
+    private box;
+    private readonly fingers;
+    /** The first finger's press, where it went down on the thing. */
+    private press;
+    private gesture;
+    /** Whether the session's selects are held back until the fingers lift, and whether what they did was a tap. */
+    private holdingSelects;
+    private tapped;
+    private readonly listeners;
+    private readonly stops;
+    private readonly touchAction;
+    private readonly options;
+    constructor(session: GestureSession, options?: GestureOptions);
+    /** What the fingers move, turn and size: one thing at a time. */
+    get object(): Object3D | null;
+    /** The gesture in progress, or null. */
+    get active(): GestureKind | null;
+    /** Its size as a share of its real size (1: its real size; while `sizeFrom` is 'guess', of what is taken for it). */
+    get share(): number;
+    /** Whether it is at its real size. */
+    get caught(): boolean;
+    /** What sizes go by now: 'metres', 'height' (the engine, by how high the phone is held) or 'guess'. */
+    get sizeFrom(): GestureSizeFrom;
+    /**
+     * Take `object` to be moved, turned and sized (the one taken before is
+     * let go, and stays where it is). It must stand in the scene itself, its
+     * origin at its base (its back, for something hung), as for `hold`; it is
+     * held if it is not yet. Its share is worked out from its scale as it is.
+     */
+    take(object: Object3D): void;
+    /** Let go of the thing taken: it stays where it is, held as it is. */
+    drop(): void;
+    /** Make it `share` times its real size (1: its real size), about its origin, within the limits. */
+    setShare(share: number): void;
+    /**
+     * Make it `ratio` times larger (below 1, smaller) about its origin, within
+     * the limits: a step, for a button that does what a pinch does. A step
+     * that would pass its real size stops at it, as a pinch does, and the next
+     * goes on from it. The page is told as for `setShare` (`kind` 'size').
+     */
+    sizeBy(ratio: number): void;
+    /**
+     * Turn it by `degrees` about up (about the wall's normal, for something
+     * hung), as seen from where the camera is: anticlockwise for a positive
+     * angle, clockwise for a negative one. For a button that does what two
+     * fingers' twist does. It is held again as it now is, and the page is told
+     * (`kind` 'turn').
+     */
+    turnBy(degrees: number): void;
+    /**
+     * Measure the thing again, for what a press must meet (after its model
+     * was changed, say). Done when it is taken.
+     */
+    measure(): void;
+    /** Call `callback` when a gesture starts, changes the thing, and ends. Returns a function that stops the calls. */
+    onGesture(callback: (change: GestureChange) => void): () => void;
+    /** Stop: the stage is the page's again, and the session's callbacks are let go. */
+    detach(): void;
+    /** The scale at which the thing is the size it is taken to be at a share of 1. */
+    private base;
+    private applyShare;
+    private tell;
+    /** A point of the stage, 0 to 1 across and down, from the page's coordinates. */
+    private fraction;
+    /** Whether a press at the point (`x`, `y`) of the stage is on the thing (or within `GRAB_MARGIN_PX` of it). */
+    private onTheThing;
+    /** The way out of what the thing stands on: up for something standing, its +Z for something hung. */
+    private normalOfThing;
+    /** The axis to turn about, pointing at the camera. */
+    private axisTowards;
+    /** Whether a surface of this kind and facing is one the thing may stand on. */
+    private fits;
+    private readonly noZoom;
+    private readonly down;
+    private readonly moved;
+    private readonly up;
+    private readonly wheel;
+    private holdSelects;
+    private freeSelects;
+    /** Let go of the thing while fingers have it: the session would put it back where its anchor is with every frame. */
+    private loosen;
+    private beginMove;
+    private beginTurn;
+    private turned;
+    private beginPinch;
+    private pinched;
+    /** Where the finger (and the base, as it was seen from it) now points the thing should stand. */
+    private follow;
+    /** What the line of sight through (`x`, `y`) lands on that the thing could stand on, within reach. */
+    private landingAt;
+    /**
+     * For something standing: a landing within `SAME_LEVEL` of its distance
+     * above or below the plane it stands on is taken on that plane, where the
+     * line of sight meets it, so that it slides on rather than stepping up and
+     * down with every place found a little higher or lower.
+     */
+    private sameLevel;
+    private frame;
+    /** The gesture in progress ends: the thing is held where it is (unless `hold` is false: the world has gone). */
+    private end;
+    /** Whatever fingers were doing stops, and the session's selects are free again. */
+    private cancel;
+    private rescaled;
 }
 
 /**
@@ -2833,5 +3216,5 @@ declare class TrackerWorker implements AnchorTracker, MotionSink, OrientationSin
     push_orientation(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void;
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PictureWay, PointerRay, SettledAdvice, SurfaceOutlines, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, backdropFromAddress, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, currentMotionWatcher, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, landingInWorld, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };
-export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPointer, ARPreference, ARRecording, ARRecordingOptions, ARScaleFrom, ARSessionOptions, ARSurface, ARTrackingState, AnchorTracker, BackdropMode, BackdropSource, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, Holdable, KeptGyroReading, MotionWatcher, OrientationWatcher, PictureLook, PictureWayState, PointerRayOptions, PointerSource, RgbaFrame, SensorReading, SurfaceColours, TargetSighting, ToWorker, VideoFrameInfo, WorkerScope };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, GESTURE_QUIET_MS, GRAB_MARGIN_PX, Gestures, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, backdropFromAddress, between, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, currentMotionWatcher, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, lineOfSight, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, seenAt, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, sizedShare, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };
+export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPointer, ARPreference, ARRecording, ARRecordingOptions, ARScaleFrom, ARSessionOptions, ARSightLine, ARSurface, ARTrackingState, AnchorTracker, BackdropMode, BackdropSource, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, GestureChange, GestureKind, GestureOptions, GestureSession, GestureSizeFrom, Holdable, KeptGyroReading, MotionWatcher, OrientationWatcher, PictureLook, PictureWayState, PointerRayOptions, PointerSource, RgbaFrame, SeeingCamera, SensorReading, SurfaceColours, TargetSighting, ToWorker, VideoFrameInfo, WorkerScope };

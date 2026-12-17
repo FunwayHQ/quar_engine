@@ -50,6 +50,8 @@ import type {
 import type { Vec3 } from './world';
 import { SessionCapture } from './capture';
 import { ARSessionError } from './errors';
+import { selectGate } from './gate';
+import { lineOfSight, seenAt, type ARSightLine } from './sight';
 import { EngineBackend } from './engine/EngineBackend';
 import { heightOf } from './engine/height';
 import { WebXRBackend, webxrSupported } from './webxr/WebXRBackend';
@@ -137,7 +139,9 @@ export class ARSession {
       reset: () => this.resets.call(),
       rescaled: (factor) => this.rescales.call(factor),
       ended: () => this.stopLoop(true),
-      select: () => this.selects.call(),
+      // Not the end of a drag or a pinch (`Gestures`), which the browser's
+      // AR also makes a select of.
+      select: () => selectGate(this).offer(performance.now(), () => this.selects.call()),
       error: (err) => this.fail(err),
     };
     this.backendInUse = this.makeBackend(backend);
@@ -155,6 +159,11 @@ export class ARSession {
   /** Which back end runs the session: 'engine', 'webxr' or 'preview'. */
   get backend(): ARBackendName {
     return this.backendInUse.name;
+  }
+
+  /** The element the AR view fills (`stage` in the options). */
+  get stage(): HTMLElement {
+    return this.options.stage;
   }
 
   /**
@@ -400,8 +409,10 @@ export class ARSession {
 
   /**
    * Call `callback` for a tap on the AR view where the page has no control
-   * (WebXR). Where the browser does not show the page over its AR view
-   * (`can.overlay` false), this is the only way a person can act.
+   * (WebXR; a click in the desktop preview). Where the browser does not show
+   * the page over its AR view (`can.overlay` false), this is the only way a
+   * person can act. A press that `Gestures` made a drag or a pinch of is no
+   * tap, though the browser's AR makes a select of it too.
    */
   onSelect(callback: () => void): () => void {
     return this.selects.add(callback);
@@ -422,12 +433,34 @@ export class ARSession {
    *
    * With `x` and `y`, the line through that point of the stage, each from 0
    * to 1 across and down (the other 0.5 where one is left out). On WebXR a
-   * point other than the middle is answered from the next frame on.
+   * point other than the middle is answered from the next frame on, and
+   * the browser is asked about eight such points at most at a time (one
+   * more every fourth frame; one not asked about for half a second is let
+   * go): a point that moves with a finger is answered only where it rests.
    */
   hitTest(x?: number, y?: number): ARHit | null {
     if (!this.isRunning) return null;
     if (x === undefined && y === undefined) return this.backendInUse.aim();
     return this.backendInUse.hitTest(x ?? 0.5, y ?? 0.5);
+  }
+
+  /**
+   * The line of sight through a point of the stage, each from 0 to 1 across
+   * and down, in the session's world: from the camera, the way one long.
+   * Null before the session runs. Unlike `hitTest`, answered at once on
+   * every back end, from where the camera is drawn from in this frame.
+   */
+  lineOfSight(x: number, y: number): ARSightLine | null {
+    return this.isRunning ? lineOfSight(this.options.camera, x, y) : null;
+  }
+
+  /**
+   * Where a point of the session's world is seen on the stage, each from 0
+   * to 1 across and down (beyond that where it is outside the view); null
+   * where it is behind the camera, or before the session runs.
+   */
+  seenAt(position: ArrayLike<number>): [number, number] | null {
+    return this.isRunning ? seenAt(this.options.camera, position) : null;
   }
 
   /**

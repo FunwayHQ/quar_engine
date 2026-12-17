@@ -12,6 +12,7 @@ This page says what a page author needs of them, and why.
 - Surfaces and the floor
 - Coaching
 - Units, and `onRescale`
+- Moving, turning and sizing with the fingers
 - Photos and video
 - The camera's picture: QR codes and pictures
 - Light
@@ -49,6 +50,7 @@ This page says what a page author needs of them, and why.
 | `hitTest(x?, y?)` | What the line of sight through a point of the stage lands on (0 to 1 across and down; without a point, where the person aims: the middle of the view on a phone, a controller's ray on a headset): `{ position, normal, upright, distance, kind, surface, points }` or null. `kind` is `'surface'` (a surface found), or on the engine `'points'` (mapped points lying level together, no surface yet) or `'beyond'` (a floor or wall continued past what is mapped of it). On WebXR a point other than the middle is answered from the next frame on. |
 | `pointer()` | On a headset, the ray of the controller or hand that aims (`{ origin, direction, hand }`): the one whose trigger or pinch came last, the right hand's at first. Null on a phone, on the engine and in the made-up room. `new PointerRay(THREE)` draws it: add its `object` to the scene and call `update(session)` every frame. |
 | `surfaces`, `floor`, `aboveFloor(position)` | The floors, table tops and walls found; the one taken for the floor; how far a place is above the floor along up (null until a floor is found). |
+| `lineOfSight(x, y)`, `seenAt(position)` | The camera's line of sight through a point of the stage (0 to 1 across and down: `{ origin, direction }`), and where a point of the world is seen on the stage (null behind the camera). |
 | `hold(object)`, `release(object)`, `releaseAll()`, `holds(object)`, `held`, `located(object)` | Keep a thing where it is against the world as tracking puts itself right. `located` is false while the engine cannot tell where a held thing is against what the camera sees (after a fast swing that smeared the picture, until its surroundings are seen again): it is drawn at a best guess meanwhile. |
 | `units`, `onRescale(callback)` | Below. |
 | `light` | Below. |
@@ -210,6 +212,72 @@ short. The way the engine works it out was changed afterwards
 that has not yet been tried on a phone. Measuring again has been tried
 only in simulation. A phone that hands the page few
 sensor readings never measures.
+
+## Moving, turning and sizing with the fingers
+
+`new Gestures(session, options)` (exported beside the session) hands what
+was placed to the person's fingers: one finger on it drags it over what it
+stands on (where the finger is, on the same kind of surface; failing that,
+the plane it stood on, continued; over places found a little higher or
+lower than its own plane it slides on along that plane, and onto a table
+top it steps up), two fingers anywhere on the view turn it
+about up, and a pinch makes it smaller or larger about its origin, which
+should be its base. In the made-up room a mouse drag that starts on it
+moves it (elsewhere it still turns the view), Shift and a drag turns it,
+and the wheel over it sizes it. It is let go while fingers have it and held
+again where they leave it (a new anchor on the engine, the browser's own on
+WebXR).
+
+<!-- compiled in sdk/src/contract/skill.ts -->
+```js
+// One finger drags what was placed over level ground, two turn it, and a
+// pinch makes it larger or smaller about its base, stopping at its real
+// size on the way (a mouse does the same in the made-up room).
+const gestures = new Gestures(session, { on: 'level' });
+gestures.take(chair); // once it stands where it should, at its real size
+gestures.onGesture(({ share, caught, sizeFrom }) => {
+  const of = sizeFrom === 'guess' ? 'its guessed size' : 'its real size';
+  sizeLabel.textContent = caught ? 'Real size' : `${Math.round(share * 100)}% of ${of}`;
+});
+realSizeButton.addEventListener('click', () => gestures.setShare(1));
+```
+
+- **Sizes are shares of the thing's real size** (`gestures.share`, 1 its
+  real size). They are real where `sizeFrom` is `'metres'` (the browser's
+  AR, the made-up room, the engine once it has measured distances) or
+  `'height'` (the engine sized by `phoneHeight`); before that, on the
+  engine, `'guess'`: say so. A pinch that passes real size stops there for
+  7% more of the fingers' travel either way (`caught`), and goes no smaller
+  than a tenth or larger than ten times (`least`, `most`). `setShare(1)`
+  puts it back. The share chosen is kept when the engine sizes its world
+  again (`onRescale`): leave the thing's scale to the session and the
+  helper.
+- **Give buttons for what two fingers do** (WCAG 2.1's 2.5.1, level A:
+  what takes two fingers must also be possible with one pointer and no
+  path). `gestures.sizeBy(1.25)` and `sizeBy(1 / 1.25)` make it a step
+  larger or smaller, stopping at its real size on the way as a pinch does;
+  `gestures.turnBy(15)` and `turnBy(-15)` turn it anticlockwise or
+  clockwise as seen, and hold it again as it now is. Name each button for
+  screen readers (`aria-label`), show them only while there is something
+  to act on, and say its size in a status (`role="status"`) written only
+  when it changes. For a drag, a Move button that takes it up and placing it
+  again is the way without one: keep the share chosen (`gestures.share`)
+  and `setShare` it after `take`.
+- **Taps stay taps.** A press that moves under 6 px and lifts within half a
+  second is still `onSelect` where the back end has one (the browser's AR,
+  the made-up room; the engine has none); a drag or a pinch never is.
+- **The page's own controls are left alone**: buttons, links, fields and
+  anything marked `data-xr-ui`. Keep panels out of where the thing stands.
+- On WebXR the fingers reach the page only where the browser shows it over
+  its AR view (`can.overlay`); on a headset there is no such page, and only
+  `onSelect` arrives.
+- `on: 'upright'` is for something hung on a wall (its +Z out of the wall):
+  dragged over walls, turned about the wall's normal. `realScale` is the
+  thing's scale at its real size where it is not 1.
+
+None of it has been tried on a phone: QUAR's tests drive it in the made-up
+room, with pointer events made in the page, and with the buttons pressed
+by the keyboard and by clicks.
 
 ## Photos and video
 

@@ -46,7 +46,8 @@ Each shows a start screen, a ring where the middle of the view lands, words
 that say what to do next, and a Place button that puts a box there and keeps
 it in place. Keep that skeleton and replace the box with the person's
 content: their model (`GLTFLoader`, which get-quar.mjs puts in `vendor/`;
-the `model` page below shows it all), their scene, their buttons.
+the `model` page below shows it all, and the `gestures` page hands it to
+the person's fingers), their scene, their buttons.
 
 For a page about one of the following, start instead from the finished page
 of QUAR's tutorial on it. Each is written for the same folder as the
@@ -57,6 +58,7 @@ tape on the browser's AR too:
 | `--page` | A page that |
 |---|---|
 | `model` | loads a glTF model (`model.glb`, an armchair; put the person's own in its place) with progress and errors said, stands it on its base where the ring lands on level ground, facing the person, at its real size, plays its own animations if it has any, and gives it a light and a shadow on the real floor |
+| `gestures` | puts the same armchair where the ring lands, then hands it to the person's fingers (`Gestures`): one finger drags it over the floor or a table top, two turn it, a pinch sizes it with a stop at its real size and a button back to it, buttons turn and size it a press at a time for anyone who cannot pinch or twist, and the size is said as a share of its real size (or of a guess, on the engine before it knows sizes), kept when it is moved and placed again |
 | `qr-code` | stands a thing on a QR code at the code's real size, and keeps it there when the code is gone |
 | `picture` | finds a picture and follows it, with a frame laid on it, or a band round a bottle it is wrapped round. It looks for `picture.jpg`: put the person's own in its place (one with plenty of detail: the engine refuses one with too little) and give its width in the address (`?width=20` for 20 cm) |
 | `walls` | outlines the surfaces found and hangs a photo (`picture.jpg`) plumb on a wall |

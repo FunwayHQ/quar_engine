@@ -6,8 +6,186 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **Moving, turning and sizing with the fingers** (`Gestures`,
+  `sdk/src/session/gestures.ts`, 2026-12-17, phase 12). Asked for the same
+  day: "In one of the tutorials please emphasize the scaling of the place
+  object with the geasture".
+  - `new Gestures(session, options)` and `take(object)` hand one placed
+    thing to the fingers. One finger on it drags it along what it stands
+    on: the session's hit test under the finger, on the same kind of
+    surface (level, or upright for something hung with `on: 'upright'`),
+    else a surface found there, else the plane it stood on, continued; it
+    keeps where the finger took it, so it does not jump to the finger.
+    Something standing slides on along its own plane over places found no
+    more than a tenth of their distance above or below it (`SAME_LEVEL`):
+    what the engine finds level under a finger lies a little above or below
+    the floor it belongs to, and in one run of the site tests a chair
+    dragged 0.7 along the floor stepped down a tenth of a unit with it. A
+    table top is clearly another level, and it steps up onto it. Two
+    fingers anywhere on the view turn it about up (about the wall's normal
+    for something hung; clockwise on the screen is clockwise as seen) and,
+    pinched, make it smaller or larger about its origin, which should be its
+    base. Two fingers turn it only once they have turned 5 degrees, and size
+    it only once their distance has changed 4%, so that a pinch does not turn
+    it nor a twist size it, and neither jumps as it begins.
+  - **Sizes are shares of the thing's real size** (`share`, `caught`,
+    `sizeFrom`): real where the session's sizes are (`scaleFrom` 'metres':
+    the browser's AR, the made-up room, the engine once it has measured
+    distances; 'height': the engine sized by the phone's height), and a
+    guess before that on the engine, which `sizeFrom` ('guess') says. A
+    pinch passing real size stops there for 7% of the fingers' travel either
+    way (`SIZE_CATCH`), enough to feel and to stop at on purpose. It goes no
+    smaller than a tenth (`SIZE_LEAST`: smaller, most things are smaller
+    than a fingertip at arm's length, and can be neither seen nor taken
+    again) and no larger than ten times (`SIZE_MOST`: larger, they are
+    larger than a room, and the camera ends up inside them); `least` and
+    `most` change both. `setShare(1)` puts it back to its real size. The
+    share chosen outlives a change of the world's units (`onRescale`): a
+    thing pinched to half its guessed size before the engine knew sizes is
+    half its real size afterwards.
+  - **With a mouse** (the made-up room): a drag that starts on the thing
+    moves it, and one that starts elsewhere still turns the view; Shift and
+    a drag on it turns it (a drag across the whole view is a whole turn, and
+    nothing as the drag begins); the wheel over it sizes it (a notch of 100
+    about a fifth), and a trackpad's pinch (the wheel with Ctrl) anywhere on
+    the view. The keyboard has no way of its own: a page gives buttons.
+  - **Buttons for what two fingers do** (`sizeBy(ratio)`, `turnBy(degrees)`;
+    the user's choice, for WCAG 2.1's 2.5.1 Pointer Gestures, level A, which
+    asks that what two fingers do can be done with one pointer and no path).
+    `sizeBy` makes it as many times larger about its origin, within the
+    limits, and a step that would pass its real size stops there, as a pinch
+    does; the next goes on from it. `turnBy` turns it about up (about the
+    wall's normal for something hung), anticlockwise as seen for a positive
+    angle, and holds it again as it now is: the session keeps a held thing
+    turned as it was when it was held. Both end what fingers were doing, and
+    the page hears of each press as of the fingers (`kind` 'size' or 'turn').
+  - **A tap stays a tap.** A press that moves under 6 px and lifts within
+    half a second is still `onSelect` where the back end has one (the
+    browser's AR, the made-up room; the engine has none). A press that
+    became a drag or a pinch never reaches `onSelect`: the session's selects
+    now pass a gate (`sdk/src/session/gate.ts`, `selectGate`) that the
+    helper holds while fingers are down and keeps shut 0.4 s after a gesture
+    (`GESTURE_QUIET_MS`), so the select the browser's AR sends when the
+    finger that dragged lifts is let go; a select waiting behind it after a
+    tap is delivered. The made-up room's controls leave alone what the
+    helper has taken (`eventTaken`).
+  - The page's own controls are left alone (buttons, links, fields and
+    anything marked `data-xr-ui`). A thing is let go while fingers have it
+    (the session would put it back on its anchor every frame) and held again
+    where it is left: a new anchor on the engine, the browser's own on
+    WebXR. `onGesture` tells the page when a gesture starts, changes the
+    thing and ends, with what it was found on for a move (`along`). The
+    stage's `touch-action` is set to none while the helper is attached, and
+    Safari's own pinch is kept from zooming the page.
+  - Nothing in it imports Three.js. The session gains `stage`,
+    `lineOfSight(x, y)` and `seenAt(position)` (`sdk/src/session/sight.ts`),
+    on every back end. `sdk/README.md` has an example, compiled in
+    `sdk/src/contract/readme.ts`. 29 unit tests (taps against drags, the
+    angle and ratio of two fingers, the dead zones, the page's controls left
+    alone, the stop at real size and the limits, the share kept through a
+    rescale, the select after a drag kept from `onSelect` and the one after
+    a tap delivered, a drag ending where the finger lifts, a drag over
+    places found a little higher or lower, the buttons' steps with their
+    stop at real size and their limits, a turn as seen from above and from
+    below and on a wall, a press that ends a pinch under way). The Claude Code
+    skill names it (`references/session.md`, compiled in
+    `sdk/src/contract/skill.ts`) and offers the tutorial's page
+    (`--page gestures`). Not tried on a phone: the site tests drive it in
+    the made-up room with the mouse, and with pointer events made in the
+    page on the engine and on IWER (which shows no page over its AR view
+    and hands the page no touches, so those test the helper, not a
+    browser's overlay).
+
+- **A tutorial: move, turn and size with your fingers**
+  (`tutorials/gestures.html`, the fourth of sixteen, 2026-12-17), after "A
+  model of your own", whose armchair it uses: nothing more is downloaded.
+  Centred on sizing with a pinch: the size said as a share of its real size
+  (or of a guess, on the engine before it knows sizes, and "by the phone's
+  height" where that is what sizes go by), the stop at real size and a
+  button back to it, the limits and why, and the share kept when the world
+  changes its size; buttons that do what two fingers do, for anyone who
+  cannot pinch or twist (WCAG 2.1's 2.5.1): Turn left, Turn right, Smaller
+  and Larger in a row under the size, named for screen readers, reached
+  from the keyboard, with the size's words a status written only when they
+  change; then turning, moving (taken up with Move and placed again, it
+  keeps the size chosen), taps that stay taps, the mouse at a desk, a thing
+  on a wall, and what the helper tells the page. On the
+  engine the page places only on level ground the engine has found (Place
+  stays disabled until then, and the hint says so). Its finished page is in
+  the starter. Site tests: in the made-up room (a click places it; the
+  wheel over it sizes it about its base, stops at its real size and at a
+  tenth; Real size; dragged by its base onto the table top without turning
+  the view; Shift and a drag turn it by an eighth of a turn for an eighth of
+  the view; a press that starts on a button does nothing to it; the
+  buttons: from a tenth, ten presses of Larger and the eleventh landing on
+  real size, Turn left and Turn right by the keyboard, 15 degrees each,
+  axe's checks on them once shown;
+  placed again after Move at the share chosen), on the engine (sized by the
+  phone's height, pinched to 56%, that share kept when the phone's height
+  is changed and the world made 1.3 to 1.4 times larger, dragged along the
+  floor at its height, turned 25 degrees by a twist of 30, a press on a
+  button left alone, Larger and Turn left, the share kept through Move) and
+  on IWER (pinched, dragged along the floor, turned, held within 1 mm while
+  the phone walks, Larger and Turn left, the share kept through Move, gone
+  when the AR view ends).
+
+- **A demo: your own 3D model** (`model-demo.html` +
+  `docs/assets/quar-model.js`, 2026-12-17, phase 12). The armchair of the
+  tutorials at its real size on a floor or table top where the ring lands
+  (on the engine, only on level ground the engine has found: Place stays
+  disabled until then), its front towards the phone, its shadow on the real
+  floor, moved, turned and sized with the fingers (`Gestures`); while its
+  size is not its real size a badge says how large it is ("56% of its real
+  size"), and Real size puts it back.
+  - **Turn and size buttons** down the left edge (the user's choice, for
+    WCAG 2.1's 2.5.1 Pointer Gestures): Turn left and Turn right, 15 degrees
+    a press, and Smaller and Larger, 1.25 times a press, stopping at its real
+    size on the way. Round, 46 px, in a named group, each named for screen
+    readers, reached from the keyboard; two by two where a phone held
+    upright has a screen under 620 px high, so that they stay clear of the
+    hint. Shown only while the model stands. Its size is said to a screen
+    reader once it settles, after a pinch, the wheel or a press (a visually
+    hidden status); the badge is for the eye only.
+  - **Placed again after Move, it keeps the size chosen** (the user's
+    choice; Real size is the way back), which makes Move and Place the way
+    to move it without a drag. Another model, or a new session, starts at
+    its real size.
+  - **Its fabric**, as a shop's configurator would offer it: Linen (as the
+    model was made), Sage, Ochre, Dusty rose, Teal and Oxblood. What is grey
+    in its picture (the seat, the back and the arm pads) is dyed in the
+    shader, its weave and shading kept; the carved wood, which is coloured,
+    is left as it is.
+  - **A model of the visitor's own** ("Your model"): a .glb, or a .gltf
+    chosen with the files it names, read on the device through object
+    addresses and sent nowhere, which the page says. It stands where the
+    armchair stood, at the size its file gives in metres, and plays its own
+    animations. Its size is said; one over 10 m or under 1 cm across asks
+    whether it was made in centimetres, millimetres or inches, and "Made in"
+    puts it right (or makes it 10 or 100 times larger). A file that cannot
+    be read is said so, and what was shown stays. "Back to the armchair".
+  - Site tests: in the made-up room (on the floor at its real size, facing
+    the phone, its shadow; three fabrics read off the back cushion; the
+    wheel's size on the badge and Real size; a box made in the test read
+    through the file picker, its animation playing; the same box made in
+    centimetres, 20 m across, put right with Made in; a file that is no
+    model; back to the armchair in the fabric chosen; nothing sent anywhere;
+    the buttons: from the wheel's size, Larger until it lands on real size
+    and on to 125%, each size said, Turn left and Turn right 15 degrees by
+    the keyboard, and 80% kept through Move and Place; and the buttons at
+    seven phone sizes, on the screen, reached by a press at their middle,
+    clear of photo and record, the readout, the hint, the card and the
+    footer's buttons, with axe's checks on them once shown), on the engine (nothing to place until level ground is
+    found, then at its real size by the phone's height; Larger and Turn
+    left; 125% kept through Move and Place) and on IWER (on the floor 1.55 m
+    below at its real size, a pinch of pointer events on the stage, held
+    within 1 mm while the phone walks, Larger and Turn left pressed, the
+    share kept through Move and Place, gone when the AR view ends). Not
+    tried on a phone, and the page says so.
+  - A demo's source can load Three.js's glTF loader (`gltf: yes`, which
+    adds it to the import map).
+
 - **A tutorial: a model of your own** (`tutorials/model.html`, the third of
-  fifteen, 2026-12-17). Asked for the same day: "We need a tutorial on using
+  fifteen then, 2026-12-17). Asked for the same day: "We need a tutorial on using
   GLB/GLTF model among others".
   - An armchair from a glTF file stands where the ring lands on level
     ground, on its base, facing the phone, at its real size, with its
@@ -477,6 +655,15 @@ All notable changes to QUAR Engine are documented in this file.
     phone.**
 
 ### Changed
+
+- **The browser's AR keeps at most eight lines of sight through points
+  other than the middle of the view** (`WebXRBackend`, 2026-12-17). Each has
+  a hit test source of its own that the browser answers every frame, and a
+  finger dragging a thing asks through a new point in nearly every frame.
+  One more is set up every 4 frames at most (a point asked for meanwhile is
+  answered null, and asked again), the one asked for least lately makes
+  room, and one not asked for in 30 frames is let go; the middle of the view
+  keeps its own from start to end.
 
 - **A photo on the browser's AR keeps the page's stencil**
   (`sdk/src/session/webxr/WebXRBackend.ts`, 2026-12-17). There a photo is

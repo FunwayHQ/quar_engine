@@ -135,4 +135,4 @@ On a phone, point at the floor and move the phone slowly from side to side until
 
 <!-- page: model.html -->
 
-Next, walls: they are found the same way as floors, but a picture hangs on a wall rather than standing on it.
+Next: moving, turning and sizing it with your fingers. A pinch makes the armchair larger or smaller, with a stop at its real size.

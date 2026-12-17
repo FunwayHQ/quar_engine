@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta name="robots" content="noindex">
+  <meta charset="utf-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Move, turn and size with your fingers</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../../assets/vendor/three.module.min.js?v=12481217ae",
+        "three/addons/loaders/GLTFLoader.js":
+          "../../assets/vendor/GLTFLoader.min.js?v=12481217ae"
+      }
+    }
+  </script>
+  <style>
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #hint {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      bottom: calc(env(safe-area-inset-bottom) + 96px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    /* Its size, large, at the top of the view. */
+    #size {
+      position: absolute; left: 50%; transform: translateX(-50%);
+      top: calc(env(safe-area-inset-top) + 20px);
+      margin: 0; padding: 8px 18px; border-radius: 999px;
+      background: rgba(0, 0, 0, 0.6); white-space: nowrap;
+      font-size: 20px; font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    /* At its real size: ringed. */
+    #size.real { box-shadow: 0 0 0 2px #fff; }
+    /* The buttons in a row under its size, each a finger wide. */
+    #adjust {
+      position: absolute; left: 50%; transform: translateX(-50%);
+      top: calc(env(safe-area-inset-top) + 76px);
+      display: flex; gap: 10px;
+    }
+    #adjust button {
+      width: 48px; height: 48px; padding: 0;
+      font-size: 24px; line-height: 1;
+    }
+    #actions {
+      position: absolute; left: 0; right: 0;
+      bottom: calc(env(safe-area-inset-bottom) + 28px);
+      display: flex; justify-content: center; gap: 12px;
+    }
+    button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    [hidden] { display: none !important; }
+    #loading { color: #c9c3d8; max-width: 30em; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  </style>
+</head>
+<body>
+  <main>
+    <div id="stage">
+      <canvas id="scene"></canvas>
+      <p id="size" role="status" hidden></p>
+      <div id="adjust" role="group" aria-label="Turn and size it" hidden>
+        <button id="left-btn" type="button" aria-label="Turn left"
+          title="Turn left">↺</button>
+        <button id="right-btn" type="button" aria-label="Turn right"
+          title="Turn right">↻</button>
+        <button id="smaller-btn" type="button" aria-label="Smaller"
+          title="Smaller">−</button>
+        <button id="larger-btn" type="button" aria-label="Larger"
+          title="Larger">+</button>
+      </div>
+      <p id="hint" hidden></p>
+      <div id="actions" hidden>
+        <button id="place-btn" type="button" disabled>Place</button>
+        <button id="real-btn" type="button" hidden>Real size</button>
+        <button id="move-btn" type="button" hidden>Move</button>
+      </div>
+    </div>
+
+    <div id="start">
+      <h1>Move, turn and size with your fingers</h1>
+      <p>Stand an armchair on the floor, then pinch it smaller or
+        larger, turn it and drag it about.</p>
+      <p id="loading" role="status">Loading the model.</p>
+      <button id="start-btn" type="button" disabled>Start</button>
+      <p id="start-error" hidden></p>
+    </div>
+  </main>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import {
+      ARSession, Gestures, preferenceFromAddress, threadFromAddress,
+    } from '../../assets/quar-sdk.js?v=12481217ae';
+
+    const $ = (id) => document.getElementById(id);
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true,
+    });
+    renderer.shadowMap.enabled = true;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.5));
+
+    // The ring that shows where the model would stand.
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    );
+    ring.visible = false;
+    scene.add(ring);
+
+    // The armchair in a holder whose origin is the middle of its base,
+    // with a light and its shadow, as in "A model of your own".
+    let holder = null;
+    let status = 'Loading the model.';
+
+    async function loadModel(address) {
+      try {
+        const gltf = await new GLTFLoader().loadAsync(address);
+        const model = gltf.scene;
+        const box = new THREE.Box3().setFromObject(model, true);
+        if (box.isEmpty()) throw new Error('it has nothing to draw');
+        const base = box.getCenter(new THREE.Vector3());
+        base.y = box.min.y;
+        model.position.sub(base);
+        model.traverse((part) => {
+          if (part.isMesh) part.castShadow = true;
+        });
+        holder = new THREE.Group();
+        holder.add(model);
+        castAShadow(holder, box.getSize(new THREE.Vector3()));
+        say('');
+      } catch (err) {
+        say(`The model could not be loaded: ${err.message}`);
+      }
+    }
+
+    function castAShadow(group, size) {
+      const reach = Math.max(size.x, size.y, size.z);
+      const sun = new THREE.DirectionalLight(0xffffff, 2);
+      sun.position.set(0.5, 2, 1).setLength(2 * reach);
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(1024, 1024);
+      const view = sun.shadow.camera;
+      view.left = view.bottom = -reach;
+      view.right = view.top = reach;
+      view.far = 4 * reach;
+      view.updateProjectionMatrix();
+      group.add(sun, sun.target);
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(4 * reach, 4 * reach)
+          .rotateX(-Math.PI / 2),
+        new THREE.ShadowMaterial({ opacity: 0.35 }),
+      );
+      floor.receiveShadow = true;
+      group.add(floor);
+    }
+
+    function say(words) {
+      status = words;
+      $('loading').textContent = words || 'The model is ready.';
+    }
+
+    loadModel('../../assets/models/arm_chair_01-1k-1.glb');
+
+    const session = await ARSession.create({
+      renderer, scene, camera,
+      stage: $('stage'),
+      engine: async () => {
+        const engine = await import('../../pkg/quar_engine.js?v=12481217ae');
+        await engine.default({
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=12481217ae',
+        });
+        return engine;
+      },
+      engineWorker: '../../assets/quar-engine-worker.js?v=12481217ae',
+      prefer: preferenceFromAddress(),
+      engineThread: threadFromAddress(),
+      // On the engine, sizes by the phone held 1.4 m above the floor.
+      phoneHeight: 1.4,
+    });
+
+    // Fingers on the view move, turn and size what they are given:
+    // one finger on it drags it, two turn it and pinch it smaller or
+    // larger. Made once, for the session.
+    const gestures = new Gestures(session);
+    let gestured = false; // whether the fingers have had it yet
+
+    gestures.onGesture(() => {
+      gestured = true;
+      showSize();
+    });
+
+    // How large it is: a share of its real size, and what that goes by.
+    function showSize() {
+      const percent = `${Math.round(gestures.share * 100)}%`;
+      let words;
+      if (gestures.sizeFrom === 'guess') {
+        words = `${percent} of its guessed size`;
+      } else if (gestures.caught) {
+        words = 'Real size'; // a pinch passing it stops here a moment
+      } else {
+        words = `${percent} of its real size`;
+      }
+      if (gestures.sizeFrom === 'height') {
+        words += ', by the phone\'s height';
+      }
+      // Written only when it changes: a screen reader says it then.
+      if ($('size').textContent !== words) $('size').textContent = words;
+      $('size').classList.toggle('real', gestures.caught);
+      $('size').hidden = !placed;
+      $('adjust').hidden = !placed;
+      $('real-btn').hidden = !placed || gestures.caught;
+    }
+
+    // The world made larger or smaller (sized by the phone's height,
+    // then put in metres): the helper keeps the share chosen, so that
+    // a chair pinched to half its guessed size is half its real size
+    // now. Only the words change.
+    session.onRescale(() => {
+      if (placed) showSize();
+    });
+
+    let hit = null; // where the model would stand, or null
+    let placed = false;
+
+    session.onFrame(() => {
+      if (!placed) {
+        const landing = session.hitTest();
+        // Only level ground the tracking has found: a floor, a table.
+        hit = landing && !landing.upright ? landing : null;
+        ring.visible = hit !== null;
+        if (hit) ring.position.fromArray(hit.position);
+      }
+      $('place-btn').disabled = hit === null || holder === null;
+      showHint();
+    });
+
+    function showHint() {
+      let words = '';
+      if (holder === null) {
+        words = status; // loading, or why it could not be loaded
+      } else if (!placed) {
+        words = hit === null
+          ? 'Point at the floor and move the phone slowly.'
+          : session.backend === 'engine'
+            ? 'Tap Place to stand it there.'
+            : 'Tap Place, or the view, to stand it there.';
+      } else if (!gestured) {
+        words = session.backend === 'preview'
+          ? 'Drag it to move it. Shift and a drag on it turn it; '
+            + 'the wheel over it sizes it.'
+          : 'Pinch it smaller or larger, and turn it, with two '
+            + 'fingers. Drag it with one.';
+      }
+      if ($('hint').textContent !== words) $('hint').textContent = words;
+      $('hint').hidden = words === '';
+    }
+
+    let kept = 1; // the size chosen, as a share of its real size
+
+    function place() {
+      if (!session.running || hit === null || holder === null) return;
+      if (placed) return;
+      holder.position.fromArray(hit.position);
+      const turn = camera.getWorldQuaternion(new THREE.Quaternion());
+      const away = new THREE.Vector3(0, 1, -1).applyQuaternion(turn);
+      holder.rotation.set(0, Math.atan2(-away.x, -away.z), 0);
+      holder.scale.setScalar(1);
+      scene.add(holder);
+      session.hold(holder);
+      gestures.take(holder); // from now on, the fingers have it
+      // Placed again after Move: at the size chosen before.
+      if (kept !== 1) gestures.setShare(kept);
+      placed = true;
+      ring.visible = false;
+      $('place-btn').hidden = true;
+      $('move-btn').hidden = false;
+      showSize();
+    }
+
+    function takeUp() {
+      if (placed) {
+        kept = gestures.share; // kept for placing it again
+        gestures.drop(); // the fingers let go of it
+        session.release(holder);
+        scene.remove(holder);
+      }
+      placed = false;
+      hit = null;
+      $('place-btn').hidden = false;
+      $('move-btn').hidden = true;
+      showSize();
+    }
+
+    // Back to its real size, about its base.
+    $('real-btn').addEventListener('click', () => gestures.setShare(1));
+
+    // The same without two fingers: a press turns it 15 degrees, or
+    // makes it a step smaller or larger. A step that would pass its
+    // real size stops there, as a pinch does. The page hears of each
+    // press through onGesture, as of the fingers.
+    const press = (id, act) => $(id).addEventListener('click', act);
+    press('left-btn', () => gestures.turnBy(15));
+    press('right-btn', () => gestures.turnBy(-15));
+    press('smaller-btn', () => gestures.sizeBy(1 / 1.25));
+    press('larger-btn', () => gestures.sizeBy(1.25));
+
+    // A tap on the view places the model where the ring is. A drag or
+    // a pinch is never a tap, so it never places anything.
+    session.onSelect(() => place());
+
+    $('place-btn').addEventListener('click', place);
+    $('move-btn').addEventListener('click', takeUp);
+    session.onReset(takeUp);
+
+    window.ar = {
+      THREE, renderer, scene, camera, session, gestures,
+      get holder() { return holder; },
+      get placed() { return placed; },
+    };
+
+    $('start-btn').addEventListener('click', async () => {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        await session.start(); // first, while the tap still counts
+      } catch (err) {
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+      $('actions').hidden = false;
+    });
+    $('start-btn').disabled = false;
+
+    session.onEnd(() => {
+      takeUp();
+      kept = 1; // started again, it stands at its real size
+      $('start').hidden = false;
+      $('actions').hidden = true;
+      $('hint').hidden = true;
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) => {
+      console.error(err);
+      $('hint').textContent = 'Tracking stopped. Reload to start.';
+      $('hint').hidden = false;
+    });
+  </script>
+</body>
+</html>
