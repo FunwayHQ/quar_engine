@@ -8710,7 +8710,15 @@ test.describe('your own 3D model', () => {
   /** The armchair's width, height and depth in metres. */
   const ARMCHAIR = [0.848, 1.065, 0.766];
   const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
-  const modelNow = (page) => page.evaluate(() => window.quarDemo.modelNow());
+  // The page puts out its account once the session and the gestures are
+  // made; on CI the first look once came before (2026-12-17), and is then
+  // waited for.
+  const modelNow = async (page) => {
+    const state = await page.evaluate(() => window.quarDemo?.modelNow?.() ?? null);
+    if (state) return state;
+    await page.waitForFunction(() => typeof window.quarDemo?.modelNow === 'function');
+    return page.evaluate(() => window.quarDemo.modelNow());
+  };
 
   /** The mean colour of the armchair's back cushion as the stage shows it. */
   async function cushionColour(page) {
@@ -9147,6 +9155,11 @@ test.describe('your own 3D model', () => {
     // back over the floor looking straight down: at the size chosen for it.
     await press(page, 'move-btn');
     await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    // The ring comes under the phone with the next frame's hit test, and
+    // Place puts the armchair down where the ring is: pressed once it is
+    // there. On a busy machine it was once still where the phone had looked
+    // before, and the armchair went down 0.92 m away.
+    await expect.poll(() => modelNow(page).then((state) => (state.ring ? apart(state.ring, [0.5, -1.55, 0.5]) : Infinity)), { timeout: 10_000 }).toBeLessThan(0.02);
     await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
     await press(page, 'place-btn');
     const again = await modelNow(page);
@@ -10513,6 +10526,15 @@ test.describe('the tutorials', () => {
     // back over the floor looking straight down: at the size chosen for it.
     await press(page, 'move-btn');
     await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    // The ring comes under the phone with the next frame's hit test, and
+    // Place puts the armchair down where the ring is: pressed once it is
+    // there. On a busy machine it was once still where the phone had looked
+    // before, and the armchair went down 0.92 m away.
+    const ringFrom = () => page.evaluate(() => {
+      const ring = window.ar.scene.children.find((child) => child.geometry && child.geometry.type === 'RingGeometry');
+      return ring && ring.visible ? ring.position.toArray() : null;
+    });
+    await expect.poll(() => ringFrom().then((ring) => (ring ? apart(ring, [0.5, -1.55, 0.5]) : Infinity)), { timeout: 10_000 }).toBeLessThan(0.02);
     await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
     await press(page, 'place-btn');
     const again = await chairNow(page);
