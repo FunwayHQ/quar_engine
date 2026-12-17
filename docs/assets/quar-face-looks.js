@@ -13,8 +13,8 @@
  * expression.
  */
 
-import { FaceMesh, FaceOccluder, FACE_PARTS, FACE_TRIANGLES, canonicalPoint, canonicalUv } from './quar-face.js?v=f20739d7c2';
-import { LoadingDots } from './quar-demo.js?v=f20739d7c2';
+import { FaceMesh, FaceOccluder, FACE_PARTS, FACE_TRIANGLES, canonicalPoint, canonicalUv } from './quar-face.js?v=b57cbbea6f';
+import { LoadingDots } from './quar-demo.js?v=b57cbbea6f';
 
 /** The looks, in the order the page offers them. */
 export const LOOKS = ['glasses', 'mask', 'makeup'];

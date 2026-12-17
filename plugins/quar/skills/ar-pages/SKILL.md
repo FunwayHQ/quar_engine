@@ -60,6 +60,7 @@ tape on the browser's AR too:
 | `picture` | finds a picture and follows it, with a frame laid on it, or a band round a bottle it is wrapped round. It looks for `picture.jpg`: put the person's own in its place (one with plenty of detail: the engine refuses one with too little) and give its width in the address (`?width=20` for 20 cm) |
 | `walls` | outlines the surfaces found and hangs a photo (`picture.jpg`) plumb on a wall |
 | `coaching-and-measuring` | is a measuring tape: coaching tells the person how to move the phone, and distances are given once the world is in metres |
+| `coaching-of-your-own` | puts a rug on the floor at its real size, and shows which of coaching's advice is wanted and which is shown, in order, with the page's own words put among it |
 | `photos-and-video` | takes a photo or a video of what the person sees, with a sheet to share or save it |
 
 The tutorial's text explains its page step by step, at

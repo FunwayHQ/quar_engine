@@ -75,4 +75,4 @@ In the made-up room (`?tracking=preview`) the world is in metres from the start:
 
 <!-- page: coaching-and-measuring.html -->
 
-Next: something of known size, a QR code, which gives a page metres without waiting.
+Next: coaching of your own: how coaching chooses what to say and when, and how a page puts its own words among it.

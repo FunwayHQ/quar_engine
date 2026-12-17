@@ -11,7 +11,7 @@ It runs the QUAR engine on every phone, never Android's own AR. Three.js is only
 
 ## The page
 
-The camera's picture is a `<video>` covering the stage, and the scene is drawn over it on a transparent canvas:
+The stage holds the camera's `<video>` and a canvas over it. The page draws the camera's picture on the canvas itself, with the scene over it (why, below):
 
 <!-- code: engine.html#body -->
 
@@ -55,9 +55,25 @@ Each camera frame is read through a canvas and handed to the engine with the tim
 
 <!-- code: engine.html#track -->
 
-The scene is drawn with a view that matches the part of the camera's picture the stage shows:
+## The picture, in step with the scene
+
+A `<video>` shows each frame as soon as it comes. The scene for that frame can be drawn only once the engine has been through it, so it reaches the screen a frame or so after its picture. On an iPhone held still, that was seen as the scene shaking against the picture: the hand's tremor, a frame late.
+
+So the page draws the camera's picture itself, from the frames it gives the engine. `keepForPicture`, called in `track` above, copies each into a canvas at the camera's own size, and Three.js draws that canvas behind the scene. The copy goes up at the next drawing, together with the pose the engine found in it:
+
+<!-- code: engine.html#backdrop -->
+
+<!-- code: engine.html#copy -->
+
+The `<video>` stays on the stage, under the canvas: the frames still come from it.
+
+The scene is drawn with a view that matches the part of the camera's picture the stage shows, and the picture behind is cropped to the same part:
 
 <!-- code: engine.html#view -->
+
+The session draws the picture in the same way unless it is told not to (`backdrop: 'video'`). A page that draws with another library can use `CameraBackdrop` from the SDK's bundle (`./quar/quar-sdk.js`), which draws the picture on a canvas of its own (its `canvas`, put on the stage between the video and the page's canvas): `take(video)` as each frame is read for the engine, `show()` with what that gave once the frame's pose is applied, and `draw()` before each drawing.
+
+> Drawing the picture in step has not yet been tried on a phone.
 
 ## Hit tests and anchors
 

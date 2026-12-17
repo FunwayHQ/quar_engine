@@ -3,8 +3,8 @@
 Everything here was built after 14 December and has not yet been seen on a
 phone. It is in the order it is most worth trying, the outdoor parts first.
 Every page is on the live site from version 0.6.0 on, checks 5 and 6
-from the two updates that followed it on the same day, and checks 12 (a
-sheet to print) and 13 (a walk round the room) once they are published.
+from the two updates that followed it on the same day, and checks 12 to
+15 from the updates of 16 and 17 December.
 
 For each page, tell me which phone and which browser, and take a
 screenshot with **More** open. More says what ran (the browser's own AR,
@@ -218,6 +218,36 @@ stay on its place too. It has only been tried in simulated rooms.
   <https://engine.quar.pro/record.html> set **Length** under **More** to
   30 seconds, and record the walk from the first wall round and back to
   it. Send me the zip.
+
+### 14. The engine tutorial's page, held still (the iPhone)
+
+The tutorial on driving the engine by itself now draws the camera's
+picture itself, in step with the scene, as the demos have done since the
+shaking was put right. It has not been tried on a phone.
+
+<https://engine.quar.pro/tutorials/try/engine.html>
+
+- Start it, point at a floor or a table with things on it, and move the
+  phone a little to one side until the ring shows. Tap Place.
+- Hold the phone as still as you can. Does the box shake against the
+  table, as the 6DoF demo did before the fix, or stay on it?
+
+### 15. Coaching of your own (both phones)
+
+The new tutorial's page shows coaching's advice in order above the view.
+It has not been tried on a phone.
+
+<https://engine.quar.pro/tutorials/try/coaching-of-your-own.html>
+
+- Start it and watch the row of topics. On the iPhone, Depth should light
+  up and be ringed two seconds later, then go once you move the phone a
+  little to one side; on the A51, Slowly for a moment at the start.
+- Point at the floor and tap Place. On the iPhone, move the phone side to
+  side until the hint says the rug is at its real size: does it look 120
+  by 170 cm on your floor? On the A51 it should be at its real size at
+  once.
+- Swing the phone quickly: does Too fast light up, with the hint in coral,
+  and go about two seconds after you stop?
 
 ## When something goes wrong
 

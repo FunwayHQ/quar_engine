@@ -6,6 +6,26 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **A tutorial on coaching of your own** (`tutorials/coaching-of-your-own.html`,
+  the fifth of thirteen, 2026-12-16). A rug of 120 by 170 cm put on the floor
+  at its real size, with coaching's seven topics shown above the view in
+  their order: lit while the session wants one (`adviceFor(coachingState(
+  session), options)`), filling as its settling time goes by
+  (`COACHING_SETTLE_MS`), ringed while `coaching.update()` shows it. The text
+  says what coaching goes by, why the order is what it is, how long each
+  topic waits, options changed as the page goes on (`coaching.options.surfaces
+  = null` once the rug is down), the page's own words (`words`) and hints
+  (where to aim, before the motion that measures distances), the rug put back
+  to its real size in `onRescale` once the world is in metres (the session
+  has already made it as much larger as the world), and the advice to slow
+  down (`session.turnRate`; `TurnMeter`, `slowDownAdvice` and `SettledAdvice`
+  for a page that drives the engine itself). Its page is in the starter, and
+  the Claude Code skill offers it (`get-quar.mjs --page coaching-of-your-own`).
+  Site tests: in the made-up room; on the engine, Depth shown once wanted two
+  seconds, the rug down at a guessed size while the accelerometer is held
+  back, then at its real size once distances are measured; the advice to slow
+  down on the engine; and on the browser's AR (IWER). Not tried on a phone.
+
 - **A correction of drift is spread along the walk** (phase 11,
   2026-12-16). When the tracker comes back to what it mapped before a walk
   and takes out the drift gathered on the way, it used to move everything
@@ -336,6 +356,19 @@ All notable changes to QUAR Engine are documented in this file.
     phone.**
 
 ### Changed
+
+- **The engine tutorial draws the camera's picture in step with the scene**
+  (`tutorials/engine.html`, and the Claude Code skill's starter engine page,
+  2026-12-16). The frame the engine is given is copied to a canvas at the
+  camera's size in the same callback (`keepForPicture`) and drawn as the
+  scene's background, cropped as the stage covers it, so it reaches the
+  screen with the pose found in it. Shown as the `<video>` itself, the
+  picture came about a frame ahead of the drawing, which showed as shaking on
+  an iPhone held still (the session's fix of the same day, `CameraBackdrop`).
+  A new texture is made whenever the picture's size changes: Three.js keeps
+  a texture at the size it was first given. Site test: the stage, with the
+  video hidden, shows the picture kept (2.7 grey levels apart on average,
+  against 8.0 for it upside down). Not tried on a phone.
 
 - **The hands tutorial says what five tries on a phone showed**
   (2026-12-16). It still said the demo had been tried three times, the

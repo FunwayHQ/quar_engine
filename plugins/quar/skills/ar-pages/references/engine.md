@@ -67,6 +67,7 @@ function track(metadata) {
   const { width, height, context } = frame;
   context.drawImage(video, 0, 0, width, height);
   const pixels = context.getImageData(0, 0, width, height).data;
+  keepForPicture(); // the same frame, for the picture behind the scene
   const now = performance.now();
   const captured = metadata?.captureTime;
   const time = typeof captured === 'number' && captured <= now + 50 && captured >= now - 500 ? captured : now;
@@ -79,18 +80,44 @@ function track(metadata) {
 ```
 
 The scene's camera must see what the picture shows: the picture covers the
-stage (`object-fit: cover`), so the camera's vertical field of view is that
-of the part of the frame that shows (`fitView` in the page).
+stage, centred, so the camera's vertical field of view is that of the part
+of the frame that shows (`fitView` in the page).
 
-The starter shows the camera's `<video>` as the browser plays it, and on an
-iPhone that is a fault. Safari puts each camera frame on the screen as soon
-as it comes, while the scene for that frame is drawn only once the tracker
-has been through it: the drawing reaches the screen about a frame after its
-picture, and a hand's tremor shows as the drawing shaking against the
-picture while the phone is held still. The session's engine back end draws
-the frame it tracked behind the scene instead, in step with it (its
-`backdrop` option, `'frame'` unless told). A page of its own can do the
-same with `CameraBackdrop` from `./quar/quar-sdk.js`:
+The starter draws the camera's picture itself, behind the scene, from the
+frames it gives the engine; the `<video>` stays under the canvas only to
+hand out its frames. Shown as the browser plays it, the video is a fault
+on an iPhone: Safari puts each camera frame on the screen as soon as it
+comes, while the scene for that frame is drawn only once the tracker has
+been through it, so the drawing reaches the screen about a frame after its
+picture and a hand's tremor shows as the drawing shaking against the
+picture while the phone is held still. Each frame given to the engine is
+copied into a canvas, which goes up with the next drawing together with
+the pose found in it (`fitView` crops it as the stage shows it):
+
+<!-- from assets/engine-page.html -->
+```js
+function keepForPicture() {
+  const { videoWidth: width, videoHeight: height } = video;
+  if (!backdrop || picture.width !== width || picture.height !== height) {
+    // Three.js keeps a texture at the size of the picture it was first
+    // given: a picture of another size needs a new one.
+    picture.width = width;
+    picture.height = height;
+    backdrop?.dispose();
+    backdrop = new THREE.CanvasTexture(picture);
+    backdrop.colorSpace = THREE.SRGBColorSpace;
+    scene.background = backdrop;
+    fitView();
+  }
+  pictureContext.drawImage(video, 0, 0);
+  backdrop.needsUpdate = true;
+}
+```
+
+The session's engine back end does the same (its `backdrop` option,
+`'frame'` unless told). A page that draws with another library can use
+`CameraBackdrop` from `./quar/quar-sdk.js`, which draws the picture on a
+canvas of its own:
 
 - make one at the start (`new CameraBackdrop()`); where its `works` is
   false, `dispose()` it and keep the video;

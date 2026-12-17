@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>A rug at its real size</title>
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.min.js" } }
+  </script>
+  <style>
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    /* [topics-style] */
+    /* Coaching's topics, most pressing first. */
+    #coaching {
+      position: absolute; left: 12px; right: 12px;
+      top: calc(env(safe-area-inset-top) + 12px);
+      display: flex; flex-direction: column; align-items: center;
+      gap: 6px; font-size: 13px;
+    }
+    #topics {
+      margin: 0; padding: 0; list-style: none;
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;
+    }
+    #topics li {
+      padding: 3px 10px; border-radius: 999px;
+      border: 2px solid transparent;
+      background: rgba(0, 0, 0, 0.6); color: #ccc;
+    }
+    /* Wanted now: amber, filling up as its settling time goes by. */
+    #topics li.wanted {
+      color: #000;
+      background: linear-gradient(to right,
+        #ffb84d calc(var(--settled) * 100%), #b98a46 0);
+    }
+    /* The advice shown in the hint. */
+    #topics li.shown { border-color: #fff; }
+    #turning { margin: 0; text-shadow: 0 1px 3px #000; }
+    /* [/topics-style] */
+    #hint {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      bottom: calc(env(safe-area-inset-bottom) + 96px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    #hint.slow-down {
+      background: #ff7a7a; color: #130c22;
+    }
+    #actions {
+      position: absolute; left: 0; right: 0;
+      bottom: calc(env(safe-area-inset-bottom) + 28px);
+      display: flex; justify-content: center; gap: 12px;
+    }
+    button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    [hidden] { display: none !important; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  </style>
+</head>
+<body>
+  <main>
+    <div id="stage">
+      <canvas id="scene"></canvas>
+      <!-- [topics] -->
+      <div id="coaching" hidden>
+        <ol id="topics" aria-label="What coaching asks for, in order">
+          <li data-topic="tooFast">Too fast</li>
+          <li data-topic="detail">Detail</li>
+          <li data-topic="slowly">Slowly</li>
+          <li data-topic="lookBack">Look back</li>
+          <li data-topic="depth">Depth</li>
+          <li data-topic="surfaces">Surfaces</li>
+          <li data-topic="metres">Metres</li>
+        </ol>
+        <p id="turning"></p>
+      </div>
+      <!-- [/topics] -->
+      <p id="hint" hidden></p>
+      <div id="actions" hidden>
+        <button id="place-btn" type="button" disabled>Place</button>
+      </div>
+    </div>
+
+    <div id="start">
+      <h1>A rug at its real size</h1>
+      <p>See how a rug of 120 by 170 cm fits on your floor.</p>
+      <button id="start-btn" type="button" disabled>Start</button>
+      <p id="start-error" hidden></p>
+    </div>
+  </main>
+
+  <script type="module">
+    // [imports]
+    import * as THREE from 'three';
+    import {
+      ARSession, Coaching, adviceFor, coachingState,
+      COACHING_SETTLE_MS, preferenceFromAddress, threadFromAddress,
+    } from './quar/quar-sdk.js';
+    // [/imports]
+
+    const $ = (id) => document.getElementById(id);
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true,
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2.5));
+
+    // A ring where the middle of the view lands on level ground.
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    );
+    ring.visible = false;
+    scene.add(ring);
+
+    // [rug]
+    // A rug of 120 by 170 cm, its pattern drawn on a canvas at two
+    // pixels a centimetre. Its long side runs along Z, and it lies on
+    // the ground at its own y = 0.
+    function makeRug() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 240;
+      canvas.height = 340;
+      const draw = canvas.getContext('2d');
+      draw.fillStyle = '#8c3b2f';
+      draw.fillRect(0, 0, 240, 340);
+      draw.strokeStyle = '#f0d9a8';
+      draw.lineWidth = 12;
+      draw.strokeRect(16, 16, 208, 308);
+      draw.fillStyle = '#2f4a6b';
+      for (let y = 60; y < 290; y += 44) draw.fillRect(48, y, 144, 16);
+      const pattern = new THREE.CanvasTexture(canvas);
+      pattern.colorSpace = THREE.SRGBColorSpace;
+      return new THREE.Mesh(
+        new THREE.BoxGeometry(1.2, 0.01, 1.7).translate(0, 0.005, 0),
+        new THREE.MeshStandardMaterial({ map: pattern, roughness: 1 }),
+      );
+    }
+    // [/rug]
+
+    const session = await ARSession.create({
+      renderer, scene, camera,
+      stage: $('stage'),
+      engine: async () => {
+        const engine = await import('./quar/pkg/quar_engine.js');
+        await engine.default({
+          module_or_path: './quar/pkg/quar_engine_bg.wasm',
+        });
+        return engine;
+      },
+      engineWorker: './quar/quar-engine-worker.js',
+      prefer: preferenceFromAddress(),
+      engineThread: threadFromAddress(),
+    });
+
+    // [coaching]
+    // Besides what the tracking needs: level ground for the rug, and
+    // distances in metres to show it at its real size. In the page's
+    // own words for those two.
+    const coaching = new Coaching(session, {
+      surfaces: 'level',
+      metres: true,
+      words: {
+        surfaces: 'Point at the floor, and move the phone a little '
+          + 'to one side.',
+        metres: 'Move the phone side to side for a few seconds, to '
+          + 'show the rug at its real size.',
+      },
+    });
+    // [/coaching]
+
+    let rug = null;
+    let hit = null; // level ground in the middle of the view, or null
+    window.ar = {
+      THREE, renderer, scene, camera, session, coaching,
+      get rug() { return rug; },
+    };
+
+    // [frame]
+    const UP = new THREE.Vector3(0, 1, 0);
+
+    session.onFrame(() => {
+      const landing = session.hitTest();
+      hit = landing && !landing.upright ? landing : null;
+      ring.visible = hit !== null;
+      if (hit) {
+        ring.position.fromArray(hit.position);
+        const normal = new THREE.Vector3().fromArray(hit.normal);
+        ring.quaternion.setFromUnitVectors(UP, normal);
+      }
+      $('place-btn').disabled = hit === null;
+      // Coaching's advice for this moment, settled in time.
+      const advice = coaching.update();
+      showTopics(advice);
+      showHint(advice);
+    });
+    // [/frame]
+
+    // [show-topics]
+    // Each topic lights up while the session wants that advice now,
+    // filling as its settling time goes by, and is ringed while it is
+    // the advice shown.
+    let wanted = null; // { topic, since }: what is wanted now
+    function showTopics(advice) {
+      const now = performance.now();
+      const state = coachingState(session);
+      const topic = adviceFor(state, coaching.options)?.topic ?? null;
+      if (topic !== (wanted?.topic ?? null)) {
+        wanted = topic ? { topic, since: now } : null;
+      }
+      for (const item of $('topics').children) {
+        const name = item.dataset.topic;
+        const waited = wanted?.topic === name ? now - wanted.since : 0;
+        const settle = COACHING_SETTLE_MS[name];
+        const settled = settle > 0 ? Math.min(1, waited / settle) : 1;
+        item.style.setProperty('--settled', settled.toFixed(2));
+        item.classList.toggle('wanted', wanted?.topic === name);
+        item.classList.toggle('shown', advice?.topic === name);
+      }
+      // How fast the phone turns, where the session can tell.
+      const rate = session.turnRate;
+      const turning = rate === null ? ''
+        : `Turning ${Math.round(rate)}° a second`;
+      if ($('turning').textContent !== turning) {
+        $('turning').textContent = turning;
+      }
+    }
+    // [/show-topics]
+
+    // [hint]
+    // The tracking's needs first, then where to aim, then the motion
+    // that measures distances, then the page's last word.
+    function showHint(advice) {
+      let words = lastWord();
+      if (advice && advice.topic !== 'metres') {
+        words = advice.words;
+      } else if (!rug) {
+        words = 'Point at the floor where the rug should go, '
+          + 'and tap Place.';
+      } else if (advice) {
+        const done = Math.round((advice.progress ?? 0) * 100);
+        words = `${advice.words} (${done}%)`;
+      }
+      if ($('hint').textContent !== words) $('hint').textContent = words;
+      $('hint').hidden = words === '';
+      // Slowing down comes before everything, in a warning colour.
+      const slow = advice?.topic === 'tooFast';
+      $('hint').classList.toggle('slow-down', slow);
+    }
+
+    function lastWord() {
+      if (!rug) return '';
+      return session.units === 'metres'
+        ? 'The rug at its real size: 120 by 170 cm.'
+        : 'The rug at a guessed size, until distances are measured.';
+    }
+    // [/hint]
+
+    // [place]
+    function place() {
+      if (!session.running || hit === null) return;
+      if (rug) {
+        session.release(rug); // placed again, somewhere else
+      } else {
+        rug = makeRug();
+        scene.add(rug);
+      }
+      rug.position.fromArray(hit.position);
+      // Its long side running away from the phone: the way the phone
+      // faces, or, looking straight down, the top of the screen.
+      const ahead = new THREE.Vector3(0, 1, -1)
+        .applyQuaternion(camera.quaternion);
+      rug.rotation.set(0, Math.atan2(-ahead.x, -ahead.z), 0);
+      rug.scale.setScalar(1);
+      session.hold(rug);
+      // The rug is down: the page no longer needs level ground found.
+      coaching.options.surfaces = null;
+    }
+    // [/place]
+
+    // [rescale]
+    // Distances measured: the session has made the rug as much larger
+    // as the world, so that it stays the same size against the room.
+    // Now that a unit is a metre, it goes back to its real size.
+    session.onRescale(() => {
+      if (rug && session.units === 'metres') rug.scale.setScalar(1);
+    });
+    // [/rescale]
+
+    function clear() {
+      if (rug) {
+        session.release(rug);
+        scene.remove(rug);
+        rug = null;
+      }
+      coaching.options.surfaces = 'level';
+    }
+
+    $('place-btn').addEventListener('click', place);
+    session.onSelect(() => {
+      if (!session.can.overlay) place();
+    });
+    session.onReset(clear);
+
+    $('start-btn').addEventListener('click', async () => {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        await session.start();
+      } catch (err) {
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+      $('actions').hidden = false;
+      $('coaching').hidden = false;
+    });
+    $('start-btn').disabled = false;
+
+    session.onEnd(() => {
+      clear();
+      $('start').hidden = false;
+      $('actions').hidden = true;
+      $('coaching').hidden = true;
+      $('hint').hidden = true;
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) => {
+      console.error(err);
+      $('hint').textContent = 'Tracking stopped. Reload to start.';
+      $('hint').hidden = false;
+    });
+  </script>
+</body>
+</html>

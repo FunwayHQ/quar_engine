@@ -1827,6 +1827,23 @@ async function smallCopy(page, { selector = null, png = null }, width) {
   }, { selector, png, width });
 }
 
+/**
+ * Whether a page that drives the engine itself (`window.ar.picture`, its
+ * texture `window.ar.backdrop`) draws the camera's picture behind its
+ * scene, from the frames the engine is given, at the camera's own size.
+ */
+function pictureBehind(page) {
+  return page.evaluate(() => {
+    const { scene, backdrop, picture } = window.ar;
+    const video = document.querySelector('video');
+    return {
+      drawn: backdrop !== null && scene.background === backdrop && backdrop.image === picture,
+      picture: [picture.width, picture.height],
+      video: [video.videoWidth, video.videoHeight],
+    };
+  });
+}
+
 /** How unlike two copies of one size are: the mean difference of red, green and blue (0 to 255); `flipped` turns the second upside down. */
 function unlikeness(a, b, flipped = false) {
   let sum = 0;
@@ -7479,6 +7496,10 @@ test.describe('the QUAR skill\'s starter pages', () => {
     await page.waitForTimeout(1500);
     const after = await state();
     expect(apart(after.placed[0], placed.placed[0])).toBeLessThan(0.1);
+    // The camera's picture is drawn behind the scene, in step with it.
+    const behind = await pictureBehind(page);
+    expect(behind.drawn).toBe(true);
+    expect(behind.picture).toEqual(behind.video);
     expect(elsewhere(requests)).toEqual([]);
     expect(problems).toEqual([]);
   });
@@ -8405,6 +8426,225 @@ test.describe('the tutorials', () => {
     onlyThisSite(requests, baseURL);
     expect(problems).toEqual([]);
   });
+
+  const RUG_DEPTH = 'Move the phone a little to one side, keeping the same things in view.';
+
+  /** The rug's page: the rug, which way the phone faces, and coaching's strip of topics. */
+  function rugState(page) {
+    return page.evaluate(() => {
+      const { session, camera, coaching, rug, THREE } = window.ar;
+      return {
+        backend: session.backend,
+        units: session.units,
+        held: session.held.length,
+        rug: rug && {
+          held: session.held.includes(rug),
+          located: session.located(rug),
+          at: rug.position.toArray(),
+          scale: rug.scale.toArray(),
+          long: new THREE.Vector3(0, 0, 1).applyQuaternion(rug.quaternion).toArray(),
+        },
+        facing: new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).toArray(),
+        surfaces: coaching.options.surfaces,
+        wanted: [...document.querySelectorAll('#topics li.wanted')].map((item) => item.dataset.topic),
+        shown: [...document.querySelectorAll('#topics li.shown')].map((item) => item.dataset.topic),
+      };
+    });
+  }
+
+  test('coaching of your own, in the made-up room: the rug at its real size where the ring was, and coaching asks for nothing more', async ({ page, baseURL }) => {
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/coaching-of-your-own.html?tracking=preview');
+    await start(page);
+    await expect(page.locator('#coaching')).toBeVisible();
+    // Nothing to coach in the room: the page's own word on where to aim,
+    // and no turn rate.
+    await expect(page.locator('#hint')).toHaveText('Point at the floor where the rug should go, and tap Place.', { timeout: 10_000 });
+    await expect(page.locator('#turning')).toHaveText('');
+    await dragTheRoom(page, 0, -360);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    expect((await rugState(page)).surfaces).toBe('level');
+    const ring = (await tutorialState(page)).ring;
+    await page.click('#place-btn');
+    const placed = await rugState(page);
+    expect([placed.units, placed.held, placed.rug.held, placed.rug.located]).toEqual(['metres', 1, true, true]);
+    // At its real size, where the ring was, its long side level and running
+    // the way the phone faces.
+    expect(placed.rug.scale).toEqual([1, 1, 1]);
+    expect(apart(placed.rug.at, ring)).toBeLessThan(1e-4);
+    expect(Math.abs(placed.rug.long[1])).toBeLessThan(1e-9);
+    const across = Math.hypot(placed.facing[0], placed.facing[2]);
+    expect(Math.abs(placed.rug.long[0] * placed.facing[0] + placed.rug.long[2] * placed.facing[2]) / across).toBeGreaterThan(0.999);
+    // The page no longer asks for level ground, and coaching has nothing to say.
+    expect(placed.surfaces).toBeNull();
+    await expect(page.locator('#hint')).toHaveText('The rug at its real size: 120 by 170 cm.');
+    const strip = await rugState(page);
+    expect([strip.wanted, strip.shown]).toEqual([[], []]);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test.describe('the rug measured', () => {
+    // Drawn at one pixel per pixel, as the accelerometer's own tests are:
+    // at twice that, each frame held the page so long that the motion
+    // readings came too far apart to measure with ("readings", the
+    // gyroscope "Checking: its readings come too far apart").
+    test.use({ deviceScaleFactor: 1 });
+
+    test('coaching of your own, on the engine: Depth shown once wanted two seconds, the rug down at a guessed size, then at its real size once distances are measured', async ({ page, baseURL }) => {
+      test.setTimeout(300_000);
+      await page.addInitScript(() => {
+        // The accelerometer's readings held back (the gyroscope's go through)
+        // until the test lets them: the rug goes down before distances are
+        // measured, as it does for a person who places it at once.
+        window.accelerometerHeld = true;
+        window.addEventListener('devicemotion', (event) => {
+          if (!window.accelerometerHeld || event.gyroscopeOnly) return;
+          event.stopImmediatePropagation();
+          const r = event.rotationRate;
+          const copy = new DeviceMotionEvent('devicemotion', {
+            rotationRate: r && { alpha: r.alpha, beta: r.beta, gamma: r.gamma },
+            interval: event.interval,
+          });
+          copy.gyroscopeOnly = true;
+          window.dispatchEvent(copy);
+        }, true);
+        // By the page's own clock: how long Depth had been wanted when it was
+        // first shown.
+        document.addEventListener('DOMContentLoaded', () => {
+          const item = document.querySelector('#topics li[data-topic="depth"]');
+          const depth = { wantedAt: null, shownAfter: null };
+          window.depthTimes = depth;
+          let was = { wanted: false, shown: false };
+          new MutationObserver(() => {
+            const now = performance.now();
+            const is = { wanted: item.classList.contains('wanted'), shown: item.classList.contains('shown') };
+            if (is.wanted && !was.wanted) depth.wantedAt = now;
+            if (is.shown && !was.shown && depth.shownAfter === null) depth.shownAfter = now - depth.wantedAt;
+            was = is;
+          }).observe(item, { attributes: true, attributeFilter: ['class'] });
+        });
+      });
+      // A phone looking 35 degrees down at a floor 1.2 m below it, held still
+      // for eight seconds, then swayed side to side.
+      await cameraInRoom(page, 35, { sway: 0.12, still: 8 });
+      const { problems, requests } = watch(page);
+      await page.goto('/tutorials/try/coaching-of-your-own.html');
+      await start(page);
+      await page.evaluate(() => {
+        window.rescales = [];
+        window.ar.session.onRescale((factor) => window.rescales.push(factor));
+      });
+      // Held still, the engine has no map: Depth, shown once it has been
+      // wanted two seconds (less a frame).
+      await expect(page.locator('#hint')).toHaveText(RUG_DEPTH, { timeout: 30_000 });
+      expect(await page.evaluate(() => window.depthTimes.shownAfter)).toBeGreaterThan(1_950);
+      // Once the phone travels, the map begins, and the floor is found under
+      // the middle of the view.
+      await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 150_000 });
+      await expect(async () => {
+        await page.click('#place-btn', { timeout: 1_000 });
+        expect(await page.evaluate(() => window.ar.rug !== null)).toBe(true);
+      }).toPass({ timeout: 30_000 });
+      const placed = await rugState(page);
+      expect([placed.backend, placed.units, placed.rug.held]).toEqual(['engine', 'assumed', true]);
+      expect(placed.rug.scale).toEqual([1, 1, 1]);
+      expect(placed.surfaces).toBeNull();
+      expect(await page.evaluate(() => window.ar.session.details.thread)).toBe('worker');
+      await expect(page.locator('#hint')).toHaveText('The rug at a guessed size, until distances are measured.', { timeout: 10_000 });
+      // The accelerometer let through: coaching asks for the motion that
+      // measures distances, in the page's words, with how far it has come.
+      await page.evaluate(() => {
+        window.accelerometerHeld = false;
+        // How the measure of distances stands, four times a second, to say so
+        // if coaching never asks for the motion.
+        const { session, coaching } = window.ar;
+        window.measureLog = [];
+        const began = performance.now();
+        setInterval(() => {
+          const details = session.details || {};
+          window.measureLog.push([
+            ((performance.now() - began) / 1000).toFixed(2), session.tracking, details.metresWaitingFor,
+            Number(details.metresProgress).toFixed(2), session.units, details.gyro, details.mapPoints, coaching.advice?.topic ?? '-',
+          ].join(' '));
+        }, 250);
+      });
+      await expect(page.locator('#hint')).toHaveText(/^Move the phone side to side for a few seconds, to show the rug at its real size\. \(\d+%\)$/, { timeout: 60_000 }).catch(async (error) => {
+        const log = await page.evaluate(() => window.measureLog.filter((_, i) => i % 4 === 0).join('\n'));
+        throw new Error(`${error.message}\nSeconds, tracking, distances wait for, progress, units, gyroscope, mapped points, advice shown:\n${log}`);
+      });
+      await expect.poll(() => page.evaluate(() => window.ar.session.units), { timeout: 150_000 }).toBe('metres');
+      // The session made the rug as much larger as the world, and the page
+      // put it back to its real size.
+      const rescales = await page.evaluate(() => window.rescales);
+      expect(rescales.length).toBeGreaterThan(0);
+      expect(Math.abs(Math.log(rescales[0]))).toBeGreaterThan(0.05);
+      expect((await rugState(page)).rug.scale).toEqual([1, 1, 1]);
+      await expect(page.locator('#hint')).toHaveText('The rug at its real size: 120 by 170 cm.', { timeout: 10_000 });
+      onlyThisSite(requests, baseURL);
+      expect(problems).toEqual([]);
+    });
+  });
+
+  test('coaching of your own, on the engine: a fast turn lights Too fast and shows it at once, in coral, ahead of Depth', async ({ page, baseURL }) => {
+    test.setTimeout(150_000);
+    // A gyroscope that says the phone turns at 150 degrees a second while
+    // `window.spinning`, and hardly at all otherwise.
+    await page.addInitScript(() => {
+      window.spinning = false;
+      setInterval(() => {
+        const r = window.spinning ? 150 : 0.5 * Math.sin((2 * Math.PI * 5 * performance.now()) / 1000);
+        window.dispatchEvent(new DeviceMotionEvent('devicemotion', {
+          rotationRate: { alpha: 0.6 * r, beta: 0.8 * r, gamma: 0 },
+          interval: 16,
+        }));
+      }, 16);
+    });
+    // A picture that stands still: one camera sees no depth in it, so
+    // Depth is wanted throughout.
+    await cameraShowing(page, '/assets/demo-target.jpg', { width: 520, degrees: 0, still: true });
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/coaching-of-your-own.html');
+    await start(page);
+    await expect(page.locator('#hint')).toHaveText(RUG_DEPTH, { timeout: 45_000 });
+    await page.evaluate(() => { window.spinning = true; });
+    await expect(page.locator('#hint')).toHaveText('Slow down: the phone is moving too fast to follow.', { timeout: 5_000 });
+    expect(await page.locator('#hint').evaluate((hint) => getComputedStyle(hint).backgroundColor)).toBe('rgb(255, 122, 122)');
+    await expect(page.locator('#turning')).toHaveText('Turning 150° a second');
+    // Wanted and shown together: it needs no settling.
+    const spinning = await rugState(page);
+    expect([spinning.wanted, spinning.shown]).toEqual([['tooFast'], ['tooFast']]);
+    // Kept two seconds, and gone 0.7 s after it is no longer wanted; Depth
+    // again once it has been wanted two seconds more.
+    await page.evaluate(() => { window.spinning = false; });
+    await expect(page.locator('#hint')).toHaveText(RUG_DEPTH, { timeout: 15_000 });
+    expect(await page.locator('#hint').evaluate((hint) => hint.classList.contains('slow-down'))).toBe(false);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('coaching of your own, on the browser\'s own AR: the rug on the floor at its real size, gone when the AR view ends', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/coaching-of-your-own.html');
+    await start(page);
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await expect.poll(() => tutorialState(page).then((state) => state.ring && apart(state.ring, [0.5, -1.55, 0.5])), { timeout: 10_000 }).toBeLessThan(0.02);
+    await press(page, 'place-btn');
+    const placed = await rugState(page);
+    expect([placed.backend, placed.units, placed.rug.held]).toEqual(['webxr', 'metres', true]);
+    expect(placed.rug.scale).toEqual([1, 1, 1]);
+    expect(apart(placed.rug.at, [0.5, -1.55, 0.5])).toBeLessThan(0.02);
+    await expect(page.locator('#hint')).toHaveText('The rug at its real size: 120 by 170 cm.');
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    await expect(page.locator('#coaching')).toBeHidden();
+    expect(await page.evaluate(() => [window.ar.rug, window.ar.session.held.length])).toEqual([null, 0]);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
 });
 
 test.describe('the tutorials: codes and pictures', () => {
@@ -8724,6 +8964,35 @@ test.describe('the tutorials: photos, A-Frame, the engine by itself', () => {
     expect(Math.hypot(...placed.camera)).toBeGreaterThan(0.001);
     await page.waitForTimeout(1500);
     expect(apart((await state()).placed[0], placed.placed[0])).toBeLessThan(0.1);
+    // The camera's picture is drawn behind the scene from the frames the
+    // engine is given, at the camera's own size.
+    const behind = await pictureBehind(page);
+    expect(behind.drawn).toBe(true);
+    expect(behind.picture).toEqual(behind.video);
+    // With the video hidden, the stage shows that picture, cropped as it
+    // covers the stage: the page's canvas draws it. (The video paused, so
+    // that the picture keeps the frame last drawn.)
+    await page.evaluate(() => document.getElementById('camera').pause());
+    await page.waitForTimeout(300);
+    await page.addStyleTag({ content: '#camera, #hint, #actions { visibility: hidden !important; }' });
+    const shown = await smallCopy(page, { png: (await page.locator('#stage').screenshot()).toString('base64') }, 90);
+    const kept = await page.evaluate(({ width, height }) => {
+      const { picture } = window.ar;
+      const stage = document.getElementById('stage').getBoundingClientRect();
+      const cover = Math.max(stage.width / picture.width, stage.height / picture.height);
+      const [w, h] = [stage.width / cover, stage.height / cover];
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(picture, (picture.width - w) / 2, (picture.height - h) / 2, w, h, 0, 0, width, height);
+      return { width, height, data: Array.from(ctx.getImageData(0, 0, width, height).data) };
+    }, { width: shown.width, height: shown.height });
+    const unlike = unlikeness(shown, kept);
+    console.log(`the engine by itself: the stage ${unlike.toFixed(1)} grey levels from the picture kept, ${unlikeness(shown, kept, true).toFixed(1)} from it upside down`);
+    expect(unlike).toBeLessThan(12);
+    expect(unlike).toBeLessThan(unlikeness(shown, kept, true) / 2);
     expect(problems).toEqual([]);
   });
 });

@@ -15,8 +15,9 @@
   <style>
     html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 16px/1.4 system-ui, sans-serif; }
     #stage { position: fixed; inset: 0; overflow: hidden; }
-    /* The camera's picture covers the stage, and the scene is drawn over it
-       with a view that matches the part of the picture that shows. */
+    /* The camera's video and the canvas cover the stage. The page draws the
+       camera's picture on the canvas itself, under the scene, with a view
+       that matches the part of the picture that shows. */
     #camera, #scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
     #camera { object-fit: cover; }
     #hint {
@@ -75,6 +76,12 @@
     const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
     scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2.5));
 
+    // The camera's picture, drawn behind the scene from the frames the engine
+    // is given (`keepForPicture`, below).
+    const picture = document.createElement('canvas');
+    const pictureContext = picture.getContext('2d');
+    let backdrop = null; // the picture as a texture
+
     // A ring that lies on whatever the middle of the view lands on.
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),
@@ -93,7 +100,11 @@
     let frame = null; // the frames handed to the engine: their size, and the canvas they are read through
     let landing = null;
     const placed = []; // { id, holder }: what stands on each anchor
-    window.ar = { THREE, renderer, scene, camera, placed, get tracker() { return tracker; } };
+    window.ar = {
+      THREE, renderer, scene, camera, placed, picture,
+      get tracker() { return tracker; },
+      get backdrop() { return backdrop; },
+    };
 
     /** The view of the part of the picture that shows: the picture covers the stage, centred. */
     function fitView() {
@@ -102,8 +113,16 @@
       camera.aspect = width / height;
       if (frame) {
         const focal = Math.max(frame.width, frame.height) / 2 / Math.tan(THREE.MathUtils.degToRad(FIELD_OF_VIEW / 2));
-        const shown = height / Math.max(width / frame.width, height / frame.height);
-        camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(shown / 2 / focal));
+        // The share of the picture that shows, across and down.
+        const cover = Math.max(width / frame.width, height / frame.height);
+        const across = width / cover / frame.width;
+        const down = height / cover / frame.height;
+        camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan((down * frame.height) / 2 / focal));
+        // The picture behind is cropped the same way.
+        if (backdrop) {
+          backdrop.repeat.set(across, down);
+          backdrop.offset.set((1 - across) / 2, (1 - down) / 2);
+        }
       }
       camera.updateProjectionMatrix();
     }
@@ -170,6 +189,7 @@
       const { width, height, context } = frame;
       context.drawImage(video, 0, 0, width, height);
       const pixels = context.getImageData(0, 0, width, height).data;
+      keepForPicture(); // the same frame, for the picture behind the scene
       const now = performance.now();
       const captured = metadata?.captureTime;
       const time = typeof captured === 'number' && captured <= now + 50 && captured >= now - 500 ? captured : now;
@@ -205,6 +225,31 @@
         : landing ? '' : 'Point the camera at a floor, a table or a wall.';
       if ($('hint').textContent !== words) $('hint').textContent = words;
       $('hint').hidden = words === '';
+    }
+
+    /**
+     * Keeps the frame the engine is given, at the camera's own size, for the
+     * picture behind the scene. It goes up with the next drawing, and so does
+     * the pose the engine finds in it. (A `<video>` shows each frame as soon
+     * as it comes, while the scene for it is drawn only once the engine has
+     * been through it: on an iPhone held still, the scene was seen shaking
+     * against the picture, the hand's tremor a frame late.)
+     */
+    function keepForPicture() {
+      const { videoWidth: width, videoHeight: height } = video;
+      if (!backdrop || picture.width !== width || picture.height !== height) {
+        // Three.js keeps a texture at the size of the picture it was first
+        // given: a picture of another size needs a new one.
+        picture.width = width;
+        picture.height = height;
+        backdrop?.dispose();
+        backdrop = new THREE.CanvasTexture(picture);
+        backdrop.colorSpace = THREE.SRGBColorSpace;
+        scene.background = backdrop;
+        fitView();
+      }
+      pictureContext.drawImage(video, 0, 0);
+      backdrop.needsUpdate = true;
     }
 
     /** Call `callback` for each new frame of the camera, with what the browser says of it. */
