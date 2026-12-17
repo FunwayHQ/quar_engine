@@ -8,7 +8,8 @@ from the two updates that followed it on the same day, checks 12 to
 that adds the door to the sea, check 17 from the one that adds the
 tutorial on models, check 18 from the one that sets things put down on a
 dashed outline on the floor once it is found, check 19 from the one that
-puts the measure of distances right, and check 20 from the one that adds
+keeps the measure of distances from changing while the phone is aimed
+(the evening of 17 December), and check 20 from the one that adds
 moving, turning and sizing with the fingers.
 
 For each page, tell me which phone and which browser, and take a
@@ -185,8 +186,8 @@ then settles, and the corners of the view coral too.
 ### 12. A code of known size, to check the distances (the iPhone)
 
 The bank card on the measuring tape read about 7% short, and an A4 sheet
-6.4%. These two recordings say whether the engine's metres are still
-short after check 19's change, and by how much.
+6.4%; after the measure was changed, the sheet read 11 to 13% long. These
+two recordings say how far the engine's metres are out, and why.
 
 - Print <https://engine.quar.pro/assets/quar-measuring-sheet.svg> at
   actual size (100%, not "fit to page"). Measure the line at its foot: it
@@ -356,37 +357,62 @@ phone.
   then stays where it was put down, as before. Say if that happens, and
   what the floor was like.
 
-### 19. Distances again, now the measure is put right (the iPhone)
+### 19. Distances again, marked from above, mark after mark (the iPhone)
 
 Twice the measuring tape read short: a bank card about 7% (16 December),
 and the long side of an A4 sheet 6.4% (27.8 cm for 29.7, 17 December).
-The way the engine worked out each stretch of motion made distances short
-wherever its own positions were off, which on the recordings from your
-iPhone is most of the time, and that has been changed. On those recordings
-the new measure comes out 0.2 to 6.1% larger than the old one. If your
-sessions with the card and the sheet were like those recordings, the A4
-sheet should now read about 27.9 to 29.5 cm, and the card 80 to 85 mm.
+The way the engine works out each stretch of motion was changed on 17
+December, and the same evening the sheet read 33.0 cm, 11 to 13% long,
+and differently each time you marked it again from the same spot. Since
+then (the evening of 17 December):
+
+- A phone turned as it is swayed moves its accelerometer more or less
+  than its camera. In simulation, turning it to keep the sheet in view
+  made distances 11% long, and sliding it without turning made them
+  right. The tape now asks for a slide: "Slide the phone side to side,
+  without turning it, to measure distances."
+- Turning the phone from one end of the sheet to the other could make the
+  engine measure distances again between two markings, so that the same
+  sheet read differently. It no longer does: only moments in which the
+  phone travelled count towards that. In simulation it then never
+  happened, mark after mark.
+- The tape says what each end landed on, under the length: for instance
+  "From surface 0 to surface 0." when both are on one surface (the number
+  is the surface's own, the first one found being 0). "mapped points"
+  means the end landed on a level patch of points (things lying on the
+  table) instead of the table's surface, and can be centimetres out;
+  "past its edge" means a surface's plane carried on beyond what has
+  been found of it. The line turns amber, with "not one surface, so the
+  length may be out", whenever the two ends are not on one surface.
+- Once distances are in metres it counts the times they were measured
+  again ("Times measured again: 0."), and says "Distances measured
+  again." from the moment it happens until the next mark.
+- It asks for each end to be marked from above it. An end that lands a
+  little too high or low moves along the table four times as far when
+  the phone aims at it from far off as when it is held over it.
+
 It has not been tried on a phone.
 
 <https://engine.quar.pro/tutorials/try/coaching-and-measuring.html>
 
 - Reload the page first, so that the new engine is the one that runs.
-- As before: lay the A4 sheet on a table in good light, start, and move
-  the phone side to side, a hand's width, until the page says it measures
-  in metres. Put the tape's ends on the sheet's two short edges. What does
-  it read? Then the bank card along its long side. A screenshot of each,
+- Lay the A4 sheet on the same table as before, as busy as it was. Start,
+  and slide the phone side to side, a hand's width, keeping it facing the
+  same way (not turning it to keep the sheet in view), until the page
+  says it measures in metres.
+- Hold the phone over the sheet's near short edge, pointing down at it,
+  and tap Mark; then over the far edge, and tap Mark. What does it read,
+  and what does the line under it say each end landed on? A screenshot,
   please.
-- Then twice more, starting afresh each time (reload the page), measuring
-  the A4 sheet only, with the side to side motion done differently:
-  - First, move your whole arm and keep the phone square to the table,
-    not turning it at all.
-  - Then, keep your elbow still and turn the wrist from side to side.
-
-  Tell me which reading went with which. The accelerometer is a few
-  centimetres from the camera, so a phone turned as it is swayed moves the
-  one more or less than the other. The engine does not allow for that
-  (where the accelerometer sits in your phone is not known), and on the
-  recordings it could change a measure by a few percent either way.
+- Then mark the same two edges again four or five times without moving
+  your feet, holding the phone over each edge as before. Note each
+  reading, and what the two lines under it say (what each end landed on,
+  and the times measured again). Is it still different each time? Does
+  the count stay at 0?
+- Then the bank card along its long side, the same way.
+- If you have a minute more: reload, sway the phone as you did before
+  (turning it as it comes naturally), and measure the sheet once more,
+  from above. Which reading went with which way of moving?
 - If you have the time, check 12's recordings with the printed sheet would
   say the most: from them I can measure the engine's metres frame by frame.
 

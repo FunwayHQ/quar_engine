@@ -74,7 +74,10 @@
 //! agree, as for the first measure, on a ratio that stands clearly apart
 //! from 1, that part (and not the rest of the world, which may well be
 //! right) is made larger or smaller about the world's origin, with the
-//! camera (`Measured::Part`).
+//! camera (`Measured::Part`). Only stretches in which the camera itself
+//! travelled count towards that (`AGAIN_TRAVEL`): a phone turned from one
+//! end of a thing to the other, to measure it, swings its accelerometer
+//! about the camera, and the swing is no measure of the world.
 
 use std::collections::VecDeque;
 
@@ -112,6 +115,19 @@ pub const AGAIN_LATEST: usize = 4;
 pub const AGAIN_LEAST: f64 = 0.05;
 /// ...and this many times as far from 1 as the ratio could be out.
 pub const AGAIN_CLEAR: f64 = 3.0;
+/// Once the world is in metres, a stretch counts towards measuring a part
+/// again only where the camera itself travelled this far (metres, rms by
+/// the tracker, once the quadratic is taken out). Aimed from one end of a
+/// thing to the other, as to measure it, a phone turns 20 to 40 degrees
+/// while the camera hardly moves, and the accelerometer, some centimetres
+/// from the camera, swings with the turn: a stretch of that can agree well
+/// enough with the tracker's small account to count, and its ratio says
+/// more of the swing than of the world (in simulation, 0.7 to 4.9 times
+/// the truth). In `tests/tape_ground_truth.rs` the camera travelled at
+/// most 13 mm in a stretch of aiming (6 mm from one spot), and 51 mm or
+/// more in one of swaying; on the iPhone's recordings, the stretches that
+/// counted travelled 17 to 62 mm. The first measure is not held to this.
+pub const AGAIN_TRAVEL: f64 = 0.015;
 /// The most stretches kept.
 const KEPT: usize = 12;
 /// Readings further apart than this (milliseconds) leave a hole in the
@@ -232,6 +248,9 @@ pub struct Stretch {
     /// How far the phone moved by the accelerometer (metres, rms, once the
     /// quadratic is taken out).
     pub motion_m: f64,
+    /// How far the camera moved by the tracker (the world's units, rms, once
+    /// the quadratic is taken out).
+    pub travel: f64,
     /// How much later than the frames the readings were found to show the
     /// same motion, in milliseconds (see `LAG_FROM_MS`).
     pub lag_ms: f64,
@@ -476,6 +495,7 @@ impl Metres {
             Some(factor) if factor.is_finite() && factor > 0.0 => {
                 for stretch in self.stretches.iter_mut() {
                     stretch.per_unit /= factor;
+                    stretch.travel *= factor;
                     stretch.seen *= factor * factor;
                     stretch.both *= factor;
                 }
@@ -497,6 +517,7 @@ impl Metres {
         }
         for stretch in self.stretches.iter_mut().filter(|s| s.part == from) {
             stretch.per_unit /= size;
+            stretch.travel *= size;
             stretch.seen *= size * size;
             stretch.both *= size;
             stretch.part = into;
@@ -610,6 +631,11 @@ impl Metres {
         self.last = Some(stretch);
         if stretch.agreement.abs() < AGREEMENT || stretch.motion_m < LEAST_MOTION_M {
             self.waiting = Waiting::Motion;
+            return None;
+        }
+        if self.units == Units::Metres && stretch.travel < AGAIN_TRAVEL {
+            // The phone was turned more than it was moved (aimed, say): what
+            // the stretch says is the accelerometer's swing about the camera.
             return None;
         }
         self.waiting = Waiting::Nothing;
@@ -805,6 +831,7 @@ impl Metres {
             per_unit: felt / sf,
             agreement: sf / (ss * ff).sqrt(),
             motion_m: (ff / frames.len() as f64).sqrt(),
+            travel: (ss / frames.len() as f64).sqrt(),
             lag_ms: lag,
             part: self.part,
             seen: ss,
@@ -1488,6 +1515,7 @@ mod tests {
                 per_unit: -0.5,
                 agreement: -0.99,
                 motion_m: 0.02,
+                travel: 0.04,
                 lag_ms: 0.0,
                 part: 0,
                 seen: 4.0,
@@ -1536,12 +1564,36 @@ mod tests {
     }
 
     #[test]
+    fn a_part_is_measured_again_only_where_the_camera_travelled() {
+        // Swayed a quarter as far: about 8 mm, as when a phone is only
+        // turned from one thing to another and the hand moves with it. The
+        // world is put in metres, but the part that comes away from them
+        // at 12 s is not measured again from that.
+        let drift = |t: f64| if t < 12.0 { 1.0 } else { 1.0 / 1.15 };
+        let phone = Phone {
+            sway: 0.25,
+            ..Phone::iphone(0.7)
+        };
+        let (asked, metres, compared) = run_drifting(&phone, 24.0, &drift);
+        assert!(matches!(asked[0].0, Measured::World(_)), "{asked:?}");
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert_eq!(metres.measured_again(), 0);
+        // Not for want of stretches that agree.
+        let late: Vec<&Stretch> = compared
+            .iter()
+            .filter(|s| s.agreement.abs() >= AGREEMENT && s.travel < AGAIN_TRAVEL)
+            .collect();
+        assert!(late.len() >= 8, "{} stretches agreed", late.len());
+    }
+
+    #[test]
     fn a_part_carried_over_takes_its_stretches_with_it() {
         let mut metres = Metres::new();
         let stretch = |part: u32, per_unit: f64| Stretch {
             per_unit,
             agreement: 0.99,
             motion_m: 0.02,
+            travel: 0.02,
             lag_ms: 0.0,
             part,
             seen: 4.0,

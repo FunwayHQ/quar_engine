@@ -10613,14 +10613,16 @@ test.describe('the tutorials', () => {
     expect(problems).toEqual([]);
   });
 
-  test('a measuring tape, in the made-up room: two marks on the table, their distance in centimetres', async ({ page, baseURL }) => {
+  test('a measuring tape, in the made-up room: two marks on the table, their distance in centimetres, and what each end landed on', async ({ page, baseURL }) => {
     const { problems, requests } = watch(page);
     await page.goto('/tutorials/try/coaching-and-measuring.html?tracking=preview');
     await start(page);
     await dragTheRoom(page, 0, -360);
-    await expect(page.locator('#hint')).toHaveText('Point at where to measure from, and tap Mark.', { timeout: 10_000 });
+    await expect(page.locator('#hint')).toHaveText('Hold the phone over where to measure from, and tap Mark.', { timeout: 10_000 });
     await page.click('#mark-btn');
-    await expect(page.locator('#hint')).toHaveText('Now point at where to measure to, and tap Mark.');
+    await expect(page.locator('#hint')).toHaveText('Now hold it over where to measure to, and tap Mark.');
+    // One end says nothing yet of where the two landed.
+    await expect(page.locator('#ends')).toHaveText('');
     await dragTheRoom(page, -120, 0);
     await page.click('#mark-btn');
     const ends = await tutorialState(page).then((state) => state.held);
@@ -10629,6 +10631,21 @@ test.describe('the tutorials', () => {
     expect(length).toBeGreaterThan(0.1);
     await expect(page.locator('#length')).toHaveText(length < 1 ? `${(length * 100).toFixed(1)} cm` : `${length.toFixed(2)} m`);
     await expect(page.locator('#hint')).toBeHidden();
+    // Both ends on the table top, the made-up room's surface 2.
+    await expect(page.locator('#ends')).toHaveText('From surface 2 to surface 2.');
+    expect(await page.locator('#ends').evaluate((line) => line.classList.contains('apart'))).toBe(false);
+    // The room's world is in metres from the start, and nothing is
+    // measured again there: no count.
+    await expect(page.locator('#measures')).toHaveText('');
+    // A third mark starts again; the fourth, on the floor beside the table
+    // (surface 1), is not on the same surface, and the page says so.
+    await page.click('#mark-btn');
+    await expect(page.locator('#ends')).toHaveText('');
+    await dragTheRoom(page, -420, 0);
+    await expect.poll(() => page.evaluate(() => window.ar.session.hitTest()?.surface), { timeout: 10_000 }).toBe(1);
+    await page.click('#mark-btn');
+    await expect(page.locator('#ends')).toHaveText('From surface 2 to surface 1: not one surface, so the length may be out.');
+    expect(await page.locator('#ends').evaluate((line) => line.classList.contains('apart'))).toBe(true);
     onlyThisSite(requests, baseURL);
     expect(problems).toEqual([]);
   });
@@ -10645,6 +10662,88 @@ test.describe('the tutorials', () => {
     expect((await tutorialState(page)).units).toBe('assumed');
     onlyThisSite(requests, baseURL);
     expect(problems).toEqual([]);
+  });
+
+  /**
+   * Holds back the accelerometer's part of every motion event, passing the
+   * gyroscope's on, while `window.accelerometerHeld` is true (as the rug's
+   * test below does, with more besides).
+   */
+  function holdBackTheAccelerometer(page) {
+    return page.addInitScript(() => {
+      window.accelerometerHeld = true;
+      window.addEventListener('devicemotion', (event) => {
+        if (!window.accelerometerHeld || event.gyroscopeOnly) return;
+        event.stopImmediatePropagation();
+        const r = event.rotationRate;
+        const copy = new DeviceMotionEvent('devicemotion', {
+          rotationRate: r && { alpha: r.alpha, beta: r.beta, gamma: r.gamma },
+          interval: event.interval,
+        });
+        copy.gyroscopeOnly = true;
+        window.dispatchEvent(copy);
+      }, true);
+    });
+  }
+
+  test.describe('the tape in metres', () => {
+    // At one pixel per pixel, as the rug measured below: at twice that,
+    // the motion readings came too far apart to measure with.
+    test.use({ deviceScaleFactor: 1 });
+
+    test('a measuring tape, on the engine swayed: coaching asks for a slide, distances in metres, the times measured again counted, and what each end landed on', async ({ page, baseURL }) => {
+      test.setTimeout(300_000);
+      await holdBackTheAccelerometer(page);
+      // A phone looking 35 degrees down at a floor 1.2 m below it, swayed
+      // side to side without turning.
+      await cameraInRoom(page, 35, { sway: 0.12 });
+      const { problems, requests } = watch(page);
+      await page.goto('/tutorials/try/coaching-and-measuring.html');
+      await start(page);
+      // With the map begun and a surface found, coaching has nothing to
+      // ask while the accelerometer is held back: the page's own hint.
+      await expect(page.locator('#hint')).toHaveText('Hold the phone over where to measure from, and tap Mark.', { timeout: 150_000 });
+      await expect(page.locator('#measures')).toHaveText('');
+      // The accelerometer let through: coaching asks for a slide, in the
+      // page's words, with how far it has come.
+      await page.evaluate(() => {
+        window.accelerometerHeld = false;
+        // How the measure of distances stands, four times a second, to say so
+        // if coaching never asks for the motion.
+        const { session } = window.ar;
+        window.measureLog = [];
+        const began = performance.now();
+        setInterval(() => {
+          const details = session.details || {};
+          window.measureLog.push([
+            ((performance.now() - began) / 1000).toFixed(2), session.tracking, details.metresWaitingFor,
+            Number(details.metresProgress).toFixed(2), session.units, details.gyro, details.mapPoints, details.sensorRate,
+          ].join(' '));
+        }, 250);
+      });
+      await expect(page.locator('#hint')).toHaveText(/^Slide the phone side to side, without turning it, to measure distances\. \(\d+%\)$/, { timeout: 60_000 }).catch(async (error) => {
+        const log = await page.evaluate(() => window.measureLog.filter((_, i) => i % 4 === 0).join('\n'));
+        throw new Error(`${error.message}\nSeconds, tracking, distances wait for, progress, units, gyroscope, mapped points, sensor readings a second:\n${log}`);
+      });
+      await expect.poll(() => page.evaluate(() => window.ar.session.units), { timeout: 150_000 }).toBe('metres');
+      // In metres: how many times distances were measured again since, as
+      // the engine counts them.
+      const again = await page.evaluate(() => window.ar.session.details.metresMeasuredAgain);
+      await expect(page.locator('#measures')).toHaveText(new RegExp(`Times measured again: ${again}\\.$`));
+      // Two marks, and what each end landed on.
+      const end = '(?:surface \\d+(?: past its edge)?|mapped points)';
+      for (let i = 0; i < 2; i += 1) {
+        await expect(page.locator('#mark-btn')).toBeEnabled({ timeout: 30_000 });
+        await page.click('#mark-btn');
+        await page.waitForTimeout(1_000);
+      }
+      expect((await tutorialState(page)).held.length).toBe(2);
+      await expect(page.locator('#ends')).toHaveText(new RegExp(`^From ${end} to ${end}(?:\\.|: not one surface, so the length may be out\\.)$`));
+      await expect(page.locator('#length')).toHaveText(/^\d+\.\d cm$|^\d+\.\d\d m$/);
+      await expect(page.locator('#measures')).toHaveText(/^Times measured again: \d+\.$/);
+      onlyThisSite(requests, baseURL);
+      expect(problems).toEqual([]);
+    });
   });
 
   const RUG_DEPTH = 'Move the phone a little to one side, keeping the same things in view.';

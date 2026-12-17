@@ -62,7 +62,7 @@ tape on the browser's AR too:
 | `qr-code` | stands a thing on a QR code at the code's real size, and keeps it there when the code is gone |
 | `picture` | finds a picture and follows it, with a frame laid on it, or a band round a bottle it is wrapped round. It looks for `picture.jpg`: put the person's own in its place (one with plenty of detail: the engine refuses one with too little) and give its width in the address (`?width=20` for 20 cm) |
 | `walls` | outlines the surfaces found and hangs a photo (`picture.jpg`) plumb on a wall |
-| `coaching-and-measuring` | is a measuring tape: coaching tells the person how to move the phone, and distances are given once the world is in metres |
+| `coaching-and-measuring` | is a measuring tape: coaching tells the person how to move the phone, distances are given once the world is in metres, and it says what each end landed on |
 | `coaching-of-your-own` | puts a rug on the floor at its real size, and shows which of coaching's advice is wanted and which is shown, in order, with the page's own words put among it |
 | `portal` | stands a doorway on the floor with the sea behind it, drawn only where the doorway is seen (the stencil buffer, a clipping plane, the order things are drawn in), and lets the person walk through it into the sea and back out |
 | `photos-and-video` | takes a photo or a video of what the person sees, with a sheet to share or save it |
@@ -404,11 +404,12 @@ Say so plainly when a request runs into these; do not promise them:
 
 - On the engine, sizes are approximate until the phone has been moved side
   to side for a few seconds, and the measure has been checked against
-  something of known size twice: on an iPhone a bank card and an A4 sheet
-  came out 6 to 7% short. The way it is worked out was changed afterwards
-  (2026-12-17; on recordings from that iPhone it now comes out 0.2 to 6%
-  larger), and that has not yet been tried on a phone. Measuring again as
-  the map grows has been tried only in simulation. Phones that hand the page few sensor readings (seen on a
+  something of known size three times on an iPhone: a bank card and an A4
+  sheet came out 6 to 7% short, and once the way it is worked out was
+  changed (2026-12-17), the sheet 11 to 13% long. A phone turned as it is
+  swayed throws the measure out (11% long in simulation, turned to keep one
+  place in view): coach a slide that keeps the phone facing the same way.
+  Measuring again as the map grows has been tried only in simulation. Phones that hand the page few sensor readings (seen on a
   slow Android phone) never measure.
 - A surface is found only where there is something on it to see, and only
   once the phone has moved a little while looking at it: a bare white wall

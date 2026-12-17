@@ -54,10 +54,15 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   a bank card came out about 7% short (2026-12-16) and an A4 sheet 6.4%
   short (2026-12-17). The way each stretch was worked out took the
   tracker's positions as exact, which makes distances short; it was changed
-  on 2026-12-17, and on recordings from that iPhone the measure now comes
-  out 0.2 to 6% larger. Whether that accounts for the shortfall has not yet
-  been tried on a phone. On one recording it gave a scale that looks wrong and is
-  unexplained. A phone held still, or only turned, is never measured, and
+  on 2026-12-17, and the same sheet then read 11 to 13% long. A phone
+  turned as it is swayed moves its accelerometer more or less than its
+  camera: in simulation, turned to keep one place in view, distances came
+  out 11% long, and slid without turning, right. Coach a slide that keeps
+  the phone facing the same way (the tape tutorial's words do), and have
+  lengths marked from above each end. Since the evening of 2026-12-17,
+  turning the phone to aim at things no longer makes the engine measure
+  again; not yet tried on a phone. On one recording it gave a scale that
+  looks wrong and is unexplained. A phone held still, or only turned, is never measured, and
   neither is one whose browser hands the page fewer than about ten motion
   readings a second (seen on the slow Android phone, with the engine on the
   page). A page can give the phone's height above the floor instead

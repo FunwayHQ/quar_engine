@@ -1,6 +1,6 @@
 ---
 title: Coaching, and real sizes
-summary: A measuring tape. QUAR's coaching tells the person how to move the phone, and the page learns when its world is in metres.
+summary: A measuring tape. QUAR's coaching tells the person how to move the phone, the page learns when its world is in metres, and it says what each end landed on.
 page: coaching-and-measuring.html
 ---
 
@@ -18,11 +18,13 @@ People new to AR hold the phone still and wait. The tracking needs the opposite:
 6. to find a surface of the kind the page wants;
 7. to move the phone side to side until distances are measured, when the page wants metres.
 
-The page says which surfaces it wants and that it wants metres:
+The page says which surfaces it wants and that it wants metres, and gives words of its own for that last piece of advice:
 
 <!-- code: coaching-and-measuring.html#imports -->
 
 <!-- code: coaching-and-measuring.html#coaching -->
+
+The words ask for a slide, the phone kept facing the same way. The phone's accelerometer sits a few centimetres from its camera, and a phone turned as it moves carries the one further or less than the other. In simulation, a phone that turned to keep looking at the same place as it swayed made distances about 11% long, and one that slid without turning, within 1%.
 
 `coaching.update()` gives the advice for this moment, `{ topic, words, progress }`, or `null` when there is nothing to say. It is settled in time: a topic must be wanted for a moment (a second, for most; the advice to slow down comes at once) before it is shown, and stays at least two seconds, so it does not flicker as the tracking's state wavers. `progress` runs from 0 to 1 while distances are being measured, and is `null` otherwise.
 
@@ -34,7 +36,7 @@ The page's own hint comes after coaching's: only when the tracking needs nothing
 
 `advice.topic` says which advice it is (`tooFast`, `detail`, `slowly`, `lookBack`, `depth`, `surfaces` or `metres`). The page shows the advice to slow down in a warning colour, since a phone swung too fast is the one thing that keeps every other piece of advice from helping.
 
-To use your own words for a topic, pass `words: { depth: '...' }` to `Coaching`.
+Any topic's words can be changed the same way: `words: { depth: '...' }`, and so on.
 
 ## The tape
 
@@ -44,9 +46,19 @@ The two ends are small spheres, held like the boxes of tutorial 2. The tape is a
 
 <!-- code: coaching-and-measuring.html#mark -->
 
+The page asks the person to hold the phone over each end as they mark it, so that the line of sight comes down steeply. Where the tracking puts the table a little too high or too low, a mark slides along its line of sight, and the steeper the line, the less that moves it along the table: a surface a centimetre too high moves a mark about 4 mm where the line comes down at 70 degrees, and 14 mm where it comes down at 35.
+
 Each frame the page reads where the ends are, rather than remembering where it put them: the tracking may have moved them since, as it corrects itself. Under a metre the length is given to a tenth of a centimetre, so that the tape can be checked against something of known size, such as a bank card (8.56 cm long).
 
 <!-- code: coaching-and-measuring.html#length -->
+
+## What each end landed on
+
+A hit says what it landed on. `hit.kind` is `'surface'` where the line of sight meets a surface the tracking has found, and `hit.surface` is that surface's number; on the QUAR engine it may also be `'points'`, where no surface has been found there but the engine has mapped a level patch of points, or `'beyond'`, a surface's plane continued past its edge. The page keeps each end's hit, and says what the two landed on, for instance "From surface 2 to surface 2." or "From surface 2 to mapped points: not one surface, so the length may be out.":
+
+<!-- code: coaching-and-measuring.html#landed -->
+
+A patch of points is what the engine makes of the things lying where the line of sight comes down: on a busy table, the top of a book or of a keyboard. It is not the table, and an end put there can sit a few centimetres along the line from where it seems. Two ends on one surface make the steadiest length. On Android's own AR every hit is on a surface, numbered where the browser reports its planes.
 
 ## Units
 
@@ -63,15 +75,15 @@ The engine measures real distances with the phone's accelerometer: it compares h
 
 The engine puts its world in metres by making it larger (or smaller) about its origin, all at once: every position is multiplied by a factor. The session calls `onRescale(factor)` in that frame, before `onFrame`.
 
-The engine goes on measuring afterwards. Where the part of its map the camera is on has clearly come away from metres, for instance a part it mapped after the picture was lost, whose scale it could only guess, it makes that part larger or smaller in the same way, and the session calls `onRescale(factor)` again. Measuring again has been tried only in simulation.
+The engine goes on measuring afterwards. Where the part of its map the camera is on has clearly come away from metres, for instance a part it mapped after the picture was lost, whose scale it could only guess, it makes that part larger or smaller in the same way, and the session calls `onRescale(factor)` again. It measures again only from moments in which the phone travelled: turned from one end of a thing to the other, as to measure it, a phone's accelerometer swings about the camera while the camera hardly moves, and until 2026-12-17 that could make the engine measure distances again between two markings. Measuring again has been tried only in simulation.
 
-What the session holds is moved and scaled for you. What the page keeps itself in world units (a length, a position, a path) it must multiply by `factor`, each time. This page keeps none, since it reads the ends each frame, so it only tells the person:
+What the session holds is moved and scaled for you. What the page keeps itself in world units (a length, a position, a path) it must multiply by `factor`, each time. This page keeps none, since it reads the ends each frame. It tells the person, and keeps saying it until the next mark, since a length read before now reads differently; and it counts the times, so that a length that changed between two markings says why:
 
 <!-- code: coaching-and-measuring.html#rescale -->
 
 ## Try it
 
-In the made-up room (`?tracking=preview`) the world is in metres from the start: the table is 80 cm deep. On an iPhone, mark two corners of a table, then move the phone side to side until the tape's length turns from units to centimetres, and see how close it comes to a tape measure.
+In the made-up room (`?tracking=preview`) the world is in metres from the start: the table is 80 cm deep. On an iPhone, mark two corners of a table, then slide the phone side to side until the tape's length turns from units to centimetres, and see how close it comes to a tape measure. Mark the same two places again a few times: in simulation, with both ends on one surface, the lengths agree within a few millimetres.
 
 <!-- page: coaching-and-measuring.html -->
 

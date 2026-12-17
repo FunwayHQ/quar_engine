@@ -800,6 +800,81 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- **Aiming the phone no longer makes the engine measure distances again,
+  and the measuring tape says what each end landed on** (2026-12-17,
+  evening). With the measure worked out afresh (below), the user's iPhone
+  (13 Pro, Safari, on the engine) read the long side of an A4 sheet as
+  33.0 cm, 11 to 13% long, and marked again from the same spot, on a sheet
+  printed or among things on the table, it read differently each time;
+  whether "Distances measured again." showed between markings was not
+  noticed. Their choice: both fixes now, and the tape tried again the next
+  day.
+  - **What simulation showed** (`tests/tape_ground_truth.rs`, new: the
+    tape on a busy table, an A4 sheet printed with small marks among things
+    lying and standing on it, books beside it; a phone 32 cm above it,
+    swayed side to side for nine seconds, then aimed at the sheet's ends
+    mark after mark, each mark where the middle of the picture lands, on
+    an anchor, as the tape does). Turned from one end to the other, a phone
+    turns 20 to 40 degrees while its camera hardly moves (6 mm rms at most
+    in a stretch from one spot, 13 mm from places a few centimetres apart),
+    and its accelerometer, a few centimetres from the camera, swings with
+    the turn. Such stretches agreed well enough to count, with ratios 0.7
+    to 4.9 times the truth, and the part of the map the phone stood on was
+    measured again from them: with the marks put down from places apart,
+    11 times in 9 of 24 sessions, by 0.91 to 1.43 times, so that in one
+    session the same sheet read up to 44% apart from one marking to the
+    next (from one spot, in none of 12).
+  - **The engine** (`AGAIN_TRAVEL` in `src/tracker/metres.rs`, 15 mm). Once
+    the world is in metres, a stretch counts towards measuring a part again
+    only where the camera itself travelled that far by the tracker (rms,
+    once the quadratic is taken out: `Stretch::travel`); stretches of
+    swaying travelled 51 mm or more in simulation, and those that counted
+    on the iPhone recordings 17 to 62 mm. The first measure is not held to
+    it. In the same 24 sessions (and 12 more from one spot) nothing is
+    measured again, and the readings of a session agree as closely in the
+    engine's metres as the tape's geometry allows: 0.1 to 1.2% apart,
+    where they had been up to 44%. Four tests hold four of them
+    (`marking_from_one_spot_keeps_the_worlds_size_1` and `_2`,
+    `marking_from_places_apart_keeps_the_worlds_size_5` and `_8`, the last
+    two measured again while aiming before), each length within 3% of the
+    others against the true distance between where its marks' lines of
+    sight meet the table. `tests/metres_ground_truth.rs` passes as it
+    did, "turned round and back" measured again as before; the replays of
+    the ten recordings are the same to the last digit, and none is measured
+    again, as before.
+  - **What else simulation showed** (not changed here). A phone turned as
+    it is swayed moves its accelerometer more or less than its camera: with
+    the accelerometer 2 cm across and 5 cm along the phone from the camera,
+    a sway that keeps the sheet in the middle of the picture made the first
+    measure 11% long, a slide kept square right (the turning sway without
+    the lever, 0.6% short). On the recordings, one lever fitted over every
+    stretch that counted moves single stretches by -7.5 to +6.5% and the
+    first measures by +0.2, -1.5 and -3%. Level surfaces found in 4 of the
+    6 recordings that find one lean 5.4 to 6.9 degrees against up, steadily,
+    so that a length along the view comes out about 10% long or short. An
+    end on a level patch of mapped points jumps from frame to frame (7.8 cm
+    at the 90th percentile on the sideways recording, 0.06 to 0.13 cm on a
+    surface); in simulation, marked from one spot on a busy table, every end
+    landed on the table's surface, even with books 3 to 7 cm high beside the
+    sheet, and from places apart 5 of 240 on points, at the table's height.
+  - **The tape** (`coaching-and-measuring.html` and its tutorial). Under
+    the length it says what each end landed on ("From surface 2 to surface
+    2."; `mapped points` for a level patch of points, `past its edge` for a
+    surface's plane continued), in amber with "not one surface, so the
+    length may be out" unless both ends are on one surface. Once distances
+    are in metres it counts the times they were measured again, and keeps
+    "Distances measured again." there, out of coaching's way, until the
+    next mark. It asks for each end to be marked from above it (an end a
+    centimetre too high moves 3.6 mm along the table where the line of
+    sight comes down at 70 degrees, 14 mm at 35), and coaching asks, in the
+    page's words, for a slide: "Slide the phone side to side, without
+    turning it, to measure distances." The site tests check the words in
+    the made-up room (both ends on the table, then one on the floor) and on
+    the engine with the room's camera swayed (`the tape in metres`).
+  - Not yet tried on a phone (`documentation/PHONE-CHECKS.md`, check 19:
+    marked from above, mark after mark from one spot, reading what each
+    end landed on and the count).
+
 - **Distances measured with the accelerometer are no longer made short by
   the tracker's own errors** (2026-12-17). Twice the tutorials' measuring
   tape read short on the user's iPhone (Safari, on the engine): a bank card

@@ -28,12 +28,16 @@
     #hint.slow-down {
       background: #ff7a7a; color: #130c22;
     }
-    #length {
-      position: absolute; left: 0; right: 0; margin: 0;
+    #readout {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
       top: calc(env(safe-area-inset-top) + 16px);
-      text-align: center; font-size: 28px; font-weight: 700;
+      max-width: 420px; text-align: center;
       text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
     }
+    #readout p { margin: 4px 0 0; }
+    #readout p:empty { display: none; }
+    #length { font-size: 28px; font-weight: 700; }
+    #ends.apart { color: #ffb84d; }
     #actions {
       position: absolute; left: 0; right: 0;
       bottom: calc(env(safe-area-inset-bottom) + 28px);
@@ -58,7 +62,11 @@
   <main>
     <div id="stage">
       <canvas id="scene"></canvas>
-      <p id="length"></p>
+      <div id="readout">
+        <p id="length"></p>
+        <p id="ends"></p>
+        <p id="measures"></p>
+      </div>
       <p id="hint" hidden></p>
       <div id="actions" hidden>
         <button id="mark-btn" type="button" disabled>Mark</button>
@@ -131,9 +139,14 @@
 
     // [coaching]
     // Advice in the order the tracking needs it, then a surface of any
-    // kind, then the motion that measures distances.
+    // kind, then the motion that measures distances, in words of the
+    // page's own: a slide, the phone kept facing the same way.
     const coaching = new Coaching(session, {
       surfaces: 'any', metres: true,
+      words: {
+        metres: 'Slide the phone side to side, without turning it, '
+          + 'to measure distances.',
+      },
     });
     // [/coaching]
 
@@ -167,8 +180,8 @@
         words = told;
       } else if (ends.length < 2) {
         words = ends.length === 0
-          ? 'Point at where to measure from, and tap Mark.'
-          : 'Now point at where to measure to, and tap Mark.';
+          ? 'Hold the phone over where to measure from, and tap Mark.'
+          : 'Now hold it over where to measure to, and tap Mark.';
       }
       if ($('hint').textContent !== words) $('hint').textContent = words;
       $('hint').hidden = words === '';
@@ -187,11 +200,46 @@
         new THREE.MeshStandardMaterial({ color: 0xffb84d }),
       );
       end.position.fromArray(hit.position);
+      end.userData.hit = hit; // what it landed on
       scene.add(end);
       session.hold(end);
       ends.push(end);
+      againSinceMark = false;
+      showEnds();
+      showMeasures();
     }
     // [/mark]
+
+    // [landed]
+    // What a hit landed on, in words. On the QUAR engine a hit lands on
+    // a surface it has found (`kind` 'surface'), on a level patch of the
+    // points it has mapped ('points': things lying on a table, say), or
+    // on a surface's plane continued past its edge ('beyond'). A
+    // surface keeps its number while it is followed.
+    function landedOn(hit) {
+      if (hit.kind === 'points') return 'mapped points';
+      const surface = hit.surface === null
+        ? 'a surface' : `surface ${hit.surface}`;
+      return hit.kind === 'beyond' ? `${surface} past its edge` : surface;
+    }
+
+    // What each end landed on. On one surface, the length is as good as
+    // the surface found; otherwise an end may sit off the true height,
+    // and the length be out. (Where the browser names no surfaces, both
+    // are null, and the page cannot tell.)
+    function showEnds() {
+      const [a, b] = ends.map((end) => end.userData.hit);
+      if (!b) {
+        $('ends').textContent = '';
+        return;
+      }
+      const one = a.kind === 'surface' && b.kind === 'surface'
+        && a.surface === b.surface;
+      $('ends').textContent = `From ${landedOn(a)} to ${landedOn(b)}`
+        + (one ? '.' : ': not one surface, so the length may be out.');
+      $('ends').classList.toggle('apart', !one);
+    }
+    // [/landed]
 
     // [length]
     function showLength() {
@@ -220,20 +268,34 @@
     // [rescale]
     // On the engine: the world has just been put in metres, every
     // position in it made `factor` times larger; or, later, the part of
-    // it the camera is on, measured again. Held things moved with it.
-    // This page keeps no lengths of its own, so it only says so.
+    // it the camera is on, measured again. Held things moved with it,
+    // so a length read before reads differently now: say so until the
+    // next mark. This page keeps no lengths of its own.
     let measures = 0;
+    let againSinceMark = false;
     session.onReset(() => {
       measures = 0;
+      againSinceMark = false;
+      showMeasures();
     });
     session.onRescale((factor) => {
       measures += 1;
-      told = measures === 1
-        ? 'Distances are now in metres.'
-        : 'Distances measured again.';
-      toldUntil = Date.now() + 3000;
+      if (measures === 1) {
+        told = 'Distances are now in metres.';
+        toldUntil = Date.now() + 3000;
+      } else {
+        againSinceMark = true;
+      }
+      showMeasures();
       console.log(`World made ${factor.toFixed(3)} times as large`);
     });
+
+    // Once in metres: how many times distances were measured again.
+    function showMeasures() {
+      $('measures').textContent = measures === 0 ? ''
+        : (againSinceMark ? 'Distances measured again. ' : '')
+          + `Times measured again: ${measures - 1}.`;
+    }
     // [/rescale]
 
     function clear() {
@@ -242,6 +304,7 @@
         scene.remove(end);
       }
       ends.length = 0;
+      showEnds();
     }
 
     $('mark-btn').addEventListener('click', mark);
