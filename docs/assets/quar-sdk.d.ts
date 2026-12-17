@@ -319,6 +319,15 @@ interface FrameReport {
      * the whole world: measured again, it had come away from metres.
      */
     metres_again: boolean;
+    /**
+     * The tracker came back to a part of its map it had left and took out the
+     * drift of the walk since, spreading the correction along the way it
+     * walked: over this many keyframes, so that what was mapped and anchored
+     * early in the walk moved by little and what was mapped lately by the
+     * whole correction. 0 in every other frame, and where the correction
+     * moved what was mapped since in one piece.
+     */
+    spread_over: number;
 }
 /**
  * The engine's `Tracker6DoFHandle`, as far as this wrapper uses it.

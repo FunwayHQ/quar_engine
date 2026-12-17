@@ -58,7 +58,9 @@ const TWO_WALLS_LEFT: f64 = 3.0;
 const ROUND_ROOM: u64 = 13;
 const ROUND_FIRST: f64 = 3.0;
 const ROUND_SECOND: f64 = 3.0;
-const ROUND_LEFT: f64 = 10.0;
+/// At the end of a walk round the room, the camera within this share of the
+/// distance to the wall ahead of where it truly is.
+const ROUND_ASTRAY: f64 = 0.04;
 
 fn smooth(s: f64) -> f64 {
     let u = s.clamp(0.0, 1.0);
@@ -403,6 +405,10 @@ struct Shot {
     mode: &'static str,
     /// The tracker found its place in the map again from the picture alone.
     relocalized: bool,
+    /// The tracker took out drift by meeting an older part of its map, and
+    /// spread the correction over this many keyframes of the walk since it
+    /// was left (0 in other frames, and where it moved it all in one piece).
+    spread_over: u32,
     /// Mapped points the pose rests on, and lost ones found again.
     map_points: u32,
     refound: u32,
@@ -655,7 +661,7 @@ fn run(take: &Take) -> Session {
         let report = tracker.frame_report();
         if std::env::var("QUAR_DETAIL").is_ok() {
             eprintln!(
-                "    frame {i:3} {:5.2} s {:9} matches {:3} turn {:3} travel {:3} parallax {:5.2} share {:.2} gap {:6.2} gyro {} {:?} keyframe {} map {:3} refound {:2} size {:4}{}{}{}",
+                "    frame {i:3} {:5.2} s {:9} matches {:3} turn {:3} travel {:3} parallax {:5.2} share {:.2} gap {:6.2} gyro {} {:?} keyframe {} map {:3} refound {:2} size {:4}{}{}{}{}",
                 shown_ms / 1000.0,
                 report.mode,
                 report.matches,
@@ -671,6 +677,11 @@ fn run(take: &Take) -> Session {
                 report.map_refound,
                 report.map_size,
                 if report.relocalized { " relocalized" } else { "" },
+                if report.spread_over > 0 {
+                    format!(" drift spread over {} keyframes", report.spread_over)
+                } else {
+                    String::new()
+                },
                 match (&second_thing, second.last()) {
                     (Some((anchor, ..)), Some((at, anchored, _))) if *at == shown_ms / 1000.0 => format!(
                         "; the second thing {anchored:.1} px off{}",
@@ -694,6 +705,7 @@ fn run(take: &Take) -> Session {
             off,
             mode: report.mode,
             relocalized: report.relocalized,
+            spread_over: report.spread_over,
             map_points: report.map_points,
             refound: report.map_refound,
             tracked: tracker.tracked_point_count(),
@@ -1069,7 +1081,9 @@ fn after_a_walk_round_the_room_what_was_hung_is_in_its_place() {
     // their places for good (in this room 29 px and 66 px). The first wall's
     // points are now looked for anywhere in the picture once they have
     // been out of view a while, and what was mapped on the way is moved
-    // onto them, rescaled where its scale has drifted.
+    // onto them, rescaled where its scale has drifted, each part of it by
+    // its share of the correction (moved in one piece, the camera ended
+    // 17.5% of the wall's distance astray here).
     let session = run(&Take {
         seconds: ROUND_ONCE_MORE + 3.0,
         second_at: Some(5.0),
@@ -1086,6 +1100,48 @@ fn after_a_walk_round_the_room_what_was_hung_is_in_its_place() {
         first < ROUND_FIRST,
         "back where the walk began the first thing is up to {first:.2} px from its place"
     );
+    second_thing_in_its_place(&session);
+}
+
+#[test]
+fn what_was_hung_early_on_a_long_walk_stays_in_its_place() {
+    // As the walk round the room, smoothly, in a room in which it drifts by
+    // 14% of the wall's distance before the first wall comes back into
+    // view. The second thing was hung early in the walk, when the camera
+    // had drifted by little. Moved with everything mapped since by the
+    // whole of the drift, it was 95 px from its place when it was looked at
+    // again, and the camera 13% astray at the end. Each keyframe of the walk
+    // now moves by its share of the correction, and what was placed from it
+    // with it.
+    let session = run(&Take {
+        seconds: ROUND_ONCE_MORE + 3.0,
+        second_at: Some(5.0),
+        ..walk_round(14, 0.0, 0.0)
+    });
+    second_thing_in_its_place(&session);
+}
+
+#[test]
+fn what_was_hung_early_on_a_rough_walk_stays_in_its_place() {
+    // The same with footfalls, in another room: the second thing was 63 px
+    // from its place when it was looked at again, and the camera 21% astray
+    // at the end.
+    let session = run(&Take {
+        seconds: ROUND_ONCE_MORE + 3.0,
+        second_at: Some(5.0),
+        ..walk_round(16, 1.5, 16.0)
+    });
+    second_thing_in_its_place(&session);
+}
+
+/// After a walk round the room: the drift was taken out and spread along
+/// the walk; the second thing, looked at again once the walk is over, is
+/// on its place; the camera ends where it truly is.
+fn second_thing_in_its_place(session: &Session) {
+    assert!(
+        session.shots.iter().any(|shot| shot.spread_over > 0),
+        "no correction was spread along the walk"
+    );
     let seen_again: Vec<&(f64, f64, f64)> = session
         .second
         .iter()
@@ -1096,14 +1152,15 @@ fn after_a_walk_round_the_room_what_was_hung_is_in_its_place() {
         "the second thing is hardly seen again"
     );
     let anchored = seen_again.iter().map(|shot| shot.1).fold(0.0, f64::max);
-    let left = seen_again.iter().map(|shot| shot.2).fold(0.0, f64::max);
     assert!(
         anchored < ROUND_SECOND,
         "on its anchor the second thing is up to {anchored:.2} px off"
     );
+    let astray = session.shots.last().map_or(f64::NAN, |shot| shot.astray);
     assert!(
-        left > ROUND_LEFT,
-        "left where it was put it would be only {left:.2} px off: nothing was moved"
+        astray < ROUND_ASTRAY,
+        "the camera ends {:.1}% of the wall's distance astray",
+        100.0 * astray
     );
 }
 
@@ -1335,12 +1392,14 @@ fn report() {
             let (first, first_last) = round.off_from(ROUND_TURNS[3]);
             let after = |t: f64| round.second.iter().filter(move |(at, ..)| *at >= t);
             let last = round.second.last();
+            let astray = round.shots.last().map_or(f64::NAN, |shot| shot.astray);
             eprintln!(
-                "room {seed}, {name}: the first thing at most {first:.1} px off once back, {first_last:.1} at the end; the second, hung at 5 s, seen again: on its anchor at most {:.1} px off, {:.1} at the end (left where it was first put {:.1}); located at the end: {}",
+                "room {seed}, {name}: the first thing at most {first:.1} px off once back, {first_last:.1} at the end; the second, hung at 5 s, seen again: on its anchor at most {:.1} px off, {:.1} at the end (left where it was first put {:.1}); located at the end: {}; the camera {:.1}% of the wall's distance astray at the end",
                 after(ROUND_ONCE_MORE + 1.8).map(|(_, anchored, _)| *anchored).fold(0.0, f64::max),
                 last.map_or(f64::NAN, |(_, anchored, _)| *anchored),
                 last.map_or(f64::NAN, |(_, _, left)| *left),
-                round.located.last().is_some_and(|(_, located)| *located)
+                round.located.last().is_some_and(|(_, located)| *located),
+                100.0 * astray
             );
         }
         for (name, from, take) in sessions {

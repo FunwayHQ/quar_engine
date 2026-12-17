@@ -65,7 +65,8 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   been in view, a table top can be taken for it.
 - **Drift.** Placed things stay put while the camera stays near what it has
   mapped, and drift is taken back out when it comes back to a mapped part
-  from about the same side and distance. Coming back from the other side,
+  from about the same side and distance, spread along the way it walked so
+  that what was placed early on a walk stays put too (in simulation only). Coming back from the other side,
   or from much further off, the place is not recognised. After a fast swing
   that smears the picture, a placed thing can be drawn at a best guess
   (`located` false) until its surroundings are seen again. A rough walk

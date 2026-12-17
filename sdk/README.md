@@ -679,7 +679,8 @@ Where a page drives the engine's tracker itself, without the session.
   to a part of its map that it had drifted away from (after looking
   elsewhere for a while, or after a swing of the arm that smeared the
   picture), what it mapped in between is moved by the drift that is taken
-  out, and a thing placed in between has to move with it, or it ends up
+  out (each part of it by its share, along the way the phone walked), and a
+  thing placed in between has to move with it, or it ends up
   beside the wall it was hung on. So a place that something is put on is
   given to the engine (`tracker.placeAnchor`) and read again with every
   frame (`tracker.getAnchor`): the engine carries its anchors along. The
@@ -766,7 +767,7 @@ asking and the feeding, and so does the session.
 | `gyroStatus`, `gyroAgreement`, `gyroDelayMs`, `gyroAxisOrder` | Where the check of the gyroscope stands and what it found. |
 | `gyroWaitingFor` | While it is being checked, what the check is waiting for: `turning` (the phone has to turn a little), `readings` (they reach the engine more than a tenth of a second apart, as on a page too busy with each frame), `matches` (too few points in view), `times` (frames come without their capture time); null otherwise. |
 | `gyroReading`, `setGyroReading(reading)` | How the gyroscope is read once it is in use (`{ axisOrder, delayMs }`), and handing a reading kept from an earlier session to a new tracker. |
-| `frameReport()` | What the tracker made of the last frame: turned, travelled or held, inlier counts, parallax, mapped points in use, whether it found its place in its map again (`relocalized`). |
+| `frameReport()` | What the tracker made of the last frame: turned, travelled or held, inlier counts, parallax, mapped points in use, whether it found its place in its map again (`relocalized`), and over how many keyframes it spread a correction of drift along the way the phone walked (`spread_over`). |
 | `sceneDistance`, `smoothing`, `fieldOfView` / `setFieldOfView()`, `setIntrinsics()` | Settings. Changing the lens restarts tracking; changing the scene distance rescales the world. |
 | `getMapPoints()`, `getMapPointsForThreeJS()`, `getMapPointCount()`, `clearMapPoints()` | The map: points placed in the world, each once. |
 | `getSettledMapPoints()`, `getSettledMapPointsForThreeJS()` | The mapped points whose place is known well (seen from far enough apart): the ones to fit surfaces through. |

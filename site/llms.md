@@ -5,7 +5,7 @@
 What it does, as of 2026-12-16:
 
 - Follows the camera in six degrees of freedom (turning and moving) from the camera's picture, helped by the gyroscope where the browser gives it. No markers are needed.
-- Finds floors, table tops and walls, answers hit tests on them, and keeps placed things on anchors that move with the map when it is put right.
+- Finds floors, table tops and walls, answers hit tests on them, and keeps placed things on anchors that move with the map when it is put right. The correction of a walk round a room is spread along the way the phone walked, so what was placed early on the walk stays put (since 2026-12-16; in simulation only).
 - Measures distances in metres from the accelerometer once the phone has been moved side to side for a few seconds, and measures them again as its map grows (that only in simulation so far). Until then, a page can say how high the phone is held above the floor, and the engine's world is sized by the floor once it is found (which takes a step or so): as right as that height (in the SDK session since 2026-12-16; not yet tried on a phone).
 - Reads QR codes (versions 1 to 6) and places things on them; finds and follows registered pictures, and labels round bottles and cups.
 - Coaches the person holding the phone, takes photos and videos of what is shown, and runs in A-Frame scenes (seen working on an iPhone and an Android phone) and on headsets' browsers (tried only in an emulator).

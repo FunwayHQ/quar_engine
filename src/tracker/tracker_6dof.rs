@@ -34,6 +34,7 @@ use super::map::{meeting_point, turned_about, Glance, Looks, Map, MapPoint, Patc
 use super::map_pose::{pose_from_map, MapFit, RotationPrior};
 use super::metres::{Measured, Metres, Units, Waiting, USUAL_DELAY_MS};
 use super::pose_filter::PoseSmoother;
+use super::pose_graph::{Keyframe, Spread};
 use super::pyramid::build_pyramid;
 use super::rotation_fit::{fit_rotation_ransac, RotationFit};
 use super::surfaces::{each_place_once, Landing, Surface, SurfacePoint, Surfaces};
@@ -163,7 +164,8 @@ const MATCH_NOISE_PX: f64 = 0.5;
 /// scene, whatever the tracker comes to think of its own past. The tracker
 /// does revise that: when it finds its way back to a part of the map it had
 /// drifted away from, everything it mapped in between is moved by the drift
-/// that is taken out, and an anchor placed in between moves with it.
+/// that is taken out (by its share of it, where the correction is spread
+/// along the walk), and an anchor placed in between moves with it.
 #[derive(Debug, Clone, Copy)]
 struct Anchor {
     /// Where it is, in world coordinates.
@@ -258,6 +260,11 @@ pub struct FrameReport {
     /// what was anchored on it): measured again, it had come away from
     /// metres. The rest of the map was left as it was.
     pub metres_again: bool,
+    /// Drift was taken out in this frame (the tracker came back to a part of
+    /// its map it had left) and the correction was spread along the way the
+    /// camera walked since: over this many keyframes. 0 otherwise, also
+    /// where the correction moved what was mapped since in one piece.
+    pub spread_over: u32,
 }
 
 impl Default for FrameReport {
@@ -283,6 +290,7 @@ impl Default for FrameReport {
             metres_agreement: 0.0,
             metres_applied: 0.0,
             metres_again: false,
+            spread_over: 0,
         }
     }
 }
@@ -338,6 +346,10 @@ pub struct Tracker6DoF {
     /// What the page has asked to have kept in place, by number (a removed
     /// one leaves its number unused)
     anchors: Vec<Option<Anchor>>,
+    /// The step from the keyframe to the next is not one the tracker
+    /// followed in the picture (it was lost, could not be matched, or the
+    /// pose leapt onto the map): a correction is not spread across it.
+    walk_broken: bool,
 
     // ==================== Keyframe-Based Pose ====================
     /// Number of points the keyframe started with
@@ -457,6 +469,7 @@ impl Tracker6DoF {
             relocalize_wait: RELOCALIZE_INTERVAL,
             relocalize_turn: 0,
             anchors: Vec::new(),
+            walk_broken: true,
 
             // Keyframe-based pose
             keyframe_point_count: 0,
@@ -945,6 +958,25 @@ impl Tracker6DoF {
         }
     }
 
+    /// Move the anchors of the part `from` as `Map::carry_over_along` moves
+    /// its points, each by the move for the frame it was placed in, and
+    /// count them to the part `into`.
+    #[inline(never)]
+    pub(super) fn carry_anchors_along(&mut self, from: u32, into: u32, spread: &Spread) {
+        for anchor in self
+            .anchors
+            .iter_mut()
+            .flatten()
+            .filter(|anchor| anchor.island == from)
+        {
+            let by = spread.at(anchor.placed);
+            anchor.position = by.apply(&anchor.position);
+            anchor.turned = by.turn.mul(&anchor.turned);
+            anchor.scaled *= by.size;
+            anchor.island = into;
+        }
+    }
+
     /// The anchors of the part `from` that were placed after the frame
     /// `since` go with what was mapped since then, to the part `into`.
     pub(super) fn part_anchors_off(&mut self, from: u32, since: u32, into: u32) {
@@ -1313,6 +1345,7 @@ impl Tracker6DoF {
                         // is mapped from here on does not hang together
                         // with what was mapped up to here.
                         self.begin_a_part();
+                        self.walk_broken = true;
                     }
                 }
 
@@ -1371,12 +1404,16 @@ impl Tracker6DoF {
                                 self.current_pose.translation =
                                     [position.x as f32, position.y as f32, position.z as f32];
                                 self.pose_jumped = true;
+                                // The walk so far was told in that world too.
+                                self.map.forget_keyframes();
+                                self.walk_broken = true;
                             }
                         }
                         if self.map.len() > 0 {
                             // The next map sets a scale of its own.
                             self.metres.rescaled(None);
                             self.map.clear();
+                            self.walk_broken = true;
                             self.forget_surfaces();
                             self.scene_depth_lately = self.scale as f64;
                             self.map_tracking = false;
@@ -1406,6 +1443,7 @@ impl Tracker6DoF {
                 self.gyro_in_use = in_use;
 
                 let mut found_again = false;
+                let finding = self.finding_the_map;
                 if self.map_tracking || self.relocalized {
                     let moved = pose_position(&self.current_pose)
                         .sub(&pose_position(&before))
@@ -1430,6 +1468,13 @@ impl Tracker6DoF {
                 }
                 if found_again {
                     self.pose_jumped = true;
+                    // Where two parts of the map were put together, the
+                    // walk was moved with them and still hangs together.
+                    // Otherwise the pose leapt onto the map from where it
+                    // had drifted to (or had been lost).
+                    if !self.rejoined || self.relocalized || finding {
+                        self.walk_broken = true;
+                    }
                     // The pose has come back onto the map from somewhere
                     // else. Sightings noted from the mistaken pose would put
                     // points in the wrong place, and the keyframe carries
@@ -1470,6 +1515,7 @@ impl Tracker6DoF {
                 self.begin_a_part();
                 self.turn_by_gyro(gyro_turn);
                 self.detect_features(&curr_gray);
+                self.walk_broken = true;
                 self.start_keyframe();
                 self.frame_report.mode = "restarted";
                 self.frame_report.new_keyframe = true;
@@ -1482,6 +1528,7 @@ impl Tracker6DoF {
             self.begin_a_part();
             self.turn_by_gyro(gyro_turn);
             self.detect_features(&curr_gray);
+            self.walk_broken = true;
             self.start_keyframe();
             if self.frame_count > 1 {
                 self.frame_report.mode = "restarted";
@@ -1542,6 +1589,14 @@ impl Tracker6DoF {
         self.keyframe_point_count = self.tracks.len();
         self.keyframe_frame = self.frame_count;
         self.keyframe_pose = self.current_pose;
+        // And the walk remembers it, for spreading a correction along it.
+        self.map.remember_keyframe(Keyframe {
+            frame: self.frame_count,
+            centre: pose_position(&self.current_pose),
+            island: self.island,
+            joined: !self.walk_broken,
+        });
+        self.walk_broken = false;
 
         // Tracks not yet in the map are placed from where they were first
         // seen. While the pose comes from the map, every pose is in the
@@ -1634,6 +1689,7 @@ impl Tracker6DoF {
         self.relocalize_next = 0;
         self.relocalize_wait = RELOCALIZE_INTERVAL;
         self.relocalize_turn = 0;
+        self.walk_broken = true;
         // The world begins again: nothing placed in the old one is in it.
         // (The numbers are not given out again, so that a page still
         // holding one of them is not handed somebody else's anchor.)
@@ -1820,6 +1876,7 @@ impl Tracker6DoF {
         // The next map sets a scale of its own.
         self.metres.rescaled(None);
         self.map.clear();
+        self.walk_broken = true;
         self.forget_surfaces();
         self.scene_depth_lately = self.scale as f64;
         self.map_tracking = false;

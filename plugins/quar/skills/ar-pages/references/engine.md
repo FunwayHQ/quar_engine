@@ -265,7 +265,8 @@ field of view let go of all of them.
 
 - `frame_report()` says what was decided for the last frame (turned,
   travelled, held, unmatched, restarted; inliers, parallax, the gyroscope's
-  part, mapped points in use).
+  part, mapped points in use; `spread_over`, in the frame a drift was taken
+  out along the way the phone walked, over how many keyframes).
 - `tracked_points()`, `map_point_count()`, `gyro_status()`,
   `gyro_waiting_for()`.
 - A pose of `null` means there is none for that frame: draw nothing new.

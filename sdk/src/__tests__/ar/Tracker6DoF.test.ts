@@ -40,6 +40,7 @@ const REPORT: FrameReport = {
   metres_agreement: 0,
   metres_applied: 0,
   metres_again: false,
+  spread_over: 0,
 };
 
 // A floor 1.2 below the camera and a wall 3 ahead, as the engine gives them

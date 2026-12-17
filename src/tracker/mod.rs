@@ -24,6 +24,7 @@ pub mod metres;
 mod optical_flow;
 pub mod pnp;
 pub mod pose_filter;
+mod pose_graph;
 mod pyramid;
 pub mod robust;
 pub mod rotation_fit;
@@ -235,7 +236,7 @@ impl Tracker6DoFHandle {
     /// parallax_deg, travel_share, gyro_gap_deg, gyro_used, gyro_evidence,
     /// map_points, map_refound, map_size, map_reseated, map_parted,
     /// relocalized, metres_stretch, metres_agreement, metres_applied,
-    /// metres_again }`.
+    /// metres_again, spread_over }`.
     ///
     /// `mode` is how the frame was explained relative to the keyframe:
     /// "first", "turned" (the camera only turned since the keyframe),
@@ -267,7 +268,12 @@ impl Tracker6DoFHandle {
     /// parts, seen apart from this one) is left as it was. Either way, what
     /// was anchored there grows with it (`anchor_pose(id).scale`), nothing
     /// moves in the picture, and a page multiplies what it keeps in the
-    /// world's units by the factor.
+    /// world's units by the factor. `spread_over` is, in a frame in which
+    /// the tracker came back to a part of its map it had left and took out
+    /// the drift of the walk since, how many keyframes of that walk the
+    /// correction was spread over: what was mapped and anchored early in it
+    /// moved by little, what was mapped lately by the whole correction (0
+    /// otherwise, also where the correction moved it all in one piece).
     #[wasm_bindgen]
     pub fn frame_report(&self) -> JsValue {
         serde_wasm_bindgen::to_value(&self.tracker.frame_report()).unwrap_or(JsValue::NULL)

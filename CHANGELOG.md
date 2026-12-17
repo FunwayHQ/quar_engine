@@ -6,6 +6,68 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **A correction of drift is spread along the walk** (phase 11,
+  2026-12-16). When the tracker comes back to what it mapped before a walk
+  and takes out the drift gathered on the way, it used to move everything
+  mapped since in one piece, by the drift at the walk's end: what was
+  mapped early in the walk, with little drift, was put out of place. In
+  three of twelve simulated walks round a room, a thing hung on the second
+  wall came back into view 52 to 95 px off, and the camera ended up to 21%
+  of the wall's distance astray.
+  - What is kept: every keyframe, with the frame it began in, where the
+    camera was, the part of the map it stood on, and whether the tracker
+    came to it from the one before by following the picture
+    (`Map::remember_keyframe`, at least the last 900); and for every map
+    point and anchor, the frame in which it was last placed.
+  - When: the tracker's own part of the map is carried over into an older
+    part (`meet_another_part`), and the keyframes since the last one on the
+    older part are one unbroken walk, with nothing of the part placed
+    before the walk began. A walk broken by the picture lost, a smeared
+    frame not matched while off the map, a leap onto the map, or the
+    orientation put right as the gyroscope came into use, is moved in one
+    piece, as before.
+  - How (`src/tracker/pose_graph.rs`, a pose graph of the simplest kind: a
+    chain with its two ends known): the last keyframe on the older part
+    stays, and the camera of the moment takes the whole correction. The
+    turn and the size grow evenly between them, each step between two
+    keyframes keeps its course and length as it was followed, and what
+    that leaves over is shared out equally between the steps. Each point
+    and anchor moves as the frame it was placed in. Shared out by each
+    step's length instead, the thing on the second wall came back 0.5 to
+    3.3 px off in the six walks the spread changes, where equal shares put
+    it 0.3 to 1.9 px off.
+  - In the twelve simulated walks round (`tests/placed_ground_truth.rs`,
+    rooms 11 to 16, smoothly and with footfalls) the thing on the second
+    wall is within 0.1 to 1.9 px of its place when it is looked at again,
+    and the camera ends 0.3 to 2.9% of the wall's distance from where it
+    truly is. In two of them the thing came back a little further off than
+    before (1.5 px against 0.8, and 1.1 against 0.8), where the camera had
+    ended 17.5% and 16.2% astray and now ends 1.3% and 2.5%. No other
+    session in those rooms came out worse; one in which
+    the place had been found again from the picture alone no longer needs
+    to (the thing in it 0.2 px off either way). Three new tests hold walks
+    round in rooms 13, 14 and 16: the second thing within 3 px, the camera
+    within 4%.
+  - `frame_report().spread_over` gives the number of keyframes, in the
+    frame a correction is spread (`spread_over` on the SDK's `FrameReport`
+    too); `tools/replay.mjs` says so, and its table has the column.
+  - On the ten recordings over five starts each, the poses are the same to
+    the last digit in 47 of the 50 replays. In three a correction is
+    spread, over 2 or 3 keyframes (sideways, from two starts; past the
+    desk, from one): the poses after it move by at most 0.4% of the scene
+    distance and 0.14 degrees, and the slide is the same to a tenth of a
+    pixel, rms and worst frame alike.
+  - What it costs: the spread itself takes 0.17 to 0.28 ms natively on a
+    laptop, once, in the frame of the correction, nearly all of it moving
+    1,200 to 1,500 mapped points (four walks round). That frame took 14 to
+    19 ms natively and 20 to 24 ms in WebAssembly under Node, about twice a
+    usual one, and as long with the part moved in one piece (three runs
+    each): the time goes on finding the older part again, not on spreading
+    the correction.
+  - The engine grew by 8.8 KB (4.2 KB gzipped), to 749.7 KB (309.1 KB
+    gzipped). Not tried on a phone: check 13 of
+    `documentation/PHONE-CHECKS.md` asks for a walk round a room.
+
 - **Lighter frames for a slow phone, to compare by hand** (2026-12-16). On
   the Galaxy A51 in Chrome, hit testing on QUAR's engine
   (`?tracking=engine`) ran the tracker in its worker for the first time:

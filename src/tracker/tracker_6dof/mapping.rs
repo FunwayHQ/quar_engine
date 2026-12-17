@@ -5,6 +5,7 @@ use super::keyframe::RelativeMotion;
 use super::*;
 use crate::features::KeyPoint;
 use crate::tracker::describe::{upright_turn, Describer};
+use crate::tracker::pose_graph::{spread, Move};
 
 /// Map points are kept if their depth lies within these multiples of the
 /// assumed scene depth.
@@ -690,8 +691,21 @@ impl Tracker6DoF {
             // (p - here.centre)`.
             let turn = fit.rotation.mul(&here.0.transpose());
             let shift = fit.centre.sub(&turn.mul_vec(&here.1).scale(size));
-            self.map.carry_over(self.island, other, &turn, size, &shift);
-            self.carry_anchors(Some(self.island), other, &turn, size, &shift);
+            // What was mapped early on the walk since the older part was
+            // left had drifted by less than the camera has by now: the
+            // correction is spread along the walk where it can be.
+            let end = Move { turn, size, shift };
+            match self.spread_along_the_walk(other, &here.1, &end) {
+                Some(spread) => {
+                    self.map.carry_over_along(self.island, other, &spread);
+                    self.carry_anchors_along(self.island, other, &spread);
+                    self.frame_report.spread_over = spread.keyframes() as u32;
+                }
+                None => {
+                    self.map.carry_over(self.island, other, &turn, size, &shift);
+                    self.carry_anchors(Some(self.island), other, &turn, size, &shift);
+                }
+            }
             self.scene_depth_lately *= size;
             self.recent_step *= size;
             // The tracker's units are now the older part's.
@@ -721,6 +735,61 @@ impl Tracker6DoF {
             self.metres.carried(other, self.island, 1.0 / size);
             false
         }
+    }
+
+    /// The correction `end` (the move that puts the camera of the moment,
+    /// at `now`, where the part `older` says it is) spread along the walk
+    /// since the tracker left that part (`pose_graph`): over the keyframes
+    /// begun on its own part since its last keyframe on `older`, every step
+    /// between them one it followed in the picture. `None` where there is no
+    /// such walk, and the tracker's part is carried over in one piece: the
+    /// picture was lost or could not be matched on the way, the walk began
+    /// on yet another part, or something of the tracker's part was placed
+    /// before it.
+    #[inline(never)]
+    fn spread_along_the_walk(&self, older: u32, now: &Vec3, end: &Move) -> Option<Spread> {
+        if self.walk_broken || self.relocalized || self.frame_report.mode == "unmatched" {
+            return None;
+        }
+        let keyframes = self.map.keyframes();
+        let walked = keyframes
+            .iter()
+            .rev()
+            .take_while(|keyframe| keyframe.island == self.island)
+            .count();
+        if walked == 0 || walked == keyframes.len() {
+            return None;
+        }
+        let start = keyframes.len() - walked - 1;
+        let left = &keyframes[start];
+        if left.island != older
+            || keyframes[start + 1..]
+                .iter()
+                .any(|keyframe| !keyframe.joined)
+            || keyframes[..start]
+                .iter()
+                .any(|keyframe| keyframe.island == self.island)
+        {
+            return None;
+        }
+        let since = left.frame;
+        let placed_before = self
+            .map
+            .iter()
+            .any(|(_, point)| point.island == self.island && point.placed < since)
+            || self
+                .anchors
+                .iter()
+                .flatten()
+                .any(|anchor| anchor.island == self.island && anchor.placed < since);
+        if placed_before {
+            return None;
+        }
+        let chain: Vec<(u32, Vec3)> = keyframes[start..]
+            .iter()
+            .map(|keyframe| (keyframe.frame, keyframe.centre))
+            .collect();
+        spread(&chain, self.frame_count, now, end)
     }
 
     /// How many times larger the part of the map that the followed points
@@ -1812,6 +1881,7 @@ impl Tracker6DoF {
                         }
                         point.position = place;
                         point.opened = opened;
+                        point.placed = self.frame_count;
                         track.placed_at = opened;
                     }
                 }
@@ -1847,6 +1917,7 @@ impl Tracker6DoF {
                         opened,
                         island: self.island,
                         born: self.frame_count,
+                        placed: self.frame_count,
                         drawn: None,
                         described,
                     }));
@@ -1934,6 +2005,7 @@ mod tests {
             opened: 0.1,
             island: 0,
             born: 0,
+            placed: 0,
             drawn: None,
             described: None,
         });
@@ -2037,6 +2109,7 @@ mod tests {
                 opened: 0.1,
                 island: 0,
                 born: 0,
+                placed: 0,
                 drawn: None,
                 described: None,
             });

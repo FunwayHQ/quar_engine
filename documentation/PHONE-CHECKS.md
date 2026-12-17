@@ -3,8 +3,8 @@
 Everything here was built after 14 December and has not yet been seen on a
 phone. It is in the order it is most worth trying, the outdoor parts first.
 Every page is on the live site from version 0.6.0 on, checks 5 and 6
-from the two updates that followed it on the same day, and check 12 (a
-sheet to print) once it is published.
+from the two updates that followed it on the same day, and checks 12 (a
+sheet to print) and 13 (a walk round the room) once they are published.
 
 For each page, tell me which phone and which browser, and take a
 screenshot with **More** open. More says what ran (the browser's own AR,
@@ -196,6 +196,28 @@ recordings say whether the engine's metres are short, and by how much.
 - Second recording: the code in view as you press **Record**, then walk
   about the room for a quarter of a minute, and come back to the code for
   the last few seconds.
+
+### 13. A walk round the room (the iPhone)
+
+When the tracker comes back to what it mapped at the start of a walk, it
+takes out the drift gathered on the way. That correction is now spread
+along the way the phone walked, so a picture hung early on the walk should
+stay on its place too. It has only been tried in simulated rooms.
+
+<https://engine.quar.pro/wall-demo.html>
+
+- Hang a picture on a wall with things on it. Turn to the next wall and,
+  once it is outlined, hang a second picture there.
+- Walk slowly round the room, a step or two along each wall, the phone
+  looking at each wall in turn, and come back to where you began, facing
+  the first wall. Then turn to the second wall again.
+- Where is each picture when it comes back into view: on its place, or
+  beside it, and by how much (a finger's width, a hand's, a picture's)?
+  Does it jump as it comes back, and does it then stay?
+- If you can, the same as a recording: on
+  <https://engine.quar.pro/record.html> set **Length** under **More** to
+  30 seconds, and record the walk from the first wall round and back to
+  it. Send me the zip.
 
 ## When something goes wrong
 

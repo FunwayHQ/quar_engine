@@ -1590,6 +1590,12 @@ export async function replay(options, log = console.log) {
     log(`  Orientation at the end is ${turned.toFixed(1)} degrees from the start; farthest reported position ${far.toFixed(3)} from the start.`);
   }
   log(`  Unsteadiness of the turn from frame to frame: ${shake(shown.results).toFixed(3)} degrees as shown, ${shake(unsmoothed.results).toFixed(3)} unsmoothed.`);
+  // Where the engine came back to a part of its map it had left and took
+  // the drift out, spreading the correction along the way it had walked.
+  const spreads = shown.results.flatMap((r, i) => (r.report && r.report.spread_over > 0 ? [i] : []));
+  for (const i of spreads) {
+    log(`  Drift taken out at frame ${i}: the map came back into view, and the correction was spread over the ${shown.results[i].report.spread_over} keyframes walked since it was left.`);
+  }
   if (shown.gyroUse) {
     const g = shown.gyroUse;
     if (g.status === 'used' || g.usedFrames > 0) {
@@ -1623,7 +1629,7 @@ export async function replay(options, log = console.log) {
   const search = options.fovSearch ? searchFieldOfView(engine, session, frameFiles, { ...settings, gyro: false, metres: false }, log) : null;
 
   if (options.csv) {
-    const rows = ['frame,at_ms,points,device_ms,gyro,mode,new_keyframe,matches,turn_inliers,travel_inliers,parallax_deg,travel_share,gyro_gap_deg,map_points,map_refound,map_size,gyro_evidence,slide_px,qx,qy,qz,qw,x,y,z,raw_qx,raw_qy,raw_qz,raw_qw,raw_x,raw_y,raw_z,map_reseated,map_parted,relocalized,metres_stretch,metres_agreement,metres_applied,units,scale,metres_again'];
+    const rows = ['frame,at_ms,points,device_ms,gyro,mode,new_keyframe,matches,turn_inliers,travel_inliers,parallax_deg,travel_share,gyro_gap_deg,map_points,map_refound,map_size,gyro_evidence,slide_px,qx,qy,qz,qw,x,y,z,raw_qx,raw_qy,raw_qz,raw_qw,raw_x,raw_y,raw_z,map_reseated,map_parted,relocalized,metres_stretch,metres_agreement,metres_applied,units,scale,metres_again,spread_over'];
     const cells = (pose) => (pose ? [...pose.rotation, ...pose.translation].join(',') : ',,,,,,');
     const told = (report) => (report
       ? [report.mode, report.new_keyframe ? 1 : 0, report.matches, report.turn_inliers, report.travel_inliers, report.parallax_deg, report.travel_share, report.gyro_gap_deg, report.map_points ?? '', report.map_refound ?? '', report.map_size ?? '', report.gyro_evidence ?? ''].join(',')
@@ -1636,8 +1642,8 @@ export async function replay(options, log = console.log) {
         ? `${r.report.map_reseated ?? ''},${r.report.map_parted ?? ''},${r.report.relocalized === undefined ? '' : r.report.relocalized ? 1 : 0}`
         : ',,';
       const metres = r.report
-        ? `${r.report.metres_stretch ?? ''},${r.report.metres_agreement ?? ''},${r.report.metres_applied ?? ''},${r.units},${r.scale},${r.report.metres_again ? 1 : 0}`
-        : `,,,${r.units},${r.scale}`;
+        ? `${r.report.metres_stretch ?? ''},${r.report.metres_agreement ?? ''},${r.report.metres_applied ?? ''},${r.units},${r.scale},${r.report.metres_again ? 1 : 0},${r.report.spread_over ?? ''}`
+        : `,,,${r.units},${r.scale},,`;
       rows.push(`${i},${frames[i].at},${r.points},${frames[i].ms ?? ''},${r.gyro},${told(r.report)},${slid},${cells(r.pose)},${cells(unsmoothed.results[i].pose)},${held},${metres}`);
     });
     writeFileSync(options.csv, `${rows.join('\n')}\n`);

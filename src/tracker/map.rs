@@ -17,6 +17,7 @@
 
 use super::describe::Described;
 use super::linalg::{Mat3, Vec3};
+use super::pose_graph::{Keyframe, Spread};
 
 /// Half the side of the square of picture a map point is recognised by.
 const PATCH_RADIUS: usize = 5;
@@ -28,6 +29,13 @@ const PATCH_SIDE: usize = 2 * PATCH_RADIUS + 1;
 /// then shows was `WIDE_RADIUS` out from the point).
 const WIDE_RADIUS: usize = 12;
 const WIDE_SIDE: usize = 2 * WIDE_RADIUS + 1;
+
+/// The keyframes remembered, for spreading a correction along the way the
+/// camera walked (`pose_graph`): about five minutes of them at the usual
+/// three a second. A walk longer than that is corrected in one piece. (The
+/// oldest are let go a hundred at a time.)
+const MOST_KEYFRAMES: usize = 900;
+const KEYFRAMES_LET_GO: usize = 100;
 
 /// Seen from this much nearer or further (as a share of the distance), and
 /// with the picture turned by no more than this (radians, under two
@@ -315,6 +323,10 @@ pub(crate) struct MapPoint {
     pub island: u32,
     /// The frame in which it was put in the map.
     pub born: u32,
+    /// The frame in which it was last placed (put in the map, or placed
+    /// again from a wider view): it moves with the keyframe of that frame
+    /// when a correction is spread along the walk.
+    pub placed: u32,
     /// The point as it was last drawn for the view of the moment, with the
     /// size and the turn it was drawn for (`MapPoint::as_seen`).
     pub drawn: Option<(f64, f64, Patch)>,
@@ -348,6 +360,9 @@ pub(crate) struct Map {
     slots: Vec<Option<MapPoint>>,
     free: Vec<u32>,
     count: usize,
+    /// The keyframes of the walk, oldest first, moved with the parts of the
+    /// map as their points are.
+    keyframes: Vec<Keyframe>,
 }
 
 impl Map {
@@ -364,6 +379,33 @@ impl Map {
         self.slots.clear();
         self.free.clear();
         self.count = 0;
+        self.keyframes.clear();
+    }
+
+    /// Remember a keyframe (one begun again in the same frame replaces it).
+    pub fn remember_keyframe(&mut self, keyframe: Keyframe) {
+        if self
+            .keyframes
+            .last()
+            .is_some_and(|last| last.frame == keyframe.frame)
+        {
+            self.keyframes.pop();
+        }
+        self.keyframes.push(keyframe);
+        if self.keyframes.len() > MOST_KEYFRAMES + KEYFRAMES_LET_GO {
+            self.keyframes.drain(..KEYFRAMES_LET_GO);
+        }
+    }
+
+    /// Forget the keyframes: the walk so far cannot be told in the world's
+    /// terms any more (its orientation was put right underneath it).
+    pub fn forget_keyframes(&mut self) {
+        self.keyframes.clear();
+    }
+
+    /// The keyframes remembered, oldest first.
+    pub fn keyframes(&self) -> &[Keyframe] {
+        &self.keyframes
     }
 
     /// Put a point in the map; returns its number.
@@ -417,6 +459,9 @@ impl Map {
                 looks.from *= factor;
             }
         }
+        for keyframe in self.keyframes.iter_mut() {
+            keyframe.centre = keyframe.centre.scale(factor);
+        }
     }
 
     /// Make a part of its own (`into`) of the points of the part `from` that
@@ -431,6 +476,14 @@ impl Map {
         {
             point.island = into;
             moved += 1;
+        }
+        // The keyframes of the walk since go with them.
+        for keyframe in self
+            .keyframes
+            .iter_mut()
+            .filter(|keyframe| keyframe.island == from && keyframe.frame > since)
+        {
+            keyframe.island = into;
         }
         moved
     }
@@ -454,6 +507,45 @@ impl Map {
                 looks.from *= size;
             }
             point.island = into;
+        }
+        for keyframe in self
+            .keyframes
+            .iter_mut()
+            .filter(|keyframe| keyframe.island == from)
+        {
+            keyframe.centre = turn.mul_vec(&keyframe.centre).scale(size).add(shift);
+            keyframe.island = into;
+        }
+    }
+
+    /// Carry every point of the part `from` over into the part `into` as
+    /// `carry_over` does, but each by the move for the frame it was placed
+    /// in (`Spread::at`): what was mapped early on a walk moves by little,
+    /// what was mapped lately by the whole correction. The keyframes of
+    /// `from` move by their own moves.
+    #[inline(never)]
+    pub fn carry_over_along(&mut self, from: u32, into: u32, spread: &Spread) {
+        for point in self
+            .slots
+            .iter_mut()
+            .flatten()
+            .filter(|point| point.island == from)
+        {
+            let by = spread.at(point.placed);
+            point.position = by.apply(&point.position);
+            if let Some(looks) = point.looks.as_mut() {
+                looks.right = by.turn.mul_vec(&looks.right);
+                looks.from *= by.size;
+            }
+            point.island = into;
+        }
+        for keyframe in self
+            .keyframes
+            .iter_mut()
+            .filter(|keyframe| keyframe.island == from)
+        {
+            keyframe.centre = spread.at(keyframe.frame).apply(&keyframe.centre);
+            keyframe.island = into;
         }
     }
 
@@ -504,6 +596,7 @@ pub(crate) fn meeting_point(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tracker::pose_graph::{spread, Move};
 
     fn point(x: f64, last_seen: u32, tracked: bool) -> MapPoint {
         MapPoint {
@@ -514,6 +607,7 @@ mod tests {
             opened: 0.05,
             island: 0,
             born: 0,
+            placed: 0,
             drawn: None,
             described: None,
         }
@@ -559,6 +653,93 @@ mod tests {
         let stayed = map.get(here).unwrap();
         assert!(stayed.position.sub(&Vec3::new(1.0, 0.0, 1.0)).norm() < 1e-12);
         assert_eq!(stayed.island, 0);
+    }
+
+    fn keyframe(frame: u32, x: f64, island: u32) -> Keyframe {
+        Keyframe {
+            frame,
+            centre: Vec3::new(x, 0.0, 0.0),
+            island,
+            joined: true,
+        }
+    }
+
+    #[test]
+    fn a_walk_is_carried_over_by_the_moves_of_its_keyframes() {
+        // A walk along X: a keyframe on the older part, then three on the
+        // younger, which ends a tenth out sideways. Carried over along the
+        // walk, a point placed in the first keyframe of the walk moves by a
+        // third of that, one placed half way to the next keyframe by half
+        // again as much, and the keyframes move with their own moves.
+        let mut map = Map::new();
+        map.remember_keyframe(keyframe(0, 0.0, 0));
+        for (frame, x) in [(10, 1.0), (20, 2.0)] {
+            map.remember_keyframe(keyframe(frame, x, 1));
+        }
+        let mut early = point(1.0, 0, false);
+        early.island = 1;
+        early.placed = 10;
+        let mut between = point(1.5, 0, false);
+        between.island = 1;
+        between.placed = 15;
+        let (early, between) = (map.add(early), map.add(between));
+        let elsewhere = map.add(point(5.0, 0, false));
+
+        let shift = Vec3::new(0.0, 0.0, 0.3);
+        let end = Move {
+            turn: Mat3::identity(),
+            size: 1.0,
+            shift,
+        };
+        let chain: Vec<(u32, Vec3)> = map
+            .keyframes()
+            .iter()
+            .map(|keyframe| (keyframe.frame, keyframe.centre))
+            .collect();
+        let spread = spread(&chain, 30, &Vec3::new(3.0, 0.0, 0.0), &end).unwrap();
+        map.carry_over_along(1, 0, &spread);
+
+        let moved = |id: u32| map.get(id).unwrap().position.sub(&Vec3::new(0.0, 0.0, 1.0));
+        assert!(moved(early).sub(&Vec3::new(1.0, 0.0, 0.1)).norm() < 1e-12);
+        assert!(moved(between).sub(&Vec3::new(1.5, 0.0, 0.15)).norm() < 1e-12);
+        assert_eq!(map.get(early).unwrap().island, 0);
+        // The older part stays as it was.
+        assert!(moved(elsewhere).sub(&Vec3::new(5.0, 0.0, 0.0)).norm() < 1e-12);
+        let keyframes: Vec<(f64, u32)> = map
+            .keyframes()
+            .iter()
+            .map(|keyframe| (keyframe.centre.z, keyframe.island))
+            .collect();
+        assert_eq!(keyframes.len(), 3);
+        for ((z, island), expected) in keyframes.iter().zip([0.0, 0.1, 0.2]) {
+            assert!((z - expected).abs() < 1e-12, "{keyframes:?}");
+            assert_eq!(*island, 0);
+        }
+    }
+
+    #[test]
+    fn the_keyframes_of_a_part_made_of_its_own_go_with_it() {
+        let mut map = Map::new();
+        let mut newer = point(2.0, 0, false);
+        newer.born = 90;
+        map.add(newer);
+        for frame in [40, 60, 90, 120] {
+            map.remember_keyframe(keyframe(frame, 0.0, 0));
+        }
+        // Begun again in the same frame, a keyframe replaces the last.
+        map.remember_keyframe(keyframe(120, 1.0, 0));
+        assert_eq!(map.part_off(0, 60, 5), 1);
+        let islands: Vec<(u32, u32)> = map
+            .keyframes()
+            .iter()
+            .map(|keyframe| (keyframe.frame, keyframe.island))
+            .collect();
+        assert_eq!(islands, vec![(40, 0), (60, 0), (90, 5), (120, 5)]);
+        assert_eq!(map.keyframes().last().unwrap().centre.x, 1.0);
+        map.rescale(2.0);
+        assert_eq!(map.keyframes().last().unwrap().centre.x, 2.0);
+        map.clear();
+        assert!(map.keyframes().is_empty());
     }
 
     #[test]
