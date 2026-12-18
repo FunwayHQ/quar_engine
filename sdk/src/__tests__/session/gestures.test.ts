@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import {
+  GROW_MS,
   Gestures,
   PINCH_DEAD,
   SIZE_CATCH,
@@ -185,6 +186,13 @@ function aRoom({ scaleFrom = 'metres' as ARScaleFrom, surfaces = [] as ARSurface
     },
     frame() {
       for (const callback of frames) callback({ time: clock, delta: 1 / 60, tracked: true });
+    },
+    /** Time passing, frames drawn sixty a second. */
+    after(ms: number) {
+      for (let t = 0; t < ms; t += 1000 / 60) {
+        clock += 1000 / 60;
+        for (const callback of frames) callback({ time: clock, delta: 1 / 60, tracked: true });
+      }
     },
     rescale(factor: number, then: ARScaleFrom) {
       // As the session does: what it holds carried along and made larger, then the page told.
@@ -686,15 +694,80 @@ describe('the size chosen', () => {
     expect([gestures.share, gestures.sizeFrom]).toEqual([1, 'guess']);
     gestures.setShare(0.5);
     expect(room.thing.scale.x).toBeCloseTo(0.4, 12);
-    // Sized by the phone's height: half its real size.
+    // Sized by the phone's height: half its real size, grown into.
     room.rescale(1.25, 'height');
     expect([gestures.share, gestures.sizeFrom]).toEqual([0.5, 'height']);
+    room.after(GROW_MS);
     expect(room.thing.scale.x).toBeCloseTo(0.5, 12);
     // Put in metres, then a part of the map measured again: still half.
     room.rescale(0.9, 'metres');
+    room.after(GROW_MS);
     expect(room.thing.scale.x).toBeCloseTo(0.5, 12);
     room.rescale(1.1, 'metres');
+    room.after(GROW_MS);
     expect([gestures.share, gestures.sizeFrom, room.thing.scale.x]).toEqual([0.5, 'metres', 0.5]);
+  });
+
+  it('grows into its new size when sizes become known, rather than jumping', () => {
+    // Placed at a guessed scale, which turns out to be too small: the world
+    // made 1.25 times larger, the thing half as large again as it was seen.
+    const room = aRoom({ scaleFrom: 'scene' });
+    room.thing.scale.setScalar(0.5);
+    room.session.hold(room.thing);
+    const gestures = new Gestures(room.session);
+    gestures.take(room.thing);
+    room.rescale(1.25, 'height');
+    // As the session carried it: as large as before against the scene.
+    expect(room.thing.scale.x).toBeCloseTo(0.625, 12);
+    expect([gestures.share, gestures.caught]).toEqual([1, true]);
+    // Halfway, halfway on a log scale; growing all the time; then its real size.
+    room.after(GROW_MS / 2);
+    expect(Math.log(room.thing.scale.x)).toBeCloseTo(Math.log(0.625) / 2, 1);
+    let last = room.thing.scale.x;
+    for (let i = 0; i < 10; i++) {
+      room.after(GROW_MS / 20);
+      expect(room.thing.scale.x).toBeGreaterThanOrEqual(last);
+      last = room.thing.scale.x;
+    }
+    room.after(GROW_MS);
+    expect(room.thing.scale.x).toBe(1);
+  });
+
+  it('is made at once where it grew while being sized, measured again or let go', () => {
+    const room = aRoom({ scaleFrom: 'scene' });
+    room.thing.scale.setScalar(0.5);
+    room.session.hold(room.thing);
+    const gestures = new Gestures(room.session);
+    gestures.take(room.thing);
+    // A press of a button while it grows: the size pressed for, at once.
+    room.rescale(1.25, 'height');
+    room.after(GROW_MS / 4);
+    gestures.sizeBy(1.25);
+    expect(room.thing.scale.x).toBeCloseTo(1.25, 12);
+    room.after(GROW_MS);
+    expect(room.thing.scale.x).toBeCloseTo(1.25, 12);
+    // Measured again while it grows: from where it stands, to the size chosen.
+    room.rescale(2, 'metres');
+    room.after(GROW_MS / 4);
+    const between = room.thing.scale.x;
+    room.rescale(0.5, 'metres');
+    expect(room.thing.scale.x).toBeCloseTo(between * 0.5, 12);
+    room.after(GROW_MS);
+    expect(room.thing.scale.x).toBeCloseTo(1.25, 12);
+    // Let go while it grows: at its new size.
+    room.rescale(2, 'metres');
+    gestures.drop();
+    expect(room.thing.scale.x).toBeCloseTo(1.25, 12);
+  });
+
+  it('is made at once where it is asked', () => {
+    const room = aRoom({ scaleFrom: 'scene' });
+    room.thing.scale.setScalar(0.5);
+    room.session.hold(room.thing);
+    const gestures = new Gestures(room.session, { grow: 0 });
+    gestures.take(room.thing);
+    room.rescale(1.25, 'height');
+    expect(room.thing.scale.x).toBe(1);
   });
 
   it('goes by the page\'s real scale and guess where it gives them', () => {
@@ -704,6 +777,7 @@ describe('the size chosen', () => {
     gestures.take(room.thing);
     expect(gestures.share).toBeCloseTo(2, 12);
     room.rescale(1, 'metres');
+    room.after(GROW_MS);
     expect(room.thing.scale.x).toBeCloseTo(4, 12);
     // Taken again (its model changed): the share stays.
     gestures.take(room.thing);

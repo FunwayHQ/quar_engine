@@ -778,6 +778,17 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Changed
 
+- **A thing the fingers hold grows into its new size** (`Gestures`,
+  2026-12-18). Placed at a guessed size on the engine, the splat on the
+  iPhone was made its real size in one step once the floor was found ("First
+  it was smaller, but later it became bigger, and it was a jump"). Now, when
+  the world's units change under it (`onRescale`: sized by the phone's height,
+  put in metres, measured again), it grows or shrinks into the size chosen
+  over 0.8 s (`GROW_MS`), eased and even on a log scale; at once where less
+  motion is asked for, while fingers have it, or with `grow: 0`. A button, a
+  pinch or letting go ends it at once. The splat and model demos and the
+  gestures and splat tutorials' pages get it through the helper.
+
 - **The advice to slow down follows the frames the engine tracks a second**
   (`sdk/src/session/turning.ts`, `coaching.ts`, 2026-12-18; the user's
   numbers: 90 degrees a second at 30 frames a second, 60 at 20, 45 at 15).

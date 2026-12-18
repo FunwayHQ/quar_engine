@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Image target", "description": "Image tracking in the browser: point the phone at a picture and a frame is laid on it, and stays when the picture goes. It follows a label round a bottle too.", "url": "https://engine.quar.pro/image-target-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=fc6eda3824">
+  <link rel="stylesheet" href="assets/quar.css?v=f4edec9dc7">
 </head>
 <body class="demo">
   <script>
@@ -111,14 +111,14 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=fc6eda3824" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=f4edec9dc7" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareSession, wireSessionStart, wireCapture, loadEngine, TargetAnchor, PictureWay, wireTargetSize, DemoError,
       showHint, Coaching,
-    } from './assets/quar-demo.js?v=fc6eda3824';
+    } from './assets/quar-demo.js?v=f4edec9dc7';
 
     // Longest side of the picture as registered. The engine also describes it
     // at smaller sizes, but not larger: it is found from about a fifth of the

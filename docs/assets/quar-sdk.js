@@ -7691,7 +7691,8 @@ function registerAFrame(aframe, options = {}) {
  * (`SIZE_CATCH`); a pinch goes no smaller than `SIZE_LEAST` and no larger
  * than `SIZE_MOST`. The share chosen outlives a change of the world's units
  * (`onRescale`): a thing pinched to half its guessed size before the engine
- * knew sizes is half its real size afterwards.
+ * knew sizes is half its real size afterwards, and grows or shrinks into it
+ * over `GROW_MS` rather than jumping (option `grow`).
  *
  * - **Buttons of the page's own** can do what two fingers do, for those who
  *   cannot pinch or twist: `sizeBy` a step (stopping at real size on the
@@ -7739,6 +7740,14 @@ const PINCH_DEAD = Math.log(1.04);
 const GRAB_MARGIN_PX = 24;
 /** The wheel's turns within this long of each other are one gesture, in milliseconds. */
 const WHEEL_GESTURE_MS = 250;
+/**
+ * How long a thing takes to grow or shrink into its new size when the
+ * world's units change under it (`onRescale`), in milliseconds: sizes
+ * known at last, or measured again. Made at once, it jumped.
+ */
+const GROW_MS = 800;
+/** A change of size smaller than this (a natural log) is made at once. */
+const GROW_FROM = 0.01;
 /** How much the wheel sizes for each pixel it turns: a mouse's notch (100) about a fifth; a trackpad's pinch (Ctrl) more. */
 const WHEEL_PER_PIXEL = 0.002;
 const PINCH_WHEEL_PER_PIXEL = 0.01;
@@ -7871,6 +7880,8 @@ class Gestures {
         /** The first finger's press, where it went down on the thing. */
         this.press = null;
         this.gesture = null;
+        /** Its size changing to the one chosen in new units: scales from and to, when it began, and the scale last set. */
+        this.growing = null;
         /** Whether the session's selects are held back until the fingers lift, and whether what they did was a tap. */
         this.holdingSelects = false;
         this.tapped = false;
@@ -8004,6 +8015,7 @@ class Gestures {
             least: options.least ?? SIZE_LEAST,
             most: options.most ?? SIZE_MOST,
             gap: options.gap ?? 0,
+            grow: options.grow ?? GROW_MS,
         };
         const stage = session.stage;
         // Listened to as events come down, before the preview's own controls
@@ -8024,6 +8036,7 @@ class Gestures {
         // more, and the thing means nothing where it stood.
         const forget = () => {
             this.cancel(false);
+            this.growing = null;
             this.thing = null;
             this.box = null;
         };
@@ -8072,9 +8085,10 @@ class Gestures {
         if (this.session.running && !this.session.holds(object))
             this.session.hold(object);
     }
-    /** Let go of the thing taken: it stays where it is, held as it is. */
+    /** Let go of the thing taken: it stays where it is, held as it is (at its new size, if it was growing into it). */
     drop() {
         this.cancel();
+        this.grown();
         this.thing = null;
         this.box = null;
     }
@@ -8225,6 +8239,7 @@ class Gestures {
         return this.sizeFrom === 'guess' ? this.guess : this.options.realScale;
     }
     applyShare(share) {
+        this.growing = null;
         this.chosen = share;
         this.thing?.scale.setScalar(share * this.base());
     }
@@ -8486,6 +8501,7 @@ class Gestures {
         return { point: along(sight, t), normal: landing.normal, along: landing.along };
     }
     frame() {
+        this.grow();
         const gesture = this.gesture;
         if (!gesture)
             return;
@@ -8525,9 +8541,55 @@ class Gestures {
             gesture.plane.point = [p[0] * factor, p[1] * factor, p[2] * factor];
             gesture.reach *= factor;
         }
-        // The size chosen, in the new units: the session made it `factor` times larger with the world.
+        // The size chosen, in the new units: the session made it `factor` times
+        // larger with the world, and it grows or shrinks into the size chosen
+        // over `grow` (from where it stands now, if it was growing already).
+        const carried = object.scale.x;
         this.applyShare(this.chosen);
+        const to = object.scale.x;
+        if (gesture || !(carried > 0) || !(to > 0) || this.options.grow <= 0 || lessMotion())
+            return;
+        if (Math.abs(Math.log(to / carried)) < GROW_FROM)
+            return;
+        object.scale.setScalar(carried);
+        this.growing = { from: carried, to, start: performance.now(), last: carried };
     }
+    /** A step of growing into its new size, each frame drawn: eased, and even on a log scale. */
+    grow() {
+        const growing = this.growing;
+        const object = this.thing;
+        if (!growing || !object) {
+            this.growing = null;
+            return;
+        }
+        // Made larger with the world meanwhile without a word (a part of the map
+        // carried over at another scale moves its anchor): carried along.
+        const now = object.scale.x;
+        if (now > 0 && Math.abs(now / growing.last - 1) > 1e-9) {
+            growing.from *= now / growing.last;
+            growing.to *= now / growing.last;
+        }
+        const t = Math.min(1, Math.max(0, (performance.now() - growing.start) / this.options.grow));
+        const eased = t * t * (3 - 2 * t);
+        const scale = t >= 1 ? growing.to : growing.from * Math.pow(growing.to / growing.from, eased);
+        object.scale.setScalar(scale);
+        growing.last = scale;
+        if (t >= 1)
+            this.growing = null;
+    }
+    /** Growing into its new size ends there at once. */
+    grown() {
+        const growing = this.growing;
+        this.growing = null;
+        if (!growing || !this.thing)
+            return;
+        const now = this.thing.scale.x;
+        this.thing.scale.setScalar(now > 0 ? growing.to * (now / growing.last) : growing.to);
+    }
+}
+/** Whether the person has asked for less motion. */
+function lessMotion() {
+    return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 /**

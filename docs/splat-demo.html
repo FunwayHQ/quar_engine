@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Gaussian splats", "description": "A Gaussian splat in your room in the phone's browser, drawn by World Labs' Spark: a potted plant at its real size, or your own PLY or SPZ, moved, turned and sized with your fingers.", "url": "https://engine.quar.pro/splat-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=fc6eda3824">
+  <link rel="stylesheet" href="assets/quar.css?v=f4edec9dc7">
   <style>
     /* Two readings share the bar (the splat's name is on its card at the
        foot). If they do not fit, it is the state word that gives way: the
@@ -289,7 +289,7 @@
       <p>Move it with one finger on it: it slides along the floor or table under your finger, and onto another. Turn it with two fingers anywhere on the view, and pinch them together or apart to make it smaller or larger, from a tenth of its real size to ten times. As the pinch passes its real size it stops there for a moment; Real size puts it back. With a mouse, in the made-up room: drag it to move it, hold Shift and drag to turn it, and turn the wheel over it to size it.</p>
       <p>The turn and size buttons do what two fingers do, a press at a time: Turn left and Turn right turn it 15 degrees, and Smaller and Larger make it a fifth smaller or a quarter larger, stopping at its real size on the way. Move takes it up, to place it somewhere else: placed again, it keeps the size you chose.</p>
       <p>Your splat: a .ply or .spz file, as trainers and capture apps write them. It is read on this device and goes nowhere: nothing is uploaded. Apps do not agree on which way is up, nor on units: if your splat stands on its head or lies on its side, change Up is; one with no units is shown 1 m across its longest side, to be sized by hand. It stands on the lowest of its splats, faint strays left out. A splat of millions of splats can be too much for a phone.</p>
-      <p>It has not been tried on a phone, and how smoothly a splat is drawn on one has not been measured.</p>
+      <p>It has been seen on an iPhone, by eye, and not yet on Android; how smoothly a splat is drawn on a phone has not been measured.</p>
       <p data-backend="engine">The splat goes on level ground the engine has found under the ring: a floor or a table top. Once the engine has found the floor, it is drawn at its real size, taking the phone to be held 1.4 m above the floor when you started; once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds), it goes by those instead. Until either, its size is a guess from how far away it is, and the size you give it with your fingers is kept as a share of that guess.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the splat is its real size. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
     </section>
@@ -337,7 +337,7 @@
       <p class="start-lede">Stand a Gaussian splat on your floor at its real size: a potted plant trained for this site, or a capture of your own in PLY or SPZ. Move it with a finger; turn it and pinch it larger or smaller with two, or with buttons.</p>
       <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
-      <p class="start-note">Not yet tried on a phone. Uses the camera and the motion sensor. A splat of your own is read on this device: nothing is uploaded.</p>
+      <p class="start-note">Seen on an iPhone, not yet on Android. Uses the camera and the motion sensor. A splat of your own is read on this device: nothing is uploaded.</p>
       <a class="start-back" href="index.html">All demos</a>
     </section>
   </main>
@@ -345,8 +345,8 @@
   <script type="importmap">
   {
     "imports": {
-      "three": "./assets/vendor/three.module.min.js?v=fc6eda3824",
-      "three/addons/postprocessing/Pass.js": "./assets/vendor/Pass.min.js?v=fc6eda3824",
+      "three": "./assets/vendor/three.module.min.js?v=f4edec9dc7",
+      "three/addons/postprocessing/Pass.js": "./assets/vendor/Pass.min.js?v=f4edec9dc7",
       "@sparkjsdev/spark": "./assets/vendor/spark/2.4.0/spark.module.min.js"
     }
   }
@@ -356,11 +356,11 @@
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn,
-    } from './assets/quar-demo.js?v=fc6eda3824';
-    import { Gestures } from './assets/quar-sdk.js?v=fc6eda3824';
+    } from './assets/quar-demo.js?v=f4edec9dc7';
+    import { Gestures } from './assets/quar-sdk.js?v=f4edec9dc7';
     import {
       PLANT, UPRIGHT, UNITS, UNSIZED, SplatPiece, readSplat, lengthWords, sizeWords,
-    } from './assets/quar-splat.js?v=fc6eda3824';
+    } from './assets/quar-splat.js?v=f4edec9dc7';
     import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 
     /**

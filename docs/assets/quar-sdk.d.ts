@@ -1715,7 +1715,8 @@ declare const GESTURE_QUIET_MS = 400;
  * (`SIZE_CATCH`); a pinch goes no smaller than `SIZE_LEAST` and no larger
  * than `SIZE_MOST`. The share chosen outlives a change of the world's units
  * (`onRescale`): a thing pinched to half its guessed size before the engine
- * knew sizes is half its real size afterwards.
+ * knew sizes is half its real size afterwards, and grows or shrinks into it
+ * over `GROW_MS` rather than jumping (option `grow`).
  *
  * - **Buttons of the page's own** can do what two fingers do, for those who
  *   cannot pinch or twist: `sizeBy` a step (stopping at real size on the
@@ -1802,6 +1803,13 @@ interface GestureOptions {
     most?: number;
     /** How far its origin stands off what it is moved onto, along the surface's normal (0: on it). */
     gap?: number;
+    /**
+     * How long, in milliseconds, it takes to grow or shrink into its new size
+     * when the world's units change under it (`onRescale`), eased: `GROW_MS`
+     * unless given, 0 for at once. At once where less motion is asked for, and
+     * while fingers have it.
+     */
+    grow?: number;
 }
 /**
  * How large a thing is, as a box in its own axes and units before its
@@ -1896,6 +1904,8 @@ declare class Gestures {
     /** The first finger's press, where it went down on the thing. */
     private press;
     private gesture;
+    /** Its size changing to the one chosen in new units: scales from and to, when it began, and the scale last set. */
+    private growing;
     /** Whether the session's selects are held back until the fingers lift, and whether what they did was a tap. */
     private holdingSelects;
     private tapped;
@@ -1922,7 +1932,7 @@ declare class Gestures {
      * `box`, if given, is how large it is, as `measure` takes it.
      */
     take(object: Object3D, box?: ThingBox): void;
-    /** Let go of the thing taken: it stays where it is, held as it is. */
+    /** Let go of the thing taken: it stays where it is, held as it is (at its new size, if it was growing into it). */
     drop(): void;
     /** Make it `share` times its real size (1: its real size), about its origin, within the limits. */
     setShare(share: number): void;
@@ -2001,6 +2011,10 @@ declare class Gestures {
     /** Whatever fingers were doing stops, and the session's selects are free again. */
     private cancel;
     private rescaled;
+    /** A step of growing into its new size, each frame drawn: eased, and even on a log scale. */
+    private grow;
+    /** Growing into its new size ends there at once. */
+    private grown;
 }
 
 /**

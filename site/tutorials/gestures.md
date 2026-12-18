@@ -64,7 +64,7 @@ A pinch makes it no smaller than a tenth of its real size and no larger than ten
 
 ### When the world changes its size
 
-On the QUAR engine the world is made larger or smaller as the tracking learns more: once the floor is found (by the phone's height), and once distances are measured from the phone's motion (in metres). Each time, the session makes what it holds as much larger, so that it keeps its size against the room. [A model of your own](model.html) then put its armchair back to its real size. Here the person may have chosen another size, and the helper keeps it: an armchair pinched to half its guessed size is half its real size once sizes are known, at the place it stands. The page only says so:
+On the QUAR engine the world is made larger or smaller as the tracking learns more: once the floor is found (by the phone's height), and once distances are measured from the phone's motion (in metres). Each time, the session makes what it holds as much larger, so that it keeps its size against the room. [A model of your own](model.html) then put its armchair back to its real size. Here the person may have chosen another size, and the helper keeps it: an armchair pinched to half its guessed size is half its real size once sizes are known, at the place it stands. It grows or shrinks into that size over 0.8 seconds rather than jumping (`GROW_MS`; `new Gestures(session, { grow: 0 })` makes it at once, as it is where the person asks for less motion). The page only says so:
 
 <!-- code: gestures.html#rescale -->
 

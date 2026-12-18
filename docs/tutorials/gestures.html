@@ -20,9 +20,9 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Move, turn and size with your fingers", "description": "Pinch the armchair larger or smaller, stopping at its real size; turn it with two fingers, or with buttons; drag it with one. QUAR's gesture helper, on a phone and at a desk.", "url": "https://engine.quar.pro/tutorials/gestures.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 4, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
   <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
-  <link rel="stylesheet" href="../assets/quar.css?v=fc6eda3824">
-  <link rel="stylesheet" href="../assets/quar-site.css?v=fc6eda3824">
-  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=fc6eda3824">
+  <link rel="stylesheet" href="../assets/quar.css?v=f4edec9dc7">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=f4edec9dc7">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=f4edec9dc7">
 </head>
 <body class="site tutorials">
   <a class="skip" href="#text">Skip to the text</a>
@@ -143,7 +143,7 @@ $('real-btn').addEventListener('click', () =&gt; gestures.setShare(1));</code></
 <h3 id="how-small-and-how-large">How small and how large</h3>
 <p>A pinch makes it no smaller than a tenth of its real size and no larger than ten times (<code>SIZE_LEAST</code>, <code>SIZE_MOST</code>). At a tenth the armchair is 8.5 cm wide: from a couple of metres it is smaller on the screen than a fingertip, and hard to see or to take hold of again. At ten times it is over 10 m tall, larger than any room, and the phone ends up inside it. A page can choose its own: <code>new Gestures(session, { least: 0.5, most: 2 })</code> for a sofa that should stay sofa-sized.</p>
 <h3 id="when-the-world-changes-its-size">When the world changes its size</h3>
-<p>On the QUAR engine the world is made larger or smaller as the tracking learns more: once the floor is found (by the phone's height), and once distances are measured from the phone's motion (in metres). Each time, the session makes what it holds as much larger, so that it keeps its size against the room. <a href="model.html">A model of your own</a> then put its armchair back to its real size. Here the person may have chosen another size, and the helper keeps it: an armchair pinched to half its guessed size is half its real size once sizes are known, at the place it stands. The page only says so:</p>
+<p>On the QUAR engine the world is made larger or smaller as the tracking learns more: once the floor is found (by the phone's height), and once distances are measured from the phone's motion (in metres). Each time, the session makes what it holds as much larger, so that it keeps its size against the room. <a href="model.html">A model of your own</a> then put its armchair back to its real size. Here the person may have chosen another size, and the helper keeps it: an armchair pinched to half its guessed size is half its real size once sizes are known, at the place it stands. It grows or shrinks into that size over 0.8 seconds rather than jumping (<code>GROW_MS</code>; <code>new Gestures(session, { grow: 0 })</code> makes it at once, as it is where the person asks for less motion). The page only says so:</p>
 <figure class="cut"><figcaption>gestures.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The world made larger or smaller (sized by the phone's height,</span>
 <span class="note">// then put in metres): the helper keeps the share chosen, so that</span>
 <span class="note">// a chair pinched to half its guessed size is half its real size</span>

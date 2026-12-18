@@ -9521,6 +9521,9 @@ test.describe('your own 3D model', () => {
     await page.click('#place-btn');
     await expect.poll(() => modelNow(page).then((state) => state.holds)).toBe(true);
     await expect.poll(() => modelNow(page).then((state) => state.sizeFrom), { timeout: 60_000 }).toBe('height');
+    // Grown into its real size (`GROW_MS`, 0.8 s), not jumped there.
+    console.log(`your own 3D model, on the engine: scale ${(await modelNow(page)).scale} once sized by the phone's height`);
+    await expect.poll(() => modelNow(page).then((state) => state.scale), { timeout: 10_000 }).toBe(1);
     const placed = await modelNow(page);
     expect([placed.share, placed.caught, placed.scale]).toEqual([1, true, 1]);
     // On an anchor of the engine's: the tracker in its worker places it with
@@ -10216,6 +10219,9 @@ test.describe('Gaussian splats', () => {
     await page.click('#place-btn');
     await expect.poll(() => splatNow(page).then((state) => state.holds)).toBe(true);
     await expect.poll(() => splatNow(page).then((state) => state.sizeFrom), { timeout: 60_000 }).toBe('height');
+    // Grown into its real size (`GROW_MS`, 0.8 s), not jumped there.
+    console.log(`Gaussian splats, on the engine: scale ${(await splatNow(page)).scale} once sized by the phone's height`);
+    await expect.poll(() => splatNow(page).then((state) => state.scale), { timeout: 10_000 }).toBe(1);
     const placed = await splatNow(page);
     expect([placed.share, placed.caught, placed.scale]).toEqual([1, true, 1]);
     await expect.poll(() => splatNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
@@ -11548,6 +11554,8 @@ test.describe('the tutorials', () => {
       window.ar.session.phoneHeight = 1.8;
     });
     const factor = await times;
+    // The armchair grows or shrinks into its new size (`GROW_MS`, 0.8 s).
+    await expect.poll(() => chairNow(page).then((now) => now.scale.every((v) => Math.abs(v - expected) < 1e-9)), { timeout: 10_000 }).toBe(true);
     chair = await chairNow(page);
     console.log(`move, turn and size, on the engine: the world made ${factor.toFixed(3)} times larger for 1.8 m; the armchair ${chair.share.toFixed(4)} of its real size, ${chair.above === null ? '?' : chair.above.toFixed(3)} above the floor`);
     expect(Math.abs(Math.log(factor))).toBeGreaterThan(0.1);

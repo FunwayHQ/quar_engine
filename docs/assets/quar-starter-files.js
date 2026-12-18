@@ -73,7 +73,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=fc6eda3824"
+  "url": "../assets/quar-sdk.js?v=f4edec9dc7"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -81,11 +81,11 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=fc6eda3824"
+  "url": "../pkg/quar_engine.js?v=f4edec9dc7"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=fc6eda3824"
+  "url": "../pkg/quar_engine_bg.wasm?v=f4edec9dc7"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -93,7 +93,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=fc6eda3824"
+  "url": "../assets/vendor/three.module.min.js?v=f4edec9dc7"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -101,7 +101,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/aframe.min.js",
-  "url": "../assets/vendor/aframe.min.js?v=fc6eda3824"
+  "url": "../assets/vendor/aframe.min.js?v=f4edec9dc7"
  },
  {
   "path": "vendor/LICENSE-aframe.txt",
@@ -109,7 +109,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/GLTFLoader.min.js",
-  "url": "../assets/vendor/GLTFLoader.min.js?v=fc6eda3824"
+  "url": "../assets/vendor/GLTFLoader.min.js?v=f4edec9dc7"
  },
  {
   "path": "picture.jpg",
@@ -147,7 +147,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=fc6eda3824"
+  "url": "../assets/vendor/three.module.min.js?v=f4edec9dc7"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -155,7 +155,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "quar/quar-face.js",
-  "url": "../assets/quar-face.js?v=fc6eda3824"
+  "url": "../assets/quar-face.js?v=f4edec9dc7"
  },
  {
   "path": "quar/quar-face.d.ts",
@@ -163,7 +163,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "quar/quar-hands.js",
-  "url": "../assets/quar-hands.js?v=fc6eda3824"
+  "url": "../assets/quar-hands.js?v=f4edec9dc7"
  },
  {
   "path": "quar/quar-hands.d.ts",
@@ -225,7 +225,7 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=fc6eda3824"
+  "url": "../assets/quar-sdk.js?v=f4edec9dc7"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -233,11 +233,11 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=fc6eda3824"
+  "url": "../pkg/quar_engine.js?v=f4edec9dc7"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=fc6eda3824"
+  "url": "../pkg/quar_engine_bg.wasm?v=f4edec9dc7"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -245,7 +245,7 @@ export const SKY_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=fc6eda3824"
+  "url": "../assets/vendor/three.module.min.js?v=f4edec9dc7"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -253,7 +253,7 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/quar-sky.js",
-  "url": "../assets/quar-sky.js?v=fc6eda3824"
+  "url": "../assets/quar-sky.js?v=f4edec9dc7"
  },
  {
   "path": "quar/quar-sky.d.ts",
@@ -307,7 +307,7 @@ export const SPLAT_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=fc6eda3824"
+  "url": "../assets/quar-sdk.js?v=f4edec9dc7"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -315,11 +315,11 @@ export const SPLAT_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=fc6eda3824"
+  "url": "../pkg/quar_engine.js?v=f4edec9dc7"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=fc6eda3824"
+  "url": "../pkg/quar_engine_bg.wasm?v=f4edec9dc7"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -327,7 +327,7 @@ export const SPLAT_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=fc6eda3824"
+  "url": "../assets/vendor/three.module.min.js?v=f4edec9dc7"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -335,7 +335,7 @@ export const SPLAT_FILES = [
  },
  {
   "path": "vendor/Pass.min.js",
-  "url": "../assets/vendor/Pass.min.js?v=fc6eda3824"
+  "url": "../assets/vendor/Pass.min.js?v=f4edec9dc7"
  },
  {
   "path": "vendor/spark/2.4.0/spark.module.min.js",

@@ -614,8 +614,13 @@ refused and a note says what to type. Not tried on a phone.
 A potted plant made into a Gaussian splat on this project's machine, from a
 free model, drawn by World Labs' Spark: 128,411 splats, 3.0 MB. The
 demo stands it on the floor at its real size, and takes a `.ply` or `.spz`
-of your own. Not tried on a phone: how fast it draws there, and how hot the
-phone gets, is the first thing to know.
+of your own.
+
+**On the iPhone** (2026-12-18, on the engine, by eye): "close to
+perfect". It was placed at a guessed size and became larger in one step
+once the floor was found; it now grows into its real size over 0.8 s.
+How fast it draws there, and how hot the phone gets, are still to know,
+and so is everything on the A51.
 
 <https://engine.quar.pro/splat-demo.html>
 

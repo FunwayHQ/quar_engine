@@ -107,7 +107,7 @@ In the made-up room (`?tracking=preview`) the world is in metres from the start.
 
 On a phone, point at the floor and move the phone slowly from side to side until the ring appears, and Place. On the QUAR engine its size is a guess until the floor is found, and the words at the top say so.
 
-> This page has not yet been tried on a phone, nor has the demo "Gaussian splats", which shows the same plant; how fast a phone draws a splat has not been measured.
+> The demo "Gaussian splats", which shows the same plant, has been seen on an iPhone, by eye; this page has not yet been tried on a phone, and how fast a phone draws a splat has not been measured.
 
 <!-- page: splat.html -->
 
