@@ -1261,8 +1261,12 @@ test('QR demos: the code\'s size goes from 1 cm to a metre, to the millimetre, s
   await expect(note).toHaveText('Type it in centimetres: 14.5 for 145 mm.');
   await expect(size).toHaveAttribute('aria-invalid', 'true');
   await expect(slider).toHaveValue('116.15');
-  // A number not finished ("14." on the way to 14.5) left as it is.
-  await typeInto(size, '14.', { leave: true });
+  // Something the browser cannot read as a number (14 and a stray e, which
+  // a number field lets in for powers of ten) left as it is. Not "14.":
+  // Chromium reads that as 14 where the decimal separator is a point, as on
+  // CI's Linux, and as nothing where it is a comma, as on a Mac set to a
+  // region that writes one, so the note shows on one and not the other.
+  await typeInto(size, '14e', { leave: true });
   await expect(note).toHaveText('Type a number, such as 14.5.');
   await expect(slider).toHaveValue('116.15');
   // A size that is taken lets the note go.
@@ -1305,8 +1309,10 @@ test('distance check: the code\'s printed width typed in millimetres, decimals t
   await typeInto(field, '1500', { leave: true });
   await expect(note).toHaveText('At most 1000 mm, a metre.');
   expect(await printed()).toBeCloseTo(0.1455, 9);
-  // A number not finished, left as it is.
-  await typeInto(field, '145.', { leave: true });
+  // Something the browser cannot read as a number, left as it is (not
+  // "145.", which Chromium reads as 145 where the decimal separator is a
+  // point: see the QR demos' test).
+  await typeInto(field, '145e', { leave: true });
   await expect(note).toHaveText('Type a number, such as 145.');
   expect(await printed()).toBeCloseTo(0.1455, 9);
   // Nothing typed: the width in use is shown again once the field is left.
@@ -7485,9 +7491,17 @@ test.describe('the sky', () => {
 
     // The model's looks held off (the sky's own least time between looks),
     // and the phone turned 10 degrees to the right at 30 degrees a second:
-    // a third of a second, as between two looks on a slow phone.
-    await page.evaluate(() => (window.quarDemo.sky.every = 1e9));
-    const lastLook = await page.evaluate(() => window.quarDemo.sky.view.version);
+    // a third of a second, as between two looks on a slow phone. What the
+    // last look saw is kept aside as it is now: the sky lets its view go
+    // once no camera frame has come for half a second, and on CI the page
+    // was held up that long while the test read it (the view's version moved
+    // on with no look taken, and the view had nothing left to say).
+    const lookedAt = await page.evaluate(() => {
+      const { sky } = window.quarDemo;
+      sky.every = 1e9;
+      window.lastView = Object.assign(Object.create(Object.getPrototypeOf(sky.view)), sky.view);
+      return sky.lastLookAt;
+    });
     await page.evaluate(() => (window.skyCam.yaw += 10));
     await page.waitForFunction(() => window.skyCamNow.yaw === window.skyCam.yaw, null, { timeout: 30_000 });
     // The engine's pose caught up with the camera.
@@ -7506,7 +7520,7 @@ test.describe('the sky', () => {
     await page.evaluate(() => (window.quarDemo.scene.visible = true));
     // Which parts of the stage the last look saw.
     const seen = await page.evaluate(({ width, height }) => {
-      const { sky, camera, renderer, THREE } = window.quarDemo;
+      const { camera, renderer, THREE } = window.quarDemo;
       camera.updateMatrixWorld();
       const stage = document.getElementById('stage').getBoundingClientRect();
       const canvas = renderer.domElement.getBoundingClientRect();
@@ -7517,12 +7531,13 @@ test.describe('the sky', () => {
           const y = stage.top + ((j + 0.5) / height) * stage.height;
           const ndc = new THREE.Vector3(((x - canvas.left) / canvas.width) * 2 - 1, 1 - ((y - canvas.top) / canvas.height) * 2, 0.5);
           const direction = ndc.unproject(camera).sub(camera.position).normalize().toArray();
-          out.push(sky.view.skyAlong(direction) !== null);
+          out.push(window.lastView.skyAlong(direction) !== null);
         }
       }
       return out;
     }, { width: night.width, height: night.height });
-    expect(await page.evaluate(() => window.quarDemo.sky.view.version)).toBe(lastLook);
+    // No look taken since.
+    expect(await page.evaluate(() => window.quarDemo.sky.lastLookAt)).toBe(lookedAt);
 
     // The park's sky in the camera's picture (blue, as `skyTruth` has it),
     // and how dark the night draws it: the night's sky is drawn over it,
@@ -7552,7 +7567,7 @@ test.describe('the sky', () => {
     expect(tally.before.share).toBeGreaterThan(0.8);
     // The model looks again, and the map takes what it sees.
     await page.evaluate(() => (window.quarDemo.sky.every = null));
-    await page.waitForFunction((last) => window.quarDemo.sky.view.version > last, lastLook, { timeout: 30_000 });
+    await page.waitForFunction((last) => window.quarDemo.sky.lastLookAt > last, lookedAt, { timeout: 30_000 });
     expect(problems).toEqual([]);
   });
 

@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Distance check", "description": "Checks a phone's AR distances in its browser against a printed QR code of known size: how wide the code comes out by the phone's metres, and how far off distances to it are.", "url": "https://engine.quar.pro/distance-check.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=3004698fbb">
+  <link rel="stylesheet" href="assets/quar.css?v=304cc73c43">
   <style>
     /* The sheet is taller than it is wide: shown whole, on its own white. */
     .start-target img {
@@ -157,14 +157,14 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=3004698fbb" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=304cc73c43" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareSession, wireSessionStart, loadEngine, PictureWay, showHint, Coaching,
-    } from './assets/quar-demo.js?v=3004698fbb';
-    import { DistanceCheck, seenCode } from './assets/quar-sdk.js?v=3004698fbb';
+    } from './assets/quar-demo.js?v=304cc73c43';
+    import { DistanceCheck, seenCode } from './assets/quar-sdk.js?v=304cc73c43';
 
     // The browser's AR has a picture with every frame; reading it back costs
     // a few milliseconds, so it is looked at ten times a second, as the QR
@@ -252,8 +252,10 @@
       clearTimeout(typingPause);
       const mm = parseFloat(widthInput.value);
       if (widthInput.validity.badInput) {
-        // Not a number the browser can read (145. on the way to 145.5, say):
-        // said once the field is left, and what was typed is left to put right.
+        // Not a number the browser can read (a stray letter; or 145. on the
+        // way to 145.5 where the decimal separator is a comma, since Chromium
+        // reads it as 145 where it is a point): said once the field is left,
+        // and what was typed is left to put right.
         if (left) sayOfWidth('Type a number, such as 145.');
       } else if (!Number.isFinite(mm)) {
         // Nothing typed: the width in use is shown again once the field is left.
@@ -282,8 +284,8 @@
       clearTimeout(typingPause);
       typingPause = setTimeout(() => widthTyped(false), TYPING_PAUSE_MS);
     });
-    // Left, or Enter pressed. On leaving there is not always a change: a
-    // number not finished and the field emptied both read as nothing.
+    // Left, or Enter pressed. On leaving there is not always a change: what
+    // the browser cannot read and the field emptied both read as nothing.
     widthInput.addEventListener('change', () => widthTyped(true));
     widthInput.addEventListener('blur', () => widthTyped(true));
     const codeWidth = () => widthMm / 1000;

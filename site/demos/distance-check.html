@@ -211,8 +211,10 @@ three: yes
       clearTimeout(typingPause);
       const mm = parseFloat(widthInput.value);
       if (widthInput.validity.badInput) {
-        // Not a number the browser can read (145. on the way to 145.5, say):
-        // said once the field is left, and what was typed is left to put right.
+        // Not a number the browser can read (a stray letter; or 145. on the
+        // way to 145.5 where the decimal separator is a comma, since Chromium
+        // reads it as 145 where it is a point): said once the field is left,
+        // and what was typed is left to put right.
         if (left) sayOfWidth('Type a number, such as 145.');
       } else if (!Number.isFinite(mm)) {
         // Nothing typed: the width in use is shown again once the field is left.
@@ -241,8 +243,8 @@ three: yes
       clearTimeout(typingPause);
       typingPause = setTimeout(() => widthTyped(false), TYPING_PAUSE_MS);
     });
-    // Left, or Enter pressed. On leaving there is not always a change: a
-    // number not finished and the field emptied both read as nothing.
+    // Left, or Enter pressed. On leaving there is not always a change: what
+    // the browser cannot read and the field emptied both read as nothing.
     widthInput.addEventListener('change', () => widthTyped(true));
     widthInput.addEventListener('blur', () => widthTyped(true));
     const codeWidth = () => widthMm / 1000;

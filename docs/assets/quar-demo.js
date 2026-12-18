@@ -23,7 +23,7 @@ import {
   preferenceFromAddress,
   slowDownAdvice,
   threadFromAddress,
-} from './quar-sdk.js?v=3004698fbb';
+} from './quar-sdk.js?v=304cc73c43';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -63,14 +63,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=3004698fbb';
+} from './quar-sdk.js?v=304cc73c43';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=3004698fbb', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=3004698fbb', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=304cc73c43', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=304cc73c43', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=3004698fbb', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=304cc73c43', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -201,7 +201,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=3004698fbb';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=304cc73c43';
 
 // ------------------------------------------------------ a target's size
 
@@ -281,8 +281,10 @@ export function wireTargetSize(input, output, changed = () => {}, { key, cm: fir
     clearTimeout(typingPause);
     const size = parseFloat(field.value);
     if (field.validity.badInput) {
-      // Not a number the browser can read (14. on the way to 14.5, say):
-      // said once the field is left, and what was typed is left to put right.
+      // Not a number the browser can read (a stray letter; or 14. on the way
+      // to 14.5 where the decimal separator is a comma, since Chromium reads
+      // it as 14 where it is a point): said once the field is left, and what
+      // was typed is left to put right.
       if (left) say('Type a number, such as 14.5.');
     } else if (!Number.isFinite(size)) {
       // Nothing typed: the size in use is shown again once the field is left.
@@ -313,8 +315,8 @@ export function wireTargetSize(input, output, changed = () => {}, { key, cm: fir
     clearTimeout(typingPause);
     typingPause = setTimeout(() => typed(false), TYPING_PAUSE_MS);
   });
-  // Left, or Enter pressed. On leaving there is not always a change: a
-  // number not finished and the field emptied both read as nothing.
+  // Left, or Enter pressed. On leaving there is not always a change: what
+  // the browser cannot read and the field emptied both read as nothing.
   field.addEventListener('change', () => typed(true));
   field.addEventListener('blur', () => typed(true));
   return () => cm / 100;
@@ -465,7 +467,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=3004698fbb');
+    face = await import('./quar-face.js?v=304cc73c43');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -517,7 +519,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=3004698fbb'), import('./quar-face.js?v=3004698fbb')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=304cc73c43'), import('./quar-face.js?v=304cc73c43')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -574,7 +576,7 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   const THREE = await loadThree();
   let module;
   try {
-    module = await import('./quar-sky.js?v=3004698fbb');
+    module = await import('./quar-sky.js?v=304cc73c43');
   } catch (err) {
     throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
   }

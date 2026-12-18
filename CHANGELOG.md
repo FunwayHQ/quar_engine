@@ -933,12 +933,14 @@ All notable changes to QUAR Engine are documented in this file.
     width under 3 cm is now refused, and the note under the field says what
     to type ("Type it in millimetres: 145 for 14.5 cm."); over a metre too.
     A width is taken once typing pauses for 0.8 s or the field is left:
-    taken at each key, 145 was 1 mm and then 14 on the way. A number not
-    finished ("145.") is said so once the field is left, and an emptied
-    field shows the width in use again (on `blur` as well as `change`: the
-    browser reads both as nothing, so emptying one after the other fires no
-    `change`). A width under 3 cm kept on the device from before is let go
-    (the sheet's 14 cm instead).
+    taken at each key, 145 was 1 mm and then 14 on the way. What the
+    browser cannot read as a number is said so once the field is left
+    ("145." on a Mac whose region writes a decimal comma; Chromium reads it
+    as 145 where the decimal separator is a point, as on Linux), and an
+    emptied field shows the width in use again (on `blur` as well as
+    `change`: the browser reads both as nothing, so emptying one after the
+    other fires no `change`). A width under 3 cm kept on the device from
+    before is let go (the sheet's 14 cm instead).
   - The QR anchor, QR detection and the image target set their target's
     size to the millimetre: the slider's steps are 0.12% (every millimetre
     up to 87 cm; they were 2.3%, in whole centimetres), and a field in
@@ -949,11 +951,12 @@ All notable changes to QUAR Engine are documented in this file.
     (`quar.css`: `.field`, `.field-note`, and the field's border in coral
     while what it holds is not taken, `aria-invalid`).
   - Tests, typing key by key into the fields as a person would: the QR
-    demos' size test (slid, typed, refused, a number not finished, kept,
-    and a size kept in whole centimetres) and the distance check's field
-    (14.5 refused, 145 taken after the pause, 145.5, 1500 refused, "145.",
-    left empty, kept, a width kept in centimetres let go). Chromium reads
-    "14,5" as 14.5 in English and German alike. Not tried on a phone.
+    demos' size test (slid, typed, refused, a number the browser cannot
+    read, kept, and a size kept in whole centimetres) and the distance
+    check's field (14.5 refused, 145 taken after the pause, 145.5, 1500
+    refused, "145e", left empty, kept, a width kept in centimetres let go).
+    Chromium reads "14,5" as 14.5 in English and German alike. Not tried on
+    a phone.
 
 - **Sky not yet looked at is drawn as the sky beside it, not as daylight**
   (`sdk/src/modules/sky/map.ts`, 2026-12-18; seen in the marketing video's
