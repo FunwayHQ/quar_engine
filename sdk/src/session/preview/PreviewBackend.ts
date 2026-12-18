@@ -218,6 +218,11 @@ export class PreviewBackend implements Backend {
     return null;
   }
 
+  /** Nothing is tracked. */
+  trackingRate(): number | null {
+    return null;
+  }
+
   details(): EngineDetails | null {
     return null;
   }

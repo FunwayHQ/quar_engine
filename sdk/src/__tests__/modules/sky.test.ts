@@ -468,6 +468,106 @@ describe('the map of the sky all round', () => {
     map.forget();
     expect(map.skyAt(unit([0, 0.5, 1]))).toBeNull();
   });
+
+  /** A direction `azimuth` degrees towards +X from -Z and `elevation` degrees up. */
+  const along = (azimuth: number, elevation: number): Vec3 => [
+    Math.sin(azimuth * DEG) * Math.cos(elevation * DEG),
+    Math.sin(elevation * DEG),
+    -Math.cos(azimuth * DEG) * Math.cos(elevation * DEG),
+  ];
+
+  /** The map as drawn (packed for the shader), in a direction: how likely sky, and how far that is trusted. */
+  function drawnAt(map: SkyMap, direction: Vec3): { sky: number; trust: number } {
+    const packed = new Uint8Array(MAP_WIDTH * MAP_HEIGHT * 2);
+    map.pack(packed);
+    const [column, row] = cellOf(direction);
+    const k = (row * MAP_WIDTH + column) * 2;
+    return { sky: packed[k] / 255, trust: packed[k + 1] / 255 };
+  }
+
+  /** A map and a view that have taken one look at `world`, the camera turned by `yaw` and `pitch` degrees, at `time`. */
+  function lookedAt(world: (d: Vec3) => number, yaw: number, pitch: number, time: number, map = new SkyMap(), view = new SkyView()) {
+    const framing = framingAt(pose(yaw, pitch));
+    view.take({ sky: truthOf(framing, world), classes: null, framing, time }, 0);
+    map.take(view);
+    return { map, view };
+  }
+
+  it('guesses the sky beside what was seen, at the same height, for drawing, and never takes the guess for a sight', () => {
+    // Ahead, 20 degrees up: the view reaches about 23 degrees to either side at 30 degrees up.
+    const { map, view } = lookedAt(ABOVE_THE_HORIZON, 0, 20, 0);
+    for (const azimuth of [30, -30, 34]) {
+      const beside = along(azimuth, 30);
+      expect(view.skyAlong(beside)).toBeNull();
+      expect(map.skyAt(beside)).toBeNull();
+      const drawn = drawnAt(map, beside);
+      expect(drawn.sky).toBeGreaterThan(0.95);
+      // Trusted enough to be drawn in full (the shader's smoothstep from 0.15 to 0.45).
+      expect(drawn.trust).toBeGreaterThan(0.45);
+    }
+    // Further from what was seen, less trusted, and from 28 degrees or so not drawn at all.
+    expect(drawnAt(map, along(40, 30)).trust).toBeLessThan(drawnAt(map, along(30, 30)).trust);
+    expect(drawnAt(map, along(60, 30)).trust).toBeLessThan(0.15);
+    // Above the view (which reaches 55 degrees up), the sky goes on up.
+    const above = drawnAt(map, along(0, 62));
+    expect(map.skyAt(along(0, 62))).toBeNull();
+    expect(above.sky).toBeGreaterThan(0.95);
+    expect(above.trust).toBeGreaterThan(0.45);
+    // Where it was seen, as it was seen.
+    expect(drawnAt(map, along(0, 30))).toEqual({ sky: 1, trust: 1 });
+    expect(drawnAt(map, along(0, -8))).toEqual({ sky: 0, trust: 1 });
+  });
+
+  it('does not guess the ground into the sky', () => {
+    const { map } = lookedAt(ABOVE_THE_HORIZON, 0, 20, 0);
+    // Beside the view, at heights where it saw the ground: the ground, as it is.
+    for (const elevation of [-3, -8, -12]) {
+      const drawn = drawnAt(map, along(30, elevation));
+      expect(drawn.sky).toBeLessThan(0.05);
+      expect(drawn.trust).toBeGreaterThan(0.45);
+    }
+    // Below the view (which reaches 15 degrees down), nothing is guessed: neither sky nor ground.
+    expect(drawnAt(map, along(0, -25))).toEqual({ sky: 0, trust: 0 });
+    // Sky seen under something that is not sky (a bridge, a branch) does not go on up through it.
+    const bridge = (d: Vec3) => {
+      const up = Math.asin(unit(d)[1]) / DEG;
+      return up > 2 && !(up > 25 && up < 35) ? 1 : 0;
+    };
+    const under = lookedAt(bridge, 0, 20, 0).map;
+    expect(drawnAt(under, along(0, 30)).sky).toBeLessThan(0.05);
+    expect(drawnAt(under, along(0, 15)).sky).toBeGreaterThan(0.95);
+    // Beside the view at the bridge's height, the bridge goes on.
+    expect(drawnAt(under, along(30, 30)).sky).toBeLessThan(0.05);
+  });
+
+  it('replaces a guess with what the next look sees there, and lets the guess fade as the map does', () => {
+    const { map, view } = lookedAt(ABOVE_THE_HORIZON, 0, 20, 0);
+    const beside = along(32, 30);
+    expect(drawnAt(map, beside).sky).toBeGreaterThan(0.95);
+    // Turned 25 degrees: a long building stands there, from 26 degrees
+    // round to beyond the view (which reaches 48 at 30 degrees up), and up to 45 degrees.
+    const tower = (d: Vec3) => {
+      const [x, y, z] = unit(d);
+      const round = Math.atan2(x, -z) / DEG;
+      const up = Math.asin(y) / DEG;
+      return round > 26 && round < 90 && up < 45 ? 0 : ABOVE_THE_HORIZON(d);
+    };
+    lookedAt(tower, 25, 20, 100, map, view);
+    expect(map.skyAt(beside)).toBeCloseTo(0, 5);
+    expect(drawnAt(map, beside)).toEqual({ sky: 0, trust: 1 });
+    // The tower goes on beside the new view at its height; above it, the sky.
+    expect(drawnAt(map, along(52, 30)).sky).toBeLessThan(0.05);
+    expect(drawnAt(map, along(52, 50)).sky).toBeGreaterThan(0.95);
+
+    // Twenty seconds on, looking the other way: what was seen ahead is a
+    // quarter as trusted, and the guess beside it no more than that.
+    const fading = lookedAt(ABOVE_THE_HORIZON, 0, 20, 0).map;
+    const was = drawnAt(fading, beside).trust;
+    lookedAt(ABOVE_THE_HORIZON, 180, 20, 20000, fading);
+    expect(fading.skyAt(beside)).toBeNull();
+    expect(drawnAt(fading, beside).trust).toBeCloseTo(was / 4, 2);
+    expect(drawnAt(fading, along(0, 30)).trust).toBeCloseTo(0.25, 2);
+  });
 });
 
 // --------------------------------------------------------------- the model

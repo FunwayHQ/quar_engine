@@ -547,6 +547,39 @@ engine; on the A51 the browser's own AR (ARCore), and with
   lines and a screenshot with More open, and the width you gave if it was
   not 140 mm.
 
+### 22. Slowing down on a slow phone, and the sky turned to (the A51, then the iPhone)
+
+The advice to slow down (check 6) now goes by how many frames a second
+QUAR's engine keeps up with: 3 degrees of turn between two frames, which
+is 90 degrees a second at 30 frames a second (the iPhone, where nothing
+changes), 45 at 15, and 15 at 5. On the A51 with `?tracking=engine` the
+tracker kept up with about 5 frames a second in its worker, so the advice
+comes much sooner there. On its recordings of 2026-12-13 (8.5 frames a
+second on the page) it would have shown for a third of one 8 s recording
+and never in the other; at 5 frames a second, for a third to two thirds of
+them. Whether that is too often is what this check is for: a floor of about
+30 degrees a second would keep it from showing at an ordinary pace, and you
+chose none for now (2026-12-18). Tell me if it nags. The sky demo also draws its night over sky it has
+not looked at yet, guessed from the sky beside it, where it showed daylight
+in a strip at the edge of a turn. Neither has been tried on a phone.
+
+<https://engine.quar.pro/ar-demo.html?tracking=engine>
+
+- On the A51: look around the room at an ordinary pace for half a minute,
+  as you would to find somewhere to place a cube. How often does the coral
+  "Slow down" come? A screenshot of More, for the frames tracked a second.
+- Then turn slowly enough that it does not come. Does the cube stay put
+  better than when it comes?
+- On the iPhone, the same page without `?tracking=engine`: it should come
+  no more often than in check 6.
+
+<https://engine.quar.pro/sky-demo.html>
+
+- On either phone, by day, with the night shown: turn the phone briskly
+  from the trees or buildings to open sky and stop. Is there a band of
+  daylight at the edge you turned towards, before the night covers it?
+  A photo with the page's shutter if there is.
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did

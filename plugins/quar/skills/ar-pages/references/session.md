@@ -45,7 +45,8 @@ This page says what a page author needs of them, and why.
 | `start()`, `end()`, `running` | Start from a tap (first thing in the handler), stop. |
 | `backend`, `can` | `'engine'`, `'webxr'` or `'preview'`, and what it offers: `{ surfaces, anchors, light, cameraPicture, overlay, photo, video }`. Both are known for certain only after `start()`. |
 | `tracking`, `levelled`, `up` | `'starting'`, `'tracking'`, `'limited'` or `'lost'`; whether the world's up is gravity's yet (always on WebXR; on the engine once the orientation sensor has been heard from); up in the world. |
-| `turnRate` | How fast the phone has turned over the last fifth of a second, in degrees a second, or null where nothing says (never in the made-up room). Coaching asks the person to slow down from 90 on. |
+| `turnRate` | How fast the phone has turned over the last fifth of a second, in degrees a second, or null where nothing says (never in the made-up room). Coaching asks the person to slow down from 3 degrees for each frame the engine tracks a second (90 at 30 frames, 60 at 20, 45 at 15; never more than 90), and on the browser's AR from 90. |
+| `trackingRate` | On the engine, how many frames a second its tracker keeps up with lately (counted over about a second and a half), or null until a second's worth; null on the browser's AR and in the made-up room. `tooFastFor(trackingRate)` is the turn rate coaching goes by. |
 | `onFrame(callback)` | Once per frame drawn, before it is drawn, with `{ time, delta, tracked }`. `tracked` is false on a frame with nothing new (the engine tracks the camera's 30 frames a second while the screen may draw 60 or more): work that follows the tracking can skip those. |
 | `hitTest(x?, y?)` | What the line of sight through a point of the stage lands on (0 to 1 across and down; without a point, where the person aims: the middle of the view on a phone, a controller's ray on a headset): `{ position, normal, upright, distance, kind, surface, points }` or null. `kind` is `'surface'` (a surface found), or on the engine `'points'` (mapped points lying level together, no surface yet) or `'beyond'` (a floor or wall continued past what is mapped of it). On WebXR a point other than the middle is answered from the next frame on. |
 | `pointer()` | On a headset, the ray of the controller or hand that aims (`{ origin, direction, hand }`): the one whose trigger or pinch came last, the right hand's at first. Null on a phone, on the engine and in the made-up room. `new PointerRay(THREE)` draws it: add its `object` to the scene and call `update(session)` every frame. |
@@ -140,7 +141,7 @@ session.onFrame(() => {
 
 | Topic | When |
 |---|---|
-| `tooFast` | The phone turns faster than the picture can be followed (`session.turnRate`, 90 degrees a second or more for a fifth of a second): slow down. Asked before anything else. |
+| `tooFast` | The phone turns faster than the picture can be followed, for a fifth of a second (`session.turnRate`): on the engine 3 degrees or more for each frame it tracks a second (`session.trackingRate`; 90 degrees a second at 30 frames, 60 at 20, 45 at 15, at most 90), on the browser's AR 90 degrees a second or more: slow down. Asked before anything else. |
 | `detail` | The engine follows few points, or the browser's AR knows only its turn: more detail in view, more light. |
 | `slowly` | The browser's AR has no pose yet. |
 | `lookBack` | Something held is not located: look back at where things were placed. |

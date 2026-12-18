@@ -1402,10 +1402,23 @@ declare class ARSession {
      * degrees a second; null where that is not known. On the engine by the
      * gyroscope's readings (else the turn between poses); on WebXR by the
      * turn between the browser's poses; never in the desktop preview. From
-     * `TOO_FAST_DEG_PER_S` on the picture is smeared too much to be followed,
-     * and `Coaching` asks the person to slow down.
+     * 3 degrees for each frame the engine's tracker keeps up with a second
+     * (`trackingRate`, `tooFastFor`), and on the browser's AR from 90 degrees
+     * a second (`TOO_FAST_DEG_PER_S`), the picture moves further than it can
+     * be followed, or is smeared too much, and `Coaching` asks the person to
+     * slow down.
      */
     get turnRate(): number | null;
+    /**
+     * On the engine, how many frames a second its tracker keeps up with
+     * lately: the frames it has tracked, counted over about a second and a
+     * half (`FrameRate`), so that it does not jump from one frame to the next.
+     * The fewer, the further the picture moves between two of them, and the
+     * slower the phone must turn (`tooFastFor`). Null on the browser's AR and
+     * in the desktop preview, and until frames covering a second have been
+     * tracked. `details.fps` is the same count over the last half second.
+     */
+    get trackingRate(): number | null;
     /** What the engine reports about itself, for a readout; null on WebXR. */
     get details(): EngineDetails | null;
     /**
@@ -1988,10 +2001,13 @@ declare class Gestures {
 
 /**
  * What coaching can ask for.
- * - `tooFast`: the phone turns faster than the picture can be followed
- *   (`TOO_FAST_DEG_PER_S`, held for a fifth of a second). Asked first:
- *   whatever else the tracker lacks, a picture smeared by the motion is
- *   the cause, and pointing it elsewhere would not help.
+ * - `tooFast`: the phone turns faster than the picture can be followed,
+ *   held for a fifth of a second: on the engine 3 degrees for each frame it
+ *   keeps up with a second (`tooFastFor`), at most 90 degrees a second; on
+ *   the browser's AR, 90 (`TOO_FAST_DEG_PER_S`). Asked first: whatever
+ *   else the tracker lacks, a picture smeared by the motion, or moved
+ *   further than the tracker follows it, is the cause, and pointing it
+ *   elsewhere would not help.
  * - `detail`: the tracker has too little to hold on to (a plain wall, the
  *   dark, a hand over the lens).
  * - `slowly`: the browser's AR has not found its footing yet.
@@ -2062,6 +2078,13 @@ interface CoachingState {
      * known.
      */
     turnRate: number | null;
+    /**
+     * On the engine, how many frames a second its tracker keeps up with
+     * lately (`ARSession.trackingRate`), which says how fast is too fast; null
+     * (or left out) where that is not known, and on the browser's AR, where
+     * too fast is 90 degrees a second whatever this says.
+     */
+    trackingRate?: number | null;
 }
 /** What coaching reads of a session. An `ARSession` has all of it. */
 interface CoachedSession {
@@ -2076,6 +2099,8 @@ interface CoachedSession {
     located(object: Object3D): boolean;
     /** How fast the phone turns (`ARSession.turnRate`); without it, coaching never asks to slow down. */
     readonly turnRate?: number | null;
+    /** The frames a second the engine's tracker keeps up with (`ARSession.trackingRate`); without it, too fast is 90 degrees a second. */
+    readonly trackingRate?: number | null;
 }
 /** The usual words for each topic. */
 declare const COACHING_WORDS: Readonly<Record<CoachingTopic, string>>;
@@ -2096,13 +2121,27 @@ declare const COACHING_SHOWN_AT_LEAST_MS = 2000;
 declare const COACHING_GONE_AFTER_MS = 700;
 /** A session as coaching sees it. */
 declare function coachingState(session: CoachedSession): CoachingState;
+/** What the advice to slow down goes by, besides the turn rate. */
+interface SlowDownOptions {
+    /**
+     * How many frames a second the tracker keeps up with (as
+     * `ARSession.trackingRate` or a `FrameRate` give it): too fast is then 3
+     * degrees a frame, at most 90 degrees a second (`tooFastFor`). Left out
+     * or null, 90.
+     */
+    framesPerSecond?: number | null;
+    /** The page's own words, in place of the usual ones. */
+    words?: string;
+}
 /**
  * The advice to slow down where the phone turns too fast for the picture
  * to be followed (`turnRate` in degrees a second, as `ARSession.turnRate`
- * or `MotionWatcher.turning` give it), else null. For pages that drive the
- * engine themselves; `adviceFor` asks it first.
+ * or `MotionWatcher.turning` give it), else null: from 90 degrees a second,
+ * or, given the frames a second the tracker keeps up with, from 3 degrees a
+ * frame. For pages that drive the engine themselves; `adviceFor` asks it
+ * first. The second argument may be the words alone, as before.
  */
-declare function slowDownAdvice(turnRate: number | null | undefined, words?: string): CoachingAdvice | null;
+declare function slowDownAdvice(turnRate: number | null | undefined, options?: SlowDownOptions | string): CoachingAdvice | null;
 /**
  * The most pressing advice for a session as it stands, or null where there
  * is nothing to ask for; with no settling in time (`Coaching` does that).
@@ -2179,10 +2218,16 @@ declare class Coaching extends SettledAdvice {
  * engine), and otherwise from the turn between orientations a tenth of a
  * second apart (the browser's AR, whose pose follows the phone's own motion
  * sensors even where the picture fails; the engine without a gyroscope).
+ *
+ * Too fast is a turn between two frames the tracker is given: the fewer
+ * frames a second it keeps up with, the further the picture moves between
+ * them (`TOO_FAST_DEG_PER_FRAME`, `tooFastFor`, `FrameRate`).
  */
 /**
  * The turn rate, held for `TURN_HELD_MS`, beyond which the phone moves too
- * fast for the picture to be followed, in degrees a second. It lies between
+ * fast for the picture to be followed, in degrees a second, where the
+ * tracker keeps up with 30 frames a second or more, or its frames are not
+ * counted (the browser's AR): the most `tooFastFor` gives. It lies between
  * what phones showed of ordinary use and what smears the picture. On ten
  * recordings from an iPhone and a Galaxy A51 (2026-12-11 to 16), held over a
  * fifth of a second, a hand looking about never turned faster than 50
@@ -2191,6 +2236,58 @@ declare class Coaching extends SettledAdvice {
  * degrees in 0.45 s) turn at 180 to 270.
  */
 declare const TOO_FAST_DEG_PER_S = 90;
+/**
+ * How far the phone may turn between two frames the tracker is given, in
+ * degrees, before it turns too fast for the picture to be followed. At 70
+ * degrees across 640 pixels a turn of 3 degrees moves the middle of the
+ * picture about 24 pixels: the optical flow (a window of 15 pixels on three
+ * levels) loses half its points from about 18 to 20 pixels a frame, and the
+ * gyroscope, where it is in use, leads it from 25. At 30 frames a second it
+ * is `TOO_FAST_DEG_PER_S`; at 20, 60 degrees a second; at 15, 45; at 5, 15.
+ */
+declare const TOO_FAST_DEG_PER_FRAME = 3;
+/**
+ * The turn rate, in degrees a second, from which the phone turns too fast
+ * for a tracker that keeps up with `framesPerSecond` frames a second:
+ * `TOO_FAST_DEG_PER_FRAME` a frame, and at most `TOO_FAST_DEG_PER_S`. Where
+ * the frame rate is not known (null, not a number, or none), the most.
+ */
+declare function tooFastFor(framesPerSecond?: number | null): number;
+/**
+ * Frame rates are counted over about this long (ms): frames and time each
+ * fade by e every `FRAME_RATE_SMOOTHING_MS`, so that the rate, and the turn
+ * too fast for it, do not jump from one frame to the next.
+ */
+declare const FRAME_RATE_SMOOTHING_MS = 1500;
+/**
+ * How many frames a second something keeps up with lately (the tracker,
+ * as a rule): the frames counted over the time they took, both fading
+ * over `FRAME_RATE_SMOOTHING_MS`. Frames that come unevenly count as they
+ * come: a frame 50 ms after the one before and the next 150 ms after it
+ * make 10 a second.
+ *
+ * ```ts
+ * const tracked = new FrameRate();
+ * // With each frame tracked, its time (ms):
+ * tracked.add(time);
+ * const tooFast = (turns.held() ?? 0) >= tooFastFor(tracked.perSecond());
+ * ```
+ */
+declare class FrameRate {
+    private last;
+    /** Frames counted, fading. */
+    private frames;
+    /** The time they took (ms), fading alike. */
+    private span;
+    /** The time counted, not fading (ms). */
+    private covered;
+    /** A frame at `time` (milliseconds; later than the one before). */
+    add(time: number): void;
+    /** Frames a second lately; null until the frames counted cover a second. */
+    perSecond(): number | null;
+    /** Forget every frame. */
+    reset(): void;
+}
 /** How long a turn rate must be kept to count, in milliseconds: one reading alone is no reason to speak. */
 declare const TURN_HELD_MS = 200;
 /**
@@ -2982,8 +3079,9 @@ interface MotionWatcher {
      * How fast the phone has turned over the last fifth of a second, in
      * degrees a second, by the gyroscope (`TurnMeter.held`): null where no
      * reading came lately. The rates' magnitude, so the order in which the
-     * browser names the axes does not matter. `TOO_FAST_DEG_PER_S` and up is
-     * too fast for the picture to be followed.
+     * browser names the axes does not matter. `tooFastFor` the frames a
+     * second the tracker keeps up with (90 at 30 frames a second or more) and
+     * up is too fast for the picture to be followed.
      */
     turning(now?: number): number | null;
 }
@@ -3317,7 +3415,11 @@ declare function serveTracker(engine: EngineModule | Promise<EngineModule>, scop
  * the surfaces, how the gyroscope is read, whether the world is in metres. A hit test is answered for the
  * pixels asked about lately (the middle of the picture, as a rule), from the
  * pose of each frame; a pixel asked about for the first time is answered
- * from the next frame on.
+ * from the next frame on. An anchor just placed is answered at once, as the
+ * engine on the page answers it until its next frame: where it was placed,
+ * the world not turned under it nor made larger, located. That stands until
+ * the worker's answer for a frame handed over after it lists it (or, where
+ * the engine would not take it, leaves it out).
  */
 
 /** What the tracker said about the gyroscope, read as a tracker's own calls (for `noteGyroReading` and a readout). */
@@ -3355,6 +3457,13 @@ declare class TrackerWorker implements AnchorTracker, MotionSink, OrientationSin
     private done;
     private nextAnchor;
     private readonly anchors;
+    /**
+     * Anchors the page has placed that no answer of the worker's has listed
+     * yet: as the engine gives them until its next frame, and the last frame
+     * handed over before each was placed (an answer for a later frame says
+     * whether the engine took it).
+     */
+    private readonly placed;
     private readonly wanted;
     private hits;
     private constructor();
@@ -3401,7 +3510,11 @@ declare class TrackerWorker implements AnchorTracker, MotionSink, OrientationSin
     landing(x: number, y: number): Landing | null;
     private hitsWanted;
     place_anchor(x: number, y: number, z: number): number | undefined;
-    /** Where an anchor was after the last frame; null until the worker has placed it. */
+    /**
+     * Where an anchor is: as the worker said after the last frame, or, for
+     * one placed since, where it was placed (as the engine on the page says
+     * until its next frame); null for a number not in use.
+     */
     anchor_pose(id: number): EngineAnchor | null;
     remove_anchor(id: number): boolean;
     push_rotation_rate(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void;
@@ -3409,5 +3522,5 @@ declare class TrackerWorker implements AnchorTracker, MotionSink, OrientationSin
     push_orientation(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void;
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, GESTURE_QUIET_MS, GRAB_MARGIN_PX, Gestures, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, backdropFromAddress, between, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, currentMotionWatcher, diagonalsMeet, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, lineOfSight, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, sizedShare, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported, whereLinesMeet };
-export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPointer, ARPreference, ARRecording, ARRecordingOptions, ARScaleFrom, ARSessionOptions, ARSightLine, ARSurface, ARTrackingState, AnchorTracker, BackdropMode, BackdropSource, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, DistanceMeasure, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, GestureChange, GestureKind, GestureOptions, GestureSession, GestureSizeFrom, Holdable, KeptGyroReading, MotionWatcher, OrientationWatcher, PictureLook, PictureSeenFrom, PictureWayState, PointerRayOptions, PointerSource, QrReading, RgbaFrame, SeeingCamera, SeenCode, SensorReading, SurfaceColours, TargetSighting, ToWorker, VideoFrameInfo, WorkerScope };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, GESTURE_QUIET_MS, GRAB_MARGIN_PX, Gestures, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, backdropFromAddress, between, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, currentMotionWatcher, diagonalsMeet, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, lineOfSight, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, sizedShare, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, threadFromAddress, tooFastFor, trackFrame, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported, whereLinesMeet };
+export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPointer, ARPreference, ARRecording, ARRecordingOptions, ARScaleFrom, ARSessionOptions, ARSightLine, ARSurface, ARTrackingState, AnchorTracker, BackdropMode, BackdropSource, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, DistanceMeasure, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, GestureChange, GestureKind, GestureOptions, GestureSession, GestureSizeFrom, Holdable, KeptGyroReading, MotionWatcher, OrientationWatcher, PictureLook, PictureSeenFrom, PictureWayState, PointerRayOptions, PointerSource, QrReading, RgbaFrame, SeeingCamera, SeenCode, SensorReading, SlowDownOptions, SurfaceColours, TargetSighting, ToWorker, VideoFrameInfo, WorkerScope };

@@ -12,6 +12,7 @@
 import {
   ARSession,
   ARSessionError,
+  FrameRate,
   PointerRay,
   SettledAdvice,
   backdropFromAddress,
@@ -22,7 +23,7 @@ import {
   preferenceFromAddress,
   slowDownAdvice,
   threadFromAddress,
-} from './quar-sdk.js?v=ec2e0bf9b7';
+} from './quar-sdk.js?v=c9ea840ebf';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -32,6 +33,7 @@ export {
   Coaching,
   DEFAULT_FIELD_OF_VIEW,
   FrameGrabber,
+  FrameRate,
   backdropFromAddress,
   cameraFieldOfView,
   coverRect,
@@ -53,20 +55,22 @@ export {
   slowDownAdvice,
   startCamera,
   stopCamera,
+  TOO_FAST_DEG_PER_FRAME,
   TOO_FAST_DEG_PER_S,
+  tooFastFor,
   trackFrame,
   TurnMeter,
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=ec2e0bf9b7';
+} from './quar-sdk.js?v=c9ea840ebf';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=ec2e0bf9b7', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=ec2e0bf9b7', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=c9ea840ebf', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=c9ea840ebf', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=ec2e0bf9b7', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=c9ea840ebf', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -197,7 +201,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=ec2e0bf9b7';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=c9ea840ebf';
 
 // ------------------------------------------------------ a target's size
 
@@ -390,7 +394,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=ec2e0bf9b7');
+    face = await import('./quar-face.js?v=c9ea840ebf');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -442,7 +446,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=ec2e0bf9b7'), import('./quar-face.js?v=ec2e0bf9b7')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=c9ea840ebf'), import('./quar-face.js?v=c9ea840ebf')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -499,7 +503,7 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   const THREE = await loadThree();
   let module;
   try {
-    module = await import('./quar-sky.js?v=ec2e0bf9b7');
+    module = await import('./quar-sky.js?v=c9ea840ebf');
   } catch (err) {
     throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
   }
@@ -954,13 +958,16 @@ export function showHint(advice, { aim = '', otherwise = '' } = {}) {
  * hands, the sky, and the demos that drive the engine themselves), settled
  * as coaching settles its advice. `rate` gives how fast the phone turns, in
  * degrees a second: a session's `turnRate`, or by default the gyroscope's
- * (`watchMotion` must have been called). Call what it gives once a frame,
- * and show its advice before the page's own words:
+ * (`watchMotion` must have been called). `framesPerSecond` gives how many
+ * frames a second the tracker keeps up with (a session's `trackingRate`, or
+ * a `Meter`'s `lately`): too fast is then 3 degrees a frame, at most 90
+ * degrees a second; by default, and where it gives null, 90. Call what it
+ * gives once a frame, and show its advice before the page's own words:
  * `showHint(slowDown(), { otherwise })`.
  */
-export function slowDownCoach(rate = () => currentMotionWatcher()?.turning() ?? null) {
+export function slowDownCoach(rate = () => currentMotionWatcher()?.turning() ?? null, framesPerSecond = () => null) {
   const settled = new SettledAdvice();
-  return (now = performance.now()) => settled.settle(slowDownAdvice(rate()), now);
+  return (now = performance.now()) => settled.settle(slowDownAdvice(rate(), { framesPerSecond: framesPerSecond() }), now);
 }
 
 /** Colour the brackets by how the session's tracking stands, and say it. */
@@ -1619,11 +1626,17 @@ export class LoadingDots {
   }
 }
 
-/** Rolling frame rate and engine time, refreshed twice a second. */
+/**
+ * Rolling frame rate and engine time, refreshed twice a second; and the
+ * frame rate counted over about a second and a half, as the session counts
+ * the frames its tracker keeps up with (`lately`, which the advice to slow
+ * down goes by: it does not jump from one frame to the next).
+ */
 export class Meter {
   constructor() {
     this.fps = 0;
     this.ms = 0;
+    this.rate = new FrameRate();
     /** Milliseconds per frame spent reading the picture out of the camera, where the page says. */
     this.grab = 0;
     /** Frames the camera handed the browser per second, where the browser says; else null. */
@@ -1649,6 +1662,7 @@ export class Meter {
     const count = more.metadata ? more.metadata.presentedFrames : undefined;
     if (typeof count === 'number' && this.presented === null) this.presented = count;
     const now = performance.now();
+    this.rate.add(now);
     const elapsed = now - this.since;
     if (elapsed < 500) return false;
     this.fps = (this.frames * 1000) / elapsed;
@@ -1661,5 +1675,10 @@ export class Meter {
     this.presented = typeof count === 'number' ? count : null;
     this.since = now;
     return true;
+  }
+
+  /** Frames a second lately, counted over about a second and a half; null for the first second. */
+  get lately() {
+    return this.rate.perSecond();
   }
 }

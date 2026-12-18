@@ -73,8 +73,9 @@ three: yes
     } from './assets/quar-demo.js?v=0';
 
     // Before the page's own hint: the advice to slow down, while the phone
-    // turns faster than the picture can be followed (by the gyroscope).
-    const slowDown = slowDownCoach();
+    // turns faster than the picture can be followed (by the gyroscope): 3
+    // degrees for each frame tracked a second lately, 90 a second at most.
+    const slowDown = slowDownCoach(undefined, () => meter.lately);
     const POINT_AT = $('hint').textContent;
 
     const MAX_MAP_POINTS = 500;

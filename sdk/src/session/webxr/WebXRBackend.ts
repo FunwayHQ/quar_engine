@@ -1000,6 +1000,11 @@ export class WebXRBackend implements Backend {
     return this.turns.held(now);
   }
 
+  /** The browser's AR keeps up with its own frames: too fast is 90 degrees a second there. */
+  trackingRate(): number | null {
+    return null;
+  }
+
   details(): EngineDetails | null {
     return null;
   }

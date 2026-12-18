@@ -199,8 +199,9 @@ export interface MotionWatcher {
    * How fast the phone has turned over the last fifth of a second, in
    * degrees a second, by the gyroscope (`TurnMeter.held`): null where no
    * reading came lately. The rates' magnitude, so the order in which the
-   * browser names the axes does not matter. `TOO_FAST_DEG_PER_S` and up is
-   * too fast for the picture to be followed.
+   * browser names the axes does not matter. `tooFastFor` the frames a
+   * second the tracker keeps up with (90 at 30 frames a second or more) and
+   * up is too fast for the picture to be followed.
    */
   turning(now?: number): number | null;
 }

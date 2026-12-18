@@ -40,13 +40,15 @@ three: yes
     import {
       $, loadEngine, loadThree, startCamera, onVideoFrame, onVideoResize, FrameGrabber,
       overlayFovY, stageSize, applyPose, setState, setText, showRunning, wireStart, newTracker,
-      CameraBackdrop, backdropFromAddress, TurnMeter, showHint, slowDownCoach,
+      CameraBackdrop, backdropFromAddress, TurnMeter, FrameRate, showHint, slowDownCoach,
     } from './assets/quar-demo.js?v=0';
 
     // Before the page's own hint: the advice to slow down, while the phone
-    // turns faster than the picture can be followed (by the gyroscope).
+    // turns faster than the picture can be followed (by the gyroscope): 3
+    // degrees for each frame tracked a second lately, 90 a second at most.
     const turns = new TurnMeter();
-    const slowDown = slowDownCoach(() => turns.held());
+    const tracked = new FrameRate();
+    const slowDown = slowDownCoach(() => turns.held(), () => tracked.perSecond());
     const POINT_AT = $('hint').textContent;
 
     const HISTORY_SECONDS = 8;
@@ -110,6 +112,7 @@ three: yes
       // The picture of this frame is drawn with the pose found in it.
       if (backdrop) backdrop.show(taken);
       const now = performance.now();
+      tracked.add(now);
 
       if (pose) {
         applyPose(camera, pose);

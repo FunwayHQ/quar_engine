@@ -739,6 +739,46 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Changed
 
+- **The advice to slow down follows the frames the engine tracks a second**
+  (`sdk/src/session/turning.ts`, `coaching.ts`, 2026-12-18; the user's
+  numbers: 90 degrees a second at 30 frames a second, 60 at 20, 45 at 15).
+  Too fast is now a turn of 3 degrees between two frames the tracker is
+  given (`TOO_FAST_DEG_PER_FRAME`, `tooFastFor(fps)`): at 70 degrees across
+  640 pixels that moves the picture 24 pixels from one frame to the next,
+  where the optical flow loses half its points from about 18 to 20 (and the
+  gyroscope, in use, leads it from 25). Never above 90 degrees a second
+  (`TOO_FAST_DEG_PER_S`, still exported, the most), and below 15 frames a
+  second still 3 degrees a frame.
+  - On the engine the session counts the frames its tracker keeps up with
+    (`session.trackingRate`, from a `FrameRate`: frames over the time they
+    took, both fading over 1.5 s, so the threshold does not jump; null
+    until a second is covered, and a gap of over a second is a pause). The
+    browser's AR keeps 90 (its tracking rate is null), and the made-up room
+    never advises.
+  - Pages without the session: `slowDownAdvice(rate, { framesPerSecond,
+    words })` (the words alone, as before, still do) with a `FrameRate` of
+    their own; `slowDownCoach(rate, framesPerSecond)` in `quar-demo.js`.
+    The engine's own demos count the frames they track (6DoF, basic
+    tracking, camera and gyroscope, the worker, the recorder); the hands
+    and the sky go by the session's count; feature detection, which tracks
+    nothing, keeps 90.
+  - What it changes, on the recordings (on this machine only): on the eight
+    from the iPhone, tracked at 30 frames a second, nothing (the threshold
+    88 to 90, the advice never shown). On the two from the Galaxy A51,
+    tracked at about 8.5 frames a second on the page (thresholds 22.5 to
+    30), held turns of up to 28 and 19 degrees a second: the advice would
+    have shown for a third of the first's 8 seconds, twice, and never in
+    the second. At 5 frames a second, as the A51 tracks in a worker, it
+    would show for 69% and 35% of them. A floor of about 30 degrees a
+    second would keep it from both; the user chose none (2026-12-18): the
+    advice shows whenever a turn is more than the tracker can follow.
+  - Tests: Jest (the threshold at 30, 20, 15 and 5 frames a second, the
+    count and its smoothing, the browser's AR and the made-up room
+    unchanged, `slowDownAdvice` with and without a frame rate); in the site
+    tests the AR cube demo and the 6DoF demo with a camera giving 8 frames
+    a second, asked to slow down at 40 degrees a second, which 30 frames a
+    second leave alone. Not tried on a phone.
+
 - **The browser's AR keeps at most eight lines of sight through points
   other than the middle of the view** (`WebXRBackend`, 2026-12-17). Each has
   a hit test source of its own that the browser answers every frame, and a
@@ -882,6 +922,46 @@ All notable changes to QUAR Engine are documented in this file.
     kept. **Not yet seen on a phone.**
 
 ### Fixed
+
+- **Sky not yet looked at is drawn as the sky beside it, not as daylight**
+  (`sdk/src/modules/sky/map.ts`, 2026-12-18; seen in the marketing video's
+  shots, and asked for by the user: "Fix it in a small round"). Turned
+  towards sky the model had not looked at yet, the sky effects drew
+  nothing there until its next look: the camera's picture showed through,
+  darkened by the night only to about a quarter, in a strip with stepped
+  edges at the turn's leading edge. The map of the sky all round
+  (`SkyMap.pack`) now guesses such directions for drawing: along each row
+  from what was seen beside it at the same height, the nearest counting
+  most, trusted less by e every 15 degrees across (`GUESS_REACH_DEG`); up
+  each column from below, sky going on up and what was seen not to be sky
+  stopping it. A guess is trusted as far as what it comes from, so it fades
+  as the map does, and the next look replaces it; the cells are then
+  blended with their neighbours, so no degree steps show. `skyAt` never
+  takes a guess: a direction not seen lately is still null there.
+  - In the site test (the park at night, turned 10 degrees with the model's
+    looks held off), 97% of the sky newly in view is drawn as the night,
+    against 1.8% before (and 95 to 96% of the sky the last look saw).
+  - Cost: a look's own work, without the model, 2.24 to 2.8 ms in Node on
+    a laptop (packing the map for the shader 0.46 to 1.0 ms); the model
+    takes 23 to 28 ms a look on the processor in headless Chromium.
+  - Jest: sky guessed beside what was seen at its height, ground not
+    guessed into sky, a guess replaced by the next look and fading as the
+    map does, `skyAt` unchanged. Not tried on a phone.
+
+- **The engine in a worker answers at once for something just placed**
+  (`sdk/src/session/engine/remote.ts`, 2026-12-18; asked for by the user in
+  this round). On the page the engine gives an anchor as soon as it is
+  placed; in a worker the page's side (`TrackerWorker`) answered null until
+  the worker's next result, so a thing just held read as not located for a
+  frame (the door tutorial's site test failed on CI on it once). The page's
+  side now gives it as the engine would until its next frame (where it was
+  put, unturned, scale 1, located) until the worker's answer for a frame
+  handed over after it lists it, or leaves it out; it goes with
+  `remove_anchor` and when tracking begins again. A place whose distance
+  from the origin is not a finite number gets no number, as the engine
+  refuses it. Jest, and a test of the built package: the page's side of
+  the tracker in a worker answers to the last digit as the engine on the
+  page does, from the frame an anchor is placed in. Not tried on a phone.
 
 - **A brisk turn no longer loses the map: the gyroscope leads the tracker
   through it** (2026-12-17). From the user, on an iPhone 13 Pro in Safari

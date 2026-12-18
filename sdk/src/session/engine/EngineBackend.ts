@@ -52,7 +52,7 @@ import { TrackerWorker } from './remote';
 import { Thumbnails, type Grey } from './videoframe';
 import { CameraBackdrop } from './backdrop';
 import { HeightSizing, floorSeen } from './height';
-import { TurnMeter } from '../turning';
+import { FrameRate, TurnMeter } from '../turning';
 import type { FrameResult, FrameUnread } from './worker';
 import { watchMotion, watchOrientation, type MotionWatcher, type OrientationWatcher } from './sensors';
 import {
@@ -276,6 +276,12 @@ export class EngineBackend implements Backend {
   /** The world has been sized by the height: in the frame in which it was made larger or smaller, or found as large as the height says. */
   private sizedByHeight = false;
   private readonly meter = new Meter();
+  /**
+   * The frames the tracker has kept up with lately, each counted at its
+   * own time (as the tracker was given it): how far the phone may turn
+   * between two of them before it turns too fast (`trackingRate`).
+   */
+  private readonly tracked = new FrameRate();
 
   constructor(private readonly options: ARSessionOptions, private readonly host: BackendHost) {
     this.sizing = new HeightSizing(options.phoneHeight);
@@ -553,6 +559,7 @@ export class EngineBackend implements Backend {
     this.resized = 0;
     this.sizedByHeight = false;
     this.turns.reset();
+    this.tracked.reset();
     this.tracking = 'starting';
     if (this.tracker) {
       unfeedTracker(this.tracker);
@@ -634,8 +641,10 @@ export class EngineBackend implements Backend {
       // pose a picture is no use).
       const picture = this.posed ? this.readPicture() : null;
       this.resize();
-      remote.track(frame, frameTime(at, metadata), (result) => {
+      const time = frameTime(at, metadata);
+      remote.track(frame, time, (result) => {
         this.meter.tick(result.engineMs, grabMs, metadata);
+        this.tracked.add(time);
         noteGyroReading(remote.gyro);
         this.apply(remoteOutcome(result), () => picture);
         this.backdrop?.show(taken);
@@ -651,6 +660,7 @@ export class EngineBackend implements Backend {
     this.resize();
     const pose = trackFrame(tracker, frame, at, metadata);
     this.meter.tick(performance.now() - began, began - grabStart, metadata);
+    this.tracked.add(frameTime(at, metadata));
     const up = tracker.up_source() !== 'assumed' ? tracker.get_up() : null;
     const outcome: Outcome = {
       pose: pose ?? null,
@@ -737,8 +747,10 @@ export class EngineBackend implements Backend {
     const picture = this.posed ? this.readPicture() : null;
     try {
       this.resize();
-      remote.trackVideoFrame(frame, grabber.width, grabber.height, frameTime(at, metadata), thumbnail, (result) => {
+      const time = frameTime(at, metadata);
+      remote.trackVideoFrame(frame, grabber.width, grabber.height, time, thumbnail, (result) => {
         this.meter.tick(result.engineMs, handMs + result.readMs, metadata);
+        this.tracked.add(time);
         noteGyroReading(remote.gyro);
         this.apply(remoteOutcome(result), () => picture);
         this.backdrop?.show(taken);
@@ -832,6 +844,11 @@ export class EngineBackend implements Backend {
    */
   turnRate(now: number): number | null {
     return this.motion?.turning(now) ?? this.turns.held(now);
+  }
+
+  /** The frames tracked a second lately, on the page or in the worker. */
+  trackingRate(): number | null {
+    return this.tracked.perSecond();
   }
 
   /** On a phone the person aims with the middle of the screen. */

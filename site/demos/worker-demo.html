@@ -41,8 +41,10 @@ note: Uses the camera and the motion sensor. Nothing leaves this device.
     } from './assets/quar-demo.js?v=0';
 
     // The page's one hint: the advice to slow down, while the phone turns
-    // faster than the picture can be followed (by the gyroscope).
-    const slowDown = slowDownCoach();
+    // faster than the picture can be followed (by the gyroscope): 3 degrees
+    // for each frame tracked a second lately, on the page or in the worker,
+    // 90 a second at most.
+    const slowDown = slowDownCoach(undefined, () => meter.lately);
 
     let engine, video, grabber, motion, localTracker = null, worker = null;
     let mode = 'worker';

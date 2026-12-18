@@ -10,6 +10,12 @@
  * seen again fades in some seconds, since the world's directions drift a
  * little as tracking goes on.
  *
+ * What is drawn from the map (`pack`) also guesses the directions not seen
+ * lately, from what was seen beside them at the same height and below them:
+ * at a turn's leading edge, what comes into view before the model has looked
+ * at it is drawn as the sky beside it, not left as the day showing through a
+ * night. A guess is never taken for a sight: `skyAt` says nothing of it.
+ *
  * Directions: longitude from straight ahead at the session's start (-Z)
  * towards +X, latitude up from the horizon. Row 0 is straight up, column 0
  * straight behind.
@@ -28,11 +34,27 @@ const FADE_MS = 10000;
 /** How much of a new look a direction seen lately takes. */
 const RATE = 0.5;
 
+/**
+ * How far a guess reaches from what was seen, in degrees: its trust falls
+ * by e over this many (a guess is drawn in full to about 12 degrees, the
+ * shader's `smoothstep(0.15, 0.45, trust)`, and not at all from about 28).
+ * A turn of 30 degrees a second takes the view 9 degrees past the last look
+ * in the 0.3 s a slow phone may take between two looks.
+ */
+export const GUESS_REACH_DEG = 15;
+
+/** Trust below this is nothing: a row no more trusted than this is not guessed along. */
+const NOTHING = 1e-3;
+
 /** The sine and cosine of each column's longitude and each row's latitude, at their middles. */
 const COLUMN_SIN = new Float64Array(MAP_WIDTH);
 const COLUMN_COS = new Float64Array(MAP_WIDTH);
 const ROW_SIN = new Float64Array(MAP_HEIGHT);
 const ROW_COS = new Float64Array(MAP_HEIGHT);
+/** How much of a guess's trust is left one column further along each row: a column is cos(latitude) degrees there. */
+const ROW_DECAY = new Float64Array(MAP_HEIGHT);
+/** How much is left one row further up. */
+const UP_DECAY = Math.exp(-1 / GUESS_REACH_DEG);
 for (let c = 0; c < MAP_WIDTH; c += 1) {
   const lon = -Math.PI + ((c + 0.5) * 2 * Math.PI) / MAP_WIDTH;
   COLUMN_SIN[c] = Math.sin(lon);
@@ -42,6 +64,7 @@ for (let r = 0; r < MAP_HEIGHT; r += 1) {
   const lat = Math.PI / 2 - ((r + 0.5) * Math.PI) / MAP_HEIGHT;
   ROW_SIN[r] = Math.sin(lat);
   ROW_COS[r] = Math.cos(lat);
+  ROW_DECAY[r] = Math.exp(-ROW_COS[r] / GUESS_REACH_DEG);
 }
 
 /** The direction at the middle of a cell, in the world. */
@@ -67,11 +90,25 @@ export class SkyMap {
   /** Bumped with every change, so that what is drawn from the map knows when to change. */
   version = 0;
   private time = -Infinity;
+  /** The most any cell of each row is trusted (or a little more): rows trusted no more than `NOTHING` are not guessed along. */
+  private readonly rowTrust = new Float32Array(MAP_HEIGHT);
+  /**
+   * The map as drawn: how far each direction is trusted (seen or guessed),
+   * and how likely it is sky times that trust (so that the blend weighs it).
+   */
+  private readonly drawnTrust = new Float32Array(MAP_WIDTH * MAP_HEIGHT);
+  private readonly drawnWeighed = new Float32Array(MAP_WIDTH * MAP_HEIGHT);
+  /** Rows of the blend, blended across (how likely sky weighed, then how far trusted), and the sky carried up each column. */
+  private readonly rowAbove = new Float32Array(2 * MAP_WIDTH);
+  private readonly rowHere = new Float32Array(2 * MAP_WIDTH);
+  private readonly rowBelow = new Float32Array(2 * MAP_WIDTH);
+  private readonly carried = new Float32Array(MAP_WIDTH);
 
   /** Forget everything seen. */
   forget(): void {
     this.sky.fill(0);
     this.seen.fill(0);
+    this.rowTrust.fill(0);
     this.time = -Infinity;
     this.version += 1;
   }
@@ -116,6 +153,7 @@ export class SkyMap {
         const rate = Math.max(RATE, 1 - this.seen[k]);
         this.sky[k] += rate * (value - this.sky[k]);
         this.seen[k] = 1;
+        this.rowTrust[row] = 1;
         changed = true;
       }
     }
@@ -129,12 +167,179 @@ export class SkyMap {
     return this.seen[k] >= trusted ? this.sky[k] : null;
   }
 
-  /** The map as two bytes a direction (how likely sky, how lately seen), row by row, into `into` (MAP_WIDTH * MAP_HEIGHT * 2 bytes). */
+  /**
+   * The map as it is drawn, two bytes a direction (how likely sky, and how
+   * far that is trusted), row by row, into `into` (MAP_WIDTH * MAP_HEIGHT * 2
+   * bytes). Where a direction was seen, what was seen, as lately as it was;
+   * where it was not seen lately, what its neighbours say (`guess`), trusted
+   * as far as they are and less with the distance from them. Each cell is
+   * then blended with its neighbours (`blend`), so that the edges between
+   * what is sky and what is not, and between what was seen and what is
+   * guessed, do not show the map's degree steps.
+   */
   pack(into: Uint8Array): void {
-    for (let k = 0, b = 0; k < this.sky.length; k += 1, b += 2) {
-      into[b] = Math.round(Math.max(0, Math.min(1, this.sky[k])) * 255);
-      into[b + 1] = Math.round(Math.max(0, Math.min(1, this.seen[k])) * 255);
+    // Nothing below the lowest row seen is guessed, and the blend reaches one row further.
+    let lowest = MAP_HEIGHT - 1;
+    while (lowest >= 0 && this.rowTrust[lowest] <= NOTHING) lowest -= 1;
+    const rows = lowest < 0 ? 0 : Math.min(MAP_HEIGHT, lowest + 2);
+    this.guess(rows);
+    this.blend(rows);
+    const weighed = this.drawnWeighed;
+    const trust = this.drawnTrust;
+    // Rounded, and kept between 0 and 255, as they are written.
+    const bytes = new Uint8ClampedArray(into.buffer, into.byteOffset, into.length);
+    const end = rows * MAP_WIDTH;
+    for (let k = 0, b = 0; k < end; k += 1, b += 2) {
+      const t = trust[k];
+      bytes[b] = t > 1e-6 ? (weighed[k] / t) * 255 : 0;
+      bytes[b + 1] = t * 255;
     }
+    bytes.fill(0, 2 * end);
+  }
+
+  /**
+   * What each direction of the first `rows` rows is likely to be, and how far
+   * that is trusted (`drawnWeighed`, `drawnTrust`): what was seen there, and
+   * where it was not seen lately, what was seen beside it at the same height
+   * (both ways round, the nearest first) and below it (sky goes on up;
+   * nothing else does, and what is seen not to be sky stops it). A guess is
+   * trusted as far as what it comes from, by e less over `GUESS_REACH_DEG`,
+   * so it fades as the map does.
+   */
+  private guess(rows: number): void {
+    const { sky, seen, rowTrust, carried } = this;
+    // The guess's value, until it is put together with what was seen.
+    const value = this.drawnWeighed;
+    const trust = this.drawnTrust;
+    const width = MAP_WIDTH;
+    for (let row = 0; row < rows; row += 1) {
+      const base = row * width;
+      if (rowTrust[row] <= NOTHING) {
+        value.fill(0, base, base + width);
+        trust.fill(0, base, base + width);
+        continue;
+      }
+      const decay = ROW_DECAY[row];
+      // Once round each way from the row's most trusted cell, which nothing
+      // carried to it can outweigh: the guess from the left of each cell,
+      // and then from its right (the cell itself left out of both), the
+      // nearest seen counting most.
+      let most = base;
+      for (let k = base + 1; k < base + width; k += 1) if (seen[k] > seen[most]) most = k;
+      const end = base + width;
+      let t = seen[most];
+      let v = sky[most];
+      for (let k = most + 1; ; k += 1) {
+        if (k === end) k = base;
+        t *= decay;
+        value[k] = v;
+        trust[k] = t;
+        if (k === most) break;
+        if (seen[k] > t) {
+          t = seen[k];
+          v = sky[k];
+        }
+      }
+      t = seen[most];
+      v = sky[most];
+      for (let k = most - 1; ; k -= 1) {
+        if (k < base) k = end - 1;
+        t *= decay;
+        const left = trust[k];
+        const both = left + t;
+        value[k] = both > 0 ? (value[k] * left + v * t) / both : 0;
+        trust[k] = left > t ? left : t;
+        if (k === most) break;
+        if (seen[k] > t) {
+          t = seen[k];
+          v = sky[k];
+        }
+      }
+    }
+    // Row by row from the lowest up: the sky carried up each column from
+    // below, then put together with what was seen, which counts for as
+    // much as it is trusted, the guess filling in the rest (the value
+    // weighed by the trust, for the blend). A direction is trusted as far
+    // as the more trusted of the two: a guess adds nothing to what was
+    // seen as lately as what it comes from.
+    carried.fill(0);
+    for (let row = rows - 1; row >= 0; row -= 1) {
+      const base = row * width;
+      for (let c = 0; c < width; c += 1) {
+        const k = base + c;
+        const up = carried[c] * UP_DECAY;
+        let g = trust[k];
+        let guessed = value[k];
+        if (up > NOTHING) {
+          guessed = (guessed * g + up) / (g + up);
+          g = g > up ? g : up;
+        }
+        const s = seen[k];
+        const v = sky[k];
+        const both = s > g ? s : g;
+        const weights = s + g * (1 - s);
+        value[k] = weights > 0 ? ((v * s + guessed * g * (1 - s)) / weights) * both : 0;
+        trust[k] = both;
+        // Sky seen here goes on up, no more trusted than it was seen; what
+        // is seen not to be sky stops what came from below, as far as it
+        // is trusted.
+        const skyHere = s * v;
+        const through = up * (1 - s + skyHere);
+        carried[c] = skyHere > through ? skyHere : through;
+      }
+    }
+  }
+
+  /**
+   * The first `rows` rows blended, [1 2 1] across (the row's ends meeting)
+   * and down (the top row with itself beyond the pole, and nothing below
+   * the last row drawn), how likely sky weighed by how far it is trusted,
+   * so that what is not trusted does not darken what is. Each row is
+   * blended across as it is reached, and written once the row below it has
+   * been.
+   */
+  private blend(rows: number): void {
+    const weighed = this.drawnWeighed;
+    const trust = this.drawnTrust;
+    const width = MAP_WIDTH;
+    let above = this.rowAbove;
+    let here = this.rowHere;
+    let below = this.rowBelow;
+    if (rows === 0) return;
+    this.across(0, here);
+    above.set(here);
+    for (let row = 0; row < rows; row += 1) {
+      if (row + 1 < rows) this.across(row + 1, below);
+      else if (row === MAP_HEIGHT - 1) below.set(here);
+      else below.fill(0);
+      const base = row * width;
+      for (let c = 0; c < width; c += 1) {
+        weighed[base + c] = (above[c] + 2 * here[c] + below[c]) * 0.25;
+        trust[base + c] = (above[width + c] + 2 * here[width + c] + below[width + c]) * 0.25;
+      }
+      const spare = above;
+      above = here;
+      here = below;
+      below = spare;
+    }
+  }
+
+  /** A row blended [1 2 1] across, its ends meeting, into `out`: how likely sky weighed, then how far trusted. */
+  private across(row: number, out: Float32Array): void {
+    const weighed = this.drawnWeighed;
+    const trust = this.drawnTrust;
+    const width = MAP_WIDTH;
+    const base = row * width;
+    const last = base + width - 1;
+    out[0] = (weighed[last] + 2 * weighed[base] + weighed[base + 1]) * 0.25;
+    out[width] = (trust[last] + 2 * trust[base] + trust[base + 1]) * 0.25;
+    for (let c = 1; c < width - 1; c += 1) {
+      const k = base + c;
+      out[c] = (weighed[k - 1] + 2 * weighed[k] + weighed[k + 1]) * 0.25;
+      out[width + c] = (trust[k - 1] + 2 * trust[k] + trust[k + 1]) * 0.25;
+    }
+    out[width - 1] = (weighed[last - 1] + 2 * weighed[last] + weighed[base]) * 0.25;
+    out[2 * width - 1] = (trust[last - 1] + 2 * trust[last] + trust[base]) * 0.25;
   }
 
   /** Let what was seen fade, by the time since the last look. */
@@ -142,6 +347,7 @@ export class SkyMap {
     if (Number.isFinite(this.time) && time > this.time) {
       const keep = Math.pow(0.5, (time - this.time) / FADE_MS);
       for (let k = 0; k < this.seen.length; k += 1) this.seen[k] *= keep;
+      for (let row = 0; row < MAP_HEIGHT; row += 1) this.rowTrust[row] *= keep;
     }
     this.time = Math.max(this.time, time);
   }

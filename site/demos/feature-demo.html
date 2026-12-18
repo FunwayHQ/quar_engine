@@ -39,7 +39,10 @@ note: The camera image is processed on this device and never leaves it.
     } from './assets/quar-demo.js?v=0';
 
     // The page's one hint: the advice to slow down, while the phone turns
-    // faster than the picture can be followed (by the gyroscope).
+    // faster than the picture can be followed (by the gyroscope). From 90
+    // degrees a second whatever the frame rate: corners are found afresh in
+    // each frame, and nothing is followed from one frame to the next, so
+    // only the smear within a frame counts.
     const slowDown = slowDownCoach();
 
     let engine, video, stream, grabber, stopLoop;

@@ -444,6 +444,12 @@ declare class SkyView implements SkyLook {
  * seen again fades in some seconds, since the world's directions drift a
  * little as tracking goes on.
  *
+ * What is drawn from the map (`pack`) also guesses the directions not seen
+ * lately, from what was seen beside them at the same height and below them:
+ * at a turn's leading edge, what comes into view before the model has looked
+ * at it is drawn as the sky beside it, not left as the day showing through a
+ * night. A guess is never taken for a sight: `skyAt` says nothing of it.
+ *
  * Directions: longitude from straight ahead at the session's start (-Z)
  * towards +X, latitude up from the horizon. Row 0 is straight up, column 0
  * straight behind.
@@ -460,14 +466,57 @@ declare class SkyMap {
     /** Bumped with every change, so that what is drawn from the map knows when to change. */
     version: number;
     private time;
+    /** The most any cell of each row is trusted (or a little more): rows trusted no more than `NOTHING` are not guessed along. */
+    private readonly rowTrust;
+    /**
+     * The map as drawn: how far each direction is trusted (seen or guessed),
+     * and how likely it is sky times that trust (so that the blend weighs it).
+     */
+    private readonly drawnTrust;
+    private readonly drawnWeighed;
+    /** Rows of the blend, blended across (how likely sky weighed, then how far trusted), and the sky carried up each column. */
+    private readonly rowAbove;
+    private readonly rowHere;
+    private readonly rowBelow;
+    private readonly carried;
     /** Forget everything seen. */
     forget(): void;
     /** Write the view's last look into the map. */
     take(view: SkyView): void;
     /** How likely a direction is sky, where it was seen lately; null where it was not. */
     skyAt(direction: readonly [number, number, number], trusted?: number): number | null;
-    /** The map as two bytes a direction (how likely sky, how lately seen), row by row, into `into` (MAP_WIDTH * MAP_HEIGHT * 2 bytes). */
+    /**
+     * The map as it is drawn, two bytes a direction (how likely sky, and how
+     * far that is trusted), row by row, into `into` (MAP_WIDTH * MAP_HEIGHT * 2
+     * bytes). Where a direction was seen, what was seen, as lately as it was;
+     * where it was not seen lately, what its neighbours say (`guess`), trusted
+     * as far as they are and less with the distance from them. Each cell is
+     * then blended with its neighbours (`blend`), so that the edges between
+     * what is sky and what is not, and between what was seen and what is
+     * guessed, do not show the map's degree steps.
+     */
     pack(into: Uint8Array): void;
+    /**
+     * What each direction of the first `rows` rows is likely to be, and how far
+     * that is trusted (`drawnWeighed`, `drawnTrust`): what was seen there, and
+     * where it was not seen lately, what was seen beside it at the same height
+     * (both ways round, the nearest first) and below it (sky goes on up;
+     * nothing else does, and what is seen not to be sky stops it). A guess is
+     * trusted as far as what it comes from, by e less over `GUESS_REACH_DEG`,
+     * so it fades as the map does.
+     */
+    private guess;
+    /**
+     * The first `rows` rows blended, [1 2 1] across (the row's ends meeting)
+     * and down (the top row with itself beyond the pole, and nothing below
+     * the last row drawn), how likely sky weighed by how far it is trusted,
+     * so that what is not trusted does not darken what is. Each row is
+     * blended across as it is reached, and written once the row below it has
+     * been.
+     */
+    private blend;
+    /** A row blended [1 2 1] across, its ends meeting, into `out`: how likely sky weighed, then how far trusted. */
+    private across;
     /** Let what was seen fade, by the time since the last look. */
     private fade;
 }
@@ -595,8 +644,10 @@ declare class Sky {
  * steadied, with how it was taken (so that a direction in the world is
  * looked up where that look saw it, exactly where the camera's picture shows
  * it), and the map of where the sky has been seen all round, for directions
- * outside that look. `SKY_GLSL` holds the functions that read them:
- * `quarSkyAt(direction)` is how much a direction in the world is sky, 0 to 1.
+ * outside that look (and where it was not seen lately, what was seen beside
+ * it at the same height says: `SkyMap.pack`). `SKY_GLSL` holds the
+ * functions that read them: `quarSkyAt(direction)` is how much a direction
+ * in the world is sky, 0 to 1.
  *
  * `SkyLayer` is drawn before anything else, all over the view: where the sky
  * is, the page's new sky; elsewhere, what the page lays over the rest of the

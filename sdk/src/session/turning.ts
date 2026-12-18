@@ -11,11 +11,17 @@
  * engine), and otherwise from the turn between orientations a tenth of a
  * second apart (the browser's AR, whose pose follows the phone's own motion
  * sensors even where the picture fails; the engine without a gyroscope).
+ *
+ * Too fast is a turn between two frames the tracker is given: the fewer
+ * frames a second it keeps up with, the further the picture moves between
+ * them (`TOO_FAST_DEG_PER_FRAME`, `tooFastFor`, `FrameRate`).
  */
 
 /**
  * The turn rate, held for `TURN_HELD_MS`, beyond which the phone moves too
- * fast for the picture to be followed, in degrees a second. It lies between
+ * fast for the picture to be followed, in degrees a second, where the
+ * tracker keeps up with 30 frames a second or more, or its frames are not
+ * counted (the browser's AR): the most `tooFastFor` gives. It lies between
  * what phones showed of ordinary use and what smears the picture. On ten
  * recordings from an iPhone and a Galaxy A51 (2026-12-11 to 16), held over a
  * fifth of a second, a hand looking about never turned faster than 50
@@ -24,6 +30,97 @@
  * degrees in 0.45 s) turn at 180 to 270.
  */
 export const TOO_FAST_DEG_PER_S = 90;
+
+/**
+ * How far the phone may turn between two frames the tracker is given, in
+ * degrees, before it turns too fast for the picture to be followed. At 70
+ * degrees across 640 pixels a turn of 3 degrees moves the middle of the
+ * picture about 24 pixels: the optical flow (a window of 15 pixels on three
+ * levels) loses half its points from about 18 to 20 pixels a frame, and the
+ * gyroscope, where it is in use, leads it from 25. At 30 frames a second it
+ * is `TOO_FAST_DEG_PER_S`; at 20, 60 degrees a second; at 15, 45; at 5, 15.
+ */
+export const TOO_FAST_DEG_PER_FRAME = 3;
+
+/**
+ * The turn rate, in degrees a second, from which the phone turns too fast
+ * for a tracker that keeps up with `framesPerSecond` frames a second:
+ * `TOO_FAST_DEG_PER_FRAME` a frame, and at most `TOO_FAST_DEG_PER_S`. Where
+ * the frame rate is not known (null, not a number, or none), the most.
+ */
+export function tooFastFor(framesPerSecond?: number | null): number {
+  if (typeof framesPerSecond !== 'number' || !(framesPerSecond > 0) || !Number.isFinite(framesPerSecond)) return TOO_FAST_DEG_PER_S;
+  return Math.min(TOO_FAST_DEG_PER_S, TOO_FAST_DEG_PER_FRAME * framesPerSecond);
+}
+
+/**
+ * Frame rates are counted over about this long (ms): frames and time each
+ * fade by e every `FRAME_RATE_SMOOTHING_MS`, so that the rate, and the turn
+ * too fast for it, do not jump from one frame to the next.
+ */
+export const FRAME_RATE_SMOOTHING_MS = 1500;
+
+/** No rate is given until the frames counted cover this long (ms). */
+const FRAME_RATE_LEAST_MS = 1000;
+
+/**
+ * Frames further apart than this are a pause, not a rate (ms): the page
+ * hidden, the camera stopped, a tracker started afresh. The gap is not
+ * counted.
+ */
+const FRAME_RATE_LONGEST_GAP_MS = 1000;
+
+/**
+ * How many frames a second something keeps up with lately (the tracker,
+ * as a rule): the frames counted over the time they took, both fading
+ * over `FRAME_RATE_SMOOTHING_MS`. Frames that come unevenly count as they
+ * come: a frame 50 ms after the one before and the next 150 ms after it
+ * make 10 a second.
+ *
+ * ```ts
+ * const tracked = new FrameRate();
+ * // With each frame tracked, its time (ms):
+ * tracked.add(time);
+ * const tooFast = (turns.held() ?? 0) >= tooFastFor(tracked.perSecond());
+ * ```
+ */
+export class FrameRate {
+  private last: number | null = null;
+  /** Frames counted, fading. */
+  private frames = 0;
+  /** The time they took (ms), fading alike. */
+  private span = 0;
+  /** The time counted, not fading (ms). */
+  private covered = 0;
+
+  /** A frame at `time` (milliseconds; later than the one before). */
+  add(time: number): void {
+    if (!Number.isFinite(time)) return;
+    const last = this.last;
+    if (last !== null && !(time > last)) return;
+    this.last = time;
+    if (last === null) return;
+    const gap = time - last;
+    if (gap > FRAME_RATE_LONGEST_GAP_MS) return;
+    const kept = Math.exp(-gap / FRAME_RATE_SMOOTHING_MS);
+    this.frames = this.frames * kept + 1;
+    this.span = this.span * kept + gap;
+    this.covered += gap;
+  }
+
+  /** Frames a second lately; null until the frames counted cover a second. */
+  perSecond(): number | null {
+    return this.covered >= FRAME_RATE_LEAST_MS && this.span > 0 ? (this.frames * 1000) / this.span : null;
+  }
+
+  /** Forget every frame. */
+  reset(): void {
+    this.last = null;
+    this.frames = 0;
+    this.span = 0;
+    this.covered = 0;
+  }
+}
 
 /** How long a turn rate must be kept to count, in milliseconds: one reading alone is no reason to speak. */
 export const TURN_HELD_MS = 200;

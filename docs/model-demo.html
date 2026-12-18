@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Your own 3D model", "description": "A 3D model in your room in the phone's browser: an armchair at its real size in the fabric you choose, or your own GLB or glTF, moved, turned and sized with your fingers.", "url": "https://engine.quar.pro/model-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=ec2e0bf9b7">
+  <link rel="stylesheet" href="assets/quar.css?v=c9ea840ebf">
   <style>
     /* Two readings share the bar (the model's name is on its card at the
        foot). If they do not fit, it is the state word that gives way: the
@@ -398,8 +398,8 @@
   <script type="importmap">
   {
     "imports": {
-      "three": "./assets/vendor/three.module.min.js?v=ec2e0bf9b7",
-      "three/addons/loaders/GLTFLoader.js": "./assets/vendor/GLTFLoader.min.js?v=ec2e0bf9b7"
+      "three": "./assets/vendor/three.module.min.js?v=c9ea840ebf",
+      "three/addons/loaders/GLTFLoader.js": "./assets/vendor/GLTFLoader.min.js?v=c9ea840ebf"
     }
   }
   </script>
@@ -408,12 +408,12 @@
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
       landingOn,
-    } from './assets/quar-demo.js?v=ec2e0bf9b7';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=ec2e0bf9b7';
-    import { Gestures } from './assets/quar-sdk.js?v=ec2e0bf9b7';
+    } from './assets/quar-demo.js?v=c9ea840ebf';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=c9ea840ebf';
+    import { Gestures } from './assets/quar-sdk.js?v=c9ea840ebf';
     import {
       ARMCHAIR, FABRICS, MADE_IN, TOO_LARGE, TOO_SMALL, Showpiece, readModel, lengthWords, sizeWords,
-    } from './assets/quar-model.js?v=ec2e0bf9b7';
+    } from './assets/quar-model.js?v=c9ea840ebf';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
     /**

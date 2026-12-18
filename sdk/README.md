@@ -129,7 +129,8 @@ on which A-Frame's own Three.js puts the browser's AR pose).
 | `backend`, `units`, `can` | `engine`, `webxr` or `preview` (the made-up room, below); `metres` (WebXR, and the engine once it has measured distances from the phone's motion) or `assumed` (the engine's own units until then, below); what this back end offers: `{ surfaces, anchors, light, cameraPicture, overlay, photo, video }`. |
 | `scaleFrom`, `phoneHeight` | What sizes go by: `metres`; `height` (the engine, sized by the floor it found and `phoneHeight`); or `scene` (the engine's own units, the typical point of the scene 1.5 away). `phoneHeight` is the height the page gave, or null; set it as the session runs (a positive number, else the height is left aside) and the engine's world is sized again with the next frame in which the floor is found. |
 | `tracking`, `levelled`, `up` | `starting`, `tracking`, `limited` or `lost`; whether the world's up is gravity's yet; up in the session's world. |
-| `turnRate` | How fast the phone has turned over the last fifth of a second, in degrees a second, or null where that is not known: on the engine by the gyroscope (else by the turn between poses), on the browser's AR by the turn between its poses (each measured over a tenth of a second at least: a phone's AR can hand over one pose in two frames running), never in the desktop preview. From `TOO_FAST_DEG_PER_S` (90) the picture is smeared too much to be followed, and coaching asks the person to slow down (below). |
+| `turnRate` | How fast the phone has turned over the last fifth of a second, in degrees a second, or null where that is not known: on the engine by the gyroscope (else by the turn between poses), on the browser's AR by the turn between its poses (each measured over a tenth of a second at least: a phone's AR can hand over one pose in two frames running), never in the desktop preview. From 3 degrees for each frame the engine tracks a second (`trackingRate`, `tooFastFor`), at most 90 degrees a second (`TOO_FAST_DEG_PER_S`), and on the browser's AR from 90, the picture moves too far between frames, or is smeared too much, to be followed, and coaching asks the person to slow down (below). |
+| `trackingRate` | On the engine, how many frames a second its tracker keeps up with lately (`FrameRate`: the frames tracked, counted over about a second and a half), or null until frames covering a second have been tracked; null on the browser's AR and in the desktop preview. `details.fps` is the same count over the last half second. |
 | `onFrame(callback)` | Called once per frame drawn, before it is drawn, with `{ time, delta, tracked }`. `tracked` is false for a frame with nothing new: the engine tracks the camera's frames (30 a second, as a rule) while the page draws at the screen's rate. |
 | `hitTest(x?, y?)` | What the line of sight through a point of the stage (0 to 1 across it; the middle where only one is given) lands on: `{ position, normal, upright, distance, kind, surface, points }`, or null. Without arguments, where the person aims: the middle of the view on a phone, the ray of a controller or hand on a headset (below). `kind` is `surface` (a surface found), or on the engine `points` (mapped points that lie level together but are no surface yet) or `beyond` (a floor or a wall continued past what is mapped of it). |
 | `lineOfSight(x, y)`, `seenAt(position)`, `stage` | The line of sight through a point of the stage (`{ origin, direction }` in the session's world), and where a point of the world is seen on the stage (`[x, y]`, 0 to 1 across and down; null behind the camera): both from where the camera is drawn from in this frame, answered at once on every back end, null before the session runs. `stage` is the element the AR view fills. |
@@ -264,7 +265,7 @@ session.onFrame(() => {
 
 | Topic | When | Usual words |
 |---|---|---|
-| `tooFast` | The phone has turned at 90 degrees a second or faster for a fifth of a second (`turnRate`), on the engine or the browser's AR | "Slow down: the phone is moving too fast to follow." |
+| `tooFast` | The phone has turned for a fifth of a second (`turnRate`) at 3 degrees or more for each frame the engine tracks a second (`trackingRate`: 90 degrees a second at 30 frames, 60 at 20, 45 at 15, at most 90), or on the browser's AR at 90 degrees a second or more | "Slow down: the phone is moving too fast to follow." |
 | `detail` | The engine follows fewer than 40 points; the browser's AR knows only its turn (`limited`) | "Point the camera at something with more detail, in good light." |
 | `slowly` | The browser's AR has no pose yet, or lost it | "Move the phone slowly to look around the room." |
 | `lookBack` | Something held is not `located` | "Point the camera back at where you placed things." |
@@ -282,28 +283,43 @@ longer needs a floor once its thing stands on one).
 `adviceFor(coachingState(session), options)` gives the advice of the
 moment, unsettled.
 
-Why 90 degrees a second: at 70 degrees across a frame 640 pixels long, such
-a turn moves the picture 24 pixels from one frame to the next at 30 frames a
-second, and smears it 12 pixels within an exposure of a sixtieth of a
-second. On ten recordings from an iPhone and a Galaxy A51, a hand looking
-about never kept to more than 50 degrees a second for a fifth of a second;
-the swings of the arm that smear the picture in the simulated rooms turn at
-180 to 270. How it fares on a phone has not been seen yet.
+Why 3 degrees a frame: at 70 degrees across a frame 640 pixels long, a turn
+of 3 degrees moves the picture 24 pixels from one frame to the next, and the
+engine's optical flow loses half the points it follows from about 18 to 20
+pixels (with the gyroscope in use, it leads them from 25). At 30 frames a
+second that is 90 degrees a second, which also smears the picture 12 pixels
+within an exposure of a sixtieth of a second; the advice never waits for a
+faster turn than that, however many frames are tracked. A phone whose
+tracker keeps up with fewer frames gets the advice sooner: 60 degrees a
+second at 20 frames, 45 at 15, 24 at 8. On ten recordings from an iPhone
+and a Galaxy A51, a hand looking about never kept to more than 50 degrees a
+second for a fifth of a second; on the A51's two, tracked at about 8.5
+frames a second on the page, at most 28 and 19, against about 26 there: the
+advice would have shown for a third of the first one's 8 seconds (twice,
+kept 2 s each time), and never in the second. The swings of the arm that
+smear the picture in the simulated rooms turn at 180 to 270. The browser's
+own AR does not say how many frames it tracks: there the advice goes by 90
+degrees a second. How either fares on a phone has not been seen yet.
 
 A page that drives the engine itself, without the session, asks the same of
 the gyroscope: `watchMotion()` gives the watcher, whose `turning()` is the
-turn rate, and `SettledAdvice` settles the advice as `Coaching` does
-(`TurnMeter` takes rates or orientations of the page's own):
+turn rate, a `FrameRate` counts the frames the page has the engine track,
+and `SettledAdvice` settles the advice as `Coaching` does (`TurnMeter` takes
+rates or orientations of the page's own). Without `framesPerSecond`, too
+fast is 90 degrees a second:
 
 ```typescript
-import { SettledAdvice, slowDownAdvice, watchMotion } from '@quar/sdk';
+import { FrameRate, SettledAdvice, slowDownAdvice, watchMotion } from '@quar/sdk';
 
 const motion = await watchMotion(); // first thing in the tap's handler
 const settled = new SettledAdvice();
+const tracked = new FrameRate();
+// With each frame the engine has tracked: tracked.add(performance.now());
 function slowDown() {
   // Once a frame: the advice to slow down, or null.
   const now = performance.now();
-  return settled.settle(slowDownAdvice(motion.turning(now)), now);
+  const framesPerSecond = tracked.perSecond();
+  return settled.settle(slowDownAdvice(motion.turning(now), { framesPerSecond }), now);
 }
 ```
 

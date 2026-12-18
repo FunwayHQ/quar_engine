@@ -66,6 +66,44 @@ describe('the advice a session calls for', () => {
     expect(slowDownAdvice(TOO_FAST_DEG_PER_S - 0.5)).toBeNull();
     expect(slowDownAdvice(TOO_FAST_DEG_PER_S)).toEqual({ topic: 'tooFast', words: COACHING_WORDS.tooFast, progress: null });
     expect(slowDownAdvice(200, 'Slower, please.')?.words).toBe('Slower, please.');
+    expect(slowDownAdvice(200, { words: 'Slower, please.' })?.words).toBe('Slower, please.');
+  });
+
+  it('goes by the frames the tracker keeps up with, where the page says: 3 degrees a frame, 90 degrees a second at most', () => {
+    // At 30 frames a second and more, as without a frame rate.
+    expect(slowDownAdvice(89.9, { framesPerSecond: 30 })).toBeNull();
+    expect(topic(slowDownAdvice(90, { framesPerSecond: 30 }))).toBe('tooFast');
+    expect(slowDownAdvice(89.9, { framesPerSecond: 60 })).toBeNull();
+    // Fewer frames: the picture moves further between two of them.
+    expect(slowDownAdvice(59.9, { framesPerSecond: 20 })).toBeNull();
+    expect(topic(slowDownAdvice(60, { framesPerSecond: 20 }))).toBe('tooFast');
+    expect(slowDownAdvice(44.9, { framesPerSecond: 15 })).toBeNull();
+    expect(topic(slowDownAdvice(45, { framesPerSecond: 15 }))).toBe('tooFast');
+    expect(slowDownAdvice(14.9, { framesPerSecond: 5 })).toBeNull();
+    expect(topic(slowDownAdvice(15, { framesPerSecond: 5 }))).toBe('tooFast');
+    expect(slowDownAdvice(15, { framesPerSecond: 5, words: 'Slower.' })?.words).toBe('Slower.');
+    // Not known: 90.
+    expect(slowDownAdvice(60, { framesPerSecond: null })).toBeNull();
+    expect(slowDownAdvice(60, {})).toBeNull();
+  });
+
+  it('on the engine, asks to slow down by the frames its tracker keeps up with; on the browser\'s AR, from 90 degrees a second', () => {
+    const at = (fps: number | null, turnRate: number) => topic(adviceFor(engine({ turnRate, trackingRate: fps })));
+    expect([at(30, 89), at(30, 90)]).toEqual([null, 'tooFast']);
+    expect([at(20, 59), at(20, 60)]).toEqual([null, 'tooFast']);
+    expect([at(15, 44), at(15, 45)]).toEqual([null, 'tooFast']);
+    expect([at(5, 14), at(5, 15)]).toEqual([null, 'tooFast']);
+    // Not yet known, or left out of a page's own state: 90.
+    expect([at(null, 89), at(null, 90)]).toEqual([null, 'tooFast']);
+    expect(topic(adviceFor(engine({ turnRate: 60 })))).toBeNull();
+    // The browser's AR keeps up with its own frames, whatever a state says.
+    expect(topic(adviceFor(webxr({ turnRate: 60, trackingRate: 5 })))).toBeNull();
+    expect(topic(adviceFor(webxr({ turnRate: 90, trackingRate: 5 })))).toBe('tooFast');
+  });
+
+  it('never asks to slow down in the desktop preview, which says no turn rate', () => {
+    const preview = engine({ backend: 'preview', mapPoints: null, units: 'metres', metresWaitingFor: '', turnRate: null, trackingRate: null });
+    expect(adviceFor(preview)).toBeNull();
   });
 
   it('asks for detail while the engine has too few points', () => {
@@ -148,6 +186,7 @@ describe('a session as coaching reads it', () => {
       held: [a, b, c],
       located: (object) => object !== b,
       turnRate: 35,
+      trackingRate: 8.5,
     };
     expect(coachingState(session)).toEqual({
       backend: 'engine',
@@ -162,10 +201,14 @@ describe('a session as coaching reads it', () => {
       metresWaitingFor: 'motion',
       metresProgress: 0.25,
       turnRate: 35,
+      trackingRate: 8.5,
     });
     // A session that does not say how fast the phone turns never asks to slow down.
     const { turnRate: _unsaid, ...older } = session;
     expect(coachingState(older).turnRate).toBeNull();
+    // One that does not say how many frames a second it tracks: 90 degrees a second.
+    const { trackingRate: _untold, ...noRate } = session;
+    expect(coachingState(noRate).trackingRate).toBeNull();
   });
 });
 
@@ -316,5 +359,29 @@ describe('advice settled in time', () => {
     running = false;
     expect(coaching.update(70_000 + COACHING_SETTLE_MS.lookBack)).toBeNull();
     expect(coaching.advice).toBeNull();
+  });
+
+  it('asks a slow tracker\'s phone to slow down sooner, by the frames the session says it keeps up with', () => {
+    let trackingRate: number | null = 30;
+    const session: CoachedSession = {
+      running: true,
+      backend: 'engine',
+      tracking: 'tracking',
+      can: { surfaces: true },
+      details: { mapPoints: 80, metresWaitingFor: '', metresProgress: 0 },
+      units: 'assumed',
+      surfaces: [],
+      held: [],
+      located: () => true,
+      turnRate: 40,
+      get trackingRate() {
+        return trackingRate;
+      },
+    };
+    const coaching = new Coaching(session);
+    expect(coaching.update(0)).toBeNull();
+    // At 10 frames a second, 40 degrees a second is 4 degrees a frame.
+    trackingRate = 10;
+    expect(coaching.update(100)?.topic).toBe('tooFast');
   });
 });

@@ -558,11 +558,27 @@ export class ARSession {
    * degrees a second; null where that is not known. On the engine by the
    * gyroscope's readings (else the turn between poses); on WebXR by the
    * turn between the browser's poses; never in the desktop preview. From
-   * `TOO_FAST_DEG_PER_S` on the picture is smeared too much to be followed,
-   * and `Coaching` asks the person to slow down.
+   * 3 degrees for each frame the engine's tracker keeps up with a second
+   * (`trackingRate`, `tooFastFor`), and on the browser's AR from 90 degrees
+   * a second (`TOO_FAST_DEG_PER_S`), the picture moves further than it can
+   * be followed, or is smeared too much, and `Coaching` asks the person to
+   * slow down.
    */
   get turnRate(): number | null {
     return this.isRunning ? this.backendInUse.turnRate(performance.now()) : null;
+  }
+
+  /**
+   * On the engine, how many frames a second its tracker keeps up with
+   * lately: the frames it has tracked, counted over about a second and a
+   * half (`FrameRate`), so that it does not jump from one frame to the next.
+   * The fewer, the further the picture moves between two of them, and the
+   * slower the phone must turn (`tooFastFor`). Null on the browser's AR and
+   * in the desktop preview, and until frames covering a second have been
+   * tracked. `details.fps` is the same count over the last half second.
+   */
+  get trackingRate(): number | null {
+    return this.isRunning ? this.backendInUse.trackingRate() : null;
   }
 
   /** What the engine reports about itself, for a readout; null on WebXR. */

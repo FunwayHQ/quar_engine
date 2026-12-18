@@ -7,8 +7,10 @@
  * steadied, with how it was taken (so that a direction in the world is
  * looked up where that look saw it, exactly where the camera's picture shows
  * it), and the map of where the sky has been seen all round, for directions
- * outside that look. `SKY_GLSL` holds the functions that read them:
- * `quarSkyAt(direction)` is how much a direction in the world is sky, 0 to 1.
+ * outside that look (and where it was not seen lately, what was seen beside
+ * it at the same height says: `SkyMap.pack`). `SKY_GLSL` holds the
+ * functions that read them: `quarSkyAt(direction)` is how much a direction
+ * in the world is sky, 0 to 1.
  *
  * `SkyLayer` is drawn before anything else, all over the view: where the sky
  * is, the page's new sky; elsewhere, what the page lays over the rest of the
@@ -57,7 +59,8 @@ vec3 quarSkyMasks(vec3 direction) {
     float within = clamp(min(inside.x, inside.y) / 3.0, 0.0, 1.0);
     if (within > 0.0) seen = vec3(texture2D(quarSkyView, px / ${VIEW_SIZE.toFixed(1)}).rg, within);
   }
-  // Elsewhere, where the sky was seen lately.
+  // Elsewhere, the map: where the sky was seen lately, or is guessed from
+  // what was seen beside it (its second byte says how far it is trusted).
   float lon = atan(direction.x, -direction.z);
   float lat = asin(clamp(direction.y / max(length(direction), 1e-6), -1.0, 1.0));
   vec2 kept = texture2D(quarSkyMap, vec2(lon / 6.2831853 + 0.5, 0.5 - lat / 3.1415927)).rg;

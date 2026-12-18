@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "The beating heart", "description": "A beating heart in AR, in the phone's browser: look inside it, watch its valves, and see how smoking leads to a heart attack. A teaching sketch.", "url": "https://engine.quar.pro/heart-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=ec2e0bf9b7">
+  <link rel="stylesheet" href="assets/quar.css?v=c9ea840ebf">
   <style>
     /* The story: where it is, in words, and the years on a slider, above
        the buttons once the heart is placed. It and the photo and record
@@ -404,17 +404,17 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ec2e0bf9b7" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=c9ea840ebf" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-    } from './assets/quar-demo.js?v=ec2e0bf9b7';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=ec2e0bf9b7';
+    } from './assets/quar-demo.js?v=c9ea840ebf';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=c9ea840ebf';
     import {
       buildHeartKit, HeartDisplay, HeartSound, heartState, stageWords, beatAt, FOOT_RADIUS, SLOW_BEAT,
-    } from './assets/quar-heart.js?v=ec2e0bf9b7';
+    } from './assets/quar-heart.js?v=c9ea840ebf';
 
     /** How long the story takes to play from start to end, in seconds. */
     const PLAY_SECONDS = 30;

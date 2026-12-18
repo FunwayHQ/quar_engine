@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Hand effects", "description": "A watch on your wrist, a flame in your palm or sparks from your fingertips, in the browser, with either camera: QUAR's hands module, on Google's MediaPipe. Nothing is sent anywhere.", "url": "https://engine.quar.pro/hands-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=ec2e0bf9b7">
+  <link rel="stylesheet" href="assets/quar.css?v=c9ea840ebf">
   <style>
     /* Which look: four choices in a row, one chosen, as on the face
        demo. Each is a radio button laid over its own words. */
@@ -236,21 +236,25 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=ec2e0bf9b7" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=c9ea840ebf" } }
   </script>
 
   <script type="module">
     import {
       $, setState, setText, prepareHands, wireSessionStart, wireCapture, backendLabel, showHint, slowDownCoach,
-    } from './assets/quar-demo.js?v=ec2e0bf9b7';
-    import { HandLooks, LoadingHand, armScale } from './assets/quar-hands-looks.js?v=ec2e0bf9b7';
+    } from './assets/quar-demo.js?v=c9ea840ebf';
+    import { HandLooks, LoadingHand, armScale } from './assets/quar-hands-looks.js?v=c9ea840ebf';
 
     let prepared = null;
 
     // Before the page's own words: the advice to slow down, while the back
     // camera's session says the phone turns faster than the picture can be
-    // followed (a session that is not running says nothing).
-    const slowDown = slowDownCoach(() => (prepared ? prepared.session.turnRate : null));
+    // followed, by the frames its tracker keeps up with on the engine (a
+    // session that is not running says nothing).
+    const slowDown = slowDownCoach(
+      () => (prepared ? prepared.session.turnRate : null),
+      () => (prepared ? prepared.session.trackingRate : null),
+    );
     let looks = null;
     // While the page moves from one camera to the other.
     let switching = false;

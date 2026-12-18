@@ -12,14 +12,17 @@
 
 import type { Object3D } from 'three';
 import type { ARBackendName, ARCapabilities, ARSurface, ARTrackingState, EngineDetails } from './types';
-import { TOO_FAST_DEG_PER_S } from './turning';
+import { tooFastFor } from './turning';
 
 /**
  * What coaching can ask for.
- * - `tooFast`: the phone turns faster than the picture can be followed
- *   (`TOO_FAST_DEG_PER_S`, held for a fifth of a second). Asked first:
- *   whatever else the tracker lacks, a picture smeared by the motion is
- *   the cause, and pointing it elsewhere would not help.
+ * - `tooFast`: the phone turns faster than the picture can be followed,
+ *   held for a fifth of a second: on the engine 3 degrees for each frame it
+ *   keeps up with a second (`tooFastFor`), at most 90 degrees a second; on
+ *   the browser's AR, 90 (`TOO_FAST_DEG_PER_S`). Asked first: whatever
+ *   else the tracker lacks, a picture smeared by the motion, or moved
+ *   further than the tracker follows it, is the cause, and pointing it
+ *   elsewhere would not help.
  * - `detail`: the tracker has too little to hold on to (a plain wall, the
  *   dark, a hand over the lens).
  * - `slowly`: the browser's AR has not found its footing yet.
@@ -93,6 +96,13 @@ export interface CoachingState {
    * known.
    */
   turnRate: number | null;
+  /**
+   * On the engine, how many frames a second its tracker keeps up with
+   * lately (`ARSession.trackingRate`), which says how fast is too fast; null
+   * (or left out) where that is not known, and on the browser's AR, where
+   * too fast is 90 degrees a second whatever this says.
+   */
+  trackingRate?: number | null;
 }
 
 /** What coaching reads of a session. An `ARSession` has all of it. */
@@ -108,6 +118,8 @@ export interface CoachedSession {
   located(object: Object3D): boolean;
   /** How fast the phone turns (`ARSession.turnRate`); without it, coaching never asks to slow down. */
   readonly turnRate?: number | null;
+  /** The frames a second the engine's tracker keeps up with (`ARSession.trackingRate`); without it, too fast is 90 degrees a second. */
+  readonly trackingRate?: number | null;
 }
 
 /** The usual words for each topic. */
@@ -182,17 +194,34 @@ export function coachingState(session: CoachedSession): CoachingState {
     metresWaitingFor: details ? details.metresWaitingFor : '',
     metresProgress: details ? details.metresProgress : 0,
     turnRate: session.turnRate ?? null,
+    trackingRate: session.trackingRate ?? null,
   };
+}
+
+/** What the advice to slow down goes by, besides the turn rate. */
+export interface SlowDownOptions {
+  /**
+   * How many frames a second the tracker keeps up with (as
+   * `ARSession.trackingRate` or a `FrameRate` give it): too fast is then 3
+   * degrees a frame, at most 90 degrees a second (`tooFastFor`). Left out
+   * or null, 90.
+   */
+  framesPerSecond?: number | null;
+  /** The page's own words, in place of the usual ones. */
+  words?: string;
 }
 
 /**
  * The advice to slow down where the phone turns too fast for the picture
  * to be followed (`turnRate` in degrees a second, as `ARSession.turnRate`
- * or `MotionWatcher.turning` give it), else null. For pages that drive the
- * engine themselves; `adviceFor` asks it first.
+ * or `MotionWatcher.turning` give it), else null: from 90 degrees a second,
+ * or, given the frames a second the tracker keeps up with, from 3 degrees a
+ * frame. For pages that drive the engine themselves; `adviceFor` asks it
+ * first. The second argument may be the words alone, as before.
  */
-export function slowDownAdvice(turnRate: number | null | undefined, words: string = COACHING_WORDS.tooFast): CoachingAdvice | null {
-  return typeof turnRate === 'number' && turnRate >= TOO_FAST_DEG_PER_S ? { topic: 'tooFast', words, progress: null } : null;
+export function slowDownAdvice(turnRate: number | null | undefined, options: SlowDownOptions | string = {}): CoachingAdvice | null {
+  const { framesPerSecond = null, words = COACHING_WORDS.tooFast } = typeof options === 'string' ? { words: options } : options;
+  return typeof turnRate === 'number' && turnRate >= tooFastFor(framesPerSecond) ? { topic: 'tooFast', words, progress: null } : null;
 }
 
 /**
@@ -208,7 +237,11 @@ export function adviceFor(state: CoachingState, options: CoachingOptions = {}): 
   const engine = state.backend === 'engine';
 
   // A picture smeared by the motion first: nothing else can be seen in it.
-  const slowDown = slowDownAdvice(state.turnRate, options.words?.tooFast);
+  // On the engine, too fast goes by the frames its tracker keeps up with.
+  const slowDown = slowDownAdvice(state.turnRate, {
+    framesPerSecond: engine ? state.trackingRate : null,
+    words: options.words?.tooFast,
+  });
   if (slowDown) return slowDown;
 
   // The tracker next: without something to hold on to, nothing else holds.

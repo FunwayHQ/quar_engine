@@ -357,6 +357,7 @@ function fakeBackend(extra: Record<string, unknown> = {}) {
     light: jest.fn(() => null),
     details: jest.fn(() => null),
     turnRate: jest.fn((): number | null => null),
+    trackingRate: jest.fn((): number | null => null),
     cameraPicture: jest.fn(() => null),
     ...extra,
   };
@@ -407,6 +408,17 @@ describe('ARSession.turnRate', () => {
     expect(session.turnRate).toBe(135);
     // Asked with the page's clock, for the readings of the last moment.
     expect(typeof backend.turnRate.mock.calls[0][0]).toBe('number');
+  });
+});
+
+describe('ARSession.trackingRate', () => {
+  it('is the back end\'s while the session runs, and unknown otherwise', async () => {
+    const backend = fakeBackend({ trackingRate: jest.fn((): number | null => 8.5) });
+    const { session } = await sessionOn(backend);
+    expect(session.trackingRate).toBeNull();
+    expect(backend.trackingRate).not.toHaveBeenCalled();
+    (session as any).isRunning = true;
+    expect(session.trackingRate).toBe(8.5);
   });
 });
 

@@ -739,8 +739,8 @@ async function cameraShowingAHand(page, { width = 480, height = 640, fovY = 70, 
  * bottle's axis that far straight ahead and upright, as the page's camera
  * (70 degrees across the frame) sees it.
  */
-async function cameraShowing(page, picture, { width, degrees, round = null, still = false }) {
-  await page.addInitScript(({ picture, width, degrees, round, still }) => {
+async function cameraShowing(page, picture, { width, degrees, round = null, still = false, fps = 30 }) {
+  await page.addInitScript(({ picture, width, degrees, round, still, fps }) => {
     const canvas = document.createElement('canvas');
     canvas.width = 1280;
     canvas.height = 720;
@@ -811,9 +811,10 @@ async function cameraShowing(page, picture, { width, degrees, round = null, stil
       requestAnimationFrame(draw);
     };
     requestAnimationFrame(draw);
-    const stream = canvas.captureStream(30);
+    // At most `fps` frames a second, as a slow phone's camera and tracker give them.
+    const stream = canvas.captureStream(fps);
     navigator.mediaDevices.getUserMedia = async () => stream;
-  }, { picture, width, degrees, round, still });
+  }, { picture, width, degrees, round, still, fps });
 }
 
 test('landing page: the live tracker runs and holds the cube', async ({ page, baseURL }) => {
@@ -7370,6 +7371,99 @@ test.describe('the sky', () => {
     expect(problems).toEqual([]);
   });
 
+  // What comes into view as the phone turns has not been looked at by the
+  // model: it is drawn from the map of the sky all round until the next look.
+  test('sky effects: what comes into view as the phone turns is drawn as the night before the model has looked at it', async ({ page }, testInfo) => {
+    test.setTimeout(300_000);
+    await cameraInAPark(page);
+    const { problems } = watch(page);
+    await page.goto('/sky-demo.html?delegate=cpu');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 60_000 });
+    await page.waitForFunction(() => window.quarDemo.sky.ready && window.quarDemo.sky.share > 0.05 && window.quarDemo.session.levelled, null, { timeout: 120_000 });
+    // The night alone: no Moon and no shooting stars to light it.
+    await shownInFull(page, 'night');
+    await page.evaluate(() => {
+      window.quarDemo.looks.set('moon', false);
+      window.quarDemo.looks.set('meteors', false);
+    });
+    await page.waitForFunction(() => window.quarDemo.looks.levels.moon === 0 && window.quarDemo.looks.levels.meteors === 0, null, { timeout: 30_000 });
+    await page.waitForTimeout(2000);
+
+    // The model's looks held off (the sky's own least time between looks),
+    // and the phone turned 10 degrees to the right at 30 degrees a second:
+    // a third of a second, as between two looks on a slow phone.
+    await page.evaluate(() => (window.quarDemo.sky.every = 1e9));
+    const lastLook = await page.evaluate(() => window.quarDemo.sky.view.version);
+    await page.evaluate(() => (window.skyCam.yaw += 10));
+    await page.waitForFunction(() => window.skyCamNow.yaw === window.skyCam.yaw, null, { timeout: 30_000 });
+    // The engine's pose caught up with the camera.
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: testInfo.outputPath('turned-before-the-next-look.png') });
+    const stageNow = async () => {
+      const style = await page.addStyleTag({ content: '#stage > :not(video):not(#scene) { visibility: hidden !important; }' });
+      const png = (await page.locator('#stage').screenshot()).toString('base64');
+      await style.evaluate((tag) => tag.remove());
+      return smallCopy(page, { png }, 60);
+    };
+    const night = await stageNow();
+    await page.evaluate(() => (window.quarDemo.scene.visible = false));
+    await page.waitForTimeout(1000);
+    const plain = await stageNow();
+    await page.evaluate(() => (window.quarDemo.scene.visible = true));
+    // Which parts of the stage the last look saw.
+    const seen = await page.evaluate(({ width, height }) => {
+      const { sky, camera, renderer, THREE } = window.quarDemo;
+      camera.updateMatrixWorld();
+      const stage = document.getElementById('stage').getBoundingClientRect();
+      const canvas = renderer.domElement.getBoundingClientRect();
+      const out = [];
+      for (let j = 0; j < height; j += 1) {
+        for (let i = 0; i < width; i += 1) {
+          const x = stage.left + ((i + 0.5) / width) * stage.width;
+          const y = stage.top + ((j + 0.5) / height) * stage.height;
+          const ndc = new THREE.Vector3(((x - canvas.left) / canvas.width) * 2 - 1, 1 - ((y - canvas.top) / canvas.height) * 2, 0.5);
+          const direction = ndc.unproject(camera).sub(camera.position).normalize().toArray();
+          out.push(sky.view.skyAlong(direction) !== null);
+        }
+      }
+      return out;
+    }, { width: night.width, height: night.height });
+    expect(await page.evaluate(() => window.quarDemo.sky.view.version)).toBe(lastLook);
+
+    // The park's sky in the camera's picture (blue, as `skyTruth` has it),
+    // and how dark the night draws it: the night's sky is drawn over it,
+    // the rest of the picture only darkened (to about a quarter).
+    const tally = { before: { sky: 0, night: 0, ratio: 0 }, newly: { sky: 0, night: 0, ratio: 0 } };
+    for (let k = 0; k < seen.length; k += 1) {
+      const [r, g, b] = [plain.data[k * 4], plain.data[k * 4 + 1], plain.data[k * 4 + 2]];
+      if (!(b > r + 25 && b > g + 5)) continue;
+      const light = (data) => 0.2126 * data[k * 4] + 0.7152 * data[k * 4 + 1] + 0.0722 * data[k * 4 + 2];
+      const ratio = light(night.data) / Math.max(1, light(plain.data));
+      const part = seen[k] ? tally.before : tally.newly;
+      part.sky += 1;
+      part.ratio += ratio;
+      if (ratio < 0.15) part.night += 1;
+    }
+    for (const part of Object.values(tally)) {
+      part.ratio /= Math.max(1, part.sky);
+      part.share = part.night / Math.max(1, part.sky);
+    }
+    console.log(`turned 10 degrees before the next look: ${rounded(tally)}`);
+    // Until the map guessed what it had not seen (2026-12-18), 1.8% of the
+    // park's sky newly in view was drawn as the night: the rest showed the
+    // day, darkened to about a quarter (0.27 of its light), in a strip with
+    // a stepped edge. Since, 97% (and 95 to 96% of the sky the last look saw).
+    expect(tally.newly.sky).toBeGreaterThan(200);
+    expect(tally.newly.share).toBeGreaterThan(0.8);
+    expect(tally.before.share).toBeGreaterThan(0.8);
+    // The model looks again, and the map takes what it sees.
+    await page.evaluate(() => (window.quarDemo.sky.every = null));
+    await page.waitForFunction((last) => window.quarDemo.sky.view.version > last, lastLook, { timeout: 30_000 });
+    expect(problems).toEqual([]);
+  });
+
   // MediaPipe's runtime and the sky model come to 13.7 MB (about 6 over the
   // wire): while they come, the start screen says how far they have come,
   // beside a skyline in dots that lights up from the top as they do, and so
@@ -11950,6 +12044,61 @@ test.describe('slowing down', () => {
     await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
     // The picture has plenty of corners: the page's own hint stays hidden.
     await expect(page.locator('#hint')).toBeHidden({ timeout: 10_000 });
+
+    await noteTheHint(page);
+    await page.evaluate(() => { window.spinning = true; });
+    await askedToSlowDown(page);
+    await page.waitForTimeout(500);
+    await page.evaluate(() => { window.spinning = false; window.slowDownTimes.stopped = performance.now(); });
+    await noLongerAsked(page);
+    await expect(page.locator('#hint')).toBeHidden();
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine at 8 frames a second: asked from 3 degrees a frame, at a turn that 30 frames a second leave alone', async ({ page }, testInfo) => {
+    test.setTimeout(150_000);
+    // 40 degrees a second: 1.3 degrees a frame at 30 frames a second, 5 at 8.
+    await gyroscopeSaying(page, 40);
+    // A camera that gives 8 frames a second, as a slow phone's tracker keeps up with.
+    await cameraShowing(page, '/assets/demo-target.jpg', { width: 520, degrees: 0, still: true, fps: 8 });
+    const { problems } = watch(page);
+    await page.goto('/ar-demo.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => page.evaluate(() => window.quarDemo.session.tracking), { timeout: 30_000 }).toBe('tracking');
+    // The frames its tracker keeps up with, counted over a second and a half.
+    await expect.poll(() => page.evaluate(() => window.quarDemo.session.trackingRate), { timeout: 10_000 }).not.toBeNull();
+    await page.waitForTimeout(2_000);
+    const rate = await page.evaluate(() => ({ lately: window.quarDemo.session.trackingRate, fps: window.quarDemo.session.details.fps }));
+    console.log(`slowing down at 8 frames a second: the engine tracks ${rate.lately.toFixed(2)} a second lately (${rate.fps.toFixed(1)} over the last half second): too fast from ${(3 * Math.min(30, rate.lately)).toFixed(1)} degrees a second`);
+    expect(rate.lately).toBeGreaterThan(5);
+    expect(rate.lately).toBeLessThan(9);
+    // Held still: nothing said of the turn.
+    expect(await page.evaluate(() => document.getElementById('hint').dataset.coaching ?? null)).not.toBe('tooFast');
+
+    await noteTheHint(page);
+    await page.evaluate(() => { window.spinning = true; });
+    await askedToSlowDown(page);
+    await expect.poll(() => page.evaluate(() => window.quarDemo.session.turnRate), { timeout: 2_000 }).toBeCloseTo(40, 5);
+    await page.screenshot({ path: testInfo.outputPath('slow-down-at-8-frames-a-second.png') });
+    await page.waitForTimeout(500);
+    await page.evaluate(() => { window.spinning = false; window.slowDownTimes.stopped = performance.now(); });
+    await noLongerAsked(page);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the 6DoF demo at 8 frames a second: the same, by the frames it tracks itself', async ({ page }) => {
+    test.setTimeout(90_000);
+    await gyroscopeSaying(page, 40);
+    await cameraShowing(page, '/assets/demo-target.jpg', { width: 520, degrees: 0, fps: 8 });
+    const { problems } = watch(page);
+    await page.goto('/6dof-demo.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#hint')).toBeHidden({ timeout: 10_000 });
+    // A second and a half of frames at least, for the page's count of them.
+    await page.waitForTimeout(2_500);
+    await expect(page.locator('#hint')).toBeHidden();
 
     await noteTheHint(page);
     await page.evaluate(() => { window.spinning = true; });

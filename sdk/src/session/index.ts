@@ -43,8 +43,8 @@ export {
   coachingState,
   slowDownAdvice,
 } from './coaching';
-export { TOO_FAST_DEG_PER_S, TURN_HELD_MS, TurnMeter } from './turning';
-export type { CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic } from './coaching';
+export { FRAME_RATE_SMOOTHING_MS, FrameRate, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TurnMeter, tooFastFor } from './turning';
+export type { CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, SlowDownOptions } from './coaching';
 export { PHOTO_LONGEST, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, canRecord, videoTypeFor } from './capture';
 export type { SurfaceColours } from './SurfaceOutlines';
 export type { PointerRayOptions, PointerSource } from './PointerRay';

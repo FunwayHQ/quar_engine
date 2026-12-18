@@ -1496,6 +1496,77 @@ test('the tracker in a worker sees what it would on the page, and says the same'
   direct.free();
 });
 
+test('the page\'s side of the tracker in a worker answers for an anchor just placed as the engine on the page does', async () => {
+  // `TrackerWorker`, with its worker run in this thread (`serveTracker`, each
+  // message delivered later and in order, as a browser delivers them), and a
+  // tracker driven directly, given the same frames. Something is placed while
+  // a frame is with the worker: until the answer for the frame after it, the
+  // page's side has to answer as the engine on the page does before its next
+  // frame, and from then on as the worker's engine does, to the last digit.
+  const sdk = await load('docs/assets/quar-sdk.js');
+  const later = (deliver) => setTimeout(deliver, 0);
+  class InThread {
+    constructor() {
+      this.onmessage = null;
+      this.onerror = null;
+      this.scope = { onmessage: null, postMessage: (message) => later(() => this.onmessage?.({ data: message })) };
+      sdk.serveTracker(engine, this.scope);
+    }
+
+    postMessage(message) {
+      later(() => this.scope.onmessage?.({ data: message }));
+    }
+
+    terminate() {}
+  }
+  const before = globalThis.Worker;
+  globalThis.Worker = InThread;
+  try {
+    const remote = await sdk.TrackerWorker.start('in-thread');
+    const renderer = new sim.FrameRenderer(sim.makeRoom(), intrinsics());
+    const direct = new engine.Tracker6DoFHandle(SIM.width, SIM.height);
+    direct.set_field_of_view(sim.SIM_FIELD_OF_VIEW);
+    remote.begin(SIM.width, SIM.height, sim.SIM_FIELD_OF_VIEW, null);
+    /** Frame `i` to both; the worker's answer, once it comes. */
+    const frameTo = (i) => {
+      const time = (i * 1000) / 30;
+      const { R, C } = truePose(phaseAt(time));
+      const rgba = renderer.render(R, C);
+      const answered = new Promise((resolve) => remote.track({ data: rgba.slice(), width: SIM.width, height: SIM.height }, time, resolve));
+      direct.process_frame_at(rgba, SIM.width, SIM.height, time);
+      return answered;
+    };
+    for (let i = 0; i < 90; i += 1) await frameTo(i);
+    assert.ok(direct.map_point_count() > 0, 'a map to place on');
+    // A frame on its way, then something placed where the middle of the
+    // picture lands (a metre ahead where it lands on nothing).
+    const onItsWay = frameTo(90);
+    const landing = direct.hit_test(SIM.width / 2, SIM.height / 2);
+    const place = landing ? landing.position : [0, 0, 1];
+    const id = remote.place_anchor(...place);
+    const kept = direct.place_anchor(...place);
+    assert.deepEqual(remote.anchor_pose(id), direct.anchor_pose(kept));
+    assert.equal(remote.anchor_pose(id).located, true);
+    // A place the engine measures as no length: refused by both.
+    assert.equal(remote.place_anchor(1e200, 0, 0), undefined);
+    assert.equal(direct.place_anchor(1e200, 0, 0), undefined);
+    // The answer for the frame on its way does not list it: it stands as placed.
+    const said = await onItsWay;
+    assert.deepEqual(said.anchors, []);
+    assert.deepEqual(remote.anchor_pose(id), direct.anchor_pose(kept));
+    // From the answer for the next frame on, the worker's engine says.
+    for (let i = 91; i < 120; i += 1) {
+      const next = await frameTo(i);
+      assert.deepEqual(next.anchors.map((anchor) => anchor.id), [id]);
+      assert.deepEqual(remote.anchor_pose(id), direct.anchor_pose(kept), `frame ${i}`);
+    }
+    remote.terminate();
+    direct.free();
+  } finally {
+    globalThis.Worker = before;
+  }
+});
+
 test('the camera\'s own frames, read in the worker, give the tracker what the page would', async () => {
   // As a phone's camera may hand its frames over: on their side, as YUV.
   // The worker is told which way up they come by the page's small picture

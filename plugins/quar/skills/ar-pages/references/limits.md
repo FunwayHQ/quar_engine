@@ -21,8 +21,13 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   since 2026-12-17 (two checks before, below); hands as they are now placed (below); the camera's picture drawn in step with the scene on the
   engine (since 2026-12-16; before, a hand's tremor showed as the drawing
   shaking on an iPhone); coaching's advice to slow down (`tooFast`, since
-  2026-12-16), whose threshold, 90 degrees a second, comes from recordings
-  of a hand looking about and from simulated swings, not from a phone; a
+  2026-12-16), whose threshold, 3 degrees for each frame the engine tracks
+  a second and at most 90 degrees a second (since 2026-12-18; 90 on the
+  browser's AR), comes from recordings of a hand looking about, from what
+  the engine's optical flow follows and from simulated swings, not from a
+  phone (on a slow phone's recordings, tracked at about 8.5 frames a
+  second, it would have shown for a third of one 8 s recording and in none
+  of another); a
   page that draws by the stencil buffer (the doorway to the sea of the
   `portal` page, since 2026-12-17), and its photos on the browser's AR; a
   glTF model loaded and stood on the floor at its real size (the `model`

@@ -1256,7 +1256,11 @@ FrameGrabber.TRIALS = 6;
  * the surfaces, how the gyroscope is read, whether the world is in metres. A hit test is answered for the
  * pixels asked about lately (the middle of the picture, as a rule), from the
  * pose of each frame; a pixel asked about for the first time is answered
- * from the next frame on.
+ * from the next frame on. An anchor just placed is answered at once, as the
+ * engine on the page answers it until its next frame: where it was placed,
+ * the world not turned under it nor made larger, located. That stands until
+ * the worker's answer for a frame handed over after it lists it (or, where
+ * the engine would not take it, leaves it out).
  */
 /** How long the worker may take to load the engine before the page runs the tracker itself. */
 const READY_WITHIN_MS = 15000;
@@ -1341,6 +1345,13 @@ class TrackerWorker {
         this.done = null;
         this.nextAnchor = 0;
         this.anchors = new Map();
+        /**
+         * Anchors the page has placed that no answer of the worker's has listed
+         * yet: as the engine gives them until its next frame, and the last frame
+         * handed over before each was placed (an answer for a later frame says
+         * whether the engine took it).
+         */
+        this.placed = new Map();
         this.wanted = new Map();
         this.hits = new Map();
         worker.onmessage = (event) => this.heard(event.data);
@@ -1389,6 +1400,13 @@ class TrackerWorker {
                 located: anchor.located,
             });
         }
+        // An anchor placed while this frame was on its way is not in its answer:
+        // it stands as placed. An answer for a frame handed over after it says
+        // what the engine did with it.
+        for (const [id, entry] of this.placed) {
+            if (this.anchors.has(id) || message.seq > entry.after)
+                this.placed.delete(id);
+        }
         this.hits = new Map(message.hits.map((hit) => [`${hit.x},${hit.y}`, hit.landing]));
         const done = this.done;
         this.done = null;
@@ -1405,6 +1423,7 @@ class TrackerWorker {
         this.gyro = new GyroNews();
         this.turnKnown = false;
         this.anchors.clear();
+        this.placed.clear();
         this.hits = new Map();
         this.wanted.clear();
         this.post({ type: 'begin', generation: this.generation, width, height, fieldOfView, gyroReading });
@@ -1506,20 +1525,31 @@ class TrackerWorker {
     }
     // ----------------------------------------------- the anchors (AnchorTracker)
     place_anchor(x, y, z) {
-        // The engine refuses a place that is not a number; so does this.
-        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z))
+        // The engine refuses a place that is not a number, as it measures it
+        // (its length, worked out the same way, must be finite); so does this.
+        if (!Number.isFinite(Math.sqrt(x * x + y * y + z * z)))
             return undefined;
         const id = this.nextAnchor;
         this.nextAnchor += 1;
         this.post({ type: 'place', generation: this.generation, id, x, y, z });
+        // Until the worker's answer lists it, as the engine on the page gives an
+        // anchor until its next frame: where it was placed, the world neither
+        // turned under it nor made larger since, on the part of the map the
+        // tracker stands on.
+        this.placed.set(id, { anchor: { position: [x, y, z], rotation: [0, 0, 0, 1], scale: 1, located: true }, after: this.seq });
         return id;
     }
-    /** Where an anchor was after the last frame; null until the worker has placed it. */
+    /**
+     * Where an anchor is: as the worker said after the last frame, or, for
+     * one placed since, where it was placed (as the engine on the page says
+     * until its next frame); null for a number not in use.
+     */
     anchor_pose(id) {
-        return this.anchors.get(id) ?? null;
+        return this.anchors.get(id) ?? this.placed.get(id)?.anchor ?? null;
     }
     remove_anchor(id) {
         this.anchors.delete(id);
+        this.placed.delete(id);
         this.post({ type: 'remove', generation: this.generation, id });
         return true;
     }
@@ -2202,10 +2232,16 @@ class HeightSizing {
  * engine), and otherwise from the turn between orientations a tenth of a
  * second apart (the browser's AR, whose pose follows the phone's own motion
  * sensors even where the picture fails; the engine without a gyroscope).
+ *
+ * Too fast is a turn between two frames the tracker is given: the fewer
+ * frames a second it keeps up with, the further the picture moves between
+ * them (`TOO_FAST_DEG_PER_FRAME`, `tooFastFor`, `FrameRate`).
  */
 /**
  * The turn rate, held for `TURN_HELD_MS`, beyond which the phone moves too
- * fast for the picture to be followed, in degrees a second. It lies between
+ * fast for the picture to be followed, in degrees a second, where the
+ * tracker keeps up with 30 frames a second or more, or its frames are not
+ * counted (the browser's AR): the most `tooFastFor` gives. It lies between
  * what phones showed of ordinary use and what smears the picture. On ten
  * recordings from an iPhone and a Galaxy A51 (2026-12-11 to 16), held over a
  * fifth of a second, a hand looking about never turned faster than 50
@@ -2214,6 +2250,95 @@ class HeightSizing {
  * degrees in 0.45 s) turn at 180 to 270.
  */
 const TOO_FAST_DEG_PER_S = 90;
+/**
+ * How far the phone may turn between two frames the tracker is given, in
+ * degrees, before it turns too fast for the picture to be followed. At 70
+ * degrees across 640 pixels a turn of 3 degrees moves the middle of the
+ * picture about 24 pixels: the optical flow (a window of 15 pixels on three
+ * levels) loses half its points from about 18 to 20 pixels a frame, and the
+ * gyroscope, where it is in use, leads it from 25. At 30 frames a second it
+ * is `TOO_FAST_DEG_PER_S`; at 20, 60 degrees a second; at 15, 45; at 5, 15.
+ */
+const TOO_FAST_DEG_PER_FRAME = 3;
+/**
+ * The turn rate, in degrees a second, from which the phone turns too fast
+ * for a tracker that keeps up with `framesPerSecond` frames a second:
+ * `TOO_FAST_DEG_PER_FRAME` a frame, and at most `TOO_FAST_DEG_PER_S`. Where
+ * the frame rate is not known (null, not a number, or none), the most.
+ */
+function tooFastFor(framesPerSecond) {
+    if (typeof framesPerSecond !== 'number' || !(framesPerSecond > 0) || !Number.isFinite(framesPerSecond))
+        return TOO_FAST_DEG_PER_S;
+    return Math.min(TOO_FAST_DEG_PER_S, TOO_FAST_DEG_PER_FRAME * framesPerSecond);
+}
+/**
+ * Frame rates are counted over about this long (ms): frames and time each
+ * fade by e every `FRAME_RATE_SMOOTHING_MS`, so that the rate, and the turn
+ * too fast for it, do not jump from one frame to the next.
+ */
+const FRAME_RATE_SMOOTHING_MS = 1500;
+/** No rate is given until the frames counted cover this long (ms). */
+const FRAME_RATE_LEAST_MS = 1000;
+/**
+ * Frames further apart than this are a pause, not a rate (ms): the page
+ * hidden, the camera stopped, a tracker started afresh. The gap is not
+ * counted.
+ */
+const FRAME_RATE_LONGEST_GAP_MS = 1000;
+/**
+ * How many frames a second something keeps up with lately (the tracker,
+ * as a rule): the frames counted over the time they took, both fading
+ * over `FRAME_RATE_SMOOTHING_MS`. Frames that come unevenly count as they
+ * come: a frame 50 ms after the one before and the next 150 ms after it
+ * make 10 a second.
+ *
+ * ```ts
+ * const tracked = new FrameRate();
+ * // With each frame tracked, its time (ms):
+ * tracked.add(time);
+ * const tooFast = (turns.held() ?? 0) >= tooFastFor(tracked.perSecond());
+ * ```
+ */
+class FrameRate {
+    constructor() {
+        this.last = null;
+        /** Frames counted, fading. */
+        this.frames = 0;
+        /** The time they took (ms), fading alike. */
+        this.span = 0;
+        /** The time counted, not fading (ms). */
+        this.covered = 0;
+    }
+    /** A frame at `time` (milliseconds; later than the one before). */
+    add(time) {
+        if (!Number.isFinite(time))
+            return;
+        const last = this.last;
+        if (last !== null && !(time > last))
+            return;
+        this.last = time;
+        if (last === null)
+            return;
+        const gap = time - last;
+        if (gap > FRAME_RATE_LONGEST_GAP_MS)
+            return;
+        const kept = Math.exp(-gap / FRAME_RATE_SMOOTHING_MS);
+        this.frames = this.frames * kept + 1;
+        this.span = this.span * kept + gap;
+        this.covered += gap;
+    }
+    /** Frames a second lately; null until the frames counted cover a second. */
+    perSecond() {
+        return this.covered >= FRAME_RATE_LEAST_MS && this.span > 0 ? (this.frames * 1000) / this.span : null;
+    }
+    /** Forget every frame. */
+    reset() {
+        this.last = null;
+        this.frames = 0;
+        this.span = 0;
+        this.covered = 0;
+    }
+}
 /** How long a turn rate must be kept to count, in milliseconds: one reading alone is no reason to speak. */
 const TURN_HELD_MS = 200;
 /** A reading older than this says nothing of the turn now (ms). */
@@ -2983,6 +3108,12 @@ class EngineBackend {
         /** The world has been sized by the height: in the frame in which it was made larger or smaller, or found as large as the height says. */
         this.sizedByHeight = false;
         this.meter = new Meter();
+        /**
+         * The frames the tracker has kept up with lately, each counted at its
+         * own time (as the tracker was given it): how far the phone may turn
+         * between two of them before it turns too fast (`trackingRate`).
+         */
+        this.tracked = new FrameRate();
         this.sizing = new HeightSizing(options.phoneHeight);
         this.can = {
             surfaces: true,
@@ -3250,6 +3381,7 @@ class EngineBackend {
         this.resized = 0;
         this.sizedByHeight = false;
         this.turns.reset();
+        this.tracked.reset();
         this.tracking = 'starting';
         if (this.tracker) {
             unfeedTracker(this.tracker);
@@ -3335,8 +3467,10 @@ class EngineBackend {
             // pose a picture is no use).
             const picture = this.posed ? this.readPicture() : null;
             this.resize();
-            remote.track(frame, frameTime(at, metadata), (result) => {
+            const time = frameTime(at, metadata);
+            remote.track(frame, time, (result) => {
                 this.meter.tick(result.engineMs, grabMs, metadata);
+                this.tracked.add(time);
                 noteGyroReading(remote.gyro);
                 this.apply(remoteOutcome(result), () => picture);
                 this.backdrop?.show(taken);
@@ -3353,6 +3487,7 @@ class EngineBackend {
         this.resize();
         const pose = trackFrame(tracker, frame, at, metadata);
         this.meter.tick(performance.now() - began, began - grabStart, metadata);
+        this.tracked.add(frameTime(at, metadata));
         const up = tracker.up_source() !== 'assumed' ? tracker.get_up() : null;
         const outcome = {
             pose: pose ?? null,
@@ -3444,8 +3579,10 @@ class EngineBackend {
         const picture = this.posed ? this.readPicture() : null;
         try {
             this.resize();
-            remote.trackVideoFrame(frame, grabber.width, grabber.height, frameTime(at, metadata), thumbnail, (result) => {
+            const time = frameTime(at, metadata);
+            remote.trackVideoFrame(frame, grabber.width, grabber.height, time, thumbnail, (result) => {
                 this.meter.tick(result.engineMs, handMs + result.readMs, metadata);
+                this.tracked.add(time);
                 noteGyroReading(remote.gyro);
                 this.apply(remoteOutcome(result), () => picture);
                 this.backdrop?.show(taken);
@@ -3541,6 +3678,10 @@ class EngineBackend {
      */
     turnRate(now) {
         return this.motion?.turning(now) ?? this.turns.held(now);
+    }
+    /** The frames tracked a second lately, on the page or in the worker. */
+    trackingRate() {
+        return this.tracked.perSecond();
     }
     /** On a phone the person aims with the middle of the screen. */
     aim() {
@@ -5096,6 +5237,10 @@ class WebXRBackend {
     turnRate(now) {
         return this.turns.held(now);
     }
+    /** The browser's AR keeps up with its own frames: too fast is 90 degrees a second there. */
+    trackingRate() {
+        return null;
+    }
     details() {
         return null;
     }
@@ -6391,6 +6536,10 @@ class PreviewBackend {
     turnRate() {
         return null;
     }
+    /** Nothing is tracked. */
+    trackingRate() {
+        return null;
+    }
     details() {
         return null;
     }
@@ -6921,11 +7070,26 @@ class ARSession {
      * degrees a second; null where that is not known. On the engine by the
      * gyroscope's readings (else the turn between poses); on WebXR by the
      * turn between the browser's poses; never in the desktop preview. From
-     * `TOO_FAST_DEG_PER_S` on the picture is smeared too much to be followed,
-     * and `Coaching` asks the person to slow down.
+     * 3 degrees for each frame the engine's tracker keeps up with a second
+     * (`trackingRate`, `tooFastFor`), and on the browser's AR from 90 degrees
+     * a second (`TOO_FAST_DEG_PER_S`), the picture moves further than it can
+     * be followed, or is smeared too much, and `Coaching` asks the person to
+     * slow down.
      */
     get turnRate() {
         return this.isRunning ? this.backendInUse.turnRate(performance.now()) : null;
+    }
+    /**
+     * On the engine, how many frames a second its tracker keeps up with
+     * lately: the frames it has tracked, counted over about a second and a
+     * half (`FrameRate`), so that it does not jump from one frame to the next.
+     * The fewer, the further the picture moves between two of them, and the
+     * slower the phone must turn (`tooFastFor`). Null on the browser's AR and
+     * in the desktop preview, and until frames covering a second have been
+     * tracked. `details.fps` is the same count over the last half second.
+     */
+    get trackingRate() {
+        return this.isRunning ? this.backendInUse.trackingRate() : null;
     }
     /** What the engine reports about itself, for a readout; null on WebXR. */
     get details() {
@@ -8419,16 +8583,20 @@ function coachingState(session) {
         metresWaitingFor: details ? details.metresWaitingFor : '',
         metresProgress: details ? details.metresProgress : 0,
         turnRate: session.turnRate ?? null,
+        trackingRate: session.trackingRate ?? null,
     };
 }
 /**
  * The advice to slow down where the phone turns too fast for the picture
  * to be followed (`turnRate` in degrees a second, as `ARSession.turnRate`
- * or `MotionWatcher.turning` give it), else null. For pages that drive the
- * engine themselves; `adviceFor` asks it first.
+ * or `MotionWatcher.turning` give it), else null: from 90 degrees a second,
+ * or, given the frames a second the tracker keeps up with, from 3 degrees a
+ * frame. For pages that drive the engine themselves; `adviceFor` asks it
+ * first. The second argument may be the words alone, as before.
  */
-function slowDownAdvice(turnRate, words = COACHING_WORDS.tooFast) {
-    return typeof turnRate === 'number' && turnRate >= TOO_FAST_DEG_PER_S ? { topic: 'tooFast', words, progress: null } : null;
+function slowDownAdvice(turnRate, options = {}) {
+    const { framesPerSecond = null, words = COACHING_WORDS.tooFast } = typeof options === 'string' ? { words: options } : options;
+    return typeof turnRate === 'number' && turnRate >= tooFastFor(framesPerSecond) ? { topic: 'tooFast', words, progress: null } : null;
 }
 /**
  * The most pressing advice for a session as it stands, or null where there
@@ -8442,7 +8610,11 @@ function adviceFor(state, options = {}) {
     });
     const engine = state.backend === 'engine';
     // A picture smeared by the motion first: nothing else can be seen in it.
-    const slowDown = slowDownAdvice(state.turnRate, options.words?.tooFast);
+    // On the engine, too fast goes by the frames its tracker keeps up with.
+    const slowDown = slowDownAdvice(state.turnRate, {
+        framesPerSecond: engine ? state.trackingRate : null,
+        words: options.words?.tooFast,
+    });
     if (slowDown)
         return slowDown;
     // The tracker next: without something to hold on to, nothing else holds.
@@ -9415,4 +9587,4 @@ function serveTracker(engine, scope = self) {
     });
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, GESTURE_QUIET_MS, GRAB_MARGIN_PX, Gestures, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, backdropFromAddress, between$1 as between, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, currentMotionWatcher, diagonalsMeet, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, lineOfSight, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, sizedShare, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported, whereLinesMeet };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, GESTURE_QUIET_MS, GRAB_MARGIN_PX, Gestures, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, backdropFromAddress, between$1 as between, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, currentMotionWatcher, diagonalsMeet, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, lineOfSight, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, sizedShare, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, threadFromAddress, tooFastFor, trackFrame, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported, whereLinesMeet };

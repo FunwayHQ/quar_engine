@@ -31,7 +31,7 @@ import {
 } from '../index';
 import type { ARHit, ARSurface, ARFrame, ARCapabilities, ARLight, EngineDetails, ARCameraPicture } from '../index';
 import { turnedOver, Coaching, COACHING_SETTLE_MS, adviceFor, coachingState } from '../index';
-import { SettledAdvice, slowDownAdvice, TOO_FAST_DEG_PER_S, TurnMeter, watchMotion } from '../index';
+import { FrameRate, SettledAdvice, slowDownAdvice, TOO_FAST_DEG_PER_S, TurnMeter, tooFastFor, watchMotion } from '../index';
 import type { CoachingAdvice, CoachingTopic } from '../index';
 import { VIDEO_TYPES, canRecord, WAY_UP_KEY } from '../index';
 import type { ARPhotoOptions, ARRecording, ARRecordingOptions } from '../index';
@@ -148,8 +148,10 @@ export function coaching(session: ARSession): void {
   const topics: CoachingTopic[] = ['tooFast', 'detail', 'slowly', 'lookBack', 'depth', 'surfaces', 'metres'];
   const settle: number = COACHING_SETTLE_MS.lookBack;
   const turning: number | null = session.turnRate;
-  const tooFast: boolean = turning !== null && turning >= TOO_FAST_DEG_PER_S;
-  void [turning, tooFast];
+  const framesTracked: number | null = session.trackingRate;
+  const tooFast: boolean = turning !== null && turning >= tooFastFor(framesTracked);
+  const most: number = TOO_FAST_DEG_PER_S;
+  void [turning, tooFast, most];
   coaching.options = { depth: false, surfaces: 'upright', words: { lookBack: 'Point the camera back at the picture.' } };
   coaching.options.surfaces = 'any';
   const now: CoachingAdvice | null = adviceFor(coachingState(session), coaching.options);
@@ -160,12 +162,18 @@ export function coaching(session: ARSession): void {
 export async function slowingDownWithoutTheSession(): Promise<void> {
   const motion = await watchMotion(); // first thing in the tap's handler
   const settled = new SettledAdvice();
+  const tracked = new FrameRate();
+  // With each frame the engine has tracked: tracked.add(performance.now());
   function slowDown() {
     // Once a frame: the advice to slow down, or null.
     const now = performance.now();
-    return settled.settle(slowDownAdvice(motion.turning(now)), now);
+    const framesPerSecond = tracked.perSecond();
+    return settled.settle(slowDownAdvice(motion.turning(now), { framesPerSecond }), now);
   }
+  tracked.add(performance.now());
   const advice: CoachingAdvice | null = slowDown();
+  const asBefore: CoachingAdvice | null = slowDownAdvice(motion.turning(performance.now()), 'Slower, please.');
+  void asBefore;
   // Rates or orientations of the page's own.
   const turns = new TurnMeter();
   turns.addRates(performance.now(), 10, 20, 30);

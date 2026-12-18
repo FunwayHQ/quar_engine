@@ -426,7 +426,9 @@ describe('TrackerWorker with serveTracker', () => {
     const second = remote.place_anchor(4, 5, 6);
     expect(remote.place_anchor(Number.NaN, 0, 0)).toBeUndefined(); // not a place: not even sent
     expect([refused, first, second]).toEqual([0, 1, 2]);
-    expect(remote.anchor_pose(1)).toBeNull(); // until the worker has placed it
+    // Answered at once, as placed, until the worker has said otherwise.
+    expect(remote.anchor_pose(1)).toEqual({ position: [1, 2, 3], rotation: [0, 0, 0, 1], scale: 1, located: true });
+    expect(remote.anchor_pose(refused as number)?.position).toEqual([2000, 0, 0]);
     await track(remote, 20);
     expect(remote.anchor_pose(refused as number)).toBeNull();
     // The engine numbered them 0 and 1; the page knows them as 1 and 2.
@@ -444,6 +446,66 @@ describe('TrackerWorker with serveTracker', () => {
     expect(heard).toContain('remove 0');
     expect(remote.anchor_pose(1)).toBeNull();
     expect(remote.anchor_pose(2)?.position[0]).toBeCloseTo(4.03, 12);
+  });
+
+  it('answers at once for an anchor just placed, as the engine on the page does until its next frame', async () => {
+    const remote = await TrackerWorker.start('tracker-worker.js');
+    remote.begin(4, 2, 70, null);
+    await track(remote, 10);
+    expect(remote.anchor_pose(0)).toBeNull(); // not a number in use
+    const id = remote.place_anchor(0.25, -0.5, 1.5) as number;
+    // Where it was placed, the world neither turned under it nor made
+    // larger, and on the part of the map the tracker stands on.
+    expect(remote.anchor_pose(id)).toEqual({ position: [0.25, -0.5, 1.5], rotation: [0, 0, 0, 1], scale: 1, located: true });
+    // A place the engine measures as no length at all: refused, as there.
+    expect(remote.place_anchor(1e200, 0, 0)).toBeUndefined();
+    expect(remote.place_anchor(0, Number.POSITIVE_INFINITY, 0)).toBeUndefined();
+    expect(workers[0].posted.filter((message) => message.type === 'place')).toHaveLength(1);
+    // The worker's answer for the next frame replaces it: the stand-in
+    // engine puts its map right by a centimetre a frame.
+    await track(remote, 20);
+    expect(remote.anchor_pose(id)?.position[0]).toBeCloseTo(0.27, 12);
+    expect(remote.anchor_pose(id)?.position.slice(1)).toEqual([-0.5, 1.5]);
+  });
+
+  it('keeps an anchor placed while a frame is with the worker through that frame\'s answer, which does not list it', async () => {
+    const remote = await TrackerWorker.start('tracker-worker.js');
+    remote.begin(4, 2, 70, null);
+    await track(remote, 10);
+    // A frame on its way when something is placed: the worker tracks it
+    // before it places the anchor, and its answer does not list it.
+    let answer: FrameResult | null = null;
+    remote.track(frame(), 20, (said) => {
+      answer = said;
+    });
+    const id = remote.place_anchor(1, 2, 3) as number;
+    await settle();
+    await settle();
+    expect((answer as FrameResult | null)?.anchors).toEqual([]);
+    expect(remote.anchor_pose(id)).toEqual({ position: [1, 2, 3], rotation: [0, 0, 0, 1], scale: 1, located: true });
+    // The answer for the frame after it does.
+    const next = await track(remote, 30);
+    expect(next.anchors.map((anchor) => anchor.id)).toEqual([id]);
+    expect(remote.anchor_pose(id)?.position[0]).toBeCloseTo(1.03, 12);
+  });
+
+  it('lets go of an anchor just placed when it is removed, and when a new tracker begins', async () => {
+    const remote = await TrackerWorker.start('tracker-worker.js');
+    remote.begin(4, 2, 70, null);
+    await track(remote, 10);
+    const removed = remote.place_anchor(1, 2, 3) as number;
+    expect(remote.anchor_pose(removed)).not.toBeNull();
+    expect(remote.remove_anchor(removed)).toBe(true);
+    expect(remote.anchor_pose(removed)).toBeNull();
+    await track(remote, 20);
+    expect(remote.anchor_pose(removed)).toBeNull();
+    // Placed, then a new world before the worker has said anything of it.
+    const forgotten = remote.place_anchor(4, 5, 6) as number;
+    expect(remote.anchor_pose(forgotten)).not.toBeNull();
+    remote.begin(4, 2, 70, null);
+    expect(remote.anchor_pose(forgotten)).toBeNull();
+    await track(remote, 30);
+    expect(remote.anchor_pose(forgotten)).toBeNull();
   });
 
   it('starts a new world with a new tracker, and lets go of what the old one held', async () => {

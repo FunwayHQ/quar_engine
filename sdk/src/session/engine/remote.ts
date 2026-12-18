@@ -16,7 +16,11 @@
  * the surfaces, how the gyroscope is read, whether the world is in metres. A hit test is answered for the
  * pixels asked about lately (the middle of the picture, as a rule), from the
  * pose of each frame; a pixel asked about for the first time is answered
- * from the next frame on.
+ * from the next frame on. An anchor just placed is answered at once, as the
+ * engine on the page answers it until its next frame: where it was placed,
+ * the world not turned under it nor made larger, located. That stands until
+ * the worker's answer for a frame handed over after it lists it (or, where
+ * the engine would not take it, leaves it out).
  */
 
 import type { EngineAnchor, Landing, Surface } from '../../ar/Tracker6DoF';
@@ -110,6 +114,13 @@ export class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink
   private done: ((result: FrameResult) => void) | null = null;
   private nextAnchor = 0;
   private readonly anchors = new Map<number, EngineAnchor>();
+  /**
+   * Anchors the page has placed that no answer of the worker's has listed
+   * yet: as the engine gives them until its next frame, and the last frame
+   * handed over before each was placed (an answer for a later frame says
+   * whether the engine took it).
+   */
+  private readonly placed = new Map<number, { anchor: EngineAnchor; after: number }>();
   private readonly wanted = new Map<string, { x: number; y: number; asked: number }>();
   private hits = new Map<string, Landing | null>();
 
@@ -157,6 +168,12 @@ export class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink
         located: anchor.located,
       });
     }
+    // An anchor placed while this frame was on its way is not in its answer:
+    // it stands as placed. An answer for a frame handed over after it says
+    // what the engine did with it.
+    for (const [id, entry] of this.placed) {
+      if (this.anchors.has(id) || message.seq > entry.after) this.placed.delete(id);
+    }
     this.hits = new Map(message.hits.map((hit) => [`${hit.x},${hit.y}`, hit.landing]));
     const done = this.done;
     this.done = null;
@@ -173,6 +190,7 @@ export class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink
     this.gyro = new GyroNews();
     this.turnKnown = false;
     this.anchors.clear();
+    this.placed.clear();
     this.hits = new Map();
     this.wanted.clear();
     this.post({ type: 'begin', generation: this.generation, width, height, fieldOfView, gyroReading });
@@ -289,21 +307,32 @@ export class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink
   // ----------------------------------------------- the anchors (AnchorTracker)
 
   place_anchor(x: number, y: number, z: number): number | undefined {
-    // The engine refuses a place that is not a number; so does this.
-    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return undefined;
+    // The engine refuses a place that is not a number, as it measures it
+    // (its length, worked out the same way, must be finite); so does this.
+    if (!Number.isFinite(Math.sqrt(x * x + y * y + z * z))) return undefined;
     const id = this.nextAnchor;
     this.nextAnchor += 1;
     this.post({ type: 'place', generation: this.generation, id, x, y, z });
+    // Until the worker's answer lists it, as the engine on the page gives an
+    // anchor until its next frame: where it was placed, the world neither
+    // turned under it nor made larger since, on the part of the map the
+    // tracker stands on.
+    this.placed.set(id, { anchor: { position: [x, y, z], rotation: [0, 0, 0, 1], scale: 1, located: true }, after: this.seq });
     return id;
   }
 
-  /** Where an anchor was after the last frame; null until the worker has placed it. */
+  /**
+   * Where an anchor is: as the worker said after the last frame, or, for
+   * one placed since, where it was placed (as the engine on the page says
+   * until its next frame); null for a number not in use.
+   */
   anchor_pose(id: number): EngineAnchor | null {
-    return this.anchors.get(id) ?? null;
+    return this.anchors.get(id) ?? this.placed.get(id)?.anchor ?? null;
   }
 
   remove_anchor(id: number): boolean {
     this.anchors.delete(id);
+    this.placed.delete(id);
     this.post({ type: 'remove', generation: this.generation, id });
     return true;
   }

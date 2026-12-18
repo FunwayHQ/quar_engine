@@ -17,7 +17,7 @@ Each frame, `Coaching` reads how the session stands, as `coachingState(session)`
 - how many held things are not located at the moment;
 - which surfaces have been found;
 - the world's units, and how far the measuring of distances has come;
-- how fast the phone turns.
+- how fast the phone turns, and on the engine how many frames a second it tracks.
 
 `adviceFor(state, options)` turns that into the most pressing advice, or `null`. It is a plain function of the moment, and settles nothing.
 
@@ -25,7 +25,7 @@ Each frame, `Coaching` reads how the session stands, as `coachingState(session)`
 
 Advice comes in the order of what depends on what. A picture smeared by a fast turn shows nothing, so nothing else helps until the phone slows down. Without something to hold on to, the tracking can find nothing again, placed things included. The engine finds surfaces in its map, so it needs a map first. And a page needs somewhere to put things before their size matters: measuring distances takes seconds of moving the phone side to side, and can go on once they are down.
 
-1. `tooFast`: the phone has turned at 90 degrees a second or more for a fifth of a second.
+1. `tooFast`: the phone has turned too fast for a fifth of a second: on the engine 3 degrees or more for each frame it tracks a second (90 degrees a second at 30 frames, 45 at 15), on Android's own AR 90 degrees a second or more.
 2. `detail`: on the engine, the tracking follows fewer than 40 points (a plain wall, the dark, a hand over the lens); on Android's own AR, its tracking is limited.
 3. `slowly`: Android's own AR has not found its place yet, or has lost it.
 4. `lookBack`: something held is not located at the moment. On the engine that follows a picture lost, or smeared by a swing; on Android's own AR, an anchor the browser has lost.
@@ -99,11 +99,15 @@ Once distances are measured, the session makes the rug as much larger as the wor
 - On Android's own AR it comes from the turn between the browser's poses.
 - It is `null` where nothing has said how the phone turns for a moment, and in the made-up room.
 
-At 90 degrees a second (`TOO_FAST_DEG_PER_S`), in frames 640 pixels long at 30 a second, the picture moves 24 pixels from one frame to the next and is smeared 12 pixels within an exposure of a sixtieth of a second: the corners the tracker follows are lost in the smear. On ten recordings from two phones, a hand looking about never kept to more than 50 degrees a second for a fifth of a second. The swings of the arm that smear the picture in the engine's simulated rooms, 80 degrees in under half a second, keep to about 210 for a fifth of a second.
+Too fast is a turn of 3 degrees between two frames the tracker is given (`TOO_FAST_DEG_PER_FRAME`). In frames 640 pixels long, with a lens of 70 degrees across them, that moves the picture 24 pixels from one frame to the next, and the corners the tracker follows are lost: its optical flow loses half of them from about 18 to 20 pixels. At 30 frames a second it is 90 degrees a second (`TOO_FAST_DEG_PER_S`), which also smears the picture 12 pixels within an exposure of a sixtieth of a second, and the advice never waits for a faster turn than that.
+
+On the engine, `session.trackingRate` says how many frames a second its tracker keeps up with lately, counted over about a second and a half. A phone that tracks fewer gets the advice sooner: from 60 degrees a second at 20 frames, 45 at 15 (`tooFastFor(rate)` gives it). Android's own AR does not say how many frames it tracks, and goes by 90.
+
+On ten recordings from two phones, a hand looking about never kept to more than 50 degrees a second for a fifth of a second; on the slower phone, which tracked about 8.5 frames a second, at most 28. The swings of the arm that smear the picture in the engine's simulated rooms, 80 degrees in under half a second, keep to about 210 for a fifth of a second.
 
 The advice to slow down comes before everything else, is shown at once and kept at least two seconds. This page shows it in a warning colour.
 
-A page that drives the engine itself, as in [The engine by itself](engine.html), can give the same advice. `TurnMeter`, from the SDK's bundle, takes the gyroscope's rates as a `devicemotion` event gives them (`addRates(time, alpha, beta, gamma)`) and says how fast the phone has turned (`held()`). `slowDownAdvice(rate)` gives the advice or `null`, and a `SettledAdvice` settles it as coaching does (`settle(advice, performance.now())`).
+A page that drives the engine itself, as in [The engine by itself](engine.html), can give the same advice. `TurnMeter`, from the SDK's bundle, takes the gyroscope's rates as a `devicemotion` event gives them (`addRates(time, alpha, beta, gamma)`) and says how fast the phone has turned (`held()`). A `FrameRate` counts the frames the page has the engine track (`add(time)` with each, then `perSecond()`). `slowDownAdvice(rate, { framesPerSecond })` gives the advice or `null` (without the frame rate, from 90 degrees a second), and a `SettledAdvice` settles it as coaching does (`settle(advice, performance.now())`).
 
 > Neither the advice to slow down nor this page has yet been tried on a phone.
 

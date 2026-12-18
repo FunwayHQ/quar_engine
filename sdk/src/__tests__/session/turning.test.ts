@@ -4,7 +4,15 @@
  * from the gyroscope or from the turn between orientations a tenth of a
  * second apart.
  */
-import { TOO_FAST_DEG_PER_S, TURN_HELD_MS, TurnMeter } from '../../session/turning';
+import {
+  FRAME_RATE_SMOOTHING_MS,
+  FrameRate,
+  TOO_FAST_DEG_PER_FRAME,
+  TOO_FAST_DEG_PER_S,
+  TURN_HELD_MS,
+  TurnMeter,
+  tooFastFor,
+} from '../../session/turning';
 
 /** Readings of one rate every `every` ms from `from` to `to`. */
 function steady(meter: TurnMeter, from: number, to: number, rate: number, every = 1000 / 60): void {
@@ -120,5 +128,113 @@ describe('the turn rate kept to', () => {
     meter.addOrientation(310, aboutUp(0));
     meter.addOrientation(340, aboutUp(3));
     expect(meter.held(340)).toBeNull();
+  });
+});
+
+describe('too fast for the frames the tracker keeps up with', () => {
+  it('is 3 degrees a frame, and 90 degrees a second at most', () => {
+    expect(TOO_FAST_DEG_PER_FRAME).toBe(3);
+    expect(tooFastFor(30)).toBeCloseTo(90, 12);
+    expect(tooFastFor(20)).toBeCloseTo(60, 12);
+    expect(tooFastFor(15)).toBeCloseTo(45, 12);
+    expect(tooFastFor(8.5)).toBeCloseTo(25.5, 12);
+    expect(tooFastFor(5)).toBeCloseTo(15, 12);
+    // Faster than 30 frames a second: the picture is smeared all the same.
+    expect(tooFastFor(60)).toBe(TOO_FAST_DEG_PER_S);
+  });
+
+  it('is 90 degrees a second where the frame rate is not known', () => {
+    for (const unknown of [undefined, null, 0, -4, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(tooFastFor(unknown)).toBe(TOO_FAST_DEG_PER_S);
+    }
+  });
+});
+
+describe('frames a second lately', () => {
+  /** Frames at the given gaps (ms), from `from`; the time of the last. */
+  function frames(rate: FrameRate, gaps: number[], from = 0): number {
+    let t = from;
+    rate.add(t);
+    for (const gap of gaps) {
+      t += gap;
+      rate.add(t);
+    }
+    return t;
+  }
+
+  it('says nothing until the frames counted cover a second', () => {
+    const rate = new FrameRate();
+    expect(rate.perSecond()).toBeNull();
+    frames(rate, Array(29).fill(1000 / 30));
+    expect(rate.perSecond()).toBeNull();
+    rate.add(1000 + 1e-6);
+    expect(rate.perSecond()).toBeCloseTo(30, 6);
+  });
+
+  it('counts frames that come unevenly as they come', () => {
+    // 50 ms, then 150, and so on: ten a second.
+    const rate = new FrameRate();
+    frames(rate, Array(60).fill(0).map((_, i) => (i % 2 ? 150 : 50)));
+    expect(rate.perSecond()!).toBeGreaterThan(9.5);
+    expect(rate.perSecond()!).toBeLessThan(10.5);
+  });
+
+  it('does not jump from one frame to the next', () => {
+    // A phone's tracker at about 8.5 a second, each gap 80 to 160 ms.
+    const rate = new FrameRate();
+    let seed = 7;
+    const gaps = Array(200).fill(0).map(() => {
+      seed = (seed * 16807) % 2147483647;
+      return 80 + (80 * seed) / 2147483647;
+    });
+    let t = 0;
+    rate.add(t);
+    let before: number | null = null;
+    let largest = 0;
+    for (const gap of gaps) {
+      t += gap;
+      rate.add(t);
+      const now = rate.perSecond();
+      if (before !== null && now !== null) largest = Math.max(largest, Math.abs(now - before));
+      before = now;
+    }
+    // Each frame moves it by under a frame a second (3 degrees a second of
+    // the turn too fast for it).
+    expect(largest).toBeLessThan(1);
+    expect(rate.perSecond()!).toBeGreaterThan(7);
+    expect(rate.perSecond()!).toBeLessThan(10);
+  });
+
+  it('follows a tracker that slows down within a few seconds', () => {
+    const rate = new FrameRate();
+    const t = frames(rate, Array(90).fill(1000 / 30));
+    expect(rate.perSecond()).toBeCloseTo(30, 6);
+    // From 30 a second to 5: within about the smoothing time, most of the way.
+    frames(rate, Array(Math.round((2 * FRAME_RATE_SMOOTHING_MS) / 200)).fill(200), t + 200);
+    expect(rate.perSecond()!).toBeLessThan(8);
+    expect(rate.perSecond()!).toBeGreaterThan(5);
+  });
+
+  it('does not count a pause as frames come slowly, nor frames out of order', () => {
+    const rate = new FrameRate();
+    const t = frames(rate, Array(60).fill(1000 / 30));
+    // The page hidden for three seconds.
+    frames(rate, Array(5).fill(1000 / 30), t + 3000);
+    expect(rate.perSecond()).toBeCloseTo(30, 6);
+    rate.add(t + 3000);
+    rate.add(Number.NaN);
+    expect(rate.perSecond()).toBeCloseTo(30, 6);
+  });
+
+  it('forgets every frame when reset', () => {
+    const rate = new FrameRate();
+    frames(rate, Array(60).fill(1000 / 30));
+    rate.reset();
+    expect(rate.perSecond()).toBeNull();
+    // Five a second afresh: nothing until they cover a second.
+    frames(rate, Array(4).fill(200), 5000);
+    expect(rate.perSecond()).toBeNull();
+    rate.add(5000 + 5 * 200);
+    expect(rate.perSecond()).toBeCloseTo(5, 6);
   });
 });

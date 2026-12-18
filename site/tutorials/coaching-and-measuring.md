@@ -10,7 +10,7 @@ People new to AR hold the phone still and wait. The tracking needs the opposite:
 
 `Coaching` from QUAR looks at how the session stands each frame and says what the person should do next, one thing at a time, in the order the tracking needs it:
 
-1. to slow down, while the phone turns faster than the picture can be followed (90 degrees a second or more: the picture smears);
+1. to slow down, while the phone turns faster than the picture can be followed (on the engine, 3 degrees or more between two frames it tracks, which is 90 degrees a second at 30 frames a second, and sooner on a phone that tracks fewer; on Android's own AR, 90 degrees a second: the picture moves too far between frames, and smears);
 2. more detail to look at, or better light (the engine sees too few points, or Android's AR says its tracking is limited);
 3. to move slowly (Android's own AR has lost its place);
 4. to look back at what was placed, when the tracking is unsure where it is;

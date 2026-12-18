@@ -268,8 +268,12 @@ three: yes
 
     // Before the page's own words: the advice to slow down, while the back
     // camera's session says the phone turns faster than the picture can be
-    // followed (a session that is not running says nothing).
-    const slowDown = slowDownCoach(() => (prepared ? prepared.session.turnRate : null));
+    // followed, by the frames its tracker keeps up with on the engine (a
+    // session that is not running says nothing).
+    const slowDown = slowDownCoach(
+      () => (prepared ? prepared.session.turnRate : null),
+      () => (prepared ? prepared.session.trackingRate : null),
+    );
     let looks = null;
     let since = performance.now();
     // What the hint says for a while after a sky or a part is chosen.

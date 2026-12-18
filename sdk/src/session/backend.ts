@@ -91,6 +91,12 @@ export interface Backend {
    */
   turnRate(now: number): number | null;
   /**
+   * How many frames a second the tracker keeps up with lately
+   * (`FrameRate`), where that limits how fast the phone may turn (the
+   * engine); null elsewhere, and until it is known.
+   */
+  trackingRate(): number | null;
+  /**
    * The camera's picture of the frame being drawn, or null where there is
    * none to hand over (not asked for, not granted, or no new picture).
    */
