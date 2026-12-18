@@ -18,6 +18,8 @@ What is in it
   model.txt              where it came from
   picture.jpg            the picture the picture tutorial looks for
   qr-code.svg            a QR code for the QR code tutorial
+  tests/                 tests of floors-and-tables.html that run without
+                         a phone (the tutorial "Testing without a phone")
 
 The tutorials on faces and hands are not in it: their pages, QUAR's face
 and hands modules and Google's MediaPipe come in a zip of their own
@@ -35,6 +37,19 @@ Trying a page on this computer
   A browser lets a page use the camera on localhost. A laptop's camera
   faces you, not the room, so add ?tracking=preview to a page's address to
   try it in a made-up room instead: drag to look round, W A S D to walk.
+
+Testing a page without a phone
+
+  With Node.js 20 or later, in a terminal, in the folder tests/:
+
+    npm install
+    npx playwright install chromium
+    npx playwright test
+
+  Playwright serves this folder, opens floors-and-tables.html in a
+  Chromium the size of a phone, and runs it in the made-up room, on an
+  emulated phone's own AR (Meta's IWER) and on QUAR's engine. Copy
+  floors-and-tables.spec.mjs to test a page of your own.
 
 Trying a page on a phone
 

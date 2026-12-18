@@ -733,6 +733,37 @@ Tried only in a made-up room, an emulated phone and an emulated headset.
 - On the A51 (the browser's AR), the same; there it is at its real size
   from the start.
 
+### 28. A meadow, fast on a slow phone (the A51, then the iPhone)
+
+The tutorial "Fast on a slow phone": a meadow of 3,000 blades of grass and
+400 flowers on the floor, swaying, drawn in three draws. The corner says how
+long frames take and which drawing is used; where frames take over 45 ms
+from 0.6 to 3.6 seconds after it is placed, the page draws lighter (1,000
+blades, 150 flowers, fewer pixels) and remembers it on the phone. Tried only
+in a made-up room, on the engine with a made-up camera, and on an emulated
+phone.
+
+<https://engine.quar.pro/tutorials/try/meadow.html>
+
+- On the A51 (the browser's AR), point at the floor, move a little, and
+  press **Place**. Does the meadow stand on the floor, about a metre
+  across? Does the grass sway smoothly, or in jerks?
+- Read the corner before and four seconds after placing: how many ms a
+  frame, and does it say "lighter" afterwards? Does the meadow then look
+  thinner, and the frames come faster?
+- Press **Full detail** (or **Lighter**) and read the corner again. Reload
+  the page: does it start as you left it?
+- The same on the A51 on the engine
+  (<https://engine.quar.pro/tutorials/try/meadow.html?tracking=engine>):
+  the corner also says how many of the camera's frames are tracked a
+  second. Does the meadow stay put while you walk round it?
+- On the iPhone (the engine), the same: does it stay in full detail, and
+  how many ms a frame does the corner say?
+
+The tutorial "Testing without a phone" needs no phone: its tests run on a
+computer (`npm install`, then `npx playwright test`, in the starter's
+`tests/` folder).
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did

@@ -1,0 +1,13 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Tests of the starter's pages, without a phone",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@iwer/sem": "2.9.2",
+    "@playwright/test": "1.60.0",
+    "iwer": "2.9.2"
+  }
+}

@@ -3,6 +3,8 @@
     site/tutorials/index.md        the index's own words, and the tutorials' order
     site/tutorials/<name>.md       a tutorial's text
     site/tutorials/pages/<file>    its finished page, as a reader writes it
+    site/tutorials/pages/tests/    the starter's tests of a finished page, which
+                                   the testing tutorial shows and the starter holds
     site/tutorials/layout.html     the reading layout every page of text shares
     site/tutorials/starter/        the zips' own files (their READMEs, the starter's index)
 
@@ -224,10 +226,15 @@ def dedent(lines):
 
 
 class FinishedPage:
-    """A finished page: its text without markers, and its marked parts."""
+    """A finished page: its text without markers, and its marked parts.
 
-    def __init__(self, path):
-        self.name = path.name
+    Or a file of the starter's tests (`served` false): shown and cut from as a
+    page is, put in the starter as it is, never served on the site.
+    """
+
+    def __init__(self, path, name=None, served=True):
+        self.name = name or path.name
+        self.served = served
         self.parts = {}
         clean = []
         opened = {}
@@ -250,7 +257,7 @@ class FinishedPage:
         self.text = "\n".join(clean)
         self.used = set()
         known = {reader for reader, _, _, _ in READER_FILES}
-        self.names = sorted({found.group(1)[2:] for found in READER_PATH.finditer(self.text)})
+        self.names = sorted({found.group(1)[2:] for found in READER_PATH.finditer(self.text)}) if served else []
         for name in self.names:
             if name not in known:
                 raise TutorialError(
@@ -400,7 +407,7 @@ def render(name, lines, pages, directives):
             flush()
             kind, value = directive.group(1), directive.group(2)
             if kind == "code":
-                cut = re.fullmatch(r"([\w.-]+\.html)#([a-z0-9-]+)", value or "")
+                cut = re.fullmatch(r"([\w./-]+\.(?:html|mjs|json))#([a-z0-9-]+)", value or "")
                 if not cut or cut.group(1) not in pages:
                     raise TutorialError(f"{where}: no finished page for {value!r}")
                 page = pages[cut.group(1)]
@@ -410,8 +417,9 @@ def render(name, lines, pages, directives):
                     raise TutorialError(f"{where}: no finished page {value!r}")
                 page = pages[value]
                 page.used.add("*")
+                whole = "The whole page" if page.served else "The whole file"
                 out.append(
-                    f'<details class="whole-page"><summary>The whole page, <code>{escape(page.name)}</code></summary>'
+                    f'<details class="whole-page"><summary>{whole}, <code>{escape(page.name)}</code></summary>'
                     f'<pre class="code" tabindex="0"><code>{highlight(page.text.strip())}</code></pre></details>'
                 )
             elif kind in directives:
@@ -537,6 +545,10 @@ def build(root):
             f"index.md's order ({', '.join(order)}) should name each tutorial once: {', '.join(texts)}"
         )
     pages = {path.name: FinishedPage(path) for path in sorted((source / "pages").glob("*.html"))}
+    for path in sorted((source / "pages" / "tests").glob("*")):
+        if path.is_file():
+            name = f"tests/{path.name}"
+            pages[name] = FinishedPage(path, name, served=False)
 
     tutorials = []
     for number, name in enumerate(order, 1):
@@ -547,7 +559,7 @@ def build(root):
         unknown = set(fields) - {"title", "summary", "page", "preview", "download"}
         if unknown:
             raise TutorialError(f"{name}.md: unknown field(s) {', '.join(sorted(unknown))}")
-        if fields["page"] not in pages:
+        if fields["page"] not in pages or not pages[fields["page"]].served:
             raise TutorialError(f"{name}.md: no finished page pages/{fields['page']}")
         if fields.setdefault("download", "starter") not in DOWNLOADS:
             raise TutorialError(f"{name}.md: `download: {fields['download']}`, where the zips are {', '.join(DOWNLOADS)}")
@@ -640,7 +652,8 @@ def build(root):
     for page in pages.values():
         if not page.used:
             raise TutorialError(f"pages/{page.name} is shown by no tutorial")
-        out[docs / "tutorials" / "try" / page.name] = page.on_the_site()
+        if page.served:
+            out[docs / "tutorials" / "try" / page.name] = page.on_the_site()
 
     out[docs / "assets" / "quar-starter-files.js"] = starter_module
     return out
@@ -666,7 +679,12 @@ def download_files(root, source, tutorials, pages):
     lists = []
     sizes = {}
     for name, download in DOWNLOADS.items():
-        holds = [t for t in tutorials if t["fields"]["download"] == name]
+        holds = []
+        for t in tutorials:
+            # Each page once: a tutorial may show another's page (the
+            # testing tutorial tests the floors tutorial's).
+            if t["fields"]["download"] == name and all(t["fields"]["page"] != h["fields"]["page"] for h in holds):
+                holds.append(t)
         files = []
         if name == "starter":
             index = (source / "starter" / "index.html").read_text(encoding="utf-8")
@@ -676,6 +694,9 @@ def download_files(root, source, tutorials, pages):
             )
             files.append({"path": "index.html", "text": index.replace("{{pages}}", rows)})
         files += [{"path": t["fields"]["page"], "text": pages[t["fields"]["page"]].text} for t in holds]
+        if name == "starter":
+            # The starter's tests, which `npm install` and `npx playwright test` run.
+            files += [{"path": page.name, "text": page.text} for page in pages.values() if not page.served]
         files.append({"path": download["readme"], "text": (source / "starter" / download["readme"]).read_text(encoding="utf-8")})
         files.append({"path": "quar/LICENSE.txt", "text": (root / "LICENSE").read_text(encoding="utf-8")})
         if name in SESSION:

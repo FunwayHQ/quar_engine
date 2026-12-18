@@ -6,6 +6,30 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **Two tutorials, "Fast on a slow phone" and "Testing without a phone"**
+  (2026-12-18, phase 12 round 6; the user's choices: a meadow, and a test
+  file in the starter). "Fast on a slow phone" (`fast.html`, its finished
+  page `meadow.html`) puts a meadow on the floor: 3,000 blades of grass and
+  400 flowers in three `InstancedMesh`es, so three draws, swaying in the
+  vertex shader (`onBeforeCompile`), lit by one hemisphere light, drawn
+  without smoothed edges at no more than 1.5 pixels to each of the page's.
+  It measures how long frames take (the middle of the last sixty) and shows
+  it, with the camera's frames the engine tracks a second; once, from 0.6
+  to 3.6 s after placing, it draws lighter (1,000 blades and 150 flowers,
+  by `count`, at one pixel to each of the page's) where the middle frame
+  took over 45 ms, and remembers that on the device; a button switches,
+  and the choice is kept. "Testing without a phone" (`testing.html`) tests
+  the floors tutorial's page with Playwright three ways: in the made-up
+  room, on Meta's IWER playing a phone in its office, and on QUAR's engine
+  with Chromium's fake camera. The starter now holds those tests
+  (`tests/`: a `package.json` naming `@playwright/test` 1.60.0, `iwer`
+  2.9.2 and `@iwer/sem` 2.9.2, `playwright.config.mjs`, `serve.mjs` and
+  `floors-and-tables.spec.mjs`; `npm install`, then `npx playwright
+  test`), and the site tests unpack the starter and run them as a reader
+  would. The build cuts code from `site/tutorials/pages/tests/` as it does
+  from a finished page, and puts those files in the starter and nowhere on
+  the site; a tutorial may show another's finished page, which its zip
+  then holds once. Neither page has been tried on a phone.
 - **A demo, "A hoop on your wall"** (`hoop-demo.html` +
   `docs/assets/quar-hoop.js`, 2026-12-18, phase 12 round 5), written in
   A-Frame as far as it goes (the user's wish): a mini basketball hoop hung

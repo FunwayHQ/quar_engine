@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Testing without a phone: QUAR tutorials</title>
+  <meta name="description" content="Test an AR page on a computer, as often as you change it: Playwright drives Chromium through the page in a made-up room, on an emulated phone&#x27;s own AR (Meta&#x27;s IWER), and on QUAR&#x27;s engine.">
+  <link rel="canonical" href="https://engine.quar.pro/tutorials/testing.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Testing without a phone: QUAR tutorials">
+  <meta property="og:description" content="Test an AR page on a computer, as often as you change it: Playwright drives Chromium through the page in a made-up room, on an emulated phone&#x27;s own AR (Meta&#x27;s IWER), and on QUAR&#x27;s engine.">
+  <meta property="og:url" content="https://engine.quar.pro/tutorials/testing.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Testing without a phone", "description": "Test an AR page on a computer, as often as you change it: Playwright drives Chromium through the page in a made-up room, on an emulated phone's own AR (Meta's IWER), and on QUAR's engine.", "url": "https://engine.quar.pro/tutorials/testing.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 15, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
+  <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
+  <link rel="stylesheet" href="../assets/quar.css?v=7614298f10">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=7614298f10">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=7614298f10">
+</head>
+<body class="site tutorials">
+  <a class="skip" href="#text">Skip to the text</a>
+
+  <header class="wrap site-header">
+    <a class="site-logo" href="../" aria-label="QUAR Engine, home">
+      <img src="../assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+    </a>
+    <nav class="site-nav" aria-label="Sections">
+      <a href="../#demos">Demos</a>
+      <a href="./">Tutorials</a>
+      <a class="nav-optional" href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="wrap" id="text">
+<article class="lesson"><header class="lesson-head"><p class="lesson-place"><a href="./">Tutorials</a>, 15 of 20</p><h1>Testing without a phone</h1><p class="lesson-lede">Test an AR page on a computer, as often as you change it: Playwright drives Chromium through the page in a made-up room, on an emulated phone's own AR (Meta's IWER), and on QUAR's engine.</p></header><aside class="try" aria-labelledby="try-title"><div class="try-code try-far"><svg class="qr" viewBox="0 0 41 41" role="img" aria-label="QR code of the finished page's address, engine.quar.pro/tutorials/try/floors-and-tables.html" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect width="41" height="41" fill="#fff"/><path fill="#000" d="M4 4h7v1h-7zM13 4h1v1h-1zM15 4h3v1h-3zM20 4h2v1h-2zM23 4h2v1h-2zM27 4h1v1h-1zM30 4h7v1h-7zM4 5h1v1h-1zM10 5h1v1h-1zM16 5h4v1h-4zM25 5h2v1h-2zM28 5h1v1h-1zM30 5h1v1h-1zM36 5h1v1h-1zM4 6h1v1h-1zM6 6h3v1h-3zM10 6h1v1h-1zM12 6h4v1h-4zM17 6h1v1h-1zM22 6h1v1h-1zM25 6h3v1h-3zM30 6h1v1h-1zM32 6h3v1h-3zM36 6h1v1h-1zM4 7h1v1h-1zM6 7h3v1h-3zM10 7h1v1h-1zM12 7h1v1h-1zM14 7h2v1h-2zM18 7h2v1h-2zM21 7h1v1h-1zM26 7h3v1h-3zM30 7h1v1h-1zM32 7h3v1h-3zM36 7h1v1h-1zM4 8h1v1h-1zM6 8h3v1h-3zM10 8h1v1h-1zM12 8h1v1h-1zM15 8h1v1h-1zM17 8h1v1h-1zM19 8h1v1h-1zM22 8h4v1h-4zM27 8h2v1h-2zM30 8h1v1h-1zM32 8h3v1h-3zM36 8h1v1h-1zM4 9h1v1h-1zM10 9h1v1h-1zM12 9h2v1h-2zM15 9h2v1h-2zM19 9h1v1h-1zM21 9h2v1h-2zM25 9h2v1h-2zM30 9h1v1h-1zM36 9h1v1h-1zM4 10h7v1h-7zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h1v1h-1zM28 10h1v1h-1zM30 10h7v1h-7zM12 11h2v1h-2zM15 11h2v1h-2zM18 11h3v1h-3zM22 11h2v1h-2zM25 11h4v1h-4zM4 12h1v1h-1zM6 12h5v1h-5zM15 12h1v1h-1zM17 12h2v1h-2zM20 12h2v1h-2zM24 12h1v1h-1zM28 12h1v1h-1zM30 12h5v1h-5zM4 13h3v1h-3zM8 13h2v1h-2zM15 13h1v1h-1zM20 13h1v1h-1zM22 13h4v1h-4zM27 13h1v1h-1zM30 13h2v1h-2zM33 13h2v1h-2zM36 13h1v1h-1zM4 14h3v1h-3zM8 14h3v1h-3zM16 14h1v1h-1zM19 14h2v1h-2zM25 14h1v1h-1zM29 14h1v1h-1zM32 14h1v1h-1zM34 14h1v1h-1zM5 15h3v1h-3zM9 15h1v1h-1zM15 15h1v1h-1zM18 15h1v1h-1zM20 15h1v1h-1zM23 15h4v1h-4zM28 15h1v1h-1zM30 15h1v1h-1zM32 15h5v1h-5zM5 16h2v1h-2zM10 16h3v1h-3zM15 16h1v1h-1zM21 16h1v1h-1zM23 16h1v1h-1zM26 16h2v1h-2zM29 16h1v1h-1zM31 16h3v1h-3zM6 17h1v1h-1zM9 17h1v1h-1zM11 17h2v1h-2zM14 17h2v1h-2zM18 17h1v1h-1zM20 17h2v1h-2zM23 17h2v1h-2zM27 17h1v1h-1zM30 17h1v1h-1zM33 17h1v1h-1zM35 17h2v1h-2zM4 18h1v1h-1zM6 18h1v1h-1zM8 18h7v1h-7zM19 18h3v1h-3zM24 18h1v1h-1zM26 18h1v1h-1zM28 18h3v1h-3zM32 18h2v1h-2zM35 18h1v1h-1zM4 19h1v1h-1zM11 19h1v1h-1zM18 19h3v1h-3zM25 19h1v1h-1zM27 19h4v1h-4zM32 19h3v1h-3zM9 20h5v1h-5zM18 20h1v1h-1zM21 20h2v1h-2zM26 20h1v1h-1zM28 20h2v1h-2zM31 20h3v1h-3zM36 20h1v1h-1zM4 21h1v1h-1zM6 21h1v1h-1zM12 21h3v1h-3zM16 21h1v1h-1zM18 21h1v1h-1zM20 21h1v1h-1zM22 21h2v1h-2zM26 21h2v1h-2zM30 21h2v1h-2zM33 21h4v1h-4zM4 22h1v1h-1zM8 22h3v1h-3zM12 22h3v1h-3zM17 22h1v1h-1zM19 22h1v1h-1zM21 22h2v1h-2zM26 22h1v1h-1zM29 22h4v1h-4zM34 22h2v1h-2zM4 23h6v1h-6zM11 23h1v1h-1zM17 23h4v1h-4zM23 23h1v1h-1zM25 23h1v1h-1zM27 23h1v1h-1zM31 23h4v1h-4zM4 24h2v1h-2zM8 24h5v1h-5zM15 24h2v1h-2zM19 24h1v1h-1zM21 24h2v1h-2zM26 24h1v1h-1zM29 24h1v1h-1zM31 24h3v1h-3zM35 24h2v1h-2zM4 25h2v1h-2zM7 25h1v1h-1zM11 25h1v1h-1zM13 25h4v1h-4zM20 25h6v1h-6zM27 25h1v1h-1zM30 25h2v1h-2zM33 25h2v1h-2zM36 25h1v1h-1zM4 26h1v1h-1zM8 26h1v1h-1zM10 26h2v1h-2zM13 26h2v1h-2zM17 26h3v1h-3zM21 26h1v1h-1zM25 26h1v1h-1zM29 26h1v1h-1zM34 26h2v1h-2zM4 27h1v1h-1zM6 27h2v1h-2zM9 27h1v1h-1zM12 27h4v1h-4zM18 27h3v1h-3zM24 27h4v1h-4zM29 27h1v1h-1zM31 27h4v1h-4zM4 28h1v1h-1zM6 28h1v1h-1zM8 28h1v1h-1zM10 28h4v1h-4zM16 28h1v1h-1zM19 28h3v1h-3zM24 28h1v1h-1zM26 28h8v1h-8zM35 28h2v1h-2zM12 29h3v1h-3zM18 29h1v1h-1zM20 29h2v1h-2zM23 29h4v1h-4zM28 29h1v1h-1zM32 29h1v1h-1zM34 29h1v1h-1zM36 29h1v1h-1zM4 30h7v1h-7zM13 30h2v1h-2zM18 30h4v1h-4zM24 30h5v1h-5zM30 30h1v1h-1zM32 30h1v1h-1zM34 30h2v1h-2zM4 31h1v1h-1zM10 31h1v1h-1zM12 31h1v1h-1zM16 31h2v1h-2zM19 31h2v1h-2zM22 31h1v1h-1zM25 31h1v1h-1zM27 31h2v1h-2zM32 31h4v1h-4zM4 32h1v1h-1zM6 32h3v1h-3zM10 32h1v1h-1zM12 32h2v1h-2zM17 32h5v1h-5zM24 32h1v1h-1zM28 32h6v1h-6zM4 33h1v1h-1zM6 33h3v1h-3zM10 33h1v1h-1zM12 33h1v1h-1zM15 33h2v1h-2zM18 33h1v1h-1zM20 33h1v1h-1zM22 33h4v1h-4zM29 33h1v1h-1zM32 33h1v1h-1zM34 33h3v1h-3zM4 34h1v1h-1zM6 34h3v1h-3zM10 34h1v1h-1zM12 34h2v1h-2zM17 34h3v1h-3zM24 34h4v1h-4zM30 34h2v1h-2zM4 35h1v1h-1zM10 35h1v1h-1zM14 35h6v1h-6zM22 35h1v1h-1zM24 35h3v1h-3zM29 35h2v1h-2zM32 35h3v1h-3zM4 36h7v1h-7zM12 36h1v1h-1zM20 36h2v1h-2zM23 36h1v1h-1zM26 36h6v1h-6zM33 36h1v1h-1zM35 36h1v1h-1z"/></svg><span class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div><div class="try-text"><h2 class="try-title" id="try-title">The finished page</h2><p class="try-far">Point your phone's camera at the code to open the page there.</p><p><a class="btn btn-primary" href="try/floors-and-tables.html">Open the finished page</a></p><p class="try-room try-far">No phone to hand? <a href="try/floors-and-tables.html?tracking=preview">Try it in a made-up room</a> on this computer.</p><p class="try-address try-far">engine.quar.pro/tutorials/try/floors-and-tables.html</p></div></aside><div class="lesson-text"><p>An AR page is tried on a phone at last, but not after every change: walking round a room to see whether a button still works is slow, and a phone in hand gives no record of what went wrong. This page tests <a href="floors-and-tables.html">Floors and tables</a>'s page on a computer, three ways, with <a href="https://playwright.dev/">Playwright</a>, which opens a browser, presses its buttons and reads what it shows:</p>
+<ul><li><strong>in a made-up room</strong>: QUAR's desktop preview, a room drawn behind the page, walked with the keyboard;</li><li><strong>on the browser's own AR</strong>, as an Android phone with ARCore runs it: Meta's <a href="https://github.com/meta-quest/immersive-web-emulation-runtime">IWER</a> plays the phone, in a furnished office of its own;</li><li><strong>on QUAR's engine</strong>, as an iPhone runs it: the browser's fake camera, to see the page start and run.</li></ul>
+<p>This site tests every tutorial's page and every demo these ways. None of it says how a page fares on a real phone (the light, the camera, the hand that holds it), only that it works as it should.</p>
+<h2 id="what-is-in-the-starter">What is in the starter</h2>
+<p>The starter has a folder <code>tests/</code> beside its pages:</p>
+<ul><li><code>package.json</code>, which names what the tests need from npm: Playwright, IWER and IWER's rooms;</li><li><code>playwright.config.mjs</code>, how Playwright runs;</li><li><code>serve.mjs</code>, a small web server for the starter's folder;</li><li><code>floors-and-tables.spec.mjs</code>, the tests.</li></ul>
+<p>To run them, you need <a href="https://nodejs.org/">Node.js</a> 20 or later. In a terminal, in <code>tests/</code>, once:</p>
+<pre class="code shell" tabindex="0"><code>npm install</code></pre>
+<pre class="code shell" tabindex="0"><code>npx playwright install chromium</code></pre>
+<p>and then, as often as you like:</p>
+<pre class="code shell" tabindex="0"><code>npx playwright test</code></pre>
+<p>Playwright starts the server, opens a Chromium for each test, and says which passed. <code>npx playwright test --headed</code> shows the browser as it goes.</p>
+<h2 id="the-setup">The setup</h2>
+<p>What the tests need from npm, at the versions this site tests with:</p>
+<details class="whole-page"><summary>The whole file, <code>tests/package.json</code></summary><pre class="code" tabindex="0"><code>{
+  "private": true,
+  "type": "module",
+  "description": "Tests of the starter's pages, without a phone",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@iwer/sem": "2.9.2",
+    "@playwright/test": "1.60.0",
+    "iwer": "2.9.2"
+  }
+}</code></pre></details>
+<p>Playwright opens the page in a Chromium the size of a phone (390 by 844, as an iPhone 13 is), with touch, the camera allowed, and two switches: a camera of the browser's own, which shows a moving test pattern, and WebGL drawn by the processor where there is no graphics chip, as on a server. It starts the web server first, for the folder above <code>tests/</code>:</p>
+<figure class="cut"><figcaption>tests/playwright.config.mjs</figcaption><pre class="code" tabindex="0"><code><span class="note">// The starter's pages, served from the folder above this one, opened</span>
+<span class="note">// in a Chromium the size of a phone. PORT=8200 to use another port.</span>
+const PORT = Number(process.env.PORT) || 8123;
+
+export default defineConfig({
+  testDir: '.',
+  timeout: 60_000,
+  <span class="note">// Each test as it goes, and a report to read after:</span>
+  <span class="note">// npx playwright show-report</span>
+  reporter: [['list'], ['html', { open: 'never' }]],
+  use: {
+    baseURL: `http://127.0.0.1:${PORT}`,
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+    permissions: ['camera'],
+    launchOptions: {
+      args: [
+        <span class="note">// A camera of the browser's own: a moving test pattern.</span>
+        '--use-fake-ui-for-media-stream',
+        '--use-fake-device-for-media-stream',
+        <span class="note">// WebGL drawn by the processor, where there is no</span>
+        <span class="note">// graphics chip (on a server, say).</span>
+        '--enable-unsafe-swiftshader',
+        '--ignore-gpu-blocklist',
+      ],
+    },
+  },
+  webServer: {
+    command: `node serve.mjs .. ${PORT}`,
+    url: `http://127.0.0.1:${PORT}/index.html`,
+    reuseExistingServer: true,
+  },
+});</code></pre></figure>
+<p>The server is any server of static files; this one is a few lines of Node, so that nothing else is needed. The one thing it must get right is what each file is: a browser compiles QUAR's engine (<code>.wasm</code>) as it downloads only if the server says it is WebAssembly.</p>
+<figure class="cut"><figcaption>tests/serve.mjs</figcaption><pre class="code" tabindex="0"><code><span class="note">// What each kind of file is. WebAssembly must say so, or the browser</span>
+<span class="note">// will not compile it as it downloads.</span>
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.wasm': 'application/wasm',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.glb': 'model/gltf-binary',
+  '.spz': 'application/octet-stream',
+  '.txt': 'text/plain; charset=utf-8',
+};</code></pre></figure>
+<details class="whole-page"><summary>The whole file, <code>tests/serve.mjs</code></summary><pre class="code" tabindex="0"><code><span class="note">// A small web server for the tests: the folder given, on the port</span>
+<span class="note">// given, as any server of static files would serve it.</span>
+<span class="note">//   node serve.mjs .. 8123</span>
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+
+<span class="note">// What each kind of file is. WebAssembly must say so, or the browser</span>
+<span class="note">// will not compile it as it downloads.</span>
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.wasm': 'application/wasm',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.glb': 'model/gltf-binary',
+  '.spz': 'application/octet-stream',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+const root = path.resolve(process.argv[2] ?? '..');
+const port = Number(process.argv[3] ?? 8123);
+
+createServer(async (request, response) =&gt; {
+  const address = new URL(request.url, 'http://localhost');
+  let name = decodeURIComponent(address.pathname);
+  if (name.endsWith('/')) name += 'index.html';
+  const file = path.join(root, name);
+  try {
+    if (!file.startsWith(root + path.sep)) throw new Error('outside');
+    const data = await readFile(file);
+    const type = TYPES[path.extname(file)]
+      ?? 'application/octet-stream';
+    response.writeHead(200, { 'content-type': type });
+    response.end(data);
+  } catch {
+    response.writeHead(404, { 'content-type': 'text/plain' });
+    response.end('Not found');
+  }
+}).listen(port, '127.0.0.1', () =&gt; {
+  console.log(`Serving ${root} at http://127.0.0.1:${port}/`);
+});</code></pre></details>
+<h2 id="reading-the-page">Reading the page</h2>
+<p>A test reads the page in the page, with <code>page.evaluate</code>. Every finished page of these tutorials puts its session on <code>window.ar</code>, for this and for a look from the browser's console, and the session knows what it holds (<code>session.held</code>):</p>
+<figure class="cut"><figcaption>tests/floors-and-tables.spec.mjs</figcaption><pre class="code" tabindex="0"><code><span class="note">// What the page holds, read in the page: every finished page puts</span>
+<span class="note">// its session on window.ar.</span>
+function held(page) {
+  return page.evaluate(() =&gt; window.ar.session.held.map(
+    (thing) =&gt; thing.position.toArray()));
+}
+
+<span class="note">// Where the page's ring lies, or null while it is hidden.</span>
+function ring(page) {
+  return page.evaluate(() =&gt; {
+    const found = window.ar.scene.children.find(
+      (child) =&gt; child.geometry?.type === 'RingGeometry');
+    return found?.visible ? found.position.toArray() : null;
+  });
+}
+
+function apart(a, b) {
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}</code></pre></figure>
+<p>A page that fails says so in its console, often without anything on the screen changing. Each test collects the page's errors and fails if there are any:</p>
+<figure class="cut"><figcaption>tests/floors-and-tables.spec.mjs</figcaption><pre class="code" tabindex="0"><code><span class="note">// Anything the page reports as an error fails the test.</span>
+function watch(page) {
+  const problems = [];
+  page.on('pageerror', (err) =&gt; problems.push(err.message));
+  page.on('console', (message) =&gt; {
+    if (message.type() === 'error') problems.push(message.text());
+  });
+  return problems;
+}</code></pre></figure>
+<p>The start button is pressed as a person presses it, and the start screen goes:</p>
+<figure class="cut"><figcaption>tests/floors-and-tables.spec.mjs</figcaption><pre class="code" tabindex="0"><code>async function start(page) {
+  await expect(page.locator('#start-btn')).toBeEnabled();
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden();
+}</code></pre></figure>
+<h2 id="in-the-made-up-room">In the made-up room</h2>
+<p><code>?tracking=preview</code> in the address runs the page in QUAR's made-up room (see <a href="first-page.html">Your first AR page</a>): a room with a floor 1.5 m below where the phone starts, a table 75 cm high ahead, and walls. A drag turns the view, and W A S D walk. The room finds its floor, its table and its walls as a phone would, once they have been in view a moment, and its hit tests land on them. The test looks down at the table, places a box, walks a step aside and checks that the box has not moved:</p>
+<figure class="cut"><figcaption>tests/floors-and-tables.spec.mjs</figcaption><pre class="code" tabindex="0"><code>test('in the made-up room: a box placed on the table stays on it',
+  async ({ page }) =&gt; {
+    const problems = watch(page);
+    await page.goto('/floors-and-tables.html?tracking=preview');
+    await start(page);
+    <span class="note">// Ahead is a wall, 4.5 m away: the page asks to point lower.</span>
+    await expect(page.locator('#hint')).toHaveText(/That is a wall/);
+
+    <span class="note">// A drag up the view looks down, at the table 75 cm high.</span>
+    const box = await page.locator('#stage').boundingBox();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y - 360, { steps: 12 });
+    await page.mouse.up();
+    <span class="note">// The room finds the table once it has been in view a moment, and</span>
+    <span class="note">// the ring then lies on it: 1.5 m below the start, then 75 cm up.</span>
+    await expect.poll(async () =&gt; (await ring(page))?.[1],
+      { timeout: 10_000 }).toBeCloseTo(-1.5 + 0.75, 3);
+
+    await page.click('#place-btn');
+    const [placed] = await held(page);
+    <span class="note">// The floor is 1.5 m below the start, the table top 75 cm up,</span>
+    <span class="note">// and the box's middle 6 cm above that.</span>
+    expect(placed[1]).toBeCloseTo(-1.5 + 0.75 + 0.06, 3);
+
+    <span class="note">// Walk a step to the right with D: the box stays where it was.</span>
+    await page.keyboard.down('KeyD');
+    await page.waitForTimeout(500);
+    await page.keyboard.up('KeyD');
+    expect(apart((await held(page))[0], placed)).toBeLessThan(1e-6);
+    expect(problems).toEqual([]);
+  });</code></pre></figure>
+<p>Since the room is made up, its sizes are known exactly, and the test can ask for them to the millimetre.</p>
+<h2 id="on-an-emulated-phone">On an emulated phone</h2>
+<p>IWER stands in for the browser's own AR: a page that asks for an AR session gets one, with hit tests, anchors and planes, from a phone that is not there. Its environment module (<code>@iwer/sem</code>) gives it rooms to stand in, with floors, walls and furniture for its hit tests to meet: here a small office, whose floor lies 1.55 m below the phone. IWER is put into the page before the page's own code runs (<code>addInitScript</code>), and told what kind of device to be:</p>
+<figure class="cut"><figcaption>tests/floors-and-tables.spec.mjs</figcaption><pre class="code" tabindex="0"><code><span class="note">// Meta's IWER plays a phone with AR of its own, in a furnished</span>
+<span class="note">// office (IWER's synthetic room): hit tests, anchors, planes.</span>
+const PHONE = {
+  name: 'Phone',
+  controllerConfig: undefined,
+  supportedSessionModes: ['inline', 'immersive-ar'],
+  supportedFeatures: ['viewer', 'local', 'local-floor', 'hit-test',
+    'anchors', 'plane-detection', 'dom-overlay'],
+  supportedFrameRates: [60],
+  isSystemKeyboardSupported: false,
+  internalNominalFrameRate: 60,
+  environmentBlendModes: { 'immersive-ar': 'alpha-blend' },
+  interactionMode: 'screen-space',
+};
+
+const installed = (name) =&gt; fileURLToPath(
+  new URL(`./node_modules/${name}`, import.meta.url));
+
+async function phoneInARoom(page) {
+  await page.addInitScript(
+    { path: installed('iwer/build/iwer.min.js') });
+  await page.addInitScript(
+    { path: installed('@iwer/sem/build/iwer-sem.min.js') });
+  const room = JSON.parse(readFileSync(
+    installed('@iwer/sem/captures/office_small.json'), 'utf8'));
+  await page.addInitScript(({ phone, room }) =&gt; {
+    const device = new IWER.XRDevice(
+      { ...phone, userAgent: navigator.userAgent },
+      { stereoEnabled: false });
+    device.installRuntime({ forceInstall: true });
+    device.installSEM(IWER_SEM.SyntheticEnvironmentModule);
+    device.sem.loadEnvironment(room);
+    window.xrDevice = device;
+  }, { phone: PHONE, room });
+}
+
+<span class="note">// Where the phone is, in metres from where it started, and how far</span>
+<span class="note">// it looks down, in degrees.</span>
+function holdPhone(page, { x = 0, z = 0, down = 0 }) {
+  return page.evaluate(({ x, z, down }) =&gt; {
+    const half = (-down * Math.PI) / 360;
+    const { position, quaternion } = window.xrDevice;
+    position.set(x, position.y, z);
+    quaternion.set(Math.sin(half), 0, 0, Math.cos(half));
+  }, { x, z, down });
+}
+
+<span class="note">// IWER draws its view over the page: a button is pressed in the page.</span>
+function press(page, id) {
+  return page.locator(`#${id}`).evaluate((button) =&gt; button.click());
+}</code></pre></figure>
+<p>The phone is moved by setting where it is and how it is turned (<code>window.xrDevice</code>), and the page follows as it would follow a phone in a hand. IWER draws its view over the page, where a phone shows the page over its view, so buttons are pressed in the page itself:</p>
+<figure class="cut"><figcaption>tests/floors-and-tables.spec.mjs</figcaption><pre class="code" tabindex="0"><code>test('on the browser\'s own AR: a box on the floor stays put',
+  async ({ page }) =&gt; {
+    await phoneInARoom(page);
+    const problems = watch(page);
+    await page.goto('/floors-and-tables.html');
+    await start(page);
+    expect(await page.evaluate(() =&gt; window.ar.session.backend))
+      .toBe('webxr');
+
+    <span class="note">// Straight down at the office's floor, 1.55 m below the phone.</span>
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect.poll(async () =&gt; {
+      const at = await ring(page);
+      return at &amp;&amp; apart(at, [0.5, -1.55, 0.5]);
+    }, { timeout: 10_000 }).toBeLessThan(0.02);
+    await press(page, 'place-btn');
+    const [placed] = await held(page);
+    <span class="note">// The box is 12 cm high: its middle 6 cm above the floor.</span>
+    expect(apart(placed, [0.5, -1.49, 0.5])).toBeLessThan(0.02);
+
+    <span class="note">// Half a metre aside, looking down less steeply: it stays.</span>
+    await holdPhone(page, { x: 1, z: 0.5, down: 60 });
+    await page.waitForTimeout(1000);
+    expect(apart((await held(page))[0], placed)).toBeLessThan(0.001);
+
+    <span class="note">// Leaving the AR view brings the start screen back.</span>
+    await page.evaluate(() =&gt; window.ar.session.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect(problems).toEqual([]);
+  });</code></pre></figure>
+<p>IWER does not show the camera's picture (the office is drawn plainly), and it plays ARCore's interface, not ARCore: whether the real thing finds the same floor is for a phone to say.</p>
+<h2 id="on-quar-s-engine">On QUAR's engine</h2>
+<p><code>?tracking=engine</code> runs the page on QUAR's engine, on the browser's fake camera. Its moving pattern gives the engine nothing to map, so this test only says that the page starts on the engine, in a worker as on a phone with Chrome, and runs without an error:</p>
+<figure class="cut"><figcaption>tests/floors-and-tables.spec.mjs</figcaption><pre class="code" tabindex="0"><code><span class="note">// The browser's fake camera shows a moving test pattern, with nothing</span>
+<span class="note">// in it to map: QUAR's engine starts and runs, and finds nothing.</span>
+test('on QUAR\'s engine: it starts, and runs without an error',
+  async ({ page }) =&gt; {
+    const problems = watch(page);
+    await page.goto('/floors-and-tables.html?tracking=engine');
+    await start(page);
+    expect(await page.evaluate(() =&gt; window.ar.session.backend))
+      .toBe('engine');
+    await page.waitForTimeout(3000);
+    expect(await page.evaluate(() =&gt; window.ar.session.running))
+      .toBe(true);
+    expect(problems).toEqual([]);
+  });</code></pre></figure>
+<p>This site goes further: its tests draw a made-up room with a little renderer of their own and hand it to the page in place of the camera, so that the engine tracks it, finds its floor and its walls, and things placed stay put. That renderer is part of this site's own tests, not of the starter.</p>
+<h2 id="your-own-page">Your own page</h2>
+<p>To test a page of your own, copy <code>floors-and-tables.spec.mjs</code>, change the address, and say what your page should do: where things go, what the hint says, what a button changes. Keep each test to one way of running, so that a failure says which.</p>
+<p>When a test fails, Playwright says which line and why; <code>npx playwright show-report</code> shows each test step by step, with the page as it was.</p>
+<aside class="lesson-note"><p>These tests run on this site's own computers with every change. The finished page they test has not yet been tried on a phone; the demos it is made from have.</p></aside>
+<details class="whole-page"><summary>The whole file, <code>tests/floors-and-tables.spec.mjs</code></summary><pre class="code" tabindex="0"><code><span class="note">// Tests of floors-and-tables.html, without a phone: in the made-up</span>
+<span class="note">// room, on the browser's own AR as Meta's IWER plays a phone, and on</span>
+<span class="note">// QUAR's engine with the browser's fake camera.</span>
+<span class="note">//   npx playwright test</span>
+import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+<span class="note">// Anything the page reports as an error fails the test.</span>
+function watch(page) {
+  const problems = [];
+  page.on('pageerror', (err) =&gt; problems.push(err.message));
+  page.on('console', (message) =&gt; {
+    if (message.type() === 'error') problems.push(message.text());
+  });
+  return problems;
+}
+
+<span class="note">// What the page holds, read in the page: every finished page puts</span>
+<span class="note">// its session on window.ar.</span>
+function held(page) {
+  return page.evaluate(() =&gt; window.ar.session.held.map(
+    (thing) =&gt; thing.position.toArray()));
+}
+
+<span class="note">// Where the page's ring lies, or null while it is hidden.</span>
+function ring(page) {
+  return page.evaluate(() =&gt; {
+    const found = window.ar.scene.children.find(
+      (child) =&gt; child.geometry?.type === 'RingGeometry');
+    return found?.visible ? found.position.toArray() : null;
+  });
+}
+
+function apart(a, b) {
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+async function start(page) {
+  await expect(page.locator('#start-btn')).toBeEnabled();
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden();
+}
+
+test('in the made-up room: a box placed on the table stays on it',
+  async ({ page }) =&gt; {
+    const problems = watch(page);
+    await page.goto('/floors-and-tables.html?tracking=preview');
+    await start(page);
+    <span class="note">// Ahead is a wall, 4.5 m away: the page asks to point lower.</span>
+    await expect(page.locator('#hint')).toHaveText(/That is a wall/);
+
+    <span class="note">// A drag up the view looks down, at the table 75 cm high.</span>
+    const box = await page.locator('#stage').boundingBox();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y - 360, { steps: 12 });
+    await page.mouse.up();
+    <span class="note">// The room finds the table once it has been in view a moment, and</span>
+    <span class="note">// the ring then lies on it: 1.5 m below the start, then 75 cm up.</span>
+    await expect.poll(async () =&gt; (await ring(page))?.[1],
+      { timeout: 10_000 }).toBeCloseTo(-1.5 + 0.75, 3);
+
+    await page.click('#place-btn');
+    const [placed] = await held(page);
+    <span class="note">// The floor is 1.5 m below the start, the table top 75 cm up,</span>
+    <span class="note">// and the box's middle 6 cm above that.</span>
+    expect(placed[1]).toBeCloseTo(-1.5 + 0.75 + 0.06, 3);
+
+    <span class="note">// Walk a step to the right with D: the box stays where it was.</span>
+    await page.keyboard.down('KeyD');
+    await page.waitForTimeout(500);
+    await page.keyboard.up('KeyD');
+    expect(apart((await held(page))[0], placed)).toBeLessThan(1e-6);
+    expect(problems).toEqual([]);
+  });
+
+<span class="note">// Meta's IWER plays a phone with AR of its own, in a furnished</span>
+<span class="note">// office (IWER's synthetic room): hit tests, anchors, planes.</span>
+const PHONE = {
+  name: 'Phone',
+  controllerConfig: undefined,
+  supportedSessionModes: ['inline', 'immersive-ar'],
+  supportedFeatures: ['viewer', 'local', 'local-floor', 'hit-test',
+    'anchors', 'plane-detection', 'dom-overlay'],
+  supportedFrameRates: [60],
+  isSystemKeyboardSupported: false,
+  internalNominalFrameRate: 60,
+  environmentBlendModes: { 'immersive-ar': 'alpha-blend' },
+  interactionMode: 'screen-space',
+};
+
+const installed = (name) =&gt; fileURLToPath(
+  new URL(`./node_modules/${name}`, import.meta.url));
+
+async function phoneInARoom(page) {
+  await page.addInitScript(
+    { path: installed('iwer/build/iwer.min.js') });
+  await page.addInitScript(
+    { path: installed('@iwer/sem/build/iwer-sem.min.js') });
+  const room = JSON.parse(readFileSync(
+    installed('@iwer/sem/captures/office_small.json'), 'utf8'));
+  await page.addInitScript(({ phone, room }) =&gt; {
+    const device = new IWER.XRDevice(
+      { ...phone, userAgent: navigator.userAgent },
+      { stereoEnabled: false });
+    device.installRuntime({ forceInstall: true });
+    device.installSEM(IWER_SEM.SyntheticEnvironmentModule);
+    device.sem.loadEnvironment(room);
+    window.xrDevice = device;
+  }, { phone: PHONE, room });
+}
+
+<span class="note">// Where the phone is, in metres from where it started, and how far</span>
+<span class="note">// it looks down, in degrees.</span>
+function holdPhone(page, { x = 0, z = 0, down = 0 }) {
+  return page.evaluate(({ x, z, down }) =&gt; {
+    const half = (-down * Math.PI) / 360;
+    const { position, quaternion } = window.xrDevice;
+    position.set(x, position.y, z);
+    quaternion.set(Math.sin(half), 0, 0, Math.cos(half));
+  }, { x, z, down });
+}
+
+<span class="note">// IWER draws its view over the page: a button is pressed in the page.</span>
+function press(page, id) {
+  return page.locator(`#${id}`).evaluate((button) =&gt; button.click());
+}
+
+test('on the browser\'s own AR: a box on the floor stays put',
+  async ({ page }) =&gt; {
+    await phoneInARoom(page);
+    const problems = watch(page);
+    await page.goto('/floors-and-tables.html');
+    await start(page);
+    expect(await page.evaluate(() =&gt; window.ar.session.backend))
+      .toBe('webxr');
+
+    <span class="note">// Straight down at the office's floor, 1.55 m below the phone.</span>
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect.poll(async () =&gt; {
+      const at = await ring(page);
+      return at &amp;&amp; apart(at, [0.5, -1.55, 0.5]);
+    }, { timeout: 10_000 }).toBeLessThan(0.02);
+    await press(page, 'place-btn');
+    const [placed] = await held(page);
+    <span class="note">// The box is 12 cm high: its middle 6 cm above the floor.</span>
+    expect(apart(placed, [0.5, -1.49, 0.5])).toBeLessThan(0.02);
+
+    <span class="note">// Half a metre aside, looking down less steeply: it stays.</span>
+    await holdPhone(page, { x: 1, z: 0.5, down: 60 });
+    await page.waitForTimeout(1000);
+    expect(apart((await held(page))[0], placed)).toBeLessThan(0.001);
+
+    <span class="note">// Leaving the AR view brings the start screen back.</span>
+    await page.evaluate(() =&gt; window.ar.session.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+
+<span class="note">// The browser's fake camera shows a moving test pattern, with nothing</span>
+<span class="note">// in it to map: QUAR's engine starts and runs, and finds nothing.</span>
+test('on QUAR\'s engine: it starts, and runs without an error',
+  async ({ page }) =&gt; {
+    const problems = watch(page);
+    await page.goto('/floors-and-tables.html?tracking=engine');
+    await start(page);
+    expect(await page.evaluate(() =&gt; window.ar.session.backend))
+      .toBe('engine');
+    await page.waitForTimeout(3000);
+    expect(await page.evaluate(() =&gt; window.ar.session.running))
+      .toBe(true);
+    expect(problems).toEqual([]);
+  });</code></pre></details>
+<p>Next: glasses on a face, through the front camera.</p></div><nav class="lesson-steps" aria-label="Tutorials before and after"><a class="lesson-step-link before" href="fast.html" rel="prev"><span>Before</span>Fast on a slow phone</a><a class="lesson-step-link after" href="faces.html" rel="next"><span>Next</span>Glasses on a face</a></nav></article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>QUAR Engine is open source under the MIT licence.</p>
+      <nav class="footer-links" aria-label="Project links">
+        <a href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">The SDK's reference</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/CHANGELOG.md">Changelog</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

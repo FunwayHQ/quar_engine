@@ -60,4 +60,4 @@ What has been tried: on one Android phone, on its own AR, a photo taken after tu
 
 <!-- page: photos-and-video.html -->
 
-Next: glasses on a face, through the front camera.
+Next: keeping a page fast on a slow phone, with a meadow of thousands of blades of grass.

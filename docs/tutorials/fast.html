@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Fast on a slow phone: QUAR tutorials</title>
+  <meta name="description" content="A meadow of thousands of blades of grass on the floor, drawn fast: one draw for many copies, the wind on the graphics chip, fewer pixels, and a lighter drawing where frames take too long.">
+  <link rel="canonical" href="https://engine.quar.pro/tutorials/fast.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Fast on a slow phone: QUAR tutorials">
+  <meta property="og:description" content="A meadow of thousands of blades of grass on the floor, drawn fast: one draw for many copies, the wind on the graphics chip, fewer pixels, and a lighter drawing where frames take too long.">
+  <meta property="og:url" content="https://engine.quar.pro/tutorials/fast.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Fast on a slow phone", "description": "A meadow of thousands of blades of grass on the floor, drawn fast: one draw for many copies, the wind on the graphics chip, fewer pixels, and a lighter drawing where frames take too long.", "url": "https://engine.quar.pro/tutorials/fast.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 14, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
+  <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
+  <link rel="stylesheet" href="../assets/quar.css?v=7614298f10">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=7614298f10">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=7614298f10">
+</head>
+<body class="site tutorials">
+  <a class="skip" href="#text">Skip to the text</a>
+
+  <header class="wrap site-header">
+    <a class="site-logo" href="../" aria-label="QUAR Engine, home">
+      <img src="../assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+    </a>
+    <nav class="site-nav" aria-label="Sections">
+      <a href="../#demos">Demos</a>
+      <a href="./">Tutorials</a>
+      <a class="nav-optional" href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="wrap" id="text">
+<article class="lesson"><header class="lesson-head"><p class="lesson-place"><a href="./">Tutorials</a>, 14 of 20</p><h1>Fast on a slow phone</h1><p class="lesson-lede">A meadow of thousands of blades of grass on the floor, drawn fast: one draw for many copies, the wind on the graphics chip, fewer pixels, and a lighter drawing where frames take too long.</p></header><aside class="try" aria-labelledby="try-title"><div class="try-code try-far"><svg class="qr" viewBox="0 0 41 41" role="img" aria-label="QR code of the finished page's address, engine.quar.pro/tutorials/try/meadow.html" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect width="41" height="41" fill="#fff"/><path fill="#000" d="M4 4h7v1h-7zM12 4h1v1h-1zM15 4h1v1h-1zM17 4h2v1h-2zM21 4h1v1h-1zM26 4h1v1h-1zM30 4h7v1h-7zM4 5h1v1h-1zM10 5h1v1h-1zM12 5h2v1h-2zM17 5h2v1h-2zM22 5h5v1h-5zM28 5h1v1h-1zM30 5h1v1h-1zM36 5h1v1h-1zM4 6h1v1h-1zM6 6h3v1h-3zM10 6h1v1h-1zM12 6h4v1h-4zM17 6h2v1h-2zM20 6h1v1h-1zM23 6h1v1h-1zM25 6h3v1h-3zM30 6h1v1h-1zM32 6h3v1h-3zM36 6h1v1h-1zM4 7h1v1h-1zM6 7h3v1h-3zM10 7h1v1h-1zM13 7h1v1h-1zM15 7h1v1h-1zM18 7h1v1h-1zM20 7h1v1h-1zM22 7h1v1h-1zM24 7h2v1h-2zM27 7h2v1h-2zM30 7h1v1h-1zM32 7h3v1h-3zM36 7h1v1h-1zM4 8h1v1h-1zM6 8h3v1h-3zM10 8h1v1h-1zM12 8h1v1h-1zM15 8h1v1h-1zM17 8h1v1h-1zM19 8h3v1h-3zM25 8h1v1h-1zM28 8h1v1h-1zM30 8h1v1h-1zM32 8h3v1h-3zM36 8h1v1h-1zM4 9h1v1h-1zM10 9h1v1h-1zM13 9h2v1h-2zM16 9h1v1h-1zM19 9h2v1h-2zM22 9h2v1h-2zM27 9h1v1h-1zM30 9h1v1h-1zM36 9h1v1h-1zM4 10h7v1h-7zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h1v1h-1zM28 10h1v1h-1zM30 10h7v1h-7zM13 11h2v1h-2zM16 11h2v1h-2zM19 11h2v1h-2zM22 11h1v1h-1zM26 11h2v1h-2zM4 12h1v1h-1zM7 12h10v1h-10zM18 12h1v1h-1zM21 12h1v1h-1zM24 12h1v1h-1zM26 12h1v1h-1zM28 12h2v1h-2zM32 12h1v1h-1zM34 12h3v1h-3zM4 13h1v1h-1zM8 13h2v1h-2zM12 13h1v1h-1zM14 13h6v1h-6zM21 13h3v1h-3zM25 13h3v1h-3zM32 13h3v1h-3zM4 14h2v1h-2zM7 14h1v1h-1zM9 14h4v1h-4zM15 14h1v1h-1zM17 14h1v1h-1zM19 14h2v1h-2zM24 14h2v1h-2zM27 14h1v1h-1zM29 14h1v1h-1zM32 14h3v1h-3zM36 14h1v1h-1zM6 15h1v1h-1zM8 15h1v1h-1zM11 15h1v1h-1zM13 15h2v1h-2zM17 15h1v1h-1zM19 15h1v1h-1zM22 15h3v1h-3zM26 15h4v1h-4zM31 15h1v1h-1zM34 15h3v1h-3zM4 16h2v1h-2zM7 16h1v1h-1zM9 16h2v1h-2zM14 16h1v1h-1zM17 16h1v1h-1zM21 16h1v1h-1zM30 16h2v1h-2zM35 16h2v1h-2zM5 17h1v1h-1zM7 17h3v1h-3zM12 17h1v1h-1zM14 17h1v1h-1zM17 17h2v1h-2zM21 17h7v1h-7zM29 17h1v1h-1zM31 17h1v1h-1zM33 17h1v1h-1zM5 18h1v1h-1zM8 18h1v1h-1zM10 18h2v1h-2zM15 18h2v1h-2zM19 18h1v1h-1zM21 18h1v1h-1zM23 18h2v1h-2zM30 18h1v1h-1zM33 18h1v1h-1zM6 19h1v1h-1zM11 19h1v1h-1zM13 19h1v1h-1zM17 19h1v1h-1zM20 19h1v1h-1zM24 19h1v1h-1zM26 19h2v1h-2zM29 19h1v1h-1zM31 19h1v1h-1zM33 19h2v1h-2zM36 19h1v1h-1zM4 20h1v1h-1zM6 20h2v1h-2zM10 20h1v1h-1zM15 20h2v1h-2zM18 20h2v1h-2zM22 20h1v1h-1zM24 20h1v1h-1zM26 20h1v1h-1zM28 20h5v1h-5zM4 21h3v1h-3zM8 21h2v1h-2zM12 21h1v1h-1zM14 21h1v1h-1zM17 21h1v1h-1zM19 21h1v1h-1zM21 21h3v1h-3zM30 21h1v1h-1zM32 21h1v1h-1zM34 21h3v1h-3zM6 22h3v1h-3zM10 22h1v1h-1zM12 22h1v1h-1zM16 22h1v1h-1zM19 22h7v1h-7zM27 22h1v1h-1zM30 22h2v1h-2zM33 22h2v1h-2zM36 22h1v1h-1zM4 23h1v1h-1zM8 23h2v1h-2zM11 23h1v1h-1zM13 23h2v1h-2zM17 23h1v1h-1zM20 23h1v1h-1zM24 23h1v1h-1zM27 23h1v1h-1zM30 23h1v1h-1zM32 23h5v1h-5zM5 24h4v1h-4zM10 24h1v1h-1zM13 24h4v1h-4zM18 24h3v1h-3zM22 24h2v1h-2zM28 24h1v1h-1zM31 24h1v1h-1zM33 24h1v1h-1zM36 24h1v1h-1zM4 25h4v1h-4zM9 25h1v1h-1zM12 25h1v1h-1zM15 25h2v1h-2zM21 25h1v1h-1zM26 25h2v1h-2zM32 25h3v1h-3zM4 26h1v1h-1zM6 26h1v1h-1zM8 26h1v1h-1zM10 26h2v1h-2zM15 26h2v1h-2zM18 26h1v1h-1zM23 26h3v1h-3zM27 26h4v1h-4zM33 26h4v1h-4zM4 27h1v1h-1zM7 27h3v1h-3zM12 27h1v1h-1zM14 27h3v1h-3zM18 27h2v1h-2zM21 27h1v1h-1zM23 27h2v1h-2zM27 27h1v1h-1zM29 27h1v1h-1zM34 27h2v1h-2zM4 28h3v1h-3zM8 28h1v1h-1zM10 28h5v1h-5zM17 28h1v1h-1zM27 28h6v1h-6zM35 28h2v1h-2zM12 29h10v1h-10zM25 29h2v1h-2zM28 29h1v1h-1zM32 29h1v1h-1zM34 29h2v1h-2zM4 30h7v1h-7zM12 30h1v1h-1zM14 30h2v1h-2zM18 30h2v1h-2zM21 30h1v1h-1zM23 30h3v1h-3zM27 30h2v1h-2zM30 30h1v1h-1zM32 30h1v1h-1zM34 30h1v1h-1zM4 31h1v1h-1zM10 31h1v1h-1zM12 31h1v1h-1zM14 31h1v1h-1zM21 31h2v1h-2zM24 31h1v1h-1zM27 31h2v1h-2zM32 31h5v1h-5zM4 32h1v1h-1zM6 32h3v1h-3zM10 32h1v1h-1zM12 32h1v1h-1zM15 32h1v1h-1zM19 32h3v1h-3zM24 32h1v1h-1zM26 32h7v1h-7zM36 32h1v1h-1zM4 33h1v1h-1zM6 33h3v1h-3zM10 33h1v1h-1zM12 33h1v1h-1zM14 33h1v1h-1zM20 33h3v1h-3zM26 33h2v1h-2zM29 33h1v1h-1zM31 33h1v1h-1zM33 33h4v1h-4zM4 34h1v1h-1zM6 34h3v1h-3zM10 34h1v1h-1zM14 34h3v1h-3zM18 34h2v1h-2zM21 34h1v1h-1zM23 34h3v1h-3zM29 34h1v1h-1zM31 34h3v1h-3zM35 34h2v1h-2zM4 35h1v1h-1zM10 35h1v1h-1zM13 35h2v1h-2zM16 35h1v1h-1zM18 35h1v1h-1zM22 35h2v1h-2zM26 35h1v1h-1zM29 35h8v1h-8zM4 36h7v1h-7zM12 36h1v1h-1zM14 36h1v1h-1zM16 36h1v1h-1zM18 36h2v1h-2zM21 36h1v1h-1zM27 36h2v1h-2zM31 36h3v1h-3z"/></svg><span class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div><div class="try-text"><h2 class="try-title" id="try-title">The finished page</h2><p class="try-far">Point your phone's camera at the code to open the page there.</p><p><a class="btn btn-primary" href="try/meadow.html">Open the finished page</a></p><p class="try-room try-far">No phone to hand? <a href="try/meadow.html?tracking=preview">Try it in a made-up room</a> on this computer.</p><p class="try-address try-far">engine.quar.pro/tutorials/try/meadow.html</p></div></aside><div class="lesson-text"><p>On a recent iPhone almost anything a page draws keeps up. On a phone a few years old, the same page can fall to a few frames a second, and an AR page that stutters feels broken: what is placed seems to lag behind the room. This page puts a meadow on the floor, 3,000 blades of grass and 400 flowers, swaying in the wind, and draws it in a way a slow phone can keep up with.</p>
+<p>What it does, in the order this page goes:</p>
+<ul><li>one draw for every copy of a thing, however many (<code>InstancedMesh</code>);</li><li>the wind worked out on the graphics chip, not in JavaScript;</li><li>fewer pixels, and no smoothed edges;</li><li>the time frames take, measured;</li><li>a lighter drawing where they take too long, chosen once and remembered on the phone.</li></ul>
+<p>Placing, the ring and the start are as in <a href="floors-and-tables.html">Floors and tables</a>, and are not explained again here.</p>
+<h2 id="why-a-phone-is-slow-at-it">Why a phone is slow at it</h2>
+<p>A frame is two kinds of work. The processor tells the graphics chip what to draw: each mesh is a <strong>draw call</strong>, and on a phone each costs time whatever its size. The graphics chip then fills the pixels: the more pixels, and the more work in each, the longer it takes. A meadow made of 3,400 meshes would be 3,400 draw calls, and slow before a single pixel was filled. On a slow phone the processor also runs the tracking: on QUAR's engine, the camera's every frame.</p>
+<h2 id="one-blade-drawn-many-times">One blade, drawn many times</h2>
+<p>Every blade of grass is the same seven points, a tapering strip:</p>
+<figure class="cut"><figcaption>meadow.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// One blade of grass, 1 unit high: seven points, five triangles.</span>
+<span class="note">// Every blade in the meadow is this one, drawn again elsewhere.</span>
+function bladeShape() {
+  const points = [
+    -0.5, 0, 0, 0.5, 0, 0,
+    -0.4, 0.35, 0, 0.4, 0.35, 0,
+    -0.25, 0.7, 0, 0.25, 0.7, 0,
+    0, 1, 0,
+  ];
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute('position',
+    new THREE.Float32BufferAttribute(points, 3));
+  shape.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6]);
+  shape.computeVertexNormals();
+  return shape;
+}</code></pre></figure>
+<p>and every flower's head is the same eight petals:</p>
+<figure class="cut"><figcaption>meadow.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// A flower's head: eight petals round a middle, lying flat,</span>
+<span class="note">// 1 unit across. Its stem is a blade of grass.</span>
+function flowerShape() {
+  const points = [0, 0.02, 0];
+  const index = [];
+  for (let i = 0; i &lt; 16; i += 1) {
+    const angle = (i / 16) * Math.PI * 2;
+    const reach = i % 2 === 0 ? 0.5 : 0.22; <span class="note">// a petal, a notch</span>
+    points.push(Math.cos(angle) * reach, 0,
+      Math.sin(angle) * reach);
+    index.push(0, 1 + ((i + 1) % 16), 1 + i);
+  }
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute('position',
+    new THREE.Float32BufferAttribute(points, 3));
+  shape.setIndex(index);
+  shape.computeVertexNormals();
+  return shape;
+}</code></pre></figure>
+<p>Three.js's <code>InstancedMesh</code> draws one shape many times in one draw call. Each copy gets its own place, turn and size (<code>setMatrixAt</code>), and its own colour (<code>setColorAt</code>); the shape is sent to the graphics chip once. The whole meadow is three of them: the grass, the flowers' stems (blades again, thinner and taller), and their heads. Three draw calls, whatever the number of blades:</p>
+<figure class="cut"><figcaption>meadow.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// A meadow 1 m across in three meshes, so three draws, however</span>
+<span class="note">// many blades and flowers. Its own steady random numbers, so that</span>
+<span class="note">// it comes out the same every time.</span>
+function seeded(seed) {
+  return () =&gt; {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+    return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+  };
+}
+
+function makeMeadow() {
+  const most = DETAIL.full;
+  const blade = bladeShape();
+  const leaf = swaying(new THREE.MeshLambertMaterial({
+    side: THREE.DoubleSide,
+  }));
+  const petals = swaying(new THREE.MeshLambertMaterial({
+    side: THREE.DoubleSide,
+  }));
+  const grass = new THREE.InstancedMesh(blade, leaf, most.grass);
+  const stems = new THREE.InstancedMesh(
+    blade, leaf, most.flowers);
+  const heads = new THREE.InstancedMesh(
+    flowerShape(), petals, most.flowers);
+  const random = seeded(7);
+  const place = new THREE.Object3D();
+  const colour = new THREE.Color();
+  const anywhere = () =&gt; {
+    <span class="note">// Anywhere within half a metre of the middle, evenly.</span>
+    const r = 0.5 * Math.sqrt(random());
+    const a = random() * Math.PI * 2;
+    place.position.set(r * Math.cos(a), 0, r * Math.sin(a));
+  };
+  for (let i = 0; i &lt; most.grass; i += 1) {
+    anywhere();
+    place.rotation.set(0, random() * Math.PI, 0.25 * random());
+    place.scale.set(0.012, 0.06 + 0.08 * random(), 1);
+    place.updateMatrix();
+    grass.setMatrixAt(i, place.matrix);
+    grass.setColorAt(i,
+      colour.setHSL(0.24 + 0.08 * random(), 0.55, 0.3));
+  }
+  const blooms = [0xffffff, 0xffd84a, 0xf07ab0, 0x9a7ff0];
+  for (let i = 0; i &lt; most.flowers; i += 1) {
+    anywhere();
+    const tall = 0.12 + 0.08 * random();
+    <span class="note">// The stem: a blade, thinner and taller.</span>
+    place.rotation.set(0, random() * Math.PI, 0);
+    place.scale.set(0.004, tall, 1);
+    place.updateMatrix();
+    stems.setMatrixAt(i, place.matrix);
+    stems.setColorAt(i, colour.set(0x4a7a30));
+    <span class="note">// The head, on top of it.</span>
+    place.position.y = tall;
+    place.scale.setScalar(0.03 + 0.015 * random());
+    place.updateMatrix();
+    heads.setMatrixAt(i, place.matrix);
+    heads.setColorAt(i,
+      colour.set(blooms[Math.floor(random() * 4)]));
+  }
+  const meadow = new THREE.Group();
+  for (const mesh of [grass, stems, heads]) {
+    <span class="note">// Always drawn: it sways past the edge of where it stands.</span>
+    mesh.frustumCulled = false;
+    meadow.add(mesh);
+  }
+  return { meadow, grass, stems, heads };
+}</code></pre></figure>
+<p>The shapes stay small: a blade is 7 points, a head 17. A large mesh of many points costs memory and upload time once, and its buffers have to fit what the graphics chip handles well: past 65,535 points a mesh needs 32-bit indices, and one laptop's graphics chip this site was built on drew meshes with large buffers wrongly (the beating heart's surface is drawn in pieces of at most 16,384 points for that reason). Copies of a small shape avoid both.</p>
+<h2 id="the-wind-on-the-graphics-chip">The wind on the graphics chip</h2>
+<p>Moving 3,400 copies in JavaScript would mean 3,400 new matrices every frame, sent to the graphics chip every frame. Instead, the material's vertex shader bends every point of every copy itself: the higher it is above the ground, the further it sways, each copy at a phase of its own worked out from where it stands. JavaScript only moves the clock on:</p>
+<figure class="cut"><figcaption>meadow.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The wind, worked out on the graphics chip for every point of</span>
+<span class="note">// every copy at once: the higher above the ground, the further it</span>
+<span class="note">// sways, each copy at a phase of its own.</span>
+const wind = { value: 0 }; <span class="note">// seconds of wind so far</span>
+function swaying(material) {
+  material.onBeforeCompile = (shader) =&gt; {
+    shader.uniforms.uWind = wind;
+    shader.vertexShader = 'uniform float uWind;\n'
+      + shader.vertexShader.replace('#include &lt;project_vertex&gt;', `
+        vec4 placed = instanceMatrix * vec4(transformed, 1.0);
+        vec3 at = instanceMatrix[3].xyz;
+        float phase = at.x * 9.0 + at.z * 7.0;
+        float sway = placed.y * placed.y;
+        placed.x += 0.9 * sway * sin(uWind * 1.7 + phase);
+        placed.z += 0.5 * sway * sin(uWind * 1.1 + phase);
+        vec4 mvPosition = modelViewMatrix * placed;
+        gl_Position = projectionMatrix * mvPosition;`);
+  };
+  return material;
+}</code></pre></figure>
+<p><code>onBeforeCompile</code> changes Three.js's own shader just before it is compiled: here, the step that places each point (<code>project_vertex</code>) places it as the copy stands (<code>instanceMatrix</code>) and then bends it. Since it bends the copies and not the meadow, the meadow is always drawn (<code>frustumCulled = false</code>): its edge sways past where Three.js would think it ends.</p>
+<p><code>MeshLambertMaterial</code> is lit more simply than <code>MeshStandardMaterial</code> (no reflections, no roughness), which is all grass needs, and the light is one hemisphere light: no shadows. A shadow means drawing the scene again from the light, every frame.</p>
+<h2 id="fewer-pixels">Fewer pixels</h2>
+<p>A phone's screen has two or three pixels to each of the page's (<code>devicePixelRatio</code>). Drawing all of them takes up to nine times the work of drawing one, for a difference a thin blade of grass does not show. The renderer draws at most 1.5, and the lighter drawing 1. Smoothed edges (<code>antialias</code>) take several samples for each pixel at the edges of things, and a meadow is almost all edges: they are off.</p>
+<figure class="cut"><figcaption>meadow.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// No smoothed edges: on thousands of thin blades they cost much</span>
+<span class="note">// and show little. And at most 1.5 pixels to each of the page's.</span>
+const renderer = new THREE.WebGLRenderer({
+  canvas: $('scene'), alpha: true, antialias: false,
+});
+renderer.setPixelRatio(
+  Math.min(window.devicePixelRatio, DETAIL[detail].pixels));</code></pre></figure>
+<p>On Android, on the browser's own AR, the browser draws the AR view at a size of its own choosing, and the pixel ratio makes no difference there.</p>
+<h2 id="how-long-frames-take">How long frames take</h2>
+<p>The session calls <code>onFrame</code> before every frame it draws, with its time. The time from one to the next is how long a frame took, and the middle of the last sixty says it better than any one: a single slow frame (the browser tidying its memory) says little.</p>
+<figure class="cut"><figcaption>meadow.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// How long frames take: from one frame drawn to the next, the</span>
+<span class="note">// middle of the last sixty, since one slow frame says little.</span>
+const gaps = [];
+let last = null;
+
+function noteFrame(time) {
+  if (last !== null) {
+    gaps.push(time - last);
+    if (gaps.length &gt; 60) gaps.shift();
+  }
+  last = time;
+}
+
+function middle(times) {
+  const sorted = [...times].sort((a, b) =&gt; a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}</code></pre></figure>
+<p>The page shows it in the corner, and, on QUAR's engine, how many of the camera's frames the engine tracked a second (<code>session.trackingRate</code>). The two are not the same: on the engine, the page draws at the screen's rate while the engine tracks the camera's frames, about 30 a second, as fast as it can.</p>
+<figure class="cut"><figcaption>meadow.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// Four times a second: often enough to read, and a change to the</span>
+<span class="note">// page's text costs a little every time.</span>
+let shownAt = 0;
+function showSpeed(time) {
+  if (gaps.length &lt; 10 || time - shownAt &lt; 250) return;
+  shownAt = time;
+  let words = `${Math.round(middle(gaps))} ms a frame, `
+    + (detail === 'full' ? 'full detail' : 'lighter');
+  <span class="note">// On the engine: how many camera frames it tracks a second.</span>
+  const tracked = session.trackingRate;
+  if (tracked !== null) {
+    words += `, ${Math.round(tracked)} tracked a second`;
+  }
+  if ($('speed').textContent !== words) {
+    $('speed').textContent = words;
+  }
+}</code></pre></figure>
+<p>The rest of a frame is kept as small: the wind's clock moved on, where the middle of the view lands, the ring put there, and the page's words changed only when they change. One vector is made once and used again, where <code>new THREE.Vector3()</code> in every frame would leave the browser one more object to tidy away each time, and its tidying is a pause, longest on a slow phone:</p>
+<figure class="cut"><figcaption>meadow.html</figcaption><pre class="code" tabindex="0"><code>const UP = new THREE.Vector3(0, 1, 0);
+<span class="note">// Made once and used again: nothing new to tidy away every frame.</span>
+const normal = new THREE.Vector3();
+let hit = null; <span class="note">// level ground under the middle of the view</span>
+
+session.onFrame(({ time, delta }) =&gt; {
+  noteFrame(time);
+  judge(time);
+  wind.value += delta;
+  const landing = session.hitTest();
+  hit = landing &amp;&amp; !landing.upright ? landing : null;
+  ring.visible = hit !== null;
+  if (hit) {
+    ring.position.fromArray(hit.position);
+    ring.quaternion.setFromUnitVectors(
+      UP, normal.fromArray(hit.normal));
+  }
+  $('place-btn').disabled = hit === null;
+  const words = hit === null
+    ? 'Point at the floor and move the phone a little.' : '';
+  if ($('hint').textContent !== words) {
+    $('hint').textContent = words;
+  }
+  $('hint').hidden = words === '';
+  showSpeed(time);
+});</code></pre></figure>
+<h2 id="a-lighter-drawing-chosen-once">A lighter drawing, chosen once</h2>
+<p>Two ways to draw the meadow, full and lighter:</p>
+<figure class="cut"><figcaption>meadow.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// Two ways to draw the meadow: lighter has fewer blades and</span>
+<span class="note">// flowers, and fewer pixels.</span>
+const DETAIL = {
+  full: { grass: 3000, flowers: 400, pixels: 1.5 },
+  lighter: { grass: 1000, flowers: 150, pixels: 1 },
+};
+const KEPT = 'meadow-detail';
+<span class="note">// As this phone drew it last time, else in full.</span>
+let detail = localStorage.getItem(KEPT) === 'lighter'
+  ? 'lighter' : 'full';</code></pre></figure>
+<p>Lighter draws only the first 1,000 blades and 150 flowers. Since every copy was scattered at random, the first thousand cover the whole meadow as the 3,000 do, only more thinly. <code>count</code> changes how many copies an <code>InstancedMesh</code> draws without making anything again:</p>
+<figure class="cut"><figcaption>meadow.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// Lighter draws only the first so many copies of each. They were</span>
+<span class="note">// scattered at random, so fewer still cover the whole meadow.</span>
+function drawAs(chosen) {
+  detail = chosen;
+  const { grass: blades, flowers, pixels } = DETAIL[chosen];
+  grass.count = blades;
+  stems.count = flowers;
+  heads.count = flowers;
+  renderer.setPixelRatio(
+    Math.min(window.devicePixelRatio, pixels));
+  $('detail-btn').textContent =
+    chosen === 'full' ? 'Lighter' : 'Full detail';
+}</code></pre></figure>
+<p>The page decides once, after the meadow is placed. From 0.6 to 3.6 seconds after, it notes how long frames take (the first moments are busy with what placing set going); if the middle of them is over 45 ms, fewer than about 22 frames a second, it draws lighter from then on, and remembers it in <code>localStorage</code>, so that this phone starts lighter next time:</p>
+<figure class="cut"><figcaption>meadow.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// Once, after the meadow is placed: if frames took over 45 ms</span>
+<span class="note">// (fewer than about 22 a second) from 0.6 to 3.6 s after, draw</span>
+<span class="note">// lighter from then on, and on this phone's next visit.</span>
+const SLOW_MS = 45;
+let placedAt = null; <span class="note">// while it is being judged</span>
+let judged = [];
+
+function judge(time) {
+  if (placedAt === null || gaps.length === 0) return;
+  const since = time - placedAt;
+  if (since &gt; 600) judged.push(gaps[gaps.length - 1]);
+  if (since &lt; 3600) return;
+  placedAt = null;
+  if (detail === 'full' &amp;&amp; middle(judged) &gt; SLOW_MS) {
+    drawAs('lighter');
+    localStorage.setItem(KEPT, 'lighter');
+  }
+}</code></pre></figure>
+<p>It never goes back by itself: switching back and forth as the frame time crosses a line would make it flicker. The person can choose, with a button, and their choice is kept as well:</p>
+<figure class="cut"><figcaption>meadow.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The person can choose too, and the choice is kept.</span>
+$('detail-btn').addEventListener('click', () =&gt; {
+  drawAs(detail === 'full' ? 'lighter' : 'full');
+  localStorage.setItem(KEPT, detail);
+  placedAt = null; <span class="note">// their choice stands</span>
+});</code></pre></figure>
+<h2 id="the-engine-off-the-page-s-thread">The engine off the page's thread</h2>
+<p>Where QUAR's engine runs in Chrome (on an Android phone without ARCore, on one with it given <code>?tracking=engine</code>, and on a computer), it runs in a worker, off the page's main thread, when the page names one:</p>
+<figure class="cut"><figcaption>meadow.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// On Chrome the engine runs in this worker: drawing the meadow</span>
+<span class="note">// and tracking the camera do not wait for each other there.</span>
+engineWorker: './quar/quar-engine-worker.js',</code></pre></figure>
+<p>Drawing the meadow then does not hold up the tracking, and the tracking does not hold up the drawing. On a Samsung Galaxy A51, a phone of 2019, the engine took 55 to 58 ms a frame on the page, 8 or 9 of the camera's frames were tracked a second, and the page was so busy that it was handed the gyroscope's readings only 5 or 6 times a second, too seldom to use. In a worker, all 60 readings a second came, and the gyroscope was used. The A51 tracked only 5 of the camera's 9 frames a second in the worker, though: on such a phone everything else on the page has to be light. Safari on an iPhone has the engine on the page, where it takes 3 to 5 ms a frame on the iPhone it was measured on.</p>
+<h2 id="what-it-costs">What it costs</h2>
+<p>On this site's Mac, with Chromium drawing at a phone's size, a frame took 7.6 ms on its Intel graphics chip with the full meadow, 6.9 ms with the lighter one (at fewer pixels), and 7.0 ms with nothing placed, each timed until its pixels could be read back. On a chip like that the meadow costs next to nothing. How long it takes on a slow phone has not been measured: try it, and read the corner.</p>
+<aside class="lesson-note"><p>This page has not yet been tried on a phone. The 45 ms line and the lighter drawing's numbers are this page's guesses, as they are those of the lungs, the heart and the door to the sea, the demos that choose a lighter drawing the same way. Measure on the slowest phone you mean to support, and move them.</p></aside>
+<h2 id="try-it">Try it</h2>
+<p>In the made-up room (<code>?tracking=preview</code>), drag the view down to the floor and Place. The corner shows how long frames take on your computer. Press Lighter and see the difference in the meadow and in the time. To start in full again, press Full detail: the choice is kept.</p>
+<details class="whole-page"><summary>The whole page, <code>meadow.html</code></summary><pre class="code" tabindex="0"><code>&lt;!DOCTYPE html&gt;
+&lt;html lang="en"&gt;
+&lt;head&gt;
+  &lt;meta charset="utf-8"&gt;
+  &lt;meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover"&gt;
+  &lt;title&gt;A meadow, fast on a slow phone&lt;/title&gt;
+  &lt;script type="importmap"&gt;
+    { "imports": { "three": "./vendor/three.module.min.js" } }
+  &lt;/script&gt;
+  &lt;style&gt;
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #speed {
+      position: absolute; left: 12px; margin: 0;
+      top: calc(env(safe-area-inset-top) + 12px);
+      padding: 6px 14px; border-radius: 999px;
+      background: rgba(0, 0, 0, 0.55); font-size: 14px;
+      font-variant-numeric: tabular-nums;
+    }
+    #hint {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      bottom: calc(env(safe-area-inset-bottom) + 96px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    #actions {
+      position: absolute; left: 0; right: 0;
+      bottom: calc(env(safe-area-inset-bottom) + 28px);
+      display: flex; justify-content: center; gap: 12px;
+    }
+    button {
+      font: inherit; padding: 12px 24px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    [hidden] { display: none !important; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;main&gt;
+    &lt;div id="stage"&gt;
+      &lt;canvas id="scene"&gt;&lt;/canvas&gt;
+      &lt;p id="speed"&gt;&lt;/p&gt;
+      &lt;p id="hint" hidden&gt;&lt;/p&gt;
+      &lt;div id="actions" hidden&gt;
+        &lt;button id="place-btn" type="button" disabled&gt;Place&lt;/button&gt;
+        &lt;button id="detail-btn" type="button"&gt;Lighter&lt;/button&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+
+    &lt;div id="start"&gt;
+      &lt;h1&gt;A meadow&lt;/h1&gt;
+      &lt;p&gt;Grass and flowers on your floor, swaying in the wind, drawn
+        fast enough for a slow phone.&lt;/p&gt;
+      &lt;button id="start-btn" type="button" disabled&gt;Start&lt;/button&gt;
+      &lt;p id="start-error" hidden&gt;&lt;/p&gt;
+    &lt;/div&gt;
+  &lt;/main&gt;
+
+  &lt;script type="module"&gt;
+    import * as THREE from 'three';
+    import {
+      ARSession, preferenceFromAddress, threadFromAddress,
+    } from './quar/quar-sdk.js';
+
+    const $ = (id) =&gt; document.getElementById(id);
+
+    <span class="note">// Two ways to draw the meadow: lighter has fewer blades and</span>
+    <span class="note">// flowers, and fewer pixels.</span>
+    const DETAIL = {
+      full: { grass: 3000, flowers: 400, pixels: 1.5 },
+      lighter: { grass: 1000, flowers: 150, pixels: 1 },
+    };
+    const KEPT = 'meadow-detail';
+    <span class="note">// As this phone drew it last time, else in full.</span>
+    let detail = localStorage.getItem(KEPT) === 'lighter'
+      ? 'lighter' : 'full';
+
+    <span class="note">// No smoothed edges: on thousands of thin blades they cost much</span>
+    <span class="note">// and show little. And at most 1.5 pixels to each of the page's.</span>
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: false,
+    });
+    renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio, DETAIL[detail].pixels));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+    scene.add(new THREE.HemisphereLight(0xfff4e0, 0x3a4a2a, 3));
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    );
+    ring.visible = false;
+    scene.add(ring);
+
+    <span class="note">// One blade of grass, 1 unit high: seven points, five triangles.</span>
+    <span class="note">// Every blade in the meadow is this one, drawn again elsewhere.</span>
+    function bladeShape() {
+      const points = [
+        -0.5, 0, 0, 0.5, 0, 0,
+        -0.4, 0.35, 0, 0.4, 0.35, 0,
+        -0.25, 0.7, 0, 0.25, 0.7, 0,
+        0, 1, 0,
+      ];
+      const shape = new THREE.BufferGeometry();
+      shape.setAttribute('position',
+        new THREE.Float32BufferAttribute(points, 3));
+      shape.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6]);
+      shape.computeVertexNormals();
+      return shape;
+    }
+
+    <span class="note">// A flower's head: eight petals round a middle, lying flat,</span>
+    <span class="note">// 1 unit across. Its stem is a blade of grass.</span>
+    function flowerShape() {
+      const points = [0, 0.02, 0];
+      const index = [];
+      for (let i = 0; i &lt; 16; i += 1) {
+        const angle = (i / 16) * Math.PI * 2;
+        const reach = i % 2 === 0 ? 0.5 : 0.22; <span class="note">// a petal, a notch</span>
+        points.push(Math.cos(angle) * reach, 0,
+          Math.sin(angle) * reach);
+        index.push(0, 1 + ((i + 1) % 16), 1 + i);
+      }
+      const shape = new THREE.BufferGeometry();
+      shape.setAttribute('position',
+        new THREE.Float32BufferAttribute(points, 3));
+      shape.setIndex(index);
+      shape.computeVertexNormals();
+      return shape;
+    }
+
+    <span class="note">// The wind, worked out on the graphics chip for every point of</span>
+    <span class="note">// every copy at once: the higher above the ground, the further it</span>
+    <span class="note">// sways, each copy at a phase of its own.</span>
+    const wind = { value: 0 }; <span class="note">// seconds of wind so far</span>
+    function swaying(material) {
+      material.onBeforeCompile = (shader) =&gt; {
+        shader.uniforms.uWind = wind;
+        shader.vertexShader = 'uniform float uWind;\n'
+          + shader.vertexShader.replace('#include &lt;project_vertex&gt;', `
+            vec4 placed = instanceMatrix * vec4(transformed, 1.0);
+            vec3 at = instanceMatrix[3].xyz;
+            float phase = at.x * 9.0 + at.z * 7.0;
+            float sway = placed.y * placed.y;
+            placed.x += 0.9 * sway * sin(uWind * 1.7 + phase);
+            placed.z += 0.5 * sway * sin(uWind * 1.1 + phase);
+            vec4 mvPosition = modelViewMatrix * placed;
+            gl_Position = projectionMatrix * mvPosition;`);
+      };
+      return material;
+    }
+
+    <span class="note">// A meadow 1 m across in three meshes, so three draws, however</span>
+    <span class="note">// many blades and flowers. Its own steady random numbers, so that</span>
+    <span class="note">// it comes out the same every time.</span>
+    function seeded(seed) {
+      return () =&gt; {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed &gt;&gt;&gt; 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+        return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+      };
+    }
+
+    function makeMeadow() {
+      const most = DETAIL.full;
+      const blade = bladeShape();
+      const leaf = swaying(new THREE.MeshLambertMaterial({
+        side: THREE.DoubleSide,
+      }));
+      const petals = swaying(new THREE.MeshLambertMaterial({
+        side: THREE.DoubleSide,
+      }));
+      const grass = new THREE.InstancedMesh(blade, leaf, most.grass);
+      const stems = new THREE.InstancedMesh(
+        blade, leaf, most.flowers);
+      const heads = new THREE.InstancedMesh(
+        flowerShape(), petals, most.flowers);
+      const random = seeded(7);
+      const place = new THREE.Object3D();
+      const colour = new THREE.Color();
+      const anywhere = () =&gt; {
+        <span class="note">// Anywhere within half a metre of the middle, evenly.</span>
+        const r = 0.5 * Math.sqrt(random());
+        const a = random() * Math.PI * 2;
+        place.position.set(r * Math.cos(a), 0, r * Math.sin(a));
+      };
+      for (let i = 0; i &lt; most.grass; i += 1) {
+        anywhere();
+        place.rotation.set(0, random() * Math.PI, 0.25 * random());
+        place.scale.set(0.012, 0.06 + 0.08 * random(), 1);
+        place.updateMatrix();
+        grass.setMatrixAt(i, place.matrix);
+        grass.setColorAt(i,
+          colour.setHSL(0.24 + 0.08 * random(), 0.55, 0.3));
+      }
+      const blooms = [0xffffff, 0xffd84a, 0xf07ab0, 0x9a7ff0];
+      for (let i = 0; i &lt; most.flowers; i += 1) {
+        anywhere();
+        const tall = 0.12 + 0.08 * random();
+        <span class="note">// The stem: a blade, thinner and taller.</span>
+        place.rotation.set(0, random() * Math.PI, 0);
+        place.scale.set(0.004, tall, 1);
+        place.updateMatrix();
+        stems.setMatrixAt(i, place.matrix);
+        stems.setColorAt(i, colour.set(0x4a7a30));
+        <span class="note">// The head, on top of it.</span>
+        place.position.y = tall;
+        place.scale.setScalar(0.03 + 0.015 * random());
+        place.updateMatrix();
+        heads.setMatrixAt(i, place.matrix);
+        heads.setColorAt(i,
+          colour.set(blooms[Math.floor(random() * 4)]));
+      }
+      const meadow = new THREE.Group();
+      for (const mesh of [grass, stems, heads]) {
+        <span class="note">// Always drawn: it sways past the edge of where it stands.</span>
+        mesh.frustumCulled = false;
+        meadow.add(mesh);
+      }
+      return { meadow, grass, stems, heads };
+    }
+
+    const { meadow, grass, stems, heads } = makeMeadow();
+    meadow.visible = false;
+    scene.add(meadow);
+
+    <span class="note">// Lighter draws only the first so many copies of each. They were</span>
+    <span class="note">// scattered at random, so fewer still cover the whole meadow.</span>
+    function drawAs(chosen) {
+      detail = chosen;
+      const { grass: blades, flowers, pixels } = DETAIL[chosen];
+      grass.count = blades;
+      stems.count = flowers;
+      heads.count = flowers;
+      renderer.setPixelRatio(
+        Math.min(window.devicePixelRatio, pixels));
+      $('detail-btn').textContent =
+        chosen === 'full' ? 'Lighter' : 'Full detail';
+    }
+
+    const session = await ARSession.create({
+      renderer, scene, camera,
+      stage: $('stage'),
+      engine: async () =&gt; {
+        const engine = await import('./quar/pkg/quar_engine.js');
+        await engine.default({
+          module_or_path: './quar/pkg/quar_engine_bg.wasm',
+        });
+        return engine;
+      },
+      <span class="note">// On Chrome the engine runs in this worker: drawing the meadow</span>
+      <span class="note">// and tracking the camera do not wait for each other there.</span>
+      engineWorker: './quar/quar-engine-worker.js',
+      <span class="note">// On the engine, sizes come from the phone held 1.4 m above the</span>
+      <span class="note">// floor, once the floor is found.</span>
+      phoneHeight: 1.4,
+      prefer: preferenceFromAddress(),
+      engineThread: threadFromAddress(),
+    });
+    drawAs(detail);
+    window.ar = { THREE, renderer, scene, camera, session };
+
+    <span class="note">// How long frames take: from one frame drawn to the next, the</span>
+    <span class="note">// middle of the last sixty, since one slow frame says little.</span>
+    const gaps = [];
+    let last = null;
+
+    function noteFrame(time) {
+      if (last !== null) {
+        gaps.push(time - last);
+        if (gaps.length &gt; 60) gaps.shift();
+      }
+      last = time;
+    }
+
+    function middle(times) {
+      const sorted = [...times].sort((a, b) =&gt; a - b);
+      return sorted[Math.floor(sorted.length / 2)];
+    }
+
+    <span class="note">// Once, after the meadow is placed: if frames took over 45 ms</span>
+    <span class="note">// (fewer than about 22 a second) from 0.6 to 3.6 s after, draw</span>
+    <span class="note">// lighter from then on, and on this phone's next visit.</span>
+    const SLOW_MS = 45;
+    let placedAt = null; <span class="note">// while it is being judged</span>
+    let judged = [];
+
+    function judge(time) {
+      if (placedAt === null || gaps.length === 0) return;
+      const since = time - placedAt;
+      if (since &gt; 600) judged.push(gaps[gaps.length - 1]);
+      if (since &lt; 3600) return;
+      placedAt = null;
+      if (detail === 'full' &amp;&amp; middle(judged) &gt; SLOW_MS) {
+        drawAs('lighter');
+        localStorage.setItem(KEPT, 'lighter');
+      }
+    }
+
+    <span class="note">// For the tests, and a look from the browser's console.</span>
+    window.meadow = {
+      meadow, grass, stems, heads,
+      get detail() { return detail; },
+      get judged() { return judged; },
+    };
+
+    <span class="note">// Four times a second: often enough to read, and a change to the</span>
+    <span class="note">// page's text costs a little every time.</span>
+    let shownAt = 0;
+    function showSpeed(time) {
+      if (gaps.length &lt; 10 || time - shownAt &lt; 250) return;
+      shownAt = time;
+      let words = `${Math.round(middle(gaps))} ms a frame, `
+        + (detail === 'full' ? 'full detail' : 'lighter');
+      <span class="note">// On the engine: how many camera frames it tracks a second.</span>
+      const tracked = session.trackingRate;
+      if (tracked !== null) {
+        words += `, ${Math.round(tracked)} tracked a second`;
+      }
+      if ($('speed').textContent !== words) {
+        $('speed').textContent = words;
+      }
+    }
+
+    const UP = new THREE.Vector3(0, 1, 0);
+    <span class="note">// Made once and used again: nothing new to tidy away every frame.</span>
+    const normal = new THREE.Vector3();
+    let hit = null; <span class="note">// level ground under the middle of the view</span>
+
+    session.onFrame(({ time, delta }) =&gt; {
+      noteFrame(time);
+      judge(time);
+      wind.value += delta;
+      const landing = session.hitTest();
+      hit = landing &amp;&amp; !landing.upright ? landing : null;
+      ring.visible = hit !== null;
+      if (hit) {
+        ring.position.fromArray(hit.position);
+        ring.quaternion.setFromUnitVectors(
+          UP, normal.fromArray(hit.normal));
+      }
+      $('place-btn').disabled = hit === null;
+      const words = hit === null
+        ? 'Point at the floor and move the phone a little.' : '';
+      if ($('hint').textContent !== words) {
+        $('hint').textContent = words;
+      }
+      $('hint').hidden = words === '';
+      showSpeed(time);
+    });
+
+    function place() {
+      if (!session.running || hit === null) return;
+      session.release(meadow);
+      meadow.position.fromArray(hit.position);
+      meadow.quaternion.setFromUnitVectors(
+        UP, normal.fromArray(hit.normal));
+      meadow.scale.setScalar(1);
+      meadow.visible = true;
+      session.hold(meadow);
+      $('place-btn').textContent = 'Move here';
+      placedAt = performance.now();
+      judged = [];
+    }
+
+    function takeUp() {
+      session.release(meadow);
+      meadow.visible = false;
+      placedAt = null;
+      $('place-btn').textContent = 'Place';
+    }
+
+    $('place-btn').addEventListener('click', place);
+    <span class="note">// The person can choose too, and the choice is kept.</span>
+    $('detail-btn').addEventListener('click', () =&gt; {
+      drawAs(detail === 'full' ? 'lighter' : 'full');
+      localStorage.setItem(KEPT, detail);
+      placedAt = null; <span class="note">// their choice stands</span>
+    });
+    session.onReset(takeUp);
+    session.onSelect(() =&gt; {
+      if (!session.can.overlay) place();
+    });
+
+    $('start-btn').addEventListener('click', async () =&gt; {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        await session.start(); <span class="note">// first, while the tap still counts</span>
+      } catch (err) {
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+      $('actions').hidden = false;
+    });
+    $('start-btn').disabled = false;
+
+    session.onEnd(() =&gt; {
+      takeUp();
+      $('start').hidden = false;
+      $('actions').hidden = true;
+      $('hint').hidden = true;
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) =&gt; {
+      console.error(err);
+      $('hint').textContent = 'Tracking stopped. Reload to start.';
+      $('hint').hidden = false;
+    });
+  &lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;</code></pre></details>
+<p>Next, how to test a page like this one without a phone.</p></div><nav class="lesson-steps" aria-label="Tutorials before and after"><a class="lesson-step-link before" href="photos-and-video.html" rel="prev"><span>Before</span>Photos and video</a><a class="lesson-step-link after" href="testing.html" rel="next"><span>Next</span>Testing without a phone</a></nav></article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>QUAR Engine is open source under the MIT licence.</p>
+      <nav class="footer-links" aria-label="Project links">
+        <a href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">The SDK's reference</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/CHANGELOG.md">Changelog</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

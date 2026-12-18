@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta name="robots" content="noindex">
+  <meta charset="utf-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>A meadow, fast on a slow phone</title>
+  <script type="importmap">
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=7614298f10" } }
+  </script>
+  <style>
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #speed {
+      position: absolute; left: 12px; margin: 0;
+      top: calc(env(safe-area-inset-top) + 12px);
+      padding: 6px 14px; border-radius: 999px;
+      background: rgba(0, 0, 0, 0.55); font-size: 14px;
+      font-variant-numeric: tabular-nums;
+    }
+    #hint {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      bottom: calc(env(safe-area-inset-bottom) + 96px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    #actions {
+      position: absolute; left: 0; right: 0;
+      bottom: calc(env(safe-area-inset-bottom) + 28px);
+      display: flex; justify-content: center; gap: 12px;
+    }
+    button {
+      font: inherit; padding: 12px 24px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    [hidden] { display: none !important; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  </style>
+</head>
+<body>
+  <main>
+    <div id="stage">
+      <canvas id="scene"></canvas>
+      <p id="speed"></p>
+      <p id="hint" hidden></p>
+      <div id="actions" hidden>
+        <button id="place-btn" type="button" disabled>Place</button>
+        <button id="detail-btn" type="button">Lighter</button>
+      </div>
+    </div>
+
+    <div id="start">
+      <h1>A meadow</h1>
+      <p>Grass and flowers on your floor, swaying in the wind, drawn
+        fast enough for a slow phone.</p>
+      <button id="start-btn" type="button" disabled>Start</button>
+      <p id="start-error" hidden></p>
+    </div>
+  </main>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import {
+      ARSession, preferenceFromAddress, threadFromAddress,
+    } from '../../assets/quar-sdk.js?v=7614298f10';
+
+    const $ = (id) => document.getElementById(id);
+
+    // Two ways to draw the meadow: lighter has fewer blades and
+    // flowers, and fewer pixels.
+    const DETAIL = {
+      full: { grass: 3000, flowers: 400, pixels: 1.5 },
+      lighter: { grass: 1000, flowers: 150, pixels: 1 },
+    };
+    const KEPT = 'meadow-detail';
+    // As this phone drew it last time, else in full.
+    let detail = localStorage.getItem(KEPT) === 'lighter'
+      ? 'lighter' : 'full';
+
+    // No smoothed edges: on thousands of thin blades they cost much
+    // and show little. And at most 1.5 pixels to each of the page's.
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: false,
+    });
+    renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio, DETAIL[detail].pixels));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+    scene.add(new THREE.HemisphereLight(0xfff4e0, 0x3a4a2a, 3));
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    );
+    ring.visible = false;
+    scene.add(ring);
+
+    // One blade of grass, 1 unit high: seven points, five triangles.
+    // Every blade in the meadow is this one, drawn again elsewhere.
+    function bladeShape() {
+      const points = [
+        -0.5, 0, 0, 0.5, 0, 0,
+        -0.4, 0.35, 0, 0.4, 0.35, 0,
+        -0.25, 0.7, 0, 0.25, 0.7, 0,
+        0, 1, 0,
+      ];
+      const shape = new THREE.BufferGeometry();
+      shape.setAttribute('position',
+        new THREE.Float32BufferAttribute(points, 3));
+      shape.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6]);
+      shape.computeVertexNormals();
+      return shape;
+    }
+
+    // A flower's head: eight petals round a middle, lying flat,
+    // 1 unit across. Its stem is a blade of grass.
+    function flowerShape() {
+      const points = [0, 0.02, 0];
+      const index = [];
+      for (let i = 0; i < 16; i += 1) {
+        const angle = (i / 16) * Math.PI * 2;
+        const reach = i % 2 === 0 ? 0.5 : 0.22; // a petal, a notch
+        points.push(Math.cos(angle) * reach, 0,
+          Math.sin(angle) * reach);
+        index.push(0, 1 + ((i + 1) % 16), 1 + i);
+      }
+      const shape = new THREE.BufferGeometry();
+      shape.setAttribute('position',
+        new THREE.Float32BufferAttribute(points, 3));
+      shape.setIndex(index);
+      shape.computeVertexNormals();
+      return shape;
+    }
+
+    // The wind, worked out on the graphics chip for every point of
+    // every copy at once: the higher above the ground, the further it
+    // sways, each copy at a phase of its own.
+    const wind = { value: 0 }; // seconds of wind so far
+    function swaying(material) {
+      material.onBeforeCompile = (shader) => {
+        shader.uniforms.uWind = wind;
+        shader.vertexShader = 'uniform float uWind;\n'
+          + shader.vertexShader.replace('#include <project_vertex>', `
+            vec4 placed = instanceMatrix * vec4(transformed, 1.0);
+            vec3 at = instanceMatrix[3].xyz;
+            float phase = at.x * 9.0 + at.z * 7.0;
+            float sway = placed.y * placed.y;
+            placed.x += 0.9 * sway * sin(uWind * 1.7 + phase);
+            placed.z += 0.5 * sway * sin(uWind * 1.1 + phase);
+            vec4 mvPosition = modelViewMatrix * placed;
+            gl_Position = projectionMatrix * mvPosition;`);
+      };
+      return material;
+    }
+
+    // A meadow 1 m across in three meshes, so three draws, however
+    // many blades and flowers. Its own steady random numbers, so that
+    // it comes out the same every time.
+    function seeded(seed) {
+      return () => {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function makeMeadow() {
+      const most = DETAIL.full;
+      const blade = bladeShape();
+      const leaf = swaying(new THREE.MeshLambertMaterial({
+        side: THREE.DoubleSide,
+      }));
+      const petals = swaying(new THREE.MeshLambertMaterial({
+        side: THREE.DoubleSide,
+      }));
+      const grass = new THREE.InstancedMesh(blade, leaf, most.grass);
+      const stems = new THREE.InstancedMesh(
+        blade, leaf, most.flowers);
+      const heads = new THREE.InstancedMesh(
+        flowerShape(), petals, most.flowers);
+      const random = seeded(7);
+      const place = new THREE.Object3D();
+      const colour = new THREE.Color();
+      const anywhere = () => {
+        // Anywhere within half a metre of the middle, evenly.
+        const r = 0.5 * Math.sqrt(random());
+        const a = random() * Math.PI * 2;
+        place.position.set(r * Math.cos(a), 0, r * Math.sin(a));
+      };
+      for (let i = 0; i < most.grass; i += 1) {
+        anywhere();
+        place.rotation.set(0, random() * Math.PI, 0.25 * random());
+        place.scale.set(0.012, 0.06 + 0.08 * random(), 1);
+        place.updateMatrix();
+        grass.setMatrixAt(i, place.matrix);
+        grass.setColorAt(i,
+          colour.setHSL(0.24 + 0.08 * random(), 0.55, 0.3));
+      }
+      const blooms = [0xffffff, 0xffd84a, 0xf07ab0, 0x9a7ff0];
+      for (let i = 0; i < most.flowers; i += 1) {
+        anywhere();
+        const tall = 0.12 + 0.08 * random();
+        // The stem: a blade, thinner and taller.
+        place.rotation.set(0, random() * Math.PI, 0);
+        place.scale.set(0.004, tall, 1);
+        place.updateMatrix();
+        stems.setMatrixAt(i, place.matrix);
+        stems.setColorAt(i, colour.set(0x4a7a30));
+        // The head, on top of it.
+        place.position.y = tall;
+        place.scale.setScalar(0.03 + 0.015 * random());
+        place.updateMatrix();
+        heads.setMatrixAt(i, place.matrix);
+        heads.setColorAt(i,
+          colour.set(blooms[Math.floor(random() * 4)]));
+      }
+      const meadow = new THREE.Group();
+      for (const mesh of [grass, stems, heads]) {
+        // Always drawn: it sways past the edge of where it stands.
+        mesh.frustumCulled = false;
+        meadow.add(mesh);
+      }
+      return { meadow, grass, stems, heads };
+    }
+
+    const { meadow, grass, stems, heads } = makeMeadow();
+    meadow.visible = false;
+    scene.add(meadow);
+
+    // Lighter draws only the first so many copies of each. They were
+    // scattered at random, so fewer still cover the whole meadow.
+    function drawAs(chosen) {
+      detail = chosen;
+      const { grass: blades, flowers, pixels } = DETAIL[chosen];
+      grass.count = blades;
+      stems.count = flowers;
+      heads.count = flowers;
+      renderer.setPixelRatio(
+        Math.min(window.devicePixelRatio, pixels));
+      $('detail-btn').textContent =
+        chosen === 'full' ? 'Lighter' : 'Full detail';
+    }
+
+    const session = await ARSession.create({
+      renderer, scene, camera,
+      stage: $('stage'),
+      engine: async () => {
+        const engine = await import('../../pkg/quar_engine.js?v=7614298f10');
+        await engine.default({
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=7614298f10',
+        });
+        return engine;
+      },
+      // On Chrome the engine runs in this worker: drawing the meadow
+      // and tracking the camera do not wait for each other there.
+      engineWorker: '../../assets/quar-engine-worker.js?v=7614298f10',
+      // On the engine, sizes come from the phone held 1.4 m above the
+      // floor, once the floor is found.
+      phoneHeight: 1.4,
+      prefer: preferenceFromAddress(),
+      engineThread: threadFromAddress(),
+    });
+    drawAs(detail);
+    window.ar = { THREE, renderer, scene, camera, session };
+
+    // How long frames take: from one frame drawn to the next, the
+    // middle of the last sixty, since one slow frame says little.
+    const gaps = [];
+    let last = null;
+
+    function noteFrame(time) {
+      if (last !== null) {
+        gaps.push(time - last);
+        if (gaps.length > 60) gaps.shift();
+      }
+      last = time;
+    }
+
+    function middle(times) {
+      const sorted = [...times].sort((a, b) => a - b);
+      return sorted[Math.floor(sorted.length / 2)];
+    }
+
+    // Once, after the meadow is placed: if frames took over 45 ms
+    // (fewer than about 22 a second) from 0.6 to 3.6 s after, draw
+    // lighter from then on, and on this phone's next visit.
+    const SLOW_MS = 45;
+    let placedAt = null; // while it is being judged
+    let judged = [];
+
+    function judge(time) {
+      if (placedAt === null || gaps.length === 0) return;
+      const since = time - placedAt;
+      if (since > 600) judged.push(gaps[gaps.length - 1]);
+      if (since < 3600) return;
+      placedAt = null;
+      if (detail === 'full' && middle(judged) > SLOW_MS) {
+        drawAs('lighter');
+        localStorage.setItem(KEPT, 'lighter');
+      }
+    }
+
+    // For the tests, and a look from the browser's console.
+    window.meadow = {
+      meadow, grass, stems, heads,
+      get detail() { return detail; },
+      get judged() { return judged; },
+    };
+
+    // Four times a second: often enough to read, and a change to the
+    // page's text costs a little every time.
+    let shownAt = 0;
+    function showSpeed(time) {
+      if (gaps.length < 10 || time - shownAt < 250) return;
+      shownAt = time;
+      let words = `${Math.round(middle(gaps))} ms a frame, `
+        + (detail === 'full' ? 'full detail' : 'lighter');
+      // On the engine: how many camera frames it tracks a second.
+      const tracked = session.trackingRate;
+      if (tracked !== null) {
+        words += `, ${Math.round(tracked)} tracked a second`;
+      }
+      if ($('speed').textContent !== words) {
+        $('speed').textContent = words;
+      }
+    }
+
+    const UP = new THREE.Vector3(0, 1, 0);
+    // Made once and used again: nothing new to tidy away every frame.
+    const normal = new THREE.Vector3();
+    let hit = null; // level ground under the middle of the view
+
+    session.onFrame(({ time, delta }) => {
+      noteFrame(time);
+      judge(time);
+      wind.value += delta;
+      const landing = session.hitTest();
+      hit = landing && !landing.upright ? landing : null;
+      ring.visible = hit !== null;
+      if (hit) {
+        ring.position.fromArray(hit.position);
+        ring.quaternion.setFromUnitVectors(
+          UP, normal.fromArray(hit.normal));
+      }
+      $('place-btn').disabled = hit === null;
+      const words = hit === null
+        ? 'Point at the floor and move the phone a little.' : '';
+      if ($('hint').textContent !== words) {
+        $('hint').textContent = words;
+      }
+      $('hint').hidden = words === '';
+      showSpeed(time);
+    });
+
+    function place() {
+      if (!session.running || hit === null) return;
+      session.release(meadow);
+      meadow.position.fromArray(hit.position);
+      meadow.quaternion.setFromUnitVectors(
+        UP, normal.fromArray(hit.normal));
+      meadow.scale.setScalar(1);
+      meadow.visible = true;
+      session.hold(meadow);
+      $('place-btn').textContent = 'Move here';
+      placedAt = performance.now();
+      judged = [];
+    }
+
+    function takeUp() {
+      session.release(meadow);
+      meadow.visible = false;
+      placedAt = null;
+      $('place-btn').textContent = 'Place';
+    }
+
+    $('place-btn').addEventListener('click', place);
+    // The person can choose too, and the choice is kept.
+    $('detail-btn').addEventListener('click', () => {
+      drawAs(detail === 'full' ? 'lighter' : 'full');
+      localStorage.setItem(KEPT, detail);
+      placedAt = null; // their choice stands
+    });
+    session.onReset(takeUp);
+    session.onSelect(() => {
+      if (!session.can.overlay) place();
+    });
+
+    $('start-btn').addEventListener('click', async () => {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        await session.start(); // first, while the tap still counts
+      } catch (err) {
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+      $('actions').hidden = false;
+    });
+    $('start-btn').disabled = false;
+
+    session.onEnd(() => {
+      takeUp();
+      $('start').hidden = false;
+      $('actions').hidden = true;
+      $('hint').hidden = true;
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) => {
+      console.error(err);
+      $('hint').textContent = 'Tracking stopped. Reload to start.';
+      $('hint').hidden = false;
+    });
+  </script>
+</body>
+</html>

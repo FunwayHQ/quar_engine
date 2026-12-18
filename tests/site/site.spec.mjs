@@ -5,8 +5,9 @@
  */
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1050,7 +1051,10 @@ test.describe('being found', () => {
 
   test('the tutorials\' finished pages are kept out of search results', async ({ request }) => {
     const finished = fs.readdirSync(path.join(repo, 'site', 'tutorials', 'pages')).filter((name) => name.endsWith('.html'));
-    expect(finished.length).toBe(order.length);
+    // Every finished page is some tutorial's, and a tutorial may show another's
+    // (testing without a phone shows the floors page).
+    const named = new Set(order.map((name) => fs.readFileSync(path.join(repo, 'site', 'tutorials', `${name}.md`), 'utf8').match(/^page: (.+)$/m)[1].trim()));
+    expect(finished.sort()).toEqual([...named].sort());
     for (const name of finished) {
       const text = await (await request.get(`/tutorials/try/${name}`)).text();
       expect(text, name).toContain('<meta name="robots" content="noindex">');
@@ -11017,6 +11021,10 @@ test.describe('the tutorials', () => {
     expect(files['vendor/RoomEnvironment.min.js'].equals(fs.readFileSync(path.join(repo, 'docs', 'assets', 'vendor', 'RoomEnvironment.min.js')))).toBe(true);
     expect(files['model.glb'].equals(fs.readFileSync(path.join(repo, 'docs', 'assets', 'models', 'arm_chair_01-1k-1.glb')))).toBe(true);
     expect(files['model.txt'].toString('utf8')).toContain('CC0');
+    // The tests of "Testing without a phone", as a reader writes them.
+    for (const name of ['tests/package.json', 'tests/playwright.config.mjs', 'tests/serve.mjs', 'tests/floors-and-tables.spec.mjs']) {
+      expect(files[name].toString('utf8'), name).toBe(asWritten(name));
+    }
 
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'quar-tutorial-starter-'));
     try {
@@ -11052,6 +11060,59 @@ test.describe('the tutorials', () => {
       } finally {
         server.close();
       }
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  /** A port nothing listens on, for a server of a test's own. */
+  function freePort() {
+    return new Promise((resolve) => {
+      const server = net.createServer();
+      server.listen(0, '127.0.0.1', () => {
+        const { port } = server.address();
+        server.close(() => resolve(port));
+      });
+    });
+  }
+
+  test('the starter\'s own tests: unpacked, run as a reader runs them (npx playwright test), every one passes', async ({ page }) => {
+    test.setTimeout(300_000);
+    await page.goto('/tutorials/');
+    const files = await downloaded(page, 'starter', 'quar-starter');
+    const tests = Object.keys(files).filter((name) => name.startsWith('tests/')).sort();
+    expect(tests).toEqual(['tests/floors-and-tables.spec.mjs', 'tests/package.json', 'tests/playwright.config.mjs', 'tests/serve.mjs']);
+    // What they ask npm for is what these tests run with, at the same
+    // versions: their node_modules stands in for the reader's `npm install`.
+    const asked = JSON.parse(files['tests/package.json'].toString('utf8')).devDependencies;
+    const ours = JSON.parse(fs.readFileSync(path.join(repo, 'tests', 'site', 'package.json'), 'utf8')).devDependencies;
+    expect(Object.keys(asked).sort()).toEqual(['@iwer/sem', '@playwright/test', 'iwer']);
+    for (const [name, version] of Object.entries(asked)) expect(ours[name], name).toBe(version);
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'quar-starter-tests-'));
+    try {
+      const root = path.join(folder, 'quar-starter');
+      for (const [name, data] of Object.entries(files)) {
+        const to = path.join(root, name);
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        fs.writeFileSync(to, data);
+      }
+      fs.symlinkSync(path.join(repo, 'tests', 'site', 'node_modules'), path.join(root, 'tests', 'node_modules'), 'dir');
+      // A port of its own (the README's PORT=), and none of this run's own
+      // settings for its workers.
+      const env = { ...process.env, PORT: String(await freePort()) };
+      for (const key of Object.keys(env)) {
+        if (/^(TEST_|PW_|PLAYWRIGHT_(?!BROWSERS_PATH))/.test(key) || key === 'NODE_OPTIONS' || key === 'CI') delete env[key];
+      }
+      const cli = path.join(root, 'tests', 'node_modules', '@playwright', 'test', 'cli.js');
+      const run = await new Promise((resolve) => {
+        execFile(process.execPath, [cli, 'test', '--reporter=line'], { cwd: path.join(root, 'tests'), env, timeout: 240_000, maxBuffer: 1 << 24 }, (error, stdout, stderr) => {
+          resolve({ code: error ? (error.code ?? 1) : 0, out: `${stdout}${stderr}` });
+        });
+      });
+      console.log(`the starter's tests: ${run.out.split('\n').filter((line) => /\d+ (passed|failed|flaky)/.test(line)).join('; ').trim()}`);
+      expect(run.code, run.out).toBe(0);
+      expect(run.out).toMatch(/\b3 passed\b/);
+      expect(run.out).not.toMatch(/\b(failed|flaky)\b/);
     } finally {
       fs.rmSync(folder, { recursive: true, force: true });
     }
@@ -13540,6 +13601,152 @@ test.describe('the tutorials: codes and pictures', () => {
     expect(seen.up[1]).toBeGreaterThan(0.99);
     await holdPhone(page, { down: 90 });
     await expect.poll(() => standing(page, 'PlaneGeometry').then((state) => state.holds), { timeout: 10_000 }).toBe(true);
+    expect(problems).toEqual([]);
+  });
+});
+
+test.describe('the tutorials: fast on a slow phone', () => {
+  const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  /** How many blades, stems and flower heads each drawing draws. */
+  const COUNTS = { full: [3000, 400, 400], lighter: [1000, 150, 150] };
+  const middle = (times) => [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)];
+
+  async function start(page) {
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  }
+
+  /** The meadow as the page draws it, and what it has noted of the frames. */
+  function meadowNow(page) {
+    return page.evaluate(() => {
+      const { session, renderer, THREE } = window.ar;
+      const { meadow, grass, stems, heads, detail, judged } = window.meadow;
+      meadow.updateMatrixWorld(true);
+      return {
+        backend: session.backend,
+        thread: session.details ? session.details.thread : null,
+        detail,
+        judged: [...judged],
+        counts: [grass.count, stems.count, heads.count],
+        pixels: renderer.getPixelRatio(),
+        shown: meadow.visible,
+        held: session.held.includes(meadow),
+        located: session.held.includes(meadow) && session.located(meadow),
+        position: meadow.getWorldPosition(new THREE.Vector3()).toArray(),
+        up: new THREE.Vector3(0, 1, 0).applyQuaternion(meadow.getWorldQuaternion(new THREE.Quaternion())).toArray(),
+        kept: localStorage.getItem('meadow-detail'),
+        speed: document.getElementById('speed').textContent,
+      };
+    });
+  }
+
+  test('the meadow, in the made-up room: three meshes on the table, the lighter drawing chosen by the frames measured, switched, kept on the device', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/meadow.html?tracking=preview');
+    await expect(page.locator('#start-btn')).toBeEnabled();
+    const before = await meadowNow(page);
+    // In full, at 1.5 pixels to each of the page's (this phone has 2).
+    expect(before.detail).toBe('full');
+    expect(before.counts).toEqual(COUNTS.full);
+    expect(before.pixels).toBe(1.5);
+    expect(await page.evaluate(() => window.meadow.meadow.children.length)).toBe(3);
+    await start(page);
+    // Ahead is a wall: nothing level, and a word to point at the floor.
+    await expect(page.locator('#hint')).toHaveText('Point at the floor and move the phone a little.');
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    await dragTheRoom(page, 0, -360);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await expect(page.locator('#hint')).toBeHidden();
+    await expect(page.locator('#speed')).toHaveText(/^\d+ ms a frame, full detail$/);
+    await page.click('#place-btn');
+    const placed = await meadowNow(page);
+    expect(placed.shown).toBe(true);
+    expect(placed.held).toBe(true);
+    // On the table top, 75 cm above the floor 1.5 m below the start; level.
+    expect(placed.position[1]).toBeCloseTo(-0.75, 3);
+    expect(placed.up[1]).toBeGreaterThan(0.9999);
+    await expect(page.locator('#place-btn')).toHaveText('Move here');
+
+    // Judged once, from 0.6 to 3.6 s after placing: lighter where the
+    // middle frame took over 45 ms, kept on the device for the next visit.
+    await page.waitForTimeout(4500);
+    const judged = await meadowNow(page);
+    expect(judged.judged.length).toBeGreaterThan(5);
+    const typical = middle(judged.judged);
+    const slow = typical > 45;
+    console.log(`the meadow in the made-up room: frames ${typical.toFixed(1)} ms typically from 0.6 to 3.6 s after placing, so ${slow ? 'lighter' : 'full detail'}`);
+    expect(judged.detail).toBe(slow ? 'lighter' : 'full');
+    expect(judged.kept).toBe(slow ? 'lighter' : null);
+    expect(judged.counts).toEqual(slow ? COUNTS.lighter : COUNTS.full);
+    expect(judged.pixels).toBe(slow ? 1 : 1.5);
+    await expect(page.locator('#speed')).toHaveText(new RegExp(`^\\d+ ms a frame, ${slow ? 'lighter' : 'full detail'}$`));
+    await expect(page.locator('#detail-btn')).toHaveText(slow ? 'Full detail' : 'Lighter');
+
+    // Held where it was while the eye walks aside.
+    await page.keyboard.down('KeyD');
+    await page.waitForTimeout(500);
+    await page.keyboard.up('KeyD');
+    const walked = await meadowNow(page);
+    expect(apart(walked.position, placed.position)).toBeLessThan(1e-6);
+    expect(walked.located).toBe(true);
+
+    // The person's own choice, kept as well, and taken up on the next visit.
+    await page.click('#detail-btn');
+    const chosen = slow ? 'full' : 'lighter';
+    const switched = await meadowNow(page);
+    expect(switched.detail).toBe(chosen);
+    expect(switched.kept).toBe(chosen);
+    expect(switched.counts).toEqual(COUNTS[chosen]);
+    expect(switched.pixels).toBe(chosen === 'full' ? 1.5 : 1);
+    await page.reload();
+    await expect(page.locator('#start-btn')).toBeEnabled();
+    const again = await meadowNow(page);
+    expect(again.detail).toBe(chosen);
+    expect(again.counts).toEqual(COUNTS[chosen]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('the meadow, on the engine: on the floor the engine found, held, the frames tracked a second shown', async ({ page }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 35);
+    const { problems } = watch(page);
+    await page.goto('/tutorials/try/meadow.html');
+    await start(page);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#place-btn');
+    const placed = await meadowNow(page);
+    expect(placed.backend).toBe('engine');
+    expect(placed.thread).toBe('worker');
+    expect(placed.held).toBe(true);
+    expect(placed.up[1]).toBeGreaterThan(0.99);
+    await expect(page.locator('#speed')).toHaveText(/^\d+ ms a frame, (full detail|lighter), \d+ tracked a second$/, { timeout: 10_000 });
+    expect(problems).toEqual([]);
+  });
+
+  test('the meadow, on the browser\'s own AR: on the floor, held while the phone walks, gone when the AR view ends', async ({ page }) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/tutorials/try/meadow.html');
+    await start(page);
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await press(page, 'place-btn');
+    const placed = await meadowNow(page);
+    expect(placed.backend).toBe('webxr');
+    expect(apart(placed.position, [0.5, -1.55, 0.5])).toBeLessThan(0.02);
+    await holdPhone(page, { x: 1.0, z: 0.5, down: 60 });
+    await page.waitForTimeout(1000);
+    const after = await meadowNow(page);
+    expect(apart(after.position, placed.position)).toBeLessThan(0.001);
+    expect(after.located).toBe(true);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    const ended = await meadowNow(page);
+    expect(ended.shown).toBe(false);
+    expect(ended.held).toBe(false);
     expect(problems).toEqual([]);
   });
 });
