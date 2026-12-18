@@ -989,7 +989,11 @@ function App({ store, game, sounds, panel, next, shared }: { store: ARStore; gam
             const unit: [number, number] = [(sign * v[0]) / length, (sign * v[1]) / length];
             const along = drag.along[0] * unit[0] + drag.along[1] * unit[1];
             const step = Math.min(MOST_STEP_PX, Math.max(LEAST_STEP_PX, length));
-            if (!best || along / step > best.along / best.length) {
+            // The side whose direction as seen lies nearest the drag's: the
+            // most of the drag along it. Not the most cells: a side seen end
+            // on looks short, and a drag across it would cover more of its
+            // cells than of the side it plainly runs along.
+            if (!best || along > best.along) {
               best = { dx: axis === 'x' ? sign : 0, dz: axis === 'z' ? sign : 0, step: unit, length: step, along };
             }
           }

@@ -6,13 +6,13 @@
  * Out: { type: 'ready' } once, then { type: 'result', pose, points, ms } per step,
  *      or { type: 'error', message }.
  */
-import init, { Tracker6DoFHandle } from '../pkg/quar_engine.js?v=52d9bcbb1f';
-import { createSimulation } from './quar-sim.js?v=52d9bcbb1f';
+import init, { Tracker6DoFHandle } from '../pkg/quar_engine.js?v=0dbf90a94a';
+import { createSimulation } from './quar-sim.js?v=0dbf90a94a';
 
 const describe = (err) => String((err && err.message) || err);
 
 let simulation = null;
-const ready = init({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=52d9bcbb1f', import.meta.url) }).then(() => {
+const ready = init({ module_or_path: new URL('../pkg/quar_engine_bg.wasm?v=0dbf90a94a', import.meta.url) }).then(() => {
   simulation = createSimulation(Tracker6DoFHandle);
 });
 

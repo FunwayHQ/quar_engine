@@ -177,6 +177,8 @@
 
   let cut = null;
   let placed = [];
+  /** A wide cut (wider than it is high) lays its words beside the phones; an upright one under the picture. */
+  const isWide = () => cut.size[0] > cut.size[1];
 
   /** A rounded rectangle as a path (clockwise). */
   function rounded({ x, y, w, h }, r) {
@@ -260,6 +262,8 @@
     // The logo's letters, from the site's own logo; its brackets are drawn here.
     const logo = $('logo');
     logo.innerHTML = data.logoLetters;
+    // The card's words, where the cut gives its own (by kind: start, address, plugin).
+    for (const line of data.card.lines || []) $(`card-${line.kind}`).textContent = line.text;
     lastLayout = null;
     return true;
   }
@@ -274,7 +278,7 @@
 
   function placeWords(shot) {
     const words = $('words');
-    const wide = cut.name === 'wide';
+    const wide = isWide();
     if (wide) {
       const width = shot.layout === 'engine' ? 640 : shot.layout === 'phones' ? 690 : 760;
       Object.assign(words.style, { left: '150px', width: `${width}px`, top: '50%', bottom: '', transform: 'translateY(-50%)', fontSize: '84px' });
@@ -285,14 +289,14 @@
 
   function placeTag() {
     const tag = $('tag');
-    if (cut.name === 'wide') Object.assign(tag.style, { right: '56px', bottom: '48px', left: '', top: '', fontSize: '24px' });
+    if (isWide()) Object.assign(tag.style, { right: '56px', bottom: '48px', left: '', top: '', fontSize: '24px' });
     else Object.assign(tag.style, { left: '64px', top: '196px', right: '', bottom: '', fontSize: '28px' });
   }
 
   function drawCard(t) {
     const start = cut.card.start;
     const [w, h] = cut.size;
-    const wide = cut.name === 'wide';
+    const wide = isWide();
     const logo = $('logo');
     const logoWidth = wide ? 700 : 860;
     const logoHeight = (logoWidth * 270) / 830;

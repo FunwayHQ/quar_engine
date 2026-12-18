@@ -4570,6 +4570,40 @@ function swipeDown(page, [x, y], length) {
   }, { x, y, length });
 }
 
+/** The made-up room's view as its controls hold it: where the eye is, how far it has turned and looks up. */
+function previewView(page) {
+  return page.evaluate(() => {
+    const { controls } = window.quarDemo.session.backendInUse;
+    return { position: [...controls.position], yaw: controls.yaw, pitch: controls.pitch };
+  });
+}
+
+/**
+ * The made-up room's eye put at `eye` looking at `target` (or a view as
+ * `previewView` gave it), through its controls, and waited for until the
+ * page's camera is there.
+ */
+async function setPreviewView(page, eye, target = null) {
+  await page.evaluate(({ eye, target }) => {
+    const { controls } = window.quarDemo.session.backendInUse;
+    const view = target
+      ? (() => {
+        const d = target.map((v, i) => v - eye[i]);
+        return { position: eye, yaw: Math.atan2(-d[0], -d[2]), pitch: Math.atan2(d[1], Math.hypot(d[0], d[2])) };
+      })()
+      : eye;
+    for (let i = 0; i < 3; i += 1) controls.position[i] = view.position[i];
+    controls.yaw = view.yaw;
+    controls.pitch = view.pitch;
+    controls.moved = true;
+  }, { eye, target });
+  const wanted = target ? eye : eye.position;
+  await expect.poll(() => page.evaluate((wanted) => {
+    const { camera, THREE } = window.quarDemo;
+    return camera.getWorldPosition(new THREE.Vector3()).distanceTo(new THREE.Vector3(...wanted));
+  }, wanted)).toBeLessThan(1e-6);
+}
+
 test.describe('Glasswell (React)', () => {
   test('in the made-up room: put down on the table at its real size, a side towards the phone; pieces fall; a layer filled and cleared; fingers slide, turn, twist and drop the piece as seen, and the buttons tip it; from the far side a drag goes the other way in the well\'s axes; the mouse moves the piece only from the well', async ({ page, baseURL }, testInfo) => {
     test.setTimeout(180_000);
@@ -4677,12 +4711,32 @@ test.describe('Glasswell (React)', () => {
     await page.click('#tip-right-btn');
     after = await glasswellPiece(page);
     expect(pieceSpans(after.cells)).toEqual([2, 3, 1]);
-    // A quick swipe down drops it: it settles, scores for the fall, and the next comes in.
-    before = after;
+    // A quick swipe down drops it: it settles, scores for the fall, and the
+    // next comes in. A new piece for it, high in the well: on a busy machine
+    // the steps above can take as long as the tipped piece takes to land,
+    // and one that has landed scores nothing for its drop.
+    await newGlasswellGame(page, ['hook', 'hook', 'hook']);
+    before = await glasswellPiece(page);
     await swipeDown(page, [cx, cy - 120], 240);
     await expect.poll(async () => (await glasswellPiece(page)).pieces).toBe(before.pieces + 1);
     expect((await glasswellPiece(page)).score).toBeGreaterThan(before.score);
     await page.screenshot({ path: testInfo.outputPath('glasswell-preview.png') });
+
+    // From a step to the right of the well and looking well down on it, a
+    // drag to the right still slides the piece along the well's +x: the side
+    // whose direction as seen lies nearest the drag's, not the side seen end
+    // on, along which the same drag would cover more cells (it slid the
+    // piece away from the phone until 2026-12-18).
+    const viewBefore = await previewView(page);
+    await setPreviewView(page, [placed.position[0] + 0.17, placed.position[1] + 0.48, placed.position[2] + 0.52], [placed.position[0], placed.position[1] + 0.15, placed.position[2]]);
+    await newGlasswellGame(page, ['hook', 'hook', 'hook']);
+    before = await glasswellPiece(page);
+    await fingersOn(page, '#stage', oneFinger([cx - 38, cy], [cx + 38, cy], 6));
+    after = await glasswellPiece(page);
+    expect(after.pieces).toBe(before.pieces);
+    expect(pieceMiddle(after.cells)[0]).toBeGreaterThan(pieceMiddle(before.cells)[0]);
+    expect(pieceMiddle(after.cells)[2]).toBe(pieceMiddle(before.cells)[2]);
+    await setPreviewView(page, viewBefore);
 
     // The mouse, at a computer: a drag that starts on the well moves the
     // piece and leaves the view; one that starts beside it turns the view
@@ -4699,7 +4753,9 @@ test.describe('Glasswell (React)', () => {
     after = await glasswellPiece(page);
     expect(pieceMiddle(after.cells)[0]).toBeGreaterThan(pieceMiddle(before.cells)[0]);
     expect(Math.hypot(...(await facing()).map((v, i) => v - facingBefore[i]))).toBeLessThan(1e-9);
-    before = after;
+    // A new piece, so that none lands and the next comes in meanwhile.
+    await newGlasswellGame(page, ['hook', 'hook', 'hook']);
+    before = await glasswellPiece(page);
     const [ox, oy] = await onTheStage(page, 0.15, 0.2);
     await page.mouse.move(ox, oy);
     await page.mouse.down();

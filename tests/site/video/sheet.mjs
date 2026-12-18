@@ -2,15 +2,17 @@
  * A contact sheet for each cut: one still from the middle of every shot of
  * the rendered video, with its time, what it shows, its words and its tag.
  *
- *   node tests/site/video/sheet.mjs [wide] [vertical]
+ *   node tests/site/video/sheet.mjs [wide] [vertical] [glasswell]
  *
  * Reads quar-engine-<cut>.mp4 and quar-engine-<cut>-edit.json from the
- * outputs, writes quar-engine-<cut>-contact-sheet.png beside them.
+ * outputs (or the cut's own `file` name: glasswell.mp4), writes
+ * <the same>-contact-sheet.png beside them.
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium, REPO, OUT } from './lib.mjs';
+import { CUTS } from './edit.mjs';
 
 function still(video, t) {
   return execFileSync('ffmpeg', ['-v', 'error', '-ss', t.toFixed(3), '-i', video, '-frames:v', '1', '-vf', 'scale=iw/2:-2', '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '3', '-'], { maxBuffer: 64 << 20 });
@@ -22,7 +24,7 @@ const names = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
 const browser = await chromium.launch();
 try {
   for (const name of names.length ? names : ['wide', 'vertical']) {
-    const base = path.join(OUT, `quar-engine-${name}`);
+    const base = path.join(OUT, CUTS[name]?.file ?? `quar-engine-${name}`);
     const edit = JSON.parse(fs.readFileSync(`${base}-edit.json`, 'utf8'));
     const upright = edit.size[1] > edit.size[0];
     const cards = edit.shots.map((shot) => {
@@ -54,7 +56,7 @@ try {
       .words { display: block; margin-top: 4px; color: #eef0ff; }
       .source { display: block; margin-top: 4px; color: #a99fbe; font-size: 13px; }
     </style></head><body>
-      <h1>QUAR Engine, the ${escape(name)} cut: ${edit.size.join(' × ')}, ${edit.seconds} s, one still from the middle of each shot</h1>
+      <h1>${name === 'glasswell' ? 'Glasswell' : `QUAR Engine, the ${escape(name)} cut`}: ${edit.size.join(' × ')}, ${edit.seconds} s, one still from the middle of each shot</h1>
       <div class="grid">${cards}</div>
     </body></html>`;
     const page = await browser.newPage({ viewport: { width: upright ? 1564 : 1864, height: 800 }, deviceScaleFactor: 1 });

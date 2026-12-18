@@ -4,6 +4,7 @@
 //
 //   node tests/site/video/music/render.mjs            everything
 //   node tests/site/video/music/render.mjs --stems    only the per-stem loudness of each section (for balancing)
+//   node tests/site/video/music/render.mjs --theme glasswell   Glasswell's theme instead (glasswell.js, 30 s only)
 //
 // Its files go to $QUAR_VIDEO_OUT/music (see ../lib.mjs), where the video's render.mjs and mux.sh
 // look for them.
@@ -21,7 +22,15 @@ const SR = M.SR;
 const TARGET_LUFS = -16;
 const CEILING_DBTP = -1.5;          // the limiter's ceiling; the requirement is -1 dBTP
 const args = process.argv.slice(2);
-const versions = args.includes('--30') ? [30] : args.includes('--60') ? [60] : [60, 30];
+// Which theme: QUAR's (synth.js, 60 and 30 s) or Glasswell's (glasswell.js, 30 s).
+const THEME = args.includes('--theme') ? args[args.indexOf('--theme') + 1] : 'quar';
+const THEMES = {
+  quar: { file: 'synth.js', label: 'quar-theme', title: 'QUAR Engine theme', versions: [60, 30], cues: 'cues.json', report: 'report' },
+  glasswell: { file: 'glasswell.js', label: 'glasswell-theme', title: 'Glasswell theme', versions: [30], cues: 'glasswell-cues.json', report: 'glasswell-report' },
+};
+if (!THEMES[THEME]) throw new Error(`no theme called ${THEME}`);
+const theme = THEMES[THEME];
+const versions = args.includes('--30') ? [30] : args.includes('--60') ? [60] : theme.versions;
 
 async function openPage() {
   const browser = await chromium.launch({
@@ -33,8 +42,8 @@ async function openPage() {
   const page = await context.newPage();
   page.on('pageerror', (e) => console.error('[page error]', e.message));
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.error('[page]', m.text()); });
-  await page.setContent('<!doctype html><meta charset="utf-8"><title>QUAR theme</title>');
-  await page.addScriptTag({ content: fs.readFileSync(path.join(here, 'synth.js'), 'utf8') });
+  await page.setContent(`<!doctype html><meta charset="utf-8"><title>${theme.title}</title>`);
+  await page.addScriptTag({ content: fs.readFileSync(path.join(here, theme.file), 'utf8') });
   return { browser, page };
 }
 
@@ -147,9 +156,12 @@ async function main() {
   try {
     if (args.includes('--stems')) { await stemsReport(page); return; }
     const report = { generated: 'node src/render.mjs', target: { lufs: TARGET_LUFS, limiterCeilingDbtp: CEILING_DBTP }, versions: {} };
-    const cues = { title: 'QUAR Engine theme', tempo_bpm: 96, meter: '4/4', beat_seconds: 0.625, bar_seconds: 2.5, sample_rate: SR, versions: {} };
+    const first = await page.evaluate((x) => window.QUAR.meta(x), versions[0]);
+    const bpm = first.bpm;
+    const barSeconds = first.barSeconds ?? 2.5;
+    const cues = { title: theme.title, tempo_bpm: bpm, meter: '4/4', beat_seconds: barSeconds / 4, bar_seconds: barSeconds, sample_rate: SR, versions: {} };
     for (const v of versions) {
-      const label = `quar-theme-${v}s`;
+      const label = `${theme.label}-${v}s`;
       const meta = await page.evaluate((x) => window.QUAR.meta(x), v);
       console.log(`\n${v} s: rendering in Chromium...`);
       const info = await page.evaluate((x) => window.QUAR.render(x), v);
@@ -164,7 +176,7 @@ async function main() {
       const clipped = M.writeWav(wav, m.chs);
       const m4a = path.join(OUT, `${label}.m4a`);
       const codec = encodeAac(wav, m4a);
-      const pics = v === 60 ? pictures(wav, label, meta) : null;
+      const pics = v === 60 || THEME !== 'quar' ? pictures(wav, label, meta) : null;
       const e = M.ebur128(wav), ln = M.loudnorm(wav), st = M.astats(wav), pr = M.probe(wav);
       const eA = M.ebur128(m4a), prA = M.probe(m4a);
       const mono = bassMonoCheck(m.chs);
@@ -178,14 +190,14 @@ async function main() {
       };
       cues.versions[`${v}s`] = {
         file: `${label}.wav`,
-        tempo_bpm: 96,
-        bar_seconds: 2.5,
+        tempo_bpm: bpm,
+        bar_seconds: barSeconds,
         length_seconds: v,
         samples: v * SR,
         bars: meta.bars,
-        bar_lines: Array.from({ length: meta.bars + 1 }, (_, i) => ({ bar: i < meta.bars ? i + 1 : null, time: +(i * 2.5).toFixed(3), ...(i === meta.bars ? { note: 'end of the last bar: the file ends here' } : {}) })),
+        bar_lines: Array.from({ length: meta.bars + 1 }, (_, i) => ({ bar: i < meta.bars ? i + 1 : null, time: +(i * barSeconds).toFixed(3), ...(i === meta.bars ? { note: 'end of the last bar: the file ends here' } : {}) })),
         sections: meta.sections.map((s) => ({ name: s.name, bars: s.bars, start: s.start, end: s.end })),
-        hits: v === 60
+        hits: meta.hits ? meta.hits : v === 60
           ? [{ time: 10, what: 'the pulse comes in' }, { time: 30, what: 'full section, theme enters' }, { time: 40, what: 'the lift, counter-melody enters' }, { time: 50, what: 'breakdown' }, { time: 55, what: 'the arrival on the downbeat (logo)' }, { time: 59.92, what: 'silence' }]
           : [{ time: 5, what: 'the pulse comes in' }, { time: 15, what: 'full section, theme and counter-melody enter' }, { time: 25, what: 'the arrival on the downbeat (logo)' }, { time: 29.92, what: 'silence' }],
         chords: meta.chords,
@@ -194,11 +206,11 @@ async function main() {
       console.log(`  ${label}.m4a: I ${eA.I} LUFS, true peak ${eA.TP} dBTP, ${prA.format.duration} s (${codec})`);
       console.log(`  bass: side/mid below 120 Hz ${mono.sideBelow120Db} dB, L/R correlation below 120 Hz ${mono.correlationBelow120}`);
     }
-    if (versions.length === 2) {
-      fs.writeFileSync(path.join(OUT, 'cues.json'), JSON.stringify(cues, null, 2) + '\n');
-      fs.writeFileSync(path.join(BUILD, 'report.json'), JSON.stringify(report, null, 2) + '\n');
+    if (versions.length === theme.versions.length) {
+      fs.writeFileSync(path.join(OUT, theme.cues), JSON.stringify(cues, null, 2) + '\n');
+      fs.writeFileSync(path.join(BUILD, `${theme.report}.json`), JSON.stringify(report, null, 2) + '\n');
     } else {
-      fs.writeFileSync(path.join(BUILD, `report-${versions[0]}.json`), JSON.stringify(report, null, 2) + '\n');
+      fs.writeFileSync(path.join(BUILD, `${theme.report}-${versions[0]}.json`), JSON.stringify(report, null, 2) + '\n');
     }
   } finally {
     await browser.close();

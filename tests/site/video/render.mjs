@@ -21,7 +21,7 @@
  * before each pass for room on the disk: 4 GB left free besides what the pass
  * writes (`waitForSpace` in lib.mjs).
  *
- *   node tests/site/video/render.mjs [wide] [vertical] [--silent] [--now] [--layer t,t,...]
+ *   node tests/site/video/render.mjs [wide] [vertical] [glasswell] [--silent] [--now] [--layer t,t,...]
  *
  * --silent leaves the music out; --layer saves only the layer, at those
  * times, as PNGs in layer/ (for looking at the words and phones).
@@ -155,7 +155,7 @@ async function render(browser, cut, { silent }) {
   }
   const music = path.join(MUSIC, cut.music);
   const withMusic = !silent && fs.existsSync(music);
-  const base = path.join(OUT, `quar-engine-${cut.name}`);
+  const base = path.join(OUT, cut.file ? cut.file : `quar-engine-${cut.name}`);
   const mp4 = `${base}.mp4`;
   const mov = `${base}-master.mov`;
   const footage = `${base}-footage.mkv`;
@@ -257,7 +257,7 @@ async function render(browser, cut, { silent }) {
     shots: cut.shots.map((shot) => ({
       start: shot.start,
       end: shot.end,
-      bars: [shot.start / 2.5 + 1, shot.end / 2.5],
+      bars: [shot.start / (cut.bar ?? 2.5) + 1, shot.end / (cut.bar ?? 2.5)],
       what: shot.what,
       tag: shot.tag,
       layout: shot.layout,

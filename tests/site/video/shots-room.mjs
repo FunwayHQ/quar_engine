@@ -9,7 +9,9 @@
  *   node tests/site/video/shots-room.mjs [--stills] [shot ...]
  *
  * Shots: portal, phones-left, phones-right, hit, railway, rocket, wall,
- * armchair, heart, lungs (all of them if none is named). With --stills, a
+ * armchair, heart, lungs, and Glasswell's for its own video (glass-place,
+ * glass-play, glass-clear, glass-round, glass-close) (all of them if none
+ * is named). With --stills, a
  * few frames of each go to stills/ instead, for looking at the framing.
  */
 import { launch, phonePage, hideChrome, setView, press, runFrames, sharpen, film, waitForQuiet, SITE, FPS, ease, easeInOut, lerp, lerp3 } from './lib.mjs';
@@ -372,6 +374,312 @@ const SHOTS = {
     await context.close();
   },
 };
+
+// ------------------------------------------------------------- Glasswell
+
+/** Where Glasswell's well is put down: on the table, a quarter of a metre in from its near edge, placed from straight in front. */
+const WELL = [0, -0.75, -1.45];
+const WELL_FROM = [0, -0.22, -0.85];
+
+/**
+ * Glasswell opened in the made-up room, its first pieces `kinds`, and (unless
+ * `place` is false) its well put down on the table from in front, so that its
+ * sides lie along the room's axes: x to the right, +z towards the phone.
+ */
+async function openGlasswell(browser, { kinds = [], place = true, from = WELL_FROM } = {}) {
+  const { context, page } = await openRoom(browser, 'glasswell.html', '&seed=7');
+  await page.evaluate((kinds) => {
+    const { game } = window.quarDemo;
+    if (kinds.length) game.queue(kinds);
+  }, kinds);
+  await runFrames(page, 20, () => setView(page, aim(from, WELL)));
+  await until(page, () => !document.getElementById('place-btn')?.disabled && window.quarDemo.store.aim !== null, { what: 'the table under the square', tries: 600 });
+  if (place) {
+    await press(page, 'place-btn');
+    await until(page, () => window.quarDemo.wellNow().placed, { what: 'the well' });
+  }
+  return { context, page };
+}
+
+/**
+ * Settled cubes put straight into the well: `layers` from the floor up,
+ * each four rows from the far side (z 0) to the near (z 3), each row four
+ * cells from left to right, '#' a cube and '.' none. What the game draws
+ * comes from its grid each frame, so this is what a game played that far
+ * would show.
+ */
+function stackTheWell(page, layers) {
+  return page.evaluate((layers) => {
+    const { game, sizes } = window.quarDemo;
+    layers.forEach((rows, y) => rows.forEach((row, z) => [...row].forEach((c, x) => {
+      game.grid[(y * sizes.DEEP + z) * sizes.WIDE + x] = c === '#' ? 1 + ((x + 2 * z + 3 * y) % 9) : 0;
+    })));
+  }, layers);
+}
+
+/** A point `local` metres from the well's foot (x to the right, y up, z towards the phone it was placed from). */
+function aboutTheWell(local) {
+  return [WELL[0] + local[0], WELL[1] + local[1], WELL[2] + local[2]];
+}
+
+/**
+ * An eye `times` as far from what it looks at: the upright cut keeps the
+ * middle four fifths of the picture's height and its words cover the
+ * bottom of that, so the well wants room round it.
+ */
+function backFrom(eye, look, times) {
+  return eye.map((v, i) => look[i] + (v - look[i]) * times);
+}
+
+/** How much further back than they were framed the game's shots stand. */
+const GLASS_BACK = 1.22;
+
+/**
+ * Fingertips on the view (CSS pixels on the page), drawn over it as a
+ * phone's screen recording shows touches, and handed to the page as a
+ * touch screen's pointer events.
+ */
+function touches(page, type, points) {
+  return page.evaluate(({ type, points }) => {
+    let marks = document.getElementById('touches');
+    if (!marks) {
+      marks = document.createElement('div');
+      marks.id = 'touches';
+      marks.style.cssText = 'position: fixed; inset: 0; pointer-events: none; z-index: 1000;';
+      for (let i = 0; i < 2; i += 1) {
+        const dot = document.createElement('i');
+        dot.style.cssText = 'position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: rgba(255, 255, 255, 0.34); border: 2px solid rgba(255, 255, 255, 0.8); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);';
+        marks.append(dot);
+      }
+      document.body.append(marks);
+    }
+    [...marks.children].forEach((dot, finger) => { dot.hidden = type === 'pointerup' || finger >= points.length; });
+    const element = document.getElementById('scene');
+    points.forEach(([x, y], finger) => {
+      marks.children[finger].style.left = `${x}px`;
+      marks.children[finger].style.top = `${y}px`;
+      element.dispatchEvent(new PointerEvent(type, {
+        pointerId: 140 + finger, pointerType: 'touch', isPrimary: finger === 0, clientX: x, clientY: y,
+        button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1,
+        bubbles: true, cancelable: true, composed: true,
+      }));
+    });
+  }, { type, points });
+}
+
+/**
+ * A gesture as the film's actions: fingers down at `from`, along `path(s)`
+ * (s from 0 to 1, a list of points) frame by frame, and up at `to`; eased
+ * unless `shape` says otherwise (a swipe goes at one speed: begun slowly,
+ * the game takes its start for a slow drag nearer, as it should).
+ */
+function gesture(page, from, to, path, shape = easeInOut) {
+  // On whole frames: the film runs an action at the first frame at or after
+  // its time, and a lift that came a frame after the last move would be a
+  // finger held still before it lifts (a swipe slowed to a drag).
+  const first = Math.round(from * FPS);
+  const last = Math.max(first + 1, Math.round(to * FPS));
+  const actions = [{ at: first / FPS, run: () => touches(page, 'pointerdown', path(0)) }];
+  for (let i = first + 1; i <= last; i += 1) {
+    const s = (i - first) / (last - first);
+    actions.push({ at: i / FPS, run: () => touches(page, 'pointermove', path(shape(s))) });
+  }
+  actions.push({ at: last / FPS, run: () => touches(page, 'pointerup', path(1)) });
+  return actions;
+}
+
+/** Where the stage's share (`x`, `y`) is on the page, in CSS pixels. */
+function onStage(page, x, y) {
+  return page.evaluate(([x, y]) => {
+    const stage = document.getElementById('stage').getBoundingClientRect();
+    return [stage.left + x * stage.width, stage.top + y * stage.height];
+  }, [x, y]);
+}
+
+/** The game as it stands, for the shots' notes. */
+function gameNow(page) {
+  return page.evaluate(() => {
+    const { game } = window.quarDemo;
+    return { ...game.getState(), piece: game.piece ? game.piece.cells.map((c) => [...c]) : null };
+  });
+}
+
+const GLASS_SHOTS = {
+  /** The square on the table, the well put down on it, and its first piece coming in. */
+  async 'glass-place'(browser, stills) {
+    const { context, page } = await openGlasswell(browser, { kinds: ['tee', 'hook', 'corner'], place: false });
+    // The square is where the middle of the view meets the table: looking
+    // at the spot until the well is put down there, then up to its middle.
+    const view = (t) => aim(
+      lerp3(backFrom([-0.1, -0.37, -0.95], WELL, 1.3), backFrom([0.04, -0.39, -0.99], aboutTheWell([0, 0.08, 0]), 1.45), t / 4.5),
+      lerp3(WELL, aboutTheWell([0, 0.08, 0]), easeInOut((t - 1.1) / 1.6)),
+    );
+    await runFrames(page, 15, () => setView(page, view(0)));
+    await film(page, {
+      name: 'glass-place',
+      seconds: 4.5,
+      view,
+      actions: [{ at: 0.9, run: () => press(page, 'place-btn') }],
+      stills: stills && [0.3, 0.95, 1.5, 2.5, 4.4],
+      note: { page: 'glasswell.html?tracking=preview', well: WELL },
+    });
+    console.log(`  glass-place: ${JSON.stringify(await gameNow(page))}`);
+    await context.close();
+  },
+
+  /** A game under way: a finger slides the piece, a tap turns it, two fingers twist it, a swipe drops it. */
+  async 'glass-play'(browser, stills) {
+    const { context, page } = await openGlasswell(browser, { kinds: ['tee', 'corner', 'hook'] });
+    await stackTheWell(page, [
+      ['####', '##.#', '####', '#.##'],
+      ['#.##', '.##.', '##.#', '.#.#'],
+      ['..#.', '.#..', '#...', '....'],
+    ]);
+    // The tee comes in and falls a layer before the shot begins.
+    await runFrames(page, 18);
+    const look = aboutTheWell([0, 0.11, 0]);
+    const view = move(backFrom([-0.2, -0.26, -0.93], look, GLASS_BACK), backFrom([-0.13, -0.27, -0.95], look, GLASS_BACK), look, look, 4.5, (s) => s);
+    await runFrames(page, 4, () => setView(page, view(0)));
+    const [cx, cy] = await onStage(page, 0.5, 0.55);
+    const actions = [
+      // A slide to the right.
+      ...gesture(page, 0.3, 0.95, (s) => [[cx - 45 + 95 * s, cy]]),
+      // A tap: a quarter turn about up.
+      { at: 1.35, run: () => touches(page, 'pointerdown', [[cx + 20, cy - 10]]) },
+      { at: 1.5, run: () => touches(page, 'pointerup', [[cx + 20, cy - 10]]) },
+      // Two fingers turned 50 degrees: another.
+      ...gesture(page, 1.9, 2.6, (s) => {
+        const angle = ((-20 + 50 * s) * Math.PI) / 180;
+        const half = [80 * Math.cos(angle), 80 * Math.sin(angle)];
+        return [[cx - half[0], cy - half[1]], [cx + half[0], cy + half[1]]];
+      }),
+      // A quick swipe down: dropped.
+      ...gesture(page, 3.05, 3.25, (s) => [[cx + 10, cy - 90 + 210 * s]], (s) => s),
+    ];
+    await film(page, {
+      name: 'glass-play',
+      seconds: 4.5,
+      view,
+      actions,
+      stills: stills && [0.2, 0.9, 1.6, 2.6, 3.4, 4.4],
+      note: { page: 'glasswell.html?tracking=preview', well: WELL },
+    });
+    console.log(`  glass-play: ${JSON.stringify(await gameNow(page))}`);
+    await context.close();
+  },
+
+  /**
+   * Four layers full but for one column; a long bar standing on end slid
+   * over it and swiped down: four layers light and clear at once, two
+   * seconds in (the music's downbeat, ten seconds into the video).
+   */
+  async 'glass-clear'(browser, stills) {
+    const { context, page } = await openGlasswell(browser, { kinds: ['long', 'tee', 'corner'] });
+    // The bar stood on end before the shot (a tip, as the page's buttons tip it).
+    const bar = await page.evaluate(() => {
+      const { game } = window.quarDemo;
+      if (!game.turn('z', 1)) game.turn('x', 1);
+      return game.piece.cells.map((c) => [...c]);
+    });
+    const [bx, , bz] = bar[0];
+    if (bar.some((c) => c[0] !== bx || c[2] !== bz)) throw new Error(`the bar does not stand: ${JSON.stringify(bar)}`);
+    // The column one to its right (or left, against the wall) is the gap.
+    const gx = bx < 3 ? bx + 1 : bx - 1;
+    // Above the four layers, a few cubes, none in the columns the bar falls through.
+    const free = (rows) => rows.map((row, z) => [...row].map((c, x) => (z === bz && (x === gx || x === bx) ? '.' : c)).join(''));
+    const full = Array.from({ length: 4 }, (_, z) => Array.from({ length: 4 }, (_, x) => (x === gx && z === bz ? '.' : '#')).join(''));
+    await stackTheWell(page, [full, full, full, full, free(['#..#', '.#..', '..##', '#...']), free(['....', '..#.', '....', '.#..'])]);
+    // Let it fall to the sixth layer first: its top then stands 10 cm above the rim.
+    await until(page, () => Math.min(...window.quarDemo.game.piece.cells.map((c) => c[1])) <= 6, { frames: 1, what: 'the bar to fall' });
+    const view = move(backFrom([0.19, -0.3, -0.86], aboutTheWell([0, 0.17, 0]), GLASS_BACK), backFrom([0.13, -0.29, -0.89], aboutTheWell([0, 0.15, 0]), GLASS_BACK), aboutTheWell([0, 0.17, 0]), aboutTheWell([0, 0.15, 0]), 4.5, (s) => s);
+    await runFrames(page, 4, () => setView(page, view(0)));
+    const [cx, cy] = await onStage(page, 0.5, 0.55);
+    const side = gx > bx ? 1 : -1;
+    const actions = [
+      ...gesture(page, 0.45, 1.05, (s) => [[cx - side * 40 + side * 75 * s, cy - 20]]),
+      // The swipe lifts at 1.97 s: the layers light on the downbeat.
+      ...gesture(page, 1.8, 1.97, (s) => [[cx, cy - 110 + 220 * s]], (s) => s),
+    ];
+    await film(page, {
+      name: 'glass-clear',
+      seconds: 4.5,
+      view,
+      actions,
+      stills: stills && [0.3, 1.1, 1.9, 2.0, 2.1, 2.3, 2.6, 3.2, 4.4],
+      note: { page: 'glasswell.html?tracking=preview', well: WELL, clearsAt: 1.97 },
+    });
+    const after = await gameNow(page);
+    console.log(`  glass-clear: ${JSON.stringify(after)}`);
+    if (after.layers < 4) throw new Error(`only ${after.layers} layers cleared`);
+    await context.close();
+  },
+
+  /** Walking round the table as the pieces fall: the well stays where it was put. */
+  async 'glass-round'(browser, stills) {
+    const { context, page } = await openGlasswell(browser, { kinds: ['step', 'corner', 'tee'] });
+    await stackTheWell(page, [
+      ['##.#', '####', '#.##', '####'],
+      ['.#.#', '##..', '#.##', '.###'],
+      ['..#.', '#...', '.#..', '..#.'],
+    ]);
+    await runFrames(page, 12);
+    const look = aboutTheWell([0, 0.14, 0]);
+    const view = (t) => {
+      const s = easeInOut(t / 4.5);
+      const around = ((lerp(-58, 52, s)) * Math.PI) / 180;
+      const r = GLASS_BACK * lerp(0.66, 0.6, Math.sin(Math.PI * s));
+      return aim(backFrom(aboutTheWell([0, 0.5 - 0.03 * Math.sin(Math.PI * s), 0]), look, GLASS_BACK).map((v, i) => v + [r * Math.sin(around), 0, r * Math.cos(around)][i]), look);
+    };
+    await runFrames(page, 4, () => setView(page, view(0)));
+    await film(page, {
+      name: 'glass-round',
+      seconds: 4.5,
+      view,
+      stills: stills && [0, 1.5, 3, 4.4],
+      note: { page: 'glasswell.html?tracking=preview', well: WELL },
+    });
+    console.log(`  glass-round: ${JSON.stringify(await wellPlace(page))}`);
+    await context.close();
+  },
+
+  /** Close to the glass: the piece slid across, the faint copy of it below showing where it would land. */
+  async 'glass-close'(browser, stills) {
+    const { context, page } = await openGlasswell(browser, { kinds: ['corner', 'tee', 'hook'] });
+    await stackTheWell(page, [
+      ['####', '#.##', '####', '##.#'],
+      ['##.#', '#..#', '.###', '#.##'],
+      ['.#..', '#...', '..#.', '...#'],
+    ]);
+    await runFrames(page, 60);
+    const view = move(backFrom([0.06, -0.41, -0.99], aboutTheWell([0, 0.17, 0]), 1.24), backFrom([0.02, -0.43, -1.04], aboutTheWell([0, 0.16, 0]), 1.24), aboutTheWell([0, 0.15, 0]), aboutTheWell([0, 0.14, 0]), 4.5, (s) => s);
+    await runFrames(page, 4, () => setView(page, view(0)));
+    const [cx, cy] = await onStage(page, 0.5, 0.55);
+    const actions = [
+      ...gesture(page, 0.5, 1.2, (s) => [[cx - 50 + 100 * s, cy]]),
+      ...gesture(page, 2.0, 2.8, (s) => [[cx + 50 - 140 * s, cy + 5]]),
+    ];
+    await film(page, {
+      name: 'glass-close',
+      seconds: 4.5,
+      view,
+      actions,
+      stills: stills && [0.2, 1.3, 2.9, 4.4],
+      note: { page: 'glasswell.html?tracking=preview', well: WELL },
+    });
+    console.log(`  glass-close: ${JSON.stringify(await gameNow(page))}`);
+    await context.close();
+  },
+};
+
+/** Where the well is held and whether it is located, for the round shot's note. */
+function wellPlace(page) {
+  return page.evaluate(() => {
+    const { position, held, located } = window.quarDemo.wellNow();
+    return { position, held, located };
+  });
+}
+
+Object.assign(SHOTS, GLASS_SHOTS);
 
 /** One take of the toy ship (A-Frame) on the table, from `from` drifting to `to`. */
 async function shipTake(browser, stills, name, from, to) {

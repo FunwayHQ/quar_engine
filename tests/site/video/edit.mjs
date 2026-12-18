@@ -33,6 +33,7 @@
  */
 
 export const BAR = 2.5;
+const BAR_SECONDS = BAR;
 
 /** The tags: said in a corner while what is shown was rendered, not filmed. */
 const ROOM = 'Made-up room';
@@ -132,6 +133,50 @@ export const CUTS = {
     ],
     card: { start: 25 },
   },
+
+  /**
+   * Glasswell's own video (2026-12-18, the user's choices: upright, 30 s,
+   * a new theme of its own, the game first and QUAR last). Its music is
+   * Glasswell's theme (music/glasswell.js, `music/render.mjs --theme
+   * glasswell`), 120 beats a minute: a bar is 2 s, and its cuts fall on
+   * those bars. A layer clears on the downbeat of bar 6 (10 s), where the
+   * music crashes; the end card comes on the arrival, bar 13 (24 s).
+   */
+  glasswell: {
+    name: 'glasswell',
+    file: 'glasswell',
+    size: [1080, 1920],
+    seconds: 30,
+    bar: 2,
+    music: 'glasswell-theme-30s.wav',
+    shots: [
+      { start: 0, end: 4, layout: 'full', clips: [{ clip: 'glass-place', in: 0 }], tag: ROOM, what: 'Glasswell put down on the table: the square, then the glass well, its first piece falling' },
+      { start: 4, end: 8, layout: 'full', clips: [{ clip: 'glass-play', in: 0 }], tag: ROOM, what: 'A finger slides the piece, a tap turns it, two fingers twist it' },
+      { start: 8, end: 12, layout: 'full', clips: [{ clip: 'glass-clear', in: 0 }], tag: ROOM, what: 'A long bar swiped down into its gap: the layer lights and clears on the downbeat' },
+      { start: 12, end: 16, layout: 'full', clips: [{ clip: 'glass-round', in: 0 }], tag: ROOM, what: 'Walking round the table: the well stays where it was put' },
+      { start: 16, end: 20, layout: 'full', clips: [{ clip: 'glass-close', in: 0 }], tag: ROOM, what: 'Close to the glass: the piece and the ghost of where it will land' },
+      { start: 20, end: 22, layout: 'full', clips: [{ clip: 'portal', in: 0.6 }], tag: ROOM, what: 'The door to the sea, open' },
+      { start: 22, end: 24, layout: 'full', clips: [{ clip: 'rocket', in: 0.2 }], tag: ROOM, what: 'The rocket lifting off the floor' },
+      { start: 24, end: 30, layout: 'card', clips: [], tag: null, what: 'End card: the logo, its brackets closing in on the arrival' },
+    ],
+    words: [
+      { start: 0, end: 4, text: 'Glasswell: a game on your table.' },
+      { start: 4, end: 8, text: 'Slide and turn the pieces with a finger.' },
+      { start: 8, end: 12, text: 'Fill a layer, and it clears.' },
+      { start: 12, end: 16, text: 'Walk round it: the well stays put.' },
+      { start: 16, end: 20, text: 'Written in React, on QUAR Engine.' },
+      { start: 20, end: 22, text: 'AR in the browser. No app.' },
+      { start: 22, end: 24, text: 'One page for iPhone and Android.' },
+    ],
+    card: {
+      start: 24,
+      lines: [
+        { kind: 'start', text: 'Play it in your browser' },
+        { kind: 'address', text: 'engine.quar.pro' },
+        { kind: 'plugin', text: 'Open source, MIT. A tutorial builds a game like it in React.' },
+      ],
+    },
+  },
 };
 
 /** Where the footage goes, in each cut's pixels. Integers, so that ffmpeg places them exactly. */
@@ -149,6 +194,7 @@ export const GEOMETRY = {
     engine: { screens: [{ x: 40, y: 300, w: 1000, h: 0 }] },
   },
 };
+GEOMETRY.glasswell = GEOMETRY.vertical;
 
 /** The shots of a cut with their placements worked out (the engine's height from its clip's shape). */
 export function placements(cut, clipSize) {
@@ -161,7 +207,7 @@ export function placements(cut, clipSize) {
       const size = clipSize(use.clip);
       if (shot.layout === 'engine') {
         screen.h = Math.round((screen.w * size.height) / size.width / 2) * 2;
-        screen.y = cut.name === 'wide' ? Math.round((cut.size[1] - screen.h) / 2) : screen.y;
+        screen.y = cut.size[0] > cut.size[1] ? Math.round((cut.size[1] - screen.h) / 2) : screen.y;
       }
       out.push({ ...use, start: shot.start, end: shot.end, layout: shot.layout, screen, size });
     });
@@ -180,6 +226,7 @@ const CLIPS_FOR = { phone: 1, phones: 2, engine: 1, full: 1, card: 0 };
  */
 export function checkCut(cut) {
   const on = (t, step) => Math.abs(t / step - Math.round(t / step)) < 1e-6;
+  const BAR = cut.bar ?? BAR_SECONDS;
   const where = (s) => `${cut.name} cut, ${s.start} to ${s.end} s`;
   let at = 0;
   for (const shot of cut.shots) {

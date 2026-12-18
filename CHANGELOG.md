@@ -13,6 +13,31 @@ All notable changes to QUAR Engine are documented in this file.
   user's word: "works fine"), on the QUAR engine. Not yet tried on
   Android; the React tutorial's page not yet on either phone.
 
+### Fixed
+
+- **Glasswell: a drag slides the piece along the side it runs along as
+  seen** (2026-12-18, found while filming the game's video). A drag chose
+  the side along which it covered the most cells, and a side seen end on
+  looks short: from a step to the right of the well, looking well down on
+  it, a drag to the right slid the piece away from the phone. It now
+  chooses the side whose direction as seen lies nearest the drag's, and
+  moves a cell for each cell's length it passes along it. The site test
+  holds it from there.
+- **Glasswell's site test, on a busy machine.** Its swipe and its drag that
+  starts off the well each get a fresh piece high in the well: with several
+  tests at once, the steps before them took as long as a piece takes to
+  land, a landed piece scored nothing for its drop, and the next piece came
+  in where the last had been.
+
+### Made
+
+- **Glasswell's video** (2026-12-18; not on the site, and no video file in
+  the repository): upright, 30 s, the game first and QUAR at the end, with
+  a theme of its own (marimba and glass, 120 a minute). Five shots of the
+  game in the made-up room, filmed from the page itself with fingertips
+  drawn where its touches land, then the door to the sea and the rocket,
+  then a card. `sh tests/site/video/make-glasswell.sh` makes it again.
+
 ### Added
 
 - **Glasswell, a game of falling blocks on your table, and a tutorial for

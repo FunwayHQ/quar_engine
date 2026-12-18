@@ -9,9 +9,9 @@
   <script type="importmap">
     {
       "imports": {
-        "three": "../../assets/vendor/three.module.min.js?v=52d9bcbb1f",
+        "three": "../../assets/vendor/three.module.min.js?v=0dbf90a94a",
         "three/addons/postprocessing/Pass.js":
-          "../../assets/vendor/Pass.min.js?v=52d9bcbb1f",
+          "../../assets/vendor/Pass.min.js?v=0dbf90a94a",
         "@sparkjsdev/spark":
           "../../assets/vendor/spark/2.4.0/spark.module.min.js"
       }
@@ -173,7 +173,7 @@
     import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
     import {
       ARSession, Gestures, preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=52d9bcbb1f';
+    } from '../../assets/quar-sdk.js?v=0dbf90a94a';
 
     const $ = (id) => document.getElementById(id);
 
@@ -335,13 +335,13 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=52d9bcbb1f');
+        const engine = await import('../../pkg/quar_engine.js?v=0dbf90a94a');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=52d9bcbb1f',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=0dbf90a94a',
         });
         return engine;
       },
-      engineWorker: '../../assets/quar-engine-worker.js?v=52d9bcbb1f',
+      engineWorker: '../../assets/quar-engine-worker.js?v=0dbf90a94a',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
       // On the engine, sizes by the phone held 1.4 m above the floor.
