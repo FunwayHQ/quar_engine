@@ -791,6 +791,9 @@ engine with a made-up camera, on an emulated phone and an emulated headset.
 
 <https://engine.quar.pro/room-planner.html>
 
+Tried on the iPhone on 2026-12-18: it works well (the user's word). What
+follows was not reported item by item; on the A51 it is still to try.
+
 - How long does the start screen take to count the furniture in, on each
   phone's connection? Does **Start** wait for it?
 - On the iPhone (the engine), point at the floor and move a little. Does

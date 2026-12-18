@@ -4,6 +4,12 @@ All notable changes to QUAR Engine are documented in this file.
 
 ## [Unreleased]
 
+### Tried on a phone
+
+- **The room planner works on an iPhone** (2026-12-18, the user's word:
+  "works well"), on the QUAR engine. Not yet tried on Android. Its page,
+  the landing page, the README and `llms.txt` say so.
+
 ### Added
 
 - **The skill for AI assistants beyond Claude Code** (2026-12-18, phase 13
