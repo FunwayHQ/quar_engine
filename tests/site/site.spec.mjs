@@ -3324,6 +3324,10 @@ test('on the browser\'s own AR: hit tests in metres, a marker that stays put, an
   // phone has no camera to grant.
   await expect(page.locator('#xr-features')).toContainText('hit-test');
   await expect(page.locator('#xr-features')).not.toContainText('camera-access');
+  // Whether frames are drawn, and the last error nothing caught: a phone
+  // whose view goes black shows no console.
+  await expect(page.locator('#xr-frames')).toHaveText(/^[1-9]\d* frames$/);
+  await expect(page.locator('#xr-error')).toHaveText('None');
   await expect(page.locator('#level')).toHaveText('The browser\'s AR');
   await expect(page.locator('#sizes')).toHaveText('Metres, as the browser measures them');
   // The browser has no floor slider to be told.
@@ -10257,6 +10261,26 @@ test.describe('Gaussian splats', () => {
     await page.click('.readout-more');
     await expect(page.locator('#size-from')).toHaveText('Not placed');
     expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v=') && !url.endsWith('/assets/quar-sim.js'))).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR, with Spark left out (`?spark=off`, to tell on a phone what darkens the view): drawn, the ring and the shadow placed, nothing thrown', async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/splat-demo.html?spark=off&antialias=on');
+    await expect.poll(() => splatNow(page).then((state) => state.plant), { timeout: 60_000 }).toBe(true);
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    expect(await page.evaluate(() => [window.quarDemo.spark, window.quarDemo.renderer.getContext().getContextAttributes().antialias])).toEqual([null, true]);
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect.poll(() => splatNow(page).then((state) => (state.ring ? apart(state.ring, [0.5, -1.55, 0.5]) : Infinity)), { timeout: 10_000 }).toBeLessThan(0.02);
+    await press(page, 'place-btn');
+    expect((await splatNow(page)).holds).toBe(true);
+    await expect(page.locator('#xr-frames')).toHaveText(/^[1-9]\d* frames$/);
+    await expect(page.locator('#xr-error')).toHaveText('None');
+    await page.evaluate(() => window.xrSession.end());
     expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
     expect(problems).toEqual([]);
   });

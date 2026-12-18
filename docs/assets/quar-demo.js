@@ -23,7 +23,7 @@ import {
   preferenceFromAddress,
   slowDownAdvice,
   threadFromAddress,
-} from './quar-sdk.js?v=f4edec9dc7';
+} from './quar-sdk.js?v=485c2a3f02';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -63,14 +63,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=f4edec9dc7';
+} from './quar-sdk.js?v=485c2a3f02';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=f4edec9dc7', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=f4edec9dc7', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=485c2a3f02', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=485c2a3f02', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=f4edec9dc7', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=485c2a3f02', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -201,7 +201,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=f4edec9dc7';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=485c2a3f02';
 
 // ------------------------------------------------------ a target's size
 
@@ -469,7 +469,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=f4edec9dc7');
+    face = await import('./quar-face.js?v=485c2a3f02');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -521,7 +521,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=f4edec9dc7'), import('./quar-face.js?v=f4edec9dc7')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=485c2a3f02'), import('./quar-face.js?v=485c2a3f02')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -578,7 +578,7 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   const THREE = await loadThree();
   let module;
   try {
-    module = await import('./quar-sky.js?v=f4edec9dc7');
+    module = await import('./quar-sky.js?v=485c2a3f02');
   } catch (err) {
     throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
   }
@@ -1093,10 +1093,28 @@ function showBackend(session) {
  * Rows of "More" after "Tracking by", on the browser's AR only: the
  * browser and its version (`#xr-browser`), the layer Three.js draws the
  * scene through (`#xr-layer`), and the features the browser granted the
- * session (`#xr-features`: camera access among them or not). On 2026-12-14
- * an Android phone's AR view went black in every demo; a screenshot of
- * these says what ran.
+ * session (`#xr-features`: camera access among them or not), how many
+ * frames it drew in the last half second or so (`#xr-frames`), and the last
+ * error nothing caught (`#xr-error`). On 2026-12-14 an Android phone's AR
+ * view went black in every demo, and on 2026-12-18 in the splat demo
+ * alone; a screenshot of these says what ran.
  */
+/**
+ * The last error that nothing caught, for "More" on the browser's AR
+ * (`#xr-error`): a phone shows no console, and one thrown where the
+ * browser's AR runs its frames can stop them without a word.
+ */
+let uncaught = null;
+window.addEventListener('error', (event) => {
+  uncaught = event.message || String(event.error);
+});
+window.addEventListener('unhandledrejection', (event) => {
+  const reason = event.reason;
+  uncaught = (reason && reason.message) || String(reason);
+});
+/** The renderer's count of frames drawn, and when it was read: how many it draws a second (`#xr-frames`). */
+let drawnCount = null;
+
 function addBrowserRows() {
   const backend = $('backend');
   const row = backend && backend.closest('div');
@@ -1108,7 +1126,13 @@ function addBrowserRows() {
     div.innerHTML = `<dt>${term}</dt><dd id="${id}">Not started</dd>`;
     return div;
   };
-  row.after(rowOf('Browser', 'xr-browser'), rowOf('Drawn through', 'xr-layer'), rowOf('AR features', 'xr-features'));
+  row.after(
+    rowOf('Browser', 'xr-browser'),
+    rowOf('Drawn through', 'xr-layer'),
+    rowOf('AR features', 'xr-features'),
+    rowOf('Drawn a second', 'xr-frames'),
+    rowOf('Last error', 'xr-error'),
+  );
 }
 
 /** The browser and its version, in words: "Chrome 159", "Samsung Internet 27". */
@@ -1137,6 +1161,13 @@ function showBrowserDetails(prepared) {
   // The reference spaces are features too, and always there: left out.
   const granted = Array.isArray(xr.enabledFeatures) ? xr.enabledFeatures.filter((name) => !['viewer', 'local', 'local-floor'].includes(name)) : null;
   setText('xr-features', granted ? granted.join(', ') || 'None' : 'The browser does not say');
+  const frame = prepared.renderer.info.render.frame;
+  const now = performance.now();
+  if (drawnCount && now > drawnCount.at) {
+    setText('xr-frames', `${Math.round(((frame - drawnCount.frame) * 1000) / (now - drawnCount.at))} frames`);
+  }
+  drawnCount = { frame, at: now };
+  setText('xr-error', uncaught ?? 'None');
 }
 
 /** Whether this is a desktop: a mouse or a trackpad, that can hover. */

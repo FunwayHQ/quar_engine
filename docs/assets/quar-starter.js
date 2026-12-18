@@ -19,7 +19,7 @@
 
 import {
   FACES_AND_HANDS_FILES, SKY_FILES, SPLAT_FILES, STARTER_FILES,
-} from './quar-starter-files.js?v=f4edec9dc7';
+} from './quar-starter-files.js?v=485c2a3f02';
 
 /**
  * The zips, by name: the folder each unpacks into, what it holds, and its

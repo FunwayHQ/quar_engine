@@ -614,18 +614,26 @@ splat: yes
     for (const way of UPRIGHT) $('upright').add(new Option(way.words, way.id));
     for (const unit of UNITS) $('units').add(new Option(unit.words, unit.id));
 
+    // To tell on a phone what darkens the browser's AR view (an Android
+    // phone's was black, 2026-12-18): `?spark=off` leaves Spark out (the
+    // shadow alone is placed), `?antialias=on` smooths the canvas's edges.
+    const asked = new URLSearchParams(location.search);
+    const withSpark = asked.get('spark') !== 'off';
     // Splats are blended many deep: smoothing the canvas's edges took two to
     // five times as long to draw them on a laptop's Intel chip.
-    const ready = prepareSession({ capture: true, phoneHeight: PHONE_HEIGHT, antialias: false }).then((prepared) => {
+    const antialias = asked.get('antialias') === 'on';
+    const ready = prepareSession({ capture: true, phoneHeight: PHONE_HEIGHT, antialias }).then((prepared) => {
       ({ THREE, session, camera, scene } = prepared);
       const { renderer } = prepared;
       wireCapture(session);
       // Spark draws every splat in the scene, sorted for the camera.
-      const spark = new SparkRenderer({ renderer });
-      scene.add(spark);
+      const spark = withSpark ? new SparkRenderer({ renderer }) : null;
+      if (spark) scene.add(spark);
 
       piece = new SplatPiece(THREE, SplatMesh);
       piece.root.visible = false;
+      // Without Spark, the splat is kept out of the scene.
+      if (!spark) piece.root.remove(piece.inner);
       scene.add(piece.root);
 
       // The ring to aim with, as large as the splat's footprint.

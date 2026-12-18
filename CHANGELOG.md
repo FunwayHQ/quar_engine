@@ -973,6 +973,15 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- **What darkens the splat demo on Android, to be found on the phone**
+  (2026-12-18). On an Android phone the splat demo's view on the browser's
+  AR was black, with no plant, no ring and no message, while the other demos
+  showed the camera; on the emulated phone it draws. "More" on the browser's
+  AR now says how many frames a second are drawn and the last error nothing
+  caught (every demo), and the splat demo takes `?spark=off` (Spark left
+  out) and `?antialias=on` (smoothed edges, as every other demo has) to
+  tell which is to blame.
+
 - **Sizes typed to the millimetre** (2026-12-18; the user's report from the
   iPhone, with a code printed 14.5 cm wide: "it's 14.5 but I cannot set it,
   only 14 or 15"; their choice, millimetres with a hint).
