@@ -9,6 +9,10 @@
 //     imports it as `three`, which a page's import map turns into the page's
 //     own copy, so that the page and the loader share one Three.js (models
 //     made by another copy fail its `instanceof` checks).
+//   docs/assets/vendor/RoomEnvironment.min.js  its soft room
+//     (examples/jsm/environments/RoomEnvironment.js): a room of bright
+//     panels for PMREMGenerator to make an environment of, which models
+//     reflect and are lit by; Three.js left out as for the loader.
 //   docs/assets/vendor/Pass.min.js          examples/jsm/postprocessing/Pass.js
 //     (Pass and FullScreenQuad), which Spark, the splat renderer hosted in
 //     vendor/spark/ (sdk/vendor-spark.mjs), imports as
@@ -47,6 +51,12 @@ export default [
     input: 'node_modules/three/examples/jsm/loaders/GLTFLoader.js',
     external: ['three'],
     output: { file: '../docs/assets/vendor/GLTFLoader.min.js', format: 'es', banner: LICENCE },
+    plugins: [terser({ format: { comments: /@license/ } })],
+  },
+  {
+    input: 'node_modules/three/examples/jsm/environments/RoomEnvironment.js',
+    external: ['three'],
+    output: { file: '../docs/assets/vendor/RoomEnvironment.min.js', format: 'es', banner: LICENCE },
     plugins: [terser({ format: { comments: /@license/ } })],
   },
   {

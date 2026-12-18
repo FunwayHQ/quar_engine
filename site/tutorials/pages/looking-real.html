@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Looking like it's there</title>
+  <!-- [importmap] -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js",
+        "three/addons/loaders/GLTFLoader.js":
+          "./vendor/GLTFLoader.min.js",
+        "three/addons/environments/RoomEnvironment.js":
+          "./vendor/RoomEnvironment.min.js"
+      }
+    }
+  </script>
+  <!-- [/importmap] -->
+  <style>
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #hint {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      bottom: calc(env(safe-area-inset-bottom) + 96px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    #actions {
+      position: absolute; left: 0; right: 0;
+      bottom: calc(env(safe-area-inset-bottom) + 28px);
+      display: flex; justify-content: center; gap: 12px;
+    }
+    button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    [hidden] { display: none !important; }
+    #loading { color: #c9c3d8; max-width: 30em; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  </style>
+</head>
+<body>
+  <main>
+    <div id="stage">
+      <canvas id="scene"></canvas>
+      <p id="hint" hidden></p>
+      <div id="actions" hidden>
+        <button id="place-btn" type="button" disabled>Place</button>
+        <button id="move-btn" type="button" hidden>Move</button>
+      </div>
+    </div>
+
+    <div id="start">
+      <h1>Looking like it's there</h1>
+      <p>An armchair lit as the room is, with a soft shadow.</p>
+      <p id="loading" role="status">Loading the model.</p>
+      <button id="start-btn" type="button" disabled>Start</button>
+      <p id="start-error" hidden></p>
+    </div>
+  </main>
+
+  <script type="module">
+    import * as THREE from 'three';
+    // [import]
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import {
+      RoomEnvironment,
+    } from 'three/addons/environments/RoomEnvironment.js';
+    // [/import]
+    import {
+      ARSession, preferenceFromAddress, threadFromAddress,
+    } from './quar/quar-sdk.js';
+
+    const $ = (id) => document.getElementById(id);
+
+    // [renderer]
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true,
+    });
+    renderer.shadowMap.enabled = true;
+    // Bright parts rolled off gently, the model's own colours kept:
+    // made for showing products as they are.
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 1;
+    // [/renderer]
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+
+    // [room]
+    // Light from all round, and something for the model to reflect:
+    // a room of soft bright panels, made into an environment once.
+    const OWN_ROOM_LIGHT = 0.9;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem
+      .fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = OWN_ROOM_LIGHT;
+    pmrem.dispose();
+    // [/room]
+
+    // [probe]
+    // The room's own light from all round, where the browser
+    // measures it: dark until then.
+    const probe = new THREE.LightProbe();
+    probe.intensity = 0;
+    scene.add(probe);
+    // [/probe]
+
+    // The ring that shows where the model would stand.
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    );
+    ring.visible = false;
+    scene.add(ring);
+
+    let holder = null; // the model on its base, once loaded
+    let size = null; // its width, height and depth
+    let sun = null; // the light that casts its shadow
+    let shadowFloor = null; // what the shadow falls on
+    let status = 'Loading the model.'; // said until it is ready
+
+    async function loadModel(address) {
+      try {
+        const gltf = await new GLTFLoader().loadAsync(address);
+        const model = gltf.scene;
+        const box = new THREE.Box3().setFromObject(model, true);
+        if (box.isEmpty()) throw new Error('it has nothing to draw');
+        size = box.getSize(new THREE.Vector3());
+        holder = onItsBase(model, box);
+        castAShadow(holder);
+        holder.add(contactShadow(size));
+        say('');
+      } catch (err) {
+        say(`The model could not be loaded: ${err.message}`);
+      }
+    }
+
+    function say(words) {
+      status = words;
+      $('loading').textContent = words || 'The model is ready.';
+    }
+
+    loadModel('./model.glb'); // not awaited: the page goes on
+
+    // A group whose origin is the middle of the model's base.
+    function onItsBase(model, box) {
+      const base = box.getCenter(new THREE.Vector3());
+      base.y = box.min.y;
+      model.position.sub(base);
+      const group = new THREE.Group();
+      group.add(model);
+      return group;
+    }
+
+    // [shadow]
+    // The page's own light: from above and to the model's right, a
+    // little in front, so that its shadow falls beside the model and
+    // not only behind it. It casts the shadow on a floor that shows
+    // nothing but shadow. Both go in the holder.
+    const OWN_SUN = 1.6;
+    const OWN_SHADOW = 0.4; // how dark the shadow is, 0 to 1
+
+    function castAShadow(group) {
+      const reach = Math.max(size.x, size.y, size.z);
+      group.traverse((part) => {
+        if (!part.isMesh) return;
+        part.castShadow = true;
+        part.receiveShadow = true; // its arms shade its seat
+      });
+      sun = new THREE.DirectionalLight(0xffffff, OWN_SUN);
+      sun.position.set(1, 2, 0.6).setLength(2 * reach);
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(1024, 1024);
+      // The box the shadow is worked out in, as the light sees it:
+      // round the model and its shadow, and no larger, so that the
+      // shadow map's pixels are spent where the shadow falls.
+      const view = sun.shadow.camera;
+      view.left = view.bottom = -1.2 * reach;
+      view.right = view.top = 1.2 * reach;
+      view.near = 0.5 * reach;
+      view.far = 4 * reach;
+      view.updateProjectionMatrix();
+      // Soft at its edge, as a shadow in a room is; and pushed a
+      // little away from the surfaces that cast it, so that they do
+      // not shade themselves in stripes.
+      sun.shadow.radius = 4;
+      sun.shadow.normalBias = 0.01 * reach;
+      group.add(sun, sun.target); // it shines at the holder's origin
+      shadowFloor = new THREE.Mesh(
+        new THREE.PlaneGeometry(4 * reach, 4 * reach)
+          .rotateX(-Math.PI / 2),
+        new THREE.ShadowMaterial({ opacity: OWN_SHADOW }),
+      );
+      shadowFloor.receiveShadow = true;
+      group.add(shadowFloor);
+    }
+    // [/shadow]
+
+    // [contact]
+    // Where it touches the floor, the room's light from all round is
+    // blocked too: a soft shade under its footprint, whichever way the
+    // light comes from. A picture of a soft round shade, drawn once,
+    // stretched to the footprint, darkening what is under it.
+    function contactShadow(size) {
+      const picture = document.createElement('canvas');
+      picture.width = picture.height = 128;
+      const pen = picture.getContext('2d');
+      const shade = pen.createRadialGradient(64, 64, 0, 64, 64, 64);
+      shade.addColorStop(0, 'rgba(0, 0, 0, 0.55)');
+      shade.addColorStop(0.5, 'rgba(0, 0, 0, 0.3)');
+      shade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      pen.fillStyle = shade;
+      pen.fillRect(0, 0, 128, 128);
+      const disc = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.3 * size.x, 1.3 * size.z)
+          .rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({
+          map: new THREE.CanvasTexture(picture),
+          transparent: true, depthWrite: false,
+        }),
+      );
+      // A hair above the floor the other shadow falls on.
+      disc.position.y = 0.002 * size.y;
+      disc.renderOrder = -1; // under the model, drawn first
+      return disc;
+    }
+    // [/contact]
+
+    // [estimate]
+    // Each frame: the room's light, where the browser measures it
+    // (its own AR, on Android). Eased towards each new estimate, so
+    // that the light does not flicker: most of the way in a second,
+    // however many frames a second are drawn.
+    const SETTLE = 0.4; // seconds, for all but a third of the way
+    const LOWEST = THREE.MathUtils.degToRad(30); // the sun, at least
+    const up = new THREE.Vector3(0, 1, 0); // the world is levelled
+    const towards = new THREE.Vector3();
+    const colour = new THREE.Color();
+    const floorLight = new THREE.Color();
+    const fromAllRound = new THREE.Vector3();
+    const target = new THREE.SphericalHarmonics3();
+    const turn = new THREE.Quaternion();
+    let litByRoom = false;
+
+    function matchTheRoom(seconds) {
+      const light = session.light;
+      litByRoom = light !== null;
+      if (!light || !sun) return;
+      const ease = 1 - Math.exp(-seconds / SETTLE);
+      // The light from all round, from the browser's harmonics.
+      if (light.harmonics) {
+        target.fromArray(light.harmonics);
+        probe.sh.lerp(target, probe.intensity === 0 ? 1 : ease);
+        probe.intensity = 1;
+      }
+      // The soft room now only gives the model something to reflect.
+      scene.environmentIntensity = 0.3 * OWN_ROOM_LIGHT;
+      // The main light: its colour and strength, as Three.js's own
+      // estimated light takes them (strength the largest of the
+      // three, colour the three over it).
+      const [r, g, b] = light.intensity;
+      const strength = Math.max(1, r, g, b);
+      colour.setRGB(r / strength, g / strength, b / strength);
+      sun.color.lerp(colour, ease);
+      sun.intensity += (strength - sun.intensity) * ease;
+      // Where it comes from, raised to 30 degrees above the floor
+      // at least: a shadow from a light near the floor would run
+      // off the floor it falls on, and ARCore's guess at a light
+      // from below is no use to a shadow.
+      if (light.direction) {
+        towards.fromArray(light.direction);
+        if (towards.y < Math.sin(LOWEST)) {
+          towards.y = 0;
+          if (towards.lengthSq() < 1e-6) towards.set(0, 0, 1);
+          towards.setLength(Math.cos(LOWEST)).setY(Math.sin(LOWEST));
+        }
+        // From the world into the holder's own axes, which are turned.
+        holder.getWorldQuaternion(turn).invert();
+        towards.applyQuaternion(turn).setLength(sun.position.length());
+        sun.position.lerp(towards, ease);
+      }
+      // How dark its shadow is: the share of the floor's light that
+      // comes straight from the main light, which the model blocks.
+      shadowFloor.material.opacity += (shadowShare() - shadowFloor
+        .material.opacity) * ease;
+    }
+
+    function shadowShare() {
+      const height = sun.position.y / sun.position.length();
+      const direct = sun.intensity * Math.max(0, height)
+        * luminance(sun.color);
+      probe.sh.getIrradianceAt(up, fromAllRound);
+      floorLight.setRGB(fromAllRound.x, fromAllRound.y, fromAllRound.z);
+      const round = probe.intensity * luminance(floorLight);
+      const share = direct / Math.max(direct + round, 1e-6);
+      return THREE.MathUtils.clamp(share, 0.1, 0.7);
+    }
+
+    function luminance(c) {
+      return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    }
+    // [/estimate]
+
+    const session = await ARSession.create({
+      renderer, scene, camera,
+      stage: $('stage'),
+      engine: async () => {
+        const engine = await import('./quar/pkg/quar_engine.js');
+        await engine.default({
+          module_or_path: './quar/pkg/quar_engine_bg.wasm',
+        });
+        return engine;
+      },
+      engineWorker: './quar/quar-engine-worker.js',
+      prefer: preferenceFromAddress(),
+      engineThread: threadFromAddress(),
+      // On the engine, sizes by the phone held 1.4 m above the floor.
+      phoneHeight: 1.4,
+    });
+
+    // [frame]
+    let hit = null; // where the model would stand, or null
+    let placed = false;
+
+    session.onFrame((frame) => {
+      grow(); // into its real size, after the world changed size
+      if (placed) matchTheRoom(frame.delta);
+      if (!placed) {
+        const landing = session.hitTest();
+        hit = landing && !landing.upright ? landing : null;
+        ring.visible = hit !== null;
+        if (hit) ring.position.fromArray(hit.position);
+      }
+      showHint();
+      $('place-btn').disabled = hit === null || holder === null;
+    });
+    // [/frame]
+
+    // [hint]
+    function showHint() {
+      let words = '';
+      if (holder === null) {
+        words = status; // loading, or why it could not be loaded
+      } else if (placed) {
+        words = litByRoom
+          ? 'Lit by the room, as the browser measures its light.'
+          : 'Lit by the page\'s own light: the room\'s is not '
+            + 'measured here.';
+      } else if (hit === null) {
+        words = 'Point at the floor and move the phone slowly '
+          + 'from side to side.';
+      }
+      if ($('hint').textContent !== words) $('hint').textContent = words;
+      $('hint').hidden = words === '';
+    }
+    // [/hint]
+
+    // [place]
+    function place() {
+      if (!session.running || hit === null || holder === null) return;
+      if (placed) return;
+      holder.position.fromArray(hit.position);
+      // Its front (+z) towards the person holding the phone.
+      const turned = camera.getWorldQuaternion(new THREE.Quaternion());
+      const away = new THREE.Vector3(0, 1, -1).applyQuaternion(turned);
+      holder.rotation.set(0, Math.atan2(-away.x, -away.z), 0);
+      holder.scale.setScalar(1);
+      scene.add(holder);
+      session.hold(holder);
+      placed = true;
+      ring.visible = false;
+      $('place-btn').hidden = true;
+      $('move-btn').hidden = false;
+    }
+
+    function takeUp() {
+      growing = null;
+      if (placed) {
+        session.release(holder);
+        scene.remove(holder);
+      }
+      placed = false;
+      hit = null;
+      $('place-btn').hidden = false;
+      $('move-btn').hidden = true;
+    }
+    // [/place]
+
+    // [rescale]
+    // The world made larger or smaller: grown back into its real size
+    // over 0.8 s, as in "A model of your own".
+    const GROW_MS = 800;
+    let growing = null; // { from, start } while it grows
+    const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+    session.onRescale(() => {
+      if (!placed) return;
+      if (lessMotion.matches) {
+        holder.scale.setScalar(1);
+        return;
+      }
+      growing = { from: holder.scale.x, start: performance.now() };
+    });
+
+    function grow() {
+      if (growing === null) return;
+      const since = performance.now() - growing.start;
+      const t = Math.min(since / GROW_MS, 1);
+      const eased = t * t * (3 - 2 * t);
+      holder.scale.setScalar(growing.from ** (1 - eased));
+      if (t === 1) growing = null;
+    }
+    // [/rescale]
+
+    $('place-btn').addEventListener('click', place);
+    $('move-btn').addEventListener('click', takeUp);
+    session.onReset(takeUp);
+    session.onSelect(() => {
+      if (!session.can.overlay) place();
+    });
+
+    window.ar = {
+      THREE, renderer, scene, camera, session, probe,
+      get holder() { return holder; },
+      get size() { return size; },
+      get sun() { return sun; },
+      get shadowFloor() { return shadowFloor; },
+      get placed() { return placed; },
+      get litByRoom() { return litByRoom; },
+    };
+
+    $('start-btn').addEventListener('click', async () => {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        await session.start(); // first, while the tap still counts
+      } catch (err) {
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+      $('actions').hidden = false;
+    });
+    $('start-btn').disabled = false;
+
+    session.onEnd(() => {
+      takeUp();
+      $('start').hidden = false;
+      $('actions').hidden = true;
+      $('hint').hidden = true;
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) => {
+      console.error(err);
+      $('hint').textContent = 'Tracking stopped. Reload to start.';
+      $('hint').hidden = false;
+    });
+  </script>
+</body>
+</html>

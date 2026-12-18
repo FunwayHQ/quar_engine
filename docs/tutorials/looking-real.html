@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Looking like it's there: QUAR tutorials</title>
+  <meta name="description" content="Make a model look as though it stands in the room: a soft room for it to reflect, tone mapping, a soft shadow on the real floor, and the room&#x27;s own light where the browser measures it.">
+  <link rel="canonical" href="https://engine.quar.pro/tutorials/looking-real.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Looking like it&#x27;s there: QUAR tutorials">
+  <meta property="og:description" content="Make a model look as though it stands in the room: a soft room for it to reflect, tone mapping, a soft shadow on the real floor, and the room&#x27;s own light where the browser measures it.">
+  <meta property="og:url" content="https://engine.quar.pro/tutorials/looking-real.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Looking like it's there", "description": "Make a model look as though it stands in the room: a soft room for it to reflect, tone mapping, a soft shadow on the real floor, and the room's own light where the browser measures it.", "url": "https://engine.quar.pro/tutorials/looking-real.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 5, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
+  <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
+  <link rel="stylesheet" href="../assets/quar.css?v=1364863e2c">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=1364863e2c">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=1364863e2c">
+</head>
+<body class="site tutorials">
+  <a class="skip" href="#text">Skip to the text</a>
+
+  <header class="wrap site-header">
+    <a class="site-logo" href="../" aria-label="QUAR Engine, home">
+      <img src="../assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+    </a>
+    <nav class="site-nav" aria-label="Sections">
+      <a href="../#demos">Demos</a>
+      <a href="./">Tutorials</a>
+      <a class="nav-optional" href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="wrap" id="text">
+<article class="lesson"><header class="lesson-head"><p class="lesson-place"><a href="./">Tutorials</a>, 5 of 18</p><h1>Looking like it's there</h1><p class="lesson-lede">Make a model look as though it stands in the room: a soft room for it to reflect, tone mapping, a soft shadow on the real floor, and the room's own light where the browser measures it.</p></header><aside class="try" aria-labelledby="try-title"><div class="try-code try-far"><svg class="qr" viewBox="0 0 41 41" role="img" aria-label="QR code of the finished page's address, engine.quar.pro/tutorials/try/looking-real.html" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect width="41" height="41" fill="#fff"/><path fill="#000" d="M4 4h7v1h-7zM12 4h1v1h-1zM17 4h2v1h-2zM21 4h1v1h-1zM25 4h2v1h-2zM30 4h7v1h-7zM4 5h1v1h-1zM10 5h1v1h-1zM12 5h4v1h-4zM17 5h2v1h-2zM23 5h4v1h-4zM28 5h1v1h-1zM30 5h1v1h-1zM36 5h1v1h-1zM4 6h1v1h-1zM6 6h3v1h-3zM10 6h1v1h-1zM12 6h2v1h-2zM15 6h1v1h-1zM17 6h2v1h-2zM20 6h1v1h-1zM22 6h2v1h-2zM25 6h1v1h-1zM27 6h1v1h-1zM30 6h1v1h-1zM32 6h3v1h-3zM36 6h1v1h-1zM4 7h1v1h-1zM6 7h3v1h-3zM10 7h1v1h-1zM15 7h2v1h-2zM18 7h1v1h-1zM20 7h2v1h-2zM25 7h4v1h-4zM30 7h1v1h-1zM32 7h3v1h-3zM36 7h1v1h-1zM4 8h1v1h-1zM6 8h3v1h-3zM10 8h1v1h-1zM12 8h1v1h-1zM14 8h1v1h-1zM16 8h2v1h-2zM19 8h5v1h-5zM25 8h1v1h-1zM30 8h1v1h-1zM32 8h3v1h-3zM36 8h1v1h-1zM4 9h1v1h-1zM10 9h1v1h-1zM15 9h2v1h-2zM19 9h2v1h-2zM22 9h1v1h-1zM27 9h2v1h-2zM30 9h1v1h-1zM36 9h1v1h-1zM4 10h7v1h-7zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h1v1h-1zM28 10h1v1h-1zM30 10h7v1h-7zM14 11h1v1h-1zM16 11h2v1h-2zM19 11h2v1h-2zM22 11h3v1h-3zM26 11h2v1h-2zM4 12h1v1h-1zM7 12h6v1h-6zM15 12h1v1h-1zM18 12h1v1h-1zM21 12h1v1h-1zM24 12h1v1h-1zM26 12h4v1h-4zM32 12h1v1h-1zM34 12h3v1h-3zM4 13h2v1h-2zM8 13h2v1h-2zM13 13h7v1h-7zM21 13h3v1h-3zM25 13h3v1h-3zM32 13h3v1h-3zM5 14h1v1h-1zM7 14h1v1h-1zM10 14h2v1h-2zM14 14h2v1h-2zM17 14h1v1h-1zM19 14h3v1h-3zM24 14h4v1h-4zM29 14h1v1h-1zM32 14h3v1h-3zM36 14h1v1h-1zM5 15h1v1h-1zM9 15h1v1h-1zM12 15h2v1h-2zM15 15h1v1h-1zM17 15h1v1h-1zM19 15h1v1h-1zM21 15h1v1h-1zM23 15h2v1h-2zM27 15h2v1h-2zM31 15h1v1h-1zM34 15h3v1h-3zM5 16h3v1h-3zM10 16h3v1h-3zM15 16h3v1h-3zM24 16h1v1h-1zM28 16h1v1h-1zM30 16h2v1h-2zM35 16h2v1h-2zM4 17h3v1h-3zM9 17h1v1h-1zM12 17h2v1h-2zM15 17h4v1h-4zM21 17h2v1h-2zM25 17h3v1h-3zM29 17h1v1h-1zM31 17h1v1h-1zM33 17h1v1h-1zM5 18h3v1h-3zM10 18h1v1h-1zM13 18h1v1h-1zM16 18h4v1h-4zM21 18h1v1h-1zM23 18h1v1h-1zM30 18h1v1h-1zM33 18h1v1h-1zM6 19h2v1h-2zM11 19h1v1h-1zM13 19h2v1h-2zM17 19h1v1h-1zM20 19h1v1h-1zM23 19h1v1h-1zM26 19h1v1h-1zM28 19h2v1h-2zM31 19h1v1h-1zM33 19h2v1h-2zM36 19h1v1h-1zM4 20h2v1h-2zM7 20h1v1h-1zM9 20h6v1h-6zM16 20h1v1h-1zM19 20h1v1h-1zM22 20h3v1h-3zM26 20h1v1h-1zM28 20h5v1h-5zM4 21h4v1h-4zM12 21h3v1h-3zM16 21h2v1h-2zM19 21h1v1h-1zM22 21h2v1h-2zM30 21h1v1h-1zM32 21h1v1h-1zM34 21h3v1h-3zM6 22h1v1h-1zM8 22h3v1h-3zM12 22h1v1h-1zM15 22h1v1h-1zM19 22h3v1h-3zM23 22h2v1h-2zM26 22h2v1h-2zM31 22h1v1h-1zM33 22h2v1h-2zM36 22h1v1h-1zM5 23h2v1h-2zM11 23h1v1h-1zM14 23h1v1h-1zM17 23h1v1h-1zM20 23h1v1h-1zM22 23h1v1h-1zM24 23h1v1h-1zM27 23h1v1h-1zM32 23h5v1h-5zM5 24h4v1h-4zM10 24h1v1h-1zM12 24h1v1h-1zM16 24h1v1h-1zM18 24h3v1h-3zM22 24h2v1h-2zM28 24h1v1h-1zM31 24h1v1h-1zM33 24h1v1h-1zM36 24h1v1h-1zM4 25h2v1h-2zM7 25h3v1h-3zM13 25h4v1h-4zM21 25h4v1h-4zM26 25h2v1h-2zM32 25h3v1h-3zM4 26h1v1h-1zM8 26h1v1h-1zM10 26h1v1h-1zM12 26h1v1h-1zM15 26h4v1h-4zM24 26h2v1h-2zM27 26h1v1h-1zM29 26h2v1h-2zM33 26h4v1h-4zM4 27h1v1h-1zM7 27h3v1h-3zM15 27h1v1h-1zM19 27h1v1h-1zM21 27h1v1h-1zM24 27h1v1h-1zM28 27h2v1h-2zM34 27h3v1h-3zM4 28h2v1h-2zM8 28h1v1h-1zM10 28h3v1h-3zM16 28h1v1h-1zM18 28h1v1h-1zM28 28h5v1h-5zM36 28h1v1h-1zM12 29h1v1h-1zM15 29h2v1h-2zM18 29h4v1h-4zM26 29h1v1h-1zM28 29h1v1h-1zM32 29h1v1h-1zM34 29h2v1h-2zM4 30h7v1h-7zM12 30h3v1h-3zM17 30h3v1h-3zM21 30h1v1h-1zM23 30h3v1h-3zM27 30h2v1h-2zM30 30h1v1h-1zM32 30h1v1h-1zM34 30h1v1h-1zM4 31h1v1h-1zM10 31h1v1h-1zM12 31h1v1h-1zM15 31h4v1h-4zM21 31h2v1h-2zM24 31h1v1h-1zM27 31h2v1h-2zM32 31h5v1h-5zM4 32h1v1h-1zM6 32h3v1h-3zM10 32h1v1h-1zM12 32h2v1h-2zM15 32h2v1h-2zM18 32h4v1h-4zM24 32h1v1h-1zM26 32h7v1h-7zM36 32h1v1h-1zM4 33h1v1h-1zM6 33h3v1h-3zM10 33h1v1h-1zM12 33h1v1h-1zM17 33h1v1h-1zM20 33h5v1h-5zM26 33h2v1h-2zM29 33h1v1h-1zM31 33h1v1h-1zM33 33h4v1h-4zM4 34h1v1h-1zM6 34h3v1h-3zM10 34h1v1h-1zM13 34h4v1h-4zM19 34h1v1h-1zM21 34h1v1h-1zM23 34h1v1h-1zM25 34h1v1h-1zM29 34h1v1h-1zM31 34h3v1h-3zM35 34h2v1h-2zM4 35h1v1h-1zM10 35h1v1h-1zM14 35h1v1h-1zM17 35h2v1h-2zM22 35h3v1h-3zM26 35h1v1h-1zM31 35h6v1h-6zM4 36h7v1h-7zM12 36h1v1h-1zM16 36h2v1h-2zM19 36h1v1h-1zM21 36h1v1h-1zM23 36h1v1h-1zM27 36h2v1h-2zM30 36h4v1h-4z"/></svg><span class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div><div class="try-text"><h2 class="try-title" id="try-title">The finished page</h2><p class="try-far">Point your phone's camera at the code to open the page there.</p><p><a class="btn btn-primary" href="try/looking-real.html">Open the finished page</a></p><p class="try-room try-far">No phone to hand? <a href="try/looking-real.html?tracking=preview">Try it in a made-up room</a> on this computer.</p><p class="try-address try-far">engine.quar.pro/tutorials/try/looking-real.html</p></div></aside><div class="lesson-text"><p><a href="model.html">A model of your own</a> stands an armchair on the floor at its real size. It looks placed, but not quite there: it is lit the same in a dark room as in a bright one, its wood and fabric reflect nothing, and its shadow is a crisp grey patch. This page takes the same armchair and works on four things that make the difference:</p>
+<ul><li>the colours on the screen, which tone mapping keeps from burning out;</li><li>light from all round, from a soft room the model can reflect;</li><li>a shadow on the real floor, soft at its edge and as dark as the room's light makes it;</li><li>the room's own light, where the browser measures it: on Android, on the browser's own AR.</li></ul>
+<p>Everything else, from loading the model to placing it, is as in <a href="model.html">A model of your own</a>, and is not explained again here.</p>
+<h2 id="the-soft-room-hosted">The soft room, hosted</h2>
+<p>Three.js makes the light from all round out of a small scene of its own, <code>RoomEnvironment</code>: a box of a room with a few bright panels in it, like a photographer's studio. It comes with Three.js's examples, not in <code>three.module.min.js</code>, so QUAR's site hosts it as one small file made from the same release (2 KB), and the starter has it as <code>vendor/RoomEnvironment.min.js</code>. The import map gives it Three.js's own name for it:</p>
+<figure class="cut"><figcaption>looking-real.html</figcaption><pre class="code" tabindex="0"><code>&lt;script type="importmap"&gt;
+  {
+    "imports": {
+      "three": "./vendor/three.module.min.js",
+      "three/addons/loaders/GLTFLoader.js":
+        "./vendor/GLTFLoader.min.js",
+      "three/addons/environments/RoomEnvironment.js":
+        "./vendor/RoomEnvironment.min.js"
+    }
+  }
+&lt;/script&gt;</code></pre></figure>
+<figure class="cut"><figcaption>looking-real.html</figcaption><pre class="code" tabindex="0"><code>import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import {
+  RoomEnvironment,
+} from 'three/addons/environments/RoomEnvironment.js';</code></pre></figure>
+<h2 id="colours-on-the-screen">Colours on the screen</h2>
+<p>The renderer works out light in linear units, which can be brighter than a screen can show. Without tone mapping, anything brighter than white is cut off at white: a lit armrest burns out to a flat patch. Tone mapping rolls the bright end off gently. Three.js offers several curves; <code>NeutralToneMapping</code> was made for showing products as they are, keeping their colours where other curves shift them:</p>
+<figure class="cut"><figcaption>looking-real.html</figcaption><pre class="code" tabindex="0"><code>const renderer = new THREE.WebGLRenderer({
+  canvas: $('scene'), alpha: true, antialias: true,
+});
+renderer.shadowMap.enabled = true;
+<span class="note">// Bright parts rolled off gently, the model's own colours kept:</span>
+<span class="note">// made for showing products as they are.</span>
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1;</code></pre></figure>
+<p><code>toneMappingExposure</code> makes the whole drawing brighter or darker before the curve. The camera's picture is not tone mapped: on the QUAR engine it is a video under the page's canvas, and on the browser's AR the browser draws it itself. Only the model is.</p>
+<h2 id="light-from-all-round">Light from all round</h2>
+<p>A real armchair is lit from everywhere: the ceiling, the walls, the floor. Its varnished wood reflects whatever is bright about it. The hemisphere light of <a href="model.html">A model of your own</a> gives the first, roughly, and nothing of the second. An environment gives both. <code>PMREMGenerator</code> draws the soft room once from every side and blurs it for every roughness, and the scene's <code>environment</code> lights and is reflected by every material that takes light (<code>MeshStandardMaterial</code>, which glTF's materials become):</p>
+<figure class="cut"><figcaption>looking-real.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// Light from all round, and something for the model to reflect:</span>
+<span class="note">// a room of soft bright panels, made into an environment once.</span>
+const OWN_ROOM_LIGHT = 0.9;
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem
+  .fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = OWN_ROOM_LIGHT;
+pmrem.dispose();</code></pre></figure>
+<p>The soft room is made up: the model reflects a studio, not the room it stands in. Reflecting the real room would take a picture of it all round, which no phone's browser hands a page. A soft, blurred room reflects nothing that could be recognised as wrong. <code>environmentIntensity</code> says how strongly it lights the model; the page turns it down once the room's own light is measured (below).</p>
+<h2 id="a-soft-shadow">A soft shadow</h2>
+<p>The shadow is cast by a light of the page's own, on a floor that draws nothing but shadow (<code>ShadowMaterial</code>), as in <a href="model.html">A model of your own</a>. Here the light comes from the model's right and only a little from in front: from behind the person holding the phone, as in <a href="model.html">A model of your own</a>, the shadow falls behind the model, which hides most of it. Three things make it look less drawn on:</p>
+<ul><li><strong>Its box.</strong> A shadow is worked out in a box round what casts it, as the light sees it (<code>sun.shadow.camera</code>), drawn into a picture of 1024 by 1024 pixels. The tighter the box round the model, the more of those pixels fall on the shadow, and the cleaner its edge.</li><li><strong>Its edge.</strong> <code>shadow.radius</code> blurs the shadow's edge over a few of those pixels, as a shadow in a room is soft. Three.js's <code>PCFShadowMap</code>, the renderer's default, takes it.</li><li><strong>No stripes.</strong> A surface can shade itself in stripes where the shadow picture's pixels are coarser than the surface; <code>normalBias</code> pushes the test a little off each surface, by a share of the model's size.</li></ul>
+<p>The model also takes shadow on itself (<code>receiveShadow</code>), so that its arms shade its seat:</p>
+<figure class="cut"><figcaption>looking-real.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The page's own light: from above and to the model's right, a</span>
+<span class="note">// little in front, so that its shadow falls beside the model and</span>
+<span class="note">// not only behind it. It casts the shadow on a floor that shows</span>
+<span class="note">// nothing but shadow. Both go in the holder.</span>
+const OWN_SUN = 1.6;
+const OWN_SHADOW = 0.4; <span class="note">// how dark the shadow is, 0 to 1</span>
+
+function castAShadow(group) {
+  const reach = Math.max(size.x, size.y, size.z);
+  group.traverse((part) =&gt; {
+    if (!part.isMesh) return;
+    part.castShadow = true;
+    part.receiveShadow = true; <span class="note">// its arms shade its seat</span>
+  });
+  sun = new THREE.DirectionalLight(0xffffff, OWN_SUN);
+  sun.position.set(1, 2, 0.6).setLength(2 * reach);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  <span class="note">// The box the shadow is worked out in, as the light sees it:</span>
+  <span class="note">// round the model and its shadow, and no larger, so that the</span>
+  <span class="note">// shadow map's pixels are spent where the shadow falls.</span>
+  const view = sun.shadow.camera;
+  view.left = view.bottom = -1.2 * reach;
+  view.right = view.top = 1.2 * reach;
+  view.near = 0.5 * reach;
+  view.far = 4 * reach;
+  view.updateProjectionMatrix();
+  <span class="note">// Soft at its edge, as a shadow in a room is; and pushed a</span>
+  <span class="note">// little away from the surfaces that cast it, so that they do</span>
+  <span class="note">// not shade themselves in stripes.</span>
+  sun.shadow.radius = 4;
+  sun.shadow.normalBias = 0.01 * reach;
+  group.add(sun, sun.target); <span class="note">// it shines at the holder's origin</span>
+  shadowFloor = new THREE.Mesh(
+    new THREE.PlaneGeometry(4 * reach, 4 * reach)
+      .rotateX(-Math.PI / 2),
+    new THREE.ShadowMaterial({ opacity: OWN_SHADOW }),
+  );
+  shadowFloor.receiveShadow = true;
+  group.add(shadowFloor);
+}</code></pre></figure>
+<p>How dark the shadow is (<code>opacity</code>) is the share of the floor's light that the model blocks: where light comes mostly from one lamp, a deep shadow; where it comes from all round, as under a grey sky, a faint one. The page's own guess is 0.4.</p>
+<p>Where a thing touches the floor, it also blocks the light from all round, whichever way the strongest light comes from: under a chair, between its legs, the floor is darker even under a grey sky. A soft round shade under its footprint does that, drawn once on a canvas and stretched to the model's width and depth:</p>
+<figure class="cut"><figcaption>looking-real.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// Where it touches the floor, the room's light from all round is</span>
+<span class="note">// blocked too: a soft shade under its footprint, whichever way the</span>
+<span class="note">// light comes from. A picture of a soft round shade, drawn once,</span>
+<span class="note">// stretched to the footprint, darkening what is under it.</span>
+function contactShadow(size) {
+  const picture = document.createElement('canvas');
+  picture.width = picture.height = 128;
+  const pen = picture.getContext('2d');
+  const shade = pen.createRadialGradient(64, 64, 0, 64, 64, 64);
+  shade.addColorStop(0, 'rgba(0, 0, 0, 0.55)');
+  shade.addColorStop(0.5, 'rgba(0, 0, 0, 0.3)');
+  shade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  pen.fillStyle = shade;
+  pen.fillRect(0, 0, 128, 128);
+  const disc = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.3 * size.x, 1.3 * size.z)
+      .rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(picture),
+      transparent: true, depthWrite: false,
+    }),
+  );
+  <span class="note">// A hair above the floor the other shadow falls on.</span>
+  disc.position.y = 0.002 * size.y;
+  disc.renderOrder = -1; <span class="note">// under the model, drawn first</span>
+  return disc;
+}</code></pre></figure>
+<p>It is drawn first (<code>renderOrder</code> -1) and writes no depth, so that the model is drawn over it, and a hair above the floor the other shadow falls on, so that the two do not flicker through each other. <a href="splat.html">A splat of your own</a> stands its splat on the same kind of shade, since a splat casts no shadow at all.</p>
+<h2 id="the-room-s-own-light">The room's own light</h2>
+<p>On Android, the browser's own AR (WebXR) can measure the light in the room from the camera's picture: where the strongest light comes from, its colour and strength, and the light from everywhere else. QUAR's AR session asks for it, and hands it to the page as <code>session.light</code>, or null where there is none. <code>session.can.light</code> says whether the session has it at all. On the QUAR engine (an iPhone) and in the made-up room there is none, and the page keeps its own light.</p>
+<p><code>session.light</code> has three parts, in the session's world (Y up):</p>
+<ul><li><code>direction</code>, a unit vector towards the strongest light, or null where none stands out;</li><li><code>intensity</code>, its colour and strength, as red, green and blue in linear units;</li><li><code>harmonics</code>, the light from everywhere else, as 27 numbers: nine spherical harmonics for each of red, green and blue, in the order Three.js's <code>LightProbe</code> takes them.</li></ul>
+<p>The light from everywhere else goes into a <code>LightProbe</code>, which lights everything as the scene's environment does, but from the room. It starts dark, at intensity 0, until there is something to put in it:</p>
+<figure class="cut"><figcaption>looking-real.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The room's own light from all round, where the browser</span>
+<span class="note">// measures it: dark until then.</span>
+const probe = new THREE.LightProbe();
+probe.intensity = 0;
+scene.add(probe);</code></pre></figure>
+<p>Each frame, the page moves its own lights towards the room's, eased by the time since the frame before (<code>frame.delta</code>): most of the way in a second, at thirty frames a second or sixty, so that the light does not flicker as the estimate changes:</p>
+<figure class="cut"><figcaption>looking-real.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// Each frame: the room's light, where the browser measures it</span>
+<span class="note">// (its own AR, on Android). Eased towards each new estimate, so</span>
+<span class="note">// that the light does not flicker: most of the way in a second,</span>
+<span class="note">// however many frames a second are drawn.</span>
+const SETTLE = 0.4; <span class="note">// seconds, for all but a third of the way</span>
+const LOWEST = THREE.MathUtils.degToRad(30); <span class="note">// the sun, at least</span>
+const up = new THREE.Vector3(0, 1, 0); <span class="note">// the world is levelled</span>
+const towards = new THREE.Vector3();
+const colour = new THREE.Color();
+const floorLight = new THREE.Color();
+const fromAllRound = new THREE.Vector3();
+const target = new THREE.SphericalHarmonics3();
+const turn = new THREE.Quaternion();
+let litByRoom = false;
+
+function matchTheRoom(seconds) {
+  const light = session.light;
+  litByRoom = light !== null;
+  if (!light || !sun) return;
+  const ease = 1 - Math.exp(-seconds / SETTLE);
+  <span class="note">// The light from all round, from the browser's harmonics.</span>
+  if (light.harmonics) {
+    target.fromArray(light.harmonics);
+    probe.sh.lerp(target, probe.intensity === 0 ? 1 : ease);
+    probe.intensity = 1;
+  }
+  <span class="note">// The soft room now only gives the model something to reflect.</span>
+  scene.environmentIntensity = 0.3 * OWN_ROOM_LIGHT;
+  <span class="note">// The main light: its colour and strength, as Three.js's own</span>
+  <span class="note">// estimated light takes them (strength the largest of the</span>
+  <span class="note">// three, colour the three over it).</span>
+  const [r, g, b] = light.intensity;
+  const strength = Math.max(1, r, g, b);
+  colour.setRGB(r / strength, g / strength, b / strength);
+  sun.color.lerp(colour, ease);
+  sun.intensity += (strength - sun.intensity) * ease;
+  <span class="note">// Where it comes from, raised to 30 degrees above the floor</span>
+  <span class="note">// at least: a shadow from a light near the floor would run</span>
+  <span class="note">// off the floor it falls on, and ARCore's guess at a light</span>
+  <span class="note">// from below is no use to a shadow.</span>
+  if (light.direction) {
+    towards.fromArray(light.direction);
+    if (towards.y &lt; Math.sin(LOWEST)) {
+      towards.y = 0;
+      if (towards.lengthSq() &lt; 1e-6) towards.set(0, 0, 1);
+      towards.setLength(Math.cos(LOWEST)).setY(Math.sin(LOWEST));
+    }
+    <span class="note">// From the world into the holder's own axes, which are turned.</span>
+    holder.getWorldQuaternion(turn).invert();
+    towards.applyQuaternion(turn).setLength(sun.position.length());
+    sun.position.lerp(towards, ease);
+  }
+  <span class="note">// How dark its shadow is: the share of the floor's light that</span>
+  <span class="note">// comes straight from the main light, which the model blocks.</span>
+  shadowFloor.material.opacity += (shadowShare() - shadowFloor
+    .material.opacity) * ease;
+}
+
+function shadowShare() {
+  const height = sun.position.y / sun.position.length();
+  const direct = sun.intensity * Math.max(0, height)
+    * luminance(sun.color);
+  probe.sh.getIrradianceAt(up, fromAllRound);
+  floorLight.setRGB(fromAllRound.x, fromAllRound.y, fromAllRound.z);
+  const round = probe.intensity * luminance(floorLight);
+  const share = direct / Math.max(direct + round, 1e-6);
+  return THREE.MathUtils.clamp(share, 0.1, 0.7);
+}
+
+function luminance(c) {
+  return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+}</code></pre></figure>
+<p>What it does, step by step:</p>
+<ol><li>The probe takes the room's light from all round.</li><li>The soft room is turned down to three tenths: it stays for the model to reflect, while the probe lights it.</li><li>The page's own light takes the room's main light's colour and strength. Three.js's own estimated light does the same: the strength is the largest of red, green and blue, at least 1, and the colour is the three over it.</li><li>It moves to where the room's light comes from, but never lower than 30 degrees above the floor. A shadow from a light near the floor runs off the floor it falls on, and a light from below casts no shadow on a floor at all.</li><li>The shadow is made as dark as the share of the floor's light that comes straight from the main light, worked out from the light's strength and height and the probe's light on a floor facing up, and kept between 0.1 and 0.7.</li></ol>
+<p>The page says which light it uses:</p>
+<figure class="cut"><figcaption>looking-real.html</figcaption><pre class="code" tabindex="0"><code>function showHint() {
+  let words = '';
+  if (holder === null) {
+    words = status; <span class="note">// loading, or why it could not be loaded</span>
+  } else if (placed) {
+    words = litByRoom
+      ? 'Lit by the room, as the browser measures its light.'
+      : 'Lit by the page\'s own light: the room\'s is not '
+        + 'measured here.';
+  } else if (hit === null) {
+    words = 'Point at the floor and move the phone slowly '
+      + 'from side to side.';
+  }
+  if ($('hint').textContent !== words) $('hint').textContent = words;
+  $('hint').hidden = words === '';
+}</code></pre></figure>
+<h2 id="growing-into-its-size">Growing into its size</h2>
+<p>On the QUAR engine the world changes size as the tracking learns real distances, and the page grows the armchair back into its real size over 0.8 seconds, as <a href="model.html">A model of your own</a> does:</p>
+<figure class="cut"><figcaption>looking-real.html</figcaption><pre class="code" tabindex="0"><code><span class="note">// The world made larger or smaller: grown back into its real size</span>
+<span class="note">// over 0.8 s, as in "A model of your own".</span>
+const GROW_MS = 800;
+let growing = null; <span class="note">// { from, start } while it grows</span>
+const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+session.onRescale(() =&gt; {
+  if (!placed) return;
+  if (lessMotion.matches) {
+    holder.scale.setScalar(1);
+    return;
+  }
+  growing = { from: holder.scale.x, start: performance.now() };
+});
+
+function grow() {
+  if (growing === null) return;
+  const since = performance.now() - growing.start;
+  const t = Math.min(since / GROW_MS, 1);
+  const eased = t * t * (3 - 2 * t);
+  holder.scale.setScalar(growing.from ** (1 - eased));
+  if (t === 1) growing = null;
+}</code></pre></figure>
+<h2 id="what-it-cannot-do">What it cannot do</h2>
+<ul><li><strong>Nothing of the room hides it.</strong> A chair leg in front of it, a table, the person's hand: the model is drawn over all of them.</li><li><strong>Its shadow falls on one floor.</strong> It is drawn on a plane at the model's base. It does not climb a wall behind it or fall on a rug's edge, and nothing real casts its shadow on the model.</li><li><strong>The light estimate is the browser's.</strong> It is ARCore's guess from the camera's picture, which the camera's own exposure has already evened out. How close it comes in a real room has not been measured here, and Safari on an iPhone gives none.</li></ul>
+<h2 id="try-it">Try it</h2>
+<p>In the made-up room (<code>?tracking=preview</code>), walk back with S, drag the view down to the floor in front of the table, and Place. Compare it with <a href="model.html">A model of your own</a>'s armchair: the wood has a sheen, the fabric is lit from the side as well as from above, and the shadow is soft. The made-up room has no light estimate, so the hint says the page's own light is used.</p>
+<p>On an Android phone with ARCore, the browser's own AR runs: Place the armchair, then turn on a lamp or step to a window. The light on the armchair and its shadow follow over a second or so. On an iPhone, the QUAR engine runs, and the page's own light is used.</p>
+<aside class="lesson-note"><p>This page has not yet been tried on a phone, and the light estimate has been tried only with a made-up one in an emulated phone: the emulated phone the site's tests use has none.</p></aside>
+<details class="whole-page"><summary>The whole page, <code>looking-real.html</code></summary><pre class="code" tabindex="0"><code>&lt;!DOCTYPE html&gt;
+&lt;html lang="en"&gt;
+&lt;head&gt;
+  &lt;meta charset="utf-8"&gt;
+  &lt;meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover"&gt;
+  &lt;title&gt;Looking like it's there&lt;/title&gt;
+  &lt;script type="importmap"&gt;
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js",
+        "three/addons/loaders/GLTFLoader.js":
+          "./vendor/GLTFLoader.min.js",
+        "three/addons/environments/RoomEnvironment.js":
+          "./vendor/RoomEnvironment.min.js"
+      }
+    }
+  &lt;/script&gt;
+  &lt;style&gt;
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #hint {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      bottom: calc(env(safe-area-inset-bottom) + 96px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    #actions {
+      position: absolute; left: 0; right: 0;
+      bottom: calc(env(safe-area-inset-bottom) + 28px);
+      display: flex; justify-content: center; gap: 12px;
+    }
+    button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+    }
+    button:disabled { opacity: 0.45; }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    [hidden] { display: none !important; }
+    #loading { color: #c9c3d8; max-width: 30em; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;main&gt;
+    &lt;div id="stage"&gt;
+      &lt;canvas id="scene"&gt;&lt;/canvas&gt;
+      &lt;p id="hint" hidden&gt;&lt;/p&gt;
+      &lt;div id="actions" hidden&gt;
+        &lt;button id="place-btn" type="button" disabled&gt;Place&lt;/button&gt;
+        &lt;button id="move-btn" type="button" hidden&gt;Move&lt;/button&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+
+    &lt;div id="start"&gt;
+      &lt;h1&gt;Looking like it's there&lt;/h1&gt;
+      &lt;p&gt;An armchair lit as the room is, with a soft shadow.&lt;/p&gt;
+      &lt;p id="loading" role="status"&gt;Loading the model.&lt;/p&gt;
+      &lt;button id="start-btn" type="button" disabled&gt;Start&lt;/button&gt;
+      &lt;p id="start-error" hidden&gt;&lt;/p&gt;
+    &lt;/div&gt;
+  &lt;/main&gt;
+
+  &lt;script type="module"&gt;
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import {
+      RoomEnvironment,
+    } from 'three/addons/environments/RoomEnvironment.js';
+    import {
+      ARSession, preferenceFromAddress, threadFromAddress,
+    } from './quar/quar-sdk.js';
+
+    const $ = (id) =&gt; document.getElementById(id);
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: true,
+    });
+    renderer.shadowMap.enabled = true;
+    <span class="note">// Bright parts rolled off gently, the model's own colours kept:</span>
+    <span class="note">// made for showing products as they are.</span>
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 1;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+
+    <span class="note">// Light from all round, and something for the model to reflect:</span>
+    <span class="note">// a room of soft bright panels, made into an environment once.</span>
+    const OWN_ROOM_LIGHT = 0.9;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem
+      .fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = OWN_ROOM_LIGHT;
+    pmrem.dispose();
+
+    <span class="note">// The room's own light from all round, where the browser</span>
+    <span class="note">// measures it: dark until then.</span>
+    const probe = new THREE.LightProbe();
+    probe.intensity = 0;
+    scene.add(probe);
+
+    <span class="note">// The ring that shows where the model would stand.</span>
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    );
+    ring.visible = false;
+    scene.add(ring);
+
+    let holder = null; <span class="note">// the model on its base, once loaded</span>
+    let size = null; <span class="note">// its width, height and depth</span>
+    let sun = null; <span class="note">// the light that casts its shadow</span>
+    let shadowFloor = null; <span class="note">// what the shadow falls on</span>
+    let status = 'Loading the model.'; <span class="note">// said until it is ready</span>
+
+    async function loadModel(address) {
+      try {
+        const gltf = await new GLTFLoader().loadAsync(address);
+        const model = gltf.scene;
+        const box = new THREE.Box3().setFromObject(model, true);
+        if (box.isEmpty()) throw new Error('it has nothing to draw');
+        size = box.getSize(new THREE.Vector3());
+        holder = onItsBase(model, box);
+        castAShadow(holder);
+        holder.add(contactShadow(size));
+        say('');
+      } catch (err) {
+        say(`The model could not be loaded: ${err.message}`);
+      }
+    }
+
+    function say(words) {
+      status = words;
+      $('loading').textContent = words || 'The model is ready.';
+    }
+
+    loadModel('./model.glb'); <span class="note">// not awaited: the page goes on</span>
+
+    <span class="note">// A group whose origin is the middle of the model's base.</span>
+    function onItsBase(model, box) {
+      const base = box.getCenter(new THREE.Vector3());
+      base.y = box.min.y;
+      model.position.sub(base);
+      const group = new THREE.Group();
+      group.add(model);
+      return group;
+    }
+
+    <span class="note">// The page's own light: from above and to the model's right, a</span>
+    <span class="note">// little in front, so that its shadow falls beside the model and</span>
+    <span class="note">// not only behind it. It casts the shadow on a floor that shows</span>
+    <span class="note">// nothing but shadow. Both go in the holder.</span>
+    const OWN_SUN = 1.6;
+    const OWN_SHADOW = 0.4; <span class="note">// how dark the shadow is, 0 to 1</span>
+
+    function castAShadow(group) {
+      const reach = Math.max(size.x, size.y, size.z);
+      group.traverse((part) =&gt; {
+        if (!part.isMesh) return;
+        part.castShadow = true;
+        part.receiveShadow = true; <span class="note">// its arms shade its seat</span>
+      });
+      sun = new THREE.DirectionalLight(0xffffff, OWN_SUN);
+      sun.position.set(1, 2, 0.6).setLength(2 * reach);
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(1024, 1024);
+      <span class="note">// The box the shadow is worked out in, as the light sees it:</span>
+      <span class="note">// round the model and its shadow, and no larger, so that the</span>
+      <span class="note">// shadow map's pixels are spent where the shadow falls.</span>
+      const view = sun.shadow.camera;
+      view.left = view.bottom = -1.2 * reach;
+      view.right = view.top = 1.2 * reach;
+      view.near = 0.5 * reach;
+      view.far = 4 * reach;
+      view.updateProjectionMatrix();
+      <span class="note">// Soft at its edge, as a shadow in a room is; and pushed a</span>
+      <span class="note">// little away from the surfaces that cast it, so that they do</span>
+      <span class="note">// not shade themselves in stripes.</span>
+      sun.shadow.radius = 4;
+      sun.shadow.normalBias = 0.01 * reach;
+      group.add(sun, sun.target); <span class="note">// it shines at the holder's origin</span>
+      shadowFloor = new THREE.Mesh(
+        new THREE.PlaneGeometry(4 * reach, 4 * reach)
+          .rotateX(-Math.PI / 2),
+        new THREE.ShadowMaterial({ opacity: OWN_SHADOW }),
+      );
+      shadowFloor.receiveShadow = true;
+      group.add(shadowFloor);
+    }
+
+    <span class="note">// Where it touches the floor, the room's light from all round is</span>
+    <span class="note">// blocked too: a soft shade under its footprint, whichever way the</span>
+    <span class="note">// light comes from. A picture of a soft round shade, drawn once,</span>
+    <span class="note">// stretched to the footprint, darkening what is under it.</span>
+    function contactShadow(size) {
+      const picture = document.createElement('canvas');
+      picture.width = picture.height = 128;
+      const pen = picture.getContext('2d');
+      const shade = pen.createRadialGradient(64, 64, 0, 64, 64, 64);
+      shade.addColorStop(0, 'rgba(0, 0, 0, 0.55)');
+      shade.addColorStop(0.5, 'rgba(0, 0, 0, 0.3)');
+      shade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      pen.fillStyle = shade;
+      pen.fillRect(0, 0, 128, 128);
+      const disc = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.3 * size.x, 1.3 * size.z)
+          .rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({
+          map: new THREE.CanvasTexture(picture),
+          transparent: true, depthWrite: false,
+        }),
+      );
+      <span class="note">// A hair above the floor the other shadow falls on.</span>
+      disc.position.y = 0.002 * size.y;
+      disc.renderOrder = -1; <span class="note">// under the model, drawn first</span>
+      return disc;
+    }
+
+    <span class="note">// Each frame: the room's light, where the browser measures it</span>
+    <span class="note">// (its own AR, on Android). Eased towards each new estimate, so</span>
+    <span class="note">// that the light does not flicker: most of the way in a second,</span>
+    <span class="note">// however many frames a second are drawn.</span>
+    const SETTLE = 0.4; <span class="note">// seconds, for all but a third of the way</span>
+    const LOWEST = THREE.MathUtils.degToRad(30); <span class="note">// the sun, at least</span>
+    const up = new THREE.Vector3(0, 1, 0); <span class="note">// the world is levelled</span>
+    const towards = new THREE.Vector3();
+    const colour = new THREE.Color();
+    const floorLight = new THREE.Color();
+    const fromAllRound = new THREE.Vector3();
+    const target = new THREE.SphericalHarmonics3();
+    const turn = new THREE.Quaternion();
+    let litByRoom = false;
+
+    function matchTheRoom(seconds) {
+      const light = session.light;
+      litByRoom = light !== null;
+      if (!light || !sun) return;
+      const ease = 1 - Math.exp(-seconds / SETTLE);
+      <span class="note">// The light from all round, from the browser's harmonics.</span>
+      if (light.harmonics) {
+        target.fromArray(light.harmonics);
+        probe.sh.lerp(target, probe.intensity === 0 ? 1 : ease);
+        probe.intensity = 1;
+      }
+      <span class="note">// The soft room now only gives the model something to reflect.</span>
+      scene.environmentIntensity = 0.3 * OWN_ROOM_LIGHT;
+      <span class="note">// The main light: its colour and strength, as Three.js's own</span>
+      <span class="note">// estimated light takes them (strength the largest of the</span>
+      <span class="note">// three, colour the three over it).</span>
+      const [r, g, b] = light.intensity;
+      const strength = Math.max(1, r, g, b);
+      colour.setRGB(r / strength, g / strength, b / strength);
+      sun.color.lerp(colour, ease);
+      sun.intensity += (strength - sun.intensity) * ease;
+      <span class="note">// Where it comes from, raised to 30 degrees above the floor</span>
+      <span class="note">// at least: a shadow from a light near the floor would run</span>
+      <span class="note">// off the floor it falls on, and ARCore's guess at a light</span>
+      <span class="note">// from below is no use to a shadow.</span>
+      if (light.direction) {
+        towards.fromArray(light.direction);
+        if (towards.y &lt; Math.sin(LOWEST)) {
+          towards.y = 0;
+          if (towards.lengthSq() &lt; 1e-6) towards.set(0, 0, 1);
+          towards.setLength(Math.cos(LOWEST)).setY(Math.sin(LOWEST));
+        }
+        <span class="note">// From the world into the holder's own axes, which are turned.</span>
+        holder.getWorldQuaternion(turn).invert();
+        towards.applyQuaternion(turn).setLength(sun.position.length());
+        sun.position.lerp(towards, ease);
+      }
+      <span class="note">// How dark its shadow is: the share of the floor's light that</span>
+      <span class="note">// comes straight from the main light, which the model blocks.</span>
+      shadowFloor.material.opacity += (shadowShare() - shadowFloor
+        .material.opacity) * ease;
+    }
+
+    function shadowShare() {
+      const height = sun.position.y / sun.position.length();
+      const direct = sun.intensity * Math.max(0, height)
+        * luminance(sun.color);
+      probe.sh.getIrradianceAt(up, fromAllRound);
+      floorLight.setRGB(fromAllRound.x, fromAllRound.y, fromAllRound.z);
+      const round = probe.intensity * luminance(floorLight);
+      const share = direct / Math.max(direct + round, 1e-6);
+      return THREE.MathUtils.clamp(share, 0.1, 0.7);
+    }
+
+    function luminance(c) {
+      return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    }
+
+    const session = await ARSession.create({
+      renderer, scene, camera,
+      stage: $('stage'),
+      engine: async () =&gt; {
+        const engine = await import('./quar/pkg/quar_engine.js');
+        await engine.default({
+          module_or_path: './quar/pkg/quar_engine_bg.wasm',
+        });
+        return engine;
+      },
+      engineWorker: './quar/quar-engine-worker.js',
+      prefer: preferenceFromAddress(),
+      engineThread: threadFromAddress(),
+      <span class="note">// On the engine, sizes by the phone held 1.4 m above the floor.</span>
+      phoneHeight: 1.4,
+    });
+
+    let hit = null; <span class="note">// where the model would stand, or null</span>
+    let placed = false;
+
+    session.onFrame((frame) =&gt; {
+      grow(); <span class="note">// into its real size, after the world changed size</span>
+      if (placed) matchTheRoom(frame.delta);
+      if (!placed) {
+        const landing = session.hitTest();
+        hit = landing &amp;&amp; !landing.upright ? landing : null;
+        ring.visible = hit !== null;
+        if (hit) ring.position.fromArray(hit.position);
+      }
+      showHint();
+      $('place-btn').disabled = hit === null || holder === null;
+    });
+
+    function showHint() {
+      let words = '';
+      if (holder === null) {
+        words = status; <span class="note">// loading, or why it could not be loaded</span>
+      } else if (placed) {
+        words = litByRoom
+          ? 'Lit by the room, as the browser measures its light.'
+          : 'Lit by the page\'s own light: the room\'s is not '
+            + 'measured here.';
+      } else if (hit === null) {
+        words = 'Point at the floor and move the phone slowly '
+          + 'from side to side.';
+      }
+      if ($('hint').textContent !== words) $('hint').textContent = words;
+      $('hint').hidden = words === '';
+    }
+
+    function place() {
+      if (!session.running || hit === null || holder === null) return;
+      if (placed) return;
+      holder.position.fromArray(hit.position);
+      <span class="note">// Its front (+z) towards the person holding the phone.</span>
+      const turned = camera.getWorldQuaternion(new THREE.Quaternion());
+      const away = new THREE.Vector3(0, 1, -1).applyQuaternion(turned);
+      holder.rotation.set(0, Math.atan2(-away.x, -away.z), 0);
+      holder.scale.setScalar(1);
+      scene.add(holder);
+      session.hold(holder);
+      placed = true;
+      ring.visible = false;
+      $('place-btn').hidden = true;
+      $('move-btn').hidden = false;
+    }
+
+    function takeUp() {
+      growing = null;
+      if (placed) {
+        session.release(holder);
+        scene.remove(holder);
+      }
+      placed = false;
+      hit = null;
+      $('place-btn').hidden = false;
+      $('move-btn').hidden = true;
+    }
+
+    <span class="note">// The world made larger or smaller: grown back into its real size</span>
+    <span class="note">// over 0.8 s, as in "A model of your own".</span>
+    const GROW_MS = 800;
+    let growing = null; <span class="note">// { from, start } while it grows</span>
+    const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+    session.onRescale(() =&gt; {
+      if (!placed) return;
+      if (lessMotion.matches) {
+        holder.scale.setScalar(1);
+        return;
+      }
+      growing = { from: holder.scale.x, start: performance.now() };
+    });
+
+    function grow() {
+      if (growing === null) return;
+      const since = performance.now() - growing.start;
+      const t = Math.min(since / GROW_MS, 1);
+      const eased = t * t * (3 - 2 * t);
+      holder.scale.setScalar(growing.from ** (1 - eased));
+      if (t === 1) growing = null;
+    }
+
+    $('place-btn').addEventListener('click', place);
+    $('move-btn').addEventListener('click', takeUp);
+    session.onReset(takeUp);
+    session.onSelect(() =&gt; {
+      if (!session.can.overlay) place();
+    });
+
+    window.ar = {
+      THREE, renderer, scene, camera, session, probe,
+      get holder() { return holder; },
+      get size() { return size; },
+      get sun() { return sun; },
+      get shadowFloor() { return shadowFloor; },
+      get placed() { return placed; },
+      get litByRoom() { return litByRoom; },
+    };
+
+    $('start-btn').addEventListener('click', async () =&gt; {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        await session.start(); <span class="note">// first, while the tap still counts</span>
+      } catch (err) {
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+      $('actions').hidden = false;
+    });
+    $('start-btn').disabled = false;
+
+    session.onEnd(() =&gt; {
+      takeUp();
+      $('start').hidden = false;
+      $('actions').hidden = true;
+      $('hint').hidden = true;
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) =&gt; {
+      console.error(err);
+      $('hint').textContent = 'Tracking stopped. Reload to start.';
+      $('hint').hidden = false;
+    });
+  &lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;</code></pre></details>
+<p>Next, a Gaussian splat: a model drawn quite unlike one of triangles, whose light is in its colours.</p></div><nav class="lesson-steps" aria-label="Tutorials before and after"><a class="lesson-step-link before" href="gestures.html" rel="prev"><span>Before</span>Move, turn and size with your fingers</a><a class="lesson-step-link after" href="splat.html" rel="next"><span>Next</span>A splat of your own</a></nav></article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>QUAR Engine is open source under the MIT licence.</p>
+      <nav class="footer-links" aria-label="Project links">
+        <a href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">The SDK's reference</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/CHANGELOG.md">Changelog</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

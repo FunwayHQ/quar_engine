@@ -117,6 +117,7 @@ READER_FILES = [
     ("vendor/aframe.min.js", "assets/vendor/aframe.min.js", True, STARTER),
     ("vendor/LICENSE-aframe.txt", "assets/vendor/LICENSE-aframe.txt", False, STARTER),
     ("vendor/GLTFLoader.min.js", "assets/vendor/GLTFLoader.min.js", True, STARTER),
+    ("vendor/RoomEnvironment.min.js", "assets/vendor/RoomEnvironment.min.js", True, STARTER),
     ("picture.jpg", "assets/demo-target.jpg", False, STARTER),
     ("qr-code.svg", "assets/demo-qr.svg", False, STARTER),
     ("model.glb", "assets/models/arm_chair_01-1k-1.glb", False, STARTER),

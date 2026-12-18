@@ -4395,7 +4395,9 @@ test.describe('a thing put down on a floor taken to be there', () => {
     const seen = await onTheGuess(page, 'door');
     console.log(`the door on the guess: ${JSON.stringify(seen)}`);
     expectSetOnTheFloor(seen, 'door');
-    // At its real size, by the phone held 1.4 m above the floor found.
+    // At its real size, by the phone held 1.4 m above the floor found
+    // (grown into it over 0.8 s where the world was sized after it was set).
+    await expect.poll(() => portalNow(page).then((state) => state.scale), { timeout: 5_000 }).toBe(1);
     const now = await portalNow(page);
     expect([now.guess, now.holds, now.located, now.scale, now.sizedBy]).toEqual(['set', true, true, 1, 'height']);
     await expect(page.locator('#size')).toHaveText('Real size if the phone is held 1.4 m above the floor: the doorway 90 cm wide and 2.05 m high');
@@ -10493,6 +10495,8 @@ test.describe('the tutorials', () => {
     // Three.js's glTF loader and the model tutorial's armchair, the site's
     // own, with the note of where the armchair came from.
     expect(files['vendor/GLTFLoader.min.js'].equals(fs.readFileSync(path.join(repo, 'docs', 'assets', 'vendor', 'GLTFLoader.min.js')))).toBe(true);
+    // And its soft room, for "Looking like it's there".
+    expect(files['vendor/RoomEnvironment.min.js'].equals(fs.readFileSync(path.join(repo, 'docs', 'assets', 'vendor', 'RoomEnvironment.min.js')))).toBe(true);
     expect(files['model.glb'].equals(fs.readFileSync(path.join(repo, 'docs', 'assets', 'models', 'arm_chair_01-1k-1.glb')))).toBe(true);
     expect(files['model.txt'].toString('utf8')).toContain('CC0');
 
@@ -11217,28 +11221,33 @@ test.describe('the tutorials', () => {
     // was put back to it when the world was sized).
     await expect.poll(() => modelNow(page).then((state) => state.scaleFrom), { timeout: 60_000 }).toBe('height');
     await expect(page.locator('#hint')).toHaveText('At its real size if the phone was held 1.4 m above the floor at the start.', { timeout: 10_000 });
+    // Placed before the world was sized, it grows into its real size.
+    await expect.poll(() => modelNow(page).then((state) => state.scale), { timeout: 5_000 }).toEqual([1, 1, 1]);
     const placed = await modelNow(page);
     expect([placed.backend, placed.thread, placed.units, placed.located]).toEqual(['engine', 'worker', 'assumed', true]);
-    expect(placed.scale).toEqual([1, 1, 1]);
     // Told the phone was held at 1.8 m, the session makes its world, and the
-    // model with it, as many times larger; the page puts the model back to
-    // its real size, standing where it stood.
+    // model with it, as many times larger; the page grows the model back
+    // into its real size over 0.8 s, standing where it stood. Read in the
+    // rescale's own frame, it is still the size the session carried it at.
     const factor = page.evaluate(() => new Promise((resolve) => {
       const { session } = window.ar;
-      const stop = session.onRescale((times) => {
-        if (session.phoneHeight !== 1.8) return;
+      const stop = session.onFrame(() => {
+        if (session.phoneHeight !== 1.8 || window.ar.holder.scale.x === 1) return;
         stop();
-        resolve(times);
+        resolve(window.ar.holder.scale.x);
       });
     }));
     await page.evaluate(() => {
       window.ar.session.phoneHeight = 1.8;
     });
     const times = await factor;
+    const growing = Date.now();
+    await expect.poll(() => modelNow(page).then((state) => state.scale), { timeout: 5_000 }).toEqual([1, 1, 1]);
+    const grew = Date.now() - growing;
     const resized = await modelNow(page);
-    console.log(`a model of your own, on the engine: placed ${placed.above.toFixed(3)} above the floor found, the world made ${times.toFixed(3)} times larger for 1.8 m, then ${resized.above.toFixed(3)} above it`);
+    console.log(`a model of your own, on the engine: placed ${placed.above.toFixed(3)} above the floor found, the world made ${times.toFixed(3)} times larger for 1.8 m, grown back to its real size in ${grew} ms, then ${resized.above.toFixed(3)} above it`);
     expect(Math.abs(Math.log(times))).toBeGreaterThan(0.1);
-    expect(resized.scale).toEqual([1, 1, 1]);
+    expect(grew).toBeGreaterThan(300);
     // Its height its own (the world, levelled again, may tilt it by a hair).
     expect(Math.abs(resized.high - placed.high)).toBeLessThan(1e-3);
     expect(Math.abs(resized.above)).toBeLessThan(0.15);
@@ -11284,6 +11293,185 @@ test.describe('the tutorials', () => {
     await page.waitForTimeout(1000);
     await page.screenshot({ path: testInfo.outputPath('model-tutorial-webxr.png') });
     expect(apart((await modelNow(page)).at, placed.at)).toBeLessThan(0.001);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await tutorialState(page)).held).toEqual([]);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  /** "Looking like it's there": the armchair, its lights and its shadow, as the page has them. */
+  function lookNow(page) {
+    return page.evaluate(() => {
+      const { session, renderer, scene, THREE, holder, sun, shadowFloor, probe, placed, litByRoom } = window.ar;
+      if (!holder) return { loaded: false };
+      const fromSun = sun.position.clone().normalize();
+      return {
+        loaded: true,
+        placed,
+        litByRoom,
+        at: holder.position.toArray(),
+        scale: holder.scale.x,
+        held: session.held.includes(holder),
+        located: placed ? session.located(holder) : null,
+        toneMapping: renderer.toneMapping === THREE.NeutralToneMapping ? 'neutral' : renderer.toneMapping,
+        environment: scene.environment ? scene.environment.isTexture === true : false,
+        environmentIntensity: scene.environmentIntensity,
+        probe: probe.intensity,
+        probeFirst: probe.sh.coefficients[0].toArray(),
+        sun: { intensity: sun.intensity, colour: sun.color.toArray(), towards: fromSun.toArray(), radius: sun.shadow.radius, mapSize: sun.shadow.mapSize.toArray(), casts: sun.castShadow },
+        // Towards the sun in the world, the holder's turn undone.
+        sunInWorld: fromSun.clone().applyQuaternion(holder.quaternion).toArray(),
+        shadow: shadowFloor.material.opacity,
+        shadowMaterial: shadowFloor.material.isShadowMaterial === true,
+        receives: (() => {
+          let all = true;
+          holder.children[0].traverse((part) => { if (part.isMesh && !part.receiveShadow) all = false; });
+          return all;
+        })(),
+        backend: session.backend,
+        scaleFrom: session.scaleFrom,
+        canLight: session.can.light,
+      };
+    });
+  }
+
+  test('looking like it\'s there, in the made-up room: the armchair in a soft room, tone mapped, its shadow soft, lit by the page\'s own light, and said so', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(150_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/looking-real.html?tracking=preview');
+    await expect(page.locator('#loading')).toHaveText('The model is ready.', { timeout: 30_000 });
+    // The soft room, hosted with the site: made into the scene's environment
+    // before the start, Three.js's neutral tone mapping on.
+    const loaded = await lookNow(page);
+    expect([loaded.environment, loaded.toneMapping, loaded.environmentIntensity, loaded.probe]).toEqual([true, 'neutral', 0.9, 0]);
+    expect([loaded.sun.casts, loaded.sun.radius, loaded.sun.mapSize, loaded.shadowMaterial, loaded.receives]).toEqual([true, 4, [1024, 1024], true, true]);
+    await start(page);
+    // On the table top, 75 cm high.
+    await dragTheRoom(page, 0, -360);
+    await expect.poll(() => tutorialState(page).then((state) => state.ring && state.ring[1]), { timeout: 10_000 }).toBeCloseTo(-0.75, 3);
+    await page.click('#place-btn');
+    const placed = await lookNow(page);
+    expect([placed.placed, placed.held, placed.located, placed.scale, placed.backend, placed.canLight]).toEqual([true, true, true, 1, 'preview', false]);
+    // The made-up room measures no light: the page's own, as it was.
+    await expect(page.locator('#hint')).toHaveText('Lit by the page\'s own light: the room\'s is not measured here.');
+    await page.waitForTimeout(500);
+    const still = await lookNow(page);
+    expect([still.litByRoom, still.probe, still.environmentIntensity, still.sun.intensity, still.shadow]).toEqual([false, 0, 0.9, 1.6, 0.4]);
+    await page.screenshot({ path: testInfo.outputPath('looking-real-preview.png') });
+    await page.click('#move-btn');
+    expect((await tutorialState(page)).held).toEqual([]);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('looking like it\'s there, on the engine: on the floor the engine finds, grown into its real size when told another height', async ({ page, baseURL }) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/looking-real.html');
+    await expect(page.locator('#loading')).toHaveText('The model is ready.', { timeout: 30_000 });
+    await start(page);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#place-btn');
+    await expect.poll(() => lookNow(page).then((state) => state.held)).toBe(true);
+    await expect.poll(() => lookNow(page).then((state) => state.scaleFrom), { timeout: 60_000 }).toBe('height');
+    await expect.poll(() => lookNow(page).then((state) => state.scale), { timeout: 5_000 }).toBe(1);
+    const placed = await lookNow(page);
+    expect([placed.backend, placed.canLight, placed.litByRoom, placed.located]).toEqual(['engine', false, false, true]);
+    await expect(page.locator('#hint')).toHaveText('Lit by the page\'s own light: the room\'s is not measured here.');
+    // Told 1.8 m: in the rescale's frame it is the size the session carried
+    // it at, and then grows back into its real size.
+    const carried = page.evaluate(() => new Promise((resolve) => {
+      const { session } = window.ar;
+      const stop = session.onFrame(() => {
+        if (session.phoneHeight !== 1.8 || window.ar.holder.scale.x === 1) return;
+        stop();
+        resolve(window.ar.holder.scale.x);
+      });
+    }));
+    await page.evaluate(() => {
+      window.ar.session.phoneHeight = 1.8;
+    });
+    const times = await carried;
+    const growing = Date.now();
+    await expect.poll(() => lookNow(page).then((state) => state.scale), { timeout: 5_000 }).toBe(1);
+    const grew = Date.now() - growing;
+    console.log(`looking like it's there, on the engine: the world made ${times.toFixed(3)} times larger for 1.8 m, the armchair grown back in ${grew} ms`);
+    expect(Math.abs(Math.log(times))).toBeGreaterThan(0.1);
+    expect(grew).toBeGreaterThan(300);
+    onlyThisSite(requests, baseURL);
+    expect(problems).toEqual([]);
+  });
+
+  test('looking like it\'s there, on the browser\'s own AR: a light estimate (made up: IWER has none) lights it, raised to 30 degrees, its shadow as dark as the room makes it, eased in; then the page\'s own light where there is none', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/tutorials/try/looking-real.html');
+    await expect(page.locator('#loading')).toHaveText('The model is ready.', { timeout: 30_000 });
+    await start(page);
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await press(page, 'place-btn');
+    const placed = await lookNow(page);
+    expect([placed.backend, placed.scale, placed.held, placed.litByRoom]).toEqual(['webxr', 1, true, false]);
+    await expect(page.locator('#hint')).toHaveText('Lit by the page\'s own light: the room\'s is not measured here.');
+    // A warm lamp low to the left, 10 degrees above the floor, and a dim
+    // bluish room all round: as the session would hand it over.
+    const lamp = [-Math.cos((10 * Math.PI) / 180), Math.sin((10 * Math.PI) / 180), 0];
+    const harmonics = [0.3, 0.32, 0.4, ...Array(24).fill(0)];
+    await page.evaluate(([lamp, harmonics]) => {
+      const estimate = { direction: lamp, intensity: [3, 2.4, 1.8], harmonics };
+      window.madeUpLight = estimate;
+      Object.defineProperty(window.ar.session, 'light', { configurable: true, get: () => window.madeUpLight });
+    }, [lamp, harmonics]);
+    await expect(page.locator('#hint')).toHaveText('Lit by the room, as the browser measures its light.');
+    // Eased in: the sun on its way, not there in the first frame.
+    const early = await lookNow(page);
+    expect(early.sun.intensity).toBeLessThan(2.9);
+    await expect.poll(() => lookNow(page).then((state) => Math.abs(state.sun.intensity - 3) + Math.abs(state.shadow - 0.7)), { timeout: 10_000 }).toBeLessThan(0.01);
+    const lit = await lookNow(page);
+    console.log(`looking like it's there, lit by a made-up estimate: ${JSON.stringify(lit)}`);
+    expect(lit.probe).toBe(1);
+    expect(apart(lit.probeFirst, harmonics.slice(0, 3))).toBeLessThan(1e-6);
+    expect(lit.environmentIntensity).toBeCloseTo(0.27, 6);
+    // The colour is the three over the largest: 1, 0.8, 0.6.
+    expect(apart(lit.sun.colour, [1, 0.8, 0.6])).toBeLessThan(0.01);
+    // From the lamp's side, but 30 degrees up, not 10.
+    const elevation = (Math.asin(lit.sunInWorld[1]) * 180) / Math.PI;
+    expect(Math.abs(elevation - 30)).toBeLessThan(1);
+    expect(lit.sunInWorld[0]).toBeLessThan(-0.8);
+    // The shadow as dark as the share of the floor's light the lamp gives,
+    // from the probe's light on a floor facing up.
+    const expected = await page.evaluate(() => {
+      const { THREE, sun, probe } = window.ar;
+      const direct = sun.intensity * (sun.position.y / sun.position.length()) * (0.2126 * sun.color.r + 0.7152 * sun.color.g + 0.0722 * sun.color.b);
+      const all = probe.sh.getIrradianceAt(new THREE.Vector3(0, 1, 0), new THREE.Vector3());
+      const round = 0.2126 * all.x + 0.7152 * all.y + 0.0722 * all.z;
+      return Math.min(0.7, Math.max(0.1, direct / (direct + round)));
+    });
+    expect(Math.abs(lit.shadow - expected)).toBeLessThan(0.01);
+    expect(expected).toBeGreaterThan(0.5);
+    await page.screenshot({ path: testInfo.outputPath('looking-real-lit.png') });
+    // A light from straight overhead, from all round brighter: a fainter
+    // shadow, its sun high.
+    await page.evaluate(() => {
+      window.madeUpLight = { direction: [0, 1, 0], intensity: [1, 1, 1], harmonics: [1.5, 1.5, 1.5, 0, 0.8, 0, 0, 0, 0, ...Array(18).fill(0)] };
+    });
+    await expect.poll(() => lookNow(page).then((state) => state.sunInWorld[1]), { timeout: 10_000 }).toBeGreaterThan(0.999);
+    const overhead = await lookNow(page);
+    expect(overhead.shadow).toBeLessThan(lit.shadow);
+    // No estimate: the page's own light, said so, the lights as they were left.
+    await page.evaluate(() => {
+      window.madeUpLight = null;
+    });
+    await expect(page.locator('#hint')).toHaveText('Lit by the page\'s own light: the room\'s is not measured here.');
+    // Walked round, it stays.
+    await holdPhone(page, { x: 1.0, z: 0.5, down: 60 });
+    await page.waitForTimeout(1000);
+    const after = await lookNow(page);
+    expect(apart(after.at, placed.at)).toBeLessThan(0.001);
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible();
     expect((await tutorialState(page)).held).toEqual([]);

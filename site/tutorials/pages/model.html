@@ -228,6 +228,7 @@
 
     session.onFrame((frame) => {
       if (mixer) mixer.update(frame.delta); // seconds since the last
+      grow(); // into its real size, after the world changed size
       if (!placed) {
         const landing = session.hitTest();
         // Only level ground takes the model: a floor, a table top.
@@ -299,6 +300,7 @@
     }
 
     function takeUp() {
+      growing = null;
       if (placed) {
         session.release(holder);
         scene.remove(holder);
@@ -314,11 +316,33 @@
     // The world made larger or smaller (sized by the phone's height
     // once the floor is found, put in metres from the phone's motion):
     // the session has made the model as much larger, so that it keeps
-    // its size against the room. Back to its real size, about its
-    // base, which stays where it stands.
+    // its size against the room. It grows or shrinks back to its real
+    // size about its base, which stays where it stands, over 0.8 s.
+    const GROW_MS = 800;
+    let growing = null; // { from, start } while it grows
+    const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
     session.onRescale(() => {
-      if (placed) holder.scale.setScalar(1);
+      if (!placed) return;
+      if (lessMotion.matches) {
+        holder.scale.setScalar(1); // at once, where asked
+        return;
+      }
+      // From the size the session carried it at; again from where it
+      // stands if it was still growing.
+      growing = { from: holder.scale.x, start: performance.now() };
     });
+
+    // Each frame: eased in and out, and even on a log scale, so that
+    // growing twice as large looks as quick as shrinking to half.
+    function grow() {
+      if (growing === null) return;
+      const since = performance.now() - growing.start;
+      const t = Math.min(since / GROW_MS, 1);
+      const eased = t * t * (3 - 2 * t);
+      holder.scale.setScalar(growing.from ** (1 - eased));
+      if (t === 1) growing = null;
+    }
     // [/rescale]
 
     $('place-btn').addEventListener('click', place);

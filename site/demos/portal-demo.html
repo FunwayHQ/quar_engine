@@ -102,7 +102,7 @@ three: yes
 <script>
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor,
+      landingOn, GuessedFloor, Growth,
     } from './assets/quar-demo.js?v=0';
     import { prepareRenderer } from './assets/quar-lungs.js?v=0';
     import { Portal, doorOutline, DOOR, VIEW_DISTANCE } from './assets/quar-portal.js?v=0';
@@ -155,6 +155,7 @@ three: yes
 
     let THREE, session, camera, renderer, portal, reticle, solid, dashed, coaching, raycaster, floor, up;
     let guesses;            // a door put down on the floor taken to be there, until the floor under it is found
+    let growth;             // the door growing into its real size after the world changed size
     let light;              // lights the door with its soft room, the first time it is placed
     let hit = null;         // where the outline is: { position, distance }
     let assumed = false;    // on a floor taken to be there, not found
@@ -275,6 +276,7 @@ three: yes
      * are real, else as large as it would look from there.
      */
     function setOnGround(ground) {
+      growth.stop(portal.root);
       portal.root.position.copy(ground.position);
       portal.root.scale.setScalar(sizeFor(ground.distance));
       sizedBy = session.scaleFrom;
@@ -285,6 +287,7 @@ three: yes
     function takeUp() {
       placed = false;
       if (guesses) guesses.clear();
+      if (growth && portal) growth.stop(portal.root);
       if (portal) {
         session.release(portal.root);
         portal.root.visible = false;
@@ -443,6 +446,7 @@ three: yes
       portal.root.visible = false;
       scene.add(portal.root);
       guesses = new GuessedFloor(THREE, session, camera);
+      growth = new Growth(session);
 
       // The outline to aim with: the door's step and the way its leaf
       // swings, dashed where the floor under it is only assumed.
@@ -460,11 +464,12 @@ three: yes
       // The world made larger or smaller: sized by the phone's height once
       // the floor is found, or put in metres from the phone's motion. The
       // session has made the door as much larger, keeping its size against
-      // the room; a door that stands on ground the engine found is now drawn
-      // at its real size instead, about its foot, which stays where it is.
+      // the room; a door that stands on ground the engine found grows or
+      // shrinks into its real size instead, over 0.8 s, about its foot,
+      // which stays where it is.
       session.onRescale(() => {
         if (!placed || guesses.waits(portal.root) || session.scaleFrom === 'scene') return;
-        portal.root.scale.setScalar(1);
+        growth.to(portal.root, 1);
         sizedBy = session.scaleFrom;
         showWords();
       });

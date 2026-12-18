@@ -78,9 +78,11 @@ On the QUAR engine it is not, until the engine has measured distances from the p
 
 <!-- code: model.html#height -->
 
-Each time the world is made larger or smaller (sized by the floor and that height, then put in metres from the phone's motion, then measured again), the session makes what it holds as much larger, so that it keeps its size against the room: right for a box on a table, which should stay where it is in the picture. A model of known size should be its real size instead, so the page makes it so:
+Each time the world is made larger or smaller (sized by the floor and that height, then put in metres from the phone's motion, then measured again), the session makes what it holds as much larger, so that it keeps its size against the room: right for a box on a table, which should stay where it is in the picture. A model of known size should be its real size instead, so the page makes it so. Set at once, the armchair would jump from one size to the other; it grows or shrinks into its real size over 0.8 seconds instead, about its base, eased in and out, and at once where the person has asked their phone for less motion:
 
 <!-- code: model.html#rescale -->
+
+Growing on a log scale (the scale is `from` raised to a power that goes from 1 to 0) makes twice as large take as long, and look as quick, as half as large. The page calls `grow()` from its `onFrame`.
 
 The hint says what the size goes by:
 
@@ -106,7 +108,7 @@ A light shines from above, in front of the model and to its right, and casts the
 
 <!-- code: model.html#shadow -->
 
-The light does not come from the room: the page does not know where the room's lamps or windows are, and a model in a dark room is drawn as brightly as in a light one. Nor does the model reflect the room.
+The light does not come from the room: the page does not know where the room's lamps or windows are, and a model in a dark room is drawn as brightly as in a light one. Nor does the model reflect anything. [Looking like it's there](looking-real.html) gives the same armchair a soft room to reflect, a softer shadow, and the room's own light where the browser measures it.
 
 ## Larger models, and compressed ones
 

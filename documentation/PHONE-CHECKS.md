@@ -645,6 +645,33 @@ good ("Placed, looks good"). How fast it draws there is still to know.
 - On the A51 (the browser's AR), the same, and say whether it draws
   smoothly while the phone turns.
 
+### 25. Looking like it's there, and growing into size (both phones)
+
+The tutorial page of "Looking like it's there": the armchair in a soft
+room, tone mapped, a soft shadow beside it and a shade under it, and, on
+the browser's AR, the room's own light as the browser measures it. The
+light estimate has been tried only with a made-up one in an emulated
+phone, which has none of its own. Also the door to the sea and the model
+tutorial's armchair, which now grow into their real size where they used
+to jump.
+
+<https://engine.quar.pro/tutorials/try/looking-real.html>
+
+- On the A51 (the browser's AR), place the armchair on the floor. Does the
+  hint say "Lit by the room, as the browser measures its light."? Turn a
+  lamp on or off, or stand it near a window and then away from it: within
+  a second or so, does the armchair grow lighter or darker, warmer or
+  cooler, and does its shadow move round to the side the light comes
+  from? Does it look more like it is in the room than in the model
+  tutorial's page (<https://engine.quar.pro/tutorials/try/model.html>)?
+- On the iPhone (the engine), the hint says the page's own light is used.
+  Does the armchair still look right: the fabric not burnt out, the wood
+  with a sheen, a soft shadow beside it and a darker floor under it?
+- On the iPhone, place it before moving the phone side to side, then move
+  it: once the floor is found, does it grow into its real size smoothly,
+  rather than in one step? The same for the door to the sea
+  (<https://engine.quar.pro/portal-demo.html>), put down on a solid outline.
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did

@@ -136,4 +136,4 @@ On a phone, point at the floor and move the phone slowly from side to side until
 
 <!-- page: gestures.html -->
 
-Next, a Gaussian splat: drawn quite unlike a model of triangles, and placed, turned and sized the same way.
+Next, making the armchair look as though it is in the room: its light, its colours and its shadow.

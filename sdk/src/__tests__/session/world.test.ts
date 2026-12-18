@@ -3,7 +3,7 @@
  * so that up is +Y and the start's heading, levelled, is -Z.
  */
 
-import { Levelling, angleOf, conjugate, flipYZ, flipYZQuat, multiply, outsideOutline, rotate, wallAxes } from '../../session/world';
+import { Levelling, angleOf, conjugate, flipYZ, flipYZQuat, multiply, outsideOutline, rotate, turnHarmonics, wallAxes } from '../../session/world';
 import type { Quat, Vec3 } from '../../session/world';
 
 const close = (a: ArrayLike<number>, b: ArrayLike<number>, digits = 9) => {
@@ -157,5 +157,45 @@ describe('outsideOutline', () => {
   it('is Infinity for an outline that is no outline', () => {
     expect(outsideOutline([0, 0, 0, 1, 0, 0], level, [0, 0, 0])).toBe(Infinity);
     expect(outsideOutline(top, [0, 0, 0], [0, -0.8, -1.3])).toBe(Infinity);
+  });
+});
+
+describe('turnHarmonics', () => {
+  /** Light from all round in a direction, by Three.js's basis (SphericalHarmonics3.getBasisAt). */
+  const lightFrom = (harmonics: number[], d: Vec3, channel: number) => {
+    const [x, y, z] = d;
+    const basis = [0.282095, 0.488603 * y, 0.488603 * z, 0.488603 * x, 1.092548 * x * y, 1.092548 * y * z, 0.315392 * (3 * z * z - 1), 1.092548 * x * z, 0.546274 * (x * x - y * y)];
+    return basis.reduce((sum, value, i) => sum + value * harmonics[3 * i + channel], 0);
+  };
+  const random = (seed: number) => () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647 - 0.5;
+  };
+
+  test('light that came from a direction comes from that direction turned, in every channel', () => {
+    const next = random(7);
+    for (let round = 0; round < 20; round += 1) {
+      const harmonics = Array.from({ length: 27 }, next);
+      const axis = [next(), next(), next()];
+      const norm = Math.hypot(...axis);
+      const half = next() * Math.PI;
+      const q: Quat = [(axis[0] / norm) * Math.sin(half), (axis[1] / norm) * Math.sin(half), (axis[2] / norm) * Math.sin(half), Math.cos(half)];
+      const turned = turnHarmonics(q, harmonics);
+      for (let k = 0; k < 10; k += 1) {
+        const raw: Vec3 = [next(), next(), next()];
+        const length = Math.hypot(...raw);
+        const d: Vec3 = [raw[0] / length, raw[1] / length, raw[2] / length];
+        for (let channel = 0; channel < 3; channel += 1) {
+          expect(lightFrom(turned, rotate(q, d), channel)).toBeCloseTo(lightFrom(harmonics, d, channel), 9);
+        }
+      }
+    }
+  });
+
+  test('no turn leaves them as they were; the constant never changes', () => {
+    const harmonics = Array.from({ length: 27 }, (_, i) => Math.sin(i + 1));
+    close(turnHarmonics([0, 0, 0, 1], harmonics), harmonics, 12);
+    const turned = turnHarmonics([0, Math.sin(0.6), 0, Math.cos(0.6)], harmonics);
+    close(turned.slice(0, 3), harmonics.slice(0, 3), 12);
   });
 });

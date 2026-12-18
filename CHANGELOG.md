@@ -6,6 +6,21 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **A tutorial, "Looking like it's there"** (`tutorials/looking-real.html`,
+  2026-12-18, phase 12 round 3). The armchair of "A model of your own" in
+  a soft room it reflects (Three.js's `RoomEnvironment` through
+  `PMREMGenerator`, now hosted as `docs/assets/vendor/RoomEnvironment.min.js`
+  by `npm run vendor:three`, in the starter and fetched by the skill's
+  `get-quar.mjs`), tone mapped (`NeutralToneMapping`), its shadow soft
+  (`shadow.radius`, `normalBias`, a box round the model) and cast from the
+  side so that it shows beside the model, a soft shade under its footprint,
+  and the room's own light where the browser measures it (`session.light`:
+  a `LightProbe` from its harmonics, the page's light taking its colour,
+  strength and direction, kept 30 degrees above the floor, the shadow as
+  dark as that light's share of the floor's light; eased in by time).
+  Fifth in the tutorials' order, after the gestures; the skill offers it
+  (`--page looking-real`). The light estimate has been tried only with a
+  made-up one in the emulated phone (IWER has none); not tried on a phone.
 - **Gaussian splats: a demo and a tutorial** (`splat-demo.html` +
   `docs/assets/quar-splat.js`, `tutorials/splat.html`, 2026-12-18, phase 12
   round 2). A potted plant as a Gaussian splat stands on the floor at its
@@ -778,6 +793,18 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Changed
 
+- **The light from all round is turned into the session's world**
+  (2026-12-18). On the browser's AR, `session.light.harmonics` came as the
+  browser gives them, in its light probe's space, while `direction` was
+  turned into the session's world: they are now turned the same way
+  (`turnHarmonics`: the first band as a vector, the second as a quadratic
+  form), held by a unit test.
+- **The door to the sea and the model tutorial's armchair grow into their
+  real size** (2026-12-18), over 0.8 s, eased and even on a log scale, at
+  once where less motion is asked for, rather than jumping to it when the
+  world is sized by the phone's height or put in metres. As `Gestures` does
+  for what the fingers hold, after the splat on the iPhone ("it was a
+  jump"). The door through `Growth` in `quar-demo.js`.
 - **A thing the fingers hold grows into its new size** (`Gestures`,
   2026-12-18). Placed at a guessed size on the engine, the splat on the
   iPhone was made its real size in one step once the floor was found ("First

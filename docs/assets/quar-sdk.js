@@ -555,6 +555,54 @@ function rotate$3(q, v) {
         v[2] + w * tz + (x * ty - y * tx),
     ];
 }
+/**
+ * Light from all round, as nine spherical harmonics coefficients of RGB (27
+ * numbers, in Three.js's order: the constant, then y, z, x, then xy, yz,
+ * 3z²-1, xz, x²-y²), turned by `q`: light that came from a direction comes
+ * from that direction turned. The first band is a vector, turned as one;
+ * the second is a quadratic form d·Qd with Q symmetric and traceless, turned
+ * as R Q Rᵀ.
+ */
+function turnHarmonics(q, harmonics) {
+    const out = Array.from(harmonics);
+    const r = (v) => rotate$3(q, v);
+    // Three.js's basis constants for the second band.
+    const a = 1.092548;
+    const b = 0.315392;
+    const c = 0.546274;
+    for (let channel = 0; channel < 3; channel += 1) {
+        const at = (i) => harmonics[3 * i + channel];
+        // The first band: the vector (x, y, z) is coefficients 3, 1, 2.
+        const [x, y, z] = r([at(3), at(1), at(2)]);
+        out[3 * 3 + channel] = x;
+        out[3 * 1 + channel] = y;
+        out[3 * 2 + channel] = z;
+        // The second band as a matrix.
+        const xy = (a * at(4)) / 2;
+        const yz = (a * at(5)) / 2;
+        const xz = (a * at(7)) / 2;
+        const Q = [
+            [-b * at(6) + c * at(8), xy, xz],
+            [xy, -b * at(6) - c * at(8), yz],
+            [xz, yz, 2 * b * at(6)],
+        ];
+        // R Q Rᵀ: the columns of R are the turned axes.
+        const R = [r([1, 0, 0]), r([0, 1, 0]), r([0, 0, 1])];
+        const turned = [0, 1, 2].map((i) => [0, 1, 2].map((j) => {
+            let sum = 0;
+            for (let k = 0; k < 3; k += 1)
+                for (let l = 0; l < 3; l += 1)
+                    sum += R[k][i] * Q[k][l] * R[l][j];
+            return sum;
+        }));
+        out[3 * 4 + channel] = (2 * turned[0][1]) / a;
+        out[3 * 5 + channel] = (2 * turned[1][2]) / a;
+        out[3 * 7 + channel] = (2 * turned[0][2]) / a;
+        out[3 * 6 + channel] = turned[2][2] / (2 * b);
+        out[3 * 8 + channel] = (turned[0][0] - turned[1][1]) / (2 * c);
+    }
+    return out;
+}
 function dot(a, b) {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
@@ -5227,7 +5275,8 @@ class WebXRBackend {
         this.lastLight = {
             direction,
             intensity: i ? [i.x, i.y, i.z] : [0, 0, 0],
-            harmonics: estimate.sphericalHarmonicsCoefficients ? Array.from(estimate.sphericalHarmonicsCoefficients) : null,
+            // In the probe's space, as the direction is: turned into the world.
+            harmonics: estimate.sphericalHarmonicsCoefficients ? turnHarmonics(turn, estimate.sphericalHarmonicsCoefficients) : null,
         };
     }
     light() {

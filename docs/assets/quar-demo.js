@@ -23,7 +23,7 @@ import {
   preferenceFromAddress,
   slowDownAdvice,
   threadFromAddress,
-} from './quar-sdk.js?v=1157fce1f5';
+} from './quar-sdk.js?v=1364863e2c';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -63,14 +63,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=1157fce1f5';
+} from './quar-sdk.js?v=1364863e2c';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=1157fce1f5', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=1157fce1f5', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=1364863e2c', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=1364863e2c', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=1157fce1f5', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=1364863e2c', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -201,7 +201,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=1157fce1f5';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=1364863e2c';
 
 // ------------------------------------------------------ a target's size
 
@@ -469,7 +469,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=1157fce1f5');
+    face = await import('./quar-face.js?v=1364863e2c');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -521,7 +521,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=1157fce1f5'), import('./quar-face.js?v=1157fce1f5')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=1364863e2c'), import('./quar-face.js?v=1364863e2c')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -578,7 +578,7 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   const THREE = await loadThree();
   let module;
   try {
-    module = await import('./quar-sky.js?v=1157fce1f5');
+    module = await import('./quar-sky.js?v=1364863e2c');
   } catch (err) {
     throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
   }
@@ -800,6 +800,75 @@ const ALREADY_ON_IT = 0.03;
 const MOST_OFF = 4;
 /** The stage is asked about in squares this many CSS pixels a side: the middle of the one a thing's base is seen in. */
 const ASK_IN_SQUARES_PX = 12;
+
+/** How long a held thing takes to grow or shrink into a new size, in milliseconds (`Growth`). */
+export const GROW_MS = 800;
+
+/**
+ * A held thing grown or shrunk into a new scale over `GROW_MS`, rather than
+ * set at once: eased in and out, and even on a log scale, so that twice as
+ * large takes as long as half as large. For a page that puts a thing back to
+ * its real size when the world changes size (`onRescale`: the session has
+ * just made it as much larger as the world). `to(object, scale)` begins
+ * from the scale it has now; `stop(object)` ends it where it stands, and
+ * `finish(object)` at the scale asked for. Where the session changes its
+ * scale while it grows (the world rescaled again), the growth is carried
+ * along. At once where the person has asked for less motion. As `Gestures`
+ * does for what fingers hold (the user's word on 2026-12-18, after the
+ * splat on an iPhone: "it was a jump").
+ */
+export class Growth {
+  constructor(session, ms = GROW_MS) {
+    this.ms = ms;
+    this.growing = new Map();
+    session.onFrame(() => this.step());
+  }
+
+  to(object, scale) {
+    const from = object.scale.x;
+    const lessMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (lessMotion || !(from > 0) || !(scale > 0) || Math.abs(Math.log(scale / from)) < 0.01) {
+      this.growing.delete(object);
+      object.scale.setScalar(scale);
+      return;
+    }
+    this.growing.set(object, { from, to: scale, start: performance.now(), last: from });
+  }
+
+  /** Whether it is growing. */
+  grows(object) {
+    return this.growing.has(object);
+  }
+
+  stop(object) {
+    this.growing.delete(object);
+  }
+
+  finish(object) {
+    const growth = this.growing.get(object);
+    if (!growth) return;
+    this.growing.delete(object);
+    object.scale.setScalar(growth.to * (object.scale.x / growth.last));
+  }
+
+  step() {
+    const now = performance.now();
+    for (const [object, growth] of this.growing) {
+      // Made larger by the session meanwhile: both ends with it.
+      const carried = object.scale.x / growth.last;
+      if (Math.abs(carried - 1) > 1e-9) {
+        growth.from *= carried;
+        growth.to *= carried;
+      }
+      const t = Math.min((now - growth.start) / this.ms, 1);
+      const eased = t * t * (3 - 2 * t);
+      const scale = t === 1 ? growth.to : growth.from * (growth.to / growth.from) ** eased;
+      object.scale.setScalar(scale);
+      growth.last = scale;
+      if (t === 1) this.growing.delete(object);
+    }
+  }
+}
 
 /**
  * Things put down on a floor taken to be there, before the engine had found

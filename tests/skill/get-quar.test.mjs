@@ -31,6 +31,7 @@ const FILES = [
 const THREE = [
   ['docs/assets/vendor/three.module.min.js', 'vendor/three.module.min.js'],
   ['docs/assets/vendor/GLTFLoader.min.js', 'vendor/GLTFLoader.min.js'],
+  ['docs/assets/vendor/RoomEnvironment.min.js', 'vendor/RoomEnvironment.min.js'],
   ['docs/assets/vendor/LICENSE-three.txt', 'vendor/LICENSE-three.txt'],
 ];
 /** The model the model tutorial's page loads, and the note of where it came from. */

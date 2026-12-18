@@ -419,8 +419,14 @@ session.onFrame(() => {
 ```
 
 `light` also has `direction` (towards the strongest light, or null) and
-`intensity` (linear RGB). The engine gives no estimate: keep the page's
-own lights for it.
+`intensity` (linear RGB), all in the session's world (the harmonics too,
+turned there from the browser's probe). The engine and the made-up room
+give no estimate: keep the page's own lights for them. The tutorial page
+`looking-real` (`--page looking-real`) does both: a soft room
+(`RoomEnvironment`) and the page's own light, then the room's eased in
+where it comes, its main light kept 30 degrees above the floor so that
+the shadow stays on it, and the shadow as dark as that light's share of
+the floor's light.
 
 ## The engine's readings
 

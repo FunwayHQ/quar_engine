@@ -41,7 +41,7 @@ import type {
 import { ARSessionError } from '../errors';
 import { canRecord } from '../capture';
 import { intrinsicsFrom, pictureSizeFor } from '../picture';
-import { conjugate, multiply, normalizeQuat, outsideOutline, rotate, unit, type Quat, type Vec3 } from '../world';
+import { conjugate, multiply, normalizeQuat, outsideOutline, rotate, turnHarmonics, unit, type Quat, type Vec3 } from '../world';
 import { CameraTextureReader } from './CameraTextureReader';
 import { withoutProjectionLayers } from './layers';
 import { WAY_UP_LONGEST, WayUp, greyOf } from './wayUp';
@@ -987,7 +987,8 @@ export class WebXRBackend implements Backend {
     this.lastLight = {
       direction,
       intensity: i ? [i.x, i.y, i.z] : [0, 0, 0],
-      harmonics: estimate.sphericalHarmonicsCoefficients ? Array.from(estimate.sphericalHarmonicsCoefficients) : null,
+      // In the probe's space, as the direction is: turned into the world.
+      harmonics: estimate.sphericalHarmonicsCoefficients ? turnHarmonics(turn, estimate.sphericalHarmonicsCoefficients) : null,
     };
   }
 

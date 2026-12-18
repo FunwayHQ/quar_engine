@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Door to the sea", "description": "A portal in AR, in the phone's browser: a door on your floor opens onto the sea. Walk through into the sea, and back out into the room.", "url": "https://engine.quar.pro/portal-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=1157fce1f5">
+  <link rel="stylesheet" href="assets/quar.css?v=1364863e2c">
   <style>
     /* Three readings share the bar. If they do not all fit, it is the state
        word that gives way: the brackets say the same thing in colour. */
@@ -140,16 +140,16 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=1157fce1f5" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=1364863e2c" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-      landingOn, GuessedFloor,
-    } from './assets/quar-demo.js?v=1157fce1f5';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=1157fce1f5';
-    import { Portal, doorOutline, DOOR, VIEW_DISTANCE } from './assets/quar-portal.js?v=1157fce1f5';
+      landingOn, GuessedFloor, Growth,
+    } from './assets/quar-demo.js?v=1364863e2c';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=1364863e2c';
+    import { Portal, doorOutline, DOOR, VIEW_DISTANCE } from './assets/quar-portal.js?v=1364863e2c';
 
     /**
      * On the engine, where no level ground has been found under the
@@ -199,6 +199,7 @@
 
     let THREE, session, camera, renderer, portal, reticle, solid, dashed, coaching, raycaster, floor, up;
     let guesses;            // a door put down on the floor taken to be there, until the floor under it is found
+    let growth;             // the door growing into its real size after the world changed size
     let light;              // lights the door with its soft room, the first time it is placed
     let hit = null;         // where the outline is: { position, distance }
     let assumed = false;    // on a floor taken to be there, not found
@@ -319,6 +320,7 @@
      * are real, else as large as it would look from there.
      */
     function setOnGround(ground) {
+      growth.stop(portal.root);
       portal.root.position.copy(ground.position);
       portal.root.scale.setScalar(sizeFor(ground.distance));
       sizedBy = session.scaleFrom;
@@ -329,6 +331,7 @@
     function takeUp() {
       placed = false;
       if (guesses) guesses.clear();
+      if (growth && portal) growth.stop(portal.root);
       if (portal) {
         session.release(portal.root);
         portal.root.visible = false;
@@ -487,6 +490,7 @@
       portal.root.visible = false;
       scene.add(portal.root);
       guesses = new GuessedFloor(THREE, session, camera);
+      growth = new Growth(session);
 
       // The outline to aim with: the door's step and the way its leaf
       // swings, dashed where the floor under it is only assumed.
@@ -504,11 +508,12 @@
       // The world made larger or smaller: sized by the phone's height once
       // the floor is found, or put in metres from the phone's motion. The
       // session has made the door as much larger, keeping its size against
-      // the room; a door that stands on ground the engine found is now drawn
-      // at its real size instead, about its foot, which stays where it is.
+      // the room; a door that stands on ground the engine found grows or
+      // shrinks into its real size instead, over 0.8 s, about its foot,
+      // which stays where it is.
       session.onRescale(() => {
         if (!placed || guesses.waits(portal.root) || session.scaleFrom === 'scene') return;
-        portal.root.scale.setScalar(1);
+        growth.to(portal.root, 1);
         sizedBy = session.scaleFrom;
         showWords();
       });

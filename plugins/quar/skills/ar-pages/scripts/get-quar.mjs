@@ -10,8 +10,8 @@
 //            WebAssembly and its declarations), a worker script that runs
 //            the engine off the page (quar-engine-worker.js), the licence,
 //            and SOURCE.txt, which says where all this came from
-//   vendor/  Three.js r187 with its glTF loader (GLTFLoader.min.js), and with
-//            --aframe A-Frame 1.8, as the QUAR site hosts them, with their
+//   vendor/  Three.js r187 with its glTF loader (GLTFLoader.min.js) and its
+//            soft room (RoomEnvironment.min.js), and with --aframe A-Frame 1.8, as the QUAR site hosts them, with their
 //            licences (--no-three leaves Three.js out)
 //
 // but for the pages asked for with --page: each of QUAR's tutorials ends in
@@ -69,8 +69,8 @@ function proxyFor(url) {
 
 // Where a file is in the repository, where it goes in <folder>, and whether
 // a page cannot do without it (declarations are for reading and editors, and
-// the glTF loader is for pages that load models; a ref from before they were
-// added has none).
+// the glTF loader and the soft room are for pages that load models; a ref
+// from before they were added has none).
 const QUAR = [
   ['docs/assets/quar-sdk.js', 'quar/quar-sdk.js', true],
   ['docs/assets/quar-sdk.d.ts', 'quar/quar-sdk.d.ts', false],
@@ -82,6 +82,7 @@ const QUAR = [
 const THREE = [
   ['docs/assets/vendor/three.module.min.js', 'vendor/three.module.min.js', true],
   ['docs/assets/vendor/GLTFLoader.min.js', 'vendor/GLTFLoader.min.js', false],
+  ['docs/assets/vendor/RoomEnvironment.min.js', 'vendor/RoomEnvironment.min.js', false],
   ['docs/assets/vendor/LICENSE-three.txt', 'vendor/LICENSE-three.txt', true],
 ];
 const AFRAME = [
