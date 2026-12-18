@@ -9339,14 +9339,44 @@ test.describe('your own 3D model', () => {
     await expect(page.locator('#share')).toHaveText('125%');
     await expect(page.locator('#size-said')).toHaveText('125% of its real size, by the phone\'s height');
     const yawOf = (turn) => (2 * Math.atan2(turn[1], turn[3]) * 180) / Math.PI;
-    const facingFrom = yawOf(now.turn);
-    await page.click('#left-btn');
+    const turnedBy = (from, to) => ((((to - from) % 360) + 540) % 360) - 180;
+    // Turn left, pressed and read in one task of the page's, so that no frame
+    // of the engine's comes between the two readings. (Read a frame or more
+    // apart, the engine's own corrections of its world, which turn what it
+    // holds, came between them: 0.62 degrees once on CI, 7 once under load.)
+    // A marker is held in the same task, turned as the armchair was before
+    // the press: its anchor is placed with the armchair's new one, and the
+    // engine turns the two alike from then on.
+    const turned = await page.evaluate(() => {
+      const { THREE, session, piece: { root } } = window.quarDemo;
+      const before = root.quaternion.toArray();
+      document.getElementById('left-btn').click();
+      const after = root.quaternion.toArray();
+      const marker = new THREE.Object3D();
+      marker.position.copy(root.position);
+      marker.quaternion.fromArray(before);
+      root.parent.add(marker);
+      window.turnMarker = session.hold(marker) ? marker : null;
+      return { before, after };
+    });
+    expect(Math.abs(turnedBy(yawOf(turned.before), yawOf(turned.after)) - 15)).toBeLessThan(1e-6);
     now = await modelNow(page);
-    // (The engine turns what it holds a little when it puts its own world
-    // right, hence the half degree.)
-    expect(Math.abs(((((yawOf(now.turn) - facingFrom) % 360) + 540) % 360) - 180 - 15)).toBeLessThan(0.5);
     expect(now.holds).toBe(true);
     await expect.poll(() => modelNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    // Held again on an anchor of the engine's, it keeps the turn: 15 degrees
+    // from the marker still, whatever the engine has done to both. (A press
+    // the engine undid would leave it turned as the marker is, give or take
+    // the engine's corrections.)
+    const kept = await page.evaluate(() => {
+      const { session, piece: { root } } = window.quarDemo;
+      const marker = window.turnMarker;
+      if (!marker) return null;
+      const degrees = (marker.quaternion.angleTo(root.quaternion) * 180) / Math.PI;
+      session.release(marker);
+      marker.removeFromParent();
+      return degrees;
+    });
+    expect(Math.abs(kept - 15)).toBeLessThan(1e-3);
     // Taken up with Move and placed again: at the size chosen for it.
     await page.click('#move-btn');
     await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 60_000 });
@@ -10661,11 +10691,17 @@ test.describe('the tutorials', () => {
     expect(chair.says).toBe(`${Math.round(expected * 100)}% of its real size, by the phone's height`);
     // One finger on it drags it along the floor.
     const before = chair;
+    await page.evaluate(() => {
+      window.told.length = 0;
+    });
     const from = await seenOnPage(page, [before.at[0], before.at[1] + 0.2 * expected, before.at[2]], 'ar');
     await fingersOn(page, '#scene', oneFinger(from, [from[0] + 60, from[1] + 20], 10));
     chair = await chairNow(page);
     console.log(`move, turn and size, on the engine: dragged ${apart(chair.at, before.at).toFixed(3)} along the floor, ${chair.above === null ? '?' : chair.above.toFixed(3)} above it`);
-    expect(apart(chair.at, before.at)).toBeGreaterThan(0.03);
+    // (Once in some twenty runs it did not move: what the helper was told,
+    // and where the armchair was seen then, say why if it comes again.)
+    const seenThen = await seenOnPage(page, [chair.at[0], chair.at[1] + 0.2 * expected, chair.at[2]], 'ar');
+    expect(apart(chair.at, before.at), `told ${JSON.stringify(chair.told)}; pressed at ${from.map(Math.round)}, the armchair seen at ${seenThen.map(Math.round)} after; located ${chair.located}`).toBeGreaterThan(0.03);
     expect(Math.abs(chair.at[1] - before.at[1])).toBeLessThan(0.05);
     expect(chair.held).toBe(true);
     expect(Math.abs(chair.share - expected)).toBeLessThan(1e-12);
@@ -10673,12 +10709,44 @@ test.describe('the tutorials', () => {
     // places it with the next frame it is given.
     await expect.poll(() => chairNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
     // Two fingers turned 30 degrees clockwise: turned 25 (the first 5 do
-    // nothing), clockwise seen from above.
-    const yaw = chair.yaw;
+    // nothing), clockwise seen from above. The turn is read as the helper
+    // tells the gesture's start and end: the fingers have it from one to the
+    // other, where the engine does not move it. (Read a frame or more apart,
+    // the engine's own corrections of its world, which turn what it holds,
+    // came between the readings: 1.7 degrees once, on a busy machine.) As
+    // the twist ends, a marker is held turned as the armchair then is: its
+    // anchor is placed with the armchair's new one, and the engine turns the
+    // two alike from then on.
+    await page.evaluate(() => {
+      const { gestures, holder, session, THREE } = window.ar;
+      window.twisted = [];
+      const stop = gestures.onGesture(({ phase, kind }) => {
+        if (kind !== 'pinch' || phase === 'change') return;
+        const front = new THREE.Vector3(0, 0, 1).applyQuaternion(holder.quaternion);
+        window.twisted.push([phase, (Math.atan2(front.x, front.z) * 180) / Math.PI]);
+        if (phase !== 'end') return;
+        stop();
+        const marker = new THREE.Object3D();
+        marker.position.copy(holder.position);
+        marker.quaternion.copy(holder.quaternion);
+        holder.parent.add(marker);
+        window.turnMarker = session.hold(marker) ? marker : null;
+      });
+    });
+    // How far the armchair is turned from the marker, in degrees.
+    const fromTheMarker = () => page.evaluate(() => {
+      const { turnMarker: marker, ar: { holder } } = window;
+      return marker ? (marker.quaternion.angleTo(holder.quaternion) * 180) / Math.PI : null;
+    });
     const centre = await seenOnPage(page, [chair.at[0], chair.at[1] + 0.2 * expected, chair.at[2]], 'ar');
     await fingersOn(page, '#scene', twoFingers(centre, { from: [160, 0], to: [160, 30] }));
+    const twisted = await page.evaluate(() => window.twisted);
+    expect(twisted.map(([phase]) => phase)).toEqual(['start', 'end']);
+    expect(Math.abs(turnedBy(twisted[0][1], twisted[1][1]) - -25)).toBeLessThan(0.5);
     chair = await chairNow(page);
-    expect(Math.abs(turnedBy(yaw, chair.yaw) - -25)).toBeLessThan(0.5);
+    // Held again where the fingers left it: turned as the marker is,
+    // whatever the engine has done to both since.
+    expect(await fromTheMarker()).toBeLessThan(1e-3);
     expect(Math.abs(chair.share - expected)).toBeLessThan(1e-12);
     expect(chair.held).toBe(true);
     // Fingers that come down on one of the page's buttons are the button's,
@@ -10690,21 +10758,51 @@ test.describe('the tutorials', () => {
     await fingersOn(page, '#move-btn', oneFinger(behind, [behind[0] + 80, behind[1]], 6));
     const after = await chairNow(page);
     expect([after.told, after.placed, after.share, after.held]).toEqual([[], true, chair.share, true]);
-    // Not turned by the fingers. (The engine turns what it holds a little
-    // when it puts its own world right: 0.03 degrees once, between the two
-    // readings.)
-    expect(Math.abs(turnedBy(chair.yaw, after.yaw))).toBeLessThan(0.5);
+    // Not turned by the fingers: still turned as the marker is. (Against the
+    // world, the engine's own corrections turned it 3.3 degrees once while
+    // the fingers were down, on a busy machine.)
+    expect(await fromTheMarker()).toBeLessThan(1e-3);
     // A press of Larger and of Turn left, as two fingers would: held again
     // as it now is, on a new anchor of the engine's.
     await page.click('#larger-btn');
     const larger = await chairNow(page);
     expect(Math.abs(larger.share - expected * 1.25)).toBeLessThan(1e-12);
     expect(larger.says).toBe(`${Math.round(larger.share * 100)}% of its real size, by the phone's height`);
-    await page.click('#left-btn');
+    // Turn left, pressed and read in one task of the page's, so that no frame
+    // of the engine's comes between the two readings (as in the demo's test),
+    // and the marker held again in the same task, turned as the armchair was
+    // before the press.
+    const turned = await page.evaluate(() => {
+      const { holder, session, THREE } = window.ar;
+      const yaw = () => {
+        const front = new THREE.Vector3(0, 0, 1).applyQuaternion(holder.quaternion);
+        return (Math.atan2(front.x, front.z) * 180) / Math.PI;
+      };
+      const before = yaw();
+      const was = holder.quaternion.clone();
+      document.getElementById('left-btn').click();
+      const after = yaw();
+      if (window.turnMarker) {
+        window.turnMarker.position.copy(holder.position);
+        window.turnMarker.quaternion.copy(was);
+        if (!session.hold(window.turnMarker)) window.turnMarker = null;
+      }
+      return { before, after };
+    });
+    expect(Math.abs(turnedBy(turned.before, turned.after) - 15)).toBeLessThan(1e-6);
     const pressed = await chairNow(page);
-    expect(Math.abs(turnedBy(larger.yaw, pressed.yaw) - 15)).toBeLessThan(0.5);
     expect(pressed.held).toBe(true);
     await expect.poll(() => chairNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    // Held again on an anchor of the engine's, it keeps the turn: 15 degrees
+    // from the marker still. (A press the engine undid would leave it turned
+    // as the marker is, give or take the engine's corrections.)
+    expect(Math.abs((await fromTheMarker()) - 15)).toBeLessThan(1e-3);
+    await page.evaluate(() => {
+      const { turnMarker: marker, ar: { session } } = window;
+      session.release(marker);
+      marker.removeFromParent();
+      window.turnMarker = null;
+    });
     // Taken up with Move and placed again: at the size chosen for it.
     await page.click('#move-btn');
     await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 60_000 });
