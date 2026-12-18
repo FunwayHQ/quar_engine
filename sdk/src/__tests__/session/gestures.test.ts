@@ -415,6 +415,42 @@ describe('one finger on the thing', () => {
     expect(eventTaken(pointer('pointerdown', room.view, on, 2))).toBe(false);
   });
 
+  it('takes a splat by the box its splats give, or by the box the page gives', () => {
+    const room = aRoom();
+    // A splat as Spark's SplatMesh is one: no mesh, a box of its splats'
+    // middles in its own axes (here 1.6 high, its base 0.3 below its origin).
+    room.thing.clear();
+    const splat = new THREE.Object3D() as THREE.Object3D & { getBoundingBox: (centresOnly?: boolean) => THREE.Box3 };
+    let loaded = false;
+    splat.getBoundingBox = () => {
+      if (!loaded) throw new Error('Cannot get bounding box before SplatMesh is initialized');
+      return new THREE.Box3(new THREE.Vector3(-0.2, -0.3, -0.2), new THREE.Vector3(0.2, 1.3, 0.2));
+    };
+    splat.position.y = 0.3;
+    room.thing.add(splat);
+    const gestures = new Gestures(room.session);
+    const high = room.pixel([0, 1.5, 0]);
+    const drag = (at: [number, number], id: number) => {
+      const down = pointer('pointerdown', room.view, at, id);
+      pointer('pointerup', room.view, at, id);
+      return eventTaken(down);
+    };
+    // Before it has loaded it has no size, and a press on it is not its.
+    gestures.take(room.thing);
+    expect(drag(high, 1)).toBe(false);
+    // Loaded and measured again: its top, 1.6 up, is its.
+    loaded = true;
+    gestures.measure();
+    expect(drag(high, 2)).toBe(true);
+    expect(drag(room.pixel([0, 2.2, 0]), 3)).toBe(false);
+    // The page's own box (its strays left out, say) is taken as it is.
+    gestures.measure({ min: [-0.2, 0, -0.2], max: [0.2, 0.6, 0.2] });
+    expect(drag(high, 4)).toBe(false);
+    expect(drag(room.pixel([0, 0.3, 0]), 5)).toBe(true);
+    gestures.take(room.thing, { min: [-0.2, 0, -0.2], max: [0.2, 2.4, 0.2] });
+    expect(drag(room.pixel([0, 2.2, 0]), 6)).toBe(true);
+  });
+
   it('carries the thing along when the world is made larger while the finger has it', () => {
     const room = aRoom({ scaleFrom: 'height' });
     room.thing.position.set(0.2, 0, 0.1);

@@ -10,7 +10,7 @@ What is written (each with `?v=0` references, stamped by build-site.py):
 
     docs/tutorials/index.html, docs/tutorials/<name>.html   the texts
     docs/tutorials/try/<file>                               the finished pages with the site's paths
-    docs/assets/quar-starter-files.js                       what the two zips hold
+    docs/assets/quar-starter-files.js                       what the zips hold
 
 A tutorial's text is a small subset of Markdown: `##` and `###` headings,
 paragraphs, `-` and `1.` lists, `>` notes, tables (`| a | b |` lines: a
@@ -29,14 +29,15 @@ Three.js and A-Frame in ./vendor/. On the site it is served from
 docs/tutorials/try/ with those paths turned into the site's own, and in
 its zip as it is (markers taken out of both).
 
-There are three zips (DOWNLOADS), all put together in the reader's browser
+There are four zips (DOWNLOADS), all put together in the reader's browser
 by docs/assets/quar-starter.js: the starter; faces and hands, whose
-MediaPipe and models (23 MB) the other tutorials do not need; and the sky,
-with MediaPipe again, the sky model, and QUAR's session and engine. A
-tutorial says which holds its page (`download:`, the starter unless given),
-and `<!-- starter -->` or `<!-- starter: <name> -->` offers one. They are
-laid out alike: a file two hold is at the same path, the same bytes, so
-any can be unpacked over another.
+MediaPipe and models (23 MB) the other tutorials do not need; the sky,
+with MediaPipe again, the sky model, and QUAR's session and engine; and
+splats, with QUAR's session and engine, World Labs' Spark and the
+tutorial's splat. A tutorial says which holds its page (`download:`, the
+starter unless given), and `<!-- starter -->` or `<!-- starter: <name> -->`
+offers one. They are laid out alike: a file two hold is at the same path,
+the same bytes, so any can be unpacked over another.
 """
 import html
 import json
@@ -76,12 +77,20 @@ DOWNLOADS = {
         "button": "Download the sky",
         "says": "A zip of about {size}, put together in your browser from this site's own files.",
     },
+    "splat": {
+        "folder": "quar-splat",
+        "readme": "README-splat.txt",
+        "export": "SPLAT_FILES",
+        "button": "Download the splat",
+        "says": "A zip of about {size}, put together in your browser from this site's own files.",
+    },
 }
 STARTER = ("starter",)
 FACES_AND_HANDS = ("faces-and-hands",)
 SKY = ("sky",)
-# QUAR's session and engine: the starter's, and the sky's.
-SESSION = ("starter", "sky")
+SPLAT = ("splat",)
+# QUAR's session and engine: the starter's, the sky's and the splat's.
+SESSION = ("starter", "sky", "splat")
 # MediaPipe: faces and hands, and the sky.
 MEDIAPIPE_ZIPS = ("faces-and-hands", "sky")
 ALL = tuple(DOWNLOADS)
@@ -89,6 +98,8 @@ ALL = tuple(DOWNLOADS)
 # MediaPipe's runtime as the face and hands modules use it (named by its
 # version, untagged: a new version is a new folder).
 MEDIAPIPE = "vendor/mediapipe/0.10.35/"
+# World Labs' Spark, which draws splats: named by its version the same way.
+SPARK = "vendor/spark/2.4.0/"
 
 # A reader's path, and the site's file it stands for. Each zip named holds
 # the file at the reader's path; a finished page on the site loads the
@@ -132,6 +143,11 @@ READER_FILES = [
         ("models/" + name, "assets/models/" + name, False, SKY)
         for name in ("sky_segmenter-8thwall-float16-1.tflite", "sky_segmenter-8thwall-float16-1.txt", "LICENSE-8thwall.txt")
     ),
+    # Spark imports Three.js's Pass, which the site builds as one file.
+    ("vendor/Pass.min.js", "assets/vendor/Pass.min.js", True, SPLAT),
+    *((SPARK + name, "assets/" + SPARK + name, False, SPLAT) for name in ("spark.module.min.js", "LICENSE.txt")),
+    ("splat.spz", "assets/models/potted_plant_02-1.spz", False, SPLAT),
+    ("splat.txt", "assets/models/potted_plant_02-1.txt", False, SPLAT),
 ]
 
 # The longest line of code a tutorial shows: what the text column holds on a
@@ -684,9 +700,9 @@ def download_files(root, source, tutorials, pages):
         lists.append(f"export const {download['export']} = {json.dumps(files, indent=1, ensure_ascii=False)};\n")
     module = (
         "// Written by scripts/build-site.py from site/tutorials/: what the zips of\n"
-        "// the tutorials hold, the starter, faces and hands, and the sky. A file\n"
-        "// with `text` is put in as it is; one with `url` is fetched from the site\n"
-        "// (relative to this module). Do not edit: run the script.\n"
+        "// the tutorials hold, the starter, faces and hands, the sky and the\n"
+        "// splat. A file with `text` is put in as it is; one with `url` is fetched\n"
+        "// from the site (relative to this module). Do not edit: run the script.\n"
         + "".join(lists)
     )
     return module, sizes

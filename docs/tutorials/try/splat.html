@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta name="robots" content="noindex">
+  <meta charset="utf-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>A splat of your own</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../../assets/vendor/three.module.min.js?v=fc6eda3824",
+        "three/addons/postprocessing/Pass.js":
+          "../../assets/vendor/Pass.min.js?v=fc6eda3824",
+        "@sparkjsdev/spark":
+          "../../assets/vendor/spark/2.4.0/spark.module.min.js"
+      }
+    }
+  </script>
+  <style>
+    html, body {
+      margin: 0; height: 100%;
+      background: #000; color: #fff;
+      font: 16px/1.4 system-ui, sans-serif;
+    }
+    #stage { position: fixed; inset: 0; overflow: hidden; }
+    #scene {
+      position: absolute; inset: 0;
+      width: 100%; height: 100%; display: block;
+    }
+    #hint {
+      position: absolute; left: 16px; right: 16px; margin: 0 auto;
+      bottom: calc(env(safe-area-inset-bottom) + 150px);
+      max-width: 420px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(0, 0, 0, 0.6); text-align: center;
+    }
+    /* Its size, large, at the top of the view. */
+    #size {
+      position: absolute; left: 50%; transform: translateX(-50%);
+      top: calc(env(safe-area-inset-top) + 20px);
+      margin: 0; padding: 8px 18px; border-radius: 999px;
+      background: rgba(0, 0, 0, 0.6); white-space: nowrap;
+      font-size: 20px; font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    #size.real { box-shadow: 0 0 0 2px #fff; }
+    /* The turn and size buttons in a row under it. */
+    #adjust {
+      position: absolute; left: 50%; transform: translateX(-50%);
+      top: calc(env(safe-area-inset-top) + 76px);
+      display: flex; gap: 10px;
+    }
+    #adjust button {
+      width: 48px; height: 48px; padding: 0;
+      font-size: 24px; line-height: 1;
+    }
+    #actions {
+      position: absolute; left: 0; right: 0;
+      bottom: calc(env(safe-area-inset-bottom) + 20px);
+      display: flex; flex-direction: column; align-items: center;
+      gap: 10px; padding: 0 12px;
+    }
+    .row {
+      display: flex; flex-wrap: wrap; justify-content: center;
+      gap: 10px;
+    }
+    /* What its file says: which way is up, its units, and a file. */
+    #own {
+      display: flex; flex-wrap: wrap; justify-content: center;
+      align-items: center; gap: 8px 14px; padding: 8px 14px;
+      border-radius: 12px; background: rgba(0, 0, 0, 0.6);
+    }
+    #own label { display: flex; align-items: center; gap: 6px; }
+    select { font: inherit; min-height: 36px; }
+    button, .button {
+      font: inherit; padding: 12px 28px; border: 0;
+      border-radius: 999px; background: #fff; color: #000;
+      text-decoration: none; cursor: pointer;
+    }
+    #own .button { padding: 8px 18px; }
+    .button:focus-within { outline: 3px solid #9ab8ff; }
+    /* The file input, there for the label and the keyboard, unseen. */
+    #file {
+      position: absolute; width: 1px; height: 1px;
+      overflow: hidden; clip-path: inset(50%);
+    }
+    button:disabled { opacity: 0.45; }
+    #sheet {
+      position: absolute; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 16px;
+      align-items: center; justify-content: center;
+      background: rgba(0, 0, 0, 0.85);
+    }
+    #taken {
+      display: block; max-width: 100%; max-height: 65vh;
+      border-radius: 8px;
+    }
+    #start {
+      position: fixed; inset: 0; padding: 24px;
+      display: flex; flex-direction: column; gap: 12px;
+      align-items: center; justify-content: center;
+      background: #111; text-align: center;
+    }
+    [hidden] { display: none !important; }
+    #loading { color: #c9c3d8; max-width: 30em; }
+    #start-error { color: #ff9a8a; max-width: 30em; }
+  </style>
+</head>
+<body>
+  <main>
+    <div id="stage">
+      <canvas id="scene"></canvas>
+      <p id="size" role="status" hidden></p>
+      <div id="adjust" role="group" aria-label="Turn and size it" hidden>
+        <button id="left-btn" type="button" aria-label="Turn left"
+          title="Turn left">↺</button>
+        <button id="right-btn" type="button" aria-label="Turn right"
+          title="Turn right">↻</button>
+        <button id="smaller-btn" type="button" aria-label="Smaller"
+          title="Smaller">−</button>
+        <button id="larger-btn" type="button" aria-label="Larger"
+          title="Larger">+</button>
+      </div>
+      <p id="hint" hidden></p>
+      <div id="actions" hidden>
+        <div id="own">
+          <label>Up is
+            <select id="up">
+              <option value="y-up">Y up</option>
+              <option value="y-down">Y down</option>
+              <option value="z-up">Z up</option>
+            </select>
+          </label>
+          <label>Units
+            <select id="units">
+              <option value="metres">Metres</option>
+              <option value="none">None</option>
+            </select>
+          </label>
+          <label class="button">Your splat
+            <input id="file" type="file" accept=".ply,.spz">
+          </label>
+        </div>
+        <div class="row">
+          <button id="place-btn" type="button" disabled>Place</button>
+          <button id="real-btn" type="button" hidden>Real size</button>
+          <button id="move-btn" type="button" hidden>Move</button>
+          <button id="photo-btn" type="button" hidden>Photo</button>
+        </div>
+      </div>
+      <section id="sheet" role="dialog" aria-label="The photo" hidden>
+        <img id="taken" alt="The photo just taken">
+        <div class="row">
+          <a id="save-btn" class="button" href="#"
+            download="splat-photo.jpg">Save</a>
+          <button id="close-btn" type="button">Close</button>
+        </div>
+      </section>
+    </div>
+
+    <div id="start">
+      <h1>A splat of your own</h1>
+      <p>Stand a Gaussian splat on the floor: a potted plant, or a
+        splat of your own.</p>
+      <p id="loading" role="status">Loading the splat.</p>
+      <button id="start-btn" type="button" disabled>Start</button>
+      <p id="start-error" hidden></p>
+    </div>
+  </main>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
+    import {
+      ARSession, Gestures, preferenceFromAddress, threadFromAddress,
+    } from '../../assets/quar-sdk.js?v=fc6eda3824';
+
+    const $ = (id) => document.getElementById(id);
+
+    // No smoothing of the canvas's edges: splats lie many deep, and
+    // smoothed they took two to five times as long to draw.
+    const renderer = new THREE.WebGLRenderer({
+      canvas: $('scene'), alpha: true, antialias: false,
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+    // Spark draws every splat in the scene, sorted for the camera.
+    scene.add(new SparkRenderer({ renderer }));
+
+    // The ring that shows where the splat would stand.
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    );
+    ring.visible = false;
+    scene.add(ring);
+
+    // What is placed, held, turned and sized: a holder whose origin
+    // is the middle of the splat's base. In it, the splat turned
+    // upright and in metres, and a shadow painted under it.
+    const holder = new THREE.Group();
+    const upright = new THREE.Group();
+    holder.add(upright);
+
+    // A soft shadow, painted: a splat casts none, and the light it
+    // was made in is in its colours. A disc of shade that fades to
+    // nothing at its edge, flat on the floor under the splat.
+    const shade = document.createElement('canvas');
+    shade.width = shade.height = 128;
+    const pen = shade.getContext('2d');
+    const fade = pen.createRadialGradient(64, 64, 0, 64, 64, 64);
+    fade.addColorStop(0, 'rgba(0, 0, 0, 0.5)');
+    fade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    pen.fillStyle = fade;
+    pen.fillRect(0, 0, 128, 128);
+    const shadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({
+        map: new THREE.CanvasTexture(shade),
+        transparent: true, depthWrite: false,
+      }),
+    );
+    shadow.position.y = 0.001; // a hair above the floor
+    shadow.renderOrder = -1; // drawn before the splat
+    holder.add(shadow);
+
+    let hit = null; // where the splat would stand, or null
+    let placed = false;
+    let kept = 1; // the size chosen, kept for placing it again
+
+    let splat = null; // the splat shown, a SplatMesh
+    let box = null; // its box in the holder: where fingers take it
+    let status = 'Loading the splat.';
+
+    // A splat from an address ({ url }), or from a file's bytes
+    // ({ fileBytes, fileName }: the name says which kind it is).
+    async function load(options) {
+      const mesh = new SplatMesh(options);
+      try {
+        await mesh.initialized; // read, and ready to draw
+      } catch (err) {
+        mesh.dispose();
+        say(`The splat could not be read: ${err.message}`);
+        return;
+      }
+      // A new splat is placed afresh, at its real size.
+      if (placed) takeUp();
+      kept = 1;
+      if (splat) {
+        upright.remove(splat);
+        splat.dispose(); // its memory on the graphics chip too
+      }
+      splat = mesh;
+      upright.add(splat);
+      stand();
+      say('');
+    }
+
+    load({ url: '../../assets/models/potted_plant_02-1.spz' });
+
+    // Where a splat stands and how large it is, from the middles of
+    // its splats as `turn` turns them: those at least a fifth opaque,
+    // the middle 98% of them each way, then every one near that, so
+    // that the tips of leaves count and a few strays far off do not.
+    function measure(mesh, turn) {
+      let opaque = 0;
+      mesh.forEachSplat((i, middle, scales, quaternion, opacity) => {
+        if (opacity >= 0.2) opaque += 1;
+      });
+      const least = opaque >= 100 ? 0.2 : 0;
+      const xs = [], ys = [], zs = [];
+      const v = new THREE.Vector3();
+      mesh.forEachSplat((i, middle, scales, quaternion, opacity) => {
+        if (opacity < least) return;
+        v.copy(middle).applyQuaternion(turn);
+        xs.push(v.x); ys.push(v.y); zs.push(v.z);
+      });
+      const at = (values, share) => {
+        const sorted = Float64Array.from(values).sort();
+        return sorted[Math.round(share * (sorted.length - 1))];
+      };
+      const middle = new THREE.Box3(
+        new THREE.Vector3(at(xs, 0.01), at(ys, 0.005), at(zs, 0.01)),
+        new THREE.Vector3(at(xs, 0.99), at(ys, 0.995), at(zs, 0.99)),
+      );
+      const size = middle.getSize(new THREE.Vector3());
+      const near = middle.clone()
+        .expandByScalar(0.15 * Math.max(size.x, size.y, size.z));
+      const found = new THREE.Box3();
+      for (let i = 0; i < xs.length; i += 1) {
+        v.set(xs[i], ys[i], zs[i]);
+        if (near.containsPoint(v)) found.expandByPoint(v);
+      }
+      return found;
+    }
+
+    // Which way is up in its file: the turn that makes it +y.
+    const TURNS = {
+      'y-up': [0, 0, 0, 1],
+      'y-down': [1, 0, 0, 0],
+      'z-up': [-Math.SQRT1_2, 0, 0, Math.SQRT1_2],
+    };
+
+    // The splat turned upright, in metres, on its base at the holder's
+    // origin; and its shadow as large as its footprint.
+    function stand() {
+      const turn = new THREE.Quaternion().fromArray(TURNS[$('up').value]);
+      const found = measure(splat, turn);
+      const size = found.getSize(new THREE.Vector3());
+      // With no units, it is shown a metre across its longest side.
+      const metres = $('units').value === 'none'
+        ? 1 / Math.max(size.x, size.y, size.z)
+        : 1;
+      const base = found.getCenter(new THREE.Vector3());
+      base.y = found.min.y;
+      splat.quaternion.copy(turn);
+      upright.scale.setScalar(metres);
+      upright.position.copy(base).multiplyScalar(-metres);
+      box = {
+        min: found.min.clone().sub(base).multiplyScalar(metres).toArray(),
+        max: found.max.clone().sub(base).multiplyScalar(metres).toArray(),
+      };
+      shadow.scale.set(1.3 * size.x * metres, 1, 1.3 * size.z * metres);
+      // Already in the fingers' hands: measured again.
+      if (placed) gestures.take(holder, box);
+    }
+
+    function say(words) {
+      status = words;
+      $('loading').textContent = words || 'The splat is ready.';
+    }
+
+    const session = await ARSession.create({
+      renderer, scene, camera,
+      stage: $('stage'),
+      engine: async () => {
+        const engine = await import('../../pkg/quar_engine.js?v=fc6eda3824');
+        await engine.default({
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=fc6eda3824',
+        });
+        return engine;
+      },
+      engineWorker: '../../assets/quar-engine-worker.js?v=fc6eda3824',
+      prefer: preferenceFromAddress(),
+      engineThread: threadFromAddress(),
+      // On the engine, sizes by the phone held 1.4 m above the floor.
+      phoneHeight: 1.4,
+      // Photos: on Android's own AR they need the camera's picture,
+      // which the browser hands over on some phones only.
+      capture: true,
+    });
+
+    // Fingers on the view move, turn and size the holder: one finger
+    // on it drags it, two turn it and pinch it smaller or larger.
+    const gestures = new Gestures(session);
+    let gestured = false;
+
+    gestures.onGesture(() => {
+      gestured = true;
+      showSize();
+    });
+
+    // How large it is: a share of its real size, and what that goes by.
+    function showSize() {
+      const percent = `${Math.round(gestures.share * 100)}%`;
+      let words;
+      if ($('units').value === 'none') {
+        words = `${percent}, no units`;
+      } else if (gestures.sizeFrom === 'guess') {
+        words = `${percent} of its guessed size`;
+      } else if (gestures.caught) {
+        words = 'Real size';
+      } else {
+        words = `${percent} of its real size`;
+      }
+      if ($('size').textContent !== words) $('size').textContent = words;
+      $('size').classList.toggle('real', gestures.caught);
+      $('size').hidden = !placed;
+      $('adjust').hidden = !placed;
+      $('real-btn').hidden = !placed || gestures.caught;
+    }
+
+    session.onRescale(() => {
+      if (placed) showSize();
+    });
+
+    session.onFrame(() => {
+      if (!placed) {
+        const landing = session.hitTest();
+        // Only level ground the tracking has found: a floor, a table.
+        hit = landing && !landing.upright ? landing : null;
+        ring.visible = hit !== null;
+        if (hit) ring.position.fromArray(hit.position);
+      }
+      $('place-btn').disabled = hit === null || splat === null;
+      showHint();
+    });
+
+    function showHint() {
+      let words = '';
+      if (splat === null || status) {
+        words = status; // loading, or why it could not be read
+      } else if (!placed) {
+        words = hit === null
+          ? 'Point at the floor and move the phone slowly.'
+          : session.backend === 'engine'
+            ? 'Tap Place to stand it there.'
+            : 'Tap Place, or the view, to stand it there.';
+      } else if (!gestured) {
+        words = session.backend === 'preview'
+          ? 'Drag it to move it. Shift and a drag on it turn it; '
+            + 'the wheel over it sizes it.'
+          : 'Pinch it smaller or larger, and turn it, with two '
+            + 'fingers. Drag it with one.';
+      }
+      if ($('hint').textContent !== words) $('hint').textContent = words;
+      $('hint').hidden = words === '';
+    }
+
+    function place() {
+      if (!session.running || hit === null || splat === null) return;
+      if (placed) return;
+      holder.position.fromArray(hit.position);
+      // Its front (+z) towards the phone.
+      const turn = camera.getWorldQuaternion(new THREE.Quaternion());
+      const away = new THREE.Vector3(0, 1, -1).applyQuaternion(turn);
+      holder.rotation.set(0, Math.atan2(-away.x, -away.z), 0);
+      holder.scale.setScalar(1);
+      scene.add(holder);
+      session.hold(holder);
+      // The fingers take it by the box its splats give.
+      gestures.take(holder, box);
+      if (kept !== 1) gestures.setShare(kept);
+      placed = true;
+      ring.visible = false;
+      $('place-btn').hidden = true;
+      $('move-btn').hidden = false;
+      showSize();
+    }
+
+    function takeUp() {
+      if (placed) {
+        kept = gestures.share;
+        gestures.drop();
+        session.release(holder);
+        scene.remove(holder);
+      }
+      placed = false;
+      hit = null;
+      $('place-btn').hidden = false;
+      $('move-btn').hidden = true;
+      showSize();
+    }
+
+    // A splat of your own, from a file: read on this device, and sent
+    // nowhere.
+    $('file').addEventListener('change', async () => {
+      const file = $('file').files[0];
+      $('file').value = ''; // so that the same file can be chosen again
+      if (!file) return;
+      say('Reading your splat.');
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      await load({ fileBytes: bytes, fileName: file.name });
+    });
+
+    // Which way is up in its file, and its units: stood again.
+    for (const id of ['up', 'units']) {
+      $(id).addEventListener('change', () => {
+        if (splat === null) return;
+        stand();
+        showSize();
+      });
+    }
+
+    // A photo of the next frame drawn: the camera's picture with the
+    // splat in it.
+    $('photo-btn').addEventListener('click', async () => {
+      $('photo-btn').disabled = true;
+      try {
+        const blob = await session.photo();
+        $('taken').src = $('save-btn').href = URL.createObjectURL(blob);
+        $('sheet').hidden = false;
+      } catch (err) {
+        say(err.message);
+      } finally {
+        $('photo-btn').disabled = false;
+      }
+    });
+
+    $('close-btn').addEventListener('click', () => {
+      $('sheet').hidden = true;
+      URL.revokeObjectURL($('taken').src);
+      $('taken').removeAttribute('src');
+    });
+
+    $('real-btn').addEventListener('click', () => gestures.setShare(1));
+    const press = (id, act) => $(id).addEventListener('click', act);
+    press('left-btn', () => gestures.turnBy(15));
+    press('right-btn', () => gestures.turnBy(-15));
+    press('smaller-btn', () => gestures.sizeBy(1 / 1.25));
+    press('larger-btn', () => gestures.sizeBy(1.25));
+
+    // A tap on the view places it where the ring is.
+    session.onSelect(() => place());
+    $('place-btn').addEventListener('click', place);
+    $('move-btn').addEventListener('click', takeUp);
+    session.onReset(takeUp);
+
+    window.ar = {
+      THREE, renderer, scene, camera, session, gestures, holder,
+      get splat() { return splat; },
+      get box() { return box; },
+      get placed() { return placed; },
+    };
+
+    $('start-btn').addEventListener('click', async () => {
+      $('start-btn').disabled = true;
+      $('start-error').hidden = true;
+      try {
+        await session.start(); // first, while the tap still counts
+      } catch (err) {
+        $('start-error').textContent = err.message;
+        $('start-error').hidden = false;
+        $('start-btn').disabled = false;
+        return;
+      }
+      $('start').hidden = true;
+      $('actions').hidden = false;
+      // Photos where this browser can take them.
+      $('photo-btn').hidden = !session.can.photo;
+    });
+    $('start-btn').disabled = false;
+
+    session.onEnd(() => {
+      takeUp();
+      kept = 1; // started again, it stands at its real size
+      $('sheet').hidden = true;
+      $('start').hidden = false;
+      $('actions').hidden = true;
+      $('hint').hidden = true;
+      $('start-btn').disabled = false;
+    });
+    session.onError((err) => {
+      console.error(err);
+      $('hint').textContent = 'Tracking stopped. Reload to start.';
+      $('hint').hidden = false;
+    });
+  </script>
+</body>
+</html>

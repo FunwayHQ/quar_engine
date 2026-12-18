@@ -4,7 +4,7 @@ heading: QUAR Engine and 8th Wall, compared
 summary: 8th Wall's hosted platform closed in February 2026, and its world tracking is now a closed binary. QUAR Engine is open source throughout, world tracking included, and much younger. Here are the two side by side.
 description: 8th Wall's hosted platform closed in February 2026 and its world tracking is now a closed binary. How QUAR Engine, open source throughout, compares, from each one's own pages.
 published: 2026-12-14
-checked: 2026-12-16
+checked: 2026-12-18
 ---
 
 QUAR's makers wrote this page. What it says of 8th Wall is taken from 8th Wall's own pages and one news article, listed under [Sources](#sources) as they read on the day shown above. If something here is out of date, or unfair to 8th Wall, please [open an issue](https://github.com/FunwayHQ/quar_engine/issues).
@@ -19,6 +19,7 @@ QUAR's makers wrote this page. What it says of 8th Wall is taken from 8th Wall's
 | Faces | New in December 2026, as an optional module on Google's MediaPipe; seen working on an iPhone and an Android phone | Face effects |
 | The sky | New in December 2026, as an optional module that runs 8th Wall's own sky model on Google's MediaPipe; seen on a phone once, at dusk, where bare branches came out blotchy | Sky effects |
 | Hands | New in December 2026, as an optional module on Google's MediaPipe, with either camera. On a phone a watch first sat off the wrist, then on it, though often not squarely; on the latest try it sat better and stayed when the phone came close, but its strap was at times cut short, which has been put right since and not yet tried on a phone | Not included |
+| Gaussian splats | New in December 2026, drawn by World Labs' Spark (MIT), which is hosted with the site: PLY or SPZ, from any trainer. A potted plant made here from a free (CC0) model stands on the floor at its real size, a shadow painted under it. Not yet tried on a phone | In 8th Wall Studio: `.SPZ` splats exported from Niantic's Scaniverse app, up to 100 MB. They are not lit and cast no shadows |
 | AR tied to places on a map | No | Not included (VPS and Maps) |
 | Distances in metres | On the browser's own AR. On QUAR's engine, measured with the accelerometer; checked on a phone once, against a bank card on an iPhone, which came out about 7% short. Until then a page can size the world roughly, by how high the phone is held, once the floor is found (not yet tried on a phone) | With its scale set to `absolute`, once the scale has been estimated; the default is `responsive` |
 | Hosted platform and editor | None: a page is plain files on any HTTPS host | The hosted platform, its cloud editor and the web Studio closed on 28 February 2026. There is a desktop app |
@@ -67,6 +68,7 @@ Each was read on the day this page was checked.
 - [8th Wall's blog post of 2 March 2026](https://8thwall.org/blog/8th-wall-open-source): the hosted platform closed on 28 February 2026; SLAM only in the binary.
 - [8th Wall's repository](https://github.com/8thwall/8thwall), its README: "now community-driven", the MIT licence, the desktop app.
 - [8th Wall's guide to image targets](https://8thwall.org/docs/engine/guides/image-targets): flat, cylindrical and conical targets.
+- [8th Wall's guide to splats](https://8thwall.org/docs/studio/guides/splats): Studio imports `.SPZ` splats exported from Scaniverse, up to 100 MB; they are not lit and cast no shadows.
 - [8th Wall's reference for configuring its tracking](https://8thwall.org/docs/api/engine/xrcontroller/configure): the `absolute` and `responsive` scales.
 - [Road to VR, 10 March 2026](https://www.roadtovr.com/niantic-webar-platform-8th-wall-open-source/): the hosted services shut down; 8th Wall previously a paid service; Niantic bought it in 2022.
 - For QUAR: [What works, and what does not yet](../#status) on the landing page, the [README](https://github.com/FunwayHQ/quar_engine#readme) and the [changelog](https://github.com/FunwayHQ/quar_engine/blob/main/CHANGELOG.md).

@@ -136,4 +136,4 @@ On a phone, point at the floor and move the phone slowly from side to side until
 
 <!-- page: gestures.html -->
 
-Next, walls: they are found the same way as floors, but a picture hangs on a wall rather than standing on it.
+Next, a Gaussian splat: drawn quite unlike a model of triangles, and placed, turned and sized the same way.

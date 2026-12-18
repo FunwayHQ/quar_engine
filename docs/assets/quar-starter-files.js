@@ -1,7 +1,7 @@
 // Written by scripts/build-site.py from site/tutorials/: what the zips of
-// the tutorials hold, the starter, faces and hands, and the sky. A file
-// with `text` is put in as it is; one with `url` is fetched from the site
-// (relative to this module). Do not edit: run the script.
+// the tutorials hold, the starter, faces and hands, the sky and the
+// splat. A file with `text` is put in as it is; one with `url` is fetched
+// from the site (relative to this module). Do not edit: run the script.
 export const STARTER_FILES = [
  {
   "path": "index.html",
@@ -73,7 +73,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=304cc73c43"
+  "url": "../assets/quar-sdk.js?v=fc6eda3824"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -81,11 +81,11 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=304cc73c43"
+  "url": "../pkg/quar_engine.js?v=fc6eda3824"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=304cc73c43"
+  "url": "../pkg/quar_engine_bg.wasm?v=fc6eda3824"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -93,7 +93,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=304cc73c43"
+  "url": "../assets/vendor/three.module.min.js?v=fc6eda3824"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -101,7 +101,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/aframe.min.js",
-  "url": "../assets/vendor/aframe.min.js?v=304cc73c43"
+  "url": "../assets/vendor/aframe.min.js?v=fc6eda3824"
  },
  {
   "path": "vendor/LICENSE-aframe.txt",
@@ -109,7 +109,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/GLTFLoader.min.js",
-  "url": "../assets/vendor/GLTFLoader.min.js?v=304cc73c43"
+  "url": "../assets/vendor/GLTFLoader.min.js?v=fc6eda3824"
  },
  {
   "path": "picture.jpg",
@@ -147,7 +147,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=304cc73c43"
+  "url": "../assets/vendor/three.module.min.js?v=fc6eda3824"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -155,7 +155,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "quar/quar-face.js",
-  "url": "../assets/quar-face.js?v=304cc73c43"
+  "url": "../assets/quar-face.js?v=fc6eda3824"
  },
  {
   "path": "quar/quar-face.d.ts",
@@ -163,7 +163,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "quar/quar-hands.js",
-  "url": "../assets/quar-hands.js?v=304cc73c43"
+  "url": "../assets/quar-hands.js?v=fc6eda3824"
  },
  {
   "path": "quar/quar-hands.d.ts",
@@ -225,7 +225,7 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=304cc73c43"
+  "url": "../assets/quar-sdk.js?v=fc6eda3824"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -233,11 +233,11 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=304cc73c43"
+  "url": "../pkg/quar_engine.js?v=fc6eda3824"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=304cc73c43"
+  "url": "../pkg/quar_engine_bg.wasm?v=fc6eda3824"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -245,7 +245,7 @@ export const SKY_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=304cc73c43"
+  "url": "../assets/vendor/three.module.min.js?v=fc6eda3824"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -253,7 +253,7 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/quar-sky.js",
-  "url": "../assets/quar-sky.js?v=304cc73c43"
+  "url": "../assets/quar-sky.js?v=fc6eda3824"
  },
  {
   "path": "quar/quar-sky.d.ts",
@@ -286,5 +286,71 @@ export const SKY_FILES = [
  {
   "path": "models/LICENSE-8thwall.txt",
   "url": "../assets/models/LICENSE-8thwall.txt"
+ }
+];
+export const SPLAT_FILES = [
+ {
+  "path": "splat.html",
+  "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\"\n    content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n  <title>A splat of your own</title>\n  <script type=\"importmap\">\n    {\n      \"imports\": {\n        \"three\": \"./vendor/three.module.min.js\",\n        \"three/addons/postprocessing/Pass.js\":\n          \"./vendor/Pass.min.js\",\n        \"@sparkjsdev/spark\":\n          \"./vendor/spark/2.4.0/spark.module.min.js\"\n      }\n    }\n  </script>\n  <style>\n    html, body {\n      margin: 0; height: 100%;\n      background: #000; color: #fff;\n      font: 16px/1.4 system-ui, sans-serif;\n    }\n    #stage { position: fixed; inset: 0; overflow: hidden; }\n    #scene {\n      position: absolute; inset: 0;\n      width: 100%; height: 100%; display: block;\n    }\n    #hint {\n      position: absolute; left: 16px; right: 16px; margin: 0 auto;\n      bottom: calc(env(safe-area-inset-bottom) + 150px);\n      max-width: 420px; padding: 10px 14px; border-radius: 12px;\n      background: rgba(0, 0, 0, 0.6); text-align: center;\n    }\n    /* Its size, large, at the top of the view. */\n    #size {\n      position: absolute; left: 50%; transform: translateX(-50%);\n      top: calc(env(safe-area-inset-top) + 20px);\n      margin: 0; padding: 8px 18px; border-radius: 999px;\n      background: rgba(0, 0, 0, 0.6); white-space: nowrap;\n      font-size: 20px; font-weight: 700;\n      font-variant-numeric: tabular-nums;\n    }\n    #size.real { box-shadow: 0 0 0 2px #fff; }\n    /* The turn and size buttons in a row under it. */\n    #adjust {\n      position: absolute; left: 50%; transform: translateX(-50%);\n      top: calc(env(safe-area-inset-top) + 76px);\n      display: flex; gap: 10px;\n    }\n    #adjust button {\n      width: 48px; height: 48px; padding: 0;\n      font-size: 24px; line-height: 1;\n    }\n    #actions {\n      position: absolute; left: 0; right: 0;\n      bottom: calc(env(safe-area-inset-bottom) + 20px);\n      display: flex; flex-direction: column; align-items: center;\n      gap: 10px; padding: 0 12px;\n    }\n    .row {\n      display: flex; flex-wrap: wrap; justify-content: center;\n      gap: 10px;\n    }\n    /* What its file says: which way is up, its units, and a file. */\n    #own {\n      display: flex; flex-wrap: wrap; justify-content: center;\n      align-items: center; gap: 8px 14px; padding: 8px 14px;\n      border-radius: 12px; background: rgba(0, 0, 0, 0.6);\n    }\n    #own label { display: flex; align-items: center; gap: 6px; }\n    select { font: inherit; min-height: 36px; }\n    button, .button {\n      font: inherit; padding: 12px 28px; border: 0;\n      border-radius: 999px; background: #fff; color: #000;\n      text-decoration: none; cursor: pointer;\n    }\n    #own .button { padding: 8px 18px; }\n    .button:focus-within { outline: 3px solid #9ab8ff; }\n    /* The file input, there for the label and the keyboard, unseen. */\n    #file {\n      position: absolute; width: 1px; height: 1px;\n      overflow: hidden; clip-path: inset(50%);\n    }\n    button:disabled { opacity: 0.45; }\n    #sheet {\n      position: absolute; inset: 0; padding: 24px;\n      display: flex; flex-direction: column; gap: 16px;\n      align-items: center; justify-content: center;\n      background: rgba(0, 0, 0, 0.85);\n    }\n    #taken {\n      display: block; max-width: 100%; max-height: 65vh;\n      border-radius: 8px;\n    }\n    #start {\n      position: fixed; inset: 0; padding: 24px;\n      display: flex; flex-direction: column; gap: 12px;\n      align-items: center; justify-content: center;\n      background: #111; text-align: center;\n    }\n    [hidden] { display: none !important; }\n    #loading { color: #c9c3d8; max-width: 30em; }\n    #start-error { color: #ff9a8a; max-width: 30em; }\n  </style>\n</head>\n<body>\n  <main>\n    <div id=\"stage\">\n      <canvas id=\"scene\"></canvas>\n      <p id=\"size\" role=\"status\" hidden></p>\n      <div id=\"adjust\" role=\"group\" aria-label=\"Turn and size it\" hidden>\n        <button id=\"left-btn\" type=\"button\" aria-label=\"Turn left\"\n          title=\"Turn left\">↺</button>\n        <button id=\"right-btn\" type=\"button\" aria-label=\"Turn right\"\n          title=\"Turn right\">↻</button>\n        <button id=\"smaller-btn\" type=\"button\" aria-label=\"Smaller\"\n          title=\"Smaller\">−</button>\n        <button id=\"larger-btn\" type=\"button\" aria-label=\"Larger\"\n          title=\"Larger\">+</button>\n      </div>\n      <p id=\"hint\" hidden></p>\n      <div id=\"actions\" hidden>\n        <div id=\"own\">\n          <label>Up is\n            <select id=\"up\">\n              <option value=\"y-up\">Y up</option>\n              <option value=\"y-down\">Y down</option>\n              <option value=\"z-up\">Z up</option>\n            </select>\n          </label>\n          <label>Units\n            <select id=\"units\">\n              <option value=\"metres\">Metres</option>\n              <option value=\"none\">None</option>\n            </select>\n          </label>\n          <label class=\"button\">Your splat\n            <input id=\"file\" type=\"file\" accept=\".ply,.spz\">\n          </label>\n        </div>\n        <div class=\"row\">\n          <button id=\"place-btn\" type=\"button\" disabled>Place</button>\n          <button id=\"real-btn\" type=\"button\" hidden>Real size</button>\n          <button id=\"move-btn\" type=\"button\" hidden>Move</button>\n          <button id=\"photo-btn\" type=\"button\" hidden>Photo</button>\n        </div>\n      </div>\n      <section id=\"sheet\" role=\"dialog\" aria-label=\"The photo\" hidden>\n        <img id=\"taken\" alt=\"The photo just taken\">\n        <div class=\"row\">\n          <a id=\"save-btn\" class=\"button\" href=\"#\"\n            download=\"splat-photo.jpg\">Save</a>\n          <button id=\"close-btn\" type=\"button\">Close</button>\n        </div>\n      </section>\n    </div>\n\n    <div id=\"start\">\n      <h1>A splat of your own</h1>\n      <p>Stand a Gaussian splat on the floor: a potted plant, or a\n        splat of your own.</p>\n      <p id=\"loading\" role=\"status\">Loading the splat.</p>\n      <button id=\"start-btn\" type=\"button\" disabled>Start</button>\n      <p id=\"start-error\" hidden></p>\n    </div>\n  </main>\n\n  <script type=\"module\">\n    import * as THREE from 'three';\n    import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';\n    import {\n      ARSession, Gestures, preferenceFromAddress, threadFromAddress,\n    } from './quar/quar-sdk.js';\n\n    const $ = (id) => document.getElementById(id);\n\n    // No smoothing of the canvas's edges: splats lie many deep, and\n    // smoothed they took two to five times as long to draw.\n    const renderer = new THREE.WebGLRenderer({\n      canvas: $('scene'), alpha: true, antialias: false,\n    });\n    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));\n    const scene = new THREE.Scene();\n    const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);\n    // Spark draws every splat in the scene, sorted for the camera.\n    scene.add(new SparkRenderer({ renderer }));\n\n    // The ring that shows where the splat would stand.\n    const ring = new THREE.Mesh(\n      new THREE.RingGeometry(0.07, 0.09, 48).rotateX(-Math.PI / 2),\n      new THREE.MeshBasicMaterial({ color: 0xffffff }),\n    );\n    ring.visible = false;\n    scene.add(ring);\n\n    // What is placed, held, turned and sized: a holder whose origin\n    // is the middle of the splat's base. In it, the splat turned\n    // upright and in metres, and a shadow painted under it.\n    const holder = new THREE.Group();\n    const upright = new THREE.Group();\n    holder.add(upright);\n\n    // A soft shadow, painted: a splat casts none, and the light it\n    // was made in is in its colours. A disc of shade that fades to\n    // nothing at its edge, flat on the floor under the splat.\n    const shade = document.createElement('canvas');\n    shade.width = shade.height = 128;\n    const pen = shade.getContext('2d');\n    const fade = pen.createRadialGradient(64, 64, 0, 64, 64, 64);\n    fade.addColorStop(0, 'rgba(0, 0, 0, 0.5)');\n    fade.addColorStop(1, 'rgba(0, 0, 0, 0)');\n    pen.fillStyle = fade;\n    pen.fillRect(0, 0, 128, 128);\n    const shadow = new THREE.Mesh(\n      new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),\n      new THREE.MeshBasicMaterial({\n        map: new THREE.CanvasTexture(shade),\n        transparent: true, depthWrite: false,\n      }),\n    );\n    shadow.position.y = 0.001; // a hair above the floor\n    shadow.renderOrder = -1; // drawn before the splat\n    holder.add(shadow);\n\n    let hit = null; // where the splat would stand, or null\n    let placed = false;\n    let kept = 1; // the size chosen, kept for placing it again\n\n    let splat = null; // the splat shown, a SplatMesh\n    let box = null; // its box in the holder: where fingers take it\n    let status = 'Loading the splat.';\n\n    // A splat from an address ({ url }), or from a file's bytes\n    // ({ fileBytes, fileName }: the name says which kind it is).\n    async function load(options) {\n      const mesh = new SplatMesh(options);\n      try {\n        await mesh.initialized; // read, and ready to draw\n      } catch (err) {\n        mesh.dispose();\n        say(`The splat could not be read: ${err.message}`);\n        return;\n      }\n      // A new splat is placed afresh, at its real size.\n      if (placed) takeUp();\n      kept = 1;\n      if (splat) {\n        upright.remove(splat);\n        splat.dispose(); // its memory on the graphics chip too\n      }\n      splat = mesh;\n      upright.add(splat);\n      stand();\n      say('');\n    }\n\n    load({ url: './splat.spz' });\n\n    // Where a splat stands and how large it is, from the middles of\n    // its splats as `turn` turns them: those at least a fifth opaque,\n    // the middle 98% of them each way, then every one near that, so\n    // that the tips of leaves count and a few strays far off do not.\n    function measure(mesh, turn) {\n      let opaque = 0;\n      mesh.forEachSplat((i, middle, scales, quaternion, opacity) => {\n        if (opacity >= 0.2) opaque += 1;\n      });\n      const least = opaque >= 100 ? 0.2 : 0;\n      const xs = [], ys = [], zs = [];\n      const v = new THREE.Vector3();\n      mesh.forEachSplat((i, middle, scales, quaternion, opacity) => {\n        if (opacity < least) return;\n        v.copy(middle).applyQuaternion(turn);\n        xs.push(v.x); ys.push(v.y); zs.push(v.z);\n      });\n      const at = (values, share) => {\n        const sorted = Float64Array.from(values).sort();\n        return sorted[Math.round(share * (sorted.length - 1))];\n      };\n      const middle = new THREE.Box3(\n        new THREE.Vector3(at(xs, 0.01), at(ys, 0.005), at(zs, 0.01)),\n        new THREE.Vector3(at(xs, 0.99), at(ys, 0.995), at(zs, 0.99)),\n      );\n      const size = middle.getSize(new THREE.Vector3());\n      const near = middle.clone()\n        .expandByScalar(0.15 * Math.max(size.x, size.y, size.z));\n      const found = new THREE.Box3();\n      for (let i = 0; i < xs.length; i += 1) {\n        v.set(xs[i], ys[i], zs[i]);\n        if (near.containsPoint(v)) found.expandByPoint(v);\n      }\n      return found;\n    }\n\n    // Which way is up in its file: the turn that makes it +y.\n    const TURNS = {\n      'y-up': [0, 0, 0, 1],\n      'y-down': [1, 0, 0, 0],\n      'z-up': [-Math.SQRT1_2, 0, 0, Math.SQRT1_2],\n    };\n\n    // The splat turned upright, in metres, on its base at the holder's\n    // origin; and its shadow as large as its footprint.\n    function stand() {\n      const turn = new THREE.Quaternion().fromArray(TURNS[$('up').value]);\n      const found = measure(splat, turn);\n      const size = found.getSize(new THREE.Vector3());\n      // With no units, it is shown a metre across its longest side.\n      const metres = $('units').value === 'none'\n        ? 1 / Math.max(size.x, size.y, size.z)\n        : 1;\n      const base = found.getCenter(new THREE.Vector3());\n      base.y = found.min.y;\n      splat.quaternion.copy(turn);\n      upright.scale.setScalar(metres);\n      upright.position.copy(base).multiplyScalar(-metres);\n      box = {\n        min: found.min.clone().sub(base).multiplyScalar(metres).toArray(),\n        max: found.max.clone().sub(base).multiplyScalar(metres).toArray(),\n      };\n      shadow.scale.set(1.3 * size.x * metres, 1, 1.3 * size.z * metres);\n      // Already in the fingers' hands: measured again.\n      if (placed) gestures.take(holder, box);\n    }\n\n    function say(words) {\n      status = words;\n      $('loading').textContent = words || 'The splat is ready.';\n    }\n\n    const session = await ARSession.create({\n      renderer, scene, camera,\n      stage: $('stage'),\n      engine: async () => {\n        const engine = await import('./quar/pkg/quar_engine.js');\n        await engine.default({\n          module_or_path: './quar/pkg/quar_engine_bg.wasm',\n        });\n        return engine;\n      },\n      engineWorker: './quar/quar-engine-worker.js',\n      prefer: preferenceFromAddress(),\n      engineThread: threadFromAddress(),\n      // On the engine, sizes by the phone held 1.4 m above the floor.\n      phoneHeight: 1.4,\n      // Photos: on Android's own AR they need the camera's picture,\n      // which the browser hands over on some phones only.\n      capture: true,\n    });\n\n    // Fingers on the view move, turn and size the holder: one finger\n    // on it drags it, two turn it and pinch it smaller or larger.\n    const gestures = new Gestures(session);\n    let gestured = false;\n\n    gestures.onGesture(() => {\n      gestured = true;\n      showSize();\n    });\n\n    // How large it is: a share of its real size, and what that goes by.\n    function showSize() {\n      const percent = `${Math.round(gestures.share * 100)}%`;\n      let words;\n      if ($('units').value === 'none') {\n        words = `${percent}, no units`;\n      } else if (gestures.sizeFrom === 'guess') {\n        words = `${percent} of its guessed size`;\n      } else if (gestures.caught) {\n        words = 'Real size';\n      } else {\n        words = `${percent} of its real size`;\n      }\n      if ($('size').textContent !== words) $('size').textContent = words;\n      $('size').classList.toggle('real', gestures.caught);\n      $('size').hidden = !placed;\n      $('adjust').hidden = !placed;\n      $('real-btn').hidden = !placed || gestures.caught;\n    }\n\n    session.onRescale(() => {\n      if (placed) showSize();\n    });\n\n    session.onFrame(() => {\n      if (!placed) {\n        const landing = session.hitTest();\n        // Only level ground the tracking has found: a floor, a table.\n        hit = landing && !landing.upright ? landing : null;\n        ring.visible = hit !== null;\n        if (hit) ring.position.fromArray(hit.position);\n      }\n      $('place-btn').disabled = hit === null || splat === null;\n      showHint();\n    });\n\n    function showHint() {\n      let words = '';\n      if (splat === null || status) {\n        words = status; // loading, or why it could not be read\n      } else if (!placed) {\n        words = hit === null\n          ? 'Point at the floor and move the phone slowly.'\n          : session.backend === 'engine'\n            ? 'Tap Place to stand it there.'\n            : 'Tap Place, or the view, to stand it there.';\n      } else if (!gestured) {\n        words = session.backend === 'preview'\n          ? 'Drag it to move it. Shift and a drag on it turn it; '\n            + 'the wheel over it sizes it.'\n          : 'Pinch it smaller or larger, and turn it, with two '\n            + 'fingers. Drag it with one.';\n      }\n      if ($('hint').textContent !== words) $('hint').textContent = words;\n      $('hint').hidden = words === '';\n    }\n\n    function place() {\n      if (!session.running || hit === null || splat === null) return;\n      if (placed) return;\n      holder.position.fromArray(hit.position);\n      // Its front (+z) towards the phone.\n      const turn = camera.getWorldQuaternion(new THREE.Quaternion());\n      const away = new THREE.Vector3(0, 1, -1).applyQuaternion(turn);\n      holder.rotation.set(0, Math.atan2(-away.x, -away.z), 0);\n      holder.scale.setScalar(1);\n      scene.add(holder);\n      session.hold(holder);\n      // The fingers take it by the box its splats give.\n      gestures.take(holder, box);\n      if (kept !== 1) gestures.setShare(kept);\n      placed = true;\n      ring.visible = false;\n      $('place-btn').hidden = true;\n      $('move-btn').hidden = false;\n      showSize();\n    }\n\n    function takeUp() {\n      if (placed) {\n        kept = gestures.share;\n        gestures.drop();\n        session.release(holder);\n        scene.remove(holder);\n      }\n      placed = false;\n      hit = null;\n      $('place-btn').hidden = false;\n      $('move-btn').hidden = true;\n      showSize();\n    }\n\n    // A splat of your own, from a file: read on this device, and sent\n    // nowhere.\n    $('file').addEventListener('change', async () => {\n      const file = $('file').files[0];\n      $('file').value = ''; // so that the same file can be chosen again\n      if (!file) return;\n      say('Reading your splat.');\n      const bytes = new Uint8Array(await file.arrayBuffer());\n      await load({ fileBytes: bytes, fileName: file.name });\n    });\n\n    // Which way is up in its file, and its units: stood again.\n    for (const id of ['up', 'units']) {\n      $(id).addEventListener('change', () => {\n        if (splat === null) return;\n        stand();\n        showSize();\n      });\n    }\n\n    // A photo of the next frame drawn: the camera's picture with the\n    // splat in it.\n    $('photo-btn').addEventListener('click', async () => {\n      $('photo-btn').disabled = true;\n      try {\n        const blob = await session.photo();\n        $('taken').src = $('save-btn').href = URL.createObjectURL(blob);\n        $('sheet').hidden = false;\n      } catch (err) {\n        say(err.message);\n      } finally {\n        $('photo-btn').disabled = false;\n      }\n    });\n\n    $('close-btn').addEventListener('click', () => {\n      $('sheet').hidden = true;\n      URL.revokeObjectURL($('taken').src);\n      $('taken').removeAttribute('src');\n    });\n\n    $('real-btn').addEventListener('click', () => gestures.setShare(1));\n    const press = (id, act) => $(id).addEventListener('click', act);\n    press('left-btn', () => gestures.turnBy(15));\n    press('right-btn', () => gestures.turnBy(-15));\n    press('smaller-btn', () => gestures.sizeBy(1 / 1.25));\n    press('larger-btn', () => gestures.sizeBy(1.25));\n\n    // A tap on the view places it where the ring is.\n    session.onSelect(() => place());\n    $('place-btn').addEventListener('click', place);\n    $('move-btn').addEventListener('click', takeUp);\n    session.onReset(takeUp);\n\n    window.ar = {\n      THREE, renderer, scene, camera, session, gestures, holder,\n      get splat() { return splat; },\n      get box() { return box; },\n      get placed() { return placed; },\n    };\n\n    $('start-btn').addEventListener('click', async () => {\n      $('start-btn').disabled = true;\n      $('start-error').hidden = true;\n      try {\n        await session.start(); // first, while the tap still counts\n      } catch (err) {\n        $('start-error').textContent = err.message;\n        $('start-error').hidden = false;\n        $('start-btn').disabled = false;\n        return;\n      }\n      $('start').hidden = true;\n      $('actions').hidden = false;\n      // Photos where this browser can take them.\n      $('photo-btn').hidden = !session.can.photo;\n    });\n    $('start-btn').disabled = false;\n\n    session.onEnd(() => {\n      takeUp();\n      kept = 1; // started again, it stands at its real size\n      $('sheet').hidden = true;\n      $('start').hidden = false;\n      $('actions').hidden = true;\n      $('hint').hidden = true;\n      $('start-btn').disabled = false;\n    });\n    session.onError((err) => {\n      console.error(err);\n      $('hint').textContent = 'Tracking stopped. Reload to start.';\n      $('hint').hidden = false;\n    });\n  </script>\n</body>\n</html>\n"
+ },
+ {
+  "path": "README-splat.txt",
+  "text": "QUAR splat\n==========\n\nThe finished page of QUAR's tutorial on Gaussian splats, with what it\nneeds. It is a web site of its own: serve it as it is, and open its page in\na browser.\n\nWhat is in it\n\n  splat.html             a potted plant as a Gaussian splat, stood on the\n                         floor at its real size, or a splat of your own\n  splat.spz              the plant's splat, and splat.txt, a note on what\n                         it was made from (a CC0 model) and how\n  quar/                  QUAR's AR session (quar-sdk.js) and engine (pkg/),\n                         the engine's worker, their types (.d.ts), and\n                         QUAR's licence\n  vendor/                Three.js with the one part of its examples Spark\n                         needs (Pass.min.js), and World Labs' Spark 2.4.0\n                         (spark/), which draws the splat, each with its\n                         licence\n\nIt is laid out as the QUAR starter is, and every file the two share is the\nsame file: copy this folder's contents into the starter's folder to have\nthem all in one. The same goes for the other zips.\n\nTrying the page on this computer\n\n  In a terminal, in this folder:\n\n    python3 -m http.server 8000\n\n  (or `npx serve`, or any server of static files), then open\n  http://localhost:8000/splat.html?tracking=preview in Chrome, Edge,\n  Firefox or Safari: a made-up room to try it in, at a desk. Walk with\n  W, A, S and D, and drag the view to look about.\n\nTrying the page on a phone\n\n  A phone gives the camera and the motion sensors only to a page served\n  over HTTPS. Two ways:\n\n  - Put the folder on an HTTPS host. GitHub Pages is free: push the folder\n    to a repository, and in its settings choose Pages, then the branch.\n  - Android, with Chrome, over a USB cable: on the computer open\n    chrome://inspect/#devices, choose \"Port forwarding\", forward port 8000\n    to localhost:8000, then open http://localhost:8000/splat.html on the\n    phone.\n\nWhat runs where\n\n  On an iPhone, and on any phone whose browser has no AR of its own, the\n  page runs on the QUAR engine. On an Android phone with Google's ARCore,\n  Chrome has AR of its own, and the page runs on that instead.\n\n  A splat of your own (.ply or .spz) is read on the device: nothing is\n  uploaded. A first visit downloads about 4.7 MB where the server\n  compresses what it sends, 8 MB where it does not: Spark is 2.9 MB (1 MB\n  compressed), and the plant's splat 3 MB, compressed already. This page\n  has not yet been tried on a phone, and how fast a phone draws a splat\n  has not been measured.\n\nThe tutorials: https://engine.quar.pro/tutorials/\nQUAR: https://github.com/FunwayHQ/quar_engine (MIT licence, quar/LICENSE.txt)\nSpark: World Labs', MIT (vendor/spark/2.4.0/LICENSE.txt)\nThree.js: MIT (vendor/LICENSE-three.txt)\n"
+ },
+ {
+  "path": "quar/LICENSE.txt",
+  "text": "MIT License\n\nCopyright (c) 2026 Funway Interactive SRL\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n"
+ },
+ {
+  "path": "quar/quar-engine-worker.js",
+  "text": "// The QUAR engine's tracker in a worker (the AR session's `engineWorker`).\n// On a slow phone the engine takes most of every camera frame; here it\n// leaves the page free to be handed the motion sensors' readings.\nimport init, * as engine from './pkg/quar_engine.js';\nimport { serveTracker } from './quar-sdk.js';\n\nserveTracker(init().then(() => engine));\n"
+ },
+ {
+  "path": "quar/quar-sdk.js",
+  "url": "../assets/quar-sdk.js?v=fc6eda3824"
+ },
+ {
+  "path": "quar/quar-sdk.d.ts",
+  "url": "../assets/quar-sdk.d.ts"
+ },
+ {
+  "path": "quar/pkg/quar_engine.js",
+  "url": "../pkg/quar_engine.js?v=fc6eda3824"
+ },
+ {
+  "path": "quar/pkg/quar_engine_bg.wasm",
+  "url": "../pkg/quar_engine_bg.wasm?v=fc6eda3824"
+ },
+ {
+  "path": "quar/pkg/quar_engine.d.ts",
+  "url": "../pkg/quar_engine.d.ts"
+ },
+ {
+  "path": "vendor/three.module.min.js",
+  "url": "../assets/vendor/three.module.min.js?v=fc6eda3824"
+ },
+ {
+  "path": "vendor/LICENSE-three.txt",
+  "url": "../assets/vendor/LICENSE-three.txt"
+ },
+ {
+  "path": "vendor/Pass.min.js",
+  "url": "../assets/vendor/Pass.min.js?v=fc6eda3824"
+ },
+ {
+  "path": "vendor/spark/2.4.0/spark.module.min.js",
+  "url": "../assets/vendor/spark/2.4.0/spark.module.min.js"
+ },
+ {
+  "path": "vendor/spark/2.4.0/LICENSE.txt",
+  "url": "../assets/vendor/spark/2.4.0/LICENSE.txt"
+ },
+ {
+  "path": "splat.spz",
+  "url": "../assets/models/potted_plant_02-1.spz"
+ },
+ {
+  "path": "splat.txt",
+  "url": "../assets/models/potted_plant_02-1.txt"
  }
 ];

@@ -1803,6 +1803,15 @@ interface GestureOptions {
     /** How far its origin stands off what it is moved onto, along the surface's normal (0: on it). */
     gap?: number;
 }
+/**
+ * How large a thing is, as a box in its own axes and units before its
+ * scale (`Gestures.take`, `Gestures.measure`): what a press must meet to
+ * take it.
+ */
+interface ThingBox {
+    min: Vec3$1;
+    max: Vec3$1;
+}
 /** What fingers did: moved it (one finger, a mouse drag), turned and sized it (two), turned it (Shift and a drag, `turnBy`), sized it (the wheel, `setShare`, `sizeBy`). */
 type GestureKind = 'move' | 'pinch' | 'turn' | 'size';
 /** What sizes go by: metres; the phone's height (the engine, until it has measured distances); or a guess. */
@@ -1910,8 +1919,9 @@ declare class Gestures {
      * let go, and stays where it is). It must stand in the scene itself, its
      * origin at its base (its back, for something hung), as for `hold`; it is
      * held if it is not yet. Its share is worked out from its scale as it is.
+     * `box`, if given, is how large it is, as `measure` takes it.
      */
-    take(object: Object3D): void;
+    take(object: Object3D, box?: ThingBox): void;
     /** Let go of the thing taken: it stays where it is, held as it is. */
     drop(): void;
     /** Make it `share` times its real size (1: its real size), about its origin, within the limits. */
@@ -1934,8 +1944,14 @@ declare class Gestures {
     /**
      * Measure the thing again, for what a press must meet (after its model
      * was changed, say). Done when it is taken.
+     *
+     * Given `box` (in the thing's own axes and units, before its scale), that
+     * is how large it is: for a page that knows better, such as one that has
+     * left a splat's stray splats out. Otherwise its meshes are measured, and
+     * anything in it that says how large it is (`getBoundingBox()`, as
+     * Spark's `SplatMesh` does, by the middles of its splats).
      */
-    measure(): void;
+    measure(box?: ThingBox): void;
     /** Call `callback` when a gesture starts, changes the thing, and ends. Returns a function that stops the calls. */
     onGesture(callback: (change: GestureChange) => void): () => void;
     /** Stop: the stage is the page's again, and the session's callbacks are let go. */
@@ -3523,4 +3539,4 @@ declare class TrackerWorker implements AnchorTracker, MotionSink, OrientationSin
 }
 
 export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, GESTURE_QUIET_MS, GRAB_MARGIN_PX, Gestures, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, backdropFromAddress, between, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, currentMotionWatcher, diagonalsMeet, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, lineOfSight, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, sizedShare, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, threadFromAddress, tooFastFor, trackFrame, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported, whereLinesMeet };
-export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPointer, ARPreference, ARRecording, ARRecordingOptions, ARScaleFrom, ARSessionOptions, ARSightLine, ARSurface, ARTrackingState, AnchorTracker, BackdropMode, BackdropSource, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, DistanceMeasure, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, GestureChange, GestureKind, GestureOptions, GestureSession, GestureSizeFrom, Holdable, KeptGyroReading, MotionWatcher, OrientationWatcher, PictureLook, PictureSeenFrom, PictureWayState, PointerRayOptions, PointerSource, QrReading, RgbaFrame, SeeingCamera, SeenCode, SensorReading, SlowDownOptions, SurfaceColours, TargetSighting, ToWorker, VideoFrameInfo, WorkerScope };
+export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPointer, ARPreference, ARRecording, ARRecordingOptions, ARScaleFrom, ARSessionOptions, ARSightLine, ARSurface, ARTrackingState, AnchorTracker, BackdropMode, BackdropSource, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, DistanceMeasure, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, GestureChange, GestureKind, GestureOptions, GestureSession, GestureSizeFrom, Holdable, KeptGyroReading, MotionWatcher, OrientationWatcher, PictureLook, PictureSeenFrom, PictureWayState, PointerRayOptions, PointerSource, QrReading, RgbaFrame, SeeingCamera, SeenCode, SensorReading, SlowDownOptions, SurfaceColours, TargetSighting, ThingBox, ToWorker, VideoFrameInfo, WorkerScope };

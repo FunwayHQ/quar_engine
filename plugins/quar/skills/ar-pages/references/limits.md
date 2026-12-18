@@ -136,6 +136,12 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   into the depth buffer only, as QUAR's bottle label demo does; the face
   and hands modules hide what is behind a head or a hand, and the sky
   module draws only where the sky is).
+- Gaussian splats are drawn on QUAR's site by World Labs' Spark 2.4.0
+  (MIT), hosted with it, in a demo and a tutorial (2026-12-18): a splat in
+  PLY or SPZ stood on the floor, moved, turned and sized with `Gestures`
+  (`take(object, box)`, given the box its splats give). This skill does not
+  set up splat pages: `get-quar.mjs` fetches neither Spark nor a splat.
+  Not tried on a phone.
 - Faces and hands are optional modules, apart from the AR session, on
   Google's MediaPipe (0.10.35), which runs in the page. `quar-face.js` has
   a session of its own for the front camera (`FaceSession`) and A-Frame

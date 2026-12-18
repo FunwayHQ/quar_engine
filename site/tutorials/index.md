@@ -1,7 +1,7 @@
 ---
 title: Tutorials
-summary: AR pages for the browser, a small step at a time: from a cube in the room to your own 3D model and things on floors, walls, QR codes, pictures, faces, hands and the sky. For web developers new to AR.
-order: first-page, floors-and-tables, model, gestures, walls, coaching-and-measuring, coaching-of-your-own, portal, qr-code, picture, photos-and-video, faces, hands, sky, aframe, engine
+summary: AR pages for the browser, a small step at a time: from a cube to your own 3D model, a splat, and things on floors, walls, QR codes, pictures, faces, hands and the sky. For web developers new to AR.
+order: first-page, floors-and-tables, model, gestures, splat, walls, coaching-and-measuring, coaching-of-your-own, portal, qr-code, picture, photos-and-video, faces, hands, sky, aframe, engine
 ---
 
 Each tutorial ends in a finished page, written for an iPhone and an Android phone alike. You need a phone, a computer with a text editor, and some JavaScript. A little [Three.js](https://threejs.org/) helps, but the tutorials explain what they use of it.
@@ -10,7 +10,7 @@ Every piece of code in them is cut from its finished page when the site is built
 
 ## The starter
 
-QUAR is not on npm. The starter is a folder with everything in it: QUAR's AR session and engine, Three.js and A-Frame, and the finished page of every tutorial but three. Your browser puts it together from this site's files when you press the button.
+QUAR is not on npm. The starter is a folder with everything in it: QUAR's AR session and engine, Three.js and A-Frame, and the finished page of every tutorial but four. Your browser puts it together from this site's files when you press the button.
 
 <!-- starter -->
 
@@ -23,6 +23,10 @@ Faces and hands come in a zip of their own, laid out as the starter is: their tw
 The sky comes in a zip of its own as well, laid out the same way: its finished page, QUAR's AR session and engine, the sky module, MediaPipe and 8th Wall's sky model, and Three.js.
 
 <!-- starter: sky -->
+
+Splats come in a fourth, laid out the same way: the finished page of [A splat of your own](splat.html), QUAR's AR session and engine, World Labs' Spark, which draws splats, the tutorial's splat, and Three.js.
+
+<!-- starter: splat -->
 
 ## In order
 

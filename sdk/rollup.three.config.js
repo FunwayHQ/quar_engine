@@ -9,6 +9,11 @@
 //     imports it as `three`, which a page's import map turns into the page's
 //     own copy, so that the page and the loader share one Three.js (models
 //     made by another copy fail its `instanceof` checks).
+//   docs/assets/vendor/Pass.min.js          examples/jsm/postprocessing/Pass.js
+//     (Pass and FullScreenQuad), which Spark, the splat renderer hosted in
+//     vendor/spark/ (sdk/vendor-spark.mjs), imports as
+//     `three/addons/postprocessing/Pass.js`; Three.js left out as for the
+//     loader.
 //
 // Three.js no longer publishes minified builds, and its module build imports
 // its core from a second file. One file keeps the site's import maps, its
@@ -42,6 +47,12 @@ export default [
     input: 'node_modules/three/examples/jsm/loaders/GLTFLoader.js',
     external: ['three'],
     output: { file: '../docs/assets/vendor/GLTFLoader.min.js', format: 'es', banner: LICENCE },
+    plugins: [terser({ format: { comments: /@license/ } })],
+  },
+  {
+    input: 'node_modules/three/examples/jsm/postprocessing/Pass.js',
+    external: ['three'],
+    output: { file: '../docs/assets/vendor/Pass.min.js', format: 'es', banner: LICENCE },
     plugins: [terser({ format: { comments: /@license/ } })],
   },
 ];

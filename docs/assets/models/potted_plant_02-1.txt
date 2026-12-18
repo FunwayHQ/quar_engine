@@ -1,0 +1,45 @@
+potted_plant_02-1.spz
+
+A potted plant as a Gaussian splat: Poly Haven's "Potted Plant 02" by Rico
+Cilliers (a plant with arrow-shaped leaves in a terracotta pot), made into
+128,411 splats on QUAR's own machine. 70 cm wide, 84 cm high and 66 cm
+deep, in metres, standing on y = 0 with +y up, its front facing +z.
+SPZ, version 2, spherical harmonics to degree 3. The sample splat of
+QUAR's Gaussian splats demo (splat-demo.html) and of the tutorial "A splat
+of your own" (site/tutorials/splat.md), drawn by World Labs' Spark
+(../vendor/spark/2.4.0/); in the splat's download it is splat.spz, with
+this note as splat.txt.
+
+From:     https://polyhaven.com/a/potted_plant_02, the glTF with 2K pictures
+Read:     2026-12-18 (tests/site/splat/fetch-model.mjs checks every file's
+          SHA-256; each also matched the MD5 Poly Haven's API lists)
+Made:     2026-12-18, by the scripts in tests/site/splat/ (make-splat.sh
+          runs them in order):
+- Drawn from 240 places all round it, from a little below the pot's rim
+  to 74 degrees above, most from 1.2 to 1.9 m and a quarter from 0.65 to
+  1 m, 1024 by 1024 pixels each, lit as in a room (light from all round,
+  brighter from above), by Three.js r187 in headless
+  Chromium (render-views.mjs, views.html); with 60,000 points on its
+  surface to begin from. Its cameras written as Nerfstudio's
+  transforms.json.
+- Trained by Brush 0.3.0 (https://github.com/ArthurBrussee/brush, Apache
+  2.0, built from its release's source with Rust 1.91.1) on the Mac's AMD
+  Radeon Pro 5300M through Metal: 24,000 steps, splats added until step
+  12,000 and at most 300,000, one view in 20 kept out of training to judge
+  it by; 43 minutes. On those 12 views, against the pictures of them, the
+  splat comes to 36.2 dB PSNR on average (33.1 at worst).
+- Strays left out (to-spz.mjs): splats outside the model's box grown 3 cm,
+  nearly clear (opacity under 1/255), or larger than 15 cm. None were.
+- Written as SPZ by Spark 2.4.0's own transcodeSpz, in headless Chromium.
+Nothing of the model itself is in it but what training learned from those
+pictures: no mesh, no texture.
+Trained:  export_24000.ply, 30,306,547 bytes, SHA-256
+          f256c797063bac0a5542b8c02f84872284fa8e00a8164f24b331bfc53edb65b8
+Size:     3,040,560 bytes as hosted (SPZ is gzipped already)
+SHA-256:  ec4f3357daeb4ba877a05e84b434fba4e71f94238ff755867caa57d2877d17fa as hosted
+
+Licence: CC0 1.0 Universal (public domain dedication), as Poly Haven
+publishes all its assets: https://polyhaven.com/license and
+https://creativecommons.org/publicdomain/zero/1.0/. The splat made of it is
+given under CC0 as well. No credit is required; it is given here because it
+is due.

@@ -29,7 +29,7 @@ export {
   sizedShare,
   turnBetween,
 } from './gestures';
-export type { GestureChange, GestureKind, GestureOptions, GestureSession, GestureSizeFrom } from './gestures';
+export type { GestureChange, GestureKind, GestureOptions, GestureSession, GestureSizeFrom, ThingBox } from './gestures';
 export { lineOfSight, seenAt } from './sight';
 export type { ARSightLine, SeeingCamera } from './sight';
 export {

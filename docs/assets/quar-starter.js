@@ -3,8 +3,9 @@
  * files, so that what a reader downloads is always what the tutorials run:
  * the QUAR starter (QUAR, Three.js, A-Frame and most finished pages); faces
  * and hands (their two pages, the face and hands modules, MediaPipe and its
- * models, Three.js); and the sky (its page, QUAR, the sky module, MediaPipe
- * and the sky model, Three.js). What goes in each is listed by
+ * models, Three.js); the sky (its page, QUAR, the sky module, MediaPipe and
+ * the sky model, Three.js); and the splat (its page, QUAR, World Labs'
+ * Spark, the splat, Three.js). What goes in each is listed by
  * scripts/build-site.py (quar-starter-files.js), the finished pages as a
  * reader writes them. This file fetches what is not written there, and
  * packs it all.
@@ -12,10 +13,13 @@
  * On a page with a `#starter-btn` button (and `#starter-status` beside it),
  * the button downloads quar-starter.zip; `#faces-and-hands-btn` (and
  * `#faces-and-hands-status`), quar-faces-and-hands.zip; `#sky-btn` (and
- * `#sky-status`), quar-sky.zip.
+ * `#sky-status`), quar-sky.zip; `#splat-btn` (and `#splat-status`),
+ * quar-splat.zip.
  */
 
-import { FACES_AND_HANDS_FILES, SKY_FILES, STARTER_FILES } from './quar-starter-files.js?v=304cc73c43';
+import {
+  FACES_AND_HANDS_FILES, SKY_FILES, SPLAT_FILES, STARTER_FILES,
+} from './quar-starter-files.js?v=fc6eda3824';
 
 /**
  * The zips, by name: the folder each unpacks into, what it holds, and its
@@ -47,6 +51,14 @@ export const DOWNLOADS = {
     readme: 'README-sky.txt',
     what: "QUAR's sky as the tutorial there uses it, with\nQUAR's AR session and engine, MediaPipe and the\nsky model",
     again: 'download the zip again and copy its quar/,\nvendor/ and models/ folders over these.',
+  },
+  splat: {
+    folder: 'quar-splat',
+    files: SPLAT_FILES,
+    source: 'quar/SOURCE-splat.txt',
+    readme: 'README-splat.txt',
+    what: "QUAR's AR session and engine as the tutorial on\nsplats uses them, with World Labs' Spark and the\ntutorial's splat",
+    again: 'download the zip again and copy its quar/ and\nvendor/ folders over these.',
   },
 };
 
@@ -154,7 +166,8 @@ function sourceText(download, date) {
 }
 
 /**
- * A zip (`name`: 'starter' unless given, 'faces-and-hands' or 'sky').
+ * A zip (`name`: 'starter' unless given, 'faces-and-hands', 'sky' or
+ * 'splat').
  * `onProgress(done, all)` is told as the files come. Throws if a file
  * cannot be fetched.
  */

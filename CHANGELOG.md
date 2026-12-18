@@ -6,6 +6,45 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **Gaussian splats: a demo and a tutorial** (`splat-demo.html` +
+  `docs/assets/quar-splat.js`, `tutorials/splat.html`, 2026-12-18, phase 12
+  round 2). A potted plant as a Gaussian splat stands on the floor at its
+  real size, facing the phone, a soft shadow painted under it, and is moved,
+  turned and sized as the armchair is (`Gestures`, the turn and size
+  buttons, Real size, Move keeping the size chosen). A splat of the
+  visitor's own, `.ply` or `.spz`, is read on the device and sent nowhere,
+  with "Up is" and "Units" for what its file does not say. Not tried on a
+  phone.
+  - **Drawn by World Labs' Spark 2.4.0** (MIT), hosted with the site in
+    `docs/assets/vendor/spark/2.4.0/` (`npm run vendor:spark`: checked by
+    SHA-256, and refused if it names an address elsewhere) and given the
+    site's own Three.js through the import map, with Three.js's `Pass`
+    built beside it (`Pass.min.js`). Neither the engine nor the AR session
+    draws splats.
+  - **The plant was made here**: Poly Haven's "Potted Plant 02" by Rico
+    Cilliers (CC0) drawn from 240 places round it in headless Chromium, and
+    trained in 43 minutes into 128,411 splats by Brush 0.3.0 (Apache 2.0,
+    built from its source) on this Mac's graphics chip; stored as SPZ,
+    3.0 MB. The scripts
+    are in `tests/site/splat/`. No splat was taken from elsewhere: none
+    under CC0 could be found.
+  - **Standing a splat up**: a splat's file says nothing of where it
+    stands, which way is up or its units. Its box is taken from the middles
+    of its splats (the nearly clear ones and the strays left out), it is
+    turned upright by a turn chosen for its file, and set on the middle of
+    its base. `Gestures` takes that box (`take(object, box)`,
+    `measure(box)`, `ThingBox`), since a splat has no meshes to measure.
+  - The page is drawn without smoothed edges (`prepareSession({ antialias:
+    false })`, new): splats lie many deep, and smoothing made them two to
+    five times as slow to draw on a laptop's Intel chip.
+  - **The tutorial** ("A splat of your own", the fifth) comes in a fourth
+    zip ("Download the splat", `quar-splat.zip`): its page, QUAR's session,
+    engine and worker, Spark, the plant and Three.js.
+- **The comparison with 8th Wall has a row for splats** (2026-12-18, its
+  sources read again that day and every statement still standing): 8th
+  Wall's Studio imports `.SPZ` splats exported from Niantic's Scaniverse,
+  up to 100 MB, unlit and casting no shadows, by its own guide, which is
+  now among the page's sources.
 - **A demo: the distance check** (`distance-check.html`, 2026-12-17, phase 12
   round 3). How far off are the phone's distances? The printed sheet's QR
   code (`docs/assets/quar-measuring-sheet.svg`, 14 cm wide, with a line

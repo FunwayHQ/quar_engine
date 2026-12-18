@@ -89,6 +89,24 @@ GLTF_IMPORT_MAP = (
     "\n"
 )
 
+# How a demo that draws Gaussian splats brings in Spark, World Labs' renderer
+# of them (`splat: yes`): hosted under its version, untagged like MediaPipe
+# (sdk/vendor-spark.mjs), with the piece of Three.js's examples it imports
+# (Pass.min.js, built with Three.js itself), so that the page and Spark share
+# one Three.js.
+SPLAT_IMPORT_MAP = (
+    '  <script type="importmap">\n'
+    "  {\n"
+    '    "imports": {\n'
+    '      "three": "./assets/vendor/three.module.min.js?v=0",\n'
+    '      "three/addons/postprocessing/Pass.js": "./assets/vendor/Pass.min.js?v=0",\n'
+    '      "@sparkjsdev/spark": "./assets/vendor/spark/2.4.0/spark.module.min.js"\n'
+    "    }\n"
+    "  }\n"
+    "  </script>\n"
+    "\n"
+)
+
 # How a demo written in A-Frame brings it in: a copy hosted with the site,
 # loaded in the head, so that A-Frame knows its elements before the page's
 # scene is read.
@@ -106,7 +124,7 @@ def read_demo(path):
     """A demo's source: its fields, and its blocks of markup as they stand.
 
     The file opens with `name: value` lines (title, lede, note; optionally
-    heading, button, description, three, gltf, aframe), then has blocks, each between a line `<name>`
+    heading, button, description, three, gltf, splat, aframe), then has blocks, each between a line `<name>`
     and a line `</name>` at the left margin: `stage` (what is on the stage:
     canvas, viewfinder, readout, panels), `script` (the page's module),
     and optionally `style` and `start` (something more on the start screen).
@@ -142,7 +160,7 @@ def read_demo(path):
     for name in ("stage", "script"):
         if name not in blocks:
             raise SourceError(f"{path.name}: no <{name}> block")
-    unknown = set(fields) - {"title", "heading", "lede", "description", "note", "button", "three", "gltf", "aframe"}
+    unknown = set(fields) - {"title", "heading", "lede", "description", "note", "button", "three", "gltf", "splat", "aframe"}
     if unknown:
         raise SourceError(f"{path.name}: unknown field(s) {', '.join(sorted(unknown))}")
     return fields, {name: "".join(line + "\n" for line in lines) for name, lines in blocks.items()}
@@ -161,7 +179,8 @@ def demo_page(layout, name, fields, blocks):
         "stage": blocks["stage"],
         "start": blocks.get("start", ""),
         "importmap": (
-            GLTF_IMPORT_MAP if fields.get("gltf", "no") == "yes"
+            SPLAT_IMPORT_MAP if fields.get("splat", "no") == "yes"
+            else GLTF_IMPORT_MAP if fields.get("gltf", "no") == "yes"
             else IMPORT_MAP if fields.get("three", "no") == "yes"
             else ""
         ),

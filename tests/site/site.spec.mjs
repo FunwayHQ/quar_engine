@@ -20,7 +20,7 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
-  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'model-demo.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'lungs-demo.html',
+  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'model-demo.html', 'splat-demo.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'lungs-demo.html',
   'heart-demo.html', 'railway-demo.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
@@ -79,14 +79,15 @@ function watch(page) {
 
 /**
  * Our own scripts, styles and engine files among the requests made: those
- * that carry the site's version tag. MediaPipe's files are named by their
- * version instead (`assets/vendor/mediapipe/0.10.35/`), and so are left out.
+ * that carry the site's version tag. MediaPipe's files and Spark's are named
+ * by their version instead (`assets/vendor/mediapipe/0.10.35/`,
+ * `assets/vendor/spark/2.4.0/`), and so are left out.
  */
 function siteAssets(requests, baseURL) {
   return requests
     .filter((url) => url.startsWith(baseURL))
     .filter((url) => /\.(js|css|wasm)(\?|$)/.test(url))
-    .filter((url) => !/\/assets\/vendor\/mediapipe\/\d+\.\d+\.\d+\//.test(url));
+    .filter((url) => !/\/assets\/vendor\/(mediapipe|spark)\/\d+\.\d+\.\d+\//.test(url));
 }
 
 /**
@@ -9671,12 +9672,669 @@ test.describe('your own 3D model', () => {
   });
 });
 
+// ------------------------------------------------------- Gaussian splats
+
+/**
+ * The tests' own splat: a column of soft blobs whose middles span
+ * `COLUMN.size` (30 cm wide, 60 cm high, 20 cm deep), 5 cm apart, each
+ * 3 cm (one standard deviation) and nearly opaque, standing 10 cm above its
+ * file's origin and off to one side, so that its base has to be found. Its
+ * lower half is red at the front (+z) and yellow at the back, its upper
+ * half blue at the front and cyan at the back: seen from the front and
+ * drawn back to front, as splats must be, it is red below and blue above;
+ * sorted for another view, yellow and cyan show. Three opaque strays far
+ * off and twenty faint ones must be left out of where it stands and how
+ * large it is. The processor draws it in a moment, where the plant takes
+ * seconds a frame there (`tests/site/splat/draw-cost.mjs --processor`), so
+ * every test but the plant's own places this one.
+ */
+const COLUMN = { size: [0.3, 0.6, 0.2], count: 478, spacing: 0.05, sigma: 0.03, opacity: 0.95, from: [0.85, 0.1, -0.6] };
+
+/** The colour of degree 0 in a splat's spherical harmonics, as files keep it: colour = 0.5 + SH_C0 x value. */
+const SH_C0 = 0.28209479177387814;
+
+/** The column's splats: where each is, its colour (0 to 1), how opaque and how large. */
+function columnSplats() {
+  const { size, spacing, sigma, opacity, from } = COLUMN;
+  const colours = { lowFront: [0.82, 0.25, 0.13], lowBack: [0.82, 0.75, 0.13], highFront: [0.13, 0.25, 0.82], highBack: [0.13, 0.75, 0.82] };
+  const steps = size.map((length) => Math.round(length / spacing));
+  const splats = [];
+  for (let i = 0; i <= steps[0]; i += 1) {
+    for (let j = 0; j <= steps[1]; j += 1) {
+      for (let k = 0; k <= steps[2]; k += 1) {
+        const colour = colours[`${j * 2 < steps[1] ? 'low' : 'high'}${k * 2 >= steps[2] ? 'Front' : 'Back'}`];
+        splats.push({ at: [from[0] + i * spacing, from[1] + j * spacing, from[2] + k * spacing], colour, opacity, sigma });
+      }
+    }
+  }
+  for (const at of [[from[0] + 4, 0.4, from[2]], [from[0], 4, from[2]], [from[0] - 4, 0.4, from[2]]]) splats.push({ at, colour: [0.5, 0.5, 0.5], opacity: 0.9, sigma });
+  for (let i = 0; i < 20; i += 1) splats.push({ at: [from[0] + Math.cos(i) * 2, 3 + (i % 5) * 0.3, from[2] + Math.sin(i) * 2], colour: [0.9, 0.9, 0.9], opacity: 0.05, sigma });
+  return splats;
+}
+
+/** The column as a PLY file, laid out as trainers write theirs (Brush's, Inria's): binary, little-endian, with no spherical harmonics past degree 0. */
+function columnPly() {
+  const splats = columnSplats();
+  const names = ['x', 'y', 'z', 'f_dc_0', 'f_dc_1', 'f_dc_2', 'opacity', 'scale_0', 'scale_1', 'scale_2', 'rot_0', 'rot_1', 'rot_2', 'rot_3'];
+  const header = ['ply', 'format binary_little_endian 1.0', `element vertex ${splats.length}`, ...names.map((name) => `property float ${name}`), 'end_header', ''].join('\n');
+  const body = Buffer.alloc(splats.length * names.length * 4);
+  splats.forEach(({ at, colour, opacity, sigma }, n) => {
+    // Opacity before its sigmoid, sizes as logarithms, the turn as w, x, y, z.
+    const values = [...at, ...colour.map((c) => (c - 0.5) / SH_C0), Math.log(opacity / (1 - opacity)), ...[sigma, sigma, sigma].map(Math.log), 1, 0, 0, 0];
+    values.forEach((value, i) => body.writeFloatLE(value, (n * names.length + i) * 4));
+  });
+  return Buffer.concat([Buffer.from(header, 'latin1'), body]);
+}
+
+/**
+ * The column as an SPZ file (version 2, as Niantic's format has it): a
+ * header, then every splat's place in 24-bit fixed point, opacity, colour,
+ * size and turn a byte each, gzipped.
+ */
+function columnSpz() {
+  const splats = columnSplats();
+  const n = splats.length;
+  const bits = 12;
+  const header = Buffer.alloc(16);
+  header.writeUInt32LE(0x5053474e, 0); // NGSP
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(n, 8);
+  header.writeUInt8(0, 12); // spherical harmonics' degree
+  header.writeUInt8(bits, 13);
+  const byte = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  const [places, opacities, colours, sizes, turns] = [9, 1, 3, 3, 3].map((each) => Buffer.alloc(n * each));
+  splats.forEach(({ at, colour, opacity, sigma }, i) => {
+    at.forEach((v, c) => places.writeUIntLE(Math.round(v * (1 << bits)) & 0xffffff, i * 9 + c * 3, 3));
+    opacities[i] = byte(opacity * 255);
+    colour.forEach((c, k) => {
+      colours[i * 3 + k] = byte(((c - 0.5) / SH_C0) * 0.15 * 255 + 127.5);
+    });
+    for (let k = 0; k < 3; k += 1) {
+      sizes[i * 3 + k] = byte((Math.log(sigma) + 10) * 16);
+      turns[i * 3 + k] = byte(127.5); // no turn: x, y and z of the turn 0, w then 1
+    }
+  });
+  return zlib.gzipSync(Buffer.concat([header, places, opacities, colours, sizes, turns]));
+}
+
+/**
+ * Areas of the column's front, in the metres of its holder (its base's
+ * middle at the origin, its front towards +z): its lower half and its
+ * upper half, inside its outline; and a patch of floor and air beside it,
+ * clear of it and of its shadow.
+ */
+const COLUMN_AREAS = {
+  low: [[-0.1, 0.12, 0.1], [0.1, 0.12, 0.1], [-0.1, 0.24, 0.1], [0.1, 0.24, 0.1]],
+  high: [[-0.1, 0.38, 0.1], [0.1, 0.38, 0.1], [-0.1, 0.52, 0.1], [0.1, 0.52, 0.1]],
+  beside: [[0.5, 0.1, 0], [0.8, 0.1, 0], [0.5, 0.4, 0], [0.8, 0.4, 0]],
+};
+
+/** Whether a colour is the column's front, below (red) and above (blue): neither the yellow nor the cyan of its back. */
+const redBelow = (c) => Boolean(c) && c.r > 150 && c.g < 120 && c.b < 100;
+const blueAbove = (c) => Boolean(c) && c.b > 150 && c.g < 120 && c.r < 100;
+
+/**
+ * What a splat page drew where its holder is, read back in the very frame
+ * it was drawn (the made-up room's camera on the engine never stops
+ * moving). Each area is points in the holder's own metres (the bounds of
+ * where they are seen). For each: `alpha`, how much of it the page's
+ * canvas covered (0 where only the room or the camera's picture shows),
+ * and the colour drawn there; null where the area is behind the camera or
+ * under 12 by 8 pixels. With `tutorial`, the tutorial's page (`window.ar`,
+ * its `holder`) instead of the demo (`window.quarDemo`, its piece's root).
+ */
+function splatDrawn(page, areas, { tutorial = false } = {}) {
+  return page.evaluate(([areas, tutorial]) => new Promise((resolve) => {
+    const { renderer, THREE, ...rest } = tutorial ? window.ar : window.quarDemo;
+    const holder = tutorial ? rest.holder : rest.piece.root;
+    const render = renderer.render;
+    renderer.render = function (scene, camera) {
+      render.call(this, scene, camera);
+      renderer.render = render;
+      const gl = renderer.getContext();
+      const [width, height] = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+      const pixels = new Uint8Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      const ratio = renderer.getPixelRatio();
+      holder.updateMatrixWorld(true);
+      const result = {};
+      for (const [name, points] of Object.entries(areas)) {
+        result[name] = null;
+        // Bounds in the drawing buffer, its rows from the bottom.
+        let box = [Infinity, Infinity, -Infinity, -Infinity];
+        for (const point of points) {
+          const v = new THREE.Vector3(...point).applyMatrix4(holder.matrixWorld).project(camera);
+          if (v.z > 1 || v.z < -1) {
+            box = null;
+            break;
+          }
+          const [x, y] = [((v.x + 1) / 2) * width, ((v.y + 1) / 2) * height];
+          box = [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x), Math.max(box[3], y)];
+        }
+        if (!box) continue;
+        const [left, bottom] = [Math.max(0, Math.round(box[0])), Math.max(0, Math.round(box[1]))];
+        const [right, top] = [Math.min(width, Math.round(box[2])), Math.min(height, Math.round(box[3]))];
+        if (right - left < 12 * ratio || top - bottom < 8 * ratio) continue;
+        const sum = [0, 0, 0, 0];
+        for (let y = bottom; y < top; y += 1) {
+          for (let x = left; x < right; x += 1) for (let c = 0; c < 4; c += 1) sum[c] += pixels[(y * width + x) * 4 + c];
+        }
+        // The canvas's colours are multiplied by its alpha: what was drawn
+        // is the sum of the colour over the sum of the cover.
+        const cover = sum[3] / 255;
+        const [r, g, b] = sum.slice(0, 3).map((v) => (cover > 0 ? Math.round(v / cover) : 0));
+        result[name] = {
+          alpha: Math.round((cover / ((right - left) * (top - bottom))) * 1000) / 1000,
+          r, g, b,
+          box: [left, height - top, right, height - bottom].map((v) => Math.round(v / ratio)),
+        };
+      }
+      resolve(result);
+    };
+  }), [areas, tutorial]);
+}
+
+/** Where points in a splat holder's own metres are seen on the stage: the bounds of all of them in the stage's CSS pixels, clamped to it; null where one is behind the camera. With `tutorial`, the tutorial page's holder. */
+function splatOnStage(page, points, { tutorial = false } = {}) {
+  return page.evaluate(({ points, tutorial }) => {
+    const { camera, THREE, ...rest } = tutorial ? window.ar : window.quarDemo;
+    const holder = tutorial ? rest.holder : rest.piece.root;
+    const stage = document.getElementById('stage').getBoundingClientRect();
+    holder.updateMatrixWorld(true);
+    camera.updateMatrixWorld();
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const point of points) {
+      const v = new THREE.Vector3(...point).applyMatrix4(holder.matrixWorld).project(camera);
+      if (v.z > 1 || v.z < -1) return null;
+      const [x, y] = [((v.x + 1) / 2) * stage.width, ((1 - v.y) / 2) * stage.height];
+      box.splice(0, 4, Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x), Math.max(box[3], y));
+    }
+    return [Math.max(0, box[0]), Math.max(0, box[1]), Math.min(stage.width, box[2]), Math.min(stage.height, box[3])];
+  }, { points, tutorial });
+}
+
+test.describe('Gaussian splats', () => {
+  /**
+   * The plant's width, height and depth in metres, as Poly Haven's model
+   * is (`tests/site/splat/views.html` measures it): the splat, measured
+   * from the middles of its splats, comes within 2 cm.
+   */
+  const PLANT = [0.701, 0.841, 0.657];
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  // The page puts out its account once the session and the gestures are
+  // made; a first look may come before, and is then waited for.
+  const splatNow = async (page) => {
+    const state = await page.evaluate(() => window.quarDemo?.splatNow?.() ?? null);
+    if (state) return state;
+    await page.waitForFunction(() => typeof window.quarDemo?.splatNow === 'function');
+    return page.evaluate(() => window.quarDemo.splatNow());
+  };
+  const yawOf = (turn) => (2 * Math.atan2(turn[1], turn[3]) * 180) / Math.PI;
+  const roundBy = (from, to) => ((((to - from) % 360) + 540) % 360) - 180;
+  /** How squarely the splat's front faces the camera, seen from above: 1 straight at it. */
+  const facingTheCamera = (page) => page.evaluate(() => {
+    const { piece, camera, THREE } = window.quarDemo;
+    const ahead = new THREE.Vector3(0, 0, 1).applyQuaternion(piece.root.quaternion).setY(0).normalize();
+    const toEye = camera.getWorldPosition(new THREE.Vector3()).sub(piece.root.position).setY(0).normalize();
+    return ahead.dot(toEye);
+  });
+  /** A splat of the test's own chosen with the file picker, and waited for. */
+  async function chooseSplat(page, name, buffer) {
+    await page.setInputFiles('#file', { name, mimeType: 'application/octet-stream', buffer });
+    await expect.poll(() => splatNow(page).then((state) => state.name), { timeout: 30_000 }).toBe(name.replace(/\.(ply|spz)$/, ''));
+  }
+
+  test.describe('the plant', () => {
+    // Drawn at one pixel per pixel: the processor takes seconds to draw a
+    // frame of the plant at two, which is all of its 128,411 splats.
+    test.use({ deviceScaleFactor: 1 });
+
+    test('in the made-up room: the plant on the floor at its real size, on its base, facing the phone, drawn where it is held over the room, and in a photo', async ({ page, baseURL }, testInfo) => {
+      test.setTimeout(300_000);
+      const { problems, requests } = watch(page);
+      await page.goto('/splat-demo.html?tracking=preview');
+      await expect.poll(() => splatNow(page).then((state) => state.plant), { timeout: 60_000 }).toBe(true);
+      const loaded = await splatNow(page);
+      // As measured from its splats, the plant as the model is.
+      expect(loaded.count).toBeGreaterThan(50_000);
+      expect(apart(loaded.size, PLANT)).toBeLessThan(0.02);
+      await page.click('#start-btn');
+      await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+      // Nothing to act on yet.
+      await expect(page.locator('#adjust')).toBeHidden();
+      await walkTill(page, 'KeyS', (at) => at[2] > 0.9, 'quarDemo');
+      await lookTowards(page, [0, -1.5, -0.6], 'quarDemo');
+      await expect.poll(() => splatNow(page).then((state) => state.ring && state.ring[1]), { timeout: 20_000 }).toBeCloseTo(-1.5, 2);
+      await expect(page.locator('#place-btn')).toBeEnabled();
+      await page.click('#place-btn');
+      const placed = await splatNow(page);
+      expect([placed.placed, placed.holds, placed.located, placed.scale, placed.share, placed.caught, placed.sizeFrom]).toEqual([true, true, true, 1, 1, true, 'metres']);
+      expect(Math.abs(placed.lowest - -1.5)).toBeLessThan(1e-4);
+      expect(await facingTheCamera(page)).toBeGreaterThan(0.99);
+      await expect(page.locator('#share')).toHaveText('Real size');
+      await expect(page.locator('#card-name')).toHaveText('Potted plant');
+      // Drawn where it is held: its terracotta pot, where the pot stands in
+      // the holder (the model's own middle, the base's middle moved to the
+      // holder's origin), and the room beside it as it was.
+      const pot = await page.evaluate(() => {
+        const { inner } = window.quarDemo.piece;
+        return [inner.position.x, inner.position.z];
+      });
+      const areas = {
+        pot: [[pot[0] - 0.08, 0.1, pot[1] + 0.2], [pot[0] + 0.08, 0.1, pot[1] + 0.2], [pot[0] - 0.08, 0.2, pot[1] + 0.2], [pot[0] + 0.08, 0.2, pot[1] + 0.2]],
+        // In front of it, past its leaves and its shadow (1.3 times its
+        // footprint), where the view always reaches: beside it, the plant
+        // fills a phone's width.
+        beside: [[-0.12, 0, 0.62], [0.12, 0, 0.62], [-0.12, 0, 0.78], [0.12, 0, 0.78]],
+      };
+      await expect.poll(async () => {
+        const drawn = await splatDrawn(page, areas);
+        return drawn.pot && drawn.pot.alpha > 0.9 && drawn.pot.r - drawn.pot.b > 40 && drawn.pot.r > drawn.pot.g;
+      }, { timeout: 120_000 }).toBe(true);
+      const drawn = await splatDrawn(page, areas);
+      console.log(`the plant drawn: ${JSON.stringify(drawn)}`);
+      expect(drawn.beside.alpha).toBeLessThan(0.02);
+      await page.screenshot({ path: testInfo.outputPath('splat-demo-plant.png') });
+      // In a photo: the pot where the stage shows it, the room beside it.
+      const regions = { pot: await splatOnStage(page, areas.pot), beside: await splatOnStage(page, areas.beside) };
+      const shown = await stageColours(page, regions);
+      await page.click('#photo-btn');
+      await expect(page.locator('#capture-sheet')).toBeVisible({ timeout: 60_000 });
+      const photo = await stageColours(page, regions, { photo: true });
+      console.log(`the plant shown ${JSON.stringify(shown)}, in the photo ${JSON.stringify(photo)}`);
+      for (const name of ['pot', 'beside']) {
+        for (const c of ['r', 'g', 'b']) expect(Math.abs(photo[name][c] - shown[name][c]), `${name} ${c}`).toBeLessThan(20);
+      }
+      expect(photo.pot.r - photo.pot.b).toBeGreaterThan(40);
+      await page.screenshot({ path: testInfo.outputPath('splat-demo-plant-photo.png') });
+      await page.click('#close-btn');
+      // Taken up.
+      await page.click('#move-btn');
+      expect((await splatNow(page)).placed).toBe(false);
+      expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+      expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v='))).toEqual([]);
+      expect(problems).toEqual([]);
+    });
+  });
+
+  test('in the made-up room: splats of the visitor\'s own, a PLY and an SPZ, read on the device, stood on their base at their real size, drawn in the right order, sized with the wheel and the buttons, turned upright and their units said', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const { problems, requests } = watch(page);
+    const sent = [];
+    page.on('request', (request) => {
+      if (request.method() !== 'GET') sent.push(`${request.method()} ${request.url()}`);
+    });
+    await countTheWheel(page);
+    await page.goto('/splat-demo.html?tracking=preview');
+    await expect.poll(() => splatNow(page).then((state) => state.plant), { timeout: 60_000 }).toBe(true);
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    // A PLY of the visitor's own, read on this device: its splats all
+    // there, its strays left out of its size, which way is up and its units
+    // to be said.
+    await chooseSplat(page, 'column.ply', columnPly());
+    const ply = await splatNow(page);
+    expect([ply.count, ply.plant, ply.upright, ply.units]).toEqual([COLUMN.count, false, 'y-up', 'metres']);
+    expect(apart(ply.size, COLUMN.size)).toBeLessThan(0.002);
+    expect(ply.box.min[1]).toBe(0);
+    await expect(page.locator('#card-name')).toHaveText('column');
+    await expect(page.locator('#card-dims')).toHaveText('30 cm × 60 cm × 20 cm');
+    await expect(page.locator('#its-file')).toBeVisible();
+    await expect(page.locator('#plant-btn')).toBeVisible();
+    // On the floor, at its real size, on its base, facing the phone.
+    await walkTill(page, 'KeyS', (at) => at[2] > 0.9, 'quarDemo');
+    await lookTowards(page, [0, -1.5, -0.6], 'quarDemo');
+    await expect.poll(() => splatNow(page).then((state) => state.ring && state.ring[1]), { timeout: 20_000 }).toBeCloseTo(-1.5, 2);
+    await page.click('#place-btn');
+    const placed = await splatNow(page);
+    expect([placed.placed, placed.holds, placed.located, placed.scale, placed.share, placed.sizeFrom]).toEqual([true, true, true, 1, 1, 'metres']);
+    expect(Math.abs(placed.lowest - -1.5)).toBeLessThan(1e-4);
+    expect(await facingTheCamera(page)).toBeGreaterThan(0.99);
+    // Drawn where it is held, back to front: red below and blue above, its
+    // front's colours, and nothing beside it.
+    await expect.poll(async () => {
+      const drawn = await splatDrawn(page, COLUMN_AREAS);
+      return redBelow(drawn.low) && blueAbove(drawn.high) && drawn.low.alpha > 0.9 && drawn.high.alpha > 0.9;
+    }, { timeout: 30_000 }).toBe(true);
+    expect((await splatDrawn(page, COLUMN_AREAS)).beside.alpha).toBeLessThan(0.02);
+    // The wheel over it makes it smaller, about its base: its size said.
+    await page.evaluate(() => {
+      const badge = document.getElementById('size-badge');
+      window.badgeSaid = [];
+      new MutationObserver(() => {
+        if (!badge.hidden) window.badgeSaid.push([document.getElementById('badge-share').textContent, document.getElementById('badge-of').textContent]);
+      }).observe(badge, { attributes: true, childList: true, subtree: true, characterData: true });
+    });
+    const middle = await seenOnPage(page, [placed.at[0], placed.at[1] + 0.3, placed.at[2]], 'quarDemo');
+    const wheeled = await wheelOver(page, middle, 600, 'quarDemo');
+    const smaller = await splatNow(page);
+    const expected = sizedShare(1, Math.exp(-0.002 * wheeled));
+    expect(Math.abs(smaller.share - expected)).toBeLessThan(1e-9);
+    expect(smaller.share).toBeLessThan(0.9);
+    expect(apart(smaller.at, placed.at)).toBeLessThan(1e-9);
+    expect(Math.abs(smaller.lowest - -1.5)).toBeLessThan(1e-4);
+    const percent = `${Math.round(expected * 100)}%`;
+    const said = await page.evaluate(() => window.badgeSaid);
+    expect(said[said.length - 1]).toEqual([percent, 'of its real size']);
+    await expect(page.locator('#share')).toHaveText(percent);
+    // Larger, a quarter at a press, stopping at its real size; then 125%.
+    await expect(page.getByRole('group', { name: 'Turn and size the splat' })).toBeVisible();
+    const larger = page.getByRole('button', { name: 'Larger', exact: true });
+    let share = smaller.share;
+    for (let presses = 0; presses < 12 && share !== 1; presses += 1) {
+      await larger.click();
+      share = share * 1.25 >= 1 ? 1 : share * 1.25;
+      const now = await splatNow(page);
+      expect(Math.abs(now.share - share)).toBeLessThan(1e-9);
+      expect(now.holds).toBe(true);
+      await expect(page.locator('#size-said')).toHaveText(share === 1 ? 'Real size' : `${Math.round(share * 100)}% of its real size`);
+    }
+    expect(share).toBe(1);
+    await expect(page.locator('#real-btn')).toBeHidden();
+    await larger.click();
+    let now = await splatNow(page);
+    expect(Math.abs(now.share - 1.25)).toBeLessThan(1e-12);
+    expect(Math.abs(now.lowest - -1.5)).toBeLessThan(1e-4);
+    await expect(page.locator('#share')).toHaveText('125%');
+    // Turn left and Turn right from the keyboard: 15 degrees about its
+    // base at a press, held where it stands.
+    const facingFrom = yawOf(now.turn);
+    await page.locator('#left-btn').focus();
+    await page.keyboard.press('Enter');
+    now = await splatNow(page);
+    expect(Math.abs(roundBy(facingFrom, yawOf(now.turn)) - 15)).toBeLessThan(1e-6);
+    expect(apart(now.at, placed.at)).toBeLessThan(1e-9);
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement.id)).toBe('right-btn');
+    await page.keyboard.press('Space');
+    now = await splatNow(page);
+    expect(Math.abs(roundBy(facingFrom, yawOf(now.turn)))).toBeLessThan(1e-6);
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement.id)).toBe('smaller-btn');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    now = await splatNow(page);
+    expect(Math.abs(now.share - 0.8)).toBeLessThan(1e-12);
+    await expect(page.locator('#size-said')).toHaveText('80% of its real size');
+    // Taken up with Move and placed again where the ring is: at the size
+    // chosen for it, drawn where it now stands.
+    await page.click('#move-btn');
+    now = await splatNow(page);
+    expect(now.placed).toBe(false);
+    expect(Math.abs(now.kept - 0.8)).toBeLessThan(1e-12);
+    await expect(page.locator('#adjust')).toBeHidden();
+    await lookTowards(page, [0.5, -1.5, -0.3], 'quarDemo');
+    await expect.poll(() => splatNow(page).then((state) => state.ring && apart(state.ring, [0.5, -1.5, -0.3]) < 0.05), { timeout: 20_000 }).toBe(true);
+    await page.click('#place-btn');
+    now = await splatNow(page);
+    expect(now.placed).toBe(true);
+    expect(Math.abs(now.share - 0.8)).toBeLessThan(1e-12);
+    expect(Math.abs(now.scale - 0.8)).toBeLessThan(1e-12);
+    expect(Math.abs(now.lowest - -1.5)).toBeLessThan(1e-4);
+    await expect.poll(async () => {
+      const drawn = await splatDrawn(page, COLUMN_AREAS);
+      return redBelow(drawn.low) && blueAbove(drawn.high);
+    }, { timeout: 30_000 }).toBe(true);
+    await page.click('#real-btn');
+    expect((await splatNow(page)).share).toBe(1);
+    // Its file had Z up: on its side, 60 cm deep and 20 cm high, still on
+    // its base. Y down: upside down, blue below and red above.
+    await page.selectOption('#upright', 'z-up');
+    now = await splatNow(page);
+    expect(apart(now.size, [0.3, 0.2, 0.6])).toBeLessThan(0.002);
+    expect(Math.abs(now.lowest - -1.5)).toBeLessThan(1e-4);
+    await expect(page.locator('#card-dims')).toHaveText('30 cm × 20 cm × 60 cm');
+    await page.selectOption('#upright', 'y-down');
+    now = await splatNow(page);
+    expect(apart(now.size, COLUMN.size)).toBeLessThan(0.002);
+    expect(Math.abs(now.lowest - -1.5)).toBeLessThan(1e-4);
+    // Turned over about its width, its back (yellow and cyan) now faces the
+    // phone: cyan below, yellow above.
+    await expect.poll(async () => {
+      const { low, high } = await splatDrawn(page, COLUMN_AREAS);
+      return Boolean(low && high) && low.b > 150 && low.g > 150 && low.r < 100 && high.r > 150 && high.g > 150 && high.b < 100;
+    }, { timeout: 30_000 }).toBe(true);
+    await page.selectOption('#upright', 'y-up');
+    // No units: shown a metre across its longest side, to be sized by hand.
+    await page.selectOption('#units', 'none');
+    now = await splatNow(page);
+    expect(apart(now.size, [0.5, 1, 1 / 3])).toBeLessThan(0.004);
+    expect(Math.abs(now.lowest - -1.5)).toBeLessThan(1e-4);
+    await expect(page.locator('#card-dims')).toHaveText('shown 50 cm × 1.00 m × 33 cm, no units');
+    await expect(page.locator('#share')).toHaveText('100%, no units');
+    await page.selectOption('#units', 'metres');
+    // The same column as SPZ: read the same, where the PLY stood.
+    await chooseSplat(page, 'column-spz.spz', columnSpz());
+    const spz = await splatNow(page);
+    expect([spz.count, spz.upright, spz.units, spz.share, spz.holds]).toEqual([COLUMN.count, 'y-up', 'metres', 1, true]);
+    expect(apart(spz.size, COLUMN.size)).toBeLessThan(0.002);
+    expect(apart(spz.box.min, ply.box.min) + apart(spz.box.max, ply.box.max)).toBeLessThan(0.002);
+    expect(apart(spz.at, now.at)).toBeLessThan(1e-9);
+    await expect.poll(async () => {
+      const drawn = await splatDrawn(page, COLUMN_AREAS);
+      return redBelow(drawn.low) && blueAbove(drawn.high);
+    }, { timeout: 30_000 }).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('splat-demo-column.png') });
+    // A file that is no splat: said so, and what was shown stays.
+    await page.setInputFiles('#file', { name: 'notes.ply', mimeType: 'application/octet-stream', buffer: Buffer.from('These are notes, not a splat.') });
+    await expect(page.locator('#hint')).toContainText('Your splat could not be read:');
+    expect((await splatNow(page)).name).toBe('column-spz');
+    await page.setInputFiles('#file', { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('These are notes.') });
+    await expect(page.locator('#hint')).toHaveText('Your splat could not be read: it is not a .ply or .spz file.');
+    // Back to the plant, taken up at once (the processor takes seconds to draw it).
+    await page.click('#plant-btn');
+    await expect.poll(() => splatNow(page).then((state) => state.plant)).toBe(true);
+    await page.click('#move-btn');
+    expect(apart((await splatNow(page)).size, PLANT)).toBeLessThan(0.02);
+    await expect(page.locator('#its-file')).toBeHidden();
+    // Nothing was sent anywhere: every request a read of the site, or of
+    // the files read on this device.
+    expect(sent).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v='))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the turn and size buttons, shown only while there is a splat, clear of the photo and record buttons, the readout, the hint and the splat\'s card at seven phone sizes', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    const { problems } = watch(page);
+    await page.goto('/splat-demo.html?tracking=preview');
+    await expect.poll(() => splatNow(page).then((state) => state.plant), { timeout: 60_000 }).toBe(true);
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await chooseSplat(page, 'column.spz', columnSpz());
+    await expect(page.locator('#adjust')).toBeHidden();
+    await walkTill(page, 'KeyS', (at) => at[2] > 0.9, 'quarDemo');
+    await lookTowards(page, [0, -1.5, -0.6], 'quarDemo');
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 20_000 });
+    await page.click('#place-btn');
+    await expect(page.locator('#adjust')).toBeVisible();
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      const footer = [...document.querySelectorAll('#actions .buttons > *')].map((element) => [element.id, box(element)]);
+      return {
+        buttons: ['left-btn', 'right-btn', 'smaller-btn', 'larger-btn'].map((id) => {
+          const at = box($(id));
+          const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+          return [id, at, Boolean(pressed && pressed.closest('button') === $(id))];
+        }),
+        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')), card: box($('splat-card')), ...Object.fromEntries(footer) },
+      };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    // The splat's card is at its largest: a splat of the visitor's own,
+    // with which way is up and its units to be said.
+    for (const [width, height] of [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]]) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(async () => {
+        const { buttons, others } = await boxes();
+        const clashes = [];
+        if (!others.photo || !others.record) clashes.push('photo and record not shown');
+        if (!others.hint) clashes.push('the hint not shown');
+        if (!others.card || !others['move-btn']) clashes.push('the card and Move not shown');
+        for (const [id, button, reached] of buttons) {
+          if (!button) {
+            clashes.push(`${id} not shown`);
+            continue;
+          }
+          if (button.left < 0 || button.top < 0 || button.right > width || button.bottom > height) clashes.push(`${id} off the screen`);
+          if (button.right - button.left < 44 || button.bottom - button.top < 44) clashes.push(`${id} smaller than a fingertip`);
+          if (!reached) clashes.push(`${id} not what a press on it reaches`);
+          for (const [what, other] of Object.entries(others)) if (other && meet(button, other)) clashes.push(`${id} on the ${what}`);
+        }
+        return clashes;
+      }, { message: `at ${width} by ${height}` }).toEqual([]);
+      if (width === 390 && height === 844) {
+        await page.screenshot({ path: testInfo.outputPath('splat-demo-buttons.png') });
+        const found = await new AxeBuilder({ page }).include('#adjust').include('#size-said').include('#splat-card').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+        expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+      }
+    }
+    await page.click('#move-btn');
+    await expect(page.locator('#adjust')).toBeHidden();
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: nothing can be placed until the engine has found level ground, then a splat stands on it at its real size by the phone\'s height, drawn where it is held over the camera\'s picture, and in a photo', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(180_000);
+    // A phone looking 35 degrees down at a floor 1.2 m below it.
+    await cameraInRoom(page, 35);
+    const { problems, requests } = watch(page);
+    await page.goto('/splat-demo.html');
+    await expect.poll(() => splatNow(page).then((state) => state.plant), { timeout: 60_000 }).toBe(true);
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await chooseSplat(page, 'column.spz', columnSpz());
+    expect((await splatNow(page)).ring).toBe(null);
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 120_000 });
+    await page.click('#place-btn');
+    await expect.poll(() => splatNow(page).then((state) => state.holds)).toBe(true);
+    await expect.poll(() => splatNow(page).then((state) => state.sizeFrom), { timeout: 60_000 }).toBe('height');
+    const placed = await splatNow(page);
+    expect([placed.share, placed.caught, placed.scale]).toEqual([1, true, 1]);
+    await expect.poll(() => splatNow(page).then((state) => state.located), { timeout: 15_000 }).toBe(true);
+    const above = await page.evaluate(() => {
+      const { session, piece } = window.quarDemo;
+      return session.aboveFloor(piece.root.position.toArray());
+    });
+    expect(Math.abs(above)).toBeLessThan(0.15);
+    await expect(page.locator('#share')).toHaveText('Real size');
+    // Drawn where it is held, read back in the frame it was drawn: red
+    // below and blue above, and only the camera's picture beside it.
+    await expect.poll(async () => {
+      const drawn = await splatDrawn(page, COLUMN_AREAS);
+      return redBelow(drawn.low) && blueAbove(drawn.high) && drawn.low.alpha > 0.8 && drawn.beside !== null && drawn.beside.alpha < 0.02;
+    }, { timeout: 30_000 }).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('splat-demo-engine.png') });
+    // In a photo, with the camera's picture: the column's lower half red
+    // where it was seen. (The phone moves on a little between the two; the
+    // middle of each half is read.)
+    const regions = {
+      low: await splatOnStage(page, [[-0.05, 0.15, 0.1], [0.05, 0.21, 0.1]]),
+      high: await splatOnStage(page, [[-0.05, 0.42, 0.1], [0.05, 0.48, 0.1]]),
+    };
+    await page.click('#photo-btn');
+    await expect(page.locator('#capture-sheet')).toBeVisible({ timeout: 30_000 });
+    const photo = await stageColours(page, regions, { photo: true });
+    console.log(`a splat on the engine, in the photo: ${JSON.stringify(photo)}`);
+    expect(redBelow(photo.low)).toBe(true);
+    expect(blueAbove(photo.high)).toBe(true);
+    await page.click('#close-btn');
+    await page.click('#move-btn');
+    expect((await splatNow(page)).placed).toBe(false);
+    await page.click('.readout-more');
+    await expect(page.locator('#size-from')).toHaveText('Not placed');
+    expect(siteAssets(requests, baseURL).filter((url) => !url.includes('?v=') && !url.endsWith('/assets/quar-sim.js'))).toEqual([]);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: on the floor at its real size, a pinch shows its size, held while the phone walks, in a photo drawn in the right order, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(120_000);
+    // Camera access emulated, the browser's picture a plain wall (what it
+    // shows is far off and a centimetre wide): the photo's splat is the
+    // page's drawing, drawn again for the photo from a camera of its own.
+    await phoneWithWebXR(page, { camera: { picture: '/assets/demo-qr.svg', side: 0.01, at: [0, 0, -20], fovy: 60, longest: 1280, bottomUp: true } });
+    const { problems, requests } = watch(page);
+    await page.goto('/splat-demo.html');
+    await expect.poll(() => splatNow(page).then((state) => state.plant), { timeout: 60_000 }).toBe(true);
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+    await chooseSplat(page, 'column.spz', columnSpz());
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect.poll(() => splatNow(page).then((state) => (state.ring ? apart(state.ring, [0.5, -1.55, 0.5]) : Infinity)), { timeout: 10_000 }).toBeLessThan(0.02);
+    await press(page, 'place-btn');
+    const placed = await splatNow(page);
+    expect([placed.holds, placed.located, placed.scale, placed.sizeFrom]).toEqual([true, true, 1, 'metres']);
+    expect(apart(placed.at, [0.5, -1.55, 0.5])).toBeLessThan(0.02);
+    expect(Math.abs(placed.lowest - placed.at[1])).toBeLessThan(1e-9);
+    // Two fingers pinched together on the view (pointer events dispatched
+    // on the stage: IWER shows no page over its view, so this tests the
+    // logic, not the browser's overlay): about half its size.
+    const middle = await seenOnPage(page, [placed.at[0], placed.at[1] + 0.3, placed.at[2]], 'quarDemo');
+    await fingersOn(page, '#stage', twoFingers(middle, { from: [200, 0], to: [100, 0] }));
+    const pinched = await splatNow(page);
+    const expected = sizedShare(1, pinchedBy(0.5));
+    expect(Math.abs(pinched.share - expected)).toBeLessThan(1e-9);
+    await expect(page.locator('#badge-share')).toHaveText(`${Math.round(expected * 100)}%`);
+    await press(page, 'real-btn');
+    expect((await splatNow(page)).share).toBe(1);
+    // Held where it is while the phone walks round to look at its front.
+    await holdPhone(page, { x: 0.5, z: 1.4, down: 55 });
+    await page.waitForTimeout(1000);
+    const after = await splatNow(page);
+    expect(apart(after.at, placed.at)).toBeLessThan(0.001);
+    expect(after.located).toBe(true);
+    // A photo: the column drawn again for it, sorted for that view (red
+    // below and blue above, not its back's yellow and cyan).
+    const front = await page.evaluate(() => {
+      const { piece, camera, THREE } = window.quarDemo;
+      const ahead = new THREE.Vector3(0, 0, 1).applyQuaternion(piece.root.quaternion);
+      return ahead.dot(camera.getWorldPosition(new THREE.Vector3()).sub(piece.root.position).setY(0).normalize());
+    });
+    expect(front).toBeGreaterThan(0.9);
+    // Seen from above, the upper half's blobs come nearer the phone than
+    // the lower half's and spread over its top: the red is read low down.
+    const regions = {
+      low: await splatOnStage(page, [[-0.06, 0.05, 0.1], [0.06, 0.12, 0.1]]),
+      high: await splatOnStage(page, [[-0.06, 0.4, 0.1], [0.06, 0.48, 0.1]]),
+    };
+    await press(page, 'photo-btn');
+    await expect(page.locator('#capture-sheet')).toBeVisible({ timeout: 10_000 });
+    const photo = await stageColours(page, regions, { photo: true });
+    console.log(`a splat on WebXR, in the photo: ${JSON.stringify(photo)} where the stage has ${JSON.stringify(regions)}`);
+    const taken = await page.evaluate(async () => {
+      const image = document.querySelector('.capture-view img');
+      const bytes = new Uint8Array(await (await fetch(image.src)).arrayBuffer());
+      let text = '';
+      for (const byte of bytes) text += String.fromCharCode(byte);
+      return { data: btoa(text) };
+    });
+    fs.writeFileSync(testInfo.outputPath('splat-demo-webxr-photo.jpg'), Buffer.from(taken.data, 'base64'));
+    expect(redBelow(photo.low)).toBe(true);
+    expect(blueAbove(photo.high)).toBe(true);
+    await press(page, 'close-btn');
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await splatNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+});
+
 test.describe('the tutorials', () => {
   const source = path.join(repo, 'site', 'tutorials');
   const order = fs.readFileSync(path.join(source, 'index.md'), 'utf8').match(/^order: (.+)$/m)[1].split(',').map((name) => name.trim());
   /** Each tutorial's finished page, by the tutorial's name. */
   const finished = Object.fromEntries(order.map((name) => [name, fs.readFileSync(path.join(source, `${name}.md`), 'utf8').match(/^page: (.+)$/m)[1].trim()]));
-  /** The zip each tutorial's finished page comes in, by the tutorial's name: the starter, faces and hands, or the sky. */
+  /** The zip each tutorial's finished page comes in, by the tutorial's name: the starter, faces and hands, the sky, or the splat. */
   const zipOf = Object.fromEntries(order.map((name) => [name, (fs.readFileSync(path.join(source, `${name}.md`), 'utf8').match(/^download: (.+)$/m) || [null, 'starter'])[1].trim()]));
   /** The finished pages a zip holds. */
   const pagesIn = (zip) => order.filter((name) => zipOf[name] === zip).map((name) => finished[name]);
@@ -9685,7 +10343,9 @@ test.describe('the tutorials', () => {
     const [download] = await Promise.all([page.waitForEvent('download'), page.click(`#${zip}-btn`)]);
     expect(download.suggestedFilename()).toBe(`${folder}.zip`);
     await expect(page.locator(`#${zip}-status`)).toContainText(`Downloaded ${folder}.zip`);
-    const files = unzip(fs.readFileSync(await download.path()));
+    const zipped = fs.readFileSync(await download.path());
+    console.log(`${folder}.zip: ${zipped.length} bytes`);
+    const files = unzip(zipped);
     expect(Object.keys(files).every((name) => name.startsWith(`${folder}/`))).toBe(true);
     return Object.fromEntries(Object.entries(files).map(([name, data]) => [name.slice(folder.length + 1), data]));
   }
@@ -9738,12 +10398,14 @@ test.describe('the tutorials', () => {
     await expect(page.locator('#starter-btn')).toBeEnabled();
     await expect(page.locator('#faces-and-hands-btn')).toBeEnabled();
     await expect(page.locator('#sky-btn')).toBeEnabled();
-    // Each button says how large its zip comes out: faces and hands, and
-    // the sky, larger than the starter.
+    await expect(page.locator('#splat-btn')).toBeEnabled();
+    // Each button says how large its zip comes out: faces and hands, the
+    // sky and the splat, larger than the starter.
     const sizes = await page.locator('.starter-status').evaluateAll((all) => all.map((status) => Number(status.textContent.match(/about ([\d.]+) MB/)[1])));
-    expect(sizes).toHaveLength(3);
+    expect(sizes).toHaveLength(4);
     expect(sizes[1]).toBeGreaterThan(sizes[0]);
     expect(sizes[2]).toBeGreaterThan(sizes[0]);
+    expect(sizes[3]).toBeGreaterThan(sizes[0]);
   });
 
   for (const name of ['index', ...order]) {
@@ -9785,12 +10447,14 @@ test.describe('the tutorials', () => {
     for (const needed of ['index.html', 'README.txt', 'quar/SOURCE.txt', 'quar/LICENSE.txt', 'vendor/LICENSE-three.txt', 'vendor/LICENSE-aframe.txt', 'quar/quar-sdk.d.ts', 'quar/pkg/quar_engine.d.ts']) {
       expect(names).toContain(needed);
     }
-    // Faces and hands, and the sky, come in zips of their own: none of their
-    // pages, their modules, MediaPipe or its models is in the starter.
-    for (const file of [...pagesIn('faces-and-hands'), ...pagesIn('sky')]) expect(names).not.toContain(file);
+    // Faces and hands, the sky and the splat come in zips of their own: none
+    // of their pages, their modules, MediaPipe, its models, Spark or the
+    // splat is in the starter.
+    for (const file of [...pagesIn('faces-and-hands'), ...pagesIn('sky'), ...pagesIn('splat')]) expect(names).not.toContain(file);
     expect(pagesIn('faces-and-hands')).toEqual(['faces.html', 'hands.html']);
     expect(pagesIn('sky')).toEqual(['sky.html']);
-    expect(names.filter((name) => /mediapipe|^models\/|\.task$|\.tflite$|quar-face|quar-hands|quar-sky/.test(name))).toEqual([]);
+    expect(pagesIn('splat')).toEqual(['splat.html']);
+    expect(names.filter((name) => /mediapipe|^models\/|\.task$|\.tflite$|quar-face|quar-hands|quar-sky|spark|Pass\.min|\.spz$|^splat\./.test(name))).toEqual([]);
     // The engine and the session are the site's own, byte for byte.
     expect(files['quar/pkg/quar_engine_bg.wasm'].equals(fs.readFileSync(path.join(repo, 'docs', 'pkg', 'quar_engine_bg.wasm')))).toBe(true);
     expect(files['quar/quar-sdk.js'].equals(fs.readFileSync(path.join(repo, 'docs', 'assets', 'quar-sdk.js')))).toBe(true);
@@ -11111,6 +11775,327 @@ test.describe('the tutorials', () => {
     expect((await tutorialState(page)).held).toEqual([]);
     onlyThisSite(requests, baseURL);
     expect(problems).toEqual([]);
+  });
+
+  // ------------------------------------------------- a splat of your own
+
+  test.describe('the splat tutorial', () => {
+    // Drawn at one pixel per pixel: the processor takes seconds to draw a
+    // frame of the plant at two.
+    test.use({ deviceScaleFactor: 1 });
+
+    /** The plant's width, height and depth in metres, as Poly Haven's model is: its splat, measured from the middles of its splats, comes within 2 cm. */
+    const PLANT = [0.701, 0.841, 0.657];
+
+    /** The splat tutorial's page: the splat as it was read, and its holder as it stands. */
+    function splatPageNow(page) {
+      return page.evaluate(() => {
+        const { session, gestures, holder, camera, THREE, splat, box, placed } = window.ar;
+        holder.updateMatrixWorld(true);
+        const eye = camera.getWorldPosition(new THREE.Vector3());
+        const front = new THREE.Vector3(0, 0, 1).applyQuaternion(holder.quaternion);
+        const toEye = eye.clone().sub(holder.position).setY(0).normalize();
+        const upright = holder.children.find((child) => child.isGroup);
+        const size = document.getElementById('size');
+        return {
+          count: splat ? splat.numSplats : 0,
+          box,
+          size: box ? box.max.map((v, i) => v - box.min[i]) : null,
+          placed,
+          at: holder.position.toArray(),
+          scale: holder.scale.x,
+          yaw: (2 * Math.atan2(holder.quaternion.y, holder.quaternion.w) * 180) / Math.PI,
+          // Its front towards the phone, seen from above, and level.
+          facing: front.clone().setY(0).normalize().dot(toEye),
+          level: Math.abs(front.y),
+          // Where the splat's own origin (the pot's middle) stands in the holder.
+          pot: [upright.position.x, upright.position.z],
+          share: gestures.share,
+          caught: gestures.caught,
+          sizeFrom: gestures.sizeFrom,
+          says: size.hidden ? null : size.textContent,
+          held: session.held.includes(holder),
+          located: placed ? session.located(holder) : null,
+          above: placed ? session.aboveFloor(holder.position.toArray()) : null,
+          eye: eye.toArray(),
+          units: session.units,
+          scaleFrom: session.scaleFrom,
+          backend: session.backend,
+          thread: session.details ? session.details.thread : null,
+        };
+      });
+    }
+
+    /** A splat of the test's own chosen with the page's file picker, and waited for. */
+    async function chooseSplatFile(page, name, buffer, count) {
+      await page.setInputFiles('#file', { name, mimeType: 'application/octet-stream', buffer });
+      await expect.poll(() => splatPageNow(page).then((state) => state.count), { timeout: 30_000 }).toBe(count);
+      await expect(page.locator('#loading')).toHaveText('The splat is ready.');
+    }
+
+    // Splats need Spark, which no other zip holds, and the tutorial's
+    // splat, so they come in a zip of their own. It is laid out as the
+    // others are, a file two of them hold is the same file, and it runs by
+    // itself.
+    test('the splat: a zip of its own, laid out as the others, unpacked by itself and served, its page stands the plant on the table', async ({ page }) => {
+      test.setTimeout(300_000);
+      await page.goto('/tutorials/');
+      const files = await downloaded(page, 'splat', 'quar-splat');
+      const starter = await downloaded(page, 'starter', 'quar-starter');
+      const sky = await downloaded(page, 'sky', 'quar-sky');
+      const names = Object.keys(files);
+      // Its finished page as a reader writes it, and every file it names.
+      expect(pagesIn('splat')).toEqual(['splat.html']);
+      for (const file of pagesIn('splat')) {
+        expect(files[file].toString('utf8')).toBe(asWritten(file));
+        for (const [, named] of asWritten(file).matchAll(/["'](\.\/[^"'?#\s]+)["']/g)) {
+          expect(names, `${file} names ${named}`).toContain(named.slice(2));
+        }
+      }
+      for (const needed of [
+        'README-splat.txt', 'quar/SOURCE-splat.txt', 'quar/LICENSE.txt', 'quar/quar-sdk.d.ts', 'quar/pkg/quar_engine.d.ts',
+        'vendor/LICENSE-three.txt', 'vendor/spark/2.4.0/LICENSE.txt', 'splat.txt',
+      ]) {
+        expect(names).toContain(needed);
+      }
+      // Spark, Three.js's Pass, the splat, the session and the engine are the site's own, byte for byte.
+      for (const [inZip, onSite] of [
+        ['vendor/spark/2.4.0/spark.module.min.js', 'assets/vendor/spark/2.4.0/spark.module.min.js'],
+        ['vendor/Pass.min.js', 'assets/vendor/Pass.min.js'],
+        ['splat.spz', 'assets/models/potted_plant_02-1.spz'],
+        ['splat.txt', 'assets/models/potted_plant_02-1.txt'],
+        ['quar/quar-sdk.js', 'assets/quar-sdk.js'],
+        ['quar/pkg/quar_engine_bg.wasm', 'pkg/quar_engine_bg.wasm'],
+      ]) {
+        expect(files[inZip].equals(fs.readFileSync(path.join(repo, 'docs', onSite))), inZip).toBe(true);
+      }
+      expect(files['vendor/spark/2.4.0/LICENSE.txt'].toString('utf8')).toContain('MIT');
+      expect(files['splat.txt'].toString('utf8')).toContain('CC0');
+      // What it shares with the starter, and with the sky, is QUAR's session
+      // and engine, the worker, Three.js and the licences: the same files at
+      // the same places, and nothing more, so no zip's index, README or
+      // SOURCE is written over.
+      const shared = [
+        'quar/LICENSE.txt', 'quar/pkg/quar_engine.d.ts', 'quar/pkg/quar_engine.js', 'quar/pkg/quar_engine_bg.wasm', 'quar/quar-engine-worker.js',
+        'quar/quar-sdk.d.ts', 'quar/quar-sdk.js', 'vendor/LICENSE-three.txt', 'vendor/three.module.min.js',
+      ];
+      for (const other of [starter, sky]) {
+        const withOther = names.filter((name) => name in other).sort();
+        expect(withOther).toEqual(shared);
+        for (const name of withOther) expect(files[name].equals(other[name]), name).toBe(true);
+      }
+      expect(files['quar/SOURCE-splat.txt'].toString('utf8')).toContain('Spark');
+      // The zip's own worker loads the engine from beside it.
+      expect(files['quar/quar-engine-worker.js'].toString('utf8')).toContain("from './pkg/quar_engine.js'");
+
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'quar-tutorial-splat-'));
+      try {
+        for (const [name, data] of Object.entries(files)) {
+          const to = path.join(folder, name);
+          fs.mkdirSync(path.dirname(to), { recursive: true });
+          fs.writeFileSync(to, data);
+        }
+        const server = await serveFolder(folder, 0);
+        const origin = `http://127.0.0.1:${server.address().port}`;
+        try {
+          const { problems, requests } = watch(page);
+          // The page as a reader has it, in the made-up room: the plant
+          // read from beside it, and Spark and Three.js from its vendor folder.
+          await page.goto(`${origin}/splat.html?tracking=preview`);
+          await expect(page.locator('#loading')).toHaveText('The splat is ready.', { timeout: 60_000 });
+          for (const file of ['splat.spz', 'vendor/spark/2.4.0/spark.module.min.js', 'vendor/Pass.min.js', 'vendor/three.module.min.js']) {
+            expect(requests, file).toContain(`${origin}/${file}`);
+          }
+          await start(page);
+          await dragTheRoom(page, 0, -360);
+          await expect.poll(() => tutorialState(page).then((state) => state.ring && state.ring[1]), { timeout: 20_000 }).toBeCloseTo(-0.75, 3);
+          await page.click('#place-btn');
+          const placed = await splatPageNow(page);
+          expect([placed.backend, placed.placed, placed.held, placed.located, placed.scale]).toEqual(['preview', true, true, true, 1]);
+          expect(Math.abs(placed.at[1] - -0.75)).toBeLessThan(1e-4);
+          expect(apart(placed.size, PLANT)).toBeLessThan(0.02);
+          expect(requests.filter((url) => !url.startsWith(`${origin}/`) && !/^(data|blob):/.test(url))).toEqual([]);
+          expect(problems).toEqual([]);
+        } finally {
+          server.close();
+        }
+      } finally {
+        fs.rmSync(folder, { recursive: true, force: true });
+      }
+    });
+
+    test('a splat of your own, in the made-up room: the plant on the table on its base at its real size, facing the phone, drawn, in a photo; then a PLY and an SPZ of the test\'s own, sized by the buttons, turned upright and their units said', async ({ page, baseURL }, testInfo) => {
+      test.setTimeout(300_000);
+      const { problems, requests } = watch(page);
+      const sent = [];
+      page.on('request', (request) => {
+        if (request.method() !== 'GET') sent.push(`${request.method()} ${request.url()}`);
+      });
+      await page.goto('/tutorials/try/splat.html?tracking=preview');
+      await expect(page.locator('#loading')).toHaveText('The splat is ready.', { timeout: 60_000 });
+      const loaded = await splatPageNow(page);
+      expect(loaded.count).toBeGreaterThan(50_000);
+      expect(apart(loaded.size, PLANT)).toBeLessThan(0.02);
+      expect(loaded.box.min[1]).toBe(0);
+      await start(page);
+      // Nothing to act on yet.
+      await expect(page.locator('#adjust')).toBeHidden();
+      await expect(page.locator('#hint')).toHaveText('Point at the floor and move the phone slowly.', { timeout: 10_000 });
+      // On the table top, 75 cm high.
+      await dragTheRoom(page, 0, -360);
+      await expect.poll(() => tutorialState(page).then((state) => state.ring && state.ring[1]), { timeout: 20_000 }).toBeCloseTo(-0.75, 3);
+      await expect(page.locator('#hint')).toHaveText('Tap Place, or the view, to stand it there.');
+      await page.click('#place-btn');
+      const placed = await splatPageNow(page);
+      expect([placed.placed, placed.held, placed.located, placed.scale, placed.share, placed.caught, placed.sizeFrom, placed.says]).toEqual([true, true, true, 1, 1, true, 'metres', 'Real size']);
+      expect(Math.abs(placed.at[1] - -0.75)).toBeLessThan(1e-4);
+      expect(placed.level).toBeLessThan(1e-9);
+      expect(placed.facing).toBeGreaterThan(0.99);
+      await expect(page.locator('#adjust')).toBeVisible();
+      await expect(page.locator('#hint')).toHaveText('Drag it to move it. Shift and a drag on it turn it; the wheel over it sizes it.');
+      // Drawn where it is held: its terracotta pot, and the room beside it as it was.
+      const [px, pz] = placed.pot;
+      const areas = {
+        pot: [[px - 0.08, 0.1, pz + 0.2], [px + 0.08, 0.1, pz + 0.2], [px - 0.08, 0.2, pz + 0.2], [px + 0.08, 0.2, pz + 0.2]],
+        // In front of it, past its leaves and its shadow (1.3 times its
+        // footprint), where the view always reaches: beside it, the plant
+        // fills a phone's width.
+        beside: [[-0.12, 0, 0.62], [0.12, 0, 0.62], [-0.12, 0, 0.78], [0.12, 0, 0.78]],
+      };
+      await expect.poll(async () => {
+        const drawn = await splatDrawn(page, areas, { tutorial: true });
+        return drawn.pot && drawn.pot.alpha > 0.9 && drawn.pot.r - drawn.pot.b > 40 && drawn.pot.r > drawn.pot.g;
+      }, { timeout: 120_000 }).toBe(true);
+      const drawn = await splatDrawn(page, areas, { tutorial: true });
+      console.log(`the splat tutorial's plant drawn: ${JSON.stringify(drawn)}`);
+      expect(drawn.beside.alpha).toBeLessThan(0.02);
+      await page.screenshot({ path: testInfo.outputPath('splat-tutorial-plant.png') });
+      // A photo of it.
+      await page.click('#photo-btn');
+      await expect(page.locator('#sheet')).toBeVisible({ timeout: 60_000 });
+      await expect.poll(() => page.evaluate(() => document.getElementById('taken').naturalWidth), { timeout: 10_000 }).toBeGreaterThan(100);
+      await page.click('#close-btn');
+      await expect(page.locator('#sheet')).toBeHidden();
+
+      // A PLY of the test's own, read on this device: placed afresh, its
+      // strays left out of its size, on its base.
+      await chooseSplatFile(page, 'column.ply', columnPly(), COLUMN.count);
+      let column = await splatPageNow(page);
+      expect([column.placed, column.held]).toEqual([false, false]);
+      expect(apart(column.size, COLUMN.size)).toBeLessThan(0.002);
+      expect(column.box.min[1]).toBe(0);
+      await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 20_000 });
+      await page.click('#place-btn');
+      column = await splatPageNow(page);
+      expect([column.placed, column.held, column.scale, column.says]).toEqual([true, true, 1, 'Real size']);
+      expect(Math.abs(column.at[1] - -0.75)).toBeLessThan(1e-4);
+      // Drawn back to front: red below and blue above, its front's colours.
+      await expect.poll(async () => {
+        const seen = await splatDrawn(page, COLUMN_AREAS, { tutorial: true });
+        return redBelow(seen.low) && blueAbove(seen.high) && seen.low.alpha > 0.9 && seen.high.alpha > 0.9;
+      }, { timeout: 30_000 }).toBe(true);
+      // The buttons: a quarter larger, back to its real size, turned left.
+      await page.click('#larger-btn');
+      await expect(page.locator('#size')).toHaveText('125% of its real size');
+      await expect(page.locator('#real-btn')).toBeVisible();
+      expect(Math.abs((await splatPageNow(page)).scale - 1.25)).toBeLessThan(1e-9);
+      await page.click('#real-btn');
+      await expect(page.locator('#size')).toHaveText('Real size');
+      await expect(page.locator('#real-btn')).toBeHidden();
+      const before = await splatPageNow(page);
+      await page.click('#left-btn');
+      const turned = await splatPageNow(page);
+      expect(Math.abs(((((turned.yaw - before.yaw) % 360) + 540) % 360) - 180 - 15)).toBeLessThan(1e-6);
+      expect(apart(turned.at, before.at)).toBeLessThan(1e-9);
+      // Z up in its file: stood again on its side, 20 cm high.
+      await page.selectOption('#up', 'z-up');
+      await expect.poll(() => splatPageNow(page).then((state) => apart(state.size, [0.3, 0.2, 0.6]))).toBeLessThan(0.002);
+      expect((await splatPageNow(page)).box.min[1]).toBe(0);
+      // No units: a metre along its longest side.
+      await page.selectOption('#units', 'none');
+      await expect.poll(() => splatPageNow(page).then((state) => apart(state.size, [0.5, 1 / 3, 1]))).toBeLessThan(0.004);
+      await expect(page.locator('#size')).toHaveText('100%, no units');
+      await page.selectOption('#up', 'y-up');
+      await page.selectOption('#units', 'metres');
+      // The same column as SPZ.
+      await chooseSplatFile(page, 'column.spz', columnSpz(), COLUMN.count);
+      const spz = await splatPageNow(page);
+      expect(spz.placed).toBe(false);
+      expect(apart(spz.size, COLUMN.size)).toBeLessThan(0.01);
+      await page.click('#place-btn');
+      await expect.poll(async () => {
+        const seen = await splatDrawn(page, COLUMN_AREAS, { tutorial: true });
+        return redBelow(seen.low) && blueAbove(seen.high);
+      }, { timeout: 30_000 }).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath('splat-tutorial-column.png') });
+      // Taken up.
+      await page.click('#move-btn');
+      expect((await tutorialState(page)).held).toEqual([]);
+      await expect(page.locator('#place-btn')).toBeVisible();
+      // Read on this device: nothing sent anywhere.
+      expect(sent).toEqual([]);
+      onlyThisSite(requests, baseURL);
+      expect(problems).toEqual([]);
+    });
+
+    test('a splat of your own, on the engine: nothing placed until level ground is found, then on it at its real size by the phone\'s height', async ({ page, baseURL }) => {
+      test.setTimeout(240_000);
+      // A phone looking 35 degrees down at a floor 1.2 m below it.
+      await cameraInRoom(page, 35);
+      const { problems, requests } = watch(page);
+      await page.goto('/tutorials/try/splat.html');
+      await expect(page.locator('#loading')).toHaveText('The splat is ready.', { timeout: 60_000 });
+      await start(page);
+      // The column, which the processor draws in a moment.
+      await chooseSplatFile(page, 'column.ply', columnPly(), COLUMN.count);
+      await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 120_000 });
+      await page.click('#place-btn');
+      await expect.poll(() => splatPageNow(page).then((state) => state.held)).toBe(true);
+      // Once the floor is found, the world is sized by the phone held 1.4 m
+      // above it, and the column is at its real size there.
+      await expect.poll(() => splatPageNow(page).then((state) => state.scaleFrom), { timeout: 60_000 }).toBe('height');
+      await expect(page.locator('#size')).toHaveText('Real size', { timeout: 10_000 });
+      const placed = await splatPageNow(page);
+      console.log(`a splat of your own, on the engine: ${placed.above.toFixed(3)} above the floor found`);
+      expect([placed.backend, placed.thread, placed.units, placed.located, placed.sizeFrom]).toEqual(['engine', 'worker', 'assumed', true, 'height']);
+      expect(Math.abs(placed.above)).toBeLessThan(0.15);
+      onlyThisSite(requests, baseURL);
+      expect(problems).toEqual([]);
+    });
+
+    test('a splat of your own, on the browser\'s own AR: on the floor at its real size, facing the phone, sized by a button, held while the phone walks, gone when the AR view ends', async ({ page, baseURL }, testInfo) => {
+      test.setTimeout(180_000);
+      await phoneWithWebXR(page);
+      const { problems, requests } = watch(page);
+      await page.goto('/tutorials/try/splat.html');
+      await expect(page.locator('#loading')).toHaveText('The splat is ready.', { timeout: 60_000 });
+      await start(page);
+      await chooseSplatFile(page, 'column.ply', columnPly(), COLUMN.count);
+      await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+      await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+      await expect.poll(() => tutorialState(page).then((state) => state.ring && apart(state.ring, [0.5, -1.55, 0.5])), { timeout: 10_000 }).toBeLessThan(0.02);
+      await press(page, 'place-btn');
+      const placed = await splatPageNow(page);
+      expect([placed.backend, placed.units, placed.sizeFrom, placed.held, placed.located, placed.scale, placed.says]).toEqual(['webxr', 'metres', 'metres', true, true, 1, 'Real size']);
+      expect(apart(placed.at, [0.5, -1.55, 0.5])).toBeLessThan(0.02);
+      // From straight above, its front faces the bottom of the screen: +z.
+      const front = await page.evaluate(() => new window.ar.THREE.Vector3(0, 0, 1).applyQuaternion(window.ar.holder.quaternion).toArray());
+      expect(front[2]).toBeGreaterThan(0.999);
+      await press(page, 'larger-btn');
+      await expect(page.locator('#size')).toHaveText('125% of its real size');
+      // Walked round, it stays.
+      await holdPhone(page, { x: 1.0, z: 0.5, down: 60 });
+      await page.waitForTimeout(1000);
+      const after = await splatPageNow(page);
+      expect(apart(after.at, placed.at)).toBeLessThan(0.001);
+      expect([after.located, after.scale]).toEqual([true, 1.25]);
+      await page.screenshot({ path: testInfo.outputPath('splat-tutorial-webxr.png') });
+      await page.evaluate(() => window.xrSession.end());
+      await expect(page.locator('#start')).toBeVisible();
+      expect((await tutorialState(page)).held).toEqual([]);
+      onlyThisSite(requests, baseURL);
+      expect(problems).toEqual([]);
+    });
   });
 
   /** The picture hung last: where, which way out, which way up. */

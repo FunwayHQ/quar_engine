@@ -609,6 +609,32 @@ refused and a note says what to type. Not tried on a phone.
   it in millimetres: 145 for 14.5 cm.", the second taken. The card then
   says "this 14.5 cm code".
 
+### 24. Gaussian splats (both phones)
+
+A potted plant made into a Gaussian splat on this project's machine, from a
+free model, drawn by World Labs' Spark: 128,411 splats, 3.0 MB. The
+demo stands it on the floor at its real size, and takes a `.ply` or `.spz`
+of your own. Not tried on a phone: how fast it draws there, and how hot the
+phone gets, is the first thing to know.
+
+<https://engine.quar.pro/splat-demo.html>
+
+- Start and place the plant on the floor. Does it come up within a few
+  seconds, and does it look like a plant (leaves, the pot's glaze), not a
+  cloud of blobs? Is its size right for a pot about 70 cm wide and 84 cm
+  high, standing on the floor and not floating?
+- Walk round it. Does it stay put, and does it look solid from every side?
+  Under **More**, how many frames a second does it draw, and does that
+  drop as you come close?
+- Pinch it smaller and larger, twist it, drag it with one finger; then
+  Real size. Does it feel the same as the armchair in the model demo?
+- Take a photo. Is the plant in it, the right way up, with its shadow?
+- If you have a splat of your own (from Scaniverse, Polycam, Luma or a
+  trainer), choose it with **Your splat**. Is it read, and does "Up is"
+  stand it up? Does a large one (tens of MB) load, and how slowly?
+- On the A51 (the browser's AR), the same, and say whether it draws
+  smoothly while the phone turns.
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did

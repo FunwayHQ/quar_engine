@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Views of the model, for training its splat</title>
+<!--
+  Opened by render-views.mjs in headless Chromium, which serves /docs/ from
+  the checkout and /model/ from the model fetched (Playwright's routes: no
+  server, no port). The site's own Three.js and glTF loader.
+-->
+<script type="importmap">
+{
+  "imports": {
+    "three": "/docs/assets/vendor/three.module.min.js",
+    "three/addons/loaders/GLTFLoader.js": "/docs/assets/vendor/GLTFLoader.min.js"
+  }
+}
+</script>
+<style>html, body { margin: 0; background: transparent; }</style>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const params = new URLSearchParams(location.search);
+/** The pictures' size in pixels (square). */
+const SIZE = Number(params.get('size') || 1024);
+/** Drawn this many times larger, then scaled down: edges without steps. */
+const SUPER = Number(params.get('super') || 2);
+/** The camera's field of view, top to bottom (and side to side: the pictures are square). */
+const FOV = Number(params.get('fov') || 45);
+
+const drawn = document.createElement('canvas');
+const renderer = new THREE.WebGLRenderer({ canvas: drawn, antialias: true, alpha: true, premultipliedAlpha: true });
+renderer.setPixelRatio(1);
+renderer.setSize(SIZE * SUPER, SIZE * SUPER, false);
+// Nothing behind the model: its splat must have nothing of a backdrop in it.
+renderer.setClearColor(0x000000, 0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+
+const out = document.createElement('canvas');
+out.width = SIZE;
+out.height = SIZE;
+const outContext = out.getContext('2d');
+outContext.imageSmoothingEnabled = true;
+outContext.imageSmoothingQuality = 'high';
+
+/**
+ * Light from all round, as in a room with a window and a ceiling light: a
+ * sphere light above and darker below, a large soft panel overhead and a
+ * fainter one to one side, prefiltered for the renderer. Soft and mostly
+ * from above, since the splat keeps this light wherever it is put and
+ * however it is turned.
+ */
+function softRoom() {
+  const room = new THREE.Scene();
+  const sphere = new THREE.SphereGeometry(5, 48, 24);
+  const colours = [];
+  const position = sphere.attributes.position;
+  const top = new THREE.Color(0xf4f1ec);
+  const bottom = new THREE.Color(0x6a625a);
+  const c = new THREE.Color();
+  for (let i = 0; i < position.count; i += 1) {
+    const t = THREE.MathUtils.smoothstep(position.getY(i) / 5, -0.5, 0.8);
+    c.lerpColors(bottom, top, t);
+    colours.push(c.r, c.g, c.b);
+  }
+  sphere.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+  room.add(new THREE.Mesh(sphere, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  const panel = (intensity, w, h, x, y, z) => {
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(intensity, intensity, intensity), side: THREE.DoubleSide }),
+    );
+    mesh.position.set(x, y, z);
+    mesh.lookAt(0, 0, 0);
+    room.add(mesh);
+  };
+  panel(4, 3, 3, 0.4, 3.6, 0.8);
+  panel(1.6, 2.2, 1.6, -3.2, 1.4, 1.6);
+  const prefilter = new THREE.PMREMGenerator(renderer);
+  const map = prefilter.fromScene(room, 0.04).texture;
+  prefilter.dispose();
+  return map;
+}
+
+const scene = new THREE.Scene();
+scene.environment = softRoom();
+scene.environmentIntensity = 0.85;
+
+// A light from above, a little in front: the leaves shade the soil and the pot as under a ceiling light.
+const sun = new THREE.DirectionalLight(0xfff6ea, 1.5);
+sun.position.set(0.5, 3.2, 0.9);
+sun.target.position.set(0, 0.4, 0);
+sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.radius = 6;
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.01;
+Object.assign(sun.shadow.camera, { left: -0.7, right: 0.7, top: 0.7, bottom: -0.7, near: 1, far: 6 });
+scene.add(sun, sun.target);
+
+const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 20);
+
+const gltf = await new GLTFLoader().loadAsync('/model/potted_plant_02_2k.gltf');
+const model = gltf.scene;
+// The leaves' cut-out, which their JPEG colour picture cannot carry (their
+// material is alphaMode MASK at 0.5): Poly Haven's alpha picture, read as
+// glTF reads its pictures (not flipped), its edge smoothed by the
+// multisampling (alpha to coverage).
+const cutOut = await new THREE.TextureLoader().loadAsync('/model/textures/potted_plant_02_leaves_alpha_2k.png');
+cutOut.flipY = false;
+cutOut.colorSpace = THREE.NoColorSpace;
+cutOut.anisotropy = 8;
+model.traverse((o) => {
+  if (o.isMesh) {
+    o.castShadow = true;
+    o.receiveShadow = true;
+    if (o.material.name === 'potted_plant_02_leaves') {
+      o.material.alphaMap = cutOut;
+      o.material.alphaTest = 0.5;
+      o.material.alphaToCoverage = true;
+      o.material.needsUpdate = true;
+    }
+  }
+});
+if (!model.getObjectByProperty('type', 'Mesh')) throw new Error('no mesh in the model');
+scene.add(model);
+model.updateMatrixWorld(true);
+const box = new THREE.Box3().setFromObject(model);
+
+/** Whose graphics chip draws. */
+function chip() {
+  const gl = renderer.getContext();
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+}
+
+/** One view: the camera at `position` looking at `target`; its picture (PNG, base64) and camera-to-world matrix by rows. */
+function render({ position, target }) {
+  camera.position.fromArray(position);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(new THREE.Vector3().fromArray(target));
+  camera.updateMatrixWorld(true);
+  renderer.render(scene, camera);
+  outContext.clearRect(0, 0, SIZE, SIZE);
+  outContext.drawImage(drawn, 0, 0, SIZE, SIZE);
+  const png = out.toDataURL('image/png').slice('data:image/png;base64,'.length);
+  const e = camera.matrixWorld.elements;
+  const rows = [0, 1, 2, 3].map((r) => [e[r], e[r + 4], e[r + 8], e[r + 12]]);
+  return { png, matrix: rows };
+}
+
+/**
+ * `count` points on the model's surfaces, spread by area, each with the
+ * colour of its material's picture there: where Brush starts its splats.
+ * x, y, z then red, green, blue (0 to 255), flat.
+ */
+function points(count, seed = 7) {
+  let s = seed >>> 0;
+  const random = () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const pictures = new Map();
+  const pixelsOf = (texture) => {
+    if (!pictures.has(texture)) {
+      const image = texture.image;
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext('2d');
+      context.drawImage(image, 0, 0);
+      pictures.set(texture, { w: image.width, h: image.height, data: context.getImageData(0, 0, image.width, image.height).data });
+    }
+    return pictures.get(texture);
+  };
+  const triangles = [];
+  let total = 0;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    const geometry = o.geometry;
+    const pos = geometry.attributes.position;
+    const uv = geometry.attributes.uv;
+    const index = geometry.index;
+    const n = index ? index.count : pos.count;
+    for (let i = 0; i < n; i += 3) {
+      const i0 = index ? index.getX(i) : i, i1 = index ? index.getX(i + 1) : i + 1, i2 = index ? index.getX(i + 2) : i + 2;
+      a.fromBufferAttribute(pos, i0).applyMatrix4(o.matrixWorld);
+      b.fromBufferAttribute(pos, i1).applyMatrix4(o.matrixWorld);
+      c.fromBufferAttribute(pos, i2).applyMatrix4(o.matrixWorld);
+      const area = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).length() / 2;
+      total += area;
+      triangles.push({ o, i0, i1, i2, area, upTo: total });
+    }
+  });
+  const result = new Float32Array(count * 6);
+  for (let k = 0, tries = 0; k < count && tries < count * 20; tries += 1) {
+    const r = random() * total;
+    let lo = 0, hi = triangles.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (triangles[mid].upTo < r) lo = mid + 1;
+      else hi = mid;
+    }
+    const t = triangles[lo];
+    let u = random(), v = random();
+    if (u + v > 1) { u = 1 - u; v = 1 - v; }
+    const w = 1 - u - v;
+    const pos = t.o.geometry.attributes.position;
+    a.fromBufferAttribute(pos, t.i0).applyMatrix4(t.o.matrixWorld);
+    b.fromBufferAttribute(pos, t.i1).applyMatrix4(t.o.matrixWorld);
+    c.fromBufferAttribute(pos, t.i2).applyMatrix4(t.o.matrixWorld);
+    const p = a.multiplyScalar(w).add(b.multiplyScalar(u)).add(c.multiplyScalar(v));
+    let colour = [128, 128, 128];
+    const { map, alphaMap } = t.o.material;
+    const uvs = t.o.geometry.attributes.uv;
+    if (map && uvs) {
+      const tu = uvs.getX(t.i0) * w + uvs.getX(t.i1) * u + uvs.getX(t.i2) * v;
+      const tv = uvs.getY(t.i0) * w + uvs.getY(t.i1) * u + uvs.getY(t.i2) * v;
+      const fu = tu - Math.floor(tu), fv = tv - Math.floor(tv);
+      // glTF's pictures are not flipped: v runs down the picture.
+      const texel = (picture) => {
+        const x = Math.min(picture.w - 1, Math.floor(fu * picture.w));
+        const y = Math.min(picture.h - 1, Math.floor(fv * picture.h));
+        return (y * picture.w + x) * 4;
+      };
+      // Where the leaves are cut away, no point.
+      if (alphaMap) {
+        const cut = pixelsOf(alphaMap);
+        if (cut.data[texel(cut) + 1] < 128) continue;
+      }
+      const picture = pixelsOf(map);
+      const at = texel(picture);
+      colour = [picture.data[at], picture.data[at + 1], picture.data[at + 2]];
+    }
+    result.set([p.x, p.y, p.z, ...colour], k * 6);
+    k += 1;
+  }
+  return Array.from(result);
+}
+
+window.views = {
+  ready: Promise.resolve({ chip: chip(), box: { min: box.min.toArray(), max: box.max.toArray() }, size: SIZE, fov: FOV }),
+  render,
+  points,
+};
+</script>
+</body>
+</html>

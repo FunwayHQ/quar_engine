@@ -36,7 +36,7 @@ For pages that place things in a room or on a picture, it can be. QUAR is open s
 
 ### How do I start?
 
-The [tutorials](tutorials/) go step by step from a first page to a 3D model of your own (glTF), moved, turned and sized with the fingers, things on floors, walls, QR codes and pictures, faces, hands and the sky, and their starter download has everything a page needs. QUAR is not on npm yet.
+The [tutorials](tutorials/) go step by step from a first page to a 3D model of your own (glTF), moved, turned and sized with the fingers, things on floors, walls, QR codes and pictures, faces, hands and the sky, and a Gaussian splat, and their starter download has everything a page needs. QUAR is not on npm yet.
 
 ### What does it not do yet?
 

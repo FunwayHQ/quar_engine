@@ -8055,8 +8055,9 @@ class Gestures {
      * let go, and stays where it is). It must stand in the scene itself, its
      * origin at its base (its back, for something hung), as for `hold`; it is
      * held if it is not yet. Its share is worked out from its scale as it is.
+     * `box`, if given, is how large it is, as `measure` takes it.
      */
-    take(object) {
+    take(object, box) {
         if (this.thing !== object) {
             this.drop();
             this.thing = object;
@@ -8067,7 +8068,7 @@ class Gestures {
             this.chosen = object.scale.x / this.base();
         }
         // Taken again (its model changed, say): measured again, its size as chosen.
-        this.measure();
+        this.measure(box);
         if (this.session.running && !this.session.holds(object))
             this.session.hold(object);
     }
@@ -8125,20 +8126,62 @@ class Gestures {
     /**
      * Measure the thing again, for what a press must meet (after its model
      * was changed, say). Done when it is taken.
+     *
+     * Given `box` (in the thing's own axes and units, before its scale), that
+     * is how large it is: for a page that knows better, such as one that has
+     * left a splat's stray splats out. Otherwise its meshes are measured, and
+     * anything in it that says how large it is (`getBoundingBox()`, as
+     * Spark's `SplatMesh` does, by the middles of its splats).
      */
-    measure() {
+    measure(box) {
         const object = this.thing;
         this.box = null;
         if (!object)
             return;
+        if (box) {
+            if ([...box.min, ...box.max].every(Number.isFinite))
+                this.box = { min: [...box.min], max: [...box.max] };
+            return;
+        }
         object.updateWorldMatrix(true, true);
         const at = [object.position.x, object.position.y, object.position.z];
         const back = conjugate$1([object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w]);
         const scale = [object.scale.x || 1, object.scale.y || 1, object.scale.z || 1];
         const min = [Infinity, Infinity, Infinity];
         const max = [-Infinity, -Infinity, -Infinity];
+        /** A part's own box, its corners taken into the thing's own axes. */
+        const include = (part, own) => {
+            const m = part.matrixWorld.elements;
+            for (const x of [own.min.x, own.max.x]) {
+                for (const y of [own.min.y, own.max.y]) {
+                    for (const z of [own.min.z, own.max.z]) {
+                        const world = [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]];
+                        const inThing = rotate$3(back, [world[0] - at[0], world[1] - at[1], world[2] - at[2]]);
+                        for (let i = 0; i < 3; i += 1) {
+                            const v = inThing[i] / scale[i];
+                            min[i] = Math.min(min[i], v);
+                            max[i] = Math.max(max[i], v);
+                        }
+                    }
+                }
+            }
+        };
         object.traverseVisible((part) => {
             const mesh = part;
+            if (!mesh.isMesh && typeof mesh.getBoundingBox === 'function') {
+                // A splat (Spark's SplatMesh), measured by its splats' middles: it
+                // throws before it has loaded, and is then not measured.
+                let own = null;
+                try {
+                    own = mesh.getBoundingBox(true);
+                }
+                catch {
+                    own = null;
+                }
+                if (own && [own.min.x, own.min.y, own.min.z, own.max.x, own.max.y, own.max.z].every(Number.isFinite))
+                    include(part, own);
+                return;
+            }
             if (!mesh.isMesh || !mesh.geometry)
                 return;
             const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]);
@@ -8147,23 +8190,9 @@ class Gestures {
                 return;
             if (!mesh.geometry.boundingBox)
                 mesh.geometry.computeBoundingBox();
-            const box = mesh.geometry.boundingBox;
-            if (!box)
-                return;
-            const m = mesh.matrixWorld.elements;
-            for (const x of [box.min.x, box.max.x]) {
-                for (const y of [box.min.y, box.max.y]) {
-                    for (const z of [box.min.z, box.max.z]) {
-                        const world = [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]];
-                        const own = rotate$3(back, [world[0] - at[0], world[1] - at[1], world[2] - at[2]]);
-                        for (let i = 0; i < 3; i += 1) {
-                            const v = own[i] / scale[i];
-                            min[i] = Math.min(min[i], v);
-                            max[i] = Math.max(max[i], v);
-                        }
-                    }
-                }
-            }
+            const own = mesh.geometry.boundingBox;
+            if (own)
+                include(part, own);
         });
         if (min.every(Number.isFinite) && max.every(Number.isFinite))
             this.box = { min, max };
