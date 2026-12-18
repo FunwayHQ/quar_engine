@@ -702,6 +702,37 @@ and give its width under **More** (25 cm unless set).
   start, so it should come alive without the slide.
 - Take a photo while a gull is out. Is the gull in it, and the harbour?
 
+### 27. A hoop on your wall (both phones)
+
+A mini basketball hoop on a wall, written in A-Frame. A swipe up throws (a
+faster swipe throws a little harder, a slanted one to that side), a tap or
+**Throw** throws straight ahead; the ball bounces off the rim, the board,
+the wall, the floor and any table found, and the board keeps the score.
+Tried only in a made-up room, an emulated phone and an emulated headset.
+
+<https://engine.quar.pro/hoop-demo.html>
+
+- On the iPhone (the engine), point at a wall with something on it and
+  move a step to the side. Does the ring come onto the wall? Press **Hang
+  the hoop**: is it plumb, flat against the wall, and about the size of a
+  mini hoop (the board 46 cm wide; **More** says its size)?
+- Stand two or three metres back and tap the view with the hoop in the
+  middle of it. Does the ball rise from below the view and come down
+  through the rim, or off it? Does the board's score go up, and the hint
+  say "In!" or "Swish!"?
+- Swipe up, fast and slow, straight and slanted. Does a fast swipe throw
+  further, and a slanted one to that side? Does a swipe ever do nothing, or
+  throw twice?
+- Listen (sound is on unless switched off under **More**): the whoosh, the
+  bounces, the rim, the net, the chime or the jingle, and the cheer at
+  three in a row. Are any too loud, too quiet or late? Does the buzzer
+  sound on **New game**?
+- Miss on purpose: does the ball bounce on your floor where the floor is,
+  and off a table or another wall, or does it go through them?
+- Walk aside and back: does the hoop stay on the wall?
+- On the A51 (the browser's AR), the same; there it is at its real size
+  from the start.
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did

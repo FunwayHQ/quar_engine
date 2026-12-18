@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<!-- Built by scripts/build-site.py from site/layout.html and site/demos/hoop-demo.html: edit those, not this file. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>A hoop on your wall | QUAR Engine</title>
+  <meta name="description" content="A mini basketball hoop hung on your wall in AR, in the phone&#x27;s browser: swipe to shoot, the ball bounces off your floor and walls, and the board keeps score. Built with A-Frame.">
+  <link rel="canonical" href="https://engine.quar.pro/hoop-demo.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="A hoop on your wall | QUAR Engine">
+  <meta property="og:description" content="A mini basketball hoop hung on your wall in AR, in the phone&#x27;s browser: swipe to shoot, the ball bounces off your floor and walls, and the board keeps score. Built with A-Frame.">
+  <meta property="og:url" content="https://engine.quar.pro/hoop-demo.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "A hoop on your wall", "description": "A mini basketball hoop hung on your wall in AR, in the phone's browser: swipe to shoot, the ball bounces off your floor and walls, and the board keeps score. Built with A-Frame.", "url": "https://engine.quar.pro/hoop-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
+  <link rel="stylesheet" href="assets/quar.css?v=9ad84de5d4">
+  <script src="assets/vendor/aframe.min.js?v=9ad84de5d4"></script>
+</head>
+<body class="demo">
+  <script>
+    // If this page's code does not load completely, say so on the start
+    // screen instead of leaving a button that does nothing.
+    window.addEventListener('error', function () {
+      var start = document.getElementById('start');
+      var box = document.getElementById('start-error');
+      if (!start || start.hidden || !box || !box.hidden) return;
+      box.textContent = 'This page did not load completely. Reload it. If that does not help, wait a few minutes and try again.';
+      box.hidden = false;
+    });
+  </script>
+  <main class="stage" id="stage" data-state="idle">
+    <a-scene class="stage-layer passive" embedded quar-ar="capture: true" quar-pointer shadow="type: pcf" xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false" loading-screen="enabled: false" keyboard-shortcuts="enterVR: false" renderer="antialias: true">
+      <a-assets timeout="1000">
+        <canvas id="board-canvas" width="460" height="300"></canvas>
+        <canvas id="ball-canvas" width="1024" height="512"></canvas>
+        <canvas id="net-canvas" width="64" height="128"></canvas>
+      </a-assets>
+      <a-entity camera="near: 0.01; far: 100"></a-entity>
+      <a-entity light="type: hemisphere; color: #ffffff; groundColor: #6a5a8a; intensity: 1.2"></a-entity>
+      <a-entity id="reticle" quar-reticle="on: upright">
+        <a-ring radius-inner="0.11" radius-outer="0.13" rotation="-90 0 0" material="color: #eef0ff; shader: flat; side: double"></a-ring>
+      </a-entity>
+
+      <!-- The hoop: its origin on the wall, at the board's middle; +Z out of the wall. -->
+      <a-entity id="hoop" hoop-game="balls: .ball; light: #hoop-light; floorShadow: #floor-shadow" visible="false">
+        <a-entity id="hoop-aim" position="0 -0.4 0.4"></a-entity>
+        <a-entity id="hoop-light" position="0.45 1.1 1.4" light="type: directional; intensity: 1.8; castShadow: true; target: #hoop-aim; shadowMapWidth: 1024; shadowMapHeight: 1024; shadowCameraLeft: -1.2; shadowCameraRight: 1.2; shadowCameraTop: 1.2; shadowCameraBottom: -1.2; shadowCameraNear: 0.1; shadowCameraFar: 6; shadowBias: -0.0005"></a-entity>
+
+        <!-- Where the shadows fall: the wall behind, and the floor (moved to where the floor is). -->
+        <a-entity hoop-shadow-catcher="width: 1.6; height: 1.6; opacity: 0.32" position="0 -0.25 0.001"></a-entity>
+        <a-entity id="floor-shadow" hoop-shadow-catcher="width: 2.4; height: 2.4; opacity: 0.28" rotation="-90 0 0" position="0 -1.4 1"></a-entity>
+
+        <!-- The board: white, its front painted with the score. -->
+        <a-box width="0.46" height="0.3" depth="0.015" position="0 0 0.0275" material="color: #f4f5f7; roughness: 0.35" shadow="cast: true"></a-box>
+        <a-plane id="board-face" hoop-board="game: #hoop; canvas: #board-canvas" width="0.46" height="0.3" position="0 0 0.0352" material="src: #board-canvas; roughness: 0.3"></a-plane>
+        <!-- Its mount on the wall, and the rim's bracket. -->
+        <a-box width="0.22" height="0.16" depth="0.02" position="0 0 0.01" material="color: #2b2140; roughness: 0.6; metalness: 0.4"></a-box>
+        <a-box width="0.07" height="0.014" depth="0.04" position="0 -0.1 0.052" material="color: #c95328; roughness: 0.35; metalness: 0.6" shadow="cast: true"></a-box>
+        <a-box width="0.07" height="0.05" depth="0.006" position="0 -0.08 0.038" material="color: #c95328; roughness: 0.35; metalness: 0.6"></a-box>
+        <!-- The rim, and the net that hangs from it. -->
+        <a-torus radius="0.1225" radius-tubular="0.008" segments-radial="10" segments-tubular="48" rotation="-90 0 0" position="0 -0.1 0.19" material="color: #e0592a; roughness: 0.3; metalness: 0.6" shadow="cast: true"></a-torus>
+        <a-entity id="net" hoop-net="game: #hoop" position="0 -0.2 0.19" shadow="cast: true"
+          geometry="primitive: cone; radiusTop: 0.1225; radiusBottom: 0.08; height: 0.2; openEnded: true; segmentsRadial: 32; segmentsHeight: 10; skipCache: true"
+          material="src: #net-canvas; alphaTest: 0.5; side: double; repeat: 8 1; roughness: 0.9; color: #ffffff"></a-entity>
+
+        <!-- The balls: thrown in turn, in the hoop's own axes. -->
+        <a-sphere class="ball" radius="0.07" segments-width="32" segments-height="16" material="src: #ball-canvas; roughness: 0.8" shadow="cast: true"></a-sphere>
+        <a-sphere class="ball" radius="0.07" segments-width="32" segments-height="16" material="src: #ball-canvas; roughness: 0.8" shadow="cast: true"></a-sphere>
+        <a-sphere class="ball" radius="0.07" segments-width="32" segments-height="16" material="src: #ball-canvas; roughness: 0.8" shadow="cast: true"></a-sphere>
+      </a-entity>
+    </a-scene>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Score</dt><dd id="score">Not placed</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>In a row</dt><dd id="streak">0</dd></div>
+        <div><dt>Most in a row</dt><dd id="best">0</dd></div>
+        <div><dt>Last throw</dt><dd id="last">None yet</dd></div>
+        <div><dt>The ring lands on</dt><dd id="aim">Nothing upright yet</dd></div>
+        <div><dt>The ball bounces off</dt><dd id="bounces">The board, the rim and the wall</dd></div>
+        <div><dt>Hoop's size</dt><dd id="size">Not placed</dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <div class="row">
+        <label for="sound">Sound</label>
+        <input type="checkbox" id="sound" checked>
+      </div>
+      <p>The hoop, its board, rim and net and the balls are A-Frame entities made of A-Frame's own shapes: nothing is downloaded. The ring lands on walls only (<code>quar-reticle="on: upright"</code>), and the hoop is kept where you hang it (<code>quar-hold</code>). The game is three components of the demo's own: <code>hoop-game</code> throws the balls and bounces them off the rim, the board, the wall, the floor and any table or other wall found; <code>hoop-net</code> moves the net; <code>hoop-board</code> paints the score. Where A-Frame has nothing for it, they use Three.js: the shadows fall on materials that show nothing else (<code>hoop-shadow-catcher</code>), and the net's shape is moved point by point.</p>
+      <p>The sounds are made in the page as they play, with the browser's own audio: the throw's whoosh, the bounces, the rim, the net, the chime of a basket and the jingle of a swish, a small crowd cheering three, five and ten in a row, and the buzzer of a new game. Nothing is recorded or downloaded.</p>
+      <p>Swipe up to shoot: a faster swipe throws harder, and a slanted one throws to that side. A tap, or the Throw button, shoots straight ahead, as hard as it takes to reach the rim; aim with the middle of the view.</p>
+      <p data-backend="engine">The engine finds a wall once the phone has travelled a step or so while looking at it. Until it knows how large things are, from the floor's distance below the phone or from the phone's motion, the hoop is sized by how far away you hang it; afterwards its board is 46 cm wide.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the board is 46 cm wide. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at a wall.</p>
+
+    <footer class="actions" id="actions" hidden>
+      <button class="btn btn-primary" type="button" id="place-btn" disabled>Hang the hoop</button>
+      <button class="btn btn-primary" type="button" id="throw-btn" hidden>Throw</button>
+      <button class="btn" type="button" id="new-btn" hidden>New game</button>
+      <button class="btn" type="button" id="move-btn" hidden>Move</button>
+    </footer>
+
+    <section class="start" id="start">
+      <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>A hoop on your wall</h1>
+      <p class="start-lede">Hang a mini basketball hoop on a wall of your room, then throw: swipe up to shoot, or tap. The ball bounces off the rim, the board, the floor and the walls, and the board keeps the score.</p>
+      <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">Not yet tried on a phone. Uses the camera and the motion sensor. Nothing leaves this device.</p>
+      <a class="start-back" href="index.html">All demos</a>
+    </section>
+  </main>
+
+  <script type="module">
+    import { registerAFrame, aframeSession, isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=9ad84de5d4';
+    import {
+      registerHoop, paintBall, printPicture, ballPrints, paintNet, paintBoard, swipeThrow, HoopSounds, cheerFor, HOOP,
+    } from './assets/quar-hoop.js?v=9ad84de5d4';
+    import {
+      $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, showHint, levelLabel, Coaching,
+      landingOn, Growth,
+    } from './assets/quar-demo.js?v=9ad84de5d4';
+
+    // First, before anything is awaited: A-Frame starts its scene once the
+    // page has loaded, and needs to know the components by then. On the
+    // engine, sizes go by the phone held 1.4 m above the floor once the
+    // floor is found, until the phone's motion has measured metres.
+    registerAFrame(AFRAME, sessionOptions({ phoneHeight: 1.4 }));
+    registerHoop(AFRAME);
+    // The pictures the hoop's shapes take, painted before the scene starts.
+    paintBall($('ball-canvas'));
+    paintNet($('net-canvas'));
+    paintBoard($('board-canvas'), 0);
+    // The ball carries QUAR's name and mark, from the site's own logo, once
+    // they are read (a plain ball meanwhile, and if they cannot be).
+    Promise.all([printPicture('assets/quar-logo.svg', 512), printPicture('assets/quar-icon.svg', 192)])
+      .then(([name, badge]) => {
+        paintBall($('ball-canvas'), ballPrints(name, badge));
+        for (const ball of document.querySelectorAll('.ball')) {
+          const map = ball.getObject3D('mesh')?.material.map;
+          if (map) map.needsUpdate = true;
+        }
+        return true;
+      })
+      .catch(() => false)
+      .then((done) => { brandedYet = done; return done; });
+
+    const { THREE } = AFRAME;
+    const sceneEl = document.querySelector('a-scene');
+    const stage = $('stage');
+    const reticle = $('reticle');
+    const hoop = $('hoop');
+    const COACHING_WORDS = { lookBack: 'Point the camera back at the hoop.' };
+    /** Hung this far away at its real size, a hoop is as large as it looks (where sizes are not yet known), metres. */
+    const VIEW_DISTANCE = 2.5;
+    /** How long a word on a throw stays over the view, milliseconds. */
+    const NEWS_MS = 1800;
+    /** A swipe's speed is measured over its last part, milliseconds. */
+    const SWIPE_LAST_MS = 100;
+
+    let session, coaching, growth, game;
+    let brandedYet = false;
+    const sounds = new HoopSounds();
+    let placed = false;
+    let news = null;
+    let drawn = 0;
+    let since = performance.now();
+    /** The finger (or mouse) on the view, with where it has been lately. */
+    let press = null;
+
+    /** Whether sizes in the world are real: in metres, or by the phone's height above a floor found. */
+    function sizesReal() {
+      return session.scaleFrom !== 'scene';
+    }
+
+    /** The hoop where the ring is on a wall, facing out of it, upright. */
+    function hangHoop() {
+      const hit = reticle.components['quar-reticle'].hit;
+      if (!session || !session.running || !hit) return;
+      const size = sizesReal() ? 1 : THREE.MathUtils.clamp(hit.distance / VIEW_DISTANCE, 0.3, 3);
+      // Out of the wall, along the floor: the wall's normal without its tilt.
+      const [nx, , nz] = hit.normal;
+      hoop.removeAttribute('quar-hold');
+      growth.stop(hoop.object3D);
+      hoop.setAttribute('position', { x: hit.position[0], y: hit.position[1], z: hit.position[2] });
+      hoop.setAttribute('rotation', { x: 0, y: THREE.MathUtils.radToDeg(Math.atan2(nx, nz)), z: 0 });
+      hoop.setAttribute('scale', { x: size, y: size, z: size });
+      hoop.setAttribute('visible', true);
+      // Kept where it is in the world while the tracking puts itself right.
+      hoop.setAttribute('quar-hold', '');
+      game.wallSurface = hit.surface ?? null;
+      game.reset();
+      placed = true;
+      showButtons();
+      // It has found its wall: no more asking for one.
+      coaching.options = { words: COACHING_WORDS };
+      news = { words: 'Swipe up to shoot, or tap.', until: performance.now() + NEWS_MS * 2 };
+    }
+
+    function takeDown() {
+      hoop.removeAttribute('quar-hold');
+      hoop.setAttribute('visible', false);
+      if (growth) growth.stop(hoop.object3D);
+      if (game) game.reset();
+      placed = false;
+      news = null;
+      showButtons();
+      setText('score', 'Not placed');
+      if (coaching) coaching.options = { surfaces: 'upright', words: COACHING_WORDS };
+    }
+
+    function showButtons() {
+      $('place-btn').hidden = placed;
+      for (const id of ['throw-btn', 'new-btn', 'move-btn']) $(id).hidden = !placed;
+    }
+
+    /** A throw: straight ahead (a tap, the button), by a swipe, or along a headset's pointer. */
+    function shoot(how = {}) {
+      if (!placed || !session || !session.running) return null;
+      sounds.wake();
+      const thrown = game.throwBall({ camera: sceneEl.camera, tap: !how.power && !how.ray, ...how });
+      // The rush of air, stronger for a harder swipe.
+      sounds.play('throw', how.power ? 0.5 + (how.power - 0.85) / 0.6 : 0.7);
+      return thrown;
+    }
+
+    // Fingers on the view: a swipe up throws, a tap throws straight (or
+    // hangs the hoop, before it is hung). With a mouse (the made-up room) a
+    // drag turns the view, so only a click throws.
+    stage.addEventListener('pointerdown', (event) => {
+      if (isThePages(event.target) || !event.isPrimary) return;
+      // A finger on the hung hoop's view swipes to throw: the made-up room
+      // leaves it alone, and does not turn the view with it.
+      if (placed && event.pointerType !== 'mouse') takeEvent(event);
+      press = { id: event.pointerId, type: event.pointerType, at: performance.now(), x: event.clientX, y: event.clientY, path: [] };
+      press.path.push({ t: press.at, x: event.clientX, y: event.clientY });
+    }, true);
+    stage.addEventListener('pointermove', (event) => {
+      if (!press || event.pointerId !== press.id) return;
+      const now = performance.now();
+      press.path.push({ t: now, x: event.clientX, y: event.clientY });
+      while (press.path.length > 2 && now - press.path[1].t > SWIPE_LAST_MS) press.path.shift();
+    }, true);
+    stage.addEventListener('pointerup', (event) => {
+      if (!press || event.pointerId !== press.id) return;
+      const now = performance.now();
+      const done = press;
+      press = null;
+      const moved = Math.hypot(event.clientX - done.x, event.clientY - done.y);
+      if (isTap(moved, now - done.at)) {
+        if (placed) shoot();
+        else hangHoop();
+        return;
+      }
+      if (done.type === 'mouse' || !placed) return;
+      const from = done.path.find((p) => now - p.t <= SWIPE_LAST_MS) ?? done.path[0];
+      const swipe = swipeThrow(
+        { dx: event.clientX - done.x, dy: event.clientY - done.y },
+        { dx: event.clientX - from.x, dy: event.clientY - from.y, ms: Math.max(16, now - from.t) },
+        stage.clientHeight,
+      );
+      if (swipe) shoot({ power: swipe.power, turn: swipe.turn });
+    }, true);
+    stage.addEventListener('pointercancel', () => { press = null; }, true);
+
+    function throwWords(result) {
+      if (!result) return 'None yet';
+      if (!result.made) return result.touched.length ? `Missed, off the ${result.touched.join(', then the ')}` : 'Missed';
+      if (result.swish) return 'In, nothing but net';
+      return `In, off the ${result.touched.filter((t) => t !== 'net').join(', then the ')}`;
+    }
+
+    function onScore(event) {
+      const { made, streak, swish, reset } = event.detail;
+      if (reset) return;
+      sounds.play('net', 0.8);
+      sounds.play(swish ? 'swish' : 'made');
+      // A run of baskets cheered: at three, five, ten and every five after.
+      const cheer = cheerFor(streak);
+      if (cheer) sounds.play('cheer', cheer);
+      const words = swish ? 'Swish!' : 'In!';
+      news = { words: streak > 1 ? `${words} ${streak} in a row.` : words, until: performance.now() + NEWS_MS };
+      setText('last', throwWords(game.lastResult));
+      setText('best', String(game.best));
+      setText('score', `${made} of ${game.thrown}`);
+    }
+
+    function onBounce(event) {
+      const { what, speed } = event.detail;
+      sounds.play(what, speed / 4);
+    }
+
+    function onFrame() {
+      drawn += 1;
+      const hit = reticle.components['quar-reticle'].hit;
+      $('place-btn').disabled = !hit;
+      setText('aim', aimWords(hit));
+      if (placed) {
+        const state = game.state();
+        setText('score', `${state.made} of ${state.thrown}`);
+        setText('streak', String(state.streak));
+        if (!state.balls.some((b) => b.flying)) setText('last', throwWords(state.lastResult));
+      }
+      const now = performance.now();
+      if (news && now > news.until) news = null;
+      showTracking(session);
+      showHint(coaching.update(), {
+        aim: placed || hit ? '' : 'Point the camera at a wall, and move a step to the side.',
+        otherwise: news ? news.words : '',
+      });
+
+      if (now - since < 500) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      setText('size', sizeWords());
+      setText('bounces', bounceWords());
+      drawn = 0;
+      since = now;
+    }
+
+    /** What the ring is on, and how far away where sizes are real. */
+    function aimWords(hit) {
+      if (!hit) return 'Nothing upright yet';
+      const words = landingOn(session, hit).words;
+      return sizesReal() ? `${words}, ${hit.distance.toFixed(1)} m away` : words;
+    }
+
+    function sizeWords() {
+      if (!placed) return 'Not placed';
+      if (!sizesReal()) return 'Guessed from how far away it hangs';
+      const scale = hoop.object3D.scale.x;
+      return `Board ${Math.round(HOOP.board.width * scale * 100)} cm wide`;
+    }
+
+    function bounceWords() {
+      const things = ['the board', 'the rim', 'the wall'];
+      things.push(session.floor ? 'the floor found' : 'a floor taken to be 1.4 m below');
+      const others = game.planes.length;
+      if (others) things.push(others === 1 ? 'one more surface found' : `${others} more surfaces found`);
+      return things.join(', ').replace(/^./, (c) => c.toUpperCase());
+    }
+
+    const ready = aframeSession(sceneEl).then((made) => {
+      session = made;
+      game = hoop.components['hoop-game'];
+      game.session = session;
+      hoop.addEventListener('hoop-score', onScore);
+      hoop.addEventListener('hoop-bounce', onBounce);
+      // A-Frame's inspector comes from another server when it is asked for
+      // (a key press); this site loads nothing from elsewhere.
+      sceneEl.removeAttribute('inspector');
+      // A-Frame draws at the screen's own density; three times over on some
+      // phones is more than the picture needs.
+      sceneEl.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      growth = new Growth(session);
+      const prepared = { THREE, renderer: sceneEl.renderer, scene: sceneEl.object3D, camera: sceneEl.camera, session };
+      prepared.hoopNow = () => {
+        const object = hoop.object3D;
+        const camera = sceneEl.camera;
+        return {
+          placed,
+          held: session.holds(object),
+          located: session.located(object),
+          units: session.units,
+          scaleFrom: session.scaleFrom,
+          scale: object.scale.x,
+          position: object.getWorldPosition(new THREE.Vector3()).toArray(),
+          rotation: object.getWorldQuaternion(new THREE.Quaternion()).toArray(),
+          camera: camera.getWorldPosition(new THREE.Vector3()).toArray(),
+          cameraTurn: camera.getWorldQuaternion(new THREE.Quaternion()).toArray(),
+          growing: growth.grows(object),
+          wallSurface: game.wallSurface,
+          branded: brandedYet,
+          ...game.state(),
+        };
+      };
+      // For a look from the browser's console, and for the site's tests.
+      window.quarDemo = prepared;
+      wireCapture(session);
+      coaching = new Coaching(session, { surfaces: 'upright', words: COACHING_WORDS });
+      session.onFrame(onFrame);
+      // A new world (the engine, when the phone is turned between portrait
+      // and landscape): where the hoop hung means nothing in it.
+      session.onReset(takeDown);
+      // The world made larger or smaller (sized by the phone's height once
+      // the floor is found, or put in metres from the phone's motion): the
+      // session has made the hoop as much larger, keeping its size against
+      // the room; once sizes are real it grows or shrinks into its own.
+      session.onRescale(() => {
+        if (placed && sizesReal()) growth.to(hoop.object3D, 1);
+      });
+      // Where the browser shows its AR without the page over it (a
+      // headset), the trigger hangs the hoop, then throws along the
+      // controller's ray.
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        if (!placed) {
+          hangHoop();
+          return;
+        }
+        const pointer = session.pointer();
+        shoot(pointer ? { ray: { origin: pointer.origin, direction: pointer.direction } } : {});
+      });
+      return prepared;
+    });
+
+    wireSessionStart(ready, { started: takeDown, ended: takeDown });
+
+    $('place-btn').addEventListener('click', hangHoop);
+    $('throw-btn').addEventListener('click', () => shoot());
+    $('sound').addEventListener('change', () => { sounds.on = $('sound').checked; });
+    $('new-btn').addEventListener('click', () => {
+      sounds.wake();
+      sounds.play('buzzer');
+      game.reset();
+      setText('last', 'None yet');
+      setText('streak', '0');
+    });
+    $('move-btn').addEventListener('click', takeDown);
+  </script>
+</body>
+</html>

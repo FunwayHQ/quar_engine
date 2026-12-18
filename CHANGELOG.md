@@ -6,6 +6,34 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **A demo, "A hoop on your wall"** (`hoop-demo.html` +
+  `docs/assets/quar-hoop.js`, 2026-12-18, phase 12 round 5), written in
+  A-Frame as far as it goes (the user's wish): a mini basketball hoop hung
+  plumb on a wall found (`quar-reticle="on: upright"`, `quar-hold`), at its
+  real size where sizes are known (on the engine by the phone held 1.4 m
+  above a floor found, or in metres), else sized by how far away it hangs.
+  Its board, rim, bracket, net and balls are A-Frame's own shapes in the
+  page; three components of the demo's own play the game: `hoop-game`
+  throws the balls and bounces them off the rim, the board, the wall, the
+  floor (found, or taken to be 1.4 m below) and any table or other wall
+  found, and counts a ball that drops through the rim; `hoop-net` pushes
+  the net out round a ball and swings it; `hoop-board` paints the score on
+  the board. Three.js only where A-Frame has nothing for it: the shadows'
+  catchers (`hoop-shadow-catcher`) and the net's points. A swipe up throws
+  (faster harder, a little: twice as fast, about 8% further; slanted, to
+  that side), a tap or "Throw" straight ahead as hard as it takes to reach
+  the rim, a headset's trigger along its controller's ray (the user's
+  choice, "Both"). The ball carries the QUAR wordmark and mark from the
+  site's own logo files, laid on its panels. Its sounds are made in the
+  page as they play (Web Audio, nothing recorded): the throw's whoosh, the
+  floor, the board, the wall, the rim's ring, the net, a chime for a
+  basket, an arcade jingle for a swish, a small crowd's cheer at three,
+  five and ten in a row, and the buzzer of a new game. Not tried on a
+  phone. The SDK now exports `takeEvent` and `eventTaken` (from
+  `session/gate.ts`): a page that takes a press for itself, as the hoop
+  takes a swipe, marks it so, and the desktop preview's controls leave it
+  alone as they leave the gestures helper's (in the made-up room a swipe
+  had thrown and turned the view at once).
 - **A demo, "A picture that comes alive"** (`painting-demo.html` +
   `docs/assets/quar-painting.js`, 2026-12-18, phase 12 round 4). A painting
   of a harbour at dusk, made here (`docs/assets/harbour-painting.jpg`, a

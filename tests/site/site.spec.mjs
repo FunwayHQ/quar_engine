@@ -20,7 +20,7 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
-  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'model-demo.html', 'splat-demo.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'lungs-demo.html',
+  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'model-demo.html', 'splat-demo.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'lungs-demo.html',
   'heart-demo.html', 'railway-demo.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
@@ -3775,6 +3775,278 @@ test('toy ship on the browser\'s own AR: a tank 50 cm long on the table, its shi
   expect(problems).toEqual([]);
 });
 
+/** The hoop as it stands, and how its game is going. */
+function hoopNow(page) {
+  return page.evaluate(() => window.quarDemo.hoopNow());
+}
+
+/** Throws as they are aimed: a tap's little variation in speed and heading taken away. */
+function steadyThrows(page) {
+  return page.evaluate(() => {
+    document.getElementById('hoop').components['hoop-game'].jitter = 0;
+  });
+}
+
+/** Waits until no ball is in the air, and gives the hoop's state then. */
+async function ballsDown(page) {
+  // A ball that misses can fly 9 s and lie still 1.2 s more, in real time
+  // down to two frames a second: a busy machine draws fewer.
+  await expect.poll(async () => (await hoopNow(page)).balls.some((ball) => ball.flying), { timeout: 60_000 }).toBe(false);
+  return hoopNow(page);
+}
+
+/**
+ * A finger swiped up the stage from three quarters of the way down: `up`
+ * and `aside` shares of its height, over `ms`, as pointer events of a touch
+ * made in the page.
+ */
+function swipeUp(page, { up, aside = 0, ms = 150, steps = 8 }) {
+  return page.evaluate(async ({ up, aside, ms, steps }) => {
+    const stage = document.getElementById('stage');
+    const box = stage.getBoundingClientRect();
+    const [x, y] = [box.left + box.width / 2, box.top + box.height * 0.75];
+    const fire = (type, i) => stage.dispatchEvent(new PointerEvent(type, {
+      pointerId: 7, pointerType: 'touch', isPrimary: true, bubbles: true, cancelable: true,
+      clientX: x + (aside * box.height * i) / steps, clientY: y - (up * box.height * i) / steps,
+    }));
+    fire('pointerdown', 0);
+    for (let i = 1; i <= steps; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, ms / steps));
+      fire('pointermove', i);
+    }
+    fire('pointerup', steps);
+  }, { up, aside, ms, steps });
+}
+
+/** Which way the hoop faces out of its wall, and which way is up on it, in the world. */
+function hoopAxes(now) {
+  const turn = (v) => {
+    const [x, y, z, w] = now.rotation;
+    // v + 2w (q x v) + 2 q x (q x v)
+    const c = [y * v[2] - z * v[1], z * v[0] - x * v[2], x * v[1] - y * v[0]];
+    const cc = [y * c[2] - z * c[1], z * c[0] - x * c[2], x * c[1] - y * c[0]];
+    return v.map((value, i) => value + 2 * w * c[i] + 2 * cc[i]);
+  };
+  return { out: turn([0, 0, 1]), up: turn([0, 1, 0]) };
+}
+
+test.describe('a hoop on your wall', () => {
+  test('in the made-up room: hung on the wall ahead at its real size, a straight throw goes in, a swipe throws, and a slanted one misses', async ({ page }, testInfo) => {
+    test.setTimeout(150_000);
+    const { problems } = watch(page);
+    await page.goto('/hoop-demo.html?tracking=preview');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('A made-up room (preview)');
+    // A few steps towards the wall ahead, 4.5 m away at the start, as far
+    // as the table lets the eye go (0.3 m short of it).
+    await page.keyboard.down('KeyW');
+    await expect.poll(async () => (await previewState(page)).camera[2], { timeout: 20_000 }).toBeLessThan(-0.85);
+    await page.keyboard.up('KeyW');
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await page.click('.readout-more');
+    await expect(page.locator('#aim')).toHaveText(/^A wall, 3\.[56] m away$/);
+    await page.click('.readout-more');
+    const ring = await page.evaluate(() => document.getElementById('reticle').object3D.position.toArray());
+
+    await page.click('#place-btn');
+    await expect(page.locator('#score')).toHaveText('0 of 0');
+    const hung = await hoopNow(page);
+    expect(hung.placed).toBe(true);
+    expect(hung.held).toBe(true);
+    expect(hung.units).toBe('metres');
+    expect(hung.scale).toBe(1);
+    expect(Math.hypot(...hung.position.map((v, i) => v - ring[i]))).toBeLessThan(1e-6);
+    // Out of the wall, towards the phone, and plumb.
+    const axes = hoopAxes(hung);
+    expect(axes.out[2]).toBeGreaterThan(0.9999);
+    expect(axes.up[1]).toBeGreaterThan(0.9999);
+    // The made-up room's floor, 1.5 m below the start, is the floor the
+    // balls bounce on.
+    await expect.poll(async () => (await hoopNow(page)).floorY, { timeout: 10_000 }).toBeCloseTo(-1.5 - hung.position[1], 3);
+    // The ball carries QUAR's name and mark.
+    await expect.poll(async () => (await hoopNow(page)).branded, { timeout: 10_000 }).toBe(true);
+
+    // A straight throw, without a tap's variation: through the middle of the rim.
+    await steadyThrows(page);
+    await page.click('#throw-btn');
+    const made = await ballsDown(page);
+    console.log(`hoop in the made-up room: thrown at ${made.lastThrow.speed.toFixed(2)} m/s from ${made.lastThrow.along.toFixed(2)} m, ${JSON.stringify(made.lastResult)}`);
+    expect(made.made).toBe(1);
+    expect(made.thrown).toBe(1);
+    expect(made.lastResult).toEqual({ made: true, swish: true, touched: [] });
+    await expect(page.locator('#score')).toHaveText('1 of 1');
+    expect(await page.evaluate(() => document.getElementById('board-face').components['hoop-board'].made)).toBe(1);
+
+    // A finger swiped straight up: a throw as hard as the swipe was fast,
+    // within a sixth either way, straight ahead. The page takes the swipe:
+    // the made-up room does not turn the view with it.
+    const facing = (await previewState(page)).facing;
+    await swipeUp(page, { up: 0.4 });
+    await expect.poll(async () => (await hoopNow(page)).thrown).toBe(2);
+    const swiped = await hoopNow(page);
+    expect(swiped.lastThrow.tap).toBe(false);
+    expect(swiped.lastThrow.power).toBeGreaterThanOrEqual(0.85);
+    expect(swiped.lastThrow.power).toBeLessThanOrEqual(1.15);
+    expect(Math.abs(swiped.lastThrow.turn)).toBeLessThan(1e-9);
+    expect(Math.max(...(await previewState(page)).facing.map((v, i) => Math.abs(v - facing[i])))).toBeLessThan(1e-9);
+    await page.screenshot({ path: testInfo.outputPath('hoop-preview-flight.png') });
+    await ballsDown(page);
+
+    // Slanted to the right: turned half as far as the swipe, and wide of the hoop.
+    await swipeUp(page, { up: 0.4, aside: 0.3 });
+    await expect.poll(async () => (await hoopNow(page)).thrown).toBe(3);
+    expect((await hoopNow(page)).lastThrow.turn).toBeCloseTo(Math.atan2(0.3, 0.4) / 2, 3);
+    expect(Math.max(...(await previewState(page)).facing.map((v, i) => Math.abs(v - facing[i])))).toBeLessThan(1e-9);
+    const wide = await ballsDown(page);
+    expect(wide.lastResult.made).toBe(false);
+    expect(wide.streak).toBe(0);
+    await page.screenshot({ path: testInfo.outputPath('hoop-preview.png') });
+
+    // A new game, then the hoop taken down.
+    await page.click('#new-btn');
+    await expect(page.locator('#score')).toHaveText('0 of 0');
+    expect(await page.evaluate(() => document.getElementById('board-face').components['hoop-board'].made)).toBe(0);
+    await page.click('#move-btn');
+    await expect(page.locator('#place-btn')).toBeVisible();
+    await expect(page.locator('#throw-btn')).toBeHidden();
+    expect((await hoopNow(page)).placed).toBe(false);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: hung plumb on a wall the engine found, facing out of it, and a basket made', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page);
+    const { problems } = watch(page);
+    await page.goto('/hoop-demo.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#place-btn')).toBeDisabled();
+
+    // Once the camera has travelled a little, the engine finds the wall.
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 120_000 });
+    const hit = await page.evaluate(() => document.getElementById('reticle').components['quar-reticle'].hit);
+    expect(hit.upright).toBe(true);
+    await page.click('#place-btn');
+    const hung = await hoopNow(page);
+    expect(hung.held).toBe(true);
+    // Out of the wall as the engine found it, along the floor, and plumb.
+    const axes = hoopAxes(hung);
+    const level = Math.hypot(hit.normal[0], hit.normal[2]);
+    expect((axes.out[0] * hit.normal[0] + axes.out[2] * hit.normal[2]) / level).toBeGreaterThan(0.9999);
+    expect(axes.up[1]).toBeGreaterThan(0.9999);
+    // At its real size where the engine knows sizes, else as large as suits how far away it hangs.
+    if (hung.scaleFrom === 'scene') expect(hung.scale).toBeCloseTo(Math.min(3, Math.max(0.3, hit.distance / 2.5)), 6);
+    else expect(hung.scale).toBe(1);
+
+    // The view sways and slides as the room's camera goes: a throw aimed at
+    // the rim from where the camera is, without a tap's variation, goes in.
+    await steadyThrows(page);
+    await page.evaluate(() => {
+      const { THREE, camera } = window.quarDemo;
+      const hoop = document.getElementById('hoop').object3D;
+      const from = camera.getWorldPosition(new THREE.Vector3());
+      const rim = hoop.localToWorld(new THREE.Vector3(0, -0.1, 0.19));
+      const direction = rim.sub(from).setY(0).normalize();
+      document.getElementById('hoop').components['hoop-game'].throwBall({ ray: { origin: from.toArray(), direction: direction.toArray() } });
+    });
+    const made = await ballsDown(page);
+    console.log(`hoop on the engine: size ${hung.scale.toFixed(3)} (${hung.scaleFrom}), ${JSON.stringify(made.lastResult)}`);
+    expect(made.made).toBe(1);
+    await expect(page.locator('#score')).toHaveText('1 of 1');
+    // The button throws as well.
+    await page.click('#throw-btn');
+    await expect.poll(async () => (await hoopNow(page)).thrown).toBe(2);
+    await page.screenshot({ path: testInfo.outputPath('hoop-engine.png') });
+    await ballsDown(page);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: hung on the office\'s wall at its real size, the floor 1.55 m below, a basket made, held while the phone walks', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await phoneWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/hoop-demo.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+
+    // Ahead of the start is a wall: the ring on it.
+    await holdPhone(page, { x: 0, z: 0, down: 0 });
+    await expect(page.locator('#aim')).toHaveText(/^A wall, \d\.\d m away$/, { timeout: 10_000 });
+    const ring = await page.evaluate(() => document.getElementById('reticle').object3D.position.toArray());
+    await press(page, 'place-btn');
+    await expect(page.locator('#score')).toHaveText('0 of 0');
+    const hung = await hoopNow(page);
+    expect(hung.scale).toBe(1);
+    expect(hung.units).toBe('metres');
+    expect(Math.hypot(...hung.position.map((v, i) => v - ring[i]))).toBeLessThan(0.01);
+    const axes = hoopAxes(hung);
+    expect(axes.out[2]).toBeGreaterThan(0.99);
+    expect(axes.up[1]).toBeGreaterThan(0.9999);
+    await expect.poll(async () => (await hoopNow(page)).floorY, { timeout: 10_000 }).toBeCloseTo(-1.55 - hung.position[1], 1);
+
+    // A step back, then a straight throw.
+    await holdPhone(page, { x: 0, z: 0.6, down: 0 });
+    await steadyThrows(page);
+    await press(page, 'throw-btn');
+    const made = await ballsDown(page);
+    console.log(`hoop on WebXR: ${made.lastThrow.along.toFixed(2)} m from the rim, ${JSON.stringify(made.lastResult)}`);
+    expect(made.made).toBe(1);
+    await page.screenshot({ path: testInfo.outputPath('hoop-webxr.png') });
+
+    // Walk aside: the hoop stays where it was hung.
+    await holdPhone(page, { x: 0.5, z: 0.4, down: 10 });
+    await page.waitForTimeout(800);
+    const walked = await hoopNow(page);
+    expect(Math.hypot(...walked.position.map((v, i) => v - hung.position[i]))).toBeLessThan(0.001);
+    expect(walked.located).toBe(true);
+
+    // Leaving the AR view brings the start screen back, and the hoop goes.
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    await expect(page.locator('#score')).toHaveText('Not placed');
+    expect((await hoopNow(page)).placed).toBe(false);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset\'s own AR: the trigger hangs the hoop where a controller points, and throws along its ray', async ({ page }) => {
+    test.setTimeout(180_000);
+    await headsetWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/hoop-demo.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+
+    // The right controller held ahead at about the headset's height,
+    // pointing level at the wall (lower, it meets the top of a cupboard).
+    await pointController(page, 'right', { x: 0, z: 0, below: 0.05, down: 0 });
+    await expect.poll(() => page.evaluate(() => {
+      const hit = document.getElementById('reticle').components['quar-reticle'].hit;
+      return hit && hit.upright ? Number(hit.position[1].toFixed(2)) : null;
+    }), { timeout: 10_000 }).toBeCloseTo(-0.05, 2);
+    await pullTrigger(page, 'right');
+    await expect.poll(async () => (await hoopNow(page)).placed, { timeout: 10_000 }).toBe(true);
+    const hung = await hoopNow(page);
+    expect(hung.scale).toBe(1);
+
+    // Back a step, the controller pointing at the rim along the floor: the
+    // trigger throws from the controller, the way it points.
+    await pointController(page, 'right', { x: 0, z: 0.8, below: 0.05, down: 0 });
+    await page.waitForTimeout(300);
+    await pullTrigger(page, 'right');
+    await expect.poll(async () => (await hoopNow(page)).thrown, { timeout: 10_000 }).toBe(1);
+    const thrown = await hoopNow(page);
+    expect(thrown.lastThrow.tap).toBe(false);
+    const made = await ballsDown(page);
+    console.log(`hoop on a headset: ${JSON.stringify(made.lastResult)}`);
+    expect(made.made).toBe(1);
+    expect(problems).toEqual([]);
+  });
+});
+
 /** The toy railway as it stands: where it is, how big, whether it is held, and how its trains, barriers and signal are doing. */
 function railwayNow(page) {
   return page.evaluate(() => ({ ...window.quarDemo.railwayNow(), at: performance.now() }));
@@ -4678,7 +4950,9 @@ test('door to the sea at a desk: on the made-up room\'s floor at its real size, 
   // wall above the door.
   await look(0, down - 0.14);
   await page.click('#open-btn');
-  await expect(page.locator('#door')).toHaveText('Open', { timeout: 15_000 });
+  // The leaf swings 0.1 s a frame at most, and the processor draws the sea
+  // at a second a frame or slower beside another heavy test.
+  await expect(page.locator('#door')).toHaveText('Open', { timeout: 45_000 });
   const open = await portalNow(page);
   const regions = {
     sea: middleOf(open.opening, open.stage),
