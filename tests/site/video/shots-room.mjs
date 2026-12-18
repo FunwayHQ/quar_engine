@@ -9,8 +9,8 @@
  *   node tests/site/video/shots-room.mjs [--stills] [shot ...]
  *
  * Shots: portal, phones-left, phones-right, hit, railway, rocket, wall,
- * heart, lungs (all of them if none is named). With --stills, a few frames of
- * each go to stills/ instead, for looking at the framing.
+ * armchair, heart, lungs (all of them if none is named). With --stills, a
+ * few frames of each go to stills/ instead, for looking at the framing.
  */
 import { launch, phonePage, hideChrome, setView, press, runFrames, sharpen, film, waitForQuiet, SITE, FPS, ease, easeInOut, lerp, lerp3 } from './lib.mjs';
 
@@ -199,6 +199,100 @@ const SHOTS = {
       stills: stills && [0, 1.5, 2.9],
       note: { page: 'wall-demo.html?tracking=preview' },
     });
+    await context.close();
+  },
+
+  /**
+   * The armchair placed on the floor, a little over half its size, then
+   * pinched up to its real size, where the pinch catches: two fingertips
+   * drawn where the fingers are, the page's badge saying the size.
+   */
+  async armchair(browser, stills) {
+    const { context, page } = await openRoom(browser, 'model-demo.html');
+    // Its turn and size buttons are the page's chrome too; the badge stays.
+    await page.addStyleTag({ content: '.adjust-rail { visibility: hidden !important; }' });
+    // On the floor to the right of the table, placed from where it is filmed,
+    // so that it faces the phone.
+    const spot = [1.2, -1.5, -0.55];
+    const eye = [0.45, -0.12, 1.25];
+    await runFrames(page, 20, () => setView(page, aim(eye, spot)));
+    await until(page, () => !document.getElementById('place-btn').disabled && window.quarDemo.modelNow().ring !== null, { what: 'the floor under the ring', tries: 600 });
+    await press(page, 'place-btn');
+    await runFrames(page, 10);
+    await page.evaluate(() => window.quarDemo.gestures.setShare(0.55));
+    await runFrames(page, 10);
+    const at = await page.evaluate(() => window.quarDemo.modelNow().at);
+    // Looking at the chair's middle as it will stand at its real size, a
+    // little lower: from a step to the left, drifting right.
+    const look = [at[0], at[1] + 0.42, at[2]];
+    const view = move([0.38, -0.12, 1.28], [0.52, -0.14, 1.18], look, look, 3.5, (s) => s);
+    await runFrames(page, 10, () => setView(page, view(0)));
+    // The fingers about where the chair is seen as the pinch begins, from
+    // 110 px apart to 236 px (a pinch's dead zone of 4% given back, a little
+    // past its real size, where it catches), at a slant as a hand holds them.
+    const centre = await page.evaluate((point) => {
+      const seen = window.quarDemo.session.seenAt(point);
+      const stage = document.getElementById('stage').getBoundingClientRect();
+      return [stage.left + seen[0] * stage.width, stage.top + seen[1] * stage.height];
+    }, [at[0], at[1] + 0.3, at[2]]);
+    const DOWN = 0.45;
+    const UP = 2.15;
+    const SPREAD = [0.5, 1.95];
+    const fingersAt = (t) => {
+      const s = easeInOut((t - SPREAD[0]) / (SPREAD[1] - SPREAD[0]));
+      const apart = lerp(110, 236, s);
+      const angle = (-32 * Math.PI) / 180;
+      const half = [(apart / 2) * Math.cos(angle), (apart / 2) * Math.sin(angle)];
+      return [[centre[0] - half[0], centre[1] - half[1]], [centre[0] + half[0], centre[1] + half[1]]];
+    };
+    const fingers = (type, points) => page.evaluate(({ type, points }) => {
+      // Two fingertips drawn over the view, as a phone's screen recording shows touches.
+      let marks = document.getElementById('touches');
+      if (!marks) {
+        marks = document.createElement('div');
+        marks.id = 'touches';
+        marks.style.cssText = 'position: fixed; inset: 0; pointer-events: none; z-index: 1000;';
+        for (let i = 0; i < 2; i += 1) {
+          const dot = document.createElement('i');
+          dot.style.cssText = 'position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: rgba(255, 255, 255, 0.34); border: 2px solid rgba(255, 255, 255, 0.8); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);';
+          marks.append(dot);
+        }
+        document.body.append(marks);
+      }
+      marks.hidden = type === 'pointerup';
+      const element = document.getElementById('scene');
+      points.forEach(([x, y], finger) => {
+        marks.children[finger].style.left = `${x}px`;
+        marks.children[finger].style.top = `${y}px`;
+        element.dispatchEvent(new PointerEvent(type, {
+          pointerId: 100 + finger,
+          pointerType: 'touch',
+          isPrimary: finger === 0,
+          clientX: x,
+          clientY: y,
+          button: type === 'pointermove' ? -1 : 0,
+          buttons: type === 'pointerup' ? 0 : 1,
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+        }));
+      });
+    }, { type, points });
+    const actions = [{ at: DOWN, run: () => fingers('pointerdown', fingersAt(DOWN)) }];
+    for (let i = Math.ceil(DOWN * FPS) + 1; i < UP * FPS; i += 1) {
+      actions.push({ at: i / FPS, run: () => fingers('pointermove', fingersAt(i / FPS)) });
+    }
+    actions.push({ at: UP, run: () => fingers('pointerup', fingersAt(UP)) });
+    await film(page, {
+      name: 'armchair',
+      seconds: 3.5,
+      view,
+      actions,
+      stills: stills && [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.4],
+      note: { page: 'model-demo.html?tracking=preview', at },
+    });
+    const after = await page.evaluate(() => window.quarDemo.modelNow());
+    console.log(`  armchair: its share ${after.share.toFixed(3)}, caught ${after.caught}, held ${after.holds}`);
     await context.close();
   },
 

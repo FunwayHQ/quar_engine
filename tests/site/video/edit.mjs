@@ -55,9 +55,9 @@ const SIMULATED = 'Simulated room';
  * looks over the turn's path before filming it, and the strip is gone from
  * every frame used, so the shots are shown whole. It comes back late in each
  * clip, where the sky seen first has faded from the module's map: from frame
- * 152 of the wide cut's clip, which is why that shot begins at 0.05 s and ends
- * at frame 151, and from frame 145 of the vertical cut's, which uses frames 5
- * to 79.)
+ * 152 of the wide cut's clip, which that shot no longer reaches (it ends at
+ * frame 87), and from frame 145 of the vertical cut's, which uses frames 5 to
+ * 79.)
  */
 const SKY_DITHER = 4;
 
@@ -74,10 +74,12 @@ export const CUTS = {
       { start: 12.5, end: 15, layout: 'phone', clips: [{ clip: 'railway', in: 0.25 }], tag: ROOM, what: 'The toy railway on the table, its trains running' },
       { start: 15, end: 17.5, layout: 'phone', clips: [{ clip: 'rocket', in: 0.2 }], tag: ROOM, what: 'The rocket lifting off the floor' },
       { start: 17.5, end: 20, layout: 'phone', clips: [{ clip: 'wall', in: 0.25 }], tag: ROOM, what: 'A picture hung on a wall' },
-      { start: 20, end: 22.5, layout: 'phone', clips: [{ clip: 'qr', in: 0.5 }], tag: CAMERA, what: "The QR anchor's tower standing on a code" },
-      { start: 22.5, end: 25, layout: 'phone', clips: [{ clip: 'target', in: 0.5 }], tag: CAMERA, what: "The image target's frame laid on a picture" },
-      { start: 25, end: 27.5, layout: 'phone', clips: [{ clip: 'bottle', in: 0.5 }], tag: CAMERA, what: "A band round a bottle's label" },
-      { start: 27.5, end: 32.5, layout: 'phone', clips: [{ clip: 'sky', in: 0.05, dither: SKY_DITHER }], tag: PARK, what: "The park's sky turned to night, with the Moon" },
+      { start: 20, end: 22.5, layout: 'phone', clips: [{ clip: 'armchair', in: 0.3 }], tag: ROOM, what: 'The armchair on the floor, pinched from 55% of its real size to its real size, where the pinch catches' },
+      { start: 22.5, end: 25, layout: 'phone', clips: [{ clip: 'qr', in: 0.5 }], tag: CAMERA, what: "The QR anchor's tower standing on a code" },
+      { start: 25, end: 27.5, layout: 'phone', clips: [{ clip: 'target', in: 0.5 }], tag: CAMERA, what: "The image target's frame laid on a picture" },
+      { start: 27.5, end: 30, layout: 'phone', clips: [{ clip: 'bottle', in: 0.5 }], tag: CAMERA, what: "A band round a bottle's label" },
+      // One bar since the armchair joined: from the day sky through the change to night, the Moon at the end.
+      { start: 30, end: 32.5, layout: 'phone', clips: [{ clip: 'sky', in: 0.4, dither: SKY_DITHER }], tag: PARK, what: "The park's sky turned to night, with the Moon" },
       { start: 32.5, end: 35, layout: 'phone', clips: [{ clip: 'watch', in: 0.5 }], tag: HAND, what: 'A watch on a drawn hand' },
       { start: 35, end: 37.5, layout: 'phone', clips: [{ clip: 'glasses', in: 0.5 }], tag: HEAD, what: 'Glasses on the drawn head' },
       { start: 37.5, end: 42.5, layout: 'phone', clips: [{ clip: 'heart', in: 0 }], tag: SKETCH, what: 'The heart beating, then cut open' },
@@ -89,9 +91,9 @@ export const CUTS = {
       { start: 0, end: 5, text: 'AR in the browser.' },
       { start: 5, end: 10, text: 'No app. One page for iPhone and Android.' },
       { start: 10, end: 15, text: 'Floors, tables and walls, found as you move.' },
-      { start: 15, end: 20, text: 'What you place stays put.' },
-      { start: 20, end: 27.5, text: 'QR codes and pictures too.' },
-      { start: 27.5, end: 37.5, text: 'Faces, hands and the sky, as modules.' },
+      { start: 15, end: 22.5, text: 'What you place stays put.' },
+      { start: 22.5, end: 30, text: 'QR codes and pictures too.' },
+      { start: 30, end: 37.5, text: 'Faces, hands and the sky, as modules.' },
       { start: 37.5, end: 45, text: 'For teaching, too: a heart that beats, and lungs through years of smoking.' },
       { start: 45, end: 47.5, text: 'Three.js or A-Frame.' },
       { start: 47.5, end: 52.5, text: 'The engine is about 300 KB and runs on the phone.' },
