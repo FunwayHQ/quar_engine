@@ -1,0 +1,55 @@
+modern_arm_chair_01-1k-1.glb
+
+"Modern Arm Chair 01" by Vibrant Nordic, from Poly Haven: an armchair of pale wood with black leather cushions,
+82 cm wide, 99 cm deep and 1.02 m high, in metres, its front
+facing +z. 8,916 triangles, with its pictures at 1024 by 1024 (JPEG).
+A piece of the room planner (site/react/room-planner.tsx), which loads it
+with Three.js's GLTFLoader (../vendor/GLTFLoader.min.js).
+
+From:     https://polyhaven.com/a/modern_arm_chair_01, the glTF with 1K textures,
+          as Poly Haven's API lists it (https://api.polyhaven.com/files/modern_arm_chair_01)
+Read:     2026-12-18 (sdk/vendor-furniture.mjs checks every file's SHA-256
+          against sdk/vendor-furniture.json)
+Fetched:  SHA-256 of each file, as fetched
+  modern_arm_chair_01_1k.gltf                       5,121 bytes
+    d31be520add2603447b43acedbdacf9516866f7c89e9ea9230c9edbac9cc6e6a
+    https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/modern_arm_chair_01/modern_arm_chair_01_1k.gltf
+  textures/modern_arm_chair_01_pillow_nor_gl_1k.jpg    302,377 bytes
+    2717b9d22e1d3533e3c7436a0230b00b1d25bf396246679825c8db08edaba0a8
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_arm_chair_01/modern_arm_chair_01_pillow_nor_gl_1k.jpg
+  textures/modern_arm_chair_01_legs_nor_gl_1k.jpg    560,864 bytes
+    af328e8530884907cf0d38a675338bb4e2b03c56ed2d21eb5abf505bb67c11de
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_arm_chair_01/modern_arm_chair_01_legs_nor_gl_1k.jpg
+  textures/modern_arm_chair_01_pillow_arm_1k.jpg    321,223 bytes
+    fec333290ddfd70e78428251874d30d5410d6d0a956dd84922b0d3f3596e4b7a
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_arm_chair_01/modern_arm_chair_01_pillow_arm_1k.jpg
+  textures/modern_arm_chair_01_legs_diff_1k.jpg    460,937 bytes
+    6291421a8db6cd9bbbc8c141aa087465d698427249f813d24c6e5ccdbf0bf536
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_arm_chair_01/modern_arm_chair_01_legs_diff_1k.jpg
+  textures/modern_arm_chair_01_legs_arm_1k.jpg    577,931 bytes
+    c76b65200a52cf649a865baf7f879dc34277b923edaac7ec8164eaf7c51c935d
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_arm_chair_01/modern_arm_chair_01_legs_arm_1k.jpg
+  modern_arm_chair_01.bin                         240,728 bytes
+    8755f2f498c0bb165660379d1b045465751c16bbeaf553c8dd76bb14c16d1ff6
+    https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/modern_arm_chair_01/modern_arm_chair_01.bin
+  textures/modern_arm_chair_01_pillow_diff_1k.jpg    228,851 bytes
+    f1935436b460ad5c03ac7ff9d1e1b4aaedcdc9a503d79c257beb8cdac2e9e1f7
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_arm_chair_01/modern_arm_chair_01_pillow_diff_1k.jpg
+
+Changed here (sdk/vendor-furniture.mjs, `npm run vendor:furniture`):
+- Packed into one binary glTF (GLB), so that a page loads it in one
+  request: the .bin and the pictures are in its binary chunk as fetched,
+  byte for byte (nothing decoded or encoded again), and the JSON names
+  them there instead of as files beside it.
+- Each material's occlusion texture added, from the picture that holds
+  its roughness and metalness (Poly Haven's "arm": ambient occlusion in
+  red, roughness in green, metalness in blue), whose red channel is
+  where glTF's occlusionTexture reads it.
+Nothing else: the mesh, its size and its pictures are Poly Haven's.
+Size:     2,696,268 bytes as hosted
+SHA-256:  f118cd450656314fb0d5c1a68256357cd6e729eeef103db6cf823fa4fe2957b1 as hosted
+
+Licence: CC0 1.0 Universal (public domain dedication), as Poly Haven
+publishes all its assets: https://polyhaven.com/license and
+https://creativecommons.org/publicdomain/zero/1.0/. No credit is required;
+it is given here because it is due.

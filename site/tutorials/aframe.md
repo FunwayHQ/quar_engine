@@ -65,4 +65,4 @@ The site's tests run A-Frame pages in a desktop browser on the QUAR engine and o
 
 <!-- page: aframe.html -->
 
-Next, the last one: the QUAR engine by itself, without the session, and recording a session to report a tracking problem.
+Next, the same session in React: a Vite project with React Three Fiber, and sticky notes on the walls.

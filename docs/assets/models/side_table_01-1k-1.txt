@@ -1,0 +1,46 @@
+side_table_01-1k-1.glb
+
+"Side Table 01" by James Ray Cock, from Poly Haven: a side table of pale oak with a shelf below,
+55 cm wide, 45 cm deep and 55 cm high, in metres, its front
+facing +z. 2,756 triangles, with its pictures at 1024 by 1024 (JPEG).
+A piece of the room planner (site/react/room-planner.tsx), which loads it
+with Three.js's GLTFLoader (../vendor/GLTFLoader.min.js).
+
+From:     https://polyhaven.com/a/side_table_01, the glTF with 1K textures,
+          as Poly Haven's API lists it (https://api.polyhaven.com/files/side_table_01)
+Read:     2026-12-18 (sdk/vendor-furniture.mjs checks every file's SHA-256
+          against sdk/vendor-furniture.json)
+Fetched:  SHA-256 of each file, as fetched
+  side_table_01_1k.gltf                             2,700 bytes
+    a441125a4f660a23a31601aedd9aa379c6febf2b35171c08814187b5ec5a3309
+    https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/side_table_01/side_table_01_1k.gltf
+  side_table_01.bin                               117,784 bytes
+    b1f2a0519fc61cded1fdeac8169ac5b077836052671cd39a35cb56576c9aa11e
+    https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/side_table_01/side_table_01.bin
+  textures/side_table_01_diff_1k.jpg              183,315 bytes
+    e0d9f2f91bede592868f9b89d141f5e8542524b8356f1b68f0f5c6bb6447731d
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/side_table_01/side_table_01_diff_1k.jpg
+  textures/side_table_01_nor_gl_1k.jpg             71,744 bytes
+    14850c49ae1e06cf8701eac4fed2163c2ad075978d2878fcaa079dffe1fd1195
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/side_table_01/side_table_01_nor_gl_1k.jpg
+  textures/side_table_01_arm_1k.jpg               129,725 bytes
+    ebaef894800faa2e09df7001c1536055c97648428410a9de76bb191aec00c014
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/side_table_01/side_table_01_arm_1k.jpg
+
+Changed here (sdk/vendor-furniture.mjs, `npm run vendor:furniture`):
+- Packed into one binary glTF (GLB), so that a page loads it in one
+  request: the .bin and the pictures are in its binary chunk as fetched,
+  byte for byte (nothing decoded or encoded again), and the JSON names
+  them there instead of as files beside it.
+- Each material's occlusion texture added, from the picture that holds
+  its roughness and metalness (Poly Haven's "arm": ambient occlusion in
+  red, roughness in green, metalness in blue), whose red channel is
+  where glTF's occlusionTexture reads it.
+Nothing else: the mesh, its size and its pictures are Poly Haven's.
+Size:     504,328 bytes as hosted
+SHA-256:  40d27e1f7eb38e85a86ffb03e17404246bb9b8ad9f48de82727bd9722ab8ce21 as hosted
+
+Licence: CC0 1.0 Universal (public domain dedication), as Poly Haven
+publishes all its assets: https://polyhaven.com/license and
+https://creativecommons.org/publicdomain/zero/1.0/. No credit is required;
+it is given here because it is due.

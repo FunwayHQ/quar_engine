@@ -375,6 +375,13 @@ for Three.js. The rest (what each component does and takes, the camera
 the session frees, A-Frame's own copy of Three.js, the iPhone's icon) is in
 [references/aframe.md](references/aframe.md).
 
+## React
+
+For React, QUAR's npm package (`quar-engine`, not on npm yet) runs the
+session in React Three Fiber's `<Canvas>` (`quar-engine/react`), in a
+Vite project. get-quar.mjs does not fetch the package; how to have it,
+Vite's settings and a page are in [references/react.md](references/react.md).
+
 ## The engine by itself
 
 `engine-page.html` drives `Tracker6DoFHandle` directly. Four rules carry

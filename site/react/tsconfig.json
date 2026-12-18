@@ -1,0 +1,33 @@
+{
+  // The site's React demos and the React tutorial's project, type-checked against the SDK's packages and
+  // sources (`npm run typecheck` in sdk/): they are built by Vite from there
+  // (sdk/build-react-demos.mjs), and have no node_modules of their own.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": [],
+    "typeRoots": ["../../sdk/node_modules/@types"],
+    "paths": {
+      "react": ["../../sdk/node_modules/@types/react"],
+      "react/*": ["../../sdk/node_modules/@types/react/*"],
+      "react-dom": ["../../sdk/node_modules/@types/react-dom"],
+      "react-dom/*": ["../../sdk/node_modules/@types/react-dom/*"],
+      "@react-three/fiber": ["../../sdk/node_modules/@react-three/fiber"],
+      "three": ["../../sdk/node_modules/@types/three"],
+      "three/addons/*": ["../../sdk/node_modules/@types/three/examples/jsm/*"],
+      "quar-engine": ["../../sdk/src/session/index.ts"],
+      "quar-engine/react": ["../../sdk/src/react/index.ts"],
+      "quar-engine/load": ["../../sdk/load.d.ts"]
+    }
+  },
+  // With the React tutorial's project, which a reader builds with the
+  // package's own files (the site tests build it so, from its zip).
+  "include": ["*.tsx", "*.ts", "../tutorials/projects/*/src/*", "../../sdk/node_modules/@types/webxr/index.d.ts"]
+}

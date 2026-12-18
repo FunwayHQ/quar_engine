@@ -1,0 +1,69 @@
+{
+  "name": "quar-engine",
+  "version": "0.6.0",
+  "description": "Markerless AR in the browser: the QUAR engine (Rust in WebAssembly), its AR session for Three.js, and React Three Fiber components",
+  "type": "module",
+  "module": "dist/quar-sdk.esm.js",
+  "types": "dist/quar-sdk.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/quar-sdk.d.ts",
+      "import": "./dist/quar-sdk.esm.js"
+    },
+    "./react": {
+      "types": "./dist/quar-react.d.ts",
+      "import": "./dist/quar-react.js"
+    },
+    "./load": {
+      "types": "./load.d.ts",
+      "import": "./load.js"
+    },
+    "./worker": "./worker.js",
+    "./engine": {
+      "types": "./engine/quar_engine.d.ts",
+      "import": "./engine/quar_engine.js"
+    },
+    "./engine/quar_engine_bg.wasm": "./engine/quar_engine_bg.wasm",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": [
+    "./worker.js"
+  ],
+  "keywords": [
+    "webar",
+    "ar",
+    "augmented-reality",
+    "markerless",
+    "slam",
+    "wasm",
+    "three.js",
+    "react-three-fiber",
+    "webxr"
+  ],
+  "author": "QUAR Team",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/FunwayHQ/quar_engine"
+  },
+  "homepage": "https://engine.quar.pro/",
+  "bugs": {
+    "url": "https://github.com/FunwayHQ/quar_engine/issues"
+  },
+  "peerDependencies": {
+    "@react-three/fiber": ">=9.0.0",
+    "react": ">=19.0.0",
+    "three": ">=0.156.0"
+  },
+  "peerDependenciesMeta": {
+    "@react-three/fiber": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

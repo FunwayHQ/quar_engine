@@ -1,0 +1,46 @@
+wooden_display_shelves_01-1k-1.glb
+
+"Wooden Display Shelves 01" by James Ray Cock, from Poly Haven: cube shelves of pale wood, with fabric boxes in the bottom row,
+1.08 m wide, 37 cm deep and 1.56 m high, in metres, its front
+facing +z. 3,174 triangles, with its pictures at 1024 by 1024 (JPEG).
+A piece of the room planner (site/react/room-planner.tsx), which loads it
+with Three.js's GLTFLoader (../vendor/GLTFLoader.min.js).
+
+From:     https://polyhaven.com/a/wooden_display_shelves_01, the glTF with 1K textures,
+          as Poly Haven's API lists it (https://api.polyhaven.com/files/wooden_display_shelves_01)
+Read:     2026-12-18 (sdk/vendor-furniture.mjs checks every file's SHA-256
+          against sdk/vendor-furniture.json)
+Fetched:  SHA-256 of each file, as fetched
+  wooden_display_shelves_01_1k.gltf                 6,795 bytes
+    3784953c451b088d24ac1b0e6946c7f7bd589115f51e6549fdb8fe9f7c10600e
+    https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/wooden_display_shelves_01/wooden_display_shelves_01_1k.gltf
+  textures/wooden_display_shelves_01_arm_1k.jpg    164,353 bytes
+    33d6b769eafab3b1d8605b202cd41b0994b8c43df02dca5bdd86e942e390ff6a
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_display_shelves_01/wooden_display_shelves_01_arm_1k.jpg
+  textures/wooden_display_shelves_01_nor_gl_1k.jpg     54,739 bytes
+    04191c25bfb8e76314863b624233807792df64fa1a638c75d20788becb4cbb8c
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_display_shelves_01/wooden_display_shelves_01_nor_gl_1k.jpg
+  wooden_display_shelves_01.bin                   105,988 bytes
+    e6c000a780626e618c1f1c0c1ec2ec29e1452e7824055ba53b40963d857edfbe
+    https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/wooden_display_shelves_01/wooden_display_shelves_01.bin
+  textures/wooden_display_shelves_01_diff_1k.jpg    139,254 bytes
+    cb57e90d9588ce81e58ff7300e89956a6a3c45119165b858d921a5a2439cbeaf
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_display_shelves_01/wooden_display_shelves_01_diff_1k.jpg
+
+Changed here (sdk/vendor-furniture.mjs, `npm run vendor:furniture`):
+- Packed into one binary glTF (GLB), so that a page loads it in one
+  request: the .bin and the pictures are in its binary chunk as fetched,
+  byte for byte (nothing decoded or encoded again), and the JSON names
+  them there instead of as files beside it.
+- Each material's occlusion texture added, from the picture that holds
+  its roughness and metalness (Poly Haven's "arm": ambient occlusion in
+  red, roughness in green, metalness in blue), whose red channel is
+  where glTF's occlusionTexture reads it.
+Nothing else: the mesh, its size and its pictures are Poly Haven's.
+Size:     468,460 bytes as hosted
+SHA-256:  3ac93270b3cd18744dbf9b2b7cb58b20612e1b25e87c973c17ad5cfe1e75c59e as hosted
+
+Licence: CC0 1.0 Universal (public domain dedication), as Poly Haven
+publishes all its assets: https://polyhaven.com/license and
+https://creativecommons.org/publicdomain/zero/1.0/. No credit is required;
+it is given here because it is due.

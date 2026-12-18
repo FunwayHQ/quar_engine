@@ -51,3 +51,7 @@ coverage/
 
 # Results of claude plugin eval (the QUAR skill's evals)
 plugins/quar/evals/results/
+
+# The npm package's copies of the engine and the licence (sdk/package-engine.mjs)
+sdk/engine/
+sdk/LICENSE

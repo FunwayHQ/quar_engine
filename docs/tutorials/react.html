@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Sticky notes in React: QUAR tutorials</title>
+  <meta name="description" content="A Vite project in React and React Three Fiber: notes written in a form, stuck on the walls of a room, listed beside the view and chosen with a tap. QUAR&#x27;s React layer runs the session.">
+  <link rel="canonical" href="https://engine.quar.pro/tutorials/react.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Sticky notes in React: QUAR tutorials">
+  <meta property="og:description" content="A Vite project in React and React Three Fiber: notes written in a form, stuck on the walls of a room, listed beside the view and chosen with a tap. QUAR&#x27;s React layer runs the session.">
+  <meta property="og:url" content="https://engine.quar.pro/tutorials/react.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Sticky notes in React", "description": "A Vite project in React and React Three Fiber: notes written in a form, stuck on the walls of a room, listed beside the view and chosen with a tap. QUAR's React layer runs the session.", "url": "https://engine.quar.pro/tutorials/react.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 20, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
+  <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
+  <link rel="stylesheet" href="../assets/quar.css?v=648a5ca8e9">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=648a5ca8e9">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=648a5ca8e9">
+</head>
+<body class="site tutorials">
+  <a class="skip" href="#text">Skip to the text</a>
+
+  <header class="wrap site-header">
+    <a class="site-logo" href="../" aria-label="QUAR Engine, home">
+      <img src="../assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+    </a>
+    <nav class="site-nav" aria-label="Sections">
+      <a href="../#demos">Demos</a>
+      <a href="./">Tutorials</a>
+      <a class="nav-optional" href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="wrap" id="text">
+<article class="lesson"><header class="lesson-head"><p class="lesson-place"><a href="./">Tutorials</a>, 20 of 21</p><h1>Sticky notes in React</h1><p class="lesson-lede">A Vite project in React and React Three Fiber: notes written in a form, stuck on the walls of a room, listed beside the view and chosen with a tap. QUAR's React layer runs the session.</p></header><aside class="try" aria-labelledby="try-title"><div class="try-code try-far"><svg class="qr" viewBox="0 0 41 41" role="img" aria-label="QR code of the finished page's address, engine.quar.pro/tutorials/try/sticky-notes.html" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect width="41" height="41" fill="#fff"/><path fill="#000" d="M4 4h7v1h-7zM13 4h3v1h-3zM20 4h1v1h-1zM23 4h2v1h-2zM27 4h1v1h-1zM30 4h7v1h-7zM4 5h1v1h-1zM10 5h1v1h-1zM13 5h1v1h-1zM15 5h1v1h-1zM19 5h1v1h-1zM25 5h2v1h-2zM28 5h1v1h-1zM30 5h1v1h-1zM36 5h1v1h-1zM4 6h1v1h-1zM6 6h3v1h-3zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h2v1h-2zM18 6h1v1h-1zM22 6h1v1h-1zM25 6h3v1h-3zM30 6h1v1h-1zM32 6h3v1h-3zM36 6h1v1h-1zM4 7h1v1h-1zM6 7h3v1h-3zM10 7h1v1h-1zM12 7h2v1h-2zM15 7h2v1h-2zM19 7h1v1h-1zM21 7h1v1h-1zM24 7h1v1h-1zM26 7h3v1h-3zM30 7h1v1h-1zM32 7h3v1h-3zM36 7h1v1h-1zM4 8h1v1h-1zM6 8h3v1h-3zM10 8h1v1h-1zM12 8h1v1h-1zM14 8h1v1h-1zM16 8h5v1h-5zM22 8h4v1h-4zM27 8h2v1h-2zM30 8h1v1h-1zM32 8h3v1h-3zM36 8h1v1h-1zM4 9h1v1h-1zM10 9h1v1h-1zM12 9h5v1h-5zM21 9h2v1h-2zM25 9h2v1h-2zM30 9h1v1h-1zM36 9h1v1h-1zM4 10h7v1h-7zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h1v1h-1zM28 10h1v1h-1zM30 10h7v1h-7zM12 11h3v1h-3zM18 11h1v1h-1zM20 11h1v1h-1zM22 11h1v1h-1zM25 11h2v1h-2zM28 11h1v1h-1zM4 12h1v1h-1zM6 12h5v1h-5zM14 12h1v1h-1zM17 12h2v1h-2zM20 12h2v1h-2zM23 12h2v1h-2zM27 12h2v1h-2zM30 12h5v1h-5zM4 13h4v1h-4zM9 13h1v1h-1zM12 13h2v1h-2zM15 13h3v1h-3zM20 13h5v1h-5zM27 13h1v1h-1zM30 13h2v1h-2zM33 13h2v1h-2zM36 13h1v1h-1zM5 14h3v1h-3zM10 14h4v1h-4zM17 14h4v1h-4zM26 14h1v1h-1zM32 14h1v1h-1zM34 14h1v1h-1zM5 15h1v1h-1zM7 15h1v1h-1zM12 15h1v1h-1zM14 15h1v1h-1zM17 15h1v1h-1zM20 15h1v1h-1zM23 15h3v1h-3zM28 15h3v1h-3zM32 15h5v1h-5zM7 16h1v1h-1zM9 16h2v1h-2zM14 16h1v1h-1zM16 16h1v1h-1zM18 16h1v1h-1zM20 16h2v1h-2zM23 16h1v1h-1zM26 16h2v1h-2zM29 16h1v1h-1zM32 16h2v1h-2zM4 17h4v1h-4zM9 17h1v1h-1zM11 17h1v1h-1zM15 17h2v1h-2zM19 17h1v1h-1zM21 17h4v1h-4zM27 17h1v1h-1zM29 17h2v1h-2zM33 17h1v1h-1zM35 17h2v1h-2zM7 18h2v1h-2zM10 18h1v1h-1zM13 18h2v1h-2zM18 18h4v1h-4zM26 18h1v1h-1zM29 18h2v1h-2zM32 18h2v1h-2zM35 18h1v1h-1zM8 19h1v1h-1zM11 19h1v1h-1zM15 19h1v1h-1zM17 19h3v1h-3zM23 19h3v1h-3zM27 19h4v1h-4zM32 19h3v1h-3zM4 20h4v1h-4zM10 20h1v1h-1zM13 20h2v1h-2zM16 20h1v1h-1zM18 20h2v1h-2zM21 20h3v1h-3zM26 20h4v1h-4zM31 20h3v1h-3zM36 20h1v1h-1zM5 21h2v1h-2zM8 21h2v1h-2zM12 21h2v1h-2zM15 21h2v1h-2zM20 21h4v1h-4zM26 21h2v1h-2zM30 21h2v1h-2zM33 21h4v1h-4zM4 22h1v1h-1zM9 22h3v1h-3zM13 22h1v1h-1zM17 22h1v1h-1zM19 22h1v1h-1zM26 22h1v1h-1zM29 22h1v1h-1zM31 22h2v1h-2zM34 22h2v1h-2zM4 23h2v1h-2zM7 23h3v1h-3zM12 23h1v1h-1zM14 23h1v1h-1zM19 23h2v1h-2zM22 23h2v1h-2zM25 23h3v1h-3zM31 23h4v1h-4zM4 24h4v1h-4zM10 24h4v1h-4zM17 24h1v1h-1zM19 24h1v1h-1zM22 24h1v1h-1zM26 24h1v1h-1zM28 24h2v1h-2zM31 24h3v1h-3zM35 24h2v1h-2zM4 25h1v1h-1zM6 25h2v1h-2zM9 25h1v1h-1zM18 25h6v1h-6zM25 25h3v1h-3zM30 25h2v1h-2zM33 25h2v1h-2zM36 25h1v1h-1zM4 26h1v1h-1zM6 26h6v1h-6zM15 26h3v1h-3zM21 26h1v1h-1zM24 26h2v1h-2zM29 26h1v1h-1zM34 26h2v1h-2zM4 27h1v1h-1zM6 27h1v1h-1zM12 27h3v1h-3zM16 27h1v1h-1zM20 27h1v1h-1zM23 27h1v1h-1zM25 27h5v1h-5zM31 27h6v1h-6zM4 28h1v1h-1zM6 28h1v1h-1zM9 28h2v1h-2zM14 28h4v1h-4zM20 28h2v1h-2zM24 28h1v1h-1zM26 28h1v1h-1zM28 28h6v1h-6zM35 28h1v1h-1zM12 29h1v1h-1zM15 29h2v1h-2zM20 29h2v1h-2zM23 29h4v1h-4zM28 29h1v1h-1zM32 29h1v1h-1zM34 29h1v1h-1zM36 29h1v1h-1zM4 30h7v1h-7zM13 30h1v1h-1zM19 30h3v1h-3zM24 30h5v1h-5zM30 30h1v1h-1zM32 30h1v1h-1zM34 30h2v1h-2zM4 31h1v1h-1zM10 31h1v1h-1zM12 31h2v1h-2zM15 31h2v1h-2zM19 31h4v1h-4zM25 31h1v1h-1zM27 31h2v1h-2zM32 31h4v1h-4zM4 32h1v1h-1zM6 32h3v1h-3zM10 32h1v1h-1zM12 32h3v1h-3zM18 32h3v1h-3zM24 32h1v1h-1zM26 32h1v1h-1zM28 32h6v1h-6zM4 33h1v1h-1zM6 33h3v1h-3zM10 33h1v1h-1zM12 33h2v1h-2zM15 33h5v1h-5zM22 33h4v1h-4zM29 33h1v1h-1zM32 33h1v1h-1zM34 33h3v1h-3zM4 34h1v1h-1zM6 34h3v1h-3zM10 34h1v1h-1zM12 34h2v1h-2zM15 34h1v1h-1zM17 34h4v1h-4zM24 34h4v1h-4zM30 34h2v1h-2zM4 35h1v1h-1zM10 35h1v1h-1zM13 35h2v1h-2zM19 35h1v1h-1zM22 35h1v1h-1zM24 35h3v1h-3zM30 35h1v1h-1zM32 35h3v1h-3zM4 36h7v1h-7zM12 36h1v1h-1zM14 36h1v1h-1zM16 36h1v1h-1zM19 36h3v1h-3zM26 36h4v1h-4zM31 36h1v1h-1zM33 36h1v1h-1zM35 36h1v1h-1z"/></svg><span class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div><div class="try-text"><h2 class="try-title" id="try-title">The finished page</h2><p class="try-far">Point your phone's camera at the code to open the page there.</p><p><a class="btn btn-primary" href="try/sticky-notes.html">Open the finished page</a></p><p class="try-room try-far">No phone to hand? <a href="try/sticky-notes.html?tracking=preview">Try it in a made-up room</a> on this computer.</p><p class="try-address try-far">engine.quar.pro/tutorials/try/sticky-notes.html</p></div></aside><div class="lesson-text"><p>The tutorials before this one write plain JavaScript, or A-Frame's HTML. Many web developers write React, and draw 3D in it with <a href="https://r3f.docs.pmnd.rs/">React Three Fiber</a>, which describes a Three.js scene as React components. QUAR comes with a layer for it, <code>quar-engine/react</code>: the AR session runs inside React Three Fiber's <code>&lt;Canvas&gt;</code>, and the rest of the page reads how it stands through hooks.</p>
+<p>This page lets you write short notes and stick them on the walls of a room. The notes are React state. The form, the list beside the view and the notes on the walls are all made from that state, as anything else in React is.</p>
+<h2 id="the-project">The project</h2>
+<p>This tutorial is a Vite project, not a page in the starter: React and React Three Fiber come from npm, and Vite builds the page. The zip holds the project, and QUAR's npm package as a folder in it.</p>
+<div class="starter">
+<p><button class="btn btn-primary" type="button" id="react-btn" disabled>Download the React project</button></p>
+<p class="starter-status" id="react-status" role="status" aria-live="polite">A zip of about 0.6 MB, put together in your browser from this site's own files. Then npm install.</p>
+</div>
+<p>Unpack it, and in its folder:</p>
+<pre class="code shell" tabindex="0"><code>npm install</code></pre>
+<pre class="code shell" tabindex="0"><code>npm run dev</code></pre>
+<p>You need Node.js 20.19 or later. Vite prints the page's address. Open it with <code>?tracking=preview</code> at its end, and a made-up room stands in for a phone's camera: drag to look round, and walk with W, A, S and D.</p>
+<p>QUAR is not on npm yet, so the project installs it from its own folder, <code>quar-engine/</code>: in <code>package.json</code>, <code>"quar-engine": "file:./quar-engine"</code>. Once it is on npm, <code>npm install quar-engine</code> puts the version from npm in its place, and the folder can go. Nothing else in the project changes.</p>
+<details class="whole-page"><summary>The whole file, <code>sticky-notes/package.json</code></summary><pre class="code" tabindex="0"><code>{
+  "name": "sticky-notes",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc &amp;&amp; vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@react-three/fiber": "9.8.2",
+    "quar-engine": "file:./quar-engine",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "0.187.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.4"
+  }
+}</code></pre></details>
+<p>The package has three parts a page imports. <code>quar-engine</code> is the AR session, as <code>quar-sdk.js</code> was in the other tutorials. <code>quar-engine/react</code> is the React layer. <code>quar-engine/load</code> loads the engine, compiled to WebAssembly, and makes the worker its tracker runs in.</p>
+<h2 id="vite-s-settings">Vite's settings</h2>
+<p>The engine's WebAssembly and the worker's script are files beside the package's own. The package finds them with <code>new URL(..., import.meta.url)</code>, which Vite sees, and copies each file into the built page. That only works if Vite serves the package as it is: by default it bundles each dependency into one file beforehand, and the files beside it are lost. So:</p>
+<figure class="cut"><figcaption>sticky-notes/vite.config.js</figcaption><pre class="code" tabindex="0"><code>export default defineConfig({
+  <span class="note">// QUAR finds its engine's WebAssembly and its worker beside its</span>
+  <span class="note">// own files: Vite must serve the package as it is, not bundle it</span>
+  <span class="note">// beforehand with the other dependencies.</span>
+  optimizeDeps: { exclude: ['quar-engine'] },
+  <span class="note">// The tracker's worker is a module, as the page is.</span>
+  worker: { format: 'es' },
+  <span class="note">// Paths relative to the page: dist/ works in any folder of a site.</span>
+  base: './',
+  <span class="note">// Three.js alone is about 700 KB: one script is fine at this size.</span>
+  build: { chunkSizeWarningLimit: 1600 },
+});</code></pre></figure>
+<h2 id="one-session-for-the-page">One session for the page</h2>
+<p><code>createAR</code> makes a store for one AR session. It is made once, outside any component, because the session belongs to the page, not to a render:</p>
+<figure class="cut"><figcaption>sticky-notes/src/ar.ts</figcaption><pre class="code" tabindex="0"><code>import {
+  preferenceFromAddress, threadFromAddress,
+} from 'quar-engine';
+import { createAR } from 'quar-engine/react';
+import { engineWorker, loadEngine } from 'quar-engine/load';
+
+<span class="note">// One AR session for the page: the &lt;Canvas&gt; runs it, a button</span>
+<span class="note">// starts it, and the hooks read how it stands.</span>
+export const ar = createAR({
+  engine: loadEngine,
+  engineWorker,
+  <span class="note">// ?tracking=preview in the address: a made-up room on a computer.</span>
+  prefer: preferenceFromAddress(),
+  engineThread: threadFromAddress(),
+});</code></pre></figure>
+<p>The store takes the session's options, as <code>ARSession.create</code> did, except the renderer, the scene and the camera: those are the <code>&lt;Canvas&gt;</code>'s own. Nothing is made yet. The session is made when the canvas is there, and nothing starts until a tap.</p>
+<p><code>preferenceFromAddress</code> reads <code>?tracking=</code> from the address: <code>preview</code> for the made-up room, and <code>engine</code> or <code>webxr</code> to choose the tracking on a phone that offers both.</p>
+<h2 id="the-stage-and-the-canvas">The stage and the canvas</h2>
+<p>React Three Fiber's <code>&lt;Canvas&gt;</code> makes the renderer, the scene and the camera. <code>&lt;AR&gt;</code> goes inside it and makes the session from them:</p>
+<figure class="cut"><figcaption>sticky-notes/src/App.tsx</figcaption><pre class="code" tabindex="0"><code>&lt;div id="stage" ref={ar.stage}&gt;
+  {<span class="note">/* Presses go through the canvas to the stage. */</span>}
+  &lt;Canvas flat style={{ pointerEvents: 'none' }}
+    camera={{ near: 0.01, far: 100 }}&gt;
+    &lt;AR store={ar}&gt;
+      &lt;Surfaces /&gt;
+      &lt;Pointer /&gt;
+      &lt;NoteOutline colour={colour} /&gt;
+      {notes.map((note) =&gt; note.place &amp;&amp; (
+        &lt;StuckNote key={note.id} note={note}
+          chosen={note.id === chosen} /&gt;
+      ))}
+    &lt;/AR&gt;
+  &lt;/Canvas&gt;</code></pre></figure>
+<p>The stage is the element that holds the canvas and the page's own controls, given to the store as a ref (<code>ref={ar.stage}</code>). On the QUAR engine the session puts the camera's picture in it, behind the canvas. On Android's own AR it is shown over the AR view, so the buttons in it keep working there. It fills the screen:</p>
+<figure class="cut"><figcaption>sticky-notes/index.html</figcaption><pre class="code" tabindex="0"><code>#stage { position: fixed; inset: 0; overflow: hidden; }</code></pre></figure>
+<p>Three things on the <code>&lt;Canvas&gt;</code>:</p>
+<ul><li><code>flat</code> turns off tone mapping, so a note's yellow is drawn the yellow it is;</li><li><code>style={{ pointerEvents: 'none' }}</code> lets presses through the canvas to the stage, which the made-up room and the session listen on;</li><li>the camera's near plane at a centimetre: the session sets the camera's view itself, and keeps what is given.</li></ul>
+<p>Inside <code>&lt;AR&gt;</code>, <code>&lt;Surfaces /&gt;</code> outlines the floors, table tops and walls found, and <code>&lt;Pointer /&gt;</code> draws a headset's pointer (nothing on a phone).</p>
+<p><code>&lt;AR&gt;</code> runs the session from React Three Fiber's own frame loop. In every frame it puts the camera and everything held where they are first, then calls React Three Fiber's <code>useFrame</code> callbacks, then draws.</p>
+<h2 id="how-the-session-stands-in-react">How the session stands, in React</h2>
+<p><code>useAR(ar)</code> is a hook that gives how the session stands, and the component renders again whenever that changes:</p>
+<figure class="cut"><figcaption>sticky-notes/src/App.tsx</figcaption><pre class="code" tabindex="0"><code>const { session, running, starting, error, aiming } = useAR(ar);
+const [notes, setNotes] = useState&lt;Note[]&gt;(keptNotes);
+const [words, setWords] = useState('');
+const [colour, setColour] = useState(COLOURS[0].paper);
+const [chosen, setChosen] = useState&lt;number | null&gt;(null);
+const [listOpen, setListOpen] = useState(false);</code></pre></figure>
+<ul><li><code>session</code> is the session, once the canvas has made it; <code>null</code> until then.</li><li><code>running</code> is true from the start to the end of the AR view, and <code>starting</code> while it starts.</li><li><code>error</code> is why it could not start or keep going, with a message written for the person holding the phone.</li><li><code>aiming</code> says whether a <code>&lt;Reticle&gt;</code> lands on something now.</li></ul>
+<p>The notes are plain React state, and so are the words being written, the colour chosen and the note chosen.</p>
+<h2 id="starting">Starting</h2>
+<p>A phone hands over the camera and the motion sensors only from inside a tap, so <code>ar.start()</code> is called in the button's click handler itself, with nothing awaited before it:</p>
+<figure class="cut"><figcaption>sticky-notes/src/App.tsx</figcaption><pre class="code" tabindex="0"><code>{!running &amp;&amp; (
+  &lt;div id="start"&gt;
+    &lt;h1&gt;Sticky notes&lt;/h1&gt;
+    &lt;p&gt;Write a note, and stick it on a wall.&lt;/p&gt;
+    {<span class="note">/* start() must be called in the tap itself. Its errors
+        are kept in useAR's `error`, written for people. */</span>}
+    &lt;button type="button" id="start-btn"
+      disabled={!session || starting}
+      onClick={() =&gt; ar.start().catch(() =&gt; undefined)}&gt;
+      Start
+    &lt;/button&gt;
+    {error ? (
+      &lt;p id="start-error"&gt;
+        {error instanceof Error ? error.message : String(error)}
+      &lt;/p&gt;
+    ) : null}
+  &lt;/div&gt;
+)}</code></pre></figure>
+<p>The button stays disabled until the session is made. <code>start()</code> rejects when the session cannot start, and the reason is kept in <code>error</code> too: the page shows it from there.</p>
+<h2 id="where-a-note-would-go">Where a note would go</h2>
+<p>A note is 15 cm square, as large as a big sticky note:</p>
+<figure class="cut"><figcaption>sticky-notes/src/Note.tsx</figcaption><pre class="code" tabindex="0"><code><span class="note">/** A note's side: a large sticky note, 15 cm square. */</span>
+const SIZE = 0.15;</code></pre></figure>
+<p><code>&lt;Reticle&gt;</code> is a group that the session puts where the person aims: the middle of the view on a phone, a controller's ray on a headset. <code>on="upright"</code> keeps it to walls. Its +Y is the surface's normal, so a square laid flat in it lies on the wall:</p>
+<figure class="cut"><figcaption>sticky-notes/src/Note.tsx</figcaption><pre class="code" tabindex="0"><code><span class="note">/** Where a note would go: a square on the wall, in its colour. */</span>
+export function NoteOutline({ colour }: { colour: string }) {
+  return (
+    &lt;Reticle on="upright"&gt;
+      {<span class="note">/* Its +Y is the wall's normal: laid flat on the wall. */</span>}
+      &lt;mesh rotation-x={-Math.PI / 2} scale={SIZE}&gt;
+        &lt;planeGeometry /&gt;
+        &lt;meshBasicMaterial color={colour} transparent opacity={0.45}
+          depthWrite={false} toneMapped={false} /&gt;
+      &lt;/mesh&gt;
+    &lt;/Reticle&gt;
+  );
+}</code></pre></figure>
+<p>Where the reticle lands is <code>ar.aim</code>, an <code>ARHit</code> (its position and normal in the session's world), and <code>useAR(ar).aiming</code> says whether it lands at all. The reticle hides itself where nothing is hit.</p>
+<h2 id="a-note-on-the-wall">A note on the wall</h2>
+<p>A note in the list knows its words and colour, and where it hangs, if it hangs anywhere:</p>
+<figure class="cut"><figcaption>sticky-notes/src/notes.ts</figcaption><pre class="code" tabindex="0"><code><span class="note">/** Where a note hangs: a place and a turn in the AR world. */</span>
+export interface Place {
+  position: [number, number, number];
+  quaternion: [number, number, number, number];
+}
+
+export interface Note {
+  id: number;
+  text: string;
+  colour: string;
+  <span class="note">/** Where it hangs on a wall, or null: in the list only. */</span>
+  place: Place | null;
+}</code></pre></figure>
+<p>Stick it reads where the reticle is, and turns it into a place for a note: on the wall, facing out of it, and upright. <code>wallAxes</code> gives the wall's axes from the hit's normal and the room's up, so that a note stuck with the phone tilted still hangs straight:</p>
+<figure class="cut"><figcaption>sticky-notes/src/notes.ts</figcaption><pre class="code" tabindex="0"><code><span class="note">/**
+ * A note where the ring lands on a wall: flat on it, facing out of
+ * it, and upright by the room's up, however the phone is tilted.
+ */</span>
+export function onTheWall(
+  hit: ARHit, session: ARSession,
+): Place | null {
+  const axes = wallAxes(hit.normal, session.up);
+  if (!axes) return null;
+  const [x, y, z] = [axes.across, axes.plumb, axes.out]
+    .map((v) =&gt; new THREE.Vector3().fromArray(v));
+  const turn = new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().makeBasis(x, y, z),
+  );
+  return {
+    position: [...hit.position],
+    quaternion: [turn.x, turn.y, turn.z, turn.w],
+  };
+}</code></pre></figure>
+<figure class="cut"><figcaption>sticky-notes/src/App.tsx</figcaption><pre class="code" tabindex="0"><code><span class="note">/** Where the outline is now, as a place for a note; or null. */</span>
+const here = () =&gt; {
+  const hit = ar.aim;
+  return hit &amp;&amp; session ? onTheWall(hit, session) : null;
+};
+
+const stickNew = () =&gt; {
+  const place = here();
+  if (!place || !words.trim()) return;
+  const id = Math.max(0, ...notes.map((note) =&gt; note.id)) + 1;
+  const text = words.trim();
+  setNotes([...notes, { id, text, colour, place }]);
+  setWords('');
+};</code></pre></figure>
+<p><code>ar.aim</code> is read when the button is pressed, not kept in state: it changes every frame, and the page needs it only then.</p>
+<p>Each note with a place is drawn by <code>StuckNote</code>, inside a <code>&lt;Held&gt;</code>:</p>
+<figure class="cut"><figcaption>sticky-notes/src/Note.tsx</figcaption><pre class="code" tabindex="0"><code><span class="note">/** A note on its wall, kept there by &lt;Held&gt;. */</span>
+export function StuckNote(
+  { note, chosen }: { note: Note; chosen: boolean },
+) {
+  const texture = useNoteTexture(note.text, note.colour);
+  const { position, quaternion } = note.place!;
+  return (
+    &lt;Held name={`note-${note.id}`}
+      position={position} quaternion={quaternion}&gt;
+      {<span class="note">/* Half a centimetre off the wall; the one chosen, 3 cm. */</span>}
+      &lt;mesh position-z={chosen ? 0.03 : 0.005}
+        scale={chosen ? SIZE * 1.1 : SIZE}&gt;
+        &lt;planeGeometry /&gt;
+        &lt;meshBasicMaterial map={texture} toneMapped={false} /&gt;
+      &lt;/mesh&gt;
+    &lt;/Held&gt;
+  );
+}</code></pre></figure>
+<p><code>&lt;Held&gt;</code> is a group that the session keeps where it is in the world. The engine puts its own estimate of the room right as it goes (it finds a wall again, it measures distances), and something left at a fixed position would end up beside the wall it was stuck on. Held, it stays on the wall. It must sit straight inside <code>&lt;AR&gt;</code>, not in a group that moves. Given a new <code>position</code> or <code>quaternion</code>, it is let go and held again there.</p>
+<p>The words are drawn on a canvas, and the canvas is the note's texture. React draws it again whenever the words or the colour change:</p>
+<figure class="cut"><figcaption>sticky-notes/src/Note.tsx</figcaption><pre class="code" tabindex="0"><code><span class="note">/** A note's paper with its words on it, drawn on a canvas. */</span>
+function useNoteTexture(text: string, colour: string) {
+  const texture = useMemo(() =&gt; {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 256;
+    const made = new THREE.CanvasTexture(canvas);
+    made.colorSpace = THREE.SRGBColorSpace;
+    return made;
+  }, []);
+  <span class="note">// Drawn again whenever the words or the colour change.</span>
+  useEffect(() =&gt; {
+    drawNote(texture.image, text, colour);
+    texture.needsUpdate = true;
+  }, [texture, text, colour]);
+  useEffect(() =&gt; () =&gt; texture.dispose(), [texture]);
+  return texture;
+}</code></pre></figure>
+<figure class="cut"><figcaption>sticky-notes/src/Note.tsx</figcaption><pre class="code" tabindex="0"><code>function drawNote(
+  canvas: HTMLCanvasElement, text: string, paper: string,
+) {
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = paper;
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = '#2a2140';
+  <span class="note">// The largest type at which the words fit on the paper.</span>
+  for (let size = 44; size &gt;= 14; size -= 2) {
+    ctx.font = `700 ${size}px system-ui, sans-serif`;
+    const lines = wrap(ctx, text, 216);
+    if (lines.length * size * 1.2 &lt;= 216 || size === 14) {
+      lines.forEach((line, i) =&gt; {
+        ctx.fillText(line, 20, 20 + size * (1 + i * 1.2));
+      });
+      return;
+    }
+  }
+}
+
+<span class="note">/** Words in lines no wider than `width`. */</span>
+function wrap(
+  ctx: CanvasRenderingContext2D, text: string, width: number,
+) {
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const longer = line ? `${line} ${word}` : word;
+    if (line &amp;&amp; ctx.measureText(longer).width &gt; width) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = longer;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}</code></pre></figure>
+<aside class="lesson-note"><p>On the QUAR engine the world is in the engine's own units until it has measured distances (tutorial 8). Until then a note's 15 cm is a guess, and a note can come out larger or smaller than a real one. On Android's own AR, the world is in metres from the start.</p></aside>
+<h2 id="the-form-and-the-list">The form and the list</h2>
+<p>The form is an ordinary React form: Enter in the field sticks the note, as the button does. The button is disabled while the reticle lands nowhere:</p>
+<figure class="cut"><figcaption>sticky-notes/src/App.tsx</figcaption><pre class="code" tabindex="0"><code>&lt;form id="write" onSubmit={(event) =&gt; {
+  event.preventDefault();
+  stickNew();
+}}&gt;
+  &lt;input type="text" value={words} maxLength={80}
+    aria-label="The note's words"
+    placeholder="Write a note"
+    onChange={(event) =&gt;
+      setWords(event.target.value)} /&gt;
+  &lt;fieldset className="colours"&gt;
+    &lt;legend&gt;Colour&lt;/legend&gt;
+    {COLOURS.map(({ name, paper }) =&gt; (
+      &lt;label key={paper} style={{ background: paper }}&gt;
+        &lt;input type="radio" name="colour"
+          aria-label={name} checked={colour === paper}
+          onChange={() =&gt; setColour(paper)} /&gt;
+      &lt;/label&gt;
+    ))}
+  &lt;/fieldset&gt;
+  &lt;button type="submit" id="stick-btn"
+    disabled={!aiming || !words.trim()}&gt;
+    Stick it
+  &lt;/button&gt;
+&lt;/form&gt;</code></pre></figure>
+<p>The list is a <code>&lt;details&gt;</code> element: a row for each note, with its words, and buttons to take it down, stick it again where the reticle is, or throw it away. A note's words are a button that chooses it, and the note chosen stands out from its wall:</p>
+<figure class="cut"><figcaption>sticky-notes/src/App.tsx</figcaption><pre class="code" tabindex="0"><code>&lt;details open={listOpen}
+  onToggle={(event) =&gt;
+    setListOpen(event.currentTarget.open)}&gt;
+  &lt;summary&gt;Notes ({notes.length})&lt;/summary&gt;
+  &lt;ul id="list"&gt;
+    {notes.map((note) =&gt; (
+      &lt;li key={note.id} data-note={note.id}
+        className={note.id === chosen ? 'chosen' : ''}&gt;
+        &lt;button type="button" className="words"
+          style={{ borderColor: note.colour }}
+          aria-pressed={note.id === chosen}
+          onClick={() =&gt; setChosen(
+            note.id === chosen ? null : note.id)}&gt;
+          {note.text}
+        &lt;/button&gt;
+        {note.place ? (
+          &lt;button type="button"
+            onClick={() =&gt; takeDown(note.id)}&gt;
+            Take down
+          &lt;/button&gt;
+        ) : (
+          &lt;button type="button" disabled={!aiming}
+            onClick={() =&gt; stickAgain(note.id)}&gt;
+            Stick it here
+          &lt;/button&gt;
+        )}
+        &lt;button type="button"
+          aria-label={`Throw away: ${note.text}`}
+          onClick={() =&gt; throwAway(note.id)}&gt;
+          Throw away
+        &lt;/button&gt;
+      &lt;/li&gt;
+    ))}
+  &lt;/ul&gt;
+&lt;/details&gt;</code></pre></figure>
+<p>Taking a note down, sticking it again and throwing it away are each a new array of notes:</p>
+<figure class="cut"><figcaption>sticky-notes/src/App.tsx</figcaption><pre class="code" tabindex="0"><code>const change = (id: number, how: (note: Note) =&gt; Note) =&gt;
+  setNotes(notes.map((note) =&gt; note.id === id ? how(note) : note));
+const stickAgain = (id: number) =&gt; {
+  const place = here();
+  if (place) change(id, (note) =&gt; ({ ...note, place }));
+};
+const takeDown = (id: number) =&gt;
+  change(id, (note) =&gt; ({ ...note, place: null }));
+const throwAway = (id: number) =&gt;
+  setNotes(notes.filter((note) =&gt; note.id !== id));</code></pre></figure>
+<p>A note taken down leaves the scene, because <code>StuckNote</code> is rendered only for notes with a place. <code>&lt;Held&gt;</code> lets go of its group when React removes it.</p>
+<h2 id="kept-on-the-device">Kept on the device</h2>
+<p>The notes' words and colours are kept in the browser's <code>localStorage</code>, and come back on the next visit:</p>
+<figure class="cut"><figcaption>sticky-notes/src/notes.ts</figcaption><pre class="code" tabindex="0"><code>const KEPT = 'sticky-notes';
+
+<span class="note">/** The notes kept on this device, none of them on a wall. */</span>
+export function keptNotes(): Note[] {
+  try {
+    const kept = JSON.parse(localStorage.getItem(KEPT) ?? '[]');
+    return kept
+      .filter((note: Note) =&gt; typeof note.text === 'string')
+      .map((note: Note, i: number) =&gt; ({
+        id: i + 1, text: note.text, colour: note.colour, place: null,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+<span class="note">/** Keep the words and colours. Where notes hang is not kept. */</span>
+export function keepNotes(notes: Note[]) {
+  const words = notes.map(({ text, colour }) =&gt; ({ text, colour }));
+  localStorage.setItem(KEPT, JSON.stringify(words));
+}</code></pre></figure>
+<figure class="cut"><figcaption>sticky-notes/src/App.tsx</figcaption><pre class="code" tabindex="0"><code>useEffect(() =&gt; keepNotes(notes), [notes]);</code></pre></figure>
+<p>Where the notes hang is not kept. Each session is a world of its own, laid out from where the phone was when it started, so a place in one means nothing in the next. When the AR view ends, or the tracking begins afresh, every note comes off its wall and stays in the list, ready to be stuck again:</p>
+<figure class="cut"><figcaption>sticky-notes/src/App.tsx</figcaption><pre class="code" tabindex="0"><code><span class="note">// A new world (the AR view ended, or tracking began afresh): the</span>
+<span class="note">// notes come off their walls, and stay in the list.</span>
+useEffect(() =&gt; {
+  if (!session) return;
+  const takeAllDown = () =&gt; setNotes((all) =&gt;
+    all.map((note) =&gt; ({ ...note, place: null })));
+  const offs = [session.onEnd(takeAllDown),
+    session.onReset(takeAllDown)];
+  return () =&gt; offs.forEach((off) =&gt; off());
+}, [session]);</code></pre></figure>
+<h2 id="choosing-a-note-with-a-tap">Choosing a note with a tap</h2>
+<p>A tap on a note in the view chooses it, as its words in the list do. The canvas lets presses through, so the page listens on the stage. A tap is a press that hardly moves and lifts quickly (<code>isTap</code>), and a press on the page's own buttons and fields is theirs (<code>isThePages</code>):</p>
+<figure class="cut"><figcaption>sticky-notes/src/tap.ts</figcaption><pre class="code" tabindex="0"><code><span class="note">/** Calls `chose(id)` when a tap on the view lands on a note. */</span>
+export function useTapOnNotes(chose: (id: number) =&gt; void) {
+  const { session } = useAR(ar);
+  const latest = useRef(chose);
+  latest.current = chose;
+
+  useEffect(() =&gt; {
+    if (!session) return;
+    const stage = session.stage;
+    let down: PointerEvent | null = null;
+    <span class="note">// A press on the page's own buttons and fields is theirs.</span>
+    const press = (event: PointerEvent) =&gt; {
+      down = isThePages(event.target) ? null : event;
+    };
+    const lift = (event: PointerEvent) =&gt; {
+      const was = down;
+      down = null;
+      if (!was || !session.running) return;
+      const moved = Math.hypot(
+        event.clientX - was.clientX, event.clientY - was.clientY,
+      );
+      if (!isTap(moved, event.timeStamp - was.timeStamp)) return;
+      const box = stage.getBoundingClientRect();
+      const id = noteAt(
+        (event.clientX - box.left) / box.width,
+        (event.clientY - box.top) / box.height,
+      );
+      if (id !== null) latest.current(id);
+    };
+    stage.addEventListener('pointerdown', press);
+    stage.addEventListener('pointerup', lift);
+    return () =&gt; {
+      stage.removeEventListener('pointerdown', press);
+      stage.removeEventListener('pointerup', lift);
+    };
+  }, [session]);
+}</code></pre></figure>
+<p><code>session.lineOfSight</code> gives the line from the camera through a point of the view, in the session's world, whichever way the session tracks. A Three.js raycaster along it finds the nearest note hit:</p>
+<figure class="cut"><figcaption>sticky-notes/src/tap.ts</figcaption><pre class="code" tabindex="0"><code><span class="note">/** The note seen at (x, y) on the view, 0 to 1 each way; or null. */</span>
+function noteAt(x: number, y: number): number | null {
+  const sight = ar.session?.lineOfSight(x, y);
+  const scene = ar.parts?.scene;
+  if (!sight || !scene) return null;
+  const caster = new THREE.Raycaster(
+    new THREE.Vector3().fromArray(sight.origin),
+    new THREE.Vector3().fromArray(sight.direction),
+  );
+  const notes = scene.children
+    .filter((thing) =&gt; thing.name.startsWith('note-'));
+  <span class="note">// The nearest thing hit, and the note it belongs to.</span>
+  const [nearest] = caster.intersectObjects(notes, true);
+  let thing: THREE.Object3D | null = nearest?.object ?? null;
+  while (thing &amp;&amp; !thing.name.startsWith('note-')) {
+    thing = thing.parent;
+  }
+  return thing ? Number(thing.name.slice('note-'.length)) : null;
+}</code></pre></figure>
+<figure class="cut"><figcaption>sticky-notes/src/App.tsx</figcaption><pre class="code" tabindex="0"><code><span class="note">// A tap on a note in the view chooses it, and opens the list.</span>
+useTapOnNotes((id) =&gt; {
+  setChosen(id);
+  setListOpen(true);
+});</code></pre></figure>
+<p>React Three Fiber has pointer events of its own on meshes (<code>onClick</code>), but they work from the canvas, which lets presses through here, and they do not know how the session draws the view. The line of sight does.</p>
+<h2 id="what-to-do-next">What to do next</h2>
+<p><code>useCoaching</code> gives the session's advice, as <code>Coaching</code> did in tutorial 8: to slow down, to point at something with more detail, to move the phone a little to the side so that a wall can be found. Where it has nothing to say, the page says what to do here:</p>
+<figure class="cut"><figcaption>sticky-notes/src/App.tsx</figcaption><pre class="code" tabindex="0"><code><span class="note">// What the tracking needs first (to slow down, to see a wall),</span>
+<span class="note">// then what to do here.</span>
+const advice = useCoaching({ surfaces: 'upright' }, ar);
+const hint = advice?.words ?? (aiming
+  ? 'Write a note, then stick it where the square is.'
+  : 'Point the phone at a wall.');</code></pre></figure>
+<h2 id="on-a-phone">On a phone</h2>
+<p><code>npm run build</code> type-checks the project and writes the page to <code>dist/</code>: the page, one script with React, React Three Fiber, Three.js and QUAR in it, the engine's WebAssembly and the tracker's worker. Put <code>dist/</code> on any HTTPS host, as in the first tutorial: a phone gives the camera only to a page served over HTTPS. The paths in it are relative, so it works from any folder of a site.</p>
+<p>On Android, over a USB cable, Chrome's port forwarding serves <code>npm run dev</code> to the phone as <code>localhost</code>: forward port 5173 to <code>localhost:5173</code>, and open <code>http://localhost:5173/</code> in Chrome on the phone.</p>
+<p>The site's tests build this project from the zip, as you would, and run it in the made-up room and on the QUAR engine. They run the finished page on the site, built from the same files, in the made-up room, on the QUAR engine and on an emulated phone with Android's AR. QUAR's own React demos, sticky notes and a room planner, are written the same way. None of them has been tried on a phone yet.</p>
+<p>Next, the last one: the QUAR engine by itself, without the session, and recording a session to report a tracking problem.</p></div><nav class="lesson-steps" aria-label="Tutorials before and after"><a class="lesson-step-link before" href="aframe.html" rel="prev"><span>Before</span>The same in A-Frame</a><a class="lesson-step-link after" href="engine.html" rel="next"><span>Next</span>The engine by itself</a></nav></article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>QUAR Engine is open source under the MIT licence.</p>
+      <nav class="footer-links" aria-label="Project links">
+        <a href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">The SDK's reference</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/CHANGELOG.md">Changelog</a>
+      </nav>
+    </div>
+  </footer>
+  <script type="module" src="../assets/quar-starter.js?v=648a5ca8e9"></script>
+</body>
+</html>

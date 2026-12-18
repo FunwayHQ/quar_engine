@@ -107,6 +107,28 @@ SPLAT_IMPORT_MAP = (
     "\n"
 )
 
+# How a demo written with React brings in what its script leaves out
+# (`react: yes`): its script (docs/assets/quar-<name>.js, built by Vite from
+# site/react, sdk/build-react-demos.mjs) holds React, React Three Fiber and
+# QUAR's React layer, and imports Three.js and the session by the names a
+# reader's project would use, which this map turns into the site's own
+# copies: the very modules quar-demo.js and the rest of the page use, and
+# the two pieces of Three.js's examples a demo may load (models read with
+# its glTF loader, lit by its soft room), built with Three.js itself.
+REACT_IMPORT_MAP = (
+    '  <script type="importmap">\n'
+    "  {\n"
+    '    "imports": {\n'
+    '      "three": "./assets/vendor/three.module.min.js?v=0",\n'
+    '      "three/addons/loaders/GLTFLoader.js": "./assets/vendor/GLTFLoader.min.js?v=0",\n'
+    '      "three/addons/environments/RoomEnvironment.js": "./assets/vendor/RoomEnvironment.min.js?v=0",\n'
+    '      "quar-engine": "./assets/quar-sdk.js?v=0"\n'
+    "    }\n"
+    "  }\n"
+    "  </script>\n"
+    "\n"
+)
+
 # How a demo written in A-Frame brings it in: a copy hosted with the site,
 # loaded in the head, so that A-Frame knows its elements before the page's
 # scene is read.
@@ -160,7 +182,7 @@ def read_demo(path):
     for name in ("stage", "script"):
         if name not in blocks:
             raise SourceError(f"{path.name}: no <{name}> block")
-    unknown = set(fields) - {"title", "heading", "lede", "description", "note", "button", "three", "gltf", "splat", "aframe"}
+    unknown = set(fields) - {"title", "heading", "lede", "description", "note", "button", "three", "gltf", "splat", "aframe", "react"}
     if unknown:
         raise SourceError(f"{path.name}: unknown field(s) {', '.join(sorted(unknown))}")
     return fields, {name: "".join(line + "\n" for line in lines) for name, lines in blocks.items()}
@@ -179,7 +201,8 @@ def demo_page(layout, name, fields, blocks):
         "stage": blocks["stage"],
         "start": blocks.get("start", ""),
         "importmap": (
-            SPLAT_IMPORT_MAP if fields.get("splat", "no") == "yes"
+            REACT_IMPORT_MAP if fields.get("react", "no") == "yes"
+            else SPLAT_IMPORT_MAP if fields.get("splat", "no") == "yes"
             else GLTF_IMPORT_MAP if fields.get("gltf", "no") == "yes"
             else IMPORT_MAP if fields.get("three", "no") == "yes"
             else ""
@@ -223,6 +246,8 @@ def hashed_files(generated):
     files += sorted((DOCS / "assets").glob("*.css"))
     # Libraries hosted with the site (Three.js).
     files += sorted((DOCS / "assets" / "vendor").glob("*.js"))
+    # QUAR's npm package as the React tutorial's zip carries it.
+    files += sorted((DOCS / "assets" / "quar-engine").glob("*.js"))
     return files
 
 

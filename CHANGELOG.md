@@ -6,6 +6,107 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **React, and QUAR as an npm package** (2026-12-18, phase 13 round 1;
+  the user's choices: sticky notes on walls as the first React demo and the
+  tutorial, a room planner as a second demo, the package named
+  `quar-engine`, and the tutorial's readers given the package both ways).
+  - **The package.** The SDK is now `quar-engine` (it was `@quar/sdk`,
+    never published; the name is free on npm, which was checked), and
+    packed (`npm pack` in `sdk/`, which runs `prepack`: the build, then
+    `package-engine.mjs`, which copies the engine from `docs/pkg` and the
+    licence) it carries the engine as well: `quar-engine` (the session and
+    the wrappers, as before), `quar-engine/react`, `quar-engine/load`
+    (`loadEngine()` loads the engine packed beside it, `engineWorker()`
+    makes the worker the tracker runs in, both by `new URL(...,
+    import.meta.url)`, which bundlers follow), `quar-engine/worker` (that
+    worker's script) and `quar-engine/engine`. The session's
+    `engineWorker` option may now be a function that makes the worker, as a
+    bundler wants to see it made. React, React Three Fiber and Three.js are
+    the page's (peer dependencies, the first two optional). It is not on
+    npm yet: publishing it is the user's to do.
+  - **The React layer** (`sdk/src/react/`, `quar-engine/react`): the
+    session runs inside React Three Fiber's `<Canvas>`, from its frame loop
+    (on the browser's AR, from the frames it hands Three.js), made from the
+    canvas's own renderer, scene and camera. `createAR(options)` makes a
+    store for one session (`start()` from a tap, `end()`, `ready()`,
+    `onFrame`, `aim`, `parts`, `stage`); `<AR>` runs it (`render={false}`
+    for a page that draws the scene itself); `<Held>` keeps what is placed
+    where it was put, on an anchor, held again when its place changes;
+    `<Reticle>` follows where the person aims (`on`: level, upright, any;
+    `accept`, `onHit`); `<Surfaces>` and `<Pointer>`; `useAR`,
+    `useARFrame`, `useARStore` and `useCoaching`. In each frame the camera
+    and what is held are put where they are first, then `useARFrame`
+    callbacks, then React Three Fiber's own `useFrame`, then the draw.
+    `sdk/README.md` has an example, compiled in the type check
+    (`src/contract/readme-react.tsx`), and unit tests hold the store.
+  - **Sticky notes on walls** (`sticky-notes.html`, from
+    `site/react/sticky-notes.tsx`): a note written in a form (five colours,
+    up to 140 characters), stuck on a wall found where the square lands,
+    plumb and facing out of it, at its real size where sizes are known;
+    listed beside the view, to write again, take down, stick back or throw
+    away. **A tap on a note chooses it** (the user's question, "are we able
+    to select placed elements?", and their answer, "Yes, tap to choose"): it
+    lifts off the wall and the list opens on its row. The words are kept
+    on the device (`localStorage`), where the notes hung is not (a new
+    session is a new world): they come back in the list. A headset's trigger sticks the note waiting where a controller
+    points.
+  - **A room planner** (`room-planner.html`, from
+    `site/react/room-planner.tsx`): ten pieces of furniture at their real
+    size on the floor, facing the phone: eight of Poly Haven's models (CC0:
+    a buttoned leather sofa by Kirill Sannikov, a mid-century lounge chair
+    by Kuutti Siitonen, an armchair by Vibrant Nordic, a coffee table by
+    Amin, a side table and display shelves by James Ray Cock, a sideboard by
+    Patrik Pangerl, a potted plant by Rico Cilliers) and a floor lamp and a
+    rug drawn in the page. The models (about 13 MB) are all loaded before
+    Start can be pressed, the start screen counting them in, so that none
+    waits once the camera runs. Lit by a soft room, each casting its shadow
+    on the real floor; moved with a finger and turned with two (`Gestures`)
+    or with buttons; **a tap chooses a piece** (the one just put down is
+    chosen too). A plan from above, drawn by React in SVG, shows the pieces,
+    where the phone is and how far apart they stand, and pieces that
+    overlap. On the engine nothing goes down until the floor is found and
+    sizes are known (by the phone held 1.4 m above it, or the metres
+    measured). `npm run vendor:furniture` (`sdk/vendor-furniture.mjs`)
+    fetches the models from Poly Haven, checks every file by its SHA-256
+    (`vendor-furniture.json`), packs each into one GLB as `vendor:model`
+    packs the armchair, and checks the GLB; `tests/site/furniture/
+    make-icons.mjs` draws the catalogue's pictures
+    (`docs/assets/room-planner-pieces.png`) with the planner's own code.
+  - **A tutorial, "Sticky notes in React"** (`react.html`, after A-Frame),
+    whose finished page is a Vite project (`site/tutorials/projects/
+    sticky-notes/`: `index.html`, `src/`, `package.json`, `vite.config.js`,
+    `tsconfig.json`), not one HTML file. It comes in a fifth zip ("Download
+    the React project", `quar-sticky-notes.zip`, about 0.6 MB): the project
+    and the package as a folder (`quar-engine/`), which its `package.json`
+    installs from there (`file:./quar-engine`); React, React Three Fiber,
+    Three.js, TypeScript and Vite come from npm. Its README says how to run
+    it (`npm install`, `npm run dev`, `?tracking=preview`), how to try it on
+    a phone, and how to switch to `npm install quar-engine` once the package
+    is on npm. The tutorial's code is cut from the project's files (the
+    builder now reads `.ts` and `.tsx`, and JSX's `{/* [part] */}`
+    markers). On the site the project's page is built by Vite with Three.js
+    and the session left to the page's import map
+    (`docs/assets/quar-tutorial-sticky-notes.js`), and the package's own
+    files are copied to `docs/assets/quar-engine/` for the zip
+    (`sdk/site-package.mjs`).
+  - The React demos and the tutorial's page are built by Vite from their
+    sources (`sdk/build-react-demos.mjs`, in `npm run build:site`); CI
+    checks the built files as it checks the bundles. `npm run typecheck`
+    type-checks the demos and the tutorial's project too (`site/react/
+    tsconfig.json`).
+  - The Claude Code skill gains `references/react.md` (getting the package,
+    Vite's settings, a page), its code cut from the tutorial's project and
+    the README's compiled example.
+  - Tests: the two demos in the made-up room, on the engine, on IWER as a
+    phone and as a headset; the tutorial's page in the made-up room
+    (written, stuck plumb on the wall ahead, chosen with a tap, written
+    again, taken down, the words kept after a reload), on the engine
+    (in a worker) and on IWER; and the zip downloaded, its package checked
+    against the site's files byte for byte, then type-checked and built
+    with Vite as a reader would, and the built page run in the made-up room
+    and on the engine with the tracker in the worker Vite bundled. None of
+    it has been tried on a phone.
+
 - **Two tutorials, "Fast on a slow phone" and "Testing without a phone"**
   (2026-12-18, phase 12 round 6; the user's choices: a meadow, and a test
   file in the starter). "Fast on a slow phone" (`fast.html`, its finished

@@ -105,8 +105,13 @@ export interface ARSessionOptions {
    * and calls `serveTracker`), so that it can run off the page's main
    * thread. On a slow phone the engine takes most of every frame there, and
    * a browser hands a page that busy next to no motion sensor readings.
+   * The script's address, or a function that starts the worker: a bundler
+   * bundles a worker it sees made as `new Worker(new URL(...,
+   * import.meta.url), { type: 'module' })`, so a page built with one hands
+   * the session `() => new Worker(new URL('quar-engine/worker',
+   * import.meta.url), { type: 'module' })`.
    */
-  engineWorker?: string | URL;
+  engineWorker?: string | URL | (() => Worker);
   /**
    * Engine: where the tracker runs. 'auto' (the default): in the worker on
    * Chromium's browsers (Chrome, Samsung Internet, Edge), on the page

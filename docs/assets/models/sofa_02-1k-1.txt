@@ -1,0 +1,46 @@
+sofa_02-1k-1.glb
+
+"Sofa 02" by Kirill Sannikov, from Poly Haven: a buttoned (Chesterfield) sofa in black leather on turned wooden feet,
+1.81 m wide, 82 cm deep and 71 cm high, in metres, its front
+facing +z. 2,728 triangles, with its pictures at 1024 by 1024 (JPEG).
+A piece of the room planner (site/react/room-planner.tsx), which loads it
+with Three.js's GLTFLoader (../vendor/GLTFLoader.min.js).
+
+From:     https://polyhaven.com/a/sofa_02, the glTF with 1K textures,
+          as Poly Haven's API lists it (https://api.polyhaven.com/files/sofa_02)
+Read:     2026-12-18 (sdk/vendor-furniture.mjs checks every file's SHA-256
+          against sdk/vendor-furniture.json)
+Fetched:  SHA-256 of each file, as fetched
+  sofa_02_1k.gltf                                   4,183 bytes
+    5df114209f9b956ccd4831eaeef469a81339ab371d0056eb6d5d29eee08eb431
+    https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/sofa_02/sofa_02_1k.gltf
+  textures/sofa_02_diff_1k.jpg                     86,514 bytes
+    4ff65c782578b52eee89cb96cc4e258ce1b6848e1a7655019af1f7207c749840
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/sofa_02/sofa_02_diff_1k.jpg
+  textures/sofa_02_arm_1k.jpg                     121,752 bytes
+    f2813f32cd9ec42a9080590d0953ac9e272d9baa0b22fdb5910bf325157393c6
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/sofa_02/sofa_02_arm_1k.jpg
+  textures/sofa_02_nor_gl_1k.jpg                  139,858 bytes
+    c97a359703a8ce1cee62cbd9dc4013b611d821afb7769810983b464ebc5d0cfe
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/sofa_02/sofa_02_nor_gl_1k.jpg
+  sofa_02.bin                                      74,864 bytes
+    cb337e03211be0309afa1ded2b6cbb2d402c0f794aaf8828fba559d27a42d3f5
+    https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/sofa_02/sofa_02.bin
+
+Changed here (sdk/vendor-furniture.mjs, `npm run vendor:furniture`):
+- Packed into one binary glTF (GLB), so that a page loads it in one
+  request: the .bin and the pictures are in its binary chunk as fetched,
+  byte for byte (nothing decoded or encoded again), and the JSON names
+  them there instead of as files beside it.
+- Each material's occlusion texture added, from the picture that holds
+  its roughness and metalness (Poly Haven's "arm": ambient occlusion in
+  red, roughness in green, metalness in blue), whose red channel is
+  where glTF's occlusionTexture reads it.
+Nothing else: the mesh, its size and its pictures are Poly Haven's.
+Size:     425,612 bytes as hosted
+SHA-256:  73cef1cebc9dc410bc3d015c77082f82d04bca782ebea8b501a7d344c3678e15 as hosted
+
+Licence: CC0 1.0 Universal (public domain dedication), as Poly Haven
+publishes all its assets: https://polyhaven.com/license and
+https://creativecommons.org/publicdomain/zero/1.0/. No credit is required;
+it is given here because it is due.

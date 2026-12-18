@@ -1,6 +1,6 @@
 // Written by scripts/build-site.py from site/tutorials/: what the zips of
-// the tutorials hold, the starter, faces and hands, the sky and the
-// splat. A file with `text` is put in as it is; one with `url` is fetched
+// the tutorials hold, the starter, faces and hands, the sky, the splat and
+// the React project. A file with `text` is put in as it is; one with `url` is fetched
 // from the site (relative to this module). Do not edit: run the script.
 export const STARTER_FILES = [
  {
@@ -84,6 +84,50 @@ export const STARTER_FILES = [
   "text": "// A small web server for the tests: the folder given, on the port\n// given, as any server of static files would serve it.\n//   node serve.mjs .. 8123\nimport { createServer } from 'node:http';\nimport { readFile } from 'node:fs/promises';\nimport path from 'node:path';\n\n// What each kind of file is. WebAssembly must say so, or the browser\n// will not compile it as it downloads.\nconst TYPES = {\n  '.html': 'text/html; charset=utf-8',\n  '.js': 'text/javascript; charset=utf-8',\n  '.mjs': 'text/javascript; charset=utf-8',\n  '.css': 'text/css; charset=utf-8',\n  '.json': 'application/json',\n  '.wasm': 'application/wasm',\n  '.svg': 'image/svg+xml',\n  '.png': 'image/png',\n  '.jpg': 'image/jpeg',\n  '.glb': 'model/gltf-binary',\n  '.spz': 'application/octet-stream',\n  '.txt': 'text/plain; charset=utf-8',\n};\n\nconst root = path.resolve(process.argv[2] ?? '..');\nconst port = Number(process.argv[3] ?? 8123);\n\ncreateServer(async (request, response) => {\n  const address = new URL(request.url, 'http://localhost');\n  let name = decodeURIComponent(address.pathname);\n  if (name.endsWith('/')) name += 'index.html';\n  const file = path.join(root, name);\n  try {\n    if (!file.startsWith(root + path.sep)) throw new Error('outside');\n    const data = await readFile(file);\n    const type = TYPES[path.extname(file)]\n      ?? 'application/octet-stream';\n    response.writeHead(200, { 'content-type': type });\n    response.end(data);\n  } catch {\n    response.writeHead(404, { 'content-type': 'text/plain' });\n    response.end('Not found');\n  }\n}).listen(port, '127.0.0.1', () => {\n  console.log(`Serving ${root} at http://127.0.0.1:${port}/`);\n});\n"
  },
  {
+  "path": "sticky-notes/.gitignore",
+  "text": "node_modules/\ndist/\n"
+ },
+ {
+  "path": "sticky-notes/index.html",
+  "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\"\n    content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n  <title>Sticky notes</title>\n  <style>\n    html, body {\n      margin: 0; height: 100%;\n      background: #000; color: #fff;\n      font: 16px/1.4 system-ui, sans-serif;\n    }\n    #stage { position: fixed; inset: 0; overflow: hidden; }\n    #hint {\n      position: absolute; left: 16px; right: 16px; margin: 0 auto;\n      top: calc(env(safe-area-inset-top) + 16px);\n      max-width: 420px; padding: 10px 14px; border-radius: 12px;\n      background: rgba(0, 0, 0, 0.6); text-align: center;\n    }\n    #panel {\n      position: absolute; left: 0; right: 0; bottom: 0;\n      padding: 12px 16px calc(env(safe-area-inset-bottom) + 16px);\n      display: flex; flex-direction: column; align-items: center;\n      gap: 10px;\n    }\n    #write {\n      display: flex; gap: 8px; align-items: center;\n      width: min(100%, 460px);\n    }\n    #write input[type=text] {\n      flex: 1; min-width: 0; font: inherit; padding: 10px 12px;\n      border: 0; border-radius: 10px;\n    }\n    .colours {\n      display: flex; gap: 6px; border: 0; margin: 0; padding: 0;\n    }\n    .colours label {\n      width: 28px; height: 28px; border-radius: 50%;\n      border: 2px solid rgba(255, 255, 255, 0.5);\n    }\n    .colours label:has(:checked) {\n      border-color: #fff; outline: 2px solid #fff;\n    }\n    .colours input {\n      opacity: 0; width: 100%; height: 100%; margin: 0;\n    }\n    .colours legend {\n      position: absolute; width: 1px; height: 1px;\n      overflow: hidden; clip-path: inset(50%);\n    }\n    button {\n      font: inherit; padding: 10px 20px; border: 0;\n      border-radius: 999px; background: #fff; color: #000;\n    }\n    button:disabled { opacity: 0.45; }\n    details {\n      width: min(100%, 460px); max-height: 40vh; overflow: auto;\n      background: rgba(0, 0, 0, 0.7); border-radius: 12px;\n    }\n    summary { padding: 10px 14px; cursor: pointer; }\n    #list { list-style: none; margin: 0; padding: 0 10px 10px; }\n    #list li {\n      display: flex; gap: 6px; align-items: center; flex-wrap: wrap;\n      padding: 8px; border-radius: 8px;\n    }\n    #list li.chosen { background: rgba(255, 255, 255, 0.18); }\n    #list .words {\n      flex: 1 1 100%; text-align: left; padding: 4px 10px;\n      border: 0; border-left: 10px solid; border-radius: 4px;\n      background: none; color: #fff;\n    }\n    #list button { padding: 6px 14px; }\n    #start {\n      position: fixed; inset: 0; padding: 24px;\n      display: flex; flex-direction: column; gap: 12px;\n      align-items: center; justify-content: center;\n      background: #111; text-align: center;\n    }\n    #start-error { color: #ff9a8a; max-width: 30em; }\n  </style>\n</head>\n<body>\n  <div id=\"root\"></div>\n  <script type=\"module\" src=\"/src/main.tsx\"></script>\n</body>\n</html>\n"
+ },
+ {
+  "path": "sticky-notes/package.json",
+  "text": "{\n  \"name\": \"sticky-notes\",\n  \"private\": true,\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"scripts\": {\n    \"dev\": \"vite\",\n    \"build\": \"tsc && vite build\",\n    \"preview\": \"vite preview\"\n  },\n  \"dependencies\": {\n    \"@react-three/fiber\": \"9.8.2\",\n    \"quar-engine\": \"file:./quar-engine\",\n    \"react\": \"19.3.1\",\n    \"react-dom\": \"19.3.1\",\n    \"three\": \"0.187.0\"\n  },\n  \"devDependencies\": {\n    \"@types/react\": \"19.3.4\",\n    \"@types/react-dom\": \"19.3.0\",\n    \"@types/three\": \"0.187.0\",\n    \"typescript\": \"5.9.3\",\n    \"vite\": \"8.4.4\"\n  }\n}\n"
+ },
+ {
+  "path": "sticky-notes/src/App.tsx",
+  "text": "import { useEffect, useState } from 'react';\nimport { Canvas } from '@react-three/fiber';\nimport {\n  AR, Pointer, Surfaces, useAR, useCoaching,\n} from 'quar-engine/react';\nimport { ar } from './ar';\nimport {\n  COLOURS, keepNotes, keptNotes, onTheWall, type Note,\n} from './notes';\nimport { NoteOutline, StuckNote } from './Note';\nimport { useTapOnNotes } from './tap';\n\nexport function App() {\n  const { session, running, starting, error, aiming } = useAR(ar);\n  const [notes, setNotes] = useState<Note[]>(keptNotes);\n  const [words, setWords] = useState('');\n  const [colour, setColour] = useState(COLOURS[0].paper);\n  const [chosen, setChosen] = useState<number | null>(null);\n  const [listOpen, setListOpen] = useState(false);\n\n  useEffect(() => keepNotes(notes), [notes]);\n\n  // A new world (the AR view ended, or tracking began afresh): the\n  // notes come off their walls, and stay in the list.\n  useEffect(() => {\n    if (!session) return;\n    const takeAllDown = () => setNotes((all) =>\n      all.map((note) => ({ ...note, place: null })));\n    const offs = [session.onEnd(takeAllDown),\n      session.onReset(takeAllDown)];\n    return () => offs.forEach((off) => off());\n  }, [session]);\n\n  /** Where the outline is now, as a place for a note; or null. */\n  const here = () => {\n    const hit = ar.aim;\n    return hit && session ? onTheWall(hit, session) : null;\n  };\n\n  const stickNew = () => {\n    const place = here();\n    if (!place || !words.trim()) return;\n    const id = Math.max(0, ...notes.map((note) => note.id)) + 1;\n    const text = words.trim();\n    setNotes([...notes, { id, text, colour, place }]);\n    setWords('');\n  };\n\n  const change = (id: number, how: (note: Note) => Note) =>\n    setNotes(notes.map((note) => note.id === id ? how(note) : note));\n  const stickAgain = (id: number) => {\n    const place = here();\n    if (place) change(id, (note) => ({ ...note, place }));\n  };\n  const takeDown = (id: number) =>\n    change(id, (note) => ({ ...note, place: null }));\n  const throwAway = (id: number) =>\n    setNotes(notes.filter((note) => note.id !== id));\n\n  // A tap on a note in the view chooses it, and opens the list.\n  useTapOnNotes((id) => {\n    setChosen(id);\n    setListOpen(true);\n  });\n\n  // What the tracking needs first (to slow down, to see a wall),\n  // then what to do here.\n  const advice = useCoaching({ surfaces: 'upright' }, ar);\n  const hint = advice?.words ?? (aiming\n    ? 'Write a note, then stick it where the square is.'\n    : 'Point the phone at a wall.');\n\n  return (\n    <main>\n      <div id=\"stage\" ref={ar.stage}>\n        {/* Presses go through the canvas to the stage. */}\n        <Canvas flat style={{ pointerEvents: 'none' }}\n          camera={{ near: 0.01, far: 100 }}>\n          <AR store={ar}>\n            <Surfaces />\n            <Pointer />\n            <NoteOutline colour={colour} />\n            {notes.map((note) => note.place && (\n              <StuckNote key={note.id} note={note}\n                chosen={note.id === chosen} />\n            ))}\n          </AR>\n        </Canvas>\n        {running && (\n          <>\n            <p id=\"hint\" role=\"status\">{hint}</p>\n            <div id=\"panel\">\n              <form id=\"write\" onSubmit={(event) => {\n                event.preventDefault();\n                stickNew();\n              }}>\n                <input type=\"text\" value={words} maxLength={80}\n                  aria-label=\"The note's words\"\n                  placeholder=\"Write a note\"\n                  onChange={(event) =>\n                    setWords(event.target.value)} />\n                <fieldset className=\"colours\">\n                  <legend>Colour</legend>\n                  {COLOURS.map(({ name, paper }) => (\n                    <label key={paper} style={{ background: paper }}>\n                      <input type=\"radio\" name=\"colour\"\n                        aria-label={name} checked={colour === paper}\n                        onChange={() => setColour(paper)} />\n                    </label>\n                  ))}\n                </fieldset>\n                <button type=\"submit\" id=\"stick-btn\"\n                  disabled={!aiming || !words.trim()}>\n                  Stick it\n                </button>\n              </form>\n              <details open={listOpen}\n                onToggle={(event) =>\n                  setListOpen(event.currentTarget.open)}>\n                <summary>Notes ({notes.length})</summary>\n                <ul id=\"list\">\n                  {notes.map((note) => (\n                    <li key={note.id} data-note={note.id}\n                      className={note.id === chosen ? 'chosen' : ''}>\n                      <button type=\"button\" className=\"words\"\n                        style={{ borderColor: note.colour }}\n                        aria-pressed={note.id === chosen}\n                        onClick={() => setChosen(\n                          note.id === chosen ? null : note.id)}>\n                        {note.text}\n                      </button>\n                      {note.place ? (\n                        <button type=\"button\"\n                          onClick={() => takeDown(note.id)}>\n                          Take down\n                        </button>\n                      ) : (\n                        <button type=\"button\" disabled={!aiming}\n                          onClick={() => stickAgain(note.id)}>\n                          Stick it here\n                        </button>\n                      )}\n                      <button type=\"button\"\n                        aria-label={`Throw away: ${note.text}`}\n                        onClick={() => throwAway(note.id)}>\n                        Throw away\n                      </button>\n                    </li>\n                  ))}\n                </ul>\n              </details>\n            </div>\n          </>\n        )}\n      </div>\n\n      {!running && (\n        <div id=\"start\">\n          <h1>Sticky notes</h1>\n          <p>Write a note, and stick it on a wall.</p>\n          {/* start() must be called in the tap itself. Its errors\n              are kept in useAR's `error`, written for people. */}\n          <button type=\"button\" id=\"start-btn\"\n            disabled={!session || starting}\n            onClick={() => ar.start().catch(() => undefined)}>\n            Start\n          </button>\n          {error ? (\n            <p id=\"start-error\">\n              {error instanceof Error ? error.message : String(error)}\n            </p>\n          ) : null}\n        </div>\n      )}\n    </main>\n  );\n}\n"
+ },
+ {
+  "path": "sticky-notes/src/Note.tsx",
+  "text": "import { useEffect, useMemo } from 'react';\nimport { Held, Reticle } from 'quar-engine/react';\nimport * as THREE from 'three';\nimport type { Note } from './notes';\n\n/** A note's side: a large sticky note, 15 cm square. */\nconst SIZE = 0.15;\n\n/** A note's paper with its words on it, drawn on a canvas. */\nfunction useNoteTexture(text: string, colour: string) {\n  const texture = useMemo(() => {\n    const canvas = document.createElement('canvas');\n    canvas.width = canvas.height = 256;\n    const made = new THREE.CanvasTexture(canvas);\n    made.colorSpace = THREE.SRGBColorSpace;\n    return made;\n  }, []);\n  // Drawn again whenever the words or the colour change.\n  useEffect(() => {\n    drawNote(texture.image, text, colour);\n    texture.needsUpdate = true;\n  }, [texture, text, colour]);\n  useEffect(() => () => texture.dispose(), [texture]);\n  return texture;\n}\n\nfunction drawNote(\n  canvas: HTMLCanvasElement, text: string, paper: string,\n) {\n  const ctx = canvas.getContext('2d')!;\n  ctx.fillStyle = paper;\n  ctx.fillRect(0, 0, 256, 256);\n  ctx.fillStyle = '#2a2140';\n  // The largest type at which the words fit on the paper.\n  for (let size = 44; size >= 14; size -= 2) {\n    ctx.font = `700 ${size}px system-ui, sans-serif`;\n    const lines = wrap(ctx, text, 216);\n    if (lines.length * size * 1.2 <= 216 || size === 14) {\n      lines.forEach((line, i) => {\n        ctx.fillText(line, 20, 20 + size * (1 + i * 1.2));\n      });\n      return;\n    }\n  }\n}\n\n/** Words in lines no wider than `width`. */\nfunction wrap(\n  ctx: CanvasRenderingContext2D, text: string, width: number,\n) {\n  const lines: string[] = [];\n  let line = '';\n  for (const word of text.split(/\\s+/).filter(Boolean)) {\n    const longer = line ? `${line} ${word}` : word;\n    if (line && ctx.measureText(longer).width > width) {\n      lines.push(line);\n      line = word;\n    } else {\n      line = longer;\n    }\n  }\n  if (line) lines.push(line);\n  return lines;\n}\n\n/** A note on its wall, kept there by <Held>. */\nexport function StuckNote(\n  { note, chosen }: { note: Note; chosen: boolean },\n) {\n  const texture = useNoteTexture(note.text, note.colour);\n  const { position, quaternion } = note.place!;\n  return (\n    <Held name={`note-${note.id}`}\n      position={position} quaternion={quaternion}>\n      {/* Half a centimetre off the wall; the one chosen, 3 cm. */}\n      <mesh position-z={chosen ? 0.03 : 0.005}\n        scale={chosen ? SIZE * 1.1 : SIZE}>\n        <planeGeometry />\n        <meshBasicMaterial map={texture} toneMapped={false} />\n      </mesh>\n    </Held>\n  );\n}\n\n/** Where a note would go: a square on the wall, in its colour. */\nexport function NoteOutline({ colour }: { colour: string }) {\n  return (\n    <Reticle on=\"upright\">\n      {/* Its +Y is the wall's normal: laid flat on the wall. */}\n      <mesh rotation-x={-Math.PI / 2} scale={SIZE}>\n        <planeGeometry />\n        <meshBasicMaterial color={colour} transparent opacity={0.45}\n          depthWrite={false} toneMapped={false} />\n      </mesh>\n    </Reticle>\n  );\n}\n"
+ },
+ {
+  "path": "sticky-notes/src/ar.ts",
+  "text": "import {\n  preferenceFromAddress, threadFromAddress,\n} from 'quar-engine';\nimport { createAR } from 'quar-engine/react';\nimport { engineWorker, loadEngine } from 'quar-engine/load';\n\n// One AR session for the page: the <Canvas> runs it, a button\n// starts it, and the hooks read how it stands.\nexport const ar = createAR({\n  engine: loadEngine,\n  engineWorker,\n  // ?tracking=preview in the address: a made-up room on a computer.\n  prefer: preferenceFromAddress(),\n  engineThread: threadFromAddress(),\n});\n\n// For the browser's console: ar.session, ar.parts.scene.\ndeclare global {\n  interface Window {\n    ar: typeof ar;\n  }\n}\nwindow.ar = ar;\n"
+ },
+ {
+  "path": "sticky-notes/src/main.tsx",
+  "text": "import { StrictMode } from 'react';\nimport { createRoot } from 'react-dom/client';\nimport { App } from './App';\n\ncreateRoot(document.getElementById('root')!).render(\n  <StrictMode>\n    <App />\n  </StrictMode>,\n);\n"
+ },
+ {
+  "path": "sticky-notes/src/notes.ts",
+  "text": "import { wallAxes, type ARHit, type ARSession } from 'quar-engine';\nimport * as THREE from 'three';\n\n/** Where a note hangs: a place and a turn in the AR world. */\nexport interface Place {\n  position: [number, number, number];\n  quaternion: [number, number, number, number];\n}\n\nexport interface Note {\n  id: number;\n  text: string;\n  colour: string;\n  /** Where it hangs on a wall, or null: in the list only. */\n  place: Place | null;\n}\n\nexport const COLOURS = [\n  { name: 'Yellow', paper: '#ffe27a' },\n  { name: 'Pink', paper: '#ffa8ca' },\n  { name: 'Green', paper: '#b7ec9f' },\n  { name: 'Blue', paper: '#a8d8ff' },\n];\n\nconst KEPT = 'sticky-notes';\n\n/** The notes kept on this device, none of them on a wall. */\nexport function keptNotes(): Note[] {\n  try {\n    const kept = JSON.parse(localStorage.getItem(KEPT) ?? '[]');\n    return kept\n      .filter((note: Note) => typeof note.text === 'string')\n      .map((note: Note, i: number) => ({\n        id: i + 1, text: note.text, colour: note.colour, place: null,\n      }));\n  } catch {\n    return [];\n  }\n}\n\n/** Keep the words and colours. Where notes hang is not kept. */\nexport function keepNotes(notes: Note[]) {\n  const words = notes.map(({ text, colour }) => ({ text, colour }));\n  localStorage.setItem(KEPT, JSON.stringify(words));\n}\n\n/**\n * A note where the ring lands on a wall: flat on it, facing out of\n * it, and upright by the room's up, however the phone is tilted.\n */\nexport function onTheWall(\n  hit: ARHit, session: ARSession,\n): Place | null {\n  const axes = wallAxes(hit.normal, session.up);\n  if (!axes) return null;\n  const [x, y, z] = [axes.across, axes.plumb, axes.out]\n    .map((v) => new THREE.Vector3().fromArray(v));\n  const turn = new THREE.Quaternion().setFromRotationMatrix(\n    new THREE.Matrix4().makeBasis(x, y, z),\n  );\n  return {\n    position: [...hit.position],\n    quaternion: [turn.x, turn.y, turn.z, turn.w],\n  };\n}\n"
+ },
+ {
+  "path": "sticky-notes/src/tap.ts",
+  "text": "import { useEffect, useRef } from 'react';\nimport { isTap, isThePages } from 'quar-engine';\nimport { useAR } from 'quar-engine/react';\nimport * as THREE from 'three';\nimport { ar } from './ar';\n\n/** Calls `chose(id)` when a tap on the view lands on a note. */\nexport function useTapOnNotes(chose: (id: number) => void) {\n  const { session } = useAR(ar);\n  const latest = useRef(chose);\n  latest.current = chose;\n\n  useEffect(() => {\n    if (!session) return;\n    const stage = session.stage;\n    let down: PointerEvent | null = null;\n    // A press on the page's own buttons and fields is theirs.\n    const press = (event: PointerEvent) => {\n      down = isThePages(event.target) ? null : event;\n    };\n    const lift = (event: PointerEvent) => {\n      const was = down;\n      down = null;\n      if (!was || !session.running) return;\n      const moved = Math.hypot(\n        event.clientX - was.clientX, event.clientY - was.clientY,\n      );\n      if (!isTap(moved, event.timeStamp - was.timeStamp)) return;\n      const box = stage.getBoundingClientRect();\n      const id = noteAt(\n        (event.clientX - box.left) / box.width,\n        (event.clientY - box.top) / box.height,\n      );\n      if (id !== null) latest.current(id);\n    };\n    stage.addEventListener('pointerdown', press);\n    stage.addEventListener('pointerup', lift);\n    return () => {\n      stage.removeEventListener('pointerdown', press);\n      stage.removeEventListener('pointerup', lift);\n    };\n  }, [session]);\n}\n\n/** The note seen at (x, y) on the view, 0 to 1 each way; or null. */\nfunction noteAt(x: number, y: number): number | null {\n  const sight = ar.session?.lineOfSight(x, y);\n  const scene = ar.parts?.scene;\n  if (!sight || !scene) return null;\n  const caster = new THREE.Raycaster(\n    new THREE.Vector3().fromArray(sight.origin),\n    new THREE.Vector3().fromArray(sight.direction),\n  );\n  const notes = scene.children\n    .filter((thing) => thing.name.startsWith('note-'));\n  // The nearest thing hit, and the note it belongs to.\n  const [nearest] = caster.intersectObjects(notes, true);\n  let thing: THREE.Object3D | null = nearest?.object ?? null;\n  while (thing && !thing.name.startsWith('note-')) {\n    thing = thing.parent;\n  }\n  return thing ? Number(thing.name.slice('note-'.length)) : null;\n}\n"
+ },
+ {
+  "path": "sticky-notes/tsconfig.json",
+  "text": "{\n  \"compilerOptions\": {\n    \"target\": \"ES2022\",\n    \"module\": \"ESNext\",\n    \"moduleResolution\": \"bundler\",\n    \"jsx\": \"react-jsx\",\n    \"lib\": [\"ES2022\", \"DOM\", \"DOM.Iterable\"],\n    \"strict\": true,\n    \"noEmit\": true,\n    \"skipLibCheck\": true,\n    \"isolatedModules\": true\n  },\n  \"include\": [\"src\"]\n}\n"
+ },
+ {
+  "path": "sticky-notes/vite.config.js",
+  "text": "import { defineConfig } from 'vite';\n\nexport default defineConfig({\n  // QUAR finds its engine's WebAssembly and its worker beside its\n  // own files: Vite must serve the package as it is, not bundle it\n  // beforehand with the other dependencies.\n  optimizeDeps: { exclude: ['quar-engine'] },\n  // The tracker's worker is a module, as the page is.\n  worker: { format: 'es' },\n  // Paths relative to the page: dist/ works in any folder of a site.\n  base: './',\n  // Three.js alone is about 700 KB: one script is fine at this size.\n  build: { chunkSizeWarningLimit: 1600 },\n});\n"
+ },
+ {
   "path": "README.txt",
   "text": "QUAR starter\n============\n\nA folder to build AR pages in, with QUAR in it. It is a web site of its\nown: serve it as it is, and open its pages in a browser.\n\nWhat is in it\n\n  index.html             a list of the pages below\n  first-page.html ...    the finished page of each tutorial\n  quar/                  QUAR: the AR session (quar-sdk.js), the engine\n                         (pkg/), the worker that runs the engine off the\n                         page's main thread, and the licence\n  vendor/                Three.js with its glTF loader, and A-Frame, with\n                         their licences\n  model.glb              the armchair the model and gestures tutorials\n                         load (CC0), and\n  model.txt              where it came from\n  picture.jpg            the picture the picture tutorial looks for\n  qr-code.svg            a QR code for the QR code tutorial\n  tests/                 tests of floors-and-tables.html that run without\n                         a phone (the tutorial \"Testing without a phone\")\n\nThe tutorials on faces and hands are not in it: their pages, QUAR's face\nand hands modules and Google's MediaPipe come in a zip of their own\n(quar-faces-and-hands.zip), laid out as this one is.\n\nTrying a page on this computer\n\n  In a terminal, in this folder:\n\n    python3 -m http.server 8000\n\n  (or `npx serve`, or any server of static files), then open\n  http://localhost:8000/ in Chrome, Edge, Firefox or Safari.\n\n  A browser lets a page use the camera on localhost. A laptop's camera\n  faces you, not the room, so add ?tracking=preview to a page's address to\n  try it in a made-up room instead: drag to look round, W A S D to walk.\n\nTesting a page without a phone\n\n  With Node.js 20 or later, in a terminal, in the folder tests/:\n\n    npm install\n    npx playwright install chromium\n    npx playwright test\n\n  Playwright serves this folder, opens floors-and-tables.html in a\n  Chromium the size of a phone, and runs it in the made-up room, on an\n  emulated phone's own AR (Meta's IWER) and on QUAR's engine. Copy\n  floors-and-tables.spec.mjs to test a page of your own.\n\nTrying a page on a phone\n\n  A phone gives the camera and the motion sensors only to a page served\n  over HTTPS. Two ways:\n\n  - Put the folder on an HTTPS host. GitHub Pages is free: push the folder\n    to a repository, and in its settings choose Pages, then the branch.\n  - Android, with Chrome, over a USB cable: on the computer open\n    chrome://inspect/#devices, choose \"Port forwarding\", forward port 8000\n    to localhost:8000, then open http://localhost:8000/ on the phone.\n\nOn an iPhone a page runs on the QUAR engine. On an Android phone with\nGoogle's ARCore, Chrome runs it on its own AR, and ?tracking=engine runs it\non the engine instead, to compare the two.\n\nThe tutorials: https://engine.quar.pro/tutorials/\nQUAR: https://github.com/FunwayHQ/quar_engine (MIT licence, quar/LICENSE.txt)\n"
  },
@@ -97,7 +141,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=7614298f10"
+  "url": "../assets/quar-sdk.js?v=648a5ca8e9"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -105,11 +149,11 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=7614298f10"
+  "url": "../pkg/quar_engine.js?v=648a5ca8e9"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=7614298f10"
+  "url": "../pkg/quar_engine_bg.wasm?v=648a5ca8e9"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -117,7 +161,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=7614298f10"
+  "url": "../assets/vendor/three.module.min.js?v=648a5ca8e9"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -125,7 +169,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/aframe.min.js",
-  "url": "../assets/vendor/aframe.min.js?v=7614298f10"
+  "url": "../assets/vendor/aframe.min.js?v=648a5ca8e9"
  },
  {
   "path": "vendor/LICENSE-aframe.txt",
@@ -133,11 +177,11 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/GLTFLoader.min.js",
-  "url": "../assets/vendor/GLTFLoader.min.js?v=7614298f10"
+  "url": "../assets/vendor/GLTFLoader.min.js?v=648a5ca8e9"
  },
  {
   "path": "vendor/RoomEnvironment.min.js",
-  "url": "../assets/vendor/RoomEnvironment.min.js?v=7614298f10"
+  "url": "../assets/vendor/RoomEnvironment.min.js?v=648a5ca8e9"
  },
  {
   "path": "picture.jpg",
@@ -175,7 +219,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=7614298f10"
+  "url": "../assets/vendor/three.module.min.js?v=648a5ca8e9"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -183,7 +227,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "quar/quar-face.js",
-  "url": "../assets/quar-face.js?v=7614298f10"
+  "url": "../assets/quar-face.js?v=648a5ca8e9"
  },
  {
   "path": "quar/quar-face.d.ts",
@@ -191,7 +235,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "quar/quar-hands.js",
-  "url": "../assets/quar-hands.js?v=7614298f10"
+  "url": "../assets/quar-hands.js?v=648a5ca8e9"
  },
  {
   "path": "quar/quar-hands.d.ts",
@@ -253,7 +297,7 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=7614298f10"
+  "url": "../assets/quar-sdk.js?v=648a5ca8e9"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -261,11 +305,11 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=7614298f10"
+  "url": "../pkg/quar_engine.js?v=648a5ca8e9"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=7614298f10"
+  "url": "../pkg/quar_engine_bg.wasm?v=648a5ca8e9"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -273,7 +317,7 @@ export const SKY_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=7614298f10"
+  "url": "../assets/vendor/three.module.min.js?v=648a5ca8e9"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -281,7 +325,7 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/quar-sky.js",
-  "url": "../assets/quar-sky.js?v=7614298f10"
+  "url": "../assets/quar-sky.js?v=648a5ca8e9"
  },
  {
   "path": "quar/quar-sky.d.ts",
@@ -335,7 +379,7 @@ export const SPLAT_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=7614298f10"
+  "url": "../assets/quar-sdk.js?v=648a5ca8e9"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -343,11 +387,11 @@ export const SPLAT_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=7614298f10"
+  "url": "../pkg/quar_engine.js?v=648a5ca8e9"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=7614298f10"
+  "url": "../pkg/quar_engine_bg.wasm?v=648a5ca8e9"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -355,7 +399,7 @@ export const SPLAT_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=7614298f10"
+  "url": "../assets/vendor/three.module.min.js?v=648a5ca8e9"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -363,7 +407,7 @@ export const SPLAT_FILES = [
  },
  {
   "path": "vendor/Pass.min.js",
-  "url": "../assets/vendor/Pass.min.js?v=7614298f10"
+  "url": "../assets/vendor/Pass.min.js?v=648a5ca8e9"
  },
  {
   "path": "vendor/spark/2.4.0/spark.module.min.js",
@@ -380,5 +424,111 @@ export const SPLAT_FILES = [
  {
   "path": "splat.txt",
   "url": "../assets/models/potted_plant_02-1.txt"
+ }
+];
+export const REACT_FILES = [
+ {
+  "path": ".gitignore",
+  "text": "node_modules/\ndist/\n"
+ },
+ {
+  "path": "index.html",
+  "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\"\n    content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n  <title>Sticky notes</title>\n  <style>\n    html, body {\n      margin: 0; height: 100%;\n      background: #000; color: #fff;\n      font: 16px/1.4 system-ui, sans-serif;\n    }\n    #stage { position: fixed; inset: 0; overflow: hidden; }\n    #hint {\n      position: absolute; left: 16px; right: 16px; margin: 0 auto;\n      top: calc(env(safe-area-inset-top) + 16px);\n      max-width: 420px; padding: 10px 14px; border-radius: 12px;\n      background: rgba(0, 0, 0, 0.6); text-align: center;\n    }\n    #panel {\n      position: absolute; left: 0; right: 0; bottom: 0;\n      padding: 12px 16px calc(env(safe-area-inset-bottom) + 16px);\n      display: flex; flex-direction: column; align-items: center;\n      gap: 10px;\n    }\n    #write {\n      display: flex; gap: 8px; align-items: center;\n      width: min(100%, 460px);\n    }\n    #write input[type=text] {\n      flex: 1; min-width: 0; font: inherit; padding: 10px 12px;\n      border: 0; border-radius: 10px;\n    }\n    .colours {\n      display: flex; gap: 6px; border: 0; margin: 0; padding: 0;\n    }\n    .colours label {\n      width: 28px; height: 28px; border-radius: 50%;\n      border: 2px solid rgba(255, 255, 255, 0.5);\n    }\n    .colours label:has(:checked) {\n      border-color: #fff; outline: 2px solid #fff;\n    }\n    .colours input {\n      opacity: 0; width: 100%; height: 100%; margin: 0;\n    }\n    .colours legend {\n      position: absolute; width: 1px; height: 1px;\n      overflow: hidden; clip-path: inset(50%);\n    }\n    button {\n      font: inherit; padding: 10px 20px; border: 0;\n      border-radius: 999px; background: #fff; color: #000;\n    }\n    button:disabled { opacity: 0.45; }\n    details {\n      width: min(100%, 460px); max-height: 40vh; overflow: auto;\n      background: rgba(0, 0, 0, 0.7); border-radius: 12px;\n    }\n    summary { padding: 10px 14px; cursor: pointer; }\n    #list { list-style: none; margin: 0; padding: 0 10px 10px; }\n    #list li {\n      display: flex; gap: 6px; align-items: center; flex-wrap: wrap;\n      padding: 8px; border-radius: 8px;\n    }\n    #list li.chosen { background: rgba(255, 255, 255, 0.18); }\n    #list .words {\n      flex: 1 1 100%; text-align: left; padding: 4px 10px;\n      border: 0; border-left: 10px solid; border-radius: 4px;\n      background: none; color: #fff;\n    }\n    #list button { padding: 6px 14px; }\n    #start {\n      position: fixed; inset: 0; padding: 24px;\n      display: flex; flex-direction: column; gap: 12px;\n      align-items: center; justify-content: center;\n      background: #111; text-align: center;\n    }\n    #start-error { color: #ff9a8a; max-width: 30em; }\n  </style>\n</head>\n<body>\n  <div id=\"root\"></div>\n  <script type=\"module\" src=\"/src/main.tsx\"></script>\n</body>\n</html>\n"
+ },
+ {
+  "path": "package.json",
+  "text": "{\n  \"name\": \"sticky-notes\",\n  \"private\": true,\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"scripts\": {\n    \"dev\": \"vite\",\n    \"build\": \"tsc && vite build\",\n    \"preview\": \"vite preview\"\n  },\n  \"dependencies\": {\n    \"@react-three/fiber\": \"9.8.2\",\n    \"quar-engine\": \"file:./quar-engine\",\n    \"react\": \"19.3.1\",\n    \"react-dom\": \"19.3.1\",\n    \"three\": \"0.187.0\"\n  },\n  \"devDependencies\": {\n    \"@types/react\": \"19.3.4\",\n    \"@types/react-dom\": \"19.3.0\",\n    \"@types/three\": \"0.187.0\",\n    \"typescript\": \"5.9.3\",\n    \"vite\": \"8.4.4\"\n  }\n}\n"
+ },
+ {
+  "path": "src/App.tsx",
+  "text": "import { useEffect, useState } from 'react';\nimport { Canvas } from '@react-three/fiber';\nimport {\n  AR, Pointer, Surfaces, useAR, useCoaching,\n} from 'quar-engine/react';\nimport { ar } from './ar';\nimport {\n  COLOURS, keepNotes, keptNotes, onTheWall, type Note,\n} from './notes';\nimport { NoteOutline, StuckNote } from './Note';\nimport { useTapOnNotes } from './tap';\n\nexport function App() {\n  const { session, running, starting, error, aiming } = useAR(ar);\n  const [notes, setNotes] = useState<Note[]>(keptNotes);\n  const [words, setWords] = useState('');\n  const [colour, setColour] = useState(COLOURS[0].paper);\n  const [chosen, setChosen] = useState<number | null>(null);\n  const [listOpen, setListOpen] = useState(false);\n\n  useEffect(() => keepNotes(notes), [notes]);\n\n  // A new world (the AR view ended, or tracking began afresh): the\n  // notes come off their walls, and stay in the list.\n  useEffect(() => {\n    if (!session) return;\n    const takeAllDown = () => setNotes((all) =>\n      all.map((note) => ({ ...note, place: null })));\n    const offs = [session.onEnd(takeAllDown),\n      session.onReset(takeAllDown)];\n    return () => offs.forEach((off) => off());\n  }, [session]);\n\n  /** Where the outline is now, as a place for a note; or null. */\n  const here = () => {\n    const hit = ar.aim;\n    return hit && session ? onTheWall(hit, session) : null;\n  };\n\n  const stickNew = () => {\n    const place = here();\n    if (!place || !words.trim()) return;\n    const id = Math.max(0, ...notes.map((note) => note.id)) + 1;\n    const text = words.trim();\n    setNotes([...notes, { id, text, colour, place }]);\n    setWords('');\n  };\n\n  const change = (id: number, how: (note: Note) => Note) =>\n    setNotes(notes.map((note) => note.id === id ? how(note) : note));\n  const stickAgain = (id: number) => {\n    const place = here();\n    if (place) change(id, (note) => ({ ...note, place }));\n  };\n  const takeDown = (id: number) =>\n    change(id, (note) => ({ ...note, place: null }));\n  const throwAway = (id: number) =>\n    setNotes(notes.filter((note) => note.id !== id));\n\n  // A tap on a note in the view chooses it, and opens the list.\n  useTapOnNotes((id) => {\n    setChosen(id);\n    setListOpen(true);\n  });\n\n  // What the tracking needs first (to slow down, to see a wall),\n  // then what to do here.\n  const advice = useCoaching({ surfaces: 'upright' }, ar);\n  const hint = advice?.words ?? (aiming\n    ? 'Write a note, then stick it where the square is.'\n    : 'Point the phone at a wall.');\n\n  return (\n    <main>\n      <div id=\"stage\" ref={ar.stage}>\n        {/* Presses go through the canvas to the stage. */}\n        <Canvas flat style={{ pointerEvents: 'none' }}\n          camera={{ near: 0.01, far: 100 }}>\n          <AR store={ar}>\n            <Surfaces />\n            <Pointer />\n            <NoteOutline colour={colour} />\n            {notes.map((note) => note.place && (\n              <StuckNote key={note.id} note={note}\n                chosen={note.id === chosen} />\n            ))}\n          </AR>\n        </Canvas>\n        {running && (\n          <>\n            <p id=\"hint\" role=\"status\">{hint}</p>\n            <div id=\"panel\">\n              <form id=\"write\" onSubmit={(event) => {\n                event.preventDefault();\n                stickNew();\n              }}>\n                <input type=\"text\" value={words} maxLength={80}\n                  aria-label=\"The note's words\"\n                  placeholder=\"Write a note\"\n                  onChange={(event) =>\n                    setWords(event.target.value)} />\n                <fieldset className=\"colours\">\n                  <legend>Colour</legend>\n                  {COLOURS.map(({ name, paper }) => (\n                    <label key={paper} style={{ background: paper }}>\n                      <input type=\"radio\" name=\"colour\"\n                        aria-label={name} checked={colour === paper}\n                        onChange={() => setColour(paper)} />\n                    </label>\n                  ))}\n                </fieldset>\n                <button type=\"submit\" id=\"stick-btn\"\n                  disabled={!aiming || !words.trim()}>\n                  Stick it\n                </button>\n              </form>\n              <details open={listOpen}\n                onToggle={(event) =>\n                  setListOpen(event.currentTarget.open)}>\n                <summary>Notes ({notes.length})</summary>\n                <ul id=\"list\">\n                  {notes.map((note) => (\n                    <li key={note.id} data-note={note.id}\n                      className={note.id === chosen ? 'chosen' : ''}>\n                      <button type=\"button\" className=\"words\"\n                        style={{ borderColor: note.colour }}\n                        aria-pressed={note.id === chosen}\n                        onClick={() => setChosen(\n                          note.id === chosen ? null : note.id)}>\n                        {note.text}\n                      </button>\n                      {note.place ? (\n                        <button type=\"button\"\n                          onClick={() => takeDown(note.id)}>\n                          Take down\n                        </button>\n                      ) : (\n                        <button type=\"button\" disabled={!aiming}\n                          onClick={() => stickAgain(note.id)}>\n                          Stick it here\n                        </button>\n                      )}\n                      <button type=\"button\"\n                        aria-label={`Throw away: ${note.text}`}\n                        onClick={() => throwAway(note.id)}>\n                        Throw away\n                      </button>\n                    </li>\n                  ))}\n                </ul>\n              </details>\n            </div>\n          </>\n        )}\n      </div>\n\n      {!running && (\n        <div id=\"start\">\n          <h1>Sticky notes</h1>\n          <p>Write a note, and stick it on a wall.</p>\n          {/* start() must be called in the tap itself. Its errors\n              are kept in useAR's `error`, written for people. */}\n          <button type=\"button\" id=\"start-btn\"\n            disabled={!session || starting}\n            onClick={() => ar.start().catch(() => undefined)}>\n            Start\n          </button>\n          {error ? (\n            <p id=\"start-error\">\n              {error instanceof Error ? error.message : String(error)}\n            </p>\n          ) : null}\n        </div>\n      )}\n    </main>\n  );\n}\n"
+ },
+ {
+  "path": "src/Note.tsx",
+  "text": "import { useEffect, useMemo } from 'react';\nimport { Held, Reticle } from 'quar-engine/react';\nimport * as THREE from 'three';\nimport type { Note } from './notes';\n\n/** A note's side: a large sticky note, 15 cm square. */\nconst SIZE = 0.15;\n\n/** A note's paper with its words on it, drawn on a canvas. */\nfunction useNoteTexture(text: string, colour: string) {\n  const texture = useMemo(() => {\n    const canvas = document.createElement('canvas');\n    canvas.width = canvas.height = 256;\n    const made = new THREE.CanvasTexture(canvas);\n    made.colorSpace = THREE.SRGBColorSpace;\n    return made;\n  }, []);\n  // Drawn again whenever the words or the colour change.\n  useEffect(() => {\n    drawNote(texture.image, text, colour);\n    texture.needsUpdate = true;\n  }, [texture, text, colour]);\n  useEffect(() => () => texture.dispose(), [texture]);\n  return texture;\n}\n\nfunction drawNote(\n  canvas: HTMLCanvasElement, text: string, paper: string,\n) {\n  const ctx = canvas.getContext('2d')!;\n  ctx.fillStyle = paper;\n  ctx.fillRect(0, 0, 256, 256);\n  ctx.fillStyle = '#2a2140';\n  // The largest type at which the words fit on the paper.\n  for (let size = 44; size >= 14; size -= 2) {\n    ctx.font = `700 ${size}px system-ui, sans-serif`;\n    const lines = wrap(ctx, text, 216);\n    if (lines.length * size * 1.2 <= 216 || size === 14) {\n      lines.forEach((line, i) => {\n        ctx.fillText(line, 20, 20 + size * (1 + i * 1.2));\n      });\n      return;\n    }\n  }\n}\n\n/** Words in lines no wider than `width`. */\nfunction wrap(\n  ctx: CanvasRenderingContext2D, text: string, width: number,\n) {\n  const lines: string[] = [];\n  let line = '';\n  for (const word of text.split(/\\s+/).filter(Boolean)) {\n    const longer = line ? `${line} ${word}` : word;\n    if (line && ctx.measureText(longer).width > width) {\n      lines.push(line);\n      line = word;\n    } else {\n      line = longer;\n    }\n  }\n  if (line) lines.push(line);\n  return lines;\n}\n\n/** A note on its wall, kept there by <Held>. */\nexport function StuckNote(\n  { note, chosen }: { note: Note; chosen: boolean },\n) {\n  const texture = useNoteTexture(note.text, note.colour);\n  const { position, quaternion } = note.place!;\n  return (\n    <Held name={`note-${note.id}`}\n      position={position} quaternion={quaternion}>\n      {/* Half a centimetre off the wall; the one chosen, 3 cm. */}\n      <mesh position-z={chosen ? 0.03 : 0.005}\n        scale={chosen ? SIZE * 1.1 : SIZE}>\n        <planeGeometry />\n        <meshBasicMaterial map={texture} toneMapped={false} />\n      </mesh>\n    </Held>\n  );\n}\n\n/** Where a note would go: a square on the wall, in its colour. */\nexport function NoteOutline({ colour }: { colour: string }) {\n  return (\n    <Reticle on=\"upright\">\n      {/* Its +Y is the wall's normal: laid flat on the wall. */}\n      <mesh rotation-x={-Math.PI / 2} scale={SIZE}>\n        <planeGeometry />\n        <meshBasicMaterial color={colour} transparent opacity={0.45}\n          depthWrite={false} toneMapped={false} />\n      </mesh>\n    </Reticle>\n  );\n}\n"
+ },
+ {
+  "path": "src/ar.ts",
+  "text": "import {\n  preferenceFromAddress, threadFromAddress,\n} from 'quar-engine';\nimport { createAR } from 'quar-engine/react';\nimport { engineWorker, loadEngine } from 'quar-engine/load';\n\n// One AR session for the page: the <Canvas> runs it, a button\n// starts it, and the hooks read how it stands.\nexport const ar = createAR({\n  engine: loadEngine,\n  engineWorker,\n  // ?tracking=preview in the address: a made-up room on a computer.\n  prefer: preferenceFromAddress(),\n  engineThread: threadFromAddress(),\n});\n\n// For the browser's console: ar.session, ar.parts.scene.\ndeclare global {\n  interface Window {\n    ar: typeof ar;\n  }\n}\nwindow.ar = ar;\n"
+ },
+ {
+  "path": "src/main.tsx",
+  "text": "import { StrictMode } from 'react';\nimport { createRoot } from 'react-dom/client';\nimport { App } from './App';\n\ncreateRoot(document.getElementById('root')!).render(\n  <StrictMode>\n    <App />\n  </StrictMode>,\n);\n"
+ },
+ {
+  "path": "src/notes.ts",
+  "text": "import { wallAxes, type ARHit, type ARSession } from 'quar-engine';\nimport * as THREE from 'three';\n\n/** Where a note hangs: a place and a turn in the AR world. */\nexport interface Place {\n  position: [number, number, number];\n  quaternion: [number, number, number, number];\n}\n\nexport interface Note {\n  id: number;\n  text: string;\n  colour: string;\n  /** Where it hangs on a wall, or null: in the list only. */\n  place: Place | null;\n}\n\nexport const COLOURS = [\n  { name: 'Yellow', paper: '#ffe27a' },\n  { name: 'Pink', paper: '#ffa8ca' },\n  { name: 'Green', paper: '#b7ec9f' },\n  { name: 'Blue', paper: '#a8d8ff' },\n];\n\nconst KEPT = 'sticky-notes';\n\n/** The notes kept on this device, none of them on a wall. */\nexport function keptNotes(): Note[] {\n  try {\n    const kept = JSON.parse(localStorage.getItem(KEPT) ?? '[]');\n    return kept\n      .filter((note: Note) => typeof note.text === 'string')\n      .map((note: Note, i: number) => ({\n        id: i + 1, text: note.text, colour: note.colour, place: null,\n      }));\n  } catch {\n    return [];\n  }\n}\n\n/** Keep the words and colours. Where notes hang is not kept. */\nexport function keepNotes(notes: Note[]) {\n  const words = notes.map(({ text, colour }) => ({ text, colour }));\n  localStorage.setItem(KEPT, JSON.stringify(words));\n}\n\n/**\n * A note where the ring lands on a wall: flat on it, facing out of\n * it, and upright by the room's up, however the phone is tilted.\n */\nexport function onTheWall(\n  hit: ARHit, session: ARSession,\n): Place | null {\n  const axes = wallAxes(hit.normal, session.up);\n  if (!axes) return null;\n  const [x, y, z] = [axes.across, axes.plumb, axes.out]\n    .map((v) => new THREE.Vector3().fromArray(v));\n  const turn = new THREE.Quaternion().setFromRotationMatrix(\n    new THREE.Matrix4().makeBasis(x, y, z),\n  );\n  return {\n    position: [...hit.position],\n    quaternion: [turn.x, turn.y, turn.z, turn.w],\n  };\n}\n"
+ },
+ {
+  "path": "src/tap.ts",
+  "text": "import { useEffect, useRef } from 'react';\nimport { isTap, isThePages } from 'quar-engine';\nimport { useAR } from 'quar-engine/react';\nimport * as THREE from 'three';\nimport { ar } from './ar';\n\n/** Calls `chose(id)` when a tap on the view lands on a note. */\nexport function useTapOnNotes(chose: (id: number) => void) {\n  const { session } = useAR(ar);\n  const latest = useRef(chose);\n  latest.current = chose;\n\n  useEffect(() => {\n    if (!session) return;\n    const stage = session.stage;\n    let down: PointerEvent | null = null;\n    // A press on the page's own buttons and fields is theirs.\n    const press = (event: PointerEvent) => {\n      down = isThePages(event.target) ? null : event;\n    };\n    const lift = (event: PointerEvent) => {\n      const was = down;\n      down = null;\n      if (!was || !session.running) return;\n      const moved = Math.hypot(\n        event.clientX - was.clientX, event.clientY - was.clientY,\n      );\n      if (!isTap(moved, event.timeStamp - was.timeStamp)) return;\n      const box = stage.getBoundingClientRect();\n      const id = noteAt(\n        (event.clientX - box.left) / box.width,\n        (event.clientY - box.top) / box.height,\n      );\n      if (id !== null) latest.current(id);\n    };\n    stage.addEventListener('pointerdown', press);\n    stage.addEventListener('pointerup', lift);\n    return () => {\n      stage.removeEventListener('pointerdown', press);\n      stage.removeEventListener('pointerup', lift);\n    };\n  }, [session]);\n}\n\n/** The note seen at (x, y) on the view, 0 to 1 each way; or null. */\nfunction noteAt(x: number, y: number): number | null {\n  const sight = ar.session?.lineOfSight(x, y);\n  const scene = ar.parts?.scene;\n  if (!sight || !scene) return null;\n  const caster = new THREE.Raycaster(\n    new THREE.Vector3().fromArray(sight.origin),\n    new THREE.Vector3().fromArray(sight.direction),\n  );\n  const notes = scene.children\n    .filter((thing) => thing.name.startsWith('note-'));\n  // The nearest thing hit, and the note it belongs to.\n  const [nearest] = caster.intersectObjects(notes, true);\n  let thing: THREE.Object3D | null = nearest?.object ?? null;\n  while (thing && !thing.name.startsWith('note-')) {\n    thing = thing.parent;\n  }\n  return thing ? Number(thing.name.slice('note-'.length)) : null;\n}\n"
+ },
+ {
+  "path": "tsconfig.json",
+  "text": "{\n  \"compilerOptions\": {\n    \"target\": \"ES2022\",\n    \"module\": \"ESNext\",\n    \"moduleResolution\": \"bundler\",\n    \"jsx\": \"react-jsx\",\n    \"lib\": [\"ES2022\", \"DOM\", \"DOM.Iterable\"],\n    \"strict\": true,\n    \"noEmit\": true,\n    \"skipLibCheck\": true,\n    \"isolatedModules\": true\n  },\n  \"include\": [\"src\"]\n}\n"
+ },
+ {
+  "path": "vite.config.js",
+  "text": "import { defineConfig } from 'vite';\n\nexport default defineConfig({\n  // QUAR finds its engine's WebAssembly and its worker beside its\n  // own files: Vite must serve the package as it is, not bundle it\n  // beforehand with the other dependencies.\n  optimizeDeps: { exclude: ['quar-engine'] },\n  // The tracker's worker is a module, as the page is.\n  worker: { format: 'es' },\n  // Paths relative to the page: dist/ works in any folder of a site.\n  base: './',\n  // Three.js alone is about 700 KB: one script is fine at this size.\n  build: { chunkSizeWarningLimit: 1600 },\n});\n"
+ },
+ {
+  "path": "README.md",
+  "text": "# Sticky notes, in React\n\nThe finished project of QUAR's tutorial \"Sticky notes in React\"\n(https://engine.quar.pro/tutorials/react.html): notes written in a React\nform and stuck on the walls of a room, with React Three Fiber and QUAR.\n\n## Running it\n\nYou need Node.js 20.19 or later (Vite 8 asks for it). In this folder:\n\n    npm install\n    npm run dev\n\nThen open the address Vite gives, with `?tracking=preview` at its end, on\nthis computer: a made-up room stands in for a phone's camera. Drag to look\nround, and walk with W, A, S and D.\n\n## On a phone\n\nA phone gives the camera and the motion sensors only to a page served over\nHTTPS (or from localhost). `npm run build` writes the page to `dist/`; put\nthat folder on any HTTPS host (GitHub Pages will do). On Android, over a USB\ncable, Chrome's port forwarding (chrome://inspect/#devices) from port 5173\nto localhost:5173 serves `npm run dev` to the phone as localhost.\n\n## QUAR\n\nQUAR is not on npm yet. Its package is here, in `quar-engine/`, and\npackage.json installs it from that folder:\n\n    \"quar-engine\": \"file:./quar-engine\"\n\nOnce it is on npm, run `npm install quar-engine`, which puts the version from\nnpm in package.json in its place, then delete `quar-engine/`.\n\n`quar-engine/` is the package as QUAR's site carries it: ES modules only (the\nCommonJS build is left out, and so are the package.json's `main` and\n`require` that name it), with the engine in `engine/`. SOURCE.txt says where\nand when these files were put together.\n\n## Licences\n\nQUAR is MIT (quar-engine/LICENSE). React, React Three Fiber, Three.js and\nVite come from npm under their own licences (all MIT).\n"
+ },
+ {
+  "path": "quar-engine/LICENSE",
+  "text": "MIT License\n\nCopyright (c) 2026 Funway Interactive SRL\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n"
+ },
+ {
+  "path": "quar-engine/package.json",
+  "url": "../assets/quar-engine/package.json"
+ },
+ {
+  "path": "quar-engine/README.md",
+  "url": "../assets/quar-engine/README.txt"
+ },
+ {
+  "path": "quar-engine/load.js",
+  "url": "../assets/quar-engine/load.js?v=648a5ca8e9"
+ },
+ {
+  "path": "quar-engine/load.d.ts",
+  "url": "../assets/quar-engine/load.d.ts?v=0"
+ },
+ {
+  "path": "quar-engine/worker.js",
+  "url": "../assets/quar-engine/worker.js?v=648a5ca8e9"
+ },
+ {
+  "path": "quar-engine/dist/quar-sdk.esm.js",
+  "url": "../assets/quar-engine/quar-sdk.esm.js?v=648a5ca8e9"
+ },
+ {
+  "path": "quar-engine/dist/quar-sdk.d.ts",
+  "url": "../assets/quar-engine/quar-sdk.d.ts?v=0"
+ },
+ {
+  "path": "quar-engine/dist/quar-react.js",
+  "url": "../assets/quar-engine/quar-react.js?v=648a5ca8e9"
+ },
+ {
+  "path": "quar-engine/dist/quar-react.d.ts",
+  "url": "../assets/quar-engine/quar-react.d.ts?v=0"
+ },
+ {
+  "path": "quar-engine/engine/quar_engine.js",
+  "url": "../pkg/quar_engine.js?v=648a5ca8e9"
+ },
+ {
+  "path": "quar-engine/engine/quar_engine.d.ts",
+  "url": "../pkg/quar_engine.d.ts?v=0"
+ },
+ {
+  "path": "quar-engine/engine/quar_engine_bg.wasm",
+  "url": "../pkg/quar_engine_bg.wasm?v=648a5ca8e9"
+ },
+ {
+  "path": "quar-engine/engine/quar_engine_bg.wasm.d.ts",
+  "url": "../pkg/quar_engine_bg.wasm.d.ts?v=0"
  }
 ];

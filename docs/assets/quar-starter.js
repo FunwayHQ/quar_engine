@@ -4,8 +4,9 @@
  * the QUAR starter (QUAR, Three.js, A-Frame and most finished pages); faces
  * and hands (their two pages, the face and hands modules, MediaPipe and its
  * models, Three.js); the sky (its page, QUAR, the sky module, MediaPipe and
- * the sky model, Three.js); and the splat (its page, QUAR, World Labs'
- * Spark, the splat, Three.js). What goes in each is listed by
+ * the sky model, Three.js); the splat (its page, QUAR, World Labs' Spark,
+ * the splat, Three.js); and the React project (its sources, and QUAR's npm
+ * package as a folder). What goes in each is listed by
  * scripts/build-site.py (quar-starter-files.js), the finished pages as a
  * reader writes them. This file fetches what is not written there, and
  * packs it all.
@@ -14,18 +15,20 @@
  * the button downloads quar-starter.zip; `#faces-and-hands-btn` (and
  * `#faces-and-hands-status`), quar-faces-and-hands.zip; `#sky-btn` (and
  * `#sky-status`), quar-sky.zip; `#splat-btn` (and `#splat-status`),
- * quar-splat.zip.
+ * quar-splat.zip; `#react-btn` (and `#react-status`), quar-sticky-notes.zip,
+ * the React tutorial's Vite project with QUAR's npm package as a folder.
  */
 
 import {
-  FACES_AND_HANDS_FILES, SKY_FILES, SPLAT_FILES, STARTER_FILES,
-} from './quar-starter-files.js?v=7614298f10';
+  FACES_AND_HANDS_FILES, REACT_FILES, SKY_FILES, SPLAT_FILES, STARTER_FILES,
+} from './quar-starter-files.js?v=648a5ca8e9';
 
 /**
  * The zips, by name: the folder each unpacks into, what it holds, and its
  * own SOURCE and README files. They are laid out alike, and a file two of
  * them hold is the same file, so any can be unpacked over another; these
- * two files are named apart for that.
+ * two files are named apart for that. The React project is a folder of its
+ * own.
  */
 export const DOWNLOADS = {
   starter: {
@@ -59,6 +62,15 @@ export const DOWNLOADS = {
     readme: 'README-splat.txt',
     what: "QUAR's AR session and engine as the tutorial on\nsplats uses them, with World Labs' Spark and the\ntutorial's splat",
     again: 'download the zip again and copy its quar/ and\nvendor/ folders over these.',
+  },
+  // A Vite project of its own, not laid out as the others.
+  react: {
+    folder: 'quar-sticky-notes',
+    files: REACT_FILES,
+    source: 'SOURCE.txt',
+    readme: 'README.md',
+    what: "the React tutorial's project, with QUAR's npm\npackage (quar-engine) as a folder, quar-engine/",
+    again: 'download the zip again, copy its quar-engine/\nfolder over this one and run npm install; or,\nonce QUAR is on npm, install it from there.',
   },
 };
 
@@ -166,8 +178,8 @@ function sourceText(download, date) {
 }
 
 /**
- * A zip (`name`: 'starter' unless given, 'faces-and-hands', 'sky' or
- * 'splat').
+ * A zip (`name`: 'starter' unless given, 'faces-and-hands', 'sky',
+ * 'splat' or 'react').
  * `onProgress(done, all)` is told as the files come. Throws if a file
  * cannot be fetched.
  */

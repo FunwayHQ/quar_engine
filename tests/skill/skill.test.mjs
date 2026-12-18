@@ -126,7 +126,7 @@ test('every piece of page code in the skill is cut from a starter page or from t
       while (end < lines.length && !/^\s*```\s*$/.test(lines[end])) end += 1;
       const language = fence[2];
       const where = `${path.basename(document)}:${i + 1}`;
-      if (['js', 'javascript', 'html', 'ts', 'typescript'].includes(language)) {
+      if (['js', 'javascript', 'html', 'ts', 'typescript', 'tsx', 'jsx'].includes(language)) {
         let before = i - 1;
         while (before >= 0 && lines[before].trim() === '') before -= 1;
         const marker = /^\s*<!-- (from|compiled in) ([\w./-]+) -->\s*$/.exec(lines[before] ?? '');

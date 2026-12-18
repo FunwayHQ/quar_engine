@@ -1,0 +1,42 @@
+modern_coffee_table_01-1k-1.glb
+
+"Modern Coffee Table 01" by Amin, from Poly Haven: a low coffee table, a concrete top on folded oak legs,
+1.20 m wide, 60 cm deep and 39 cm high, in metres, its front
+facing +z. 4,504 triangles, with its pictures at 1024 by 1024 (JPEG).
+A piece of the room planner (site/react/room-planner.tsx), which loads it
+with Three.js's GLTFLoader (../vendor/GLTFLoader.min.js).
+
+From:     https://polyhaven.com/a/modern_coffee_table_01, the glTF with 1K textures,
+          as Poly Haven's API lists it (https://api.polyhaven.com/files/modern_coffee_table_01)
+Read:     2026-12-18 (sdk/vendor-furniture.mjs checks every file's SHA-256
+          against sdk/vendor-furniture.json)
+Fetched:  SHA-256 of each file, as fetched
+  modern_coffee_table_01_1k.gltf                    2,771 bytes
+    a35d811da4c174d0c888f23353dda21501763dbf5505c66f57fef4b3f613e50c
+    https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/modern_coffee_table_01/modern_coffee_table_01_1k.gltf
+  modern_coffee_table_01.bin                      154,864 bytes
+    b8fe0d49041b879a5d5962685a39e3daf009679f7b6a88ced1347e6dc6c0851e
+    https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/modern_coffee_table_01/modern_coffee_table_01.bin
+  textures/modern_coffee_table_01_rough_1k.jpg    403,959 bytes
+    8013b48b0ebb845907f840afcae9cbc915a5205ac82ed99cbba31771febacb0f
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_coffee_table_01/modern_coffee_table_01_rough_1k.jpg
+  textures/modern_coffee_table_01_diff_1k.jpg     410,569 bytes
+    069b89dd3ef03ddcbb7b2e6a124b1903aa7848394509121aa19f87bd0ef0218c
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_coffee_table_01/modern_coffee_table_01_diff_1k.jpg
+  textures/modern_coffee_table_01_nor_gl_1k.jpg    359,134 bytes
+    43e0d317d0f8418b130c0058c645225ee83b808b1dc0e5e7236bead3bdd77139
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_coffee_table_01/modern_coffee_table_01_nor_gl_1k.jpg
+
+Changed here (sdk/vendor-furniture.mjs, `npm run vendor:furniture`):
+- Packed into one binary glTF (GLB), so that a page loads it in one
+  request: the .bin and the pictures are in its binary chunk as fetched,
+  byte for byte (nothing decoded or encoded again), and the JSON names
+  them there instead of as files beside it.
+Nothing else: the mesh, its size and its pictures are Poly Haven's.
+Size:     1,330,284 bytes as hosted
+SHA-256:  3afe8a9cc9d80281265fee265e3704e1ebe555b56ddd6fef041ec62d7548250f as hosted
+
+Licence: CC0 1.0 Universal (public domain dedication), as Poly Haven
+publishes all its assets: https://polyhaven.com/license and
+https://creativecommons.org/publicdomain/zero/1.0/. No credit is required;
+it is given here because it is due.

@@ -1,0 +1,51 @@
+potted_plant_02-1k-1.glb
+
+"Potted Plant 02" by Rico Cilliers, from Poly Haven: a plant with broad, veined leaves in a terracotta pot,
+70 cm wide, 66 cm deep and 84 cm high, in metres, its front
+facing +z. 69,806 triangles, with its pictures at 1024 by 1024 (JPEG).
+A piece of the room planner (site/react/room-planner.tsx), which loads it
+with Three.js's GLTFLoader (../vendor/GLTFLoader.min.js).
+
+From:     https://polyhaven.com/a/potted_plant_02, the glTF with 1K textures,
+          as Poly Haven's API lists it (https://api.polyhaven.com/files/potted_plant_02)
+Read:     2026-12-18 (sdk/vendor-furniture.mjs checks every file's SHA-256
+          against sdk/vendor-furniture.json)
+Fetched:  SHA-256 of each file, as fetched
+  potted_plant_02_1k.gltf                           6,653 bytes
+    c533dcce0d1aa4379eb7db04601a04983f8df2422b28578de922655a416e64a9
+    https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/potted_plant_02/potted_plant_02_1k.gltf
+  textures/potted_plant_02_leaves_diff_1k.jpg     167,700 bytes
+    3643dce6e6c0a9f40129bd837ec1a11802e8f43ea43cb29e58219d82e0ac632b
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_02/potted_plant_02_leaves_diff_1k.jpg
+  potted_plant_02.bin                           1,852,244 bytes
+    9c9812482c78a59789ed32fa842b4cbd9365e09c900c31ebb998e5efe627fe97
+    https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/potted_plant_02/potted_plant_02.bin
+  textures/potted_plant_02_pot_rough_1k.jpg       114,886 bytes
+    4e92ad8ee0f098050785d9a025e2c5a7d55bc7a7f7e1916cc7627fc7824a938f
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_02/potted_plant_02_pot_rough_1k.jpg
+  textures/potted_plant_02_leaves_rough_1k.jpg    102,396 bytes
+    ac8959f70c0e91e77f3cd6fd3f73578b8aed64ac6c33fc34ac027a4e88276960
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_02/potted_plant_02_leaves_rough_1k.jpg
+  textures/potted_plant_02_pot_diff_1k.jpg        155,244 bytes
+    684949bf24821d7e951d46915366b5a388d2e4ccaaa9d5284e718c83604705e9
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_02/potted_plant_02_pot_diff_1k.jpg
+  textures/potted_plant_02_leaves_nor_gl_1k.jpg    127,232 bytes
+    e0fe090ff7a511729c9bbe59df7288b400430fdab178529443dec75e0f06007d
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_02/potted_plant_02_leaves_nor_gl_1k.jpg
+  textures/potted_plant_02_pot_nor_gl_1k.jpg      108,343 bytes
+    981a68721c8b7b9ac26b96d0210334599d5e8f529362f505082c071a0a58e86c
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_02/potted_plant_02_pot_nor_gl_1k.jpg
+
+Changed here (sdk/vendor-furniture.mjs, `npm run vendor:furniture`):
+- Packed into one binary glTF (GLB), so that a page loads it in one
+  request: the .bin and the pictures are in its binary chunk as fetched,
+  byte for byte (nothing decoded or encoded again), and the JSON names
+  them there instead of as files beside it.
+Nothing else: the mesh, its size and its pictures are Poly Haven's.
+Size:     2,632,208 bytes as hosted
+SHA-256:  f6fe38b4915102caf75251a552fd64389fab40f5faa9efbc6b99b56208a458b5 as hosted
+
+Licence: CC0 1.0 Universal (public domain dedication), as Poly Haven
+publishes all its assets: https://polyhaven.com/license and
+https://creativecommons.org/publicdomain/zero/1.0/. No credit is required;
+it is given here because it is due.

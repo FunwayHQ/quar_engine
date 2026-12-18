@@ -1,0 +1,422 @@
+{
+  "sofa_02": {
+    "name": "Sofa 02",
+    "authors": [
+      "Kirill Sannikov"
+    ],
+    "dimensions": [
+      1807,
+      818,
+      709
+    ],
+    "read": "2026-12-18",
+    "out": "sofa_02-1k-1.glb",
+    "files": [
+      {
+        "name": "sofa_02_1k.gltf",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/sofa_02/sofa_02_1k.gltf",
+        "size": 4183,
+        "sha256": "5df114209f9b956ccd4831eaeef469a81339ab371d0056eb6d5d29eee08eb431"
+      },
+      {
+        "name": "textures/sofa_02_diff_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/sofa_02/sofa_02_diff_1k.jpg",
+        "size": 86514,
+        "sha256": "4ff65c782578b52eee89cb96cc4e258ce1b6848e1a7655019af1f7207c749840"
+      },
+      {
+        "name": "textures/sofa_02_arm_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/sofa_02/sofa_02_arm_1k.jpg",
+        "size": 121752,
+        "sha256": "f2813f32cd9ec42a9080590d0953ac9e272d9baa0b22fdb5910bf325157393c6"
+      },
+      {
+        "name": "textures/sofa_02_nor_gl_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/sofa_02/sofa_02_nor_gl_1k.jpg",
+        "size": 139858,
+        "sha256": "c97a359703a8ce1cee62cbd9dc4013b611d821afb7769810983b464ebc5d0cfe"
+      },
+      {
+        "name": "sofa_02.bin",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/sofa_02/sofa_02.bin",
+        "size": 74864,
+        "sha256": "cb337e03211be0309afa1ded2b6cbb2d402c0f794aaf8828fba559d27a42d3f5"
+      }
+    ],
+    "occlusion": 1,
+    "glbSize": 425612,
+    "glbSha256": "73cef1cebc9dc410bc3d015c77082f82d04bca782ebea8b501a7d344c3678e15"
+  },
+  "mid_century_lounge_chair": {
+    "name": "Mid Century Lounge Chair",
+    "authors": [
+      "Kuutti Siitonen"
+    ],
+    "dimensions": [
+      1009,
+      1190,
+      1169
+    ],
+    "read": "2026-12-18",
+    "out": "mid_century_lounge_chair-1k-1.glb",
+    "files": [
+      {
+        "name": "mid_century_lounge_chair_1k.gltf",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/mid_century_lounge_chair/mid_century_lounge_chair_1k.gltf",
+        "size": 2884,
+        "sha256": "47c5769ee4dfa350e2506a6a76d8ef58a1e1060344acda35c503ddff46645d26"
+      },
+      {
+        "name": "textures/mid_century_lounge_chair_nor_gl_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/mid_century_lounge_chair/mid_century_lounge_chair_nor_gl_1k.jpg",
+        "size": 648960,
+        "sha256": "4bb4b325e4478f5d9063e4e061cf34bc6ccc3067abda608c1548c4a367f50397"
+      },
+      {
+        "name": "textures/mid_century_lounge_chair_diff_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/mid_century_lounge_chair/mid_century_lounge_chair_diff_1k.jpg",
+        "size": 627298,
+        "sha256": "ae1f80e964426b49f70b402403c444a655bdaa363d8d43fee5b57fcb3b492c54"
+      },
+      {
+        "name": "textures/mid_century_lounge_chair_arm_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/mid_century_lounge_chair/mid_century_lounge_chair_arm_1k.jpg",
+        "size": 636493,
+        "sha256": "9fa5fa4af5306576a3a27886767feec5431f41d94df9119f2ccced8f0b024f1a"
+      },
+      {
+        "name": "mid_century_lounge_chair.bin",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/mid_century_lounge_chair/mid_century_lounge_chair.bin",
+        "size": 171384,
+        "sha256": "26346cdc548ad74b1b6db5734c8c231c3c740656b012de2cc3bbc2b3b975200c"
+      }
+    ],
+    "occlusion": 1,
+    "glbSize": 2086008,
+    "glbSha256": "72501b89e905187e5c459454bcb4e557cbe80e6fbefd7b56c78fbb84ebdf3331"
+  },
+  "modern_arm_chair_01": {
+    "name": "Modern Arm Chair 01",
+    "authors": [
+      "Vibrant Nordic"
+    ],
+    "dimensions": [
+      820,
+      987,
+      1023
+    ],
+    "read": "2026-12-18",
+    "out": "modern_arm_chair_01-1k-1.glb",
+    "files": [
+      {
+        "name": "modern_arm_chair_01_1k.gltf",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/modern_arm_chair_01/modern_arm_chair_01_1k.gltf",
+        "size": 5121,
+        "sha256": "d31be520add2603447b43acedbdacf9516866f7c89e9ea9230c9edbac9cc6e6a"
+      },
+      {
+        "name": "textures/modern_arm_chair_01_pillow_nor_gl_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_arm_chair_01/modern_arm_chair_01_pillow_nor_gl_1k.jpg",
+        "size": 302377,
+        "sha256": "2717b9d22e1d3533e3c7436a0230b00b1d25bf396246679825c8db08edaba0a8"
+      },
+      {
+        "name": "textures/modern_arm_chair_01_legs_nor_gl_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_arm_chair_01/modern_arm_chair_01_legs_nor_gl_1k.jpg",
+        "size": 560864,
+        "sha256": "af328e8530884907cf0d38a675338bb4e2b03c56ed2d21eb5abf505bb67c11de"
+      },
+      {
+        "name": "textures/modern_arm_chair_01_pillow_arm_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_arm_chair_01/modern_arm_chair_01_pillow_arm_1k.jpg",
+        "size": 321223,
+        "sha256": "fec333290ddfd70e78428251874d30d5410d6d0a956dd84922b0d3f3596e4b7a"
+      },
+      {
+        "name": "textures/modern_arm_chair_01_legs_diff_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_arm_chair_01/modern_arm_chair_01_legs_diff_1k.jpg",
+        "size": 460937,
+        "sha256": "6291421a8db6cd9bbbc8c141aa087465d698427249f813d24c6e5ccdbf0bf536"
+      },
+      {
+        "name": "textures/modern_arm_chair_01_legs_arm_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_arm_chair_01/modern_arm_chair_01_legs_arm_1k.jpg",
+        "size": 577931,
+        "sha256": "c76b65200a52cf649a865baf7f879dc34277b923edaac7ec8164eaf7c51c935d"
+      },
+      {
+        "name": "modern_arm_chair_01.bin",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/modern_arm_chair_01/modern_arm_chair_01.bin",
+        "size": 240728,
+        "sha256": "8755f2f498c0bb165660379d1b045465751c16bbeaf553c8dd76bb14c16d1ff6"
+      },
+      {
+        "name": "textures/modern_arm_chair_01_pillow_diff_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_arm_chair_01/modern_arm_chair_01_pillow_diff_1k.jpg",
+        "size": 228851,
+        "sha256": "f1935436b460ad5c03ac7ff9d1e1b4aaedcdc9a503d79c257beb8cdac2e9e1f7"
+      }
+    ],
+    "occlusion": 2,
+    "glbSize": 2696268,
+    "glbSha256": "f118cd450656314fb0d5c1a68256357cd6e729eeef103db6cf823fa4fe2957b1"
+  },
+  "modern_coffee_table_01": {
+    "name": "Modern Coffee Table 01",
+    "authors": [
+      "Amin"
+    ],
+    "dimensions": [
+      1202,
+      600,
+      390
+    ],
+    "read": "2026-12-18",
+    "out": "modern_coffee_table_01-1k-1.glb",
+    "files": [
+      {
+        "name": "modern_coffee_table_01_1k.gltf",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/modern_coffee_table_01/modern_coffee_table_01_1k.gltf",
+        "size": 2771,
+        "sha256": "a35d811da4c174d0c888f23353dda21501763dbf5505c66f57fef4b3f613e50c"
+      },
+      {
+        "name": "modern_coffee_table_01.bin",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/modern_coffee_table_01/modern_coffee_table_01.bin",
+        "size": 154864,
+        "sha256": "b8fe0d49041b879a5d5962685a39e3daf009679f7b6a88ced1347e6dc6c0851e"
+      },
+      {
+        "name": "textures/modern_coffee_table_01_rough_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_coffee_table_01/modern_coffee_table_01_rough_1k.jpg",
+        "size": 403959,
+        "sha256": "8013b48b0ebb845907f840afcae9cbc915a5205ac82ed99cbba31771febacb0f"
+      },
+      {
+        "name": "textures/modern_coffee_table_01_diff_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_coffee_table_01/modern_coffee_table_01_diff_1k.jpg",
+        "size": 410569,
+        "sha256": "069b89dd3ef03ddcbb7b2e6a124b1903aa7848394509121aa19f87bd0ef0218c"
+      },
+      {
+        "name": "textures/modern_coffee_table_01_nor_gl_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_coffee_table_01/modern_coffee_table_01_nor_gl_1k.jpg",
+        "size": 359134,
+        "sha256": "43e0d317d0f8418b130c0058c645225ee83b808b1dc0e5e7236bead3bdd77139"
+      }
+    ],
+    "occlusion": 0,
+    "glbSize": 1330284,
+    "glbSha256": "3afe8a9cc9d80281265fee265e3704e1ebe555b56ddd6fef041ec62d7548250f"
+  },
+  "side_table_01": {
+    "name": "Side Table 01",
+    "authors": [
+      "James Ray Cock"
+    ],
+    "dimensions": [
+      550,
+      450,
+      551
+    ],
+    "read": "2026-12-18",
+    "out": "side_table_01-1k-1.glb",
+    "files": [
+      {
+        "name": "side_table_01_1k.gltf",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/side_table_01/side_table_01_1k.gltf",
+        "size": 2700,
+        "sha256": "a441125a4f660a23a31601aedd9aa379c6febf2b35171c08814187b5ec5a3309"
+      },
+      {
+        "name": "side_table_01.bin",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/side_table_01/side_table_01.bin",
+        "size": 117784,
+        "sha256": "b1f2a0519fc61cded1fdeac8169ac5b077836052671cd39a35cb56576c9aa11e"
+      },
+      {
+        "name": "textures/side_table_01_diff_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/side_table_01/side_table_01_diff_1k.jpg",
+        "size": 183315,
+        "sha256": "e0d9f2f91bede592868f9b89d141f5e8542524b8356f1b68f0f5c6bb6447731d"
+      },
+      {
+        "name": "textures/side_table_01_nor_gl_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/side_table_01/side_table_01_nor_gl_1k.jpg",
+        "size": 71744,
+        "sha256": "14850c49ae1e06cf8701eac4fed2163c2ad075978d2878fcaa079dffe1fd1195"
+      },
+      {
+        "name": "textures/side_table_01_arm_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/side_table_01/side_table_01_arm_1k.jpg",
+        "size": 129725,
+        "sha256": "ebaef894800faa2e09df7001c1536055c97648428410a9de76bb191aec00c014"
+      }
+    ],
+    "occlusion": 1,
+    "glbSize": 504328,
+    "glbSha256": "40d27e1f7eb38e85a86ffb03e17404246bb9b8ad9f48de82727bd9722ab8ce21"
+  },
+  "modern_wooden_cabinet": {
+    "name": "Modern Wooden Cabinet",
+    "authors": [
+      "Patrik Pangerl"
+    ],
+    "dimensions": [
+      2440,
+      520,
+      680
+    ],
+    "read": "2026-12-18",
+    "out": "modern_wooden_cabinet-1k-1.glb",
+    "files": [
+      {
+        "name": "modern_wooden_cabinet_1k.gltf",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/modern_wooden_cabinet/modern_wooden_cabinet_1k.gltf",
+        "size": 10960,
+        "sha256": "9c0765063297018e854d11bc27da3cbab3c33904a3be2f5c15f46635df7e857f"
+      },
+      {
+        "name": "modern_wooden_cabinet.bin",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/modern_wooden_cabinet/modern_wooden_cabinet.bin",
+        "size": 1170136,
+        "sha256": "04e664a95f52c48d0caa8c3148ab7e4ad4a0554b37a2a5c0e39dc6ed6c46cafe"
+      },
+      {
+        "name": "textures/modern_wooden_cabinet_nor_gl_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_wooden_cabinet/modern_wooden_cabinet_nor_gl_1k.jpg",
+        "size": 430053,
+        "sha256": "f08b3d0619a60e2eac19c9d9c0d7dc0e3eb75af2692d84b32ddfd12d857c15ab"
+      },
+      {
+        "name": "textures/modern_wooden_cabinet_arm_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_wooden_cabinet/modern_wooden_cabinet_arm_1k.jpg",
+        "size": 574020,
+        "sha256": "fad6df227ec6d431387b10bd244a0d087e89e6dce0b1c732df5c87f0a1def3f5"
+      },
+      {
+        "name": "textures/modern_wooden_cabinet_diff_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_wooden_cabinet/modern_wooden_cabinet_diff_1k.jpg",
+        "size": 670353,
+        "sha256": "e494b67439da73775413d6aaea369ae05a8ebd7705be8df08dbcd2ee4fd545e4"
+      }
+    ],
+    "occlusion": 1,
+    "glbSize": 2850880,
+    "glbSha256": "e7e300d8f342580e16f159cffb467402c8d3adb9450108e188f8e0e2f4ac7dcd"
+  },
+  "wooden_display_shelves_01": {
+    "name": "Wooden Display Shelves 01",
+    "authors": [
+      "James Ray Cock"
+    ],
+    "dimensions": [
+      1078,
+      372,
+      1556
+    ],
+    "read": "2026-12-18",
+    "out": "wooden_display_shelves_01-1k-1.glb",
+    "files": [
+      {
+        "name": "wooden_display_shelves_01_1k.gltf",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/wooden_display_shelves_01/wooden_display_shelves_01_1k.gltf",
+        "size": 6795,
+        "sha256": "3784953c451b088d24ac1b0e6946c7f7bd589115f51e6549fdb8fe9f7c10600e"
+      },
+      {
+        "name": "textures/wooden_display_shelves_01_arm_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_display_shelves_01/wooden_display_shelves_01_arm_1k.jpg",
+        "size": 164353,
+        "sha256": "33d6b769eafab3b1d8605b202cd41b0994b8c43df02dca5bdd86e942e390ff6a"
+      },
+      {
+        "name": "textures/wooden_display_shelves_01_nor_gl_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_display_shelves_01/wooden_display_shelves_01_nor_gl_1k.jpg",
+        "size": 54739,
+        "sha256": "04191c25bfb8e76314863b624233807792df64fa1a638c75d20788becb4cbb8c"
+      },
+      {
+        "name": "wooden_display_shelves_01.bin",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/wooden_display_shelves_01/wooden_display_shelves_01.bin",
+        "size": 105988,
+        "sha256": "e6c000a780626e618c1f1c0c1ec2ec29e1452e7824055ba53b40963d857edfbe"
+      },
+      {
+        "name": "textures/wooden_display_shelves_01_diff_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_display_shelves_01/wooden_display_shelves_01_diff_1k.jpg",
+        "size": 139254,
+        "sha256": "cb57e90d9588ce81e58ff7300e89956a6a3c45119165b858d921a5a2439cbeaf"
+      }
+    ],
+    "occlusion": 1,
+    "glbSize": 468460,
+    "glbSha256": "3ac93270b3cd18744dbf9b2b7cb58b20612e1b25e87c973c17ad5cfe1e75c59e"
+  },
+  "potted_plant_02": {
+    "name": "Potted Plant 02",
+    "authors": [
+      "Rico Cilliers"
+    ],
+    "dimensions": [
+      701,
+      657,
+      841
+    ],
+    "read": "2026-12-18",
+    "out": "potted_plant_02-1k-1.glb",
+    "files": [
+      {
+        "name": "potted_plant_02_1k.gltf",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/potted_plant_02/potted_plant_02_1k.gltf",
+        "size": 6653,
+        "sha256": "c533dcce0d1aa4379eb7db04601a04983f8df2422b28578de922655a416e64a9"
+      },
+      {
+        "name": "textures/potted_plant_02_leaves_diff_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_02/potted_plant_02_leaves_diff_1k.jpg",
+        "size": 167700,
+        "sha256": "3643dce6e6c0a9f40129bd837ec1a11802e8f43ea43cb29e58219d82e0ac632b"
+      },
+      {
+        "name": "potted_plant_02.bin",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/potted_plant_02/potted_plant_02.bin",
+        "size": 1852244,
+        "sha256": "9c9812482c78a59789ed32fa842b4cbd9365e09c900c31ebb998e5efe627fe97"
+      },
+      {
+        "name": "textures/potted_plant_02_pot_rough_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_02/potted_plant_02_pot_rough_1k.jpg",
+        "size": 114886,
+        "sha256": "4e92ad8ee0f098050785d9a025e2c5a7d55bc7a7f7e1916cc7627fc7824a938f"
+      },
+      {
+        "name": "textures/potted_plant_02_leaves_rough_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_02/potted_plant_02_leaves_rough_1k.jpg",
+        "size": 102396,
+        "sha256": "ac8959f70c0e91e77f3cd6fd3f73578b8aed64ac6c33fc34ac027a4e88276960"
+      },
+      {
+        "name": "textures/potted_plant_02_pot_diff_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_02/potted_plant_02_pot_diff_1k.jpg",
+        "size": 155244,
+        "sha256": "684949bf24821d7e951d46915366b5a388d2e4ccaaa9d5284e718c83604705e9"
+      },
+      {
+        "name": "textures/potted_plant_02_leaves_nor_gl_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_02/potted_plant_02_leaves_nor_gl_1k.jpg",
+        "size": 127232,
+        "sha256": "e0fe090ff7a511729c9bbe59df7288b400430fdab178529443dec75e0f06007d"
+      },
+      {
+        "name": "textures/potted_plant_02_pot_nor_gl_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_02/potted_plant_02_pot_nor_gl_1k.jpg",
+        "size": 108343,
+        "sha256": "981a68721c8b7b9ac26b96d0210334599d5e8f529362f505082c071a0a58e86c"
+      }
+    ],
+    "occlusion": 0,
+    "glbSize": 2632208,
+    "glbSha256": "f6fe38b4915102caf75251a552fd64389fab40f5faa9efbc6b99b56208a458b5"
+  }
+}

@@ -1,0 +1,46 @@
+mid_century_lounge_chair-1k-1.glb
+
+"Mid Century Lounge Chair" by Kuutti Siitonen, from Poly Haven: a mid-century swivel lounge chair in brown leather, on a five-star foot,
+1.01 m wide, 1.19 m deep and 1.17 m high, in metres, its front
+facing +z. 6,148 triangles, with its pictures at 1024 by 1024 (JPEG).
+A piece of the room planner (site/react/room-planner.tsx), which loads it
+with Three.js's GLTFLoader (../vendor/GLTFLoader.min.js).
+
+From:     https://polyhaven.com/a/mid_century_lounge_chair, the glTF with 1K textures,
+          as Poly Haven's API lists it (https://api.polyhaven.com/files/mid_century_lounge_chair)
+Read:     2026-12-18 (sdk/vendor-furniture.mjs checks every file's SHA-256
+          against sdk/vendor-furniture.json)
+Fetched:  SHA-256 of each file, as fetched
+  mid_century_lounge_chair_1k.gltf                  2,884 bytes
+    47c5769ee4dfa350e2506a6a76d8ef58a1e1060344acda35c503ddff46645d26
+    https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/mid_century_lounge_chair/mid_century_lounge_chair_1k.gltf
+  textures/mid_century_lounge_chair_nor_gl_1k.jpg    648,960 bytes
+    4bb4b325e4478f5d9063e4e061cf34bc6ccc3067abda608c1548c4a367f50397
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/mid_century_lounge_chair/mid_century_lounge_chair_nor_gl_1k.jpg
+  textures/mid_century_lounge_chair_diff_1k.jpg    627,298 bytes
+    ae1f80e964426b49f70b402403c444a655bdaa363d8d43fee5b57fcb3b492c54
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/mid_century_lounge_chair/mid_century_lounge_chair_diff_1k.jpg
+  textures/mid_century_lounge_chair_arm_1k.jpg    636,493 bytes
+    9fa5fa4af5306576a3a27886767feec5431f41d94df9119f2ccced8f0b024f1a
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/mid_century_lounge_chair/mid_century_lounge_chair_arm_1k.jpg
+  mid_century_lounge_chair.bin                    171,384 bytes
+    26346cdc548ad74b1b6db5734c8c231c3c740656b012de2cc3bbc2b3b975200c
+    https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/mid_century_lounge_chair/mid_century_lounge_chair.bin
+
+Changed here (sdk/vendor-furniture.mjs, `npm run vendor:furniture`):
+- Packed into one binary glTF (GLB), so that a page loads it in one
+  request: the .bin and the pictures are in its binary chunk as fetched,
+  byte for byte (nothing decoded or encoded again), and the JSON names
+  them there instead of as files beside it.
+- Each material's occlusion texture added, from the picture that holds
+  its roughness and metalness (Poly Haven's "arm": ambient occlusion in
+  red, roughness in green, metalness in blue), whose red channel is
+  where glTF's occlusionTexture reads it.
+Nothing else: the mesh, its size and its pictures are Poly Haven's.
+Size:     2,086,008 bytes as hosted
+SHA-256:  72501b89e905187e5c459454bcb4e557cbe80e6fbefd7b56c78fbb84ebdf3331 as hosted
+
+Licence: CC0 1.0 Universal (public domain dedication), as Poly Haven
+publishes all its assets: https://polyhaven.com/license and
+https://creativecommons.org/publicdomain/zero/1.0/. No credit is required;
+it is given here because it is due.

@@ -28,7 +28,7 @@ Nothing. QUAR is open source under the MIT licence: no account, no key, no fee p
 
 ### Which 3D libraries does it work with?
 
-Three.js, and A-Frame 1.8 through components of its own; both have been tried on an iPhone and an Android phone. Babylon.js and PlayCanvas are not supported yet. The engine can also be driven by any page directly: it takes camera frames and gives back the camera's pose.
+Three.js, and A-Frame 1.8 through components of its own; both have been tried on an iPhone and an Android phone. React Three Fiber too, through a layer of its own, new and not yet tried on a phone. Babylon.js and PlayCanvas are not supported yet. The engine can also be driven by any page directly: it takes camera frames and gives back the camera's pose.
 
 ### Is QUAR an alternative to 8th Wall?
 
@@ -36,7 +36,7 @@ For pages that place things in a room or on a picture, it can be. QUAR is open s
 
 ### How do I start?
 
-The [tutorials](tutorials/) go step by step from a first page to a 3D model of your own (glTF), moved, turned and sized with the fingers and lit as the room is, things on floors, walls, QR codes and pictures, faces, hands and the sky, and a Gaussian splat, and their starter download has everything a page needs. QUAR is not on npm yet.
+The [tutorials](tutorials/) go step by step from a first page to a 3D model of your own (glTF), moved, turned and sized with the fingers and lit as the room is, things on floors, walls, QR codes and pictures, faces, hands and the sky, a Gaussian splat, and a React project, and their starter download has everything a page needs. QUAR is not on npm yet: the React tutorial's download carries its package as a folder.
 
 ### What does it not do yet?
 

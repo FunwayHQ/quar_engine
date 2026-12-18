@@ -279,6 +279,18 @@ describe('TrackerWorker with serveTracker', () => {
     expect(workers[0].options).toEqual({ type: 'module' });
   });
 
+  it('starts from a function that makes the worker, as a page built with a bundler hands it', async () => {
+    const made: Worker[] = [];
+    const remote = await TrackerWorker.start(() => {
+      const worker = new Worker('bundled-worker.js', { type: 'module' });
+      made.push(worker);
+      return worker;
+    });
+    expect(remote.version).toBe('stand-in');
+    expect(made).toHaveLength(1);
+    expect(workers).toHaveLength(1);
+  });
+
   it('hands the tracker the sensors\' readings before a frame given after them, in the order they came', async () => {
     const remote = await TrackerWorker.start('tracker-worker.js');
     remote.push_rotation_rate(5, 1, 2, 3, 0); // before there is a tracker: let go, as on the page

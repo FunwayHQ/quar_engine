@@ -21,7 +21,7 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
-  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'model-demo.html', 'splat-demo.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'lungs-demo.html',
+  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'lungs-demo.html',
   'heart-demo.html', 'railway-demo.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
@@ -50,10 +50,15 @@ const EMULATED = new WeakSet();
  * itself (IWER moves the canvas), and its Three.js refuses, as it should.
  * MediaPipe (the face module's, hosted with the site) says through
  * `console.error` that it runs its model on the processor with XNNPACK:
- * news, not an error.
+ * news, not an error. React Three Fiber 9 keeps a `THREE.Clock` in its
+ * state, and Three.js r187 says once that Clock is deprecated: the React
+ * pages', but not of their writing (the demos, the React tutorial's page,
+ * and that tutorial's project as Vite builds it).
  */
+const REACT_PAGES = /\/(sticky-notes|room-planner)\.html(\?|#|$)|\/quar-sticky-notes\/dist\//;
 function notThePages(page, message) {
   const text = message.text();
+  if (text === 'THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.') return REACT_PAGES.test(page.url());
   if (text === 'THREE.WARNING: Multiple instances of Three.js being imported.') return EMULATED.has(page);
   if (text === 'THREE.WebGLRenderer: Can\'t change size while VR device is presenting.') return /\/vendor\/aframe\.min\.js(\?|$)/.test(message.location().url);
   if (text === 'INFO: Created TensorFlow Lite XNNPACK delegate for CPU.') return /\/vendor\/mediapipe\//.test(message.location().url);
@@ -1050,7 +1055,11 @@ test.describe('being found', () => {
   });
 
   test('the tutorials\' finished pages are kept out of search results', async ({ request }) => {
-    const finished = fs.readdirSync(path.join(repo, 'site', 'tutorials', 'pages')).filter((name) => name.endsWith('.html'));
+    // A project's page (site/tutorials/projects/<name>/) is <name>.html.
+    const finished = [
+      ...fs.readdirSync(path.join(repo, 'site', 'tutorials', 'pages')).filter((name) => name.endsWith('.html')),
+      ...fs.readdirSync(path.join(repo, 'site', 'tutorials', 'projects')).map((name) => `${name}.html`),
+    ];
     // Every finished page is some tutorial's, and a tutorial may show another's
     // (testing without a phone shows the floors page).
     const named = new Set(order.map((name) => fs.readFileSync(path.join(repo, 'site', 'tutorials', `${name}.md`), 'utf8').match(/^page: (.+)$/m)[1].trim()));
@@ -4047,6 +4056,434 @@ test.describe('a hoop on your wall', () => {
     const made = await ballsDown(page);
     console.log(`hoop on a headset: ${JSON.stringify(made.lastResult)}`);
     expect(made.made).toBe(1);
+    expect(problems).toEqual([]);
+  });
+});
+
+// ------------------------------------------------------------ the React demos
+
+/** The sticky notes as they stand (the page's `notesNow`): each note's words, colour, and where its group is held. */
+function notesNow(page) {
+  return page.evaluate(() => window.quarDemo.notesNow());
+}
+
+test.describe('sticky notes on walls (React)', () => {
+  test('in the made-up room: written and stuck on the wall ahead, plumb and facing out, another colour beside it, written again, taken down and stuck back, thrown away, held while walking, and the words kept on the device', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(120_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/sticky-notes.html?tracking=preview');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('A made-up room (preview)');
+
+    // Nothing written, nothing to stick. Written, it sticks once the wall
+    // ahead (4.5 m away) has been in view a moment.
+    await expect(page.locator('#stick-btn')).toBeDisabled();
+    await page.fill('#note-text', 'Call the plumber');
+    await expect(page.locator('#stick-btn')).toBeEnabled({ timeout: 10_000 });
+    const first = (await previewState(page)).hit;
+    expect(first.upright).toBe(true);
+    await page.click('#stick-btn');
+    await expect(page.locator('#note-said')).toHaveText('Stuck on the wall: Call the plumber');
+    await expect(page.locator('#note-text')).toHaveValue('');
+    await expect(page.locator('#stuck')).toHaveText('1');
+    let now = await notesNow(page);
+    expect(now.units).toBe('metres');
+    expect(now.notes).toHaveLength(1);
+    const stuck = now.notes[0];
+    expect(stuck).toMatchObject({ text: 'Call the plumber', colour: 0, placed: true, drawn: true, held: true, located: true, scale: 1 });
+    expect(Math.hypot(...stuck.position.map((v, i) => v - first.position[i]))).toBeLessThan(1e-6);
+    // Out of the wall, towards the phone, and plumb.
+    expect(stuck.out[2]).toBeGreaterThan(0.9999);
+    expect(stuck.up[1]).toBeGreaterThan(0.9999);
+
+    // A second, in the third colour, a little to the side.
+    await dragTheRoom(page, -150, 0);
+    await page.fill('#note-text', 'Water the plants');
+    await page.locator('input[name="note-colour"]').nth(2).check({ force: true });
+    await expect(page.locator('#stick-btn')).toBeEnabled();
+    await page.click('#stick-btn');
+    await expect(page.locator('#stuck')).toHaveText('2');
+    now = await notesNow(page);
+    expect(now.notes[1]).toMatchObject({ text: 'Water the plants', colour: 2, placed: true, held: true, scale: 1 });
+    expect(Math.hypot(...now.notes[1].position.map((v, i) => v - stuck.position[i]))).toBeGreaterThan(0.5);
+    await page.screenshot({ path: testInfo.outputPath('sticky-notes-preview.png') });
+
+    // A tap on the first note in the view chooses it: the list opens on its row.
+    await expect(page.locator('#note-list')).toBeHidden();
+    const seen = await page.evaluate((at) => window.quarDemo.session.seenAt(at), stuck.position);
+    expect(seen[0]).toBeGreaterThan(0.05);
+    expect(seen[0]).toBeLessThan(0.95);
+    const stage = await page.locator('#stage').boundingBox();
+    await page.mouse.click(stage.x + seen[0] * stage.width, stage.y + seen[1] * stage.height);
+    await expect(page.locator('#note-list')).toBeVisible();
+    await expect(page.locator('#note-said')).toHaveText('Chosen: Call the plumber');
+    await expect(page.locator('#note-list li.chosen')).toHaveAttribute('data-note', String(stuck.id));
+    await expect(page.locator('#note-list li.chosen .note-words')).toHaveAttribute('aria-pressed', 'true');
+
+    // The list: both on a wall. The first written again.
+    const items = page.locator('#note-list li');
+    await expect(items).toHaveCount(2);
+    await expect(items.nth(0).locator('.note-where')).toHaveText('On a wall');
+    await items.nth(0).getByRole('button', { name: 'Write', exact: true }).click();
+    await items.nth(0).getByLabel('The note\'s words').fill('Call the plumber at nine');
+    await items.nth(0).getByRole('button', { name: 'Done', exact: true }).click();
+    expect((await notesNow(page)).notes[0].text).toBe('Call the plumber at nine');
+
+    // Taken down, it waits in the list; turned back, stuck where it was.
+    await items.nth(0).getByRole('button', { name: 'Take down' }).click();
+    await expect(items.nth(0).locator('.note-where')).toHaveText('Not on a wall');
+    await expect(page.locator('#stuck')).toHaveText('1');
+    expect((await notesNow(page)).notes[0]).toMatchObject({ placed: false, drawn: false });
+    // The list closed, so that the drag is on the view and not on the list.
+    await page.click('#list-btn');
+    await dragTheRoom(page, 150, 0);
+    await page.click('#list-btn');
+    await items.nth(0).getByRole('button', { name: 'Stick it here' }).click();
+    await expect(page.locator('#note-said')).toHaveText('Stuck on the wall: Call the plumber at nine');
+    now = await notesNow(page);
+    expect(now.notes[0].placed).toBe(true);
+    expect(Math.hypot(...now.notes[0].position.map((v, i) => v - stuck.position[i]))).toBeLessThan(1e-4);
+
+    // The second thrown away.
+    await page.getByRole('button', { name: 'Throw away: Water the plants' }).click();
+    await expect(items).toHaveCount(1);
+    await expect(page.locator('#stuck')).toHaveText('1');
+
+    // Walking about, it stays on the wall where it was stuck.
+    const before = (await notesNow(page)).notes[0].position;
+    await page.keyboard.down('KeyD');
+    await page.waitForTimeout(800);
+    await page.keyboard.up('KeyD');
+    const walked = (await notesNow(page)).notes[0];
+    expect(Math.hypot(...walked.position.map((v, i) => v - before[i]))).toBeLessThan(1e-6);
+    expect(walked.located).toBe(true);
+
+    // Its words, not where it was, are kept on the device for the next visit.
+    expect(JSON.parse(await page.evaluate(() => localStorage.getItem('quar-sticky-notes')))).toEqual([{ text: 'Call the plumber at nine', colour: 0 }]);
+    await page.reload();
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await page.click('#list-btn');
+    await expect(page.locator('#note-list li')).toHaveCount(1);
+    await expect(page.locator('#note-list li .note-where')).toHaveText('Not on a wall');
+    await expect(page.locator('#note-list li .note-words')).toHaveText('Call the plumber at nine');
+
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: nothing to stick until a wall is found, then stuck plumb on it, facing out of it', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await cameraInRoom(page);
+    const { problems } = watch(page);
+    await page.goto('/sticky-notes.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await page.fill('#note-text', 'Back at six');
+    await expect(page.locator('#stick-btn')).toBeDisabled();
+
+    // Once the camera has travelled a little, the engine finds the wall.
+    await expect(page.locator('#stick-btn')).toBeEnabled({ timeout: 120_000 });
+    const hit = await page.evaluate(() => window.quarDemo.store.aim);
+    expect(hit.upright).toBe(true);
+    await page.click('#stick-btn');
+    await expect(page.locator('#stuck')).toHaveText('1');
+    const note = (await notesNow(page)).notes[0];
+    expect(note).toMatchObject({ placed: true, held: true });
+    // Out of the wall as the engine found it, along the floor, and plumb.
+    const level = Math.hypot(hit.normal[0], hit.normal[2]);
+    expect((note.out[0] * hit.normal[0] + note.out[2] * hit.normal[2]) / level).toBeGreaterThan(0.999);
+    expect(note.up[1]).toBeGreaterThan(0.999);
+    // Its real size where the engine knows sizes, else as large as suits how far away it is.
+    const { scaleFrom } = await notesNow(page);
+    if (scaleFrom === 'scene') expect(note.scale).toBeCloseTo(Math.min(3, Math.max(0.3, hit.distance / 1.5)), 6);
+    else expect(note.scale).toBe(1);
+    await page.screenshot({ path: testInfo.outputPath('sticky-notes-engine.png') });
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: stuck on the office\'s wall at its real size, held while the phone walks, and back in the list when the AR view ends', async ({ page }) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/sticky-notes.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+    await holdPhone(page, { x: 0, z: 0, down: 0 });
+    await page.fill('#note-text', 'Hello');
+    await expect.poll(() => page.evaluate(() => window.quarDemo.store.aim?.upright ?? null), { timeout: 10_000 }).toBe(true);
+    const hit = await page.evaluate(() => window.quarDemo.store.aim);
+    await press(page, 'stick-btn');
+    await expect(page.locator('#stuck')).toHaveText('1');
+    // Held from the frame after it is stuck, on the browser's own anchor.
+    await expect.poll(async () => (await notesNow(page)).notes[0].held, { timeout: 5000 }).toBe(true);
+    const note = (await notesNow(page)).notes[0];
+    expect(note).toMatchObject({ placed: true, scale: 1 });
+    expect(Math.hypot(...note.position.map((v, i) => v - hit.position[i]))).toBeLessThan(0.01);
+    expect(note.up[1]).toBeGreaterThan(0.9999);
+
+    await holdPhone(page, { x: 0.5, z: 0.4, down: 10 });
+    await page.waitForTimeout(800);
+    const walked = (await notesNow(page)).notes[0];
+    expect(Math.hypot(...walked.position.map((v, i) => v - note.position[i]))).toBeLessThan(0.001);
+    expect(walked.located).toBe(true);
+
+    // Leaving the AR view: the note comes off the wall, and waits in the list.
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await notesNow(page)).notes).toEqual([expect.objectContaining({ text: 'Hello', placed: false })]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset\'s own AR: the trigger sticks the note waiting in the list where a controller points', async ({ page }) => {
+    test.setTimeout(120_000);
+    await headsetWithWebXR(page);
+    // A note written on an earlier visit, waiting in the list.
+    await page.addInitScript(() => localStorage.setItem('quar-sticky-notes', JSON.stringify([{ text: 'From the headset', colour: 1 }])));
+    const { problems } = watch(page);
+    await page.goto('/sticky-notes.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await pointController(page, 'right', { x: 0, z: 0, below: 0.05, down: 0 });
+    await expect.poll(() => page.evaluate(() => window.quarDemo.store.aim?.upright ?? null), { timeout: 10_000 }).toBe(true);
+    await pullTrigger(page, 'right');
+    await expect.poll(async () => (await notesNow(page)).notes[0]?.held, { timeout: 10_000 }).toBe(true);
+    const note = (await notesNow(page)).notes[0];
+    expect(note).toMatchObject({ text: 'From the headset', colour: 1, placed: true, scale: 1 });
+    expect(problems).toEqual([]);
+  });
+});
+
+/** The room planner as it stands (the page's `roomNow`): the furniture's loading, and each piece where it is held. */
+function roomNow(page) {
+  return page.evaluate(() => window.quarDemo.roomNow());
+}
+
+/** Choose a piece in the catalogue, by a click in the page (IWER's view covers it, which a phone's would not). */
+async function choosePiece(page, kind) {
+  await page.evaluate((kind) => document.querySelector(`input[name="piece"][value="${kind}"]`).click(), kind);
+  await expect(page.locator(`input[name="piece"][value="${kind}"]`)).toBeChecked();
+}
+
+/** Turn of a piece about up, in degrees, from where its front points. */
+function pieceYaw(piece) {
+  return (Math.atan2(piece.front[0], piece.front[2]) * 180) / Math.PI;
+}
+
+/** Whether a piece's front points at where the camera is, seen from above (within a degree or so). */
+function facesThe(piece, camera) {
+  const to = [camera[0] - piece.position[0], camera[2] - piece.position[2]];
+  return (piece.front[0] * to[0] + piece.front[2] * to[1]) / Math.hypot(piece.front[0], piece.front[2]) / Math.hypot(...to);
+}
+
+/**
+ * In the made-up room, turn the view to `heading` degrees (0 the way it
+ * faced at the start, 90 towards +X) and down until the middle of the view
+ * lands on the floor `ahead` metres away, within a centimetre or so.
+ */
+async function lookAtTheFloor(page, heading, ahead) {
+  for (let i = 0; i < 16; i += 1) {
+    const { facing, camera } = await previewState(page);
+    const turn = (Math.atan2(facing[0], -facing[2]) * 180) / Math.PI - heading;
+    const down = (Math.asin(-facing[1]) * 180) / Math.PI - (Math.atan2(camera[1] + 1.5, ahead) * 180) / Math.PI;
+    if (Math.abs(turn) < 0.2 && Math.abs(down) < 0.2) return;
+    // A drag to the left turns the view right, a drag up looks down: about
+    // 0.15 degrees a pixel at a phone's size.
+    await dragTheRoom(page, turn / 0.15, down / 0.15);
+  }
+}
+
+test.describe('the room planner (React)', () => {
+  test('in the made-up room: the furniture all loaded before the start, a sofa on the floor at its real size facing the phone, turned, a coffee table and its clearance, the plan, held while walking, and taken away', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(180_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/room-planner.html?tracking=preview');
+    // Start waits for every model, and the start screen counts them in.
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    const loaded = (await page.evaluate(() => ({ ...window.quarDemo.furniture })));
+    expect(loaded.ready).toBe(true);
+    expect(loaded.received).toBe(loaded.total);
+    expect(loaded.total).toBeGreaterThan(12e6);
+    await expect(page.locator('#loading')).toBeHidden();
+    await expect(page.locator('#loading-bar')).toHaveAttribute('aria-valuenow', '100');
+    // Each model, and the catalogue's pictures, from this site.
+    const models = requests.filter((url) => /\/assets\/models\/.*-1k-1\.glb$/.test(url));
+    expect(models).toHaveLength(8);
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('A made-up room (preview)');
+    expect(requests.some((url) => url.includes('/assets/room-planner-pieces.png'))).toBe(true);
+
+    // Turned to the right, where the floor is clear to the wall 3 m away,
+    // looking down at it 2.4 m ahead.
+    await lookAtTheFloor(page, 90, 2.4);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    const { hit: aim, camera } = await previewState(page);
+    expect(aim.position[1]).toBeCloseTo(-1.5, 6);
+    await page.click('#place-btn');
+    await expect(page.locator('#room-said')).toHaveText('Sofa put down');
+    await expect(page.locator('#pieces')).toHaveText('1');
+    let now = await roomNow(page);
+    expect(now.units).toBe('metres');
+    const sofa = now.pieces[0];
+    expect(sofa).toMatchObject({ kind: 'sofa', drawn: true, held: true, located: true, scale: 1 });
+    expect(Math.hypot(...sofa.position.map((v, i) => v - aim.position[i]))).toBeLessThan(1e-6);
+    // Standing on the floor, upright, its front towards the phone.
+    expect(sofa.base).toBeCloseTo(-1.5, 4);
+    expect(sofa.up[1]).toBeGreaterThan(0.9999);
+    expect(facesThe(sofa, camera)).toBeGreaterThan(0.9998);
+    // At its real size: Poly Haven's sofa, 1.81 by 0.82 m and 0.71 m high.
+    expect(sofa.size[0]).toBeCloseTo(1.807, 2);
+    expect(sofa.size[1]).toBeCloseTo(0.818, 2);
+    expect(sofa.size[2]).toBeCloseTo(0.709, 2);
+
+    // Chosen as it went down: turned left twice, 15 degrees at a time.
+    await expect(page.locator('#turn-left')).toBeVisible();
+    await page.click('#turn-left');
+    await page.click('#turn-left');
+    const turned = (await roomNow(page)).pieces[0];
+    expect(((pieceYaw(turned) - pieceYaw(sofa) + 540) % 360) - 180).toBeCloseTo(30, 3);
+    expect(turned.up[1]).toBeGreaterThan(0.9999);
+    expect(Math.hypot(...turned.position.map((v, i) => v - sofa.position[i]))).toBeLessThan(1e-6);
+    await page.click('#done');
+    await expect(page.locator('#turn-left')).toHaveCount(0);
+    // A tap on it in the view chooses it again; Done lets it go.
+    const seen = await page.evaluate(({ position, size }) => window.quarDemo.session.seenAt([position[0], position[1] + size[2] / 2, position[2]]), turned);
+    const stage = await page.locator('#stage').boundingBox();
+    await page.mouse.click(stage.x + seen[0] * stage.width, stage.y + seen[1] * stage.height);
+    await expect(page.locator('.chosen-bar')).toHaveAttribute('aria-label', 'The sofa');
+    await page.click('#done');
+    await expect(page.locator('.chosen-bar')).toHaveCount(0);
+
+    // A coffee table where the outline lands, nearer the phone: its
+    // clearance from the sofa, edge to edge, said under it.
+    await lookAtTheFloor(page, 90, 1.0);
+    await page.locator('input[name="piece"][value="coffee"]').check({ force: true });
+    await expect(page.locator('#place-btn')).toHaveText('Put down the coffee table');
+    await expect(page.locator('#place-btn')).toBeEnabled();
+    await page.click('#place-btn');
+    await expect(page.locator('#pieces')).toHaveText('2');
+    now = await roomNow(page);
+    const coffee = now.pieces[1];
+    expect(coffee).toMatchObject({ kind: 'coffee', held: true, scale: 1 });
+    expect(coffee.base).toBeCloseTo(-1.5, 4);
+    expect(coffee.size[0]).toBeCloseTo(1.202, 2);
+    expect(coffee.size[1]).toBeCloseTo(0.6, 2);
+    expect(coffee.size[2]).toBeCloseTo(0.39, 2);
+    // Edge to edge, about 30 cm from the corner of the sofa turned 30 degrees.
+    await expect(page.locator('#clearance')).toHaveText(/^\d+ cm from the sofa$/);
+    await page.screenshot({ path: testInfo.outputPath('room-planner-preview.png') });
+
+    // The plan: a piece's outline for each, and the phone.
+    await page.click('#plan-btn');
+    await expect(page.locator('#plan')).toBeVisible();
+    await expect(page.locator('#plan-btn')).toHaveAttribute('aria-pressed', 'true');
+    await page.screenshot({ path: testInfo.outputPath('room-planner-plan.png') });
+    await page.click('#plan-btn');
+
+    // Walking about, every piece stays where it was put down.
+    await page.keyboard.down('KeyD');
+    await page.waitForTimeout(800);
+    await page.keyboard.up('KeyD');
+    const walked = await roomNow(page);
+    for (const [i, piece] of walked.pieces.entries()) {
+      expect(Math.hypot(...piece.position.map((v, j) => v - now.pieces[i].position[j]))).toBeLessThan(1e-6);
+      expect(piece.located).toBe(true);
+    }
+
+    // The coffee table taken away.
+    await page.click('#remove');
+    await expect(page.locator('#room-said')).toHaveText('Coffee table taken away');
+    await expect(page.locator('#pieces')).toHaveText('1');
+
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: nothing to put down until the floor is found and the size known, then on that floor at its real size', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    // A phone looking 35 degrees down at a floor 1.2 m below it.
+    await cameraInRoom(page, 35);
+    const { problems } = watch(page);
+    await page.goto('/room-planner.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    await page.locator('input[name="piece"][value="side"]').check({ force: true });
+
+    // Once the camera has travelled a little, the engine finds the floor,
+    // and the session sizes the world by the phone's height above it.
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 150_000 });
+    const before = await roomNow(page);
+    expect(before.scaleFrom).not.toBe('scene');
+    const aim = await page.evaluate(() => window.quarDemo.store.aim);
+    expect(aim.upright).toBe(false);
+    await page.click('#place-btn');
+    await expect(page.locator('#pieces')).toHaveText('1');
+    const side = (await roomNow(page)).pieces[0];
+    expect(side).toMatchObject({ kind: 'side', held: true });
+    // Its base on the floor found, within a little of the floor's height.
+    const above = await page.evaluate(({ position, base }) => window.quarDemo.session.aboveFloor([position[0], base, position[2]]), side);
+    expect(Math.abs(above)).toBeLessThan(0.15);
+    await page.screenshot({ path: testInfo.outputPath('room-planner-engine.png') });
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: on the office\'s floor 1.55 m below at its real size, held while the phone walks, gone when the AR view ends', async ({ page }) => {
+    test.setTimeout(180_000);
+    await phoneWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/room-planner.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+    // Looking straight down at the floor, clear of the office's table.
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await choosePiece(page, 'armchair');
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await press(page, 'place-btn');
+    await expect(page.locator('#pieces')).toHaveText('1');
+    await expect.poll(async () => (await roomNow(page)).pieces[0].held, { timeout: 5000 }).toBe(true);
+    const chair = (await roomNow(page)).pieces[0];
+    expect(chair).toMatchObject({ kind: 'armchair', scale: 1 });
+    expect(chair.base).toBeCloseTo(-1.55, 1);
+    expect(chair.size[0]).toBeCloseTo(0.82, 2);
+    expect(chair.size[2]).toBeCloseTo(1.023, 2);
+
+    await holdPhone(page, { x: 1.0, z: 0.5, down: 60 });
+    await page.waitForTimeout(800);
+    const walked = (await roomNow(page)).pieces[0];
+    expect(Math.hypot(...walked.position.map((v, i) => v - chair.position[i]))).toBeLessThan(0.001);
+    expect(walked.located).toBe(true);
+
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    expect((await roomNow(page)).pieces).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset\'s own AR: the trigger puts the piece chosen down where a controller points', async ({ page }) => {
+    test.setTimeout(180_000);
+    await headsetWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/room-planner.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 60_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await choosePiece(page, 'plant');
+    await pointController(page, 'right', { x: 0.5, z: 0.5, below: 0.4, down: 90 });
+    await expect.poll(() => page.evaluate(() => window.quarDemo.store.aim?.upright ?? null), { timeout: 10_000 }).toBe(false);
+    await pullTrigger(page, 'right');
+    await expect.poll(async () => (await roomNow(page)).pieces[0]?.held, { timeout: 10_000 }).toBe(true);
+    const plant = (await roomNow(page)).pieces[0];
+    expect(plant).toMatchObject({ kind: 'plant', scale: 1 });
+    expect(plant.base).toBeCloseTo(-1.55, 1);
     expect(problems).toEqual([]);
   });
 });
@@ -10953,10 +11390,13 @@ test.describe('the tutorials', () => {
     await expect(page.locator('#faces-and-hands-btn')).toBeEnabled();
     await expect(page.locator('#sky-btn')).toBeEnabled();
     await expect(page.locator('#splat-btn')).toBeEnabled();
+    await expect(page.locator('#react-btn')).toBeEnabled();
     // Each button says how large its zip comes out: faces and hands, the
-    // sky and the splat, larger than the starter.
+    // sky and the splat, larger than the starter; the React project, with
+    // QUAR's package but neither Three.js nor React (npm brings those), smaller.
     const sizes = await page.locator('.starter-status').evaluateAll((all) => all.map((status) => Number(status.textContent.match(/about ([\d.]+) MB/)[1])));
-    expect(sizes).toHaveLength(4);
+    expect(sizes).toHaveLength(5);
+    expect(sizes[4]).toBeLessThan(sizes[0]);
     expect(sizes[1]).toBeGreaterThan(sizes[0]);
     expect(sizes[2]).toBeGreaterThan(sizes[0]);
     expect(sizes[3]).toBeGreaterThan(sizes[0]);
@@ -11004,7 +11444,9 @@ test.describe('the tutorials', () => {
     // Faces and hands, the sky and the splat come in zips of their own: none
     // of their pages, their modules, MediaPipe, its models, Spark or the
     // splat is in the starter.
-    for (const file of [...pagesIn('faces-and-hands'), ...pagesIn('sky'), ...pagesIn('splat')]) expect(names).not.toContain(file);
+    for (const file of [...pagesIn('faces-and-hands'), ...pagesIn('sky'), ...pagesIn('splat'), ...pagesIn('react')]) expect(names).not.toContain(file);
+    expect(pagesIn('react')).toEqual(['sticky-notes.html']);
+    expect(names.filter((name) => name.startsWith('quar-engine/') || name.startsWith('src/'))).toEqual([]);
     expect(pagesIn('faces-and-hands')).toEqual(['faces.html', 'hands.html']);
     expect(pagesIn('sky')).toEqual(['sky.html']);
     expect(pagesIn('splat')).toEqual(['splat.html']);
@@ -12577,6 +13019,319 @@ test.describe('the tutorials', () => {
   });
 
   // ------------------------------------------------- a splat of your own
+
+  test.describe('the React tutorial', () => {
+    /** The project's files, as the zip holds them and a reader has them: the build's marker lines left out, JSX's among them. */
+    const project = path.join(source, 'projects', 'sticky-notes');
+    const projectFiles = () => fs.readdirSync(project, { recursive: true })
+      .filter((name) => fs.statSync(path.join(project, name)).isFile())
+      .filter((name) => !name.split(path.sep).some((part) => part === 'node_modules' || part === 'dist'))
+      .map((name) => name.split(path.sep).join('/'))
+      .sort();
+    const asWrittenInProject = (name) => fs.readFileSync(path.join(project, name), 'utf8').split('\n')
+      .filter((line) => !/^\s*\{?\s*(?:\/\/|<!--|\/\*)\s*\[\/?[a-z0-9-]+\]\s*(?:-->|\*\/)?\s*\}?\s*$/.test(line)).join('\n');
+
+    /** The page's notes as they stand: the list's (kept on the device) and each one on a wall, read from the scene. */
+    function stickyNow(page) {
+      return page.evaluate(() => {
+        const { session, parts } = window.ar;
+        const kept = JSON.parse(localStorage.getItem('sticky-notes') ?? 'null');
+        const onWalls = parts.scene.children.filter((child) => child.name.startsWith('note-')).map((group) => {
+          const mesh = group.children.find((child) => child.isMesh);
+          const turn = group.quaternion;
+          const along = (x, y, z) => {
+            // A vector of the group's axes in the world, by its turn.
+            const [qx, qy, qz, qw] = [turn.x, turn.y, turn.z, turn.w];
+            const tx = 2 * (qy * z - qz * y);
+            const ty = 2 * (qz * x - qx * z);
+            const tz = 2 * (qx * y - qy * x);
+            return [x + qw * tx + (qy * tz - qz * ty), y + qw * ty + (qz * tx - qx * tz), z + qw * tz + (qx * ty - qy * tx)];
+          };
+          return {
+            id: Number(group.name.slice(5)),
+            position: group.position.toArray(),
+            out: along(0, 0, 1),
+            up: along(0, 1, 0),
+            held: session.holds(group),
+            located: session.located(group),
+            lifted: mesh.position.z,
+            size: mesh.scale.x,
+          };
+        });
+        return { backend: session.backend, units: session.units, thread: session.details?.thread ?? null, kept, onWalls };
+      });
+    }
+    /** Where the AR view aims, as the page's outline stands. */
+    const aimNow = (page) => page.evaluate(() => {
+      const hit = window.ar.aim;
+      return hit && { position: [...hit.position], normal: [...hit.normal], upright: hit.upright, distance: hit.distance };
+    });
+    const words = (page) => page.getByLabel('The note\'s words');
+
+    test('sticky notes in React, in the made-up room: written and stuck on the wall ahead, plumb and facing out, another beside it, chosen with a tap, taken down and stuck back, thrown away, held while walking, and the words kept on the device', async ({ page, baseURL }, testInfo) => {
+      test.setTimeout(120_000);
+      const { problems, requests } = watch(page);
+      await page.goto('/tutorials/try/sticky-notes.html?tracking=preview');
+      await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+      await start(page);
+      await expect(page.locator('#stick-btn')).toBeDisabled();
+      // Nothing written, nothing to stick. Written, it sticks once the wall
+      // ahead (4.5 m away) has been in view a moment.
+      await words(page).fill('Call the plumber');
+      await expect(page.locator('#stick-btn')).toBeEnabled({ timeout: 10_000 });
+      await expect(page.locator('#hint')).toHaveText('Write a note, then stick it where the square is.');
+      const aim = await aimNow(page);
+      expect(aim.upright).toBe(true);
+      expect(aim.distance).toBeCloseTo(4.5, 3);
+      await words(page).press('Enter');
+      await expect(words(page)).toHaveValue('');
+      let now = await stickyNow(page);
+      expect([now.backend, now.units]).toEqual(['preview', 'metres']);
+      expect(now.onWalls).toHaveLength(1);
+      const first = now.onWalls[0];
+      expect([first.id, first.held, first.located, first.lifted, first.size]).toEqual([1, true, true, 0.005, 0.15]);
+      expect(Math.hypot(...first.position.map((v, i) => v - aim.position[i]))).toBeLessThan(1e-6);
+      // Out of the wall, towards the phone, and plumb.
+      expect(first.out[2]).toBeGreaterThan(0.9999);
+      expect(first.up[1]).toBeGreaterThan(0.9999);
+
+      // A second, pink, a little to the side.
+      await dragTheRoom(page, -150, 0);
+      await words(page).fill('Water the plants');
+      await page.getByLabel('Pink').check({ force: true });
+      await page.click('#stick-btn');
+      now = await stickyNow(page);
+      expect(now.onWalls).toHaveLength(2);
+      expect(Math.hypot(...now.onWalls[1].position.map((v, i) => v - first.position[i]))).toBeGreaterThan(0.5);
+      expect(now.kept).toEqual([{ text: 'Call the plumber', colour: '#ffe27a' }, { text: 'Water the plants', colour: '#ffa8ca' }]);
+      await page.screenshot({ path: testInfo.outputPath('react-tutorial-preview.png') });
+
+      // A tap on the first note in the view chooses it: it stands off the
+      // wall, larger, and the list opens on its row.
+      const list = page.locator('#panel details');
+      expect(await list.evaluate((details) => details.open)).toBe(false);
+      const seen = await page.evaluate((at) => window.ar.session.seenAt(at), first.position);
+      expect(seen[0]).toBeGreaterThan(0.05);
+      expect(seen[0]).toBeLessThan(0.95);
+      const stage = await page.locator('#stage').boundingBox();
+      await page.mouse.click(stage.x + seen[0] * stage.width, stage.y + seen[1] * stage.height);
+      await expect.poll(() => list.evaluate((details) => details.open)).toBe(true);
+      await expect(page.locator('#list li.chosen')).toHaveAttribute('data-note', '1');
+      await expect(page.locator('#list li.chosen .words')).toHaveAttribute('aria-pressed', 'true');
+      await expect.poll(async () => (await stickyNow(page)).onWalls[0].lifted).toBe(0.03);
+      expect((await stickyNow(page)).onWalls[0].size).toBeCloseTo(0.165, 9);
+      await page.screenshot({ path: testInfo.outputPath('react-tutorial-chosen.png') });
+
+      // Taken down, it waits in the list; turned back, stuck where it was.
+      const rows = page.locator('#list li');
+      await expect(rows).toHaveCount(2);
+      await rows.nth(0).getByRole('button', { name: 'Take down' }).click();
+      await expect(rows.nth(0).getByRole('button', { name: 'Stick it here' })).toBeVisible();
+      expect((await stickyNow(page)).onWalls.map((note) => note.id)).toEqual([2]);
+      // The list closed, so that the drag is on the view.
+      await page.locator('#panel summary').click();
+      await dragTheRoom(page, 150, 0);
+      await page.locator('#panel summary').click();
+      await rows.nth(0).getByRole('button', { name: 'Stick it here' }).click();
+      now = await stickyNow(page);
+      const back = now.onWalls.find((note) => note.id === 1);
+      expect(Math.hypot(...back.position.map((v, i) => v - first.position[i]))).toBeLessThan(1e-4);
+
+      // The second thrown away.
+      await page.getByRole('button', { name: 'Throw away: Water the plants' }).click();
+      await expect(rows).toHaveCount(1);
+      expect((await stickyNow(page)).onWalls.map((note) => note.id)).toEqual([1]);
+
+      // Walking about, it stays on the wall where it was stuck.
+      await page.locator('#panel summary').click();
+      await page.keyboard.down('KeyD');
+      await page.waitForTimeout(800);
+      await page.keyboard.up('KeyD');
+      const walked = (await stickyNow(page)).onWalls[0];
+      expect(Math.hypot(...walked.position.map((v, i) => v - back.position[i]))).toBeLessThan(1e-6);
+      expect(walked.located).toBe(true);
+
+      // Its words, not where it was, kept on the device for the next visit.
+      expect((await stickyNow(page)).kept).toEqual([{ text: 'Call the plumber', colour: '#ffe27a' }]);
+      await page.reload();
+      await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+      await start(page);
+      await page.locator('#panel summary').click();
+      await expect(rows).toHaveCount(1);
+      await expect(rows.nth(0).locator('.words')).toHaveText('Call the plumber');
+      await expect(rows.nth(0).getByRole('button', { name: 'Stick it here' })).toBeVisible();
+      expect((await stickyNow(page)).onWalls).toEqual([]);
+
+      onlyThisSite(requests, baseURL);
+      expect(problems).toEqual([]);
+    });
+
+    test('sticky notes in React, on the engine in the made-up room: in a worker, nothing to stick until a wall is found, then stuck plumb on it, facing out of it', async ({ page }) => {
+      test.setTimeout(180_000);
+      await cameraInRoom(page);
+      const { problems } = watch(page);
+      await page.goto('/tutorials/try/sticky-notes.html');
+      await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+      await start(page);
+      // The engine and its worker, the site's own through `quar-engine/load`.
+      await expect.poll(async () => (await stickyNow(page)).thread, { timeout: 30_000 }).toBe('worker');
+      await words(page).fill('Back at six');
+      await expect(page.locator('#stick-btn')).toBeDisabled();
+      // Once the camera has travelled a little, the engine finds the wall.
+      await expect(page.locator('#stick-btn')).toBeEnabled({ timeout: 120_000 });
+      const aim = await aimNow(page);
+      expect(aim.upright).toBe(true);
+      await page.click('#stick-btn');
+      const note = (await stickyNow(page)).onWalls[0];
+      expect([note.held, note.size]).toEqual([true, 0.15]);
+      // Out of the wall as the engine found it, along the floor, and plumb.
+      const level = Math.hypot(aim.normal[0], aim.normal[2]);
+      expect((note.out[0] * aim.normal[0] + note.out[2] * aim.normal[2]) / level).toBeGreaterThan(0.999);
+      expect(note.up[1]).toBeGreaterThan(0.999);
+      expect(problems).toEqual([]);
+    });
+
+    test('sticky notes in React, on the browser\'s own AR: stuck on the office\'s wall, held while the phone walks, and back in the list when the AR view ends', async ({ page }) => {
+      test.setTimeout(120_000);
+      await phoneWithWebXR(page);
+      const { problems } = watch(page);
+      await page.goto('/tutorials/try/sticky-notes.html');
+      await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+      await start(page);
+      expect((await stickyNow(page)).backend).toBe('webxr');
+      await holdPhone(page, { x: 0, z: 0, down: 0 });
+      await words(page).fill('Hello');
+      await expect.poll(async () => (await aimNow(page))?.upright ?? null, { timeout: 10_000 }).toBe(true);
+      const aim = await aimNow(page);
+      await press(page, 'stick-btn');
+      // Held from the frame after it is stuck, on the browser's own anchor.
+      await expect.poll(async () => (await stickyNow(page)).onWalls[0]?.held ?? null, { timeout: 5000 }).toBe(true);
+      const note = (await stickyNow(page)).onWalls[0];
+      expect(Math.hypot(...note.position.map((v, i) => v - aim.position[i]))).toBeLessThan(0.01);
+      expect(note.up[1]).toBeGreaterThan(0.9999);
+
+      await holdPhone(page, { x: 0.5, z: 0.4, down: 10 });
+      await page.waitForTimeout(800);
+      const walked = (await stickyNow(page)).onWalls[0];
+      expect(Math.hypot(...walked.position.map((v, i) => v - note.position[i]))).toBeLessThan(0.001);
+      expect(walked.located).toBe(true);
+
+      // Leaving the AR view: the note comes off the wall, and waits in the list.
+      await page.evaluate(() => window.xrSession.end());
+      await expect(page.locator('#start')).toBeVisible();
+      const ended = await stickyNow(page);
+      expect(ended.onWalls).toEqual([]);
+      expect(ended.kept).toEqual([{ text: 'Hello', colour: '#ffe27a' }]);
+      expect(problems).toEqual([]);
+    });
+
+    // The project a reader downloads: its files as the tutorial shows them,
+    // QUAR's package as a folder beside them, built as a reader builds it
+    // (tsc, then Vite) with these tests' own packages at the same versions,
+    // and the page it builds run.
+    test('sticky notes in React: the project in a zip of its own, with QUAR\'s package as a folder; type-checked and built by Vite as a reader builds it, and run in the made-up room and on the engine', async ({ page }) => {
+      test.setTimeout(300_000);
+      await page.goto('/tutorials/');
+      const files = await downloaded(page, 'react', 'quar-sticky-notes');
+      const names = Object.keys(files).sort();
+      const pkg = [
+        'quar-engine/LICENSE', 'quar-engine/README.md', 'quar-engine/package.json',
+        'quar-engine/load.js', 'quar-engine/load.d.ts', 'quar-engine/worker.js',
+        'quar-engine/dist/quar-sdk.esm.js', 'quar-engine/dist/quar-sdk.d.ts', 'quar-engine/dist/quar-react.js', 'quar-engine/dist/quar-react.d.ts',
+        'quar-engine/engine/quar_engine.js', 'quar-engine/engine/quar_engine.d.ts', 'quar-engine/engine/quar_engine_bg.wasm', 'quar-engine/engine/quar_engine_bg.wasm.d.ts',
+      ];
+      expect(names).toEqual([...projectFiles(), ...pkg, 'README.md', 'SOURCE.txt'].sort());
+      // The project's files as the tutorial shows them, without the build's markers.
+      for (const name of projectFiles()) expect(files[name].toString('utf8'), name).toBe(asWrittenInProject(name));
+      // The package is the site's own copy of it, and the engine the site's.
+      for (const name of pkg.filter((file) => !file.startsWith('quar-engine/engine/') && file !== 'quar-engine/LICENSE' && file !== 'quar-engine/README.md')) {
+        const onSite = path.join(repo, 'docs', 'assets', 'quar-engine', path.basename(name));
+        expect(files[name].equals(fs.readFileSync(onSite)), name).toBe(true);
+      }
+      for (const name of pkg.filter((file) => file.startsWith('quar-engine/engine/'))) {
+        expect(files[name].equals(fs.readFileSync(path.join(repo, 'docs', 'pkg', path.basename(name)))), name).toBe(true);
+      }
+      expect(files['quar-engine/README.md'].equals(fs.readFileSync(path.join(repo, 'sdk', 'README.md')))).toBe(true);
+      expect(files['quar-engine/LICENSE'].equals(fs.readFileSync(path.join(repo, 'LICENSE')))).toBe(true);
+      // ES modules only: nothing names the CommonJS build the folder leaves out.
+      const carried = JSON.parse(files['quar-engine/package.json'].toString('utf8'));
+      expect(carried.name).toBe('quar-engine');
+      expect(JSON.stringify(carried)).not.toContain('.cjs');
+      expect(Object.keys(carried.exports).sort()).toEqual(['.', './engine', './engine/quar_engine_bg.wasm', './load', './package.json', './react', './worker']);
+      expect(files['SOURCE.txt'].toString('utf8')).toContain('quar-engine');
+      // What it asks npm for is what these tests have, at the same versions:
+      // their node_modules stands in for the reader's `npm install`.
+      const asked = JSON.parse(files['package.json'].toString('utf8'));
+      const ours = JSON.parse(fs.readFileSync(path.join(repo, 'tests', 'site', 'package.json'), 'utf8')).devDependencies;
+      expect(asked.dependencies['quar-engine']).toBe('file:./quar-engine');
+      const wanted = { ...asked.dependencies, ...asked.devDependencies };
+      delete wanted['quar-engine'];
+      for (const [name, version] of Object.entries(wanted)) expect(ours[name], name).toBe(version);
+      // React Three Fiber, React and Three.js as QUAR's React layer is built with.
+      const sdk = JSON.parse(fs.readFileSync(path.join(repo, 'sdk', 'package.json'), 'utf8')).devDependencies;
+      for (const name of ['@react-three/fiber', 'react', 'react-dom', 'three']) expect(sdk[name], name).toBe(wanted[name]);
+
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'quar-react-tutorial-'));
+      try {
+        const root = path.join(folder, 'quar-sticky-notes');
+        for (const [name, data] of Object.entries(files)) {
+          const to = path.join(root, name);
+          fs.mkdirSync(path.dirname(to), { recursive: true });
+          fs.writeFileSync(to, data);
+        }
+        // `npm install`, as it lays out node_modules: each package where it
+        // was installed, and the folder dependency linked.
+        for (const name of Object.keys(wanted)) {
+          const to = path.join(root, 'node_modules', name);
+          fs.mkdirSync(path.dirname(to), { recursive: true });
+          fs.symlinkSync(path.join(repo, 'tests', 'site', 'node_modules', name), to, 'dir');
+        }
+        fs.symlinkSync(path.join('..', 'quar-engine'), path.join(root, 'node_modules', 'quar-engine'), 'dir');
+        const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'NODE_OPTIONS'));
+        const run = (script, args) => execFileSync(process.execPath, [path.join(root, 'node_modules', script), ...args], { cwd: root, env, stdio: 'pipe' }).toString();
+        // `npm run build`: tsc, then vite build.
+        run('typescript/bin/tsc', ['-p', '.']);
+        const built = run('vite/bin/vite.js', ['build']);
+        console.log(built.trim().split('\n').filter((line) => /dist\//.test(line)).join('\n'));
+        const dist = fs.readdirSync(path.join(root, 'dist', 'assets'));
+        expect(dist.some((name) => /^quar_engine_bg-.+\.wasm$/.test(name)), dist.join(', ')).toBe(true);
+        expect(dist.some((name) => /^worker-.+\.js$/.test(name)), dist.join(', ')).toBe(true);
+        // The made-up room's camera, which cameraInRoom loads from the page's server.
+        fs.mkdirSync(path.join(folder, 'assets'));
+        fs.copyFileSync(path.join(repo, 'docs', 'assets', 'quar-sim.js'), path.join(folder, 'assets', 'quar-sim.js'));
+        const server = await serveFolder(folder, 0);
+        const origin = `http://127.0.0.1:${server.address().port}`;
+        try {
+          // In the made-up room: a note stuck on the wall ahead.
+          const { problems, requests } = watch(page);
+          await page.goto(`${origin}/quar-sticky-notes/dist/index.html?tracking=preview`);
+          await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+          await start(page);
+          await words(page).fill('Built by Vite');
+          await expect(page.locator('#stick-btn')).toBeEnabled({ timeout: 10_000 });
+          await page.click('#stick-btn');
+          const stuck = await stickyNow(page);
+          expect([stuck.backend, stuck.onWalls.length, stuck.onWalls[0].held]).toEqual(['preview', 1, true]);
+          expect(requests.filter((url) => !url.startsWith(`${origin}/`) && !/^(data|blob):/.test(url))).toEqual([]);
+          expect(problems).toEqual([]);
+
+          // On the engine, its tracker in the worker Vite built.
+          await cameraInRoom(page);
+          await page.goto(`${origin}/quar-sticky-notes/dist/index.html`);
+          await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+          await start(page);
+          await expect.poll(async () => (await stickyNow(page)).thread, { timeout: 30_000 }).toBe('worker');
+          expect((await stickyNow(page)).backend).toBe('engine');
+          await expect.poll(() => page.evaluate(() => window.ar.session.details.tracker === null && window.ar.session.details.frameWay), { timeout: 30_000 }).toBe('worker');
+          expect(problems).toEqual([]);
+        } finally {
+          server.close();
+        }
+      } finally {
+        fs.rmSync(folder, { recursive: true, force: true });
+      }
+    });
+  });
 
   test.describe('the splat tutorial', () => {
     // Drawn at one pixel per pixel: the processor takes seconds to draw a

@@ -1,0 +1,487 @@
+title: Room planner
+lede: Try furniture in your room at its real size. Put a leather sofa, a lounge chair or a sideboard down where the outline lands, move it with a finger, turn it, and see on a plan from above how far apart everything stands. Made with React and React Three Fiber.
+description: A room planner in the phone's browser: furniture at its real size on your floor, moved and turned with a finger, on a plan from above. Made with React and React Three Fiber on QUAR.
+note: Not yet tried on a phone. Uses the camera and the motion sensor.
+react: yes
+
+<style>
+    .actions {
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    #panel {
+      display: contents;
+    }
+
+    .actions .buttons,
+    .catalogue,
+    .chosen-bar,
+    .plan {
+      pointer-events: auto;
+    }
+
+    .buttons {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    /* The furniture: a row of choices, scrolled sideways on a narrow screen. */
+    .catalogue {
+      display: flex;
+      gap: 6px;
+      max-width: min(100%, 640px);
+      overflow-x: auto;
+      padding: 6px;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.84);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+      scrollbar-width: none;
+    }
+
+    .piece-choice {
+      position: relative;
+      flex: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      width: 70px;
+      padding: 3px 2px 5px;
+      border-radius: 10px;
+      color: var(--frame);
+      font-size: 0.75rem;
+      font-weight: 600;
+      line-height: 1.15;
+      text-align: center;
+      cursor: pointer;
+    }
+
+    .piece-choice input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .piece-choice:has(input:checked) {
+      background: rgba(205, 178, 245, 0.2);
+      box-shadow: inset 0 0 0 1.5px var(--lilac);
+    }
+
+    .piece-choice:has(input:focus-visible) {
+      outline: 3px solid var(--lilac);
+      outline-offset: 1px;
+    }
+
+    /* Each piece's picture, on a pale tile: a strip of them all, in the
+       catalogue's order (tests/site/furniture/make-icons.mjs). */
+    .piece-icon {
+      display: block;
+      width: 44px;
+      height: 44px;
+      border-radius: 9px;
+      background: #ece8f1;
+    }
+
+    .piece-picture {
+      display: block;
+      width: 100%;
+      height: 100%;
+      background: url("assets/room-planner-pieces.png") no-repeat;
+      background-size: calc(var(--n) * 100%) 100%;
+      background-position: calc(var(--i) * 100% / (var(--n) - 1)) 0;
+    }
+
+    /* A phone on its side has little height: the pictures alone, their
+       names left to screen readers. */
+    @media (max-height: 500px) {
+      .piece-name {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+
+      .piece-choice {
+        width: 54px;
+      }
+    }
+
+    /* The furniture coming in, on the start screen. */
+    .start-loading {
+      width: min(100%, 22rem);
+    }
+
+    .start-loading p {
+      margin: 0 0 8px;
+      font-size: 1rem;
+      line-height: 1.35;
+    }
+
+    .loading-bar {
+      position: relative;
+      height: 4px;
+      overflow: hidden;
+      border-radius: 2px;
+      background: var(--ink-line);
+    }
+
+    .loading-bar > i {
+      position: absolute;
+      inset: 0;
+      border-radius: 2px;
+      background: var(--lilac);
+      transform: scaleX(var(--progress, 0));
+      transform-origin: left;
+      transition: transform 0.2s linear;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .loading-bar > i {
+        transition: none;
+      }
+    }
+
+    /* The piece chosen: its name and size, how far it stands from the
+       nearest, and what can be done with it. */
+    .chosen-bar {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      width: min(100%, 520px);
+      padding: 8px 10px;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.84);
+      color: var(--frame);
+    }
+
+    .chosen-words {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 2px 10px;
+      margin: 0;
+      font-size: 0.9375rem;
+    }
+
+    .chosen-words .dims {
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .chosen-words .clear {
+      color: var(--frame);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .chosen-words .clear.overlapping {
+      color: var(--coral);
+    }
+
+    .chosen-buttons {
+      display: flex;
+      gap: 8px;
+    }
+
+    .tool-btn {
+      display: grid;
+      place-items: center;
+      width: 46px;
+      height: 46px;
+      padding: 0;
+      border: 1.5px solid var(--ink-line);
+      border-radius: 50%;
+      background: var(--ink);
+      color: var(--frame);
+      cursor: pointer;
+    }
+
+    .tool-btn:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+
+    .tool-btn:focus-visible {
+      outline: 3px solid var(--lilac);
+      outline-offset: 2px;
+    }
+
+    .tool-btn svg {
+      width: 24px;
+      height: 24px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    /* The plan from above, in the furniture's place. */
+    .plan {
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+      width: min(100%, 360px);
+      padding: 8px;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.84);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+    }
+
+    .plan-svg {
+      display: block;
+      flex: none;
+      width: min(52vw, 190px);
+      height: auto;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .plan-grid {
+      stroke: rgba(238, 240, 255, 0.12);
+      stroke-width: 0.6;
+    }
+
+    .plan-piece {
+      fill: var(--piece);
+      fill-opacity: 0.85;
+      stroke: rgba(0, 0, 0, 0.35);
+      stroke-width: 0.8;
+      cursor: pointer;
+    }
+
+    .plan-piece.overlapping {
+      stroke: var(--coral);
+      stroke-width: 2;
+    }
+
+    .plan-piece.chosen {
+      stroke: var(--lilac);
+      stroke-width: 2.4;
+    }
+
+    .plan-eye polygon {
+      fill: rgba(205, 178, 245, 0.3);
+    }
+
+    .plan-eye circle {
+      fill: var(--frame);
+      stroke: var(--ink);
+      stroke-width: 1.5;
+    }
+
+    .plan-bar line {
+      stroke: var(--frame);
+      stroke-width: 2;
+    }
+
+    .plan-bar text {
+      fill: var(--frame);
+      font: 700 9px var(--font);
+    }
+
+    .plan-key {
+      margin: 0 2px 2px;
+      color: var(--muted);
+      font-size: 0.75rem;
+      line-height: 1.3;
+    }
+
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+</style>
+
+<start>
+      <div class="start-loading" id="loading">
+        <p id="loading-words">Bringing the furniture in</p>
+        <div class="loading-bar" id="loading-bar" role="progressbar" aria-label="The furniture" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+      </div>
+</start>
+
+<stage>
+    <div class="stage-layer passive" id="scene"></div>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Pieces</dt><dd id="pieces">0</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Sizes go by</dt><dd id="size-from">Not started</dd></div>
+        <div><dt>The outline rests on</dt><dd id="rests">Nothing</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>This page is written with React and React Three Fiber: the furniture, the panel and the plan are React's, and QUAR's React components (<code>quar-engine/react</code>) hold each piece where it was put down while the tracking puts itself right.</p>
+      <p>Choose a piece and point the phone at the floor: its outline shows where it would stand, its front (the small arrow) towards you. Put it down. Tap a piece to choose it: move it with one finger on it, turn it with two fingers or with Turn left and Turn right (15 degrees at a time), or move it to where the outline is. Furniture keeps its real size: pinching does not change it.</p>
+      <p>Plan shows the room from above, in the furniture's place: every piece, the phone as a dot and which way it looks. Under the piece chosen, how far it stands from the nearest other piece, edge to edge; pieces that overlap are outlined in coral. The rug is left out of that: things stand on it.</p>
+      <p>The furniture is Poly Haven's, free for anyone to use (CC0), at its real size: a buttoned leather sofa 1.81 m wide, an armchair, a mid-century lounge chair, a coffee table, a side table, a sideboard 2.44 m long, shelves 1.56 m high and a plant; the floor lamp and the rug are drawn by this page. All of it comes in before the start, about 13 MB, so that nothing is waited for once the camera is on. It is lit by a soft room and casts its shadow on your floor. Nothing is kept: every time the camera starts, the room is new to the tracking.</p>
+      <p data-backend="engine">Pieces go down only once the engine knows their size: from the floor, taking the phone to be held 1.4 m above it when you started, or from distances measured from the phone's motion (move the phone side to side for a few seconds), which then take over. A phone held higher or lower makes everything as much too small or too large.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+      <p>Not yet tried on a phone.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at the floor.</p>
+
+    <footer class="actions" id="actions" hidden>
+      <div id="panel"></div>
+    </footer>
+</stage>
+
+<script>
+    import * as THREE from 'three';
+    import {
+      $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+    } from './assets/quar-demo.js?v=0';
+    import { startRoomPlanner, KINDS } from './assets/quar-room-planner.js?v=0';
+
+    // The React app: its canvas in the stage, its panel in the footer. The
+    // session is made by QUAR's React layer from the canvas's renderer,
+    // scene and camera, with the site's own options. On the engine, sizes
+    // come from the floor, the phone taken to be 1.4 m above it.
+    const app = startRoomPlanner({
+      scene: $('scene'),
+      panel: $('panel'),
+      options: sessionOptions({ capture: true, phoneHeight: 1.4, stage: $('stage') }),
+      models: './assets/models/',
+    });
+    const { store, room, furniture } = app;
+
+    // The furniture comes in before the start: how much of it has, in
+    // megabytes, and the start button waits for all of it.
+    const megabytes = (bytes) => (bytes / 1e6).toFixed(1);
+    furniture.onLoading(() => {
+      const share = furniture.received / furniture.total;
+      const bar = $('loading-bar');
+      bar.style.setProperty('--progress', String(Math.min(1, share)));
+      bar.setAttribute('aria-valuenow', String(Math.round(100 * Math.min(1, share))));
+      setText('loading-words', furniture.ready
+        ? 'The furniture is in.'
+        : `Bringing the furniture in: ${megabytes(furniture.received)} of ${megabytes(furniture.total)} MB`);
+      $('loading').hidden = furniture.ready;
+    });
+
+    let session = null;
+    let coaching = null;
+    let frames = 0;
+
+    const SIZES = { metres: 'Metres', height: 'The phone’s height', scene: 'Not known yet' };
+
+    function onFrame({ tracked }) {
+      if (!tracked) return;
+      showTracking(session);
+      frames += 1;
+      if (frames % 6 === 0) {
+        setText('level', levelLabel(session));
+        setText('size-from', SIZES[session.scaleFrom] ?? session.scaleFrom);
+      }
+      const landing = session.hitTest();
+      setText('rests', !landing ? 'Nothing' : landing.upright ? 'A wall' : session.floor && landing.surface === session.floor.id ? 'The floor' : 'Something level');
+      let aim = '';
+      if (landing && landing.upright) aim = 'That is a wall. Point the camera down at the floor.';
+      else if (!landing) aim = 'Point the camera at the floor.';
+      else if (session.scaleFrom === 'scene') aim = 'Finding the floor, to know the furniture’s size: move the phone a step to the side.';
+      showHint(coaching.update(), { aim });
+    }
+
+    room.subscribe(() => setText('pieces', String(room.getState().length)));
+
+    /**
+     * The room as it stands, for the site's tests: each piece where it is
+     * now (its foot's middle, its turn about up, its scale), whether the
+     * session holds it and has it located, and its model's box in the world.
+     */
+    function roomNow() {
+      return {
+        units: session.units,
+        scaleFrom: session.scaleFrom,
+        furniture: { ready: furniture.ready, received: furniture.received, total: furniture.total },
+        kind: document.querySelector('input[name="piece"]:checked')?.value ?? null,
+        pieces: room.getState().map((piece) => {
+          const group = room.groups.get(piece.id);
+          if (!group) return { id: piece.id, kind: piece.kind, drawn: false };
+          group.updateMatrixWorld(true);
+          const front = new THREE.Vector3(0, 0, 1).transformDirection(group.matrixWorld);
+          const up = new THREE.Vector3(0, 1, 0).transformDirection(group.matrixWorld);
+          // The model's box in the piece's own axes (width across, height,
+          // depth), and in the world: its lowest point.
+          const model = group.getObjectByName('model');
+          const inverse = group.matrixWorld.clone().invert();
+          const own = new THREE.Box3();
+          model.traverse((part) => {
+            if (!part.isMesh) return;
+            if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
+            own.union(part.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, part.matrixWorld)));
+          });
+          const scale = group.scale.x;
+          const size = own.getSize(new THREE.Vector3()).multiplyScalar(scale);
+          return {
+            id: piece.id,
+            kind: piece.kind,
+            drawn: true,
+            position: group.getWorldPosition(new THREE.Vector3()).toArray(),
+            front: front.toArray(),
+            up: up.toArray(),
+            scale,
+            held: session.holds(group),
+            located: session.located(group),
+            size: [size.x, size.z, size.y],
+            base: new THREE.Box3().setFromObject(model).min.y,
+          };
+        }),
+      };
+    }
+
+    const ready = app.ready.then((parts) => {
+      ({ session } = parts);
+      const prepared = { THREE, ...parts, store, room, furniture, KINDS, gestures: app.gestures, roomNow };
+      // For a look from the browser's console, and for the site's tests.
+      window.quarDemo = prepared;
+      wireCapture(session);
+      coaching = new Coaching(session, {
+        surfaces: 'level',
+        metres: true,
+        words: { lookBack: 'Point the camera back at your furniture.' },
+      });
+      session.onFrame(onFrame);
+      // On a headset (no page over the view), the trigger puts the piece
+      // chosen down where the controller points.
+      session.onSelect(() => {
+        if (!session.can.overlay) app.putDown();
+      });
+      return prepared;
+    });
+
+    wireSessionStart(ready, { start: () => store.start(), started: () => setText('pieces', '0') });
+</script>

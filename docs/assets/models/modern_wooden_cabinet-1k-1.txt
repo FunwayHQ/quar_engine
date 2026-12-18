@@ -1,0 +1,46 @@
+modern_wooden_cabinet-1k-1.glb
+
+"Modern Wooden Cabinet" by Patrik Pangerl, from Poly Haven: a long, low sideboard in walnut with slatted doors, on black metal legs,
+2.44 m wide, 52 cm deep and 68 cm high, in metres, its front
+facing +z. 24,976 triangles, with its pictures at 1024 by 1024 (JPEG).
+A piece of the room planner (site/react/room-planner.tsx), which loads it
+with Three.js's GLTFLoader (../vendor/GLTFLoader.min.js).
+
+From:     https://polyhaven.com/a/modern_wooden_cabinet, the glTF with 1K textures,
+          as Poly Haven's API lists it (https://api.polyhaven.com/files/modern_wooden_cabinet)
+Read:     2026-12-18 (sdk/vendor-furniture.mjs checks every file's SHA-256
+          against sdk/vendor-furniture.json)
+Fetched:  SHA-256 of each file, as fetched
+  modern_wooden_cabinet_1k.gltf                    10,960 bytes
+    9c0765063297018e854d11bc27da3cbab3c33904a3be2f5c15f46635df7e857f
+    https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/modern_wooden_cabinet/modern_wooden_cabinet_1k.gltf
+  modern_wooden_cabinet.bin                     1,170,136 bytes
+    04e664a95f52c48d0caa8c3148ab7e4ad4a0554b37a2a5c0e39dc6ed6c46cafe
+    https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/modern_wooden_cabinet/modern_wooden_cabinet.bin
+  textures/modern_wooden_cabinet_nor_gl_1k.jpg    430,053 bytes
+    f08b3d0619a60e2eac19c9d9c0d7dc0e3eb75af2692d84b32ddfd12d857c15ab
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_wooden_cabinet/modern_wooden_cabinet_nor_gl_1k.jpg
+  textures/modern_wooden_cabinet_arm_1k.jpg       574,020 bytes
+    fad6df227ec6d431387b10bd244a0d087e89e6dce0b1c732df5c87f0a1def3f5
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_wooden_cabinet/modern_wooden_cabinet_arm_1k.jpg
+  textures/modern_wooden_cabinet_diff_1k.jpg      670,353 bytes
+    e494b67439da73775413d6aaea369ae05a8ebd7705be8df08dbcd2ee4fd545e4
+    https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_wooden_cabinet/modern_wooden_cabinet_diff_1k.jpg
+
+Changed here (sdk/vendor-furniture.mjs, `npm run vendor:furniture`):
+- Packed into one binary glTF (GLB), so that a page loads it in one
+  request: the .bin and the pictures are in its binary chunk as fetched,
+  byte for byte (nothing decoded or encoded again), and the JSON names
+  them there instead of as files beside it.
+- Each material's occlusion texture added, from the picture that holds
+  its roughness and metalness (Poly Haven's "arm": ambient occlusion in
+  red, roughness in green, metalness in blue), whose red channel is
+  where glTF's occlusionTexture reads it.
+Nothing else: the mesh, its size and its pictures are Poly Haven's.
+Size:     2,850,880 bytes as hosted
+SHA-256:  e7e300d8f342580e16f159cffb467402c8d3adb9450108e188f8e0e2f4ac7dcd as hosted
+
+Licence: CC0 1.0 Universal (public domain dedication), as Poly Haven
+publishes all its assets: https://polyhaven.com/license and
+https://creativecommons.org/publicdomain/zero/1.0/. No credit is required;
+it is given here because it is due.

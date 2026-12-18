@@ -15,11 +15,18 @@ Both back ends report one world (Y up along gravity, the origin where the
 phone was at the start). They give the same kinds of floors, table tops and
 walls and the same hit tests, and both keep what is placed where it was put.
 Below the session are the engine's own wrappers: the 6DoF tracker, the
-motion sensors, light estimation and the worker.
+motion sensors, light estimation and the worker. For React, `quar-engine/react`
+runs the session in React Three Fiber's `<Canvas>` (below).
 
-The package is **not published on npm**. It is built from this repository,
-and it does not contain the engine itself: the engine is a WebAssembly module
-built separately, and the SDK is handed it.
+The package is **`quar-engine`**, and it is **not on npm yet**. Packed
+(`npm pack`, below), it carries the engine as well: `quar-engine/load` loads
+it, and makes the worker its tracker runs in. Until it is on npm, a project
+installs it from a folder or from the packed file:
+
+```bash
+npm install ./quar-engine            # a folder (the React tutorial's zip has one)
+npm install ./quar-engine-0.6.0.tgz  # the packed file
+```
 
 On the [project site](https://engine.quar.pro/), the demos
 that place things (the AR cube, hit testing, the wall, the toy rocket, the
@@ -34,12 +41,19 @@ code from the same bundle.
 # The engine: writes quar_engine.js and quar_engine_bg.wasm
 wasm-pack build --target web --release --out-dir pkg
 
-# The SDK: writes dist/quar-sdk.esm.js, dist/quar-sdk.cjs and dist/quar-sdk.d.ts
+# The SDK: writes dist/quar-sdk.esm.js, dist/quar-sdk.cjs and dist/quar-sdk.d.ts,
+# and the React layer, dist/quar-react.js and dist/quar-react.d.ts
 cd sdk
 npm install
 npm run build
 
-# The session alone, as the site loads it: writes docs/assets/quar-sdk.js
+# The package, quar-engine-0.6.0.tgz: the build, the engine (from ../docs/pkg,
+# copied into engine/ first) and the licence
+npm pack
+
+# What the site loads: the session alone (docs/assets/quar-sdk.js), the React
+# demos and the React tutorial's page, and the package's own files for the
+# React tutorial's zip (docs/assets/quar-engine/)
 npm run build:site
 ```
 
@@ -59,7 +73,7 @@ Checks: `npm test` (Jest), `npm run typecheck`, `npm run lint`.
 
 ```typescript
 import * as THREE from 'three';
-import { ARSession, SurfaceOutlines, preferenceFromAddress } from '@quar/sdk';
+import { ARSession, SurfaceOutlines, preferenceFromAddress } from 'quar-engine';
 
 // The AR view: the renderer's canvas and the page's own buttons are in it.
 const stage = document.getElementById('stage')!;
@@ -153,7 +167,7 @@ on which A-Frame's own Three.js puts the browser's AR pose).
 with the fingers on a phone and with the mouse in the made-up room:
 
 ```typescript
-import { Gestures } from '@quar/sdk';
+import { Gestures } from 'quar-engine';
 
 const gestures = new Gestures(session); // things that stand on floors and tables
 gestures.onGesture(({ phase, share, caught, sizeFrom }) => {
@@ -252,7 +266,7 @@ where it is). None of it has been tried on a phone yet.
 the session stands: one piece of advice at a time, the most pressing first.
 
 ```typescript
-import { Coaching } from '@quar/sdk';
+import { Coaching } from 'quar-engine';
 
 // A page that stands things on floors and tables, at their real size.
 const coaching = new Coaching(session, { surfaces: 'level', metres: true });
@@ -309,7 +323,7 @@ rates or orientations of the page's own). Without `framesPerSecond`, too
 fast is 90 degrees a second:
 
 ```typescript
-import { FrameRate, SettledAdvice, slowDownAdvice, watchMotion } from '@quar/sdk';
+import { FrameRate, SettledAdvice, slowDownAdvice, watchMotion } from 'quar-engine';
 
 const motion = await watchMotion(); // first thing in the tap's handler
 const settled = new SettledAdvice();
@@ -393,7 +407,7 @@ session runs on it the same way, with three differences:
   A trigger pull or a pinch is `onSelect`, as a tap on a phone's view is.
 
 ```typescript
-import { PointerRay } from '@quar/sdk';
+import { PointerRay } from 'quar-engine';
 
 const ray = new PointerRay(THREE); // a thin line to where it lands
 scene.add(ray.object);
@@ -456,7 +470,7 @@ through five components (tried with A-Frame 1.8):
 ```
 
 ```typescript
-import { registerAFrame, aframeSession, preferenceFromAddress } from '@quar/sdk';
+import { registerAFrame, aframeSession, preferenceFromAddress } from 'quar-engine';
 
 // At the top of a module script, before anything is awaited: A-Frame starts
 // its scene once the page has loaded, and needs to know the components then.
@@ -489,6 +503,112 @@ names the components. A-Frame 1.8 draws with its own copy of Three.js
 (r184), and the session works with it as with the r187 the site hosts. The
 site's A-Frame demo runs in the site's tests on the engine and on the
 browser's AR through IWER. It has not been tried on a phone.
+
+### React Three Fiber: `quar-engine/react`
+
+React pages draw 3D with [React Three Fiber](https://r3f.docs.pmnd.rs/)
+(version 9, React 19). `quar-engine/react` runs the session in its
+`<Canvas>`: the canvas's renderer, scene and camera are the session's, and
+the session's frame (the camera and everything held put where they are) comes
+before React Three Fiber's `useFrame` callbacks and the draw. QUAR's
+tutorial "Sticky notes in React" builds a whole page with it, in a Vite
+project.
+
+```tsx
+import { useState } from 'react';
+import { Canvas } from '@react-three/fiber';
+import {
+  AR, Held, Reticle, Surfaces, createAR, useAR, useCoaching,
+} from 'quar-engine/react';
+import { engineWorker, loadEngine } from 'quar-engine/load';
+
+// One session for the page, made once, outside any component. It takes the
+// session's options but the renderer, the scene and the camera.
+const ar = createAR({ engine: loadEngine, engineWorker });
+
+type Spot = [number, number, number];
+
+export function App() {
+  const { session, running, starting, error, aiming } = useAR(ar);
+  const advice = useCoaching({ surfaces: 'level' }, ar);
+  const [boxes, setBoxes] = useState<Spot[]>([]);
+  const place = () => {
+    const hit = ar.aim; // where the <Reticle> lands now
+    if (hit) setBoxes([...boxes, [...hit.position] as Spot]);
+  };
+  return (
+    // The stage: the canvas and the page's own controls.
+    <div ref={ar.stage} className="stage">
+      {/* Presses go through the canvas to the stage. */}
+      <Canvas flat style={{ pointerEvents: 'none' }}>
+        <AR store={ar}>
+          <Surfaces />
+          <Reticle on="level">
+            <mesh rotation-x={-Math.PI / 2}>
+              <ringGeometry args={[0.08, 0.1, 48]} />
+            </mesh>
+          </Reticle>
+          {boxes.map((at, i) => (
+            <Held key={i} position={at}>
+              <mesh position-y={0.05}>
+                <boxGeometry args={[0.1, 0.1, 0.1]} />
+                <meshNormalMaterial />
+              </mesh>
+            </Held>
+          ))}
+        </AR>
+      </Canvas>
+      {running ? (
+        <>
+          <p className="hint">{advice?.words}</p>
+          <button disabled={!aiming} onClick={place}>Place a box</button>
+        </>
+      ) : (
+        // start() in the tap itself: a phone hands over the camera only then.
+        <button disabled={!session || starting}
+          onClick={() => ar.start().catch(() => undefined)}>
+          Start AR
+        </button>
+      )}
+      {error ? <p>{error instanceof Error ? error.message : String(error)}</p> : null}
+    </div>
+  );
+}
+```
+
+| | |
+|---|---|
+| `createAR(options)` | An `ARStore` for one session: the session's options (`ARSession.create`'s) but `renderer`, `scene` and `camera`. The session is made when `<AR>` mounts in a canvas. `store.start()` (from a tap; rejects where it cannot start, the reason kept in `error`), `store.end()`, `store.ready()` (a promise of the session, for code outside React), `store.onFrame(callback)`, `store.session`, `store.aim` (where the `<Reticle>` lands now, an `ARHit`, or null), `store.parts` (the canvas's renderer, scene and camera), `store.stage` (a ref for the stage element), `store.getState()` and `store.subscribe(listener)`. |
+| `<AR store render>` | Inside `<Canvas>`: makes the session from the canvas, and runs it from React Three Fiber's frame loop. Its children are drawn in the session's world (Y up, metres where the session says so). `render={false}` for a page that draws the scene itself, in a `useFrame` of priority 1 to 999 (postprocessing): the camera is put where it is before that, and photos taken after it. |
+| `useAR(store?)` | How the session stands, `{ session, starting, running, error, aiming }`; the component renders again when it changes. The store from the nearest `<AR>` where none is given (inside the canvas). |
+| `useARFrame(callback, store?)` | `callback(frame, session)` in every frame the session runs, after the session's own work and before the draw (`ARFrame`: `tracked` and the rest). |
+| `useCoaching(options?, store?)` | The session's advice (`Coaching`), settled in time, as `{ topic, words, progress }`, or null. |
+| `<Held>` | A group the session keeps where it is in the world (`session.hold`), from the first frame the session runs, and again with a new `position` or `quaternion`; let go when it is removed. It must sit straight inside `<AR>`. `onLocated(located)`; `paused` while something else moves it (a gesture). |
+| `<Reticle on>` | A group the session puts where the person aims (`hitTest()`; or the point `x`, `y` of the view), its +Y along the surface's normal, hidden where nothing is hit; `on` is `any`, `level` or `upright`; `accept(hit)` to refuse some; `onHit(hit)`. |
+| `<Surfaces />` | The floors, table tops and walls found, outlined (`SurfaceOutlines`). |
+| `<Pointer />` | A headset controller's ray to where it aims (`PointerRay`); nothing on a phone. |
+
+**Loading the engine: `quar-engine/load`.** `loadEngine()` loads the engine
+packed with the package (once; every call gives the same promise), and
+`engineWorker()` makes the worker its tracker runs in (`quar-engine/worker`).
+Both find their files beside themselves with `new URL(..., import.meta.url)`,
+which Vite and other bundlers follow and copy into the built page. Vite needs
+the package left out of its prebundling, and the worker built as a module:
+
+```js
+// vite.config.js
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  optimizeDeps: { exclude: ['quar-engine'] },
+  worker: { format: 'es' },
+});
+```
+
+The site's React demos (sticky notes on walls, and a room planner) and the
+tutorial's page are built from React sources by `npm run build:site`
+(`build-react-demos.mjs`, Vite), with Three.js and the session left to the
+page's import map. None of it has been tried on a phone yet.
 
 ### QR codes in the camera's picture
 
@@ -853,7 +973,7 @@ Where a page drives the engine's tracker itself, without the session.
 
 ```typescript
 import init, * as wasm from './pkg/quar_engine.js';
-import { createTracker6DoF } from '@quar/sdk';
+import { createTracker6DoF } from 'quar-engine';
 
 await init();
 const tracker = createTracker6DoF(wasm, { width: 640, height: 360 });
@@ -1436,7 +1556,7 @@ MediaPipe on the processor. Neither has been tried on a phone.
 ### IMU (`imu/`)
 
 ```typescript
-import { IMUManager } from '@quar/sdk';
+import { IMUManager } from 'quar-engine';
 
 const imu = new IMUManager({ sampleRate: 60, enableFiltering: true });
 
@@ -1476,7 +1596,7 @@ the orientation sensor; what it returns is about the motion sensor.
 
 ```typescript
 import * as THREE from 'three';
-import { LightingManager, createThreeLightingCallbacks } from '@quar/sdk';
+import { LightingManager, createThreeLightingCallbacks } from 'quar-engine';
 
 const lighting = new LightingManager(createThreeLightingCallbacks(THREE), {
   smoothing: 0.8,
@@ -1501,7 +1621,7 @@ The tracker in a Web Worker, with frames passed through a
 transferred buffers otherwise.
 
 ```typescript
-import { WorkerBridge } from '@quar/sdk';
+import { WorkerBridge } from 'quar-engine';
 
 const bridge = new WorkerBridge({
   wasmPath: new URL('./pkg/quar_engine.js', location.href).href,
@@ -1532,7 +1652,7 @@ bridge.updateConfig({ sceneDistance: 2 }); // settings can change while it runs
 ### Debug (`debug/`)
 
 ```typescript
-import { DebugOverlay } from '@quar/sdk';
+import { DebugOverlay } from 'quar-engine';
 
 const overlay = new DebugOverlay({ showFPS: true, showStats: true, showSurfaces: true });
 overlay.setTracker(tracker);
@@ -1548,7 +1668,7 @@ surfaces have been found.
 ### Utilities (`utils/`, exported as `CoordinateUtils`)
 
 ```typescript
-import { CoordinateUtils } from '@quar/sdk';
+import { CoordinateUtils } from 'quar-engine';
 
 const position = CoordinateUtils.cvToThreePosition({ x: 1, y: 2, z: 3 }); // { x: 1, y: -2, z: -3 }
 
@@ -1564,7 +1684,7 @@ to camera axes for a given screen angle), and small vector, quaternion and
 ## Compatibility
 
 ```typescript
-import { checkCompatibility } from '@quar/sdk';
+import { checkCompatibility } from 'quar-engine';
 
 const { supported, camera, wasm, imu, worker, sharedBuffer } = checkCompatibility();
 ```

@@ -3,7 +3,7 @@ module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'jsdom',
   roots: ['<rootDir>/src'],
-  testMatch: ['**/__tests__/**/*.test.ts'],
+  testMatch: ['**/__tests__/**/*.test.ts', '**/__tests__/**/*.test.tsx'],
   moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'json'],
   collectCoverageFrom: [
     'src/**/*.ts',
@@ -28,5 +28,7 @@ module.exports = {
   transformIgnorePatterns: ['/node_modules/(?!three/)'],
   moduleNameMapper: {
     '^three$': '<rootDir>/node_modules/three/build/three.module.js',
+    // The React layer names the session as readers do, by the package's name.
+    '^quar-engine$': '<rootDir>/src/session/index.ts',
   },
 };

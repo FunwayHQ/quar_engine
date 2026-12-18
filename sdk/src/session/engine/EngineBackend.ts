@@ -385,7 +385,7 @@ export class EngineBackend implements Backend {
    * worker cannot run the tracker, the page does.
    */
   private async startWithWorker(): Promise<{ video: HTMLVideoElement; stream: MediaStream }> {
-    const script = this.options.engineWorker as string | URL;
+    const script = this.options.engineWorker as string | URL | (() => Worker);
     const starting = TrackerWorker.start(script).catch((err: unknown) => {
       console.warn('[QUAR] The tracker could not run in a worker; it runs on the page.', err);
       return null;

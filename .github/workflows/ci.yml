@@ -147,14 +147,20 @@ jobs:
       # built from sdk/src/session, and each optional module as another
       # (quar-face.js and quar-face.d.ts from sdk/src/modules/face,
       # quar-hands.js and quar-hands.d.ts from sdk/src/modules/hands,
-      # quar-sky.js and quar-sky.d.ts from sdk/src/modules/sky). All eight
-      # committed have to be the build of the sources committed with them.
-      - name: Check that the site's bundles of the session and the optional modules are built
+      # quar-sky.js and quar-sky.d.ts from sdk/src/modules/sky). The React
+      # demos (quar-sticky-notes.js, quar-room-planner.js) and the React
+      # tutorial's page (quar-tutorial-sticky-notes.js) are built by Vite from
+      # site/react and site/tutorials/projects, and the npm package's own
+      # files are copied for that tutorial's zip (docs/assets/quar-engine/).
+      # All of them committed have to be the build of the sources committed
+      # with them.
+      - name: Check that the site's bundles of the session, the optional modules and the React pages are built
         working-directory: sdk
         run: |
           npm run build:site
-          git diff --exit-code -- ../docs/assets/quar-sdk.js ../docs/assets/quar-sdk.d.ts ../docs/assets/quar-face.js ../docs/assets/quar-face.d.ts ../docs/assets/quar-hands.js ../docs/assets/quar-hands.d.ts ../docs/assets/quar-sky.js ../docs/assets/quar-sky.d.ts
-          test -z "$(git status --porcelain -- ../docs/assets/quar-hands.js ../docs/assets/quar-hands.d.ts ../docs/assets/quar-sky.js ../docs/assets/quar-sky.d.ts)"
+          BUILT="../docs/assets/quar-sdk.js ../docs/assets/quar-sdk.d.ts ../docs/assets/quar-face.js ../docs/assets/quar-face.d.ts ../docs/assets/quar-hands.js ../docs/assets/quar-hands.d.ts ../docs/assets/quar-sky.js ../docs/assets/quar-sky.d.ts ../docs/assets/quar-sticky-notes.js ../docs/assets/quar-room-planner.js ../docs/assets/quar-tutorial-sticky-notes.js ../docs/assets/quar-engine"
+          git diff --exit-code -- $BUILT
+          test -z "$(git status --porcelain -- $BUILT)"
 
   # The published site (docs/): the landing page and every demo in a headless
   # browser with a fake camera, QR and picture detection through a canvas

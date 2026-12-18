@@ -764,6 +764,54 @@ The tutorial "Testing without a phone" needs no phone: its tests run on a
 computer (`npm install`, then `npx playwright test`, in the starter's
 `tests/` folder).
 
+### 29. React: sticky notes, the room planner and the tutorial's page (both phones)
+
+Two demos and a tutorial written in React with React Three Fiber, on QUAR's
+React layer. Sticky notes are written in a form and stuck on walls; the
+room planner puts ten pieces of furniture (about 13 MB, loaded before
+**Start**) on the floor at their real size, with a plan from above. A tap
+on a note or a piece chooses it. Tried only in a made-up room, on the
+engine with a made-up camera, on an emulated phone and an emulated headset.
+
+<https://engine.quar.pro/sticky-notes.html>
+
+- On the iPhone (the engine), point at a wall with something on it and
+  move a step to the side. Does the square come onto the wall? Write a
+  note, choose a colour, and press **Stick it on the wall**: is it flat on
+  the wall, upright, and about 15 cm a side (a large sticky note)?
+- Stick two or three. Tap one on the wall: does it lift off the wall, and
+  does the list open on its row? Does a tap on the view that misses every
+  note do anything it should not?
+- In the list, write one again, take one down and press **Stick it here**
+  on another wall, throw one away. Does the keyboard cover what you need?
+- Walk aside and back: do the notes stay where they were stuck? Reload:
+  are the words still in the list, ready to stick again?
+- On the A51 (the browser's AR), the same.
+
+<https://engine.quar.pro/room-planner.html>
+
+- How long does the start screen take to count the furniture in, on each
+  phone's connection? Does **Start** wait for it?
+- On the iPhone (the engine), point at the floor and move a little. Does
+  the outline come onto the floor, and **Put down the sofa** become
+  pressable once the floor is found? Is the sofa on the floor, facing you,
+  and the size of a real sofa (1.8 m long)?
+- Choose other pieces from the catalogue and put them down. Tap one: is it
+  chosen (its ring shows)? Drag it with a finger, turn it with two, and
+  with **Turn left** and **Turn right**. Do pieces put down overlapping
+  show it, on the floor and on the plan?
+- Open **Plan**: does it show the pieces where they stand, where you are,
+  and how far apart the chosen piece is from its nearest?
+- How smooth is it with six or eight pieces down? Walk round them: do they
+  stay put, and their shadows on the floor?
+- On the A51 (the browser's AR), the same; does it run smoothly there?
+
+<https://engine.quar.pro/tutorials/try/sticky-notes.html>
+
+- The tutorial's page, on either phone: start, stick a note on a wall, tap
+  it to choose it (the list opens on it), take it down and stick it
+  elsewhere. Reload: is its text still in the list?
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did

@@ -715,8 +715,13 @@ interface ARSessionOptions {
      * and calls `serveTracker`), so that it can run off the page's main
      * thread. On a slow phone the engine takes most of every frame there, and
      * a browser hands a page that busy next to no motion sensor readings.
+     * The script's address, or a function that starts the worker: a bundler
+     * bundles a worker it sees made as `new Worker(new URL(...,
+     * import.meta.url), { type: 'module' })`, so a page built with one hands
+     * the session `() => new Worker(new URL('quar-engine/worker',
+     * import.meta.url), { type: 'module' })`.
      */
-    engineWorker?: string | URL;
+    engineWorker?: string | URL | (() => Worker);
     /**
      * Engine: where the tracker runs. 'auto' (the default): in the worker on
      * Chromium's browsers (Chrome, Samsung Internet, Edge), on the page
@@ -3468,10 +3473,12 @@ declare class TrackerWorker implements AnchorTracker, MotionSink, OrientationSin
     private readonly worker;
     readonly version: string;
     /**
-     * Start a worker from `url` (a script that calls `serveTracker`) and wait
-     * until it has loaded the engine. Rejects if it cannot, or takes too long.
+     * Start a worker from `url` (a script that calls `serveTracker`), or by
+     * the function given (which makes it, as a bundler wants to see it made),
+     * and wait until it has loaded the engine. Rejects if it cannot, or takes
+     * too long.
      */
-    static start(url: string | URL, readyWithinMs?: number): Promise<TrackerWorker>;
+    static start(url: string | URL | (() => Worker), readyWithinMs?: number): Promise<TrackerWorker>;
     /** A frame is with the worker. */
     busy: boolean;
     /** What the worker said after the last frame of the present tracker, or null before the first. */

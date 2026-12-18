@@ -5,6 +5,8 @@
     site/tutorials/pages/<file>    its finished page, as a reader writes it
     site/tutorials/pages/tests/    the starter's tests of a finished page, which
                                    the testing tutorial shows and the starter holds
+    site/tutorials/projects/<name>/  a tutorial's project of its own (React, built
+                                   by Vite): its files, cut from as a page is
     site/tutorials/layout.html     the reading layout every page of text shares
     site/tutorials/starter/        the zips' own files (their READMEs, the starter's index)
 
@@ -31,15 +33,27 @@ Three.js and A-Frame in ./vendor/. On the site it is served from
 docs/tutorials/try/ with those paths turned into the site's own, and in
 its zip as it is (markers taken out of both).
 
-There are four zips (DOWNLOADS), all put together in the reader's browser
+There are five zips (DOWNLOADS), all put together in the reader's browser
 by docs/assets/quar-starter.js: the starter; faces and hands, whose
 MediaPipe and models (23 MB) the other tutorials do not need; the sky,
-with MediaPipe again, the sky model, and QUAR's session and engine; and
+with MediaPipe again, the sky model, and QUAR's session and engine;
 splats, with QUAR's session and engine, World Labs' Spark and the
-tutorial's splat. A tutorial says which holds its page (`download:`, the
-starter unless given), and `<!-- starter -->` or `<!-- starter: <name> -->`
-offers one. They are laid out alike: a file two hold is at the same path,
-the same bytes, so any can be unpacked over another.
+tutorial's splat; and the React tutorial's project. A tutorial says which
+holds its page (`download:`, the starter unless given), and
+`<!-- starter -->` or `<!-- starter: <name> -->` offers one. The first
+four are laid out alike: a file two hold is at the same path, the same
+bytes, so any can be unpacked over another.
+
+A project (site/tutorials/projects/<name>/, `project: <name>` in its
+tutorial) is a folder a reader builds: the React tutorial's is a Vite
+project. Its files are cut from by `<!-- code: <name>/src/App.tsx#part -->`,
+and its zip holds them as they are (markers taken out) with QUAR's npm
+package as a folder beside them, `quar-engine/`, which the project installs
+from there (QUAR is not on npm yet). On the site its finished page,
+`try/<name>.html`, is its index.html with its entry, `/src/main.tsx`,
+turned into the script that sdk/build-react-demos.mjs builds from the same
+sources (docs/assets/quar-tutorial-<name>.js), with the site's own Three.js
+and QUAR given by an import map.
 """
 import html
 import json
@@ -86,16 +100,29 @@ DOWNLOADS = {
         "button": "Download the splat",
         "says": "A zip of about {size}, put together in your browser from this site's own files.",
     },
+    # A project of its own, not laid out as the others: its README is the
+    # project's (README.md in the zip, README-react.md in starter/).
+    "react": {
+        "folder": "quar-sticky-notes",
+        "readme": "README.md",
+        "readme_from": "README-react.md",
+        "export": "REACT_FILES",
+        "button": "Download the React project",
+        "says": "A zip of about {size}, put together in your browser from this site's own files. Then npm install.",
+    },
 }
 STARTER = ("starter",)
 FACES_AND_HANDS = ("faces-and-hands",)
 SKY = ("sky",)
 SPLAT = ("splat",)
+REACT = ("react",)
 # QUAR's session and engine: the starter's, the sky's and the splat's.
 SESSION = ("starter", "sky", "splat")
 # MediaPipe: faces and hands, and the sky.
 MEDIAPIPE_ZIPS = ("faces-and-hands", "sky")
-ALL = tuple(DOWNLOADS)
+# The zips of pages that load Three.js from beside them: the React project
+# has it from npm.
+ALL = tuple(name for name in DOWNLOADS if name != "react")
 
 # MediaPipe's runtime as the face and hands modules use it (named by its
 # version, untagged: a new version is a new folder).
@@ -151,14 +178,49 @@ READER_FILES = [
     *((SPARK + name, "assets/" + SPARK + name, False, SPLAT) for name in ("spark.module.min.js", "LICENSE.txt")),
     ("splat.spz", "assets/models/potted_plant_02-1.spz", False, SPLAT),
     ("splat.txt", "assets/models/potted_plant_02-1.txt", False, SPLAT),
+    # QUAR's npm package as a folder, for the React project, as
+    # sdk/site-package.mjs copies it (ES modules only), with the site's engine.
+    ("quar-engine/package.json", "assets/quar-engine/package.json", False, REACT),
+    ("quar-engine/README.md", "assets/quar-engine/README.txt", False, REACT),
+    *(
+        ("quar-engine/" + name, "assets/quar-engine/" + name, True, REACT)
+        for name in ("load.js", "load.d.ts", "worker.js")
+    ),
+    *(
+        ("quar-engine/dist/" + name, "assets/quar-engine/" + name, True, REACT)
+        for name in ("quar-sdk.esm.js", "quar-sdk.d.ts", "quar-react.js", "quar-react.d.ts")
+    ),
+    *(
+        ("quar-engine/engine/" + name, "pkg/" + name, True, REACT)
+        for name in ("quar_engine.js", "quar_engine.d.ts", "quar_engine_bg.wasm", "quar_engine_bg.wasm.d.ts")
+    ),
 ]
+
+# A project's entry, in its index.html, and what the site serves in its place:
+# the script built from the same sources, with the site's own Three.js and
+# QUAR (the session as the demos load it, and the site's engine and worker
+# for `quar-engine/load`).
+PROJECT_ENTRY = '<script type="module" src="/src/main.tsx"></script>'
+PROJECT_ON_THE_SITE = """<script type="importmap">
+    {{
+      "imports": {{
+        "three": "../../assets/vendor/three.module.min.js?v=0",
+        "quar-engine": "../../assets/quar-sdk.js?v=0",
+        "quar-engine/load": "../../assets/quar-engine-load.js?v=0"
+      }}
+    }}
+  </script>
+  <script type="module" src="../../assets/quar-tutorial-{name}.js?v=0"></script>"""
+# The files of a project not shown nor zipped.
+PROJECT_LEFT_OUT = {"node_modules", "dist"}
 
 # The longest line of code a tutorial shows: what the text column holds on a
 # laptop without scrolling sideways (40rem at 14 px monospace, less padding).
 LONGEST_LINE = 70
 
-# A marker line in a finished page: `// [name]`, `<!-- [/name] -->`, `/* [name] */`.
-MARKER = re.compile(r"^\s*(?://|<!--|/\*)\s*\[(/?)([a-z0-9-]+)\]\s*(?:-->|\*/)?\s*$")
+# A marker line in a finished page: `// [name]`, `<!-- [/name] -->`, `/* [name] */`,
+# and in JSX `{/* [name] */}`.
+MARKER = re.compile(r"^\s*\{?\s*(?://|<!--|/\*)\s*\[(/?)([a-z0-9-]+)\]\s*(?:-->|\*/)?\s*\}?\s*$")
 # A path a finished page names, in quotes: what the starter must hold.
 READER_PATH = re.compile(r"""["'](\./[^"'?#\s]+)["']""")
 # Inline Markdown: code, links, bold, emphasis.
@@ -232,6 +294,9 @@ class FinishedPage:
     page is, put in the starter as it is, never served on the site.
     """
 
+    # The project a file belongs to (site/tutorials/projects/<name>/), or None.
+    project = None
+
     def __init__(self, path, name=None, served=True):
         self.name = name or path.name
         self.served = served
@@ -290,6 +355,46 @@ class FinishedPage:
         if left:
             raise TutorialError(f"pages/{self.name}: a path into ./{left.group(1)}/ the site does not have")
         return text
+
+
+class ProjectPage(FinishedPage):
+    """A project's index.html as the site serves it (try/<project>.html): its
+    entry turned into the script built from the project's sources."""
+
+    def __init__(self, path, project):
+        super().__init__(path, f"{project}.html")
+        self.project = project
+
+    def on_the_site(self):
+        if "<head>\n" not in self.text:
+            raise TutorialError(f"projects/{self.project}/index.html: no <head> line to mark the page not to be indexed")
+        if self.text.count(PROJECT_ENTRY) != 1:
+            raise TutorialError(f"projects/{self.project}/index.html: no {PROJECT_ENTRY} to serve the built script in place of")
+        text = self.text.replace("<head>\n", "<head>\n" + site_found.NOT_INDEXED, 1)
+        return text.replace(PROJECT_ENTRY, PROJECT_ON_THE_SITE.format(name=self.project), 1)
+
+
+def read_projects(source, pages):
+    """Each project's files into `pages` (by `<project>/<path>`), and its page
+    on the site (`<project>.html`); returns {project: [its files' names]}."""
+    projects = {}
+    folder = source / "projects"
+    for project in sorted(path for path in folder.glob("*") if path.is_dir()) if folder.is_dir() else []:
+        names = []
+        for path in sorted(project.rglob("*")):
+            inside = path.relative_to(project)
+            if path.is_dir() or PROJECT_LEFT_OUT & set(inside.parts):
+                continue
+            name = f"{project.name}/{inside.as_posix()}"
+            page = FinishedPage(path, name, served=False)
+            page.project = project.name
+            pages[name] = page
+            names.append(name)
+        if not (project / "index.html").is_file():
+            raise TutorialError(f"projects/{project.name}: no index.html")
+        pages[f"{project.name}.html"] = ProjectPage(project / "index.html", project.name)
+        projects[project.name] = names
+    return projects
 
 
 def plain(text):
@@ -407,7 +512,7 @@ def render(name, lines, pages, directives):
             flush()
             kind, value = directive.group(1), directive.group(2)
             if kind == "code":
-                cut = re.fullmatch(r"([\w./-]+\.(?:html|mjs|json))#([a-z0-9-]+)", value or "")
+                cut = re.fullmatch(r"([\w./-]+\.(?:html|mjs|json|js|ts|tsx))#([a-z0-9-]+)", value or "")
                 if not cut or cut.group(1) not in pages:
                     raise TutorialError(f"{where}: no finished page for {value!r}")
                 page = pages[cut.group(1)]
@@ -549,6 +654,7 @@ def build(root):
         if path.is_file():
             name = f"tests/{path.name}"
             pages[name] = FinishedPage(path, name, served=False)
+    projects = read_projects(source, pages)
 
     tutorials = []
     for number, name in enumerate(order, 1):
@@ -556,18 +662,24 @@ def build(root):
         for field in ("title", "summary", "page"):
             if field not in fields:
                 raise TutorialError(f"{name}.md: no `{field}:` line")
-        unknown = set(fields) - {"title", "summary", "page", "preview", "download"}
+        unknown = set(fields) - {"title", "summary", "page", "preview", "download", "project"}
         if unknown:
             raise TutorialError(f"{name}.md: unknown field(s) {', '.join(sorted(unknown))}")
         if fields["page"] not in pages or not pages[fields["page"]].served:
             raise TutorialError(f"{name}.md: no finished page pages/{fields['page']}")
         if fields.setdefault("download", "starter") not in DOWNLOADS:
             raise TutorialError(f"{name}.md: `download: {fields['download']}`, where the zips are {', '.join(DOWNLOADS)}")
+        if "project" in fields and (fields["project"] not in projects or fields["page"] != f"{fields['project']}.html"):
+            raise TutorialError(f"{name}.md: `project: {fields['project']}` should name a folder of projects/, and `page:` its page, <project>.html")
         tutorials.append({"name": name, "number": number, "fields": fields, "body": body})
 
     out = {}
     starter_used = False
-    starter_module, sizes = download_files(root, source, tutorials, pages)
+    named = {t["fields"].get("project") for t in tutorials}
+    for project in projects:
+        if project not in named:
+            raise TutorialError(f"projects/{project} is the project of no tutorial (`project: {project}`)")
+    starter_module, sizes = download_files(root, source, tutorials, pages, projects)
 
     def tutorial_list(_):
         rows = "".join(
@@ -650,7 +762,8 @@ def build(root):
         raise TutorialError("index.md: no <!-- starter --> for the starter's download")
 
     for page in pages.values():
-        if not page.used:
+        # A project's files are zipped whole, shown or not.
+        if not page.used and page.project is None:
             raise TutorialError(f"pages/{page.name} is shown by no tutorial")
         if page.served:
             out[docs / "tutorials" / "try" / page.name] = page.on_the_site()
@@ -669,7 +782,7 @@ def zipped_size(contents, folder):
     return f"{total / 1e6:.1f} MB"
 
 
-def download_files(root, source, tutorials, pages):
+def download_files(root, source, tutorials, pages, projects):
     """The module that lists what each zip holds (texts in it, other files by their address
     on the site), and about how large each comes out: (module, {name: size})."""
     worker = re.search(r"const WORKER = `(.*?)`;", (root / "plugins" / "quar" / "skills" / "ar-pages" / "scripts" / "get-quar.mjs").read_text(encoding="utf-8"), re.S)
@@ -693,12 +806,20 @@ def download_files(root, source, tutorials, pages):
                 for t in holds
             )
             files.append({"path": "index.html", "text": index.replace("{{pages}}", rows)})
-        files += [{"path": t["fields"]["page"], "text": pages[t["fields"]["page"]].text} for t in holds]
+        for t in holds:
+            project = t["fields"].get("project")
+            if project:
+                # The project's files at their own paths, and nothing of the site's page.
+                files += [{"path": name.split("/", 1)[1], "text": pages[name].text} for name in projects[project]]
+            else:
+                files.append({"path": t["fields"]["page"], "text": pages[t["fields"]["page"]].text})
         if name == "starter":
             # The starter's tests, which `npm install` and `npx playwright test` run.
             files += [{"path": page.name, "text": page.text} for page in pages.values() if not page.served]
-        files.append({"path": download["readme"], "text": (source / "starter" / download["readme"]).read_text(encoding="utf-8")})
-        files.append({"path": "quar/LICENSE.txt", "text": (root / "LICENSE").read_text(encoding="utf-8")})
+        readme = source / "starter" / download.get("readme_from", download["readme"])
+        files.append({"path": download["readme"], "text": readme.read_text(encoding="utf-8")})
+        licence = "quar-engine/LICENSE" if name in REACT else "quar/LICENSE.txt"
+        files.append({"path": licence, "text": (root / "LICENSE").read_text(encoding="utf-8")})
         if name in SESSION:
             files.append({"path": "quar/quar-engine-worker.js", "text": worker_text})
         for reader, site, tagged, zips in READER_FILES:
@@ -708,7 +829,7 @@ def download_files(root, source, tutorials, pages):
         held = {file["path"] for file in files}
         for t in holds:
             page = pages[t["fields"]["page"]]
-            for named in page.names:
+            for named in [] if page.project else page.names:
                 if named not in held:
                     raise TutorialError(f"pages/{page.name} names ./{named}, which its zip ({name}) does not hold")
         contents = {}
@@ -722,8 +843,8 @@ def download_files(root, source, tutorials, pages):
         lists.append(f"export const {download['export']} = {json.dumps(files, indent=1, ensure_ascii=False)};\n")
     module = (
         "// Written by scripts/build-site.py from site/tutorials/: what the zips of\n"
-        "// the tutorials hold, the starter, faces and hands, the sky and the\n"
-        "// splat. A file with `text` is put in as it is; one with `url` is fetched\n"
+        "// the tutorials hold, the starter, faces and hands, the sky, the splat and\n"
+        "// the React project. A file with `text` is put in as it is; one with `url` is fetched\n"
         "// from the site (relative to this module). Do not edit: run the script.\n"
         + "".join(lists)
     )

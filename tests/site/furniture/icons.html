@@ -1,0 +1,75 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>The room planner's pieces, drawn for its catalogue</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./assets/vendor/three.module.min.js",
+    "three/addons/loaders/GLTFLoader.js": "./assets/vendor/GLTFLoader.min.js",
+    "three/addons/environments/RoomEnvironment.js": "./assets/vendor/RoomEnvironment.min.js",
+    "quar-engine": "./assets/quar-sdk.js"
+  }
+}
+</script>
+<body style="margin: 0; background: #ece8f1">
+<script type="module">
+  // Every piece of the room planner, drawn by its own code
+  // (docs/assets/quar-room-planner.js: the models as the planner stands them
+  // up, the lamp and the rug as it draws them), each in a square of its own,
+  // in the catalogue's order, on nothing: make-icons.mjs keeps the strip.
+  import * as THREE from 'three';
+  import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+  import { Furniture, KINDS, KIND_NAMES } from './assets/quar-room-planner.js';
+
+  const CELL = Number(new URLSearchParams(location.search).get('cell') ?? 128);
+  const furniture = new Furniture(new URL('./assets/models/', location.href).href);
+  await furniture.loaded;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(CELL * KIND_NAMES.length, CELL);
+  renderer.setClearColor(0x000000, 0);
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.setScissorTest(true);
+  document.body.append(renderer.domElement);
+
+  const scenes = KIND_NAMES.map((name) => {
+    const scene = new THREE.Scene();
+    const piece = furniture.make(name);
+    scene.add(piece);
+    scene.add(new THREE.HemisphereLight('#fffaf0', '#6f6256', 0.5));
+    const sun = new THREE.DirectionalLight('#fff5e8', 1.6);
+    sun.position.set(2, 4, 3);
+    scene.add(sun);
+    // Seen from in front, a little to the right and from above, as on a
+    // shop's page; the whole piece fills the square, whatever its size.
+    const box = new THREE.Box3().setFromObject(piece);
+    const middle = box.getCenter(new THREE.Vector3());
+    const reach = box.getBoundingSphere(new THREE.Sphere()).radius;
+    const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 100);
+    const from = new THREE.Vector3(0.55, KINDS[name].underfoot ? 1.1 : 0.45, 1).normalize();
+    camera.position.copy(middle).addScaledVector(from, reach / Math.sin(THREE.MathUtils.degToRad(15)) * 0.86);
+    camera.lookAt(middle);
+    return { scene, camera };
+  });
+
+  let environment = null;
+  let drawn = 0;
+  function draw() {
+    // Made afresh after a lost context: headless Chromium loses one early.
+    if (!environment) environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+    renderer.setScissor(0, 0, CELL * KIND_NAMES.length, CELL);
+    renderer.clear();
+    scenes.forEach(({ scene, camera }, i) => {
+      scene.environment = environment;
+      scene.environmentIntensity = 0.85;
+      renderer.setViewport(i * CELL, 0, CELL, CELL);
+      renderer.setScissor(i * CELL, 0, CELL, CELL);
+      renderer.render(scene, camera);
+    });
+  }
+  renderer.domElement.addEventListener('webglcontextrestored', () => (environment = null));
+  renderer.setAnimationLoop(() => {
+    draw();
+    if (++drawn === 90) window.drawn = { url: renderer.domElement.toDataURL('image/png'), names: KIND_NAMES };
+  });
+</script>

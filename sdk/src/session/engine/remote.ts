@@ -60,14 +60,16 @@ class GyroNews implements GyroReporter, GyroReadingSource {
 
 export class TrackerWorker implements AnchorTracker, MotionSink, OrientationSink {
   /**
-   * Start a worker from `url` (a script that calls `serveTracker`) and wait
-   * until it has loaded the engine. Rejects if it cannot, or takes too long.
+   * Start a worker from `url` (a script that calls `serveTracker`), or by
+   * the function given (which makes it, as a bundler wants to see it made),
+   * and wait until it has loaded the engine. Rejects if it cannot, or takes
+   * too long.
    */
-  static start(url: string | URL, readyWithinMs = READY_WITHIN_MS): Promise<TrackerWorker> {
+  static start(url: string | URL | (() => Worker), readyWithinMs = READY_WITHIN_MS): Promise<TrackerWorker> {
     return new Promise((resolve, reject) => {
       let worker: Worker;
       try {
-        worker = new Worker(url, { type: 'module' });
+        worker = typeof url === 'function' ? url() : new Worker(url, { type: 'module' });
       } catch (err) {
         reject(err);
         return;
