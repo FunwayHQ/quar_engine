@@ -61,8 +61,15 @@ pub(super) const MAP_FIT_PX: f64 = 3.0;
 pub(super) const MAX_MAP_MISSES: u8 = 3;
 
 /// Most points kept in the map. Points being followed are never dropped;
-/// beyond this, the ones not seen for longest are.
-pub(super) const MAX_MAP_POINTS: usize = 1500;
+/// beyond this, the ones not seen for longest are. Followed through a turn
+/// round with the gyroscope's lead (`GYRO_LEAD_PX`), the picture is mapped
+/// as it sweeps past: in simulated halls walked through and turned round in
+/// twice in 24 s (`door_ground_truth.rs`), the map came to 1400 to 1610
+/// points, and with room for 1500 the points of the first view went before
+/// its holder came back to them, and the drift of the way back stayed: with
+/// footfalls at thirty frames a second, the door stood at the start was
+/// 4.3 to 25.9 px off at the end, and 0.1 to 1.0 with room for 3000.
+pub(super) const MAX_MAP_POINTS: usize = 3000;
 
 /// Mapped points that are no longer followed are looked for again this
 /// often (frames).
@@ -600,7 +607,7 @@ impl Tracker6DoF {
             let Some(point) = track.map_point.and_then(|id| self.map.get(id)) else {
                 continue;
             };
-            if point.island == self.island {
+            if point.island == self.island || Some(point.island) == self.left_in_the_turn {
                 continue;
             }
             match parts.iter_mut().find(|(island, _)| *island == point.island) {
@@ -1539,7 +1546,7 @@ impl Tracker6DoF {
     /// there and looked for among the corners of the picture about where
     /// it would be seen (within `ELSEWHERE_WINDOW_PX`). Returns the points
     /// found, each with the corner it was found at, and how many were in
-    /// view.
+    /// view and could be drawn as they should look from there.
     pub(super) fn try_out(
         &self,
         gray: &GrayImage,
@@ -1576,8 +1583,17 @@ impl Tracker6DoF {
             if ex < 0 || ey < 0 || ex >= w as i64 || ey >= h as i64 {
                 continue;
             }
-            in_view += 1;
             let away = towards.norm();
+            // Only a point that can be drawn as it should look from there
+            // can be found there, and only such count as in view. One seen
+            // from much further off than it was mapped from (a floor walked
+            // over, seen again from where the walk began) cannot be, and
+            // counted, such points kept a try-out that had found the place
+            // from passing: in a simulated room walked backwards with
+            // footfalls of 3 degrees, what was hung ended 7.3 px from its
+            // place (0.6 with them left out), and in a simulated hall walked
+            // through and back at twenty frames a second, a door stood on
+            // the floor ended 56.5 px from its place (0.6).
             let Some(looks) = point.looks.as_ref().and_then(|looks| {
                 looks.as_seen(
                     looks.from / away,
@@ -1586,6 +1602,7 @@ impl Tracker6DoF {
             }) else {
                 continue;
             };
+            in_view += 1;
             let mut best = (f64::MIN, 0, 0);
             for (x, y) in squares.near(ex, ey, ELSEWHERE_WINDOW_PX) {
                 if let Some(alike) = looks.likeness(&gray.data, w, h, x, y) {

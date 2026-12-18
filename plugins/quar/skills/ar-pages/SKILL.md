@@ -178,8 +178,10 @@ page on the phones it is for before handing it over.
    seconds; the engine then puts its world in metres, and
    `session.onRescale(factor)` is called. It is called again whenever the
    part of the map the camera is on is measured again. Held things grow
-   with the world; any other length the page keeps (a path, a distance,
-   something not held) must be multiplied by `factor`, each time. Do not
+   with the world; any other length the page keeps (a path, a distance)
+   must be multiplied by `factor`, each time. Hold anything that has a
+   place: a part measured again can be made larger about where the camera
+   walked onto it, not about the origin, and the page is not told. Do not
    promise real sizes on the engine before `units` is `'metres'`. A page
    that knows how high the phone is held can say so (`phoneHeight`, in
    metres): once the engine has found the floor, sizes go by it

@@ -391,17 +391,22 @@ export class ARSession {
    * 'metres'), and again whenever it measures the part of its map the
    * camera is on and finds it has come away from metres (only that part is
    * made larger or smaller then, with the camera: a part of the map seen
-   * apart from it, after the picture was lost, keeps its own). Before that,
-   * where the page said how high the phone is held (`phoneHeight`), when
-   * the engine has found the floor (the world sized so that it lies that
-   * far below where the phone started), when it finds another, and when the
-   * page changes the height. The camera,
+   * apart from it, after the picture was lost, keeps its own; and where the
+   * camera came onto that part from another without a break, it is made
+   * larger about the place where it did, not about the origin, so that the
+   * two stay joined). Before that, where the page said how high the phone
+   * is held (`phoneHeight`), when the engine has found the floor (the world
+   * sized so that it lies that far below where the phone started), when it
+   * finds another, and when the page changes the height. The camera,
    * the surfaces and the hit tests are in the new units from that frame on,
    * and what is held is carried along and made `factor` times larger with
    * it, so it keeps its place and size against the scene. Anything else
    * the page keeps in the world's units (a distance, a path, an object not
-   * held) should be multiplied by `factor` too. Called before that frame's
-   * `onFrame` callbacks.
+   * held) should be multiplied by `factor` too. A length is then right; a
+   * place on a part made larger about where it joins another (the callback
+   * is not told where) is off by `factor - 1` times the distance from the
+   * origin to where they join, so hold what has a place. Called before
+   * that frame's `onFrame` callbacks.
    */
   onRescale(callback: (factor: number) => void): () => void {
     return this.rescales.add(callback);

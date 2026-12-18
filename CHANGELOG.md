@@ -883,6 +883,164 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Fixed
 
+- **A brisk turn no longer loses the map: the gyroscope leads the tracker
+  through it** (2026-12-17). From the user, on an iPhone 13 Pro in Safari
+  with QUAR's engine tracking: "Door to the sea works fine although drifts
+  a bit after you turn around", and later the same day "In some cases the
+  door moves as I move (sea demo)". The second came from a door put down
+  on the floor taken to be there, and was put right first (below). On a
+  solid outline the door then stayed put through a slow half turn (4 to
+  5 s) and a brisk one (about 2 s) in front of it, at 30 frames a second,
+  the advice to slow down showing in the brisk one; the user chose to go
+  on with this, for slower phones.
+  - **What was wrong.** Lucas-Kanade (a window of 15, three levels) loses
+    half the points it follows from about 18 to 20 px a frame. A half turn
+    in 2.5 s that eases in and out turns 108 degrees a second at its
+    fastest, which moves the picture 29 px a frame at 30 frames a second,
+    43 at 20 and 57 at 15 (one in 2 s, as the user's brisk turn, 36 at
+    30). The points were lost in the turn, the pose came off the map, and
+    what came into view was mapped in a part of its own. Turned round
+    inside a door it had walked through, the camera looked back at a side
+    of the door that had never been mapped, so nothing put it right: in
+    the simulated halls below, the door was 10 to 26 px off while its
+    holder turned and looked back at 30 frames a second, and reported not
+    located for 9 to 12 s of the 24 in six sessions of ten; at 20 and 15
+    frames a second, 80 to 113 px off. Half turns in front of the door, as
+    on the phone, come back to the side that was mapped, where the place
+    can be found again (that was not simulated as such): this is most
+    likely why the phone held where the simulation slid.
+    The simulated turn is not harsher than the user's: their brisk one, if
+    it eases in and out the same way, turns about 135 degrees a second at
+    its fastest.
+  - **What it is now** (`tracker_6dof.rs`, `track_with_pyramids_from` in
+    `optical_flow.rs`). With the gyroscope in use, where its turn since the
+    frame before moves the typical followed point 25 px or more
+    (`GYRO_LEAD_PX`: 94 degrees a second at 30 frames a second, 63 at 20, 47
+    at 15), each point is looked for from where that turn takes it
+    (`turned_to`), until the turn moves it less than 8 px
+    (`GYRO_LEAD_UNTIL_PX`), while the phone turns slower than 180 degrees a
+    second and its rate changes by less than 800 degrees a second each
+    second (a footfall's jolt or a glance aside is left to the flow), and
+    while frames have been coming at least thirteen a second
+    (`GYRO_LEAD_LONGEST_GAP_MS`: the gaps between frames over about two
+    seconds, each counting once). Such a turn is bridged (`bridging`): what
+    the tracker maps in it begins a part of its own, kept apart from the
+    part it left while 12 of that part's points are still followed and the
+    lead goes on (`left_in_the_turn`), then put together with it when the
+    two are seen together, as parts are. Features are topped up in every led
+    frame, and a keyframe begun in one takes new points first. The map keeps
+    3000 points (1500 before: the points of the first view went before their
+    holder came back to them). A part found again from the picture alone
+    must pass its try-out on a quarter of the points that can be drawn as
+    they should look from there, not of all in view. What is anchored on a
+    part the tracker walked away from without a break, with the gyroscope in
+    use, stays located (`walked_from`). A part measured again by the
+    accelerometer is made larger or smaller about the place where the
+    tracker walked onto it from another part without a break
+    (`where_the_part_joins`), not about the world's origin: about the
+    origin, a part begun in a bridged turn came away from the one before it
+    (with an earlier version of this work, in a hall at 20 frames a second
+    measured again 8% smaller, the camera stood 28 cm further astray
+    against the door it had walked through, and the door, still reported
+    located, moved 60 px in the picture; about the junction it was 10.5 px
+    off at worst). With the engine as it is, no session in the halls below
+    is measured again on a part of that kind (one is measured again, on its
+    first part, which begins at the origin), nor any of 24 more in six
+    other halls at 20 and 15 frames a second, nor any in
+    `metres_ground_truth.rs`, so the simulation no longer shows the
+    junction at work; a unit test holds the move itself.
+  - **In simulation** (`tests/door_ground_truth.rs`, new; `Scene::lying_flat`
+    in `tests/common/mod.rs`, so that a floor seen from the other side of
+    the door looks as a floor does from there). A hall drawn as an upright
+    phone sees it (360 by 640, 70 degrees), the door stood on the floor
+    2.2 m ahead, walked through to 1.5 m beyond, turned round in 2.5 s with
+    the phone 35 cm in front, looked back at, walked back through and
+    turned round again; five halls, smoothly and with footfalls, frames 30
+    a second or about 20 and 15 at uneven gaps; the gyroscope, the
+    orientation sensor and the accelerometer as an iPhone gives them, the
+    world sized by the phone held 1.4 m up. At 30 frames a second the door
+    was 2.1 to 24.8 px off at worst while its holder turned and looked back
+    (10.0 to 26.4 before), worse in four sessions of ten by 1.2 to 4.6 px,
+    and reported located throughout (not located for 282 to 359 frames of
+    720 in six sessions before); once the first view was back at the end,
+    0.1 to 1.0 px off (0.1 to 43.2: with footfalls the drift of the walk
+    back stayed). At 20 and 15 frames a second, 2.2 to 19.6 px (79.6 to
+    113.4), 0.1 to 1.2 at the end.
+    `a_door_on_the_floor_stays_put_while_its_holder_turns_round_inside`
+    and `..._through_a_turn_at_fifteen_frames_a_second` hold the first hall
+    to located throughout, under 15 px while turning, 10 looking back and
+    5 cm slid along the floor (at 30 frames a second it is 5.7 px, 5.3 px
+    and 2.8 cm; at 15, 2.2 px, 2.2 px and 1.2 cm). Turned round in 2 s
+    instead (halls 11 to 13, smoothly): 5.8 to 8.5 px at 30 frames a second
+    (24.7 to 45.3), 4.6 to 10.5 at 20 (94.2 to 97.2) and 1.5 to 12.4 at 15
+    (94.1 to 101.9). In 4.5 s: the same as before at 30 frames a second
+    (3.0 to 6.7 px; the lead never begins), 3.0 to 9.8 at 20 (20.8 to
+    42.1) and 6.1 to 12.3 at 15 (58.6 to 96.8). The corrections were
+    spread along the walk in 17 sessions of 30 (1 before). In
+    `metres_ground_truth.rs` a phone turned round in 1.5 s comes out at
+    1.65 units to the metre after the turn, where it came out at 1.92, and
+    is measured again half a second sooner; turned round with the lens
+    covered and back, 1.09 as it comes back (18 to 20 s) where it came out
+    at 1.26 (the truth is 1 in both).
+  - **What it does not do.** At 20 and 15 frames a second the door is still
+    reported not located for 93 to 163 frames in eight sessions of twenty
+    (and 4 in two more): in the one followed frame by frame, while its
+    holder walked back through it and turned round again, drawn 12 to 63 px
+    off where it was in view. The walk back drifts as any walk does (the
+    camera 4 to 137 cm astray against the door after 3.7 m, 9 to 430
+    before), and turned round again the door comes into view up to 115 px
+    off at 30 frames a second (281 before) and 181 at 20 and 15 (207 at 20
+    with the turns taking 4.5 s), until the first view is recognised (in the two sessions followed frame by frame:
+    109 to 115 px off for 0.2 s at 30 frames a second, 12 px off for 1.5 s
+    at 20). Between about 18 and 25 px a frame the flow can lose points
+    before the lead begins: 68 to 94 degrees a second at 30 frames a second,
+    45 to 63 at 20, 34 to 47 at 15. Without the gyroscope in use (refused,
+    still being checked, or handed too few readings, as on the A51 with the
+    tracker on the page) nothing leads, and nothing leads below thirteen
+    frames a second either (a slow phone: the A51 tracks about five a second
+    in a worker). There the phone travels too far between two frames for the
+    flow to take up what the gyroscope's turn leaves: led at twelve, ten,
+    eight and five frames a second, the tracker went on through the turns on
+    points it was losing, and the door ended 105 to 833 px off its place, or
+    out of sight, in 9 sessions of 40 (one of ten at twelve, none of ten at
+    fifteen). Not led, the turns lose the map as they always did (at ten and
+    twelve frames a second the door 58 to 165 px off while its holder turned
+    and looked back, where led it was 2 to 68 but for one session; at eight
+    21 to 96 px off, or far astray in two sessions, and at five mostly out
+    of the picture), and the first view is recognised at the end in every
+    session (1.6 px off at most). At twelve frames a second the test's
+    uneven gaps now and then bring the frames of the last two seconds to
+    thirteen a second or more, and two turns of ten were led in part (the
+    door 13 and 32 px off where it had been 103). At fifteen every session
+    is as it is with no line drawn.
+    `a_door_on_the_floor_is_in_its_place_again_at_the_first_view_at_eight_frames_a_second`
+    holds this. Led from 16 px instead, the walks round a room of
+    `placed_ground_truth.rs` came out worse (what was hung at the start up
+    to 54 px off once looked at again, where it had been up to 36, and 34 px
+    in a smooth walk where it had been 0.4; why is not known). Not tried on
+    a phone.
+  - **Elsewhere.** `placed_ground_truth.rs`, rooms 11 to 16: 98 sessions of
+    108 the same to the last digit. Of the ten that differ (walks round with
+    footfalls, and walking backwards with footfalls of 3 degrees), room 12's
+    two walks round are better (the first thing 2.3 px off at most where it
+    was 2.8, and 0.6 at the end where it was 2.3 and 2.6) and so is walking
+    backwards in room 16 (0.6 px at the end where 7.3, the camera 3.1% of
+    the wall's distance astray where 8.5%). The others are within 0.5 px and
+    0.3% either way, worse in room 14's second thing (0.8 px at most where
+    0.3, the camera 1.1% astray where 0.8%), room 11's second thing (1.0
+    where 0.7, 1.1% where 1.0%), room 13's first thing at the end (0.7 where
+    0.4), and by 0.1 px at the end in rooms 14 and 16. All of these but
+    walking backwards come from the map's room for 3000 points: kept to
+    1500, the walks round come out as before to the last digit, and the
+    door ends 4.3 to 25.9 px off with footfalls at 30 frames a second, where
+    it ends 0.1 to 1.0 px off with 3000. The ten recordings
+    replay to the same poses to the last digit, from every start (the lead
+    never begins in them: the iPhone was never turned so fast, and in the
+    A51's two, recorded with the tracker on the page, the gyroscope was
+    never in use). The built package's tests give the same figures, and
+    the sixteen sessions of `tape_ground_truth.rs`'s report come out the
+    same to the last digit. The engine is 9.4 KB larger, 3.2 KB gzipped.
+
 - **Aiming the phone no longer makes the engine measure distances again,
   and the measuring tape says what each end landed on** (2026-12-17,
   evening). With the measure worked out afresh (below), the user's iPhone

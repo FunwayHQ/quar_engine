@@ -268,6 +268,13 @@ struct ScenePoint {
     /// the further away it is, as a real thing looks. `None` for a point
     /// drawn the same size in the picture wherever it is seen from.
     size: Option<f64>,
+    /// For a flat thing of a size of its own lying in a surface (a tile on
+    /// a floor, a picture on a wall): the two directions of that surface
+    /// along which its texture's columns and its rows run. It is then drawn
+    /// in perspective, foreshortened and turned as such a thing is seen,
+    /// rather than as a square facing the camera. `None` for a thing that
+    /// faces the camera from anywhere.
+    lying: Option<(Vec3, Vec3)>,
 }
 
 /// A static 3D scene: textured points on a floor, on a back wall and
@@ -294,6 +301,7 @@ impl Scene {
                 position: Vec3::new(x, y, z),
                 texture,
                 size: None,
+                lying: None,
             });
         };
 
@@ -341,6 +349,7 @@ impl Scene {
                 position: Vec3::new(rng.symmetric(2.4), rng.symmetric(2.0), below),
                 texture,
                 size: None,
+                lying: None,
             });
         }
         Scene { points }
@@ -365,6 +374,7 @@ impl Scene {
                     position: *place,
                     texture,
                     size: None,
+                    lying: None,
                 }
             })
             .collect();
@@ -384,6 +394,22 @@ impl Scene {
             point.size = Some(*width);
         }
         scene
+    }
+
+    /// The same scene with its things of a size of their own laid flat
+    /// where `lying` says (one entry for each, in the order they were
+    /// given): the two directions of the surface each lies in, along which
+    /// its texture's columns and rows run (see `ScenePoint::lying`), or
+    /// `None` for one that faces the camera as before. Flat things are drawn
+    /// first, in the order given, as pictures painted on the walls and the
+    /// floor of a room that the camera is inside, which never hide one
+    /// another; anything that faces the camera is drawn over them.
+    pub fn lying_flat(mut self, lying: &[Option<(Vec3, Vec3)>]) -> Scene {
+        assert_eq!(lying.len(), self.points.len(), "one entry for each thing");
+        for (point, axes) in self.points.iter_mut().zip(lying) {
+            point.lying = axes.map(|(across, along)| (across.normalize(), along.normalize()));
+        }
+        self
     }
 
     /// The same scene without the points that `hidden` picks out (given
@@ -470,9 +496,21 @@ pub fn render(
     let mut gray = vec![100.0f32; width * height];
     let r_cw = r_wc.transpose();
 
+    // Flat things first, in the order given (see `Scene::lying_flat`).
+    for point in &scene.points {
+        if let (Some((across, along)), Some(size)) = (point.lying, point.size) {
+            draw_lying(
+                &mut gray, k, width, height, &r_cw, centre, point, &across, &along, size,
+            );
+        }
+    }
+
     // Project, keep what is in front of the camera and near the image.
     let mut visible: Vec<(f64, f64, f64, f64, &ScenePoint)> = Vec::new();
     for point in &scene.points {
+        if point.lying.is_some() && point.size.is_some() {
+            continue;
+        }
         let pc = r_cw.mul_vec(&point.position.sub(centre));
         if pc.z < 0.3 {
             continue;
@@ -533,6 +571,102 @@ pub fn render(
         rgba[i * 4 + 2] = byte;
     }
     rgba
+}
+
+/// Where on a flat thing (0 to 1 across each way) each of four points of a
+/// pixel looks: the pixel is the mean of what they see, so that a thing's
+/// edges and a texture seen at a slant are not jagged.
+const PIXEL_SAMPLES: [(f64, f64); 4] = [(-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25)];
+
+/// Draw a flat square thing `size` wide, lying in the plane its centre and
+/// `across`, `along` (unit, at right angles) span, as the camera sees it:
+/// each pixel's line of sight is followed to the plane and the texture read
+/// where it meets it. A thing that reaches behind the camera is not drawn.
+#[allow(clippy::too_many_arguments)]
+fn draw_lying(
+    gray: &mut [f32],
+    k: &Intrinsics,
+    width: usize,
+    height: usize,
+    r_cw: &Mat3,
+    centre: &Vec3,
+    point: &ScenePoint,
+    across: &Vec3,
+    along: &Vec3,
+    size: f64,
+) {
+    // The thing in the camera's axes.
+    let middle = r_cw.mul_vec(&point.position.sub(centre));
+    let across = r_cw.mul_vec(across);
+    let along = r_cw.mul_vec(along);
+    let normal = across.cross(&along);
+    let half = size / 2.0;
+    let (mut left, mut right, mut top, mut bottom) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+    for (a, b) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+        let corner = middle
+            .add(&across.scale(a * half))
+            .add(&along.scale(b * half));
+        if corner.z < 0.05 {
+            return;
+        }
+        let u = k.fx * corner.x / corner.z + k.cx;
+        let v = k.fy * corner.y / corner.z + k.cy;
+        left = left.min(u);
+        right = right.max(u);
+        top = top.min(v);
+        bottom = bottom.max(v);
+    }
+    let x0 = (left - 0.5).ceil().max(0.0) as isize;
+    let y0 = (top - 0.5).ceil().max(0.0) as isize;
+    let x1 = ((right + 0.5).floor() as isize).min(width as isize - 1);
+    let y1 = ((bottom + 0.5).floor() as isize).min(height as isize - 1);
+    if x1 < x0 || y1 < y0 {
+        return;
+    }
+    let to_plane = normal.dot(&middle);
+    let t = &point.texture;
+    let last = (TEXELS - 1) as f64;
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let (mut sum, mut seen) = (0.0f32, 0u32);
+            for (dx, dy) in PIXEL_SAMPLES {
+                let sight = Vec3::new(
+                    (x as f64 + dx - k.cx) / k.fx,
+                    (y as f64 + dy - k.cy) / k.fy,
+                    1.0,
+                );
+                let facing = normal.dot(&sight);
+                if facing.abs() < 1e-12 {
+                    continue;
+                }
+                let far = to_plane / facing;
+                if far <= 0.0 {
+                    continue;
+                }
+                let on = sight.scale(far).sub(&middle);
+                let a = on.dot(&across) / size + 0.5;
+                let b = on.dot(&along) / size + 0.5;
+                if !(0.0..1.0).contains(&a) || !(0.0..1.0).contains(&b) {
+                    continue;
+                }
+                let tx = (a * TEXELS as f64 - 0.5).clamp(0.0, last);
+                let ty = (b * TEXELS as f64 - 0.5).clamp(0.0, last);
+                let ix = (tx.floor() as usize).min(TEXELS - 2);
+                let iy = (ty.floor() as usize).min(TEXELS - 2);
+                let (ax, ay) = ((tx - ix as f64) as f32, (ty - iy as f64) as f32);
+                let top_row = (1.0 - ax) * t[iy * TEXELS + ix] + ax * t[iy * TEXELS + ix + 1];
+                let bottom_row =
+                    (1.0 - ax) * t[(iy + 1) * TEXELS + ix] + ax * t[(iy + 1) * TEXELS + ix + 1];
+                sum += (1.0 - ay) * top_row + ay * bottom_row;
+                seen += 1;
+            }
+            if seen > 0 {
+                let at = y as usize * width + x as usize;
+                let all = PIXEL_SAMPLES.len() as f32;
+                gray[at] = (gray[at] * (all - seen as f32) + sum) / all;
+            }
+        }
+    }
 }
 
 /// Pixel position of a world point seen from the camera pose `(r_wc, centre)`.

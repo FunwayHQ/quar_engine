@@ -29,7 +29,10 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   page, since 2026-12-17; the demo that loads the same armchair, and hands
   it to the fingers and to buttons, works on an iPhone): how long a model
   takes to load and to draw on a phone, and how its size comes out there,
-  have not been seen.
+  have not been seen; the engine carried through a brisk turn by the
+  gyroscope (since 2026-12-17; before that, on an iPhone at 30 frames a
+  second, a door on the floor stayed put through a slow and a brisk half
+  turn in front of it).
 - **Only in an emulator** (IWER's Meta Quest 3, with its controllers):
   headsets. Drawn for both eyes and aimed with a controller there; hands
   are taken as controllers are, untried, and gaze and pinch (Apple Vision
@@ -83,10 +86,17 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   mapped, and drift is taken back out when it comes back to a mapped part
   from about the same side and distance, spread along the way it walked so
   that what was placed early on a walk stays put too (in simulation only). Coming back from the other side,
-  or from much further off, the place is not recognised. After a fast swing
-  that smears the picture, a placed thing can be drawn at a best guess
-  (`located` false) until its surroundings are seen again. A rough walk
-  costs a few pixels while it lasts.
+  or from much further off, the place is not recognised. A brisk turn
+  (from about 94 degrees a second at 30 frames a second, 63 at 20, 47 at
+  15) is carried through by the gyroscope where it is in use, so that a
+  thing walked through and looked back at from the other side stays within
+  a few pixels of its place, 25 at worst (in simulation only); a turn a
+  little slower than that, any brisk turn without the motion sensors, and
+  any brisk turn on a phone that tracks fewer than 13 frames a second can
+  still lose the place until a mapped side is seen again. After a fast
+  swing that smears the picture, a placed thing can be drawn at a best
+  guess (`located` false) until its surroundings are seen again. A rough
+  walk costs a few pixels while it lasts.
 - **Without the motion sensors** (refused, or a laptop), a flat scene that
   fills the picture, such as a floor, is read wrongly: travel is taken for
   turning. Rooms with depth in them track.

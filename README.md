@@ -15,7 +15,7 @@
 [![Rust](https://img.shields.io/badge/Rust-1.70+-orange.svg)](https://www.rust-lang.org/)
 [![WASM](https://img.shields.io/badge/WebAssembly-Ready-blueviolet.svg)](https://webassembly.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-663%20Rust%20%7C%20798%20SDK-brightgreen.svg)](#testing)
+[![Tests](https://img.shields.io/badge/Tests-673%20Rust%20%7C%20798%20SDK-brightgreen.svg)](#testing)
 
 QUAR Engine works out how a phone is moving from its camera picture, helped by its gyroscope where there is one: rotation and position (6DoF), with no markers and no app to install. It is written in Rust, compiled to WebAssembly (about 300 KB gzipped), and runs entirely on the device.
 
@@ -357,7 +357,7 @@ quar_engine/
 | Metric | Target | Current |
 |--------|--------|---------|
 | Tracking loop | <16 ms (60 FPS) | 7-16 ms per frame on a laptop (480x360 to 640x480); typically 3-5 ms on an iPhone at 360x640 (three recordings made with version 0.4.0, gyroscope and map in use) |
-| WASM binary | <300 KB gzipped | 756.5 KB / 312.2 KB gzipped |
+| WASM binary | <300 KB gzipped | 765.9 KB / 315.4 KB gzipped |
 | JS bindings | - | 103 KB |
 | Feature detection | <5 ms (640x480) | 2-3 ms on a laptop |
 | Motion-to-photon | <30 ms | Not measured |
@@ -396,7 +396,7 @@ cargo clippy -- -D warnings
 
 The project has comprehensive test coverage:
 
-- **Rust**: 562 unit tests, plus 101 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, with frames handed over unevenly as a busy page does, put the world in metres with a simulated accelerometer, look for the floor, table and walls of a simulated room, check that things hung on a wall or stood on a floor are in their places again after the camera has looked away, been swung about, been carried on a rough walk or round a room, or had its lens covered on a walk, read QR codes written by an independent encoder, and find a picture where it is drawn and not in a QR code, follow it as it moves, find several in turn, and find and follow a label round a bottle or a cup
+- **Rust**: 565 unit tests, plus 108 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, with frames handed over unevenly as a busy page does, put the world in metres with a simulated accelerometer and keep it so while a sheet on a table is marked end to end again and again, look for the floor, table and walls of a simulated room, check that things hung on a wall or stood on a floor are in their places again after the camera has looked away, been swung about, been carried on a rough walk or round a room, or had its lens covered on a walk, check that a door stood on a floor stays put while its holder walks through it and turns round briskly inside, read QR codes written by an independent encoder, and find a picture where it is drawn and not in a QR code, follow it as it moves, find several in turn, and find and follow a label round a bottle or a cup
 - **SDK**: 798 TypeScript tests with Jest (35 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
 - **Built engine and site**: the WebAssembly package itself in Node (`tests/wasm`), and the landing page and every demo in headless Chromium with a fake camera (`tests/site`, Playwright). The demos that place things run there on both of the AR session's back ends: on the engine with a camera in a made-up room, and on the browser's own AR with IWER as the phone (for the QR anchor, with the browser's camera access emulated: a code drawn where the phone's view sees it). The face demo and the face module's A-Frame components run there with a drawn head as the front camera, whose every point is known, and MediaPipe on the processor; the hands demo and the hands module's components with drawn hands, on both cameras, and on the emulated WebXR phone with a picture of a drawn hand as its camera's picture; the sky demo and the sky module's components with a real park's panorama (CC0) as the camera's picture, on the engine and on the emulated WebXR phone. The tutorials' finished pages run there the same way, and the starter is downloaded, unpacked and served by itself. Every page is also checked for what it says about itself (description, link preview, structured data, the sitemap and `llms.txt`), with axe for accessibility at a phone's width and a laptop's, and the landing page for how much it downloads
 - **The Claude Code plugin**: its starter pages, set up as a site would set them up, on both back ends in the same tests; its manifests, the skill's code against those pages and against a compiled contract, and `get-quar.mjs` in Node (`tests/skill`)

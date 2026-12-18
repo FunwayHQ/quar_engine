@@ -272,7 +272,9 @@ export interface FrameReport {
   /**
    * What `metres_applied` multiplied was the part of the map the tracker
    * stands on, with the camera's poses and what was anchored on it, and not
-   * the whole world: measured again, it had come away from metres.
+   * the whole world: measured again, it had come away from metres. Where
+   * the tracker walked onto that part from another without a break, it was
+   * made larger about the place it joins that one, not about the origin.
    */
   metres_again: boolean;
   /**

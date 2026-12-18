@@ -637,7 +637,9 @@ export class Tracker6DoFHandle {
    * the world's origin, when the world was put in metres in this frame
    * (0 otherwise). Once in metres, the part of the map the camera is on
    * goes on being measured, and where it has come away from metres it is
-   * made larger or smaller the same way: `metres_applied` is then that
+   * made larger or smaller the same way (about the place where the
+   * tracker walked onto it from another part, where it did so without a
+   * break, so that the two stay joined): `metres_applied` is then that
    * factor too, `metres_again` is true, and the rest of the map (other
    * parts, seen apart from this one) is left as it was. Either way, what
    * was anchored there grows with it (`anchor_pose(id).scale`), nothing

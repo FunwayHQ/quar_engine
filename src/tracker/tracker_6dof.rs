@@ -187,6 +187,74 @@ struct Anchor {
 /// second at thirty frames a second).
 const SURFACES_INTERVAL: u32 = 6;
 
+/// The gyroscope leads the optical flow through a brisk turn: each followed
+/// point is looked for from where the gyroscope's turn since the frame
+/// before takes it (`track_with_pyramids_from`), not from where it was. The
+/// flow loses half its points from about 18 to 20 px a frame (a window of
+/// 15, three levels); a half turn in two and a half seconds that eases in
+/// and out moves the picture 29 px a frame at its fastest at thirty frames
+/// a second, 43 at a busy page's twenty and 57 at fifteen (in two seconds,
+/// 36 at thirty), and the tracker lost its points and its map in the turn.
+/// It begins to lead where the turn moves the typical followed point this
+/// far (pixels): 94 degrees a second at thirty frames a second, 63 at
+/// twenty, 47 at fifteen. A quarter turn in 1.8 s moves it 20 px at most,
+/// and is not led. Led from 16 px,
+/// such turns were followed through, and the simulated walks round a room
+/// (`placed_ground_truth.rs`) came out worse: the camera drifted faster on
+/// the way (6.1% of the wall's distance astray after the first turn where
+/// it was 2.4), the drift was taken out later, and what was hung at the
+/// start was up to 54 px off once its wall was back in view, where it had
+/// been up to 36 (why the drift grew is not known)...
+const GYRO_LEAD_PX: f64 = 25.0;
+
+/// ...and once leading, it goes on until the turn moves the typical point
+/// less than this, through the frames of a turn that is slowing down.
+/// Ended where it begins, the door of `door_ground_truth.rs` was further off
+/// while its holder turned round (10.7 px on average over thirty sessions,
+/// against 9.7) and reported not located for longer (1781 frames in all,
+/// against 1009)...
+const GYRO_LEAD_UNTIL_PX: f64 = 8.0;
+
+/// ...while the phone turns slower than this (radians a second: 180
+/// degrees)...
+const GYRO_LEAD_MOST_RATE: f64 = std::f64::consts::PI;
+
+/// ...and its rate of turning changes by less than this from one frame to
+/// the next (radians a second, each second: 800 degrees). A person's turn
+/// round changes it by 20 to 190 in simulation; a glance aside (80 degrees
+/// in under half a second) by 1450 and more, and a footfall's jolt by
+/// 5000: in those the picture smears, and the tracker goes on as it does
+/// without the lead (a frame not matched begins a part of the map, and the
+/// walk counts as broken).
+const GYRO_LEAD_MOST_CHANGE: f64 = 800.0 * std::f64::consts::PI / 180.0;
+
+/// ...and while frames have been coming at least thirteen a second
+/// (`frame_gap_lately`, ms). Between frames further apart the phone travels
+/// further than the optical flow can take up once the gyroscope's turn is
+/// accounted for: held 35 cm in front of its holder turning round in 2.5 s,
+/// it travels 8 cm between two frames at eight a second, which moves a
+/// point 2 m off some 19 px more than the turn does, and nearer ones
+/// further. Led there, the tracker went on through the turn on points it
+/// was losing, and did not look for its place again afterwards: in the
+/// simulated halls of `door_ground_truth.rs` at twelve, ten, eight and five
+/// frames a second the door ended 105 to 833 px off its place, or out of
+/// sight, in 9 sessions of 40 (one of ten at twelve, none of ten at
+/// fifteen), where without the lead the first view was recognised at the
+/// end in every one (1.6 px off at most). Led, it was nearer its place
+/// while its holder turned and looked back, at ten and twelve frames a
+/// second much nearer (2 to 68 px off where it was 58 to 165, but for one
+/// session 1558 px off): that is what this costs. At twelve the lead was a
+/// trade, so the line is drawn above it.
+const GYRO_LEAD_LONGEST_GAP_MS: f64 = 1000.0 / 13.0;
+
+/// How long the typical gap between frames (`frame_gap_lately`) takes to
+/// follow a change (ms). Each gap counts once, however long: weighed by its
+/// length, as an average over time weighs it, frames at uneven gaps seemed
+/// further apart than they are (at fifteen a second, from a tenth of the
+/// usual gap to 1.9 times it, 84 ms apart for 67), and the lead was cut off
+/// at fifteen frames a second.
+const FRAME_GAP_MEMORY_MS: f64 = 2000.0;
+
 /// How much less exactly a point is placed in a picture that moved while it
 /// was taken: this share of how far the picture moved since the frame
 /// before. (At eight pixels a frame, a brisk step past a floor, matches may
@@ -261,7 +329,10 @@ pub struct FrameReport {
     /// What `metres_applied` multiplied was not the whole world but the
     /// part of the map the tracker stands on (with the camera's poses and
     /// what was anchored on it): measured again, it had come away from
-    /// metres. The rest of the map was left as it was.
+    /// metres. The rest of the map was left as it was. Where the tracker
+    /// walked onto that part from another without a break, the part was
+    /// made larger about the place it joins that one, not about the origin
+    /// (`rescale_own_part`).
     pub metres_again: bool,
     /// Drift was taken out in this frame (the tracker came back to a part of
     /// its map it had left) and the correction was spread along the way the
@@ -398,6 +469,45 @@ pub struct Tracker6DoF {
     gyro_rate_at_keyframe: Vec3,
     /// Whether the gyroscope was in use in the frame last processed
     gyro_in_use: bool,
+    /// Whether, in the frame being processed, the followed points were
+    /// looked for where the gyroscope's turn took them (`GYRO_LEAD_PX`)
+    gyro_leads: bool,
+    /// ...and whether the turn moved them as far as the lead begins at, so
+    /// that it is bridged (`bridging`) and not only followed as it slows
+    gyro_brisk: bool,
+    /// How fast the gyroscope's rate of turning changed between the last
+    /// two frames (radians a second, each second; infinite where that is
+    /// not known), and the gap between those two frames (ms, 0 where not
+    /// known)
+    gyro_rate_change: f64,
+    gyro_gap_ms: f64,
+    /// The gaps between frames of late (ms), added up, and how many: each
+    /// weighed down by `exp(-its age / FRAME_GAP_MEMORY_MS)`. Their ratio
+    /// is the typical gap (`frame_gap_lately`).
+    frame_gaps: (f64, f64),
+    /// Whether the gyroscope has led the tracker into a turn and the pose
+    /// has not been taken from the map since without its lead: the tracker
+    /// counts as adrift (`adrift`)
+    bridging: bool,
+    /// The part of the map a bridged turn left, while it is kept apart from
+    /// the part begun for the turn: until the gyroscope no longer leads, or
+    /// the turn has taken all but a few of its followed points out of view
+    /// (fewer than `MAP_POINTS_TO_START`). It is neither met
+    /// (`meet_another_part`) nor recognised (`find_its_place_again`) till
+    /// then. Met at once, in the frame the turn was bridged, the part begun
+    /// for it was carried straight back into the part it left, from a few
+    /// points at the edge of a picture swept past, and what the turn then
+    /// mapped on the gyroscope's word went into that part. In simulated
+    /// halls walked through and turned round in (`door_ground_truth.rs`:
+    /// five halls, smoothly and with footfalls, at thirty, twenty and
+    /// fifteen frames a second), the door stood before the turn was then
+    /// more than 200 px off its place at the end in two sessions of thirty
+    /// (1.2 at most kept apart), and at thirty frames a second it was
+    /// reported not located for 20 to 23 frames in three of the five smooth
+    /// sessions (never kept apart). Smoothly at fifteen frames a second it
+    /// was nearer its place without (2.8 px off while turning on average,
+    /// against 6.2): that is what keeping the parts apart costs.
+    left_in_the_turn: Option<u32>,
     /// How far the camera has been moving from one frame to the next of
     /// late, in world units (a running average)
     recent_step: f64,
@@ -496,6 +606,13 @@ impl Tracker6DoF {
             gyro_turn: None,
             gyro_rate: Vec3::zero(),
             gyro_rate_at_keyframe: Vec3::zero(),
+            gyro_leads: false,
+            gyro_brisk: false,
+            gyro_rate_change: f64::INFINITY,
+            gyro_gap_ms: 0.0,
+            frame_gaps: (0.0, 0.0),
+            bridging: false,
+            left_in_the_turn: None,
             gyro_in_use: false,
             recent_step: 0.0,
             scene_depth_lately: scale as f64,
@@ -634,8 +751,10 @@ impl Tracker6DoF {
     }
 
     /// Make the part of the map the tracker stands on `factor` times larger
-    /// about the world's origin: the accelerometer says it has come away
-    /// from metres. Everything that goes with it is made larger with it, as
+    /// about where it was begun, if the tracker walked to it from another
+    /// part without a break (`where_the_part_joins`), and otherwise about
+    /// the world's origin: the accelerometer says it has come away from
+    /// metres. Everything that goes with it is made larger with it, as
     /// `rescale_world` does for the whole world (its points and surfaces,
     /// what was anchored on it, the camera's poses, where the followed
     /// points were first seen, how far the scene has been lately), so that
@@ -645,19 +764,35 @@ impl Tracker6DoF {
     /// part begun after the picture was lost has a scale of its own,
     /// guessed. The scene distance (`scale`) stays: it is the world's, in
     /// metres, which this part is brought back to.
+    ///
+    /// A part begun on an unbroken walk (the gyroscope led the tracker into
+    /// a turn, or the pose came adrift of the map while it was followed)
+    /// carries on from the part before it where it was begun, in that
+    /// part's units, and whatever its scale has come to since has grown
+    /// from there. Made larger about the origin instead, it came away from
+    /// the part before by the change times its distance from the origin: an
+    /// earlier version of this, measured again 8% smaller after a turn in a
+    /// simulated hall at twenty frames a second, put the camera 28 cm further
+    /// astray against the door it had walked through, the door 60 px off in
+    /// the picture while still reported in its place (no test reaches it now).
     fn rescale_own_part(&mut self, factor: f64) {
         if !factor.is_finite() || factor <= 0.0 || (factor - 1.0).abs() < 1e-9 {
             return;
         }
+        let joins = self.where_the_part_joins();
+        let about = joins.unwrap_or_else(Vec3::zero);
         let same = Mat3::identity();
-        let origin = Vec3::zero();
+        // Larger about `about`: x becomes about + (x - about) factor.
+        let shift = about.scale(1.0 - factor);
+        let rescaled = |position: &Vec3| position.scale(factor).add(&shift);
         self.map
-            .carry_over(self.island, self.island, &same, factor, &origin);
-        self.carry_anchors(Some(self.island), self.island, &same, factor, &origin);
+            .carry_over(self.island, self.island, &same, factor, &shift);
+        self.carry_anchors(Some(self.island), self.island, &same, factor, &shift);
         // What was found on this part goes with it (surfaces are found
         // again from the points every few frames).
         self.surfaces.rescale_part(
             factor,
+            &about,
             self.frame_count,
             &self.surface_points,
             self.island,
@@ -668,7 +803,7 @@ impl Tracker6DoF {
             .iter_mut()
             .filter(|point| point.part == self.island)
         {
-            point.position = point.position.scale(factor);
+            point.position = rescaled(&point.position);
         }
         self.scene_depth_lately *= factor;
         self.recent_step *= factor;
@@ -677,17 +812,46 @@ impl Tracker6DoF {
             &mut self.keyframe_pose,
             &mut self.shown_pose,
         ] {
-            for value in &mut pose.translation {
-                *value = (*value as f64 * factor) as f32;
-            }
+            let centre = rescaled(&pose_position(pose));
+            pose.translation = [centre.x as f32, centre.y as f32, centre.z as f32];
         }
         for track in &mut self.tracks {
             if let Some(first) = &mut track.first_seen {
-                first.centre = first.centre.scale(factor);
+                first.centre = rescaled(&first.centre);
             }
         }
         // The smoother would take the change for a leap and glide after it.
         self.smoother.reset();
+        if joins.is_none() {
+            // The parts the tracker may have walked to this one from are no
+            // longer where the walk left them against it: what is anchored
+            // on them is a best guess from here on (`walked_from`), and no
+            // correction is spread along a walk across this.
+            self.walk_broken = true;
+        }
+    }
+
+    /// Where the part the tracker stands on joins the part it was walked to
+    /// from: the place of the last keyframe on another part before the
+    /// first on this one, if every keyframe from there on was joined to the
+    /// one before by following the picture with the gyroscope in use, and
+    /// nothing has broken the walk since (as `walked_from` asks). None for
+    /// a part begun after a break, and for the part the walk began on (its
+    /// first keyframes may also have been let go: the last `MOST_KEYFRAMES`
+    /// are kept).
+    fn where_the_part_joins(&self) -> Option<Vec3> {
+        if self.walk_broken || !self.gyro_in_use {
+            return None;
+        }
+        let keyframes = self.map.keyframes();
+        let first = keyframes
+            .iter()
+            .position(|keyframe| keyframe.island == self.island)?;
+        let before = keyframes[..first].last()?;
+        keyframes[first..]
+            .iter()
+            .all(|keyframe| keyframe.joined)
+            .then_some(before.centre)
     }
 
     /// Process a frame, saying when the camera captured it: milliseconds on
@@ -916,15 +1080,39 @@ impl Tracker6DoF {
     }
 
     /// Whether an anchor lies on the part of the map the tracker stands on
-    /// at the moment. If it does not, the tracker has been somewhere it
-    /// could not tie to that part (after a swing that smeared the picture,
-    /// say), and where the anchor lies against the present view is its best
-    /// guess until that part is seen again.
+    /// at the moment, or on a part the tracker came from by following the
+    /// picture all the way with the gyroscope in use (`walked_from`). If
+    /// neither, the tracker has been somewhere it could not tie to that part
+    /// (after a swing that smeared the picture, say), and where the anchor
+    /// lies against the present view is its best guess until that part is
+    /// seen again.
     pub fn anchor_is_located(&self, id: u32) -> bool {
         self.anchors
             .get(id as usize)
             .and_then(|anchor| anchor.as_ref())
-            .is_some_and(|anchor| anchor.island == self.island)
+            .is_some_and(|anchor| anchor.island == self.island || self.walked_from(anchor.island))
+    }
+
+    /// Whether the tracker came to where it stands from the part `island`
+    /// by following the picture all the way, with the gyroscope in use:
+    /// from its last keyframe on that part, every keyframe since was joined
+    /// to the one before, and nothing has broken the walk since the last.
+    /// A part begun on such a walk (the pose came adrift of the map while
+    /// it was followed: a floor seen from the other side of a door is not
+    /// recognised, nor are walls swept past in a turn) carries on from the
+    /// part before it as the picture did, and what is anchored there is
+    /// drawn as surely as anything on the tracker's own part. Turned round
+    /// in a simulated hall, 30 frames a second, the door stood before the
+    /// turn was reported not located for 11 to 12 s of the 24.
+    fn walked_from(&self, island: u32) -> bool {
+        if self.walk_broken || !self.gyro_in_use {
+            return false;
+        }
+        let keyframes = self.map.keyframes();
+        keyframes
+            .iter()
+            .rposition(|keyframe| keyframe.island == island)
+            .is_some_and(|last| keyframes[last + 1..].iter().all(|keyframe| keyframe.joined))
     }
 
     /// Let an anchor go. Returns whether there was one of that number.
@@ -1061,12 +1249,16 @@ impl Tracker6DoF {
     /// Whether the pose may have come away from the map: the picture was
     /// lost and tracking began again, or the pose has rested on the
     /// keyframe alone for a while after having rested on the map (the
-    /// camera looked elsewhere, or a swing of the arm smeared the picture).
+    /// camera looked elsewhere, or a swing of the arm smeared the picture),
+    /// or the gyroscope has led the tracker into a turn (`bridging`: what
+    /// the turn sweeps past is mapped on the gyroscope's word, and where it
+    /// ends, the place may be recognised from the picture alone).
     /// The map is then looked for further afield and on every frame, and a
     /// pose taken from it is allowed to be some way from the one it
     /// replaces: that is the drift being taken back out, not a leap.
     fn adrift(&self) -> bool {
         self.finding_the_map
+            || self.bridging
             || (self.stood_on_the_map && self.frames_off_the_map >= mapping::ADRIFT_AFTER)
     }
 
@@ -1135,7 +1327,28 @@ impl Tracker6DoF {
         if let (Some(turn), Some(from), Some(to)) =
             (gyro_turn, self.previous_frame_time_ms, frame_ms)
         {
-            self.gyro_rate = rotation_vector(&turn).scale(1.0 / ((to - from) / 1000.0).max(1e-3));
+            let rate = rotation_vector(&turn).scale(1.0 / ((to - from) / 1000.0).max(1e-3));
+            // How fast the rate changed: between the middles of the two
+            // gaps the two rates are the averages over.
+            self.gyro_rate_change = if self.gyro_gap_ms > 0.0 {
+                rate.sub(&self.gyro_rate).norm()
+                    / ((to - from + self.gyro_gap_ms) / 2000.0).max(1e-3)
+            } else {
+                f64::INFINITY
+            };
+            self.gyro_gap_ms = to - from;
+            self.gyro_rate = rate;
+        } else {
+            self.gyro_rate_change = f64::INFINITY;
+            self.gyro_gap_ms = 0.0;
+        }
+        if let (Some(from), Some(to)) = (self.previous_frame_time_ms, frame_ms) {
+            let gap = to - from;
+            if gap > 0.0 {
+                let kept = (-gap / FRAME_GAP_MEMORY_MS).exp();
+                let (sum, count) = self.frame_gaps;
+                self.frame_gaps = (sum * kept + gap, count * kept + 1.0);
+            }
         }
         self.previous_frame_time_ms = frame_ms;
 
@@ -1173,12 +1386,48 @@ impl Tracker6DoF {
             prev_pyramid_built.as_slice()
         };
 
-        // Follow the points from the previous frame into this one.
+        // Follow the points from the previous frame into this one: from
+        // where they were, or, while the phone turns briskly, from where the
+        // gyroscope's turn since takes them (`turned_to`).
+        let led_before = self.gyro_leads;
+        self.gyro_leads = false;
+        self.gyro_brisk = false;
         if !self.tracks.is_empty() {
             let before: Vec<Point2> = self.tracks.iter().map(|track| track.point).collect();
-            let track_results =
-                self.lk_tracker
-                    .track_with_pyramids(prev_pyramid_ref, &curr_pyramid, &before);
+            let least = if led_before {
+                GYRO_LEAD_UNTIL_PX
+            } else {
+                GYRO_LEAD_PX
+            };
+            let mut typical = 0.0;
+            let expected = gyro_turn
+                .and_then(|turn| self.turned_to(&turn, &before))
+                .and_then(|(expected, shift)| {
+                    typical = shift;
+                    (shift >= least).then_some(expected)
+                });
+            self.gyro_leads = expected.is_some();
+            self.gyro_brisk = self.gyro_leads && typical >= GYRO_LEAD_PX;
+            // A brisk turn the gyroscope leads the tracker through sweeps
+            // past what it has not mapped, or past what it mapped from
+            // elsewhere; it maps that on the gyroscope's word, and where the
+            // turn ends it may be looking at what it mapped long before,
+            // from far off its place. So it counts as adrift from here
+            // (`adrift`): what it maps now is a part of its own, the walk
+            // unbroken, and the place is looked for from the picture alone.
+            // In a simulated hall walked through and turned round in twice,
+            // at fifteen and twenty frames a second, without it the drift of
+            // the way back was kept in one session of twenty, and the door
+            // stood at the start stayed 266 px off.
+            if self.gyro_brisk && !self.bridging && self.map.len() > 0 {
+                self.bridging = true;
+            }
+            let track_results = self.lk_tracker.track_with_pyramids_from(
+                prev_pyramid_ref,
+                &curr_pyramid,
+                &before,
+                expected.as_deref().unwrap_or(&before),
+            );
 
             // Keep the ones that were found again. A mapped point whose track
             // is lost stays in the map, to be found again later.
@@ -1288,9 +1537,33 @@ impl Tracker6DoF {
                 // against the older points when those come back into view.
                 let adrift = self.adrift();
                 if adrift && !self.was_adrift {
+                    let left = self.island;
                     self.begin_a_part();
                     // The map is looked for in the whole picture at once.
                     self.relocalize_next = self.frame_count;
+                    // A turn that is bridged leaves its part apart while
+                    // that part is still in view (`left_in_the_turn`).
+                    let bridged = self.bridging
+                        && !self.finding_the_map
+                        && !(self.stood_on_the_map
+                            && self.frames_off_the_map >= mapping::ADRIFT_AFTER);
+                    if bridged && self.island != left {
+                        self.left_in_the_turn = Some(left);
+                    }
+                }
+                if let Some(left) = self.left_in_the_turn {
+                    let still = tracks
+                        .iter()
+                        .filter(|track| {
+                            track
+                                .map_point
+                                .and_then(|id| self.map.get(id))
+                                .is_some_and(|point| point.island == left)
+                        })
+                        .count();
+                    if !self.gyro_leads || still < mapping::MAP_POINTS_TO_START {
+                        self.left_in_the_turn = None;
+                    }
                 }
                 self.was_adrift = adrift;
                 self.rejoined = false;
@@ -1342,6 +1615,9 @@ impl Tracker6DoF {
                 if self.map_tracking {
                     self.stood_on_the_map = true;
                     self.frames_off_the_map = 0;
+                    if !self.gyro_brisk {
+                        self.bridging = false;
+                    }
                 } else {
                     self.frames_off_the_map = self.frames_off_the_map.saturating_add(1);
                     if self.frame_report.mode == "unmatched" {
@@ -1427,6 +1703,8 @@ impl Tracker6DoF {
                             self.island = 0;
                             self.next_island = 1;
                             self.was_adrift = false;
+                            self.bridging = false;
+                            self.left_in_the_turn = None;
                             self.anchors_on_one_part();
                             for track in tracks.iter_mut() {
                                 track.map_point = None;
@@ -1507,6 +1785,17 @@ impl Tracker6DoF {
 
                 self.tracks = tracks;
                 if update.new_keyframe || found_again || gyro_begins {
+                    // While the picture moves fast, the points followed
+                    // until now are the ones about to leave it (those that
+                    // came into view were not yet looked for): new ones are
+                    // taken first, so that the keyframe has points that
+                    // stay in view. (Taken after it, they were no part of
+                    // it, and in a brisk turn its own points were all gone
+                    // within three frames: nothing could be measured, and
+                    // the map was left.)
+                    if self.gyro_leads {
+                        self.refresh_features(&curr_gray);
+                    }
                     self.frame_report.new_keyframe = true;
                     self.start_keyframe();
                 }
@@ -1545,13 +1834,21 @@ impl Tracker6DoF {
         // Top up features when running low. Points leave the view all the
         // time while the camera moves, so waiting for the periodic refresh
         // alone starves the pose estimate; but detection is not free, so it
-        // is limited to every few frames unless the situation is critical.
+        // is limited to every few frames unless the situation is critical,
+        // or the camera is turning so fast that the gyroscope leads the
+        // flow (`GYRO_LEAD_PX`): a new strip of picture comes into view in
+        // every frame then, and the points about to leave are the only ones
+        // followed.
         let low = self.tracks.len() < self.config.base.min_features;
         let critical = self.tracks.len() < self.config.base.min_tracked_points * 3;
         let periodic = self
             .frame_count
             .is_multiple_of(self.config.base.redetect_interval);
-        if low && (critical || periodic || self.frame_count.is_multiple_of(FEATURE_TOP_UP_INTERVAL))
+        if low
+            && (critical
+                || periodic
+                || self.gyro_leads
+                || self.frame_count.is_multiple_of(FEATURE_TOP_UP_INTERVAL))
         {
             self.refresh_features(&curr_gray);
         }
@@ -1570,6 +1867,61 @@ impl Tracker6DoF {
             self.look_for_surfaces();
         }
         Some(self.current_pose)
+    }
+
+    /// Where the gyroscope's turn since the frame before (`turn`: R_now =
+    /// R_before * turn, for camera-to-world orientations) takes the points
+    /// seen at `points` in the picture before, with how far it moves the
+    /// typical point (pixels), if it may lead the optical flow: the phone
+    /// turns slower than `GYRO_LEAD_MOST_RATE`, its rate of turning changes
+    /// slower than `GYRO_LEAD_MOST_CHANGE`, and frames have been coming at
+    /// least thirteen a second (`GYRO_LEAD_LONGEST_GAP_MS`). Travel moves
+    /// near points further still, and is left to the optical flow.
+    fn turned_to(&self, turn: &Mat3, points: &[Point2]) -> Option<(Vec<Point2>, f64)> {
+        let gap = self.frame_gap_lately();
+        if self.gyro_rate.norm() >= GYRO_LEAD_MOST_RATE
+            || self.gyro_rate_change.is_nan()
+            || self.gyro_rate_change >= GYRO_LEAD_MOST_CHANGE
+            || gap.is_nan()
+            || gap > GYRO_LEAD_LONGEST_GAP_MS
+        {
+            return None;
+        }
+        let back = turn.transpose();
+        let (fx, fy, cx, cy) = (
+            self.camera.fx,
+            self.camera.fy,
+            self.camera.cx,
+            self.camera.cy,
+        );
+        let mut shifts = Vec::with_capacity(points.len());
+        let expected = points
+            .iter()
+            .map(|point| {
+                let (x, y) = (point.x as f64, point.y as f64);
+                let now = back.mul_vec(&Vec3::new((x - cx) / fx, (y - cy) / fy, 1.0));
+                if now.z < 0.1 {
+                    return *point;
+                }
+                let (u, v) = (fx * now.x / now.z + cx, fy * now.y / now.z + cy);
+                shifts.push((u - x).hypot(v - y));
+                Point2::new(u as f32, v as f32)
+            })
+            .collect();
+        shifts.sort_by(f64::total_cmp);
+        let typical = shifts.get(shifts.len() / 2).copied().unwrap_or(0.0);
+        Some((expected, typical))
+    }
+
+    /// The typical gap between frames lately (ms; NaN until two frames have
+    /// come with their times).
+    fn frame_gap_lately(&self) -> f64 {
+        let (sum, count) = self.frame_gaps;
+        if count > 0.0 {
+            sum / count
+        } else {
+            f64::NAN
+        }
     }
 
     /// With no picture to go by, keep the orientation going from the
@@ -1689,6 +2041,8 @@ impl Tracker6DoF {
         self.island = 0;
         self.next_island = 1;
         self.was_adrift = false;
+        self.bridging = false;
+        self.left_in_the_turn = None;
         self.rejoined = false;
         self.relocalized = false;
         self.relocalize_next = 0;
@@ -1721,6 +2075,9 @@ impl Tracker6DoF {
         self.gyro_since_keyframe = None;
         self.gyro_turn = None;
         self.gyro_rate = Vec3::zero();
+        self.gyro_rate_change = f64::INFINITY;
+        self.gyro_gap_ms = 0.0;
+        self.frame_gaps = (0.0, 0.0);
         self.gyro_rate_at_keyframe = Vec3::zero();
         self.gyro_in_use = false;
         self.recent_step = 0.0;
@@ -1890,6 +2247,8 @@ impl Tracker6DoF {
         self.island = 0;
         self.next_island = 1;
         self.was_adrift = false;
+        self.bridging = false;
+        self.left_in_the_turn = None;
         self.anchors_on_one_part();
         for track in &mut self.tracks {
             track.map_point = None;
@@ -2093,6 +2452,58 @@ mod tests {
         // And its numbers are new ones.
         let fourth = tracker.place_anchor(Vec3::new(0.0, 0.0, 1.0)).unwrap();
         assert!(fourth != first && fourth != second && fourth != third);
+    }
+
+    #[test]
+    fn a_part_walked_onto_without_a_break_is_measured_again_about_where_it_joins() {
+        // A walk: two keyframes on the first part of the map, then two on a
+        // part begun in a turn the gyroscope bridged, each joined to the one
+        // before by following the picture (with `joined` false, not those of
+        // the second part).
+        let walk = |tracker: &mut Tracker6DoF, joined: bool| {
+            tracker.map.forget_keyframes();
+            for (frame, x, island) in [(10, 0.0, 0), (40, 0.5, 0), (70, 1.0, 3), (100, 1.5, 3)] {
+                tracker.map.remember_keyframe(Keyframe {
+                    frame,
+                    centre: Vec3::new(x, 0.0, 0.0),
+                    island,
+                    joined: joined || island == 0,
+                });
+            }
+            // As a keyframe begun says: nothing has broken the walk since.
+            tracker.walk_broken = false;
+        };
+        let mut tracker = Tracker6DoF::new(640, 480);
+        tracker.gyro_in_use = true;
+        let before = tracker.place_anchor(Vec3::new(0.0, 0.0, 2.0)).unwrap();
+        tracker.island = 3;
+        walk(&mut tracker, true);
+        let at_the_junction = tracker.place_anchor(Vec3::new(0.5, 0.0, 0.0)).unwrap();
+        let further = tracker.place_anchor(Vec3::new(1.5, 0.0, 2.0)).unwrap();
+        assert!(tracker.anchor_is_located(before));
+
+        // Measured again a fifth smaller: about the last keyframe on the part
+        // before, which stays where it was, and the walk is still whole.
+        tracker.rescale_own_part(0.8);
+        let (stayed, _, smaller) = tracker.anchor(at_the_junction).unwrap();
+        assert!(stayed.sub(&Vec3::new(0.5, 0.0, 0.0)).norm() < 1e-12);
+        assert!((smaller - 0.8).abs() < 1e-12);
+        // (0.5, 0, 0) + 0.8 (1.0, 0, 2.0)
+        let (moved, _, _) = tracker.anchor(further).unwrap();
+        assert!(moved.sub(&Vec3::new(1.3, 0.0, 1.6)).norm() < 1e-12);
+        let (unmoved, _, unscaled) = tracker.anchor(before).unwrap();
+        assert!(unmoved.sub(&Vec3::new(0.0, 0.0, 2.0)).norm() < 1e-12);
+        assert_eq!(unscaled, 1.0);
+        assert!(!tracker.walk_broken && tracker.anchor_is_located(before));
+
+        // A keyframe of the second part not joined to the one before (the
+        // picture was lost on the way): about the world's origin, the walk
+        // broken, and what is anchored on the first part a best guess.
+        walk(&mut tracker, false);
+        tracker.rescale_own_part(1.25);
+        let (back, _, _) = tracker.anchor(further).unwrap();
+        assert!(back.sub(&Vec3::new(1.625, 0.0, 2.0)).norm() < 1e-12);
+        assert!(tracker.walk_broken && !tracker.anchor_is_located(before));
     }
 
     #[test]

@@ -632,22 +632,24 @@ impl Surfaces {
     /// `changed`): in this frame, or in the next where it had changed in
     /// this one already, so that the number is one no page has seen yet.
     pub fn rescale(&mut self, factor: f64, frame: u32) {
-        self.rescale_where(factor, frame, |_| true);
+        self.rescale_where(factor, &Vec3::zero(), frame, |_| true);
     }
 
     /// Make the surfaces that rest on the part of the map `part` (more of
     /// the points of `points` that each takes up belong to it than to any
-    /// other part) `factor` times larger about the origin, as that part has
-    /// been. `points` are the points of the last look, as they were.
+    /// other part) `factor` times larger about the place `about`, as that
+    /// part has been. `points` are the points of the last look, as they
+    /// were.
     pub fn rescale_part(
         &mut self,
         factor: f64,
+        about: &Vec3,
         frame: u32,
         points: &[SurfacePoint],
         part: u32,
         scale: f64,
     ) {
-        self.rescale_where(factor, frame, |surface| {
+        self.rescale_where(factor, about, frame, |surface| {
             let (mut on_it, mut elsewhere) = (0, 0);
             for point in points
                 .iter()
@@ -663,13 +665,23 @@ impl Surfaces {
         });
     }
 
-    fn rescale_where(&mut self, factor: f64, frame: u32, which: impl Fn(&Surface) -> bool) {
+    fn rescale_where(
+        &mut self,
+        factor: f64,
+        about: &Vec3,
+        frame: u32,
+        which: impl Fn(&Surface) -> bool,
+    ) {
+        // Larger about `about`: x becomes about + (x - about) factor. What
+        // is measured from a surface's own middle is only made larger.
+        let shift = about.scale(1.0 - factor);
+        let rescaled = |position: &Vec3| position.scale(factor).add(&shift);
         for surface in self.found.iter_mut().filter(|surface| which(surface)) {
             surface.changed = frame.max(surface.changed + 1);
-            surface.centre = surface.centre.scale(factor);
-            surface.plane.centre = surface.plane.centre.scale(factor);
+            surface.centre = rescaled(&surface.centre);
+            surface.plane.centre = rescaled(&surface.plane.centre);
             for corner in &mut surface.outline {
-                *corner = corner.scale(factor);
+                *corner = rescaled(corner);
             }
             for place in &mut surface.hull {
                 *place = (place.0 * factor, place.1 * factor);

@@ -89,7 +89,10 @@ impl Tracker6DoF {
         let mut others: Vec<(u32, u32, Vec3, u32)> = Vec::new();
         let mut parts: Vec<(u32, usize)> = Vec::new();
         for (id, point) in self.map.iter() {
-            if point.island == self.island || point.described.is_none() {
+            if point.island == self.island
+                || point.described.is_none()
+                || Some(point.island) == self.left_in_the_turn
+            {
                 continue;
             }
             others.push((id, point.island, point.position, point.last_seen));

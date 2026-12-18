@@ -132,9 +132,26 @@ impl LucasKanadeTracker {
         curr_pyramid: &[GrayImage],
         prev_points: &[Point2],
     ) -> Vec<TrackResult> {
+        // Each searched for from where it was: one search, not two copies.
+        self.track_with_pyramids_from(prev_pyramid, curr_pyramid, prev_points, prev_points)
+    }
+
+    /// Track points using pre-built pyramids for both frames, each searched
+    /// for from where it is expected in the current frame (`expected`, one
+    /// for each point) rather than from where it was: a point that moved
+    /// further than the window reaches at the coarsest level is found where
+    /// something (the gyroscope's turn, say) says it should have gone.
+    pub fn track_with_pyramids_from(
+        &self,
+        prev_pyramid: &[GrayImage],
+        curr_pyramid: &[GrayImage],
+        prev_points: &[Point2],
+        expected: &[Point2],
+    ) -> Vec<TrackResult> {
         prev_points
             .iter()
-            .map(|point| self.track_point(prev_pyramid, curr_pyramid, *point))
+            .zip(expected)
+            .map(|(point, guess)| self.track_point_from(prev_pyramid, curr_pyramid, *point, *guess))
             .collect()
     }
 
@@ -234,6 +251,18 @@ impl LucasKanadeTracker {
         curr_pyramid: &[GrayImage],
         point: Point2,
     ) -> TrackResult {
+        self.track_point_from(prev_pyramid, curr_pyramid, point, point)
+    }
+
+    /// Track a single point through the pyramid, beginning the search at
+    /// `guess` in the current frame (the point itself: where it was).
+    fn track_point_from(
+        &self,
+        prev_pyramid: &[GrayImage],
+        curr_pyramid: &[GrayImage],
+        point: Point2,
+        guess: Point2,
+    ) -> TrackResult {
         let num_levels = prev_pyramid.len().min(curr_pyramid.len());
 
         if num_levels == 0 {
@@ -244,8 +273,12 @@ impl LucasKanadeTracker {
         let scale = 1 << (num_levels - 1);
         let mut prev_pt = Point2::new(point.x / scale as f32, point.y / scale as f32);
 
-        // Initial flow estimate
-        let mut flow = Point2::new(0.0, 0.0);
+        // Initial flow estimate: none, or the way to where the point is
+        // expected, at the coarsest level.
+        let mut flow = Point2::new(
+            (guess.x - point.x) / scale as f32,
+            (guess.y - point.y) / scale as f32,
+        );
 
         // Iterate from coarsest to finest level
         for level in (0..num_levels).rev() {
@@ -586,6 +619,75 @@ mod tests {
                 flow_x
             );
         }
+    }
+
+    /// A picture of soft blobs that do not repeat: values on a coarse grid,
+    /// drawn between them.
+    fn blobs(width: u32, height: u32, shift: u32) -> GrayImage {
+        let grid = 12u32;
+        // The same values for every shift: the second picture is the first
+        // moved, not another picture.
+        let (columns, rows) = ((width + 1200) / grid + 2, height / grid + 2);
+        let mut seed = 12345u32;
+        let values: Vec<f32> = (0..columns * rows)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                ((seed >> 16) % 200 + 30) as f32
+            })
+            .collect();
+        let mut data = vec![0u8; (width * height) as usize];
+        for y in 0..height {
+            for x in 0..width {
+                // The picture moves right by `shift`: this pixel shows what
+                // was `shift` to its left.
+                let (gx, gy) = (
+                    (x + 1200 - shift) as f32 / grid as f32,
+                    y as f32 / grid as f32,
+                );
+                let (cx, cy) = (gx.floor() as u32 % columns, gy.floor() as u32);
+                let (fx, fy) = (gx.fract(), gy.fract());
+                let at = |c: u32, r: u32| values[((r % rows) * columns + (c % columns)) as usize];
+                let top = at(cx, cy) * (1.0 - fx) + at(cx + 1, cy) * fx;
+                let bottom = at(cx, cy + 1) * (1.0 - fx) + at(cx + 1, cy + 1) * fx;
+                data[(y * width + x) as usize] = (top * (1.0 - fy) + bottom * fy) as u8;
+            }
+        }
+        GrayImage::new(data, width, height)
+    }
+
+    #[test]
+    fn a_point_moved_beyond_reach_is_found_from_where_it_is_expected() {
+        // The picture moves 60 px between two frames, as in a brisk turn:
+        // further than the search reaches from where the point was.
+        let tracker = LucasKanadeTracker::new(15, 3);
+        let (prev, curr) = (blobs(240, 160, 0), blobs(240, 160, 60));
+        let (prev, curr) = (build_pyramid(&prev, 3), build_pyramid(&curr, 3));
+        let point = Point2::new(70.0, 80.0);
+        let from_where_it_was = tracker.track_with_pyramids(&prev, &curr, &[point]);
+        assert!(
+            !from_where_it_was[0].status
+                || (from_where_it_was[0].point.x - 130.0).abs() > 2.0
+                || from_where_it_was[0].error > 10.0,
+            "{:?}",
+            from_where_it_was[0]
+        );
+        // Searched for from 4 px beside where it went, it is found there.
+        let expected = Point2::new(126.0, 83.0);
+        let led = tracker.track_with_pyramids_from(&prev, &curr, &[point], &[expected]);
+        assert!(led[0].status, "{:?}", led[0]);
+        assert!((led[0].point.x - 130.0).abs() < 0.3, "{:?}", led[0]);
+        assert!((led[0].point.y - 80.0).abs() < 0.3, "{:?}", led[0]);
+        // Expected where it was, the search is the usual one, to the bit.
+        let usual = tracker.track_with_pyramids(&prev, &curr, &[Point2::new(70.0, 80.0)]);
+        let from_itself = tracker.track_with_pyramids_from(
+            &prev,
+            &curr,
+            &[Point2::new(70.0, 80.0)],
+            &[Point2::new(70.0, 80.0)],
+        );
+        assert_eq!(usual[0].point.x.to_bits(), from_itself[0].point.x.to_bits());
+        assert_eq!(usual[0].point.y.to_bits(), from_itself[0].point.y.to_bits());
+        assert_eq!(usual[0].status, from_itself[0].status);
     }
 
     // ==================== Forward-Backward Consistency Tests ====================

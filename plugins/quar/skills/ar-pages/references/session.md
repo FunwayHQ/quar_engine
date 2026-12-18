@@ -164,10 +164,15 @@ motion with the picture's and puts its world in metres:
 measuring, and calls `onRescale` again where the part of its map the camera
 is on has clearly come away from metres (a part mapped after the picture
 was lost, whose scale the engine could only guess): only that part is made
-larger or smaller then, with the camera and what is held on it. Camera,
-surfaces, hit tests and held things are in the new units from then on, and
-held things are made `factor` times larger so that they keep their size
-against the scene. Anything else the page keeps in world units is the
+larger or smaller then, with the camera and what is held on it (about the
+place where the camera walked onto it from another part, where it did so
+without a break, so that the two stay joined). Camera, surfaces, hit tests
+and held things are in the new units from then on, and held things are
+made `factor` times larger so that they keep their size against the
+scene. Hold anything that has a place: a place on a part made larger
+about where it joins another would be off by `factor - 1` times the
+distance from the origin to where they join, and the page is not told
+where that is. Any other length the page keeps in world units is the
 page's to multiply, every time:
 
 <!-- compiled in sdk/src/contract/skill.ts -->

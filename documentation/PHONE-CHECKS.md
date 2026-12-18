@@ -5,13 +5,14 @@ phone. It is in the order it is most worth trying, the outdoor parts first.
 Every page is on the live site from version 0.6.0 on, checks 5 and 6
 from the two updates that followed it on the same day, checks 12 to
 15 from the updates of 16 and 17 December, check 16 from the update
-that adds the door to the sea, check 17 from the one that adds the
-tutorial on models, check 18 from the one that sets things put down on a
-dashed outline on the floor once it is found, check 19 from the one that
-keeps the measure of distances from changing while the phone is aimed
-(the evening of 17 December), check 20 from the one that adds
-moving, turning and sizing with the fingers, and check 21 from the one
-that adds the distance check.
+that adds the door to the sea (its turning round from the one in which
+the gyroscope leads the engine through a brisk turn), check 17 from the
+one that adds the tutorial on models, check 18 from the one that sets
+things put down on a dashed outline on the floor once it is found, check
+19 from the one that keeps the measure of distances from changing while
+the phone is aimed (the evening of 17 December), check 20 from the one
+that adds moving, turning and sizing with the fingers, and check 21 from
+the one that adds the distance check.
 
 For each page, tell me which phone and which browser, and take a
 screenshot with **More** open. More says what ran (the browser's own AR,
@@ -296,6 +297,28 @@ room to walk: two or three steps in front of the door and two behind it.
   in the first seconds and draws fewer fish from then on).
 - On the iPhone, place it once while the outline is still dashed, as you
   did when it moved with you: see check 18.
+- **Turning round** (since the update in which the gyroscope leads the
+  engine through a brisk turn). On a solid outline, with the door open:
+  1. Standing in front of the door, make a slow half turn (four to five
+     seconds), then turn back to it. Then the same briskly (about two
+     seconds each way). Does the door stay where it was each time?
+  2. Walk through the doorway into the sea and on a step, then turn round
+     briskly to look back at the door, and look at it for a few seconds.
+     Does it stand where it was, its foot on the floor, or a few
+     centimetres to one side? Then the same with a slow turn. This is the
+     case that moved in the simulation before the update: seen from the
+     sea side, the floor round the door looks different, and the engine
+     cannot recognise it until you are back in the room.
+  3. Walk back out into the room and turn round to the first view: is the
+     door where it was? In the simulation it can come into view a little
+     off its place and jump back a moment later (up to a second and a
+     half at twenty frames a second): say if you see that, and how far it
+     jumps.
+  4. A screenshot of **More** in the sea: **Frames tracked per second**
+     (about 30 is what the update is checked against on the iPhone; tell
+     me if it is under 25; under 13 the gyroscope does not lead at all),
+     **Gyroscope** (it should say "In use"), and whether "Slow down"
+     showed during the brisk turns.
 
 ### 17. A model of your own (both phones)
 

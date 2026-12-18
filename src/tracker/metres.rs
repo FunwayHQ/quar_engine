@@ -73,11 +73,14 @@
 //! guessed. Where the latest stretches on the part the tracker stands on
 //! agree, as for the first measure, on a ratio that stands clearly apart
 //! from 1, that part (and not the rest of the world, which may well be
-//! right) is made larger or smaller about the world's origin, with the
-//! camera (`Measured::Part`). Only stretches in which the camera itself
-//! travelled count towards that (`AGAIN_TRAVEL`): a phone turned from one
-//! end of a thing to the other, to measure it, swings its accelerometer
-//! about the camera, and the swing is no measure of the world.
+//! right) is made larger or smaller with the camera (`Measured::Part`):
+//! about the place where the tracker walked onto it from another part
+//! without a break, so that the two stay joined, and otherwise about the
+//! world's origin (the tracker's `rescale_own_part` decides which). Only
+//! stretches in which the camera itself travelled count towards that
+//! (`AGAIN_TRAVEL`): a phone turned from one end of a thing to the other,
+//! to measure it, swings its accelerometer about the camera, and the swing
+//! is no measure of the world.
 
 use std::collections::VecDeque;
 
@@ -233,7 +236,8 @@ pub enum Measured {
     /// in metres. Asked once.
     World(f64),
     /// Make the part of the map the tracker stands on this many times
-    /// larger about the world's origin, with the camera: it had come away
+    /// larger, with the camera (about where it joins the part walked from
+    /// without a break, else about the world's origin): it had come away
     /// from metres. The world's units stay what they are.
     Part(f64),
 }
