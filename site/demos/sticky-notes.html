@@ -1,7 +1,7 @@
 title: Sticky notes on walls
 lede: Write a note, point at a wall and stick it there. Tap a note to choose it; your notes are listed beside the view, to write again, take down or stick somewhere else. Made with React and React Three Fiber.
 description: Sticky notes on your walls in the phone's browser: written in a React form, stuck where you point, and kept in a list beside the view. Made with React and React Three Fiber on QUAR.
-note: Not yet tried on a phone. Uses the camera and the motion sensor. Your notes' words are kept on this device only.
+note: Works on an iPhone; not yet tried on Android. Uses the camera and the motion sensor. Your notes' words are kept on this device only.
 react: yes
 
 <style>
@@ -290,7 +290,7 @@ react: yes
       <p data-backend="engine">The engine finds a wall once the phone has travelled a step or so sideways while looking at it, and only where there is something on it to see: pictures, shelves, a door, a patterned paper. A bare white wall gives it nothing to hold on to.</p>
       <p data-backend="engine">A note is 15 cm square once the engine knows its sizes: from the floor, taking the phone to be held 1.4 m above it when you started, or from distances measured from the phone's motion (move the phone side to side for a few seconds). Until then its size is a guess from how far away the wall looks.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here: it finds the walls and measures them, so a note is 15 cm square. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
-      <p>Not yet tried on a phone.</p>
+      <p>Tried on an iPhone, where it works, on this engine. Not yet tried on an Android phone.</p>
     </section>
 
     <p class="hint" id="hint" hidden>Point at a wall with something on it and take a step sideways.</p>

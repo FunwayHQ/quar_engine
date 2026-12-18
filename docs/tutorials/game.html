@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>A game on your table: QUAR tutorials</title>
+  <meta name="description" content="A small game in React Three Fiber: cubes fall into a glass well on your table, steered by controls that go by how you see the well, with sounds made in code. It waits while tracking is lost.">
+  <link rel="canonical" href="https://engine.quar.pro/tutorials/game.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="A game on your table: QUAR tutorials">
+  <meta property="og:description" content="A small game in React Three Fiber: cubes fall into a glass well on your table, steered by controls that go by how you see the well, with sounds made in code. It waits while tracking is lost.">
+  <meta property="og:url" content="https://engine.quar.pro/tutorials/game.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "A game on your table", "description": "A small game in React Three Fiber: cubes fall into a glass well on your table, steered by controls that go by how you see the well, with sounds made in code. It waits while tracking is lost.", "url": "https://engine.quar.pro/tutorials/game.html", "inLanguage": "en", "proficiencyLevel": "Beginner", "position": 21, "isPartOf": {"@type": "CollectionPage", "name": "Tutorials", "url": "https://engine.quar.pro/tutorials/"}}</script>
+  <link rel="icon" href="../assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../assets/quar-icon-180.png">
+  <link rel="stylesheet" href="../assets/quar.css?v=52d9bcbb1f">
+  <link rel="stylesheet" href="../assets/quar-site.css?v=52d9bcbb1f">
+  <link rel="stylesheet" href="../assets/quar-tutorials.css?v=52d9bcbb1f">
+</head>
+<body class="site tutorials">
+  <a class="skip" href="#text">Skip to the text</a>
+
+  <header class="wrap site-header">
+    <a class="site-logo" href="../" aria-label="QUAR Engine, home">
+      <img src="../assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+    </a>
+    <nav class="site-nav" aria-label="Sections">
+      <a href="../#demos">Demos</a>
+      <a href="./">Tutorials</a>
+      <a class="nav-optional" href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="wrap" id="text">
+<article class="lesson"><header class="lesson-head"><p class="lesson-place"><a href="./">Tutorials</a>, 21 of 24</p><h1>A game on your table</h1><p class="lesson-lede">A small game in React Three Fiber: cubes fall into a glass well on your table, steered by controls that go by how you see the well, with sounds made in code. It waits while tracking is lost.</p></header><aside class="try" aria-labelledby="try-title"><div class="try-code try-far"><svg class="qr" viewBox="0 0 41 41" role="img" aria-label="QR code of the finished page's address, engine.quar.pro/tutorials/try/table-game.html" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect width="41" height="41" fill="#fff"/><path fill="#000" d="M4 4h7v1h-7zM12 4h3v1h-3zM16 4h1v1h-1zM20 4h2v1h-2zM23 4h3v1h-3zM27 4h1v1h-1zM30 4h7v1h-7zM4 5h1v1h-1zM10 5h1v1h-1zM12 5h1v1h-1zM14 5h1v1h-1zM16 5h1v1h-1zM18 5h1v1h-1zM21 5h2v1h-2zM24 5h4v1h-4zM30 5h1v1h-1zM36 5h1v1h-1zM4 6h1v1h-1zM6 6h3v1h-3zM10 6h1v1h-1zM13 6h1v1h-1zM15 6h6v1h-6zM23 6h1v1h-1zM27 6h2v1h-2zM30 6h1v1h-1zM32 6h3v1h-3zM36 6h1v1h-1zM4 7h1v1h-1zM6 7h3v1h-3zM10 7h1v1h-1zM12 7h1v1h-1zM14 7h3v1h-3zM19 7h1v1h-1zM22 7h1v1h-1zM26 7h3v1h-3zM30 7h1v1h-1zM32 7h3v1h-3zM36 7h1v1h-1zM4 8h1v1h-1zM6 8h3v1h-3zM10 8h1v1h-1zM14 8h2v1h-2zM17 8h1v1h-1zM20 8h2v1h-2zM23 8h1v1h-1zM28 8h1v1h-1zM30 8h1v1h-1zM32 8h3v1h-3zM36 8h1v1h-1zM4 9h1v1h-1zM10 9h1v1h-1zM14 9h1v1h-1zM17 9h1v1h-1zM19 9h3v1h-3zM23 9h2v1h-2zM28 9h1v1h-1zM30 9h1v1h-1zM36 9h1v1h-1zM4 10h7v1h-7zM12 10h1v1h-1zM14 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM24 10h1v1h-1zM26 10h1v1h-1zM28 10h1v1h-1zM30 10h7v1h-7zM12 11h1v1h-1zM15 11h1v1h-1zM19 11h3v1h-3zM26 11h3v1h-3zM4 12h1v1h-1zM6 12h2v1h-2zM9 12h3v1h-3zM13 12h1v1h-1zM16 12h1v1h-1zM18 12h2v1h-2zM21 12h2v1h-2zM24 12h4v1h-4zM30 12h1v1h-1zM33 12h1v1h-1zM35 12h2v1h-2zM5 13h2v1h-2zM11 13h1v1h-1zM14 13h2v1h-2zM17 13h1v1h-1zM20 13h6v1h-6zM27 13h1v1h-1zM30 13h2v1h-2zM33 13h2v1h-2zM36 13h1v1h-1zM5 14h1v1h-1zM7 14h5v1h-5zM14 14h2v1h-2zM17 14h1v1h-1zM20 14h1v1h-1zM22 14h1v1h-1zM24 14h1v1h-1zM27 14h7v1h-7zM36 14h1v1h-1zM8 15h2v1h-2zM12 15h2v1h-2zM16 15h1v1h-1zM19 15h1v1h-1zM21 15h1v1h-1zM24 15h1v1h-1zM29 15h1v1h-1zM31 15h1v1h-1zM33 15h1v1h-1zM36 15h1v1h-1zM5 16h4v1h-4zM10 16h2v1h-2zM13 16h1v1h-1zM15 16h2v1h-2zM18 16h1v1h-1zM20 16h1v1h-1zM23 16h1v1h-1zM26 16h4v1h-4zM32 16h2v1h-2zM11 17h1v1h-1zM14 17h1v1h-1zM17 17h2v1h-2zM23 17h1v1h-1zM25 17h1v1h-1zM31 17h1v1h-1zM34 17h2v1h-2zM8 18h3v1h-3zM12 18h1v1h-1zM16 18h2v1h-2zM21 18h3v1h-3zM25 18h1v1h-1zM28 18h1v1h-1zM30 18h2v1h-2zM33 18h2v1h-2zM4 19h2v1h-2zM7 19h2v1h-2zM12 19h6v1h-6zM19 19h1v1h-1zM24 19h2v1h-2zM29 19h2v1h-2zM32 19h3v1h-3zM6 20h7v1h-7zM14 20h2v1h-2zM17 20h2v1h-2zM24 20h4v1h-4zM29 20h2v1h-2zM32 20h1v1h-1zM34 20h1v1h-1zM11 21h1v1h-1zM13 21h1v1h-1zM15 21h2v1h-2zM18 21h2v1h-2zM25 21h1v1h-1zM27 21h4v1h-4zM32 21h2v1h-2zM36 21h1v1h-1zM4 22h1v1h-1zM8 22h6v1h-6zM16 22h2v1h-2zM19 22h1v1h-1zM22 22h1v1h-1zM25 22h2v1h-2zM31 22h2v1h-2zM34 22h2v1h-2zM4 23h2v1h-2zM7 23h1v1h-1zM11 23h4v1h-4zM20 23h5v1h-5zM26 23h1v1h-1zM28 23h3v1h-3zM32 23h1v1h-1zM36 23h1v1h-1zM5 24h1v1h-1zM7 24h2v1h-2zM10 24h5v1h-5zM17 24h2v1h-2zM20 24h1v1h-1zM23 24h3v1h-3zM33 24h2v1h-2zM36 24h1v1h-1zM4 25h1v1h-1zM8 25h2v1h-2zM11 25h3v1h-3zM15 25h2v1h-2zM19 25h3v1h-3zM23 25h3v1h-3zM27 25h1v1h-1zM30 25h2v1h-2zM33 25h2v1h-2zM36 25h1v1h-1zM6 26h1v1h-1zM8 26h1v1h-1zM10 26h1v1h-1zM12 26h2v1h-2zM16 26h4v1h-4zM22 26h1v1h-1zM24 26h1v1h-1zM27 26h1v1h-1zM29 26h3v1h-3zM33 26h1v1h-1zM35 26h2v1h-2zM5 27h2v1h-2zM12 27h1v1h-1zM15 27h5v1h-5zM22 27h2v1h-2zM28 27h1v1h-1zM33 27h1v1h-1zM4 28h1v1h-1zM6 28h5v1h-5zM12 28h2v1h-2zM15 28h1v1h-1zM20 28h2v1h-2zM23 28h2v1h-2zM26 28h8v1h-8zM35 28h1v1h-1zM12 29h1v1h-1zM15 29h2v1h-2zM18 29h3v1h-3zM22 29h2v1h-2zM26 29h3v1h-3zM32 29h2v1h-2zM4 30h7v1h-7zM12 30h1v1h-1zM16 30h1v1h-1zM18 30h1v1h-1zM21 30h4v1h-4zM27 30h2v1h-2zM30 30h1v1h-1zM32 30h1v1h-1zM4 31h1v1h-1zM10 31h1v1h-1zM12 31h1v1h-1zM16 31h1v1h-1zM19 31h4v1h-4zM25 31h4v1h-4zM32 31h4v1h-4zM4 32h1v1h-1zM6 32h3v1h-3zM10 32h1v1h-1zM13 32h3v1h-3zM17 32h2v1h-2zM20 32h3v1h-3zM24 32h2v1h-2zM27 32h6v1h-6zM34 32h1v1h-1zM36 32h1v1h-1zM4 33h1v1h-1zM6 33h3v1h-3zM10 33h1v1h-1zM12 33h2v1h-2zM15 33h1v1h-1zM17 33h2v1h-2zM20 33h1v1h-1zM24 33h1v1h-1zM26 33h1v1h-1zM28 33h1v1h-1zM31 33h1v1h-1zM36 33h1v1h-1zM4 34h1v1h-1zM6 34h3v1h-3zM10 34h1v1h-1zM12 34h1v1h-1zM14 34h1v1h-1zM16 34h1v1h-1zM18 34h3v1h-3zM25 34h3v1h-3zM30 34h2v1h-2zM4 35h1v1h-1zM10 35h1v1h-1zM13 35h4v1h-4zM21 35h1v1h-1zM23 35h1v1h-1zM26 35h3v1h-3zM30 35h3v1h-3zM36 35h1v1h-1zM4 36h7v1h-7zM12 36h1v1h-1zM14 36h1v1h-1zM16 36h2v1h-2zM21 36h2v1h-2zM25 36h1v1h-1zM27 36h1v1h-1zM29 36h2v1h-2zM32 36h3v1h-3z"/></svg><span class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div><div class="try-text"><h2 class="try-title" id="try-title">The finished page</h2><p class="try-far">Point your phone's camera at the code to open the page there.</p><p><a class="btn btn-primary" href="try/table-game.html">Open the finished page</a></p><p class="try-room try-far">No phone to hand? <a href="try/table-game.html?tracking=preview">Try it in a made-up room</a> on this computer.</p><p class="try-address try-far">engine.quar.pro/tutorials/try/table-game.html</p></div></aside><div class="lesson-text"><p>A game in AR is a game whose board stands in the room. This one is small: a glass well 18 cm square on a table, and cubes falling into it. Slide and turn each piece as it falls; fill a layer of the well, and it clears.</p>
+<p>Most of it is what any game needs: rules, a loop, controls and sound. What AR changes is where each of them comes from. The board stands on a surface the tracking found. The loop runs on the frames the session draws, so the game waits when they stop. Left and right are wherever you are standing, because you can walk round the board. This tutorial is about those changes.</p>
+<p>It follows <a href="react.html">Sticky notes in React</a>, which says how QUAR's React layer runs a session. <a href="../glasswell.html">Glasswell</a> is the same game grown larger: tipped pieces, a well twice as deep, layers by colour, and its own sounds.</p>
+<h2 id="the-project">The project</h2>
+<p>Like the React tutorial, this one is a Vite project, with QUAR's npm package as a folder in it.</p>
+<div class="starter">
+<p><button class="btn btn-primary" type="button" id="game-btn" disabled>Download the game's project</button></p>
+<p class="starter-status" id="game-status" role="status" aria-live="polite">A zip of about 0.6 MB, put together in your browser from this site's own files. Then npm install.</p>
+</div>
+<p>Unpack it, and in its folder:</p>
+<pre class="code shell" tabindex="0"><code>npm install</code></pre>
+<pre class="code shell" tabindex="0"><code>npm run dev</code></pre>
+<p>Open the address Vite prints with <code>?tracking=preview</code> at its end, and a made-up room stands in for a phone's camera: drag to look round, walk with W, A, S and D, and look down at the table.</p>
+<details class="whole-page"><summary>The whole file, <code>table-game/package.json</code></summary><pre class="code" tabindex="0"><code>{
+  "name": "table-game",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc &amp;&amp; vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@react-three/fiber": "9.8.2",
+    "quar-engine": "file:./quar-engine",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "0.187.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.4"
+  }
+}</code></pre></details>
+<p>The session is made as in the React tutorial, in <code>src/ar.ts</code>, and so are Vite's settings.</p>
+<h2 id="a-grid-on-a-surface">A grid on a surface</h2>
+<p>The game knows nothing of metres or of the room. Its well is cells: three across, three deep and six layers high, each counted from 0.</p>
+<figure class="cut"><figcaption>table-game/src/rules.ts</figcaption><pre class="code" tabindex="0"><code><span class="note">/** The well: three cells by three, six layers deep. */</span>
+export const SIDE = 3;
+export const LAYERS = 6;
+<span class="note">/** A cell's side in metres: the well is 18 cm square, 36 cm tall. */</span>
+export const CELL = 0.06;
+
+<span class="note">/** A cell of the well: across (x), up (y) and towards you (z). */</span>
+export type Cell = [number, number, number];</code></pre></figure>
+<p>Its pieces are cells too: flat ones, of one to three cubes.</p>
+<figure class="cut"><figcaption>table-game/src/rules.ts</figcaption><pre class="code" tabindex="0"><code><span class="note">/** The pieces: flat, of one to three cubes. */</span>
+const SHAPES: Cell[][] = [
+  [[0, 0, 0]],
+  [[0, 0, 0], [1, 0, 0]],
+  [[0, 0, 0], [1, 0, 0], [2, 0, 0]],
+  [[0, 0, 0], [1, 0, 0], [0, 0, 1]],
+];</code></pre></figure>
+<p>The well goes where an outline of its floor lands on level ground. <code>placeAt</code> turns what the outline landed on into a place: a side towards the phone, and a size. Towards the phone is back along the view and down the screen, laid flat on the table: looking straight down at the table, the view has no way back that is level, and the bottom of the screen is where the person is. Where the session knows real sizes (the browser's own AR, or the engine once it has measured distances from the phone's motion), the well is its real size. Before that, it is drawn as large as the real well would look from 70 cm: the engine's units are not metres yet.</p>
+<figure class="cut"><figcaption>table-game/src/Well.tsx</figcaption><pre class="code" tabindex="0"><code><span class="note">/** Where the well goes: a place on level ground, and its size. */</span>
+export interface Place {
+  position: [number, number, number];
+  <span class="note">/** Its turn about up, radians: a side towards the phone. */</span>
+  turn: number;
+  <span class="note">/** Its size: 1 is real size, in metres. */</span>
+  size: number;
+}
+
+<span class="note">/** The well's place where the outline lands now; or null. */</span>
+export function placeAt(
+  hit: ARHit | null, session: ARSession | null,
+  camera: THREE.Camera,
+): Place | null {
+  if (!hit || !session || hit.upright) return null;
+  <span class="note">// A side towards the phone: back along the view and down the</span>
+  <span class="note">// screen, laid flat, so that it is the bottom of the screen where</span>
+  <span class="note">// the phone looks straight down.</span>
+  const facing = camera.getWorldQuaternion(new THREE.Quaternion());
+  const back = new THREE.Vector3(0, -1, 1).applyQuaternion(facing);
+  const turn = Math.atan2(back.x, back.z);
+  <span class="note">// Before the engine has measured distances, sizes are a</span>
+  <span class="note">// guess: as large as the real well would look from 70 cm.</span>
+  const size = session.scaleFrom === 'scene'
+    ? hit.distance / 0.7 : 1;
+  const [x, y, z] = hit.position;
+  return { position: [x, y, z], turn, size };
+}</code></pre></figure>
+<figure class="cut"><figcaption>table-game/src/Well.tsx</figcaption><pre class="code" tabindex="0"><code><span class="note">/** Where the well would go: its floor, on level ground. */</span>
+export function WellOutline() {
+  const square = useMemo(() =&gt; new THREE.EdgesGeometry(
+    new THREE.BoxGeometry(SIDE, 0, SIDE)), []);
+  const turn = useRef&lt;THREE.Group&gt;(null);
+  return (
+    &lt;Reticle on="level" onHit={(hit) =&gt; {
+      const camera = ar.parts?.camera;
+      const place = camera &amp;&amp; placeAt(hit, ar.session, camera);
+      if (!place || !turn.current) return;
+      turn.current.rotation.y = place.turn;
+      turn.current.scale.setScalar(CELL * place.size);
+    }}&gt;
+      &lt;group ref={turn}&gt;
+        &lt;lineSegments geometry={square}&gt;
+          &lt;lineBasicMaterial color="#ffffff" /&gt;
+        &lt;/lineSegments&gt;
+      &lt;/group&gt;
+    &lt;/Reticle&gt;
+  );
+}</code></pre></figure>
+<p>Once it is put down, <code>&lt;Held&gt;</code> keeps it there while the tracking puts its picture of the room right. Inside it is a group in which one unit is one cell, so everything drawn in the well is drawn in cells, and the controls can turn the view's directions into cells.</p>
+<figure class="cut"><figcaption>table-game/src/Well.tsx</figcaption><pre class="code" tabindex="0"><code><span class="note">/** The well where it was put: held there by the session. */</span>
+export function PlacedWell({ place, well, inCells, onLocated }: {
+  place: Place;
+  well: Well;
+  <span class="note">/** The group in cells, for the controls. */</span>
+  inCells: React.RefObject&lt;THREE.Group | null&gt;;
+  <span class="note">/** Told whether the tracking knows where the well is. */</span>
+  onLocated: (located: boolean) =&gt; void;
+}) {
+  const quaternion = useMemo(() =&gt; new THREE.Quaternion()
+    .setFromAxisAngle(new THREE.Vector3(0, 1, 0), place.turn)
+    .toArray() as [number, number, number, number], [place]);
+  return (
+    &lt;Held name="well" position={place.position}
+      quaternion={quaternion} onLocated={onLocated}&gt;
+      {<span class="note">/* Inside, one unit is a cell. */</span>}
+      &lt;group ref={inCells} scale={CELL * place.size}&gt;
+        &lt;Glass /&gt;
+        &lt;Cubes well={well} /&gt;
+      &lt;/group&gt;
+    &lt;/Held&gt;
+  );
+}</code></pre></figure>
+<figure class="cut"><figcaption>table-game/src/Well.tsx</figcaption><pre class="code" tabindex="0"><code><span class="note">/** Where a cell's middle is, in cells, the well's floor at 0. */</span>
+function middleOf([x, y, z]: Cell, into: THREE.Vector3) {
+  return into.set(x - SIDE / 2 + 0.5, y + 0.5, z - SIDE / 2 + 0.5);
+}</code></pre></figure>
+<figure class="cut"><figcaption>table-game/src/Well.tsx</figcaption><pre class="code" tabindex="0"><code><span class="note">/** The glass: a box open at the top, and the floor's grid. */</span>
+function Glass() {
+  const edges = useMemo(() =&gt; new THREE.EdgesGeometry(
+    new THREE.BoxGeometry(SIDE, LAYERS, SIDE))
+    .translate(0, LAYERS / 2, 0), []);
+  const grid = useMemo(() =&gt; new THREE.GridHelper(SIDE, SIDE,
+    '#cdb2f5', '#cdb2f5'), []);
+  return (
+    &lt;&gt;
+      &lt;mesh position-y={LAYERS / 2} renderOrder={1}&gt;
+        &lt;boxGeometry args={[SIDE, LAYERS, SIDE]} /&gt;
+        &lt;meshStandardMaterial color="#dfe5ff" transparent
+          opacity={0.12} depthWrite={false}
+          side={THREE.DoubleSide} /&gt;
+      &lt;/mesh&gt;
+      &lt;lineSegments geometry={edges}&gt;
+        &lt;lineBasicMaterial color="#eef0ff" /&gt;
+      &lt;/lineSegments&gt;
+      &lt;primitive object={grid} position-y={0.01} /&gt;
+    &lt;/&gt;
+  );
+}</code></pre></figure>
+<h2 id="the-rules-apart">The rules, apart</h2>
+<p>The rules are a class with nothing in it about drawing or phones: which cells are filled, the falling piece, the score. That keeps them easy to test, and the 3D only reads them.</p>
+<figure class="cut"><figcaption>table-game/src/rules.ts</figcaption><pre class="code" tabindex="0"><code><span class="note">/** The game's rules, with nothing of drawing or of the phone. */</span>
+export class Well {
+  <span class="note">/** Settled cubes: 1 where one lies, by `at(x, y, z)`. */</span>
+  filled = new Uint8Array(SIDE * SIDE * LAYERS);
+  <span class="note">/** The falling piece's cells; none once the game is over. */</span>
+  piece: Cell[] = [];
+  score = 0;
+  over = true;
+  <span class="note">/** Seconds until the piece falls a layer. */</span>
+  private wait = 0;
+  private heard = new Set&lt;(what: Happened) =&gt; void&gt;();
+
+  <span class="note">/** Calls `hear(what)` when something happens; gives its undo. */</span>
+  hear(hear: (what: Happened) =&gt; void) {
+    this.heard.add(hear);
+    return () =&gt; {
+      this.heard.delete(hear);
+    };
+  }
+
+  start() {
+    this.filled.fill(0);
+    this.score = 0;
+    this.over = false;
+    this.tell('start');
+    this.next();
+  }
+
+  <span class="note">/** Ends the game where it is, without a word. */</span>
+  stop() {
+    this.over = true;
+    this.piece = [];
+  }</code></pre></figure>
+<p>A move is a try: the piece goes only where every one of its cells fits.</p>
+<figure class="cut"><figcaption>table-game/src/rules.ts</figcaption><pre class="code" tabindex="0"><code><span class="note">/** Whether a cell is filled. */</span>
+isFilled(x: number, y: number, z: number) {
+  return this.filled[(y * SIDE + z) * SIDE + x] === 1;
+}
+
+<span class="note">/** Whether cells are all inside the well and free. */</span>
+private fits(cells: Cell[]) {
+  return cells.every(([x, y, z]) =&gt;
+    x &gt;= 0 &amp;&amp; x &lt; SIDE &amp;&amp; z &gt;= 0 &amp;&amp; z &lt; SIDE &amp;&amp;
+    y &gt;= 0 &amp;&amp; y &lt; LAYERS &amp;&amp; !this.isFilled(x, y, z));
+}
+
+<span class="note">/** Moves the piece if it fits there; says whether it did. */</span>
+private shift(dx: number, dy: number, dz: number) {
+  if (this.over) return false;
+  const moved = this.piece.map(([x, y, z]): Cell =&gt;
+    [x + dx, y + dy, z + dz]);
+  if (!this.fits(moved)) return false;
+  this.piece = moved;
+  return true;
+}</code></pre></figure>
+<figure class="cut"><figcaption>table-game/src/rules.ts</figcaption><pre class="code" tabindex="0"><code><span class="note">/** Slides the piece a cell across (dx) or towards you (dz). */</span>
+move(dx: number, dz: number) {
+  if (this.shift(dx, 0, dz)) this.tell('move');
+}
+
+<span class="note">/** A quarter turn about up, about the piece's first cube. */</span>
+turn() {
+  if (this.over) return;
+  const [x0, , z0] = this.piece[0];
+  const turned = this.piece.map(([x, y, z]): Cell =&gt;
+    [x0 + (z - z0), y, z0 - (x - x0)]);
+  <span class="note">// Against a wall, a cell aside may make room for it.</span>
+  for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0],
+    [0, 1], [0, -1]]) {
+    const tried = turned.map(([x, y, z]): Cell =&gt;
+      [x + dx, y, z + dz]);
+    if (this.fits(tried)) {
+      this.piece = tried;
+      this.tell('turn');
+      return;
+    }
+  }
+}
+
+<span class="note">/** Drops the piece as far as it goes, where it settles. */</span>
+drop() {
+  if (this.over) return;
+  while (this.shift(0, -1, 0));
+  this.settle();
+}</code></pre></figure>
+<p>When a piece cannot fall any further, it settles. Every full layer goes, and what lies above it comes down. Then a new piece comes in at the top, and if there is no room for it, the game is over.</p>
+<figure class="cut"><figcaption>table-game/src/rules.ts</figcaption><pre class="code" tabindex="0"><code><span class="note">/** The piece stays where it is; full layers go. */</span>
+private settle() {
+  for (const [x, y, z] of this.piece) {
+    this.filled[(y * SIDE + z) * SIDE + x] = 1;
+  }
+  const layer = SIDE * SIDE;
+  let cleared = 0;
+  for (let y = LAYERS - 1; y &gt;= 0; y -= 1) {
+    const cells = this.filled.subarray(y * layer, (y + 1) * layer);
+    if (!cells.every((filled) =&gt; filled === 1)) continue;
+    <span class="note">// What lies above comes down a layer.</span>
+    this.filled.copyWithin(y * layer, (y + 1) * layer);
+    this.filled.fill(0, (LAYERS - 1) * layer);
+    cleared += 1;
+  }
+  this.score += cleared;
+  this.tell(cleared ? 'clear' : 'land');
+  this.next();
+}
+
+<span class="note">/** A new piece at the top, in the middle; none: game over. */</span>
+private next() {
+  const shape = SHAPES[Math.floor(Math.random() * SHAPES.length)];
+  this.piece = shape.map(([x, y, z]): Cell =&gt;
+    [x, LAYERS - 1 + y, z + 1]);
+  this.wait = this.pace;
+  if (!this.fits(this.piece)) {
+    this.over = true;
+    this.piece = [];
+    this.tell('over');
+  }
+}</code></pre></figure>
+<p>The cubes are drawn from the rules in every frame: one <code>InstancedMesh</code> for all of them, each layer in its own colour, so how high a cube lies is easy to read. A faint copy of the piece shows where it would land.</p>
+<figure class="cut"><figcaption>table-game/src/rules.ts</figcaption><pre class="code" tabindex="0"><code><span class="note">/** How many layers the piece would fall if dropped now. */</span>
+landing() {
+  let fall = 0;
+  const below = (n: number) =&gt;
+    this.piece.map(([x, y, z]): Cell =&gt; [x, y - n, z]);
+  while (this.piece.length &amp;&amp; this.fits(below(fall + 1))) {
+    fall += 1;
+  }
+  return fall;
+}</code></pre></figure>
+<figure class="cut"><figcaption>table-game/src/Well.tsx</figcaption><pre class="code" tabindex="0"><code><span class="note">/** Each layer's colour, from the floor up. */</span>
+const LAYER_COLOURS = ['#5a3fd8', '#8547e0', '#b05bcd',
+  '#dd769c', '#ef8f7f', '#ffb44f'].map((c) =&gt; new THREE.Color(c));
+const FALLING = new THREE.Color('#eef0ff');
+const MOST = SIDE * SIDE * LAYERS;
+
+<span class="note">/** The settled cubes, the falling piece and where it would land. */</span>
+function Cubes({ well }: { well: Well }) {
+  const cubes = useRef&lt;THREE.InstancedMesh&gt;(null);
+  const ghost = useRef&lt;THREE.InstancedMesh&gt;(null);
+  const kept = useMemo(() =&gt; ({
+    at: new THREE.Vector3(), matrix: new THREE.Matrix4(),
+  }), []);
+
+  <span class="note">// Every frame, from the rules as they stand.</span>
+  useARFrame(() =&gt; {
+    const mesh = cubes.current;
+    const shadow = ghost.current;
+    if (!mesh || !shadow) return;
+    const { at, matrix } = kept;
+    let n = 0;
+    const put = (cell: Cell, colour: THREE.Color) =&gt; {
+      matrix.makeScale(0.92, 0.92, 0.92)
+        .setPosition(middleOf(cell, at));
+      mesh.setMatrixAt(n, matrix);
+      mesh.setColorAt(n, colour);
+      n += 1;
+    };
+    for (let y = 0; y &lt; LAYERS; y += 1) {
+      for (let z = 0; z &lt; SIDE; z += 1) {
+        for (let x = 0; x &lt; SIDE; x += 1) {
+          if (well.isFilled(x, y, z)) {
+            put([x, y, z], LAYER_COLOURS[y]);
+          }
+        }
+      }
+    }
+    for (const cell of well.piece) put(cell, FALLING);
+    mesh.count = n;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    <span class="note">// Where the piece would land: faint cubes below it.</span>
+    const fall = well.landing();
+    well.piece.forEach(([x, y, z], i) =&gt; {
+      matrix.makeScale(0.96, 0.96, 0.96)
+        .setPosition(middleOf([x, y - fall, z], at));
+      shadow.setMatrixAt(i, matrix);
+    });
+    shadow.count = fall &gt; 0 ? well.piece.length : 0;
+    shadow.instanceMatrix.needsUpdate = true;
+  }, ar);
+
+  return (
+    &lt;&gt;
+      &lt;instancedMesh ref={cubes} args={[undefined, undefined, MOST]}
+        frustumCulled={false}&gt;
+        &lt;boxGeometry /&gt;
+        &lt;meshStandardMaterial roughness={0.35} /&gt;
+      &lt;/instancedMesh&gt;
+      &lt;instancedMesh ref={ghost} args={[undefined, undefined, 4]}
+        frustumCulled={false}&gt;
+        &lt;boxGeometry /&gt;
+        &lt;meshBasicMaterial color="#cdb2f5" transparent
+          opacity={0.25} depthWrite={false} /&gt;
+      &lt;/instancedMesh&gt;
+    &lt;/&gt;
+  );
+}</code></pre></figure>
+<p>React holds the one game for the page, and reads its score as it changes.</p>
+<figure class="cut"><figcaption>table-game/src/App.tsx</figcaption><pre class="code" tabindex="0"><code><span class="note">/** One game for the page, as there is one AR session. */</span>
+const well = new Well();</code></pre></figure>
+<figure class="cut"><figcaption>table-game/src/App.tsx</figcaption><pre class="code" tabindex="0"><code><span class="note">/** The score and whether the game is over, as React reads them. */</span>
+function useGame() {
+  const read = () =&gt; `${well.score}:${well.over}`;
+  const seen = useSyncExternalStore(
+    (changed) =&gt; well.hear(changed), read, read);
+  const [score, over] = seen.split(':');
+  return { score: Number(score), over: over === 'true' };
+}</code></pre></figure>
+<figure class="cut"><figcaption>table-game/src/App.tsx</figcaption><pre class="code" tabindex="0"><code>const { score, over } = useGame();
+const [place, setPlace] = useState&lt;Place | null&gt;(null);
+const inCells = useRef&lt;THREE.Group&gt;(null);
+<span class="note">// Paused by the person, or while the page was out of sight.</span>
+const [paused, setPaused] = useState(false);
+<span class="note">// Whether the tracking knows where the well is now.</span>
+const located = useRef(true);</code></pre></figure>
+<figure class="cut"><figcaption>table-game/src/App.tsx</figcaption><pre class="code" tabindex="0"><code>const putDown = () =&gt; {
+  const camera = ar.parts?.camera;
+  const here = camera &amp;&amp; placeAt(ar.aim, session, camera);
+  if (!here) return;
+  wakeSound();
+  setPlace(here);
+  setPaused(false);
+  well.start();
+};</code></pre></figure>
+<h2 id="a-loop-on-the-frame-s-own-time">A loop on the frame's own time</h2>
+<p>A game usually runs on a timer. Here it runs in <code>useARFrame</code>, on the session's frames, and <code>frame.delta</code> is the time since the frame before, in seconds. Where the frames stop, the game stops with them: when the AR view ends, or when the page is put away.</p>
+<figure class="cut"><figcaption>table-game/src/rules.ts</figcaption><pre class="code" tabindex="0"><code><span class="note">/** Seconds between layers: quicker as the score grows. */</span>
+private get pace() {
+  return Math.max(0.25, 0.9 - this.score * 0.03);
+}
+
+<span class="note">/** Time passes: `seconds` since the frame before. */</span>
+step(seconds: number) {
+  if (this.over) return;
+  this.wait -= Math.min(seconds, 0.5);
+  while (this.wait &lt;= 0 &amp;&amp; !this.over) {
+    this.wait += this.pace;
+    if (!this.shift(0, -1, 0)) this.settle();
+  }
+}</code></pre></figure>
+<p>A step longer than half a second is counted as half a second. A phone that stops drawing for a moment (a call, a notification pulled down) does not then drop the piece several layers at once.</p>
+<h2 id="waiting-while-the-tracking-has-lost-it">Waiting while the tracking has lost it</h2>
+<p>When the tracking loses the well, the person cannot see it, and nothing should fall meanwhile. That happens when the camera's picture is lost (<code>session.tracking</code> is <code>'lost'</code>), or when the engine does not know where the well is just now: it is on a part of the map the engine is not standing on, and <code>&lt;Held&gt;</code> says so through <code>onLocated</code>. The loop steps only while neither is the case, so the game goes on by itself once the camera finds the well again.</p>
+<figure class="cut"><figcaption>table-game/src/App.tsx</figcaption><pre class="code" tabindex="0"><code><span class="note">// The game's time is the frames' own: it goes on in the frames</span>
+<span class="note">// the session draws, and only while the well is where it was.</span>
+useARFrame((frame, session) =&gt; {
+  const lost = !located.current || session.tracking === 'lost';
+  if (place &amp;&amp; !paused &amp;&amp; !lost) well.step(frame.delta);
+}, ar);</code></pre></figure>
+<p>A page out of sight waits as well, but does not go on by itself: the person may not be looking yet. "Go on" does that.</p>
+<figure class="cut"><figcaption>table-game/src/App.tsx</figcaption><pre class="code" tabindex="0"><code><span class="note">// The page out of sight: the game waits until asked to go on.</span>
+useEffect(() =&gt; {
+  const seen = () =&gt; {
+    if (document.hidden) setPaused(true);
+  };
+  document.addEventListener('visibilitychange', seen);
+  return () =&gt;
+    document.removeEventListener('visibilitychange', seen);
+}, []);</code></pre></figure>
+<p>The coaching says what the tracking needs, the well's own words included.</p>
+<figure class="cut"><figcaption>table-game/src/App.tsx</figcaption><pre class="code" tabindex="0"><code>const advice = useCoaching({
+  surfaces: 'level',
+  words: { lookBack: 'Point the camera back at the well.' },
+}, ar);
+const hint = advice?.words ?? (place ? null : aiming
+  ? 'Put the well down where the square is.'
+  : 'Point the phone at a table, and move it a little.');</code></pre></figure>
+<p>A new world (the AR view ended, or the tracking began again from nothing) has no well in it.</p>
+<figure class="cut"><figcaption>table-game/src/App.tsx</figcaption><pre class="code" tabindex="0"><code><span class="note">// A new world (the AR view ended, or tracking began afresh):</span>
+<span class="note">// the well belonged to the one before.</span>
+useEffect(() =&gt; {
+  if (!session) return;
+  const forget = () =&gt; {
+    setPlace(null);
+    well.stop();
+  };
+  const offs = [session.onEnd(forget), session.onReset(forget)];
+  return () =&gt; offs.forEach((off) =&gt; off());
+}, [session]);</code></pre></figure>
+<h2 id="controls-that-go-by-the-view">Controls that go by the view</h2>
+<p>On a screen, left is left. Around a board in the room it is not: walk round to the far side of the well, and the side that was on your right is on your left. So the controls do not move the piece along the well's own axes. They move it the way you see it: right is whichever side of the well lies nearest the view's right, and away is the side nearest the way up the screen.</p>
+<figure class="cut"><figcaption>table-game/src/controls.ts</figcaption><pre class="code" tabindex="0"><code><span class="note">/**
+ * The well's sides as you see it now: which of its axes, and
+ * which way along it, is your right, and which is away from
+ * you; each as a cell's move [dx, dz].
+ */</span>
+export function sidesAsSeen(
+  inCells: THREE.Object3D, camera: THREE.Camera,
+) {
+  const toWell = inCells.getWorldQuaternion(new THREE.Quaternion())
+    .invert();
+  const seen = (x: number, y: number, z: number) =&gt;
+    new THREE.Vector3(x, y, z)
+      .applyQuaternion(camera.getWorldQuaternion(
+        new THREE.Quaternion()))
+      .applyQuaternion(toWell);
+  const right = seen(1, 0, 0);
+  <span class="note">// Up the screen, laid flat: ahead, or the top of the screen</span>
+  <span class="note">// where the phone looks straight down.</span>
+  const away = seen(0, 0, -1).add(seen(0, 1, 0));
+  return { right: nearest(right), away: nearest(away) };
+}
+
+<span class="note">/** The level axis of the well nearest a direction, as a move. */</span>
+function nearest(v: THREE.Vector3): [number, number] {
+  return Math.abs(v.x) &gt;= Math.abs(v.z)
+    ? [Math.sign(v.x), 0] : [0, Math.sign(v.z)];
+}</code></pre></figure>
+<p>The buttons and the fingers both say left, right, away and nearer, and <code>moves</code> turns those into the well's cells at the moment of the press.</p>
+<figure class="cut"><figcaption>table-game/src/App.tsx</figcaption><pre class="code" tabindex="0"><code><span class="note">// The buttons and the fingers say left, right, away and near</span>
+<span class="note">// as you see the well; here they become the well's own axes.</span>
+const moves: Moves = {
+  move(side) {
+    const camera = ar.parts?.camera;
+    if (!inCells.current || !camera) return;
+    const { right, away } = sidesAsSeen(inCells.current, camera);
+    const [dx, dz] = side === 'left' || side === 'right'
+      ? right : away;
+    const sign = side === 'left' || side === 'near' ? -1 : 1;
+    well.move(sign * dx, sign * dz);
+  },
+  turn: () =&gt; well.turn(),
+  drop: () =&gt; well.drop(),
+};
+const playing = place !== null &amp;&amp; !over &amp;&amp; !paused;
+useFingers(moves, playing);</code></pre></figure>
+<figure class="cut"><figcaption>table-game/src/App.tsx</figcaption><pre class="code" tabindex="0"><code>&lt;div id="panel"&gt;
+  {!place &amp;&amp; (
+    &lt;button type="button" id="place-btn"
+      disabled={!aiming} onClick={putDown}&gt;
+      Put the well down
+    &lt;/button&gt;
+  )}
+  {playing &amp;&amp; (
+    &lt;div id="pad" role="group" aria-label="The piece"&gt;
+      &lt;button type="button" onClick={() =&gt;
+        moves.move('left')}&gt;Left&lt;/button&gt;
+      &lt;button type="button" onClick={() =&gt;
+        moves.move('away')}&gt;Away&lt;/button&gt;
+      &lt;button type="button" onClick={() =&gt;
+        moves.move('near')}&gt;Nearer&lt;/button&gt;
+      &lt;button type="button" onClick={() =&gt;
+        moves.move('right')}&gt;Right&lt;/button&gt;
+      &lt;button type="button" onClick={moves.turn}&gt;
+        Turn&lt;/button&gt;
+      &lt;button type="button" id="drop-btn"
+        onClick={moves.drop}&gt;Drop&lt;/button&gt;
+      &lt;button type="button" id="pause-btn"
+        onClick={() =&gt; setPaused(true)}&gt;Pause&lt;/button&gt;
+    &lt;/div&gt;
+  )}
+  {place &amp;&amp; paused &amp;&amp; !over &amp;&amp; (
+    &lt;button type="button" id="go-on-btn"
+      onClick={() =&gt; setPaused(false)}&gt;Go on&lt;/button&gt;
+  )}
+  {place &amp;&amp; over &amp;&amp; (
+    &lt;button type="button" id="again-btn"
+      onClick={() =&gt; well.start()}&gt;Play again&lt;/button&gt;
+  )}
+  {place &amp;&amp; (over || paused) &amp;&amp; (
+    &lt;button type="button" onClick={() =&gt; {
+      well.stop();
+      setPlace(null);
+    }}&gt;Move the well&lt;/button&gt;
+  )}
+&lt;/div&gt;</code></pre></figure>
+<figure class="cut"><figcaption>table-game/index.html</figcaption><pre class="code" tabindex="0"><code>#pad {
+  display: grid; gap: 8px;
+  grid-template-columns: repeat(4, 76px);
+}</code></pre></figure>
+<h2 id="fingers">Fingers</h2>
+<p>A finger on the view does three things. A drag slides the piece, a cell for every 40 pixels. A tap turns it. A quick swipe down drops it.</p>
+<p>The press is listened for in the capture phase, before anything else on the page hears it, and <code>takeEvent</code> marks it taken. In the made-up room a drag would otherwise turn the view at the same time. Presses on the page's own buttons are left to them (<code>isThePages</code>), and so is the mouse, which looks round the made-up room.</p>
+<figure class="cut"><figcaption>table-game/src/controls.ts</figcaption><pre class="code" tabindex="0"><code><span class="note">/** Pixels a drag goes for each cell the piece slides. */</span>
+const STEP_PX = 40;
+
+<span class="note">/**
+ * Fingers on the view: a drag slides the piece, a tap turns
+ * it, a quick swipe down drops it. `playing` says whether the
+ * game wants them now.
+ */</span>
+export function useFingers(moves: Moves, playing: boolean) {
+  const { session } = useAR(ar);
+  const latest = useRef({ moves, playing });
+  latest.current = { moves, playing };
+
+  useEffect(() =&gt; {
+    if (!session) return;
+    const stage = session.stage;
+    let down: { x: number; y: number; at: number } | null = null;
+    let slid = [0, 0];
+
+    const press = (event: PointerEvent) =&gt; {
+      <span class="note">// The page's buttons are theirs; and a mouse is left to</span>
+      <span class="note">// look round the made-up room.</span>
+      if (!latest.current.playing || isThePages(event.target)
+        || event.pointerType !== 'touch') return;
+      <span class="note">// Taken: the made-up room does not turn with the drag.</span>
+      takeEvent(event);
+      down = { x: event.clientX, y: event.clientY,
+        at: event.timeStamp };
+      slid = [0, 0];
+    };</code></pre></figure>
+<figure class="cut"><figcaption>table-game/src/controls.ts</figcaption><pre class="code" tabindex="0"><code>const drag = (event: PointerEvent) =&gt; {
+  if (!down) return;
+  const dx = event.clientX - down.x - slid[0];
+  const dy = event.clientY - down.y - slid[1];
+  <span class="note">// A step at a time, along whichever way it went most.</span>
+  if (Math.abs(dx) &gt;= STEP_PX &amp;&amp; Math.abs(dx) &gt; Math.abs(dy)) {
+    latest.current.moves.move(dx &gt; 0 ? 'right' : 'left');
+    slid[0] += Math.sign(dx) * STEP_PX;
+  } else if (Math.abs(dy) &gt;= STEP_PX &amp;&amp; dy &lt; 0) {
+    latest.current.moves.move('away');
+    slid[1] -= STEP_PX;
+  } else if (dy &gt;= STEP_PX &amp;&amp; event.timeStamp - down.at &gt; 250) {
+    <span class="note">// Slowly down is nearer; quickly, it is a swipe.</span>
+    latest.current.moves.move('near');
+    slid[1] += STEP_PX;
+  }
+};</code></pre></figure>
+<figure class="cut"><figcaption>table-game/src/controls.ts</figcaption><pre class="code" tabindex="0"><code>const lift = (event: PointerEvent) =&gt; {
+  const was = down;
+  down = null;
+  if (!was) return;
+  const dx = event.clientX - was.x;
+  const dy = event.clientY - was.y;
+  const ms = event.timeStamp - was.at;
+  if (isTap(Math.hypot(dx, dy), ms)) {
+    latest.current.moves.turn();
+  } else if (dy &gt; 2 * STEP_PX &amp;&amp; dy &gt; 2 * Math.abs(dx)
+    &amp;&amp; ms &lt; 250) {
+    latest.current.moves.drop();
+  }
+};</code></pre></figure>
+<p>A slow drag down moves the piece nearer, and a quick one drops it: the time since the press tells them apart.</p>
+<h2 id="sound-made-in-code">Sound made in code</h2>
+<p>The sounds are made as they play, from a tone and how loud it is over time. Nothing is recorded or downloaded. A browser lets a page make sound only after a tap, so the sound is woken by the start button's tap and by putting the well down.</p>
+<figure class="cut"><figcaption>table-game/src/sound.ts</figcaption><pre class="code" tabindex="0"><code>let context: AudioContext | null = null;
+
+<span class="note">/** From a tap: a browser lets a page make sound only after one. */</span>
+export function wakeSound() {
+  context ??= new AudioContext();
+  if (context.state === 'suspended') void context.resume();
+}
+
+<span class="note">/** A note for each thing that happens, made as it plays. */</span>
+const NOTES: Record&lt;Happened, [hertz: number, seconds: number]&gt; = {
+  start: [660, 0.15],
+  move: [1800, 0.04],
+  turn: [2400, 0.05],
+  land: [330, 0.12],
+  clear: [880, 0.5],
+  over: [196, 0.9],
+};
+
+export function play(what: Happened) {
+  if (!context || context.state !== 'running') return;
+  const [hertz, seconds] = NOTES[what];
+  const now = context.currentTime;
+  const tone = context.createOscillator();
+  tone.type = what === 'clear' ? 'triangle' : 'sine';
+  tone.frequency.setValueAtTime(hertz, now);
+  if (what === 'clear') {
+    <span class="note">// Up an octave as it rings.</span>
+    tone.frequency.exponentialRampToValueAtTime(hertz * 2,
+      now + seconds / 2);
+  }
+  <span class="note">// Struck, then dying away: no click at either end.</span>
+  const loud = context.createGain();
+  loud.gain.setValueAtTime(0.0001, now);
+  loud.gain.exponentialRampToValueAtTime(0.25, now + 0.005);
+  loud.gain.exponentialRampToValueAtTime(0.0001, now + seconds);
+  tone.connect(loud).connect(context.destination);
+  tone.start(now);
+  tone.stop(now + seconds + 0.02);
+}</code></pre></figure>
+<figure class="cut"><figcaption>table-game/src/App.tsx</figcaption><pre class="code" tabindex="0"><code>useEffect(() =&gt; well.hear(play), []);</code></pre></figure>
+<p>Each tone rises from almost nothing in 5 ms and dies away exponentially. A tone that starts or stops at full volume clicks.</p>
+<h2 id="what-react-costs">What React costs</h2>
+<p>React, React DOM and React Three Fiber come to 121 KB, compressed as a web server sends them; QUAR's React layer adds 2 KB, and this game's own code 4 KB. The page loads Three.js (186 KB) and QUAR's session (117 KB) as well, as any page made with QUAR does, and the engine (315 KB) where it does the tracking. Written with Three.js alone, the same game would download about a fifth less.</p>
+<h2 id="on-a-phone">On a phone</h2>
+<p><code>npm run build</code> writes the page to <code>dist/</code>. Put it on any HTTPS host, and open it on the phone. The README in the zip says how to serve <code>npm run dev</code> to an Android phone over a cable.</p>
+<p>On an Android phone with ARCore, the browser's own AR does the tracking, and the well is its real size from the start. Elsewhere, the QUAR engine does. It finds a table top once the phone has moved a step sideways while looking at it, and only where there is something on the table to see. Move the phone side to side for a few seconds and it measures distances; a well put down before that keeps the size it was given against the room.</p>
+<p>This finished page has not yet been tried on a phone; neither has Glasswell. In the made-up room, on the engine and in an emulated phone, the site's tests put the well down, play it, and turn a drag seen from the far side into a move the other way.</p></div><nav class="lesson-steps" aria-label="Tutorials before and after"><a class="lesson-step-link before" href="react.html" rel="prev"><span>Before</span>Sticky notes in React</a><a class="lesson-step-link after" href="engine.html" rel="next"><span>Next</span>The engine by itself</a></nav></article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>QUAR Engine is open source under the MIT licence.</p>
+      <nav class="footer-links" aria-label="Project links">
+        <a href="https://github.com/FunwayHQ/quar_engine">GitHub</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md">The SDK's reference</a>
+        <a href="https://github.com/FunwayHQ/quar_engine/blob/main/CHANGELOG.md">Changelog</a>
+      </nav>
+    </div>
+  </footer>
+  <script type="module" src="../assets/quar-starter.js?v=52d9bcbb1f"></script>
+</body>
+</html>

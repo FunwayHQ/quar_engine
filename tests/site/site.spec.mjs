@@ -21,7 +21,7 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
-  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'lungs-demo.html',
+  '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
   'heart-demo.html', 'railway-demo.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
@@ -55,7 +55,7 @@ const EMULATED = new WeakSet();
  * pages', but not of their writing (the demos, the React tutorial's page,
  * and that tutorial's project as Vite builds it).
  */
-const REACT_PAGES = /\/(sticky-notes|room-planner)\.html(\?|#|$)|\/quar-sticky-notes\/dist\//;
+const REACT_PAGES = /\/(sticky-notes|room-planner|glasswell|table-game)\.html(\?|#|$)|\/quar-(sticky-notes|table-game)\/dist\//;
 function notThePages(page, message) {
   const text = message.text();
   if (text === 'THREE.Clock: This module has been deprecated. Please use THREE.Timer instead.') return REACT_PAGES.test(page.url());
@@ -4488,6 +4488,502 @@ test.describe('the room planner (React)', () => {
     const plant = (await roomNow(page)).pieces[0];
     expect(plant).toMatchObject({ kind: 'plant', scale: 1 });
     expect(plant.base).toBeCloseTo(-1.55, 1);
+    expect(problems).toEqual([]);
+  });
+});
+
+// ------------------------------------------------------------- Glasswell
+
+/** Glasswell as it stands (the page's `wellNow()`), with where the camera is. */
+function glasswellNow(page) {
+  return page.evaluate(() => {
+    const { camera, THREE, wellNow } = window.quarDemo;
+    // (The canvas, and its camera, go when the AR view ends.)
+    return { ...wellNow(), camera: camera?.getWorldPosition(new THREE.Vector3()).toArray() ?? null };
+  });
+}
+
+/** The middle of a piece's cells, in cells. */
+const pieceMiddle = (cells) => [0, 1, 2].map((axis) => cells.reduce((sum, cell) => sum + cell[axis], 0) / cells.length);
+
+/** How many cells a piece spans along each of the well's axes. */
+const pieceSpans = (cells) => [0, 1, 2].map((axis) => Math.max(...cells.map((cell) => cell[axis])) - Math.min(...cells.map((cell) => cell[axis])) + 1);
+
+/**
+ * A new game with the pieces given first, its first piece in: the falling
+ * piece is then known, and has its whole fall ahead of it (over 8 s).
+ */
+async function newGlasswellGame(page, kinds) {
+  await page.evaluate((kinds) => {
+    const { game } = window.quarDemo;
+    game.queue(kinds);
+    game.start();
+  }, kinds);
+  await expect.poll(() => page.evaluate(() => window.quarDemo.game.piece?.kind ?? null)).toBe(kinds[0]);
+}
+
+/** The falling piece's cells, read with the count of pieces so far, so that a check can tell the same piece from the next. */
+function glasswellPiece(page) {
+  return page.evaluate(() => {
+    const { game } = window.quarDemo;
+    return { cells: game.piece ? game.piece.cells.map((cell) => [...cell]) : null, pieces: game.getState().pieces, phase: game.getState().phase, score: game.getState().score };
+  });
+}
+
+/**
+ * Where the piece's middle is seen on the stage (fractions of it) before
+ * and after a move, both as the camera sees them now and at the height it
+ * is now: how it moved as seen, apart from the camera's own motion and its
+ * fall.
+ */
+function seenMove(page, before, after) {
+  return page.evaluate(({ before, after }) => {
+    const { session, cellInWorld } = window.quarDemo;
+    const from = session.seenAt(cellInWorld([before[0], after[1], before[2]]));
+    const to = session.seenAt(cellInWorld(after));
+    return [to[0] - from[0], to[1] - from[1]];
+  }, { before, after });
+}
+
+/** Where a point of the stage is on the page, in CSS pixels, for fingers there: a share across and down it. */
+async function onTheStage(page, x, y) {
+  const stage = await page.locator('#stage').boundingBox();
+  return [stage.x + x * stage.width, stage.y + y * stage.height];
+}
+
+/**
+ * A quick swipe down on the stage, `length` CSS pixels from `from`, made in
+ * the page in one go as a touch screen's pointer events: quick however
+ * slowly the test's machine draws its frames.
+ */
+function swipeDown(page, [x, y], length) {
+  return page.evaluate(({ x, y, length }) => {
+    const element = document.querySelector('#stage');
+    const send = (type, at) => element.dispatchEvent(new PointerEvent(type, {
+      pointerId: 150, pointerType: 'touch', isPrimary: true, clientX: x, clientY: at,
+      button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1,
+      bubbles: true, cancelable: true, composed: true,
+    }));
+    send('pointerdown', y);
+    for (let i = 1; i <= 4; i += 1) send('pointermove', y + (length * i) / 4);
+    send('pointerup', y + length);
+  }, { x, y, length });
+}
+
+test.describe('Glasswell (React)', () => {
+  test('in the made-up room: put down on the table at its real size, a side towards the phone; pieces fall; a layer filled and cleared; fingers slide, turn, twist and drop the piece as seen, and the buttons tip it; from the far side a drag goes the other way in the well\'s axes; the mouse moves the piece only from the well', async ({ page, baseURL }, testInfo) => {
+    test.setTimeout(180_000);
+    const { problems, requests } = watch(page);
+    await page.goto('/glasswell.html?tracking=preview&seed=1');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('A made-up room (preview)');
+    // The wall ahead is nothing to put a well on.
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    // Looking down at the table's top, 1.5 m ahead.
+    for (let i = 0; i < 3; i += 1) await lookTowards(page, [0, -0.75, -1.5], 'quarDemo');
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await expect(page.locator('#aim')).toHaveText('Something level, 75 cm above the floor');
+    const aim = await page.evaluate(() => {
+      const hit = window.quarDemo.store.aim;
+      return { position: [...hit.position], upright: hit.upright };
+    });
+    expect(aim.position[1]).toBeCloseTo(-0.75, 6);
+    await page.click('#place-btn');
+    await expect(page.locator('#place-btn')).toHaveCount(0);
+
+    const placed = await glasswellNow(page);
+    expect(placed).toMatchObject({ placed: true, units: 'metres', scaleFrom: 'metres', held: true, located: true });
+    expect(Math.hypot(...placed.position.map((v, i) => v - aim.position[i]))).toBeLessThan(1e-6);
+    // Its real size: cells of 5 cm, so 20 cm square and 40 cm tall.
+    expect(placed.cell).toBeCloseTo(0.05, 6);
+    await expect(page.locator('#size')).toHaveText('20 cm square, 40 cm tall', { timeout: 5000 });
+    // Upright, and its +z (its near side) towards the phone, seen from above.
+    expect(placed.axes.up[1]).toBeGreaterThan(0.9999);
+    const toEye = [placed.camera[0] - placed.position[0], placed.camera[2] - placed.position[2]];
+    expect((placed.axes.z[0] * toEye[0] + placed.axes.z[2] * toEye[1]) / Math.hypot(...toEye) / Math.hypot(placed.axes.z[0], placed.axes.z[2])).toBeGreaterThan(0.999);
+
+    // The game begins as the well goes down, and the piece falls a layer at a time.
+    expect(placed.state.phase).toBe('playing');
+    const lowest = (cells) => Math.min(...cells.map((cell) => cell[1]));
+    const falling = await glasswellPiece(page);
+    await expect.poll(async () => lowest((await glasswellPiece(page)).cells ?? falling.cells), { timeout: 5000 }).toBeLessThan(lowest(falling.cells));
+    await expect(page.locator('#next svg')).toHaveCount(1);
+
+    // A layer filled and cleared: four long bars laid side by side.
+    await newGlasswellGame(page, ['long', 'long', 'long', 'long', 'hook']);
+    for (let i = 0; i < 4; i += 1) {
+      await expect.poll(async () => {
+        const now = await glasswellPiece(page);
+        return now.cells && now.pieces === i + 1;
+      }).toBe(true);
+      await page.evaluate((z) => {
+        const { game } = window.quarDemo;
+        game.move(0, z - game.piece.cells[0][2]);
+        game.drop();
+      }, i);
+    }
+    await expect.poll(async () => (await glasswellNow(page)).state.layers, { timeout: 5000 }).toBe(1);
+    const cleared = await page.evaluate(() => {
+      const { game, sizes } = window.quarDemo;
+      let left = 0;
+      for (let x = 0; x < sizes.WIDE; x += 1) for (let z = 0; z < sizes.DEEP; z += 1) left += game.cell(x, 0, z) ? 1 : 0;
+      return { left, state: game.getState() };
+    });
+    expect(cleared.left).toBe(0);
+    expect(cleared.state.score).toBeGreaterThanOrEqual(100);
+    await expect(page.locator('#layers')).toHaveText('1');
+    await expect(page.locator('#score')).toHaveText(cleared.state.score.toLocaleString('en-GB'));
+
+    // Fingers, seen from in front of the well (made in the page as a
+    // touch screen's pointer events). A drag to the right slides the piece
+    // along the well's +x, a drag up along its -z (away from the phone).
+    await newGlasswellGame(page, ['hook', 'hook', 'hook', 'hook', 'hook', 'hook']);
+    const [cx, cy] = await onTheStage(page, 0.5, 0.6);
+    let before = await glasswellPiece(page);
+    await fingersOn(page, '#stage', oneFinger([cx - 30, cy], [cx + 30, cy], 6));
+    let after = await glasswellPiece(page);
+    expect(after.pieces).toBe(before.pieces);
+    expect(pieceMiddle(after.cells)[0]).toBeGreaterThan(pieceMiddle(before.cells)[0]);
+    expect(pieceMiddle(after.cells)[2]).toBe(pieceMiddle(before.cells)[2]);
+    const right = await seenMove(page, pieceMiddle(before.cells), pieceMiddle(after.cells));
+    expect(right[0]).toBeGreaterThan(0);
+    before = after;
+    await fingersOn(page, '#stage', oneFinger([cx, cy + 30], [cx, cy - 30], 6));
+    after = await glasswellPiece(page);
+    expect(pieceMiddle(after.cells)[2]).toBeLessThan(pieceMiddle(before.cells)[2]);
+    expect(pieceMiddle(after.cells)[0]).toBe(pieceMiddle(before.cells)[0]);
+    // A tap turns it a quarter about up: the hook's three cells along x
+    // come to lie along z.
+    before = after;
+    expect(pieceSpans(before.cells)).toEqual([3, 1, 2]);
+    await fingersOn(page, '#stage', oneFinger([cx, cy], [cx, cy], 1));
+    after = await glasswellPiece(page);
+    expect(pieceSpans(after.cells)).toEqual([2, 1, 3]);
+    // Two fingers turned 45 degrees about the view turn it again.
+    await page.waitForTimeout(300);
+    before = await glasswellPiece(page);
+    await fingersOn(page, '#stage', twoFingers([cx, cy], { from: [160, 0], to: [160, 45], steps: 10 }));
+    after = await glasswellPiece(page);
+    expect(pieceSpans(after.cells)).toEqual([3, 1, 2]);
+    expect(after.pieces).toBe(before.pieces);
+    // The buttons tip it over: its top away from the phone (about the
+    // well's x), then to the phone's right (about its z).
+    before = after;
+    await page.click('#tip-away-btn');
+    after = await glasswellPiece(page);
+    expect(pieceSpans(after.cells)).toEqual([3, 2, 1]);
+    await page.click('#tip-right-btn');
+    after = await glasswellPiece(page);
+    expect(pieceSpans(after.cells)).toEqual([2, 3, 1]);
+    // A quick swipe down drops it: it settles, scores for the fall, and the next comes in.
+    before = after;
+    await swipeDown(page, [cx, cy - 120], 240);
+    await expect.poll(async () => (await glasswellPiece(page)).pieces).toBe(before.pieces + 1);
+    expect((await glasswellPiece(page)).score).toBeGreaterThan(before.score);
+    await page.screenshot({ path: testInfo.outputPath('glasswell-preview.png') });
+
+    // The mouse, at a computer: a drag that starts on the well moves the
+    // piece and leaves the view; one that starts beside it turns the view
+    // and leaves the piece.
+    await newGlasswellGame(page, ['hook', 'hook', 'hook']);
+    const middleSeen = await seenOnPage(page, (await page.evaluate(() => window.quarDemo.cellInWorld([2, 3, 2]))), 'quarDemo');
+    const facing = async () => (await previewState(page)).facing;
+    const facingBefore = await facing();
+    before = await glasswellPiece(page);
+    await page.mouse.move(middleSeen[0], middleSeen[1]);
+    await page.mouse.down();
+    await page.mouse.move(middleSeen[0] + 60, middleSeen[1], { steps: 6 });
+    await page.mouse.up();
+    after = await glasswellPiece(page);
+    expect(pieceMiddle(after.cells)[0]).toBeGreaterThan(pieceMiddle(before.cells)[0]);
+    expect(Math.hypot(...(await facing()).map((v, i) => v - facingBefore[i]))).toBeLessThan(1e-9);
+    before = after;
+    const [ox, oy] = await onTheStage(page, 0.15, 0.2);
+    await page.mouse.move(ox, oy);
+    await page.mouse.down();
+    await page.mouse.move(ox + 40, oy, { steps: 6 });
+    await page.mouse.up();
+    after = await glasswellPiece(page);
+    expect(pieceMiddle(after.cells)[0]).toBe(pieceMiddle(before.cells)[0]);
+    expect(Math.hypot(...(await facing()).map((v, i) => v - facingBefore[i]))).toBeGreaterThan(0.01);
+
+    // Round to the far side of the table, and back to look at the well:
+    // there a drag to the right slides the piece along the well's -x, and a
+    // drag up along its +z, away from the phone as it now stands.
+    // (The game waits meanwhile: a drag on the view that starts on the
+    // well would move the piece, not the view.)
+    await page.click('#pause-btn');
+    await expect.poll(async () => (await glasswellNow(page)).state.phase).toBe('paused');
+    for (let i = 0; i < 2; i += 1) await lookTowards(page, [placed.position[0], placed.position[1] + 0.2, placed.position[2]], 'quarDemo');
+    const keyFor = async (key, ms) => {
+      await page.keyboard.down(key);
+      await page.waitForTimeout(ms);
+      await page.keyboard.up(key);
+    };
+    await keyFor('KeyD', 1100);
+    await keyFor('KeyW', 2300);
+    await keyFor('KeyA', 1100);
+    for (let i = 0; i < 4; i += 1) await lookTowards(page, [placed.position[0], placed.position[1] + 0.2, placed.position[2]], 'quarDemo');
+    const behind = await glasswellNow(page);
+    expect(behind.camera[2]).toBeLessThan(placed.position[2] - 0.5);
+    expect(Math.hypot(...behind.position.map((v, i) => v - placed.position[i]))).toBeLessThan(1e-6);
+    await newGlasswellGame(page, ['hook', 'hook', 'hook']);
+    // The hook comes in against the well's -x side: room to slide that way.
+    await page.evaluate(() => window.quarDemo.game.move(1, 0));
+    before = await glasswellPiece(page);
+    await fingersOn(page, '#stage', oneFinger([cx - 30, cy], [cx + 30, cy], 6));
+    after = await glasswellPiece(page);
+    expect(pieceMiddle(after.cells)[0]).toBeLessThan(pieceMiddle(before.cells)[0]);
+    expect((await seenMove(page, pieceMiddle(before.cells), pieceMiddle(after.cells)))[0]).toBeGreaterThan(0);
+    before = after;
+    await fingersOn(page, '#stage', oneFinger([cx, cy + 30], [cx, cy - 30], 6));
+    after = await glasswellPiece(page);
+    expect(pieceMiddle(after.cells)[2]).toBeGreaterThan(pieceMiddle(before.cells)[2]);
+    await page.screenshot({ path: testInfo.outputPath('glasswell-far-side.png') });
+
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the game waits when asked, while the page is out of sight and while the tracking has lost the well, and a game played out begins again', async ({ page }) => {
+    test.setTimeout(120_000);
+    const { problems } = watch(page);
+    await page.goto('/glasswell.html?tracking=preview&seed=2');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    for (let i = 0; i < 3; i += 1) await lookTowards(page, [0, -0.75, -1.5], 'quarDemo');
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await page.click('#place-btn');
+    const state = async () => (await glasswellNow(page)).state;
+    await expect.poll(async () => (await state()).phase).toBe('playing');
+
+    // Asked: the card, and the piece stays where it is until "Go on".
+    await page.click('#pause-btn');
+    await expect(page.locator('#resume-btn')).toBeEnabled();
+    const held = await glasswellPiece(page);
+    await page.waitForTimeout(2500);
+    expect((await glasswellPiece(page)).cells).toEqual(held.cells);
+    await page.click('#resume-btn');
+    await expect.poll(async () => (await state()).phase).toBe('playing');
+
+    // The page out of sight: it waits, and goes on only when asked.
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect((await state()).paused).toEqual(['hidden']);
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForTimeout(500);
+    expect((await state()).phase).toBe('paused');
+    await page.click('#resume-btn');
+    await expect.poll(async () => (await state()).phase).toBe('playing');
+
+    // The tracking lost: it waits, "Go on" is not offered, and once the
+    // tracking is back it goes on by itself.
+    await page.evaluate(() => Object.defineProperty(window.quarDemo.session, 'tracking', { get: () => 'lost', configurable: true }));
+    await expect.poll(async () => (await state()).paused).toEqual(['lost']);
+    await expect(page.locator('#resume-btn')).toBeDisabled();
+    await page.evaluate(() => delete window.quarDemo.session.tracking);
+    await expect.poll(async () => (await state()).phase, { timeout: 5000 }).toBe('playing');
+
+    // Played out: long bars stacked in one row until one settles above the
+    // rim. The game is over, its score kept as the best, and it begins again.
+    await newGlasswellGame(page, Array(12).fill('long'));
+    for (let i = 0; i < 12 && (await state()).phase !== 'over'; i += 1) {
+      await expect.poll(async () => {
+        const now = await glasswellPiece(page);
+        return now.phase === 'over' || (now.cells !== null && now.pieces === i + 1);
+      }).toBe(true);
+      await page.evaluate(() => window.quarDemo.game.drop());
+    }
+    await expect.poll(async () => (await state()).phase).toBe('over');
+    const over = await state();
+    expect(over.best).toBe(over.score);
+    expect(Number(await page.evaluate(() => localStorage.getItem('quar-glasswell-best')))).toBe(over.score);
+    await page.click('#again-btn');
+    await expect.poll(async () => (await state()).phase).toBe('playing');
+    expect((await state()).score).toBe(0);
+    // Moved: the well taken up, and put down again.
+    await page.click('#pause-btn');
+    await page.click('#move-btn');
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    expect((await glasswellNow(page)).placed).toBe(false);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the buttons to play with clear of the photo and record buttons, the readout and the hint, at least a fingertip each, at seven phone sizes', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    const { problems } = watch(page);
+    await page.goto('/glasswell.html?tracking=preview');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    for (let i = 0; i < 3; i += 1) await lookTowards(page, [0, -0.75, -1.5], 'quarDemo');
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await page.click('#place-btn');
+    await expect(page.locator('.pad')).toBeVisible();
+    // Time stands still for the game while the sizes change: played on,
+    // it would be over before the last, and its buttons gone.
+    await page.evaluate(() => {
+      window.quarDemo.game.step = () => undefined;
+    });
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      return {
+        buttons: [...document.querySelectorAll('.pad button')].map((button) => {
+          const at = box(button);
+          const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+          return [button.getAttribute('aria-label'), at, Boolean(pressed && pressed.closest('button') === button)];
+        }),
+        others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) },
+      };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    for (const [width, height] of [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]]) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(async () => {
+        const { buttons, others } = await boxes();
+        const clashes = [];
+        if (!others.photo || !others.record) clashes.push('photo and record not shown');
+        if (buttons.length !== 9) clashes.push(`${buttons.length} buttons, not 9`);
+        for (const [name, button, reached] of buttons) {
+          if (!button) {
+            clashes.push(`${name} not shown`);
+            continue;
+          }
+          if (button.left < 0 || button.top < 0 || button.right > width || button.bottom > height) clashes.push(`${name} off the screen`);
+          if (button.right - button.left < 44 || button.bottom - button.top < 44) clashes.push(`${name} smaller than a fingertip`);
+          if (!reached) clashes.push(`${name} not what a press on it reaches`);
+          for (const [what, other] of Object.entries(others)) if (other && meet(button, other)) clashes.push(`${name} on the ${what}`);
+        }
+        return clashes;
+      }, { message: `at ${width} by ${height}` }).toEqual([]);
+      await page.screenshot({ path: testInfo.outputPath(`glasswell-${width}x${height}.png`) });
+      if (width === 390 && height === 844) {
+        const found = await new AxeBuilder({ page }).include('.pad').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+        expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine in the made-up room: nothing to put down until the engine has found level ground, then the well on it, held; pieces fall, and fingers slide and drop them as seen', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    // A phone 1.2 m above the floor, looking 35 degrees down at a table top just ahead.
+    await cameraInRoom(page, 35, { table: true });
+    const { problems } = watch(page);
+    await page.goto('/glasswell.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 150_000 });
+    const aim = await page.evaluate(() => {
+      const hit = window.quarDemo.store.aim;
+      return { position: [...hit.position], upright: hit.upright, kind: hit.kind, said: document.getElementById('aim').textContent };
+    });
+    expect(aim.upright).toBe(false);
+    console.log(`Glasswell on the engine: put down on ${aim.said} (${aim.kind})`);
+    await page.click('#place-btn');
+    const placed = await glasswellNow(page);
+    expect(placed).toMatchObject({ placed: true, held: true });
+    expect(placed.axes.up[1]).toBeGreaterThan(0.99);
+    // The pieces fall.
+    await newGlasswellGame(page, ['hook', 'hook', 'hook', 'hook']);
+    const lowest = (cells) => Math.min(...cells.map((cell) => cell[1]));
+    const first = await glasswellPiece(page);
+    await expect.poll(async () => lowest((await glasswellPiece(page)).cells ?? first.cells), { timeout: 10_000 }).toBeLessThan(lowest(first.cells));
+    // A drag to the right moves the piece to the right as seen.
+    const [cx, cy] = await onTheStage(page, 0.5, 0.6);
+    await newGlasswellGame(page, ['hook', 'hook', 'hook', 'hook']);
+    const before = await glasswellPiece(page);
+    await fingersOn(page, '#stage', oneFinger([cx - 40, cy], [cx + 40, cy], 6));
+    const after = await glasswellPiece(page);
+    expect(after.pieces).toBe(before.pieces);
+    expect(pieceMiddle(after.cells)).not.toEqual(pieceMiddle(before.cells));
+    expect((await seenMove(page, pieceMiddle(before.cells), pieceMiddle(after.cells)))[0]).toBeGreaterThan(0);
+    // A swipe down drops it.
+    await swipeDown(page, [cx, cy - 120], 240);
+    await expect.poll(async () => (await glasswellPiece(page)).pieces, { timeout: 5000 }).toBe(before.pieces + 1);
+    await page.screenshot({ path: testInfo.outputPath('glasswell-engine.png') });
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: on the office\'s table at its real size, played with fingers and buttons, held while the phone walks, gone when the AR view ends', async ({ page }) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/glasswell.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+    // Over the table, looking down at it: 0.85 m below the start.
+    await holdPhone(page, { x: 0.8, z: -0.3, down: 90 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await press(page, 'place-btn');
+    await expect.poll(async () => (await glasswellNow(page)).held, { timeout: 5000 }).toBe(true);
+    const placed = await glasswellNow(page);
+    expect(placed).toMatchObject({ units: 'metres', located: true });
+    expect(placed.position[1]).toBeCloseTo(-0.85, 2);
+    expect(placed.cell).toBeCloseTo(0.05, 6);
+    // Fingers on the stage (IWER hands the page no touches of its own) and the buttons.
+    await newGlasswellGame(page, ['hook', 'hook', 'hook', 'hook']);
+    const [cx, cy] = await onTheStage(page, 0.5, 0.6);
+    let before = await glasswellPiece(page);
+    await fingersOn(page, '#stage', oneFinger([cx - 30, cy], [cx + 30, cy], 6));
+    let after = await glasswellPiece(page);
+    expect((await seenMove(page, pieceMiddle(before.cells), pieceMiddle(after.cells)))[0]).toBeGreaterThan(0);
+    before = after;
+    await page.evaluate(() => document.querySelector('[aria-label="Move left"]').click());
+    after = await glasswellPiece(page);
+    expect((await seenMove(page, pieceMiddle(before.cells), pieceMiddle(after.cells)))[0]).toBeLessThan(0);
+    await press(page, 'drop-btn');
+    await expect.poll(async () => (await glasswellPiece(page)).pieces).toBe(after.pieces + 1);
+
+    await holdPhone(page, { x: 1.0, z: 0.1, down: 50 });
+    await page.waitForTimeout(800);
+    const walked = await glasswellNow(page);
+    expect(Math.hypot(...walked.position.map((v, i) => v - placed.position[i]))).toBeLessThan(0.001);
+    expect(walked.located).toBe(true);
+
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    const ended = await glasswellNow(page);
+    expect(ended.placed).toBe(false);
+    expect(ended.state.phase).toBe('waiting');
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset\'s own AR: the trigger puts the well down on the table where a controller points, then drops each piece', async ({ page }) => {
+    test.setTimeout(120_000);
+    await headsetWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/glasswell.html');
+    await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await pointController(page, 'right', { x: 0.8, z: -0.3 });
+    await expect.poll(() => page.evaluate(() => window.quarDemo.store.aim?.position[1] ?? null), { timeout: 10_000 }).toBeCloseTo(-0.85, 1);
+    await pullTrigger(page, 'right');
+    await expect.poll(async () => (await glasswellNow(page)).held ?? false, { timeout: 10_000 }).toBe(true);
+    const placed = await glasswellNow(page);
+    expect(placed.position[1]).toBeCloseTo(-0.85, 2);
+    expect(placed.state.phase).toBe('playing');
+    const before = await glasswellPiece(page);
+    await pullTrigger(page, 'right');
+    await expect.poll(async () => (await glasswellPiece(page)).pieces, { timeout: 5000 }).toBe(before.pieces + 1);
     expect(problems).toEqual([]);
   });
 });
@@ -11395,14 +11891,17 @@ test.describe('the tutorials', () => {
     await expect(page.locator('#sky-btn')).toBeEnabled();
     await expect(page.locator('#splat-btn')).toBeEnabled();
     await expect(page.locator('#react-btn')).toBeEnabled();
+    await expect(page.locator('#game-btn')).toBeEnabled();
     // The skill's zip is offered on the tutorials on the skill, not here.
     await expect(page.locator('#skill-btn')).toHaveCount(0);
     // Each button says how large its zip comes out: faces and hands, the
-    // sky and the splat, larger than the starter; the React project, with
-    // QUAR's package but neither Three.js nor React (npm brings those), smaller.
+    // sky and the splat, larger than the starter; the React project and the
+    // game's, with QUAR's package but neither Three.js nor React (npm brings
+    // those), smaller.
     const sizes = await page.locator('.starter-status').evaluateAll((all) => all.map((status) => Number(status.textContent.match(/about ([\d.]+) MB/)[1])));
-    expect(sizes).toHaveLength(5);
+    expect(sizes).toHaveLength(6);
     expect(sizes[4]).toBeLessThan(sizes[0]);
+    expect(sizes[5]).toBeLessThan(sizes[0]);
     expect(sizes[1]).toBeGreaterThan(sizes[0]);
     expect(sizes[2]).toBeGreaterThan(sizes[0]);
     expect(sizes[3]).toBeGreaterThan(sizes[0]);
@@ -11450,8 +11949,9 @@ test.describe('the tutorials', () => {
     // Faces and hands, the sky and the splat come in zips of their own: none
     // of their pages, their modules, MediaPipe, its models, Spark or the
     // splat is in the starter.
-    for (const file of [...pagesIn('faces-and-hands'), ...pagesIn('sky'), ...pagesIn('splat'), ...pagesIn('react')]) expect(names).not.toContain(file);
+    for (const file of [...pagesIn('faces-and-hands'), ...pagesIn('sky'), ...pagesIn('splat'), ...pagesIn('react'), ...pagesIn('game')]) expect(names).not.toContain(file);
     expect(pagesIn('react')).toEqual(['sticky-notes.html']);
+    expect(pagesIn('game')).toEqual(['table-game.html']);
     expect(names.filter((name) => name.startsWith('quar-engine/') || name.startsWith('src/'))).toEqual([]);
     expect(pagesIn('faces-and-hands')).toEqual(['faces.html', 'hands.html']);
     expect(pagesIn('sky')).toEqual(['sky.html']);
@@ -13380,6 +13880,386 @@ test.describe('the tutorials', () => {
           await expect.poll(async () => (await stickyNow(page)).thread, { timeout: 30_000 }).toBe('worker');
           expect((await stickyNow(page)).backend).toBe('engine');
           await expect.poll(() => page.evaluate(() => window.ar.session.details.tracker === null && window.ar.session.details.frameWay), { timeout: 30_000 }).toBe('worker');
+          expect(problems).toEqual([]);
+        } finally {
+          server.close();
+        }
+      } finally {
+        fs.rmSync(folder, { recursive: true, force: true });
+      }
+    });
+  });
+
+  test.describe('the game tutorial', () => {
+    /** The project's files, as the zip holds them and a reader has them: the build's marker lines left out. */
+    const project = path.join(source, 'projects', 'table-game');
+    const projectFiles = () => fs.readdirSync(project, { recursive: true })
+      .filter((name) => fs.statSync(path.join(project, name)).isFile())
+      .filter((name) => !name.split(path.sep).some((part) => part === 'node_modules' || part === 'dist'))
+      .map((name) => name.split(path.sep).join('/'))
+      .sort();
+    const asWrittenInProject = (name) => fs.readFileSync(path.join(project, name), 'utf8').split('\n')
+      .filter((line) => !/^\s*\{?\s*(?:\/\/|<!--|\/\*)\s*\[\/?[a-z0-9-]+\]\s*(?:-->|\*\/)?\s*\}?\s*$/.test(line)).join('\n');
+
+    /** The page's game (`window.well`) and its well in the scene: where it stands, its axes, a cell's size, how it is held. */
+    function tableNow(page) {
+      return page.evaluate(() => {
+        const { session, parts } = window.ar;
+        const { well } = window;
+        const eye = parts.camera.matrixWorld.elements;
+        const held = parts.scene.getObjectByName('well');
+        let placed = null;
+        if (held) {
+          held.updateMatrixWorld(true);
+          const m = held.matrixWorld.elements;
+          const s = held.children[0].matrixWorld.elements;
+          const unit = (a, b, c) => {
+            const length = Math.hypot(a, b, c);
+            return [a / length, b / length, c / length];
+          };
+          placed = {
+            position: [m[12], m[13], m[14]],
+            x: unit(m[0], m[1], m[2]),
+            up: unit(m[4], m[5], m[6]),
+            z: unit(m[8], m[9], m[10]),
+            cell: Math.hypot(s[0], s[1], s[2]),
+            held: session.holds(held),
+            located: session.located(held),
+          };
+        }
+        return {
+          backend: session.backend,
+          units: session.units,
+          thread: session.details?.thread ?? null,
+          camera: [eye[12], eye[13], eye[14]],
+          placed,
+          piece: well.piece.map((cell) => [...cell]),
+          score: well.score,
+          over: well.over,
+        };
+      });
+    }
+
+    /** Where the middle of a piece's cells, before and after a move, is seen on the stage, both at the height it is now. */
+    function tableSeenMove(page, before, after) {
+      return page.evaluate(({ before, after }) => {
+        const { session, parts } = window.ar;
+        const inCells = parts.scene.getObjectByName('well').children[0];
+        const Vector = inCells.position.constructor;
+        const middle = (cells, y) => {
+          const at = [0, 1, 2].map((axis) => cells.reduce((sum, cell) => sum + cell[axis], 0) / cells.length);
+          return inCells.localToWorld(new Vector(at[0] - 1.5 + 0.5, (y ?? at[1]) + 0.5, at[2] - 1.5 + 0.5)).toArray();
+        };
+        const y = after.reduce((sum, cell) => sum + cell[1], 0) / after.length;
+        const from = session.seenAt(middle(before, y));
+        const to = session.seenAt(middle(after, y));
+        return [to[0] - from[0], to[1] - from[1]];
+      }, { before, after });
+    }
+
+    /** The falling piece put where a check wants it: its cells, in cells. */
+    const setPiece = (page, cells) => page.evaluate((cells) => {
+      window.well.piece = cells;
+    }, cells);
+
+    /** Turn the made-up room's view towards a point, by the page's camera (the page has no `window.quarDemo`). */
+    async function lookAtFromTheStore(page, target) {
+      await page.evaluate(() => {
+        const { camera } = window.ar.parts;
+        window.tableLook = { camera, THREE: { Vector3: camera.position.constructor, Quaternion: camera.quaternion.constructor } };
+      });
+      for (let i = 0; i < 3; i += 1) await lookTowards(page, target, 'tableLook');
+    }
+
+    test('a game on your table, in the made-up room: put down on the table at its real size, a side towards the phone; the piece falls; buttons and fingers move it as seen, a tap turns it, a swipe drops it; a layer cleared; from the far side a drag goes the other way in the well\'s axes; it waits when asked, while out of sight and while the tracking has lost it; played out and begun again', async ({ page, baseURL }, testInfo) => {
+      test.setTimeout(150_000);
+      const { problems, requests } = watch(page);
+      await page.goto('/tutorials/try/table-game.html?tracking=preview');
+      await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+      await start(page);
+      await expect(page.locator('#place-btn')).toBeDisabled();
+      await lookAtFromTheStore(page, [0, -0.75, -1.5]);
+      await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+      await expect(page.locator('#hint')).toHaveText('Put the well down where the square is.');
+      const aim = await page.evaluate(() => [...window.ar.aim.position]);
+      expect(aim[1]).toBeCloseTo(-0.75, 6);
+      await page.click('#place-btn');
+      await expect(page.locator('#score')).toHaveText('Score 0');
+      const now = await tableNow(page);
+      expect([now.backend, now.units, now.over]).toEqual(['preview', 'metres', false]);
+      const { placed } = now;
+      expect([placed.held, placed.located]).toEqual([true, true]);
+      expect(Math.hypot(...placed.position.map((v, i) => v - aim[i]))).toBeLessThan(1e-6);
+      // Its real size, 6 cm cells; upright, a side towards the phone.
+      expect(placed.cell).toBeCloseTo(0.06, 6);
+      expect(placed.up[1]).toBeGreaterThan(0.9999);
+      const toEye = [now.camera[0] - placed.position[0], now.camera[2] - placed.position[2]];
+      expect((placed.z[0] * toEye[0] + placed.z[2] * toEye[1]) / Math.hypot(...toEye)).toBeGreaterThan(0.999);
+
+      // The piece falls a layer at a time.
+      const lowest = (cells) => Math.min(...cells.map((cell) => cell[1]));
+      await expect.poll(async () => lowest((await tableNow(page)).piece), { timeout: 5000 }).toBeLessThan(5);
+
+      // The buttons, from in front: right is the well's +x, away its -z.
+      await setPiece(page, [[0, 5, 1]]);
+      await page.getByRole('button', { name: 'Right', exact: true }).click();
+      expect((await tableNow(page)).piece.map((cell) => [cell[0], cell[2]])).toEqual([[1, 1]]);
+      await page.getByRole('button', { name: 'Away', exact: true }).click();
+      expect((await tableNow(page)).piece.map((cell) => [cell[0], cell[2]])).toEqual([[1, 0]]);
+      await page.getByRole('button', { name: 'Nearer', exact: true }).click();
+      await page.getByRole('button', { name: 'Left', exact: true }).click();
+      expect((await tableNow(page)).piece.map((cell) => [cell[0], cell[2]])).toEqual([[0, 1]]);
+
+      // Fingers (a touch screen's pointer events, made in the page): a drag
+      // to the left slides a pair of cubes along -x, one up along -z.
+      const stage = await page.locator('#stage').boundingBox();
+      const [cx, cy] = [stage.x + stage.width / 2, stage.y + stage.height * 0.6];
+      await setPiece(page, [[1, 5, 1], [2, 5, 1]]);
+      let before = (await tableNow(page)).piece;
+      await fingersOn(page, '#stage', oneFinger([cx + 25, cy], [cx - 25, cy], 5));
+      let after = (await tableNow(page)).piece;
+      expect(after.map((cell) => [cell[0], cell[2]])).toEqual([[0, 1], [1, 1]]);
+      expect((await tableSeenMove(page, before, after))[0]).toBeLessThan(0);
+      await fingersOn(page, '#stage', oneFinger([cx, cy + 25], [cx, cy - 25], 5));
+      expect((await tableNow(page)).piece.map((cell) => [cell[0], cell[2]])).toEqual([[0, 0], [1, 0]]);
+      // A tap turns it a quarter about up: along z now.
+      await fingersOn(page, '#stage', oneFinger([cx, cy], [cx, cy], 1));
+      after = (await tableNow(page)).piece;
+      expect(new Set(after.map((cell) => cell[0])).size).toBe(1);
+      expect(new Set(after.map((cell) => cell[2])).size).toBe(2);
+      // A quick swipe down drops it: it settles on the well's floor.
+      await swipeDown(page, [cx, cy - 100], 200);
+      const dropped = after.map(([x, , z]) => [x, z]);
+      expect(await page.evaluate((cells) => cells.every(([x, z]) => window.well.isFilled(x, 0, z)), dropped)).toBe(true);
+      // The mouse is left to look round the made-up room.
+      before = (await tableNow(page)).piece;
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      await page.mouse.move(cx + 60, cy, { steps: 6 });
+      await page.mouse.up();
+      expect((await tableNow(page)).piece.map((cell) => [cell[0], cell[2]])).toEqual(before.map((cell) => [cell[0], cell[2]]));
+      await lookAtFromTheStore(page, [placed.position[0], placed.position[1] + 0.15, placed.position[2]]);
+
+      // A layer filled and cleared: the floor full but one cell, and a cube dropped into it.
+      await page.evaluate(() => {
+        const { well } = window;
+        well.filled.fill(0);
+        well.filled.fill(1, 0, 9);
+        well.filled[2 * 3 + 2] = 0;
+        well.piece = [[2, 4, 2]];
+      });
+      await page.getByRole('button', { name: 'Drop' }).click();
+      await expect(page.locator('#score')).toHaveText('Score 1');
+      expect(await page.evaluate(() => window.well.filled.every((filled) => filled === 0))).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath('game-tutorial-preview.png') });
+
+      // Asked to wait: the piece stays where it is until "Go on".
+      await page.click('#pause-btn');
+      await expect(page.locator('#go-on-btn')).toBeVisible();
+      const waiting = (await tableNow(page)).piece;
+      await page.waitForTimeout(2000);
+      expect((await tableNow(page)).piece).toEqual(waiting);
+      await page.click('#go-on-btn');
+      await expect(page.locator('#pause-btn')).toBeVisible();
+      // Out of sight: it waits, and goes on only when asked.
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+        Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await expect(page.locator('#go-on-btn')).toBeVisible();
+      await page.click('#go-on-btn');
+      // The tracking lost: nothing falls until it is back, without a word.
+      await setPiece(page, [[1, 5, 1]]);
+      await page.evaluate(() => Object.defineProperty(window.ar.session, 'tracking', { get: () => 'lost', configurable: true }));
+      await page.waitForTimeout(2000);
+      expect((await tableNow(page)).piece).toEqual([[1, 5, 1]]);
+      await page.evaluate(() => delete window.ar.session.tracking);
+      await expect.poll(async () => (await tableNow(page)).piece[0]?.[1] ?? 5, { timeout: 5000 }).toBeLessThan(5);
+
+      // From the far side of the table, looking back at the well: a drag to
+      // the left slides the piece along +x, one up along +z.
+      await page.click('#pause-btn');
+      const keyFor = async (key, ms) => {
+        await page.keyboard.down(key);
+        await page.waitForTimeout(ms);
+        await page.keyboard.up(key);
+      };
+      await keyFor('KeyD', 1100);
+      await keyFor('KeyW', 2300);
+      await keyFor('KeyA', 1100);
+      await lookAtFromTheStore(page, [placed.position[0], placed.position[1] + 0.15, placed.position[2]]);
+      await lookAtFromTheStore(page, [placed.position[0], placed.position[1] + 0.15, placed.position[2]]);
+      const behind = await tableNow(page);
+      expect(behind.camera[2]).toBeLessThan(placed.position[2] - 0.5);
+      await page.click('#go-on-btn');
+      await setPiece(page, [[1, 5, 1]]);
+      await fingersOn(page, '#stage', oneFinger([cx + 25, cy], [cx - 25, cy], 5));
+      expect((await tableNow(page)).piece.map((cell) => [cell[0], cell[2]])).toEqual([[2, 1]]);
+      await fingersOn(page, '#stage', oneFinger([cx, cy + 25], [cx, cy - 25], 5));
+      expect((await tableNow(page)).piece.map((cell) => [cell[0], cell[2]])).toEqual([[2, 2]]);
+      await page.screenshot({ path: testInfo.outputPath('game-tutorial-far-side.png') });
+
+      // Played out: the top layer full where pieces come in, and the next piece has no room.
+      await page.evaluate(() => {
+        const { well } = window;
+        well.filled.fill(0);
+        for (let z = 1; z < 3; z += 1) for (let x = 0; x < 3; x += 1) well.filled[(5 * 3 + z) * 3 + x] = 1;
+        well.piece = [[2, 5, 0]];
+      });
+      await page.getByRole('button', { name: 'Drop' }).click();
+      await expect(page.locator('#score')).toHaveText(/^Game over, score \d+$/);
+      expect((await tableNow(page)).over).toBe(true);
+      await page.click('#again-btn');
+      await expect(page.locator('#score')).toHaveText('Score 0');
+      expect((await tableNow(page)).over).toBe(false);
+      // The well taken up, to be put down again.
+      await page.click('#pause-btn');
+      await page.getByRole('button', { name: 'Move the well' }).click();
+      await expect(page.locator('#place-btn')).toBeVisible();
+      expect((await tableNow(page)).placed).toBe(null);
+
+      onlyThisSite(requests, baseURL);
+      expect(problems).toEqual([]);
+    });
+
+    test('a game on your table, on the engine in the made-up room: in a worker, nothing to put down until level ground is found, then the well on it, held, and the piece falling', async ({ page }) => {
+      test.setTimeout(240_000);
+      await cameraInRoom(page, 35, { table: true });
+      const { problems } = watch(page);
+      await page.goto('/tutorials/try/table-game.html');
+      await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+      await start(page);
+      await expect.poll(async () => (await tableNow(page)).thread, { timeout: 30_000 }).toBe('worker');
+      await expect(page.locator('#place-btn')).toBeDisabled();
+      await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 150_000 });
+      expect(await page.evaluate(() => window.ar.aim.upright)).toBe(false);
+      await page.click('#place-btn');
+      const { placed } = await tableNow(page);
+      expect(placed.held).toBe(true);
+      expect(placed.up[1]).toBeGreaterThan(0.99);
+      const first = (await tableNow(page)).piece;
+      const lowest = (cells) => Math.min(...cells.map((cell) => cell[1]));
+      await expect.poll(async () => lowest((await tableNow(page)).piece), { timeout: 10_000 }).toBeLessThan(lowest(first));
+      expect(problems).toEqual([]);
+    });
+
+    test('a game on your table, on the browser\'s own AR: on the office\'s table at its real size, moved by its buttons as seen, held while the phone walks, gone when the AR view ends', async ({ page }) => {
+      test.setTimeout(120_000);
+      await phoneWithWebXR(page);
+      const { problems } = watch(page);
+      await page.goto('/tutorials/try/table-game.html');
+      await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+      await start(page);
+      expect((await tableNow(page)).backend).toBe('webxr');
+      // Over the table, looking down at it: 0.85 m below the start.
+      await holdPhone(page, { x: 0.8, z: -0.3, down: 90 });
+      await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+      await press(page, 'place-btn');
+      await expect.poll(async () => (await tableNow(page)).placed?.held ?? false, { timeout: 5000 }).toBe(true);
+      const { placed, units } = await tableNow(page);
+      expect(units).toBe('metres');
+      expect(placed.position[1]).toBeCloseTo(-0.85, 2);
+      expect(placed.cell).toBeCloseTo(0.06, 6);
+      // Right, as seen from straight above.
+      await setPiece(page, [[0, 5, 1]]);
+      const before = (await tableNow(page)).piece;
+      await page.evaluate(() => [...document.querySelectorAll('#pad button')].find((button) => button.textContent === 'Right').click());
+      const after = (await tableNow(page)).piece;
+      expect(after).not.toEqual(before);
+      expect((await tableSeenMove(page, before, after))[0]).toBeGreaterThan(0);
+
+      await holdPhone(page, { x: 1.0, z: 0.1, down: 50 });
+      await page.waitForTimeout(800);
+      const walked = (await tableNow(page)).placed;
+      expect(Math.hypot(...walked.position.map((v, i) => v - placed.position[i]))).toBeLessThan(0.001);
+      expect(walked.located).toBe(true);
+
+      await page.evaluate(() => window.xrSession.end());
+      await expect(page.locator('#start')).toBeVisible();
+      const ended = await tableNow(page);
+      expect([ended.placed, ended.over]).toEqual([null, true]);
+      expect(problems).toEqual([]);
+    });
+
+    test('a game on your table: the project in a zip of its own, with QUAR\'s package as a folder; type-checked and built by Vite as a reader builds it, and run in the made-up room and on the engine', async ({ page }) => {
+      test.setTimeout(300_000);
+      await page.goto('/tutorials/');
+      const files = await downloaded(page, 'game', 'quar-table-game');
+      const names = Object.keys(files).sort();
+      const pkg = names.filter((name) => name.startsWith('quar-engine/'));
+      expect(names).toEqual([...projectFiles(), ...pkg, 'README.md', 'SOURCE.txt'].sort());
+      for (const name of projectFiles()) expect(files[name].toString('utf8'), name).toBe(asWrittenInProject(name));
+      // The package exactly as the React tutorial's zip carries it.
+      expect(pkg).toEqual([
+        'quar-engine/LICENSE', 'quar-engine/README.md', 'quar-engine/package.json',
+        'quar-engine/load.js', 'quar-engine/load.d.ts', 'quar-engine/worker.js',
+        'quar-engine/dist/quar-sdk.esm.js', 'quar-engine/dist/quar-sdk.d.ts', 'quar-engine/dist/quar-react.js', 'quar-engine/dist/quar-react.d.ts',
+        'quar-engine/engine/quar_engine.js', 'quar-engine/engine/quar_engine.d.ts', 'quar-engine/engine/quar_engine_bg.wasm', 'quar-engine/engine/quar_engine_bg.wasm.d.ts',
+      ].sort());
+      for (const name of pkg.filter((file) => !file.startsWith('quar-engine/engine/') && file !== 'quar-engine/LICENSE' && file !== 'quar-engine/README.md')) {
+        expect(files[name].equals(fs.readFileSync(path.join(repo, 'docs', 'assets', 'quar-engine', path.basename(name)))), name).toBe(true);
+      }
+      for (const name of pkg.filter((file) => file.startsWith('quar-engine/engine/'))) {
+        expect(files[name].equals(fs.readFileSync(path.join(repo, 'docs', 'pkg', path.basename(name)))), name).toBe(true);
+      }
+      expect(files['quar-engine/LICENSE'].equals(fs.readFileSync(path.join(repo, 'LICENSE')))).toBe(true);
+      expect(files['README.md'].toString('utf8')).toContain('A game on your table');
+      const asked = JSON.parse(files['package.json'].toString('utf8'));
+      const ours = JSON.parse(fs.readFileSync(path.join(repo, 'tests', 'site', 'package.json'), 'utf8')).devDependencies;
+      expect(asked.dependencies['quar-engine']).toBe('file:./quar-engine');
+      const wanted = { ...asked.dependencies, ...asked.devDependencies };
+      delete wanted['quar-engine'];
+      for (const [name, version] of Object.entries(wanted)) expect(ours[name], name).toBe(version);
+
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'quar-game-tutorial-'));
+      try {
+        const root = path.join(folder, 'quar-table-game');
+        for (const [name, data] of Object.entries(files)) {
+          const to = path.join(root, name);
+          fs.mkdirSync(path.dirname(to), { recursive: true });
+          fs.writeFileSync(to, data);
+        }
+        for (const name of Object.keys(wanted)) {
+          const to = path.join(root, 'node_modules', name);
+          fs.mkdirSync(path.dirname(to), { recursive: true });
+          fs.symlinkSync(path.join(repo, 'tests', 'site', 'node_modules', name), to, 'dir');
+        }
+        fs.symlinkSync(path.join('..', 'quar-engine'), path.join(root, 'node_modules', 'quar-engine'), 'dir');
+        const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'NODE_OPTIONS'));
+        const run = (script, args) => execFileSync(process.execPath, [path.join(root, 'node_modules', script), ...args], { cwd: root, env, stdio: 'pipe' }).toString();
+        run('typescript/bin/tsc', ['-p', '.']);
+        const built = run('vite/bin/vite.js', ['build']);
+        console.log(built.trim().split('\n').filter((line) => /dist\//.test(line)).join('\n'));
+        const dist = fs.readdirSync(path.join(root, 'dist', 'assets'));
+        expect(dist.some((name) => /^quar_engine_bg-.+\.wasm$/.test(name)), dist.join(', ')).toBe(true);
+        expect(dist.some((name) => /^worker-.+\.js$/.test(name)), dist.join(', ')).toBe(true);
+        fs.mkdirSync(path.join(folder, 'assets'));
+        fs.copyFileSync(path.join(repo, 'docs', 'assets', 'quar-sim.js'), path.join(folder, 'assets', 'quar-sim.js'));
+        const server = await serveFolder(folder, 0);
+        const origin = `http://127.0.0.1:${server.address().port}`;
+        try {
+          // In the made-up room: the well put down on the table.
+          const { problems, requests } = watch(page);
+          await page.goto(`${origin}/quar-table-game/dist/index.html?tracking=preview`);
+          await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+          await start(page);
+          await lookAtFromTheStore(page, [0, -0.75, -1.5]);
+          await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+          await page.click('#place-btn');
+          const put = await tableNow(page);
+          expect([put.backend, put.placed.held, put.over]).toEqual(['preview', true, false]);
+          expect(requests.filter((url) => !url.startsWith(`${origin}/`) && !/^(data|blob):/.test(url))).toEqual([]);
+          expect(problems).toEqual([]);
+
+          // On the engine, its tracker in the worker Vite built.
+          await cameraInRoom(page);
+          await page.goto(`${origin}/quar-table-game/dist/index.html`);
+          await expect(page.locator('#start-btn')).toBeEnabled({ timeout: 30_000 });
+          await start(page);
+          await expect.poll(async () => (await tableNow(page)).thread, { timeout: 30_000 }).toBe('worker');
+          expect((await tableNow(page)).backend).toBe('engine');
           expect(problems).toEqual([]);
         } finally {
           server.close();

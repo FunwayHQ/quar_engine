@@ -1,0 +1,358 @@
+title: Glasswell
+lede: A game of falling blocks in a glass well on your table. Drag to slide a piece, tap to turn it, swipe down to drop it; fill a layer and it clears. Walk round the well and the controls go by how you see it. Made with React and React Three Fiber.
+description: Glasswell, a game of falling blocks in a glass well on your table, in AR in the phone's browser: drag, turn and drop pieces, clear layers. Made with React and React Three Fiber on QUAR.
+note: Not yet tried on a phone. Uses the camera and the motion sensor. Nothing leaves this device.
+button: Start
+react: yes
+
+<style>
+    /* The next piece, drawn small in the readout. */
+    .next-piece {
+      display: inline-flex;
+      vertical-align: middle;
+    }
+
+    .next-piece svg {
+      display: block;
+    }
+
+    .actions {
+      pointer-events: none;
+    }
+
+    #panel {
+      display: contents;
+    }
+
+    .well-row,
+    .pad,
+    .game-card {
+      pointer-events: auto;
+    }
+
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    /* The pad: the moves as a cross on the left, the turns and the drop on
+       the right, each a round button a thumb finds without looking. */
+    .pad {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      width: min(100%, 520px);
+    }
+
+    .pad button {
+      appearance: none;
+      display: grid;
+      place-items: center;
+      width: 50px;
+      height: 50px;
+      padding: 0;
+      border: 1.5px solid rgba(238, 240, 255, 0.32);
+      border-radius: 50%;
+      background: rgba(19, 12, 34, 0.78);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+      color: var(--frame);
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .pad button:active {
+      background: rgba(154, 79, 216, 0.55);
+      border-color: var(--lilac);
+    }
+
+    .pad button:focus-visible {
+      outline: 3px solid var(--lilac);
+      outline-offset: 2px;
+    }
+
+    .moves {
+      display: grid;
+      grid-template-columns: repeat(3, 50px);
+      grid-template-areas: ". away ." "left turn right" ". near .";
+      gap: 4px;
+    }
+
+    .moves .away { grid-area: away; }
+    .moves .left { grid-area: left; }
+    .moves .turn { grid-area: turn; border-color: var(--lilac); }
+    .moves .right { grid-area: right; }
+    .moves .near { grid-area: near; }
+
+    .acts {
+      display: grid;
+      grid-template-columns: repeat(2, 50px);
+      gap: 8px;
+    }
+
+    .pad .drop {
+      background: var(--violet);
+      border-color: var(--violet-hi);
+    }
+
+    /* On its side the phone's photo and record buttons stand at the right
+       edge, at the middle of a short view: the pad keeps off them. */
+    @media (orientation: landscape) {
+      .pad {
+        flex: 1 1 auto;
+        width: auto;
+        margin-right: 78px;
+      }
+    }
+
+    .game-card {
+      width: min(100%, 380px);
+      padding: 12px 16px 14px;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.88);
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
+      color: var(--frame);
+      text-align: center;
+    }
+
+    .game-card h2 {
+      margin: 0 0 4px;
+      font-size: 1.25rem;
+      font-weight: 800;
+    }
+
+    .game-card p {
+      margin: 0 0 10px;
+      color: var(--text);
+    }
+
+    .card-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+</style>
+
+<stage>
+    <div class="stage-layer passive" id="scene"></div>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Score</dt><dd id="score">0</dd></div>
+        <div><dt>Next</dt><dd id="next"></dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Speed</dt><dd id="speed">1</dd></div>
+        <div><dt>Layers cleared</dt><dd id="layers">0</dd></div>
+        <div><dt>Best score</dt><dd id="best">0</dd></div>
+        <div><dt>The outline lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt>The well's size</dt><dd id="size">Not placed</dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <div class="row">
+        <label for="sound">Sound</label>
+        <input type="checkbox" id="sound" checked>
+      </div>
+      <p>A glass well 20 cm square and 40 cm tall, its floor four cells by four and eight layers deep. Pieces of three and four cubes come in above its rim, some of them flat and some not; a layer that fills is cleared, and what lies above comes down into its place. Every fourth layer cleared, they come faster. A piece that settles above the rim ends the game. Cubes take the colour of the layer they lie in, from violet at the floor to amber at the rim, and a faint copy of the falling piece shows where it would land.</p>
+      <p>Drag on the view to slide the piece: it goes along whichever side of the well lies nearest the way you drag, as you see it now, so walking round the well keeps left and right where you expect them. Tap to turn it, or turn two fingers on the view. Swipe down to drop it. The buttons do the same: the cross moves it left, right, away from you and nearer, the middle turns it, and two tip it over, its top away from you or to your right. On a computer, drag on the well with the mouse.</p>
+      <p>The game waits while the page is out of sight, and while the tracking has lost the well; it goes on by itself once the camera finds the well again.</p>
+      <p>This page is written with React and React Three Fiber: the buttons are React's, the well and its cubes are drawn by React Three Fiber, and QUAR's React components (<code>quar-engine/react</code>) hold the well where you put it while the tracking puts itself right. The sounds are made in the page as they play, with the browser's own audio, and begin with your first tap. Nothing is downloaded for the game.</p>
+      <p>What React costs: React, React DOM and React Three Fiber add 121 KB to the download, compressed as the site sends it, and the game's own code 12 KB. Every demo here loads Three.js (186 KB) and QUAR's session (117 KB) as well, and the engine (315 KB) where it does the tracking.</p>
+      <p data-backend="engine">The engine finds a table top once the phone has travelled a step or so sideways while looking at it, and only where there is something on it to see. The well is 20 cm square once the engine has measured distances from the phone's motion (move the phone side to side for a few seconds); until then it is drawn as large as a well of that size would look from about 75 cm.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the well is 20 cm square. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+      <p>Not yet tried on a phone.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at a table and move it a little to the side.</p>
+
+    <footer class="actions" id="actions" hidden>
+      <div id="panel"></div>
+    </footer>
+</stage>
+
+<script>
+    import * as THREE from 'three';
+    import {
+      $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, landingOn, Coaching,
+    } from './assets/quar-demo.js?v=0';
+    import { startGlasswell, CELL, WIDE, DEEP, TALL } from './assets/quar-glasswell.js?v=0';
+
+    // The React app: its canvas in the stage, its buttons in the footer,
+    // the next piece in the readout. The session is made by QUAR's React
+    // layer from the canvas's renderer, scene and camera, with the site's
+    // own options (the engine and its worker, and what the address asks
+    // for). `?seed=` makes the pieces come in the same order each time.
+    const seed = new URLSearchParams(location.search).get('seed');
+    const app = startGlasswell({
+      scene: $('scene'),
+      panel: $('panel'),
+      next: $('next'),
+      options: sessionOptions({ capture: true, stage: $('stage') }),
+      seed: seed === null ? undefined : Number(seed),
+    });
+    const { store, game, sounds, shared } = app;
+
+    let session = null;
+    let coaching = null;
+    let frames = 0;
+    let frameTimes = [];
+    /** When the first piece of the first game came in, for a word on how to play. */
+    let firstPieceAt = null;
+    let moved = false;
+
+    $('sound').addEventListener('change', () => { sounds.on = $('sound').checked; });
+
+    function showScore() {
+      const state = game.getState();
+      setText('score', state.score.toLocaleString('en-GB'));
+      setText('speed', String(state.level));
+      setText('layers', String(state.layers));
+      setText('best', state.best.toLocaleString('en-GB'));
+    }
+    game.subscribe(showScore);
+    game.hear((event) => {
+      if (event.type === 'spawn' && firstPieceAt === null) firstPieceAt = performance.now();
+      if (event.type === 'move' || event.type === 'turn' || event.type === 'drop') moved = true;
+    });
+    showScore();
+
+    /** How large the well is drawn, in words. */
+    function sizeWords() {
+      const well = shared.well;
+      if (!well) return 'Not placed';
+      if (session.scaleFrom === 'scene') return 'Guessed from how far away it is';
+      return '20 cm square, 40 cm tall';
+    }
+
+    function onFrame({ time, tracked }) {
+      frameTimes.push(time);
+      while (frameTimes.length > 2 && time - frameTimes[0] > 1000) frameTimes.shift();
+      if (!tracked) return;
+      showTracking(session);
+      frames += 1;
+      if (frames % 6 === 0) {
+        setText('level', levelLabel(session));
+        setText('size', sizeWords());
+        setText('fps', String(Math.max(0, frameTimes.length - 1)));
+      }
+      const state = game.getState();
+      let aim = '';
+      if (!shared.well) {
+        const landing = store.aim;
+        const said = landing ? landingOn(session, landing) : null;
+        setText('aim', said ? said.words : 'Nothing level yet');
+        aim = landing ? '' : 'Point the camera at a table and move it a little to the side.';
+        const upright = session.hitTest();
+        if (!landing && upright?.upright) aim = 'That is a wall. Point at a table top or the floor.';
+      } else if (state.phase === 'playing' && !moved && firstPieceAt !== null && performance.now() - firstPieceAt < 12000) {
+        aim = 'Drag to slide the piece, tap to turn it, swipe down to drop it.';
+      }
+      showHint(coaching.update(), { aim });
+    }
+
+    /**
+     * The game and the well as they stand, for the site's tests: the
+     * well's place, turn and size in the world, how it is held, the game's
+     * state and the falling piece's cells, and where a cell's middle is in
+     * the world.
+     */
+    function wellNow() {
+      const well = shared.well;
+      const state = game.getState();
+      const piece = game.piece ? { kind: game.piece.kind, cells: game.piece.cells.map((c) => [...c]) } : null;
+      // (Taken out of the scene, as when the AR view ends, it is not placed.)
+      if (!well?.parent) return { placed: false, state, piece, units: session?.units, scaleFrom: session?.scaleFrom };
+      well.updateWorldMatrix(true, false);
+      const held = well.parent;
+      const position = held.getWorldPosition(new THREE.Vector3());
+      const x = new THREE.Vector3(1, 0, 0).transformDirection(well.matrixWorld);
+      const cell = new THREE.Vector3().setFromMatrixScale(well.matrixWorld).x;
+      return {
+        placed: true,
+        state,
+        piece,
+        units: session.units,
+        scaleFrom: session.scaleFrom,
+        position: position.toArray(),
+        yaw: Math.atan2(-x.z, x.x),
+        axes: {
+          x: x.toArray(),
+          up: new THREE.Vector3(0, 1, 0).transformDirection(well.matrixWorld).toArray(),
+          z: new THREE.Vector3(0, 0, 1).transformDirection(well.matrixWorld).toArray(),
+        },
+        cell,
+        held: session.holds(held),
+        located: session.located(held),
+      };
+    }
+
+    /** Where the middle of a cell of the well is in the world (the well's floor is a base's height above where it stands). */
+    function cellInWorld([x, y, z]) {
+      const well = shared.well;
+      if (!well) return null;
+      well.updateWorldMatrix(true, false);
+      return well.localToWorld(new THREE.Vector3(x - WIDE / 2 + 0.5, y + 0.5 + 0.3, z - DEEP / 2 + 0.5)).toArray();
+    }
+
+    const ready = app.ready.then((parts) => {
+      ({ session } = parts);
+      const prepared = { THREE, ...parts, store, game, sounds, shared, wellNow, cellInWorld, sizes: { CELL, WIDE, DEEP, TALL } };
+      // For a look from the browser's console, and for the site's tests.
+      window.quarDemo = prepared;
+      wireCapture(session);
+      coaching = new Coaching(session, {
+        surfaces: 'level',
+        metres: true,
+        words: { lookBack: 'Point the camera back at the well. The game waits until it is found.' },
+      });
+      session.onFrame(onFrame);
+      // On a headset (no page over the view), the trigger puts the well
+      // down where the controller points, then drops each piece.
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        sounds.wake();
+        if (!shared.well) shared.place();
+        else if (game.getState().phase === 'playing') shared.controls?.drop();
+        else if (game.getState().phase === 'over') game.start();
+      });
+      return prepared;
+    });
+
+    function forget() {
+      frames = 0;
+      moved = false;
+      firstPieceAt = null;
+    }
+
+    // The tap starts the session through the store, so that React hears of it.
+    wireSessionStart(ready, {
+      start: () => {
+        sounds.wake();
+        return store.start();
+      },
+      started: forget,
+      ended: forget,
+    });
+</script>

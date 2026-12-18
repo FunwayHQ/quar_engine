@@ -128,6 +128,54 @@ export const STARTER_FILES = [
   "text": "import { defineConfig } from 'vite';\n\nexport default defineConfig({\n  // QUAR finds its engine's WebAssembly and its worker beside its\n  // own files: Vite must serve the package as it is, not bundle it\n  // beforehand with the other dependencies.\n  optimizeDeps: { exclude: ['quar-engine'] },\n  // The tracker's worker is a module, as the page is.\n  worker: { format: 'es' },\n  // Paths relative to the page: dist/ works in any folder of a site.\n  base: './',\n  // Three.js alone is about 700 KB: one script is fine at this size.\n  build: { chunkSizeWarningLimit: 1600 },\n});\n"
  },
  {
+  "path": "table-game/.gitignore",
+  "text": "node_modules/\ndist/\n"
+ },
+ {
+  "path": "table-game/index.html",
+  "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\"\n    content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n  <title>A game on your table</title>\n  <style>\n    html, body {\n      margin: 0; height: 100%;\n      background: #000; color: #fff;\n      font: 16px/1.4 system-ui, sans-serif;\n    }\n    #stage { position: fixed; inset: 0; overflow: hidden; }\n    #hint, #score {\n      position: absolute; left: 16px; right: 16px; margin: 0 auto;\n      max-width: 420px; padding: 10px 14px; border-radius: 12px;\n      background: rgba(0, 0, 0, 0.6); text-align: center;\n    }\n    #hint { top: calc(env(safe-area-inset-top) + 16px); }\n    #score {\n      top: calc(env(safe-area-inset-top) + 76px);\n      width: max-content; font-weight: 700;\n    }\n    #panel {\n      position: absolute; left: 0; right: 0; bottom: 0;\n      padding: 12px 16px calc(env(safe-area-inset-bottom) + 16px);\n      display: flex; flex-wrap: wrap; justify-content: center;\n      gap: 10px;\n    }\n    #pad {\n      display: grid; gap: 8px;\n      grid-template-columns: repeat(4, 76px);\n    }\n    button {\n      font: inherit; padding: 10px 16px; border: 0;\n      border-radius: 999px; background: #fff; color: #000;\n      touch-action: manipulation;\n    }\n    #drop-btn { background: #9a4fd8; color: #fff; }\n    button:disabled { opacity: 0.45; }\n    #start {\n      position: fixed; inset: 0; padding: 24px;\n      display: flex; flex-direction: column; gap: 12px;\n      align-items: center; justify-content: center;\n      background: #111; text-align: center;\n    }\n    #start-error { color: #ff9a8a; max-width: 30em; }\n  </style>\n</head>\n<body>\n  <div id=\"root\"></div>\n  <script type=\"module\" src=\"/src/main.tsx\"></script>\n</body>\n</html>\n"
+ },
+ {
+  "path": "table-game/package.json",
+  "text": "{\n  \"name\": \"table-game\",\n  \"private\": true,\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"scripts\": {\n    \"dev\": \"vite\",\n    \"build\": \"tsc && vite build\",\n    \"preview\": \"vite preview\"\n  },\n  \"dependencies\": {\n    \"@react-three/fiber\": \"9.8.2\",\n    \"quar-engine\": \"file:./quar-engine\",\n    \"react\": \"19.3.1\",\n    \"react-dom\": \"19.3.1\",\n    \"three\": \"0.187.0\"\n  },\n  \"devDependencies\": {\n    \"@types/react\": \"19.3.4\",\n    \"@types/react-dom\": \"19.3.0\",\n    \"@types/three\": \"0.187.0\",\n    \"typescript\": \"5.9.3\",\n    \"vite\": \"8.4.4\"\n  }\n}\n"
+ },
+ {
+  "path": "table-game/src/App.tsx",
+  "text": "import {\n  useEffect, useRef, useState, useSyncExternalStore,\n} from 'react';\nimport { Canvas } from '@react-three/fiber';\nimport * as THREE from 'three';\nimport {\n  AR, Pointer, useAR, useARFrame, useCoaching,\n} from 'quar-engine/react';\nimport { ar } from './ar';\nimport { Well } from './rules';\nimport { PlacedWell, WellOutline, placeAt, type Place } from './Well';\nimport { sidesAsSeen, useFingers, type Moves } from './controls';\nimport { play, wakeSound } from './sound';\n\n/** One game for the page, as there is one AR session. */\nconst well = new Well();\n\n/** The score and whether the game is over, as React reads them. */\nfunction useGame() {\n  const read = () => `${well.score}:${well.over}`;\n  const seen = useSyncExternalStore(\n    (changed) => well.hear(changed), read, read);\n  const [score, over] = seen.split(':');\n  return { score: Number(score), over: over === 'true' };\n}\n\nexport function App() {\n  const { session, running, starting, error, aiming } = useAR(ar);\n  const { score, over } = useGame();\n  const [place, setPlace] = useState<Place | null>(null);\n  const inCells = useRef<THREE.Group>(null);\n  // Paused by the person, or while the page was out of sight.\n  const [paused, setPaused] = useState(false);\n  // Whether the tracking knows where the well is now.\n  const located = useRef(true);\n\n  useEffect(() => well.hear(play), []);\n\n  // The game's time is the frames' own: it goes on in the frames\n  // the session draws, and only while the well is where it was.\n  useARFrame((frame, session) => {\n    const lost = !located.current || session.tracking === 'lost';\n    if (place && !paused && !lost) well.step(frame.delta);\n  }, ar);\n\n  // The page out of sight: the game waits until asked to go on.\n  useEffect(() => {\n    const seen = () => {\n      if (document.hidden) setPaused(true);\n    };\n    document.addEventListener('visibilitychange', seen);\n    return () =>\n      document.removeEventListener('visibilitychange', seen);\n  }, []);\n\n  // A new world (the AR view ended, or tracking began afresh):\n  // the well belonged to the one before.\n  useEffect(() => {\n    if (!session) return;\n    const forget = () => {\n      setPlace(null);\n      well.stop();\n    };\n    const offs = [session.onEnd(forget), session.onReset(forget)];\n    return () => offs.forEach((off) => off());\n  }, [session]);\n\n  const putDown = () => {\n    const camera = ar.parts?.camera;\n    const here = camera && placeAt(ar.aim, session, camera);\n    if (!here) return;\n    wakeSound();\n    setPlace(here);\n    setPaused(false);\n    well.start();\n  };\n\n  // The buttons and the fingers say left, right, away and near\n  // as you see the well; here they become the well's own axes.\n  const moves: Moves = {\n    move(side) {\n      const camera = ar.parts?.camera;\n      if (!inCells.current || !camera) return;\n      const { right, away } = sidesAsSeen(inCells.current, camera);\n      const [dx, dz] = side === 'left' || side === 'right'\n        ? right : away;\n      const sign = side === 'left' || side === 'near' ? -1 : 1;\n      well.move(sign * dx, sign * dz);\n    },\n    turn: () => well.turn(),\n    drop: () => well.drop(),\n  };\n  const playing = place !== null && !over && !paused;\n  useFingers(moves, playing);\n\n  const advice = useCoaching({\n    surfaces: 'level',\n    words: { lookBack: 'Point the camera back at the well.' },\n  }, ar);\n  const hint = advice?.words ?? (place ? null : aiming\n    ? 'Put the well down where the square is.'\n    : 'Point the phone at a table, and move it a little.');\n\n  return (\n    <main>\n      <div id=\"stage\" ref={ar.stage}>\n        <Canvas flat style={{ pointerEvents: 'none' }}\n          camera={{ near: 0.01, far: 100 }}>\n          <AR store={ar}>\n            <hemisphereLight args={['#ffffff', '#554466', 2]} />\n            <Pointer />\n            {!place && <WellOutline />}\n            {place && (\n              <PlacedWell place={place} well={well} inCells={inCells}\n                onLocated={(is) => (located.current = is)} />\n            )}\n          </AR>\n        </Canvas>\n        {running && (\n          <>\n            {hint && <p id=\"hint\" role=\"status\">{hint}</p>}\n            {place && (\n              <p id=\"score\">\n                {over ? `Game over, score ${score}` : `Score ${score}`}\n              </p>\n            )}\n            <div id=\"panel\">\n              {!place && (\n                <button type=\"button\" id=\"place-btn\"\n                  disabled={!aiming} onClick={putDown}>\n                  Put the well down\n                </button>\n              )}\n              {playing && (\n                <div id=\"pad\" role=\"group\" aria-label=\"The piece\">\n                  <button type=\"button\" onClick={() =>\n                    moves.move('left')}>Left</button>\n                  <button type=\"button\" onClick={() =>\n                    moves.move('away')}>Away</button>\n                  <button type=\"button\" onClick={() =>\n                    moves.move('near')}>Nearer</button>\n                  <button type=\"button\" onClick={() =>\n                    moves.move('right')}>Right</button>\n                  <button type=\"button\" onClick={moves.turn}>\n                    Turn</button>\n                  <button type=\"button\" id=\"drop-btn\"\n                    onClick={moves.drop}>Drop</button>\n                  <button type=\"button\" id=\"pause-btn\"\n                    onClick={() => setPaused(true)}>Pause</button>\n                </div>\n              )}\n              {place && paused && !over && (\n                <button type=\"button\" id=\"go-on-btn\"\n                  onClick={() => setPaused(false)}>Go on</button>\n              )}\n              {place && over && (\n                <button type=\"button\" id=\"again-btn\"\n                  onClick={() => well.start()}>Play again</button>\n              )}\n              {place && (over || paused) && (\n                <button type=\"button\" onClick={() => {\n                  well.stop();\n                  setPlace(null);\n                }}>Move the well</button>\n              )}\n            </div>\n          </>\n        )}\n      </div>\n\n      {!running && (\n        <div id=\"start\">\n          <h1>A game on your table</h1>\n          <p>Cubes fall into a glass well. Fill a layer to clear it.</p>\n          <button type=\"button\" id=\"start-btn\"\n            disabled={!session || starting}\n            onClick={() => {\n              wakeSound();\n              ar.start().catch(() => undefined);\n            }}>\n            Start\n          </button>\n          {error ? (\n            <p id=\"start-error\">\n              {error instanceof Error ? error.message : String(error)}\n            </p>\n          ) : null}\n        </div>\n      )}\n    </main>\n  );\n}\n\n// For the browser's console, and the site's tests: window.well.\ndeclare global {\n  interface Window {\n    well: Well;\n  }\n}\nwindow.well = well;\n"
+ },
+ {
+  "path": "table-game/src/Well.tsx",
+  "text": "import { useMemo, useRef } from 'react';\nimport * as THREE from 'three';\nimport type { ARHit, ARSession } from 'quar-engine';\nimport { Held, Reticle, useARFrame } from 'quar-engine/react';\nimport { ar } from './ar';\nimport { CELL, LAYERS, SIDE, type Cell, type Well } from './rules';\n\n/** Where the well goes: a place on level ground, and its size. */\nexport interface Place {\n  position: [number, number, number];\n  /** Its turn about up, radians: a side towards the phone. */\n  turn: number;\n  /** Its size: 1 is real size, in metres. */\n  size: number;\n}\n\n/** The well's place where the outline lands now; or null. */\nexport function placeAt(\n  hit: ARHit | null, session: ARSession | null,\n  camera: THREE.Camera,\n): Place | null {\n  if (!hit || !session || hit.upright) return null;\n  // A side towards the phone: back along the view and down the\n  // screen, laid flat, so that it is the bottom of the screen where\n  // the phone looks straight down.\n  const facing = camera.getWorldQuaternion(new THREE.Quaternion());\n  const back = new THREE.Vector3(0, -1, 1).applyQuaternion(facing);\n  const turn = Math.atan2(back.x, back.z);\n  // Before the engine has measured distances, sizes are a\n  // guess: as large as the real well would look from 70 cm.\n  const size = session.scaleFrom === 'scene'\n    ? hit.distance / 0.7 : 1;\n  const [x, y, z] = hit.position;\n  return { position: [x, y, z], turn, size };\n}\n\n/** Where the well would go: its floor, on level ground. */\nexport function WellOutline() {\n  const square = useMemo(() => new THREE.EdgesGeometry(\n    new THREE.BoxGeometry(SIDE, 0, SIDE)), []);\n  const turn = useRef<THREE.Group>(null);\n  return (\n    <Reticle on=\"level\" onHit={(hit) => {\n      const camera = ar.parts?.camera;\n      const place = camera && placeAt(hit, ar.session, camera);\n      if (!place || !turn.current) return;\n      turn.current.rotation.y = place.turn;\n      turn.current.scale.setScalar(CELL * place.size);\n    }}>\n      <group ref={turn}>\n        <lineSegments geometry={square}>\n          <lineBasicMaterial color=\"#ffffff\" />\n        </lineSegments>\n      </group>\n    </Reticle>\n  );\n}\n\n/** Where a cell's middle is, in cells, the well's floor at 0. */\nfunction middleOf([x, y, z]: Cell, into: THREE.Vector3) {\n  return into.set(x - SIDE / 2 + 0.5, y + 0.5, z - SIDE / 2 + 0.5);\n}\n\n/** The well where it was put: held there by the session. */\nexport function PlacedWell({ place, well, inCells, onLocated }: {\n  place: Place;\n  well: Well;\n  /** The group in cells, for the controls. */\n  inCells: React.RefObject<THREE.Group | null>;\n  /** Told whether the tracking knows where the well is. */\n  onLocated: (located: boolean) => void;\n}) {\n  const quaternion = useMemo(() => new THREE.Quaternion()\n    .setFromAxisAngle(new THREE.Vector3(0, 1, 0), place.turn)\n    .toArray() as [number, number, number, number], [place]);\n  return (\n    <Held name=\"well\" position={place.position}\n      quaternion={quaternion} onLocated={onLocated}>\n      {/* Inside, one unit is a cell. */}\n      <group ref={inCells} scale={CELL * place.size}>\n        <Glass />\n        <Cubes well={well} />\n      </group>\n    </Held>\n  );\n}\n\n/** The glass: a box open at the top, and the floor's grid. */\nfunction Glass() {\n  const edges = useMemo(() => new THREE.EdgesGeometry(\n    new THREE.BoxGeometry(SIDE, LAYERS, SIDE))\n    .translate(0, LAYERS / 2, 0), []);\n  const grid = useMemo(() => new THREE.GridHelper(SIDE, SIDE,\n    '#cdb2f5', '#cdb2f5'), []);\n  return (\n    <>\n      <mesh position-y={LAYERS / 2} renderOrder={1}>\n        <boxGeometry args={[SIDE, LAYERS, SIDE]} />\n        <meshStandardMaterial color=\"#dfe5ff\" transparent\n          opacity={0.12} depthWrite={false}\n          side={THREE.DoubleSide} />\n      </mesh>\n      <lineSegments geometry={edges}>\n        <lineBasicMaterial color=\"#eef0ff\" />\n      </lineSegments>\n      <primitive object={grid} position-y={0.01} />\n    </>\n  );\n}\n\n/** Each layer's colour, from the floor up. */\nconst LAYER_COLOURS = ['#5a3fd8', '#8547e0', '#b05bcd',\n  '#dd769c', '#ef8f7f', '#ffb44f'].map((c) => new THREE.Color(c));\nconst FALLING = new THREE.Color('#eef0ff');\nconst MOST = SIDE * SIDE * LAYERS;\n\n/** The settled cubes, the falling piece and where it would land. */\nfunction Cubes({ well }: { well: Well }) {\n  const cubes = useRef<THREE.InstancedMesh>(null);\n  const ghost = useRef<THREE.InstancedMesh>(null);\n  const kept = useMemo(() => ({\n    at: new THREE.Vector3(), matrix: new THREE.Matrix4(),\n  }), []);\n\n  // Every frame, from the rules as they stand.\n  useARFrame(() => {\n    const mesh = cubes.current;\n    const shadow = ghost.current;\n    if (!mesh || !shadow) return;\n    const { at, matrix } = kept;\n    let n = 0;\n    const put = (cell: Cell, colour: THREE.Color) => {\n      matrix.makeScale(0.92, 0.92, 0.92)\n        .setPosition(middleOf(cell, at));\n      mesh.setMatrixAt(n, matrix);\n      mesh.setColorAt(n, colour);\n      n += 1;\n    };\n    for (let y = 0; y < LAYERS; y += 1) {\n      for (let z = 0; z < SIDE; z += 1) {\n        for (let x = 0; x < SIDE; x += 1) {\n          if (well.isFilled(x, y, z)) {\n            put([x, y, z], LAYER_COLOURS[y]);\n          }\n        }\n      }\n    }\n    for (const cell of well.piece) put(cell, FALLING);\n    mesh.count = n;\n    mesh.instanceMatrix.needsUpdate = true;\n    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;\n    // Where the piece would land: faint cubes below it.\n    const fall = well.landing();\n    well.piece.forEach(([x, y, z], i) => {\n      matrix.makeScale(0.96, 0.96, 0.96)\n        .setPosition(middleOf([x, y - fall, z], at));\n      shadow.setMatrixAt(i, matrix);\n    });\n    shadow.count = fall > 0 ? well.piece.length : 0;\n    shadow.instanceMatrix.needsUpdate = true;\n  }, ar);\n\n  return (\n    <>\n      <instancedMesh ref={cubes} args={[undefined, undefined, MOST]}\n        frustumCulled={false}>\n        <boxGeometry />\n        <meshStandardMaterial roughness={0.35} />\n      </instancedMesh>\n      <instancedMesh ref={ghost} args={[undefined, undefined, 4]}\n        frustumCulled={false}>\n        <boxGeometry />\n        <meshBasicMaterial color=\"#cdb2f5\" transparent\n          opacity={0.25} depthWrite={false} />\n      </instancedMesh>\n    </>\n  );\n}\n"
+ },
+ {
+  "path": "table-game/src/ar.ts",
+  "text": "import {\n  preferenceFromAddress, threadFromAddress,\n} from 'quar-engine';\nimport { createAR } from 'quar-engine/react';\nimport { engineWorker, loadEngine } from 'quar-engine/load';\n\n// One AR session for the page: the <Canvas> runs it, a button\n// starts it, and the hooks read how it stands.\nexport const ar = createAR({\n  engine: loadEngine,\n  engineWorker,\n  // ?tracking=preview in the address: a made-up room on a computer.\n  prefer: preferenceFromAddress(),\n  engineThread: threadFromAddress(),\n});\n\n// For the browser's console: ar.session, ar.parts.scene.\ndeclare global {\n  interface Window {\n    ar: typeof ar;\n  }\n}\nwindow.ar = ar;\n"
+ },
+ {
+  "path": "table-game/src/controls.ts",
+  "text": "import { useEffect, useRef } from 'react';\nimport * as THREE from 'three';\nimport { isTap, isThePages, takeEvent } from 'quar-engine';\nimport { useAR } from 'quar-engine/react';\nimport { ar } from './ar';\n\n/**\n * The well's sides as you see it now: which of its axes, and\n * which way along it, is your right, and which is away from\n * you; each as a cell's move [dx, dz].\n */\nexport function sidesAsSeen(\n  inCells: THREE.Object3D, camera: THREE.Camera,\n) {\n  const toWell = inCells.getWorldQuaternion(new THREE.Quaternion())\n    .invert();\n  const seen = (x: number, y: number, z: number) =>\n    new THREE.Vector3(x, y, z)\n      .applyQuaternion(camera.getWorldQuaternion(\n        new THREE.Quaternion()))\n      .applyQuaternion(toWell);\n  const right = seen(1, 0, 0);\n  // Up the screen, laid flat: ahead, or the top of the screen\n  // where the phone looks straight down.\n  const away = seen(0, 0, -1).add(seen(0, 1, 0));\n  return { right: nearest(right), away: nearest(away) };\n}\n\n/** The level axis of the well nearest a direction, as a move. */\nfunction nearest(v: THREE.Vector3): [number, number] {\n  return Math.abs(v.x) >= Math.abs(v.z)\n    ? [Math.sign(v.x), 0] : [0, Math.sign(v.z)];\n}\n\n/** What the fingers ask of the game. */\nexport interface Moves {\n  move(side: 'left' | 'right' | 'away' | 'near'): void;\n  turn(): void;\n  drop(): void;\n}\n\n/** Pixels a drag goes for each cell the piece slides. */\nconst STEP_PX = 40;\n\n/**\n * Fingers on the view: a drag slides the piece, a tap turns\n * it, a quick swipe down drops it. `playing` says whether the\n * game wants them now.\n */\nexport function useFingers(moves: Moves, playing: boolean) {\n  const { session } = useAR(ar);\n  const latest = useRef({ moves, playing });\n  latest.current = { moves, playing };\n\n  useEffect(() => {\n    if (!session) return;\n    const stage = session.stage;\n    let down: { x: number; y: number; at: number } | null = null;\n    let slid = [0, 0];\n\n    const press = (event: PointerEvent) => {\n      // The page's buttons are theirs; and a mouse is left to\n      // look round the made-up room.\n      if (!latest.current.playing || isThePages(event.target)\n        || event.pointerType !== 'touch') return;\n      // Taken: the made-up room does not turn with the drag.\n      takeEvent(event);\n      down = { x: event.clientX, y: event.clientY,\n        at: event.timeStamp };\n      slid = [0, 0];\n    };\n\n    const drag = (event: PointerEvent) => {\n      if (!down) return;\n      const dx = event.clientX - down.x - slid[0];\n      const dy = event.clientY - down.y - slid[1];\n      // A step at a time, along whichever way it went most.\n      if (Math.abs(dx) >= STEP_PX && Math.abs(dx) > Math.abs(dy)) {\n        latest.current.moves.move(dx > 0 ? 'right' : 'left');\n        slid[0] += Math.sign(dx) * STEP_PX;\n      } else if (Math.abs(dy) >= STEP_PX && dy < 0) {\n        latest.current.moves.move('away');\n        slid[1] -= STEP_PX;\n      } else if (dy >= STEP_PX && event.timeStamp - down.at > 250) {\n        // Slowly down is nearer; quickly, it is a swipe.\n        latest.current.moves.move('near');\n        slid[1] += STEP_PX;\n      }\n    };\n\n    const lift = (event: PointerEvent) => {\n      const was = down;\n      down = null;\n      if (!was) return;\n      const dx = event.clientX - was.x;\n      const dy = event.clientY - was.y;\n      const ms = event.timeStamp - was.at;\n      if (isTap(Math.hypot(dx, dy), ms)) {\n        latest.current.moves.turn();\n      } else if (dy > 2 * STEP_PX && dy > 2 * Math.abs(dx)\n        && ms < 250) {\n        latest.current.moves.drop();\n      }\n    };\n\n    stage.addEventListener('pointerdown', press, true);\n    window.addEventListener('pointermove', drag, true);\n    window.addEventListener('pointerup', lift, true);\n    return () => {\n      stage.removeEventListener('pointerdown', press, true);\n      window.removeEventListener('pointermove', drag, true);\n      window.removeEventListener('pointerup', lift, true);\n    };\n  }, [session]);\n}\n"
+ },
+ {
+  "path": "table-game/src/main.tsx",
+  "text": "import { StrictMode } from 'react';\nimport { createRoot } from 'react-dom/client';\nimport { App } from './App';\n\ncreateRoot(document.getElementById('root')!).render(\n  <StrictMode>\n    <App />\n  </StrictMode>,\n);\n"
+ },
+ {
+  "path": "table-game/src/rules.ts",
+  "text": "/** The well: three cells by three, six layers deep. */\nexport const SIDE = 3;\nexport const LAYERS = 6;\n/** A cell's side in metres: the well is 18 cm square, 36 cm tall. */\nexport const CELL = 0.06;\n\n/** A cell of the well: across (x), up (y) and towards you (z). */\nexport type Cell = [number, number, number];\n\n/** The pieces: flat, of one to three cubes. */\nconst SHAPES: Cell[][] = [\n  [[0, 0, 0]],\n  [[0, 0, 0], [1, 0, 0]],\n  [[0, 0, 0], [1, 0, 0], [2, 0, 0]],\n  [[0, 0, 0], [1, 0, 0], [0, 0, 1]],\n];\n\n/** What happened, for the sounds. */\nexport type Happened =\n  | 'start' | 'move' | 'turn' | 'land' | 'clear' | 'over';\n\n/** The game's rules, with nothing of drawing or of the phone. */\nexport class Well {\n  /** Settled cubes: 1 where one lies, by `at(x, y, z)`. */\n  filled = new Uint8Array(SIDE * SIDE * LAYERS);\n  /** The falling piece's cells; none once the game is over. */\n  piece: Cell[] = [];\n  score = 0;\n  over = true;\n  /** Seconds until the piece falls a layer. */\n  private wait = 0;\n  private heard = new Set<(what: Happened) => void>();\n\n  /** Calls `hear(what)` when something happens; gives its undo. */\n  hear(hear: (what: Happened) => void) {\n    this.heard.add(hear);\n    return () => {\n      this.heard.delete(hear);\n    };\n  }\n\n  start() {\n    this.filled.fill(0);\n    this.score = 0;\n    this.over = false;\n    this.tell('start');\n    this.next();\n  }\n\n  /** Ends the game where it is, without a word. */\n  stop() {\n    this.over = true;\n    this.piece = [];\n  }\n\n  /** Seconds between layers: quicker as the score grows. */\n  private get pace() {\n    return Math.max(0.25, 0.9 - this.score * 0.03);\n  }\n\n  /** Time passes: `seconds` since the frame before. */\n  step(seconds: number) {\n    if (this.over) return;\n    this.wait -= Math.min(seconds, 0.5);\n    while (this.wait <= 0 && !this.over) {\n      this.wait += this.pace;\n      if (!this.shift(0, -1, 0)) this.settle();\n    }\n  }\n\n  /** Slides the piece a cell across (dx) or towards you (dz). */\n  move(dx: number, dz: number) {\n    if (this.shift(dx, 0, dz)) this.tell('move');\n  }\n\n  /** A quarter turn about up, about the piece's first cube. */\n  turn() {\n    if (this.over) return;\n    const [x0, , z0] = this.piece[0];\n    const turned = this.piece.map(([x, y, z]): Cell =>\n      [x0 + (z - z0), y, z0 - (x - x0)]);\n    // Against a wall, a cell aside may make room for it.\n    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0],\n      [0, 1], [0, -1]]) {\n      const tried = turned.map(([x, y, z]): Cell =>\n        [x + dx, y, z + dz]);\n      if (this.fits(tried)) {\n        this.piece = tried;\n        this.tell('turn');\n        return;\n      }\n    }\n  }\n\n  /** Drops the piece as far as it goes, where it settles. */\n  drop() {\n    if (this.over) return;\n    while (this.shift(0, -1, 0));\n    this.settle();\n  }\n\n  /** How many layers the piece would fall if dropped now. */\n  landing() {\n    let fall = 0;\n    const below = (n: number) =>\n      this.piece.map(([x, y, z]): Cell => [x, y - n, z]);\n    while (this.piece.length && this.fits(below(fall + 1))) {\n      fall += 1;\n    }\n    return fall;\n  }\n\n  /** Whether a cell is filled. */\n  isFilled(x: number, y: number, z: number) {\n    return this.filled[(y * SIDE + z) * SIDE + x] === 1;\n  }\n\n  /** Whether cells are all inside the well and free. */\n  private fits(cells: Cell[]) {\n    return cells.every(([x, y, z]) =>\n      x >= 0 && x < SIDE && z >= 0 && z < SIDE &&\n      y >= 0 && y < LAYERS && !this.isFilled(x, y, z));\n  }\n\n  /** Moves the piece if it fits there; says whether it did. */\n  private shift(dx: number, dy: number, dz: number) {\n    if (this.over) return false;\n    const moved = this.piece.map(([x, y, z]): Cell =>\n      [x + dx, y + dy, z + dz]);\n    if (!this.fits(moved)) return false;\n    this.piece = moved;\n    return true;\n  }\n\n  /** The piece stays where it is; full layers go. */\n  private settle() {\n    for (const [x, y, z] of this.piece) {\n      this.filled[(y * SIDE + z) * SIDE + x] = 1;\n    }\n    const layer = SIDE * SIDE;\n    let cleared = 0;\n    for (let y = LAYERS - 1; y >= 0; y -= 1) {\n      const cells = this.filled.subarray(y * layer, (y + 1) * layer);\n      if (!cells.every((filled) => filled === 1)) continue;\n      // What lies above comes down a layer.\n      this.filled.copyWithin(y * layer, (y + 1) * layer);\n      this.filled.fill(0, (LAYERS - 1) * layer);\n      cleared += 1;\n    }\n    this.score += cleared;\n    this.tell(cleared ? 'clear' : 'land');\n    this.next();\n  }\n\n  /** A new piece at the top, in the middle; none: game over. */\n  private next() {\n    const shape = SHAPES[Math.floor(Math.random() * SHAPES.length)];\n    this.piece = shape.map(([x, y, z]): Cell =>\n      [x, LAYERS - 1 + y, z + 1]);\n    this.wait = this.pace;\n    if (!this.fits(this.piece)) {\n      this.over = true;\n      this.piece = [];\n      this.tell('over');\n    }\n  }\n\n  private tell(what: Happened) {\n    for (const hear of this.heard) hear(what);\n  }\n}\n"
+ },
+ {
+  "path": "table-game/src/sound.ts",
+  "text": "import type { Happened } from './rules';\n\nlet context: AudioContext | null = null;\n\n/** From a tap: a browser lets a page make sound only after one. */\nexport function wakeSound() {\n  context ??= new AudioContext();\n  if (context.state === 'suspended') void context.resume();\n}\n\n/** A note for each thing that happens, made as it plays. */\nconst NOTES: Record<Happened, [hertz: number, seconds: number]> = {\n  start: [660, 0.15],\n  move: [1800, 0.04],\n  turn: [2400, 0.05],\n  land: [330, 0.12],\n  clear: [880, 0.5],\n  over: [196, 0.9],\n};\n\nexport function play(what: Happened) {\n  if (!context || context.state !== 'running') return;\n  const [hertz, seconds] = NOTES[what];\n  const now = context.currentTime;\n  const tone = context.createOscillator();\n  tone.type = what === 'clear' ? 'triangle' : 'sine';\n  tone.frequency.setValueAtTime(hertz, now);\n  if (what === 'clear') {\n    // Up an octave as it rings.\n    tone.frequency.exponentialRampToValueAtTime(hertz * 2,\n      now + seconds / 2);\n  }\n  // Struck, then dying away: no click at either end.\n  const loud = context.createGain();\n  loud.gain.setValueAtTime(0.0001, now);\n  loud.gain.exponentialRampToValueAtTime(0.25, now + 0.005);\n  loud.gain.exponentialRampToValueAtTime(0.0001, now + seconds);\n  tone.connect(loud).connect(context.destination);\n  tone.start(now);\n  tone.stop(now + seconds + 0.02);\n}\n"
+ },
+ {
+  "path": "table-game/tsconfig.json",
+  "text": "{\n  \"compilerOptions\": {\n    \"target\": \"ES2022\",\n    \"module\": \"ESNext\",\n    \"moduleResolution\": \"bundler\",\n    \"jsx\": \"react-jsx\",\n    \"lib\": [\"ES2022\", \"DOM\", \"DOM.Iterable\"],\n    \"strict\": true,\n    \"noEmit\": true,\n    \"skipLibCheck\": true,\n    \"isolatedModules\": true\n  },\n  \"include\": [\"src\"]\n}\n"
+ },
+ {
+  "path": "table-game/vite.config.js",
+  "text": "import { defineConfig } from 'vite';\n\nexport default defineConfig({\n  // QUAR finds its engine's WebAssembly and its worker beside its\n  // own files: Vite must serve the package as it is, not bundle it\n  // beforehand with the other dependencies.\n  optimizeDeps: { exclude: ['quar-engine'] },\n  // The tracker's worker is a module, as the page is.\n  worker: { format: 'es' },\n  // Paths relative to the page: dist/ works in any folder of a site.\n  base: './',\n  // Three.js alone is about 700 KB: one script is fine at this size.\n  build: { chunkSizeWarningLimit: 1600 },\n});\n"
+ },
+ {
   "path": "README.txt",
   "text": "QUAR starter\n============\n\nA folder to build AR pages in, with QUAR in it. It is a web site of its\nown: serve it as it is, and open its pages in a browser.\n\nWhat is in it\n\n  index.html             a list of the pages below\n  first-page.html ...    the finished page of each tutorial\n  quar/                  QUAR: the AR session (quar-sdk.js), the engine\n                         (pkg/), the worker that runs the engine off the\n                         page's main thread, and the licence\n  vendor/                Three.js with its glTF loader, and A-Frame, with\n                         their licences\n  model.glb              the armchair the model and gestures tutorials\n                         load (CC0), and\n  model.txt              where it came from\n  picture.jpg            the picture the picture tutorial looks for\n  qr-code.svg            a QR code for the QR code tutorial\n  tests/                 tests of floors-and-tables.html that run without\n                         a phone (the tutorial \"Testing without a phone\")\n\nThe tutorials on faces and hands are not in it: their pages, QUAR's face\nand hands modules and Google's MediaPipe come in a zip of their own\n(quar-faces-and-hands.zip), laid out as this one is.\n\nTrying a page on this computer\n\n  In a terminal, in this folder:\n\n    python3 -m http.server 8000\n\n  (or `npx serve`, or any server of static files), then open\n  http://localhost:8000/ in Chrome, Edge, Firefox or Safari.\n\n  A browser lets a page use the camera on localhost. A laptop's camera\n  faces you, not the room, so add ?tracking=preview to a page's address to\n  try it in a made-up room instead: drag to look round, W A S D to walk.\n\nTesting a page without a phone\n\n  With Node.js 20 or later, in a terminal, in the folder tests/:\n\n    npm install\n    npx playwright install chromium\n    npx playwright test\n\n  Playwright serves this folder, opens floors-and-tables.html in a\n  Chromium the size of a phone, and runs it in the made-up room, on an\n  emulated phone's own AR (Meta's IWER) and on QUAR's engine. Copy\n  floors-and-tables.spec.mjs to test a page of your own.\n\nTrying a page on a phone\n\n  A phone gives the camera and the motion sensors only to a page served\n  over HTTPS. Two ways:\n\n  - Put the folder on an HTTPS host. GitHub Pages is free: push the folder\n    to a repository, and in its settings choose Pages, then the branch.\n  - Android, with Chrome, over a USB cable: on the computer open\n    chrome://inspect/#devices, choose \"Port forwarding\", forward port 8000\n    to localhost:8000, then open http://localhost:8000/ on the phone.\n\nOn an iPhone a page runs on the QUAR engine. On an Android phone with\nGoogle's ARCore, Chrome runs it on its own AR, and ?tracking=engine runs it\non the engine instead, to compare the two.\n\nThe tutorials: https://engine.quar.pro/tutorials/\nQUAR: https://github.com/FunwayHQ/quar_engine (MIT licence, quar/LICENSE.txt)\n"
  },
@@ -141,7 +189,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=4f834e74ef"
+  "url": "../assets/quar-sdk.js?v=52d9bcbb1f"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -149,11 +197,11 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=4f834e74ef"
+  "url": "../pkg/quar_engine.js?v=52d9bcbb1f"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=4f834e74ef"
+  "url": "../pkg/quar_engine_bg.wasm?v=52d9bcbb1f"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -161,7 +209,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=4f834e74ef"
+  "url": "../assets/vendor/three.module.min.js?v=52d9bcbb1f"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -169,7 +217,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/aframe.min.js",
-  "url": "../assets/vendor/aframe.min.js?v=4f834e74ef"
+  "url": "../assets/vendor/aframe.min.js?v=52d9bcbb1f"
  },
  {
   "path": "vendor/LICENSE-aframe.txt",
@@ -177,11 +225,11 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/GLTFLoader.min.js",
-  "url": "../assets/vendor/GLTFLoader.min.js?v=4f834e74ef"
+  "url": "../assets/vendor/GLTFLoader.min.js?v=52d9bcbb1f"
  },
  {
   "path": "vendor/RoomEnvironment.min.js",
-  "url": "../assets/vendor/RoomEnvironment.min.js?v=4f834e74ef"
+  "url": "../assets/vendor/RoomEnvironment.min.js?v=52d9bcbb1f"
  },
  {
   "path": "picture.jpg",
@@ -219,7 +267,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=4f834e74ef"
+  "url": "../assets/vendor/three.module.min.js?v=52d9bcbb1f"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -227,7 +275,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "quar/quar-face.js",
-  "url": "../assets/quar-face.js?v=4f834e74ef"
+  "url": "../assets/quar-face.js?v=52d9bcbb1f"
  },
  {
   "path": "quar/quar-face.d.ts",
@@ -235,7 +283,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "quar/quar-hands.js",
-  "url": "../assets/quar-hands.js?v=4f834e74ef"
+  "url": "../assets/quar-hands.js?v=52d9bcbb1f"
  },
  {
   "path": "quar/quar-hands.d.ts",
@@ -297,7 +345,7 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=4f834e74ef"
+  "url": "../assets/quar-sdk.js?v=52d9bcbb1f"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -305,11 +353,11 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=4f834e74ef"
+  "url": "../pkg/quar_engine.js?v=52d9bcbb1f"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=4f834e74ef"
+  "url": "../pkg/quar_engine_bg.wasm?v=52d9bcbb1f"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -317,7 +365,7 @@ export const SKY_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=4f834e74ef"
+  "url": "../assets/vendor/three.module.min.js?v=52d9bcbb1f"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -325,7 +373,7 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/quar-sky.js",
-  "url": "../assets/quar-sky.js?v=4f834e74ef"
+  "url": "../assets/quar-sky.js?v=52d9bcbb1f"
  },
  {
   "path": "quar/quar-sky.d.ts",
@@ -379,7 +427,7 @@ export const SPLAT_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=4f834e74ef"
+  "url": "../assets/quar-sdk.js?v=52d9bcbb1f"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -387,11 +435,11 @@ export const SPLAT_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=4f834e74ef"
+  "url": "../pkg/quar_engine.js?v=52d9bcbb1f"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=4f834e74ef"
+  "url": "../pkg/quar_engine_bg.wasm?v=52d9bcbb1f"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -399,7 +447,7 @@ export const SPLAT_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=4f834e74ef"
+  "url": "../assets/vendor/three.module.min.js?v=52d9bcbb1f"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -407,7 +455,7 @@ export const SPLAT_FILES = [
  },
  {
   "path": "vendor/Pass.min.js",
-  "url": "../assets/vendor/Pass.min.js?v=4f834e74ef"
+  "url": "../assets/vendor/Pass.min.js?v=52d9bcbb1f"
  },
  {
   "path": "vendor/spark/2.4.0/spark.module.min.js",
@@ -489,7 +537,7 @@ export const REACT_FILES = [
  },
  {
   "path": "quar-engine/load.js",
-  "url": "../assets/quar-engine/load.js?v=4f834e74ef"
+  "url": "../assets/quar-engine/load.js?v=52d9bcbb1f"
  },
  {
   "path": "quar-engine/load.d.ts",
@@ -497,11 +545,11 @@ export const REACT_FILES = [
  },
  {
   "path": "quar-engine/worker.js",
-  "url": "../assets/quar-engine/worker.js?v=4f834e74ef"
+  "url": "../assets/quar-engine/worker.js?v=52d9bcbb1f"
  },
  {
   "path": "quar-engine/dist/quar-sdk.esm.js",
-  "url": "../assets/quar-engine/quar-sdk.esm.js?v=4f834e74ef"
+  "url": "../assets/quar-engine/quar-sdk.esm.js?v=52d9bcbb1f"
  },
  {
   "path": "quar-engine/dist/quar-sdk.d.ts",
@@ -509,7 +557,7 @@ export const REACT_FILES = [
  },
  {
   "path": "quar-engine/dist/quar-react.js",
-  "url": "../assets/quar-engine/quar-react.js?v=4f834e74ef"
+  "url": "../assets/quar-engine/quar-react.js?v=52d9bcbb1f"
  },
  {
   "path": "quar-engine/dist/quar-react.d.ts",
@@ -517,7 +565,7 @@ export const REACT_FILES = [
  },
  {
   "path": "quar-engine/engine/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=4f834e74ef"
+  "url": "../pkg/quar_engine.js?v=52d9bcbb1f"
  },
  {
   "path": "quar-engine/engine/quar_engine.d.ts",
@@ -525,7 +573,117 @@ export const REACT_FILES = [
  },
  {
   "path": "quar-engine/engine/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=4f834e74ef"
+  "url": "../pkg/quar_engine_bg.wasm?v=52d9bcbb1f"
+ },
+ {
+  "path": "quar-engine/engine/quar_engine_bg.wasm.d.ts",
+  "url": "../pkg/quar_engine_bg.wasm.d.ts?v=0"
+ }
+];
+export const GAME_FILES = [
+ {
+  "path": ".gitignore",
+  "text": "node_modules/\ndist/\n"
+ },
+ {
+  "path": "index.html",
+  "text": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\"\n    content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n  <title>A game on your table</title>\n  <style>\n    html, body {\n      margin: 0; height: 100%;\n      background: #000; color: #fff;\n      font: 16px/1.4 system-ui, sans-serif;\n    }\n    #stage { position: fixed; inset: 0; overflow: hidden; }\n    #hint, #score {\n      position: absolute; left: 16px; right: 16px; margin: 0 auto;\n      max-width: 420px; padding: 10px 14px; border-radius: 12px;\n      background: rgba(0, 0, 0, 0.6); text-align: center;\n    }\n    #hint { top: calc(env(safe-area-inset-top) + 16px); }\n    #score {\n      top: calc(env(safe-area-inset-top) + 76px);\n      width: max-content; font-weight: 700;\n    }\n    #panel {\n      position: absolute; left: 0; right: 0; bottom: 0;\n      padding: 12px 16px calc(env(safe-area-inset-bottom) + 16px);\n      display: flex; flex-wrap: wrap; justify-content: center;\n      gap: 10px;\n    }\n    #pad {\n      display: grid; gap: 8px;\n      grid-template-columns: repeat(4, 76px);\n    }\n    button {\n      font: inherit; padding: 10px 16px; border: 0;\n      border-radius: 999px; background: #fff; color: #000;\n      touch-action: manipulation;\n    }\n    #drop-btn { background: #9a4fd8; color: #fff; }\n    button:disabled { opacity: 0.45; }\n    #start {\n      position: fixed; inset: 0; padding: 24px;\n      display: flex; flex-direction: column; gap: 12px;\n      align-items: center; justify-content: center;\n      background: #111; text-align: center;\n    }\n    #start-error { color: #ff9a8a; max-width: 30em; }\n  </style>\n</head>\n<body>\n  <div id=\"root\"></div>\n  <script type=\"module\" src=\"/src/main.tsx\"></script>\n</body>\n</html>\n"
+ },
+ {
+  "path": "package.json",
+  "text": "{\n  \"name\": \"table-game\",\n  \"private\": true,\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"scripts\": {\n    \"dev\": \"vite\",\n    \"build\": \"tsc && vite build\",\n    \"preview\": \"vite preview\"\n  },\n  \"dependencies\": {\n    \"@react-three/fiber\": \"9.8.2\",\n    \"quar-engine\": \"file:./quar-engine\",\n    \"react\": \"19.3.1\",\n    \"react-dom\": \"19.3.1\",\n    \"three\": \"0.187.0\"\n  },\n  \"devDependencies\": {\n    \"@types/react\": \"19.3.4\",\n    \"@types/react-dom\": \"19.3.0\",\n    \"@types/three\": \"0.187.0\",\n    \"typescript\": \"5.9.3\",\n    \"vite\": \"8.4.4\"\n  }\n}\n"
+ },
+ {
+  "path": "src/App.tsx",
+  "text": "import {\n  useEffect, useRef, useState, useSyncExternalStore,\n} from 'react';\nimport { Canvas } from '@react-three/fiber';\nimport * as THREE from 'three';\nimport {\n  AR, Pointer, useAR, useARFrame, useCoaching,\n} from 'quar-engine/react';\nimport { ar } from './ar';\nimport { Well } from './rules';\nimport { PlacedWell, WellOutline, placeAt, type Place } from './Well';\nimport { sidesAsSeen, useFingers, type Moves } from './controls';\nimport { play, wakeSound } from './sound';\n\n/** One game for the page, as there is one AR session. */\nconst well = new Well();\n\n/** The score and whether the game is over, as React reads them. */\nfunction useGame() {\n  const read = () => `${well.score}:${well.over}`;\n  const seen = useSyncExternalStore(\n    (changed) => well.hear(changed), read, read);\n  const [score, over] = seen.split(':');\n  return { score: Number(score), over: over === 'true' };\n}\n\nexport function App() {\n  const { session, running, starting, error, aiming } = useAR(ar);\n  const { score, over } = useGame();\n  const [place, setPlace] = useState<Place | null>(null);\n  const inCells = useRef<THREE.Group>(null);\n  // Paused by the person, or while the page was out of sight.\n  const [paused, setPaused] = useState(false);\n  // Whether the tracking knows where the well is now.\n  const located = useRef(true);\n\n  useEffect(() => well.hear(play), []);\n\n  // The game's time is the frames' own: it goes on in the frames\n  // the session draws, and only while the well is where it was.\n  useARFrame((frame, session) => {\n    const lost = !located.current || session.tracking === 'lost';\n    if (place && !paused && !lost) well.step(frame.delta);\n  }, ar);\n\n  // The page out of sight: the game waits until asked to go on.\n  useEffect(() => {\n    const seen = () => {\n      if (document.hidden) setPaused(true);\n    };\n    document.addEventListener('visibilitychange', seen);\n    return () =>\n      document.removeEventListener('visibilitychange', seen);\n  }, []);\n\n  // A new world (the AR view ended, or tracking began afresh):\n  // the well belonged to the one before.\n  useEffect(() => {\n    if (!session) return;\n    const forget = () => {\n      setPlace(null);\n      well.stop();\n    };\n    const offs = [session.onEnd(forget), session.onReset(forget)];\n    return () => offs.forEach((off) => off());\n  }, [session]);\n\n  const putDown = () => {\n    const camera = ar.parts?.camera;\n    const here = camera && placeAt(ar.aim, session, camera);\n    if (!here) return;\n    wakeSound();\n    setPlace(here);\n    setPaused(false);\n    well.start();\n  };\n\n  // The buttons and the fingers say left, right, away and near\n  // as you see the well; here they become the well's own axes.\n  const moves: Moves = {\n    move(side) {\n      const camera = ar.parts?.camera;\n      if (!inCells.current || !camera) return;\n      const { right, away } = sidesAsSeen(inCells.current, camera);\n      const [dx, dz] = side === 'left' || side === 'right'\n        ? right : away;\n      const sign = side === 'left' || side === 'near' ? -1 : 1;\n      well.move(sign * dx, sign * dz);\n    },\n    turn: () => well.turn(),\n    drop: () => well.drop(),\n  };\n  const playing = place !== null && !over && !paused;\n  useFingers(moves, playing);\n\n  const advice = useCoaching({\n    surfaces: 'level',\n    words: { lookBack: 'Point the camera back at the well.' },\n  }, ar);\n  const hint = advice?.words ?? (place ? null : aiming\n    ? 'Put the well down where the square is.'\n    : 'Point the phone at a table, and move it a little.');\n\n  return (\n    <main>\n      <div id=\"stage\" ref={ar.stage}>\n        <Canvas flat style={{ pointerEvents: 'none' }}\n          camera={{ near: 0.01, far: 100 }}>\n          <AR store={ar}>\n            <hemisphereLight args={['#ffffff', '#554466', 2]} />\n            <Pointer />\n            {!place && <WellOutline />}\n            {place && (\n              <PlacedWell place={place} well={well} inCells={inCells}\n                onLocated={(is) => (located.current = is)} />\n            )}\n          </AR>\n        </Canvas>\n        {running && (\n          <>\n            {hint && <p id=\"hint\" role=\"status\">{hint}</p>}\n            {place && (\n              <p id=\"score\">\n                {over ? `Game over, score ${score}` : `Score ${score}`}\n              </p>\n            )}\n            <div id=\"panel\">\n              {!place && (\n                <button type=\"button\" id=\"place-btn\"\n                  disabled={!aiming} onClick={putDown}>\n                  Put the well down\n                </button>\n              )}\n              {playing && (\n                <div id=\"pad\" role=\"group\" aria-label=\"The piece\">\n                  <button type=\"button\" onClick={() =>\n                    moves.move('left')}>Left</button>\n                  <button type=\"button\" onClick={() =>\n                    moves.move('away')}>Away</button>\n                  <button type=\"button\" onClick={() =>\n                    moves.move('near')}>Nearer</button>\n                  <button type=\"button\" onClick={() =>\n                    moves.move('right')}>Right</button>\n                  <button type=\"button\" onClick={moves.turn}>\n                    Turn</button>\n                  <button type=\"button\" id=\"drop-btn\"\n                    onClick={moves.drop}>Drop</button>\n                  <button type=\"button\" id=\"pause-btn\"\n                    onClick={() => setPaused(true)}>Pause</button>\n                </div>\n              )}\n              {place && paused && !over && (\n                <button type=\"button\" id=\"go-on-btn\"\n                  onClick={() => setPaused(false)}>Go on</button>\n              )}\n              {place && over && (\n                <button type=\"button\" id=\"again-btn\"\n                  onClick={() => well.start()}>Play again</button>\n              )}\n              {place && (over || paused) && (\n                <button type=\"button\" onClick={() => {\n                  well.stop();\n                  setPlace(null);\n                }}>Move the well</button>\n              )}\n            </div>\n          </>\n        )}\n      </div>\n\n      {!running && (\n        <div id=\"start\">\n          <h1>A game on your table</h1>\n          <p>Cubes fall into a glass well. Fill a layer to clear it.</p>\n          <button type=\"button\" id=\"start-btn\"\n            disabled={!session || starting}\n            onClick={() => {\n              wakeSound();\n              ar.start().catch(() => undefined);\n            }}>\n            Start\n          </button>\n          {error ? (\n            <p id=\"start-error\">\n              {error instanceof Error ? error.message : String(error)}\n            </p>\n          ) : null}\n        </div>\n      )}\n    </main>\n  );\n}\n\n// For the browser's console, and the site's tests: window.well.\ndeclare global {\n  interface Window {\n    well: Well;\n  }\n}\nwindow.well = well;\n"
+ },
+ {
+  "path": "src/Well.tsx",
+  "text": "import { useMemo, useRef } from 'react';\nimport * as THREE from 'three';\nimport type { ARHit, ARSession } from 'quar-engine';\nimport { Held, Reticle, useARFrame } from 'quar-engine/react';\nimport { ar } from './ar';\nimport { CELL, LAYERS, SIDE, type Cell, type Well } from './rules';\n\n/** Where the well goes: a place on level ground, and its size. */\nexport interface Place {\n  position: [number, number, number];\n  /** Its turn about up, radians: a side towards the phone. */\n  turn: number;\n  /** Its size: 1 is real size, in metres. */\n  size: number;\n}\n\n/** The well's place where the outline lands now; or null. */\nexport function placeAt(\n  hit: ARHit | null, session: ARSession | null,\n  camera: THREE.Camera,\n): Place | null {\n  if (!hit || !session || hit.upright) return null;\n  // A side towards the phone: back along the view and down the\n  // screen, laid flat, so that it is the bottom of the screen where\n  // the phone looks straight down.\n  const facing = camera.getWorldQuaternion(new THREE.Quaternion());\n  const back = new THREE.Vector3(0, -1, 1).applyQuaternion(facing);\n  const turn = Math.atan2(back.x, back.z);\n  // Before the engine has measured distances, sizes are a\n  // guess: as large as the real well would look from 70 cm.\n  const size = session.scaleFrom === 'scene'\n    ? hit.distance / 0.7 : 1;\n  const [x, y, z] = hit.position;\n  return { position: [x, y, z], turn, size };\n}\n\n/** Where the well would go: its floor, on level ground. */\nexport function WellOutline() {\n  const square = useMemo(() => new THREE.EdgesGeometry(\n    new THREE.BoxGeometry(SIDE, 0, SIDE)), []);\n  const turn = useRef<THREE.Group>(null);\n  return (\n    <Reticle on=\"level\" onHit={(hit) => {\n      const camera = ar.parts?.camera;\n      const place = camera && placeAt(hit, ar.session, camera);\n      if (!place || !turn.current) return;\n      turn.current.rotation.y = place.turn;\n      turn.current.scale.setScalar(CELL * place.size);\n    }}>\n      <group ref={turn}>\n        <lineSegments geometry={square}>\n          <lineBasicMaterial color=\"#ffffff\" />\n        </lineSegments>\n      </group>\n    </Reticle>\n  );\n}\n\n/** Where a cell's middle is, in cells, the well's floor at 0. */\nfunction middleOf([x, y, z]: Cell, into: THREE.Vector3) {\n  return into.set(x - SIDE / 2 + 0.5, y + 0.5, z - SIDE / 2 + 0.5);\n}\n\n/** The well where it was put: held there by the session. */\nexport function PlacedWell({ place, well, inCells, onLocated }: {\n  place: Place;\n  well: Well;\n  /** The group in cells, for the controls. */\n  inCells: React.RefObject<THREE.Group | null>;\n  /** Told whether the tracking knows where the well is. */\n  onLocated: (located: boolean) => void;\n}) {\n  const quaternion = useMemo(() => new THREE.Quaternion()\n    .setFromAxisAngle(new THREE.Vector3(0, 1, 0), place.turn)\n    .toArray() as [number, number, number, number], [place]);\n  return (\n    <Held name=\"well\" position={place.position}\n      quaternion={quaternion} onLocated={onLocated}>\n      {/* Inside, one unit is a cell. */}\n      <group ref={inCells} scale={CELL * place.size}>\n        <Glass />\n        <Cubes well={well} />\n      </group>\n    </Held>\n  );\n}\n\n/** The glass: a box open at the top, and the floor's grid. */\nfunction Glass() {\n  const edges = useMemo(() => new THREE.EdgesGeometry(\n    new THREE.BoxGeometry(SIDE, LAYERS, SIDE))\n    .translate(0, LAYERS / 2, 0), []);\n  const grid = useMemo(() => new THREE.GridHelper(SIDE, SIDE,\n    '#cdb2f5', '#cdb2f5'), []);\n  return (\n    <>\n      <mesh position-y={LAYERS / 2} renderOrder={1}>\n        <boxGeometry args={[SIDE, LAYERS, SIDE]} />\n        <meshStandardMaterial color=\"#dfe5ff\" transparent\n          opacity={0.12} depthWrite={false}\n          side={THREE.DoubleSide} />\n      </mesh>\n      <lineSegments geometry={edges}>\n        <lineBasicMaterial color=\"#eef0ff\" />\n      </lineSegments>\n      <primitive object={grid} position-y={0.01} />\n    </>\n  );\n}\n\n/** Each layer's colour, from the floor up. */\nconst LAYER_COLOURS = ['#5a3fd8', '#8547e0', '#b05bcd',\n  '#dd769c', '#ef8f7f', '#ffb44f'].map((c) => new THREE.Color(c));\nconst FALLING = new THREE.Color('#eef0ff');\nconst MOST = SIDE * SIDE * LAYERS;\n\n/** The settled cubes, the falling piece and where it would land. */\nfunction Cubes({ well }: { well: Well }) {\n  const cubes = useRef<THREE.InstancedMesh>(null);\n  const ghost = useRef<THREE.InstancedMesh>(null);\n  const kept = useMemo(() => ({\n    at: new THREE.Vector3(), matrix: new THREE.Matrix4(),\n  }), []);\n\n  // Every frame, from the rules as they stand.\n  useARFrame(() => {\n    const mesh = cubes.current;\n    const shadow = ghost.current;\n    if (!mesh || !shadow) return;\n    const { at, matrix } = kept;\n    let n = 0;\n    const put = (cell: Cell, colour: THREE.Color) => {\n      matrix.makeScale(0.92, 0.92, 0.92)\n        .setPosition(middleOf(cell, at));\n      mesh.setMatrixAt(n, matrix);\n      mesh.setColorAt(n, colour);\n      n += 1;\n    };\n    for (let y = 0; y < LAYERS; y += 1) {\n      for (let z = 0; z < SIDE; z += 1) {\n        for (let x = 0; x < SIDE; x += 1) {\n          if (well.isFilled(x, y, z)) {\n            put([x, y, z], LAYER_COLOURS[y]);\n          }\n        }\n      }\n    }\n    for (const cell of well.piece) put(cell, FALLING);\n    mesh.count = n;\n    mesh.instanceMatrix.needsUpdate = true;\n    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;\n    // Where the piece would land: faint cubes below it.\n    const fall = well.landing();\n    well.piece.forEach(([x, y, z], i) => {\n      matrix.makeScale(0.96, 0.96, 0.96)\n        .setPosition(middleOf([x, y - fall, z], at));\n      shadow.setMatrixAt(i, matrix);\n    });\n    shadow.count = fall > 0 ? well.piece.length : 0;\n    shadow.instanceMatrix.needsUpdate = true;\n  }, ar);\n\n  return (\n    <>\n      <instancedMesh ref={cubes} args={[undefined, undefined, MOST]}\n        frustumCulled={false}>\n        <boxGeometry />\n        <meshStandardMaterial roughness={0.35} />\n      </instancedMesh>\n      <instancedMesh ref={ghost} args={[undefined, undefined, 4]}\n        frustumCulled={false}>\n        <boxGeometry />\n        <meshBasicMaterial color=\"#cdb2f5\" transparent\n          opacity={0.25} depthWrite={false} />\n      </instancedMesh>\n    </>\n  );\n}\n"
+ },
+ {
+  "path": "src/ar.ts",
+  "text": "import {\n  preferenceFromAddress, threadFromAddress,\n} from 'quar-engine';\nimport { createAR } from 'quar-engine/react';\nimport { engineWorker, loadEngine } from 'quar-engine/load';\n\n// One AR session for the page: the <Canvas> runs it, a button\n// starts it, and the hooks read how it stands.\nexport const ar = createAR({\n  engine: loadEngine,\n  engineWorker,\n  // ?tracking=preview in the address: a made-up room on a computer.\n  prefer: preferenceFromAddress(),\n  engineThread: threadFromAddress(),\n});\n\n// For the browser's console: ar.session, ar.parts.scene.\ndeclare global {\n  interface Window {\n    ar: typeof ar;\n  }\n}\nwindow.ar = ar;\n"
+ },
+ {
+  "path": "src/controls.ts",
+  "text": "import { useEffect, useRef } from 'react';\nimport * as THREE from 'three';\nimport { isTap, isThePages, takeEvent } from 'quar-engine';\nimport { useAR } from 'quar-engine/react';\nimport { ar } from './ar';\n\n/**\n * The well's sides as you see it now: which of its axes, and\n * which way along it, is your right, and which is away from\n * you; each as a cell's move [dx, dz].\n */\nexport function sidesAsSeen(\n  inCells: THREE.Object3D, camera: THREE.Camera,\n) {\n  const toWell = inCells.getWorldQuaternion(new THREE.Quaternion())\n    .invert();\n  const seen = (x: number, y: number, z: number) =>\n    new THREE.Vector3(x, y, z)\n      .applyQuaternion(camera.getWorldQuaternion(\n        new THREE.Quaternion()))\n      .applyQuaternion(toWell);\n  const right = seen(1, 0, 0);\n  // Up the screen, laid flat: ahead, or the top of the screen\n  // where the phone looks straight down.\n  const away = seen(0, 0, -1).add(seen(0, 1, 0));\n  return { right: nearest(right), away: nearest(away) };\n}\n\n/** The level axis of the well nearest a direction, as a move. */\nfunction nearest(v: THREE.Vector3): [number, number] {\n  return Math.abs(v.x) >= Math.abs(v.z)\n    ? [Math.sign(v.x), 0] : [0, Math.sign(v.z)];\n}\n\n/** What the fingers ask of the game. */\nexport interface Moves {\n  move(side: 'left' | 'right' | 'away' | 'near'): void;\n  turn(): void;\n  drop(): void;\n}\n\n/** Pixels a drag goes for each cell the piece slides. */\nconst STEP_PX = 40;\n\n/**\n * Fingers on the view: a drag slides the piece, a tap turns\n * it, a quick swipe down drops it. `playing` says whether the\n * game wants them now.\n */\nexport function useFingers(moves: Moves, playing: boolean) {\n  const { session } = useAR(ar);\n  const latest = useRef({ moves, playing });\n  latest.current = { moves, playing };\n\n  useEffect(() => {\n    if (!session) return;\n    const stage = session.stage;\n    let down: { x: number; y: number; at: number } | null = null;\n    let slid = [0, 0];\n\n    const press = (event: PointerEvent) => {\n      // The page's buttons are theirs; and a mouse is left to\n      // look round the made-up room.\n      if (!latest.current.playing || isThePages(event.target)\n        || event.pointerType !== 'touch') return;\n      // Taken: the made-up room does not turn with the drag.\n      takeEvent(event);\n      down = { x: event.clientX, y: event.clientY,\n        at: event.timeStamp };\n      slid = [0, 0];\n    };\n\n    const drag = (event: PointerEvent) => {\n      if (!down) return;\n      const dx = event.clientX - down.x - slid[0];\n      const dy = event.clientY - down.y - slid[1];\n      // A step at a time, along whichever way it went most.\n      if (Math.abs(dx) >= STEP_PX && Math.abs(dx) > Math.abs(dy)) {\n        latest.current.moves.move(dx > 0 ? 'right' : 'left');\n        slid[0] += Math.sign(dx) * STEP_PX;\n      } else if (Math.abs(dy) >= STEP_PX && dy < 0) {\n        latest.current.moves.move('away');\n        slid[1] -= STEP_PX;\n      } else if (dy >= STEP_PX && event.timeStamp - down.at > 250) {\n        // Slowly down is nearer; quickly, it is a swipe.\n        latest.current.moves.move('near');\n        slid[1] += STEP_PX;\n      }\n    };\n\n    const lift = (event: PointerEvent) => {\n      const was = down;\n      down = null;\n      if (!was) return;\n      const dx = event.clientX - was.x;\n      const dy = event.clientY - was.y;\n      const ms = event.timeStamp - was.at;\n      if (isTap(Math.hypot(dx, dy), ms)) {\n        latest.current.moves.turn();\n      } else if (dy > 2 * STEP_PX && dy > 2 * Math.abs(dx)\n        && ms < 250) {\n        latest.current.moves.drop();\n      }\n    };\n\n    stage.addEventListener('pointerdown', press, true);\n    window.addEventListener('pointermove', drag, true);\n    window.addEventListener('pointerup', lift, true);\n    return () => {\n      stage.removeEventListener('pointerdown', press, true);\n      window.removeEventListener('pointermove', drag, true);\n      window.removeEventListener('pointerup', lift, true);\n    };\n  }, [session]);\n}\n"
+ },
+ {
+  "path": "src/main.tsx",
+  "text": "import { StrictMode } from 'react';\nimport { createRoot } from 'react-dom/client';\nimport { App } from './App';\n\ncreateRoot(document.getElementById('root')!).render(\n  <StrictMode>\n    <App />\n  </StrictMode>,\n);\n"
+ },
+ {
+  "path": "src/rules.ts",
+  "text": "/** The well: three cells by three, six layers deep. */\nexport const SIDE = 3;\nexport const LAYERS = 6;\n/** A cell's side in metres: the well is 18 cm square, 36 cm tall. */\nexport const CELL = 0.06;\n\n/** A cell of the well: across (x), up (y) and towards you (z). */\nexport type Cell = [number, number, number];\n\n/** The pieces: flat, of one to three cubes. */\nconst SHAPES: Cell[][] = [\n  [[0, 0, 0]],\n  [[0, 0, 0], [1, 0, 0]],\n  [[0, 0, 0], [1, 0, 0], [2, 0, 0]],\n  [[0, 0, 0], [1, 0, 0], [0, 0, 1]],\n];\n\n/** What happened, for the sounds. */\nexport type Happened =\n  | 'start' | 'move' | 'turn' | 'land' | 'clear' | 'over';\n\n/** The game's rules, with nothing of drawing or of the phone. */\nexport class Well {\n  /** Settled cubes: 1 where one lies, by `at(x, y, z)`. */\n  filled = new Uint8Array(SIDE * SIDE * LAYERS);\n  /** The falling piece's cells; none once the game is over. */\n  piece: Cell[] = [];\n  score = 0;\n  over = true;\n  /** Seconds until the piece falls a layer. */\n  private wait = 0;\n  private heard = new Set<(what: Happened) => void>();\n\n  /** Calls `hear(what)` when something happens; gives its undo. */\n  hear(hear: (what: Happened) => void) {\n    this.heard.add(hear);\n    return () => {\n      this.heard.delete(hear);\n    };\n  }\n\n  start() {\n    this.filled.fill(0);\n    this.score = 0;\n    this.over = false;\n    this.tell('start');\n    this.next();\n  }\n\n  /** Ends the game where it is, without a word. */\n  stop() {\n    this.over = true;\n    this.piece = [];\n  }\n\n  /** Seconds between layers: quicker as the score grows. */\n  private get pace() {\n    return Math.max(0.25, 0.9 - this.score * 0.03);\n  }\n\n  /** Time passes: `seconds` since the frame before. */\n  step(seconds: number) {\n    if (this.over) return;\n    this.wait -= Math.min(seconds, 0.5);\n    while (this.wait <= 0 && !this.over) {\n      this.wait += this.pace;\n      if (!this.shift(0, -1, 0)) this.settle();\n    }\n  }\n\n  /** Slides the piece a cell across (dx) or towards you (dz). */\n  move(dx: number, dz: number) {\n    if (this.shift(dx, 0, dz)) this.tell('move');\n  }\n\n  /** A quarter turn about up, about the piece's first cube. */\n  turn() {\n    if (this.over) return;\n    const [x0, , z0] = this.piece[0];\n    const turned = this.piece.map(([x, y, z]): Cell =>\n      [x0 + (z - z0), y, z0 - (x - x0)]);\n    // Against a wall, a cell aside may make room for it.\n    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0],\n      [0, 1], [0, -1]]) {\n      const tried = turned.map(([x, y, z]): Cell =>\n        [x + dx, y, z + dz]);\n      if (this.fits(tried)) {\n        this.piece = tried;\n        this.tell('turn');\n        return;\n      }\n    }\n  }\n\n  /** Drops the piece as far as it goes, where it settles. */\n  drop() {\n    if (this.over) return;\n    while (this.shift(0, -1, 0));\n    this.settle();\n  }\n\n  /** How many layers the piece would fall if dropped now. */\n  landing() {\n    let fall = 0;\n    const below = (n: number) =>\n      this.piece.map(([x, y, z]): Cell => [x, y - n, z]);\n    while (this.piece.length && this.fits(below(fall + 1))) {\n      fall += 1;\n    }\n    return fall;\n  }\n\n  /** Whether a cell is filled. */\n  isFilled(x: number, y: number, z: number) {\n    return this.filled[(y * SIDE + z) * SIDE + x] === 1;\n  }\n\n  /** Whether cells are all inside the well and free. */\n  private fits(cells: Cell[]) {\n    return cells.every(([x, y, z]) =>\n      x >= 0 && x < SIDE && z >= 0 && z < SIDE &&\n      y >= 0 && y < LAYERS && !this.isFilled(x, y, z));\n  }\n\n  /** Moves the piece if it fits there; says whether it did. */\n  private shift(dx: number, dy: number, dz: number) {\n    if (this.over) return false;\n    const moved = this.piece.map(([x, y, z]): Cell =>\n      [x + dx, y + dy, z + dz]);\n    if (!this.fits(moved)) return false;\n    this.piece = moved;\n    return true;\n  }\n\n  /** The piece stays where it is; full layers go. */\n  private settle() {\n    for (const [x, y, z] of this.piece) {\n      this.filled[(y * SIDE + z) * SIDE + x] = 1;\n    }\n    const layer = SIDE * SIDE;\n    let cleared = 0;\n    for (let y = LAYERS - 1; y >= 0; y -= 1) {\n      const cells = this.filled.subarray(y * layer, (y + 1) * layer);\n      if (!cells.every((filled) => filled === 1)) continue;\n      // What lies above comes down a layer.\n      this.filled.copyWithin(y * layer, (y + 1) * layer);\n      this.filled.fill(0, (LAYERS - 1) * layer);\n      cleared += 1;\n    }\n    this.score += cleared;\n    this.tell(cleared ? 'clear' : 'land');\n    this.next();\n  }\n\n  /** A new piece at the top, in the middle; none: game over. */\n  private next() {\n    const shape = SHAPES[Math.floor(Math.random() * SHAPES.length)];\n    this.piece = shape.map(([x, y, z]): Cell =>\n      [x, LAYERS - 1 + y, z + 1]);\n    this.wait = this.pace;\n    if (!this.fits(this.piece)) {\n      this.over = true;\n      this.piece = [];\n      this.tell('over');\n    }\n  }\n\n  private tell(what: Happened) {\n    for (const hear of this.heard) hear(what);\n  }\n}\n"
+ },
+ {
+  "path": "src/sound.ts",
+  "text": "import type { Happened } from './rules';\n\nlet context: AudioContext | null = null;\n\n/** From a tap: a browser lets a page make sound only after one. */\nexport function wakeSound() {\n  context ??= new AudioContext();\n  if (context.state === 'suspended') void context.resume();\n}\n\n/** A note for each thing that happens, made as it plays. */\nconst NOTES: Record<Happened, [hertz: number, seconds: number]> = {\n  start: [660, 0.15],\n  move: [1800, 0.04],\n  turn: [2400, 0.05],\n  land: [330, 0.12],\n  clear: [880, 0.5],\n  over: [196, 0.9],\n};\n\nexport function play(what: Happened) {\n  if (!context || context.state !== 'running') return;\n  const [hertz, seconds] = NOTES[what];\n  const now = context.currentTime;\n  const tone = context.createOscillator();\n  tone.type = what === 'clear' ? 'triangle' : 'sine';\n  tone.frequency.setValueAtTime(hertz, now);\n  if (what === 'clear') {\n    // Up an octave as it rings.\n    tone.frequency.exponentialRampToValueAtTime(hertz * 2,\n      now + seconds / 2);\n  }\n  // Struck, then dying away: no click at either end.\n  const loud = context.createGain();\n  loud.gain.setValueAtTime(0.0001, now);\n  loud.gain.exponentialRampToValueAtTime(0.25, now + 0.005);\n  loud.gain.exponentialRampToValueAtTime(0.0001, now + seconds);\n  tone.connect(loud).connect(context.destination);\n  tone.start(now);\n  tone.stop(now + seconds + 0.02);\n}\n"
+ },
+ {
+  "path": "tsconfig.json",
+  "text": "{\n  \"compilerOptions\": {\n    \"target\": \"ES2022\",\n    \"module\": \"ESNext\",\n    \"moduleResolution\": \"bundler\",\n    \"jsx\": \"react-jsx\",\n    \"lib\": [\"ES2022\", \"DOM\", \"DOM.Iterable\"],\n    \"strict\": true,\n    \"noEmit\": true,\n    \"skipLibCheck\": true,\n    \"isolatedModules\": true\n  },\n  \"include\": [\"src\"]\n}\n"
+ },
+ {
+  "path": "vite.config.js",
+  "text": "import { defineConfig } from 'vite';\n\nexport default defineConfig({\n  // QUAR finds its engine's WebAssembly and its worker beside its\n  // own files: Vite must serve the package as it is, not bundle it\n  // beforehand with the other dependencies.\n  optimizeDeps: { exclude: ['quar-engine'] },\n  // The tracker's worker is a module, as the page is.\n  worker: { format: 'es' },\n  // Paths relative to the page: dist/ works in any folder of a site.\n  base: './',\n  // Three.js alone is about 700 KB: one script is fine at this size.\n  build: { chunkSizeWarningLimit: 1600 },\n});\n"
+ },
+ {
+  "path": "README.md",
+  "text": "# A game on your table\n\nThe finished project of QUAR's tutorial \"A game on your table\"\n(https://engine.quar.pro/tutorials/game.html): cubes falling into a glass\nwell on a table, steered by fingers and buttons that go by how you see the\nwell, with sounds made in code. React, React Three Fiber and QUAR.\n\n## Running it\n\nYou need Node.js 20.19 or later (Vite 8 asks for it). In this folder:\n\n    npm install\n    npm run dev\n\nThen open the address Vite gives, with `?tracking=preview` at its end, on\nthis computer: a made-up room stands in for a phone's camera. Drag to look\nround, and walk with W, A, S and D.\n\n## On a phone\n\nA phone gives the camera and the motion sensors only to a page served over\nHTTPS (or from localhost). `npm run build` writes the page to `dist/`; put\nthat folder on any HTTPS host (GitHub Pages will do). On Android, over a USB\ncable, Chrome's port forwarding (chrome://inspect/#devices) from port 5173\nto localhost:5173 serves `npm run dev` to the phone as localhost.\n\n## QUAR\n\nQUAR is not on npm yet. Its package is here, in `quar-engine/`, and\npackage.json installs it from that folder:\n\n    \"quar-engine\": \"file:./quar-engine\"\n\nOnce it is on npm, run `npm install quar-engine`, which puts the version from\nnpm in package.json in its place, then delete `quar-engine/`.\n\n`quar-engine/` is the package as QUAR's site carries it: ES modules only (the\nCommonJS build is left out, and so are the package.json's `main` and\n`require` that name it), with the engine in `engine/`. SOURCE.txt says where\nand when these files were put together.\n\n## Licences\n\nQUAR is MIT (quar-engine/LICENSE). React, React Three Fiber, Three.js and\nVite come from npm under their own licences (all MIT).\n"
+ },
+ {
+  "path": "quar-engine/LICENSE",
+  "text": "MIT License\n\nCopyright (c) 2026 Funway Interactive SRL\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n"
+ },
+ {
+  "path": "quar-engine/package.json",
+  "url": "../assets/quar-engine/package.json"
+ },
+ {
+  "path": "quar-engine/README.md",
+  "url": "../assets/quar-engine/README.txt"
+ },
+ {
+  "path": "quar-engine/load.js",
+  "url": "../assets/quar-engine/load.js?v=52d9bcbb1f"
+ },
+ {
+  "path": "quar-engine/load.d.ts",
+  "url": "../assets/quar-engine/load.d.ts?v=0"
+ },
+ {
+  "path": "quar-engine/worker.js",
+  "url": "../assets/quar-engine/worker.js?v=52d9bcbb1f"
+ },
+ {
+  "path": "quar-engine/dist/quar-sdk.esm.js",
+  "url": "../assets/quar-engine/quar-sdk.esm.js?v=52d9bcbb1f"
+ },
+ {
+  "path": "quar-engine/dist/quar-sdk.d.ts",
+  "url": "../assets/quar-engine/quar-sdk.d.ts?v=0"
+ },
+ {
+  "path": "quar-engine/dist/quar-react.js",
+  "url": "../assets/quar-engine/quar-react.js?v=52d9bcbb1f"
+ },
+ {
+  "path": "quar-engine/dist/quar-react.d.ts",
+  "url": "../assets/quar-engine/quar-react.d.ts?v=0"
+ },
+ {
+  "path": "quar-engine/engine/quar_engine.js",
+  "url": "../pkg/quar_engine.js?v=52d9bcbb1f"
+ },
+ {
+  "path": "quar-engine/engine/quar_engine.d.ts",
+  "url": "../pkg/quar_engine.d.ts?v=0"
+ },
+ {
+  "path": "quar-engine/engine/quar_engine_bg.wasm",
+  "url": "../pkg/quar_engine_bg.wasm?v=52d9bcbb1f"
  },
  {
   "path": "quar-engine/engine/quar_engine_bg.wasm.d.ts",

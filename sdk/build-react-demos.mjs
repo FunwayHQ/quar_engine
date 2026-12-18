@@ -19,8 +19,8 @@ const sdk = dirname(fileURLToPath(import.meta.url));
 const site = join(sdk, '..', 'site', 'react');
 const assets = join(sdk, '..', 'docs', 'assets');
 
-export const DEMOS = ['sticky-notes', 'room-planner'];
-export const PROJECTS = ['sticky-notes'];
+export const DEMOS = ['sticky-notes', 'room-planner', 'glasswell'];
+export const PROJECTS = ['sticky-notes', 'table-game'];
 const only = process.env.QUAR_DEMOS?.split(',');
 
 const builds = [

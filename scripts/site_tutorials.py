@@ -110,6 +110,15 @@ DOWNLOADS = {
         "button": "Download the React project",
         "says": "A zip of about {size}, put together in your browser from this site's own files. Then npm install.",
     },
+    # The game tutorial's project, laid out as the React one.
+    "game": {
+        "folder": "quar-table-game",
+        "readme": "README.md",
+        "readme_from": "README-game.md",
+        "export": "GAME_FILES",
+        "button": "Download the game's project",
+        "says": "A zip of about {size}, put together in your browser from this site's own files. Then npm install.",
+    },
     # QUAR's skill for AI assistants, the folder as the plugin in the
     # repository has it (plugins/quar/skills/ar-pages), for the Claude app
     # and ChatGPT, which take a skill as a zip with its folder at the root.
@@ -126,7 +135,8 @@ STARTER = ("starter",)
 FACES_AND_HANDS = ("faces-and-hands",)
 SKY = ("sky",)
 SPLAT = ("splat",)
-REACT = ("react",)
+# The projects: Vite projects with QUAR's npm package as a folder.
+REACT = ("react", "game")
 # The skill's own folder, and the pages of it a tutorial shows: the starter
 # page the skill begins from, served on the site as a finished page is.
 SKILL_FOLDER = ("plugins", "quar", "skills", "ar-pages")
@@ -135,9 +145,9 @@ SKILL_PAGES = ("three-page.html",)
 SESSION = ("starter", "sky", "splat")
 # MediaPipe: faces and hands, and the sky.
 MEDIAPIPE_ZIPS = ("faces-and-hands", "sky")
-# The zips of pages that load Three.js from beside them: the React project
-# has it from npm, and the skill fetches it.
-ALL = tuple(name for name in DOWNLOADS if name not in ("react", "skill"))
+# The zips of pages that load Three.js from beside them: the projects have
+# it from npm, and the skill fetches it.
+ALL = tuple(name for name in DOWNLOADS if name not in (*REACT, "skill"))
 
 # MediaPipe's runtime as the face and hands modules use it (named by its
 # version, untagged: a new version is a new folder).

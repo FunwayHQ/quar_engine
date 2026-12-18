@@ -9,8 +9,87 @@ All notable changes to QUAR Engine are documented in this file.
 - **The room planner works on an iPhone** (2026-12-18, the user's word:
   "works well"), on the QUAR engine. Not yet tried on Android. Its page,
   the landing page, the README and `llms.txt` say so.
+- **Sticky notes on walls works on an iPhone** too (2026-12-18, the
+  user's word: "works fine"), on the QUAR engine. Not yet tried on
+  Android; the React tutorial's page not yet on either phone.
 
 ### Added
+
+- **Glasswell, a game of falling blocks on your table, and a tutorial for
+  one** (2026-12-18, phase 14; the user named it). Written in React with
+  React Three Fiber on `quar-engine/react` and built by Vite. Neither has
+  been tried on a phone.
+  - **The game** (`docs/glasswell.html`; `site/react/glasswell.tsx`, its
+    rules in `glasswell-game.ts`, its sounds in `glasswell-sounds.ts`). A
+    glass well, 4 cells by 4 and 8 tall, stands where its outline lands on
+    a table top or the floor, one side towards the phone. It is at its real
+    size where the session knows sizes: cells of 5 cm, so 20 cm square and
+    40 cm tall. Before that it is sized as it would look from 75 cm.
+    - Nine pieces of its own, of three and four cubes, come in above the
+      rim and fall a layer at a time. They fall a sixth faster every four
+      layers cleared (1.1 s a layer at first, never under 0.14).
+    - A layer filled across is cleared, with a flash and a chime that rises
+      with the layers cleared at once.
+    - A ghost shows where the piece will land. The readout gives the score,
+      the layers cleared and the next piece. The best score is kept on the
+      device.
+  - **Controls that go by the view.**
+    - A drag slides the piece along the well's side nearest the drag as
+      seen. From the far side of the table, a drag to the right slides it
+      along the well's -x.
+    - A tap, or two fingers twisted, turns it about up.
+    - Buttons move it, turn it, tip it away and to the right as seen, pause
+      the game and drop the piece.
+    - A quick swipe down drops it.
+    - With a mouse in the made-up room, only a drag that starts on the well
+      moves the piece; elsewhere a drag still turns the view.
+    - A headset's trigger puts the well down, then drops each piece.
+  - **It waits** while the page is out of sight, and goes on only when
+    asked. It also waits while the tracking has lost the well, and goes on
+    by itself once the well is back.
+  - **Sounds made in code** (Web Audio), from the first tap, with a switch
+    under "More": glass tapped, a clink as a piece settles, a rush for a
+    drop, chimes for a cleared layer, a phrase for a new pace and for the
+    end.
+  - **What React costs**, gzipped as the site sends it: React, React DOM
+    and React Three Fiber 121 KB (393 KB unzipped), QUAR's React layer
+    2 KB, and the game itself 12 KB. Every demo also loads Three.js
+    (186 KB) and QUAR's session (117 KB), and the engine (315 KB) where it
+    does the tracking.
+- **The tutorial "A game on your table"** (`site/tutorials/game.md`,
+  twenty-first in the order, after the React tutorial). It is a Vite
+  project, `site/tutorials/projects/table-game/`: a well 3 cells by 3,
+  with cells of 6 cm and six layers, and four flat pieces of one to three
+  cubes. It covers:
+  - the grid on a surface;
+  - the rules apart from the drawing;
+  - a loop on the frame's own time (`useARFrame`'s delta, counted up to
+    half a second);
+  - waiting while out of sight or while the tracking has lost the well;
+  - controls that go by the view (`sidesAsSeen`): a drag, a tap to turn,
+    a swipe down to drop;
+  - sound made in code.
+
+  Its project comes in a zip of its own ("Download the game's project",
+  `quar-table-game.zip`), laid out as the React project's is, with QUAR's
+  package as a folder in it.
+- **Tests** (`tests/site`).
+  - Glasswell in the made-up room:
+    - put down on the table at its real size, facing the phone;
+    - pieces falling, and a layer filled and cleared;
+    - a drag, a tap, a twist and a swipe made as a touch screen's pointer
+      events, and the tip buttons;
+    - from the far side of the table, a drag going the other way in the
+      well's axes;
+    - the mouse moving the piece only from the well;
+    - waiting when asked, out of sight and while the tracking is lost;
+    - a game played out and begun again;
+    - its buttons at seven phone sizes.
+  - Glasswell on the engine, on IWER as a phone over the office's table,
+    and on IWER as a headset.
+  - The tutorial's page in the made-up room, on the engine and on IWER.
+  - The tutorial's zip, type-checked and built by Vite as a reader would,
+    then run.
 
 - **The skill for AI assistants beyond Claude Code** (2026-12-18, phase 13
   round 2; the user's choices: Codex installs the plugin from this

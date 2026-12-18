@@ -5,8 +5,8 @@
  * and hands (their two pages, the face and hands modules, MediaPipe and its
  * models, Three.js); the sky (its page, QUAR, the sky module, MediaPipe and
  * the sky model, Three.js); the splat (its page, QUAR, World Labs' Spark,
- * the splat, Three.js); the React project (its sources, and QUAR's npm
- * package as a folder); and QUAR's skill for AI assistants (its folder, to
+ * the splat, Three.js); the React project and the game's (their sources,
+ * and QUAR's npm package as a folder); and QUAR's skill for AI assistants (its folder, to
  * upload to the Claude app or ChatGPT). What goes in each is listed by
  * scripts/build-site.py (quar-starter-files.js), the finished pages as a
  * reader writes them. This file fetches what is not written there, and
@@ -18,12 +18,13 @@
  * `#sky-status`), quar-sky.zip; `#splat-btn` (and `#splat-status`),
  * quar-splat.zip; `#react-btn` (and `#react-status`), quar-sticky-notes.zip,
  * the React tutorial's Vite project with QUAR's npm package as a folder;
- * `#skill-btn` (and `#skill-status`), ar-pages.zip, the skill.
+ * `#game-btn` (and `#game-status`), quar-table-game.zip, the game
+ * tutorial's, laid out the same way; `#skill-btn` (and `#skill-status`), ar-pages.zip, the skill.
  */
 
 import {
-  FACES_AND_HANDS_FILES, REACT_FILES, SKILL_FILES, SKY_FILES, SPLAT_FILES, STARTER_FILES,
-} from './quar-starter-files.js?v=4f834e74ef';
+  FACES_AND_HANDS_FILES, GAME_FILES, REACT_FILES, SKILL_FILES, SKY_FILES, SPLAT_FILES, STARTER_FILES,
+} from './quar-starter-files.js?v=52d9bcbb1f';
 
 /**
  * The zips, by name: the folder each unpacks into, what it holds, and its
@@ -72,6 +73,15 @@ export const DOWNLOADS = {
     source: 'SOURCE.txt',
     readme: 'README.md',
     what: "the React tutorial's project, with QUAR's npm\npackage (quar-engine) as a folder, quar-engine/",
+    again: 'download the zip again, copy its quar-engine/\nfolder over this one and run npm install; or,\nonce QUAR is on npm, install it from there.',
+  },
+  // The game tutorial's Vite project, laid out as the React one.
+  game: {
+    folder: 'quar-table-game',
+    files: GAME_FILES,
+    source: 'SOURCE.txt',
+    readme: 'README.md',
+    what: "the game tutorial's project, with QUAR's npm\npackage (quar-engine) as a folder, quar-engine/",
     again: 'download the zip again, copy its quar-engine/\nfolder over this one and run npm install; or,\nonce QUAR is on npm, install it from there.',
   },
   // A skill, uploaded whole (its folder at the zip's root): the person
@@ -192,7 +202,7 @@ function sourceText(download, date) {
 
 /**
  * A zip (`name`: 'starter' unless given, 'faces-and-hands', 'sky',
- * 'splat', 'react' or 'skill').
+ * 'splat', 'react', 'game' or 'skill').
  * `onProgress(done, all)` is told as the files come. Throws if a file
  * cannot be fetched.
  */

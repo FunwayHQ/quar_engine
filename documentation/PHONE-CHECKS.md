@@ -13,7 +13,8 @@ things put down on a dashed outline on the floor once it is found, check
 the phone is aimed (the evening of 17 December), check 20 from the one
 that adds moving, turning and sizing with the fingers, and check 21 from
 the one that adds the distance check. Check 30 is for a computer first:
-the skill in the Claude app and in Codex.
+the skill in the Claude app and in Codex. Headsets have a list of their
+own, for when there is one to hand: `headset.md`.
 
 For each page, tell me which phone and which browser, and take a
 screenshot with **More** open. More says what ran (the browser's own AR,
@@ -776,6 +777,9 @@ engine with a made-up camera, on an emulated phone and an emulated headset.
 
 <https://engine.quar.pro/sticky-notes.html>
 
+Tried on the iPhone on 2026-12-18: it works fine (the user's word). What
+follows was not reported item by item; on the A51 it is still to try.
+
 - On the iPhone (the engine), point at a wall with something on it and
   move a step to the side. Does the square come onto the wall? Write a
   note, choose a colour, and press **Stick it on the wall**: is it flat on
@@ -855,6 +859,42 @@ Mac only.
 - If your workspace in ChatGPT offers skills (**Skills**, **Add**,
   **Upload from your computer**), upload the same zip and ask the same:
   what happens?
+
+### 31. Glasswell, and the game tutorial's page (either phone, at a table)
+
+New on 2026-12-18 and not yet tried on a phone: a game of falling blocks in
+a glass well on a table, written in React. Everything was checked in the
+made-up room, on the engine there, and on an emulated phone and headset.
+
+<https://engine.quar.pro/glasswell.html>
+
+- Point the phone at a table top and move it a little until the outline
+  lands, then **Place the well**. Does it stand on the table, one side
+  towards you, about 20 cm square and 40 cm tall (it says its size under
+  **More**)? On the iPhone, how long before **Place the well** could be
+  pressed?
+- Play a game. Does a drag to the right slide the piece to the right as
+  you see it? Walk round to the other side of the table and drag again:
+  is it still the way your finger went? Does a tap turn it, and two
+  fingers twisted? Do **Tip away** and **Tip right** tip it the way their
+  names say, as you see it? Does a quick swipe down drop it?
+- Fill a layer. Does it clear with a flash and a chime? Are the sounds
+  heard from the phone's speaker, and do they go off with **More**'s
+  switch?
+- Turn the phone away from the table until the well is out of view, then
+  back: does the game wait, and go on by itself once the well is back?
+  Switch to another app and back: does it wait for **Go on**?
+- Does the well stay on the table while you play, or does it drift?
+  How large do the cells look against what tracking holds: would larger
+  cells be easier?
+- Is the page smooth to play (under **More**, the frames a second), and
+  does anything warm the phone?
+
+<https://engine.quar.pro/tutorials/try/table-game.html>
+
+- **Put the well down** on a table. Do **Left**, **Right**, **Away** and
+  **Nearer** go that way as you see it, from either side of the table? Does
+  a tap turn the piece, and a quick swipe down drop it?
 
 ## When something goes wrong
 

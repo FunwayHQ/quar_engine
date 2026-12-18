@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Sticky notes on walls", "description": "Sticky notes on your walls in the phone's browser: written in a React form, stuck where you point, and kept in a list beside the view. Made with React and React Three Fiber on QUAR.", "url": "https://engine.quar.pro/sticky-notes.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=4f834e74ef">
+  <link rel="stylesheet" href="assets/quar.css?v=52d9bcbb1f">
   <style>
     .actions {
       flex-direction: column;
@@ -320,7 +320,7 @@
       <p data-backend="engine">The engine finds a wall once the phone has travelled a step or so sideways while looking at it, and only where there is something on it to see: pictures, shelves, a door, a patterned paper. A bare white wall gives it nothing to hold on to.</p>
       <p data-backend="engine">A note is 15 cm square once the engine knows its sizes: from the floor, taking the phone to be held 1.4 m above it when you started, or from distances measured from the phone's motion (move the phone side to side for a few seconds). Until then its size is a guess from how far away the wall looks.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here: it finds the walls and measures them, so a note is 15 cm square. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
-      <p>Not yet tried on a phone.</p>
+      <p>Tried on an iPhone, where it works, on this engine. Not yet tried on an Android phone.</p>
     </section>
 
     <p class="hint" id="hint" hidden>Point at a wall with something on it and take a step sideways.</p>
@@ -335,7 +335,7 @@
       <p class="start-lede">Write a note, point at a wall and stick it there. Tap a note to choose it; your notes are listed beside the view, to write again, take down or stick somewhere else. Made with React and React Three Fiber.</p>
       <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
-      <p class="start-note">Not yet tried on a phone. Uses the camera and the motion sensor. Your notes' words are kept on this device only.</p>
+      <p class="start-note">Works on an iPhone; not yet tried on Android. Uses the camera and the motion sensor. Your notes' words are kept on this device only.</p>
       <a class="start-back" href="index.html">All demos</a>
     </section>
   </main>
@@ -343,10 +343,10 @@
   <script type="importmap">
   {
     "imports": {
-      "three": "./assets/vendor/three.module.min.js?v=4f834e74ef",
-      "three/addons/loaders/GLTFLoader.js": "./assets/vendor/GLTFLoader.min.js?v=4f834e74ef",
-      "three/addons/environments/RoomEnvironment.js": "./assets/vendor/RoomEnvironment.min.js?v=4f834e74ef",
-      "quar-engine": "./assets/quar-sdk.js?v=4f834e74ef"
+      "three": "./assets/vendor/three.module.min.js?v=52d9bcbb1f",
+      "three/addons/loaders/GLTFLoader.js": "./assets/vendor/GLTFLoader.min.js?v=52d9bcbb1f",
+      "three/addons/environments/RoomEnvironment.js": "./assets/vendor/RoomEnvironment.min.js?v=52d9bcbb1f",
+      "quar-engine": "./assets/quar-sdk.js?v=52d9bcbb1f"
     }
   }
   </script>
@@ -355,8 +355,8 @@
     import * as THREE from 'three';
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-    } from './assets/quar-demo.js?v=4f834e74ef';
-    import { startStickyNotes, onTheWall } from './assets/quar-sticky-notes.js?v=4f834e74ef';
+    } from './assets/quar-demo.js?v=52d9bcbb1f';
+    import { startStickyNotes, onTheWall } from './assets/quar-sticky-notes.js?v=52d9bcbb1f';
 
     // The React app: its canvas in the stage, its form and list in the
     // footer. The session is made by QUAR's React layer from the canvas's
