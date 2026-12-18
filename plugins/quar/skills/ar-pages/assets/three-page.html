@@ -38,18 +38,20 @@
   </style>
 </head>
 <body>
-  <div id="stage">
-    <canvas id="scene"></canvas>
-    <p id="hint" hidden></p>
-    <button id="place-btn" type="button" hidden disabled>Place</button>
-  </div>
+  <main>
+    <div id="stage">
+      <canvas id="scene"></canvas>
+      <p id="hint" hidden></p>
+      <button id="place-btn" type="button" hidden disabled>Place</button>
+    </div>
 
-  <div id="start">
-    <h1>AR page</h1>
-    <p>Point your phone at a floor, a table or a wall, then tap Place.</p>
-    <button id="start-btn" type="button" disabled>Start</button>
-    <p id="start-error" hidden></p>
-  </div>
+    <div id="start">
+      <h1>AR page</h1>
+      <p>Point your phone at a floor, a table or a wall, then tap Place.</p>
+      <button id="start-btn" type="button" disabled>Start</button>
+      <p id="start-error" hidden></p>
+    </div>
+  </main>
 
   <script type="module">
     import * as THREE from 'three';

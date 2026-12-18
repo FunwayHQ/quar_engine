@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Puts QUAR's files in a folder, beside the page that uses them:
 //
-//   node get-quar.mjs <folder> [--ref <tag, branch or commit>] [--from <checkout>] [--aframe] [--no-three] [--page <name> ...]
+//   node get-quar.mjs <folder> [--ref <tag, branch or commit>] [--from <checkout>] [--via git] [--aframe] [--no-three] [--page <name> ...]
 //
 // It writes two folders inside <folder> and touches nothing else there:
 //
@@ -31,14 +31,24 @@
 // or from a checkout of the repository on this machine (--from, or the
 // QUAR_FROM environment variable). Needs Node 18 or later.
 //
+// From GitHub they come from raw.githubusercontent.com (and the commit a
+// branch names from api.github.com). Where those cannot be reached and git
+// is on this machine, they come through git from github.com alone, as much
+// of the repository as these files need (--via git does that from the
+// start): a sandbox that lets out only to github.com, as the Claude app's
+// does, then still has them. Nothing is written until every file is read.
+//
 // Where this machine names a proxy (HTTPS_PROXY, HTTP_PROXY or their
 // lower-case forms, as a sandbox may), the files come through it on Node
 // 22.21 and later: the script runs itself again with NODE_USE_ENV_PROXY=1,
 // without which Node's fetch goes straight out.
 //
 // For tests only: QUAR_GITHUB, a server that answers in place of both
-// raw.githubusercontent.com and api.github.com.
+// raw.githubusercontent.com and api.github.com, and QUAR_GIT, a repository
+// git fetches from in place of github.com's.
 import fs from 'node:fs/promises';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -46,6 +56,7 @@ import { fileURLToPath } from 'node:url';
 const REPOSITORY = 'FunwayHQ/quar_engine';
 const RAW = process.env.QUAR_GITHUB || 'https://raw.githubusercontent.com';
 const API = process.env.QUAR_GITHUB || 'https://api.github.com';
+const GIT = process.env.QUAR_GIT || `https://github.com/${REPOSITORY}.git`;
 
 // A machine that reaches the internet only through a proxy names it in the
 // environment. Node's fetch goes through it only where NODE_USE_ENV_PROXY is
@@ -127,16 +138,21 @@ serveTracker(init().then(() => engine));
 
 function usage(problem) {
   if (problem) console.error(`get-quar: ${problem}`);
-  console.error('Usage: node get-quar.mjs <folder> [--ref <tag, branch or commit>] [--from <checkout>] [--aframe] [--no-three] [--page <name> ...]');
+  console.error('Usage: node get-quar.mjs <folder> [--ref <tag, branch or commit>] [--from <checkout>] [--via git] [--aframe] [--no-three] [--page <name> ...]');
   process.exit(2);
 }
 
 function readArguments(args) {
-  const options = { folder: null, ref: 'main', from: process.env.QUAR_FROM || null, aframe: false, three: true, pages: [] };
+  const options = { folder: null, ref: 'main', from: process.env.QUAR_FROM || null, git: false, aframe: false, three: true, pages: [] };
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (arg === '--ref') options.ref = args[(i += 1)] ?? usage('--ref needs a value');
     else if (arg === '--from') options.from = args[(i += 1)] ?? usage('--from needs a value');
+    else if (arg === '--via') {
+      const via = args[(i += 1)];
+      if (via !== 'git') usage('--via takes git');
+      options.git = true;
+    }
     else if (arg === '--page') {
       const name = args[(i += 1)] ?? usage('--page needs the name of a tutorial page, such as qr-code');
       if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) usage(`--page takes the name of a tutorial page, such as qr-code, not ${name}`);
@@ -203,9 +219,16 @@ async function fetchFrom(url, init) {
     const proxy = !named ? ''
       : toldToUseProxies() ? `Node was told to go through the proxy named in ${named}. `
       : `A proxy is named in ${named}, and Node ${process.version} does not go through one: Node 22.21 and later do. `;
-    throw new Error(`could not reach ${new URL(url).host} (${why}). ${proxy}`
+    throw unreachable(`could not reach ${new URL(url).host} (${why}). ${proxy}`
       + 'A checkout of the QUAR repository on this machine can be copied from instead: --from <checkout>.');
   }
+}
+
+/** An error that says GitHub's files could not be had from where they were asked for (git may still have them). */
+function unreachable(message) {
+  const err = new Error(message);
+  err.unreachable = true;
+  return err;
 }
 
 /** The bytes of a file of the repository, or null where it has none. */
@@ -221,7 +244,7 @@ async function readFromRepository(file, { from, at }) {
   const url = `${RAW}/${REPOSITORY}/${inAddress(at)}/${file}`;
   const response = await fetchFrom(url, { headers: { 'user-agent': 'get-quar' } });
   if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`${url} answered ${response.status} ${response.statusText}`);
+  if (!response.ok) throw unreachable(`${url} answered ${response.status} ${response.statusText}`);
   return Buffer.from(await response.arrayBuffer());
 }
 
@@ -292,26 +315,55 @@ function commitOf(checkout) {
   }
 }
 
-async function main() {
-  const options = readArguments(process.argv.slice(2));
-  const folder = path.resolve(options.folder);
-  // Where the files come from, said without this machine's own paths: the
-  // folder is meant to be published.
-  let source;
-  if (options.from) {
-    const commit = commitOf(options.from);
-    source = `a checkout of the QUAR repository${commit ? ` at commit ${commit}` : ''}`;
-  } else {
-    goThroughTheProxy();
-    const commit = await commitOnGitHub(options.ref);
-    options.at = commit ?? options.ref;
-    source = `https://github.com/${REPOSITORY} at ${options.ref}${commit && commit !== options.ref ? ` (commit ${commit})` : ''}`;
+/** Whether git is on this machine. */
+function hasGit() {
+  try {
+    execFileSync('git', ['--version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
   }
-  const where = options.from ? 'the checkout' : options.ref;
-  const { pages, files, alongside } = await readPages(options, where);
+}
 
+/**
+ * A checkout, in a folder of its own, of the files this script may read at
+ * `ref`, fetched by git from github.com (or QUAR_GIT) alone: one commit,
+ * without the history, and of its files only these (a partial clone and a
+ * sparse checkout). Its commit too.
+ */
+function checkoutWithGit(ref) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'get-quar-git-'));
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const wanted = [
+    ...[...QUAR, ...THREE, ...AFRAME].map(([file]) => file),
+    `${TUTORIAL_PAGES}/*.html`,
+    ...Object.values(PAGE_FILES),
+    ...Object.values(ALONG_WITH).flat().map(([, file]) => file),
+  ];
+  try {
+    git('init', '-q');
+    git('remote', 'add', 'origin', GIT);
+    git('-c', 'protocol.version=2', 'fetch', '-q', '--depth', '1', '--filter=blob:none', 'origin', ref);
+    const commit = git('rev-parse', 'FETCH_HEAD');
+    git('config', 'core.sparseCheckout', 'true');
+    writeFileSync(path.join(dir, '.git', 'info', 'sparse-checkout'), wanted.map((file) => `/${file}\n`).join(''));
+    git('checkout', '-q', commit);
+    return { dir, commit };
+  } catch (err) {
+    rmSync(dir, { recursive: true, force: true });
+    const lines = String(err.stderr ?? '').split('\n').map((line) => line.trim()).filter(Boolean);
+    const fatal = lines.find((line) => line.startsWith('fatal:'));
+    const said = (fatal ? fatal.slice('fatal:'.length).trim() : lines.pop()) || err.message;
+    throw new Error(`git could not fetch ${ref} from ${GIT.startsWith('file:') ? 'the repository it was given' : new URL(GIT).host} (${said})`);
+  }
+}
+
+/** Every file wanted, read: QUAR's and the libraries' (where they go, and their bytes), and the pages asked for with theirs. Nothing is written. */
+async function gather(options, where) {
+  const { pages, files, alongside } = await readPages(options, where);
   const wanted = [...QUAR, ...(options.three ? THREE : []), ...(options.aframe ? AFRAME : [])];
-  const written = [];
+  const read = [];
   for (const [file, place, needed] of wanted) {
     const bytes = await readFromRepository(file, options);
     if (bytes === null) {
@@ -319,6 +371,55 @@ async function main() {
       console.warn(`get-quar: ${file} is not there at ${where}; going on without ${place}`);
       continue;
     }
+    read.push([place, bytes]);
+  }
+  return { pages, files, alongside, read };
+}
+
+/** Every file wanted, fetched by git into a checkout of its own, read, and the checkout let go; and where they came from. */
+async function gatherWithGit(options) {
+  const { dir, commit } = checkoutWithGit(options.ref);
+  try {
+    const gathered = await gather({ ...options, from: dir }, options.ref);
+    const source = `https://github.com/${REPOSITORY} at ${options.ref}${commit !== options.ref ? ` (commit ${commit})` : ''}, through git`;
+    return { ...gathered, source };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function main() {
+  const options = readArguments(process.argv.slice(2));
+  const folder = path.resolve(options.folder);
+  // Where the files come from, said without this machine's own paths: the
+  // folder is meant to be published.
+  let gathered;
+  if (options.from) {
+    const commit = commitOf(options.from);
+    gathered = { ...(await gather(options, 'the checkout')), source: `a checkout of the QUAR repository${commit ? ` at commit ${commit}` : ''}` };
+  } else if (options.git) {
+    gathered = await gatherWithGit(options);
+  } else {
+    goThroughTheProxy();
+    try {
+      const commit = await commitOnGitHub(options.ref);
+      gathered = await gather({ ...options, at: commit ?? options.ref }, options.ref);
+      gathered.source = `https://github.com/${REPOSITORY} at ${options.ref}${commit && commit !== options.ref ? ` (commit ${commit})` : ''}`;
+    } catch (err) {
+      if (!err.unreachable) throw err;
+      if (!hasGit()) throw new Error(`${err.message} Nor is git on this machine, which could have fetched them from github.com alone.`);
+      console.warn(`get-quar: ${err.message.split(' (')[0]}; fetching through git from github.com instead`);
+      try {
+        gathered = await gatherWithGit(options);
+      } catch (again) {
+        throw new Error(`${err.message} Then ${again.message}.`);
+      }
+    }
+  }
+  const { pages, files, alongside, read, source } = gathered;
+
+  const written = [];
+  for (const [place, bytes] of read) {
     const target = path.join(folder, place);
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.writeFile(target, bytes);
@@ -329,8 +430,9 @@ async function main() {
 
   await fs.writeFile(path.join(folder, 'quar/SOURCE.txt'), [
     `These files came from ${source}, on ${new Date().toISOString().slice(0, 10)},`,
-    'put here by get-quar.mjs (the QUAR skill for Claude Code). To bring them',
-    'up to date, run it again: it replaces quar/ and vendor/ file by file.',
+    'put here by get-quar.mjs (the script of the QUAR skill for AI assistants).',
+    'To bring them up to date, run it again: it replaces quar/ and vendor/',
+    'file by file.',
     ...(pages.length ? [
       '',
       `Asked for with --page: ${pages.map(({ name }) => `${name}.html`).join(', ')}, the finished`,

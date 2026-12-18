@@ -37,4 +37,4 @@ What it does not do yet: AR tied to places on a map; it is not published on npm 
 - [README](https://github.com/FunwayHQ/quar_engine#readme): what QUAR is, how to build it, its limits
 - [SDK reference](https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md): the AR session, its React layer, and the engine's wrappers
 - [Changelog](https://github.com/FunwayHQ/quar_engine/blob/main/CHANGELOG.md): what changed, with measurements
-- [Claude Code plugin](https://github.com/FunwayHQ/quar_engine/tree/main/plugins/quar): a skill for building AR pages with QUAR
+- [The plugin for Claude Code and Codex](https://github.com/FunwayHQ/quar_engine/tree/main/plugins/quar): a skill for building AR pages with QUAR; the Claude app and ChatGPT take it as a zip, from the tutorial [Build AR pages with Claude](https://engine.quar.pro/tutorials/with-claude.html) (since 2026-12-18; in Claude Code it runs in evaluations, in the other three it has not been tried yet)

@@ -6,6 +6,50 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **The skill for AI assistants beyond Claude Code** (2026-12-18, phase 13
+  round 2; the user's choices: Codex installs the plugin from this
+  repository, and nothing is sent to OpenAI's directory). None of it has
+  been tried in the Claude app, Codex or ChatGPT.
+  - **get-quar.mjs through git.** Where `api.github.com` or
+    `raw.githubusercontent.com` cannot be reached (the Claude app's sandbox
+    lets through `github.com` but neither of those), the script fetches
+    the same files from `github.com` alone, by a partial clone of the one
+    commit (`--depth 1 --filter=blob:none`) with a sparse checkout of only
+    the paths it copies, in a temporary folder it then removes. `--via
+    git` goes that way from the start. Where neither way works it says
+    both reasons and writes nothing. Against GitHub from this Mac it took
+    2.7 s for `--page model`, the files byte for byte the checkout's. The
+    plugin's manifest names `github.com` among the hosts it reaches.
+  - **Where nothing can be fetched** (no network, no Node), SKILL.md now
+    says to write the page all the same and point the person to the
+    tutorials' starter download, which holds `quar/` and `vendor/` as the
+    page expects them. It says what `${CLAUDE_SKILL_DIR}` means where no
+    one fills it in, and gains the Agent Skills standard's `compatibility`
+    line.
+  - **Codex**: `plugins/quar/.codex-plugin/plugin.json` (the crate's
+    version, the same description, `skills`, and an `interface` with the
+    site's violet, three suggested prompts and the icon, copied to
+    `plugins/quar/assets/icon.png`) and a marketplace,
+    `.agents/plugins/marketplace.json`. Written to OpenAI's documentation
+    of 2026-12-18 and checked against it by `tests/skill`; Codex itself was
+    not run here.
+  - **A zip of the skill** for the Claude app and ChatGPT, which take a
+    skill with its folder at the zip's root: `ar-pages.zip`, put together
+    in the browser from the plugin's own files (a sixth download of
+    `quar-starter.js`), with QUAR's licence and a SOURCE file.
+  - **Two tutorials**, last in the order: "Build AR pages with Claude"
+    (Claude Code: the plugin, a request, the page tried in the made-up
+    room and put online; the Claude app: the zip uploaded, and what comes
+    back on which plan) and "Build AR pages with Codex and ChatGPT" (Codex
+    from this repository and its network switch; ChatGPT as far as
+    OpenAI's pages say; `llms.txt` for any other assistant). Their finished
+    page is the skill's own Three.js starter, served on the site and shown
+    whole. The tutorials' Markdown gains `text` blocks, for what is typed
+    to an assistant.
+  - **The starter pages** wrap their stage and start screen in a `<main>`,
+    as the tutorials' pages do (axe's best practice: every part of a page
+    in a landmark).
+
 - **React, and QUAR as an npm package** (2026-12-18, phase 13 round 1;
   the user's choices: sticky notes on walls as the first React demo and the
   tutorial, a room planner as a second demo, the package named

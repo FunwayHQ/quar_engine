@@ -1,7 +1,7 @@
 ---
 title: Tutorials
 summary: AR pages for the browser, a step at a time, in JavaScript, A-Frame or React: your own 3D model, a splat, things on floors, walls, codes, pictures, faces, hands, the sky. For web developers new to AR.
-order: first-page, floors-and-tables, model, gestures, looking-real, splat, walls, coaching-and-measuring, coaching-of-your-own, portal, qr-code, picture, photos-and-video, fast, testing, faces, hands, sky, aframe, react, engine
+order: first-page, floors-and-tables, model, gestures, looking-real, splat, walls, coaching-and-measuring, coaching-of-your-own, portal, qr-code, picture, photos-and-video, fast, testing, faces, hands, sky, aframe, react, engine, with-claude, with-codex
 ---
 
 Each tutorial ends in a finished page, written for an iPhone and an Android phone alike. You need a phone, a computer with a text editor, and some JavaScript. A little [Three.js](https://threejs.org/) helps, but the tutorials explain what they use of it.
@@ -31,6 +31,8 @@ Splats come in a fourth, laid out the same way: the finished page of [A splat of
 For React, the fifth is a project of its own: the Vite project of [Sticky notes in React](react.html), with QUAR's npm package as a folder in it, which the project installs from there until QUAR is on npm. Run `npm install` in it.
 
 <!-- starter: react -->
+
+To have an AI assistant write a page for you, QUAR has a skill for them: [Build AR pages with Claude](with-claude.html), and [with Codex and ChatGPT](with-codex.html).
 
 ## In order
 

@@ -178,8 +178,22 @@
   overflow-wrap: normal;
 }
 
-.lesson-text .shell {
+.lesson-text .shell,
+.lesson-text .text,
+.lesson-text .prompt {
   margin-top: 1.1rem;
+}
+
+/* What is asked of an assistant: words, which wrap, not code. */
+.lesson-text .prompt {
+  font-family: inherit;
+  font-size: 1rem;
+  white-space: pre-wrap;
+}
+
+.lesson-text .prompt code {
+  font: inherit;
+  white-space: inherit;
 }
 
 .whole-page {

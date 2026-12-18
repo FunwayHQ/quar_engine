@@ -36,7 +36,7 @@ For pages that place things in a room or on a picture, it can be. QUAR is open s
 
 ### How do I start?
 
-The [tutorials](tutorials/) go step by step from a first page to a 3D model of your own (glTF), moved, turned and sized with the fingers and lit as the room is, things on floors, walls, QR codes and pictures, faces, hands and the sky, a Gaussian splat, and a React project, and their starter download has everything a page needs. QUAR is not on npm yet: the React tutorial's download carries its package as a folder.
+The [tutorials](tutorials/) go step by step from a first page to a 3D model of your own (glTF), moved, turned and sized with the fingers and lit as the room is, things on floors, walls, QR codes and pictures, faces, hands and the sky, a Gaussian splat, and a React project, and their starter download has everything a page needs. QUAR is not on npm yet: the React tutorial's download carries its package as a folder. Or ask an AI assistant: QUAR's skill teaches Claude, in Claude Code or the Claude app, and Codex to build pages that keep its rules ([Build AR pages with Claude](tutorials/with-claude.html)).
 
 ### What does it not do yet?
 

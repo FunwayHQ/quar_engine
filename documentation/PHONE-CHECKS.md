@@ -12,7 +12,8 @@ things put down on a dashed outline on the floor once it is found, check
 19 from the one that keeps the measure of distances from changing while
 the phone is aimed (the evening of 17 December), check 20 from the one
 that adds moving, turning and sizing with the fingers, and check 21 from
-the one that adds the distance check.
+the one that adds the distance check. Check 30 is for a computer first:
+the skill in the Claude app and in Codex.
 
 For each page, tell me which phone and which browser, and take a
 screenshot with **More** open. More says what ran (the browser's own AR,
@@ -811,6 +812,46 @@ engine with a made-up camera, on an emulated phone and an emulated headset.
 - The tutorial's page, on either phone: start, stick a note on a wall, tap
   it to choose it (the list opens on it), take it down and stick it
   elsewhere. Reload: is its text still in the list?
+
+### 30. The skill in the Claude app and in Codex (a computer, then a phone)
+
+Not a phone check at first: QUAR's skill for AI assistants, until now tried
+only in Claude Code, now comes as a zip for the Claude app (and ChatGPT)
+and as a plugin for Codex. Neither has been tried. Its script fetches
+QUAR's files through git from `github.com` alone where GitHub's other
+servers are shut, as in the Claude app's sandbox; that was tried on this
+Mac only.
+
+<https://engine.quar.pro/tutorials/with-claude.html>
+
+- Press **Download the skill**. In the Claude app, **Customize**, then
+  **Skills**, **+**, **Create skill**, **Upload a skill**, and give it
+  `ar-pages.zip` as it is. Does it take it? Does it complain about
+  anything in `SKILL.md` (its `allowed-tools`, `license` or
+  `compatibility` lines)? Is code execution on (**Settings**,
+  **Capabilities**)?
+- In a new chat: "Make an AR page where my phone stands a red cube on the
+  floor. It has to work on my iPhone and on an Android phone." Does
+  Claude use the skill (it says so as it reads it)? Does it run
+  `get-quar.mjs`, and what does the script print: "fetching through git
+  from github.com instead", or that nothing could be reached? Does Claude
+  hand you one zip with the page, `quar/` and `vendor/`, or the page alone
+  with the words about the starter?
+- Put what it gave you online (or beside the starter's `index.html`, as it
+  says) and open it on a phone: does the cube go on the floor and stay?
+
+<https://engine.quar.pro/tutorials/with-codex.html>
+
+- In a terminal: `codex plugin marketplace add FunwayHQ/quar_engine`.
+  Does Codex take the marketplace? In Codex, `/plugins`: is **QUAR**
+  there, with its icon and its three suggested prompts? Install it and
+  start a new session in an empty folder.
+- Ask the same. Does Codex ask to let the script reach the network? Allow
+  it: do `quar/` and `vendor/` come? Then try once refusing: does it
+  write the page anyway and name the starter download?
+- If your workspace in ChatGPT offers skills (**Skills**, **Add**,
+  **Upload from your computer**), upload the same zip and ask the same:
+  what happens?
 
 ## When something goes wrong
 

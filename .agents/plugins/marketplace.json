@@ -1,0 +1,20 @@
+{
+  "name": "quar-engine",
+  "interface": {
+    "displayName": "QUAR Engine"
+  },
+  "plugins": [
+    {
+      "name": "quar",
+      "source": {
+        "source": "local",
+        "path": "./plugins/quar"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

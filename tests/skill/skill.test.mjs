@@ -1,9 +1,12 @@
-// The QUAR skill for Claude Code, as a plugin of this repository:
+// The QUAR skill for AI assistants, as a plugin of this repository:
 //
 // - the marketplace (.claude-plugin/marketplace.json) and the plugin's
 //   manifest (plugins/quar/.claude-plugin/plugin.json) agree, and name no
 //   person;
-// - SKILL.md is what Claude Code takes, and every file it names is there;
+// - Codex's manifest (plugins/quar/.codex-plugin/plugin.json) and
+//   marketplace (.agents/plugins/marketplace.json) agree with them;
+// - SKILL.md is what Claude Code takes, and what the Agent Skills standard
+//   (the Claude app, Codex, ChatGPT) takes, and every file it names is there;
 // - every piece of page code in SKILL.md and its references is cut from a
 //   starter page in assets/ (which the site's tests run on both back ends)
 //   or from sdk/src/contract/skill.ts (which the SDK's type check
@@ -69,12 +72,66 @@ test('the marketplace and the plugin agree, and name no person', () => {
   // The hosts the manifest says the plugin reaches are the ones get-quar.mjs
   // does (claude plugin validate lists them to whoever installs it).
   const script = read(path.join(skill, 'scripts', 'get-quar.mjs'));
-  const reached = [...new Set([...script.matchAll(/'https:\/\/([\w.-]+)'/g)].map((match) => match[1]))].sort();
-  assert.deepEqual(reached, ['api.github.com', 'raw.githubusercontent.com']);
+  const reached = [...new Set([...script.matchAll(/['`]https:\/\/([\w.-]+)[/'`]/g)].map((match) => match[1]))].sort();
+  assert.deepEqual(reached, ['api.github.com', 'github.com', 'raw.githubusercontent.com']);
   assert.deepEqual([...manifest.network.hosts].sort(), reached);
   for (const text of [JSON.stringify(marketplace), JSON.stringify(manifest)]) {
     assert.doesNotMatch(text, /[\w.+-]+@[\w-]+\.[\w.]+/, 'no email address');
   }
+});
+
+test('Codex: its manifest agrees with Claude Code\'s and names the skills, the icon and the crate\'s version; its marketplace names the plugin', () => {
+  const claude = JSON.parse(read(path.join(plugin, '.claude-plugin', 'plugin.json')));
+  const codex = JSON.parse(read(path.join(plugin, '.codex-plugin', 'plugin.json')));
+  // The manifest is the only file Codex allows in .codex-plugin/.
+  assert.deepEqual(fs.readdirSync(path.join(plugin, '.codex-plugin')), ['plugin.json']);
+  for (const field of ['name', 'description', 'homepage', 'repository', 'license', 'keywords']) {
+    assert.deepEqual(codex[field], claude[field], field);
+  }
+  assert.deepEqual(codex.author, claude.author);
+  // Codex wants a version; it follows the crate's, as the SDK's does.
+  const crate = /^version = "([^"]+)"$/m.exec(read(path.join(repo, 'Cargo.toml')))[1];
+  assert.equal(codex.version, crate);
+  assert.equal(codex.skills, './skills/');
+  assert.ok(fs.existsSync(path.join(plugin, codex.skills, 'ar-pages', 'SKILL.md')));
+  const look = codex.interface;
+  for (const field of ['displayName', 'shortDescription', 'longDescription', 'developerName', 'category', 'composerIcon', 'logo']) {
+    assert.equal(typeof look[field], 'string', `interface.${field}`);
+  }
+  assert.ok(look.displayName.length <= 30 && look.shortDescription.length <= 30);
+  assert.ok(look.longDescription.length <= 4000 && look.developerName.length <= 80);
+  assert.ok(Array.isArray(look.capabilities));
+  assert.ok(look.defaultPrompt.length <= 3 && look.defaultPrompt.every((prompt) => typeof prompt === 'string'));
+  assert.match(look.brandColor, /^#[0-9A-F]{6}$/);
+  // Its pictures in ./assets/, the icon Claude Code shows.
+  for (const icon of [look.composerIcon, look.logo]) {
+    assert.match(icon, /^\.\/assets\//);
+    assert.ok(fs.readFileSync(path.join(plugin, icon)).equals(fs.readFileSync(path.join(plugin, '.claude-plugin', 'icon.png'))), icon);
+  }
+  const marketplace = JSON.parse(read(path.join(repo, '.agents', 'plugins', 'marketplace.json')));
+  const ours = JSON.parse(read(path.join(repo, '.claude-plugin', 'marketplace.json')));
+  assert.equal(marketplace.name, ours.name);
+  assert.equal(marketplace.plugins.length, 1);
+  const [entry] = marketplace.plugins;
+  assert.equal(entry.name, codex.name);
+  // A local source is relative to the repository's root, as Codex reads it.
+  assert.deepEqual(entry.source, { source: 'local', path: ours.plugins[0].source });
+  assert.ok(fs.existsSync(path.join(repo, entry.source.path, '.codex-plugin', 'plugin.json')));
+  assert.equal(entry.policy.installation, 'AVAILABLE');
+  assert.equal(entry.policy.authentication, 'ON_INSTALL');
+  assert.equal(entry.category, look.category);
+  for (const text of [JSON.stringify(marketplace), JSON.stringify(codex)]) {
+    assert.doesNotMatch(text, /[\w.+-]+@[\w-]+\.[\w.]+/, 'no email address');
+  }
+});
+
+test('SKILL.md as the Agent Skills standard has it, for the Claude app, Codex and ChatGPT: a name of lower-case words, its folder\'s, and none of the reserved words', () => {
+  const { fields } = frontmatter(read(path.join(skill, 'SKILL.md')));
+  assert.match(fields.name, /^[a-z0-9]+(-[a-z0-9]+)*$/);
+  assert.ok(fields.name.length <= 64);
+  assert.doesNotMatch(fields.name, /anthropic|claude/);
+  assert.equal(path.basename(skill), fields.name);
+  assert.ok(fields.description.length <= 1024);
 });
 
 test('SKILL.md: its name, a description Claude Code takes whole, a body under 500 lines, and every file it names', () => {

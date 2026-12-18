@@ -3,12 +3,14 @@
 // that the test needs no network), and that the folder it fills, which is
 // meant to be published, says nothing of this machine; the tutorials' pages
 // it puts beside the files (--page); that it comes through a proxy where one
-// is named, and says what else to try where GitHub cannot be reached.
+// is named, fetches through git from github.com alone where GitHub's files
+// cannot be reached (a stand-in repository on this machine), and says what
+// else to try where neither can be.
 //
 //   node --test tests/skill/get-quar.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import net from 'node:net';
 import fs from 'node:fs';
@@ -44,6 +46,9 @@ const AFRAME = [
   ['docs/assets/vendor/LICENSE-aframe.txt', 'vendor/LICENSE-aframe.txt'],
 ];
 
+/** Whether git is on this machine (the route through git is tested only where it is). */
+const HAS_GIT = spawnSync('git', ['--version']).status === 0;
+
 /** Where a machine names a proxy (see PROXY_NAMES in get-quar.mjs). */
 const PROXY_NAMES = ['https_proxy', 'HTTPS_PROXY', 'http_proxy', 'HTTP_PROXY', 'no_proxy', 'NO_PROXY', 'NODE_USE_ENV_PROXY'];
 
@@ -55,10 +60,12 @@ const NODE_GOES_THROUGH_PROXIES = (() => {
 
 /**
  * Run get-quar.mjs; resolves to its exit code and what it printed. It runs
- * without this machine's proxy, if any: a test names one itself.
+ * without this machine's proxy, if any: a test names one itself. Its git,
+ * unless a test gives it a repository, is pointed at one that is not
+ * there, so that no test fetches from github.com.
  */
 function getQuar(args, env = {}) {
-  const inherited = { ...process.env, QUAR_FROM: '' };
+  const inherited = { ...process.env, QUAR_FROM: '', QUAR_GIT: 'file:///nowhere/quar-git-for-tests' };
   for (const name of PROXY_NAMES) delete inherited[name];
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [script, ...args], { env: { ...inherited, ...env } });
@@ -106,6 +113,33 @@ async function standInGitHub(t, commit) {
   await new Promise((done) => github.listen(0, '127.0.0.1', done));
   t.after(() => github.close());
   return { base: `http://127.0.0.1:${github.address().port}`, port: github.address().port, asked };
+}
+
+/**
+ * A stand-in for github.com's git: a repository on this machine with one
+ * commit of the files get-quar.mjs may fetch, as the checkout has them, and
+ * one file it must not (a partial clone and a sparse checkout leave it be).
+ * Served as github.com serves, a partial clone and any commit asked for.
+ */
+function standInGitRepository(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'get-quar-repo-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const pages = fs.readdirSync(path.join(repo, 'site', 'tutorials', 'pages'))
+    .filter((name) => name.endsWith('.html')).map((name) => `site/tutorials/pages/${name}`);
+  const files = [...FILES, ...THREE, ...AFRAME, ...MODEL].map(([from]) => from)
+    .concat('docs/assets/demo-target.jpg', pages);
+  for (const file of files) {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.copyFileSync(path.join(repo, file), path.join(dir, file));
+  }
+  fs.writeFileSync(path.join(dir, 'not-wanted.txt'), 'never fetched');
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  git('init', '-q', '-b', 'main');
+  git('add', '-A');
+  git('-c', 'user.name=QUAR tests', '-c', 'user.email=tests@quar.invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'files');
+  git('config', 'uploadpack.allowFilter', 'true');
+  git('config', 'uploadpack.allowAnySHA1InWant', 'true');
+  return { url: `file://${dir}`, commit: git('rev-parse', 'HEAD') };
 }
 
 /** Every file under `folder`, as paths relative to it with forward slashes. */
@@ -272,6 +306,10 @@ test('where GitHub cannot be reached, it says what else to try', async () => {
   const run = await getQuar([folder], { QUAR_GITHUB: nowhere });
   assert.equal(run.code, 1);
   assert.match(run.stderr, new RegExp(`get-quar: could not reach ${host} \\(ECONNREFUSED\\)\\. A checkout of the QUAR repository on this machine can be copied from instead: --from <checkout>\\.`));
+  if (HAS_GIT) {
+    assert.match(run.stderr, /fetching through git from github\.com instead/);
+    assert.match(run.stderr, /Then git could not fetch main from the repository it was given \('\/nowhere\/quar-git-for-tests' does not appear to be a git repository\)\./);
+  }
   assert.deepEqual(filesIn(folder), []);
 
   // With a proxy named, which cannot be reached either: what it says
@@ -282,6 +320,48 @@ test('where GitHub cannot be reached, it says what else to try', async () => {
     ? /Node was told to go through the proxy named in HTTP_PROXY\./
     : /A proxy is named in HTTP_PROXY, and Node v[\d.]+ does not go through one: Node 22\.21 and later do\./);
   assert.deepEqual(filesIn(folder), []);
+  fs.rmSync(folder, { recursive: true, force: true });
+});
+
+test('where GitHub\'s files cannot be reached, git fetches them from github.com alone, all from the one commit', {
+  skip: !HAS_GIT && 'git is not on this machine',
+}, async (t) => {
+  const stand = standInGitRepository(t);
+  const nowhere = `http://127.0.0.1:${await closedPort()}`;
+  const folder = emptyFolder();
+  const run = await getQuar([folder, '--page', 'model', '--aframe'], { QUAR_GITHUB: nowhere, QUAR_GIT: stand.url });
+  assert.equal(run.code, 0, run.stderr);
+  assert.match(run.stderr, /could not reach 127\.0\.0\.1:\d+; fetching through git from github\.com instead/);
+  sameAsRepository(folder, [...FILES, ...THREE, ...AFRAME, ...MODEL]);
+  assert.equal(fs.readFileSync(path.join(folder, 'model.html'), 'utf8'), withoutMarkers('model').text);
+  assert.deepEqual(filesIn(folder), [
+    ...[...FILES, ...THREE, ...AFRAME, ...MODEL].map(([, to]) => to), 'model.html', 'quar/SOURCE.txt', 'quar/quar-engine-worker.js',
+  ].sort());
+  const source = fs.readFileSync(path.join(folder, 'quar', 'SOURCE.txt'), 'utf8');
+  assert.match(source, new RegExp(`^These files came from https://github\\.com/FunwayHQ/quar_engine at main \\(commit ${stand.commit}\\), through git, on \\d{4}-\\d{2}-\\d{2},`));
+  saysNothingOfThisMachine(source, folder);
+  // The checkout git made is let go.
+  assert.deepEqual(fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith('get-quar-git-')
+    && fs.statSync(path.join(os.tmpdir(), name)).mtimeMs >= Date.now() - 60_000), []);
+  fs.rmSync(folder, { recursive: true, force: true });
+});
+
+test('--via git fetches through git from the start, a commit asked for by its hash too', {
+  skip: !HAS_GIT && 'git is not on this machine',
+}, async (t) => {
+  const stand = standInGitRepository(t);
+  const github = await standInGitHub(t, 'd'.repeat(40));
+  const folder = emptyFolder();
+  const run = await getQuar([folder, '--via', 'git', '--ref', stand.commit, '--page', 'walls'], { QUAR_GITHUB: github.base, QUAR_GIT: stand.url });
+  assert.equal(run.code, 0, run.stderr);
+  assert.deepEqual(github.asked, [], 'nothing was asked of GitHub\'s other servers');
+  sameAsRepository(folder, [...FILES, ...THREE, ['docs/assets/demo-target.jpg', 'picture.jpg']]);
+  assert.equal(fs.readFileSync(path.join(folder, 'walls.html'), 'utf8'), withoutMarkers('walls').text);
+  assert.match(fs.readFileSync(path.join(folder, 'quar', 'SOURCE.txt'), 'utf8'),
+    new RegExp(`^These files came from https://github\\.com/FunwayHQ/quar_engine at ${stand.commit}, through git,`));
+  const wrong = await getQuar([folder, '--via', 'svn']);
+  assert.equal(wrong.code, 2);
+  assert.match(wrong.stderr, /--via takes git/);
   fs.rmSync(folder, { recursive: true, force: true });
 });
 

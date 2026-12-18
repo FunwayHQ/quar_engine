@@ -1,0 +1,31 @@
+{
+  "name": "quar",
+  "version": "0.6.0",
+  "description": "Build AR web pages with QUAR: Three.js or A-Frame on QUAR's AR session (the browser's own AR on Android, QUAR's engine on an iPhone), or the engine by itself.",
+  "author": {
+    "name": "FunwayHQ",
+    "url": "https://github.com/FunwayHQ"
+  },
+  "homepage": "https://engine.quar.pro/",
+  "repository": "https://github.com/FunwayHQ/quar_engine",
+  "license": "MIT",
+  "keywords": ["ar", "augmented-reality", "webxr", "three.js", "a-frame", "webassembly", "slam"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "QUAR",
+    "shortDescription": "AR web pages with QUAR",
+    "longDescription": "Builds augmented reality web pages that put 3D things on real floors, tables and walls seen through a phone's camera, in the browser, with Three.js or A-Frame. One page runs on the browser's own AR on Android phones and on QUAR's own tracker (WebAssembly) on an iPhone and elsewhere. The skill starts from pages QUAR's own tests run, and fetches QUAR's files from GitHub into the site.",
+    "developerName": "FunwayHQ",
+    "category": "Developer Tools",
+    "capabilities": ["Read", "Write"],
+    "websiteURL": "https://engine.quar.pro/",
+    "defaultPrompt": [
+      "Make an AR page that stands a cube on the floor",
+      "Put my 3D model on a table at its real size",
+      "Hang a picture on a wall in AR"
+    ],
+    "brandColor": "#9A4FD8",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png"
+  }
+}

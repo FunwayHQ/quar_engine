@@ -866,7 +866,8 @@ test('landing page: every demo is linked', async ({ page }) => {
 
 test.describe('read by anyone, quick to load', () => {
   const order = fs.readFileSync(path.join(repo, 'site', 'tutorials', 'index.md'), 'utf8').match(/^order: (.+)$/m)[1].split(',').map((name) => name.trim());
-  const finished = fs.readdirSync(path.join(repo, 'site', 'tutorials', 'pages')).filter((name) => name.endsWith('.html')).sort();
+  // With the skill's starter page, which the tutorials on the skill show.
+  const finished = [...fs.readdirSync(path.join(repo, 'site', 'tutorials', 'pages')).filter((name) => name.endsWith('.html')), 'three-page.html'].sort();
   const compared = COMPARISONS.map((name) => `compare/${name}.html`);
   /** The pages, by kind: the demos as their start screens show them. */
   const KINDS = {
@@ -1056,9 +1057,12 @@ test.describe('being found', () => {
 
   test('the tutorials\' finished pages are kept out of search results', async ({ request }) => {
     // A project's page (site/tutorials/projects/<name>/) is <name>.html.
+    // The skill's starter page, which the tutorials on the skill show, is
+    // three-page.html.
     const finished = [
       ...fs.readdirSync(path.join(repo, 'site', 'tutorials', 'pages')).filter((name) => name.endsWith('.html')),
       ...fs.readdirSync(path.join(repo, 'site', 'tutorials', 'projects')).map((name) => `${name}.html`),
+      'three-page.html',
     ];
     // Every finished page is some tutorial's, and a tutorial may show another's
     // (testing without a phone shows the floors page).
@@ -11391,6 +11395,8 @@ test.describe('the tutorials', () => {
     await expect(page.locator('#sky-btn')).toBeEnabled();
     await expect(page.locator('#splat-btn')).toBeEnabled();
     await expect(page.locator('#react-btn')).toBeEnabled();
+    // The skill's zip is offered on the tutorials on the skill, not here.
+    await expect(page.locator('#skill-btn')).toHaveCount(0);
     // Each button says how large its zip comes out: faces and hands, the
     // sky and the splat, larger than the starter; the React project, with
     // QUAR's package but neither Three.js nor React (npm brings those), smaller.
@@ -13019,6 +13025,57 @@ test.describe('the tutorials', () => {
   });
 
   // ------------------------------------------------- a splat of your own
+
+  test.describe('the skill', () => {
+    const skill = path.join(repo, 'plugins', 'quar', 'skills', 'ar-pages');
+    /** The skill's files, as the plugin has them: what its zip must hold. */
+    const skillFiles = () => fs.readdirSync(skill, { recursive: true })
+      .filter((name) => fs.statSync(path.join(skill, name)).isFile())
+      .filter((name) => !name.split(path.sep).some((part) => part.startsWith('.')))
+      .map((name) => name.split(path.sep).join('/'))
+      .sort();
+
+    test('its zip, downloaded from both tutorials on it: the skill\'s folder at its root as the plugin has it, with its licence and where it came from', async ({ page }) => {
+      expect(order.filter((name) => zipOf[name] === 'skill')).toEqual(['with-claude', 'with-codex']);
+      for (const tutorial of ['with-claude', 'with-codex']) {
+        expect(finished[tutorial]).toBe('three-page.html');
+        await page.goto(`/tutorials/${tutorial}.html`);
+        const files = await downloaded(page, 'skill', 'ar-pages');
+        await expect(page.locator('#skill-status')).toContainText('Upload it as it is, without unpacking it');
+        expect(Object.keys(files).sort()).toEqual([...skillFiles(), 'LICENSE.txt', 'SOURCE.txt'].sort());
+        for (const name of skillFiles()) {
+          expect(files[name].equals(fs.readFileSync(path.join(skill, name))), name).toBe(true);
+        }
+        expect(files['LICENSE.txt'].equals(fs.readFileSync(path.join(repo, 'LICENSE')))).toBe(true);
+        expect(files['SOURCE.txt'].toString('utf8')).toContain("QUAR's skill for AI assistants, ar-pages");
+        // A name the Claude app takes: its folder's, lower-case words.
+        expect(files['SKILL.md'].toString('utf8')).toMatch(/^---\nname: ar-pages\n/);
+      }
+    });
+
+    test('its starter page on the site, as the tutorials show it: in the made-up room, the ring on the table, a box standing on it', async ({ page, baseURL }) => {
+      test.setTimeout(120_000);
+      const { problems, requests } = watch(page);
+      await page.goto('/tutorials/with-claude.html');
+      // The page whole, as the skill has it.
+      expect(await page.locator('.whole-page pre code').textContent())
+        .toBe(fs.readFileSync(path.join(skill, 'assets', 'three-page.html'), 'utf8').trim());
+      await page.goto('/tutorials/try/three-page.html?tracking=preview');
+      await start(page);
+      expect((await tutorialState(page)).backend).toBe('preview');
+      await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+      await dragTheRoom(page, 0, -360);
+      await expect.poll(() => tutorialState(page).then((state) => state.ring && state.ring[1]), { timeout: 10_000 }).toBeCloseTo(-0.75, 3);
+      await page.click('#place-btn');
+      const state = await tutorialState(page);
+      expect(state.held.length).toBe(1);
+      // A box 12 cm high standing on the table top: its middle 6 cm up.
+      expect(apart(state.held[0], [state.ring[0], -0.69, state.ring[2]])).toBeLessThan(0.001);
+      expect(state.located).toEqual([true]);
+      onlyThisSite(requests, baseURL);
+      expect(problems).toEqual([]);
+    });
+  });
 
   test.describe('the React tutorial', () => {
     /** The project's files, as the zip holds them and a reader has them: the build's marker lines left out, JSX's among them. */

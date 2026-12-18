@@ -37,7 +37,7 @@ What it does not do yet: AR tied to places on a map; it is not published on npm 
 - [README](https://github.com/FunwayHQ/quar_engine#readme): what QUAR is, how to build it, its limits
 - [SDK reference](https://github.com/FunwayHQ/quar_engine/blob/main/sdk/README.md): the AR session, its React layer, and the engine's wrappers
 - [Changelog](https://github.com/FunwayHQ/quar_engine/blob/main/CHANGELOG.md): what changed, with measurements
-- [Claude Code plugin](https://github.com/FunwayHQ/quar_engine/tree/main/plugins/quar): a skill for building AR pages with QUAR
+- [The plugin for Claude Code and Codex](https://github.com/FunwayHQ/quar_engine/tree/main/plugins/quar): a skill for building AR pages with QUAR; the Claude app and ChatGPT take it as a zip, from the tutorial [Build AR pages with Claude](https://engine.quar.pro/tutorials/with-claude.html) (since 2026-12-18; in Claude Code it runs in evaluations, in the other three it has not been tried yet)
 
 ## Tutorials
 
@@ -62,6 +62,8 @@ What it does not do yet: AR tied to places on a map; it is not published on npm 
 - [The same in A-Frame](https://engine.quar.pro/tutorials/aframe.html): Tutorials 1 and 2 as an A-Frame scene, written in HTML: QUAR's components start the session, follow the aim, outline the surfaces and hold what is placed.
 - [Sticky notes in React](https://engine.quar.pro/tutorials/react.html): A Vite project in React and React Three Fiber: notes written in a form, stuck on the walls of a room, listed beside the view and chosen with a tap. QUAR's React layer runs the session.
 - [The engine by itself](https://engine.quar.pro/tutorials/engine.html): The QUAR engine without the session, for a page that draws with another library or wants every step in its own hands. And how to record a session on a phone to report a tracking problem.
+- [Build AR pages with Claude](https://engine.quar.pro/tutorials/with-claude.html): Ask Claude for an AR page in your own words. QUAR's skill tells it how to write one that works on an iPhone and on Android, in Claude Code or in the Claude app.
+- [Build AR pages with Codex and ChatGPT](https://engine.quar.pro/tutorials/with-codex.html): The same skill in OpenAI's Codex, installed from QUAR's repository, and what ChatGPT can do with it so far. For any other assistant, the pages QUAR keeps for them.
 
 ## Comparisons
 

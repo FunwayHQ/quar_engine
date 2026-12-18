@@ -11,6 +11,11 @@ site/
   models/ ...    the page's own files
 ```
 
+The starter download of QUAR's tutorials
+(https://engine.quar.pro/tutorials/) is the same folder with every
+tutorial page in it: where get-quar.mjs cannot run, a page put beside its
+`index.html` finds what it needs.
+
 Every path in the starter pages is relative (`./quar/...`, `./vendor/...`),
 so the site can live in a sub-folder of a host, as GitHub Pages serves a
 project. Keep the licences that come with the files (`quar/LICENSE.txt`,

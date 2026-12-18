@@ -5,8 +5,9 @@
  * and hands (their two pages, the face and hands modules, MediaPipe and its
  * models, Three.js); the sky (its page, QUAR, the sky module, MediaPipe and
  * the sky model, Three.js); the splat (its page, QUAR, World Labs' Spark,
- * the splat, Three.js); and the React project (its sources, and QUAR's npm
- * package as a folder). What goes in each is listed by
+ * the splat, Three.js); the React project (its sources, and QUAR's npm
+ * package as a folder); and QUAR's skill for AI assistants (its folder, to
+ * upload to the Claude app or ChatGPT). What goes in each is listed by
  * scripts/build-site.py (quar-starter-files.js), the finished pages as a
  * reader writes them. This file fetches what is not written there, and
  * packs it all.
@@ -16,12 +17,13 @@
  * `#faces-and-hands-status`), quar-faces-and-hands.zip; `#sky-btn` (and
  * `#sky-status`), quar-sky.zip; `#splat-btn` (and `#splat-status`),
  * quar-splat.zip; `#react-btn` (and `#react-status`), quar-sticky-notes.zip,
- * the React tutorial's Vite project with QUAR's npm package as a folder.
+ * the React tutorial's Vite project with QUAR's npm package as a folder;
+ * `#skill-btn` (and `#skill-status`), ar-pages.zip, the skill.
  */
 
 import {
-  FACES_AND_HANDS_FILES, REACT_FILES, SKY_FILES, SPLAT_FILES, STARTER_FILES,
-} from './quar-starter-files.js?v=648a5ca8e9';
+  FACES_AND_HANDS_FILES, REACT_FILES, SKILL_FILES, SKY_FILES, SPLAT_FILES, STARTER_FILES,
+} from './quar-starter-files.js?v=4f834e74ef';
 
 /**
  * The zips, by name: the folder each unpacks into, what it holds, and its
@@ -71,6 +73,17 @@ export const DOWNLOADS = {
     readme: 'README.md',
     what: "the React tutorial's project, with QUAR's npm\npackage (quar-engine) as a folder, quar-engine/",
     again: 'download the zip again, copy its quar-engine/\nfolder over this one and run npm install; or,\nonce QUAR is on npm, install it from there.',
+  },
+  // A skill, uploaded whole (its folder at the zip's root): the person
+  // does not unpack it.
+  skill: {
+    folder: 'ar-pages',
+    files: SKILL_FILES,
+    source: 'SOURCE.txt',
+    readme: 'SKILL.md',
+    what: "QUAR's skill for AI assistants, ar-pages, as the\nplugin in QUAR's repository has it",
+    again: 'download it again from the tutorial "Build AR\npages with Claude" and upload it in its place.',
+    done: 'Upload it as it is, without unpacking it: in the Claude app, Customize, then Skills.',
   },
 };
 
@@ -179,7 +192,7 @@ function sourceText(download, date) {
 
 /**
  * A zip (`name`: 'starter' unless given, 'faces-and-hands', 'sky',
- * 'splat' or 'react').
+ * 'splat', 'react' or 'skill').
  * `onProgress(done, all)` is told as the files come. Throws if a file
  * cannot be fetched.
  */
@@ -210,7 +223,7 @@ function megabytes(bytes) {
 
 /** The button that downloads zip `name`, where the page has one (`#<name>-btn`, and `#<name>-status` beside it). */
 function wireButton(name) {
-  const { folder, readme } = DOWNLOADS[name];
+  const { folder, readme, done } = DOWNLOADS[name];
   const button = document.getElementById(`${name}-btn`);
   const status = document.getElementById(`${name}-status`);
   if (!button) return;
@@ -232,7 +245,7 @@ function wireButton(name) {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-      if (status) status.textContent = `Downloaded ${folder}.zip (${megabytes(blob.size)}). Unpack it and read ${readme}.`;
+      if (status) status.textContent = `Downloaded ${folder}.zip (${megabytes(blob.size)}). ${done ?? `Unpack it and read ${readme}.`}`;
     } catch (err) {
       if (status) status.textContent = `${folder}.zip could not be put together: ${err.message}. Check the connection, then try again.`;
     } finally {

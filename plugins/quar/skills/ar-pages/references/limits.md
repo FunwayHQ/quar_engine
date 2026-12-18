@@ -43,6 +43,13 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   are taken as controllers are, untried, and gaze and pinch (Apple Vision
   Pro) is not followed: the middle of the view is the aim there. Nothing
   of the page is shown over a headset's AR view.
+- **This skill itself** has been run in Claude Code, by its eval cases (in
+  a sandbox that can reach GitHub, which cannot run the pages it writes).
+  In the Claude app and in Codex it has not been tried yet (since
+  2026-12-18): there, where the sandbox lets through `github.com` alone,
+  get-quar.mjs fetches through git, which was tried on a computer only, and
+  where nothing can be fetched the page is written and the starter
+  download named instead.
 - **The made-up room** (`?tracking=preview`) says how a page behaves, never
   how tracking does: it never loses its place and is in metres from the
   start.

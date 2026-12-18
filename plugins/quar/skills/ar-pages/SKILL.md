@@ -3,6 +3,7 @@ name: ar-pages
 description: Builds augmented reality (AR) web pages with QUAR, which put 3D things on real floors, tables and walls seen through a phone's camera, in the browser, with Three.js or A-Frame. One page runs on the browser's own AR (WebXR) on Android phones and on QUAR's own tracker (WebAssembly) on an iPhone and elsewhere. Use it whenever someone wants web AR or WebAR, an AR page, demo or product viewer that places objects in a room, hit tests, floors and walls found, AR photos or video, A-Frame AR, or AR on an iPhone, where Safari has no WebXR; and whenever a project uses quar-sdk.js, ARSession, registerAFrame, quar-ar or the QUAR engine (Tracker6DoFHandle), even when QUAR is not named.
 allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/scripts/get-quar.mjs" *)
 license: MIT
+compatibility: Fetching QUAR's files needs Node.js 18 or later and GitHub (github.com alone will do where git is there). Without them the skill writes the page all the same and points to a download of the files.
 ---
 
 # AR pages with QUAR
@@ -27,6 +28,10 @@ in a made-up room instead of a camera's picture (see "Try it at a desk").
 
 QUAR is not on npm or any CDN. Its files are copied into the site and
 served from it, beside the page.
+
+`${CLAUDE_SKILL_DIR}` below is this skill's own folder, the one this
+SKILL.md is in. Claude Code fills it in; elsewhere (the Claude app, Codex)
+read it as that folder.
 
 ## Start from a starter page
 
@@ -104,15 +109,33 @@ often: once a page works, pin the commit `SOURCE.txt` names with `--ref`.
 The release tags before v0.6.0 predate the starter pages (no coaching, no
 worker, no A-Frame), so do not pin those.
 
-Run it as a command of its own, as written above: the skill lets that run
-without asking. Copy a starter page by reading it and writing it into the
+Run it as a command of its own, as written above: in Claude Code the skill
+lets that run without asking. Copy a starter page by reading it and writing it into the
 project, not with `cp`: the skill's folder lies outside the project, so a
 command that copies from it may need the person's leave, and where no one
 can be asked (an automated run) it is refused whole, a download joined to
-it included. The files come from GitHub. Where the machine names a proxy
-(`HTTPS_PROXY`, as a sandbox may), the script goes through it on Node 22.21
-or later. If GitHub cannot be reached it says why; a checkout of the QUAR
-repository on the machine can stand in for it: `--from <checkout>`.
+it included. The files come from GitHub: the commit from `api.github.com`,
+the files from `raw.githubusercontent.com`. Where those two cannot be
+reached (a sandbox that lets through `github.com` alone, as the Claude
+app's does), the script fetches the same commit's files through git from
+`github.com`, if git is there; `--via git` goes that way from the start.
+Where the machine names a proxy (`HTTPS_PROXY`, as a sandbox may), the
+script goes through it on Node 22.21 or later. If nothing can be reached it
+says why; a checkout of the QUAR repository on the machine can stand in:
+`--from <checkout>`.
+
+**Where nothing can be fetched**, write the page all the same, from a
+starter page, and tell the person how to have QUAR's files: download the
+starter from https://engine.quar.pro/tutorials/ ("Download the starter"),
+unpack it, and put the page beside its `index.html`. The starter holds
+`quar/` and `vendor/` as the page expects them, A-Frame and the armchair
+included, and every tutorial page above. That is the way in a sandbox with
+no network or no Node: Codex's, unless the person lets the command reach
+the network (Codex asks them, or they start it with
+`codex -c sandbox_workspace_write.network_access=true`), and the Claude
+app's where the network is off. Where files are handed over as downloads
+(the Claude app), put the page, and the two folders if they came, in one
+zip.
 
 Read `quar/quar-sdk.d.ts` (the session) and `quar/pkg/quar_engine.d.ts` (the
 engine) when a name or an option is in doubt: they are the build's own

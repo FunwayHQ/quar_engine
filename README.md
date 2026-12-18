@@ -267,9 +267,9 @@ The hands module is a third file, `docs/assets/quar-hands.js` (with `quar-hands.
 
 The sky module is a fourth file, `docs/assets/quar-sky.js` (with `quar-sky.d.ts`), built from `sdk/src/modules/sky/`. It rides on the AR session (`Sky.create({ session, ... })`); `SkyMask` and `SkyLayer` draw with Three.js, and `registerSkyAFrame` adds its components; [sdk/README.md](sdk/README.md#the-sky-an-optional-module) shows how. Its model is 8th Wall's (MIT, `docs/assets/models/sky_segmenter-8thwall-float16-1.tflite`, with its licence and a note of where it came from). MediaPipe's image segmenter will not run a model whose metadata does not say how to scale the picture, and 8th Wall's has none: `npm run vendor:mediapipe` fetches it, checks its hash, writes that metadata into it (`sdk/tflite-metadata.mjs`) and checks the result's hash. Nothing else in the file is changed.
 
-### Building AR pages with Claude Code
+### Building AR pages with Claude, Codex and ChatGPT
 
-This repository is also a plugin marketplace for [Claude Code](https://code.claude.com), with one plugin, `quar`. Its skill, `ar-pages`, teaches Claude to build AR pages with QUAR: it starts from tested starter pages (Three.js, A-Frame, or the engine by itself), copies QUAR's files into the site with a script (no CDN), and knows the rules that are easy to get wrong and what QUAR cannot do yet. In Claude Code:
+This repository is also a plugin marketplace for [Claude Code](https://code.claude.com) and for OpenAI's Codex, with one plugin, `quar`. Its skill, `ar-pages`, teaches Claude to build AR pages with QUAR: it starts from tested starter pages (Three.js, A-Frame, or the engine by itself), copies QUAR's files into the site with a script (no CDN), and knows the rules that are easy to get wrong and what QUAR cannot do yet. In Claude Code:
 
 ```text
 /plugin marketplace add FunwayHQ/quar_engine
@@ -284,6 +284,10 @@ claude plugin install quar@quar-engine
 ```
 
 Then ask for an AR page in your own words ("a page where my phone stands a cube on the floor"), or call the skill by name: `/quar:ar-pages`. `claude plugin marketplace update quar-engine`, then `claude plugin update quar@quar-engine`, brings it up to date: it follows this repository's main branch. The plugin lives in [`plugins/quar/`](plugins/quar/).
+
+In Codex (not tried yet), `codex plugin marketplace add FunwayHQ/quar_engine`, then `/plugins` in Codex to install it. Codex keeps commands off the network unless the person allows it, and the skill's script fetches QUAR's files from GitHub: Codex asks, or `codex -c sandbox_workspace_write.network_access=true` allows it for a session.
+
+The Claude app and ChatGPT take the skill as a zip with its folder at the root: the tutorial [Build AR pages with Claude](https://engine.quar.pro/tutorials/with-claude.html) downloads it (`ar-pages.zip`, put together in the browser from the plugin's own files) and says where to upload it. In a sandbox that lets through `github.com` alone, as the Claude app's does on the Free, Pro and Max plans, the script fetches through git (`--via git`, and on its own where GitHub's other servers cannot be reached); where nothing can be fetched, the skill writes the page and points to the tutorials' starter download for QUAR's files. Neither has been tried yet.
 
 ## Architecture
 
@@ -354,9 +358,10 @@ quar_engine/
 +-- site/                   # Sources of the demo pages (a shared layout and one file per demo) and of the tutorials
 +-- scripts/build-site.py   # Builds docs/ from site/, the example copies and the version tags (the tutorials with site_tutorials.py)
 +-- examples/               # Three of the demos, with paths that work from this folder
-+-- tests/                  # Ground-truth tests (Rust), tests of the built engine (Node), of the site (Playwright) and of the Claude Code plugin (Node)
-+-- plugins/quar/           # The Claude Code plugin: the ar-pages skill, its starter pages and get-quar.mjs
++-- tests/                  # Ground-truth tests (Rust), tests of the built engine (Node), of the site (Playwright) and of the plugin (Node)
++-- plugins/quar/           # The plugin for Claude Code and Codex: the ar-pages skill, its starter pages and get-quar.mjs
 +-- .claude-plugin/         # This repository as a Claude Code plugin marketplace
++-- .agents/plugins/        # ... and as a Codex plugin marketplace
 +-- tools/replay.mjs        # Replays a session recorded on a phone
 +-- benches/                # Performance benchmarks
 ```
@@ -408,7 +413,7 @@ The project has comprehensive test coverage:
 - **Rust**: 565 unit tests, plus 108 ground-truth tests in `tests/` that run the geometry solvers and the whole tracker on simulated scenes where the camera's true motion is known, with and without a simulated gyroscope, with frames handed over unevenly as a busy page does, put the world in metres with a simulated accelerometer and keep it so while a sheet on a table is marked end to end again and again, look for the floor, table and walls of a simulated room, check that things hung on a wall or stood on a floor are in their places again after the camera has looked away, been swung about, been carried on a rough walk or round a room, or had its lens covered on a walk, check that a door stood on a floor stays put while its holder walks through it and turns round briskly inside, read QR codes written by an independent encoder, and find a picture where it is drawn and not in a QR code, follow it as it moves, find several in turn, and find and follow a label round a bottle or a cup
 - **SDK**: 798 TypeScript tests with Jest (35 suites), and a compile-time check of its wrappers and its README's examples against the engine's declarations
 - **Built engine and site**: the WebAssembly package itself in Node (`tests/wasm`), and the landing page and every demo in headless Chromium with a fake camera (`tests/site`, Playwright). The demos that place things run there on both of the AR session's back ends: on the engine with a camera in a made-up room, and on the browser's own AR with IWER as the phone (for the QR anchor, with the browser's camera access emulated: a code drawn where the phone's view sees it). The face demo and the face module's A-Frame components run there with a drawn head as the front camera, whose every point is known, and MediaPipe on the processor; the hands demo and the hands module's components with drawn hands, on both cameras, and on the emulated WebXR phone with a picture of a drawn hand as its camera's picture; the sky demo and the sky module's components with a real park's panorama (CC0) as the camera's picture, on the engine and on the emulated WebXR phone. The tutorials' finished pages run there the same way, and the starter is downloaded, unpacked and served by itself. Every page is also checked for what it says about itself (description, link preview, structured data, the sitemap and `llms.txt`), with axe for accessibility at a phone's width and a laptop's, and the landing page for how much it downloads
-- **The Claude Code plugin**: its starter pages, set up as a site would set them up, on both back ends in the same tests; its manifests, the skill's code against those pages and against a compiled contract, and `get-quar.mjs` in Node (`tests/skill`)
+- **The plugin**: its starter pages, set up as a site would set them up, on both back ends in the same tests, and on the site as the tutorials on the skill show them, with the skill's zip downloaded; its manifests for Claude Code and Codex, the skill's code against those pages and against a compiled contract, and `get-quar.mjs` in Node, through git too (`tests/skill`)
 
 ```bash
 # Run all Rust tests
@@ -420,7 +425,7 @@ cargo test -- --nocapture
 # Run SDK tests
 cd sdk && npm test
 
-# Test the Claude Code plugin
+# Test the plugin
 node --test tests/skill/get-quar.test.mjs tests/skill/skill.test.mjs
 ```
 

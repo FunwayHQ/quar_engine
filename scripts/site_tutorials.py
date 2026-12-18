@@ -110,19 +110,34 @@ DOWNLOADS = {
         "button": "Download the React project",
         "says": "A zip of about {size}, put together in your browser from this site's own files. Then npm install.",
     },
+    # QUAR's skill for AI assistants, the folder as the plugin in the
+    # repository has it (plugins/quar/skills/ar-pages), for the Claude app
+    # and ChatGPT, which take a skill as a zip with its folder at the root.
+    "skill": {
+        "folder": "ar-pages",
+        "readme": "SKILL.md",
+        "export": "SKILL_FILES",
+        "button": "Download the skill",
+        "says": "A zip of about {size}: the skill as QUAR's plugin for Claude Code has it, to upload as it is.",
+        "skill": True,
+    },
 }
 STARTER = ("starter",)
 FACES_AND_HANDS = ("faces-and-hands",)
 SKY = ("sky",)
 SPLAT = ("splat",)
 REACT = ("react",)
+# The skill's own folder, and the pages of it a tutorial shows: the starter
+# page the skill begins from, served on the site as a finished page is.
+SKILL_FOLDER = ("plugins", "quar", "skills", "ar-pages")
+SKILL_PAGES = ("three-page.html",)
 # QUAR's session and engine: the starter's, the sky's and the splat's.
 SESSION = ("starter", "sky", "splat")
 # MediaPipe: faces and hands, and the sky.
 MEDIAPIPE_ZIPS = ("faces-and-hands", "sky")
 # The zips of pages that load Three.js from beside them: the React project
-# has it from npm.
-ALL = tuple(name for name in DOWNLOADS if name != "react")
+# has it from npm, and the skill fetches it.
+ALL = tuple(name for name in DOWNLOADS if name not in ("react", "skill"))
 
 # MediaPipe's runtime as the face and hands modules use it (named by its
 # version, untagged: a new version is a new folder).
@@ -481,13 +496,23 @@ def render(name, lines, pages, directives):
     for number, line in enumerate(lines, 1):
         where = f"{name}.md, line {number} of the text"
         if fence is not None:
+            kind, held = fence
             if line == "```":
-                if len(fence) != 1:
-                    raise TutorialError(f"{where}: a shell block holds one command, not {len(fence)} lines")
-                out.append(f'<pre class="code shell" tabindex="0"><code>{escape(fence[0])}</code></pre>')
+                if kind == "sh" and len(held) != 1:
+                    raise TutorialError(f"{where}: a shell block holds one command, not {len(held)} lines")
+                if not held:
+                    raise TutorialError(f"{where}: an empty ```{kind} block")
+                if kind == "prompt":
+                    # Words typed to an assistant: lines joined into paragraphs, which wrap.
+                    paragraphs = " ".join(line.strip() or "\n\n" for line in held).replace(" \n\n ", "\n\n")
+                    out.append(f'<pre class="code prompt"><code>{escape(paragraphs)}</code></pre>')
+                else:
+                    out.append(f'<pre class="code {"shell" if kind == "sh" else "text"}" tabindex="0"><code>{escape(chr(10).join(held))}</code></pre>')
                 fence = None
             else:
-                fence.append(line)
+                if len(line) > LONGEST_LINE:
+                    raise TutorialError(f"{where}: a line of {len(line)} characters, over {LONGEST_LINE}: {line[:60]}...")
+                held.append(line)
             continue
         # A table runs while its lines begin with `|`.
         if line.startswith("|"):
@@ -500,9 +525,12 @@ def render(name, lines, pages, directives):
             flush()
         if line.startswith("```"):
             flush()
-            if line != "```sh":
-                raise TutorialError(f"{where}: code is cut from a finished page (<!-- code: page.html#part -->); only a ```sh command is written in the text")
-            fence = []
+            if line not in ("```sh", "```text", "```prompt"):
+                raise TutorialError(
+                    f"{where}: code is cut from a finished page (<!-- code: page.html#part -->); only a ```sh command, "
+                    "```text for what is typed into an assistant, or ```prompt for what is asked of it, is written in the text"
+                )
+            fence = (line[3:], [])
             continue
         if not line.strip():
             flush()
@@ -571,7 +599,7 @@ def render(name, lines, pages, directives):
             flush()
         paragraph.append(line.strip())
     if fence is not None:
-        raise TutorialError(f"{name}.md: a ```sh block is not closed")
+        raise TutorialError(f"{name}.md: a ```{fence[0]} block is not closed")
     flush()
     return "\n".join(out)
 
@@ -654,6 +682,10 @@ def build(root):
         if path.is_file():
             name = f"tests/{path.name}"
             pages[name] = FinishedPage(path, name, served=False)
+    for name in SKILL_PAGES:
+        if name in pages:
+            raise TutorialError(f"pages/{name}: the skill's page of that name is served at try/{name}")
+        pages[name] = FinishedPage(root.joinpath(*SKILL_FOLDER, "assets", name))
     projects = read_projects(source, pages)
 
     tutorials = []
@@ -669,6 +701,8 @@ def build(root):
             raise TutorialError(f"{name}.md: no finished page pages/{fields['page']}")
         if fields.setdefault("download", "starter") not in DOWNLOADS:
             raise TutorialError(f"{name}.md: `download: {fields['download']}`, where the zips are {', '.join(DOWNLOADS)}")
+        if (fields["page"] in SKILL_PAGES) != (fields["download"] == "skill"):
+            raise TutorialError(f"{name}.md: a tutorial on the skill shows a page of the skill ({', '.join(SKILL_PAGES)}) with `download: skill`, and only it")
         if "project" in fields and (fields["project"] not in projects or fields["page"] != f"{fields['project']}.html"):
             raise TutorialError(f"{name}.md: `project: {fields['project']}` should name a folder of projects/, and `page:` its page, <project>.html")
         tutorials.append({"name": name, "number": number, "fields": fields, "body": body})
@@ -792,6 +826,18 @@ def download_files(root, source, tutorials, pages, projects):
     lists = []
     sizes = {}
     for name, download in DOWNLOADS.items():
+        if download.get("skill"):
+            # The skill's folder as it is (its pages included), and its licence.
+            folder = root.joinpath(*SKILL_FOLDER)
+            files = [
+                {"path": path.relative_to(folder).as_posix(), "text": path.read_text(encoding="utf-8")}
+                for path in sorted(folder.rglob("*"))
+                if path.is_file() and not any(part.startswith(".") for part in path.relative_to(folder).parts)
+            ]
+            files.append({"path": "LICENSE.txt", "text": (root / "LICENSE").read_text(encoding="utf-8")})
+            sizes[name] = zipped_size({file["path"]: file["text"].encode("utf-8") for file in files}, download["folder"])
+            lists.append(f"export const {download['export']} = {json.dumps(files, indent=1, ensure_ascii=False)};\n")
+            continue
         holds = []
         for t in tutorials:
             # Each page once: a tutorial may show another's page (the
@@ -843,8 +889,8 @@ def download_files(root, source, tutorials, pages, projects):
         lists.append(f"export const {download['export']} = {json.dumps(files, indent=1, ensure_ascii=False)};\n")
     module = (
         "// Written by scripts/build-site.py from site/tutorials/: what the zips of\n"
-        "// the tutorials hold, the starter, faces and hands, the sky, the splat and\n"
-        "// the React project. A file with `text` is put in as it is; one with `url` is fetched\n"
+        "// the tutorials hold, the starter, faces and hands, the sky, the splat,\n"
+        "// the React project and the skill. A file with `text` is put in as it is; one with `url` is fetched\n"
         "// from the site (relative to this module). Do not edit: run the script.\n"
         + "".join(lists)
     )

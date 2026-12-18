@@ -7,7 +7,7 @@
     content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Photos and video</title>
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=648a5ca8e9" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=4f834e74ef" } }
   </script>
   <style>
     html, body {
@@ -91,7 +91,7 @@
     import * as THREE from 'three';
     import {
       ARSession, preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=648a5ca8e9';
+    } from '../../assets/quar-sdk.js?v=4f834e74ef';
 
     const $ = (id) => document.getElementById(id);
 
@@ -114,13 +114,13 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=648a5ca8e9');
+        const engine = await import('../../pkg/quar_engine.js?v=4f834e74ef');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=648a5ca8e9',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=4f834e74ef',
         });
         return engine;
       },
-      engineWorker: '../../assets/quar-engine-worker.js?v=648a5ca8e9',
+      engineWorker: '../../assets/quar-engine-worker.js?v=4f834e74ef',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
       // Photos and video. On Android's own AR they need the camera's
