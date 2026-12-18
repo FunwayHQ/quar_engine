@@ -619,8 +619,13 @@ of your own.
 **On the iPhone** (2026-12-18, on the engine, by eye): "close to
 perfect". It was placed at a guessed size and became larger in one step
 once the floor was found; it now grows into its real size over 0.8 s.
-How fast it draws there, and how hot the phone gets, are still to know,
-and so is everything on the A51.
+How fast it draws there, and how hot the phone gets, are still to know.
+
+**On the A51** (2026-12-18, Chrome 159, the browser's AR): black at first,
+and then the model demo and the rocket too, while the engine showed the
+camera: the phone's AR was stuck, as on 2026-12-14. After a restart the
+splat demo showed the camera first thing, and the plant, placed, looked
+good ("Placed, looks good"). How fast it draws there is still to know.
 
 <https://engine.quar.pro/splat-demo.html>
 
@@ -643,5 +648,11 @@ and so is everything on the A51.
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did
-just before. For anything about tracking, a recording from the record page
+just before.
+
+If the view is black on the browser's AR (Android) while **More** says
+frames are drawn ("Drawn a second" above 0), "Last error" is None and the
+ring never lands, and the same page with `?tracking=engine` shows the
+camera, the phone's AR is getting no camera picture: restart the phone and
+try again. It has happened twice on the A51 (2026-12-14 and 18). For anything about tracking, a recording from the record page
 says more than anything else (`documentation/RECORDING.md` says how).
