@@ -7,7 +7,7 @@
     content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>A measuring tape</title>
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=1364863e2c" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=c6353921ae" } }
   </script>
   <style>
     html, body {
@@ -87,7 +87,7 @@
     import * as THREE from 'three';
     import {
       ARSession, Coaching, preferenceFromAddress, threadFromAddress,
-    } from '../../assets/quar-sdk.js?v=1364863e2c';
+    } from '../../assets/quar-sdk.js?v=c6353921ae';
 
     const $ = (id) => document.getElementById(id);
 
@@ -122,13 +122,13 @@
       renderer, scene, camera,
       stage: $('stage'),
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=1364863e2c');
+        const engine = await import('../../pkg/quar_engine.js?v=c6353921ae');
         await engine.default({
-          module_or_path: '../../pkg/quar_engine_bg.wasm?v=1364863e2c',
+          module_or_path: '../../pkg/quar_engine_bg.wasm?v=c6353921ae',
         });
         return engine;
       },
-      engineWorker: '../../assets/quar-engine-worker.js?v=1364863e2c',
+      engineWorker: '../../assets/quar-engine-worker.js?v=c6353921ae',
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
     });

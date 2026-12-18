@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The harbour, painted</title>
+<script type="importmap">{ "imports": { "three": "/assets/vendor/three.module.min.js" } }</script>
+</head>
+<body>
+<canvas id="gl" width="16" height="16"></canvas>
+<script type="module">
+  // Paints the harbour (docs/assets/quar-painting.js) as the picture to
+  // print: drawn with paintingPixels, then given a canvas's weave and the
+  // painter's mark. make-painting.mjs opens this page and saves what it
+  // paints. ?width= and ?supersample= set its size and smoothness.
+  import * as THREE from 'three';
+  import { paintingPixels, PICTURE } from '/assets/quar-painting.js';
+
+  const ask = new URLSearchParams(location.search);
+  const width = Number(ask.get('width') || 1600);
+  const height = Math.round(width * PICTURE.aspect);
+  const supersample = Number(ask.get('supersample') || 3);
+  const weave = ask.get('weave') !== 'off';
+
+  window.painted = (async () => {
+    const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gl'), stencil: true, antialias: false });
+    const began = performance.now();
+    const pixels = paintingPixels(THREE, renderer, width, height, { supersample });
+    const ms = performance.now() - began;
+    renderer.dispose();
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    const image = new ImageData(pixels, width, height);
+    if (weave) {
+      // A canvas's weave: threads across and down, a little light and dark,
+      // seeded so that every painting is the same.
+      let s = 7;
+      const random = () => {
+        s = (s * 16807) % 2147483647;
+        return s / 2147483647;
+      };
+      const across = Array.from({ length: height }, () => random());
+      const down = Array.from({ length: width }, () => random());
+      const pitch = width / 520;
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const over = ((Math.floor(x / pitch) + Math.floor(y / pitch)) & 1) ? across[y] : down[x];
+          const k = 1 + 0.05 * (over - 0.5) + 0.02 * (random() - 0.5);
+          const i = (y * width + x) * 4;
+          image.data[i] *= k;
+          image.data[i + 1] *= k;
+          image.data[i + 2] *= k;
+        }
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+    if (weave) {
+      // The painter's mark, low on the right, in the colour of the water.
+      ctx.font = `italic ${Math.round(width * 0.016)}px Georgia, serif`;
+      ctx.fillStyle = 'rgba(214, 180, 140, 0.55)';
+      ctx.textAlign = 'right';
+      ctx.fillText('QUAR', width * 0.975, height * 0.965);
+    }
+    return { url: canvas.toDataURL('image/jpeg', 0.9), ms, width, height };
+  })();
+</script>
+</body>
+</html>

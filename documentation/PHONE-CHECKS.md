@@ -672,6 +672,36 @@ to jump.
   rather than in one step? The same for the door to the sea
   (<https://engine.quar.pro/portal-demo.html>), put down on a solid outline.
 
+### 26. A picture that comes alive (both phones)
+
+A painting of a harbour at dusk, made for the demo. Found in the camera's
+picture, it gets a gilt frame; once its size is measured (on the browser's
+AR at once, on the engine after a little slide of the phone), the harbour
+deepens behind the frame like a window and comes alive: the water moves,
+the boats bob, the lighthouse's beam sweeps out into the room and gulls fly
+out round you. Tried only in a made-up room and an emulated phone.
+
+<https://engine.quar.pro/painting-demo.html>
+
+Open the painting on another screen (a laptop's, full screen) or print it,
+and give its width under **More** (25 cm unless set).
+
+- On the iPhone (the engine), point at it. Does the frame come round it
+  within a few seconds, the hint asking you to move the phone a little to
+  one side? Slide the phone: does the harbour deepen behind the frame
+  smoothly, and does it look like the painting from straight in front?
+- Look in from one side, then the other. Does it look like a window onto a
+  deep harbour, the headland hiding the town as you move? Does the frame
+  stay on the painting, or does it slide?
+- Wait a few seconds. Do gulls fly out of the frame, round you and back in,
+  and does the beam sweep out of the frame? Are they drawn smoothly, and
+  how many frames a second does **More** say?
+- Look away and back. Is the harbour still there, alive, where the painting
+  is? Press **Again**: is it a painting once more, then alive again?
+- On the A51 (the browser's AR), the same; there its size is known from the
+  start, so it should come alive without the slide.
+- Take a photo while a gull is out. Is the gull in it, and the harbour?
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did

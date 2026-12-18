@@ -6,6 +6,23 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **A demo, "A picture that comes alive"** (`painting-demo.html` +
+  `docs/assets/quar-painting.js`, 2026-12-18, phase 12 round 4). A painting
+  of a harbour at dusk, made here (`docs/assets/harbour-painting.jpg`, a
+  render of the very scene it opens onto, drawn by
+  `tests/site/painting/make-painting.mjs`), found as an image target and
+  framed in gilt. Until its size is measured it stays a flat painting;
+  then the harbour behind it deepens into a window (everything drawn first
+  on its line of sight from where it was painted, then let out to its true
+  place over 2.4 s) and comes alive: the water moves, the boats bob, the
+  lighthouse's beam sweeps out through the frame into the room, and gulls
+  fly out round the person, a metre or so, and back in. The harbour is
+  drawn only through the frame's opening, by the stencil buffer; what
+  comes out (the gulls, the beam) is cut off at the picture's plane. Not
+  seen for 400 ms, it is held where the painting was. "Again" puts it back
+  to a painting. Made from simple shapes in the page, nothing downloaded
+  but the painting itself (307 KB); its meshes kept under 16,384
+  vertices each. Not tried on a phone.
 - **A tutorial, "Looking like it's there"** (`tutorials/looking-real.html`,
   2026-12-18, phase 12 round 3). The armchair of "A model of your own" in
   a soft room it reflects (Three.js's `RoomEnvironment` through
@@ -28,8 +45,10 @@ All notable changes to QUAR Engine are documented in this file.
   turned and sized as the armchair is (`Gestures`, the turn and size
   buttons, Real size, Move keeping the size chosen). A splat of the
   visitor's own, `.ply` or `.spz`, is read on the device and sent nowhere,
-  with "Up is" and "Units" for what its file does not say. Not tried on a
-  phone.
+  with "Up is" and "Units" for what its file does not say. Seen on both
+  phones by eye (2026-12-18): on the iPhone on the engine ("close to
+  perfect"), and on the A51 in Chrome on the browser's AR ("Placed, looks
+  good"), once a restart had cleared the phone's stuck AR.
   - **Drawn by World Labs' Spark 2.4.0** (MIT), hosted with the site in
     `docs/assets/vendor/spark/2.4.0/` (`npm run vendor:spark`: checked by
     SHA-256, and refused if it names an address elsewhere) and given the

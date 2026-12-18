@@ -1,0 +1,364 @@
+title: A picture that comes alive
+lede: Point the camera at this painting of a harbour at dusk. A frame is laid round it, then the harbour comes alive behind it, deep as a window: the water moves, the lighthouse turns, and gulls fly out round you. Open the painting on another screen, or print it.
+description: An animated picture in AR, in the phone's browser: a painted harbour at dusk comes alive behind its frame, deep as a window, and its gulls fly out into the room.
+note: Not yet tried on a phone. Uses the camera and the motion sensor. Nothing leaves this device.
+three: yes
+
+<stage>
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Harbour</dt><dd id="harbour">Not found</dd></div>
+        <div><dt>Distance</dt><dd id="distance">n/a</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <div class="row">
+        <label id="width-label" for="width-value">Real width of the painting</label>
+        <input type="range" id="width" min="0" max="200" step="0.05" value="139.8" aria-labelledby="width-label">
+        <span class="field"><input type="number" id="width-value" min="1" max="100" step="any" value="25" inputmode="decimal" aria-labelledby="width-label width-unit" aria-describedby="width-note"><span id="width-unit">cm</span></span>
+      </div>
+      <p class="field-note" id="width-note" aria-live="polite"></p>
+      <dl>
+        <div><dt>Features in the painting</dt><dd id="features">n/a</dd></div>
+        <div><dt>Scale</dt><dd id="scale">n/a</dd></div>
+        <div><dt>Gulls flown out</dt><dd id="gulls">0</dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div><dt>Camera picture</dt><dd id="picture">n/a</dd></div>
+        <div><dt>Looking for the painting</dt><dd id="looking">0 ms</dd></div>
+        <div><dt>In the last look</dt><dd id="how">Nothing yet</dd></div>
+        <div data-backend="webxr" hidden><dt>Picture way up</dt><dd id="way-up">Not known yet</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Motion readings</dt><dd data-engine="readings">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>The painting is this demo's own: a harbour at dusk made on this phone from simple shapes and drawn from where someone looking at the picture would stand. <a href="assets/harbour-painting.jpg" target="_blank" rel="noopener">Open the painting</a>, on another screen or printed, and set its real width above: measure it as it is shown or printed.</p>
+      <p>Found in the camera's picture, the harbour is drawn over it, first as the painting itself, then let out to its true depth behind the frame. Looked at from straight in front nothing changes; from the side, the quay, the boats and the headland lie behind one another as through a window. Then it comes alive: the water moves, the boats rock at their moorings, the lighthouse turns its beam, and gulls fly out through the frame, round you a metre or so, and back in.</p>
+      <p>Once found, the painting stays: when it is out of view or gone, the harbour is held where it was last seen, until the painting is seen again.</p>
+      <p data-backend="engine">The 6DoF tracker runs alongside. One camera cannot tell how big its world is, but the painting's real width is known: seen from two places a few centimetres apart, it says how many of the tracker's units make a metre. Until then the harbour stays a painting, since its depth would be drawn at the wrong size.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own. It tracks the phone in metres and hands the page its camera's picture, in which the painting is looked for, so the harbour has its place and its depth from the first sighting. The browser does not say which way up it hands its picture over: until something has been found in it, both ways are tried, and the one that finds is remembered. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at the painting.</p>
+
+    <footer class="actions" id="actions" hidden>
+      <button class="btn" type="button" id="again-btn" hidden>Again</button>
+    </footer>
+</stage>
+
+<start>
+      <a class="start-target" href="assets/harbour-painting.jpg" target="_blank" rel="noopener">
+        <img src="assets/harbour-painting.jpg" alt="The painting: a harbour at dusk, a town on a quay on the left, a lighthouse on a headland on the right, boats at anchor between" width="148" height="111">
+        <span>Open the painting</span>
+      </a>
+</start>
+
+<script>
+    import {
+      $, setState, setText, prepareSession, wireSessionStart, wireCapture, loadEngine, TargetAnchor, PictureWay, wireTargetSize, DemoError,
+      showHint, Coaching,
+    } from './assets/quar-demo.js?v=0';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import { LivingPicture, PICTURE, paintingPixels } from './assets/quar-painting.js?v=0';
+
+    // Longest side of the painting as registered: it is found from about a
+    // fifth of the camera's picture up to filling it.
+    const TEMPLATE_SIDE = 640;
+    const PAINTING = new URL('./assets/harbour-painting.jpg', import.meta.url);
+    // The painting is registered one metre wide; the pose found scales with
+    // the real width, so a new width needs no new registration.
+    const REGISTERED_WIDTH = 1;
+    // Matched on this many points, the painting says the camera's picture
+    // was the right way up (a mirrored picture matches on next to none).
+    const TELLS_THE_WAY = 20;
+    // A painting not seen for this long is out of view, and the harbour is
+    // held where it was last seen.
+    const HOLD_MS = 400;
+    // The browser's AR has a picture with every frame; reading it back costs
+    // a few milliseconds, so it is looked at ten times a second.
+    const LOOK_EVERY_MS = 100;
+
+    let THREE, session, camera, engine, detector, harbour, coaching, light;
+    let painting = null;
+    const target = { position: null, rotation: null };
+    const anchor = new TargetAnchor();
+    const way = new PictureWay();
+    let placed = false;
+    let lastSeen = -Infinity;
+    let sceneDistance = 1.5;
+    let lookedAt = -Infinity;
+    let levelled = false;
+    let shown = performance.now();
+    let lastFrame = performance.now();
+    let frames = 0;
+    let lookMs = 0;
+    let lookCount = 0;
+    let lastPicture = null;
+    let lastTurned = null;
+
+    // The painting's real width, in metres (kept on the device). A new width
+    // makes every distance to it another, so the engine's scale is measured
+    // again from the next sightings.
+    const paintingWidth = wireTargetSize($('width'), $('width-value'), () => anchor.measureAgain(), { key: 'quar-painting-size', cm: 25 });
+
+    async function loadPainting() {
+      const image = new Image();
+      image.src = PAINTING.href;
+      try {
+        await image.decode();
+      } catch (err) {
+        throw new DemoError('The painting did not load. Check the connection and reload the page.', err);
+      }
+      return image;
+    }
+
+    function registerPainting() {
+      const k = Math.min(1, TEMPLATE_SIDE / Math.max(painting.naturalWidth, painting.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(painting.naturalWidth * k);
+      canvas.height = Math.round(painting.naturalHeight * k);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(painting, 0, 0, canvas.width, canvas.height);
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      detector.add_template('painting', pixels.data, canvas.width, canvas.height, REGISTERED_WIDTH);
+      setText('features', String(detector.get_template_feature_count('painting')));
+    }
+
+    /** Forget the painting's place and the scale: a new world or a new session. */
+    function startAfresh() {
+      anchor.knowScale(session.units === 'metres' ? 1 : null);
+      anchor.forget();
+      if (detector) detector.forget();
+      lastTurned = null;
+      session.release(harbour.root);
+      placed = false;
+      harbour.hide();
+      lastSeen = -Infinity;
+      const details = session.details;
+      sceneDistance = details ? details.scale : 1.5;
+      lookedAt = -Infinity;
+      levelled = session.levelled;
+      way.restart();
+      $('again-btn').hidden = true;
+    }
+
+    /** Look for the painting in the camera's picture. Returns what was found, or null. */
+    function lookIn(cameraPicture) {
+      const { seen, turned, trusted } = way.look(cameraPicture);
+      detector.set_intrinsics(cameraPicture.fx, cameraPicture.fy, cameraPicture.cx, cameraPicture.cy);
+      if (lastTurned !== null && turned !== lastTurned) detector.forget();
+      lastTurned = turned;
+      const began = performance.now();
+      const found = detector.track(seen.data, seen.width, seen.height) || [];
+      lookMs += performance.now() - began;
+      lookCount += 1;
+      const best = found.find((f) => f.has_pose && (trusted || f.num_inliers >= TELLS_THE_WAY)) || null;
+      way.found(cameraPicture, turned, Boolean(best && best.num_inliers >= TELLS_THE_WAY));
+      return best;
+    }
+
+    function onFrame({ tracked }) {
+      const now = performance.now();
+      const delta = (now - lastFrame) / 1000;
+      lastFrame = now;
+      frames += 1;
+      if (tracked) {
+        // On the engine the world is turned once the motion sensor has said
+        // which way is down: sightings from before would not measure the
+        // scale in the same world.
+        if (!levelled && session.levelled) {
+          levelled = true;
+          anchor.forget();
+          if (placed && !session.holds(harbour.root)) {
+            placed = false;
+            harbour.hide();
+          }
+        }
+        const due = session.backend !== 'webxr' || now - lookedAt >= LOOK_EVERY_MS;
+        const cameraPicture = due ? session.cameraPicture() : null;
+        if (cameraPicture) {
+          lookedAt = now;
+          lastPicture = cameraPicture;
+          see(cameraPicture, lookIn(cameraPicture), now);
+        }
+      }
+      follow();
+      harbour.update(delta, camera);
+      if (now - shown >= 500) showDetails(now);
+    }
+
+    /** What a look at the camera's picture found, and what follows from it. */
+    function see(cameraPicture, best, now) {
+      const scaleWasKnown = anchor.unitsPerMetre !== null;
+      const metres = paintingWidth() / REGISTERED_WIDTH;
+      if (best) {
+        const away = [best.pose_tx, best.pose_ty, best.pose_tz].map((v) => v * metres);
+        // Until the scale is measured, the painting is taken to be as far
+        // away as the scene the tracker sees.
+        if (anchor.unitsPerMetre === null) anchor.guess = sceneDistance / Math.hypot(...away);
+        anchor.see(
+          cameraPicture.position,
+          cameraPicture.rotation,
+          [away[0], -away[1], -away[2]],
+          [best.pose_qx, -best.pose_qy, -best.pose_qz, best.pose_qw],
+        );
+        target.position.fromArray(anchor.position);
+        target.rotation.fromArray(anchor.rotation);
+        session.release(harbour.root);
+        if (!placed || scaleWasKnown !== (anchor.unitsPerMetre !== null)) {
+          harbour.root.position.copy(target.position);
+          harbour.root.quaternion.copy(target.rotation);
+          if (!placed) {
+            light();
+            harbour.show();
+          }
+          placed = true;
+        }
+        lastSeen = now;
+        setText('how', best.followed ? 'Followed from the look before' : 'Found afresh');
+        setState('tracking', 'Found');
+        setText('distance', `${away[2].toFixed(2)} m`);
+      } else if (placed && now - lastSeen > HOLD_MS) {
+        setText('how', 'Not seen');
+        // Out of view, or gone: the harbour stays where the painting was
+        // last seen, kept there as the tracking puts itself right.
+        if (!session.holds(harbour.root)) {
+          harbour.root.position.copy(target.position);
+          harbour.root.quaternion.copy(target.rotation);
+          session.hold(harbour.root);
+        }
+        setState('searching', 'Held');
+        setText('distance', `${(camera.position.distanceTo(harbour.root.position) / anchor.units()).toFixed(2)} m`);
+      } else if (!placed) {
+        setState('searching', 'Looking');
+        setText('distance', 'n/a');
+      }
+      // Its depth is drawn at the right size only once the scale is known:
+      // until then it stays a painting.
+      const scaleKnown = anchor.unitsPerMetre !== null;
+      if (placed && scaleKnown) harbour.awaken();
+      const { phase } = harbour.state();
+      const advice = coaching.update();
+      showHint(placed || advice?.topic === 'tooFast' ? advice : null, {
+        aim: !placed
+          ? 'Point the camera at the painting of the harbour.'
+          : !scaleKnown
+            ? 'Now move the phone a little to one side, with the painting in view.'
+            : phase === 'alive'
+              ? 'Look in from one side, then the other: the harbour lies deep behind the frame. Its gulls fly out round you.'
+              : 'The harbour is coming alive.',
+      });
+      setText('scale', session.units === 'metres' ? 'In metres' : scaleKnown ? 'Measured' : placed ? 'Not yet' : 'n/a');
+    }
+
+    const HARBOUR_WORDS = { hidden: 'Not found', painting: 'Painted', waking: 'Coming alive', alive: 'Alive' };
+
+    /** The harbour glides to where the painting was last seen, unless it is held. */
+    function follow() {
+      if (!placed) return;
+      // The painting's width in the world's units (guessed, until measured).
+      harbour.root.scale.setScalar(paintingWidth() * anchor.units());
+      harbour.metresPerWidth = paintingWidth();
+      if (session.holds(harbour.root)) return;
+      harbour.root.position.lerp(target.position, 0.4);
+      harbour.root.quaternion.slerp(target.rotation, 0.4);
+    }
+
+    function showDetails(now) {
+      const state = harbour.state();
+      setText('harbour', HARBOUR_WORDS[state.phase]);
+      setText('gulls', String(state.launched));
+      setText('fps', String(Math.round((frames * 1000) / (now - shown))));
+      frames = 0;
+      shown = now;
+      $('again-btn').hidden = state.phase !== 'alive';
+      if (lastPicture) setText('picture', `${lastPicture.width} × ${lastPicture.height}, read in ${lastPicture.readMs.toFixed(1)} ms`);
+      if (lookCount) setText('looking', `${(lookMs / lookCount).toFixed(1)} ms`);
+      lookMs = 0;
+      lookCount = 0;
+      setText('way-up', way.label());
+    }
+
+    const ready = Promise.all([
+      // The far plane well past the harbour's sky; the stencil for the frame's opening.
+      prepareSession({ near: 0.005, far: 1000, stencil: true, cameraPicture: 'needed', pictureSize: TEMPLATE_SIDE, capture: true }),
+      loadEngine(),
+      loadPainting(),
+    ]).then(([prepared, loaded, image]) => {
+      ({ THREE, session, camera } = prepared);
+      wireCapture(session);
+      engine = loaded;
+      painting = image;
+      target.position = new THREE.Vector3();
+      target.rotation = new THREE.Quaternion();
+      // The gilt frame reflects a soft room, made when the painting is first found.
+      light = prepareRenderer(THREE, prepared.renderer, prepared.scene);
+
+      harbour = new LivingPicture(THREE, { metresPerWidth: paintingWidth() });
+      // In the scene, not on the camera: the painting has a place in the world.
+      prepared.scene.add(harbour.root);
+      prepared.scene.add(camera);
+
+      detector = new engine.ImageTargetDetectorHandle();
+      registerPainting();
+
+      coaching = new Coaching(session, { depth: false, words: { lookBack: 'Point the camera back at the painting.' } });
+      session.onFrame(onFrame);
+      session.onReset(startAfresh);
+      // The AR view ended: the harbour goes with it, to be found again.
+      session.onEnd(() => {
+        placed = false;
+        harbour.hide();
+        $('again-btn').hidden = true;
+      });
+      session.onRescale((factor) => {
+        anchor.rescaled(factor);
+        sceneDistance *= factor;
+        target.position.multiplyScalar(factor);
+        if (placed && !session.holds(harbour.root)) harbour.root.position.multiplyScalar(factor);
+      });
+      window.quarDemo.paintingNow = () => {
+        const root = harbour.root;
+        root.updateWorldMatrix(true, false);
+        const state = harbour.state();
+        return {
+          ...state,
+          // Where the camera is in the painting's own units, its width 1.
+          seenFrom: state.camera,
+          placed,
+          held: placed && session.holds(root),
+          located: placed ? session.located(root) : null,
+          units: session.units,
+          scaleKnown: anchor.unitsPerMetre !== null,
+          width: paintingWidth(),
+          aspect: PICTURE.aspect,
+          position: root.getWorldPosition(new THREE.Vector3()).toArray(),
+          rotation: root.getWorldQuaternion(new THREE.Quaternion()).toArray(),
+          scale: root.getWorldScale(new THREE.Vector3()).x,
+          camera: camera.getWorldPosition(new THREE.Vector3()).toArray(),
+          cameraTurn: camera.getWorldQuaternion(new THREE.Quaternion()).toArray(),
+        };
+      };
+      window.quarDemo.harbour = harbour;
+      // For the tests: the painting drawn afresh, to hold against the one shown.
+      window.quarDemo.paintingPixels = paintingPixels;
+      return prepared;
+    });
+
+    wireSessionStart(ready, { started: startAfresh });
+
+    $('again-btn').addEventListener('click', () => {
+      harbour.again();
+      $('again-btn').hidden = true;
+    });
+</script>

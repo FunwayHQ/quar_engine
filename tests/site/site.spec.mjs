@@ -22,7 +22,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'model-demo.html', 'splat-demo.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'lungs-demo.html',
   'heart-demo.html', 'railway-demo.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
-  'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'lighting-estimation.html',
+  'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
 
@@ -1622,9 +1622,9 @@ const ROOM = `
         xs.push(x);
         ys.push(y);
       }
-      const n = sheet.dark.length;
-      const module = sheet.code / n;
-      const [ax, ay] = sheet.codeAt;
+      const n = sheet.grey ? 1 : sheet.dark.length;
+      const module = sheet.grey ? 1 : sheet.code / n;
+      const [ax, ay] = sheet.grey ? [0, 0] : sheet.codeAt;
       const sample = (px, py) => {
         const cx = (px - k.cx) / k.fx;
         const cy = (py - k.cy) / k.fy;
@@ -1637,6 +1637,12 @@ const ROOM = `
         const u = rx * fx + ry * fy + rz * fz;
         const v = dx * fx + dy * fy + dz * fz;
         if (u < 0 || v < 0 || u > sheet.width || v > sheet.height) return -1;
+        // A picture (\`pictureInRoom\`), its greys read when the camera began.
+        if (sheet.grey) {
+          const gx = Math.min(sheet.grey.width - 1, Math.floor((u / sheet.width) * sheet.grey.width));
+          const gy = Math.min(sheet.grey.height - 1, Math.floor((v / sheet.height) * sheet.grey.height));
+          return sheet.grey.values[gy * sheet.grey.width + gx];
+        }
         const column = Math.floor((u - ax) / module);
         const row = Math.floor((v - ay) / module);
         return column >= 0 && row >= 0 && column < n && row < n && sheet.dark[row][column] ? 25 : 235;
@@ -1724,6 +1730,26 @@ function sheetInRoom({ scale = 1, middle = [0, 0, 2] } = {}) {
 }
 
 /**
+ * A picture of the site's (`picture`, its address) standing upright in the
+ * made-up room as `sheetInRoom` stands the sheet, `width` metres wide and as
+ * high as its shape says, its middle at `middle` (the room's axes), facing
+ * the camera. Drawn in grey, as the room is: its greys are read from the
+ * picture when the camera starts, `greyWidth` across.
+ */
+function pictureInRoom({ picture, width, aspect, middle = [0, 0, 2], greyWidth = 640 }) {
+  const height = width * aspect;
+  return {
+    picture,
+    greyWidth,
+    width,
+    height,
+    corner: [middle[0] - width / 2, middle[1] - height / 2, middle[2]],
+    right: [1, 0, 0],
+    down: [0, 1, 0],
+  };
+}
+
+/**
  * Replace the camera with one in the made-up room (see `ROOM`), 360x640 as
  * a phone held upright gives it, looking `down` degrees below level, and
  * have the orientation sensor say how the phone is held. With `sway` (metres
@@ -1781,7 +1807,25 @@ async function cameraInRoom(page, down = 0, { sway = 0, still = 0, table = false
       canvas.width = width;
       canvas.height = height;
       const ctx = canvas.getContext('2d');
-      const camera = roomCamera(sim, width, height, ${down}, ${sway}, ${still}, ${table}, ${JSON.stringify(sheet)});
+      const sheet = ${JSON.stringify(sheet)};
+      if (sheet && sheet.picture) {
+        // A picture in the room: its greys, by the engine's own weights.
+        const image = new Image();
+        image.src = sheet.picture;
+        await image.decode();
+        const w = sheet.greyWidth;
+        const h = Math.round((w * image.naturalHeight) / image.naturalWidth);
+        const paper = document.createElement('canvas');
+        paper.width = w;
+        paper.height = h;
+        const paint = paper.getContext('2d');
+        paint.drawImage(image, 0, 0, w, h);
+        const rgba = paint.getImageData(0, 0, w, h).data;
+        const values = new Uint8Array(w * h);
+        for (let i = 0; i < values.length; i += 1) values[i] = (77 * rgba[i * 4] + 150 * rgba[i * 4 + 1] + 29 * rgba[i * 4 + 2]) >> 8;
+        sheet.grey = { width: w, height: h, values };
+      }
+      const camera = roomCamera(sim, width, height, ${down}, ${sway}, ${still}, ${table}, sheet);
       began = performance.now();
       // Drawn at the stream's 30 frames a second, not at every frame the
       // screen draws: drawing the room takes the page's time, which a page
@@ -1860,8 +1904,9 @@ async function phoneWithWebXR(page, { refuse = false, camera = null } = {}) {
     if (camera) {
       // Camera access, which IWER does not have: each view has a camera,
       // and the browser's binding hands over its picture as a texture. The
-      // picture shows `camera.picture`, `camera.side` metres wide, standing
-      // upright at `camera.at` in the session's space and facing +Z, as this
+      // picture shows `camera.picture`, `camera.side` metres wide (and
+      // `camera.tall` high, as wide unless given), standing upright at
+      // `camera.at` in the session's space and facing +Z, as this
       // view sees it (drawn straight on: the phone is held level). WebGL's
       // own way up (`bottomUp`: the texture's first row the bottom of the
       // picture), or the other.
@@ -1905,9 +1950,10 @@ async function phoneWithWebXR(page, { refuse = false, camera = null } = {}) {
           ctx.fillStyle = '#c9c2b6';
           ctx.fillRect(0, 0, width, height);
           const half = camera.side / 2;
+          const halfUp = (camera.tall ?? camera.side) / 2;
           const [x, y, z] = camera.at;
-          const topLeft = project(view, [x - half, y + half, z], width, height);
-          const bottomRight = project(view, [x + half, y - half, z], width, height);
+          const topLeft = project(view, [x - half, y + halfUp, z], width, height);
+          const bottomRight = project(view, [x + half, y - halfUp, z], width, height);
           if (image.complete && image.naturalWidth && topLeft && bottomRight) {
             ctx.drawImage(image, topLeft[0], topLeft[1], bottomRight[0] - topLeft[0], bottomRight[1] - topLeft[1]);
           }
@@ -9861,6 +9907,204 @@ function splatOnStage(page, points, { tutorial = false } = {}) {
     return [Math.max(0, box[0]), Math.max(0, box[1]), Math.min(stage.width, box[2]), Math.min(stage.height, box[3])];
   }, { points, tutorial });
 }
+
+test.describe('a picture that comes alive', () => {
+  // One pixel per pixel: the processor draws the harbour.
+  test.use({ deviceScaleFactor: 1 });
+  const paintingNow = (page) => page.evaluate(() => window.quarDemo?.paintingNow?.() ?? null);
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  /** A vector turned by a turn (x, y, z, w). */
+  const turned = ([x, y, z, w], [vx, vy, vz]) => {
+    const t = [2 * (y * vz - z * vy), 2 * (z * vx - x * vz), 2 * (x * vy - y * vx)];
+    return [vx + w * t[0] + (y * t[2] - z * t[1]), vy + w * t[1] + (z * t[0] - x * t[2]), vz + w * t[2] + (x * t[1] - y * t[0])];
+  };
+  /**
+   * How far apart, in degrees, the camera of the page and the room's own
+   * camera (`window.roomPose`) see a point of the room (`point`, the room's
+   * axes: X right, Y down, Z ahead): the page's from the painting's middle
+   * as placed, the room's from where the point truly is.
+   */
+  const seenApart = (now, truth, point) => {
+    const { R, C } = truth;
+    const away = [0, 1, 2].map((i) => point[i] - C[i]);
+    // R is camera to room: the room's direction in the camera's axes is Rᵀ.
+    const room = [0, 1, 2].map((j) => R[j] * away[0] + R[3 + j] * away[1] + R[6 + j] * away[2]);
+    const [x, y, z, w] = now.cameraTurn;
+    const toward = now.position.map((v, i) => v - now.camera[i]);
+    const page = turned([-x, -y, -z, w], toward);
+    // The page's camera looks down -Z with Y up; the room's down +Z with Y down.
+    const a = [page[0], -page[1], -page[2]];
+    const cos = (a[0] * room[0] + a[1] * room[1] + a[2] * room[2]) / (Math.hypot(...a) * Math.hypot(...room));
+    return (Math.acos(Math.min(1, cos)) * 180) / Math.PI;
+  };
+  /** Which way a turn (x, y, z, w) takes the picture's +Z, out of it. */
+  const outOf = ([x, y, z, w]) => [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)];
+
+  test('the painting shown is the harbour drawn from where it was painted', async ({ page }) => {
+    const { problems } = watch(page);
+    await page.goto('/painting-demo.html');
+    await page.waitForFunction(() => window.quarDemo?.paintingPixels);
+    // Drawn here at 320 by 240 and set against the painting as the page
+    // has it: the weave and the signature are all that should differ.
+    const result = await page.evaluate(async () => {
+      const { THREE, paintingPixels } = window.quarDemo;
+      const [width, height] = [320, 240];
+      const renderer = new THREE.WebGLRenderer({ canvas: document.createElement('canvas'), stencil: true });
+      const drawn = paintingPixels(THREE, renderer, width, height, { supersample: 2 });
+      renderer.dispose();
+      const image = document.querySelector('.start-target img');
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0, width, height);
+      const shown = ctx.getImageData(0, 0, width, height).data;
+      let sum = 0;
+      let most = 0;
+      // Over the whole painting, and over 8 by 6 blocks of it.
+      const blocks = new Float64Array(48);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const i = (y * width + x) * 4;
+          const d = (Math.abs(drawn[i] - shown[i]) + Math.abs(drawn[i + 1] - shown[i + 1]) + Math.abs(drawn[i + 2] - shown[i + 2])) / 3;
+          sum += d;
+          blocks[Math.floor((y / height) * 6) * 8 + Math.floor((x / width) * 8)] += d / ((width / 8) * (height / 6));
+        }
+      }
+      for (const b of blocks) most = Math.max(most, b);
+      return { mean: sum / (width * height), most, natural: [image.naturalWidth, image.naturalHeight] };
+    });
+    console.log(`The painting against the harbour drawn afresh: ${result.mean.toFixed(2)} grey levels apart on average, ${result.most.toFixed(2)} in the worst block`);
+    expect(result.natural).toEqual([1600, 1200]);
+    expect(result.mean).toBeLessThan(6);
+    expect(result.most).toBeLessThan(14);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine: a painting on the wall stays a painting until its size is measured, then comes alive where it hangs', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    // A painting a metre wide hanging 2 m ahead, and the camera held still
+    // for its first 4 s before it steps to the side (paced: the room moves
+    // on a thirtieth of a second for each picture drawn).
+    await page.addInitScript(() => localStorage.setItem('quar-painting-size', '100'));
+    await cameraInRoom(page, 0, { still: 4, paced: true, sheet: pictureInRoom({ picture: '/assets/harbour-painting.jpg', width: 1, aspect: 0.75, middle: [0, 0, 2] }) });
+    const { problems } = watch(page);
+    await page.goto('/painting-demo.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#backend')).toHaveText('The QUAR engine', { timeout: 30_000 });
+    await expect(page.locator('#state')).toHaveText('Found', { timeout: 60_000 });
+    // Found while the camera is still: the painting, its depth not yet let out.
+    const first = await paintingNow(page);
+    expect(first.placed).toBe(true);
+    expect(first.scaleKnown).toBe(false);
+    expect(first.phase).toBe('painting');
+    expect(first.depth).toBe(0);
+    await expect(page.locator('#hint')).toHaveText('Now move the phone a little to one side, with the painting in view.', { timeout: 10_000 });
+    await page.screenshot({ path: testInfo.outputPath('painting-engine-found.png') });
+    // Once the camera has stepped aside, its size is measured, and it comes alive.
+    await expect.poll(async () => (await paintingNow(page)).phase, { timeout: 90_000 }).toBe('alive');
+    const alive = await paintingNow(page);
+    expect(alive.depth).toBe(1);
+    // Where it hangs: its middle 2 m ahead of where the camera started, in
+    // the engine's units turned into metres by the painting's own width.
+    const units = alive.scale / alive.width;
+    const metres = alive.position.map((v) => v / units);
+    console.log(`On the engine: ${units.toFixed(3)} units a metre, its middle at ${metres.map((v) => v.toFixed(3)).join(', ')} m`);
+    // What matters to the eye: the painting's middle seen where the room's
+    // camera sees it, as a direction from the camera. The room's latest
+    // picture may be a picture or two ahead of the one the tracker last
+    // took, so this is read where the camera hardly moves, at an end of its
+    // walk (its speed a quarter of its most or less). (Unpaced, the room
+    // ran half a second ahead of the tracker, and the two were 3 degrees
+    // apart mid-walk.)
+    let worst = 0;
+    let read = 0;
+    for (let k = 0; k < 70; k += 1) {
+      const { now, truth, seconds } = await page.evaluate(() => ({ now: window.quarDemo.paintingNow(), truth: window.roomPose, seconds: window.roomSeconds }));
+      const slow = Math.abs(Math.sin((2 * Math.PI * (seconds - 4)) / 12)) < 0.25;
+      if (slow && !now.held) {
+        worst = Math.max(worst, seenApart(now, truth, [0, 0, 2]));
+        read += 1;
+      }
+      if (process.env.QUAR_PAINTING) {
+        const u = now.scale / now.width;
+        console.log(`t ${seconds.toFixed(2)}${slow ? ' slow' : ''}: ${seenApart(now, truth, [0, 0, 2]).toFixed(2)} deg; ${u.toFixed(3)} a metre; camera ${now.camera.map((v) => (v / u).toFixed(3))} truth ${truth.C.map((v, i) => (i ? -v : v).toFixed(3))}; middle ${now.position.map((v) => (v / u).toFixed(3))}; held ${now.held}`);
+      }
+      await page.waitForTimeout(200);
+    }
+    console.log(`Its middle seen ${worst.toFixed(2)} degrees from where the room's camera sees it, at worst, over ${read} readings`);
+    expect(read).toBeGreaterThanOrEqual(6);
+    expect(worst).toBeLessThan(0.8);
+    expect(apart(metres, [0, 0, -2])).toBeLessThan(0.1);
+    expect(outOf(alive.rotation)[2]).toBeGreaterThan(0.97);
+    await expect(page.locator('#harbour')).toHaveText('Alive');
+    await page.screenshot({ path: testInfo.outputPath('painting-engine-alive.png') });
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: in metres from the first sighting, it comes alive, a gull flies out into the room, and it stays when looked away from', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 412, height: 915 });
+    // The painting 25 cm wide (the demo's own width until set), 60 cm ahead.
+    const shown = { at: [0, 0, -0.6], width: 0.25 };
+    await phoneWithWebXR(page, {
+      camera: { picture: '/assets/harbour-painting.jpg', side: shown.width, tall: shown.width * 0.75, at: shown.at, fovy: 60, longest: 1600, bottomUp: true },
+    });
+    const { problems } = watch(page);
+    await page.goto('/painting-demo.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+    await expect(page.locator('#state')).toHaveText('Found', { timeout: 30_000 });
+    await expect(page.locator('#scale')).toHaveText('In metres');
+    await expect.poll(async () => (await paintingNow(page)).phase, { timeout: 20_000 }).toBe('alive');
+    const alive = await paintingNow(page);
+    // On the painting, at its width in metres, facing the phone.
+    expect(apart(alive.position, shown.at)).toBeLessThan(0.01);
+    expect(alive.scale).toBeCloseTo(shown.width, 6);
+    expect(outOf(alive.rotation)[2]).toBeGreaterThan(0.99);
+    expect(alive.held).toBe(false);
+    // Drawn into the stencil and through it.
+    expect(alive.opening).toBe(1);
+    expect(alive.harbourStencil).toBe('equal');
+    expect(Math.max(...alive.pieces)).toBeLessThanOrEqual(16384);
+    // A gull flies out through the frame, 15 cm or more into the room, and
+    // goes back in.
+    await expect.poll(async () => {
+      const now = await paintingNow(page);
+      return Math.max(...now.gulls.map((g) => g.local[2] * now.scale));
+    }, { timeout: 20_000 }).toBeGreaterThan(0.15);
+    await page.screenshot({ path: testInfo.outputPath('painting-webxr-gull.png') });
+    const out = await paintingNow(page);
+    expect(out.launched).toBeGreaterThanOrEqual(1);
+    // Within the room about the phone: no further than 1.6 m from the painting.
+    for (const gull of out.gulls) expect(Math.hypot(...gull.local) * out.scale).toBeLessThan(1.7);
+
+    // Again: back to the painting, then alive once more.
+    await page.evaluate(() => document.getElementById('again-btn').click());
+    const again = await paintingNow(page);
+    expect(again.phase).toBe('painting');
+    expect(again.depth).toBe(0);
+    expect(again.launched).toBe(0);
+    await expect.poll(async () => (await paintingNow(page)).phase, { timeout: 20_000 }).toBe('alive');
+
+    // Looking down at the floor, the painting is out of view: the harbour
+    // is held where it was, alive.
+    await holdPhone(page, { down: 90 });
+    await expect(page.locator('#state')).toHaveText('Held', { timeout: 10_000 });
+    await page.waitForTimeout(500);
+    const held = await paintingNow(page);
+    expect(held.held).toBe(true);
+    expect(held.phase).toBe('alive');
+    expect(apart(held.position, alive.position)).toBeLessThan(0.001);
+    // Ended by the browser: gone, and the start screen back.
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await paintingNow(page)).phase).toBe('hidden');
+    expect(problems).toEqual([]);
+  });
+});
 
 test.describe('Gaussian splats', () => {
   /**
