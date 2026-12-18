@@ -1209,27 +1209,119 @@ test('QR detection: finds a real code, its size and its distance', async ({ page
   expect(problems).toEqual([]);
 });
 
-test('QR demos: the code\'s size goes from 1 cm to a metre, and is kept for the next visit', async ({ page }) => {
+// "More" shown as it is once the camera runs (the start screen put away),
+// so that its fields can be typed into as a person types: key by key, with
+// the browser's own reading of what is typed.
+async function showMore(page) {
+  await page.evaluate(() => {
+    document.getElementById('start').hidden = true;
+    document.getElementById('details').hidden = false;
+  });
+}
+
+/** Typed into a number field key by key, over what it held; left if asked. */
+async function typeInto(field, text, { leave = false } = {}) {
+  await field.click();
+  await field.selectText();
+  if (text) await field.pressSequentially(text);
+  else await field.press('Backspace');
+  if (leave) await field.blur();
+}
+
+test('QR demos: the code\'s size goes from 1 cm to a metre, to the millimetre, slid or typed, and is kept for the next visit', async ({ page }) => {
   const { problems } = watch(page);
   await page.goto('/qr-target-demo.html');
+  await showMore(page);
   const size = page.locator('#width-value');
-  await expect(size).toHaveText('5 cm');
+  const slider = page.locator('#width');
+  const note = page.locator('#width-note');
+  await expect(size).toHaveValue('5');
+  await expect(slider).toHaveAttribute('aria-valuetext', '5 cm');
   const slide = (position) => page.evaluate((position) => {
     const input = document.getElementById('width');
     input.value = String(position);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   }, position);
   await slide(0);
-  await expect(size).toHaveText('1 cm');
+  await expect(size).toHaveValue('1');
   await slide(200);
-  await expect(size).toHaveText('100 cm');
+  await expect(size).toHaveValue('100');
   // A code shown on a large screen.
   await slide(160);
-  await expect(size).toHaveText('40 cm');
+  await expect(size).toHaveValue('39.8');
+  await expect(slider).toHaveAttribute('aria-valuetext', '39.8 cm');
+  // A code printed 14.5 cm wide, which whole centimetres could not say:
+  // taken once the typing pauses.
+  await typeInto(size, '14.5');
+  await expect(slider).toHaveValue('116.15');
+  await expect(slider).toHaveAttribute('aria-valuetext', '14.5 cm');
+  await expect(note).toHaveText('');
+  // Millimetres typed for it: not taken, and the note says what to type.
+  await typeInto(size, '145', { leave: true });
+  await expect(note).toHaveText('Type it in centimetres: 14.5 for 145 mm.');
+  await expect(size).toHaveAttribute('aria-invalid', 'true');
+  await expect(slider).toHaveValue('116.15');
+  // A number not finished ("14." on the way to 14.5) left as it is.
+  await typeInto(size, '14.', { leave: true });
+  await expect(note).toHaveText('Type a number, such as 14.5.');
+  await expect(slider).toHaveValue('116.15');
+  // A size that is taken lets the note go.
+  await typeInto(size, '14.5', { leave: true });
+  await expect(note).toHaveText('');
+  await expect(size).not.toHaveAttribute('aria-invalid');
   // The other QR demo starts from it too.
   await page.goto('/qr-tracking-demo.html');
-  await expect(page.locator('#width-value')).toHaveText('40 cm');
-  await expect(page.locator('#width')).toHaveValue('160');
+  await expect(page.locator('#width-value')).toHaveValue('14.5');
+  await expect(page.locator('#width')).toHaveValue('116.15');
+  // A size kept in whole centimetres, as until 2026-12-18, is taken as it was.
+  await page.evaluate(() => localStorage.setItem('quar-code-size', '40'));
+  await page.reload();
+  await expect(page.locator('#width-value')).toHaveValue('40');
+  expect(problems).toEqual([]);
+});
+
+test('distance check: the code\'s printed width typed in millimetres, decimals taken, and centimetres typed for it refused with what to type', async ({ page }) => {
+  const { problems } = watch(page);
+  await page.goto('/distance-check.html');
+  await page.waitForFunction(() => window.quarDemo?.checkNow, null, { timeout: 30_000 });
+  await showMore(page);
+  const field = page.locator('#width');
+  const note = page.locator('#width-note');
+  const printed = () => page.evaluate(() => window.quarDemo.checkNow().printed);
+  expect(await printed()).toBeCloseTo(0.14, 9);
+  // Centimetres typed (the field once took 14.5 as 14.5 mm): not taken.
+  await typeInto(field, '14.5', { leave: true });
+  await expect(note).toHaveText('Type it in millimetres: 145 for 14.5 cm.');
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  expect(await printed()).toBeCloseTo(0.14, 9);
+  // Millimetres, taken once the typing pauses; the note goes.
+  await typeInto(field, '145');
+  await expect.poll(printed).toBeCloseTo(0.145, 9);
+  await expect(note).toHaveText('');
+  await expect(field).not.toHaveAttribute('aria-invalid');
+  // Decimals.
+  await typeInto(field, '145.5', { leave: true });
+  expect(await printed()).toBeCloseTo(0.1455, 9);
+  await typeInto(field, '1500', { leave: true });
+  await expect(note).toHaveText('At most 1000 mm, a metre.');
+  expect(await printed()).toBeCloseTo(0.1455, 9);
+  // A number not finished, left as it is.
+  await typeInto(field, '145.', { leave: true });
+  await expect(note).toHaveText('Type a number, such as 145.');
+  expect(await printed()).toBeCloseTo(0.1455, 9);
+  // Nothing typed: the width in use is shown again once the field is left.
+  await typeInto(field, '', { leave: true });
+  await expect(field).toHaveValue('145.5');
+  await expect(note).toHaveText('');
+  // Kept for the next visit; a width kept in centimetres is let go.
+  await page.reload();
+  await page.waitForFunction(() => window.quarDemo?.checkNow, null, { timeout: 30_000 });
+  await expect(field).toHaveValue('145.5');
+  await page.evaluate(() => localStorage.setItem('quar-sheet-code-mm', '14.5'));
+  await page.reload();
+  await page.waitForFunction(() => window.quarDemo?.checkNow, null, { timeout: 30_000 });
+  await expect(field).toHaveValue('140');
+  expect(await printed()).toBeCloseTo(0.14, 9);
   expect(problems).toEqual([]);
 });
 

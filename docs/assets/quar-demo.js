@@ -23,7 +23,7 @@ import {
   preferenceFromAddress,
   slowDownAdvice,
   threadFromAddress,
-} from './quar-sdk.js?v=c9ea840ebf';
+} from './quar-sdk.js?v=3004698fbb';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -63,14 +63,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=c9ea840ebf';
+} from './quar-sdk.js?v=3004698fbb';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=c9ea840ebf', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=c9ea840ebf', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=3004698fbb', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=3004698fbb', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=c9ea840ebf', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=3004698fbb', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -201,7 +201,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=c9ea840ebf';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=3004698fbb';
 
 // ------------------------------------------------------ a target's size
 
@@ -213,39 +213,110 @@ export function wireCodeSize(input, output, changed = () => {}) {
   return wireTargetSize(input, output, changed, { key: CODE_SIZE_KEY, cm: 5 });
 }
 
+/** How long typing in a size's field must pause before the size is taken. */
+const TYPING_PAUSE_MS = 800;
+
 /**
- * The size a target is printed at (or shown at, on a screen), set on a
- * slider from 1 cm to a metre. Each step of the slider makes it the same
- * share larger, since a centimetre is a lot on a 3 cm code and nothing on a
- * 60 cm one. The size is kept on the device for the next visit, under `key`
+ * The size a target is printed at (or shown at, on a screen), from 1 cm to
+ * a metre, to the millimetre. On a slider (`input`), each step makes it the
+ * same share larger, since a millimetre is a lot on a 3 cm code and nothing
+ * on a 60 cm one. `output` shows it: a number field in centimetres, where it
+ * can be typed too (a finger on a slider a few centimetres long cannot set
+ * a millimetre), or an `<output>`. Typed, a size is taken once the typing
+ * pauses or the field is left; one that is not taken is said in the field's
+ * note, the element its `aria-describedby` names (145 typed for 14.5 cm,
+ * say). The size is kept on the device for the next visit, under `key`
  * (`cm` until set). `changed` is called with the size in metres whenever it
  * is set. Returns a function that gives the size in metres.
  */
 export function wireTargetSize(input, output, changed = () => {}, { key, cm: firstCm }) {
-  // Slider position p stands for 10^(p / 100) cm, in whole centimetres.
-  const cmAt = (position) => Math.round(10 ** (Number(position) / 100));
+  // Slider position p stands for 10^(p / 100) cm, to the millimetre. A step
+  // of 0.05 makes it 0.12% larger: every millimetre up to 87 cm.
+  const cmAt = (position) => Math.round(10 ** (Number(position) / 100) * 10) / 10;
+  const positionOf = (size) => String(Math.round(2000 * Math.log10(size)) / 20);
+  const field = output instanceof HTMLInputElement ? output : null;
+  const note = field ? document.getElementById(field.getAttribute('aria-describedby') ?? '') : null;
   let cm = firstCm;
   try {
-    const kept = Number(localStorage.getItem(key));
-    if (Number.isInteger(kept) && kept >= 1 && kept <= 100) cm = kept;
+    // Kept in centimetres, to the millimetre (whole ones until 2026-12-18).
+    const kept = parseFloat(localStorage.getItem(key));
+    if (kept >= 1 && kept <= 100) cm = Math.round(kept * 10) / 10;
   } catch {
     // No storage here (a private window): each visit starts afresh.
   }
-  input.min = '0';
-  input.max = '200';
-  input.step = '1';
-  input.value = String(Math.round(100 * Math.log10(cm)));
-  output.textContent = `${cm} cm`;
-  input.addEventListener('input', () => {
-    cm = cmAt(input.value);
-    output.textContent = `${cm} cm`;
+  const show = () => {
+    input.setAttribute('aria-valuetext', `${cm} cm`);
+    if (field) field.value = String(cm);
+    else output.textContent = `${cm} cm`;
+  };
+  const say = (words) => {
+    if (note) note.textContent = words;
+    if (!field) return;
+    if (words) field.setAttribute('aria-invalid', 'true');
+    else field.removeAttribute('aria-invalid');
+  };
+  const take = (size) => {
+    cm = size;
     try {
       localStorage.setItem(key, String(cm));
     } catch {
       // Not kept: it is set again next time.
     }
     changed(cm / 100);
+  };
+  input.min = '0';
+  input.max = '200';
+  input.step = '0.05';
+  input.value = positionOf(cm);
+  show();
+  input.addEventListener('input', () => {
+    take(cmAt(input.value));
+    show();
+    say('');
   });
+  if (!field) return () => cm / 100;
+
+  let typingPause = 0;
+  const typed = (left) => {
+    clearTimeout(typingPause);
+    const size = parseFloat(field.value);
+    if (field.validity.badInput) {
+      // Not a number the browser can read (14. on the way to 14.5, say):
+      // said once the field is left, and what was typed is left to put right.
+      if (left) say('Type a number, such as 14.5.');
+    } else if (!Number.isFinite(size)) {
+      // Nothing typed: the size in use is shown again once the field is left.
+      if (left) show();
+      say('');
+    } else if (size > 1000) {
+      say('At most 100 cm, a metre.');
+    } else if (size > 100) {
+      // 145 for 145 mm, say: 14.5 is what to type.
+      say(`Type it in centimetres: ${size / 10} for ${size} mm.`);
+    } else if (size < 1) {
+      say('At least 1 cm.');
+    } else {
+      say('');
+      const rounded = Math.round(size * 10) / 10;
+      if (rounded !== cm) {
+        take(rounded);
+        input.value = positionOf(cm);
+        input.setAttribute('aria-valuetext', `${cm} cm`);
+        // For a page that acts once the slider is let go.
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      // What was typed is left as it is while the field has it.
+      if (left) show();
+    }
+  };
+  field.addEventListener('input', () => {
+    clearTimeout(typingPause);
+    typingPause = setTimeout(() => typed(false), TYPING_PAUSE_MS);
+  });
+  // Left, or Enter pressed. On leaving there is not always a change: a
+  // number not finished and the field emptied both read as nothing.
+  field.addEventListener('change', () => typed(true));
+  field.addEventListener('blur', () => typed(true));
   return () => cm / 100;
 }
 
@@ -394,7 +465,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=c9ea840ebf');
+    face = await import('./quar-face.js?v=3004698fbb');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -446,7 +517,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=c9ea840ebf'), import('./quar-face.js?v=c9ea840ebf')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=3004698fbb'), import('./quar-face.js?v=3004698fbb')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -503,7 +574,7 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   const THREE = await loadThree();
   let module;
   try {
-    module = await import('./quar-sky.js?v=c9ea840ebf');
+    module = await import('./quar-sky.js?v=3004698fbb');
   } catch (err) {
     throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
   }

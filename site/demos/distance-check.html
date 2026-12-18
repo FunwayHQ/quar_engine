@@ -22,19 +22,6 @@ three: yes
       margin-top: 6px;
     }
 
-    .details input[type="number"] {
-      width: 6.5em;
-      min-height: 40px;
-      padding: 0 8px;
-      border: 1.5px solid var(--ink-line);
-      border-radius: 8px;
-      background: var(--ink);
-      color: var(--frame);
-      font: 600 0.9375rem var(--font);
-      font-variant-numeric: tabular-nums;
-      text-align: right;
-    }
-
     /* What the check has found, at the foot of the view, over "Start again". */
     .check-card {
       flex: 1 1 100%;
@@ -74,8 +61,9 @@ three: yes
     <section class="details" id="details" hidden>
       <div class="row">
         <label for="width">Printed width of the code, in millimetres</label>
-        <input type="number" id="width" min="10" max="1000" step="1" value="140" inputmode="decimal">
+        <span class="field"><input type="number" id="width" min="30" max="1000" step="any" value="140" inputmode="decimal" aria-describedby="width-note"><span aria-hidden="true">mm</span></span>
       </div>
+      <p class="field-note" id="width-note" aria-live="polite"></p>
       <dl>
         <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
         <div><dt>Sizes go by</dt><dd id="size-from">Not started</dd></div>
@@ -125,7 +113,7 @@ three: yes
         <span>Open the sheet to print</span>
       </a>
       <ol class="start-steps">
-        <li>Print it at its full size, and measure the line on it with a ruler: it should be 10 cm. Printers often shrink a page. If the line is shorter or longer, measure the code itself (the black square, not the white round it) and give its width under More once the camera has started.</li>
+        <li>Print it at its full size, and measure the line on it with a ruler: it should be 10 cm. Printers often shrink a page. If the line is shorter or longer, measure the code itself (the black square, not the white round it) and type its width in millimetres under More once the camera has started: 145 for 14.5 cm.</li>
         <li>Lay the sheet flat on a table, or tape it to a wall, in good light.</li>
         <li>Hold the phone 30 to 60 cm from it with the code in view, and slide the phone side to side without turning it.</li>
       </ol>
@@ -163,6 +151,12 @@ three: yes
     // another.
     const WIDTH_KEY = 'quar-sheet-code-mm';
     const SHEET_MM = 140;
+    // The widths the field takes: from 3 cm (a code any smaller is not read
+    // from far enough to check anything) to a metre.
+    const LEAST_MM = 30;
+    const MOST_MM = 1000;
+    // How long typing must pause before a width typed is taken.
+    const TYPING_PAUSE_MS = 800;
 
     const degrees = (radians) => (radians * 180) / Math.PI;
 
@@ -193,27 +187,64 @@ three: yes
     let lastPicture = null;
 
     // The printed width, in millimetres: the sheet's 14 cm unless given.
+    // Typed, it is taken once the typing pauses or the field is left
+    // (taken at each key, 145 was taken as 1 mm, then 14, on the way). A
+    // width under 3 cm is centimetres typed, and the note says how to type
+    // it: the field took 14.5 as 14.5 mm, a tenth of the code on the sheet.
     const widthInput = $('width');
+    const widthNote = $('width-note');
     let widthMm = SHEET_MM;
     try {
       const kept = parseFloat(localStorage.getItem(WIDTH_KEY));
-      if (kept >= 10 && kept <= 1000) widthMm = kept;
+      if (kept >= LEAST_MM && kept <= MOST_MM) widthMm = kept;
     } catch {
       // Not kept between visits, then.
     }
     widthInput.value = String(widthMm);
-    widthInput.addEventListener('input', () => {
+    const sayOfWidth = (words) => {
+      widthNote.textContent = words;
+      if (words) widthInput.setAttribute('aria-invalid', 'true');
+      else widthInput.removeAttribute('aria-invalid');
+    };
+    let typingPause = 0;
+    const widthTyped = (left) => {
+      clearTimeout(typingPause);
       const mm = parseFloat(widthInput.value);
-      if (!(mm >= 10 && mm <= 1000)) return;
-      widthMm = mm;
-      try {
-        localStorage.setItem(WIDTH_KEY, String(mm));
-      } catch {
-        // Not kept between visits, then.
+      if (widthInput.validity.badInput) {
+        // Not a number the browser can read (145. on the way to 145.5, say):
+        // said once the field is left, and what was typed is left to put right.
+        if (left) sayOfWidth('Type a number, such as 145.');
+      } else if (!Number.isFinite(mm)) {
+        // Nothing typed: the width in use is shown again once the field is left.
+        if (left) widthInput.value = String(widthMm);
+        sayOfWidth('');
+      } else if (mm > MOST_MM) {
+        sayOfWidth('At most 1000 mm, a metre.');
+      } else if (mm < LEAST_MM) {
+        // 14.5 for 14.5 cm, say: 145 is what to type.
+        const cm = mm >= 3 ? mm : 14.5;
+        sayOfWidth(`Type it in millimetres: ${Math.round(cm * 100) / 10} for ${cm} cm.`);
+      } else {
+        sayOfWidth('');
+        if (mm === widthMm) return;
+        widthMm = mm;
+        try {
+          localStorage.setItem(WIDTH_KEY, String(mm));
+        } catch {
+          // Not kept between visits, then.
+        }
+        // Nothing seen changes: the same sightings, measured against another width.
+        measuredAt = -Infinity;
       }
-      // Nothing seen changes: the same sightings, measured against another width.
-      measuredAt = -Infinity;
+    };
+    widthInput.addEventListener('input', () => {
+      clearTimeout(typingPause);
+      typingPause = setTimeout(() => widthTyped(false), TYPING_PAUSE_MS);
     });
+    // Left, or Enter pressed. On leaving there is not always a change: a
+    // number not finished and the field emptied both read as nothing.
+    widthInput.addEventListener('change', () => widthTyped(true));
+    widthInput.addEventListener('blur', () => widthTyped(true));
     const codeWidth = () => widthMm / 1000;
 
     // The brackets frame the view above what is at its foot: the card, once
@@ -228,9 +259,9 @@ three: yes
       return metres < 1 ? `${(metres * 100).toFixed(1)} cm` : `${metres.toFixed(2)} m`;
     }
 
-    /** The printed width as given: 14 cm, 13.5 cm. */
+    /** The printed width as given: 14 cm, 14.5 cm, 14.55 cm. */
     function printedWords(mm) {
-      return Number.isInteger(mm / 10) ? `${mm / 10} cm` : `${(mm / 10).toFixed(1)} cm`;
+      return `${Math.round(mm * 10) / 100} cm`;
     }
 
     /** How far the phone's metre is from a true one (a ratio of the two), in words. */

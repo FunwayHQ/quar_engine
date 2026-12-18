@@ -521,7 +521,9 @@ engine; on the A51 the browser's own AR (ARCore), and with
   and measure the line at its foot: it should be 10 cm. If it is not,
   measure the code itself, from the outer edge of one black corner square
   to the outer edge of the other, and once the camera has started type
-  that width in millimetres at the top of **More**.
+  that width in millimetres at the top of **More** (145 for 14.5 cm;
+  decimals are taken). Typed in centimetres, it is refused, and the note
+  under the field says what to type.
 - Lay it flat on a table, or tape it to a wall, in good light.
 - On the iPhone: reload, start, and hold the phone 30 to 60 cm from the
   code. Slide it side to side a hand's width, without turning it, with the
@@ -559,9 +561,10 @@ second on the page) it would have shown for a third of one 8 s recording
 and never in the other; at 5 frames a second, for a third to two thirds of
 them. Whether that is too often is what this check is for: a floor of about
 30 degrees a second would keep it from showing at an ordinary pace, and you
-chose none for now (2026-12-18). Tell me if it nags. The sky demo also draws its night over sky it has
-not looked at yet, guessed from the sky beside it, where it showed daylight
-in a strip at the edge of a turn. Neither has been tried on a phone.
+chose none for now (2026-12-18). Tell me if it nags. The sky demo also
+draws its night over sky it has not looked at yet, guessed from the sky
+beside it, where it showed daylight in a strip at the edge of a turn.
+Neither has been tried on a phone.
 
 <https://engine.quar.pro/ar-demo.html?tracking=engine>
 
@@ -579,6 +582,32 @@ in a strip at the edge of a turn. Neither has been tried on a phone.
   from the trees or buildings to open sky and stop. Is there a band of
   daylight at the edge you turned towards, before the night covers it?
   A photo with the page's shutter if there is.
+
+### 23. Sizes typed to the millimetre (either phone)
+
+The QR anchor, QR detection and the image target now have a field beside
+their size slider, in centimetres, and the slider goes to the millimetre;
+the distance check's field takes decimals, in millimetres. Typed in the
+other unit (145 in centimetres, or 14.5 in millimetres), a size is
+refused and a note says what to type. Not tried on a phone.
+
+<https://engine.quar.pro/qr-tracking-demo.html>
+
+- Start, open **More**, and type the printed code's width in the field
+  beside the slider: 14.5 for your 14.5 cm code. Does the keyboard give
+  you a decimal point (or comma), and does the tower stand on the code at
+  its size once it is read?
+- Type 145 there, then tap elsewhere: the field's border goes coral and
+  the note says "Type it in centimetres: 14.5 for 145 mm." Is it easy to
+  read over the camera's picture?
+- Drag the slider: can you land on a size you want, or is the field the
+  only way to a millimetre?
+
+<https://engine.quar.pro/distance-check.html>
+
+- Under **More**, type 14.5, then 145: the first is refused with "Type
+  it in millimetres: 145 for 14.5 cm.", the second taken. The card then
+  says "this 14.5 cm code".
 
 ## When something goes wrong
 

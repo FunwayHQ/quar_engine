@@ -433,6 +433,42 @@ body.demo {
   accent-color: var(--violet);
 }
 
+/* A number typed, with its unit after it: a size measured with a ruler. */
+.details .field {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.details input[type="number"] {
+  width: 5.5em;
+  min-height: 40px;
+  padding: 0 8px;
+  border: 1.5px solid var(--ink-line);
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--frame);
+  font: 600 0.9375rem var(--font);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.details input[type="number"][aria-invalid="true"] {
+  border-color: var(--coral);
+}
+
+/* Why a number typed was not taken, under its field; nothing while it is. */
+.details .field-note {
+  color: var(--coral);
+}
+
+.details .field-note:empty {
+  padding: 0;
+}
+
 .details p {
   padding: 10px 0;
   color: var(--muted);
