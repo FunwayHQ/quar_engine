@@ -997,6 +997,13 @@ interface EngineDetails {
      * having come away from metres (`onRescale` was called each time).
      */
     metresMeasuredAgain: number;
+    /**
+     * Metres per unit of the world, as the accelerometer has measured them so
+     * far on the part of the map the camera is on; null before it has measured
+     * anything. Before the world is put in metres, what it would be made larger
+     * by; after, close to 1 for as long as that part keeps its size.
+     */
+    metresPerUnit: number | null;
     /** Where the tracker runs: on the page's main thread, or in a worker. */
     thread: 'page' | 'worker';
     /** The size of the frames given to the tracker (`processingSize` along the longer side), and of the camera's picture as it comes; null before the camera has started. */
@@ -2443,6 +2450,180 @@ declare class PictureWay {
 }
 
 /**
+ * A QR code of known width, read in the camera's pictures, set against the
+ * session's own distances: the live form of what `tools/replay.mjs
+ * --code-size` does with a recording.
+ *
+ * Each picture in which the code is read is a sighting: lines of sight from
+ * where the camera was, through where the code's four corners and its
+ * middle were seen. Where the lines to a corner meet (in the least squares,
+ * those further off than three times the typical angle left out once) the
+ * corner has a place in the session's world. Two measures of the world's
+ * metre against a true one follow, as the replay gives them:
+ *
+ * - the code's width there, the mean of its four sides (what a tape between
+ *   its corners would read), against its printed width (`byWidth`);
+ * - the camera's distance to its middle there against the distance its size
+ *   in the picture gives, sighting by sighting (`byDistance`, the median of
+ *   their ratios, with the tenth and the ninetieth percentile, `low` and
+ *   `high`).
+ *
+ * Both are the world's metres for a true metre: 0.94 where its distances
+ * read 6% short, 1.06 where they read 6% long. A lens taken a little too
+ * wide or too narrow changes both distances of the second alike (they scale
+ * with the focal length) and leaves the first as it is, so neither leans on
+ * the lens being right.
+ *
+ * The code is placed from sightings in one world of one size: a page starts
+ * the check afresh when the world is new (`forget`) and when it is made
+ * larger or smaller (`rescaled`: the engine has put it in metres, measured
+ * the part of its map the camera is on again, or sized it by how high the
+ * phone is held).
+ */
+
+/** At least this many sightings before the code is placed. */
+declare const CHECK_LEAST_SIGHTINGS = 10;
+/** Their lines of sight to it opening at least this far (radians): three degrees. */
+declare const CHECK_LEAST_OPENING: number;
+/** The sightings kept: the latest this many (forty seconds of a phone's thirty frames a second). */
+declare const CHECK_MOST_SIGHTINGS = 1200;
+/** Where a camera was and its lens, as a picture of the session's has them (`cameraPicture()`). */
+type PictureSeenFrom = Pick<ARCameraPicture, 'fx' | 'fy' | 'cx' | 'cy' | 'position' | 'rotation'>;
+/** What the engine's QR reader says of a code (`QrDetectorHandle.detect`), as far as a check needs it. */
+interface QrReading {
+    corner_tl_x: number;
+    corner_tl_y: number;
+    corner_tr_x: number;
+    corner_tr_y: number;
+    corner_br_x: number;
+    corner_br_y: number;
+    corner_bl_x: number;
+    corner_bl_y: number;
+    /** How many pixels across it was seen. */
+    size_pixels: number;
+    /** Where its middle is from the camera, in the reader's axes, in units of the size it was given (`set_qr_size`). */
+    pose_tx: number;
+    pose_ty: number;
+    pose_tz: number;
+    has_pose: boolean;
+    decoded: boolean;
+    /** Whether its fourth corner was measured (otherwise it was completed as a parallelogram). */
+    tilt_measured: boolean;
+    text: string;
+}
+/** A code seen in one picture. */
+interface SeenCode {
+    /**
+     * Where its corners were seen, in the picture's pixels: the top left, top
+     * right, bottom right and bottom left of the code itself. A corner not
+     * seen is null.
+     */
+    corners: ReadonlyArray<ArrayLike<number> | null>;
+    /** Where its middle was seen; where its diagonals meet, unless given. */
+    middle?: ArrayLike<number> | null;
+    /** The camera's distance to its middle, by its size in the picture, in widths of the code. */
+    widthsAway: number;
+    /** How many pixels across it was seen. */
+    px: number;
+    /** What it says. */
+    text: string;
+}
+/** What the sightings so far say. */
+interface DistanceMeasure {
+    /** Sightings in the check. */
+    sightings: number;
+    /**
+     * The widest angle between two lines of sight to the code's middle that
+     * agree (radians): how far the camera has moved about it, against how far
+     * off it is.
+     */
+    opening: number;
+    /** Why the code has not been placed yet: too few sightings, or too little moving about it; null once placed. */
+    waitingFor: 'sightings' | 'opening' | null;
+    /** Its middle, placed in the session's world. */
+    middle: Vec3$1 | null;
+    /** Its corners placed (top left, top right, bottom right, bottom left); null until all four are. */
+    corners: Vec3$1[] | null;
+    /** The lengths of its four sides there, from the top left round; and their mean, its width in the world's units. */
+    sides: number[] | null;
+    width: number | null;
+    /** Its width in the world against its printed width. */
+    byWidth: number | null;
+    /** The camera's distance to it in the world against the distance by its size: the median, and the tenth and ninetieth percentiles. */
+    byDistance: number | null;
+    low: number | null;
+    high: number | null;
+    /** How far the camera typically was from it, by its size (metres), and how many pixels across it was typically seen. */
+    away: number | null;
+    px: number | null;
+}
+/** Where the diagonals of a quadrilateral meet: the middle of a square seen in perspective. Null where they do not. */
+declare function diagonalsMeet(corners: ReadonlyArray<ArrayLike<number>>): [number, number] | null;
+/**
+ * A code as the engine's QR reader gives it, for `DistanceCheck.see`; null
+ * unless it was read with its tilt measured and a pose (as the replay takes
+ * them). `readerWidth` is the size the reader was given (`set_qr_size`),
+ * in whatever unit: the distance comes out in widths of the code.
+ */
+declare function seenCode(reading: QrReading, readerWidth?: number): SeenCode | null;
+/**
+ * The point that lines of sight pass nearest, in the least squares, with
+ * those that pass it further than three times the typical angle (and over
+ * a tenth of a degree) left out once: `{ point, kept, opening }`, `opening`
+ * the widest angle between two of the lines kept (radians, from the
+ * directions furthest from their middle); null where the lines are too
+ * nearly parallel to meet anywhere.
+ */
+declare function whereLinesMeet(lines: ReadonlyArray<{
+    from: ArrayLike<number>;
+    along: ArrayLike<number>;
+}>): {
+    point: Vec3$1;
+    kept: number;
+    opening: number;
+} | null;
+/**
+ * A QR code of known width checked against the session's distances, from
+ * the pictures it is read in (see the top of this file).
+ *
+ *     const check = new DistanceCheck();
+ *     // detector.set_qr_size(1): distances in widths of the code
+ *     const seen = seenCode(reading);
+ *     if (seen) check.see(picture, seen);
+ *     const measure = check.measure(0.14); // the code is 14 cm wide
+ *     if (measure.byDistance !== null) console.log(`Distances read ${measure.byDistance} m to a metre`);
+ *     session.onRescale(() => check.rescaled());
+ *     session.onReset(() => check.forget());
+ */
+declare class DistanceCheck {
+    /** What the code seen says; another code begins the check afresh. */
+    text: string | null;
+    readonly least: number;
+    readonly leastOpening: number;
+    readonly most: number;
+    private kept;
+    constructor({ least, leastOpening, most }?: {
+        least?: number | undefined;
+        leastOpening?: number | undefined;
+        most?: number | undefined;
+    });
+    /** Sightings in the check. */
+    get sightings(): number;
+    /** The code seen in a picture taken from where `picture` says (its lens and the camera's pose in the session's world). */
+    see(picture: PictureSeenFrom, code: SeenCode): void;
+    /**
+     * The world was made larger or smaller (`onRescale`): the sightings so far
+     * are in its units as they were, and are set aside. The check goes on from
+     * the next.
+     */
+    rescaled(): void;
+    /** A new world, or another place: everything seen is forgotten. */
+    forget(): void;
+    /** What the sightings say of the session's distances, for a code `width` metres wide. */
+    measure(width: number): DistanceMeasure;
+}
+
+/**
  * The WebXR back end: the browser's own AR (`immersive-ar`), where it has
  * it (Chrome and Samsung Internet on an Android phone with Google's ARCore;
  * headset browsers).
@@ -3033,6 +3214,11 @@ interface MetresState {
     applied: number;
     /** How many times a part of the map has been measured again (`metres_measured_again`). */
     again: number;
+    /**
+     * Metres per unit by the accelerometer so far on the part of the map the
+     * tracker stands on (`metres_per_unit`): NaN before any stretch counted.
+     */
+    perUnit: number;
 }
 /** What the line of sight through a pixel landed on, from the frame's pose. */
 interface HitState {
@@ -3216,5 +3402,5 @@ declare class TrackerWorker implements AnchorTracker, MotionSink, OrientationSin
     push_orientation(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void;
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, GESTURE_QUIET_MS, GRAB_MARGIN_PX, Gestures, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, backdropFromAddress, between, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, currentMotionWatcher, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, lineOfSight, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, seenAt, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, sizedShare, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };
-export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPointer, ARPreference, ARRecording, ARRecordingOptions, ARScaleFrom, ARSessionOptions, ARSightLine, ARSurface, ARTrackingState, AnchorTracker, BackdropMode, BackdropSource, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, GestureChange, GestureKind, GestureOptions, GestureSession, GestureSizeFrom, Holdable, KeptGyroReading, MotionWatcher, OrientationWatcher, PictureLook, PictureWayState, PointerRayOptions, PointerSource, RgbaFrame, SeeingCamera, SensorReading, SurfaceColours, TargetSighting, ToWorker, VideoFrameInfo, WorkerScope };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, GESTURE_QUIET_MS, GRAB_MARGIN_PX, Gestures, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, backdropFromAddress, between, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, currentMotionWatcher, diagonalsMeet, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, lineOfSight, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, sizedShare, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported, whereLinesMeet };
+export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPointer, ARPreference, ARRecording, ARRecordingOptions, ARScaleFrom, ARSessionOptions, ARSightLine, ARSurface, ARTrackingState, AnchorTracker, BackdropMode, BackdropSource, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, DistanceMeasure, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, GestureChange, GestureKind, GestureOptions, GestureSession, GestureSizeFrom, Holdable, KeptGyroReading, MotionWatcher, OrientationWatcher, PictureLook, PictureSeenFrom, PictureWayState, PointerRayOptions, PointerSource, QrReading, RgbaFrame, SeeingCamera, SeenCode, SensorReading, SurfaceColours, TargetSighting, ToWorker, VideoFrameInfo, WorkerScope };

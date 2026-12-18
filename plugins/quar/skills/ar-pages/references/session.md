@@ -423,7 +423,8 @@ a bug report needs: `points` followed, `engineMs` a frame, `fps`, `gyro`
 (the gyroscope's status in words), `sensorRate` (how often its readings
 come, and the longest gap), `mapPoints`, `scale` (how far the typical point
 of the scene is, in the world's units), `units`, `metresWaitingFor`,
-`metresProgress`, `thread` (`'page'` or `'worker'`), `frameWay`,
+`metresProgress`, `metresPerUnit` (metres per unit by the accelerometer so
+far, null before any), `thread` (`'page'` or `'worker'`), `frameWay`,
 `frameSize` and `videoSize` (the tracker's frames and the camera's
 picture), and `backdrop` (`'frame'`, the picture drawn in step with the scene, or
 `'video'`).

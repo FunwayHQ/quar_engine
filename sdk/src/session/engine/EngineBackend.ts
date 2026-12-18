@@ -121,6 +121,11 @@ function chromium(): boolean {
   return typeof navigator !== 'undefined' && 'userAgentData' in navigator;
 }
 
+/** A number the engine gives NaN for where it has none, as null. */
+function finiteOrNull(value: number): number | null {
+  return Number.isFinite(value) ? value : null;
+}
+
 /** What the tracker said after a frame, wherever it runs. */
 interface Outcome {
   pose: { rotation: ArrayLike<number>; translation: ArrayLike<number> } | null;
@@ -918,6 +923,7 @@ export class EngineBackend implements Backend {
       metresWaitingFor: tracker ? tracker.metres_waiting_for() : remote ? remote.metres.waiting : '',
       metresProgress: tracker ? tracker.metres_progress() : remote ? remote.metres.progress : 0,
       metresMeasuredAgain: tracker ? tracker.metres_measured_again() : remote ? remote.metres.again : 0,
+      metresPerUnit: finiteOrNull(tracker ? tracker.metres_per_unit() : remote ? remote.metres.perUnit : NaN),
       thread: remote ? 'worker' : 'page',
       frameSize: this.grabber ? { width: this.grabber.width, height: this.grabber.height } : null,
       videoSize: this.video && this.video.videoWidth ? { width: this.video.videoWidth, height: this.video.videoHeight } : null,

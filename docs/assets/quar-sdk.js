@@ -544,7 +544,7 @@ function conjugate$1(q) {
     return [-q[0], -q[1], -q[2], q[3]];
 }
 /** `v` turned by `q`. */
-function rotate$2(q, v) {
+function rotate$3(q, v) {
     const [x, y, z, w] = q;
     const tx = 2 * (y * v[2] - z * v[1]);
     const ty = 2 * (z * v[0] - x * v[2]);
@@ -684,7 +684,7 @@ class Levelling {
     }
     /** A point or direction of the engine's world, in the session's world. */
     fromEngine(v) {
-        return rotate$2(this.turn, flipYZ(v));
+        return rotate$3(this.turn, flipYZ(v));
     }
     /** A turn of the engine's world (a pose's rotation), in the session's world. */
     fromEngineQuat(q) {
@@ -692,7 +692,7 @@ class Levelling {
     }
     /** A point or direction of the session's world, in the engine's. */
     toEngine(v) {
-        return flipYZ(rotate$2(this.back, v));
+        return flipYZ(rotate$3(this.back, v));
     }
     /** A turn in the session's world as the same turn in scene axes. */
     toScene(q) {
@@ -1477,7 +1477,7 @@ class TrackerWorker {
     }
     /** How the measure of metres stood after the last frame. */
     get metres() {
-        return this.latest ? this.latest.metres : { units: 'assumed', waiting: 'readings', progress: 0, applied: 0, again: 0 };
+        return this.latest ? this.latest.metres : { units: 'assumed', waiting: 'readings', progress: 0, applied: 0, again: 0, perUnit: NaN };
     }
     /**
      * What the line of sight through a pixel of the frames lands on, from the
@@ -2848,6 +2848,10 @@ function landingInWorld(landing, levelling) {
 function chromium() {
     return typeof navigator !== 'undefined' && 'userAgentData' in navigator;
 }
+/** A number the engine gives NaN for where it has none, as null. */
+function finiteOrNull(value) {
+    return Number.isFinite(value) ? value : null;
+}
 /** What the worker said after a frame, as the page's own tracker would have said it. */
 function remoteOutcome(result) {
     return {
@@ -3621,6 +3625,7 @@ class EngineBackend {
             metresWaitingFor: tracker ? tracker.metres_waiting_for() : remote ? remote.metres.waiting : '',
             metresProgress: tracker ? tracker.metres_progress() : remote ? remote.metres.progress : 0,
             metresMeasuredAgain: tracker ? tracker.metres_measured_again() : remote ? remote.metres.again : 0,
+            metresPerUnit: finiteOrNull(tracker ? tracker.metres_per_unit() : remote ? remote.metres.perUnit : NaN),
             thread: remote ? 'worker' : 'page',
             frameSize: this.grabber ? { width: this.grabber.width, height: this.grabber.height } : null,
             videoSize: this.video && this.video.videoWidth ? { width: this.video.videoWidth, height: this.video.videoHeight } : null,
@@ -3953,7 +3958,7 @@ function unlikeness(before, after, dx, dy) {
     return sum / area;
 }
 /** The minimum of a parabola through three values at -1, 0 and 1, within half a step either way. */
-function between$1(left, middle, right) {
+function between$2(left, middle, right) {
     const curve = left - 2 * middle + right;
     if (!(curve > 0) || !Number.isFinite(left) || !Number.isFinite(right))
         return 0;
@@ -4008,12 +4013,12 @@ function shiftBetween(before, after, reach = WAY_UP_REACH) {
     }
     if (!Number.isFinite(fine.cost))
         return null;
-    const across = between$1(unlikeness(before, after, fine.dx - 1, fine.dy), fine.cost, unlikeness(before, after, fine.dx + 1, fine.dy));
-    const down = between$1(unlikeness(before, after, fine.dx, fine.dy - 1), fine.cost, unlikeness(before, after, fine.dx, fine.dy + 1));
+    const across = between$2(unlikeness(before, after, fine.dx - 1, fine.dy), fine.cost, unlikeness(before, after, fine.dx + 1, fine.dy));
+    const down = between$2(unlikeness(before, after, fine.dx, fine.dy - 1), fine.cost, unlikeness(before, after, fine.dx, fine.dy + 1));
     return { dx: fine.dx + across, dy: fine.dy + down, clear };
 }
 /** `v` turned by the unit quaternion `q` ([x, y, z, w]). */
-function rotate$1(q, v) {
+function rotate$2(q, v) {
     const [x, y, z, w] = q;
     // t = 2 (q.xyz × v); v' = v + w t + q.xyz × t
     const tx = 2 * (y * v[2] - z * v[1]);
@@ -4039,7 +4044,7 @@ function shiftFromTurn(before, now, fx, fy) {
         bw * nw + bx * nx + by * ny + bz * nz,
     ];
     // Straight ahead now, in the view before.
-    const [x, y, z] = rotate$1(relative, [0, 0, -1]);
+    const [x, y, z] = rotate$2(relative, [0, 0, -1]);
     if (z > -0.5)
         return null;
     // It was (fx x / -z) right of the middle and (fy y / -z) above it; it is
@@ -4215,12 +4220,12 @@ const placementOf = (transform) => ({
 });
 /** `a` followed by `b`: the placement of something placed at `b` relative to `a`. */
 const chain = (a, b) => ({
-    p: add(a.p, rotate$2(a.q, b.p)),
+    p: add(a.p, rotate$3(a.q, b.p)),
     q: normalizeQuat(multiply$1(a.q, b.q)),
 });
 const inverse = (a) => {
     const q = conjugate$1(a.q);
-    const p = rotate$2(q, a.p);
+    const p = rotate$3(q, a.p);
     return { p: [-p[0], -p[1], -p[2]], q };
 };
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -4508,7 +4513,7 @@ class WebXRBackend {
             }
             const at = placementOf(ray.transform);
             // A target ray points along its space's -Z (the turn is of unit length).
-            pointer.ray = { origin: at.p, direction: rotate$2(at.q, [0, 0, -1]), hand: source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none' };
+            pointer.ray = { origin: at.p, direction: rotate$3(at.q, [0, 0, -1]), hand: source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none' };
         }
         this.updateHeld(xrFrame);
         this.updateLight(xrFrame);
@@ -4825,7 +4830,7 @@ class WebXRBackend {
                 continue;
             const { p, q } = placementOf(pose.transform);
             // A hit test result's Y axis is the surface's normal.
-            const normal = rotate$2(q, [0, 1, 0]);
+            const normal = rotate$3(q, [0, 1, 0]);
             const distance = Math.hypot(p[0] - this.viewer.p[0], p[1] - this.viewer.p[1], p[2] - this.viewer.p[2]);
             return { position: p, normal, upright: Math.abs(normal[1]) < 0.5, distance, kind: 'surface', surface: this.surfaceUnder(p), points: null };
         }
@@ -4943,7 +4948,7 @@ class WebXRBackend {
             const outline = [];
             const centre = [0, 0, 0];
             for (const corner of corners) {
-                const p = add(at.p, rotate$2(at.q, corner));
+                const p = add(at.p, rotate$3(at.q, corner));
                 outline.push(p[0], p[1], p[2]);
                 centre[0] += p[0] / corners.length;
                 centre[1] += p[1] / corners.length;
@@ -4954,7 +4959,7 @@ class WebXRBackend {
                 const [a, b] = [corners[i], corners[(i + 1) % corners.length]];
                 area += a[0] * b[2] - b[0] * a[2];
             }
-            const normal = rotate$2(at.q, [0, 1, 0]);
+            const normal = rotate$3(at.q, [0, 1, 0]);
             found.push({
                 id,
                 upright: plane.orientation ? plane.orientation === 'vertical' : Math.abs(normal[1]) < 0.5,
@@ -5077,7 +5082,7 @@ class WebXRBackend {
         const turn = pose ? placementOf(pose.transform).q : [0, 0, 0, 1];
         const d = estimate.primaryLightDirection;
         const i = estimate.primaryLightIntensity;
-        const direction = d ? unit(rotate$2(turn, [d.x, d.y, d.z])) : null;
+        const direction = d ? unit(rotate$3(turn, [d.x, d.y, d.z])) : null;
         this.lastLight = {
             direction,
             intensity: i ? [i.x, i.y, i.z] : [0, 0, 0],
@@ -6338,7 +6343,7 @@ class PreviewBackend {
         const ndcY = 1 - 2 * y;
         const along = [(ndcX + p[8]) / p[0], (ndcY + p[9]) / p[5], -1];
         const length = Math.hypot(along[0], along[1], along[2]);
-        const direction = rotate$2(controls.quaternion(), [along[0] / length, along[1] / length, along[2] / length]);
+        const direction = rotate$3(controls.quaternion(), [along[0] / length, along[1] / length, along[2] / length]);
         return { origin: [...controls.position], direction };
     }
     hitTest(x, y) {
@@ -7598,7 +7603,7 @@ function turnBetween(from, to) {
     return Math.atan2(Math.sin(to - from), Math.cos(to - from));
 }
 /** From one finger to the other on the screen: the angle (radians, clockwise, since the screen's y goes down) and the distance. */
-function between(a, b) {
+function between$1(a, b) {
     return { angle: Math.atan2(b.y - a.y, b.x - a.x), distance: Math.hypot(b.x - a.x, b.y - a.y) };
 }
 /** Is an element the page's own control, a press on which is not the view's? */
@@ -7981,7 +7986,7 @@ class Gestures {
                 for (const y of [box.min.y, box.max.y]) {
                     for (const z of [box.min.z, box.max.z]) {
                         const world = [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]];
-                        const own = rotate$2(back, [world[0] - at[0], world[1] - at[1], world[2] - at[2]]);
+                        const own = rotate$3(back, [world[0] - at[0], world[1] - at[1], world[2] - at[2]]);
                         for (let i = 0; i < 3; i += 1) {
                             const v = own[i] / scale[i];
                             min[i] = Math.min(min[i], v);
@@ -8053,13 +8058,13 @@ class Gestures {
         const q = [object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w];
         const scale = [object.scale.x || 1, object.scale.y || 1, object.scale.z || 1];
         const at = [object.position.x, object.position.y, object.position.z];
-        const middle = rotate$2(q, [0, 1, 2].map((i) => ((box.min[i] + box.max[i]) / 2) * scale[i]));
+        const middle = rotate$3(q, [0, 1, 2].map((i) => ((box.min[i] + box.max[i]) / 2) * scale[i]));
         const distance = Math.hypot(at[0] + middle[0] - sight.origin[0], at[1] + middle[1] - sight.origin[1], at[2] + middle[2] - sight.origin[2]);
         const margin = distance * Math.tan(Math.min(0.5, GRAB_MARGIN_PX * perPixel));
         // The line of sight in the thing's own axes, before its scale.
         const back = conjugate$1(q);
-        const o = rotate$2(back, [sight.origin[0] - at[0], sight.origin[1] - at[1], sight.origin[2] - at[2]]);
-        const d = rotate$2(back, sight.direction);
+        const o = rotate$3(back, [sight.origin[0] - at[0], sight.origin[1] - at[1], sight.origin[2] - at[2]]);
+        const d = rotate$3(back, sight.direction);
         const own = (v) => [v[0] / scale[0], v[1] / scale[1], v[2] / scale[2]];
         const grown = (v, sign) => [0, 1, 2].map((i) => v[i] + (sign * margin) / Math.abs(scale[i]));
         return meetsBox(own(o), own(d), grown(box.min, -1), grown(box.max, 1));
@@ -8068,7 +8073,7 @@ class Gestures {
     normalOfThing(object) {
         if (this.options.on === 'level')
             return this.session.up;
-        return rotate$2([object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w], [0, 0, 1]);
+        return rotate$3([object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w], [0, 0, 1]);
     }
     /** The axis to turn about, pointing at the camera. */
     axisTowards(object, eye) {
@@ -8161,7 +8166,7 @@ class Gestures {
             this.tell('end', this.gesture.kind);
         this.press = null;
         const sight = this.session.lineOfSight(0.5, 0.5);
-        const { angle, distance } = between(a, b);
+        const { angle, distance } = between$1(a, b);
         this.gesture = {
             kind: 'pinch',
             ids: [a.id, b.id],
@@ -8183,7 +8188,7 @@ class Gestures {
         const b = this.fingers.get(gesture.ids[1]);
         if (!object || !a || !b)
             return;
-        const { angle, distance } = between(a, b);
+        const { angle, distance } = between$1(a, b);
         gesture.twist += turnBetween(gesture.last, angle);
         gesture.last = angle;
         const dead = (TWIST_DEAD_DEG * Math.PI) / 180;
@@ -8584,7 +8589,7 @@ class Coaching extends SettledAdvice {
  * which use them as they are here.
  */
 /** `v` turned by the quaternion `q` = [x, y, z, w]. */
-function rotate(q, v) {
+function rotate$1(q, v) {
     const x = q[0];
     const y = q[1];
     const z = q[2];
@@ -8707,7 +8712,7 @@ class TargetAnchor {
         // Where the camera is as the target has it: in the target's own axes,
         // in metres.
         const back = [-targetPosition[0], -targetPosition[1], -targetPosition[2]];
-        const fromTarget = rotate(conjugate(targetRotation), back);
+        const fromTarget = rotate$1(conjugate(targetRotation), back);
         const away = Math.hypot(targetPosition[0], targetPosition[1], targetPosition[2]);
         const last = this.sightings[this.sightings.length - 1];
         // Sightings are kept a couple of centimetres apart, forty at most.
@@ -8721,7 +8726,7 @@ class TargetAnchor {
         // is known any scale puts it in the right place on screen for this very
         // frame; a good guess keeps it near its place as the camera travels.
         const scale = this.units();
-        const offset = rotate(cameraRotation, [targetPosition[0] * scale, targetPosition[1] * scale, targetPosition[2] * scale]);
+        const offset = rotate$1(cameraRotation, [targetPosition[0] * scale, targetPosition[1] * scale, targetPosition[2] * scale]);
         this.position = [cameraPosition[0] + offset[0], cameraPosition[1] + offset[1], cameraPosition[2] + offset[2]];
         this.rotation = multiply(cameraRotation, targetRotation);
         return this.unitsPerMetre !== null;
@@ -8854,6 +8859,289 @@ class PictureWay {
 }
 
 /**
+ * A QR code of known width, read in the camera's pictures, set against the
+ * session's own distances: the live form of what `tools/replay.mjs
+ * --code-size` does with a recording.
+ *
+ * Each picture in which the code is read is a sighting: lines of sight from
+ * where the camera was, through where the code's four corners and its
+ * middle were seen. Where the lines to a corner meet (in the least squares,
+ * those further off than three times the typical angle left out once) the
+ * corner has a place in the session's world. Two measures of the world's
+ * metre against a true one follow, as the replay gives them:
+ *
+ * - the code's width there, the mean of its four sides (what a tape between
+ *   its corners would read), against its printed width (`byWidth`);
+ * - the camera's distance to its middle there against the distance its size
+ *   in the picture gives, sighting by sighting (`byDistance`, the median of
+ *   their ratios, with the tenth and the ninetieth percentile, `low` and
+ *   `high`).
+ *
+ * Both are the world's metres for a true metre: 0.94 where its distances
+ * read 6% short, 1.06 where they read 6% long. A lens taken a little too
+ * wide or too narrow changes both distances of the second alike (they scale
+ * with the focal length) and leaves the first as it is, so neither leans on
+ * the lens being right.
+ *
+ * The code is placed from sightings in one world of one size: a page starts
+ * the check afresh when the world is new (`forget`) and when it is made
+ * larger or smaller (`rescaled`: the engine has put it in metres, measured
+ * the part of its map the camera is on again, or sized it by how high the
+ * phone is held).
+ */
+/** At least this many sightings before the code is placed. */
+const CHECK_LEAST_SIGHTINGS = 10;
+/** Their lines of sight to it opening at least this far (radians): three degrees. */
+const CHECK_LEAST_OPENING = (3 * Math.PI) / 180;
+/** The sightings kept: the latest this many (forty seconds of a phone's thirty frames a second). */
+const CHECK_MOST_SIGHTINGS = 1200;
+/** A line of sight further off the point than this many times the typical one is left out... */
+const LEFT_OUT_TIMES = 3;
+/** ...and further than this (radians, a tenth of a degree). */
+const LEFT_OUT_LEAST = (0.1 * Math.PI) / 180;
+/** The value below which a share `p` of `values` lie (as the replay takes it). */
+function percentile(values, p) {
+    if (!values.length)
+        return NaN;
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
+}
+/** Where the diagonals of a quadrilateral meet: the middle of a square seen in perspective. Null where they do not. */
+function diagonalsMeet(corners) {
+    const [a, b, c, d] = corners;
+    const r = [c[0] - a[0], c[1] - a[1]];
+    const q = [d[0] - b[0], d[1] - b[1]];
+    const cross = r[0] * q[1] - r[1] * q[0];
+    if (Math.abs(cross) < 1e-9)
+        return null;
+    const s = ((b[0] - a[0]) * q[1] - (b[1] - a[1]) * q[0]) / cross;
+    return [a[0] + s * r[0], a[1] + s * r[1]];
+}
+/**
+ * A code as the engine's QR reader gives it, for `DistanceCheck.see`; null
+ * unless it was read with its tilt measured and a pose (as the replay takes
+ * them). `readerWidth` is the size the reader was given (`set_qr_size`),
+ * in whatever unit: the distance comes out in widths of the code.
+ */
+function seenCode(reading, readerWidth = 1) {
+    if (!reading.decoded || !reading.tilt_measured || !reading.has_pose)
+        return null;
+    const corners = [
+        [reading.corner_tl_x, reading.corner_tl_y],
+        [reading.corner_tr_x, reading.corner_tr_y],
+        [reading.corner_br_x, reading.corner_br_y],
+        [reading.corner_bl_x, reading.corner_bl_y],
+    ];
+    const middle = diagonalsMeet(corners);
+    const widthsAway = Math.hypot(reading.pose_tx, reading.pose_ty, reading.pose_tz) / readerWidth;
+    if (!middle || !(widthsAway > 0) || !Number.isFinite(widthsAway))
+        return null;
+    return { corners, middle, widthsAway, px: reading.size_pixels, text: reading.text };
+}
+function rotate(q, v) {
+    const [x, y, z, w] = [q[0], q[1], q[2], q[3]];
+    // v + 2 w (q x v) + 2 q x (q x v)
+    const tx = 2 * (y * v[2] - z * v[1]);
+    const ty = 2 * (z * v[0] - x * v[2]);
+    const tz = 2 * (x * v[1] - y * v[0]);
+    return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
+}
+function between(a, b) {
+    return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+/** The way from the camera through pixel `at` of its picture, in the world, one long. */
+function sightThrough(picture, at) {
+    // In the camera's own axes: X right, Y up, looking along -Z; the picture's
+    // pixels run from its left and from its top.
+    const along = rotate(picture.rotation, [(at[0] - picture.cx) / picture.fx, -(at[1] - picture.cy) / picture.fy, -1]);
+    const length = Math.hypot(along[0], along[1], along[2]);
+    if (!(length > 0) || !Number.isFinite(length))
+        return null;
+    return [along[0] / length, along[1] / length, along[2] / length];
+}
+function invert3(m) {
+    const [a, b, c, d, e, f, g, h, i] = m;
+    const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    if (!(Math.abs(det) >= 1e-18))
+        return null;
+    return [
+        (e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det,
+        (f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det,
+        (d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det,
+    ];
+}
+/** The point the lines pass nearest, in the least squares; null where they are too nearly parallel to meet. */
+function nearestTo(lines) {
+    const a = new Array(9).fill(0);
+    const b = [0, 0, 0];
+    for (const { from, along } of lines) {
+        for (let i = 0; i < 3; i += 1) {
+            for (let j = 0; j < 3; j += 1) {
+                const p = (i === j ? 1 : 0) - along[i] * along[j];
+                a[i * 3 + j] += p;
+                b[i] += p * from[j];
+            }
+        }
+    }
+    const inverse = invert3(a);
+    if (!inverse)
+        return null;
+    return [0, 1, 2].map((r) => inverse[r * 3] * b[0] + inverse[r * 3 + 1] * b[1] + inverse[r * 3 + 2] * b[2]);
+}
+/** The angle between a line and the way from its start to `point` (radians). */
+function angleOff(point, { from, along }) {
+    const to = [point[0] - from[0], point[1] - from[1], point[2] - from[2]];
+    const cos = (to[0] * along[0] + to[1] * along[1] + to[2] * along[2]) / Math.max(Math.hypot(to[0], to[1], to[2]), 1e-12);
+    return Math.acos(Math.max(-1, Math.min(1, cos)));
+}
+/**
+ * The point that lines of sight pass nearest, in the least squares, with
+ * those that pass it further than three times the typical angle (and over
+ * a tenth of a degree) left out once: `{ point, kept, opening }`, `opening`
+ * the widest angle between two of the lines kept (radians, from the
+ * directions furthest from their middle); null where the lines are too
+ * nearly parallel to meet anywhere.
+ */
+function whereLinesMeet(lines) {
+    const all = lines.map(({ from, along }) => ({ from: [from[0], from[1], from[2]], along: [along[0], along[1], along[2]] }));
+    const first = nearestTo(all);
+    if (!first)
+        return null;
+    const typical = percentile(all.map((line) => angleOff(first, line)), 0.5);
+    const kept = all.filter((line) => angleOff(first, line) <= Math.max(LEFT_OUT_TIMES * typical, LEFT_OUT_LEAST));
+    const point = kept.length >= 2 ? nearestTo(kept) : null;
+    if (!point)
+        return null;
+    const middle = [0, 1, 2].map((i) => kept.reduce((s, line) => s + line.along[i], 0));
+    const m = Math.hypot(middle[0], middle[1], middle[2]);
+    let least = 1;
+    for (const { along } of kept)
+        least = Math.min(least, (along[0] * middle[0] + along[1] * middle[1] + along[2] * middle[2]) / m);
+    return { point, kept: kept.length, opening: 2 * Math.acos(Math.max(-1, Math.min(1, least))) };
+}
+/**
+ * A QR code of known width checked against the session's distances, from
+ * the pictures it is read in (see the top of this file).
+ *
+ *     const check = new DistanceCheck();
+ *     // detector.set_qr_size(1): distances in widths of the code
+ *     const seen = seenCode(reading);
+ *     if (seen) check.see(picture, seen);
+ *     const measure = check.measure(0.14); // the code is 14 cm wide
+ *     if (measure.byDistance !== null) console.log(`Distances read ${measure.byDistance} m to a metre`);
+ *     session.onRescale(() => check.rescaled());
+ *     session.onReset(() => check.forget());
+ */
+class DistanceCheck {
+    constructor({ least = CHECK_LEAST_SIGHTINGS, leastOpening = CHECK_LEAST_OPENING, most = CHECK_MOST_SIGHTINGS } = {}) {
+        /** What the code seen says; another code begins the check afresh. */
+        this.text = null;
+        this.kept = [];
+        this.least = least;
+        this.leastOpening = leastOpening;
+        this.most = most;
+    }
+    /** Sightings in the check. */
+    get sightings() {
+        return this.kept.length;
+    }
+    /** The code seen in a picture taken from where `picture` says (its lens and the camera's pose in the session's world). */
+    see(picture, code) {
+        if (this.text !== null && code.text !== this.text)
+            this.kept = [];
+        this.text = code.text;
+        const corners = [0, 1, 2, 3].map((k) => {
+            const at = code.corners[k];
+            return at ? sightThrough(picture, at) : null;
+        });
+        let middle = code.middle ?? null;
+        if (!middle && code.corners.length === 4 && code.corners.every(Boolean))
+            middle = diagonalsMeet(code.corners);
+        const position = picture.position;
+        this.kept.push({
+            from: [position[0], position[1], position[2]],
+            corners,
+            middle: middle ? sightThrough(picture, middle) : null,
+            widthsAway: code.widthsAway,
+            px: code.px,
+        });
+        if (this.kept.length > this.most)
+            this.kept.splice(0, this.kept.length - this.most);
+    }
+    /**
+     * The world was made larger or smaller (`onRescale`): the sightings so far
+     * are in its units as they were, and are set aside. The check goes on from
+     * the next.
+     */
+    rescaled() {
+        this.kept = [];
+    }
+    /** A new world, or another place: everything seen is forgotten. */
+    forget() {
+        this.kept = [];
+        this.text = null;
+    }
+    /** What the sightings say of the session's distances, for a code `width` metres wide. */
+    measure(width) {
+        const measure = {
+            sightings: this.kept.length,
+            opening: 0,
+            waitingFor: 'sightings',
+            middle: null,
+            corners: null,
+            sides: null,
+            width: null,
+            byWidth: null,
+            byDistance: null,
+            low: null,
+            high: null,
+            away: null,
+            px: null,
+        };
+        const seen = this.kept.filter((s) => s.middle !== null);
+        if (seen.length) {
+            measure.away = percentile(seen.map((s) => s.widthsAway * width), 0.5);
+            measure.px = percentile(seen.map((s) => s.px), 0.5);
+        }
+        if (seen.length < 2)
+            return measure;
+        const centre = whereLinesMeet(seen.map((s) => ({ from: s.from, along: s.middle })));
+        measure.opening = centre ? centre.opening : 0;
+        if (seen.length < this.least)
+            return measure;
+        if (!centre || centre.opening < this.leastOpening) {
+            measure.waitingFor = 'opening';
+            return measure;
+        }
+        measure.waitingFor = null;
+        measure.middle = centre.point;
+        const ratios = seen.map((s) => between(centre.point, s.from) / (s.widthsAway * width));
+        measure.byDistance = percentile(ratios, 0.5);
+        measure.low = percentile(ratios, 0.1);
+        measure.high = percentile(ratios, 0.9);
+        // Each corner from the sightings that saw it, on the same terms.
+        const corners = [];
+        for (let k = 0; k < 4; k += 1) {
+            const lines = [];
+            for (const s of this.kept) {
+                const along = s.corners[k];
+                if (along)
+                    lines.push({ from: s.from, along });
+            }
+            const met = lines.length >= this.least ? whereLinesMeet(lines) : null;
+            if (!met || met.opening < this.leastOpening)
+                return measure;
+            corners.push(met.point);
+        }
+        measure.corners = corners;
+        measure.sides = corners.map((corner, k) => between(corner, corners[(k + 1) % 4]));
+        measure.width = measure.sides.reduce((s, v) => s + v, 0) / 4;
+        measure.byWidth = measure.width / width;
+        return measure;
+    }
+}
+
+/**
  * The engine's tracker in a worker: the part that runs there.
  *
  * On a slow phone the engine takes most of every camera frame (55 to 58 ms a
@@ -8963,6 +9251,7 @@ function serveTracker(engine, scope = self) {
                 progress: live.metres_progress(),
                 applied: live.frame_report().metres_applied,
                 again: live.metres_measured_again(),
+                perUnit: live.metres_per_unit(),
             },
             engineMs,
             readMs,
@@ -9121,4 +9410,4 @@ function serveTracker(engine, scope = self) {
     });
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, GESTURE_QUIET_MS, GRAB_MARGIN_PX, Gestures, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, backdropFromAddress, between, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, currentMotionWatcher, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, lineOfSight, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, seenAt, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, sizedShare, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FrameGrabber, GESTURE_QUIET_MS, GRAB_MARGIN_PX, Gestures, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, backdropFromAddress, between$1 as between, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, currentMotionWatcher, diagonalsMeet, engineFocal, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, lineOfSight, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, sizedShare, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, threadFromAddress, trackFrame, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported, whereLinesMeet };

@@ -399,6 +399,13 @@ export interface EngineDetails {
    * having come away from metres (`onRescale` was called each time).
    */
   metresMeasuredAgain: number;
+  /**
+   * Metres per unit of the world, as the accelerometer has measured them so
+   * far on the part of the map the camera is on; null before it has measured
+   * anything. Before the world is put in metres, what it would be made larger
+   * by; after, close to 1 for as long as that part keeps its size.
+   */
+  metresPerUnit: number | null;
   /** Where the tracker runs: on the page's main thread, or in a worker. */
   thread: 'page' | 'worker';
   /** The size of the frames given to the tracker (`processingSize` along the longer side), and of the camera's picture as it comes; null before the camera has started. */

@@ -138,7 +138,7 @@ on which A-Frame's own Three.js puts the browser's AR pose).
 | `hold(object)`, `release(object)`, `releaseAll()`, `holds(object)`, `held` | Keep an object of the scene where it is now, while the back end puts its world right (on the engine's anchors, or the browser's). The object's own position and turn are taken for its place, so it has to sit in the scene itself. When the engine puts its world in metres, a held object is made larger or smaller with it, so it keeps its size against the scene. `held` lists what is held. |
 | `located(object)` | Whether the back end knows where a held object is against what the camera sees now. On the engine it does not while the tracker stands on a part of its map that it has not tied to the object's (after a swing that smeared the picture): the object is drawn at a best guess until its surroundings are seen again. |
 | `light` | The light in the room, where the browser estimates it: `{ direction, intensity, harmonics }`. Null on the engine. |
-| `details` | The engine's readings for a readout: points followed, milliseconds per frame, frames per second, the gyroscope's status in words and how often its readings come (`sensorRate`), mapped points, the scene distance (`scale`), the measure of distances (`units`, `metresWaitingFor`: `motion`, `readings`, `times`, `tracking` or nothing while it measures; `metresProgress`, 0 to 1; `metresMeasuredAgain`, how many times a part of the map was measured again since), where the tracker runs (`thread`: `page` or `worker`), the sizes of the tracker's frames and of the camera's picture (`frameSize`, `videoSize`), how the camera's picture is shown (`backdrop`: `frame`, drawn in step with the scene, or `video`, below), and the tracker itself where it runs on the page (null in a worker). Null on WebXR. |
+| `details` | The engine's readings for a readout: points followed, milliseconds per frame, frames per second, the gyroscope's status in words and how often its readings come (`sensorRate`), mapped points, the scene distance (`scale`), the measure of distances (`units`, `metresWaitingFor`: `motion`, `readings`, `times`, `tracking` or nothing while it measures; `metresProgress`, 0 to 1; `metresPerUnit`, metres per unit by the accelerometer so far on the part of the map the camera is on, null before any; `metresMeasuredAgain`, how many times a part of the map was measured again since), where the tracker runs (`thread`: `page` or `worker`), the sizes of the tracker's frames and of the camera's picture (`frameSize`, `videoSize`), how the camera's picture is shown (`backdrop`: `frame`, drawn in step with the scene, or `video`, below), and the tracker itself where it runs on the page (null in a worker). Null on WebXR. |
 | `cameraPicture()` | The camera's picture of the frame being drawn, to look for QR codes or pictures in (below): `{ data, width, height, fx, fy, cx, cy, position, rotation, orientationKnown, readMs }`. Null where the page did not ask for pictures, the browser does not hand them over (`can.cameraPicture`), or none came with this frame. |
 | `cameraFrame()` | The camera's new frame in the frame being drawn, for a module that looks at it (the hands): `{ image, width, height, fx, fy, cx, cy, position, rotation, time }`. On the engine, the camera's video, every camera frame: with the tracker on the page, the frame drawn behind the scene; with the tracker in a worker, the picture drawn behind the scene may be a frame or two older; on the browser's AR, the camera's picture once its way up is known (it needs `cameraPicture`); null in the desktop preview and in the frames in between. |
 | `photo(options?)`, `record(options?)`, `recording` | A photo of the AR view, or a recording of it (below). |
@@ -562,6 +562,50 @@ session.onFrame(({ tracked }) => {
 The QR anchor and image target demos use them as they are here; the
 [tutorials](https://engine.quar.pro/tutorials/) build a page
 with each step by step.
+
+### Checking distances: `DistanceCheck`
+
+How right are the session's distances? A QR code of known size says.
+`DistanceCheck` keeps, for every picture the code is read in, where the
+camera was and the lines of sight through the code's corners and middle;
+once it has enough of them (ten at least, `CHECK_LEAST_SIGHTINGS`) and they
+open a few degrees (three at least, `CHECK_LEAST_OPENING`: the camera has
+moved about the code), it places the corners and the middle where their
+lines meet. `measure(width)` then sets the code's width there against its
+printed width (`byWidth`), and the camera's distance to it there against
+the distance its size in the picture gives (`byDistance`, the median over
+the sightings, with `low` and `high`, the tenth and ninetieth percentiles):
+the world's metres for a true metre, 0.94 where distances read 6% short.
+The first does not lean on the lens being right; the second does. It is
+what `tools/replay.mjs --code-size` does with a recording, live. Sightings
+must be in one world of one size: start it afresh when the world is made
+larger or smaller (`rescaled()`) or is new (`forget()`). The demo
+"Distance check" runs it on the sheet `docs/assets/quar-measuring-sheet.svg`.
+
+```typescript
+// The engine's QR reader, giving distances in widths of the code.
+detector.set_qr_size(1);
+const check = new DistanceCheck({ least: 30 });
+session.onRescale(() => check.rescaled());
+session.onReset(() => check.forget());
+
+session.onFrame(({ tracked }) => {
+  const picture = tracked ? session.cameraPicture() : null;
+  if (!picture) return;
+  // On the browser's AR, look through `PictureWay` as above, and hand
+  // `check.see` the picture the code was read in.
+  detector.set_intrinsics(picture.fx, picture.fy, picture.cx, picture.cy);
+  const codes: QrReading[] = detector.detect(picture.data, picture.width, picture.height) ?? [];
+  const reading = codes.find((c) => c.decoded && c.has_pose);
+  const seen = reading ? seenCode(reading) : null;
+  if (seen) check.see(picture, seen);
+  // The code is 14 cm wide.
+  const { byWidth, byDistance } = check.measure(0.14);
+  if (byWidth !== null && byDistance !== null && session.units === 'metres') {
+    readout.textContent = `${(byWidth * 14).toFixed(1)} cm wide, distances ${byDistance.toFixed(3)} m to a metre`;
+  }
+});
+```
 
 ### What runs where
 

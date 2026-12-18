@@ -73,7 +73,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=d9fde7268b"
+  "url": "../assets/quar-sdk.js?v=e36351d821"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -81,11 +81,11 @@ export const STARTER_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=d9fde7268b"
+  "url": "../pkg/quar_engine.js?v=e36351d821"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=d9fde7268b"
+  "url": "../pkg/quar_engine_bg.wasm?v=e36351d821"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -93,7 +93,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=d9fde7268b"
+  "url": "../assets/vendor/three.module.min.js?v=e36351d821"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -101,7 +101,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/aframe.min.js",
-  "url": "../assets/vendor/aframe.min.js?v=d9fde7268b"
+  "url": "../assets/vendor/aframe.min.js?v=e36351d821"
  },
  {
   "path": "vendor/LICENSE-aframe.txt",
@@ -109,7 +109,7 @@ export const STARTER_FILES = [
  },
  {
   "path": "vendor/GLTFLoader.min.js",
-  "url": "../assets/vendor/GLTFLoader.min.js?v=d9fde7268b"
+  "url": "../assets/vendor/GLTFLoader.min.js?v=e36351d821"
  },
  {
   "path": "picture.jpg",
@@ -147,7 +147,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=d9fde7268b"
+  "url": "../assets/vendor/three.module.min.js?v=e36351d821"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -155,7 +155,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "quar/quar-face.js",
-  "url": "../assets/quar-face.js?v=d9fde7268b"
+  "url": "../assets/quar-face.js?v=e36351d821"
  },
  {
   "path": "quar/quar-face.d.ts",
@@ -163,7 +163,7 @@ export const FACES_AND_HANDS_FILES = [
  },
  {
   "path": "quar/quar-hands.js",
-  "url": "../assets/quar-hands.js?v=d9fde7268b"
+  "url": "../assets/quar-hands.js?v=e36351d821"
  },
  {
   "path": "quar/quar-hands.d.ts",
@@ -225,7 +225,7 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/quar-sdk.js",
-  "url": "../assets/quar-sdk.js?v=d9fde7268b"
+  "url": "../assets/quar-sdk.js?v=e36351d821"
  },
  {
   "path": "quar/quar-sdk.d.ts",
@@ -233,11 +233,11 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/pkg/quar_engine.js",
-  "url": "../pkg/quar_engine.js?v=d9fde7268b"
+  "url": "../pkg/quar_engine.js?v=e36351d821"
  },
  {
   "path": "quar/pkg/quar_engine_bg.wasm",
-  "url": "../pkg/quar_engine_bg.wasm?v=d9fde7268b"
+  "url": "../pkg/quar_engine_bg.wasm?v=e36351d821"
  },
  {
   "path": "quar/pkg/quar_engine.d.ts",
@@ -245,7 +245,7 @@ export const SKY_FILES = [
  },
  {
   "path": "vendor/three.module.min.js",
-  "url": "../assets/vendor/three.module.min.js?v=d9fde7268b"
+  "url": "../assets/vendor/three.module.min.js?v=e36351d821"
  },
  {
   "path": "vendor/LICENSE-three.txt",
@@ -253,7 +253,7 @@ export const SKY_FILES = [
  },
  {
   "path": "quar/quar-sky.js",
-  "url": "../assets/quar-sky.js?v=d9fde7268b"
+  "url": "../assets/quar-sky.js?v=e36351d821"
  },
  {
   "path": "quar/quar-sky.d.ts",

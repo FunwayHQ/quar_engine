@@ -9,8 +9,9 @@ that adds the door to the sea, check 17 from the one that adds the
 tutorial on models, check 18 from the one that sets things put down on a
 dashed outline on the floor once it is found, check 19 from the one that
 keeps the measure of distances from changing while the phone is aimed
-(the evening of 17 December), and check 20 from the one that adds
-moving, turning and sizing with the fingers.
+(the evening of 17 December), check 20 from the one that adds
+moving, turning and sizing with the fingers, and check 21 from the one
+that adds the distance check.
 
 For each page, tell me which phone and which browser, and take a
 screenshot with **More** open. More says what ran (the browser's own AR,
@@ -415,6 +416,7 @@ It has not been tried on a phone.
   from above. Which reading went with which way of moving?
 - If you have the time, check 12's recordings with the printed sheet would
   say the most: from them I can measure the engine's metres frame by frame.
+  Check 21 does the same measure live, on the phone, and is quicker.
 
 ### 20. Your own 3D model, moved, turned and sized with the fingers (both phones)
 
@@ -477,6 +479,50 @@ been tried.
 - A screenshot of **More** after pinching, and say how the pinch felt:
   too eager, too slow, the stop at real size too long or too short; and
   whether 15 degrees and a quarter are the right steps for the buttons.
+
+### 21. The distance check, against the printed code (the iPhone, then the A51)
+
+A new page sets the phone's own distances against the printed sheet's QR
+code, whose size is known: what check 12's recordings would tell me, worked
+out on the phone as you move it. It reads the code in every picture, places
+its corners where the lines of sight from the places you held the phone
+meet, and says how wide the code comes out by the phone's metres and how
+far off its distances to the code are. On the iPhone it checks QUAR's
+engine; on the A51 the browser's own AR (ARCore), and with
+`?tracking=engine` QUAR's engine there. It has not been tried on a phone.
+
+<https://engine.quar.pro/distance-check.html>
+
+- Print the sheet (the start screen links it, or
+  <https://engine.quar.pro/assets/quar-measuring-sheet.svg>) at full size,
+  and measure the line at its foot: it should be 10 cm. If it is not,
+  measure the code itself, from the outer edge of one black corner square
+  to the outer edge of the other, and once the camera has started type
+  that width in millimetres at the top of **More**.
+- Lay it flat on a table, or tape it to a wall, in good light.
+- On the iPhone: reload, start, and hold the phone 30 to 60 cm from the
+  code. Slide it side to side a hand's width, without turning it, with the
+  code in view, until the hint stops asking. The card at the foot says "In
+  the engine's own units, not metres yet" until the accelerometer has
+  measured distances; then, for instance, "In the engine's metres, this
+  14 cm code is 13.2 cm wide." and "Distances to it read about 6% short."
+  What does it say? A screenshot, and one with **More** open.
+- Keep sliding for half a minute. Do the two lines settle, or wander? Does
+  "Times measured again" appear on the card (each time, the check starts
+  afresh)?
+- Tap **Start again**, and this time turn the phone as you sway it, as
+  comes naturally, keeping the code in the middle of the picture. What does
+  it read then? In simulation, turning made distances about 11% long.
+- On the A51, in Chrome: the same, on the browser's own AR (More should
+  say "The browser's own AR (WebXR)"). The first time, it may need a little
+  turn of the phone before it reads the code: it learns which way up its
+  camera's picture comes. Then add `?tracking=engine` to the address,
+  <https://engine.quar.pro/distance-check.html?tracking=engine>, and do it
+  again: does it ever say the engine's metres, and how many frames a second
+  does More say were tracked?
+- What to send back: for each phone and each way of moving, the card's two
+  lines and a screenshot with More open, and the width you gave if it was
+  not 140 mm.
 
 ## When something goes wrong
 

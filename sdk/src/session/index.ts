@@ -76,6 +76,16 @@ export { Levelling, flipYZ, flipYZQuat, outsideOutline, wallAxes } from './world
 export { intrinsicsFrom, pictureSizeFor, turnedOver } from './picture';
 export { PICTURE_WAY_PROBE_EVERY, PictureWay, TargetAnchor } from './targets';
 export type { PictureLook, PictureWayState, TargetSighting } from './targets';
+export {
+  CHECK_LEAST_OPENING,
+  CHECK_LEAST_SIGHTINGS,
+  CHECK_MOST_SIGHTINGS,
+  DistanceCheck,
+  diagonalsMeet,
+  seenCode,
+  whereLinesMeet,
+} from './distanceCheck';
+export type { DistanceMeasure, PictureSeenFrom, QrReading, SeenCode } from './distanceCheck';
 export { webxrSupported } from './webxr/WebXRBackend';
 export { WAY_UP_KEY, shiftBetween, shiftFromTurn } from './webxr/wayUp';
 

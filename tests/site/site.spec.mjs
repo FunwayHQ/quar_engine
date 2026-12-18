@@ -23,7 +23,7 @@ const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'model-demo.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'lungs-demo.html',
   'heart-demo.html', 'railway-demo.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'lighting-estimation.html',
-  'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'record.html',
+  'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
 
 /** The comparisons with other engines, by name: site/compare/<name>.md, served as compare/<name>.html. */
@@ -1462,10 +1462,11 @@ test('hit testing: the floor follows gravity, not the screen', async ({ page }) 
  * steps 0.6 to the right and back. It looks at the wall, held upright, or
  * `down` degrees below that, at the floor. `roomCamera(sim, width, height,
  * down)` gives `{ render(seconds) }`, which draws the frame the camera sees
- * at that time as RGBA.
+ * at that time as RGBA. With `sheet` (`sheetInRoom`), the sheet to print
+ * stands in the room as well.
  */
 const ROOM = `
-  function roomCamera(sim, width, height, down = 0, sway = 0, still = 0, table = false) {
+  function roomCamera(sim, width, height, down = 0, sway = 0, still = 0, table = false, sheet = null) {
     const random = sim.mulberry32(41);
     const room = [];
     const add = (x, y, z) => {
@@ -1499,6 +1500,69 @@ const ROOM = `
     // take a phone's camera to have.
     const f = Math.max(width, height) / 2 / Math.tan((35 * Math.PI) / 180);
     const renderer = new sim.FrameRenderer(room, { fx: f, fy: f, cx: width / 2, cy: height / 2 }, width, height);
+    // The sheet, drawn over the frame in perspective: white paper and the
+    // code's dark modules, nine samples to a pixel, with a little noise
+    // (the engine's tests draw it so). Nothing of the room stands in front
+    // of it. In plain numbers, sample by sample: the page that draws it is
+    // the page that hands the engine its motion readings.
+    const speckle = sim.mulberry32(7);
+    const drawSheet = (rgba, R, C) => {
+      const k = { fx: f, fy: f, cx: width / 2, cy: height / 2 };
+      const [rx, ry, rz] = sheet.right;
+      const [dx, dy, dz] = sheet.down;
+      const [nx, ny, nz] = [ry * dz - rz * dy, rz * dx - rx * dz, rx * dy - ry * dx];
+      const [ox, oy, oz] = [C[0] - sheet.corner[0], C[1] - sheet.corner[1], C[2] - sheet.corner[2]];
+      const reach = -(nx * ox + ny * oy + nz * oz);
+      // Where the paper's corners fall, to look only there.
+      const xs = [];
+      const ys = [];
+      for (const [u, v] of [[0, 0], [sheet.width, 0], [0, sheet.height], [sheet.width, sheet.height]]) {
+        const [x, y, z] = sim.project(k, R, C, [0, 1, 2].map((i) => sheet.corner[i] + sheet.right[i] * u + sheet.down[i] * v));
+        if (z <= 0) return;
+        xs.push(x);
+        ys.push(y);
+      }
+      const n = sheet.dark.length;
+      const module = sheet.code / n;
+      const [ax, ay] = sheet.codeAt;
+      const sample = (px, py) => {
+        const cx = (px - k.cx) / k.fx;
+        const cy = (py - k.cy) / k.fy;
+        const lx = R[0] * cx + R[1] * cy + R[2];
+        const ly = R[3] * cx + R[4] * cy + R[5];
+        const lz = R[6] * cx + R[7] * cy + R[8];
+        const t = reach / (nx * lx + ny * ly + nz * lz);
+        if (!(t > 0)) return -1;
+        const [fx, fy, fz] = [ox + lx * t, oy + ly * t, oz + lz * t];
+        const u = rx * fx + ry * fy + rz * fz;
+        const v = dx * fx + dy * fy + dz * fz;
+        if (u < 0 || v < 0 || u > sheet.width || v > sheet.height) return -1;
+        const column = Math.floor((u - ax) / module);
+        const row = Math.floor((v - ay) / module);
+        return column >= 0 && row >= 0 && column < n && row < n && sheet.dark[row][column] ? 25 : 235;
+      };
+      for (let y = Math.max(0, Math.floor(Math.min(...ys))); y <= Math.min(height - 1, Math.ceil(Math.max(...ys))); y += 1) {
+        for (let x = Math.max(0, Math.floor(Math.min(...xs))); x <= Math.min(width - 1, Math.ceil(Math.max(...xs))); x += 1) {
+          let on = 0;
+          let sum = 0;
+          for (let sy = -1; sy <= 1; sy += 1) {
+            for (let sx = -1; sx <= 1; sx += 1) {
+              const value = sample(x + sx / 3, y + sy / 3);
+              if (value >= 0) {
+                on += 1;
+                sum += value;
+              }
+            }
+          }
+          if (!on) continue;
+          const at = (y * width + x) * 4;
+          const grey = (sum + (9 - on) * rgba[at]) / 9 + (speckle() - 0.5) * 3;
+          rgba[at] = grey;
+          rgba[at + 1] = grey;
+          rgba[at + 2] = grey;
+        }
+      }
+    };
     return {
       /**
        * Where the camera is after so many seconds: there and back in twelve,
@@ -1520,11 +1584,44 @@ const ROOM = `
       render(seconds) {
         const { R, C } = this.pose(seconds);
         if (top) renderer.room = room.filter((tag) => !hidden(tag.p, C));
-        return renderer.render(R, C);
+        const rgba = renderer.render(R, C);
+        if (sheet) drawSheet(rgba, R, C);
+        return rgba;
       },
     };
   }
 `;
+
+/**
+ * The sheet to print for checking distances (`docs/assets/quar-measuring-sheet.svg`,
+ * its code's modules read from the file), made `scale` times as large and
+ * standing upright in the made-up room, facing the camera, with the middle
+ * of its code at `middle` (the room's axes: X right, Y down, Z ahead). For
+ * `cameraInRoom`'s `sheet`; `code` is its code's width in metres.
+ */
+function sheetInRoom({ scale = 1, middle = [0, 0, 2] } = {}) {
+  const svg = fs.readFileSync(path.join(repo, 'docs', 'assets', 'quar-measuring-sheet.svg'), 'utf8');
+  const page = svg.match(/width="([\d.]+)mm" height="([\d.]+)mm"/);
+  const group = svg.match(/<g transform="translate\(([\d.]+) ([\d.]+)\) scale\(([\d.]+)\)"[^>]*><path fill="#000" d="([^"]+)"\/><\/g>/);
+  const runs = [...group[4].matchAll(/M(\d+) (\d+)h(\d+)v1h-\d+z/g)].map((m) => m.slice(1).map(Number));
+  // The bottom row always holds dark modules: a finder pattern's.
+  const n = Math.max(...runs.map(([, row]) => row)) + 1;
+  const dark = Array.from({ length: n }, () => new Array(n).fill(false));
+  for (const [column, row, run] of runs) for (let k = 0; k < run; k += 1) dark[row][column + k] = true;
+  const metres = scale / 1000;
+  const code = n * Number(group[3]) * metres;
+  const codeAt = [Number(group[1]) * metres, Number(group[2]) * metres];
+  return {
+    dark,
+    width: Number(page[1]) * metres,
+    height: Number(page[2]) * metres,
+    code,
+    codeAt,
+    corner: [middle[0] - codeAt[0] - code / 2, middle[1] - codeAt[1] - code / 2, middle[2]],
+    right: [1, 0, 0],
+    down: [0, 1, 0],
+  };
+}
 
 /**
  * Replace the camera with one in the made-up room (see `ROOM`), 360x640 as
@@ -1536,11 +1633,12 @@ const ROOM = `
  * standard names them. With `still` (seconds) the camera holds its place
  * that long before it sets off. With `table`, the room has a table in it.
  * With `paced`, the room moves on a thirtieth of a second for each picture
- * drawn, not by the clock (not with `sway`). The page is told where the
+ * drawn, not by the clock (not with `sway`). With `sheet` (`sheetInRoom`),
+ * the sheet to print stands in the room. The page is told where the
  * camera truly is in the picture drawn last (`window.roomPose`, `{ R, C }`
  * as `roomCamera` gives them, and `window.roomSeconds`).
  */
-async function cameraInRoom(page, down = 0, { sway = 0, still = 0, table = false, paced = false } = {}) {
+async function cameraInRoom(page, down = 0, { sway = 0, still = 0, table = false, paced = false, sheet = null } = {}) {
   await page.addInitScript(`
     ${ROOM}
     setInterval(() => {
@@ -1583,7 +1681,7 @@ async function cameraInRoom(page, down = 0, { sway = 0, still = 0, table = false
       canvas.width = width;
       canvas.height = height;
       const ctx = canvas.getContext('2d');
-      const camera = roomCamera(sim, width, height, ${down}, ${sway}, ${still}, ${table});
+      const camera = roomCamera(sim, width, height, ${down}, ${sway}, ${still}, ${table}, ${JSON.stringify(sheet)});
       began = performance.now();
       // Drawn at the stream's 30 frames a second, not at every frame the
       // screen draws: drawing the room takes the page's time, which a page
@@ -1787,6 +1885,173 @@ test.describe('the accelerometer', () => {
     expect(away).toBeLessThan(4.5);
     await page.click('.readout-more');
     await page.screenshot({ path: testInfo.outputPath('hit-testing-in-metres.png') });
+    expect(problems).toEqual([]);
+  });
+});
+
+/** What the distance check page says, and what its check has found (`window.quarDemo.checkNow()`). */
+function distanceCheckNow(page) {
+  return page.evaluate(() => {
+    const check = window.quarDemo.checkNow();
+    const hint = document.getElementById('hint');
+    const card = document.getElementById('result');
+    const shown = (id) => {
+      const el = document.getElementById(id);
+      return el.hidden ? null : el.textContent;
+    };
+    const details = window.quarDemo.session.details;
+    return {
+      ...check,
+      engine: details ? { waiting: details.metresWaitingFor, progress: details.metresProgress, perUnit: details.metresPerUnit, sensorRate: details.sensorRate, points: details.points } : null,
+      hint: hint.hidden ? null : { coaching: hint.dataset.coaching ?? null, words: hint.textContent },
+      card: card.hidden ? null : { width: shown('result-width'), distance: shown('result-distance'), again: shown('result-again') },
+      verdict: document.getElementById('verdict').textContent,
+      code: document.getElementById('code').textContent,
+      sizeFrom: document.getElementById('size-from').textContent,
+    };
+  });
+}
+
+test.describe('the distance check', () => {
+  // At one pixel per pixel, as for the accelerometer above: the motion
+  // readings have to reach the page often enough to measure with.
+  test.use({ deviceScaleFactor: 1 });
+
+  /** One reading of the check, in a line for the test's log. */
+  const checkLine = (s) => `${s.t.toFixed(1)} s ${s.units} by ${s.scaleFrom}: ${s.sightings} sightings opening ${((s.opening * 180) / Math.PI).toFixed(1)}°, `
+    + `by width ${s.byWidth?.toFixed(4)}, by distance ${s.byDistance?.toFixed(4)} (${s.low?.toFixed(4)} to ${s.high?.toFixed(4)}), `
+    + `measured again ${s.measuredAgain}, ${s.px?.toFixed(0)} px, engine ${JSON.stringify(s.engine)}, hint ${JSON.stringify(s.hint)}, card ${JSON.stringify(s.card)}`;
+
+  test('on the engine: the printed sheet\'s code, read as the phone sways, against the engine\'s metres', async ({ page }, testInfo) => {
+    test.setTimeout(300_000);
+    // The sheet made large enough to read from across the room, its code
+    // 60 cm wide and 2 m ahead, about the middle of the camera's path (at
+    // 360 by 640 a code 14 cm wide is read from half a metre or so, and the
+    // room's camera keeps 2 m and more from everything). The page is told
+    // the code's width, as a person whose print came out otherwise would.
+    const sheet = sheetInRoom({ scale: 0.6 / 0.14, middle: [0.3, -0.05, 2] });
+    const printed = Math.round(sheet.code * 1000);
+    expect(printed).toBe(600);
+    await page.addInitScript((mm) => localStorage.setItem('quar-sheet-code-mm', String(mm)), printed);
+    await cameraInRoom(page, 0, { sway: 0.12, sheet });
+    const { problems } = watch(page);
+    await page.goto('/distance-check.html');
+    await expect(page.locator('.start-target')).toHaveAttribute('href', 'assets/quar-measuring-sheet.svg');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#says')).toHaveText(LANDING_QR_SAYS, { timeout: 30_000 });
+    // Until the engine has measured distances, the code is placed in its own
+    // units, and the page says they are not metres; then in metres.
+    const seen = [];
+    const began = Date.now();
+    let logged = 0;
+    await expect.poll(async () => {
+      const s = { t: (Date.now() - began) / 1000, ...(await distanceCheckNow(page)) };
+      seen.push(s);
+      if (s.t >= logged) {
+        logged = s.t + 5;
+        console.log(checkLine(s));
+      }
+      return s.units === 'metres' && s.byWidth !== null && s.sightings >= 60;
+    }, { timeout: 240_000, intervals: [500] }).toBe(true);
+    const now = seen[seen.length - 1];
+    console.log(`Read: ${checkLine(now)}; sides ${JSON.stringify(now.sides)}`);
+    for (const s of seen.filter((s) => s.units !== 'metres' && s.card)) {
+      expect(s.card.width).toMatch(/^In the engine's own units, not metres yet, the code is \d\.\d{3} wide\.$/);
+      expect(s.card.distance).toBe('Distances are not in metres yet.');
+      expect(s.verdict).toBe('Not in metres');
+    }
+    expect(now.scaleFrom).toBe('metres');
+    expect(now.sizeFrom).toBe('Metres, measured from the phone\'s motion');
+    expect(now.outline).toBe(true);
+    // In four runs it read 59.5, 59.2, 62.3 and 56.6 cm (0.992, 0.986, 1.039
+    // and 0.943 by its width, and by distance within 0.001 of that, four
+    // sightings of five within 0.002 of each), the world put in metres 10,
+    // 25, 96 and 158 s in (the last two with other work on the machine, the
+    // motion readings coming 7 to 12 a second). What varies is the engine's
+    // metres, not the check: its two measures agree within a thousandth.
+    expect(now.byWidth).toBeGreaterThan(0.9);
+    expect(now.byWidth).toBeLessThan(1.1);
+    expect(now.byDistance).toBeGreaterThan(0.9);
+    expect(now.byDistance).toBeLessThan(1.1);
+    expect(Math.abs(now.byWidth - now.byDistance)).toBeLessThan(0.02);
+    expect(now.high - now.low).toBeLessThan(0.03);
+    const width = now.card.width.match(/^In the engine's metres, this 60 cm code is (\d+\.\d) cm wide\.$/);
+    expect(width).not.toBeNull();
+    expect(Number(width[1])).toBeCloseTo(now.width * 100, 0);
+    expect(now.card.distance).toMatch(/^Distances to it read (within 1%|about \d+% (short|long))\.( Four sightings of five: .+\.)?$/);
+    expect(now.verdict).toMatch(/^(Within 1%|\d+% (short|long))$/);
+    await page.screenshot({ path: testInfo.outputPath('distance-check-engine.png') });
+    await page.click('.readout-more');
+    await expect(page.locator('#size-from')).toHaveText('Metres, measured from the phone\'s motion');
+    await expect(page.locator('#by-width')).toHaveText(/^\d\.\d{3}: \d+\.\d cm for 60 cm$/);
+    await expect(page.locator('#by-distance')).toHaveText(/^\d\.\d{3}, \d\.\d{3} to \d\.\d{3}$/);
+    // The accelerometer compares afresh once the world is in metres: a
+    // stretch of two seconds may not have agreed yet.
+    await expect(page.locator('#per-unit')).toHaveText(/^(\d\.\d{3}|None since distances were measured)$/);
+    await expect(page.locator('#width')).toHaveValue('600');
+    await page.screenshot({ path: testInfo.outputPath('distance-check-engine-more.png') });
+    // Start again: everything seen is forgotten, and comes back.
+    await page.click('.readout-more');
+    await page.click('#restart');
+    const afresh = await distanceCheckNow(page);
+    expect(afresh.sightings).toBeLessThan(5);
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: the code read in the camera\'s picture, against the browser\'s metres', async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 412, height: 915 });
+    // The sheet's code, 14 cm wide, half a metre ahead of where the phone
+    // starts (the landing page's code, which the sheet's is).
+    const code = { at: [0, 0, -0.5], size: 0.14 };
+    await phoneWithWebXR(page, {
+      camera: { picture: '/assets/qr-landing.svg', side: (code.size * (LANDING_QR_MODULES + 4)) / LANDING_QR_MODULES, at: code.at, fovy: 60, longest: 1600, bottomUp: true },
+    });
+    const { problems } = watch(page);
+    await page.goto('/distance-check.html');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+    await expect(page.locator('#says')).toHaveText(LANDING_QR_SAYS, { timeout: 20_000 });
+    // Slid side to side, level, 4.5 cm each way: this phone's view is 29
+    // degrees across, and further out the code leaves it.
+    const began = Date.now();
+    for (let step = 0; step <= 60; step += 1) {
+      await holdPhone(page, { x: 0.045 * Math.sin((step / 15) * Math.PI) });
+      await page.waitForTimeout(100);
+    }
+    let now = null;
+    await expect.poll(async () => {
+      now = { t: (Date.now() - began) / 1000, ...(await distanceCheckNow(page)) };
+      return now.byWidth !== null;
+    }, { timeout: 20_000 }).toBe(true);
+    console.log(`Read: ${checkLine(now)}; sides ${JSON.stringify(now.sides)}; middle ${JSON.stringify(now.middle)}`);
+    expect(now.units).toBe('metres');
+    expect(now.scaleFrom).toBe('metres');
+    expect(now.sizeFrom).toBe('Metres, as the browser measures them');
+    expect(now.engine).toBeNull();
+    // In four runs it read 14.0 cm (0.9995 or 0.9996 by its width, 0.9989
+    // to 0.9996 by distance, four sightings of five within 0.9986 and
+    // 0.9999), the code's middle within 0.2 mm of where it stands.
+    expect(now.byWidth).toBeGreaterThan(0.98);
+    expect(now.byWidth).toBeLessThan(1.02);
+    expect(now.byDistance).toBeGreaterThan(0.98);
+    expect(now.byDistance).toBeLessThan(1.02);
+    expect(Math.hypot(now.middle[0] - code.at[0], now.middle[1] - code.at[1], now.middle[2] - code.at[2])).toBeLessThan(0.005);
+    expect(now.card.width).toBe('In the browser\'s metres, this 14 cm code is 14.0 cm wide.');
+    expect(now.card.distance).toBe('Distances to it read within 1%.');
+    // The view's brackets stand clear of the card at its foot.
+    const clear = await page.evaluate(() => document.getElementById('result').getBoundingClientRect().top
+      - document.querySelector('.stage .viewfinder > i:nth-child(4)').getBoundingClientRect().bottom);
+    expect(clear).toBeGreaterThan(0);
+    await page.screenshot({ path: testInfo.outputPath('distance-check-webxr.png') });
+    // IWER's view covers the page, which a phone's would not: the page under
+    // it, its readout and card, for the record.
+    const view = '[data-webxr_runtime]';
+    await page.evaluate((view) => document.querySelector(view)?.style.setProperty('visibility', 'hidden'), view);
+    await page.screenshot({ path: testInfo.outputPath('distance-check-webxr-page.png') });
+    await page.evaluate((view) => document.querySelector(view)?.style.removeProperty('visibility'), view);
     expect(problems).toEqual([]);
   });
 });

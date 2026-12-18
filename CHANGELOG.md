@@ -6,6 +6,87 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **A demo: the distance check** (`distance-check.html`, 2026-12-17, phase 12
+  round 3). How far off are the phone's distances? The printed sheet's QR
+  code (`docs/assets/quar-measuring-sheet.svg`, 14 cm wide, with a line
+  10 cm long to check the print by) says, live: what `tools/replay.mjs
+  --code-size` does with a recording, done as the phone moves. On the
+  phone's AR wherever the demos run on it (the browser's own AR on Android
+  with ARCore, QUAR's engine on an iPhone and elsewhere, `?tracking=engine`
+  to check the engine on Android); not in the made-up room, which has no
+  camera picture.
+  - **How**: the code is read in the session's camera picture with the
+    engine's QR reader, on both back ends (every frame tracked on the
+    engine, ten times a second on the browser's AR, whose picture's way up
+    a code that reads tells, `PictureWay`). Each picture in which it reads,
+    its tilt measured, is a sighting: where the camera was, and the lines of
+    sight through the code's four corners and its middle. From 30 sightings
+    whose lines open 5 degrees the corners and the middle are placed where
+    their lines meet, as the replay places them (least squares, the lines
+    further off than three times the typical angle left out once; the
+    replay places them from 10 opening 3 degrees). Two measures follow, each
+    the phone's metres for a true metre: the code's width there against its
+    printed width, and the camera's distance to it there against the
+    distance its size in the picture gives (the median over the sightings,
+    with the tenth and ninetieth percentiles). The first does not lean on
+    the lens the phone is taken to have; the second does.
+  - **What it says**, at the foot of the view: "In the engine's metres, this
+    14 cm code is 13.2 cm wide." (or the browser's), and "Distances to it
+    read about 6% short. Four sightings of five: 4 to 8% short."; the
+    readout gives the code's size in the picture and the verdict, and the
+    code's outline is drawn where it was placed. On the engine, until the
+    accelerometer has measured distances, the code is placed in the engine's
+    own units, which the page says are not metres, and coaching asks for the
+    slide in the measuring tape's words ("Slide the phone side to side,
+    without turning it, to measure distances."); where motion readings do
+    not come, or come too far apart, it says so. Sightings from before a
+    change of the world's size (`onRescale`: distances put in metres, or a
+    part of the map measured again) are set aside and the check starts
+    afresh, which the hint says; the times measured again while checking are
+    counted on the card. "Start again" forgets everything seen.
+  - **The printed width** is given under More, in millimetres (140 unless
+    given, kept on the device as `quar-sheet-code-mm`, apart from the QR
+    demos' code size): printers often shrink a page, and a slider in whole
+    centimetres would have been 7% a step. The start screen links the sheet
+    and says to measure its line, to lay it flat or tape it to a wall, and
+    to slide the phone 30 to 60 cm from it without turning it.
+  - **More**: what tracks, what sizes go by, what the code says, its size in
+    the picture and how far it is by that size, the sightings since sizes
+    last changed, how far their lines open, both measures with their spread,
+    the accelerometer's metres per unit and the times measured again (on the
+    engine), the camera picture's size and how long reading it and looking
+    for the code take.
+  - **In the SDK** (`sdk/src/session/distanceCheck.ts`, in `quar-sdk.js`):
+    `DistanceCheck` (`see(picture, code)`, `measure(width)`, `rescaled()`,
+    `forget()`), `seenCode` (a code as the engine's QR reader gives it, its
+    distance in widths of the code with `set_qr_size(1)`), `whereLinesMeet`,
+    `diagonalsMeet` and the constants (`CHECK_LEAST_SIGHTINGS` 10,
+    `CHECK_LEAST_OPENING` 3 degrees, `CHECK_MOST_SIGHTINGS` 1200); 13 unit
+    tests (exact sightings, sightings half a pixel out, a corner misread now
+    and then, too few or too little opening, a rescale between sightings, a
+    corner seen in too few pictures, another code, the latest sightings
+    kept, and the reader's codes taken or left out). The session's `details` gain `metresPerUnit`
+    (the engine's `metres_per_unit`: metres per unit by the accelerometer so
+    far on the part of the map the camera is on, null before any stretch;
+    from the worker too).
+  - **Measured** (site tests). In the made-up room on the engine, the sheet
+    made 4.3 times larger (its code 60 cm wide, the page told so) 2 m ahead,
+    the phone swayed 12 cm either way with its accelerometer: the world was
+    put in metres 10, 25, 96 and 158 s in (four runs, the last two with
+    other work on the machine, the motion readings coming 7 to 12 a
+    second), and the code then read 59.5, 59.2, 62.3 and 56.6 cm wide
+    (0.992, 0.986, 1.039 and 0.943 of a true metre by its width, and by
+    distance within 0.001 of that, four sightings of five within 0.002 of
+    each): the engine's metres in that room, as the check sees them, from
+    6% short to 4% long. Before,
+    in the engine's own units, it read 0.45 units throughout in one run,
+    and from 0.45 down to 0.29 in another as the engine's map settled. On
+    IWER, with camera access emulated and the code 14 cm wide half a metre
+    ahead, the phone slid 4.5 cm either way: 14.0 cm in four runs (0.9995
+    or 0.9996 by its width, 0.9989 to 0.9996 by distance), its middle placed
+    within 0.2 mm of where it stands. Not tried on a phone, and the page
+    says so; phone check 21 says how.
+
 - **Moving, turning and sizing with the fingers** (`Gestures`,
   `sdk/src/session/gestures.ts`, 2026-12-17, phase 12). Asked for the same
   day: "In one of the tutorials please emphasize the scaling of the place

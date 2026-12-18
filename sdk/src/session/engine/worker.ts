@@ -104,6 +104,11 @@ export interface MetresState {
   applied: number;
   /** How many times a part of the map has been measured again (`metres_measured_again`). */
   again: number;
+  /**
+   * Metres per unit by the accelerometer so far on the part of the map the
+   * tracker stands on (`metres_per_unit`): NaN before any stretch counted.
+   */
+  perUnit: number;
 }
 
 /** What the line of sight through a pixel landed on, from the frame's pose. */
@@ -257,6 +262,7 @@ export function serveTracker(engine: EngineModule | Promise<EngineModule>, scope
         progress: live.metres_progress(),
         applied: live.frame_report().metres_applied,
         again: live.metres_measured_again(),
+        perUnit: live.metres_per_unit(),
       },
       engineMs,
       readMs,

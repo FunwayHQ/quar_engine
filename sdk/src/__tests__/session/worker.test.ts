@@ -83,6 +83,10 @@ class StandInTracker {
     return this.again;
   }
 
+  metres_per_unit(): number {
+    return this.metric ? 1.02 : this.frames >= 2 ? 0.8 : NaN;
+  }
+
   frame_report() {
     return { metres_applied: this.applied };
   }
@@ -342,24 +346,24 @@ describe('TrackerWorker with serveTracker', () => {
 
   it('says how the measure of metres stands, and the frames in which the world was put in metres and measured again', async () => {
     const remote = await TrackerWorker.start('tracker-worker.js');
-    expect(remote.metres).toEqual({ units: 'assumed', waiting: 'readings', progress: 0, applied: 0, again: 0 }); // before any frame
+    expect(remote.metres).toEqual({ units: 'assumed', waiting: 'readings', progress: 0, applied: 0, again: 0, perUnit: NaN }); // before any frame
     remote.begin(4, 2, 70, null);
     await track(remote, 10);
     remote.place_anchor(1, 2, 3);
     const before = await track(remote, 20);
-    expect(before.metres).toEqual({ units: 'assumed', waiting: 'motion', progress: 0.5, applied: 0, again: 0 });
+    expect(before.metres).toEqual({ units: 'assumed', waiting: 'motion', progress: 0.5, applied: 0, again: 0, perUnit: 0.8 });
     expect(remote.anchor_pose(0)?.scale).toBe(1);
     await track(remote, 30);
     const measured = await track(remote, 40);
-    expect(measured.metres).toEqual({ units: 'metres', waiting: '', progress: 1, applied: 0.8, again: 0 });
+    expect(measured.metres).toEqual({ units: 'metres', waiting: '', progress: 1, applied: 0.8, again: 0, perUnit: 1.02 });
     expect(remote.metres.units).toBe('metres');
     // The anchor was made smaller with the world.
     expect(remote.anchor_pose(0)?.scale).toBe(0.8);
     // Only in that frame.
     expect((await track(remote, 50)).metres.applied).toBe(0);
     // The part of the map it stands on measured again, in its own frame.
-    expect((await track(remote, 60)).metres).toEqual({ units: 'metres', waiting: '', progress: 1, applied: 1.1, again: 1 });
-    expect((await track(remote, 70)).metres).toEqual({ units: 'metres', waiting: '', progress: 1, applied: 0, again: 1 });
+    expect((await track(remote, 60)).metres).toEqual({ units: 'metres', waiting: '', progress: 1, applied: 1.1, again: 1, perUnit: 1.02 });
+    expect((await track(remote, 70)).metres).toEqual({ units: 'metres', waiting: '', progress: 1, applied: 0, again: 1, perUnit: 1.02 });
   });
 
   it('makes the world larger between frames when the page asks, before the frame asked after it', async () => {

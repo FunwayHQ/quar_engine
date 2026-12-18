@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<!-- Built by scripts/build-site.py from site/layout.html and site/demos/distance-check.html: edit those, not this file. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#130c22">
+  <title>Distance check | QUAR Engine</title>
+  <meta name="description" content="Checks a phone&#x27;s AR distances in its browser against a printed QR code of known size: how wide the code comes out by the phone&#x27;s metres, and how far off distances to it are.">
+  <link rel="canonical" href="https://engine.quar.pro/distance-check.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="QUAR Engine">
+  <meta property="og:title" content="Distance check | QUAR Engine">
+  <meta property="og:description" content="Checks a phone&#x27;s AR distances in its browser against a printed QR code of known size: how wide the code comes out by the phone&#x27;s metres, and how far off distances to it are.">
+  <meta property="og:url" content="https://engine.quar.pro/distance-check.html">
+  <meta property="og:image" content="https://engine.quar.pro/assets/quar-preview.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A toy rocket standing on a table in a drawn room, beside the QUAR logo and the words: markerless AR in the phone&#x27;s browser.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Distance check", "description": "Checks a phone's AR distances in its browser against a printed QR code of known size: how wide the code comes out by the phone's metres, and how far off distances to it are.", "url": "https://engine.quar.pro/distance-check.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
+  <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
+  <link rel="stylesheet" href="assets/quar.css?v=e36351d821">
+  <style>
+    /* The sheet is taller than it is wide: shown whole, on its own white. */
+    .start-target img {
+      width: 86px;
+      object-fit: contain;
+      background: #fff;
+    }
+
+    .start-steps {
+      padding-left: 1.4em;
+      color: var(--text);
+      font-size: 0.9375rem;
+    }
+
+    .start-steps li + li {
+      margin-top: 6px;
+    }
+
+    .details input[type="number"] {
+      width: 6.5em;
+      min-height: 40px;
+      padding: 0 8px;
+      border: 1.5px solid var(--ink-line);
+      border-radius: 8px;
+      background: var(--ink);
+      color: var(--frame);
+      font: 600 0.9375rem var(--font);
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+
+    /* What the check has found, at the foot of the view, over "Start again". */
+    .check-card {
+      flex: 1 1 100%;
+      max-width: 26rem;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: rgba(19, 12, 34, 0.82);
+      color: var(--frame);
+      font-size: 0.9375rem;
+      line-height: 1.4;
+    }
+
+    .check-card p + p {
+      margin-top: 6px;
+    }
+
+    /* The brackets stand clear of the card and "Start again": `--foot` is
+       their height, from the page's script (one button's unless told). */
+    .stage .viewfinder {
+      bottom: calc(var(--safe-bottom) + var(--foot, 48px) + 44px);
+    }
+  </style>
+</head>
+<body class="demo">
+  <script>
+    // If this page's code does not load completely, say so on the start
+    // screen instead of leaving a button that does nothing.
+    window.addEventListener('error', function () {
+      var start = document.getElementById('start');
+      var box = document.getElementById('start-error');
+      if (!start || start.hidden || !box || !box.hidden) return;
+      box.textContent = 'This page did not load completely. Reload it. If that does not help, wait a few minutes and try again.';
+      box.hidden = false;
+    });
+  </script>
+  <main class="stage" id="stage" data-state="idle">
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>Code</dt><dd id="code">n/a</dd></div>
+        <div><dt>Distances</dt><dd id="verdict">n/a</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <div class="row">
+        <label for="width">Printed width of the code, in millimetres</label>
+        <input type="number" id="width" min="10" max="1000" step="1" value="140" inputmode="decimal">
+      </div>
+      <dl>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Sizes go by</dt><dd id="size-from">Not started</dd></div>
+        <div><dt>The code says</dt><dd id="says">n/a</dd></div>
+        <div><dt>Code in the picture</dt><dd id="code-seen">n/a</dd></div>
+        <div><dt>Sightings since sizes last changed</dt><dd id="sightings">0</dd></div>
+        <div><dt>Lines of sight open</dt><dd id="opening">n/a</dd></div>
+        <div><dt>Width against the print</dt><dd id="by-width">n/a</dd></div>
+        <div><dt>Distance against the code's size</dt><dd id="by-distance">n/a</dd></div>
+        <div data-backend="engine"><dt>Metres per unit, by the accelerometer</dt><dd id="per-unit">n/a</dd></div>
+        <div data-backend="engine"><dt>Times measured again while checking</dt><dd id="again">0</dd></div>
+        <div><dt>Camera picture</dt><dd id="picture">n/a</dd></div>
+        <div><dt>Looking for the code</dt><dd id="looking">0 ms</dd></div>
+        <div data-backend="webxr" hidden><dt>Picture way up</dt><dd id="way-up">Not known yet</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd id="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Reading the picture</dt><dd data-engine="grab">0 ms</dd></div>
+        <div data-backend="engine"><dt>Picture sizes</dt><dd data-engine="sizes">Not started</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Motion readings</dt><dd data-engine="readings">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>The code is read in the camera's picture, and each time the page keeps where the phone was and where it saw the code's corners and middle. The lines of sight from those places meet where the code is, in the phone's own world. Two things are measured there: the code's width, against its printed width, and the phone's distance to it, against the distance its size in the picture gives. Both say how far the phone's metres are from true ones.</p>
+      <p>The width does not depend on the lens the phone is taken to have; the distance does. Where the two disagree, that lens may be wrong. Both are only as right as the printed width given above: measure the code itself, the black square, not the white round it.</p>
+      <p data-backend="engine">On the engine, distances are in metres once the accelerometer has measured them, a few seconds after the phone is slid side to side; until then they are in the engine's own units. The accelerometer goes on comparing afterwards: its metres per unit stay close to 1 while the world keeps its size. Each time the engine measures the part of its map the camera is on again, its sizes change and the check starts afresh.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, which measures distances itself, and hands the page its camera's picture, in which the code is read. Add <code>?tracking=engine</code> to the address to check the QUAR engine instead.</p>
+      <p>Not yet tried on a phone.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at the code on the sheet.</p>
+
+    <footer class="actions" id="actions" hidden>
+      <div class="check-card" id="result" hidden>
+        <p id="result-width"></p>
+        <p id="result-distance"></p>
+        <p id="result-again" hidden></p>
+      </div>
+      <button class="btn" type="button" id="restart">Start again</button>
+    </footer>
+
+    <section class="start" id="start">
+      <img class="start-logo" src="assets/quar-logo.svg" alt="QUAR" width="830" height="270">
+      <h1>Distance check</h1>
+      <p class="start-lede">Print a sheet with a QR code of known size on it and slide the phone side to side with the code in view. The page says how wide the code comes out by the phone's own metres, and how far off the phone's distances are.</p>
+      <a class="start-target" href="assets/quar-measuring-sheet.svg" target="_blank" rel="noopener">
+        <img src="assets/quar-measuring-sheet.svg" alt="The sheet to print: a QR code 14 cm wide, and a line 10 cm long" width="86" height="112">
+        <span>Open the sheet to print</span>
+      </a>
+      <ol class="start-steps">
+        <li>Print it at its full size, and measure the line on it with a ruler: it should be 10 cm. Printers often shrink a page. If the line is shorter or longer, measure the code itself (the black square, not the white round it) and give its width under More once the camera has started.</li>
+        <li>Lay the sheet flat on a table, or tape it to a wall, in good light.</li>
+        <li>Hold the phone 30 to 60 cm from it with the code in view, and slide the phone side to side without turning it.</li>
+      </ol>
+      <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
+      <p class="start-error" id="start-error" role="alert" hidden></p>
+      <p class="start-note">Not yet tried on a phone. Uses the camera and the motion sensor. Nothing leaves this device.</p>
+      <a class="start-back" href="index.html">All demos</a>
+    </section>
+  </main>
+
+  <script type="importmap">
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=e36351d821" } }
+  </script>
+
+  <script type="module">
+    import {
+      $, setState, setText, prepareSession, wireSessionStart, loadEngine, PictureWay, showHint, Coaching,
+    } from './assets/quar-demo.js?v=e36351d821';
+    import { DistanceCheck, seenCode } from './assets/quar-sdk.js?v=e36351d821';
+
+    // The browser's AR has a picture with every frame; reading it back costs
+    // a few milliseconds, so it is looked at ten times a second, as the QR
+    // anchor looks at it. The engine's is looked at in every frame tracked.
+    const LOOK_EVERY_MS = 100;
+    // What the sightings say is worked out this often.
+    const MEASURE_EVERY_MS = 300;
+    // The code is placed from thirty sightings at least, their lines of
+    // sight opening five degrees. (The replay of a recording places it from
+    // ten opening three: a page that speaks as the phone moves waits for a
+    // little more.)
+    const LEAST_SIGHTINGS = 30;
+    const LEAST_OPENING_DEG = 5;
+    // Until its lines open this far, the page asks for a wider slide.
+    const SURER_OPENING_DEG = 10;
+    // A code not read for this long is out of view.
+    const IN_VIEW_MS = 1000;
+    // Words the page has to say for a moment.
+    const TOLD_MS = 3000;
+    // The engine may wait a moment for motion readings that come: they
+    // take a moment after the start, and a busy page lets a few come late.
+    const READINGS_GRACE_MS = 5000;
+    // The code's printed width in millimetres, kept on the device under a
+    // key of its own: the QR demos keep the size of their code under
+    // another.
+    const WIDTH_KEY = 'quar-sheet-code-mm';
+    const SHEET_MM = 140;
+
+    const degrees = (radians) => (radians * 180) / Math.PI;
+
+    let THREE, session, scene, engine, detector, coaching, outline;
+    const check = new DistanceCheck({ least: LEAST_SIGHTINGS, leastOpening: (LEAST_OPENING_DEG * Math.PI) / 180 });
+    // Which way up the browser's picture comes: told by a code that reads.
+    const way = new PictureWay();
+    let measure = check.measure(SHEET_MM / 1000);
+    let measuredAt = -Infinity;
+    let lookedAt = -Infinity;
+    let lastRead = -Infinity;
+    let lastPx = 0;
+    let levelled = false;
+    // Whether the world was in metres before the latest change of its size,
+    // and how many times since the check began the engine measured the part
+    // of its map the camera is on again.
+    let wasInMetres = false;
+    let measuredAgain = 0;
+    let told = '';
+    let toldUntil = 0;
+    let startedAt = 0;
+    // Since when the engine has waited for motion readings, unbroken.
+    let readingsWanted = 0;
+    // For "More", averaged over half a second.
+    let shown = -Infinity;
+    let lookMs = 0;
+    let lookCount = 0;
+    let lastPicture = null;
+
+    // The printed width, in millimetres: the sheet's 14 cm unless given.
+    const widthInput = $('width');
+    let widthMm = SHEET_MM;
+    try {
+      const kept = parseFloat(localStorage.getItem(WIDTH_KEY));
+      if (kept >= 10 && kept <= 1000) widthMm = kept;
+    } catch {
+      // Not kept between visits, then.
+    }
+    widthInput.value = String(widthMm);
+    widthInput.addEventListener('input', () => {
+      const mm = parseFloat(widthInput.value);
+      if (!(mm >= 10 && mm <= 1000)) return;
+      widthMm = mm;
+      try {
+        localStorage.setItem(WIDTH_KEY, String(mm));
+      } catch {
+        // Not kept between visits, then.
+      }
+      // Nothing seen changes: the same sightings, measured against another width.
+      measuredAt = -Infinity;
+    });
+    const codeWidth = () => widthMm / 1000;
+
+    // The brackets frame the view above what is at its foot: the card, once
+    // the code is placed, and "Start again".
+    const foot = $('actions');
+    new ResizeObserver(() => {
+      if (foot.offsetHeight) $('stage').style.setProperty('--foot', `${foot.offsetHeight}px`);
+    }).observe(foot);
+
+    /** A length in words: in centimetres to a tenth, under a metre. */
+    function lengthWords(metres) {
+      return metres < 1 ? `${(metres * 100).toFixed(1)} cm` : `${metres.toFixed(2)} m`;
+    }
+
+    /** The printed width as given: 14 cm, 13.5 cm. */
+    function printedWords(mm) {
+      return Number.isInteger(mm / 10) ? `${mm / 10} cm` : `${(mm / 10).toFixed(1)} cm`;
+    }
+
+    /** How far the phone's metre is from a true one (a ratio of the two), in words. */
+    function offWords(ratio) {
+      if (Math.abs(ratio - 1) < 0.01) return 'within 1%';
+      return `${Math.round(Math.abs(ratio - 1) * 100)}% ${ratio < 1 ? 'short' : 'long'}`;
+    }
+
+    /** The spread between two such ratios, in words, rounded as `offWords` rounds them. */
+    function spreadWords(low, high) {
+      const [lo, hi] = [offWords(low), offWords(high)];
+      if (lo === hi) return lo;
+      const [a, b] = [Math.round(Math.abs(low - 1) * 100), Math.round(Math.abs(high - 1) * 100)];
+      if (lo.endsWith('short') && hi.endsWith('short')) return `${b} to ${a}% short`;
+      if (lo.endsWith('long') && hi.endsWith('long')) return `${a} to ${b}% long`;
+      return `${lo} to ${hi}`;
+    }
+
+    /** Whether the world's sizes are metres, or sized by how high the phone is held: not the engine's own units. */
+    const sized = () => session.scaleFrom !== 'scene';
+
+    /** What the world's sizes go by, in words. */
+    function sizeFromWords() {
+      if (session.backend === 'webxr') return 'Metres, as the browser measures them';
+      if (session.scaleFrom === 'metres') return 'Metres, measured from the phone\'s motion';
+      if (session.scaleFrom === 'height') return 'How high the phone is held above the floor';
+      return 'The engine\'s own units, not metres yet';
+    }
+
+    /** Whose metres the code is measured by, for the start of a sentence. */
+    function whoseMetres() {
+      if (session.backend === 'webxr') return 'In the browser\'s metres';
+      if (session.scaleFrom === 'height') return 'Sized by how high the phone is held';
+      return 'In the engine\'s metres';
+    }
+
+    /** The outline of the code where it was placed, `corners` in the world's axes. */
+    function drawOutline(corners) {
+      const at = outline.geometry.attributes.position;
+      corners.forEach((corner, k) => at.setXYZ(k, corner[0], corner[1], corner[2]));
+      at.needsUpdate = true;
+      outline.visible = true;
+    }
+
+    /** Everything seen forgotten: a new world, or the page's own "Start again". */
+    function startAfresh() {
+      check.forget();
+      measure = check.measure(codeWidth());
+      measuredAt = -Infinity;
+      lastRead = -Infinity;
+      lookedAt = -Infinity;
+      outline.visible = false;
+      measuredAgain = 0;
+      wasInMetres = session.units === 'metres';
+      levelled = session.levelled;
+      toldUntil = 0;
+      startedAt = performance.now();
+      way.restart();
+      setText('says', 'n/a');
+    }
+
+    /** Look for the code in the camera's picture: the reading, with the picture it was found in, or null. */
+    function lookIn(picture) {
+      const { seen, turned } = way.look(picture);
+      detector.set_intrinsics(seen.fx, seen.fy, seen.cx, seen.cy);
+      const began = performance.now();
+      const codes = detector.detect(seen.data, seen.width, seen.height) || [];
+      lookMs += performance.now() - began;
+      lookCount += 1;
+      // Only a code that reads says the picture is the right way up.
+      const code = codes.find((c) => c.decoded && c.has_pose) || null;
+      way.found(picture, turned, Boolean(code));
+      return code ? { code, seen } : null;
+    }
+
+    function onFrame({ tracked }) {
+      const now = performance.now();
+      if (tracked) {
+        // On the engine the world is turned once the motion sensor has said
+        // which way is down: sightings from before are in another world.
+        if (!levelled && session.levelled) {
+          levelled = true;
+          check.forget();
+          outline.visible = false;
+        }
+        const due = session.backend !== 'webxr' || now - lookedAt >= LOOK_EVERY_MS;
+        const picture = due ? session.cameraPicture() : null;
+        if (picture) {
+          lookedAt = now;
+          lastPicture = picture;
+          const found = lookIn(picture);
+          const seen = found ? seenCode(found.code, 1) : null;
+          if (found) {
+            lastRead = now;
+            lastPx = found.code.size_pixels;
+            setText('says', found.code.text);
+          }
+          // Only a code read whole, its tilt measured, is a sighting.
+          if (seen) check.see(found.seen, seen);
+        }
+      }
+      if (now - measuredAt >= MEASURE_EVERY_MS) {
+        measuredAt = now;
+        measure = check.measure(codeWidth());
+        if (measure.corners) drawOutline(measure.corners);
+        showCheck(now);
+      }
+      guide(now);
+      if (now - shown >= 500) showDetails(now);
+    }
+
+    /** What the check has found so far, in the readout and the card. */
+    function showCheck(now) {
+      const m = measure;
+      const inView = now - lastRead < IN_VIEW_MS;
+      // The brackets say whether the code is in view; the readout, how large.
+      setState(inView ? 'tracking' : 'searching');
+      setText('code', inView ? `${Math.round(lastPx)} px` : 'Not seen');
+      const placed = m.waitingFor === null;
+      if (placed) {
+        const off = offWords(m.byDistance);
+        setText('verdict', sized() ? off[0].toUpperCase() + off.slice(1) : 'Not in metres');
+      } else {
+        setText('verdict', m.sightings ? 'Checking' : 'n/a');
+      }
+
+      $('result').hidden = !placed;
+      if (!placed) return;
+      let width = '';
+      if (m.width !== null) {
+        width = sized()
+          ? `${whoseMetres()}, this ${printedWords(widthMm)} code is ${lengthWords(m.width)} wide.`
+          : `In the engine's own units, not metres yet, the code is ${m.width.toFixed(3)} wide.`;
+      }
+      let distance = 'Distances are not in metres yet.';
+      if (sized()) {
+        const off = offWords(m.byDistance);
+        const spread = spreadWords(m.low, m.high);
+        distance = `Distances to it read ${off === 'within 1%' ? off : `about ${off}`}.`;
+        if (spread !== off) distance += ` Four sightings of five: ${spread}.`;
+      }
+      setText('result-width', width);
+      $('result-width').hidden = !width;
+      setText('result-distance', distance);
+      setText('result-again', `Times measured again: ${measuredAgain}.`);
+      $('result-again').hidden = measuredAgain === 0;
+    }
+
+    /** The hint over the view: what to do next. */
+    function guide(now) {
+      const advice = coaching.update();
+      const m = measure;
+      const inView = now - lastRead < IN_VIEW_MS;
+      let aim = '';
+      if (now < toldUntil) aim = told;
+      else if (!inView) aim = 'Point the camera at the code on the sheet.';
+      // On the engine before its world is in metres, coaching asks for the
+      // same slide, and says how far the measure has come.
+      else if (m.waitingFor && sized()) aim = 'Slide the phone side to side, without turning it, with the code in view.';
+      let otherwise = '';
+      if (inView && m.waitingFor === null && sized() && m.opening < (SURER_OPENING_DEG * Math.PI) / 180) {
+        otherwise = 'Slide a little further each way: the wider the slide, the surer the check.';
+      }
+      // The engine waiting for motion readings that do not come, or come
+      // too far apart, a while: nothing the person does helps, so say so.
+      const details = session.details;
+      if (!details || details.units === 'metres' || details.metresWaitingFor !== 'readings') readingsWanted = now;
+      if (details && now - Math.max(readingsWanted, startedAt) > READINGS_GRACE_MS) {
+        otherwise = details.sensorRate
+          ? 'Motion readings come too far apart here for the engine to measure distances in metres.'
+          : 'This browser gives the page no motion readings, so the engine cannot measure distances in metres.';
+      }
+      showHint(advice, { aim, otherwise });
+    }
+
+    function showDetails(now) {
+      shown = now;
+      const m = measure;
+      setText('size-from', sizeFromWords());
+      setText('code-seen', m.px === null ? 'n/a' : `${Math.round(m.px)} px, ${lengthWords(m.away)} away by its size`);
+      setText('sightings', String(m.sightings));
+      setText('opening', m.sightings >= 2 ? `${degrees(m.opening).toFixed(1)}°, of the ${LEAST_OPENING_DEG}° wanted` : 'n/a');
+      if (m.byWidth === null) setText('by-width', 'n/a');
+      else if (sized()) setText('by-width', `${m.byWidth.toFixed(3)}: ${lengthWords(m.width)} for ${printedWords(widthMm)}`);
+      else setText('by-width', `${m.width.toFixed(3)} units for ${printedWords(widthMm)}`);
+      setText('by-distance', m.byDistance === null ? 'n/a' : `${m.byDistance.toFixed(3)}, ${m.low.toFixed(3)} to ${m.high.toFixed(3)}`);
+      setText('again', String(measuredAgain));
+      if (lastPicture) setText('picture', `${lastPicture.width} × ${lastPicture.height}, read in ${lastPicture.readMs.toFixed(1)} ms`);
+      if (lookCount) setText('looking', `${(lookMs / lookCount).toFixed(1)} ms`);
+      lookMs = 0;
+      lookCount = 0;
+      setText('way-up', way.label());
+      const details = session.details;
+      if (details) {
+        setText('ms', `${details.engineMs.toFixed(1)} ms`);
+        // Once the world is in metres, the accelerometer compares afresh: near
+        // 1 while the world keeps its size.
+        let perUnit = details.metresPerUnit === null ? 'None yet' : details.metresPerUnit.toFixed(3);
+        if (details.metresPerUnit === null && details.units === 'metres') perUnit = 'None since distances were measured';
+        setText('per-unit', perUnit);
+      }
+    }
+
+    const ready = Promise.all([
+      prepareSession({ near: 0.005, cameraPicture: 'needed', pictureSize: 960 }),
+      // The code reader is the engine's, on either back end.
+      loadEngine(),
+    ]).then(([prepared, loaded]) => {
+      ({ THREE, session, scene } = prepared);
+      engine = loaded;
+      detector = new engine.QrDetectorHandle();
+      // Distances to the code in widths of it: the printed width is applied
+      // when the sightings are measured, so a new width needs no new look.
+      detector.set_qr_size(1);
+
+      // The code's outline where the check has placed it, over everything.
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3));
+      outline = new THREE.LineLoop(geometry, new THREE.LineBasicMaterial({ color: 0xcdb2f5, depthTest: false, transparent: true }));
+      outline.renderOrder = 10;
+      outline.frustumCulled = false;
+      outline.visible = false;
+      scene.add(outline);
+
+      coaching = new Coaching(session, {
+        metres: true,
+        // The tape's words: turned as it slides, a phone moves its
+        // accelerometer more or less than its camera.
+        words: { metres: 'Slide the phone side to side, without turning it, to measure distances.' },
+      });
+      session.onFrame(onFrame);
+      // A new world (the engine, when the phone is turned between portrait
+      // and landscape): the code is looked for afresh.
+      session.onReset(startAfresh);
+      // The world was made larger or smaller: put in metres, the part of the
+      // map the camera is on measured again, or sized by the phone's height.
+      // Sightings from before are in its old sizes: the check starts afresh,
+      // and the outline goes with the world until the code is placed again.
+      session.onRescale((factor) => {
+        check.rescaled();
+        measuredAt = -Infinity;
+        const at = outline.geometry.attributes.position;
+        for (let i = 0; i < at.array.length; i += 1) at.array[i] *= factor;
+        at.needsUpdate = true;
+        const inMetres = session.units === 'metres';
+        if (inMetres && wasInMetres) {
+          measuredAgain += 1;
+          told = 'Distances measured again: the check starts afresh from here.';
+        } else if (inMetres) {
+          told = 'Distances are now in metres: the check starts afresh from here.';
+        } else {
+          told = 'Sized by how high the phone is held: the check starts afresh from here.';
+        }
+        toldUntil = performance.now() + TOLD_MS;
+        wasInMetres = inMetres;
+      });
+      $('restart').addEventListener('click', startAfresh);
+      // For the site's tests, and a look from the browser's console.
+      prepared.checkNow = () => ({
+        ...measure,
+        printed: codeWidth(),
+        units: session.units,
+        scaleFrom: session.scaleFrom,
+        measuredAgain,
+        outline: outline.visible,
+      });
+      return prepared;
+    });
+
+    wireSessionStart(ready, { started: startAfresh });
+  </script>
+</body>
+</html>

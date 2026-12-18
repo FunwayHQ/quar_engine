@@ -41,6 +41,8 @@ import { PointerRay } from '../index';
 import { Gestures, GESTURE_QUIET_MS, GRAB_MARGIN_PX, SIZE_CATCH, SIZE_LEAST, SIZE_MOST } from '../index';
 import type { ARSightLine, GestureChange, GestureKind, GestureSizeFrom } from '../index';
 import { PictureWay, TargetAnchor } from '../index';
+import { DistanceCheck, seenCode } from '../index';
+import type { QrReading } from '../index';
 import type { ARPointer, PointerRayOptions } from '../index';
 import { FaceSession, FaceMesh, FaceOccluder, HEAD_SHAPE, registerFaceAFrame, aframeFaceSession, FACE_AFRAME_COMPONENTS } from '../modules/face';
 import type { MediaPipeFiles } from '../modules/face';
@@ -66,6 +68,7 @@ declare const viewWidth: number;
 declare const viewHeight: number;
 declare const stage: HTMLElement;
 declare const marker: THREE.Object3D;
+declare const readout: HTMLElement;
 declare const hint: HTMLElement;
 declare const shutter: HTMLButtonElement;
 declare const recordButton: HTMLButtonElement;
@@ -443,6 +446,34 @@ export async function thingsOfKnownSize(): Promise<void> {
     marker.position.fromArray(anchor.position!);
     marker.quaternion.fromArray(anchor.rotation!);
     marker.scale.setScalar(anchor.units());
+  });
+}
+
+export async function checkingDistances(): Promise<void> {
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+  const engine = wasm;
+  const session = await ARSession.create({ renderer, scene, camera, stage, engine, cameraPicture: 'needed' });
+  const detector = new engine.QrDetectorHandle();
+
+  detector.set_qr_size(1);
+  const check = new DistanceCheck({ least: 30 });
+  session.onRescale(() => check.rescaled());
+  session.onReset(() => check.forget());
+
+  session.onFrame(({ tracked }) => {
+    const picture = tracked ? session.cameraPicture() : null;
+    if (!picture) return;
+    detector.set_intrinsics(picture.fx, picture.fy, picture.cx, picture.cy);
+    const codes: QrReading[] = detector.detect(picture.data, picture.width, picture.height) ?? [];
+    const reading = codes.find((c) => c.decoded && c.has_pose);
+    const seen = reading ? seenCode(reading) : null;
+    if (seen) check.see(picture, seen);
+    const { byWidth, byDistance } = check.measure(0.14);
+    if (byWidth !== null && byDistance !== null && session.units === 'metres') {
+      readout.textContent = `${(byWidth * 14).toFixed(1)} cm wide, distances ${byDistance.toFixed(3)} m to a metre`;
+    }
   });
 }
 
