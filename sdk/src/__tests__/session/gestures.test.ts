@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import {
+  GRAB_MARGIN_DEG,
   GROW_MS,
   Gestures,
   PINCH_DEAD,
@@ -29,7 +30,7 @@ import { lineOfSight, seenAt } from '../../session/sight';
 import { PreviewControls } from '../../session/preview/controls';
 import { ARSession } from '../../session/ARSession';
 import { rotate } from '../../session/world';
-import type { ARFrame, ARHit, ARScaleFrom, ARSessionOptions, ARSurface } from '../../session/types';
+import type { ARFrame, ARHit, ARPointer, ARPressTaker, ARScaleFrom, ARSessionOptions, ARSurface } from '../../session/types';
 import type { Vec3 } from '../../session/world';
 
 const WIDTH = 400;
@@ -914,6 +915,181 @@ describe('something hung on a wall', () => {
     expect(rotate(q, [0, 0, 1]).map((v) => Number(v.toFixed(9)) + 0)).toEqual([-1, 0, 0]);
     expect(rotate(q, [0, 1, 0]).map((v) => Number(v.toFixed(9)) + 0)).toEqual([0, 1, 0]);
     pointer('pointerup', room.view, room.pixel([1.5, 0.1, -2]));
+  });
+});
+
+/**
+ * A headset's controllers in the stand-in room, as the session hands them
+ * over: their rays (`pointers()`), the one aimed with (`pointer()`), its
+ * hit test (the table top or the floor along its ray), and presses offered
+ * to what takes them (`takePresses`). Given before the helper is made.
+ */
+function withControllers(room: ReturnType<typeof aRoom>) {
+  const takers: ARPressTaker[] = [];
+  const rays = new Map<number, ARPointer>();
+  let aimed: number | null = null;
+  const table = { y: 0.75, x: [-0.6, 0.6], z: [-2.4, -1.6] };
+  const hitAlong = (ray: ARPointer): ARHit | null => {
+    if (ray.direction[1] >= 0) return null;
+    for (const h of [table.y, 0]) {
+      const t = (h - ray.origin[1]) / ray.direction[1];
+      const p: Vec3 = [ray.origin[0] + ray.direction[0] * t, h, ray.origin[2] + ray.direction[2] * t];
+      const onTable = p[0] > table.x[0] && p[0] < table.x[1] && p[2] > table.z[0] && p[2] < table.z[1];
+      if (h === 0 || onTable) return { position: p, normal: [0, 1, 0], upright: false, distance: t, kind: 'surface', surface: h ? 2 : 1, points: null };
+    }
+    return null;
+  };
+  const session = room.session as typeof room.session & Required<Pick<GestureSession, 'pointers' | 'pointer' | 'takePresses'>>;
+  const asked = session.hitTest;
+  Object.assign(session, {
+    pointers: () => [...rays.values()],
+    pointer: () => (aimed === null ? null : rays.get(aimed) ?? null),
+    takePresses: (taker: ARPressTaker) => {
+      takers.push(taker);
+      return () => undefined;
+    },
+    // No arguments: where the controller aimed with lands.
+    hitTest: (x?: number, y?: number) => (x === undefined && y === undefined ? (aimed === null ? null : hitAlong(rays.get(aimed)!)) : asked(x, y)),
+  });
+  const pressed = new Map<number, ARPressTaker>();
+  return {
+    takers,
+    /** Controller `id` held at `from`, pointing at `at`; the one aimed with unless `aim` is false. */
+    point(id: number, from: Vec3, at: Vec3, aim = true): ARPointer {
+      const d: Vec3 = [at[0] - from[0], at[1] - from[1], at[2] - from[2]];
+      const length = Math.hypot(...d);
+      const ray: ARPointer = { origin: from, direction: [d[0] / length, d[1] / length, d[2] / length], hand: id === 1 ? 'right' : 'left', id };
+      rays.set(id, ray);
+      if (aim) aimed = id;
+      return ray;
+    },
+    /** Its trigger pulled: whether something took the press. */
+    pull(id: number): boolean {
+      const ray = rays.get(id)!;
+      for (const taker of takers) {
+        if (!taker.pressStart(ray)) continue;
+        pressed.set(id, taker);
+        return true;
+      }
+      return false;
+    },
+    letGo(id: number): void {
+      pressed.get(id)?.pressEnd(id, rays.get(id) ?? null, true);
+      pressed.delete(id);
+    },
+  };
+}
+
+describe('a headset\'s controller', () => {
+  /** Where a ray from `from` through `through` meets the floor. */
+  const onFloor = (from: Vec3, through: Vec3): Vec3 => {
+    const t = -from[1] / (through[1] - from[1]);
+    return [from[0] + (through[0] - from[0]) * t, 0, from[2] + (through[2] - from[2]) * t];
+  };
+
+  it('drags the thing with its trigger held on it, along the floor and onto the table top, its base kept where it was from where the ray took it', () => {
+    const room = aRoom();
+    const hand = withControllers(room);
+    const gestures = new Gestures(room.session);
+    room.session.hold(room.thing);
+    gestures.take(room.thing);
+    const told: GestureChange[] = [];
+    gestures.onGesture((change) => told.push(change));
+    expect(hand.takers).toHaveLength(1);
+    // Held at the waist a metre and a half off, pointing at the thing's top
+    // a little to the left of its middle: the ray goes on to the floor
+    // behind it, 0.2 to the left and further back. The base keeps that offset.
+    const from: Vec3 = [0.3, 1, 1.5];
+    const top: Vec3 = [-0.1, 0.9, 0];
+    hand.point(1, from, top);
+    const grabbed = onFloor(from, top);
+    const offset: Vec3 = [0 - grabbed[0], 0, 0 - grabbed[2]];
+    expect(hand.pull(1)).toBe(true);
+    expect(told.map((change) => [change.phase, change.kind])).toEqual([['start', 'move']]);
+    // Let go of while the trigger has it, as with a finger.
+    expect(room.held.has(room.thing)).toBe(false);
+    // Pointing at the floor 0.6 to the right: the thing follows, the ray
+    // where it grabbed it.
+    hand.point(1, from, [0.6, 0, 0.5]);
+    room.frame();
+    expect(where(room.thing).map((v) => Number(v.toFixed(6)) + 0)).toEqual([0.6 + offset[0], 0, 0.5 + offset[2]].map((v) => Number(v.toFixed(6)) + 0));
+    expect(told[told.length - 1]).toMatchObject({ phase: 'change', kind: 'move', along: 'surface' });
+    // On to the table top, 75 cm up.
+    hand.point(1, from, [0.1, 0.75, -2]);
+    room.frame();
+    expect(where(room.thing).map((v) => Number(v.toFixed(6)) + 0)).toEqual([0.1 + offset[0], 0.75, -2 + offset[2]].map((v) => Number(v.toFixed(6)) + 0));
+    // Let go: held where it was left, neither turned nor sized.
+    hand.letGo(1);
+    expect(told[told.length - 1]).toMatchObject({ phase: 'end', kind: 'move' });
+    expect(room.held.has(room.thing)).toBe(true);
+    expect(room.thing.scale.toArray()).toEqual([1, 1, 1]);
+    expect(yaw(room.thing)).toBe(0);
+    // Pointing elsewhere does nothing more.
+    hand.point(1, from, [-1, 0, 0.5]);
+    room.frame();
+    expect(where(room.thing)[1]).toBeCloseTo(0.75, 9);
+  });
+
+  it('follows the controller that holds it, not the one aimed with, along the plane it stands on', () => {
+    const room = aRoom();
+    const hand = withControllers(room);
+    const gestures = new Gestures(room.session);
+    gestures.take(room.thing);
+    // The left hand (2) takes it straight down through its middle; the right
+    // hand (1) stays the one aimed with, at the table.
+    hand.point(1, [0.3, 1, 1.5], [0, 0.75, -2]);
+    hand.point(2, [-0.2, 1.6, 0], [0, 0.5, 0], false);
+    expect(hand.pull(2)).toBe(true);
+    hand.point(2, [-0.2, 1.6, 0], [0.5, 0, 0.4], false);
+    room.frame();
+    // The ray grabbed it 0.2 to the right of its base, nearly under the hand.
+    const grabbed = onFloor([-0.2, 1.6, 0], [0, 0.5, 0]);
+    const there = where(room.thing);
+    expect(there[0]).toBeCloseTo(0.5 - grabbed[0], 6);
+    expect(there[1]).toBeCloseTo(0, 9);
+    expect(there[2]).toBeCloseTo(0.4 - grabbed[2], 6);
+    hand.letGo(2);
+  });
+
+  it('takes only a press whose ray meets the thing\'s box from outside it, give or take a degree and a half at its distance, and none while fingers have it', () => {
+    const room = aRoom();
+    const hand = withControllers(room);
+    const gestures = new Gestures(room.session);
+    gestures.take(room.thing);
+    const [taker] = hand.takers;
+    // Straight at its front face, which stands 0.4 ahead of its middle.
+    const ray = hand.point(1, [0, 0.5, 2], [0, 0.5, 0]);
+    expect(taker.meets!(ray)).toBeCloseTo(1.6 - 2 * Math.tan((GRAB_MARGIN_DEG * Math.PI) / 180), 6);
+    // Its near corner, 0.4 to the side and 1.6 away, missed by a degree:
+    // still taken (the margin is the thing's distance, 2, times the tangent
+    // of a degree and a half, about two degrees at the corner). By three: not.
+    const missed = (degrees: number) => {
+      const a = Math.atan2(0.4, 1.6) + (degrees * Math.PI) / 180;
+      return hand.point(1, [0, 0.5, 2], [2 * Math.tan(a), 0.5, 0]);
+    };
+    expect(taker.meets!(missed(1))).not.toBeNull();
+    expect(taker.meets!(missed(3))).toBeNull();
+    expect(hand.pull(1)).toBe(false);
+    // A controller held within it (a person standing in it) points past
+    // it, whichever way: the press is left to whatever else it meets.
+    expect(taker.meets!(hand.point(1, [0, 0.5, 0.2], [0, 0.5, 2]))).toBeNull();
+    expect(taker.meets!(hand.point(1, [0, 0.5, 0.2], [0, 0.5, -2]))).toBeNull();
+    expect(hand.pull(1)).toBe(false);
+    // Nothing taken while a finger moves it.
+    const on = room.pixel([0, 0.5, 0]);
+    pointer('pointerdown', room.view, on);
+    pointer('pointermove', room.view, plus(on, [40, 0]));
+    expect(taker.meets!(hand.point(1, [0, 0.5, 2], [0, 0.5, 0]))).toBeNull();
+    expect(hand.pull(1)).toBe(false);
+    pointer('pointerup', room.view, plus(on, [40, 0]));
+    // Nor while a trigger has it: the ray goes through it to where it lands.
+    hand.point(1, [0, 0.5, 2], [where(room.thing)[0], 0.5, 0]);
+    expect(hand.pull(1)).toBe(true);
+    expect(taker.meets!(hand.point(1, [0, 0.5, 2], [0, 0.5, 0]))).toBeNull();
+    hand.letGo(1);
+    // With nothing taken, nothing.
+    gestures.drop();
+    expect(taker.meets!(hand.point(1, [0, 0.5, 2], [0, 0.5, 0]))).toBeNull();
   });
 });
 

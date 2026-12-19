@@ -21,8 +21,8 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Toy ship", "description": "A tank of water in AR, in the phone's browser: a toy steamer sails round an island in it and rocks on the waves you make. Built with A-Frame.", "url": "https://engine.quar.pro/ship-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=d0b70fe79d">
-  <script src="assets/vendor/aframe.min.js?v=d0b70fe79d"></script>
+  <link rel="stylesheet" href="assets/quar.css?v=09b96412bf">
+  <script src="assets/vendor/aframe.min.js?v=09b96412bf"></script>
 </head>
 <body class="demo">
   <script>
@@ -71,7 +71,7 @@
         <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
         <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
       </dl>
-      <p>The tank, the island and the ship are A-Frame entities built from simple shapes: nothing is downloaded. The ring lands on level surfaces only (<code>quar-reticle="on: level"</code>), and the tank is kept where you put it (<code>quar-hold</code>) while the ship sails inside it. "Make waves" starts a ring of waves where the middle of the view meets the water.</p>
+      <p>The tank, the island and the ship are A-Frame entities built from simple shapes: nothing is downloaded. The ring lands on level surfaces only (<code>quar-reticle="on: level"</code>), and the tank is kept where you put it (<code>quar-hold</code>) while the ship sails inside it. "Make waves" starts a ring of waves where the middle of the view meets the water; on a headset, the trigger starts one where the controller points.</p>
       <p data-backend="engine">The engine finds a floor or a table once the phone has travelled a step or so while looking at it. Until it has measured distances from the phone's motion, the tank is sized by how far away you put it; afterwards it is 50 cm long.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the tank is 50 cm long. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
     </section>
@@ -95,12 +95,12 @@
   </main>
 
   <script type="module">
-    import { registerAFrame, aframeSession } from './assets/quar-sdk.js?v=d0b70fe79d';
-    import { registerShipTank, TANK } from './assets/quar-ship.js?v=d0b70fe79d';
+    import { registerAFrame, aframeSession } from './assets/quar-sdk.js?v=09b96412bf';
+    import { registerShipTank, TANK } from './assets/quar-ship.js?v=09b96412bf';
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, showHint, levelLabel, Coaching,
       landingOn,
-    } from './assets/quar-demo.js?v=d0b70fe79d';
+    } from './assets/quar-demo.js?v=09b96412bf';
 
     // First, before anything is awaited: A-Frame starts its scene once the
     // page has loaded, and needs to know the components by then.
@@ -144,8 +144,9 @@
       coaching.options = { words: COACHING_WORDS };
     }
 
-    function makeWaves() {
-      if (placed) tank.components['water-tank'].rippleWhereSeen(sceneEl.camera);
+    /** A ring of waves where the middle of the view meets the water, or where `ray` (a headset's controller) does. */
+    function makeWaves(ray = null) {
+      if (placed) tank.components['water-tank'].rippleWhereSeen(sceneEl.camera, ray);
     }
 
     function clearTank() {
@@ -199,10 +200,11 @@
       // and landscape): where the tank stood means nothing in it.
       session.onReset(clearTank);
       // Where the browser shows its AR without the page over it, a tap on
-      // the view places the tank, then makes waves.
+      // the view places the tank, then makes waves; a headset's trigger
+      // makes them where its controller points.
       session.onSelect(() => {
         if (session.can.overlay) return;
-        if (placed) makeWaves();
+        if (placed) makeWaves(session.pointer());
         else placeTank();
       });
       return prepared;
@@ -211,7 +213,7 @@
     wireSessionStart(ready, { started: clearTank, ended: clearTank });
 
     $('place-btn').addEventListener('click', placeTank);
-    $('waves-btn').addEventListener('click', makeWaves);
+    $('waves-btn').addEventListener('click', () => makeWaves());
   </script>
 </body>
 </html>

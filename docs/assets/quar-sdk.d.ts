@@ -1397,13 +1397,19 @@ declare class ARSession {
     pointers(): ARPointer[];
     /**
      * Let something drawn in the view (a panel of the page's controls,
-     * `XRPanel`) take presses: a trigger pulled or a hand pinched along a ray
-     * is offered to it first (the latest given first), and a press it takes
-     * never reaches `onSelect`. Gives a function that stops it.
+     * `XRPanel`; a thing that `Gestures` drags) take presses: a trigger pulled
+     * or a hand pinched along a ray is offered first to what the ray meets
+     * nearest, then to the rest (the latest given first), and a press one
+     * takes never reaches `onSelect`. Gives a function that stops it.
      */
     takePresses(taker: ARPressTaker): () => void;
     /** How far along `ray` the nearest thing that takes presses is met, or null (`ARPressTaker.meets`). */
     metAlong(ray: ARPointer): number | null;
+    /**
+     * A press is offered first to what its ray meets nearest (a panel in front
+     * of a thing placed, and not the thing behind it), then to the rest, the
+     * latest given first.
+     */
     private pressStart;
     /**
      * The line of sight through a point of the stage, each from 0 to 1 across
@@ -2151,6 +2157,12 @@ declare function eventTaken(event: Event): boolean;
  * knew sizes is half its real size afterwards, and grows or shrinks into it
  * over `GROW_MS` rather than jumping (option `grow`).
  *
+ * - **A headset's controller** (or a hand, in the browser's AR on a headset,
+ *   where no page lies over the view): its trigger held on the thing drags
+ *   it along what its ray lands on, as one finger does, the thing keeping
+ *   where it was grabbed under the ray (`ARSession.takePresses`: such a
+ *   press never reaches `onSelect`). Turning and sizing there are the
+ *   buttons' (below), on the panel in the view (`XRPanel`).
  * - **Buttons of the page's own** can do what two fingers do, for those who
  *   cannot pinch or twist: `sizeBy` a step (stopping at real size on the
  *   way, as a pinch does) and `turnBy` some degrees. To move it without a
@@ -2196,6 +2208,8 @@ declare const TWIST_DEAD_DEG = 5;
 declare const PINCH_DEAD: number;
 /** How far round the thing, on the screen, a press still takes it, in pixels. */
 declare const GRAB_MARGIN_PX = 24;
+/** A controller's ray takes the thing within this angle of its box (degrees): a pointer held out at arm's length shakes. */
+declare const GRAB_MARGIN_DEG = 1.5;
 
 /** What the helper asks of the session (`ARSession` has it all). */
 interface GestureSession {
@@ -2215,6 +2229,12 @@ interface GestureSession {
     onRescale(callback: (factor: number) => void): () => void;
     onReset(callback: () => void): () => void;
     onEnd(callback: () => void): () => void;
+    /** A headset's controllers and hands (`ARSession.pointers`): without them, only fingers and the mouse. */
+    pointers?(): ARPointer[];
+    /** The one aimed with (`ARSession.pointer`). */
+    pointer?(): ARPointer | null;
+    /** Presses along a pointer's ray offered first to what takes them (`ARSession.takePresses`). */
+    takePresses?(taker: ARPressTaker): () => void;
 }
 interface GestureOptions {
     /**
@@ -2427,10 +2447,20 @@ declare class Gestures {
     private turned;
     private beginPinch;
     private pinched;
-    /** Where the finger (and the base, as it was seen from it) now points the thing should stand. */
+    /**
+     * Where the finger (and the base, as it was seen from it) now points the
+     * thing should stand; or, held by a controller's trigger, where its ray
+     * lands (the base kept where it was from the place the ray grabbed).
+     */
     private follow;
-    /** What the line of sight through (`x`, `y`) lands on that the thing could stand on, within reach. */
-    private landingAt;
+    /**
+     * The session's hit test along a controller's ray, where that pointer is
+     * the one aimed with and the hit lies on its ray (while the ray meets a
+     * panel in the view, the session gives where it last aimed in the room).
+     */
+    private aimedAlong;
+    /** What a line of sight (or a controller's ray) lands on that the thing could stand on, within reach; `hit` is the session's hit test along it, where there is one. */
+    private landingAlong;
     /**
      * For something standing: a landing within `SAME_LEVEL` of its distance
      * above or below the plane it stands on is taken on that plane, where the
@@ -2438,6 +2468,18 @@ declare class Gestures {
      * down with every place found a little higher or lower.
      */
     private sameLevel;
+    /** What the session offers a headset's presses to: the thing, under a controller's ray. */
+    private readonly presses;
+    /**
+     * How far along a controller's ray the thing is met (within
+     * `GRAB_MARGIN_DEG`), or null; null too while something moves it, and
+     * where the ray starts inside it: a controller held within a thing (a
+     * person standing in a virtual armchair beside them) points past it, at
+     * whatever else is there, such as the panel in the view.
+     */
+    private metBy;
+    /** A trigger pulled with the ray on the thing: it is dragged where the ray lands until the trigger is let go. */
+    private rayPressStart;
     private frame;
     /** The gesture in progress ends: the thing is held where it is (unless `hold` is false: the world has gone). */
     private end;
@@ -2548,13 +2590,20 @@ interface CoachingState {
      * too fast is 90 degrees a second whatever this says.
      */
     trackingRate?: number | null;
+    /**
+     * Whether the view is a headset's (`ARCapabilities.worldSpace`): it is
+     * aimed with a controller or a hand, and its own tracking follows a turn
+     * of the head, so that coaching never asks to slow down there, and speaks
+     * of looking and pointing rather than of a phone. False where left out.
+     */
+    worldSpace?: boolean;
 }
 /** What coaching reads of a session. An `ARSession` has all of it. */
 interface CoachedSession {
     readonly running: boolean;
     readonly backend: ARBackendName;
     readonly tracking: ARTrackingState;
-    readonly can: Pick<ARCapabilities, 'surfaces'>;
+    readonly can: Pick<ARCapabilities, 'surfaces'> & Partial<Pick<ARCapabilities, 'worldSpace'>>;
     readonly details: Pick<EngineDetails, 'mapPoints' | 'metresWaitingFor' | 'metresProgress'> | null;
     readonly units: 'metres' | 'assumed';
     readonly surfaces: ReadonlyArray<Pick<ARSurface, 'upright'>>;
@@ -2567,6 +2616,12 @@ interface CoachedSession {
 }
 /** The usual words for each topic. */
 declare const COACHING_WORDS: Readonly<Record<CoachingTopic, string>>;
+/**
+ * The usual words on a headset (`CoachingState.worldSpace`), where nothing
+ * is held in the hand but a controller: for the topics that can come up
+ * there (never `tooFast`; `depth` and `metres` are the engine's).
+ */
+declare const HEADSET_COACHING_WORDS: Readonly<Partial<Record<CoachingTopic, string>>>;
 /**
  * How long each topic must have been wanted, without a break, before it is
  * shown (ms). A moment of few points is no reason to speak; a map takes the
@@ -3987,5 +4042,5 @@ declare class TrackerWorker implements AnchorTracker, MotionSink, OrientationSin
     push_orientation(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void;
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FOLLOW_AFTER_DEG, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, GESTURE_QUIET_MS, GRAB_MARGIN_PX, Gestures, Levelling, PANEL_PX_PER_M, PANEL_WIDTH, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, XRPanel, activate, adviceFor, aframeSession, backdropFromAddress, between, cameraErrorMessage, cameraFieldOfView, canRecord, choose, coachingState, coverRect, currentMotionWatcher, cut, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, layOut, lineOfSight, nameOf, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, readPanel, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, sameTarget, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shareAlong, shiftBetween, shiftFromTurn, shown, signatureOf, sizedShare, slideEnd, slideTo, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, takeEvent, targetAt, threadFromAddress, tooFastFor, trackFrame, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported, whereLinesMeet, wordsOf, wrap };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FOLLOW_AFTER_DEG, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, GESTURE_QUIET_MS, GRAB_MARGIN_DEG, GRAB_MARGIN_PX, Gestures, HEADSET_COACHING_WORDS, Levelling, PANEL_PX_PER_M, PANEL_WIDTH, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, XRPanel, activate, adviceFor, aframeSession, backdropFromAddress, between, cameraErrorMessage, cameraFieldOfView, canRecord, choose, coachingState, coverRect, currentMotionWatcher, cut, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, layOut, lineOfSight, nameOf, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, readPanel, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, sameTarget, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shareAlong, shiftBetween, shiftFromTurn, shown, signatureOf, sizedShare, slideEnd, slideTo, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, takeEvent, targetAt, threadFromAddress, tooFastFor, trackFrame, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported, whereLinesMeet, wordsOf, wrap };
 export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPointer, ARPreference, ARPressTaker, ARRecording, ARRecordingOptions, ARScaleFrom, ARSessionOptions, ARSightLine, ARSurface, ARTrackingState, AnchorTracker, BackdropMode, BackdropSource, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, DistanceMeasure, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, GestureChange, GestureKind, GestureOptions, GestureSession, GestureSizeFrom, Holdable, KeptGyroReading, LayOutOptions, Measure, MotionWatcher, OrientationWatcher, PanelBox, PanelButton, PanelDraw, PanelItem, PanelLayout, PanelOption, PanelSession, PanelTarget, PictureLook, PictureSeenFrom, PictureWayState, PointerRayOptions, PointerSource, QrReading, RgbaFrame, SeeingCamera, SeenCode, SensorReading, SlowDownOptions, SurfaceColours, TargetSighting, ThingBox, ToWorker, VideoFrameInfo, WorkerScope, XRPanelOptions };

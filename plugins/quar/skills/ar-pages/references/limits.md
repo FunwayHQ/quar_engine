@@ -38,13 +38,17 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   gyroscope (since 2026-12-17; before that, on an iPhone at 30 frames a
   second, a door on the floor stayed put through a slow and a brisk half
   turn in front of it).
-- **Only in an emulator** (IWER's Meta Quest 3, with its controllers):
-  headsets. Drawn for both eyes and aimed with a controller there; hands
-  are taken as controllers are, untried, and gaze and pinch (Apple Vision
-  Pro) is not followed: the middle of the view is the aim there. Nothing
-  of the page is shown over a headset's AR view; the panel in the view
-  (`XRPanel`, `quar-panel`, `<Panel>`, since 2026-12-19) puts its controls
-  there, tried only in that emulator.
+- **Headsets: one demo on a real one, the rest in an emulator.** On a
+  Meta Quest 3 the hoop demo (A-Frame) has been seen working by eye
+  (2026-12-19: the hoop hung and balls thrown with the trigger, the panel
+  in the view pressed, its sounds heard). Everything else only on IWER's
+  Meta Quest 3, with its controllers: drawn for both eyes and aimed with a
+  controller; a trigger held on a thing `Gestures` has taken drags it;
+  hands are taken as controllers are, untried, and gaze and pinch (Apple
+  Vision Pro) is not followed: the middle of the view is the aim there.
+  Nothing of the page is shown over a headset's AR view; the panel in the
+  view (`XRPanel`, `quar-panel`, `<Panel>`, since 2026-12-19) puts its
+  controls there.
 - **This skill itself** has been run in Claude Code, by its eval cases (in
   a sandbox that can reach GitHub, which cannot run the pages it writes).
   In the Claude app and in Codex it has not been tried yet (since

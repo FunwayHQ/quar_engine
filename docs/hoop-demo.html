@@ -21,8 +21,8 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "A hoop on your wall", "description": "A mini basketball hoop hung on your wall in AR, in the phone's browser: swipe to shoot, the ball bounces off your floor and walls, and the board keeps score. Built with A-Frame.", "url": "https://engine.quar.pro/hoop-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=d0b70fe79d">
-  <script src="assets/vendor/aframe.min.js?v=d0b70fe79d"></script>
+  <link rel="stylesheet" href="assets/quar.css?v=09b96412bf">
+  <script src="assets/vendor/aframe.min.js?v=09b96412bf"></script>
 </head>
 <body class="demo">
   <script>
@@ -113,6 +113,7 @@
       <p>The hoop, its board, rim and net and the balls are A-Frame entities made of A-Frame's own shapes: nothing is downloaded. The ring lands on walls only (<code>quar-reticle="on: upright"</code>), and the hoop is kept where you hang it (<code>quar-hold</code>). The game is three components of the demo's own: <code>hoop-game</code> throws the balls and bounces them off the rim, the board, the wall, the floor and any table or other wall found; <code>hoop-net</code> moves the net; <code>hoop-board</code> paints the score. Where A-Frame has nothing for it, they use Three.js: the shadows fall on materials that show nothing else (<code>hoop-shadow-catcher</code>), and the net's shape is moved point by point.</p>
       <p>The sounds are made in the page as they play, with the browser's own audio: the throw's whoosh, the bounces, the rim, the net, the chime of a basket and the jingle of a swish, a small crowd cheering three, five and ten in a row, and the buzzer of a new game. Nothing is recorded or downloaded.</p>
       <p>Swipe up to shoot: a faster swipe throws harder, and a slanted one throws to that side. A tap, or the Throw button, shoots straight ahead, as hard as it takes to reach the rim; aim with the middle of the view.</p>
+      <p>On a headset, the trigger hangs the hoop where the controller points at a wall, then throws along the controller's ray; the hint, the score and the buttons are on a panel in the view. Seen working on a Meta Quest 3.</p>
       <p data-backend="engine">The engine finds a wall once the phone has travelled a step or so while looking at it. Until it knows how large things are, from the floor's distance below the phone or from the phone's motion, the hoop is sized by how far away you hang it; afterwards its board is 46 cm wide.</p>
       <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the board is 46 cm wide. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
     </section>
@@ -132,20 +133,20 @@
       <p class="start-lede">Hang a mini basketball hoop on a wall of your room, then throw: swipe up to shoot, or tap. The ball bounces off the rim, the board, the floor and the walls, and the board keeps the score.</p>
       <button class="btn btn-primary" type="button" id="start-btn">Start camera</button>
       <p class="start-error" id="start-error" role="alert" hidden></p>
-      <p class="start-note">Not yet tried on a phone. Uses the camera and the motion sensor. Nothing leaves this device.</p>
+      <p class="start-note">Not yet tried on a phone; seen working on a Meta Quest 3 headset. Uses the camera and the motion sensor. Nothing leaves this device.</p>
       <a class="start-back" href="index.html">All demos</a>
     </section>
   </main>
 
   <script type="module">
-    import { registerAFrame, aframeSession, isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=d0b70fe79d';
+    import { registerAFrame, aframeSession, isTap, isThePages, takeEvent } from './assets/quar-sdk.js?v=09b96412bf';
     import {
       registerHoop, paintBall, printPicture, ballPrints, paintNet, paintBoard, swipeThrow, HoopSounds, cheerFor, HOOP,
-    } from './assets/quar-hoop.js?v=d0b70fe79d';
+    } from './assets/quar-hoop.js?v=09b96412bf';
     import {
       $, setText, sessionOptions, wireSessionStart, wireCapture, showTracking, showHint, levelLabel, Coaching,
       landingOn, Growth,
-    } from './assets/quar-demo.js?v=d0b70fe79d';
+    } from './assets/quar-demo.js?v=09b96412bf';
 
     // First, before anything is awaited: A-Frame starts its scene once the
     // page has loaded, and needs to know the components by then. On the

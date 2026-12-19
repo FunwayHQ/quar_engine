@@ -22,7 +22,7 @@ const FOCAL_960 = 480 / Math.tan((35 * Math.PI) / 180);
 
 const DEMOS = [
   '6dof-demo.html', 'ar-demo.html', 'hit-testing.html', 'wall-demo.html', 'sticky-notes.html', 'model-demo.html', 'splat-demo.html', 'room-planner.html', 'rocket-demo.html', 'aframe-demo.html', 'ship-demo.html', 'hoop-demo.html', 'glasswell.html', 'lungs-demo.html',
-  'heart-demo.html', 'railway-demo.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
+  'heart-demo.html', 'railway-demo.html', 'kart-demo.html', 'portal-demo.html', 'face-demo.html', 'hands-demo.html', 'sky-demo.html', 'basic-tracking.html',
   'qr-target-demo.html', 'qr-tracking-demo.html', 'image-target-demo.html', 'painting-demo.html', 'lighting-estimation.html',
   'feature-demo.html', 'advanced-demo.html', 'worker-demo.html', 'distance-check.html', 'record.html',
 ];
@@ -4490,6 +4490,35 @@ test.describe('the room planner (React)', () => {
     const plant = (await roomNow(page)).pieces[0];
     expect(plant).toMatchObject({ kind: 'plant', scale: 1 });
     expect(plant.base).toBeCloseTo(-1.55, 1);
+
+    // A side table put down beside it: the piece put down last is the one
+    // chosen, for the controller to move.
+    await choosePiece(page, 'side');
+    await pointController(page, 'right', { x: -0.3, z: 0.7, below: 0.4, down: 90 });
+    await page.waitForTimeout(300);
+    await pullTrigger(page, 'right');
+    await expect.poll(async () => (await roomNow(page)).pieces.length, { timeout: 10_000 }).toBe(2);
+    const chosen = () => page.evaluate(() => {
+      const { gestures, room } = window.quarDemo;
+      const held = gestures()?.object ?? null;
+      return [...room.groups].find(([, group]) => group === held)?.[0] ?? null;
+    });
+    const [, side] = (await roomNow(page)).pieces;
+    await expect.poll(chosen, { timeout: 10_000 }).toBe(side.id);
+    // The trigger on the plant chooses it, and puts nothing down.
+    await aimController(page, 'right', [plant.position[0], plant.position[1] + 0.4, plant.position[2]]);
+    await page.waitForTimeout(300);
+    await pullTrigger(page, 'right');
+    await expect.poll(chosen, { timeout: 10_000 }).toBe(plant.id);
+    expect((await roomNow(page)).pieces).toHaveLength(2);
+    // Held on it, the trigger drags it along the floor.
+    const expected = await dragWithTheTrigger(page, { grab: [plant.position[0], plant.position[1] + 0.4, plant.position[2]], to: [0.9, -1.55, 0.9], base: plant.position });
+    await expect.poll(async () => (await roomNow(page)).pieces[0].held, { timeout: 10_000 }).toBe(true);
+    const moved = (await roomNow(page)).pieces[0];
+    expect(apartBy(moved.position, expected)).toBeLessThan(0.03);
+    expect(apartBy(moved.position, plant.position)).toBeGreaterThan(0.2);
+    expect(moved.base).toBeCloseTo(-1.55, 1);
+    expect((await roomNow(page)).pieces).toHaveLength(2);
     expect(problems).toEqual([]);
   });
 });
@@ -5261,6 +5290,329 @@ test('toy railway at a desk: on the made-up room\'s table at its real size, the 
     }, { message: `at ${width} by ${height}` }).toEqual([]);
   }
   expect(problems).toEqual([]);
+});
+
+// ---------------------------------------------------------------- Skidway
+
+/** Skidway as it stands: the track, the race and your kart (`kartNow` in the page). */
+function kartNow(page) {
+  return page.evaluate(() => window.quarDemo.kartNow());
+}
+
+/** A stick on the transmitter pushed by the mouse, `dx`, `dy` pixels from its middle, held; `let` go afterwards. */
+async function pushStick(page, id, dx, dy) {
+  const box = await page.locator(`#${id}`).boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y + dy, { steps: 4 });
+  return () => page.mouse.up();
+}
+
+/** How far your kart has gone round, as the race measures it, and where it is on the set. */
+function yourKart(state) {
+  const [you] = state.karts;
+  return { x: you.x, z: you.z, heading: you.heading, progress: you.progress, speed: you.speed, parked: you.parked };
+}
+
+test.describe('Skidway, a kart race', () => {
+  test('in the made-up room: the track on the floor at its real size, its start line towards the phone; your kart driven from the keyboard and with the sticks while the rivals wait in the paddock, and the room not walked meanwhile; a race of three laps, the lights, the laps, the card and the best kept; Move', async ({ page }, testInfo) => {
+    test.setTimeout(300_000);
+    const { problems } = watch(page);
+    await page.goto('/kart-demo.html?tracking=preview&seed=4');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    // Stepped back towards the wall behind, looking down at the open floor
+    // in front of the table.
+    await setPreviewView(page, [0, 0, 1.1], [0, -1.5, 0.15]);
+    await expect(page.locator('#aim')).toHaveText(/^The floor/, { timeout: 10_000 });
+    const ring = (await kartNow(page)).ring;
+    expect(Math.abs(ring[1] + 1.5)).toBeLessThan(0.01);
+    await page.click('#place-btn');
+    await expect(page.locator('#race')).toHaveText('Free driving');
+    await expect(page.locator('#size')).toHaveText('Real size, about 217 by 141 cm');
+    const placed = await kartNow(page);
+    expect(placed.holds).toBe(true);
+    expect(placed.scale).toBe(1);
+    expect(Math.abs(placed.root[1] + 1.5)).toBeLessThan(0.01);
+    // Its front, the start line, towards the phone, and level.
+    const front = await page.evaluate(() => {
+      const { set, THREE } = window.quarDemo;
+      return {
+        front: new THREE.Vector3(0, 0, 1).applyQuaternion(set.root.quaternion).toArray(),
+        up: new THREE.Vector3(0, 1, 0).applyQuaternion(set.root.quaternion).toArray(),
+      };
+    });
+    expect(front.front[2]).toBeGreaterThan(0.99);
+    expect(front.up[1]).toBeGreaterThan(0.9999);
+    // Free driving: your kart on the grid, the rivals parked.
+    expect(placed.phase).toBe('practice');
+    expect(placed.karts.slice(1).every((kart) => kart.parked)).toBe(true);
+    await expect(page.locator('#transmitter')).toBeVisible();
+
+    // The keyboard drives it, and the made-up room does not walk with it.
+    const eye = await page.evaluate(() => [...window.quarDemo.session.backendInUse.controls.position]);
+    const before = yourKart(await kartNow(page));
+    await page.keyboard.down('ArrowUp');
+    await expect.poll(async () => yourKart(await kartNow(page)).progress - before.progress, { timeout: 15_000 }).toBeGreaterThan(0.15);
+    await page.keyboard.up('ArrowUp');
+    expect(await page.evaluate(() => [...window.quarDemo.session.backendInUse.controls.position])).toEqual(eye);
+    // It rolls to a stop once let go.
+    await expect.poll(async () => yourKart(await kartNow(page)).speed, { timeout: 15_000 }).toBeLessThan(0.01);
+    expect((await kartNow(page)).karts.slice(1).every((kart) => kart.parked && kart.speed === 0)).toBe(true);
+    // The arrow to the right steers to the kart's right: clockwise seen
+    // from above, its heading falling; the one to the left the other way.
+    const heading = yourKart(await kartNow(page)).heading;
+    await page.keyboard.down('ArrowUp');
+    await page.keyboard.down('ArrowRight');
+    await expect.poll(async () => (await kartNow(page)).input.steer, { timeout: 5_000 }).toBe(-1);
+    await expect.poll(async () => {
+      const turned = yourKart(await kartNow(page)).heading - heading;
+      return Math.atan2(Math.sin(turned), Math.cos(turned));
+    }, { timeout: 15_000 }).toBeLessThan(-0.3);
+    await page.keyboard.up('ArrowRight');
+    await page.keyboard.down('ArrowLeft');
+    await expect.poll(async () => (await kartNow(page)).input.steer, { timeout: 5_000 }).toBe(1);
+    await page.keyboard.up('ArrowLeft');
+    await page.keyboard.up('ArrowUp');
+    await expect.poll(async () => yourKart(await kartNow(page)).speed, { timeout: 15_000 }).toBeLessThan(0.01);
+
+    // The sticks: the left one up goes, the right one to the right steers
+    // to the kart's right; let go, each comes back to the middle.
+    let letGo = await pushStick(page, 'go-stick', 0, -60);
+    expect((await kartNow(page)).input.throttle).toBeGreaterThan(0.9);
+    await expect(page.locator('#go-stick')).toHaveAttribute('aria-valuetext', /^Go, \d+%$/);
+    await letGo();
+    expect((await kartNow(page)).input.throttle).toBe(0);
+    await expect(page.locator('#go-stick')).toHaveAttribute('aria-valuetext', 'Still');
+    letGo = await pushStick(page, 'go-stick', 0, 30);
+    expect((await kartNow(page)).input.throttle).toBeLessThan(-0.5);
+    await letGo();
+    letGo = await pushStick(page, 'steer-stick', 60, 0);
+    expect((await kartNow(page)).input.steer).toBeLessThan(-0.9);
+    await expect(page.locator('#steer-stick')).toHaveAttribute('aria-valuetext', /^Right, \d+%$/);
+    await letGo();
+    expect((await kartNow(page)).input.steer).toBe(0);
+    // Focused, a stick is held over by an arrow key.
+    await page.locator('#steer-stick').focus();
+    await page.keyboard.down('ArrowLeft');
+    expect((await kartNow(page)).input.steer).toBe(1);
+    await page.keyboard.up('ArrowLeft');
+    expect((await kartNow(page)).input.steer).toBe(0);
+    await page.locator('#steer-stick').blur();
+    // Drift, held by the mouse.
+    const drift = await page.locator('#drift-btn').boundingBox();
+    await page.mouse.move(drift.x + drift.width / 2, drift.y + drift.height / 2);
+    await page.mouse.down();
+    expect((await kartNow(page)).input.drift).toBe(true);
+    await page.mouse.up();
+    expect((await kartNow(page)).input.drift).toBe(false);
+
+    // The race: everyone on the grid, the lights, then three laps. Your
+    // kart is driven by the race's own driver here, as a rival is.
+    await page.click('#race-btn');
+    await expect(page.locator('#race')).toHaveText('Lights');
+    const lights = await kartNow(page);
+    expect(lights.karts.every((kart) => !kart.parked)).toBe(true);
+    await expect(page.locator('#banner')).toHaveText(/^[321]$/, { timeout: 10_000 });
+    await expect(page.locator('#race')).toHaveText('Lap 1 of 3', { timeout: 15_000 });
+    await page.evaluate(() => {
+      window.quarDemo.race.you.autopilot = true;
+    });
+    await expect.poll(async () => (await kartNow(page)).karts.slice(1).every((kart) => kart.progress > 0.3), { timeout: 30_000 }).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('kart-race.png') });
+    await expect(page.locator('#race')).toHaveText('Lap 2 of 3', { timeout: 60_000 });
+    await expect(page.locator('#race-card')).toBeVisible({ timeout: 120_000 });
+    const finished = await kartNow(page);
+    expect(finished.finished).toBe(true);
+    expect(finished.lapTimes).toHaveLength(3);
+    await expect(page.locator('#card-title')).toHaveText(/^You came (1st|2nd|3rd|4th)$/);
+    await expect(page.locator('#best-lap')).toHaveText(/^\d+\.\d\d s$/);
+    const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('quar-kart-best')));
+    expect(kept.lap).toBeCloseTo(Math.min(...finished.lapTimes), 6);
+    expect(kept.race).toBeCloseTo(finished.finishTime, 6);
+    console.log(`Skidway in the made-up room: ${finished.finishPlace} of 4 in ${finished.finishTime.toFixed(2)} s, laps ${finished.lapTimes.map((t) => t.toFixed(2)).join(', ')}`);
+    // Drive round: the card goes, the rivals back to the paddock.
+    await page.click('#close-btn');
+    await expect(page.locator('#race-card')).toBeHidden();
+    await expect(page.locator('#race')).toHaveText('Free driving');
+    expect((await kartNow(page)).karts.slice(1).every((kart) => kart.parked)).toBe(true);
+
+    // Move: taken up, and the outline back.
+    await page.click('#move-btn');
+    await expect(page.locator('#race')).toHaveText('Not placed');
+    await expect(page.locator('#place-btn')).toBeVisible();
+    await expect(page.locator('#transmitter')).toBeHidden();
+    const taken = await kartNow(page);
+    expect(taken.holds).toBe(false);
+    expect(taken.visible).toBe(false);
+    expect(problems).toEqual([]);
+  });
+
+  test('in the made-up room: the sticks and buttons clear of the photo and record buttons, the readout and the hint, at least a fingertip each, at seven phone sizes', async ({ page }, testInfo) => {
+    test.setTimeout(150_000);
+    const { problems } = watch(page);
+    await page.goto('/kart-demo.html?tracking=preview&seed=4');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await setPreviewView(page, [0, 0, 1.1], [0, -1.5, 0.15]);
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await page.click('#place-btn');
+    await expect(page.locator('#transmitter')).toBeVisible();
+    const boxes = () => page.evaluate(() => {
+      const box = (element) => {
+        if (!element || element.closest('[hidden]')) return null;
+        const r = element.getBoundingClientRect();
+        return r.width && r.height ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+      };
+      const $ = (id) => document.getElementById(id);
+      const controls = ['go-stick', 'steer-stick', 'use-btn', 'drift-btn', 'race-btn', 'move-btn'].map((id) => {
+        const at = box($(id));
+        const pressed = at && document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+        return [id, at, Boolean(pressed && pressed.closest('[id]') === $(id))];
+      });
+      return { controls, others: { photo: box($('photo-btn')), record: box($('record-btn')), readout: box($('readout')), hint: box($('hint')) } };
+    });
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    for (const [width, height] of [[390, 746], [390, 844], [412, 780], [375, 548], [844, 390], [667, 375], [740, 360]]) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(async () => {
+        const { controls, others } = await boxes();
+        const clashes = [];
+        if (!others.photo || !others.record) clashes.push('photo and record not shown');
+        for (const [name, control, reached] of controls) {
+          if (!control) {
+            clashes.push(`${name} not shown`);
+            continue;
+          }
+          if (control.left < 0 || control.top < 0 || control.right > width || control.bottom > height) clashes.push(`${name} off the screen`);
+          if (control.right - control.left < 44 || control.bottom - control.top < 44) clashes.push(`${name} smaller than a fingertip`);
+          if (!reached) clashes.push(`${name} not what a press on it reaches`);
+          for (const [what, other] of Object.entries(others)) if (other && meet(control, other)) clashes.push(`${name} on the ${what}`);
+        }
+        for (let i = 0; i < controls.length; i += 1) {
+          for (let j = i + 1; j < controls.length; j += 1) {
+            if (controls[i][1] && controls[j][1] && meet(controls[i][1], controls[j][1])) clashes.push(`${controls[i][0]} on ${controls[j][0]}`);
+          }
+        }
+        return clashes;
+      }, { message: `at ${width} by ${height}` }).toEqual([]);
+      await page.screenshot({ path: testInfo.outputPath(`kart-${width}x${height}.png`) });
+      if (width === 390 && height === 844) {
+        const found = await new AxeBuilder({ page }).include('#transmitter').include('#actions').include('#readout').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
+        expect(found.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  test('on the engine in the made-up room: the track put down on the floor the engine found, at its real size by the phone\'s height; your kart driven; the race begun, the rivals off', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    // A phone 1.2 m above the floor, looking 35 degrees down at it.
+    await cameraInRoom(page, 35);
+    const { problems } = watch(page);
+    await page.goto('/kart-demo.html?seed=4');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#aim')).toHaveText(/^(The floor|Something level)/, { timeout: 120_000 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await page.click('#place-btn');
+    await expect(page.locator('#race')).toHaveText('Free driving');
+    const placed = await kartNow(page);
+    expect(placed.holds).toBe(true);
+    // At its real size once the session sizes the world by the phone's
+    // height (at once, or grown into it).
+    await expect.poll(async () => (await kartNow(page)).sizedBy, { timeout: 60_000 }).not.toBe('scene');
+    await expect.poll(async () => (await kartNow(page)).scale, { timeout: 10_000 }).toBeCloseTo(1, 3);
+    await expect(page.locator('#size')).toHaveText('Real size, about 217 by 141 cm');
+
+    const before = yourKart(await kartNow(page));
+    await page.keyboard.down('ArrowUp');
+    await expect.poll(async () => yourKart(await kartNow(page)).progress - before.progress, { timeout: 20_000 }).toBeGreaterThan(0.1);
+    await page.keyboard.up('ArrowUp');
+
+    await page.click('#race-btn');
+    await expect(page.locator('#race')).toHaveText('Lap 1 of 3', { timeout: 30_000 });
+    await expect.poll(async () => Math.min(...(await kartNow(page)).karts.slice(1).map((kart) => kart.progress)), { timeout: 30_000 }).toBeGreaterThan(0.1);
+    const racing = await kartNow(page);
+    expect(racing.located).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('kart-engine.png') });
+    expect(problems).toEqual([]);
+  });
+
+  test('on the browser\'s own AR: on the floor 1.55 m below at its real size, driven from the keyboard, held while the phone walks, gone when the AR view ends', async ({ page }) => {
+    test.setTimeout(120_000);
+    await phoneWithWebXR(page);
+    const { problems } = watch(page);
+    await page.goto('/kart-demo.html?seed=4');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+    // Ahead, a wall: no place for a track.
+    await holdPhone(page, { x: 0, z: 0, down: 0 });
+    await expect.poll(() => page.evaluate(() => window.quarDemo.session.hitTest()?.upright ?? null), { timeout: 10_000 }).toBe(true);
+    await expect(page.locator('#place-btn')).toBeDisabled();
+    // Over open floor, looking straight down.
+    await holdPhone(page, { x: 0.5, z: 0.5, down: 90 });
+    await expect(page.locator('#aim')).toHaveText(/^The floor/, { timeout: 10_000 });
+    await press(page, 'place-btn');
+    await expect(page.locator('#size')).toHaveText('Real size, about 217 by 141 cm');
+    const placed = await kartNow(page);
+    expect(placed.scale).toBe(1);
+    expect(Math.abs(placed.root[1] + 1.55)).toBeLessThan(0.03);
+    const before = yourKart(placed);
+    await page.keyboard.down('ArrowUp');
+    await expect.poll(async () => yourKart(await kartNow(page)).progress - before.progress, { timeout: 15_000 }).toBeGreaterThan(0.1);
+    await page.keyboard.up('ArrowUp');
+    // Walked round: the track stays where it was put.
+    await holdPhone(page, { x: 1.0, z: 0.5, down: 60 });
+    await page.waitForTimeout(800);
+    const walked = await kartNow(page);
+    expect(apartBy(walked.root, placed.root)).toBeLessThan(0.001);
+    expect(walked.located).toBe(true);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible();
+    await expect(page.locator('#race')).toHaveText('Not placed');
+    expect((await kartNow(page)).visible).toBe(false);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: the trigger puts the track down where a controller points; the left thumbstick goes, the right one steers and a grip drifts; the race started from the panel, which says nothing of a phone', async ({ page }) => {
+    test.setTimeout(150_000);
+    await headsetWithWebXR(page);
+    const { problems } = watch(page);
+    await startOnTheHeadset(page, '/kart-demo.html?seed=4');
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#aim')).toHaveText(/^The floor/, { timeout: 10_000 });
+    await pullTrigger(page, 'right');
+    await expect(page.locator('#race')).toHaveText('Free driving', { timeout: 10_000 });
+    await expect(page.locator('#driving')).toHaveText('The controllers');
+    const placed = await kartNow(page);
+    expect(placed.scale).toBe(1);
+    // The thumbsticks, as a transmitter's sticks.
+    await page.evaluate(() => {
+      window.xrDevice.controllers.left.updateAxes('thumbstick', 0, -1);
+      window.xrDevice.controllers.right.updateAxes('thumbstick', 1, 0);
+      window.xrDevice.controllers.right.updateButtonValue('squeeze', 1);
+    });
+    await expect.poll(async () => (await kartNow(page)).input, { timeout: 5_000 }).toEqual({ throttle: 1, steer: -1, drift: true, use: false });
+    await expect.poll(async () => yourKart(await kartNow(page)).progress - yourKart(placed).progress, { timeout: 15_000 }).toBeGreaterThan(0.05);
+    await page.evaluate(() => {
+      window.xrDevice.controllers.left.updateAxes('thumbstick', 0, 0);
+      window.xrDevice.controllers.right.updateAxes('thumbstick', 0, 0);
+      window.xrDevice.controllers.right.updateButtonValue('squeeze', 0);
+    });
+    await expect.poll(async () => (await kartNow(page)).input, { timeout: 5_000 }).toEqual({ throttle: 0, steer: 0, drift: false, use: false });
+    await speaksOfNoPhone(page);
+    await pressOnPanel(page, 'Start the race');
+    await expect(page.locator('#race')).toHaveText(/^(Lights|Lap 1 of 3)$/, { timeout: 10_000 });
+    await walkTheHeadset(page);
+    expect(apartBy((await kartNow(page)).root, placed.root)).toBeLessThan(0.001);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect(problems).toEqual([]);
+  });
 });
 
 /** The door to the sea as it stands: where it is, how big, whether it is held, how far open, and which side of it the phone is on. */
@@ -9566,6 +9918,19 @@ async function headsetWithWebXR(page) {
     device.installSEM(IWER_SEM.SyntheticEnvironmentModule);
     device.sem.loadEnvironment(room);
     window.xrDevice = device;
+    // The panel in the view, wherever the page made it: the demo's own
+    // (`quarDemo.panel`), A-Frame's `quar-panel`, or React's `<Panel>`.
+    window.panelInView = () => {
+      if (window.quarDemo?.panel) return window.quarDemo.panel;
+      let found = null;
+      const roots = [document.querySelector('a-scene')?.object3D, window.quarDemo?.scene, window.quarDemo?.store?.parts?.scene, window.ar?.parts?.scene];
+      for (const root of roots) {
+        root?.traverse((part) => {
+          if (part.name === 'quar-xr-panel') found = part.userData.panel;
+        });
+      }
+      return found;
+    };
     const xr = navigator.xr;
     const requestSession = xr.requestSession.bind(xr);
     xr.requestSession = async (...args) => {
@@ -9877,6 +10242,379 @@ test('on a headset\'s own AR: the page\'s controls on a panel in the view, press
   await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
   expect((await panelNow(page)).shown).toBe(false);
   expect(problems).toEqual([]);
+});
+
+// ----------------------------------------------- every demo on a headset
+
+/** The demo at `address` started on the emulated headset: the browser's AR, no page over its view. */
+async function startOnTheHeadset(page, address) {
+  await page.goto(address);
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+}
+
+/**
+ * Where a hand holds its controller where the headset is now: 12 cm to its
+ * side of the eyes and 30 cm below them, as `aimController` takes a place
+ * (from where the headset began, its height then 0).
+ */
+function handBelowTheEyes(page, hand) {
+  return page.evaluate((hand) => {
+    const device = window.xrDevice;
+    window.headsetStartHeight ??= device.position.y;
+    return [device.position.x + (hand === 'left' ? -0.12 : 0.12), device.position.y - window.headsetStartHeight - 0.3, device.position.z];
+  }, hand);
+}
+
+/**
+ * Where a control is on the panel in the view, in the session's world, once
+ * it has stayed put for a second: the panel eases round after the eyes, and
+ * its layout changes with the page (a reading that comes in after a press
+ * moves the buttons below it down). A button's or an option's words, or a
+ * selector of the page's element (a slider at `share` along it).
+ */
+async function placeOnPanel(page, control, share = 0.5) {
+  const look = () => page.evaluate(({ control, share }) => {
+    const panel = window.panelInView();
+    if (!panel || !panel.shown) return null;
+    return panel.placeOf(control.startsWith('#') ? document.querySelector(control) : control, share);
+  }, { control, share });
+  let last = null;
+  let still = 0;
+  await expect.poll(async () => {
+    const now = await look();
+    still = now && last && Math.hypot(...now.map((v, i) => v - last[i])) < 0.001 ? still + 1 : 0;
+    last = now;
+    return still >= 4;
+  }, { timeout: 15_000, intervals: [250] }).toBe(true);
+  return last;
+}
+
+/** A control on the panel in the view pressed with a controller's trigger, held below the eyes where the headset is now. */
+async function pressOnPanel(page, control, { hand = 'right', share = 0.5 } = {}) {
+  const at = await placeOnPanel(page, control, share);
+  await aimController(page, hand, at, await handBelowTheEyes(page, hand));
+  await page.waitForTimeout(150);
+  await pullTrigger(page, hand);
+}
+
+/** Every word the panel in the view shows: its texts, readings, captions and the words on its controls. */
+function panelWords(page) {
+  return page.evaluate(() => {
+    const panel = window.panelInView();
+    if (!panel) return [];
+    const words = [];
+    for (const item of panel.shows) {
+      if (item.kind === 'text') words.push(item.text);
+      else if (item.kind === 'readings') words.push(...item.pairs.flat());
+      else if (item.kind === 'buttons') words.push(item.caption ?? '', ...item.buttons.map((button) => button.label));
+      else if (item.kind === 'choice') words.push(item.caption ?? '', ...item.options.map((option) => option.label));
+      else words.push(item.label, item.kind === 'slider' ? item.text : '');
+    }
+    return words.filter(Boolean);
+  });
+}
+
+/** Words that speak of a phone in the hand, which a headset is not. */
+const PHONE_WORDS = /\b(phones?|cameras?|taps?|fingers?|swipes?|pinch(es)?)\b/i;
+
+/** Whatever the panel in the view says, it says nothing of a phone. */
+async function speaksOfNoPhone(page) {
+  const words = await panelWords(page);
+  expect(words.filter((said) => PHONE_WORDS.test(said))).toEqual([]);
+  return words;
+}
+
+/** The headset walks to `x`, `z` (metres from where it began), turned `degrees` to the left, at the height it began; then a second for the page to draw. */
+async function walkTheHeadset(page, { x = 0.5, z = -0.2, degrees = 35 } = {}) {
+  await page.evaluate(({ x, z, degrees }) => {
+    const device = window.xrDevice;
+    window.headsetStartHeight ??= device.position.y;
+    const a = (degrees * Math.PI) / 360;
+    device.position.set(x, window.headsetStartHeight, z);
+    device.quaternion.set(0, Math.sin(a), 0, Math.cos(a));
+  }, { x, z, degrees });
+  await page.waitForTimeout(1000);
+}
+
+/** A trigger held down (`down` true) or let go, with a moment for the session to hear it. */
+async function holdTrigger(page, hand, down) {
+  await page.evaluate(({ hand, down }) => window.xrDevice.controllers[hand].updateButtonValue('trigger', down ? 1 : 0), { hand, down });
+  await page.waitForTimeout(250);
+}
+
+const apartBy = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+
+/**
+ * A thing standing on the floor dragged with a controller's trigger: held
+ * down while the controller (12 cm right of the eyes where the headset
+ * began, 30 cm down) points at `grab` (a place on the thing), then pointed
+ * at `to` on the floor and let go. Gives where the thing's base should then
+ * be: where the ray to `to` meets the floor, moved as the first ray, carried
+ * on to the floor (`floorY`), was from the base (`base`).
+ */
+async function dragWithTheTrigger(page, { grab, to, base, floorY = -1.55 }) {
+  const from = [0.12, -0.3, -0.1];
+  await aimController(page, 'right', grab, from);
+  await page.waitForTimeout(300);
+  await holdTrigger(page, 'right', true);
+  // A few steps on the way, as a hand moves.
+  for (const share of [0.25, 0.5, 0.75, 1]) {
+    await aimController(page, 'right', grab.map((v, i) => v + (to[i] - v) * share), from);
+    await page.waitForTimeout(200);
+  }
+  await page.waitForTimeout(300);
+  await holdTrigger(page, 'right', false);
+  const t = (floorY - from[1]) / (grab[1] - from[1]);
+  const grabbed = from.map((v, i) => v + (grab[i] - v) * t);
+  return [to[0] + base[0] - grabbed[0], floorY, to[2] + base[2] - grabbed[2]];
+}
+
+test.describe('every demo on a headset', () => {
+  test('the AR cube: put ahead again from the panel, and with the trigger, held while the headset walks, the panel saying nothing of a phone', async ({ page }) => {
+    test.setTimeout(120_000);
+    await headsetWithWebXR(page);
+    const { problems } = watch(page);
+    await startOnTheHeadset(page, '/ar-demo.html');
+    await expect(page.locator('#away')).toHaveText('1.6 m away', { timeout: 10_000 });
+    const cube = () => page.evaluate(() => {
+      const { session, THREE } = window.quarDemo;
+      const [level] = session.held;
+      return { at: level.position.toArray(), ahead: new THREE.Vector3(0, 0, -1).applyQuaternion(level.quaternion).toArray(), holds: session.holds(level) };
+    });
+    // Turned a quarter to the left, Place it ahead on the panel: the cube
+    // ahead of the new heading, where the eyes are (the page's camera is
+    // one eye's, 3.2 cm to the side of the head's middle).
+    await walkTheHeadset(page, { x: 0, z: 0, degrees: 90 });
+    await pressOnPanel(page, 'Place it ahead');
+    await expect.poll(async () => (await cube()).ahead[0], { timeout: 10_000 }).toBeLessThan(-0.999);
+    const ahead = await cube();
+    expect(Math.hypot(ahead.at[0], ahead.at[2])).toBeLessThan(0.04);
+    expect(ahead.holds).toBe(true);
+    await speaksOfNoPhone(page);
+    // Turned back, the trigger anywhere but the panel puts it ahead too.
+    await walkTheHeadset(page, { x: 0, z: 0, degrees: 0 });
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await pullTrigger(page, 'right');
+    await expect.poll(async () => (await cube()).ahead[2], { timeout: 10_000 }).toBeLessThan(-0.999);
+    const placed = await cube();
+    await walkTheHeadset(page);
+    expect(apartBy((await cube()).at, placed.at)).toBeLessThan(0.001);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect(problems).toEqual([]);
+  });
+
+  test('walls: the hint asks for a controller, the trigger hangs a picture where it points at a wall, plumb, held while the headset walks; Take them down on the panel', async ({ page }) => {
+    test.setTimeout(120_000);
+    await headsetWithWebXR(page);
+    const { problems } = watch(page);
+    await startOnTheHeadset(page, '/wall-demo.html');
+    // Pointed at the floor: asked for a wall, in a headset's words.
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#hint')).toHaveText('That is a floor or a table top. Point a controller at a wall.', { timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    // Held at the eyes' height, pointing straight ahead: the wall.
+    await aimController(page, 'right', [0.12, 0, -3], [0.12, 0, -0.1]);
+    await expect(page.locator('#rests')).toHaveText('A wall the browser found', { timeout: 10_000 });
+    await pullTrigger(page, 'right');
+    await expect(page.locator('#hung')).toHaveText('1', { timeout: 10_000 });
+    const picture = () => page.evaluate(() => {
+      const { session, THREE } = window.quarDemo;
+      const [hung] = session.held;
+      return {
+        at: hung.position.toArray(),
+        out: new THREE.Vector3(0, 0, 1).applyQuaternion(hung.quaternion).toArray(),
+        plumb: new THREE.Vector3(0, 1, 0).applyQuaternion(hung.quaternion).toArray(),
+      };
+    });
+    const hung = await picture();
+    // Where the controller points, at the eyes' height, facing back out of the wall and hanging plumb.
+    expect(Math.abs(hung.at[0] - 0.12)).toBeLessThan(0.02);
+    expect(Math.abs(hung.at[1])).toBeLessThan(0.02);
+    expect(hung.at[2]).toBeLessThan(-0.9);
+    expect(hung.out[2]).toBeGreaterThan(0.99);
+    expect(hung.plumb[1]).toBeGreaterThan(0.99);
+    // Held while the headset walks.
+    await walkTheHeadset(page);
+    expect(apartBy((await picture()).at, hung.at)).toBeLessThan(0.001);
+    // Take them down, on the panel: none left.
+    await pressOnPanel(page, 'Take them down');
+    await expect(page.locator('#hung')).toHaveText('0', { timeout: 10_000 });
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect(problems).toEqual([]);
+  });
+
+  test('the rocket: the pad put down with the trigger where a controller points at the floor, launched from the panel, held while the headset walks', async ({ page }) => {
+    test.setTimeout(180_000);
+    await headsetWithWebXR(page);
+    const { problems } = watch(page);
+    await startOnTheHeadset(page, '/rocket-demo.html');
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#floor-from')).toHaveText('A surface the browser found', { timeout: 10_000 });
+    await pullTrigger(page, 'right');
+    await expect(page.locator('#rocket')).toHaveText('Ready', { timeout: 10_000 });
+    const pad = () => page.evaluate(() => ({ ...window.quarDemo.rocketNow(), held: window.quarDemo.session.held.map((thing) => thing.position.toArray()) }));
+    const placed = await pad();
+    expect(placed.held).toHaveLength(1);
+    // Its foot on the floor, 1.55 m below, where the controller points.
+    expect(apartBy(placed.foot, [0.5, -1.55, 0.5])).toBeLessThan(0.02);
+    await speaksOfNoPhone(page);
+    // Launched from the panel: it climbs, comes down on its parachute, and is ready again.
+    await pressOnPanel(page, 'Launch');
+    await expect(page.locator('#rocket')).not.toHaveText('Ready', { timeout: 10_000 });
+    await expect(page.locator('#rocket')).toHaveText('Parachute', { timeout: 40_000 });
+    await expect(page.locator('#rocket')).toHaveText('Ready', { timeout: 40_000 });
+    await walkTheHeadset(page);
+    expect(apartBy((await pad()).held[0], placed.held[0])).toBeLessThan(0.001);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect(problems).toEqual([]);
+  });
+
+  test('the toy ship (A-Frame): the tank put on the table with the trigger, waves begun where a controller points at the water and from the panel, held while the headset walks', async ({ page }) => {
+    test.setTimeout(150_000);
+    await headsetWithWebXR(page);
+    const { problems } = watch(page);
+    await startOnTheHeadset(page, '/ship-demo.html');
+    await expect(page.locator('#hint')).toHaveText('Point a controller at a floor or a table.', { timeout: 10_000 });
+    await pointController(page, 'right', { x: 0.8, z: -0.3 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await pullTrigger(page, 'right');
+    await expect(page.locator('#tank-state')).toHaveText('50 cm long', { timeout: 10_000 });
+    const placed = await shipState(page);
+    expect(Math.abs(placed.tank[1] + 0.85)).toBeLessThan(0.02);
+    await speaksOfNoPhone(page);
+    // The controller straight over a point of the water, 10 cm along the
+    // tank and 5 cm across from its middle: the trigger rings the water there.
+    const over = await page.evaluate(() => {
+      const tank = document.getElementById('tank').object3D;
+      tank.updateMatrixWorld(true);
+      return tank.localToWorld(new tank.position.constructor(0.1, 0, 0.05)).toArray();
+    });
+    await pointController(page, 'right', { x: over[0], z: over[2] });
+    await page.waitForTimeout(300);
+    const waves = () => page.evaluate(() => {
+      const water = document.getElementById('tank').components['water-tank'];
+      return { count: water.ripples.length, last: water.ripples.length ? [water.ripples.at(-1).x, water.ripples.at(-1).z] : null };
+    });
+    const before = (await waves()).count;
+    await pullTrigger(page, 'right');
+    await expect.poll(async () => (await waves()).count, { timeout: 10_000 }).toBeGreaterThan(before);
+    const rung = (await waves()).last;
+    expect(Math.abs(rung[0] - 0.1)).toBeLessThan(0.005);
+    expect(Math.abs(rung[1] - 0.05)).toBeLessThan(0.005);
+    // Make waves, on the panel: another ring, where the eyes look.
+    const then = (await waves()).count;
+    await pressOnPanel(page, 'Make waves');
+    await expect.poll(async () => (await waves()).count, { timeout: 10_000 }).toBeGreaterThan(then);
+    await walkTheHeadset(page, { x: 0.3, z: 0.4, degrees: 20 });
+    const walked = await shipState(page);
+    expect(apartBy(walked.tank, placed.tank)).toBeLessThan(0.001);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#tank-state')).toHaveText('Not placed');
+    expect(problems).toEqual([]);
+  });
+
+  test('the toy railway: put on the table with the trigger, stopped, started and whistled from the panel, held while the headset walks', async ({ page }) => {
+    test.setTimeout(150_000);
+    await headsetWithWebXR(page);
+    const { problems } = watch(page);
+    await startOnTheHeadset(page, '/railway-demo.html');
+    await pointController(page, 'right', { x: 0.8, z: -0.3 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await pullTrigger(page, 'right');
+    await expect(page.locator('#railway')).toHaveText('90 cm long', { timeout: 10_000 });
+    const placed = await railwayNow(page);
+    expect([placed.holds, placed.scale, placed.running]).toEqual([true, 1, true]);
+    expect(Math.abs(placed.root[1] + 0.85)).toBeLessThan(0.02);
+    await speaksOfNoPhone(page);
+    await pressOnPanel(page, 'Stop');
+    await expect.poll(async () => (await railwayNow(page)).running, { timeout: 10_000 }).toBe(false);
+    await pressOnPanel(page, 'Go');
+    await expect.poll(async () => (await railwayNow(page)).running, { timeout: 10_000 }).toBe(true);
+    await pressOnPanel(page, 'Whistle');
+    await expect.poll(async () => (await railwayNow(page)).whistles, { timeout: 10_000 }).toBe(1);
+    await walkTheHeadset(page, { x: 1.2, z: 0.3, degrees: 30 });
+    const walked = await railwayNow(page);
+    expect(apartBy(walked.root, placed.root)).toBeLessThan(0.001);
+    expect(walked.located).toBe(true);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#railway')).toHaveText('Not placed');
+    expect(problems).toEqual([]);
+  });
+
+  test('the door to the sea: stood on the floor with the trigger, opened from the panel, walked through into the sea and out again, held', async ({ page }) => {
+    test.setTimeout(180_000);
+    await headsetWithWebXR(page);
+    const { problems } = watch(page);
+    await startOnTheHeadset(page, '/portal-demo.html');
+    // Standing back from open floor, the controller pointing down at it: the door stands there, facing the headset.
+    await walkTheHeadset(page, { x: 0.5, z: 1.3, degrees: 0 });
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect.poll(async () => {
+      const ring = (await portalNow(page)).ring;
+      return ring && apartBy(ring, [0.5, -1.55, 0.5]) < 0.02;
+    }, { timeout: 10_000 }).toBe(true);
+    await pullTrigger(page, 'right');
+    await expect(page.locator('#door')).toHaveText('Shut', { timeout: 10_000 });
+    const placed = await portalNow(page);
+    expect([placed.holds, placed.sizedBy, placed.scale]).toEqual([true, 'metres', 1]);
+    const front = await page.evaluate(() => {
+      const { portal, THREE } = window.quarDemo;
+      return new THREE.Vector3(0, 0, 1).applyQuaternion(portal.root.quaternion).toArray();
+    });
+    expect(front[2]).toBeGreaterThan(0.999);
+    await speaksOfNoPhone(page);
+    await pressOnPanel(page, 'Open the door');
+    await expect(page.locator('#door')).toHaveText('Open', { timeout: 15_000 });
+    // Through the doorway a step at a time, into the sea, and back out.
+    for (const z of [1.0, 0.75, 0.5, 0.25, 0, -0.25, -0.4]) await walkTheHeadset(page, { x: 0.5, z, degrees: 0 });
+    await expect(page.locator('#where')).toHaveText('In the sea');
+    const inside = await portalNow(page);
+    expect([inside.inside, inside.crossings]).toEqual([true, { in: 1, out: 0 }]);
+    expect(apartBy(inside.root, placed.root)).toBeLessThan(0.001);
+    await speaksOfNoPhone(page);
+    for (const z of [-0.25, 0, 0.25, 0.5, 0.75, 1.0]) await walkTheHeadset(page, { x: 0.5, z, degrees: 0 });
+    await expect(page.locator('#where')).toHaveText('In the room');
+    expect((await portalNow(page)).crossings).toEqual({ in: 1, out: 1 });
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#door')).toHaveText('Not placed');
+    expect(problems).toEqual([]);
+  });
+
+  test('the beating heart: stood on the table with the trigger, slowed, cut open and compared from the panel, held while the headset walks', async ({ page }) => {
+    test.setTimeout(240_000);
+    await headsetWithWebXR(page);
+    const { problems } = watch(page);
+    await startOnTheHeadset(page, '/heart-demo.html?detail=lite');
+    await pointController(page, 'right', { x: 0.8, z: -0.3 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 60_000 });
+    await pullTrigger(page, 'right');
+    await expect(page.locator('#heart')).toHaveText('Never smoked', { timeout: 30_000 });
+    const placed = await heartNow(page);
+    expect([placed.holds, placed.onStand, placed.scale]).toEqual([true, true, 1]);
+    expect(Math.abs(placed.root[1] + 0.85)).toBeLessThan(0.02);
+    await speaksOfNoPhone(page);
+    await pressOnPanel(page, 'Slow beat');
+    await expect(page.locator('#slow-btn')).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 });
+    await pressOnPanel(page, 'Cut open');
+    await expect(page.locator('#view-cut')).toBeChecked({ timeout: 10_000 });
+    await pressOnPanel(page, 'Compare');
+    await expect(page.locator('#compare-btn')).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 });
+    await walkTheHeadset(page, { x: 1.2, z: 0.2, degrees: 30 });
+    const walked = await heartNow(page);
+    expect(apartBy(walked.root, placed.root)).toBeLessThan(0.001);
+    expect(walked.located).toBe(true);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect(problems).toEqual([]);
+  });
 });
 
 // -------------------------------------------------- the made-up room, at a desk
@@ -11270,6 +12008,66 @@ test.describe('your own 3D model', () => {
     expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
     expect(problems).toEqual([]);
   });
+
+  test('on a headset: put down with the trigger, dragged along the floor with a trigger held on it, made larger and turned from the panel, held while the headset walks', async ({ page, baseURL }) => {
+    test.setTimeout(150_000);
+    await headsetWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/model-demo.html');
+    await expect.poll(() => modelNow(page).then((state) => state.name), { timeout: 30_000 }).toBe('Armchair');
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    const now = modelNow;
+    const grabAt = 0.5;
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await pullTrigger(page, 'right');
+    await expect.poll(() => now(page).then((state) => state.placed), { timeout: 10_000 }).toBe(true);
+    const placed = await now(page);
+    expect([placed.holds, placed.scale, placed.sizeFrom]).toEqual([true, 1, 'metres']);
+    expect(apart(placed.at, [0.5, -1.55, 0.5])).toBeLessThan(0.02);
+    await expect(page.locator('#hint')).toHaveText('Hold a trigger on it to move it. Turn it and size it with the buttons.', { timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    // The trigger held with the controller's ray on it, the ray moved to
+    // another place on the floor, and let go: it slides there along the
+    // floor, its base kept where it was from where the first ray met it.
+    // (Nearer the start the office has a seat 40 cm high, which a ray
+    // towards the floor behind it meets first: dragged there, a thing
+    // steps up onto it.)
+    const expected = await dragWithTheTrigger(page, { grab: [placed.at[0], placed.at[1] + grabAt, placed.at[2]], to: [0.9, -1.55, 0], base: placed.at });
+    await expect.poll(() => now(page).then((state) => state.holds && state.active === null), { timeout: 10_000 }).toBe(true);
+    const moved = await now(page);
+    expect(apart(moved.at, expected)).toBeLessThan(0.03);
+    expect(apart(moved.at, placed.at)).toBeGreaterThan(0.5);
+    expect(Math.abs(moved.at[1] + 1.55)).toBeLessThan(0.02);
+    expect(moved.share).toBe(1);
+    // Stepped back from it (it now stands beside where the headset is, and
+    // a ray that meets it nearer than the panel is its own), Larger and
+    // Turn left on the panel in the view.
+    await walkTheHeadset(page, { x: -0.4, z: 0.6, degrees: 0 });
+    await pressOnPanel(page, 'Larger');
+    await expect.poll(() => now(page).then((state) => state.share), { timeout: 10_000 }).toBeCloseTo(1.25, 9);
+    const larger = await now(page);
+    const yaw = (turn) => (2 * Math.atan2(turn[1], turn[3]) * 180) / Math.PI;
+    await pressOnPanel(page, 'Turn left');
+    await expect.poll(async () => {
+      const turned = await now(page);
+      return ((((yaw(turned.turn) - yaw(larger.turn)) % 360) + 540) % 360) - 180;
+    }, { timeout: 10_000 }).toBeCloseTo(15, 1);
+    await page.waitForTimeout(500);
+    const turned = await now(page);
+    expect(apart(turned.at, moved.at)).toBeLessThan(0.001);
+    // Held where it is while the headset walks round it.
+    await walkTheHeadset(page, { x: 0.8, z: 1.0, degrees: 30 });
+    const walked = await now(page);
+    expect(apart(walked.at, turned.at)).toBeLessThan(0.001);
+    expect([walked.holds, walked.located]).toEqual([true, true]);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await now(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
 });
 
 // ------------------------------------------------------- Gaussian splats
@@ -12145,6 +12943,67 @@ test.describe('Gaussian splats', () => {
     await page.evaluate(() => window.xrSession.end());
     await expect(page.locator('#start')).toBeVisible();
     expect((await splatNow(page)).placed).toBe(false);
+    expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('on a headset: a splat put down with the trigger, dragged along the floor with a trigger held on it, made larger and turned from the panel, held while the headset walks', async ({ page, baseURL }) => {
+    test.setTimeout(150_000);
+    await headsetWithWebXR(page);
+    const { problems, requests } = watch(page);
+    await page.goto('/splat-demo.html');
+    await expect.poll(() => splatNow(page).then((state) => state.plant), { timeout: 60_000 }).toBe(true);
+    await page.click('#start-btn');
+    await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+    await chooseSplat(page, 'column.spz', columnSpz());
+    const now = splatNow;
+    const grabAt = 0.3;
+    await pointController(page, 'right', { x: 0.5, z: 0.5 });
+    await expect(page.locator('#place-btn')).toBeEnabled({ timeout: 10_000 });
+    await pullTrigger(page, 'right');
+    await expect.poll(() => now(page).then((state) => state.placed), { timeout: 10_000 }).toBe(true);
+    const placed = await now(page);
+    expect([placed.holds, placed.scale, placed.sizeFrom]).toEqual([true, 1, 'metres']);
+    expect(apart(placed.at, [0.5, -1.55, 0.5])).toBeLessThan(0.02);
+    await expect(page.locator('#hint')).toHaveText('Hold a trigger on it to move it. Turn it and size it with the buttons.', { timeout: 10_000 });
+    await speaksOfNoPhone(page);
+    // The trigger held with the controller's ray on it, the ray moved to
+    // another place on the floor, and let go: it slides there along the
+    // floor, its base kept where it was from where the first ray met it.
+    // (Nearer the start the office has a seat 40 cm high, which a ray
+    // towards the floor behind it meets first: dragged there, a thing
+    // steps up onto it.)
+    const expected = await dragWithTheTrigger(page, { grab: [placed.at[0], placed.at[1] + grabAt, placed.at[2]], to: [0.9, -1.55, 0], base: placed.at });
+    await expect.poll(() => now(page).then((state) => state.holds && state.active === null), { timeout: 10_000 }).toBe(true);
+    const moved = await now(page);
+    expect(apart(moved.at, expected)).toBeLessThan(0.03);
+    expect(apart(moved.at, placed.at)).toBeGreaterThan(0.5);
+    expect(Math.abs(moved.at[1] + 1.55)).toBeLessThan(0.02);
+    expect(moved.share).toBe(1);
+    // Stepped back from it (it now stands beside where the headset is, and
+    // a ray that meets it nearer than the panel is its own), Larger and
+    // Turn left on the panel in the view.
+    await walkTheHeadset(page, { x: -0.4, z: 0.6, degrees: 0 });
+    await pressOnPanel(page, 'Larger');
+    await expect.poll(() => now(page).then((state) => state.share), { timeout: 10_000 }).toBeCloseTo(1.25, 9);
+    const larger = await now(page);
+    const yaw = (turn) => (2 * Math.atan2(turn[1], turn[3]) * 180) / Math.PI;
+    await pressOnPanel(page, 'Turn left');
+    await expect.poll(async () => {
+      const turned = await now(page);
+      return ((((yaw(turned.turn) - yaw(larger.turn)) % 360) + 540) % 360) - 180;
+    }, { timeout: 10_000 }).toBeCloseTo(15, 1);
+    await page.waitForTimeout(500);
+    const turned = await now(page);
+    expect(apart(turned.at, moved.at)).toBeLessThan(0.001);
+    // Held where it is while the headset walks round it.
+    await walkTheHeadset(page, { x: 0.8, z: 1.0, degrees: 30 });
+    const walked = await now(page);
+    expect(apart(walked.at, turned.at)).toBeLessThan(0.001);
+    expect([walked.holds, walked.located]).toEqual([true, true]);
+    await page.evaluate(() => window.xrSession.end());
+    await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+    expect((await now(page)).placed).toBe(false);
     expect(requests.filter((url) => !url.startsWith(baseURL) && !/^(data|blob):/.test(url))).toEqual([]);
     expect(problems).toEqual([]);
   });

@@ -11,6 +11,7 @@ import {
   COACHING_SETTLE_MS,
   COACHING_SHOWN_AT_LEAST_MS,
   COACHING_WORDS,
+  HEADSET_COACHING_WORDS,
   SettledAdvice,
   adviceFor,
   coachingState,
@@ -166,6 +167,25 @@ describe('the advice a session calls for', () => {
     expect(adviceFor(webxr())).toBeNull();
   });
 
+  it('on a headset never asks to slow down, and speaks of looking and pointing, not of a phone', () => {
+    const headset = (extra: Partial<CoachingState> = {}) => webxr({ worldSpace: true, ...extra });
+    // A head turned fast is followed by the headset itself.
+    expect(adviceFor(headset({ turnRate: TOO_FAST_DEG_PER_S + 90 }))).toBeNull();
+    expect(topic(adviceFor(webxr({ worldSpace: false, turnRate: TOO_FAST_DEG_PER_S + 90 })))).toBe('tooFast');
+    expect(adviceFor(headset({ tracking: 'starting' }))?.words).toBe('Look slowly round the room.');
+    expect(adviceFor(headset({ tracking: 'limited' }))?.words).toBe('Look at something with more detail, in good light.');
+    expect(adviceFor(headset({ held: 1, unlocated: 1 }))?.words).toBe('Look back at where you placed things.');
+    expect(adviceFor(headset(), { surfaces: 'level' })?.words).toBe('Point a controller at the floor or a table.');
+    expect(adviceFor(headset(), { surfaces: 'upright' })?.words).toBe('Point a controller at a wall.');
+    expect(adviceFor(headset(), { surfaces: 'any' })?.words).toBe('Point a controller at a floor, a table or a wall.');
+    // None of the usual words on a headset speaks of a phone or a camera.
+    for (const words of Object.values(HEADSET_COACHING_WORDS)) expect(words).not.toMatch(/phone|camera/);
+    // The page's own words still go first.
+    expect(adviceFor(headset({ held: 1, unlocated: 1 }), { words: { lookBack: 'Look back at the heart.' } })?.words).toBe('Look back at the heart.');
+    // The engine is never a headset's.
+    expect(topic(adviceFor(engine({ worldSpace: true, turnRate: TOO_FAST_DEG_PER_S + 30 })))).toBe('tooFast');
+  });
+
   it('uses the page\'s own words where it gives them', () => {
     const advice = adviceFor(engine({ held: 1, unlocated: 1 }), { words: { lookBack: 'Point the camera back at the picture.' } });
     expect(advice?.words).toBe('Point the camera back at the picture.');
@@ -202,7 +222,10 @@ describe('a session as coaching reads it', () => {
       metresProgress: 0.25,
       turnRate: 35,
       trackingRate: 8.5,
+      worldSpace: false,
     });
+    // A headset's view: says so.
+    expect(coachingState({ ...session, backend: 'webxr', can: { surfaces: true, worldSpace: true } }).worldSpace).toBe(true);
     // A session that does not say how fast the phone turns never asks to slow down.
     const { turnRate: _unsaid, ...older } = session;
     expect(coachingState(older).turnRate).toBeNull();

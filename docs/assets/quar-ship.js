@@ -592,15 +592,17 @@ export function registerShipTank(aframe) {
 
     /**
      * A ring of waves from where the middle of `camera`'s view meets the
-     * water; from the nearest point of the water where it does not.
-     * Gives the point, in the tank's own coordinates.
+     * water, or where `ray` does (`{ origin, direction }` in the world: a
+     * headset's controller); from the nearest point of the water where it
+     * does not. Gives the point, in the tank's own coordinates.
      */
-    rippleWhereSeen(camera) {
+    rippleWhereSeen(camera, ray = null) {
       const object = this.el.object3D;
       object.updateMatrixWorld();
       camera.updateMatrixWorld();
-      const eye = camera.getWorldPosition(new THREE.Vector3());
-      const ahead = camera.getWorldDirection(new THREE.Vector3()).add(eye);
+      // Along a headset controller's ray where one is given (`session.pointer()`), else the middle of the view.
+      const eye = ray ? new THREE.Vector3(...ray.origin) : camera.getWorldPosition(new THREE.Vector3());
+      const ahead = (ray ? new THREE.Vector3(...ray.direction) : camera.getWorldDirection(new THREE.Vector3())).add(eye);
       object.worldToLocal(eye);
       object.worldToLocal(ahead);
       const direction = ahead.sub(eye);

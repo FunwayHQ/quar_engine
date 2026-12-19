@@ -177,6 +177,52 @@ export const CUTS = {
       ],
     },
   },
+
+  /**
+   * Skidway's own video (2026-12-19; made as Glasswell's was: upright, 30 s,
+   * a theme of its own, the game first and QUAR last). Its music is
+   * Skidway's theme (music/skidway.js, `music/render.mjs --theme skidway`),
+   * 120 beats a minute: a bar is 2 s. The gantry's lights come on at 4, 5
+   * and 6 s with the music's beeps, green at 7 s; the drift lets go into a
+   * boost on the downbeat of bar 6 (10 s), where the music crashes; the end
+   * card comes on the arrival, bar 13 (24 s).
+   */
+  skidway: {
+    name: 'skidway',
+    file: 'skidway',
+    size: [1080, 1920],
+    seconds: 30,
+    bar: 2,
+    music: 'skidway-theme-30s.wav',
+    shots: [
+      { start: 0, end: 4, layout: 'full', clips: [{ clip: 'kart-place', in: 0.2 }], tag: ROOM, what: 'The outline on the floor, the track put down on it, and down to the grid' },
+      { start: 4, end: 8, layout: 'full', clips: [{ clip: 'kart-lights', in: 0 }], tag: ROOM, what: "Low behind the grid: the gantry's lights at 4, 5 and 6 s, green at 7 s, the karts away" },
+      { start: 8, end: 12, layout: 'full', clips: [{ clip: 'kart-drift', in: 0 }], tag: ROOM, what: 'Following your kart into a bend: a drift, its sparks, and a boost on the downbeat at 10 s' },
+      // Cropped from the foot of the phone's picture, the transmitter in view, the words at the top.
+      { start: 12, end: 16, layout: 'full', clips: [{ clip: 'kart-sticks', in: 0.3, y: 480 }], wordsAt: 'top', tag: ROOM, what: "Two thumbs on the transmitter's sticks; the kart answers" },
+      { start: 16, end: 20, layout: 'full', clips: [{ clip: 'kart-round', in: 0.3 }], tag: ROOM, what: 'Walking round the track as the race runs: it stays where it was put' },
+      { start: 20, end: 22, layout: 'full', clips: [{ clip: 'portal', in: 0.6 }], tag: ROOM, what: 'The door to the sea, open' },
+      { start: 22, end: 24, layout: 'full', clips: [{ clip: 'rocket', in: 0.2 }], tag: ROOM, what: 'The rocket lifting off the floor' },
+      { start: 24, end: 30, layout: 'card', clips: [], tag: null, what: 'End card: the logo, its brackets closing in on the arrival' },
+    ],
+    words: [
+      { start: 0, end: 4, text: 'Skidway: a kart race on your floor.' },
+      { start: 4, end: 8, text: 'Three rivals. Three laps.' },
+      { start: 8, end: 12, text: 'Drift through the bends, then boost.' },
+      { start: 12, end: 16, text: 'Two sticks, like a radio-controlled car.' },
+      { start: 16, end: 20, text: 'Walk round it: the track stays put.' },
+      { start: 20, end: 22, text: 'AR in the browser. No app.' },
+      { start: 22, end: 24, text: 'One page for iPhone and Android.' },
+    ],
+    card: {
+      start: 24,
+      lines: [
+        { kind: 'start', text: 'Race it in your browser' },
+        { kind: 'address', text: 'engine.quar.pro' },
+        { kind: 'plugin', text: 'Open source, MIT. Written with Three.js on QUAR Engine.' },
+      ],
+    },
+  },
 };
 
 /** Where the footage goes, in each cut's pixels. Integers, so that ffmpeg places them exactly. */
@@ -195,6 +241,7 @@ export const GEOMETRY = {
   },
 };
 GEOMETRY.glasswell = GEOMETRY.vertical;
+GEOMETRY.skidway = GEOMETRY.vertical;
 
 /** The shots of a cut with their placements worked out (the engine's height from its clip's shape). */
 export function placements(cut, clipSize) {

@@ -24,7 +24,7 @@ import {
   preferenceFromAddress,
   slowDownAdvice,
   threadFromAddress,
-} from './quar-sdk.js?v=d0b70fe79d';
+} from './quar-sdk.js?v=09b96412bf';
 
 // The camera, the frames, the motion sensors and the tracker's setup are the
 // SDK's (sdk/src/session/engine/, built into quar-sdk.js): the demos that
@@ -64,14 +64,14 @@ export {
   wallAxes,
   watchMotion,
   watchOrientation,
-} from './quar-sdk.js?v=d0b70fe79d';
+} from './quar-sdk.js?v=09b96412bf';
 
 // The `?v=` tags are written by scripts/build-site.py. They tie this file
 // to the engine build it was published with, whatever a browser has cached.
-const ENGINE_URL = new URL('../pkg/quar_engine.js?v=d0b70fe79d', import.meta.url);
-const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=d0b70fe79d', import.meta.url);
+const ENGINE_URL = new URL('../pkg/quar_engine.js?v=09b96412bf', import.meta.url);
+const WASM_URL = new URL('../pkg/quar_engine_bg.wasm?v=09b96412bf', import.meta.url);
 /** The worker that runs the session's tracker off the page's main thread, where it runs there. */
-const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=d0b70fe79d', import.meta.url);
+const TRACKER_WORKER_URL = new URL('./quar-engine-worker.js?v=09b96412bf', import.meta.url);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -202,7 +202,7 @@ export function applyPose(camera, pose) {
 
 // A target of known size kept in the world, and which way up to look at the
 // browser's camera picture: the SDK's (sdk/src/session/targets.ts).
-export { PictureWay, TargetAnchor } from './quar-sdk.js?v=d0b70fe79d';
+export { PictureWay, TargetAnchor } from './quar-sdk.js?v=09b96412bf';
 
 // ------------------------------------------------------ a target's size
 
@@ -481,7 +481,7 @@ export async function prepareFaceSession({ near = 0.01, far = 20, ...options } =
   const THREE = await loadThree();
   let face;
   try {
-    face = await import('./quar-face.js?v=d0b70fe79d');
+    face = await import('./quar-face.js?v=09b96412bf');
   } catch (err) {
     throw new DemoError('The face module did not load. Check the connection and reload the page.', err);
   }
@@ -533,7 +533,7 @@ export async function prepareHands({ near = 0.01, far = 50, session: back = {}, 
   let handsModule;
   let faceModule;
   try {
-    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=d0b70fe79d'), import('./quar-face.js?v=d0b70fe79d')]);
+    [handsModule, faceModule] = await Promise.all([import('./quar-hands.js?v=09b96412bf'), import('./quar-face.js?v=09b96412bf')]);
   } catch (err) {
     throw new DemoError('The hands module did not load. Check the connection and reload the page.', err);
   }
@@ -590,7 +590,7 @@ export async function prepareSky({ near = 0.05, far = 4000, session: forSession 
   const THREE = await loadThree();
   let module;
   try {
-    module = await import('./quar-sky.js?v=d0b70fe79d');
+    module = await import('./quar-sky.js?v=09b96412bf');
   } catch (err) {
     throw new DemoError('The sky module did not load. Check the connection and reload the page.', err);
   }
@@ -1089,6 +1089,41 @@ export function metresWords(units, waiting, readingsCome, again = 0) {
  * coaching it shows (`data-coaching`), which draws a small phone making the
  * motion asked for.
  */
+/**
+ * Whether the session that runs is a headset's (`can.worldSpace`): no page
+ * over its view, aimed with a controller. Set by `wireSessionStart`.
+ */
+let headsetRuns = false;
+
+/** Whether the demo's session runs on a headset now. */
+export function onAHeadset() {
+  return headsetRuns;
+}
+
+/**
+ * The demos' words as said on a headset, where nothing is held in the hand
+ * but a controller: what they say of a phone, its camera, taps and fingers,
+ * put as looking and pointing, a trigger and the panel's buttons.
+ */
+const HEADSET_WORDS = [
+  [/\bPoint the camera back (at|towards) /g, 'Look back $1 '],
+  [/\bPoint the camera at something with (more )?detail/g, 'Look at something with $1detail'],
+  [/\bPoint the camera down at /g, 'Point a controller down at '],
+  [/\bRaise the phone to a wall\b/g, 'Point a controller at a wall'],
+  [/\bPoint (?:the camera )?at ([^.,]*?)(?:,? and (?:move it a little to the side|move a step to the side|take a step sideways|move the phone a little to one side))?(?=[.,])/g, 'Point a controller at $1'],
+  [/, or tap the view\./g, ', or pull a trigger.'],
+  [/^Drag it with one finger\. Turn it and pinch it smaller or larger with two, or use the turn and size buttons\.$/, 'Hold a trigger on it to move it. Turn it and size it with the buttons.'],
+  [/^Swipe up to shoot, or tap\.$/, 'Pull a trigger to shoot along the controller.'],
+  [/^Drag to slide the piece, tap to turn it, swipe down to drop it\.$/, 'Pull a trigger to drop the piece. Slide and turn it with the buttons.'],
+];
+
+/** `words` as said on a headset (`HEADSET_WORDS`). */
+export function forHeadset(words) {
+  let said = words;
+  for (const [phone, headset] of HEADSET_WORDS) said = said.replace(phone, headset);
+  return said;
+}
+
 export function showHint(advice, { aim = '', otherwise = '' } = {}) {
   const el = $('hint');
   if (!el) return;
@@ -1099,7 +1134,7 @@ export function showHint(advice, { aim = '', otherwise = '' } = {}) {
     ?? (otherwise ? { topic: null, words: otherwise, progress: null } : null);
   el.hidden = !shown;
   if (!shown) return;
-  setText(el, shown.words);
+  setText(el, headsetRuns ? forHeadset(shown.words) : shown.words);
   if (shown.topic) {
     if (el.dataset.coaching !== shown.topic) el.dataset.coaching = shown.topic;
   } else if (el.dataset.coaching) {
@@ -1326,6 +1361,7 @@ export function wireSessionStart(ready, { started, ended, start, sessions, switc
   /** The start screen again, as when the session ends. */
   function backToStart(p) {
     clearInterval(readings);
+    headsetRuns = false;
     $('start').hidden = false;
     for (const id of ['readout', 'actions', 'hint', 'details']) {
       const el = $(id);
@@ -1365,6 +1401,7 @@ export function wireSessionStart(ready, { started, ended, start, sessions, switc
     try {
       // First, while the tap still counts.
       await (start ? start(prepared) : prepared.session.start());
+      headsetRuns = Boolean(prepared.session?.can?.worldSpace);
       showRunning();
       clearInterval(readings);
       if (prepared.session instanceof ARSession) {

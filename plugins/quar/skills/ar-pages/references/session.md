@@ -69,11 +69,14 @@ This page says what a page author needs of them, and why.
 - An Android phone with ARCore, in Chrome or Samsung Internet: WebXR. The
   engine runs instead with `?tracking=engine`, or if the person declines the
   browser's AR.
-- A headset's browser (tried only in an emulator): WebXR, a view for each
-  eye drawn by Three.js. People aim with a controller (`hitTest()`,
-  `pointer()`), a trigger pull is `onSelect`, and nothing of the page is
-  shown over the AR view (`can.worldSpace`): `XRPanel` puts the page's own
-  controls on a panel in the view, which a trigger presses.
+- A headset's browser (one demo seen on a Meta Quest 3, the rest only in
+  an emulator): WebXR, a view for each eye drawn by Three.js. People aim
+  with a controller (`hitTest()`, `pointer()`), a trigger pull is
+  `onSelect`, and nothing of the page is shown over the AR view
+  (`can.worldSpace`): `XRPanel` puts the page's own controls on a panel in
+  the view, which a trigger presses, and a trigger held on a thing
+  `Gestures` has taken drags it. `Coaching` speaks of looking and pointing
+  there, never of a phone.
 - Anything else with a camera, a laptop for one: the engine. A laptop has no
   motion sensors, so the engine tracks with the camera alone there, which
   reads a flat scene poorly.

@@ -473,8 +473,8 @@ Say so plainly when a request runs into these; do not promise them:
   phone, hands tried on a phone, the sky seen once at dusk), which this
   skill does not set up yet (see [references/limits.md](references/limits.md)).
 - WebXR has been tried on one Android phone, and A-Frame on that phone and
-  an iPhone; photos on the engine only in a desktop browser; headsets only
-  in an emulator.
+  an iPhone; photos on the engine only in a desktop browser; on a headset
+  one demo (a Meta Quest 3), the rest only in an emulator.
 
 The full list, with what has and has not been tried on phones, is in
 [references/limits.md](references/limits.md).

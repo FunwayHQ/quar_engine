@@ -103,6 +103,13 @@ export interface CoachingState {
    * too fast is 90 degrees a second whatever this says.
    */
   trackingRate?: number | null;
+  /**
+   * Whether the view is a headset's (`ARCapabilities.worldSpace`): it is
+   * aimed with a controller or a hand, and its own tracking follows a turn
+   * of the head, so that coaching never asks to slow down there, and speaks
+   * of looking and pointing rather than of a phone. False where left out.
+   */
+  worldSpace?: boolean;
 }
 
 /** What coaching reads of a session. An `ARSession` has all of it. */
@@ -110,7 +117,7 @@ export interface CoachedSession {
   readonly running: boolean;
   readonly backend: ARBackendName;
   readonly tracking: ARTrackingState;
-  readonly can: Pick<ARCapabilities, 'surfaces'>;
+  readonly can: Pick<ARCapabilities, 'surfaces'> & Partial<Pick<ARCapabilities, 'worldSpace'>>;
   readonly details: Pick<EngineDetails, 'mapPoints' | 'metresWaitingFor' | 'metresProgress'> | null;
   readonly units: 'metres' | 'assumed';
   readonly surfaces: ReadonlyArray<Pick<ARSurface, 'upright'>>;
@@ -132,6 +139,24 @@ export const COACHING_WORDS: Readonly<Record<CoachingTopic, string>> = {
   surfaces: 'Point at a floor, a table or a wall, and move the phone a little to one side.',
   metres: 'Move the phone side to side for a few seconds to measure distances.',
 };
+
+/**
+ * The usual words on a headset (`CoachingState.worldSpace`), where nothing
+ * is held in the hand but a controller: for the topics that can come up
+ * there (never `tooFast`; `depth` and `metres` are the engine's).
+ */
+export const HEADSET_COACHING_WORDS: Readonly<Partial<Record<CoachingTopic, string>>> = {
+  detail: 'Look at something with more detail, in good light.',
+  slowly: 'Look slowly round the room.',
+  lookBack: 'Look back at where you placed things.',
+};
+
+/** The usual words on a headset for the surfaces wanted, by kind. */
+const HEADSET_SURFACE_WORDS = {
+  level: 'Point a controller at the floor or a table.',
+  upright: 'Point a controller at a wall.',
+  any: 'Point a controller at a floor, a table or a wall.',
+} as const;
 
 /** The usual words for the surfaces wanted, by kind. */
 const SURFACE_WORDS = {
@@ -195,6 +220,7 @@ export function coachingState(session: CoachedSession): CoachingState {
     metresProgress: details ? details.metresProgress : 0,
     turnRate: session.turnRate ?? null,
     trackingRate: session.trackingRate ?? null,
+    worldSpace: session.can.worldSpace ?? false,
   };
 }
 
@@ -235,26 +261,30 @@ export function adviceFor(state: CoachingState, options: CoachingOptions = {}): 
     progress,
   });
   const engine = state.backend === 'engine';
+  const headset = !engine && state.worldSpace === true;
 
   // A picture smeared by the motion first: nothing else can be seen in it.
   // On the engine, too fast goes by the frames its tracker keeps up with.
-  const slowDown = slowDownAdvice(state.turnRate, {
-    framesPerSecond: engine ? state.trackingRate : null,
-    words: options.words?.tooFast,
-  });
+  // A headset follows a turn of the head by itself: never there.
+  const slowDown = headset
+    ? null
+    : slowDownAdvice(state.turnRate, {
+        framesPerSecond: engine ? state.trackingRate : null,
+        words: options.words?.tooFast,
+      });
   if (slowDown) return slowDown;
 
   // The tracker next: without something to hold on to, nothing else holds.
   if (engine) {
     if (state.tracking === 'lost' || state.tracking === 'limited') return advice('detail', COACHING_WORDS.detail);
   } else if (state.tracking === 'starting' || state.tracking === 'lost') {
-    return advice('slowly', COACHING_WORDS.slowly);
+    return advice('slowly', headset ? HEADSET_COACHING_WORDS.slowly! : COACHING_WORDS.slowly);
   } else if (state.tracking === 'limited') {
-    return advice('detail', LIMITED_IN_XR);
+    return advice('detail', headset ? HEADSET_COACHING_WORDS.detail! : LIMITED_IN_XR);
   }
 
   // Something placed is drawn at a best guess until its surroundings are seen again.
-  if (state.unlocated > 0) return advice('lookBack', COACHING_WORDS.lookBack);
+  if (state.unlocated > 0) return advice('lookBack', headset ? HEADSET_COACHING_WORDS.lookBack! : COACHING_WORDS.lookBack);
 
   // The engine's map: what surfaces and distances are found in.
   if (engine && options.depth !== false && state.mapPoints === 0) return advice('depth', COACHING_WORDS.depth);
@@ -262,7 +292,7 @@ export function adviceFor(state: CoachingState, options: CoachingOptions = {}): 
   const kind = options.surfaces;
   if (kind && state.surfacesReported) {
     const found = kind === 'level' ? state.level : kind === 'upright' ? state.upright : state.level + state.upright;
-    if (found === 0) return advice('surfaces', SURFACE_WORDS[kind]);
+    if (found === 0) return advice('surfaces', (headset ? HEADSET_SURFACE_WORDS : SURFACE_WORDS)[kind]);
   }
 
   // Distances: only while the engine waits for the motion or measures. Where

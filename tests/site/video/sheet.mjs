@@ -2,7 +2,7 @@
  * A contact sheet for each cut: one still from the middle of every shot of
  * the rendered video, with its time, what it shows, its words and its tag.
  *
- *   node tests/site/video/sheet.mjs [wide] [vertical] [glasswell]
+ *   node tests/site/video/sheet.mjs [wide] [vertical] [glasswell] [skidway]
  *
  * Reads quar-engine-<cut>.mp4 and quar-engine-<cut>-edit.json from the
  * outputs (or the cut's own `file` name: glasswell.mp4), writes
@@ -56,7 +56,7 @@ try {
       .words { display: block; margin-top: 4px; color: #eef0ff; }
       .source { display: block; margin-top: 4px; color: #a99fbe; font-size: 13px; }
     </style></head><body>
-      <h1>${name === 'glasswell' ? 'Glasswell' : `QUAR Engine, the ${escape(name)} cut`}: ${edit.size.join(' × ')}, ${edit.seconds} s, one still from the middle of each shot</h1>
+      <h1>${name === 'glasswell' ? 'Glasswell' : name === 'skidway' ? 'Skidway' : `QUAR Engine, the ${escape(name)} cut`}: ${edit.size.join(' × ')}, ${edit.seconds} s, one still from the middle of each shot</h1>
       <div class="grid">${cards}</div>
     </body></html>`;
     const page = await browser.newPage({ viewport: { width: upright ? 1564 : 1864, height: 800 }, deviceScaleFactor: 1 });

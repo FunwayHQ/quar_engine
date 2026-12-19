@@ -912,6 +912,62 @@ the view there, as before.
 - Does each still place, and do its buttons still work as before?
 - On the A51 (the browser's AR), does a tap on the view still place?
 
+### 33. A phone's words and fingers are unchanged after every demo on a headset (both phones)
+
+Phase 15 round 2 (2026-12-19) gave a headset words of its own (the hints
+and coaching say "point a controller" and never ask to slow down there),
+let a controller's trigger drag what `Gestures` holds, offered a press to
+whatever its ray meets nearest, started the ship's waves where a controller
+points, and let the room planner's trigger choose a piece. On a phone all
+of it should stay as it was.
+
+- In [your own 3D model](https://engine.quar.pro/model-demo.html), the
+  [splat](https://engine.quar.pro/splat-demo.html) and the
+  [room planner](https://engine.quar.pro/room-planner.html): does one
+  finger still drag what was placed, two still turn it (and pinch it, in the
+  first two), and a tap still choose a piece in the planner?
+- Do the hints still speak of the phone ("Point at the floor or a table,
+  and move the phone a little to one side.") and never of a controller?
+  Turned briskly, does "Slow down" still show?
+- In the [toy ship](https://engine.quar.pro/ship-demo.html), do "Make
+  waves" and a tap on the view (the A51) still start waves where you look?
+
+### 34. Skidway, a kart race on the floor (either phone, then a Quest)
+
+New on 2026-12-19 and not yet tried on a phone or a headset: a toy race
+track on the floor and a kart driven like a radio-controlled car. Checked
+in the made-up room, on the engine there, and on an emulated phone and
+headset.
+
+<https://engine.quar.pro/kart-demo.html>
+
+- Point the phone at the floor, a metre or so of it clear, and move it a
+  little until the outline lands, then **Place the track**. Does it lie
+  flat on the floor, the start line towards you, about 2.2 by 1.4 m (under
+  **More**)? On the iPhone, did it first go down on a dashed outline, and
+  did it then settle onto the floor?
+- Drive round before the race. Does the left stick go forward when pushed
+  up, and brake then back when pulled down? Does the right one steer the
+  way it is pushed, as the kart sees it? Can you drive with both thumbs
+  while still holding the phone pointed at the track?
+- Are the karts large enough to follow from where you stand, or would a
+  larger track be better? Does the track stay put on the floor while you
+  drive and walk round it?
+- **Start the race**. Do the lights beep, then go green? Do the rivals
+  race round and keep to the track? Drive over a boost pad and a row of
+  gems: does the pick-up's button name what you have, and does it work?
+  Hold **Drift** in a bend: do the sparks turn amber, then violet, and
+  is there a boost when you let go?
+- Finish three laps. Does the card say your place, your time and each
+  lap? Is the best lap kept after a reload (under **More**)?
+- Is it smooth (under **More**, the frames a second), and does the phone
+  warm up?
+
+On a Quest, in its browser: does the first trigger pull put the track down
+where the controller points? Do the thumbsticks drive it (left to go,
+right to steer, right is right) and a grip drift? Can you start the race
+from the panel in the view?
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did

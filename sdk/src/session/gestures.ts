@@ -27,6 +27,12 @@
  * knew sizes is half its real size afterwards, and grows or shrinks into it
  * over `GROW_MS` rather than jumping (option `grow`).
  *
+ * - **A headset's controller** (or a hand, in the browser's AR on a headset,
+ *   where no page lies over the view): its trigger held on the thing drags
+ *   it along what its ray lands on, as one finger does, the thing keeping
+ *   where it was grabbed under the ray (`ARSession.takePresses`: such a
+ *   press never reaches `onSelect`). Turning and sizing there are the
+ *   buttons' (below), on the panel in the view (`XRPanel`).
  * - **Buttons of the page's own** can do what two fingers do, for those who
  *   cannot pinch or twist: `sizeBy` a step (stopping at real size on the
  *   way, as a pinch does) and `turnBy` some degrees. To move it without a
@@ -46,7 +52,7 @@
  */
 
 import type { Object3D } from 'three';
-import type { ARBackendName, ARFrame, ARHit, ARScaleFrom, ARSurface } from './types';
+import type { ARBackendName, ARFrame, ARHit, ARPointer, ARPressTaker, ARScaleFrom, ARSurface } from './types';
 import type { ARSightLine } from './sight';
 import { GESTURE_QUIET_MS, selectGate, takeEvent } from './gate';
 import { conjugate, cross, dot, multiply, normalizeQuat, outsideOutline, rotate, type Quat, type Vec3 } from './world';
@@ -78,6 +84,8 @@ export const TWIST_DEAD_DEG = 5;
 export const PINCH_DEAD = Math.log(1.04);
 /** How far round the thing, on the screen, a press still takes it, in pixels. */
 export const GRAB_MARGIN_PX = 24;
+/** A controller's ray takes the thing within this angle of its box (degrees): a pointer held out at arm's length shakes. */
+export const GRAB_MARGIN_DEG = 1.5;
 export { GESTURE_QUIET_MS };
 
 /** The wheel's turns within this long of each other are one gesture, in milliseconds. */
@@ -133,6 +141,12 @@ export interface GestureSession {
   onRescale(callback: (factor: number) => void): () => void;
   onReset(callback: () => void): () => void;
   onEnd(callback: () => void): () => void;
+  /** A headset's controllers and hands (`ARSession.pointers`): without them, only fingers and the mouse. */
+  pointers?(): ARPointer[];
+  /** The one aimed with (`ARSession.pointer`). */
+  pointer?(): ARPointer | null;
+  /** Presses along a pointer's ray offered first to what takes them (`ARSession.takePresses`). */
+  takePresses?(taker: ARPressTaker): () => void;
 }
 
 export interface GestureOptions {
@@ -272,11 +286,16 @@ function along(sight: ARSightLine, t: number): Vec3 {
 
 /** Whether a line from `o` along `d` meets the box from `min` to `max` ahead of `o`. */
 function meetsBox(o: Vec3, d: Vec3, min: Vec3, max: Vec3): boolean {
+  return entersBox(o, d, min, max) !== null;
+}
+
+/** How far along `d` (in its own lengths) a line from `o` comes into the box from `min` to `max`: 0 from inside it, null where it misses it or the box lies behind. */
+function entersBox(o: Vec3, d: Vec3, min: Vec3, max: Vec3): number | null {
   let near = -Infinity;
   let far = Infinity;
   for (let i = 0; i < 3; i += 1) {
     if (Math.abs(d[i]) < 1e-12) {
-      if (o[i] < min[i] || o[i] > max[i]) return false;
+      if (o[i] < min[i] || o[i] > max[i]) return null;
       continue;
     }
     let t0 = (min[i] - o[i]) / d[i];
@@ -284,9 +303,9 @@ function meetsBox(o: Vec3, d: Vec3, min: Vec3, max: Vec3): boolean {
     if (t0 > t1) [t0, t1] = [t1, t0];
     near = Math.max(near, t0);
     far = Math.min(far, t1);
-    if (near > far) return false;
+    if (near > far) return null;
   }
-  return far >= 0;
+  return far >= 0 ? Math.max(0, near) : null;
 }
 
 interface Finger {
@@ -306,8 +325,14 @@ interface Landing {
   along: 'surface' | 'plane';
 }
 
+/** A move by a controller's ray: its pointer's number, and where the thing's base is from where the ray meets its plane. */
+interface RayHold {
+  id: number;
+  offset: Vec3;
+}
+
 type Gesture =
-  | { kind: 'move'; id: number; offset: [number, number]; plane: { point: Vec3; normal: Vec3 }; reach: number }
+  | { kind: 'move'; id: number; offset: [number, number]; plane: { point: Vec3; normal: Vec3 }; reach: number; ray?: RayHold }
   | { kind: 'turn'; id: number; x0: number; q0: Quat; axis: Vec3; sign: number }
   | { kind: 'pinch'; ids: [number, number]; last: number; twist: number; turning: number | null; distance0: number; sizing: number | null; share0: number; q0: Quat; axis: Vec3 }
   | { kind: 'size'; share0: number; log: number; last: number };
@@ -390,6 +415,8 @@ export class Gestures {
       session.onReset(forget),
       session.onEnd(forget)
     );
+    // A headset's trigger held on the thing drags it.
+    if (typeof session.takePresses === 'function') this.stops.push(session.takePresses(this.presses));
   }
 
   /** What the fingers move, turn and size: one thing at a time. */
@@ -871,17 +898,30 @@ export class Gestures {
     this.tell('change', 'pinch');
   }
 
-  /** Where the finger (and the base, as it was seen from it) now points the thing should stand. */
+  /**
+   * Where the finger (and the base, as it was seen from it) now points the
+   * thing should stand; or, held by a controller's trigger, where its ray
+   * lands (the base kept where it was from the place the ray grabbed).
+   */
   private follow(): void {
     const gesture = this.gesture;
     const object = this.thing;
     if (gesture?.kind !== 'move' || !object) return;
-    const finger = this.fingers.get(gesture.id);
-    if (!finger) return;
-    const [fx, fy] = this.fraction(finger.x, finger.y);
-    const x = Math.min(1, Math.max(0, fx + gesture.offset[0]));
-    const y = Math.min(1, Math.max(0, fy + gesture.offset[1]));
-    const landing = this.landingAt(x, y, gesture);
+    let landing: Landing | null;
+    if (gesture.ray) {
+      const ray = gesture.ray;
+      const pointer = this.session.pointers?.().find((one) => one.id === ray.id);
+      if (!pointer) return;
+      landing = this.landingAlong(pointer, this.aimedAlong(pointer), gesture);
+    } else {
+      const finger = this.fingers.get(gesture.id);
+      if (!finger) return;
+      const [fx, fy] = this.fraction(finger.x, finger.y);
+      const x = Math.min(1, Math.max(0, fx + gesture.offset[0]));
+      const y = Math.min(1, Math.max(0, fy + gesture.offset[1]));
+      const sight = this.session.lineOfSight(x, y);
+      landing = sight ? this.landingAlong(sight, this.session.hitTest(x, y), gesture) : null;
+    }
     if (!landing) return;
     const gap = this.options.gap;
     if (this.options.on === 'upright') {
@@ -890,22 +930,37 @@ export class Gestures {
       if (dot(out, landing.normal) < 0.9998) {
         const q = normalizeQuat(multiply(turnFromTo(out, landing.normal, this.session.up), [object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w]));
         object.quaternion.set(q[0], q[1], q[2], q[3]);
+        // Grabbed off its middle, it would stand off the new wall: grabbed by its base from here on.
+        if (gesture.ray) gesture.ray.offset = [0, 0, 0];
       }
     }
     const normal = this.options.on === 'level' ? this.session.up : landing.normal;
-    object.position.set(landing.point[0] + normal[0] * gap, landing.point[1] + normal[1] * gap, landing.point[2] + normal[2] * gap);
+    const shift = gesture.ray ? gesture.ray.offset : [0, 0, 0];
+    object.position.set(landing.point[0] + shift[0] + normal[0] * gap, landing.point[1] + shift[1] + normal[1] * gap, landing.point[2] + shift[2] + normal[2] * gap);
     gesture.plane = { point: landing.point, normal };
     this.tell('change', 'move', landing.along);
   }
 
-  /** What the line of sight through (`x`, `y`) lands on that the thing could stand on, within reach. */
-  private landingAt(x: number, y: number, gesture: Extract<Gesture, { kind: 'move' }>): Landing | null {
-    const sight = this.session.lineOfSight(x, y);
-    if (!sight) return null;
+  /**
+   * The session's hit test along a controller's ray, where that pointer is
+   * the one aimed with and the hit lies on its ray (while the ray meets a
+   * panel in the view, the session gives where it last aimed in the room).
+   */
+  private aimedAlong(pointer: ARPointer): ARHit | null {
+    if (this.session.pointer?.()?.id !== pointer.id) return null;
+    const hit = this.session.hitTest();
+    if (!hit) return null;
+    const v: Vec3 = [hit.position[0] - pointer.origin[0], hit.position[1] - pointer.origin[1], hit.position[2] - pointer.origin[2]];
+    const t = dot(v, pointer.direction);
+    const off = Math.hypot(v[0] - pointer.direction[0] * t, v[1] - pointer.direction[1] * t, v[2] - pointer.direction[2] * t);
+    return t > 0 && off <= 0.01 * Math.max(1, t) ? hit : null;
+  }
+
+  /** What a line of sight (or a controller's ray) lands on that the thing could stand on, within reach; `hit` is the session's hit test along it, where there is one. */
+  private landingAlong(sight: ARSightLine, hit: ARHit | null, gesture: Extract<Gesture, { kind: 'move' }>): Landing | null {
     const towardsEye = (n: Vec3): Vec3 => (dot(n, sight.direction) > 0 ? [-n[0], -n[1], -n[2]] : n);
     const inReach = (p: Vec3) => Math.hypot(p[0] - sight.origin[0], p[1] - sight.origin[1], p[2] - sight.origin[2]) <= gesture.reach;
     // What the session's hit test says there.
-    const hit = this.session.hitTest(x, y);
     if (hit && this.fits(hit.upright, towardsEye(hit.normal)) && inReach(hit.position)) {
       return this.sameLevel({ point: [...hit.position] as Vec3, normal: towardsEye(hit.normal), along: 'surface' }, sight, gesture);
     }
@@ -942,6 +997,71 @@ export class Gestures {
     const t = meet(sight, point, normal);
     if (t === null || t > gesture.reach) return landing;
     return { point: along(sight, t), normal: landing.normal, along: landing.along };
+  }
+
+  /** What the session offers a headset's presses to: the thing, under a controller's ray. */
+  private readonly presses: ARPressTaker = {
+    meets: (ray) => this.metBy(ray),
+    pressStart: (ray) => this.rayPressStart(ray),
+    pressEnd: (id) => {
+      if (this.gesture?.kind === 'move' && this.gesture.ray?.id === id) this.end();
+    },
+  };
+
+  /**
+   * How far along a controller's ray the thing is met (within
+   * `GRAB_MARGIN_DEG`), or null; null too while something moves it, and
+   * where the ray starts inside it: a controller held within a thing (a
+   * person standing in a virtual armchair beside them) points past it, at
+   * whatever else is there, such as the panel in the view.
+   */
+  private metBy(ray: ARPointer): number | null {
+    const object = this.thing;
+    const box = this.box;
+    if (!object || !box || !object.parent || !this.session.running || this.gesture || this.fingers.size) return null;
+    const q: Quat = [object.quaternion.x, object.quaternion.y, object.quaternion.z, object.quaternion.w];
+    const scale: Vec3 = [object.scale.x || 1, object.scale.y || 1, object.scale.z || 1];
+    const at: Vec3 = [object.position.x, object.position.y, object.position.z];
+    const middle = rotate(q, [0, 1, 2].map((i) => ((box.min[i] + box.max[i]) / 2) * scale[i]) as Vec3);
+    const distance = Math.hypot(at[0] + middle[0] - ray.origin[0], at[1] + middle[1] - ray.origin[1], at[2] + middle[2] - ray.origin[2]);
+    const margin = distance * Math.tan((GRAB_MARGIN_DEG * Math.PI) / 180);
+    // The ray in the thing's own axes, before its scale; its direction keeps its length, so that what is met is a distance in the world.
+    const back = conjugate(q);
+    const o = rotate(back, [ray.origin[0] - at[0], ray.origin[1] - at[1], ray.origin[2] - at[2]]);
+    const d = rotate(back, ray.direction);
+    const scaled = (v: Vec3, sign: number): Vec3 => [0, 1, 2].map((i) => v[i] * Math.abs(scale[i]) + sign * margin) as Vec3;
+    const met = entersBox(o, d, scaled(box.min, -1), scaled(box.max, 1));
+    return met === 0 ? null : met;
+  }
+
+  /** A trigger pulled with the ray on the thing: it is dragged where the ray lands until the trigger is let go. */
+  private rayPressStart(ray: ARPointer): boolean {
+    const object = this.thing;
+    const t = this.metBy(ray);
+    if (!object || t === null) return false;
+    const at: Vec3 = [object.position.x, object.position.y, object.position.z];
+    const normal = this.normalOfThing(object);
+    const gap = this.options.gap;
+    const base: Vec3 = [at[0] - normal[0] * gap, at[1] - normal[1] * gap, at[2] - normal[2] * gap];
+    // Where the ray meets the plane the thing stands on, or failing that,
+    // where it met the thing brought down onto that plane: the base is kept
+    // where it is from there.
+    const across = meet(ray, base, normal);
+    const met = across !== null ? along(ray, across) : along(ray, t);
+    const rise = dot([met[0] - base[0], met[1] - base[1], met[2] - base[2]], normal);
+    const grabbed: Vec3 = [met[0] - normal[0] * rise, met[1] - normal[1] * rise, met[2] - normal[2] * rise];
+    const distance = Math.hypot(base[0] - ray.origin[0], base[1] - ray.origin[1], base[2] - ray.origin[2]);
+    this.gesture = {
+      kind: 'move',
+      id: -1,
+      offset: [0, 0],
+      plane: { point: base, normal },
+      reach: Math.max(1, FARTHEST * distance),
+      ray: { id: ray.id, offset: [base[0] - grabbed[0], base[1] - grabbed[1], base[2] - grabbed[2]] },
+    };
+    this.loosen(object);
+    this.tell('start', 'move');
+    return true;
   }
 
   private frame(): void {

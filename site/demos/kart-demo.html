@@ -1,0 +1,1016 @@
+title: Skidway
+lede: Lay a toy race track on the floor, then drive your kart round it like a remote-control car, with two sticks: one to go and one to steer. Race three rivals over three laps, with boost pads, pick-ups and drifts that pay out a boost.
+description: Skidway, a toy kart race on your floor in AR in the phone's browser: drive a closed toy kart with two sticks like a remote-control car, race three rivals, drift, boost and use pick-ups.
+note: Not yet tried on a phone. Uses the camera and the motion sensor. Nothing leaves this device.
+three: yes
+
+<style>
+    .readout-values > div:not(:first-child) { flex: none; }
+
+    /* The page's buttons, above the transmitter. */
+    .actions {
+      flex-direction: column;
+      align-items: stretch;
+      pointer-events: none;
+    }
+
+    .race-row,
+    .transmitter,
+    .race-card {
+      pointer-events: auto;
+    }
+
+    .race-row {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    /* The transmitter: a stick for each thumb, as on a remote control. The
+       left one goes up and down (go, and brake then back), the right one
+       side to side (steer); each springs back to the middle when let go.
+       Between them, the drift and the pick-up. */
+    .transmitter {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 10px;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .stick {
+      position: relative;
+      flex: none;
+      border: 1.5px solid rgba(238, 240, 255, 0.32);
+      border-radius: 30px;
+      background: rgba(19, 12, 34, 0.72);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+      touch-action: none;
+      cursor: grab;
+    }
+
+    .stick.go { width: 62px; height: 138px; }
+    .stick.steer { width: 138px; height: 62px; }
+
+    /* The slot the knob runs in. */
+    .stick::before {
+      content: '';
+      position: absolute;
+      inset: 28px 28px;
+      border-radius: 3px;
+      background: rgba(238, 240, 255, 0.22);
+    }
+
+    .stick.go::before { inset: 18px 28px; }
+    .stick.steer::before { inset: 28px 18px; }
+
+    .stick .knob {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 48px;
+      height: 48px;
+      margin: -24px 0 0 -24px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #b99cff, var(--violet) 60%, #4a2a96);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+      transform: translate(var(--x, 0px), var(--y, 0px));
+      pointer-events: none;
+    }
+
+    .stick.held .knob {
+      background: radial-gradient(circle at 35% 30%, #d9c8ff, var(--lilac) 60%, #6b46c8);
+    }
+
+    .stick:focus-visible {
+      outline: 3px solid var(--lilac);
+      outline-offset: 2px;
+    }
+
+    /* Each stick's name above it, clear of the screen's edge, legible over the camera's picture. */
+    .stick-label {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: -20px;
+      color: var(--frame);
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-align: center;
+      text-shadow: 0 1px 3px rgba(19, 12, 34, 0.9), 0 0 2px rgba(19, 12, 34, 0.9);
+      pointer-events: none;
+    }
+
+    .middle {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+
+    .middle button {
+      appearance: none;
+      min-width: 92px;
+      min-height: 46px;
+      padding: 6px 12px;
+      border: 1.5px solid rgba(238, 240, 255, 0.32);
+      border-radius: 23px;
+      background: rgba(19, 12, 34, 0.78);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+      color: var(--frame);
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+      touch-action: none;
+    }
+
+    .middle button.held,
+    .middle button:active {
+      background: rgba(154, 79, 216, 0.55);
+      border-color: var(--lilac);
+    }
+
+    .middle .use[data-item='turbo'],
+    .middle .use[data-item='shield'],
+    .middle .use[data-item='oil'] {
+      background: var(--violet);
+      border-color: var(--violet-hi);
+    }
+
+    .middle button:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+
+    .middle button:focus-visible {
+      outline: 3px solid var(--lilac);
+      outline-offset: 2px;
+    }
+
+    /* The lights and the laps, large over the view. */
+    .banner {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 34%;
+      margin: 0;
+      text-align: center;
+      color: var(--frame);
+      font-size: clamp(2.4rem, 12vw, 4.5rem);
+      font-weight: 800;
+      line-height: 1;
+      text-shadow: 0 3px 18px rgba(10, 6, 20, 0.75);
+      pointer-events: none;
+      z-index: 15;
+    }
+
+    .banner[data-tone='go'] { color: #5dffa0; }
+    .banner[data-tone='light'] { color: var(--amber); }
+    .banner small {
+      display: block;
+      margin-top: 8px;
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: var(--frame);
+    }
+
+    .race-card {
+      align-self: center;
+      width: min(100%, 360px);
+      padding: 12px 16px 14px;
+      border-radius: 14px;
+      background: rgba(19, 12, 34, 0.9);
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
+      color: var(--frame);
+      text-align: center;
+    }
+
+    .race-card h2 {
+      margin: 0 0 4px;
+      font-size: 1.25rem;
+      font-weight: 800;
+    }
+
+    .race-card p {
+      margin: 0 0 10px;
+      color: var(--text);
+    }
+
+    .race-card .card-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .said {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    /* The photo and record buttons: held upright, above the steering
+       stick; on its side at the right edge, the transmitter keeping clear
+       of them. */
+    .dock {
+      display: contents;
+    }
+
+    @media (orientation: portrait) {
+      .dock {
+        position: absolute;
+        right: calc(var(--safe-right) + 10px);
+        bottom: calc(var(--safe-bottom) + 236px);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 14px;
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      .dock > * {
+        pointer-events: auto;
+      }
+
+      .dock > .capture-rail {
+        position: static;
+        transform: none;
+        margin-right: 2px;
+      }
+    }
+
+    @media (orientation: portrait) and (max-height: 620px) {
+      .dock > .capture-rail {
+        flex-direction: row;
+      }
+    }
+
+    @media (orientation: landscape) {
+      .transmitter,
+      .race-row,
+      .race-card {
+        margin-right: 70px;
+      }
+
+      .banner {
+        top: 26%;
+      }
+    }
+</style>
+
+<stage>
+    <canvas class="stage-layer passive" id="scene"></canvas>
+    <div class="viewfinder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="readout" id="readout" hidden>
+      <a class="home" href="index.html" aria-label="All demos"><img src="assets/quar-icon.svg" alt=""></a>
+      <dl class="readout-values">
+        <div><dt>State</dt><dd class="state-value" id="state">Starting</dd></div>
+        <div><dt>Race</dt><dd id="race">Not placed</dd></div>
+        <div><dt>Place</dt><dd id="place">Not placed</dd></div>
+      </dl>
+      <button class="readout-more" type="button" aria-expanded="false" aria-controls="details">More</button>
+    </header>
+
+    <section class="details" id="details" hidden>
+      <dl>
+        <div><dt>Time</dt><dd id="time">Not racing</dd></div>
+        <div><dt>Best lap</dt><dd id="best-lap">None yet</dd></div>
+        <div><dt>Best race</dt><dd id="best-race">None yet</dd></div>
+        <div><dt>Pick-up</dt><dd id="item">None</dd></div>
+        <div><dt>The outline lands on</dt><dd id="aim">Nothing level yet</dd></div>
+        <div><dt>Size</dt><dd id="size">Not placed</dd></div>
+        <div><dt>Driving with</dt><dd id="driving">The sticks</dd></div>
+        <div><dt>Sounds</dt><dd><button class="btn" type="button" id="sound-btn" role="switch" aria-checked="true">On</button> <span id="sound">Not started</span></dd></div>
+        <div><dt>Tracking by</dt><dd id="backend">Not started</dd></div>
+        <div><dt>Level taken from</dt><dd id="level">Waiting</dd></div>
+        <div><dt>Frames per second</dt><dd id="fps">0</dd></div>
+        <div data-backend="engine"><dt>Engine runs</dt><dd data-engine="thread">Not started</dd></div>
+        <div data-backend="engine"><dt>Camera's picture</dt><dd data-engine="backdrop">Not started</dd></div>
+        <div data-backend="engine"><dt>Engine</dt><dd data-engine="ms">0 ms</dd></div>
+        <div data-backend="engine"><dt>Frames tracked per second</dt><dd data-engine="frames">0</dd></div>
+        <div data-backend="engine"><dt>Gyroscope</dt><dd data-engine="gyro">None</dd></div>
+        <div data-backend="engine"><dt>Distances</dt><dd data-engine="distances">Not started</dd></div>
+      </dl>
+      <p>A toy race track of this demo's own design, about 2 m long and 1.3 m wide, drawn on this phone from simple shapes: nothing is downloaded for it. The karts are closed toy racers about 10 cm long, with dark glass and no one to be seen inside.</p>
+      <p>You drive the violet kart, number 7, from outside, as you would a remote-control car. The left stick goes: push it up to drive on, pull it down to brake and then go back. The right stick steers, as far as you push it, to the kart's own left and right: when it comes towards you, its right is your left. Held right over at speed, the steering throws the kart into a drift; so does holding Drift while you steer. The longer a drift lasts, the bigger the boost it pays out when it ends: orange sparks, then violet. The pads with chevrons give a boost, and the violet gems a pick-up: a turbo, a shield, or oil to drop behind you.</p>
+      <p>Before a race you can drive round as you like while the rivals wait in the paddock. A race is three laps against three rivals that drive themselves. With a keyboard, the arrow keys or W A S D drive, Space drifts and Enter uses the pick-up. On a headset, the left controller's thumbstick goes and the right one steers, either grip drifts, and the trigger uses the pick-up.</p>
+      <p>It has not yet been tried on a phone: how smoothly it runs there is not known.</p>
+      <p data-backend="engine">The track goes down on level ground the engine has found under the outline. Where nothing has been found, the floor is taken to be 1.2 m below where the phone was when you started, and the outline is drawn dashed: move the phone a step to the side while it looks at the floor, and the engine finds it. A track put down on the dashed outline is moved onto the floor once the engine finds it under it, staying where you see it. The track is drawn at its real size once the engine knows sizes, from the floor's distance below the phone, taken to be held 1.4 m up, or from distances it measures as the phone moves; until then it is drawn as large as a track of that size would look from where you stand.</p>
+      <p data-backend="webxr" hidden>This browser has AR of its own, and it does the tracking here, in metres: the track is its real size. Add <code>?tracking=engine</code> to the address to run the QUAR engine instead.</p>
+      <p>The sounds are made on this phone by the browser, not recorded. The light and the shadows are the track's own, not the room's. Your best lap and best race are kept on this device only.</p>
+    </section>
+
+    <p class="hint" id="hint" hidden>Point the camera at the floor.</p>
+    <p class="banner" id="banner" hidden aria-hidden="true"></p>
+    <p class="said" id="said" role="status" aria-live="polite"></p>
+
+    <div class="dock" id="dock"></div>
+
+    <footer class="actions" id="actions" hidden>
+      <div class="race-card" id="race-card" hidden>
+        <h2 id="card-title">Finished</h2>
+        <p id="card-words"></p>
+        <div class="card-buttons">
+          <button class="btn btn-primary" type="button" id="again-btn">Race again</button>
+          <button class="btn" type="button" id="close-btn">Drive round</button>
+        </div>
+      </div>
+      <div class="race-row">
+        <button class="btn btn-primary" type="button" id="place-btn" disabled>Place the track</button>
+        <button class="btn btn-primary" type="button" id="race-btn" hidden>Start the race</button>
+        <button class="btn" type="button" id="move-btn" hidden>Move</button>
+      </div>
+      <div class="transmitter" id="transmitter" hidden data-xr-ui data-xr-panel="skip">
+        <div class="stick go" id="go-stick" role="slider" tabindex="0" aria-label="Go and back" aria-orientation="vertical" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Still" aria-describedby="sticks-said">
+          <span class="knob"></span><span class="stick-label" aria-hidden="true">Go</span>
+        </div>
+        <div class="middle">
+          <button type="button" class="use" id="use-btn" disabled>No pick-up</button>
+          <button type="button" class="drift" id="drift-btn" aria-pressed="false">Drift</button>
+        </div>
+        <div class="stick steer" id="steer-stick" role="slider" tabindex="0" aria-label="Steering" aria-orientation="horizontal" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Straight" aria-describedby="sticks-said">
+          <span class="knob"></span><span class="stick-label" aria-hidden="true">Steer</span>
+        </div>
+      </div>
+      <p class="said" id="sticks-said" data-xr-panel="skip">Hold an arrow key: up and down go and brake, left and right steer. Let go and it comes back to the middle.</p>
+    </footer>
+</stage>
+
+<script>
+    import {
+      $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
+      landingOn, GuessedFloor, Growth, onAHeadset,
+    } from './assets/quar-demo.js?v=0';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=0';
+    import { KartSet, KartSounds, Race, ITEMS, LAPS, trackOutline, VIEW_DISTANCE } from './assets/quar-kart.js?v=0';
+
+    /** On the engine, where no level ground has been found under the outline: the floor is taken to be this far below the start. */
+    const ASSUMED_FLOOR = 1.2;
+    /** How high the phone is taken to be held, for sizes on the engine before distances are measured. */
+    const PHONE_HEIGHT = 1.4;
+    /** Where the best lap and race are kept on the device. */
+    const BEST_KEY = 'quar-kart-best';
+    /** Back on the track this long after it was lost from view, the race goes on by itself. */
+    const BACK_FOR_S = 1;
+    const PLACES = ['1st', '2nd', '3rd', '4th'];
+    const COACHING_WORDS = {
+      detail: 'The tracking needs detail to hold on to. Keep a rug or some furniture in view.',
+      lookBack: 'Point the camera back at the track.',
+    };
+
+    let THREE, session, camera, renderer, set, race, reticle, solid, dashed, coaching, raycaster, floor, up, growth;
+    let guesses;           // a track put down on the floor taken to be there, until the floor under it is found
+    let light;             // lights the track with its soft room, the first time it is placed
+    let hit = null;        // where the outline is: { position, distance }
+    let assumed = false;   // on a floor taken to be there, not found
+    let placed = false;
+    let fromGuess = false;
+    let sizedBy = null;    // the session's `scaleFrom` when it was placed or last sized
+    let placedFrom = null;
+    let waiting = null;    // why the race waits: 'hidden', 'lost', or null
+    let backFor = 0;       // how long it has been back in view after waiting
+    let frames = 0;
+    let drawn = 0;
+    let since = performance.now();
+    let bannerUntil = 0;
+    let cardShown = false;
+    let lastPhase = null;
+    const sounds = new KartSounds();
+    const best = loadBest();
+
+    // ---------------------------------------------------------------- input
+
+    /** What each way of driving asks for now; the first that asks anything drives. */
+    const sticks = { throttle: 0, steer: 0 };
+    const keys = { throttle: 0, steer: 0, held: new Set() };
+    let driftHeld = false;
+    let gamepad = { throttle: 0, steer: 0, drift: false };
+
+    function driving() {
+      const from = [sticks, keys, gamepad];
+      const throttle = from.map((f) => f.throttle).find((v) => Math.abs(v) > 0.02) ?? 0;
+      const steer = from.map((f) => f.steer).find((v) => Math.abs(v) > 0.02) ?? 0;
+      return { throttle, steer, drift: driftHeld || keys.held.has('drift') || gamepad.drift };
+    }
+
+    /**
+     * A stick: the knob follows the thumb along its one direction, as far
+     * as its slot goes, and springs back to the middle when let go. Each
+     * stick follows its own finger, so both thumbs drive at once.
+     */
+    function wireStick(el, axis, into) {
+      const knob = el.querySelector('.knob');
+      let finger = null;
+      const travel = () => (axis === 'y' ? el.clientHeight : el.clientWidth) / 2 - 26;
+      const show = (value) => {
+        // `value` is -1 to 1: up and to the right are 1.
+        const px = value * travel();
+        knob.style.setProperty(axis === 'y' ? '--y' : '--x', `${axis === 'y' ? -px : px}px`);
+        el.setAttribute('aria-valuenow', String(Math.round(value * 100)));
+        el.setAttribute('aria-valuetext', axis === 'y'
+          ? (value > 0.05 ? `Go, ${Math.round(value * 100)}%` : value < -0.05 ? `Back, ${Math.round(-value * 100)}%` : 'Still')
+          : (value > 0.05 ? `Right, ${Math.round(value * 100)}%` : value < -0.05 ? `Left, ${Math.round(-value * 100)}%` : 'Straight'));
+      };
+      const set = (value) => {
+        into(Math.max(-1, Math.min(1, value)));
+        show(Math.max(-1, Math.min(1, value)));
+      };
+      const follow = (event) => {
+        const box = el.getBoundingClientRect();
+        const value = axis === 'y'
+          ? (box.top + box.height / 2 - event.clientY) / travel()
+          : (event.clientX - box.left - box.width / 2) / travel();
+        set(value);
+      };
+      el.addEventListener('pointerdown', (event) => {
+        if (finger !== null) return;
+        finger = event.pointerId;
+        el.setPointerCapture?.(event.pointerId);
+        el.classList.add('held');
+        sounds.begin();
+        follow(event);
+        event.preventDefault();
+      });
+      el.addEventListener('pointermove', (event) => {
+        if (event.pointerId === finger) follow(event);
+      });
+      const letGo = (event) => {
+        if (event.pointerId !== finger) return;
+        finger = null;
+        el.classList.remove('held');
+        set(0);
+      };
+      el.addEventListener('pointerup', letGo);
+      el.addEventListener('pointercancel', letGo);
+      el.addEventListener('lostpointercapture', letGo);
+      // Focused, the arrow keys hold it over, as a thumb would.
+      const along = axis === 'y' ? { ArrowUp: 1, ArrowDown: -1 } : { ArrowRight: 1, ArrowLeft: -1 };
+      el.addEventListener('keydown', (event) => {
+        if (!(event.key in along)) return;
+        sounds.begin();
+        set(along[event.key]);
+        event.preventDefault();
+        event.stopPropagation();
+      });
+      el.addEventListener('keyup', (event) => {
+        if (!(event.key in along)) return;
+        set(0);
+        event.preventDefault();
+        event.stopPropagation();
+      });
+      el.addEventListener('blur', () => set(0));
+      return { set };
+    }
+
+    /** The keyboard drives once the track is down; it is taken before the made-up room walks with it. */
+    const KEYS = {
+      ArrowUp: 'go', KeyW: 'go', ArrowDown: 'back', KeyS: 'back',
+      ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
+      Space: 'drift', Enter: 'use', NumpadEnter: 'use',
+    };
+
+    function keyboard(event, down) {
+      if (!placed || !session || !session.running) return;
+      const what = KEYS[event.code];
+      if (!what) return;
+      const target = event.target;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      // Space and Enter on a button press it, as ever.
+      if ((what === 'drift' || what === 'use') && target && target.closest && target.closest('button, a, [role="switch"]')) return;
+      if (target && target.closest && target.closest('.stick')) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (down) sounds.begin();
+      if (what === 'use') {
+        if (down && !event.repeat) race.input.use = true;
+        return;
+      }
+      if (down) keys.held.add(what);
+      else keys.held.delete(what);
+      keys.throttle = (keys.held.has('go') ? 1 : 0) - (keys.held.has('back') ? 1 : 0);
+      // The race steers left for a positive value, as a turn anticlockwise seen from above.
+      keys.steer = (keys.held.has('left') ? 1 : 0) - (keys.held.has('right') ? 1 : 0);
+    }
+
+    window.addEventListener('keydown', (event) => keyboard(event, true), true);
+    window.addEventListener('keyup', (event) => keyboard(event, false), true);
+    window.addEventListener('blur', () => {
+      keys.held.clear();
+      keys.throttle = 0;
+      keys.steer = 0;
+    });
+
+    /**
+     * A headset's controllers, as a transmitter: the left thumbstick goes
+     * and backs, the right one steers, a grip drifts.
+     */
+    function readGamepads() {
+      gamepad = { throttle: 0, steer: 0, drift: false };
+      const xr = renderer && renderer.xr.getSession && renderer.xr.getSession();
+      if (!xr) return;
+      for (const source of xr.inputSources) {
+        const pad = source.gamepad;
+        if (!pad || pad.mapping !== 'xr-standard') continue;
+        const x = pad.axes[2] ?? 0;
+        const y = pad.axes[3] ?? 0;
+        const dead = (v) => (Math.abs(v) < 0.12 ? 0 : v);
+        if (source.handedness === 'left') gamepad.throttle = dead(-y);
+        else gamepad.steer = -dead(x);
+        if (pad.buttons[1] && pad.buttons[1].pressed) gamepad.drift = true;
+      }
+    }
+
+    // ---------------------------------------------------------------- placing
+
+    function canPlace() {
+      return Boolean(hit) && (session.tracking === 'tracking' || session.tracking === 'limited');
+    }
+
+    /** Its real size where the session's sizes are real; else as large as a track of its size would look from `distance` away. */
+    function sizeFor(distance) {
+      if (session.scaleFrom !== 'scene') return 1;
+      return Math.min(3, Math.max(0.3, distance / VIEW_DISTANCE));
+    }
+
+    /** The track's front, the start line, towards the phone; seen from straight above, towards the bottom of the screen. */
+    function facing(at) {
+      camera.updateMatrixWorld();
+      const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+      const towards = eye.clone().sub(at).projectOnPlane(up);
+      if (towards.length() < 0.2 * eye.distanceTo(at)) {
+        const bottom = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion())).projectOnPlane(up);
+        if (bottom.lengthSq() > 1e-6) towards.copy(bottom);
+      }
+      if (towards.lengthSq() < 1e-8) towards.set(0, 0, 1).projectOnPlane(up);
+      towards.normalize();
+      const right = new THREE.Vector3().crossVectors(up, towards);
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, towards));
+    }
+
+    function aim() {
+      up.fromArray(session.up);
+      const landing = session.hitTest();
+      const ground = landing && !landing.upright ? landing : null;
+      hit = null;
+      assumed = false;
+      if (ground) {
+        hit = { position: new THREE.Vector3().fromArray(ground.position), distance: ground.distance };
+        setText('aim', landingOn(session, ground).words);
+      } else if (session.backend === 'engine') {
+        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+        floor.normal.copy(up);
+        floor.constant = ASSUMED_FLOOR;
+        const at = raycaster.ray.intersectPlane(floor, new THREE.Vector3());
+        if (at && at.distanceTo(raycaster.ray.origin) < 8) {
+          hit = { position: at, distance: at.distanceTo(raycaster.ray.origin) };
+          assumed = true;
+          setText('aim', 'A floor taken to be there');
+        } else {
+          setText('aim', 'Nothing level yet');
+        }
+      } else {
+        setText('aim', 'Nothing level yet');
+      }
+      if (hit) {
+        const size = sizeFor(hit.distance);
+        reticle.position.copy(hit.position).addScaledVector(up, 0.002 * size);
+        reticle.quaternion.copy(facing(hit.position));
+        reticle.scale.setScalar(size);
+      }
+      solid.visible = !assumed;
+      dashed.visible = assumed;
+      reticle.visible = Boolean(hit);
+    }
+
+    function place() {
+      if (placed || !canPlace()) return;
+      set.root.position.copy(hit.position);
+      set.root.quaternion.copy(facing(hit.position));
+      set.root.scale.setScalar(sizeFor(hit.distance));
+      light();
+      race.reset(seed());
+      race.practise();
+      set.root.visible = true;
+      sizedBy = session.scaleFrom;
+      placedFrom = hit.distance;
+      session.hold(set.root);
+      placed = true;
+      fromGuess = assumed;
+      if (assumed) guesses.watch(set.root, { set: setOnGround });
+      reticle.visible = false;
+      cardShown = false;
+      say('The track is down. Drive round as you like, then start the race.');
+      showPlaced();
+    }
+
+    function setOnGround(ground) {
+      growth.stop(set.root);
+      set.root.position.copy(ground.position);
+      set.root.scale.setScalar(sizeFor(ground.distance));
+      sizedBy = session.scaleFrom;
+      placedFrom = ground.distance;
+      showWords();
+    }
+
+    function takeUp() {
+      placed = false;
+      if (guesses) guesses.clear();
+      if (growth && set) growth.stop(set.root);
+      if (set) {
+        session.release(set.root);
+        set.root.visible = false;
+      }
+      if (race) race.reset();
+      cardShown = false;
+      showPlaced();
+    }
+
+    /** The order of the rivals' pick-ups: `?seed=` fixes it. */
+    let seeds = Number(new URLSearchParams(location.search).get('seed')) || Math.floor(Math.random() * 1e6);
+    function seed() {
+      seeds += 1;
+      return seeds;
+    }
+
+    // ---------------------------------------------------------------- the race
+
+    function startRace() {
+      if (!placed) return;
+      sounds.begin();
+      cardShown = false;
+      $('race-card').hidden = true;
+      // Started again mid-race: everyone back to the grid.
+      race.practise();
+      race.start(seed());
+      say('Lights. The race starts on green.');
+      showPlaced();
+    }
+
+    function loadBest() {
+      try {
+        const kept = JSON.parse(localStorage.getItem(BEST_KEY) || '{}');
+        return { lap: Number.isFinite(kept.lap) ? kept.lap : null, race: Number.isFinite(kept.race) ? kept.race : null };
+      } catch {
+        return { lap: null, race: null };
+      }
+    }
+
+    function keepBest(state) {
+      let better = false;
+      if (state.bestLap !== null && (best.lap === null || state.bestLap < best.lap)) {
+        best.lap = state.bestLap;
+        better = true;
+      }
+      if (state.finishTime !== null && (best.race === null || state.finishTime < best.race)) {
+        best.race = state.finishTime;
+        better = true;
+      }
+      if (better) {
+        try {
+          localStorage.setItem(BEST_KEY, JSON.stringify(best));
+        } catch {
+          // Kept for this visit only.
+        }
+      }
+      return better;
+    }
+
+    const seconds = (t) => `${t.toFixed(2)} s`;
+
+    function banner(words, tone = '', small = '', lasts = 1.2) {
+      const el = $('banner');
+      el.textContent = words;
+      if (small) {
+        const line = document.createElement('small');
+        line.textContent = small;
+        el.append(line);
+      }
+      el.dataset.tone = tone;
+      el.hidden = false;
+      bannerUntil = performance.now() + lasts * 1000;
+    }
+
+    function say(words) {
+      setText('said', words);
+    }
+
+    /** What the race said happened, for you to see and hear. */
+    function tell(events) {
+      for (const event of events) {
+        if (event.type === 'light') banner(String(4 - event.n), 'light', '', 0.95);
+        else if (event.type === 'go') {
+          banner('Go!', 'go', '', 1);
+          say('Go!');
+        } else if (event.kart === 0 && event.type === 'lap') {
+          const final = event.lap === race.laps;
+          banner(final ? 'Final lap' : `Lap ${event.lap}`, '', `Last lap ${seconds(event.time)}`, 1.4);
+          say(`${final ? 'Final lap' : `Lap ${event.lap} of ${race.laps}`}. Last lap ${seconds(event.time)}.`);
+        } else if (event.kart === 0 && event.type === 'finish') {
+          banner(`${PLACES[event.place - 1]}!`, event.place === 1 ? 'go' : '', `${seconds(event.time)}`, 2);
+        } else if (event.kart === 0 && event.type === 'item') {
+          say(`Pick-up: ${ITEMS[event.item].name}.`);
+        }
+      }
+    }
+
+    function showCard(state) {
+      const better = keepBest(state);
+      const place = PLACES[(state.finishPlace ?? 4) - 1];
+      setText('card-title', `You came ${place}`);
+      const laps = state.lapTimes.map(seconds).join(', ');
+      setText('card-words', `${seconds(state.finishTime)} for ${race.laps} laps (${laps}). Best lap ${seconds(state.bestLap)}.${better ? ' A best on this device.' : ''}`);
+      $('race-card').hidden = false;
+      cardShown = true;
+      say(`You came ${place}, in ${seconds(state.finishTime)}.`);
+    }
+
+    // ---------------------------------------------------------------- words
+
+    function showPlaced() {
+      const racing = placed && (race.phase === 'countdown' || race.phase === 'racing');
+      $('place-btn').hidden = placed;
+      $('race-btn').hidden = !placed;
+      setText('race-btn', racing ? 'Start again' : 'Start the race');
+      $('move-btn').hidden = !placed;
+      $('transmitter').hidden = !placed;
+      if (!placed) $('race-card').hidden = true;
+      showWords();
+    }
+
+    function raceWords(state) {
+      if (!placed) return 'Not placed';
+      if (waiting) return 'Waiting';
+      if (state.phase === 'practice') return 'Free driving';
+      if (state.phase === 'countdown') return 'Lights';
+      if (state.finished) return 'Finished';
+      return `Lap ${state.lap} of ${state.laps}`;
+    }
+
+    function placeWords(state) {
+      if (!placed) return 'Not placed';
+      if (state.phase === 'practice') return best.lap !== null ? `Best lap ${seconds(best.lap)}` : 'No race yet';
+      if (state.finished) return `${PLACES[state.finishPlace - 1]} of 4`;
+      return `${PLACES[state.place - 1]} of 4`;
+    }
+
+    function sizeWords() {
+      if (!placed) return 'Not placed';
+      if (guesses.waits(set.root)) return 'Guessed, until the floor under it is found';
+      const { width, depth } = set.footprint;
+      if (sizedBy !== 'scene') return `Real size, about ${Math.round(width * 100)} by ${Math.round(depth * 100)} cm`;
+      return session.scaleFrom === 'scene' ? 'Guessed from the distance' : 'Guessed. Place it again for its real size';
+    }
+
+    function itemWords(item) {
+      if (!item) return 'None';
+      if (item === 'rolling') return 'Choosing';
+      return ITEMS[item].name;
+    }
+
+    function showWords() {
+      const state = race.state();
+      setText('race', raceWords(state));
+      setText('place', placeWords(state));
+      // The place is shown only in a race: on a phone held upright three
+      // readings leave the state no room (the best lap is under "More").
+      $('place').parentElement.style.display = placed && state.phase !== 'practice' ? '' : 'none';
+      setText('size', sizeWords());
+      setText('time', state.phase === 'racing' || state.finished ? seconds(state.finished ? state.finishTime : state.clock) : 'Not racing');
+      setText('best-lap', best.lap !== null ? seconds(best.lap) : 'None yet');
+      setText('best-race', best.race !== null ? seconds(best.race) : 'None yet');
+      setText('item', itemWords(state.item));
+      const use = $('use-btn');
+      const item = state.item;
+      use.disabled = !item || item === 'rolling';
+      use.dataset.item = item || '';
+      setText('use-btn', item === 'rolling' ? 'Choosing' : item ? ITEMS[item].name : 'No pick-up');
+      use.setAttribute('aria-label', item && item !== 'rolling' ? ITEMS[item].use : 'No pick-up yet');
+      setText('driving', onAHeadset() ? 'The controllers' : 'The sticks');
+    }
+
+    // ---------------------------------------------------------------- the frame
+
+    function forget() {
+      frames = 0;
+      hit = null;
+      if (reticle) reticle.visible = false;
+      waiting = null;
+      takeUp();
+    }
+
+    /** Why the race should wait now: the page hidden, or the track out of sight or the tracking lost. */
+    function waitsFor() {
+      if (document.hidden) return 'hidden';
+      if (!session.located(set.root) || session.tracking === 'lost') return 'lost';
+      return null;
+    }
+
+    function onFrame({ delta, tracked }) {
+      drawn += 1;
+      if (tracked) {
+        showTracking(session);
+        frames += 1;
+        if (!placed) aim();
+        else guesses.update();
+        coaching.options = placed
+          ? { depth: false, words: COACHING_WORDS }
+          : { surfaces: 'level', metres: true, words: COACHING_WORDS };
+        const state = race.state();
+        const aiming = !hit ? 'Point the camera at the floor.'
+          : assumed ? 'Move the phone a step to the side to find what is under the outline.' : '';
+        let placedWords = guesses.hint('track');
+        if (!placedWords) {
+          if (waiting === 'lost') placedWords = 'The race waits until the track is back in view.';
+          else if (state.phase === 'practice') {
+            placedWords = onAHeadset()
+              ? 'Drive round as you like: the left thumbstick goes, the right one steers. Start the race when you are ready.'
+              : 'Drive round as you like: the left stick goes, the right one steers. Start the race when you are ready.';
+          }
+          else if (state.phase === 'countdown') placedWords = 'Get ready: the race starts on green.';
+          else if (state.phase === 'finished' || state.finished) placedWords = '';
+        }
+        showHint(coaching.update(), placed ? { aim: placedWords } : {
+          aim: aiming,
+          otherwise: 'Put the outline where the track should go: it is about 2 m long.',
+        });
+        $('place-btn').disabled = !canPlace();
+      }
+
+      if (placed) {
+        // The race waits while you cannot see it, and goes on a moment after it is back.
+        const reason = waitsFor();
+        if (reason) {
+          waiting = reason;
+          backFor = 0;
+        } else if (waiting) {
+          backFor += delta;
+          if (backFor >= BACK_FOR_S) waiting = null;
+        }
+        readGamepads();
+        Object.assign(race.input, driving());
+        if (!waiting) race.step(delta);
+        else race.input.use = false;
+        const events = race.takeEvents();
+        set.react(events);
+        sounds.hear(events, 0);
+        tell(events);
+        const state = race.state();
+        sounds.drive(state, !waiting);
+        if (state.finished && !cardShown && race.phase !== 'countdown') showCard(state);
+        if (race.phase !== lastPhase) {
+          lastPhase = race.phase;
+          showPlaced();
+        }
+      }
+      if (set.root.visible) set.update(delta, camera, renderer);
+      if (!$('banner').hidden && performance.now() > bannerUntil) $('banner').hidden = true;
+
+      const now = performance.now();
+      if (now - since < 250) return;
+      setText('fps', ((drawn * 1000) / (now - since)).toFixed(0));
+      setText('level', levelLabel(session));
+      showWords();
+      drawn = 0;
+      since = now;
+    }
+
+    // ---------------------------------------------------------------- made
+
+    const ready = prepareSession({ capture: true, phoneHeight: PHONE_HEIGHT }).then((prepared) => {
+      ({ THREE, session, camera, renderer } = prepared);
+      const { scene } = prepared;
+      wireCapture(session, { dock: $('dock') });
+      light = prepareRenderer(THREE, renderer, scene);
+      raycaster = new THREE.Raycaster();
+      up = new THREE.Vector3(0, 1, 0);
+      floor = new THREE.Plane(up.clone(), ASSUMED_FLOOR);
+
+      race = new Race(undefined, { seed: seeds });
+      set = new KartSet(THREE, race);
+      set.root.visible = false;
+      scene.add(set.root);
+      guesses = new GuessedFloor(THREE, session, camera);
+      growth = new Growth(session);
+
+      reticle = new THREE.Group();
+      solid = trackOutline(THREE, set);
+      dashed = trackOutline(THREE, set, { dashed: true });
+      dashed.visible = false;
+      reticle.add(solid, dashed);
+      reticle.visible = false;
+      scene.add(reticle);
+
+      coaching = new Coaching(session);
+      session.onFrame(onFrame);
+      session.onReset(forget);
+      // Sizes become known (the floor found, or distances measured): a track
+      // on ground the engine found grows into its real size.
+      session.onRescale(() => {
+        if (!placed || guesses.waits(set.root) || session.scaleFrom === 'scene') return;
+        growth.to(set.root, 1);
+        sizedBy = session.scaleFrom;
+        showWords();
+      });
+      // Where the page is not shown over the view (a headset): the trigger
+      // puts the track down, then uses the pick-up.
+      session.onSelect(() => {
+        if (session.can.overlay) return;
+        sounds.begin();
+        if (!placed) place();
+        else race.input.use = true;
+      });
+      Object.assign(window.quarDemo, {
+        set,
+        race,
+        guesses,
+        sounds,
+        kartNow: () => ({
+          placed,
+          holds: session.holds(set.root),
+          located: session.located(set.root),
+          visible: set.root.visible,
+          root: set.root.position.toArray(),
+          quaternion: set.root.quaternion.toArray(),
+          scale: set.root.scale.x,
+          footprint: { ...set.footprint },
+          placedFrom,
+          sizedBy,
+          ring: reticle.visible ? reticle.position.toArray() : null,
+          assumed,
+          waiting,
+          card: !$('race-card').hidden,
+          input: { ...race.input },
+          guess: !placed || !fromGuess ? null : guesses.waits(set.root) ? 'waiting' : 'set',
+          // Your kart in the room: where it is, and which way its nose points.
+          yours: placed ? set.toWorld(race.you.x, race.you.z).toArray() : null,
+          ...race.state(),
+        }),
+      });
+      return prepared;
+    });
+
+    wireSessionStart(ready, { started: forget, ended: forget });
+
+    wireStick($('go-stick'), 'y', (value) => { sticks.throttle = value; });
+    wireStick($('steer-stick'), 'x', (value) => { sticks.steer = -value; });
+
+    const drift = $('drift-btn');
+    const holdDrift = (on) => {
+      driftHeld = on;
+      drift.classList.toggle('held', on);
+      drift.setAttribute('aria-pressed', String(on));
+    };
+    drift.addEventListener('pointerdown', (event) => {
+      sounds.begin();
+      drift.setPointerCapture?.(event.pointerId);
+      holdDrift(true);
+      event.preventDefault();
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) drift.addEventListener(type, () => holdDrift(false));
+    // From the keyboard or a screen reader, a press turns it on and off.
+    drift.addEventListener('click', (event) => {
+      if (event.detail === 0) holdDrift(!driftHeld);
+    });
+
+    $('use-btn').addEventListener('click', () => {
+      if (race) race.input.use = true;
+    });
+    $('place-btn').addEventListener('click', () => {
+      sounds.begin();
+      place();
+    });
+    $('race-btn').addEventListener('click', startRace);
+    $('again-btn').addEventListener('click', startRace);
+    $('close-btn').addEventListener('click', () => {
+      $('race-card').hidden = true;
+      if (race) race.practise();
+      showPlaced();
+    });
+    $('move-btn').addEventListener('click', () => {
+      if (set) takeUp();
+    });
+    $('sound-btn').addEventListener('click', () => {
+      const on = !sounds.on;
+      sounds.setOn(on);
+      if (on) sounds.begin();
+      $('sound-btn').setAttribute('aria-checked', String(on));
+      setText('sound-btn', on ? 'On' : 'Off');
+    });
+    document.addEventListener('visibilitychange', () => sounds.rest(document.hidden));
+    setInterval(() => {
+      if (!sounds.context) return;
+      setText('sound', sounds.on ? (sounds.context.state === 'running' ? 'Made on this phone' : 'Waiting') : 'Off');
+    }, 500);
+</script>

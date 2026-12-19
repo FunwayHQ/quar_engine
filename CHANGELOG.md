@@ -13,6 +13,17 @@ All notable changes to QUAR Engine are documented in this file.
   user's word: "works fine"), on the QUAR engine. Not yet tried on
   Android; the React tutorial's page not yet on either phone.
 
+### Tried on a headset
+
+- **The hoop works on a Meta Quest 3** (2026-12-19, the user's word: "it
+  works fine on Quest 3"), the first demo seen on a real headset, as
+  published with the panel in the view (`308c20f`). The trigger hung the
+  hoop where the controller pointed at a wall and threw balls along the
+  controller's ray, the panel was pressed, and the sounds were heard. The
+  browser was not said. The hoop's page, the landing page, its questions,
+  `llms.txt`, the READMEs and the skill say so; every other demo has been
+  tried only on IWER's emulated Meta Quest 3.
+
 ### Fixed
 
 - **Glasswell: a drag slides the piece along the side it runs along as
@@ -31,6 +42,27 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Made
 
+- **The hoop's sounds, rendered to listen to** (2026-12-19;
+  `tests/site/video/music/hoop-sounds.mjs`): every sound of the hoop
+  demo, played in order by its own `HoopSounds` in an offline audio
+  context, as the user heard them before choosing them ("Good as they
+  are"), written to `$QUAR_VIDEO_OUT/music/hoop-sounds.wav` with each
+  sound's peak and level. It was a scratch script until the user asked
+  for every music script to be kept in the repository; QUAR's and
+  Glasswell's themes were there already.
+- **Skidway's video** (2026-12-19; not on the site, and no video file in
+  the repository): upright, 30 s, the race first and QUAR at the end, as
+  Glasswell's, with a theme of its own (`music/skidway.js`: C major, 120 a
+  minute, the start lights' beeps on the beat, an engine's rev, a fanfare
+  as the karts arrive). Five shots of the race in the made-up room,
+  filmed from the page itself: the track put down, the lights going out,
+  a drift through the long left sweep whose violet boost lands on the
+  downbeat at 10 s, two thumbs on the transmitter's sticks (touches made
+  where the drawn fingertips are, the right one steering as a calm driver
+  would), and a walk round the track while the race runs; then the door
+  to the sea and the rocket, then a card. A shot may put its words at the
+  top of the picture (`wordsAt: 'top'`), the veil turned with them.
+  `sh tests/site/video/make-skidway.sh` makes it again.
 - **Glasswell's video** (2026-12-18; not on the site, and no video file in
   the repository): upright, 30 s, the game first and QUAR at the end, with
   a theme of its own (marimba and glass, 120 a minute). Five shots of the
@@ -39,6 +71,67 @@ All notable changes to QUAR Engine are documented in this file.
   then a card. `sh tests/site/video/make-glasswell.sh` makes it again.
 
 ### Added
+
+- **Skidway, a kart race on your floor** (2026-12-19; `kart-demo.html`,
+  `quar-kart.js`, `quar-kart-race.js`). A toy race track about 2.2 by
+  1.4 m put down on the floor as the railway is, and four closed toy karts
+  with no one to be seen inside, a game of its own design. You drive yours
+  like a radio-controlled car, with two sticks on the screen (the left to
+  go, brake and back; the right to steer as far as it is pushed), the
+  keyboard at a desk, or a Quest's thumbsticks. Free driving first, then a
+  race against three rivals over three laps: lights, boost pads, gems that
+  give a turbo, a shield or oil, a drift whose sparks turn amber then
+  violet and end in a boost, bumps, the place and the lap on the readout,
+  a card at the end, and the best lap kept on the device. The race is a
+  module of its own with no Three.js (Node runs a whole race); the karts,
+  the track and the sounds are made in code. Five site tests: the made-up
+  room (the keys and sticks, a race of three laps), seven phone sizes, the
+  engine, IWER as a phone and as a headset. Not tried on a phone or a
+  headset (`documentation/PHONE-CHECKS.md`, check 34).
+- **Every demo that places things, on a headset** (2026-12-19, phase 15
+  round 2). Each was run on IWER's emulated Meta Quest 3, and what a
+  trigger alone could not do was put right.
+  - **A trigger held on a thing drags it** (`Gestures`): where the
+    controller's ray lands, its base kept where it was from where the ray
+    first met the plane it stands on, until the trigger is let go. The
+    ray takes it within a degree and a half of its box at its distance
+    (`GRAB_MARGIN_DEG`), but not from inside the box: a controller held
+    within a thing (a person standing in a virtual armchair beside them)
+    points past it. The model, the splat and the room planner have it.
+  - **A press goes to what its ray meets nearest** (`ARSession`): the
+    takers of presses (`takePresses`: the panel, `Gestures`) are offered
+    a press by how far along its ray each meets it, then the rest, the
+    latest given first. Before, the latest given came first, and a press
+    on the panel with a placed thing behind it could go to the thing.
+  - **Coaching on a headset** (`can.worldSpace`): no advice to slow down
+    (a head turns as fast as it likes, and the headset keeps up), and
+    `detail`, `slowly`, `lookBack` and `surfaces` say what to look at or
+    point a controller at (`HEADSET_COACHING_WORDS`). The demos' own hints
+    are put in a headset's words too (`forHeadset` in `quar-demo.js`):
+    "Point a controller at a wall.", "Hold a trigger on it to move it.
+    Turn it and size it with the buttons.", "Pull a trigger to shoot along
+    the controller."
+  - **The toy ship's waves start where a controller points at the
+    water** (`rippleWhereSeen(camera, ray)`), and **the room planner's
+    trigger on a placed piece chooses it** (`chooseAlong`), putting down
+    the piece chosen only where it meets none. A piece put down with the
+    trigger is chosen, as one put down with Place is, so the controller
+    can move it at once.
+  - **Site tests** (the describe block "every demo on a headset", and one
+    each for the model, the splat and the room planner): the AR cube put
+    ahead from the panel and with the trigger; a picture hung on a wall
+    with the trigger and taken down from the panel; the rocket's pad on
+    the floor and its launch from the panel; the ship's tank on the table,
+    waves where the controller points (within 5 mm) and from the panel;
+    the railway on the table, stopped, started and whistled from the
+    panel; the door stood on the floor, opened from the panel and walked
+    through into the sea and out; the heart on the table, slowed, cut open
+    and compared from the panel; the armchair and a splat dragged along
+    the floor with the trigger held (within 3 cm of where the ray puts
+    them), made larger and turned from the panel; a planner piece chosen
+    with the trigger and dragged. Each held within 1 mm while the headset
+    walks, gone when the AR view ends, the panel saying nothing of a
+    phone. Not on any real headset (`documentation/headset.md`, step 8).
 
 - **The page's controls in a headset's view** (2026-12-19, phase 15
   round 1). A headset's browser shows nothing of the page over its AR view,

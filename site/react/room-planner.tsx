@@ -461,6 +461,17 @@ export class Room {
     if (this.pieces.length) this.set([]);
   }
 
+  /** The piece a line meets first (`origin`, `direction`, in the world), its outline on the floor aside; null where it meets none. */
+  pieceAlong(origin: ArrayLike<number>, direction: ArrayLike<number>): number | null {
+    const caster = new THREE.Raycaster(new THREE.Vector3(origin[0], origin[1], origin[2]), new THREE.Vector3(direction[0], direction[1], direction[2]).normalize());
+    let best: { id: number; distance: number } | null = null;
+    for (const [id, group] of this.groups) {
+      const hit = caster.intersectObject(group, true).find((h) => (h.object as THREE.Mesh).isMesh && (h.object as THREE.Mesh).geometry !== SQUARE);
+      if (hit && (!best || hit.distance < best.distance)) best = { id, distance: hit.distance };
+    }
+    return best ? best.id : null;
+  }
+
   /** Each piece's footprint on the floor as it stands now: four corners (x, z), from its front left round. */
   footprints(): Map<number, Array<[number, number]>> {
     const out = new Map<number, Array<[number, number]>>();
@@ -1061,6 +1072,8 @@ interface Shared {
   kind: KindName;
   yaw: number;
   gestures: Gestures | null;
+  /** Choose a piece placed (null for none), as a tap on it does. */
+  choose: ((id: number | null) => void) | null;
 }
 
 function App({ store, room, furniture, panel, shared }: { store: ARStore; room: Room; furniture: Furniture; panel: HTMLElement; shared: Shared }) {
@@ -1072,6 +1085,12 @@ function App({ store, room, furniture, panel, shared }: { store: ARStore; room: 
     setKindNow(name);
   };
   const [chosen, setChosen] = useState<number | null>(null);
+  useEffect(() => {
+    shared.choose = setChosen;
+    return () => {
+      shared.choose = null;
+    };
+  }, [shared]);
   const [gestures, setGestures] = useState<Gestures | null>(null);
   const [plan, setPlan] = useState<PlanState>({ prints: [], eye: null, looking: null });
   const [overlapping, setOverlapping] = useState<Set<number>>(() => new Set());
@@ -1121,13 +1140,8 @@ function App({ store, room, furniture, panel, shared }: { store: ARStore; room: 
       const rect = stage.getBoundingClientRect();
       const sight = session.lineOfSight((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
       if (!sight) return;
-      const caster = new THREE.Raycaster(new THREE.Vector3().fromArray(sight.origin), new THREE.Vector3().fromArray(sight.direction));
-      let best: { id: number; distance: number } | null = null;
-      for (const [id, group] of room.groups) {
-        const hit = caster.intersectObject(group, true).find((h) => (h.object as THREE.Mesh).isMesh && (h.object as THREE.Mesh).geometry !== SQUARE);
-        if (hit && (!best || hit.distance < best.distance)) best = { id, distance: hit.distance };
-      }
-      if (best) setChosen(best.id);
+      const met = room.pieceAlong(sight.origin, sight.direction);
+      if (met !== null) setChosen(met);
     };
     stage.addEventListener('pointerdown', down);
     stage.addEventListener('pointerup', up);
@@ -1229,6 +1243,8 @@ export interface RoomPlanner {
   gestures(): Gestures | null;
   /** Put the piece chosen in the catalogue down where the outline is (a headset's trigger); its number, or null. */
   putDown(): number | null;
+  /** Choose the piece placed that a line meets first (a headset controller's ray, `session.pointer()`); its number, or null where it meets none. */
+  chooseAlong(ray: { origin: ArrayLike<number>; direction: ArrayLike<number> } | null): number | null;
   ready: Promise<{ session: ARSession; renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.Camera }>;
 }
 
@@ -1242,7 +1258,7 @@ export function startRoomPlanner({ scene, panel, options, models }: { scene: HTM
   const store = createAR(options);
   const room = new Room();
   const furniture = new Furniture(new URL(models, document.baseURI).href);
-  const shared: Shared = { kind: 'sofa', yaw: 0, gestures: null };
+  const shared: Shared = { kind: 'sofa', yaw: 0, gestures: null, choose: null };
   createRoot(scene).render(
     <StrictMode>
       <App store={store} room={room} furniture={furniture} panel={panel} shared={shared} />
@@ -1252,12 +1268,21 @@ export function startRoomPlanner({ scene, panel, options, models }: { scene: HTM
     const hit = store.aim;
     const session = store.session;
     if (!hit || !session?.running || session.scaleFrom === 'scene') return null;
-    return room.add(shared.kind, [hit.position[0], hit.position[1], hit.position[2]], shared.yaw);
+    const id = room.add(shared.kind, [hit.position[0], hit.position[1], hit.position[2]], shared.yaw);
+    // Chosen, as Place chooses it: the controller can move it at once.
+    shared.choose?.(id);
+    return id;
+  };
+  const chooseAlong = (ray: { origin: ArrayLike<number>; direction: ArrayLike<number> } | null): number | null => {
+    if (!ray) return null;
+    const met = room.pieceAlong(ray.origin, ray.direction);
+    if (met !== null) shared.choose?.(met);
+    return met;
   };
   const ready = Promise.all([store.ready(), furniture.loaded]).then(([session]) => {
     const parts = store.parts;
     if (!parts) throw new Error('The canvas went before the session was made.');
     return { session, renderer: parts.renderer, scene: parts.scene, camera: parts.camera };
   });
-  return { store, room, furniture, gestures: () => shared.gestures, putDown, ready };
+  return { store, room, furniture, gestures: () => shared.gestures, putDown, chooseAlong, ready };
 }

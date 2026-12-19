@@ -20,6 +20,7 @@ export { PANEL_PX_PER_M, PANEL_WIDTH, cut, layOut, sameTarget, shareAlong, targe
 export type { LayOutOptions, Measure, PanelBox, PanelDraw, PanelLayout, PanelTarget } from './panel/layout';
 export {
   GESTURE_QUIET_MS,
+  GRAB_MARGIN_DEG,
   GRAB_MARGIN_PX,
   Gestures,
   PINCH_DEAD,
@@ -47,6 +48,7 @@ export {
   COACHING_SETTLE_MS,
   COACHING_SHOWN_AT_LEAST_MS,
   COACHING_WORDS,
+  HEADSET_COACHING_WORDS,
   SettledAdvice,
   adviceFor,
   coachingState,

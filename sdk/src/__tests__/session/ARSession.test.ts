@@ -439,6 +439,44 @@ describe('ARSession.hitTest and pointer', () => {
     expect(session.metAlong(right)).toBeNull();
     expect(session.hitTest()).toBe(aside);
   });
+
+  it('offers a press first to what its ray meets nearest, then to the rest, the latest given first', async () => {
+    const backend = fakeBackend({ aim: jest.fn(() => ahead), pointer: jest.fn(() => right) });
+    const { session } = await sessionOn(backend);
+    (session as any).isRunning = true;
+    const asked: string[] = [];
+    const taker = (name: string, at: () => number | null, takes = true): ARPressTaker => ({
+      meets: at,
+      pressStart: () => {
+        asked.push(name);
+        return takes;
+      },
+      pressEnd: () => undefined,
+    });
+    // A thing placed 2 along the ray, a panel in front of it at 0.5: given
+    // after the panel, the thing would be asked first; the panel is nearer.
+    let thingAt: number | null = 2;
+    let panelAt: number | null = 0.5;
+    session.takePresses(taker('panel', () => panelAt, false));
+    session.takePresses(taker('thing', () => thingAt));
+    session.takePresses(taker('anything', () => null, false));
+    const host = (session as any).host;
+    expect(host.pressStart(right)).toBe(true);
+    expect(asked).toEqual(['panel', 'thing']);
+    host.pressEnd(right.id, right, true);
+    // The panel moved behind the thing: the thing first.
+    asked.length = 0;
+    panelAt = 3;
+    expect(host.pressStart(right)).toBe(true);
+    expect(asked).toEqual(['thing']);
+    host.pressEnd(right.id, right, true);
+    // Neither met: offered to all, the latest given first.
+    asked.length = 0;
+    thingAt = null;
+    panelAt = null;
+    expect(host.pressStart(right)).toBe(true);
+    expect(asked).toEqual(['anything', 'thing']);
+  });
 });
 
 describe('ARSession.turnRate', () => {

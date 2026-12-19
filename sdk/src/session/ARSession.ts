@@ -487,9 +487,10 @@ export class ARSession {
 
   /**
    * Let something drawn in the view (a panel of the page's controls,
-   * `XRPanel`) take presses: a trigger pulled or a hand pinched along a ray
-   * is offered to it first (the latest given first), and a press it takes
-   * never reaches `onSelect`. Gives a function that stops it.
+   * `XRPanel`; a thing that `Gestures` drags) take presses: a trigger pulled
+   * or a hand pinched along a ray is offered first to what the ray meets
+   * nearest, then to the rest (the latest given first), and a press one
+   * takes never reaches `onSelect`. Gives a function that stops it.
    */
   takePresses(taker: ARPressTaker): () => void {
     this.takers = [taker, ...this.takers.filter((one) => one !== taker)];
@@ -513,8 +514,21 @@ export class ARSession {
     return nearest;
   }
 
+  /**
+   * A press is offered first to what its ray meets nearest (a panel in front
+   * of a thing placed, and not the thing behind it), then to the rest, the
+   * latest given first.
+   */
   private pressStart(ray: ARPointer): boolean {
-    for (const taker of this.takers) {
+    const offered = this.takers
+      .map((taker, order) => ({ taker, order, at: taker.meets?.(ray) ?? null }))
+      .sort((a, b) => {
+        if (a.at !== null && b.at !== null) return a.at - b.at || a.order - b.order;
+        if (a.at !== null) return -1;
+        if (b.at !== null) return 1;
+        return a.order - b.order;
+      });
+    for (const { taker } of offered) {
       if (!taker.pressStart(ray)) continue;
       this.pressing.set(ray.id, taker);
       return true;

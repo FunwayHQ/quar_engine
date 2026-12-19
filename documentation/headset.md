@@ -1,11 +1,14 @@
 # Headsets: what to try
 
-Written on 2026-12-18, before any headset has been tried. Nothing here has
-been seen on a real headset. Everything QUAR says about headsets comes from
-its code and from the site tests, which run on IWER's emulated Meta Quest 3
-(its controllers, in a made-up office). There is no headset to hand yet:
-this list is for when there is one. A Quest 3 is assumed below; on another
-headset, say which.
+Written on 2026-12-18, before any headset had been tried. **First report
+from a real headset** (2026-12-19, a Meta Quest 3, the site as of
+`308c20f`): the hoop demo works ("it works fine on Quest 3"). The trigger
+hung the hoop where the controller pointed at a wall, threw balls along the
+controller's ray, the panel in the view was pressed, and the sounds were
+heard. The browser and its version were not said. Everything else below
+comes from QUAR's code and from the site tests, which run on IWER's
+emulated Meta Quest 3 (its controllers, in a made-up office). A Quest 3 is
+assumed below; on another headset, say which.
 
 Phase 15 (headset support), round 1 (2026-12-19), added a panel drawn
 inside the view: each demo's hint, readings and buttons (and the lungs' and
@@ -15,6 +18,14 @@ little below the eyes, comes round after them once they have turned well
 away, and has **Pin here** (leave it where it is in the room; **Follow me**
 undoes it) and **Fold** at its top. It too has been tried only on the
 emulated Quest 3. Step 6 is about it.
+
+Round 2 (2026-12-19) ran every demo that places things on the emulated
+Quest 3, and put right what a trigger alone could not do: the model and the
+splat are dragged with a trigger held on them, the room planner's trigger
+on a placed piece chooses it, the ship's waves start where the controller
+points at the water, and the hints and coaching speak of looking and
+pointing a controller, never of a phone. Step 3 lists what to try in each,
+and step 8 the new things.
 
 ## Before you start
 
@@ -80,16 +91,17 @@ down. For each one:
 | [Walls](https://engine.quar.pro/wall-demo.html) | Hangs a picture where the ray meets a wall | Flat on the wall, upright, 40 cm wide |
 | [Toy rocket](https://engine.quar.pro/rocket-demo.html) | First pull: the pad on the floor. Second: lift-off | About 55 cm tall; the flight, the parachute, the landing |
 | [A-Frame scene](https://engine.quar.pro/aframe-demo.html) | Puts a shape where the ring is: a box, a ball, a cylinder and a cone in turn | The ray drawn, the shape standing on the surface |
-| [Toy ship](https://engine.quar.pro/ship-demo.html) | First pull: the tank. Then: waves | A tank 50 cm long; the ship sailing; the glass and water |
+| [Toy ship](https://engine.quar.pro/ship-demo.html) | First pull: the tank. Then: waves where the controller points at the water | A tank 50 cm long; the ship sailing; the glass and water |
 | [Toy railway](https://engine.quar.pro/railway-demo.html) | First pull: the railway. Then: stop and go | About 90 by 57 cm; every car on its rails |
 | [Door to the sea](https://engine.quar.pro/portal-demo.html) | First pull: the door. Then: open and shut | A doorway 2.05 m high; the sea only through it. Walk through it: the sea all round, the room seen back through the doorway |
-| [Your own 3D model](https://engine.quar.pro/model-demo.html) | Puts the armchair down (choose the fabric first) | Its real size (85 cm wide, 1.07 m high), its shadow |
-| [Gaussian splats](https://engine.quar.pro/splat-demo.html) | Puts the potted plant down | Its real size; whether it draws smoothly with two eyes to draw |
+| [Your own 3D model](https://engine.quar.pro/model-demo.html) | Puts the armchair down (choose the fabric first). Then hold the trigger on it to drag it | Its real size (85 cm wide, 1.07 m high), its shadow; Larger, Smaller and the turns on the panel |
+| [Gaussian splats](https://engine.quar.pro/splat-demo.html) | Puts the potted plant down. Then hold the trigger on it to drag it | Its real size; whether it draws smoothly with two eyes to draw |
 | [Lungs](https://engine.quar.pro/lungs-demo.html) and [heart](https://engine.quar.pro/heart-demo.html) | First pull: the lungs or the heart on its stand. Then: the story plays | Life size; smooth? (the heaviest drawing of all the demos) |
-| [Hoop](https://engine.quar.pro/hoop-demo.html) | First pull: the hoop on a wall. Then: a throw along the ray | The rim at a real hoop's size; the ball's flight and bounces; the sounds |
+| [Hoop](https://engine.quar.pro/hoop-demo.html) | First pull: the hoop on a wall. Then: a throw along the ray | **Seen working on 2026-12-19** (hung, thrown, the panel, the sounds). Still to say: the rim at a real hoop's size? |
 | [Sticky notes](https://engine.quar.pro/sticky-notes.html) | Sticks the note you wrote before Start on the wall the ray meets | Flat on the wall, about 15 cm a side |
-| [Room planner](https://engine.quar.pro/room-planner.html) | Puts the piece you chose before Start on the floor | Its real size, facing you, its shadow |
+| [Room planner](https://engine.quar.pro/room-planner.html) | Puts the piece chosen on the panel on the floor. On a placed piece: chooses it; held: drags it | Its real size, facing you, its shadow |
 | [Glasswell](https://engine.quar.pro/glasswell.html) | First pull: the well on a table. Then: drop the piece. On the panel: move, turn and tip it, pause, go on, a new game | The well 20 cm square; the pieces falling; the moves go the way they look from where you stand |
+| [Skidway](https://engine.quar.pro/kart-demo.html) | First pull: the track on the floor. Then: use the pick-up. The left thumbstick goes and brakes, the right one steers, a grip drifts; on the panel, start the race | About 2.2 by 1.4 m; your kart going the way the sticks say (right is right); the lights, the laps and the card on the panel |
 
 ## 4. What should not work yet: confirm what happens
 
@@ -151,3 +163,24 @@ should say so on its page rather than fail silently. Say what each one does:
   swim against the room as you turn?
 - Which demos stutter? Is it worse up close, where a model fills the view?
 - After ten minutes: how warm is the headset, and how much battery went?
+
+## 8. New in round 2 (2026-12-19)
+
+- **The hints speak to a headset.** In each demo, read the hint on the
+  panel: it should ask you to point a controller, or to look somewhere,
+  and never mention a phone, a camera, a tap, a swipe or fingers. Nor
+  should it ever ask you to slow down.
+- **Drag with the trigger.** Put the armchair (or the plant) down, then
+  point at it, hold the trigger, move the controller to point at another
+  place on the floor, and let go. Does it slide there, its foot where your
+  ray was, without jumping as you start? Does it stay put afterwards? Try
+  it with a table between: does it step up onto the table?
+- **Standing right next to something.** Stand beside the armchair made
+  large, and press the panel: does the press reach the panel, or does the
+  armchair take it? (A ray that meets the armchair before the panel is the
+  armchair's.)
+- **Choose in the room planner.** Put two pieces down, then pull the
+  trigger on the first one: is it chosen (its row on the panel), with
+  nothing new put down?
+- **The ship's waves.** Point at a spot of the water and pull the trigger:
+  does a ring of waves start there?

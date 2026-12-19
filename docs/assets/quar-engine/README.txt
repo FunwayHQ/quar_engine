@@ -149,7 +149,7 @@ on which A-Frame's own Three.js puts the browser's AR pose).
 | `hitTest(x?, y?)` | What the line of sight through a point of the stage (0 to 1 across it; the middle where only one is given) lands on: `{ position, normal, upright, distance, kind, surface, points }`, or null. Without arguments, where the person aims: the middle of the view on a phone, the ray of a controller or hand on a headset (below). `kind` is `surface` (a surface found), or on the engine `points` (mapped points that lie level together but are no surface yet) or `beyond` (a floor or a wall continued past what is mapped of it). |
 | `lineOfSight(x, y)`, `seenAt(position)`, `stage` | The line of sight through a point of the stage (`{ origin, direction }` in the session's world), and where a point of the world is seen on the stage (`[x, y]`, 0 to 1 across and down; null behind the camera): both from where the camera is drawn from in this frame, answered at once on every back end, null before the session runs. `stage` is the element the AR view fills. |
 | `pointer()` | On a headset, the ray of the controller or hand the person aims with: `{ id, origin, direction, hand }` in the session's world (`hand` is `left`, `right` or `none`; `id` a number that stays the source's). Null on a phone and on the engine. `pointers()` gives every one, and a gaze-and-pinch while it lasts. |
-| `takePresses(taker)`, `metAlong(ray)` | For something drawn in the view that takes presses itself, as `XRPanel` does: a press its `pressStart(ray)` takes is its own until `pressEnd`, and never `onSelect`; `meets(ray)`, how far along a ray it is met, stops `PointerRay` there and keeps `hitTest()` where it last aimed in the room. Returns a function that stops it. |
+| `takePresses(taker)`, `metAlong(ray)` | For something drawn in the view that takes presses itself, as `XRPanel` and `Gestures` do: a press is offered first to the taker its ray meets nearest (`meets(ray)`), then to the rest, the latest given first; one its `pressStart(ray)` takes is its own until `pressEnd`, and never `onSelect`; `meets(ray)`, how far along a ray it is met, stops `PointerRay` there and keeps `hitTest()` where it last aimed in the room. Returns a function that stops it. |
 | `surfaces`, `floor` | The floors, table tops and walls found: `{ id, upright, floor, centre, normal, outline, area, changed, label }`. `outline` is the corners in order, flat. `changed` is another number whenever the outline is: redraw by it. `label` is what the browser takes the surface for (`floor`, `wall`, `table`, ...), where it says. |
 | `hold(object)`, `release(object)`, `releaseAll()`, `holds(object)`, `held` | Keep an object of the scene where it is now, while the back end puts its world right (on the engine's anchors, or the browser's). The object's own position and turn are taken for its place, so it has to sit in the scene itself. When the engine puts its world in metres, a held object is made larger or smaller with it, so it keeps its size against the scene. `held` lists what is held. |
 | `located(object)` | Whether the back end knows where a held object is against what the camera sees now. On the engine it does not while the tracker stands on a part of its map that it has not tied to the object's (after a swing that smeared the picture): the object is drawn at a best guess until its surroundings are seen again. |
@@ -165,7 +165,8 @@ on which A-Frame's own Three.js puts the browser's AR pose).
 ### Moving, turning and sizing with the fingers
 
 `Gestures` lets the person move, turn and size what the page has placed,
-with the fingers on a phone and with the mouse in the made-up room:
+with the fingers on a phone, with the mouse in the made-up room, and with a
+controller's trigger on a headset:
 
 ```typescript
 import { Gestures } from 'quar-engine';
@@ -207,6 +208,13 @@ turnLeftButton.onclick = () => gestures.turnBy(15);
   base (its back, for a thing hung). They turn it only once they have
   turned 5 degrees, and size it only once they have come 4% nearer or
   further apart, so that a pinch does not turn it nor a twist size it.
+- **A controller's trigger held on the thing** (a headset) drags it as a
+  finger does: where the controller's ray lands, the base kept where it was
+  from where the ray first met the plane it stands on, until the trigger is
+  let go. The ray takes it within a degree and a half of its box at its
+  distance (`GRAB_MARGIN_DEG`), and not from inside it (a person standing
+  in a virtual armchair points past it). Turning and sizing are the
+  buttons' there. Tried only on IWER's emulated Meta Quest 3.
 - **With a mouse** (the made-up room, `prefer: 'preview'`): a drag that
   starts on the thing moves it, and one that starts elsewhere still turns
   the view; Shift and a drag on the thing turns it (a drag across the whole
@@ -259,7 +267,8 @@ new place was found on a surface (`surface`) or on the plane it stood on
 `measure()` measures it again after its model was changed (it is measured
 when taken), and `detach()` stops the helper. Make one for each session;
 it takes one thing at a time (`take` lets go of the one before, which stays
-where it is). None of it has been tried on a phone yet.
+where it is). The fingers and the buttons have been tried on an iPhone, on
+the engine; not on Android, and the trigger on no real headset.
 
 ### Coaching
 
@@ -297,6 +306,13 @@ topic's usual one, and `options` may be changed at any time (a page that no
 longer needs a floor once its thing stands on one).
 `adviceFor(coachingState(session), options)` gives the advice of the
 moment, unsettled.
+
+On a headset (`can.worldSpace`) there is no phone to speak of: `tooFast` is
+never given (a head turns as fast as it likes, and the headset's own
+tracking keeps up), and `detail`, `slowly`, `lookBack` and `surfaces` say
+what to look at or point a controller at ("Point a controller at the floor
+or a table."; `HEADSET_COACHING_WORDS` has the rest). The page's own
+`words` still come first.
 
 Why 3 degrees a frame: at 70 degrees across a frame 640 pixels long, a turn
 of 3 degrees moves the picture 24 pixels from one frame to the next, and the
@@ -445,8 +461,15 @@ const panel = new XRPanel(THREE, session, { from: '.hint, .actions, [data-xr-pan
 scene.add(panel.object);
 ```
 
-This has been tried only on IWER's Meta Quest 3, with its controllers: on
-no headset. Hands are taken the same way and have not been tried. Pointers
+A press goes to whatever its ray meets nearest, among the panel and
+anything else that takes presses (`takePresses`), such as `Gestures`
+holding a placed thing; one that meets none is `onSelect`.
+
+On a real headset, a Meta Quest 3, the hoop demo has been seen working by
+eye (2026-12-19: the hoop hung and balls thrown with the trigger, the panel
+pressed, its sounds heard); everything else only on IWER's Meta Quest 3,
+with its controllers. Hands are taken the same way and have not been
+tried. Pointers
 that last only as long as a pinch (gaze and pinch, as on Apple Vision Pro)
 press the panel while the pinch lasts (not tried, not even in an emulator);
 the middle of the view is the aim in the room there, and a pinch elsewhere

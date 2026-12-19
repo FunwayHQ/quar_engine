@@ -9,9 +9,10 @@
  *   node tests/site/video/shots-room.mjs [--stills] [shot ...]
  *
  * Shots: portal, phones-left, phones-right, hit, railway, rocket, wall,
- * armchair, heart, lungs, and Glasswell's for its own video (glass-place,
- * glass-play, glass-clear, glass-round, glass-close) (all of them if none
- * is named). With --stills, a
+ * armchair, heart, lungs, Glasswell's for its own video (glass-place,
+ * glass-play, glass-clear, glass-round, glass-close), and Skidway's for its
+ * own (kart-place, kart-lights, kart-drift, kart-sticks, kart-round) (all
+ * of them if none is named). With --stills, a
  * few frames of each go to stills/ instead, for looking at the framing.
  */
 import { launch, phonePage, hideChrome, setView, press, runFrames, sharpen, film, waitForQuiet, SITE, FPS, ease, easeInOut, lerp, lerp3 } from './lib.mjs';
@@ -680,6 +681,304 @@ function wellPlace(page) {
 }
 
 Object.assign(SHOTS, GLASS_SHOTS);
+
+// ----------------------------------------------------------------- Skidway
+
+/** Where Skidway's track is put down: on the open floor between the table and the wall behind, placed from straight in front. */
+const TRACK = [0, -1.5, -0.15];
+const TRACK_FROM = [0, -0.5, 1.05];
+
+/**
+ * Skidway opened in the made-up room, and (unless `place` is false) its
+ * track put down on the floor from in front, so that the set's axes are the
+ * room's: x to the right, +z towards the phone, its start line on the near
+ * straight, the karts running left to right along it.
+ */
+async function openSkidway(browser, { place = true, from = TRACK_FROM } = {}) {
+  const { context, page } = await openRoom(browser, 'kart-demo.html', '&seed=4');
+  await runFrames(page, 20, () => setView(page, aim(from, TRACK)));
+  await until(page, () => !document.getElementById('place-btn').disabled && !document.getElementById('place-btn').hidden, { what: 'the floor under the outline', tries: 600 });
+  if (place) {
+    await press(page, 'place-btn');
+    await until(page, () => window.quarDemo.kartNow().placed, { what: 'the track' });
+  }
+  return { context, page };
+}
+
+/** Places on the set (x along it, y up, z towards the phone it was put down from) in the room. */
+function onTheSet(page, points) {
+  return page.evaluate((points) => points.map(([x, y, z]) => window.quarDemo.set.toWorld(x, z, y).toArray()), points);
+}
+
+/** The race begun, every kart (yours too) driven by the race's own driver, and run until its first light is lit. */
+async function toTheFirstLight(page) {
+  await press(page, 'race-btn');
+  await page.evaluate(() => {
+    window.quarDemo.race.you.autopilot = true;
+  });
+  await until(page, () => window.quarDemo.race.lights >= 1, { frames: 1, what: 'the first light' });
+}
+
+/** The race as it stands, for the shots' notes. */
+function raceNow(page) {
+  return page.evaluate(() => {
+    const { phase, clock, lap, place, stage, boost, karts } = window.quarDemo.kartNow();
+    return { phase, clock: +clock.toFixed(2), lap, place, stage, boost: +boost.toFixed(2), karts: karts.map((kart) => ({ s: +kart.s.toFixed(2), lap: kart.lap })) };
+  });
+}
+
+/**
+ * A view that follows your kart round the track from behind and above,
+ * eased so that it swings round a bend as a camera on a boom would: `back`
+ * metres behind it along the track, `up` above, looking `ahead` metres
+ * along. The kart's body turns across the view as it drifts.
+ */
+function chase(page, { back = 0.5, up = 0.32, ahead = 0.3, lag = 0.3 } = {}) {
+  let cam = null;
+  return async () => {
+    const k = await page.evaluate(() => {
+      const { race, set } = window.quarDemo;
+      const you = race.you;
+      const along = race.circuit.at(you.s + 0.08);
+      return { at: set.toWorld(you.x, you.z).toArray(), along: [along.tx, 0, along.tz] };
+    });
+    const eye = [k.at[0] - k.along[0] * back, k.at[1] + up, k.at[2] - k.along[2] * back];
+    const look = [k.at[0] + k.along[0] * ahead, k.at[1] + 0.02, k.at[2] + k.along[2] * ahead];
+    if (!cam) cam = { eye, look };
+    const a = 1 - Math.exp(-1 / FPS / lag);
+    cam.eye = lerp3(cam.eye, eye, a);
+    cam.look = lerp3(cam.look, look, Math.min(1, a * 1.6));
+    return aim(cam.eye, cam.look);
+  };
+}
+
+/**
+ * Thumbs drawn over the page where a phone's screen recording shows
+ * touches (drawn only: the touches themselves go by `touchScreen`): a pad
+ * larger than a stick's knob, with a shadow, so that it reads as a thumb
+ * on the knob and not as the knob itself.
+ */
+function fingertips(page, points) {
+  return page.evaluate((points) => {
+    let marks = document.getElementById('touches');
+    if (!marks) {
+      marks = document.createElement('div');
+      marks.id = 'touches';
+      marks.style.cssText = 'position: fixed; inset: 0; pointer-events: none; z-index: 1000;';
+      for (let i = 0; i < 2; i += 1) {
+        const dot = document.createElement('i');
+        dot.style.cssText = 'position: absolute; width: 62px; height: 68px; margin: -30px 0 0 -31px; border-radius: 50% 50% 46% 46%; background: radial-gradient(circle at 50% 40%, rgba(255, 255, 255, 0.42), rgba(255, 236, 226, 0.22) 70%); border: 3px solid rgba(255, 255, 255, 0.92); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5), inset 0 -4px 8px rgba(0, 0, 0, 0.18);';
+        marks.append(dot);
+      }
+      document.body.append(marks);
+    }
+    [...marks.children].forEach((dot, finger) => {
+      dot.hidden = finger >= points.length;
+      if (points[finger]) {
+        dot.style.left = `${points[finger][0]}px`;
+        dot.style.top = `${points[finger][1]}px`;
+      }
+    });
+  }, points);
+}
+
+/**
+ * Touches on the screen as the browser has them from a touch screen
+ * (Chrome's own input, so that the page's sticks capture their fingers as
+ * they would on a phone): `type` touchStart, touchMove or touchEnd, each
+ * point [x, y] in CSS pixels, drawn as fingertips too.
+ */
+async function touchScreen(page, cdp, type, points) {
+  await cdp.send('Input.dispatchTouchEvent', {
+    type,
+    touchPoints: type === 'touchEnd' ? [] : points.map(([x, y], id) => ({ x, y, id, radiusX: 12, radiusY: 12, force: 1 })),
+  });
+  await fingertips(page, type === 'touchEnd' ? [] : points);
+}
+
+/** The middle of an element, in CSS pixels. */
+function middleOf(page, id) {
+  return page.evaluate((id) => {
+    const r = document.getElementById(id).getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height / 2];
+  }, id);
+}
+
+const KART_SHOTS = {
+  /** The outline on the floor, the track put down on it, and down to the grid where your kart waits. */
+  async 'kart-place'(browser, stills) {
+    const { context, page } = await openSkidway(browser, { place: false });
+    const start = [0.3, -0.45, 1.12];
+    let grid = null;
+    let end = null;
+    const view = async (t) => {
+      if (!grid && t > 0.9) [grid, end] = await onTheSet(page, [[-0.2, 0.02, 0.62], [-0.72, 0.45, 1.12]]);
+      if (!grid) return aim(lerp3(start, [0.26, -0.47, 1.1], t / 0.9), TRACK);
+      // Looking a little nearer than the set's middle, so that it stands above the words.
+      const s = easeInOut((t - 0.9) / 3.5);
+      const near = [TRACK[0], TRACK[1], TRACK[2] + 0.3 * ease((t - 0.9) / 0.8)];
+      return aim(lerp3([0.26, -0.47, 1.1], end, s), lerp3(near, grid, s));
+    };
+    await runFrames(page, 10, async () => setView(page, await view(0)));
+    await film(page, {
+      name: 'kart-place',
+      seconds: 4.5,
+      view,
+      actions: [{ at: 0.6, run: () => press(page, 'place-btn') }],
+      stills: stills && [0.3, 0.7, 1.2, 2.4, 4.4],
+      note: { page: 'kart-demo.html?tracking=preview&seed=4', track: TRACK },
+    });
+    console.log(`  kart-place: ${JSON.stringify(await raceNow(page))}`);
+    await context.close();
+  },
+
+  /** Low behind the grid: the gantry's lights, one a second, then green (3 s in), and the karts away. */
+  async 'kart-lights'(browser, stills) {
+    const { context, page } = await openSkidway(browser);
+    const [from, to, look, lookTo] = await onTheSet(page, [[-1.0, 0.4, 0.84], [-0.86, 0.36, 0.76], [0.08, 0.04, 0.47], [0.2, 0.03, 0.42]]);
+    await runFrames(page, 4, () => setView(page, aim(from, look)));
+    await toTheFirstLight(page);
+    const view = move(from, to, look, lookTo, 4.5, (s) => s);
+    await film(page, {
+      name: 'kart-lights',
+      seconds: 4.5,
+      view,
+      stills: stills && [0.1, 1.1, 2.1, 3.05, 3.6, 4.4],
+      note: { page: 'kart-demo.html?tracking=preview&seed=4', track: TRACK, goAt: 3 },
+    });
+    console.log(`  kart-lights: ${JSON.stringify(await raceNow(page))}`);
+    await context.close();
+  },
+
+  /**
+   * Following your kart into the long left-hander: it drifts from where the
+   * bend begins, the sparks turning amber then violet, and lets go two
+   * seconds in (the music's downbeat, ten seconds into the video): a boost.
+   */
+  async 'kart-drift'(browser, stills) {
+    const { context, page } = await openSkidway(browser);
+    await toTheFirstLight(page);
+    await until(page, () => window.quarDemo.race.phase === 'racing' && window.quarDemo.race.you.s > 2.2 && window.quarDemo.race.you.s < 2.6, { frames: 1, tries: 2000, what: 'your kart to near the long left sweep' });
+    // Your kart driven as the race's driver drives it, with the drift
+    // button held while it is armed and in the bend.
+    await page.evaluate(() => {
+      const { race } = window.quarDemo;
+      window.kartDrift = 'armed';
+      race.you.autopilot = false;
+      race.yourControl = function yourControl() {
+        const c = this.rivalControl(this.you, 1 / 30);
+        const drift = window.kartDrift === 'armed' && this.you.s >= 2.95 && this.you.s < 5.05;
+        // Let go, the thumb eases the steering under half for a moment:
+        // held further over, the race keeps the drift going by itself.
+        const most = window.kartDrift === 'off' && this.you.drift ? 0.45 : 0.88;
+        return { throttle: 1, steer: Math.max(-most, Math.min(most, c.steer)), drift, brake: false, use: this.input.use };
+      };
+    });
+    await until(page, () => window.quarDemo.race.you.s > 2.72, { frames: 1, tries: 300, what: 'your kart to the sweep' });
+    // High enough to pass over the start gantry (its beam 17 cm up) once the boost has taken the kart across the line.
+    const view = chase(page, { back: 0.42, up: 0.36, ahead: 0.24, lag: 0.35 });
+    const said = [];
+    const note = (at) => ({ at, run: async (page, t) => said.push({ t: +t.toFixed(2), ...(await page.evaluate(() => { const { you } = window.quarDemo.race; return { s: +you.s.toFixed(2), stage: you.stage, boost: +you.boost.toFixed(2), kind: you.boostKind }; })) }) });
+    await runFrames(page, 8, async () => setView(page, await view()));
+    await film(page, {
+      name: 'kart-drift',
+      seconds: 4.5,
+      view,
+      actions: [note(0.5), note(1.5), note(1.95), { at: 2.0, run: () => page.evaluate(() => { window.kartDrift = 'off'; }) }, note(2.1), note(3)],
+      stills: stills && [0.2, 0.8, 1.4, 1.95, 2.1, 2.6, 3.4, 4.4],
+      note: { page: 'kart-demo.html?tracking=preview&seed=4', track: TRACK, boostAt: 2 },
+    });
+    console.log(`  kart-drift: ${JSON.stringify(said)}`);
+    await context.close();
+  },
+
+  /**
+   * Two thumbs on the transmitter's sticks, driving your kart from the grid
+   * into the first bends: the steering each frame what the race's own
+   * driver would ask for, eased, so that the right thumb moves as a
+   * person's would; the view following from behind and above.
+   */
+  async 'kart-sticks'(browser, stills) {
+    const { context, page } = await openSkidway(browser);
+    await page.addStyleTag({ content: '#transmitter, #transmitter * { visibility: visible !important; } #sticks-said { visibility: hidden !important; }' });
+    const cdp = await page.context().newCDPSession(page);
+    const go = await middleOf(page, 'go-stick');
+    const steer = await middleOf(page, 'steer-stick');
+    const reach = 43;
+    const view = chase(page, { back: 0.55, up: 0.52, ahead: 0.15, lag: 0.35 });
+    await runFrames(page, 8, async () => setView(page, await view()));
+    let thumb = 0;
+    let push = 0;
+    const touch = () => [[go[0], go[1] - reach * push], [steer[0] + reach * thumb, steer[1]]];
+    const actions = [{ at: 0.3, run: () => touchScreen(page, cdp, 'touchStart', touch()) }];
+    for (let i = 10; i <= 132; i += 1) {
+      actions.push({
+        at: i / FPS,
+        run: async (page, t) => {
+          // A calm driver's steering: towards the racing line a little
+          // further ahead than the rivals look (the stick the other way round:
+          // right is -1 in the race), kept short of full lock, which would
+          // begin a drift by itself; the rivals' braking as the left thumb
+          // eased back.
+          const asked = await page.evaluate(() => {
+            const { race } = window.quarDemo;
+            const { you, circuit } = race;
+            const look = 0.3 + 0.25 * you.speed;
+            const ahead = circuit.at(you.s + look);
+            const across = circuit.line[circuit.index(you.s + look)];
+            const tx = ahead.x + ahead.lx * across - you.x;
+            const tz = ahead.z + ahead.lz * across - you.z;
+            const off = Math.atan2(-tz, tx) - you.heading;
+            const steer = Math.max(-1, Math.min(1, Math.atan2(Math.sin(off), Math.cos(off)) * 1.8));
+            return { steer, slow: race.rivalControl(you, 1 / 30).brake };
+          });
+          thumb += (Math.max(-0.85, Math.min(0.85, -asked.steer)) - thumb) * 0.6;
+          push = t < 0.75 ? (t - 0.3) / 0.45 : push + ((asked.slow ? 0.35 : 1) - push) * 0.3;
+          await touchScreen(page, cdp, 'touchMove', touch());
+          if (process.env.QUAR_KART_LOG && i % 15 === 0) console.log(`    ${t.toFixed(2)} s: thumb ${thumb.toFixed(2)}, push ${push.toFixed(2)}, ${JSON.stringify(await page.evaluate(() => { const { race } = window.quarDemo; return { s: +race.you.s.toFixed(2), steer: +race.input.steer.toFixed(2), heading: +race.you.heading.toFixed(2), drift: race.you.drift }; }))}`);
+        },
+      });
+    }
+    actions.push({ at: 4.45, run: () => touchScreen(page, cdp, 'touchEnd', []) });
+    await film(page, {
+      name: 'kart-sticks',
+      seconds: 4.5,
+      view,
+      actions,
+      stills: stills && [0.2, 0.9, 2.0, 3.0, 4.0],
+      note: { page: 'kart-demo.html?tracking=preview&seed=4', track: TRACK },
+    });
+    console.log(`  kart-sticks: ${JSON.stringify(await raceNow(page))}`);
+    await context.close();
+  },
+
+  /** Walking round the track while the race runs: it stays where it was put. */
+  async 'kart-round'(browser, stills) {
+    const { context, page } = await openSkidway(browser);
+    await toTheFirstLight(page);
+    await until(page, () => window.quarDemo.race.phase === 'racing' && window.quarDemo.race.clock > 6, { frames: 2, tries: 1000, what: 'the race under way' });
+    const [middle] = await onTheSet(page, [[0, 0, 0]]);
+    const look = [middle[0], middle[1] + 0.05, middle[2]];
+    const view = (t) => {
+      const s = easeInOut(t / 4.5);
+      const around = (lerp(-50, 35, s) * Math.PI) / 180;
+      const r = lerp(1.45, 1.3, Math.sin(Math.PI * s));
+      return aim([look[0] + r * Math.sin(around), look[1] + 0.62, look[2] + r * Math.cos(around)], look);
+    };
+    await runFrames(page, 4, () => setView(page, view(0)));
+    await film(page, {
+      name: 'kart-round',
+      seconds: 4.5,
+      view,
+      stills: stills && [0, 1.5, 3, 4.4],
+      note: { page: 'kart-demo.html?tracking=preview&seed=4', track: TRACK },
+    });
+    console.log(`  kart-round: ${JSON.stringify(await raceNow(page))}`);
+    await context.close();
+  },
+};
+
+Object.assign(SHOTS, KART_SHOTS);
 
 /** One take of the toy ship (A-Frame) on the table, from `from` drifting to `to`. */
 async function shipTake(browser, stills, name, from, to) {

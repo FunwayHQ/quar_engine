@@ -475,10 +475,13 @@ react: yes
         words: { lookBack: 'Point the camera back at your furniture.' },
       });
       session.onFrame(onFrame);
-      // On a headset (no page over the view), the trigger puts the piece
-      // chosen down where the controller points.
+      // On a headset (no page over the view), the trigger on a piece placed
+      // chooses it (held on the piece chosen, it drags it: the fingers'
+      // helper takes that press), and elsewhere puts the piece chosen in the
+      // catalogue down where the controller points.
       session.onSelect(() => {
-        if (!session.can.overlay) app.putDown();
+        if (session.can.overlay) return;
+        if (app.chooseAlong(session.pointer()) === null) app.putDown();
       });
       return prepared;
     });
