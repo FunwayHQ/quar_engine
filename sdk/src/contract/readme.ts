@@ -37,7 +37,7 @@ import { VIDEO_TYPES, canRecord, WAY_UP_KEY } from '../index';
 import type { ARPhotoOptions, ARRecording, ARRecordingOptions } from '../index';
 import { AFRAME_COMPONENTS, aframeSession, registerAFrame } from '../index';
 import type { AFrameLike, EngineModule } from '../index';
-import { PointerRay } from '../index';
+import { PointerRay, XRPanel } from '../index';
 import { Gestures, GESTURE_QUIET_MS, GRAB_MARGIN_PX, SIZE_CATCH, SIZE_LEAST, SIZE_MOST } from '../index';
 import type { ARSightLine, GestureChange, GestureKind, GestureSizeFrom } from '../index';
 import { PictureWay, TargetAnchor } from '../index';
@@ -356,6 +356,25 @@ export function headsets(session: ARSession, scene: THREE.Scene): void {
   const aside: ARHit | null = session.hitTest(0.25);
   ray.dispose();
   void [hand, options, aside, pointer?.origin, pointer?.direction];
+}
+
+/** "The page's controls in the view". */
+export function panelInTheView(session: ARSession, scene: THREE.Scene): void {
+  const panel = new XRPanel(THREE, session, { from: '.hint, .actions, [data-xr-panel]' });
+  scene.add(panel.object);
+
+  // What the text and the tables say.
+  const worldSpace: boolean = session.can.worldSpace;
+  const pointers: ARPointer[] = session.pointers();
+  const id: number | undefined = pointers[0]?.id;
+  const met: number | null = pointers[0] ? session.metAlong(pointers[0]) : null;
+  const stop = session.takePresses({ pressStart: () => false, pressEnd: () => undefined });
+  stop();
+  panel.pinned = true;
+  panel.folded = false;
+  const shown: boolean = panel.shown;
+  panel.dispose();
+  void [worldSpace, id, met, shown];
 }
 
 /** "At a desk: the made-up room". */

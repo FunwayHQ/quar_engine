@@ -140,7 +140,7 @@ on which A-Frame's own Three.js puts the browser's AR pose).
 | `ARSession.create(options)` | A session on the back end the phone offers; nothing starts until `start()`. `renderer` has to be made with `alpha: true` and its canvas put in `stage`. `stage` is the element the AR view fills: on the engine the camera picture goes in it behind everything else, and on WebXR it is shown over the browser's AR view where the browser can do that. `engine` is the engine's module, or a function that loads it (called only if the engine runs). `prefer` is `auto` (the default), `engine`, `webxr` or `preview` (a made-up room at a desk, below). For the engine there are also `fieldOfView` (the lens, in degrees along the longer side: the one set on this device with `setCameraFieldOfView`, or 70), `processingSize` (640), `cameraSize` (the longer side of the picture asked of the camera, 1280 at 16:9: smaller is cheaper to read on a slow phone, and softer to look at), `engineWorker` (a worker script that runs the tracker off the page's main thread, below), `engineThread` (`auto`, `page` or `worker`) and `phoneHeight` (how high the phone is held above the floor, in metres, which sizes the engine's world once it has found the floor: below). A page that reads the camera's picture says so with `cameraPicture`: `wanted`, or `needed` (on `auto`, where the browser's AR will not hand its picture over, the engine runs instead); `pictureSize` is its longer side (960). A page that takes photos or video says so with `capture: true` (on WebXR that asks for the camera's picture too, which the browser may refuse: see below). |
 | `ARSession.supportsWebXR()`, `preferenceFromAddress()`, `threadFromAddress()` | Whether the browser has AR of its own (ask before the tap, to say what will run); the back end a page's address asks for (`?tracking=engine`, `?tracking=webxr` or `?tracking=preview`); where it asks the engine's tracker to run (`?thread=page` or `?thread=worker`). |
 | `start()`, `end()`, `running` | Start, from a tap; stop. On `auto`, if the browser's AR does not start (refused, or not there after all), the engine runs instead. |
-| `backend`, `units`, `can` | `engine`, `webxr` or `preview` (the made-up room, below); `metres` (WebXR, and the engine once it has measured distances from the phone's motion) or `assumed` (the engine's own units until then, below); what this back end offers: `{ surfaces, anchors, light, cameraPicture, overlay, photo, video }`. |
+| `backend`, `units`, `can` | `engine`, `webxr` or `preview` (the made-up room, below); `metres` (WebXR, and the engine once it has measured distances from the phone's motion) or `assumed` (the engine's own units until then, below); what this back end offers: `{ surfaces, anchors, light, cameraPicture, overlay, worldSpace, photo, video }` (`worldSpace`: a headset, where nothing of the page is over the view). |
 | `scaleFrom`, `phoneHeight` | What sizes go by: `metres`; `height` (the engine, sized by the floor it found and `phoneHeight`); or `scene` (the engine's own units, the typical point of the scene 1.5 away). `phoneHeight` is the height the page gave, or null; set it as the session runs (a positive number, else the height is left aside) and the engine's world is sized again with the next frame in which the floor is found. |
 | `tracking`, `levelled`, `up` | `starting`, `tracking`, `limited` or `lost`; whether the world's up is gravity's yet; up in the session's world. |
 | `turnRate` | How fast the phone has turned over the last fifth of a second, in degrees a second, or null where that is not known: on the engine by the gyroscope (else by the turn between poses), on the browser's AR by the turn between its poses (each measured over a tenth of a second at least: a phone's AR can hand over one pose in two frames running), never in the desktop preview. From 3 degrees for each frame the engine tracks a second (`trackingRate`, `tooFastFor`), at most 90 degrees a second (`TOO_FAST_DEG_PER_S`), and on the browser's AR from 90, the picture moves too far between frames, or is smeared too much, to be followed, and coaching asks the person to slow down (below). |
@@ -148,7 +148,8 @@ on which A-Frame's own Three.js puts the browser's AR pose).
 | `onFrame(callback)` | Called once per frame drawn, before it is drawn, with `{ time, delta, tracked }`. `tracked` is false for a frame with nothing new: the engine tracks the camera's frames (30 a second, as a rule) while the page draws at the screen's rate. |
 | `hitTest(x?, y?)` | What the line of sight through a point of the stage (0 to 1 across it; the middle where only one is given) lands on: `{ position, normal, upright, distance, kind, surface, points }`, or null. Without arguments, where the person aims: the middle of the view on a phone, the ray of a controller or hand on a headset (below). `kind` is `surface` (a surface found), or on the engine `points` (mapped points that lie level together but are no surface yet) or `beyond` (a floor or a wall continued past what is mapped of it). |
 | `lineOfSight(x, y)`, `seenAt(position)`, `stage` | The line of sight through a point of the stage (`{ origin, direction }` in the session's world), and where a point of the world is seen on the stage (`[x, y]`, 0 to 1 across and down; null behind the camera): both from where the camera is drawn from in this frame, answered at once on every back end, null before the session runs. `stage` is the element the AR view fills. |
-| `pointer()` | On a headset, the ray of the controller or hand the person aims with: `{ origin, direction, hand }` in the session's world (`hand` is `left`, `right` or `none`). Null on a phone and on the engine. |
+| `pointer()` | On a headset, the ray of the controller or hand the person aims with: `{ id, origin, direction, hand }` in the session's world (`hand` is `left`, `right` or `none`; `id` a number that stays the source's). Null on a phone and on the engine. `pointers()` gives every one, and a gaze-and-pinch while it lasts. |
+| `takePresses(taker)`, `metAlong(ray)` | For something drawn in the view that takes presses itself, as `XRPanel` does: a press its `pressStart(ray)` takes is its own until `pressEnd`, and never `onSelect`; `meets(ray)`, how far along a ray it is met, stops `PointerRay` there and keeps `hitTest()` where it last aimed in the room. Returns a function that stops it. |
 | `surfaces`, `floor` | The floors, table tops and walls found: `{ id, upright, floor, centre, normal, outline, area, changed, label }`. `outline` is the corners in order, flat. `changed` is another number whenever the outline is: redraw by it. `label` is what the browser takes the surface for (`floor`, `wall`, `table`, ...), where it says. |
 | `hold(object)`, `release(object)`, `releaseAll()`, `holds(object)`, `held` | Keep an object of the scene where it is now, while the back end puts its world right (on the engine's anchors, or the browser's). The object's own position and turn are taken for its place, so it has to sit in the scene itself. When the engine puts its world in metres, a held object is made larger or smaller with it, so it keeps its size against the scene. `held` lists what is held. |
 | `located(object)` | Whether the back end knows where a held object is against what the camera sees now. On the engine it does not while the tracker stands on a part of its map that it has not tied to the object's (after a swing that smeared the picture): the object is drawn at a best guess until its surroundings are seen again. |
@@ -403,8 +404,10 @@ session runs on it the same way, with three differences:
   `hitTest()` without arguments follows the ray of the one last used: its
   trigger, or a pinch, makes it the one. `pointer()` gives that ray. The
   browser draws nothing along it for the page, so `PointerRay` does.
-- Headset browsers show no page over the AR view (`can.overlay` is false).
-  A trigger pull or a pinch is `onSelect`, as a tap on a phone's view is.
+- Headset browsers show no page over the AR view (`can.overlay` is false;
+  `can.worldSpace` is true). A trigger pull or a pinch is `onSelect`, as a
+  tap on a phone's view is. `XRPanel` draws the page's own controls in the
+  view instead (below).
 
 ```typescript
 import { PointerRay } from 'quar-engine';
@@ -419,10 +422,34 @@ session.onSelect(() => {
 });
 ```
 
+#### The page's controls in the view
+
+`XRPanel` puts the page's own controls on a panel in the view: its buttons,
+switches (`role="switch"` and checkboxes), choices (radios and selects),
+sliders (`type="range"`), readings (a `dl`) and words, read from the
+elements a selector names (`[data-xr-panel]` unless given) every 150 ms.
+Pressed with a trigger or a pinch, it presses the page's own control (a
+click; `input`, then `change` once let go, for a slider), so the page's
+handlers run as they do for a tap; a press on the panel is never
+`onSelect`. It stands 55 cm ahead of the eyes and 22 cm below them, and
+comes round after them once they have turned 40 degrees away; its heading
+has "Pin here", which leaves it where it is in the room, and "Fold". While
+the pointer is on it, `hitTest()` keeps where it last aimed in the room, so
+that a Place button on the panel places there, and `PointerRay` stops at
+it. It shows only on a headset (`can.worldSpace`), while the session runs.
+
+```typescript
+import { XRPanel } from 'quar-engine';
+
+const panel = new XRPanel(THREE, session, { from: '.hint, .actions, [data-xr-panel]' });
+scene.add(panel.object);
+```
+
 This has been tried only on IWER's Meta Quest 3, with its controllers: on
 no headset. Hands are taken the same way and have not been tried. Pointers
 that last only as long as a pinch (gaze and pinch, as on Apple Vision Pro)
-are not followed: the middle of the view is the aim there, and the pinch
+press the panel while the pinch lasts (not tried, not even in an emulator);
+the middle of the view is the aim in the room there, and a pinch elsewhere
 is still `onSelect`.
 
 ### At a desk: the made-up room
@@ -497,6 +524,7 @@ placeButton.onclick = () => {
 | `quar-reticle` | an entity | Put where the person aims (`session.hitTest()`: the middle of the view on a phone, a controller's or hand's ray on a headset), or where the line of sight through a point of the view lands if `x`, `y` are given (0 to 1), its up along the surface's normal; hidden where nothing is hit. `on` is what it may land on: `any` (the default), `level` (floors and table tops) or `upright` (walls). `hit` is what it landed on in this frame. |
 | `quar-surfaces` | an entity at the origin | The floors, table tops and walls found, outlined (`SurfaceOutlines`; colours `level`, `floor`, `upright`, and `fill`). |
 | `quar-pointer` | `<a-scene>` | On a headset, the ray of the controller or hand the person aims with, drawn to where it lands (`PointerRay`; `colour`, `opacity`). Nothing on a phone. |
+| `quar-panel` | `<a-scene>` | On a headset, the page's own controls on a panel in the view (`XRPanel`; `from`, a selector, `[data-xr-panel]` unless given; `title`). Nothing on a phone. |
 
 `registerAFrame` changes nothing when called again, and `AFRAME_COMPONENTS`
 names the components. A-Frame 1.8 draws with its own copy of Three.js
@@ -587,6 +615,7 @@ export function App() {
 | `<Reticle on>` | A group the session puts where the person aims (`hitTest()`; or the point `x`, `y` of the view), its +Y along the surface's normal, hidden where nothing is hit; `on` is `any`, `level` or `upright`; `accept(hit)` to refuse some; `onHit(hit)`. |
 | `<Surfaces />` | The floors, table tops and walls found, outlined (`SurfaceOutlines`). |
 | `<Pointer />` | A headset controller's ray to where it aims (`PointerRay`); nothing on a phone. |
+| `<Panel from title />` | On a headset, the page's own controls on a panel in the view (`XRPanel`); nothing on a phone. |
 
 **Loading the engine: `quar-engine/load`.** `loadEngine()` loads the engine
 packed with the package (once; every call gives the same promise), and

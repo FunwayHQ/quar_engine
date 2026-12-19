@@ -7,9 +7,14 @@ its code and from the site tests, which run on IWER's emulated Meta Quest 3
 this list is for when there is one. A Quest 3 is assumed below; on another
 headset, say which.
 
-Phase 15 (headset support) will add a panel drawn inside the view, worked
-with the controllers or the hands. Steps marked **(after phase 15)** wait
-for it. Until then, use what each step without that mark says.
+Phase 15 (headset support), round 1 (2026-12-19), added a panel drawn
+inside the view: each demo's hint, readings and buttons (and the lungs' and
+heart's story, the model's and the splat's turn and size buttons), pressed
+with a controller's ray and its trigger. It stands about 55 cm ahead and a
+little below the eyes, comes round after them once they have turned well
+away, and has **Pin here** (leave it where it is in the room; **Follow me**
+undoes it) and **Fold** at its top. It too has been tried only on the
+emulated Quest 3. Step 6 is about it.
 
 ## Before you start
 
@@ -19,11 +24,12 @@ for it. Until then, use what each step without that mark says.
 - Set up the room first, so that the headset knows its walls, floor and
   furniture (Space Setup on a Quest). The browser may hand those to pages
   as surfaces.
-- **Inside AR, nothing of the page is shown.** The buttons, the readout,
-  the hints, the coaching and "More" stay on the flat page and cannot be
-  seen in the AR view. Choose anything a demo offers on its page before
-  pressing **Start**. Inside AR, each demo does its main action with the
-  trigger.
+- **Inside AR, the page itself is not shown; the panel shows its controls.**
+  The buttons, the readout, the hints and the coaching are on the panel;
+  "More", and anything typed (a sticky note's words), stay on the flat page
+  and cannot be reached in the AR view. Type anything a demo asks for before
+  pressing **Start**. Pointed anywhere but the panel, each demo's trigger
+  does its main action, as before.
 - Leave AR with the headset's own menu button. The demo's start screen
   should come back.
 - For each step, say what worked and what did not. A screenshot or a short
@@ -83,7 +89,7 @@ down. For each one:
 | [Hoop](https://engine.quar.pro/hoop-demo.html) | First pull: the hoop on a wall. Then: a throw along the ray | The rim at a real hoop's size; the ball's flight and bounces; the sounds |
 | [Sticky notes](https://engine.quar.pro/sticky-notes.html) | Sticks the note you wrote before Start on the wall the ray meets | Flat on the wall, about 15 cm a side |
 | [Room planner](https://engine.quar.pro/room-planner.html) | Puts the piece you chose before Start on the floor | Its real size, facing you, its shadow |
-| Glasswell (once published) | First pull: the well on a table. Then: drop the piece. After game over: a new game | The well 20 cm square; the pieces falling. Only dropping works in the headset until phase 15 |
+| [Glasswell](https://engine.quar.pro/glasswell.html) | First pull: the well on a table. Then: drop the piece. On the panel: move, turn and tip it, pause, go on, a new game | The well 20 cm square; the pieces falling; the moves go the way they look from where you stand |
 
 ## 4. What should not work yet: confirm what happens
 
@@ -119,19 +125,25 @@ should say so on its page rather than fail silently. Say what each one does:
   the real surfaces were outlined? Were the sofa or a cupboard outlined
   too, or only floor, table and walls?
 
-## 6. With the panel inside the view (after phase 15)
+## 6. With the panel inside the view
 
-- Is the panel easy to read at arm's length? Does it follow you, and can it
-  be pinned in the room?
+- Is the panel easy to read at arm's length? Too large, too small, too low?
+- Turn away from it: does it come round after you, smoothly, without
+  getting in the way? **Pin here**: does it stay where it is in the room
+  while you walk round it? **Follow me**, **Fold** and **Open**?
 - Can its buttons, toggles and sliders be pressed with the ray and the
-  trigger, and with a pinch?
-- Are the hint and the coaching shown on it?
+  trigger? A press begun on a button and let go off it should do nothing.
+  Drag the lungs' story slider with the trigger held.
+- With hands instead of controllers (step 2): does a pinch press it?
+- Are the hint and the coaching shown on it, and does it change as the page
+  does (the readings, a button that comes and goes)?
+- Point at the floor, then at the panel's Place button and press it: the
+  thing should go down where the ring stayed, not where the ray points.
 - In each demo of step 3, do the panel's controls do what the page's own
   do? For example: the lungs' and heart's story and views, the railway's
   Stop and Go, the room planner's catalogue and turns, Glasswell's moves
   and turns.
-- In sticky notes, can a note be written inside the view? Does the
-  headset's own keyboard come up?
+- Does the panel ever hide what you are placing, or sit inside a wall?
 
 ## 7. Comfort and speed
 

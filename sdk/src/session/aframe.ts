@@ -3,7 +3,7 @@
  *
  * A-Frame draws with Three.js and runs the frame loop itself, so the session
  * is made with `loop: 'page'` and driven from A-Frame's tick (before the
- * scene is drawn) and tock (after). Five components:
+ * scene is drawn) and tock (after). Six components:
  *
  * - `quar-ar`, on `<a-scene>`: makes the session from the scene's renderer,
  *   scene and camera, and drives it. The camera stands at the origin,
@@ -17,6 +17,10 @@
  * - `quar-pointer`, on the scene: draws the ray of the controller or hand
  *   the person aims with, on a headset (`session.pointer`); nothing on a
  *   phone.
+ * - `quar-panel`, on the scene: on a headset, the page's own controls on a
+ *   panel in the view (`XRPanel`): `from`, a selector of the page's
+ *   elements it is made from (`[data-xr-panel]` unless given), and `title`.
+ *   Nothing on a phone, where the page is over the view.
  *
  * Register them once, before A-Frame starts the scene: from a module script,
  * before anything is awaited (A-Frame starts its scenes once the document
@@ -41,6 +45,7 @@ import { freeCamera, keepSceneSession, quietAFrame, sceneReady, type AFrameEntit
 import { ARSession } from './ARSession';
 import { ARSessionError } from './errors';
 import { PointerRay } from './PointerRay';
+import { XRPanel } from './panel/XRPanel';
 import { SurfaceOutlines } from './SurfaceOutlines';
 import type { ARHit, ARPreference, ARSessionOptions } from './types';
 
@@ -56,7 +61,7 @@ export type { AFrameEntity, AFrameLike, AFrameScene } from './aframeScene';
 export type AFrameSessionOptions = Partial<Omit<ARSessionOptions, 'renderer' | 'scene' | 'camera' | 'loop'>>;
 
 /** The components' names. */
-export const AFRAME_COMPONENTS = ['quar-ar', 'quar-hold', 'quar-reticle', 'quar-surfaces', 'quar-pointer'] as const;
+export const AFRAME_COMPONENTS = ['quar-ar', 'quar-hold', 'quar-reticle', 'quar-surfaces', 'quar-pointer', 'quar-panel'] as const;
 
 interface Waiting {
   promise: Promise<ARSession>;
@@ -129,6 +134,12 @@ interface QuarPointer {
   el: AFrameEntity;
   data: { colour: string; opacity: number };
   ray: PointerRay | null;
+}
+
+interface QuarPanel {
+  el: AFrameEntity;
+  data: { from: string; title: string };
+  panel: XRPanel | null;
 }
 
 interface QuarSurfaces {
@@ -356,5 +367,30 @@ export function registerAFrame(aframe: AFrameLike, options: AFrameSessionOptions
   aframe.registerComponent('quar-hold', hold);
   aframe.registerComponent('quar-reticle', reticle);
   aframe.registerComponent('quar-surfaces', surfaces);
+  const panel: Definition<QuarPanel> = {
+    schema: {
+      from: { type: 'string', default: '[data-xr-panel]' },
+      title: { type: 'string', default: '' },
+    },
+    after: ['quar-ar'],
+    init() {
+      this.panel = null;
+    },
+    // Made once the scene's session is: it follows the session's frames itself.
+    tick() {
+      if (this.panel) return;
+      const session = sessionOf(this.el);
+      if (!session) return;
+      this.panel = new XRPanel(aframe.THREE, session, { from: this.data.from, title: this.data.title || undefined });
+      this.el.setObject3D('quar-panel', this.panel.object);
+    },
+    remove() {
+      this.el.removeObject3D('quar-panel');
+      this.panel?.dispose();
+      this.panel = null;
+    },
+  };
+
   aframe.registerComponent('quar-pointer', pointer);
+  aframe.registerComponent('quar-panel', panel);
 }

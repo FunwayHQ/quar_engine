@@ -1,4 +1,4 @@
-import { ARSessionError, ARSession, Coaching, PointerRay, SurfaceOutlines } from './quar-sdk.esm.js';
+import { ARSessionError, ARSession, Coaching, XRPanel, PointerRay, SurfaceOutlines } from './quar-sdk.esm.js';
 import { createContext, useSyncExternalStore, useRef, useEffect, useContext, useMemo, useState, useImperativeHandle } from 'react';
 import { jsx } from 'react/jsx-runtime';
 import { useThree, useFrame } from '@react-three/fiber';
@@ -487,5 +487,29 @@ function Pointer({ colour = '#ffffff', opacity = 0.65 }) {
     });
     return jsx("primitive", { object: ray.object });
 }
+/**
+ * On a headset, the page's own controls on a panel in the view
+ * (`XRPanel`), pressed with a controller's trigger or a hand's pinch; a
+ * press on it is never a select. Nothing on a phone, where the page is
+ * shown over the view.
+ */
+function Panel({ from = '[data-xr-panel]', title }) {
+    const store = useARStore();
+    const { session } = useAR(store);
+    const [panel, setPanel] = useState(null);
+    // Made in an effect, so that one disposed of (as React's strict mode does
+    // to every effect once) is made again.
+    useEffect(() => {
+        if (!session)
+            return undefined;
+        const made = new XRPanel(THREE, session, { from, title });
+        setPanel(made);
+        return () => {
+            made.dispose();
+            setPanel(null);
+        };
+    }, [session, from, title]);
+    return panel ? jsx("primitive", { object: panel.object }) : null;
+}
 
-export { AR, ARContext, ARStore, Held, Pointer, Reticle, Surfaces, createAR, useAR, useARFrame, useARStore, useCoaching };
+export { AR, ARContext, ARStore, Held, Panel, Pointer, Reticle, Surfaces, createAR, useAR, useARFrame, useARStore, useCoaching };

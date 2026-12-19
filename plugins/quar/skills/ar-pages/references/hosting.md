@@ -67,7 +67,8 @@ looked at.
   in the address runs the engine instead, to compare.
 - **A headset's browser**: its own AR, as on an Android phone. Aim with a
   controller and pull its trigger to act; the page's buttons are not shown
-  over the AR view. Tried only in an emulator.
+  over the AR view, but on a panel in the view where the page has one
+  (`XRPanel`). Tried only in an emulator.
 - **Other phones and browsers**: the engine.
 - **A computer, at a desk**: `?tracking=preview`, the made-up room (SKILL.md,
   "Try it at a desk"). It needs no HTTPS on `localhost`.

@@ -9,7 +9,7 @@
        folders get-quar.mjs writes beside it (quar/ and vendor/), and has to be
        served over HTTPS to reach a phone's camera and motion sensors. -->
   <script type="importmap">
-    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=0dbf90a94a" } }
+    { "imports": { "three": "../../assets/vendor/three.module.min.js?v=d0b70fe79d" } }
   </script>
   <style>
     html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 16px/1.4 system-ui, sans-serif; }
@@ -56,7 +56,7 @@
 
   <script type="module">
     import * as THREE from 'three';
-    import { ARSession, Coaching, PointerRay, preferenceFromAddress, threadFromAddress } from '../../assets/quar-sdk.js?v=0dbf90a94a';
+    import { ARSession, Coaching, PointerRay, XRPanel, preferenceFromAddress, threadFromAddress } from '../../assets/quar-sdk.js?v=d0b70fe79d';
 
     const $ = (id) => document.getElementById(id);
     const UP = new THREE.Vector3(0, 1, 0);
@@ -88,21 +88,26 @@
       // The QUAR engine, loaded only where it is the one that runs (an
       // iPhone, or a browser without AR of its own).
       engine: async () => {
-        const engine = await import('../../pkg/quar_engine.js?v=0dbf90a94a');
+        const engine = await import('../../pkg/quar_engine.js?v=d0b70fe79d');
         await engine.default();
         return engine;
       },
       // On Chrome the engine runs in this worker, which leaves the page free
       // to be handed the motion sensors' readings.
-      engineWorker: '../../assets/quar-engine-worker.js?v=0dbf90a94a',
+      engineWorker: '../../assets/quar-engine-worker.js?v=d0b70fe79d',
       // ?tracking=engine, ?tracking=webxr or ?tracking=preview (a made-up
       // room, at a desk) in the address chooses the back end; otherwise the
       // browser's own AR where it has one.
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
     });
+    // On a headset, where the page is not shown over the view: the hint and
+    // the Place button on a panel in the view, pressed with a trigger.
+    const panel = new XRPanel(THREE, session, { from: '#hint, #place-btn' });
+    scene.add(panel.object);
+
     // For a look from the browser's console.
-    window.ar = { THREE, renderer, scene, camera, session };
+    window.ar = { THREE, renderer, scene, camera, session, panel };
 
     // What the person should do next, in the order the tracking needs it.
     const coaching = new Coaching(session, { surfaces: 'any' });

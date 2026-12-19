@@ -17,7 +17,10 @@ import { createRoot } from 'react-dom/client';
 import { Canvas, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { isTap, isThePages, wallAxes, type ARHit, type ARSession } from 'quar-engine';
-import { AR, Held, Pointer, Reticle, Surfaces, createAR, useAR, type AROptions, type ARStore } from 'quar-engine/react';
+import { AR, Held, Panel as HeadsetPanel, Pointer, Reticle, Surfaces, createAR, useAR, type AROptions, type ARStore } from 'quar-engine/react';
+
+/** On a headset, these of the page's elements are drawn on a panel in the view (`<Panel>`). */
+const PANEL_FROM = '.hint, .readout-values, .actions, [data-xr-panel]';
 
 /** A note's side, metres: a large sticky note, readable from a step or two away. */
 export const NOTE_SIZE = 0.15;
@@ -567,6 +570,7 @@ function App({ store, book, panel }: { store: ARStore; book: NoteBook; panel: HT
         <AR store={store}>
           <Surfaces />
           <Pointer />
+          <HeadsetPanel from={PANEL_FROM} />
           <NoteOutline colour={colour} store={store} />
           {notes.map((note) => note.placed && <StuckNote key={note.id} note={note} chosen={chosen === note.id} />)}
         </AR>

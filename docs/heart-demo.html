@@ -21,7 +21,7 @@
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "The beating heart", "description": "A beating heart in AR, in the phone's browser: look inside it, watch its valves, and see how smoking leads to a heart attack. A teaching sketch.", "url": "https://engine.quar.pro/heart-demo.html", "applicationCategory": "MultimediaApplication", "browserRequirements": "A browser with WebAssembly and access to a camera", "isAccessibleForFree": true, "isPartOf": {"@type": "WebSite", "name": "QUAR Engine", "url": "https://engine.quar.pro/"}}</script>
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=0dbf90a94a">
+  <link rel="stylesheet" href="assets/quar.css?v=d0b70fe79d">
   <style>
     /* The story: where it is, in words, and the years on a slider, above
        the buttons once the heart is placed. It and the photo and record
@@ -362,7 +362,7 @@
     <p class="hint" id="hint" hidden>Point the camera at a table.</p>
 
     <div class="dock" id="dock">
-      <section class="story" id="story" aria-label="Smoking, a heart attack and stopping" hidden>
+      <section class="story" id="story" data-xr-panel aria-label="Smoking, a heart attack and stopping" hidden>
         <div class="story-head">
           <h2 id="stage-name">Never smoked</h2>
           <button class="btn story-play" type="button" id="play-btn">Play</button>
@@ -404,17 +404,17 @@
   </main>
 
   <script type="importmap">
-  { "imports": { "three": "./assets/vendor/three.module.min.js?v=0dbf90a94a" } }
+  { "imports": { "three": "./assets/vendor/three.module.min.js?v=d0b70fe79d" } }
   </script>
 
   <script type="module">
     import {
       $, setText, prepareSession, wireSessionStart, wireCapture, showTracking, levelLabel, showHint, Coaching,
-    } from './assets/quar-demo.js?v=0dbf90a94a';
-    import { prepareRenderer } from './assets/quar-lungs.js?v=0dbf90a94a';
+    } from './assets/quar-demo.js?v=d0b70fe79d';
+    import { prepareRenderer } from './assets/quar-lungs.js?v=d0b70fe79d';
     import {
       buildHeartKit, HeartDisplay, HeartSound, heartState, stageWords, beatAt, FOOT_RADIUS, SLOW_BEAT,
-    } from './assets/quar-heart.js?v=0dbf90a94a';
+    } from './assets/quar-heart.js?v=d0b70fe79d';
 
     /** How long the story takes to play from start to end, in seconds. */
     const PLAY_SECONDS = 30;

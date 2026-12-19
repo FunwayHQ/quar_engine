@@ -42,7 +42,9 @@ write a page that pretends otherwise. The QUAR repository's `CLAUDE.md`
   headsets. Drawn for both eyes and aimed with a controller there; hands
   are taken as controllers are, untried, and gaze and pinch (Apple Vision
   Pro) is not followed: the middle of the view is the aim there. Nothing
-  of the page is shown over a headset's AR view.
+  of the page is shown over a headset's AR view; the panel in the view
+  (`XRPanel`, `quar-panel`, `<Panel>`, since 2026-12-19) puts its controls
+  there, tried only in that emulator.
 - **This skill itself** has been run in Claude Code, by its eval cases (in
   a sandbox that can reach GitHub, which cannot run the pages it writes).
   In the Claude app and in Codex it has not been tried yet (since

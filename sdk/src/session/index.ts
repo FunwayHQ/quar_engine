@@ -12,6 +12,12 @@ export { AFRAME_COMPONENTS, aframeSession, registerAFrame } from './aframe';
 export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions } from './aframe';
 export { SurfaceOutlines } from './SurfaceOutlines';
 export { PointerRay } from './PointerRay';
+export { FOLLOW_AFTER_DEG, XRPanel } from './panel/XRPanel';
+export type { PanelSession, XRPanelOptions } from './panel/XRPanel';
+export { activate, choose, nameOf, readPanel, shown, signatureOf, slideEnd, slideTo, wordsOf } from './panel/read';
+export type { PanelButton, PanelItem, PanelOption } from './panel/read';
+export { PANEL_PX_PER_M, PANEL_WIDTH, cut, layOut, sameTarget, shareAlong, targetAt, wrap } from './panel/layout';
+export type { LayOutOptions, Measure, PanelBox, PanelDraw, PanelLayout, PanelTarget } from './panel/layout';
 export {
   GESTURE_QUIET_MS,
   GRAB_MARGIN_PX,
@@ -62,6 +68,7 @@ export type {
   ARLoop,
   ARPhotoOptions,
   ARPointer,
+  ARPressTaker,
   ARPreference,
   ARRecording,
   ARRecordingOptions,

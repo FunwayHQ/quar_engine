@@ -33,6 +33,7 @@ import type {
   ARCapabilities,
   ARHit,
   ARLight,
+  ARPointer,
   ARScaleFrom,
   ARSessionOptions,
   ARSurface,
@@ -291,6 +292,7 @@ export class EngineBackend implements Backend {
       light: false,
       cameraPicture: Boolean(options.cameraPicture),
       overlay: true,
+      worldSpace: false,
       photo: true,
       video: canRecord(),
     };
@@ -858,6 +860,10 @@ export class EngineBackend implements Backend {
 
   pointer(): null {
     return null;
+  }
+
+  pointers(): ARPointer[] {
+    return [];
   }
 
   hitTest(x: number, y: number): ARHit | null {

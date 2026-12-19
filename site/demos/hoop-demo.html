@@ -5,7 +5,7 @@ note: Not yet tried on a phone. Uses the camera and the motion sensor. Nothing l
 aframe: yes
 
 <stage>
-    <a-scene class="stage-layer passive" embedded quar-ar="capture: true" quar-pointer shadow="type: pcf" xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false" loading-screen="enabled: false" keyboard-shortcuts="enterVR: false" renderer="antialias: true">
+    <a-scene class="stage-layer passive" embedded quar-ar="capture: true" quar-pointer quar-panel="from: .hint, .readout-values, .actions, [data-xr-panel]" shadow="type: pcf" xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false" loading-screen="enabled: false" keyboard-shortcuts="enterVR: false" renderer="antialias: true">
       <a-assets timeout="1000">
         <canvas id="board-canvas" width="460" height="300"></canvas>
         <canvas id="ball-canvas" width="1024" height="512"></canvas>

@@ -38,6 +38,7 @@ import type {
   ARPhotoOptions,
   ARPointer,
   ARPreference,
+  ARPressTaker,
   ARRecording,
   ARRecordingOptions,
   ARScaleFrom,
@@ -100,6 +101,12 @@ export class ARSession {
   private readonly rescales = new Callbacks<[number]>();
   private readonly selects = new Callbacks<[]>();
   private readonly errors = new Callbacks<[unknown]>();
+  /** What is drawn in the view and takes presses (`takePresses`), the latest first. */
+  private takers: ARPressTaker[] = [];
+  /** Presses taken, by the pointer's number, and what took each. */
+  private readonly pressing = new Map<number, ARPressTaker>();
+  /** Where the pointer last aimed in the room, kept while it is on a panel. */
+  private aimBeforePanel: ARHit | null = null;
   private isRunning = false;
   private starting = false;
   private lastTime: number | null = null;
@@ -136,12 +143,21 @@ export class ARSession {
   private constructor(private readonly options: ARSessionOptions, backend: ARBackendName) {
     this.height = heightOf(options.phoneHeight);
     this.host = {
-      reset: () => this.resets.call(),
+      reset: () => {
+        this.aimBeforePanel = null;
+        this.resets.call();
+      },
       rescaled: (factor) => this.rescales.call(factor),
       ended: () => this.stopLoop(true),
       // Not the end of a drag or a pinch (`Gestures`), which the browser's
       // AR also makes a select of.
       select: () => selectGate(this).offer(performance.now(), () => this.selects.call()),
+      pressStart: (ray) => this.pressStart(ray),
+      pressEnd: (id, ray, completed) => {
+        const taker = this.pressing.get(id);
+        this.pressing.delete(id);
+        taker?.pressEnd(id, ray, completed);
+      },
       error: (err) => this.fail(err),
     };
     this.backendInUse = this.makeBackend(backend);
@@ -278,6 +294,7 @@ export class ARSession {
     const wasRunning = this.isRunning;
     this.isRunning = false;
     this.drawing = false;
+    this.aimBeforePanel = null;
     if (!this.pageLoop) this.options.renderer.setAnimationLoop(null);
     this.capture.ended();
     if (tell && wasRunning) this.ends.call();
@@ -445,8 +462,64 @@ export class ARSession {
    */
   hitTest(x?: number, y?: number): ARHit | null {
     if (!this.isRunning) return null;
-    if (x === undefined && y === undefined) return this.backendInUse.aim();
+    if (x === undefined && y === undefined) {
+      const hit = this.backendInUse.aim();
+      // While the pointer is on a panel in the view, the aim stays where it
+      // last was in the room: the ring stays put, and the panel's Place
+      // places there.
+      const ray = this.takers.length > 0 ? this.backendInUse.pointer() : null;
+      const met = ray ? this.metAlong(ray) : null;
+      if (ray && met !== null && (!hit || met < hit.distance)) return this.aimBeforePanel;
+      this.aimBeforePanel = hit;
+      return hit;
+    }
     return this.backendInUse.hitTest(x ?? 0.5, y ?? 0.5);
+  }
+
+  /**
+   * Every controller and hand that points (a headset's, in the browser's
+   * AR), and every look-and-pinch going on: each with its number
+   * (`ARPointer.id`). Empty on a phone, on the engine and in the preview.
+   */
+  pointers(): ARPointer[] {
+    return this.isRunning ? this.backendInUse.pointers() : [];
+  }
+
+  /**
+   * Let something drawn in the view (a panel of the page's controls,
+   * `XRPanel`) take presses: a trigger pulled or a hand pinched along a ray
+   * is offered to it first (the latest given first), and a press it takes
+   * never reaches `onSelect`. Gives a function that stops it.
+   */
+  takePresses(taker: ARPressTaker): () => void {
+    this.takers = [taker, ...this.takers.filter((one) => one !== taker)];
+    return () => {
+      this.takers = this.takers.filter((one) => one !== taker);
+      for (const [id, one] of this.pressing) {
+        if (one !== taker) continue;
+        this.pressing.delete(id);
+        taker.pressEnd(id, null, false);
+      }
+    };
+  }
+
+  /** How far along `ray` the nearest thing that takes presses is met, or null (`ARPressTaker.meets`). */
+  metAlong(ray: ARPointer): number | null {
+    let nearest: number | null = null;
+    for (const taker of this.takers) {
+      const along = taker.meets?.(ray) ?? null;
+      if (along !== null && (nearest === null || along < nearest)) nearest = along;
+    }
+    return nearest;
+  }
+
+  private pressStart(ray: ARPointer): boolean {
+    for (const taker of this.takers) {
+      if (!taker.pressStart(ray)) continue;
+      this.pressing.set(ray.id, taker);
+      return true;
+    }
+    return false;
   }
 
   /**

@@ -2,15 +2,16 @@
  * The components of the React layer, for inside React Three Fiber's
  * `<Canvas>`: `<AR>` runs the session there, and what is inside it can be
  * held in place (`<Held>`), follow where the person aims (`<Reticle>`), draw
- * the surfaces found (`<Surfaces>`) and a headset's pointer (`<Pointer>`).
+ * the surfaces found (`<Surfaces>`) and a headset's pointer (`<Pointer>`),
+ * and on a headset the page's own controls are drawn in the view (`<Panel>`).
  */
 
-import { useEffect, useImperativeHandle, useMemo, useRef, type ReactNode, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useFrame, useThree, type ThreeElements } from '@react-three/fiber';
 import * as THREE from 'three';
-import { PointerRay, SurfaceOutlines } from 'quar-engine';
+import { PointerRay, SurfaceOutlines, XRPanel } from 'quar-engine';
 import type { ARHit, ARSession } from 'quar-engine';
-import { ARContext, useARFrame, useARStore } from './hooks';
+import { ARContext, useAR, useARFrame, useARStore } from './hooks';
 import type { ARStore } from './store';
 
 /** Before everything else the canvas does in a frame; and last. */
@@ -236,4 +237,38 @@ export function Pointer({ colour = '#ffffff', opacity = 0.65 }: PointerProps) {
     else ray.object.visible = false;
   });
   return <primitive object={ray.object} />;
+}
+
+export interface PanelProps {
+  /**
+   * A selector of the page's elements the panel is made from: its controls,
+   * its hint, its readings (`[data-xr-panel]` unless given).
+   */
+  from?: string;
+  /** Its heading: the page's `h1` (else its title) unless given. */
+  title?: string;
+}
+
+/**
+ * On a headset, the page's own controls on a panel in the view
+ * (`XRPanel`), pressed with a controller's trigger or a hand's pinch; a
+ * press on it is never a select. Nothing on a phone, where the page is
+ * shown over the view.
+ */
+export function Panel({ from = '[data-xr-panel]', title }: PanelProps) {
+  const store = useARStore();
+  const { session } = useAR(store);
+  const [panel, setPanel] = useState<XRPanel | null>(null);
+  // Made in an effect, so that one disposed of (as React's strict mode does
+  // to every effect once) is made again.
+  useEffect(() => {
+    if (!session) return undefined;
+    const made = new XRPanel(THREE, session, { from, title });
+    setPanel(made);
+    return () => {
+      made.dispose();
+      setPanel(null);
+    };
+  }, [session, from, title]);
+  return panel ? <primitive object={panel.object} /> : null;
 }

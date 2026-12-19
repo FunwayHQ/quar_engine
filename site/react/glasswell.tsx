@@ -25,12 +25,15 @@ import { Canvas, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { isTap, isThePages, takeEvent, turnBetween, type ARHit, type ARSession } from 'quar-engine';
-import { AR, Held, Pointer, Reticle, createAR, useAR, useARFrame, useARStore, type AROptions, type ARStore } from 'quar-engine/react';
+import { AR, Held, Panel as HeadsetPanel, Pointer, Reticle, createAR, useAR, useARFrame, useARStore, type AROptions, type ARStore } from 'quar-engine/react';
 import {
   CELL, CLEAR_S, DEEP, Game, KINDS, KIND_NAMES, ROOM, TALL, WIDE,
   type Axis, type Cell, type GameEvent, type GameState, type KindName,
 } from './glasswell-game';
 import { GlassSounds } from './glasswell-sounds';
+
+/** On a headset, these of the page's elements are drawn on a panel in the view (`<Panel>`). */
+const PANEL_FROM = '.hint, .readout-values, .actions, [data-xr-panel]';
 
 export { Game, KINDS, KIND_NAMES, CELL, WIDE, DEEP, TALL } from './glasswell-game';
 
@@ -1103,6 +1106,7 @@ function App({ store, game, sounds, panel, next, shared }: { store: ARStore; gam
           <SoftRoom />
           <hemisphereLight args={['#fffaf0', '#5a4a6e', 0.45]} />
           <Pointer />
+          <HeadsetPanel from={PANEL_FROM} />
           {!placed && <Outline store={store} onPlace={(at) => (shared.aim = at)} />}
           {placed && <PlacedWell placed={placed} game={game} effects={effects} wellRef={wellRef} onLocated={(l) => (located.current = l)} />}
         </AR>

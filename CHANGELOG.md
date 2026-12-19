@@ -40,6 +40,29 @@ All notable changes to QUAR Engine are documented in this file.
 
 ### Added
 
+- **The page's controls in a headset's view** (2026-12-19, phase 15
+  round 1). A headset's browser shows nothing of the page over its AR view,
+  so until now only a demo's main action could be done there, with the
+  trigger. `XRPanel` reads the controls a page marks (buttons, switches,
+  radios and selects, sliders, readings and words) every 150 ms, draws them
+  on a panel in the view, and hands each press back to the page's own
+  control: a click when the trigger is let go over the same button, `input`
+  as a slider is dragged and `change` when it is let go. A press on the
+  panel is never `onSelect`. The panel stands 55 cm ahead of the eyes and a
+  little below them, comes round after them once they have turned 40
+  degrees away, and can be pinned in the room and folded. While the
+  controller points at it, `hitTest()` keeps where it last aimed in the
+  room, so the panel's Place places there, and the controller's ray stops
+  on it. A-Frame has `quar-panel` and React `<Panel>`. Every demo on the
+  session has one with its hint, readings and buttons, and the lungs' and
+  heart's story and the model's and splat's turn and size buttons; so do
+  the skill's two starter pages. The session gains `pointers()`,
+  `takePresses()`, `metAlong()`, a number on each pointer (`id`) and
+  `can.worldSpace`. Tried only on IWER's emulated Meta Quest 3: the site
+  tests press hit testing's, the A-Frame scene's, Glasswell's and the
+  lungs' controls on it, drag the lungs' story slider, pin, follow and
+  fold it. Not on any real headset (`documentation/headset.md`, step 6).
+
 - **Glasswell, a game of falling blocks on your table, and a tutorial for
   one** (2026-12-18, phase 14; the user named it). Written in React with
   React Three Fiber on `quar-engine/react` and built by Vite. Neither has

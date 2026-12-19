@@ -128,7 +128,8 @@ position; sizes on the engine are approximate until it has measured them.
 - `useCoaching(options, store)`: the session's advice (`Coaching`), or
   null.
 - `<Surfaces />` outlines what was found; `<Pointer />` draws a headset
-  controller's ray.
+  controller's ray; `<Panel from="..." />` puts the page's own controls on
+  a panel in a headset's view (`XRPanel`; nothing on a phone).
 - A tap on something placed: listen on the stage (the canvas lets presses
   through), and cast along `session.lineOfSight(x, y)` with a Three.js
   `Raycaster`; React Three Fiber's own `onClick` on meshes does not see

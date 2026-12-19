@@ -3435,6 +3435,8 @@ test('on the browser\'s own AR: hit tests in metres, a marker that stays put, an
   // A 20 cm cone standing on the floor where the ring was.
   expect(Math.hypot(placed.at[0] - 0.5, placed.at[1] + 1.45, placed.at[2] - 0.5)).toBeLessThan(0.02);
   expect(placed.holds).toBe(true);
+  // A phone's page is over its view: no panel in the view, as on a headset.
+  expect(await page.evaluate(() => [window.quarDemo.session.can.worldSpace, window.quarDemo.panel.shown])).toEqual([false, false]);
 
   // Walk half a metre: the camera goes with the phone, the marker stays.
   await holdPhone(page, { x: 1.0, z: 0.5, down: 60 });
@@ -5040,6 +5042,19 @@ test.describe('Glasswell (React)', () => {
     const before = await glasswellPiece(page);
     await pullTrigger(page, 'right');
     await expect.poll(async () => (await glasswellPiece(page)).pieces, { timeout: 5000 }).toBe(before.pieces + 1);
+
+    // The game's pad, on the panel in the view (<Panel>): Pause there
+    // pauses it, and Go on, which then takes its place, goes on.
+    await expect.poll(async () => (await panelNow(page))?.places['Pause'] ?? null, { timeout: 10_000 }).not.toBeNull();
+    const panel = await panelNow(page);
+    expect(panel.shows).toContain('buttons: Move away | Move left | Turn | Move right | Move nearer');
+    await aimController(page, 'left', panel.places['Pause']);
+    await pullTrigger(page, 'left');
+    await expect.poll(async () => (await glasswellNow(page)).state.phase, { timeout: 10_000 }).toBe('paused');
+    await expect.poll(async () => (await panelNow(page))?.places['Go on'] ?? null, { timeout: 10_000 }).not.toBeNull();
+    await aimController(page, 'left', (await panelNow(page)).places['Go on']);
+    await pullTrigger(page, 'left');
+    await expect.poll(async () => (await glasswellNow(page)).state.phase, { timeout: 10_000 }).toBe('playing');
     expect(problems).toEqual([]);
   });
 });
@@ -6381,6 +6396,70 @@ test('lungs on the browser\'s own AR: life size on the table, held while the pho
   expect(ended.visible).toBe(false);
   expect(ended.holds).toBe(false);
   expect(ended.at).toBe(0);
+  expect(problems).toEqual([]);
+});
+
+test('lungs on a headset\'s own AR: placed with the trigger, the story\'s slider dragged and its views chosen on the panel in the view', async ({ page }) => {
+  test.setTimeout(240_000);
+  await headsetWithWebXR(page);
+  const { problems } = watch(page);
+  await page.goto('/lungs-demo.html?detail=lite');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+
+  // The right controller over the table: its trigger stands the lungs there.
+  await pointController(page, 'right', { x: 0.8, z: -0.3 });
+  await page.waitForTimeout(500);
+  await pullTrigger(page, 'right');
+  await expect(page.locator('#lungs')).toHaveText('Never smoked', { timeout: 30_000 });
+
+  // The story is on the panel: its slider, and how the lungs are shown.
+  const story = () => page.evaluate(() => {
+    const { panel } = window.quarDemo;
+    const years = document.getElementById('years');
+    return {
+      shows: panel.shows.map((item) => item.kind === 'choice' ? `choice: ${item.caption}` : item.kind),
+      track: [0.2, 0.8].map((share) => panel.placeOf(years, share)),
+      cut: panel.placeOf('Cut open'),
+      years: Number(years.value),
+    };
+  });
+  await expect.poll(async () => (await story()).track[0], { timeout: 10_000 }).not.toBeNull();
+  const shown = await story();
+  expect(shown.shows).toContain('slider');
+  expect(shown.shows).toContain('choice: How the lungs are shown');
+
+  // The left hand presses the slider a fifth of the way along and drags it
+  // to four fifths while the trigger is held: the page hears each step
+  // (`input`), the lungs follow the story, and `change` comes as it is let go.
+  await page.evaluate(() => {
+    window.yearsHeard = { input: 0, change: 0 };
+    const years = document.getElementById('years');
+    years.addEventListener('input', () => (window.yearsHeard.input += 1));
+    years.addEventListener('change', () => (window.yearsHeard.change += 1));
+  });
+  await aimController(page, 'left', shown.track[0]);
+  await page.waitForTimeout(200);
+  await page.evaluate(() => window.xrDevice.controllers.left.updateButtonValue('trigger', 1));
+  await expect.poll(async () => (await story()).years, { timeout: 10_000 }).toBeGreaterThan(150);
+  expect((await story()).years).toBeLessThan(250);
+  await aimController(page, 'left', shown.track[1]);
+  await expect.poll(async () => (await story()).years, { timeout: 10_000 }).toBeGreaterThan(750);
+  expect(await page.evaluate(() => window.yearsHeard.change)).toBe(0);
+  await page.evaluate(() => window.xrDevice.controllers.left.updateButtonValue('trigger', 0));
+  await expect.poll(() => page.evaluate(() => window.yearsHeard.change), { timeout: 10_000 }).toBe(1);
+  const dragged = await story();
+  expect(dragged.years).toBeLessThan(850);
+  expect(await page.evaluate(() => window.yearsHeard.input)).toBeGreaterThan(1);
+  await expect(page.locator('#lungs')).not.toHaveText('Never smoked');
+
+  // Cut open, chosen on the panel: the page's radio is checked, and the
+  // lungs drawn cut.
+  await aimController(page, 'left', dragged.cut);
+  await pullTrigger(page, 'left');
+  await expect(page.locator('#view-cut')).toBeChecked({ timeout: 10_000 });
+  await expect.poll(async () => (await lungsState(page)).cap, { timeout: 15_000 }).toBe(true);
   expect(problems).toEqual([]);
 });
 
@@ -9131,7 +9210,7 @@ test('on the browser\'s own AR: a picture 40 cm wide hangs on a wall, and the cu
   const picture = await page.evaluate(() => {
     let canvas = null;
     window.quarDemo.scene.traverse((part) => {
-      if (part.geometry && part.geometry.type === 'PlaneGeometry') canvas = part;
+      if (part.geometry && part.geometry.type === 'PlaneGeometry' && part.name !== 'quar-xr-panel') canvas = part;
     });
     const out = new window.quarDemo.THREE.Vector3(0, 0, 1).applyQuaternion(canvas.parent.quaternion);
     const plumb = new window.quarDemo.THREE.Vector3(0, 1, 0).applyQuaternion(canvas.parent.quaternion);
@@ -9619,6 +9698,187 @@ test('on a headset\'s own AR: both eyes drawn, the ring where a controller point
   expect(problems).toEqual([]);
 });
 
+/**
+ * Point one of the headset's controllers (`hand`: 'left' or 'right') at a
+ * place in the session's world (`at`), held from `from` (where the headset
+ * began, its height 0; 12 cm to that hand's side and 30 cm down unless given).
+ */
+async function aimController(page, hand, at, from = null) {
+  await page.evaluate(({ hand, at, from }) => {
+    const device = window.xrDevice;
+    window.headsetStartHeight ??= device.position.y;
+    const origin = from ?? [hand === 'left' ? -0.12 : 0.12, -0.3, -0.1];
+    const d = at.map((v, i) => v - origin[i]);
+    const length = Math.hypot(...d);
+    const [dx, dy, dz] = d.map((v) => v / length);
+    // The turn from -Z, the way a controller points, to the way to the place.
+    const q = [dy, -dx, 0, 1 - dz];
+    const size = Math.hypot(...q);
+    const controller = device.controllers[hand];
+    controller.position.set(origin[0], window.headsetStartHeight + origin[1], origin[2]);
+    controller.quaternion.set(q[0] / size, q[1] / size, q[2] / size, q[3] / size);
+  }, { hand, at, from });
+}
+
+/** The panel in the view as it stands (the page's `quarDemo.panel`, or a scene's). */
+function panelNow(page, scene = 'quarDemo') {
+  return page.evaluate((scene) => {
+    let panel = window.quarDemo?.panel ?? null;
+    if (!panel) {
+      const root = scene === 'aframe' ? document.querySelector('a-scene').object3D : window.quarDemo?.store?.parts?.scene ?? window.ar?.parts?.scene;
+      root?.traverse((part) => {
+        if (part.name === 'quar-xr-panel') panel = part.userData.panel;
+      });
+    }
+    if (!panel) return null;
+    const { THREE } = window.quarDemo ?? { THREE: null };
+    const at = panel.object.children[0].getWorldPosition(panel.object.children[0].position.clone());
+    const facing = panel.object.children[0].getWorldDirection(panel.object.children[0].position.clone());
+    return {
+      shown: panel.shown,
+      pinned: panel.pinned,
+      folded: panel.folded,
+      size: panel.size,
+      at: at.toArray(),
+      facing: facing.toArray(),
+      shows: panel.shows.map((item) => item.kind === 'buttons' ? `buttons: ${item.buttons.map((b) => b.label).join(' | ')}` : item.kind),
+      places: Object.fromEntries(['Pin here', 'Follow me', 'Fold', 'Open', 'Place marker', 'Clear', 'Place a shape', 'Pause', 'Go on'].map((label) => [label, panel.placeOf(label)]).filter(([, place]) => place)),
+    };
+  }, scene);
+}
+
+test('on a headset\'s own AR: the page\'s controls on a panel in the view, pressed with a trigger, pinned, followed and folded', async ({ page }) => {
+  test.setTimeout(120_000);
+  await headsetWithWebXR(page);
+  const { problems } = watch(page);
+  await page.goto('/hit-testing.html');
+  await page.click('#start-btn');
+  await expect(page.locator('#start')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('#backend')).toHaveText('The browser\'s own AR (WebXR)');
+
+  // The panel stands ahead, a little below the eyes, facing them, with the
+  // page's readings and buttons on it.
+  await expect.poll(async () => (await panelNow(page))?.shown ?? false, { timeout: 10_000 }).toBe(true);
+  await expect.poll(async () => (await panelNow(page)).places['Place marker'] ?? null, { timeout: 10_000 }).not.toBeNull();
+  const first = await panelNow(page);
+  expect(first.shows).toEqual(['readings', 'buttons: Place marker | Clear']);
+  expect(Math.hypot(first.at[0], first.at[2] + 0.55)).toBeLessThan(0.01);
+  expect(first.at[1]).toBeCloseTo(-0.22, 2);
+  // Facing the eyes: its front (+Z) points back towards where they are.
+  const toEyes = [-first.at[0], -first.at[1], -first.at[2]];
+  const along = (first.facing[0] * toEyes[0] + first.facing[1] * toEyes[1] + first.facing[2] * toEyes[2]) / Math.hypot(...toEyes);
+  expect(along).toBeGreaterThan(0.999);
+  expect(first.size[0]).toBeCloseTo(0.4, 6);
+
+  // The right controller over the table: the ring there.
+  const ring = () => page.evaluate(() => {
+    let found = null;
+    window.quarDemo.scene.traverse((part) => {
+      if (part.geometry && part.geometry.type === 'RingGeometry' && part.parent === window.quarDemo.scene) found = part;
+    });
+    return found && found.visible ? found.position.toArray() : null;
+  });
+  const ray = () => page.evaluate(() => {
+    let found = null;
+    window.quarDemo.scene.traverse((part) => {
+      if (part.geometry && part.geometry.type === 'CylinderGeometry') found = part;
+    });
+    return found && found.parent.visible ? { foot: found.position.toArray(), length: found.scale.y } : null;
+  });
+  await pointController(page, 'right', { x: 0.8, z: -0.3 });
+  await expect.poll(async () => (await ring())?.[1] ?? null, { timeout: 10_000 }).toBeCloseTo(-0.85, 1);
+  const onTable = await ring();
+
+  // Pointed at the panel's Place marker: the ray stops on the panel, and
+  // the ring stays where the controller last aimed in the room.
+  await aimController(page, 'right', first.places['Place marker']);
+  const from = [0.12, -0.3, -0.1];
+  const toButton = Math.hypot(...first.places['Place marker'].map((v, i) => v - from[i]));
+  await expect.poll(async () => (await ray())?.length ?? null, { timeout: 10_000 }).toBeCloseTo(toButton, 2);
+  expect(await ring()).toEqual(onTable);
+  // Its trigger presses the page's button: one marker, on the table, and
+  // no select (which would have placed a second).
+  await pullTrigger(page, 'right');
+  await expect(page.locator('#placed')).toHaveText('1', { timeout: 10_000 });
+  await page.waitForTimeout(500);
+  await expect(page.locator('#placed')).toHaveText('1');
+  const marker = await page.evaluate(() => {
+    const { scene, THREE } = window.quarDemo;
+    let cone = null;
+    scene.traverse((part) => {
+      if (part.geometry && part.geometry.type === 'ConeGeometry') cone = part;
+    });
+    return cone.getWorldPosition(new THREE.Vector3()).toArray();
+  });
+  expect(Math.hypot(marker[0] - 0.8, marker[2] + 0.3)).toBeLessThan(0.02);
+
+  // A press begun on a button and let go off it does nothing, as a click.
+  await aimController(page, 'right', first.places['Place marker']);
+  await page.waitForTimeout(200);
+  await page.evaluate(() => window.xrDevice.controllers.right.updateButtonValue('trigger', 1));
+  await page.waitForTimeout(200);
+  await pointController(page, 'right', { x: 0.8, z: -0.3 });
+  await page.waitForTimeout(200);
+  await page.evaluate(() => window.xrDevice.controllers.right.updateButtonValue('trigger', 0));
+  await page.waitForTimeout(500);
+  await expect(page.locator('#placed')).toHaveText('1');
+
+  // Pinned, it stays where it is while the headset turns away.
+  await aimController(page, 'right', first.places['Pin here']);
+  await pullTrigger(page, 'right');
+  await expect.poll(async () => (await panelNow(page)).pinned, { timeout: 10_000 }).toBe(true);
+  const turn = (degrees) => page.evaluate((degrees) => {
+    const a = (degrees * Math.PI) / 360;
+    window.xrDevice.quaternion.set(0, Math.sin(a), 0, Math.cos(a));
+  }, degrees);
+  await turn(60);
+  await page.waitForTimeout(1500);
+  const pinned = await panelNow(page);
+  expect(Math.hypot(...pinned.at.map((v, i) => v - first.at[i]))).toBeLessThan(1e-6);
+
+  // Followed again, it comes round ahead of the eyes, 60 degrees to the left.
+  await aimController(page, 'right', pinned.places['Follow me']);
+  await pullTrigger(page, 'right');
+  await expect.poll(async () => {
+    const now = await panelNow(page);
+    return Math.hypot(now.at[0] + 0.55 * Math.sin(Math.PI / 3), now.at[2] + 0.55 * Math.cos(Math.PI / 3));
+  }, { timeout: 10_000 }).toBeLessThan(0.02);
+  expect((await panelNow(page)).pinned).toBe(false);
+
+  // Folded: only its heading, until opened again.
+  await turn(0);
+  await expect.poll(async () => Math.hypot(...(await panelNow(page)).at.map((v, i) => v - first.at[i])), { timeout: 10_000 }).toBeLessThan(0.02);
+  const open = await panelNow(page);
+  await aimController(page, 'right', open.places['Fold']);
+  await pullTrigger(page, 'right');
+  await expect.poll(async () => (await panelNow(page)).folded, { timeout: 10_000 }).toBe(true);
+  const folded = await panelNow(page);
+  expect(folded.size[1]).toBeLessThan(open.size[1] / 2);
+  expect(folded.places['Clear']).toBeUndefined();
+  await aimController(page, 'right', folded.places['Open']);
+  await pullTrigger(page, 'right');
+  await expect.poll(async () => (await panelNow(page)).folded, { timeout: 10_000 }).toBe(false);
+
+  // Back on the table, the trigger places as it did without the panel; then
+  // the left hand presses Clear on the panel.
+  await pointController(page, 'right', { x: 0.8, z: -0.3 });
+  await page.waitForTimeout(300);
+  await pullTrigger(page, 'right');
+  await expect(page.locator('#placed')).toHaveText('2', { timeout: 10_000 });
+  await expect.poll(async () => (await panelNow(page)).places['Clear'] ?? null, { timeout: 10_000 }).not.toBeNull();
+  await aimController(page, 'left', (await panelNow(page)).places['Clear']);
+  await pullTrigger(page, 'left');
+  await expect(page.locator('#placed')).toHaveText('0', { timeout: 10_000 });
+  // The left hand's press on the panel left the aim with the right.
+  expect(await page.evaluate(() => window.quarDemo.session.pointer().hand)).toBe('right');
+
+  // Taking the headset off ends the AR view: the panel goes with it.
+  await page.evaluate(() => window.xrSession.end());
+  await expect(page.locator('#start')).toBeVisible({ timeout: 10_000 });
+  expect((await panelNow(page)).shown).toBe(false);
+  expect(problems).toEqual([]);
+});
+
 // -------------------------------------------------- the made-up room, at a desk
 
 /**
@@ -9807,7 +10067,7 @@ test.describe('on a desktop', () => {
   });
 });
 
-test('A-Frame on a headset\'s own AR: the ring where a controller points, its ray drawn, a shape placed with the trigger', async ({ page }) => {
+test('A-Frame on a headset\'s own AR: the ring where a controller points, its ray drawn, a shape placed with the trigger and with the panel', async ({ page }) => {
   test.setTimeout(120_000);
   await headsetWithWebXR(page);
   const { problems } = watch(page);
@@ -9848,6 +10108,20 @@ test('A-Frame on a headset\'s own AR: the ring where a controller points, its ra
   const placed = await aframeShape(page);
   expect(Math.hypot(placed.at[0] - 0.8, placed.at[1] + 0.77, placed.at[2] + 0.3)).toBeLessThan(0.02);
   expect(placed.holds).toBe(true);
+
+  // On the panel in the view (quar-panel), the page's readings and buttons;
+  // the left hand presses Place a shape there, and a second shape stands
+  // where the right hand aims; then Clear.
+  await expect.poll(async () => (await panelNow(page, 'aframe'))?.places['Clear'] ?? null, { timeout: 10_000 }).not.toBeNull();
+  const panel = await panelNow(page, 'aframe');
+  expect(panel.shows).toEqual(['readings', 'buttons: Place a shape | Clear']);
+  await aimController(page, 'left', panel.places['Place a shape']);
+  await pullTrigger(page, 'left');
+  await expect(page.locator('#placed')).toHaveText('2', { timeout: 10_000 });
+  expect(await page.evaluate(() => window.quarDemo.session.pointer().hand)).toBe('right');
+  await aimController(page, 'left', panel.places['Clear']);
+  await pullTrigger(page, 'left');
+  await expect(page.locator('#placed')).toHaveText('0', { timeout: 10_000 });
   expect(problems).toEqual([]);
 });
 

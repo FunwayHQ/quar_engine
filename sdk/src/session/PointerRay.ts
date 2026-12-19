@@ -14,6 +14,8 @@ type Three = typeof ThreeModule;
 export interface PointerSource {
   pointer(): ARPointer | null;
   hitTest(): ARHit | null;
+  /** Where along a ray a panel drawn in the view is met (`ARSession.metAlong`): the ray stops there. */
+  metAlong?(ray: ARPointer): number | null;
 }
 
 export interface PointerRayOptions {
@@ -66,7 +68,9 @@ export class PointerRay {
     }
     const hit = session.hitTest();
     const [ox, oy, oz] = ray.origin;
-    const length = hit ? Math.hypot(hit.position[0] - ox, hit.position[1] - oy, hit.position[2] - oz) : this.reach;
+    let length = hit ? Math.hypot(hit.position[0] - ox, hit.position[1] - oy, hit.position[2] - oz) : this.reach;
+    const met = session.metAlong?.(ray) ?? null;
+    if (met !== null && met < length) length = met;
     this.beam.position.set(ox, oy, oz);
     this.beam.quaternion.setFromUnitVectors(this.up, this.along.set(ray.direction[0], ray.direction[1], ray.direction[2]).normalize());
     this.beam.scale.set(1, Math.max(length, 1e-3), 1);

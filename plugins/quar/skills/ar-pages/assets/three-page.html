@@ -55,7 +55,7 @@
 
   <script type="module">
     import * as THREE from 'three';
-    import { ARSession, Coaching, PointerRay, preferenceFromAddress, threadFromAddress } from './quar/quar-sdk.js';
+    import { ARSession, Coaching, PointerRay, XRPanel, preferenceFromAddress, threadFromAddress } from './quar/quar-sdk.js';
 
     const $ = (id) => document.getElementById(id);
     const UP = new THREE.Vector3(0, 1, 0);
@@ -100,8 +100,13 @@
       prefer: preferenceFromAddress(),
       engineThread: threadFromAddress(),
     });
+    // On a headset, where the page is not shown over the view: the hint and
+    // the Place button on a panel in the view, pressed with a trigger.
+    const panel = new XRPanel(THREE, session, { from: '#hint, #place-btn' });
+    scene.add(panel.object);
+
     // For a look from the browser's console.
-    window.ar = { THREE, renderer, scene, camera, session };
+    window.ar = { THREE, renderer, scene, camera, session, panel };
 
     // What the person should do next, in the order the tracking needs it.
     const coaching = new Coaching(session, { surfaces: 'any' });

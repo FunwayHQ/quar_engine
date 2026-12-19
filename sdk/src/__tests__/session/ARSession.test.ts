@@ -13,7 +13,7 @@ import { ARSession, preferenceFromAddress } from '../../session/ARSession';
 import { ARSessionError } from '../../session/errors';
 import { SurfaceOutlines } from '../../session/SurfaceOutlines';
 import { captureTargetOptions, webxrSupported } from '../../session/webxr/WebXRBackend';
-import type { ARFrame, ARHit, ARPointer, ARSessionOptions, ARSurface } from '../../session/types';
+import type { ARFrame, ARHit, ARPointer, ARPressTaker, ARSessionOptions, ARSurface } from '../../session/types';
 
 type XRStandIn = {
   isSessionSupported: jest.Mock;
@@ -374,7 +374,7 @@ async function sessionOn(backend: ReturnType<typeof fakeBackend>, extra: Partial
 describe('ARSession.hitTest and pointer', () => {
   const ahead: ARHit = { position: [0, -1.5, -2], normal: [0, 1, 0], upright: false, distance: 2.5, kind: 'surface', surface: 1, points: null };
   const aside: ARHit = { ...ahead, position: [1, -1.5, -2] };
-  const right: ARPointer = { origin: [0.2, -0.3, -0.2], direction: [0, -0.6, -0.8], hand: 'right' };
+  const right: ARPointer = { id: 1, origin: [0.2, -0.3, -0.2], direction: [0, -0.6, -0.8], hand: 'right' };
 
   it('asks where the person aims without arguments, and through a point of the stage with them', async () => {
     const backend = fakeBackend({ aim: jest.fn(() => ahead), hitTest: jest.fn(() => aside), pointer: jest.fn(() => right) });
@@ -395,6 +395,49 @@ describe('ARSession.hitTest and pointer', () => {
     expect(backend.hitTest).toHaveBeenLastCalledWith(0.5, 0.75);
     expect(backend.aim).toHaveBeenCalledTimes(1);
     expect(session.pointer()).toBe(right);
+  });
+
+  it('keeps the aim in the room while the pointer is on a panel, and hands the panel its presses', async () => {
+    let aimed: ARHit | null = ahead;
+    const backend = fakeBackend({ aim: jest.fn(() => aimed), pointer: jest.fn(() => right) });
+    const { session } = await sessionOn(backend);
+    (session as any).isRunning = true;
+    let panelAt: number | null = null;
+    const presses: string[] = [];
+    const panel: ARPressTaker = {
+      meets: () => panelAt,
+      pressStart: (ray) => {
+        if (panelAt === null) return false;
+        presses.push(`start ${ray.id}`);
+        return true;
+      },
+      pressEnd: (id, _ray, completed) => presses.push(`end ${id} ${completed}`),
+    };
+    const stop = session.takePresses(panel);
+    const host = (session as any).host;
+    // Off the panel: the room, and presses are not the panel's.
+    expect(session.hitTest()).toBe(ahead);
+    expect(session.metAlong(right)).toBeNull();
+    expect(host.pressStart(right)).toBe(false);
+    // On it, nearer than the room: the aim stays where it was in the room,
+    // and the panel takes the press, to the end.
+    panelAt = 0.5;
+    aimed = aside;
+    expect(session.hitTest()).toBe(ahead);
+    expect(session.metAlong(right)).toBe(0.5);
+    expect(host.pressStart(right)).toBe(true);
+    host.pressEnd(1, right, true);
+    expect(presses).toEqual(['start 1', 'end 1 true']);
+    // Behind what the room is hit at, the panel does not count.
+    panelAt = 3;
+    expect(session.hitTest()).toBe(aside);
+    // A press the panel holds when it stops taking them is broken off.
+    panelAt = 0.5;
+    expect(host.pressStart(right)).toBe(true);
+    stop();
+    expect(presses).toEqual(['start 1', 'end 1 true', 'start 1', 'end 1 false']);
+    expect(session.metAlong(right)).toBeNull();
+    expect(session.hitTest()).toBe(aside);
   });
 });
 

@@ -234,6 +234,22 @@ interface PointerProps {
  * where it lands (`session.pointer`); nothing on a phone.
  */
 declare function Pointer({ colour, opacity }: PointerProps): react.JSX.Element;
+interface PanelProps {
+    /**
+     * A selector of the page's elements the panel is made from: its controls,
+     * its hint, its readings (`[data-xr-panel]` unless given).
+     */
+    from?: string;
+    /** Its heading: the page's `h1` (else its title) unless given. */
+    title?: string;
+}
+/**
+ * On a headset, the page's own controls on a panel in the view
+ * (`XRPanel`), pressed with a controller's trigger or a hand's pinch; a
+ * press on it is never a select. Nothing on a phone, where the page is
+ * shown over the view.
+ */
+declare function Panel({ from, title }: PanelProps): react.JSX.Element | null;
 
-export { AR, ARContext, ARStore, Held, Pointer, Reticle, Surfaces, createAR, useAR, useARFrame, useARStore, useCoaching };
-export type { AROptions, ARProps, ARState, CanvasParts, FrameCallback, HeldProps, PointerProps, ReticleProps, SurfacesProps };
+export { AR, ARContext, ARStore, Held, Panel, Pointer, Reticle, Surfaces, createAR, useAR, useARFrame, useARStore, useCoaching };
+export type { AROptions, ARProps, ARState, CanvasParts, FrameCallback, HeldProps, PanelProps, PointerProps, ReticleProps, SurfacesProps };

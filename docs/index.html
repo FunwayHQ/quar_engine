@@ -23,8 +23,8 @@
   <!-- [/found] -->
   <link rel="icon" href="assets/quar-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/quar-icon-180.png">
-  <link rel="stylesheet" href="assets/quar.css?v=0dbf90a94a">
-  <link rel="stylesheet" href="assets/quar-site.css?v=0dbf90a94a">
+  <link rel="stylesheet" href="assets/quar.css?v=d0b70fe79d">
+  <link rel="stylesheet" href="assets/quar-site.css?v=d0b70fe79d">
 </head>
 <body class="site">
   <a class="skip" href="#demos">Skip to the demos</a>
@@ -320,6 +320,7 @@
               <li><strong>Large QR codes.</strong> Codes of more than 41 modules a side are outlined but not read.</li>
               <li><strong>Plain surfaces.</strong> A surface is found only where it has something on it to see, and only once the phone has travelled a step or so past it. A bare white wall is not found.</li>
               <li><strong>More phones.</strong> So far the tracker has been measured on recordings from one iPhone and two from one Android phone. On the Android phone the demos that place things use that phone's own AR, and work on it. QUAR's engine runs there too, in a worker, and since that move with the gyroscope's help, but slowly: it tracked 5 frames a second, too few to keep what was placed from drifting.</li>
+              <li><strong>Headsets.</strong> The demos that place things run on a headset's own AR, aimed with a controller, with each page's hint, readings and buttons on a panel in the view that the controller's trigger presses. All of it has been tried only on an emulated Meta Quest 3, on no real headset.</li>
               <li><strong>Pictures in the browser's own AR.</strong> Where the browser hands the page its camera picture, the QR anchor and the image target demos look for codes and pictures in it. For pictures that has only been tested with an emulated phone.</li>
             </ul>
           </div>
@@ -387,6 +388,6 @@ if (pose) {
   </footer>
 
   <noscript><p class="wrap">The live tracker above and the camera demos need JavaScript.</p></noscript>
-  <script type="module" src="assets/quar-hero.js?v=0dbf90a94a"></script>
+  <script type="module" src="assets/quar-hero.js?v=d0b70fe79d"></script>
 </body>
 </html>

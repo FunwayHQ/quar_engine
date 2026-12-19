@@ -162,6 +162,13 @@ interface Pointer {
   ray: ARPointer | null;
 }
 
+/** A press that something drawn in the view took (`BackendHost.pressStart`). */
+interface TakenPress {
+  id: number;
+  /** Its select came: the press was let go, not broken off. */
+  selected: boolean;
+}
+
 interface HeldInXR {
   /** Where it was put, in the world. */
   at: Placement;
@@ -192,7 +199,7 @@ export class WebXRBackend implements Backend {
   readonly units = 'metres' as const;
   readonly scaleFrom = 'metres' as const;
   readonly levelled = true;
-  can: ARCapabilities = { surfaces: false, anchors: false, light: false, cameraPicture: false, overlay: false, photo: false, video: false };
+  can: ARCapabilities = { surfaces: false, anchors: false, light: false, cameraPicture: false, overlay: false, worldSpace: false, photo: false, video: false };
   tracking: ARTrackingState = 'starting';
 
   private session: XRSession | null = null;
@@ -209,9 +216,16 @@ export class WebXRBackend implements Backend {
   /** The frame in which the last line of sight through a point other than the middle was set up. */
   private lastNewSight = -Infinity;
   /** The controllers and hands (a headset's), each with its line of sight. */
-  private readonly pointers = new Map<XRInputSource, Pointer>();
+  private readonly controllers = new Map<XRInputSource, Pointer>();
   /** The one the person aims with: the one that last acted, or the first found (the right hand's, if any). */
   private aiming: XRInputSource | null = null;
+  /** Looks-and-pinches going on (a 'transient-pointer', as on Apple Vision Pro), with their rays this frame. */
+  private readonly transient = new Map<XRInputSource, ARPointer | null>();
+  /** Each input source's number (`ARPointer.id`). */
+  private readonly numbers = new WeakMap<XRInputSource, number>();
+  private nextNumber = 1;
+  /** Presses taken by something drawn in the view, by the source pressing. */
+  private readonly taken = new Map<XRInputSource, TakenPress>();
   /** Each plane's number, and how it stood when it was last reported. */
   private readonly planes = new WeakMap<XRPlane, { id: number; time: number; at: Placement; version: number }>();
   private nextPlaneId = 1;
@@ -238,11 +252,40 @@ export class WebXRBackend implements Backend {
   private capturePixels = new Uint8Array(0);
   private readonly onEnd = () => this.ended();
   private readonly onInputs = (event: XRInputSourcesChangeEvent) => this.inputsChanged(event.added, event.removed);
-  /** A controller or a hand that acts becomes the one aimed with, before the page hears of it. */
-  private readonly onSelectStart = (event: XRInputSourceEvent) => this.aimWith(event.inputSource);
+  /**
+   * A controller or a hand that acts becomes the one aimed with, before the
+   * page hears of it; and the press is offered first to what is drawn in the
+   * view (a panel of the page's controls), which may take it.
+   */
+  private readonly onSelectStart = (event: XRInputSourceEvent) => {
+    const source = event.inputSource;
+    const ray = this.rayOf(source, event.frame);
+    // A press a panel takes leaves the aim with the hand it was with: one
+    // hand can aim at the room while the other presses Place on the panel.
+    if (ray && this.host.pressStart(ray)) {
+      this.taken.set(source, { id: ray.id, selected: false });
+      return;
+    }
+    if (source.targetRayMode !== 'screen') this.aimWith(source);
+  };
   private readonly onSelect = (event: XRInputSourceEvent) => {
-    this.aimWith(event.inputSource);
+    const source = event.inputSource;
+    const taken = this.taken.get(source);
+    if (taken) {
+      taken.selected = true;
+      return;
+    }
+    this.aimWith(source);
     this.host.select();
+  };
+  /** A press ends: let go (after its select) or broken off (the source lost). */
+  private readonly onSelectEnd = (event: XRInputSourceEvent) => {
+    const source = event.inputSource;
+    const taken = this.taken.get(source);
+    this.transient.delete(source);
+    if (!taken) return;
+    this.taken.delete(source);
+    this.host.pressEnd(taken.id, this.rayOf(source, event.frame), taken.selected);
   };
   /** Taps on the page's own controls are not taps on the AR view. */
   private readonly onBeforeSelect = (event: Event) => {
@@ -314,6 +357,7 @@ export class WebXRBackend implements Backend {
       cameraPicture: Boolean(picture) && readable,
       // The browser says it shows the page over the AR view only once it does.
       overlay: Boolean(session.domOverlayState),
+      worldSpace: (session as XRSession & { interactionMode?: string }).interactionMode === 'world-space',
       photo: readable,
       video: readable && canRecord(),
     };
@@ -335,6 +379,7 @@ export class WebXRBackend implements Backend {
     session.addEventListener('end', this.onEnd);
     session.addEventListener('select', this.onSelect);
     session.addEventListener('selectstart', this.onSelectStart);
+    session.addEventListener('selectend', this.onSelectEnd);
     session.addEventListener('inputsourceschange', this.onInputs);
     stage.addEventListener('beforexrselect', this.onBeforeSelect);
     // The middle of the view is what a phone aims with: ask for it at once.
@@ -358,13 +403,18 @@ export class WebXRBackend implements Backend {
     session.removeEventListener('end', this.onEnd);
     session.removeEventListener('select', this.onSelect);
     session.removeEventListener('selectstart', this.onSelectStart);
+    session.removeEventListener('selectend', this.onSelectEnd);
     session.removeEventListener('inputsourceschange', this.onInputs);
     this.options.stage.removeEventListener('beforexrselect', this.onBeforeSelect);
     for (const sight of this.sights.values()) sight.source?.cancel();
     this.sights.clear();
-    for (const pointer of this.pointers.values()) pointer.sight.source?.cancel();
-    this.pointers.clear();
+    for (const pointer of this.controllers.values()) pointer.sight.source?.cancel();
+    this.controllers.clear();
     this.aiming = null;
+    this.transient.clear();
+    // Presses taken and never ended: broken off with the session.
+    for (const taken of this.taken.values()) this.host.pressEnd(taken.id, null, false);
+    this.taken.clear();
     for (const entry of this.held.values()) entry.anchor?.delete();
     this.held.clear();
     this.session = null;
@@ -423,17 +473,16 @@ export class WebXRBackend implements Backend {
       }
       sight.hit = sight.source ? this.hitFrom(xrFrame, sight.source) : null;
     }
-    for (const [source, pointer] of this.pointers) {
+    for (const [source, pointer] of this.controllers) {
       pointer.sight.hit = pointer.sight.source ? this.hitFrom(xrFrame, pointer.sight.source) : null;
       const ray = xrFrame.getPose(source.targetRaySpace, this.space);
       if (!ray) {
         pointer.ray = null;
         continue;
       }
-      const at = placementOf(ray.transform);
-      // A target ray points along its space's -Z (the turn is of unit length).
-      pointer.ray = { origin: at.p, direction: rotate(at.q, [0, 0, -1]), hand: source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none' };
+      pointer.ray = this.rayFrom(source, ray);
     }
+    for (const source of this.transient.keys()) this.transient.set(source, this.rayOf(source, xrFrame));
     this.updateHeld(xrFrame);
     this.updateLight(xrFrame);
     if (view && this.wayUp?.learning && this.frameCount % WAY_UP_EVERY === 0) this.learnWayUp(view);
@@ -764,13 +813,47 @@ export class WebXRBackend implements Backend {
   }
 
   aim(): ARHit | null {
-    const pointer = this.aiming ? this.pointers.get(this.aiming) : undefined;
+    const pointer = this.aiming ? this.controllers.get(this.aiming) : undefined;
     return pointer ? pointer.sight.hit : this.hitTest(0.5, 0.5);
   }
 
   pointer(): ARPointer | null {
-    const pointer = this.aiming ? this.pointers.get(this.aiming) : undefined;
+    const pointer = this.aiming ? this.controllers.get(this.aiming) : undefined;
     return pointer ? pointer.ray : null;
+  }
+
+  pointers(): ARPointer[] {
+    const rays: ARPointer[] = [];
+    for (const pointer of this.controllers.values()) if (pointer.ray) rays.push(pointer.ray);
+    for (const ray of this.transient.values()) if (ray) rays.push(ray);
+    return rays;
+  }
+
+  /** Where `source` points in `xrFrame`, in the session's world; null where the browser does not say. */
+  private rayOf(source: XRInputSource, xrFrame: XRFrame | null | undefined): ARPointer | null {
+    const space = this.space;
+    if (!xrFrame || !space) return null;
+    if (source.targetRayMode === 'transient-pointer' && !this.transient.has(source)) this.transient.set(source, null);
+    let pose: XRPose | null | undefined;
+    try {
+      pose = xrFrame.getPose(source.targetRaySpace, space);
+    } catch {
+      // A frame that is no longer active (an event's, read late).
+      pose = null;
+    }
+    return pose ? this.rayFrom(source, pose) : null;
+  }
+
+  private rayFrom(source: XRInputSource, pose: XRPose): ARPointer {
+    let id = this.numbers.get(source);
+    if (id === undefined) {
+      id = this.nextNumber++;
+      this.numbers.set(source, id);
+    }
+    const at = placementOf(pose.transform);
+    // A target ray points along its space's -Z (the turn is of unit length).
+    const hand = source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none';
+    return { origin: at.p, direction: rotate(at.q, [0, 0, -1]), hand, id };
   }
 
   /**
@@ -780,33 +863,40 @@ export class WebXRBackend implements Backend {
    */
   private inputsChanged(added: readonly XRInputSource[], removed: readonly XRInputSource[]): void {
     for (const source of removed) {
-      this.pointers.get(source)?.sight.source?.cancel();
-      this.pointers.delete(source);
+      this.controllers.get(source)?.sight.source?.cancel();
+      this.controllers.delete(source);
       if (this.aiming === source) this.aiming = null;
+      this.transient.delete(source);
+      // Its selectend should come first; where it does not, the press is broken off.
+      const taken = this.taken.get(source);
+      if (taken) {
+        this.taken.delete(source);
+        this.host.pressEnd(taken.id, null, false);
+      }
     }
     const session = this.session;
     for (const source of added) {
-      if (source.targetRayMode !== 'tracked-pointer' || this.pointers.has(source) || !session || typeof session.requestHitTestSource !== 'function') continue;
+      if (source.targetRayMode !== 'tracked-pointer' || this.controllers.has(source) || !session || typeof session.requestHitTestSource !== 'function') continue;
       const pointer: Pointer = { sight: { source: null, asked: this.frameCount, hit: null }, ray: null };
-      this.pointers.set(source, pointer);
+      this.controllers.set(source, pointer);
       const request = session.requestHitTestSource({ space: source.targetRaySpace });
       request?.then(
         (made) => {
-          if (this.pointers.get(source) === pointer) pointer.sight.source = made;
+          if (this.controllers.get(source) === pointer) pointer.sight.source = made;
           else made.cancel();
         },
         (err: unknown) => console.warn('A hit test along a controller\'s ray could not be set up', err)
       );
     }
-    if (!this.aiming || !this.pointers.has(this.aiming)) {
-      const all = [...this.pointers.keys()];
+    if (!this.aiming || !this.controllers.has(this.aiming)) {
+      const all = [...this.controllers.keys()];
       this.aiming = all.find((source) => source.handedness === 'right') ?? all[0] ?? null;
     }
   }
 
   /** Aim with `source` from now on, if it is a controller or a hand. */
   private aimWith(source: XRInputSource | undefined): void {
-    if (source && this.pointers.has(source)) this.aiming = source;
+    if (source && this.controllers.has(source)) this.aiming = source;
   }
 
   surfaces(): ARSurface[] {

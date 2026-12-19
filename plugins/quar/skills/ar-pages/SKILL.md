@@ -21,7 +21,7 @@ session runs it on whichever of two back ends the phone has:
 
 Both report one world: Y up along gravity, the origin where the phone was
 when the session started, -Z the way it faced then. Pages draw with
-Three.js, or with A-Frame through five components.
+Three.js, or with A-Frame through six components.
 
 A third back end is for working at a desk: `?tracking=preview` runs a page
 in a made-up room instead of a camera's picture (see "Try it at a desk").
@@ -222,7 +222,8 @@ page on the phones it is for before handing it over.
    a refused or missing browser AR runs the engine instead. Where the
    browser cannot show the page over its AR view (`can.overlay` false), a
    tap on the view arrives as `onSelect` (on a headset, a trigger pull or a
-   pinch), and it is the only way the person can act.
+   pinch), and it is the only way the person can act, unless the page puts
+   its controls on a panel in the view (`XRPanel`, below).
 8. **The world can start afresh.** On the engine, turning the phone between
    portrait and landscape begins a new world: `onReset` should clear what
    was placed (nothing is held any more). `onEnd` (the person left the
@@ -289,6 +290,19 @@ session.onFrame(() => {
 });
 ```
 
+On a headset, where the page is not over the view, its controls go on a
+panel in the view, pressed with a trigger or a pinch (a press clicks the
+page's own control, and is never `onSelect`); nothing shows on a phone:
+
+<!-- from assets/three-page.html -->
+```js
+const panel = new XRPanel(THREE, session, { from: '#hint, #place-btn' });
+scene.add(panel.object);
+```
+
+`from` names the elements it reads (`[data-xr-panel]` unless given). While
+the controller points at it, `hitTest()` keeps its last aim in the room.
+
 A hit has `position`, `normal` (a unit vector), `upright` (a wall rather than
 a floor or a table top), `distance`, `kind` and `surface`. Placing, and
 holding:
@@ -348,14 +362,16 @@ engine's readings for a readout, a loop run by the page) is in
 
 ## A-Frame
 
-`aframe-page.html` runs the same session in an A-Frame scene, through five
+`aframe-page.html` runs the same session in an A-Frame scene, through six
 components: `quar-ar` on the scene, `quar-hold` on what is placed,
-`quar-reticle` on a ring, `quar-surfaces` for outlines, and `quar-pointer`
-on the scene, which draws a headset controller's ray.
+`quar-reticle` on a ring, `quar-surfaces` for outlines, `quar-pointer`
+on the scene, which draws a headset controller's ray, and `quar-panel` on
+the scene, which puts the page's hint and button on a panel in the view on
+a headset.
 
 <!-- from assets/aframe-page.html -->
 ```html
-<a-scene embedded quar-ar quar-pointer xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false" loading-screen="enabled: false" keyboard-shortcuts="enterVR: false" renderer="antialias: true">
+<a-scene embedded quar-ar quar-pointer quar-panel="from: #hint, #place-btn" xr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false" loading-screen="enabled: false" keyboard-shortcuts="enterVR: false" renderer="antialias: true">
   <a-entity camera="near: 0.01; far: 100"></a-entity>
   <a-entity light="type: hemisphere; color: #ffffff; groundColor: #445566; intensity: 1.6"></a-entity>
   <a-entity light="type: directional; color: #ffffff; intensity: 0.8" position="1 3 2"></a-entity>

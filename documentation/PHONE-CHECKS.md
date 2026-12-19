@@ -896,6 +896,22 @@ made-up room, on the engine there, and on an emulated phone and headset.
   **Nearer** go that way as you see it, from either side of the table? Does
   a tap turn the piece, and a quick swipe down drop it?
 
+### 32. Nothing changes on a phone after the headset's panel (both phones)
+
+Phase 15 round 1 (2026-12-19) put a panel in a headset's view with each
+demo's hint, readings and buttons (`documentation/headset.md`, step 6, for
+when there is a headset). On a phone it should never show: the page is over
+the view there, as before.
+
+- Open [hit testing](https://engine.quar.pro/hit-testing.html), the
+  [lungs](https://engine.quar.pro/lungs-demo.html),
+  [Glasswell](https://engine.quar.pro/glasswell.html) and the
+  [A-Frame scene](https://engine.quar.pro/aframe-demo.html). Is anything
+  drawn in the view that was not there before (a dark panel low in the
+  middle, a small lilac dot)?
+- Does each still place, and do its buttons still work as before?
+- On the A51 (the browser's AR), does a tap on the view still place?
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did

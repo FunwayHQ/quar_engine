@@ -3679,6 +3679,7 @@ class EngineBackend {
             light: false,
             cameraPicture: Boolean(options.cameraPicture),
             overlay: true,
+            worldSpace: false,
             photo: true,
             video: canRecord(),
         };
@@ -4247,6 +4248,9 @@ class EngineBackend {
     }
     pointer() {
         return null;
+    }
+    pointers() {
+        return [];
     }
     hitTest(x, y) {
         const { grabber, tracker, remote } = this;
@@ -4972,7 +4976,7 @@ class WebXRBackend {
         this.units = 'metres';
         this.scaleFrom = 'metres';
         this.levelled = true;
-        this.can = { surfaces: false, anchors: false, light: false, cameraPicture: false, overlay: false, photo: false, video: false };
+        this.can = { surfaces: false, anchors: false, light: false, cameraPicture: false, overlay: false, worldSpace: false, photo: false, video: false };
         this.tracking = 'starting';
         this.session = null;
         this.space = null;
@@ -4988,9 +4992,16 @@ class WebXRBackend {
         /** The frame in which the last line of sight through a point other than the middle was set up. */
         this.lastNewSight = -Infinity;
         /** The controllers and hands (a headset's), each with its line of sight. */
-        this.pointers = new Map();
+        this.controllers = new Map();
         /** The one the person aims with: the one that last acted, or the first found (the right hand's, if any). */
         this.aiming = null;
+        /** Looks-and-pinches going on (a 'transient-pointer', as on Apple Vision Pro), with their rays this frame. */
+        this.transient = new Map();
+        /** Each input source's number (`ARPointer.id`). */
+        this.numbers = new WeakMap();
+        this.nextNumber = 1;
+        /** Presses taken by something drawn in the view, by the source pressing. */
+        this.taken = new Map();
         /** Each plane's number, and how it stood when it was last reported. */
         this.planes = new WeakMap();
         this.nextPlaneId = 1;
@@ -5017,11 +5028,42 @@ class WebXRBackend {
         this.capturePixels = new Uint8Array(0);
         this.onEnd = () => this.ended();
         this.onInputs = (event) => this.inputsChanged(event.added, event.removed);
-        /** A controller or a hand that acts becomes the one aimed with, before the page hears of it. */
-        this.onSelectStart = (event) => this.aimWith(event.inputSource);
+        /**
+         * A controller or a hand that acts becomes the one aimed with, before the
+         * page hears of it; and the press is offered first to what is drawn in the
+         * view (a panel of the page's controls), which may take it.
+         */
+        this.onSelectStart = (event) => {
+            const source = event.inputSource;
+            const ray = this.rayOf(source, event.frame);
+            // A press a panel takes leaves the aim with the hand it was with: one
+            // hand can aim at the room while the other presses Place on the panel.
+            if (ray && this.host.pressStart(ray)) {
+                this.taken.set(source, { id: ray.id, selected: false });
+                return;
+            }
+            if (source.targetRayMode !== 'screen')
+                this.aimWith(source);
+        };
         this.onSelect = (event) => {
-            this.aimWith(event.inputSource);
+            const source = event.inputSource;
+            const taken = this.taken.get(source);
+            if (taken) {
+                taken.selected = true;
+                return;
+            }
+            this.aimWith(source);
             this.host.select();
+        };
+        /** A press ends: let go (after its select) or broken off (the source lost). */
+        this.onSelectEnd = (event) => {
+            const source = event.inputSource;
+            const taken = this.taken.get(source);
+            this.transient.delete(source);
+            if (!taken)
+                return;
+            this.taken.delete(source);
+            this.host.pressEnd(taken.id, this.rayOf(source, event.frame), taken.selected);
         };
         /** Taps on the page's own controls are not taps on the AR view. */
         this.onBeforeSelect = (event) => {
@@ -5091,6 +5133,7 @@ class WebXRBackend {
             cameraPicture: Boolean(picture) && readable,
             // The browser says it shows the page over the AR view only once it does.
             overlay: Boolean(session.domOverlayState),
+            worldSpace: session.interactionMode === 'world-space',
             photo: readable,
             video: readable && canRecord(),
         };
@@ -5113,6 +5156,7 @@ class WebXRBackend {
         session.addEventListener('end', this.onEnd);
         session.addEventListener('select', this.onSelect);
         session.addEventListener('selectstart', this.onSelectStart);
+        session.addEventListener('selectend', this.onSelectEnd);
         session.addEventListener('inputsourceschange', this.onInputs);
         stage.addEventListener('beforexrselect', this.onBeforeSelect);
         // The middle of the view is what a phone aims with: ask for it at once.
@@ -5136,15 +5180,21 @@ class WebXRBackend {
         session.removeEventListener('end', this.onEnd);
         session.removeEventListener('select', this.onSelect);
         session.removeEventListener('selectstart', this.onSelectStart);
+        session.removeEventListener('selectend', this.onSelectEnd);
         session.removeEventListener('inputsourceschange', this.onInputs);
         this.options.stage.removeEventListener('beforexrselect', this.onBeforeSelect);
         for (const sight of this.sights.values())
             sight.source?.cancel();
         this.sights.clear();
-        for (const pointer of this.pointers.values())
+        for (const pointer of this.controllers.values())
             pointer.sight.source?.cancel();
-        this.pointers.clear();
+        this.controllers.clear();
         this.aiming = null;
+        this.transient.clear();
+        // Presses taken and never ended: broken off with the session.
+        for (const taken of this.taken.values())
+            this.host.pressEnd(taken.id, null, false);
+        this.taken.clear();
         for (const entry of this.held.values())
             entry.anchor?.delete();
         this.held.clear();
@@ -5203,17 +5253,17 @@ class WebXRBackend {
             }
             sight.hit = sight.source ? this.hitFrom(xrFrame, sight.source) : null;
         }
-        for (const [source, pointer] of this.pointers) {
+        for (const [source, pointer] of this.controllers) {
             pointer.sight.hit = pointer.sight.source ? this.hitFrom(xrFrame, pointer.sight.source) : null;
             const ray = xrFrame.getPose(source.targetRaySpace, this.space);
             if (!ray) {
                 pointer.ray = null;
                 continue;
             }
-            const at = placementOf(ray.transform);
-            // A target ray points along its space's -Z (the turn is of unit length).
-            pointer.ray = { origin: at.p, direction: rotate$3(at.q, [0, 0, -1]), hand: source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none' };
+            pointer.ray = this.rayFrom(source, ray);
         }
+        for (const source of this.transient.keys())
+            this.transient.set(source, this.rayOf(source, xrFrame));
         this.updateHeld(xrFrame);
         this.updateLight(xrFrame);
         if (view && this.wayUp?.learning && this.frameCount % WAY_UP_EVERY === 0)
@@ -5558,12 +5608,50 @@ class WebXRBackend {
         return sight ? sight.hit : null;
     }
     aim() {
-        const pointer = this.aiming ? this.pointers.get(this.aiming) : undefined;
+        const pointer = this.aiming ? this.controllers.get(this.aiming) : undefined;
         return pointer ? pointer.sight.hit : this.hitTest(0.5, 0.5);
     }
     pointer() {
-        const pointer = this.aiming ? this.pointers.get(this.aiming) : undefined;
+        const pointer = this.aiming ? this.controllers.get(this.aiming) : undefined;
         return pointer ? pointer.ray : null;
+    }
+    pointers() {
+        const rays = [];
+        for (const pointer of this.controllers.values())
+            if (pointer.ray)
+                rays.push(pointer.ray);
+        for (const ray of this.transient.values())
+            if (ray)
+                rays.push(ray);
+        return rays;
+    }
+    /** Where `source` points in `xrFrame`, in the session's world; null where the browser does not say. */
+    rayOf(source, xrFrame) {
+        const space = this.space;
+        if (!xrFrame || !space)
+            return null;
+        if (source.targetRayMode === 'transient-pointer' && !this.transient.has(source))
+            this.transient.set(source, null);
+        let pose;
+        try {
+            pose = xrFrame.getPose(source.targetRaySpace, space);
+        }
+        catch {
+            // A frame that is no longer active (an event's, read late).
+            pose = null;
+        }
+        return pose ? this.rayFrom(source, pose) : null;
+    }
+    rayFrom(source, pose) {
+        let id = this.numbers.get(source);
+        if (id === undefined) {
+            id = this.nextNumber++;
+            this.numbers.set(source, id);
+        }
+        const at = placementOf(pose.transform);
+        // A target ray points along its space's -Z (the turn is of unit length).
+        const hand = source.handedness === 'left' || source.handedness === 'right' ? source.handedness : 'none';
+        return { origin: at.p, direction: rotate$3(at.q, [0, 0, -1]), hand, id };
     }
     /**
      * Controllers and hands come and go (put down, picked up, hands seen or
@@ -5572,33 +5660,40 @@ class WebXRBackend {
      */
     inputsChanged(added, removed) {
         for (const source of removed) {
-            this.pointers.get(source)?.sight.source?.cancel();
-            this.pointers.delete(source);
+            this.controllers.get(source)?.sight.source?.cancel();
+            this.controllers.delete(source);
             if (this.aiming === source)
                 this.aiming = null;
+            this.transient.delete(source);
+            // Its selectend should come first; where it does not, the press is broken off.
+            const taken = this.taken.get(source);
+            if (taken) {
+                this.taken.delete(source);
+                this.host.pressEnd(taken.id, null, false);
+            }
         }
         const session = this.session;
         for (const source of added) {
-            if (source.targetRayMode !== 'tracked-pointer' || this.pointers.has(source) || !session || typeof session.requestHitTestSource !== 'function')
+            if (source.targetRayMode !== 'tracked-pointer' || this.controllers.has(source) || !session || typeof session.requestHitTestSource !== 'function')
                 continue;
             const pointer = { sight: { source: null, asked: this.frameCount, hit: null }, ray: null };
-            this.pointers.set(source, pointer);
+            this.controllers.set(source, pointer);
             const request = session.requestHitTestSource({ space: source.targetRaySpace });
             request?.then((made) => {
-                if (this.pointers.get(source) === pointer)
+                if (this.controllers.get(source) === pointer)
                     pointer.sight.source = made;
                 else
                     made.cancel();
             }, (err) => console.warn('A hit test along a controller\'s ray could not be set up', err));
         }
-        if (!this.aiming || !this.pointers.has(this.aiming)) {
-            const all = [...this.pointers.keys()];
+        if (!this.aiming || !this.controllers.has(this.aiming)) {
+            const all = [...this.controllers.keys()];
             this.aiming = all.find((source) => source.handedness === 'right') ?? all[0] ?? null;
         }
     }
     /** Aim with `source` from now on, if it is a controller or a hand. */
     aimWith(source) {
-        if (source && this.pointers.has(source))
+        if (source && this.controllers.has(source))
             this.aiming = source;
     }
     surfaces() {
@@ -6950,6 +7045,7 @@ class PreviewBackend {
             light: false,
             cameraPicture: false,
             overlay: true,
+            worldSpace: false,
             photo: true,
             video: canRecord(),
         };
@@ -7062,6 +7158,9 @@ class PreviewBackend {
     }
     pointer() {
         return null;
+    }
+    pointers() {
+        return [];
     }
     surfaces() {
         return this.started ? this.finding.surfaces : [];
@@ -7219,6 +7318,12 @@ class ARSession {
         this.rescales = new Callbacks();
         this.selects = new Callbacks();
         this.errors = new Callbacks();
+        /** What is drawn in the view and takes presses (`takePresses`), the latest first. */
+        this.takers = [];
+        /** Presses taken, by the pointer's number, and what took each. */
+        this.pressing = new Map();
+        /** Where the pointer last aimed in the room, kept while it is on a panel. */
+        this.aimBeforePanel = null;
         this.isRunning = false;
         this.starting = false;
         this.lastTime = null;
@@ -7227,12 +7332,21 @@ class ARSession {
         this.capture = new SessionCapture();
         this.height = heightOf(options.phoneHeight);
         this.host = {
-            reset: () => this.resets.call(),
+            reset: () => {
+                this.aimBeforePanel = null;
+                this.resets.call();
+            },
             rescaled: (factor) => this.rescales.call(factor),
             ended: () => this.stopLoop(true),
             // Not the end of a drag or a pinch (`Gestures`), which the browser's
             // AR also makes a select of.
             select: () => selectGate(this).offer(performance.now(), () => this.selects.call()),
+            pressStart: (ray) => this.pressStart(ray),
+            pressEnd: (id, ray, completed) => {
+                const taker = this.pressing.get(id);
+                this.pressing.delete(id);
+                taker?.pressEnd(id, ray, completed);
+            },
             error: (err) => this.fail(err),
         };
         this.backendInUse = this.makeBackend(backend);
@@ -7364,6 +7478,7 @@ class ARSession {
         const wasRunning = this.isRunning;
         this.isRunning = false;
         this.drawing = false;
+        this.aimBeforePanel = null;
         if (!this.pageLoop)
             this.options.renderer.setAnimationLoop(null);
         this.capture.ended();
@@ -7529,9 +7644,64 @@ class ARSession {
     hitTest(x, y) {
         if (!this.isRunning)
             return null;
-        if (x === undefined && y === undefined)
-            return this.backendInUse.aim();
+        if (x === undefined && y === undefined) {
+            const hit = this.backendInUse.aim();
+            // While the pointer is on a panel in the view, the aim stays where it
+            // last was in the room: the ring stays put, and the panel's Place
+            // places there.
+            const ray = this.takers.length > 0 ? this.backendInUse.pointer() : null;
+            const met = ray ? this.metAlong(ray) : null;
+            if (ray && met !== null && (!hit || met < hit.distance))
+                return this.aimBeforePanel;
+            this.aimBeforePanel = hit;
+            return hit;
+        }
         return this.backendInUse.hitTest(x ?? 0.5, y ?? 0.5);
+    }
+    /**
+     * Every controller and hand that points (a headset's, in the browser's
+     * AR), and every look-and-pinch going on: each with its number
+     * (`ARPointer.id`). Empty on a phone, on the engine and in the preview.
+     */
+    pointers() {
+        return this.isRunning ? this.backendInUse.pointers() : [];
+    }
+    /**
+     * Let something drawn in the view (a panel of the page's controls,
+     * `XRPanel`) take presses: a trigger pulled or a hand pinched along a ray
+     * is offered to it first (the latest given first), and a press it takes
+     * never reaches `onSelect`. Gives a function that stops it.
+     */
+    takePresses(taker) {
+        this.takers = [taker, ...this.takers.filter((one) => one !== taker)];
+        return () => {
+            this.takers = this.takers.filter((one) => one !== taker);
+            for (const [id, one] of this.pressing) {
+                if (one !== taker)
+                    continue;
+                this.pressing.delete(id);
+                taker.pressEnd(id, null, false);
+            }
+        };
+    }
+    /** How far along `ray` the nearest thing that takes presses is met, or null (`ARPressTaker.meets`). */
+    metAlong(ray) {
+        let nearest = null;
+        for (const taker of this.takers) {
+            const along = taker.meets?.(ray) ?? null;
+            if (along !== null && (nearest === null || along < nearest))
+                nearest = along;
+        }
+        return nearest;
+    }
+    pressStart(ray) {
+        for (const taker of this.takers) {
+            if (!taker.pressStart(ray))
+                continue;
+            this.pressing.set(ray.id, taker);
+            return true;
+        }
+        return false;
     }
     /**
      * The line of sight through a point of the stage, each from 0 to 1 across
@@ -7828,7 +7998,10 @@ class PointerRay {
         }
         const hit = session.hitTest();
         const [ox, oy, oz] = ray.origin;
-        const length = hit ? Math.hypot(hit.position[0] - ox, hit.position[1] - oy, hit.position[2] - oz) : this.reach;
+        let length = hit ? Math.hypot(hit.position[0] - ox, hit.position[1] - oy, hit.position[2] - oz) : this.reach;
+        const met = session.metAlong?.(ray) ?? null;
+        if (met !== null && met < length)
+            length = met;
         this.beam.position.set(ox, oy, oz);
         this.beam.quaternion.setFromUnitVectors(this.up, this.along.set(ray.direction[0], ray.direction[1], ray.direction[2]).normalize());
         this.beam.scale.set(1, Math.max(length, 1e-3), 1);
@@ -7838,6 +8011,1096 @@ class PointerRay {
         this.object.removeFromParent();
         this.beam.geometry.dispose();
         this.beam.material.dispose();
+    }
+}
+
+/**
+ * What a panel in the view shows: the page's own controls and words, read
+ * from the page as it stands (`readPanel`). Nothing is copied: each item
+ * keeps the element it was read from, and a press on the panel is handed
+ * back to that element (`activate`, `slideTo`, `slideEnd`), so the panel
+ * never disagrees with the page.
+ *
+ * What is read, from the elements a page marks (in document order):
+ * - buttons (`button`, `[role="button"]`): a row of buttons, side by side
+ *   while they share a parent; `.btn-primary` drawn as the main action, a
+ *   button with `aria-pressed` as one that stays down;
+ * - checkboxes and switches (`input[type="checkbox"]`, `[role="switch"]`):
+ *   a switch with its label;
+ * - radios of one name, and `select`: a row of choices, with the caption of
+ *   their `fieldset`'s `legend` or their group's `aria-label`;
+ * - sliders (`input[type="range"]`): its label and the words of its
+ *   `output` (else its value), over a track to slide along;
+ * - a description list (`dl`): its terms and values, as readings;
+ * - anything else with no control in it: its words. The page's hint (an
+ *   element with `aria-live`, `role="status"`, `data-coaching` or the class
+ *   `hint`) is drawn as a note, larger.
+ *
+ * Left out: whatever is not shown on the page (hidden, `display: none`),
+ * anything inside `[data-xr-panel="skip"]`, links (which would take the
+ * page away from its AR view), text fields (a headset has no keyboard for
+ * a page in its AR view), labels and outputs (read with their controls).
+ */
+/** The selector of controls a panel reads. */
+const CONTROLS = 'button, [role="button"], [role="switch"], input, select';
+/** Words as they read: runs of white space made one space, trimmed. */
+function wordsOf(text) {
+    return (text ?? '').replace(/\s+/g, ' ').trim();
+}
+/**
+ * The words of `el` as the page lays them out: a space between children
+ * set apart (blocks, and the items of a flex or a grid), which
+ * `textContent` runs together ("Smoking, 40 yearsStopped, 20 years"), and
+ * nothing of children not shown (`display: none`).
+ */
+function textOf(el) {
+    const view = el.ownerDocument.defaultView;
+    const displayOf = (of) => (view ? view.getComputedStyle(of).display : 'inline');
+    const laysApart = (display) => /flex|grid/.test(display);
+    const parts = [];
+    const walk = (node, apart) => {
+        for (const child of node.childNodes) {
+            if (child.nodeType === 3)
+                parts.push(child.textContent ?? '');
+            if (child.nodeType !== 1)
+                continue;
+            const display = displayOf(child);
+            if (display === 'none')
+                continue;
+            const own = display !== 'contents' && (apart || !display.startsWith('inline'));
+            if (own)
+                parts.push(' ');
+            walk(child, display === 'contents' ? apart : laysApart(display));
+            if (own)
+                parts.push(' ');
+        }
+    };
+    walk(el, laysApart(displayOf(el)));
+    return wordsOf(parts.join(''));
+}
+/**
+ * Whether `el` is shown on the page: not hidden, nor inside anything hidden
+ * (by the attribute, by `display: none` or by `visibility: hidden`).
+ */
+function shown(el) {
+    const view = el.ownerDocument?.defaultView;
+    const check = el.checkVisibility;
+    if (typeof check === 'function') {
+        if (check.call(el, { checkVisibilityCSS: true }))
+            return true;
+        // Laid out as its children (`display: contents`), it has no box of its
+        // own, and the browser calls it not visible: it is as shown as its parent.
+        if (view && !el.hidden && view.getComputedStyle(el).display === 'contents')
+            return el.parentElement ? shown(el.parentElement) : true;
+        return false;
+    }
+    for (let at = el; at; at = at.parentElement) {
+        if (at.hidden)
+            return false;
+        if (!view)
+            continue;
+        const style = view.getComputedStyle(at);
+        if (style.display === 'none' || style.visibility === 'hidden')
+            return false;
+    }
+    return true;
+}
+/** What a control is called: its `aria-label`, its labels' words, or its own. */
+function nameOf(el) {
+    const aria = el.getAttribute('aria-label');
+    if (aria)
+        return wordsOf(aria);
+    const labelledBy = el.getAttribute('aria-labelledby');
+    if (labelledBy) {
+        const words = labelledBy
+            .split(/\s+/)
+            .map((id) => wordsOf(el.ownerDocument.getElementById(id)?.textContent))
+            .filter(Boolean)
+            .join(' ');
+        if (words)
+            return words;
+    }
+    const labels = el.labels;
+    if (labels && labels.length > 0) {
+        const words = [...labels].map((label) => wordsOf(label.textContent)).filter(Boolean).join(' ');
+        if (words)
+            return words;
+    }
+    if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement)
+        return wordsOf(el.title || el.name);
+    return wordsOf(el.textContent);
+}
+/** The caption of a group of choices: its `fieldset`'s `legend`, or its group's name. */
+function captionOf(el) {
+    const fieldset = el.closest('fieldset');
+    const legend = fieldset?.querySelector(':scope > legend');
+    if (legend)
+        return wordsOf(legend.textContent) || null;
+    const group = el.closest('[role="radiogroup"], [role="group"]');
+    if (group)
+        return nameOfGroup(group);
+    return null;
+}
+function nameOfGroup(group) {
+    const aria = group.getAttribute('aria-label');
+    if (aria)
+        return wordsOf(aria);
+    const labelledBy = group.getAttribute('aria-labelledby');
+    if (labelledBy)
+        return wordsOf(group.ownerDocument.getElementById(labelledBy)?.textContent) || null;
+    return null;
+}
+function isNote(el) {
+    return el.hasAttribute('aria-live') || el.getAttribute('role') === 'status' || el.hasAttribute('data-coaching') || el.classList.contains('hint');
+}
+function skipped(el) {
+    return Boolean(el.closest('[data-xr-panel="skip"]')) || !shown(el);
+}
+function isButton(el) {
+    if (el instanceof HTMLButtonElement)
+        return true;
+    return el.getAttribute('role') === 'button' && el.tagName !== 'A';
+}
+/** Whether a control is disabled, by itself or by a disabled `fieldset`. */
+function disabledOf(el) {
+    if (el.disabled)
+        return true;
+    if (el.getAttribute('aria-disabled') === 'true')
+        return true;
+    return Boolean(el.closest('fieldset[disabled]'));
+}
+function pressedOf(el) {
+    const pressed = el.getAttribute('aria-pressed');
+    return pressed === null ? null : pressed === 'true';
+}
+/** The words a slider shows: its `output`'s, its `aria-valuetext`, or its value. */
+function sliderText(el) {
+    const doc = el.ownerDocument;
+    if (el.id) {
+        for (const output of doc.querySelectorAll('output')) {
+            const names = (output.getAttribute('for') ?? '').split(/\s+/);
+            if (names.includes(el.id))
+                return wordsOf(output.textContent) || el.value;
+        }
+    }
+    return el.getAttribute('aria-valuetext') || el.value;
+}
+function sliderShare(el) {
+    const min = Number(el.min || 0);
+    const max = Number(el.max || 100);
+    const value = Number(el.value);
+    if (!(max > min) || !Number.isFinite(value))
+        return 0;
+    return Math.min(1, Math.max(0, (value - min) / (max - min)));
+}
+/** The pairs of a description list that are shown: each term with its value. */
+function readingsOf(list) {
+    const pairs = [];
+    let term = null;
+    for (const el of list.querySelectorAll('dt, dd')) {
+        if (el.closest('dl') !== list || skipped(el))
+            continue;
+        if (el.tagName === 'DT')
+            term = wordsOf(el.textContent);
+        else if (term !== null) {
+            pairs.push([term, wordsOf(el.textContent)]);
+            term = null;
+        }
+    }
+    return pairs;
+}
+/**
+ * Read what a panel shows from `roots`, the page's elements it is made
+ * from, in the order they stand in the page. A root inside another is read
+ * once, with the outer one.
+ */
+function readPanel(roots) {
+    const all = [...new Set(roots)];
+    const outer = all.filter((root) => !all.some((other) => other !== root && other.contains(root)));
+    outer.sort((a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1));
+    const items = [];
+    const radios = new Set();
+    const read = (el) => {
+        if (skipped(el))
+            return;
+        const tag = el.tagName;
+        // A label is read with its control: its own words are the control's name.
+        if (tag === 'LABEL') {
+            for (const control of el.querySelectorAll('input, select'))
+                read(control);
+            return;
+        }
+        if (tag === 'A' || tag === 'OUTPUT' || tag === 'TEXTAREA' || tag === 'LEGEND')
+            return;
+        if (isButton(el)) {
+            const button = { el, label: nameOf(el), disabled: disabledOf(el), primary: el.classList.contains('btn-primary'), pressed: pressedOf(el) };
+            if (!button.label)
+                return;
+            const last = items[items.length - 1];
+            const parent = el.parentElement;
+            if (last && last.kind === 'buttons' && last.buttons[last.buttons.length - 1].el.parentElement === parent)
+                last.buttons.push(button);
+            else
+                items.push({ kind: 'buttons', caption: parent && parent.getAttribute('role') === 'group' ? nameOfGroup(parent) : null, buttons: [button] });
+            return;
+        }
+        if (el.getAttribute('role') === 'switch') {
+            items.push({ kind: 'toggle', el: el, label: nameOf(el), on: el.getAttribute('aria-checked') === 'true', disabled: disabledOf(el) });
+            return;
+        }
+        if (el instanceof HTMLInputElement) {
+            const type = el.type;
+            if (type === 'checkbox')
+                items.push({ kind: 'toggle', el, label: nameOf(el), on: el.checked, disabled: disabledOf(el) });
+            else if (type === 'range')
+                items.push({ kind: 'slider', el, label: nameOf(el), text: sliderText(el), share: sliderShare(el), disabled: disabledOf(el) });
+            else if (type === 'radio') {
+                const group = el.name ? el.form ?? el.ownerDocument : null;
+                const key = el.name || `#${items.length}`;
+                if (radios.has(key))
+                    return;
+                radios.add(key);
+                const mates = group && el.name ? [...group.querySelectorAll('input[type="radio"]')].filter((one) => one.name === el.name && !skipped(one)) : [el];
+                items.push({
+                    kind: 'choice',
+                    caption: captionOf(el),
+                    options: mates.map((one) => ({ el: one, value: null, label: nameOf(one), on: one.checked, disabled: disabledOf(one) })),
+                });
+            }
+            return;
+        }
+        if (el instanceof HTMLSelectElement) {
+            items.push({
+                kind: 'choice',
+                caption: nameOf(el) || null,
+                options: [...el.options].filter((option) => !option.hidden).map((option) => ({ el, value: option.value, label: wordsOf(option.textContent), on: option.selected, disabled: option.disabled || el.disabled })),
+            });
+            return;
+        }
+        if (tag === 'DL') {
+            const pairs = readingsOf(el);
+            if (pairs.length > 0)
+                items.push({ kind: 'readings', el, pairs });
+            return;
+        }
+        if (!el.querySelector(`${CONTROLS}, dl`)) {
+            const text = textOf(el);
+            if (text)
+                items.push({ kind: 'text', el, text, note: isNote(el), warning: el.getAttribute('data-coaching') === 'tooFast' });
+            return;
+        }
+        for (const child of el.children)
+            read(child);
+    };
+    for (const root of outer)
+        read(root);
+    return items;
+}
+/** A short account of `items`, which changes whenever what they show does. */
+function signatureOf(items) {
+    return JSON.stringify(items.map((item) => {
+        switch (item.kind) {
+            case 'text':
+                return [item.text, item.note, item.warning];
+            case 'readings':
+                return item.pairs;
+            case 'buttons':
+                return [item.caption, item.buttons.map((b) => [b.label, b.disabled, b.primary, b.pressed])];
+            case 'toggle':
+                return [item.label, item.on, item.disabled];
+            case 'choice':
+                return [item.caption, item.options.map((o) => [o.label, o.on, o.disabled])];
+            case 'slider':
+                return [item.label, item.text, Math.round(item.share * 1000), item.disabled];
+        }
+    }));
+}
+/** Press a button, a switch, a checkbox or a radio, as a click on the page would. */
+function activate(el) {
+    if (disabledOf(el))
+        return;
+    el.click();
+}
+/** Choose `value` of a `select`, as the person choosing it on the page would. */
+function choose(el, value) {
+    if (el.disabled || el.value === value)
+        return;
+    el.value = value;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+/** Move a slider to `share` of its way (0 to 1), to its step, telling the page as a drag would (`input`). */
+function slideTo(el, share) {
+    if (disabledOf(el))
+        return false;
+    const min = Number(el.min || 0);
+    const max = Number(el.max || 100);
+    const step = el.step === 'any' ? 0 : Number(el.step || 1);
+    let value = min + Math.min(1, Math.max(0, share)) * (max - min);
+    if (step > 0)
+        value = min + Math.round((value - min) / step) * step;
+    value = Math.min(max, Math.max(min, value));
+    // As the browser gives a value: no more decimals than the step has.
+    const places = step > 0 ? (String(step).split('.')[1] ?? '').length : 6;
+    const text = String(Number(value.toFixed(places)));
+    if (el.value === text)
+        return false;
+    el.value = text;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+}
+/** A slide has ended: the page hears `change`, as when a finger lets go of the slider. */
+function slideEnd(el) {
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+/**
+ * Where everything on a panel goes (`layOut`): its items (`readPanel`) set
+ * out down a page of a fixed width, in the panel's own pixels, with what
+ * each pressable part does. Measuring text is handed in, so that this
+ * holds no canvas and can be tested anywhere.
+ */
+/** The panel's pixels to a metre: 960 across makes it 40 cm wide. */
+const PANEL_PX_PER_M = 2400;
+/** Its width, in its pixels. */
+const PANEL_WIDTH = 960;
+/** The font: the site's, where the page has it. */
+const PANEL_FONT = '"Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+/** Its colours: the site's (`quar.css`). */
+const PANEL_COLOURS = {
+    ink: '#130c22',
+    raised: '#251a40',
+    line: '#35285a',
+    violet: '#9a4fd8',
+    violetHi: '#a855e0',
+    lilac: '#cdb2f5',
+    frame: '#eef0ff',
+    text: '#d9d3e8',
+    muted: '#a99fbe',
+    coral: '#ff7a7a',
+};
+const PAD = 28;
+const GAP = 18;
+const HEADER = 72;
+const BUTTON_H = 68;
+const OPTION_H = 60;
+const BUTTON_PAD = 28;
+const BUTTON_LEAST = 120;
+const ROW_GAP = 12;
+/** Whether two targets are the same control. */
+function sameTarget(a, b) {
+    if (!a || !b || a.kind !== b.kind)
+        return false;
+    if (a.kind === 'pin' || a.kind === 'fold')
+        return true;
+    if (a.kind === 'option' && b.kind === 'option')
+        return a.el === b.el && a.value === b.value;
+    return a.el === b.el;
+}
+function font(size, weight = 400) {
+    return `${weight} ${size}px ${PANEL_FONT}`;
+}
+/** `text` in lines no wider than `width` (at most `most` of them, the last cut short with an ellipsis). */
+function wrap(text, fontName, width, measure, most = Infinity) {
+    const lines = [];
+    let line = '';
+    for (const word of text.split(' ')) {
+        const tried = line ? `${line} ${word}` : word;
+        if (!line || measure(tried, fontName) <= width)
+            line = tried;
+        else {
+            lines.push(line);
+            line = word;
+        }
+    }
+    if (line)
+        lines.push(line);
+    if (lines.length > most) {
+        lines.length = most;
+        lines[most - 1] = cut(`${lines[most - 1]}…`, fontName, width, measure);
+    }
+    return lines.map((one) => (measure(one, fontName) > width ? cut(one, fontName, width, measure) : one));
+}
+/** `text` cut short, with an ellipsis, to no wider than `width`. */
+function cut(text, fontName, width, measure) {
+    if (measure(text, fontName) <= width)
+        return text;
+    let kept = text.replace(/…$/, '');
+    while (kept.length > 1 && measure(`${kept}…`, fontName) > width)
+        kept = kept.slice(0, -1);
+    return `${kept.trimEnd()}…`;
+}
+/** Lay out `items` on a panel. */
+function layOut(items, measure, { title, pinned, folded, width = PANEL_WIDTH }) {
+    const draws = [];
+    const hits = [];
+    const inner = width - 2 * PAD;
+    let y = PAD;
+    // The header: the title, then "Fold" and "Pin here" at the right.
+    const small = font(22, 600);
+    const head = y;
+    let right = width - PAD;
+    for (const [label, target] of [
+        [folded ? 'Open' : 'Fold', { kind: 'fold' }],
+        [pinned ? 'Follow me' : 'Pin here', { kind: 'pin' }],
+    ]) {
+        const w = Math.max(96, measure(label, small) + 2 * 22);
+        const box = { x: right - w, y: head + 8, w, h: HEADER - 16 };
+        draws.push({ kind: 'button', box, target, label, font: small, primary: false, on: target.kind === 'pin' && pinned, disabled: false });
+        hits.push({ box, target });
+        right -= w + ROW_GAP;
+    }
+    const titleFont = font(28, 800);
+    draws.push({ kind: 'text', x: PAD, y: head + HEADER / 2, text: cut(title, titleFont, right - PAD - ROW_GAP, measure), font: titleFont, colour: PANEL_COLOURS.frame, align: 'left' });
+    y += HEADER;
+    draws.push({ kind: 'rule', box: { x: PAD, y: y + 6, w: inner, h: 2 } });
+    y += 6 + 2 + GAP;
+    // A row of buttons or choices, flowing onto as many lines as it needs.
+    const flow = (entries, height, size) => {
+        const fontName = font(size, 600);
+        let x = PAD;
+        let lineTop = y;
+        for (const entry of entries) {
+            const w = Math.min(inner, Math.max(BUTTON_LEAST, measure(entry.label, fontName) + 2 * BUTTON_PAD));
+            if (x > PAD && x + w > PAD + inner) {
+                x = PAD;
+                lineTop += height + ROW_GAP;
+            }
+            const box = { x, y: lineTop, w, h: height };
+            draws.push({ kind: 'button', box, target: entry.target, label: cut(entry.label, fontName, w - 2 * 16, measure), font: fontName, primary: entry.primary, on: entry.on, disabled: entry.disabled });
+            if (!entry.disabled)
+                hits.push({ box, target: entry.target });
+            x += w + ROW_GAP;
+        }
+        y = lineTop + height;
+    };
+    const caption = (text) => {
+        if (!text)
+            return;
+        const fontName = font(20, 600);
+        for (const line of wrap(text, fontName, inner, measure, 2)) {
+            draws.push({ kind: 'text', x: PAD, y: y + 13, text: line, font: fontName, colour: PANEL_COLOURS.muted, align: 'left' });
+            y += 28;
+        }
+        y += 6;
+    };
+    const shownItems = folded ? items.filter((item) => item.kind === 'text' && item.note) : items;
+    for (const item of shownItems) {
+        switch (item.kind) {
+            case 'text': {
+                const size = item.note ? 27 : 21;
+                const fontName = font(size, item.note ? 600 : 400);
+                const indent = item.note ? 22 : 0;
+                const lines = wrap(item.text, fontName, inner - indent, measure, item.note ? 5 : 6);
+                const lineHeight = Math.round(size * 1.35);
+                if (item.note)
+                    draws.push({ kind: 'bar', box: { x: PAD, y, w: 6, h: lines.length * lineHeight }, colour: item.warning ? PANEL_COLOURS.coral : PANEL_COLOURS.lilac });
+                for (const line of lines) {
+                    draws.push({ kind: 'text', x: PAD + indent, y: y + lineHeight / 2, text: line, font: fontName, colour: item.note ? PANEL_COLOURS.frame : PANEL_COLOURS.text, align: 'left' });
+                    y += lineHeight;
+                }
+                break;
+            }
+            case 'readings': {
+                const columns = 3;
+                const cellW = (inner - (columns - 1) * GAP) / columns;
+                const labelFont = font(18, 400);
+                const valueFont = font(24, 700);
+                for (let i = 0; i < item.pairs.length; i += columns) {
+                    let rowHeight = 0;
+                    item.pairs.slice(i, i + columns).forEach(([label, value], j) => {
+                        const x = PAD + j * (cellW + GAP);
+                        draws.push({ kind: 'text', x, y: y + 12, text: cut(label, labelFont, cellW, measure), font: labelFont, colour: PANEL_COLOURS.muted, align: 'left' });
+                        const lines = wrap(value, valueFont, cellW, measure, 2);
+                        lines.forEach((line, k) => draws.push({ kind: 'text', x, y: y + 42 + k * 31, text: line, font: valueFont, colour: PANEL_COLOURS.frame, align: 'left' }));
+                        rowHeight = Math.max(rowHeight, 28 + lines.length * 31);
+                    });
+                    y += rowHeight + 10;
+                }
+                y -= 10;
+                break;
+            }
+            case 'buttons':
+                caption(item.caption);
+                flow(item.buttons.map((b) => ({ label: b.label, target: { kind: 'button', el: b.el }, primary: b.primary, on: b.pressed === true, disabled: b.disabled })), BUTTON_H, 24);
+                break;
+            case 'choice':
+                caption(item.caption);
+                flow(item.options.map((o) => ({ label: o.label, target: { kind: 'option', el: o.el, value: o.value }, primary: false, on: o.on, disabled: o.disabled })), OPTION_H, 22);
+                break;
+            case 'toggle': {
+                const fontName = font(23, 600);
+                const box = { x: PAD, y, w: inner, h: BUTTON_H };
+                const target = { kind: 'button', el: item.el };
+                const switchBox = { x: PAD + inner - 84, y: y + (BUTTON_H - 44) / 2, w: 84, h: 44 };
+                const lines = wrap(item.label, fontName, inner - 84 - 24, measure, 2);
+                lines.forEach((line, k) => draws.push({ kind: 'text', x: PAD, y: y + BUTTON_H / 2 + (k - (lines.length - 1) / 2) * 30, text: line, font: fontName, colour: item.disabled ? PANEL_COLOURS.muted : PANEL_COLOURS.frame, align: 'left' }));
+                draws.push({ kind: 'switch', box: switchBox, target, on: item.on, disabled: item.disabled });
+                if (!item.disabled)
+                    hits.push({ box, target });
+                y += BUTTON_H;
+                break;
+            }
+            case 'slider': {
+                const labelFont = font(22, 600);
+                const valueFont = font(22, 700);
+                const valueW = Math.min(inner / 2, measure(item.text, valueFont));
+                draws.push({ kind: 'text', x: PAD, y: y + 15, text: cut(item.label, labelFont, inner - valueW - GAP, measure), font: labelFont, colour: PANEL_COLOURS.frame, align: 'left' });
+                draws.push({ kind: 'text', x: PAD + inner, y: y + 15, text: cut(item.text, valueFont, inner / 2, measure), font: valueFont, colour: PANEL_COLOURS.lilac, align: 'right' });
+                y += 34;
+                const box = { x: PAD, y, w: inner, h: OPTION_H };
+                const track = { x: PAD + 24, y: y + OPTION_H / 2 - 4, w: inner - 48, h: 8 };
+                const target = { kind: 'slider', el: item.el, track };
+                draws.push({ kind: 'track', box: track, target, share: item.share, disabled: item.disabled });
+                if (!item.disabled)
+                    hits.push({ box, target });
+                y += OPTION_H;
+                break;
+            }
+        }
+        y += GAP;
+    }
+    const height = Math.round(Math.max(y - GAP, HEADER + PAD) + PAD);
+    draws.unshift({ kind: 'back', box: { x: 0, y: 0, w: width, h: height } });
+    return { width, height, draws, hits };
+}
+/** The pressable part at `x`, `y` of the panel's pixels, the topmost first; null where there is none. */
+function targetAt(layout, x, y) {
+    for (let i = layout.hits.length - 1; i >= 0; i--) {
+        const { box, target } = layout.hits[i];
+        if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h)
+            return target;
+    }
+    return null;
+}
+/** Where along a slider's track `x` lies, 0 to 1. */
+function shareAlong(track, x) {
+    return Math.min(1, Math.max(0, (x - track.x) / track.w));
+}
+
+/**
+ * The page's own controls on a panel inside a headset's view (`XRPanel`).
+ *
+ * A headset's browser shows nothing of the page over its AR view: the
+ * buttons, the readout and the hint stay on the flat page, out of sight.
+ * The panel reads them from the page (`readPanel`) several times a second,
+ * draws them on a canvas laid on a plane in the room, and hands every press
+ * back to the control it came from: a click, a choice, a slider moved. The
+ * page needs no second set of controls, and the two never disagree.
+ *
+ * Where it stands: at arm's length ahead and a little below the eyes, facing
+ * them. It follows lazily: it stays where it is while the person looks
+ * about, and comes round once they have turned away from it (by
+ * `FOLLOW_AFTER_DEG`) or walked off. "Pin here" leaves it where it is in the
+ * room; "Follow me" lets it follow again. "Fold" leaves only its header and
+ * the page's hint.
+ *
+ * How it is pressed: a controller's trigger or a hand's pinch along a ray
+ * that meets it, the press offered to it before the page hears a select
+ * (`ARSession.takePresses`), so that a press on the panel never places
+ * anything behind it. A button acts when let go over it, as a click does;
+ * a slider follows the ray while held. A dot shows where each ray meets it.
+ *
+ * Shown only where the person points at things in the room
+ * (`can.worldSpace`: a headset in the browser's AR), and only while the
+ * session runs. On a phone, the page's own controls are over the view.
+ */
+/** Turned this far from it, the person has the panel come round. */
+const FOLLOW_AFTER_DEG = 40;
+/** Coming round, it stops once within this of where it goes. */
+const SETTLED_DEG = 3;
+/** How quickly it comes round: most of the way in this many seconds. */
+const FOLLOW_S = 0.3;
+const DISTANCE = 0.55;
+const BELOW = 0.22;
+/** Nearer or further than this, in metres from the eyes across the floor, it comes round. */
+const NEAREST = 0.3;
+const FURTHEST = 0.9;
+/** More than this above or below where it goes, it comes round. */
+const HEIGHT_OFF = 0.3;
+/** How many rays at once may show where they meet it. */
+const DOTS = 3;
+/** How wide text is, roughly, where there is no canvas to measure it with. */
+function estimate(text, fontName) {
+    const size = Number(/(\d+(?:\.\d+)?)px/.exec(fontName)?.[1] ?? 20);
+    return text.length * size * 0.55;
+}
+class XRPanel {
+    constructor(THREE, session, options = {}) {
+        this.dots = [];
+        this.texture = null;
+        this.items = [];
+        this.layout = null;
+        this.signature = '';
+        this.lastRead = -Infinity;
+        this.drawn = '';
+        this.placed = false;
+        this.following = false;
+        this.pinnedHere = false;
+        this.foldedUp = false;
+        this.hovered = [];
+        this.presses = [];
+        this.stops = [];
+        this.THREE = THREE;
+        this.session = session;
+        this.options = { distance: DISTANCE, below: BELOW, readEvery: 150, ...options };
+        const doc = session.stage.ownerDocument;
+        this.canvas = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(16, 16) : doc.createElement('canvas');
+        this.context = this.canvas.getContext('2d');
+        const material = new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false, depthWrite: false, side: THREE.DoubleSide });
+        this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
+        this.mesh.name = 'quar-xr-panel';
+        // For a look from the browser's console, and for tests: the panel from what it draws.
+        this.mesh.userData.panel = this;
+        this.mesh.renderOrder = 1e5;
+        this.mesh.frustumCulled = false;
+        this.object = new THREE.Group();
+        this.object.add(this.mesh);
+        for (let i = 0; i < DOTS; i++) {
+            const dot = new THREE.Mesh(new THREE.CircleGeometry(0.004, 20), new THREE.MeshBasicMaterial({ color: PANEL_COLOURS.lilac, toneMapped: false, depthTest: false, transparent: true }));
+            dot.renderOrder = 1e5 + 1;
+            dot.visible = false;
+            this.dots.push(dot);
+            this.object.add(dot);
+        }
+        this.object.visible = false;
+        this.inverse = new THREE.Matrix4();
+        this.local = new THREE.Vector3();
+        this.temp = new THREE.Vector3();
+        this.stops.push(session.onFrame((frame) => this.update(frame.time, frame.delta)));
+        this.stops.push(session.takePresses(this));
+        if (session.onEnd)
+            this.stops.push(session.onEnd(() => this.hide()));
+        // Drawn again once the page's font has come.
+        doc.fonts?.ready.then(() => (this.drawn = '')).catch(() => undefined);
+    }
+    /** Whether it is shown now. */
+    get shown() {
+        return this.object.visible;
+    }
+    /** Hidden, and placed afresh the next time it is shown; presses go with it. */
+    hide() {
+        if (!this.object.visible)
+            return;
+        this.object.visible = false;
+        this.placed = false;
+        for (const press of this.presses)
+            if (press.target.kind === 'slider')
+                slideEnd(press.target.el);
+        this.presses = [];
+    }
+    /** Whether it is left where it is in the room. */
+    get pinned() {
+        return this.pinnedHere;
+    }
+    set pinned(pinned) {
+        this.pinnedHere = pinned;
+        if (!pinned)
+            this.following = true;
+        this.drawn = '';
+    }
+    /** Whether it is folded down to its header and the page's hint. */
+    get folded() {
+        return this.foldedUp;
+    }
+    set folded(folded) {
+        this.foldedUp = folded;
+        this.drawn = '';
+    }
+    /** What it shows now, as read from the page. */
+    get shows() {
+        return this.items;
+    }
+    /** Its size in metres, as drawn now: [width, height]. */
+    get size() {
+        return [this.mesh.scale.x, this.mesh.scale.y];
+    }
+    /** Bring it to where it goes ahead of the eyes now, at once (and let it follow again if pinned). */
+    bringHere() {
+        this.pinnedHere = false;
+        this.placed = false;
+        this.drawn = '';
+    }
+    /** Read the page again at the next frame, without waiting. */
+    refresh() {
+        this.lastRead = -Infinity;
+    }
+    /**
+     * Where the middle of one of its controls is in the session's world, by
+     * what it shows ("Pin here", a button's or an option's words), or by the
+     * page's element (a slider at `share` along it, 0.5 unless given); null
+     * where it shows none such. For a look from the console, and for tests.
+     */
+    placeOf(control, share = 0.5) {
+        if (!this.layout)
+            return null;
+        for (const draw of this.layout.draws) {
+            if (draw.kind !== 'button' && draw.kind !== 'switch' && draw.kind !== 'track')
+                continue;
+            const target = draw.target;
+            const matches = typeof control === 'string'
+                ? draw.kind === 'button' && draw.label === control
+                : 'el' in target && target.el === control;
+            if (!matches)
+                continue;
+            const x = draw.kind === 'track' ? draw.box.x + draw.box.w * Math.min(1, Math.max(0, share)) : draw.box.x + draw.box.w / 2;
+            const y = draw.box.y + draw.box.h / 2;
+            this.mesh.updateWorldMatrix(true, false);
+            const at = this.temp.set(x / this.layout.width - 0.5, 0.5 - y / this.layout.height, 0).applyMatrix4(this.mesh.matrixWorld);
+            return [at.x, at.y, at.z];
+        }
+        return null;
+    }
+    /**
+     * Where a ray crosses its plane: the distance along the ray in the
+     * session's units, and the point in its pixels (outside it too); null
+     * where the ray runs along the plane or away from it.
+     */
+    crossing(ray) {
+        if (!this.layout)
+            return null;
+        this.mesh.updateWorldMatrix(true, false);
+        this.inverse.copy(this.mesh.matrixWorld).invert();
+        const origin = this.local.set(ray.origin[0], ray.origin[1], ray.origin[2]).applyMatrix4(this.inverse);
+        const ahead = this.temp.set(ray.origin[0] + ray.direction[0], ray.origin[1] + ray.direction[1], ray.origin[2] + ray.direction[2]).applyMatrix4(this.inverse).sub(origin);
+        // The plane is z = 0 in its own (scaled) axes, from -0.5 to 0.5 each way.
+        if (Math.abs(ahead.z) < 1e-9)
+            return null;
+        // `t` counts in lengths of the ray's direction, which is of unit length.
+        const t = -origin.z / ahead.z;
+        if (!(t > 0))
+            return null;
+        return { along: t, x: (origin.x + ahead.x * t + 0.5) * this.layout.width, y: (0.5 - (origin.y + ahead.y * t)) * this.layout.height };
+    }
+    /** Where a ray meets it, as `crossing` says; null where it passes it by. */
+    meeting(ray) {
+        if (!this.object.visible || !this.layout)
+            return null;
+        const met = this.crossing(ray);
+        if (!met || met.x < 0 || met.x > this.layout.width || met.y < 0 || met.y > this.layout.height)
+            return null;
+        return met;
+    }
+    meets(ray) {
+        return this.meeting(ray)?.along ?? null;
+    }
+    pressStart(ray) {
+        const met = this.meeting(ray);
+        if (!met || !this.layout)
+            return false;
+        const target = targetAt(this.layout, met.x, met.y);
+        if (target) {
+            this.presses.push({ id: ray.id, target });
+            if (target.kind === 'slider')
+                slideTo(target.el, shareAlong(target.track, met.x));
+            this.drawn = '';
+            this.lastRead = -Infinity;
+        }
+        // A press on the panel's back is the panel's too: nothing behind it is placed.
+        return true;
+    }
+    pressEnd(id, ray, completed) {
+        const index = this.presses.findIndex((press) => press.id === id);
+        if (index < 0)
+            return;
+        const [press] = this.presses.splice(index, 1);
+        this.drawn = '';
+        this.lastRead = -Infinity;
+        const { target } = press;
+        if (target.kind === 'slider') {
+            slideEnd(target.el);
+            return;
+        }
+        if (!completed || !ray || !this.layout)
+            return;
+        const met = this.meeting(ray);
+        // Let go over what it was pressed on, as a click is.
+        if (!met || !sameTarget(targetAt(this.layout, met.x, met.y), target))
+            return;
+        this.act(target);
+    }
+    act(target) {
+        switch (target.kind) {
+            case 'pin':
+                this.pinned = !this.pinnedHere;
+                break;
+            case 'fold':
+                this.folded = !this.foldedUp;
+                break;
+            case 'button':
+                activate(target.el);
+                break;
+            case 'option':
+                if (target.value !== null && target.el instanceof HTMLSelectElement)
+                    choose(target.el, target.value);
+                else
+                    activate(target.el);
+                break;
+        }
+    }
+    /** Each frame: shown or not, the page read again, the pointers followed, drawn, and brought round. */
+    update(time, delta) {
+        const show = this.session.running && this.session.can.worldSpace;
+        if (!show) {
+            this.hide();
+            return;
+        }
+        this.object.visible = true;
+        if (time - this.lastRead >= this.options.readEvery) {
+            this.lastRead = time;
+            this.items = readPanel(this.roots());
+            this.signature = signatureOf(this.items);
+        }
+        // Sliders held follow their rays.
+        const rays = this.session.pointers();
+        for (const press of this.presses) {
+            if (press.target.kind !== 'slider')
+                continue;
+            const ray = rays.find((one) => one.id === press.id);
+            const met = ray ? this.crossing(ray) : null;
+            if (met && slideTo(press.target.el, shareAlong(press.target.track, met.x)))
+                this.lastRead = -Infinity;
+        }
+        this.draw();
+        this.place(delta);
+        this.follow(rays);
+    }
+    roots() {
+        const from = this.options.from ?? '[data-xr-panel]';
+        if (typeof from === 'string')
+            return [...this.session.stage.ownerDocument.querySelectorAll(from)];
+        return [...from];
+    }
+    title() {
+        if (this.options.title !== undefined)
+            return this.options.title;
+        const doc = this.session.stage.ownerDocument;
+        const heading = doc.querySelector('h1');
+        const words = wordsOf(heading?.textContent);
+        return words || wordsOf(doc.title.split('|')[0]);
+    }
+    /** The dots where rays meet it, and which parts they are over. */
+    follow(rays) {
+        const hovered = [];
+        let used = 0;
+        for (const ray of rays) {
+            const met = this.meeting(ray);
+            if (!met || !this.layout)
+                continue;
+            const target = targetAt(this.layout, met.x, met.y);
+            if (target)
+                hovered.push(target);
+            if (used < DOTS) {
+                const dot = this.dots[used++];
+                dot.position.set(ray.origin[0] + ray.direction[0] * met.along, ray.origin[1] + ray.direction[1] * met.along, ray.origin[2] + ray.direction[2] * met.along);
+                dot.quaternion.copy(this.mesh.quaternion);
+                dot.visible = true;
+            }
+        }
+        for (let i = used; i < DOTS; i++)
+            this.dots[i].visible = false;
+        const same = hovered.length === this.hovered.length && hovered.every((one, i) => sameTarget(one, this.hovered[i]));
+        if (!same) {
+            this.hovered = hovered;
+            this.drawn = '';
+        }
+    }
+    /** Stood ahead of the eyes, at once the first time, then lazily (or not at all, pinned). */
+    place(delta) {
+        const sight = this.session.lineOfSight(0.5, 0.5);
+        if (!sight)
+            return;
+        const [ex, ey, ez] = sight.origin;
+        let [hx, , hz] = sight.direction;
+        const level = Math.hypot(hx, hz);
+        // Looking straight up or down says nothing of a heading: keep the one it stands at.
+        if (level < 0.2) {
+            if (this.placed)
+                return;
+            hx = 0;
+            hz = -1;
+        }
+        else {
+            hx /= level;
+            hz /= level;
+        }
+        const goal = this.temp.set(ex + hx * this.options.distance, ey - this.options.below, ez + hz * this.options.distance);
+        const position = this.mesh.position;
+        if (!this.placed) {
+            position.copy(goal);
+            this.placed = true;
+            this.following = false;
+        }
+        else if (!this.pinnedHere) {
+            // Where it stands as seen from the eyes, across the floor.
+            const ox = position.x - ex;
+            const oz = position.z - ez;
+            const across = Math.hypot(ox, oz);
+            const angle = across > 1e-6 ? (Math.acos(Math.max(-1, Math.min(1, (ox * hx + oz * hz) / across))) * 180) / Math.PI : 180;
+            if (!this.following && (angle > FOLLOW_AFTER_DEG || across < NEAREST || across > FURTHEST || Math.abs(position.y - goal.y) > HEIGHT_OFF))
+                this.following = true;
+            if (this.following) {
+                const share = 1 - Math.exp(-Math.max(0, delta) / FOLLOW_S);
+                position.lerp(goal, share);
+                if (angle < SETTLED_DEG && position.distanceTo(goal) < 0.01)
+                    this.following = false;
+            }
+        }
+        if (!this.pinnedHere || !this.placed) {
+            // Facing the eyes, leaning back as they look down at it.
+            this.mesh.lookAt(ex, ey, ez);
+        }
+    }
+    /** Draw the panel again where anything it shows has changed. */
+    draw() {
+        const key = `${this.signature}|${this.pinnedHere}|${this.foldedUp}|${this.title()}|${this.stateKey()}`;
+        if (key === this.drawn)
+            return;
+        this.drawn = key;
+        const context = this.context;
+        const measure = context
+            ? (text, fontName) => {
+                context.font = fontName;
+                return context.measureText(text).width;
+            }
+            : estimate;
+        const layout = layOut(this.items, measure, { title: this.title(), pinned: this.pinnedHere, folded: this.foldedUp });
+        const resized = !this.layout || this.layout.width !== layout.width || this.layout.height !== layout.height;
+        this.layout = layout;
+        this.mesh.scale.set(layout.width / PANEL_PX_PER_M, layout.height / PANEL_PX_PER_M, 1);
+        // Without a canvas to draw on, it is laid out (and can be pressed) but not drawn.
+        if (!context)
+            return;
+        if (resized) {
+            this.canvas.width = layout.width;
+            this.canvas.height = layout.height;
+        }
+        context.clearRect(0, 0, layout.width, layout.height);
+        context.textBaseline = 'middle';
+        for (const draw of layout.draws)
+            this.paint(context, draw);
+        if (resized || !this.texture) {
+            // A texture keeps the size it was first given (Three.js r187): a new one for a new size.
+            this.texture?.dispose();
+            const texture = new this.THREE.CanvasTexture(this.canvas);
+            texture.colorSpace = this.THREE.SRGBColorSpace;
+            texture.anisotropy = 4;
+            this.texture = texture;
+            this.mesh.material.map = texture;
+            this.mesh.material.needsUpdate = true;
+        }
+        else
+            this.texture.needsUpdate = true;
+    }
+    /** What the pointers do to its look: what is pressed and what is pointed at. */
+    stateKey() {
+        const describe = (target) => (target.kind === 'pin' || target.kind === 'fold' ? target.kind : `${target.kind}:${this.indexOf(target)}`);
+        return `${this.hovered.map(describe).join(',')}/${this.presses.map((press) => describe(press.target)).join(',')}`;
+    }
+    indexOf(target) {
+        return this.layout ? this.layout.hits.findIndex((hit) => sameTarget(hit.target, target)) : -1;
+    }
+    paint(context, draw) {
+        const round = (box, radius) => {
+            context.beginPath();
+            if (typeof context.roundRect === 'function')
+                context.roundRect(box.x, box.y, box.w, box.h, radius);
+            else
+                context.rect(box.x, box.y, box.w, box.h);
+        };
+        const pressed = (target) => this.presses.some((press) => sameTarget(press.target, target));
+        const hovered = (target) => this.hovered.some((one) => sameTarget(one, target));
+        switch (draw.kind) {
+            case 'back':
+                round(draw.box, 28);
+                context.fillStyle = 'rgba(19, 12, 34, 0.94)';
+                context.fill();
+                context.lineWidth = 3;
+                context.strokeStyle = PANEL_COLOURS.line;
+                context.stroke();
+                break;
+            case 'rule':
+                context.fillStyle = PANEL_COLOURS.line;
+                context.fillRect(draw.box.x, draw.box.y, draw.box.w, draw.box.h);
+                break;
+            case 'bar':
+                round(draw.box, 3);
+                context.fillStyle = draw.colour;
+                context.fill();
+                break;
+            case 'text':
+                context.font = draw.font;
+                context.fillStyle = draw.colour;
+                context.textAlign = draw.align;
+                context.fillText(draw.text, draw.x, draw.y);
+                break;
+            case 'button': {
+                const down = pressed(draw.target);
+                const over = hovered(draw.target);
+                round(draw.box, draw.box.h / 2);
+                if (draw.disabled)
+                    context.fillStyle = 'rgba(37, 26, 64, 0.5)';
+                else if (draw.primary || draw.on)
+                    context.fillStyle = down ? PANEL_COLOURS.lilac : over ? PANEL_COLOURS.violetHi : PANEL_COLOURS.violet;
+                else
+                    context.fillStyle = down ? PANEL_COLOURS.violet : over ? '#33255a' : PANEL_COLOURS.raised;
+                context.fill();
+                if (over && !draw.disabled) {
+                    context.lineWidth = 3;
+                    context.strokeStyle = PANEL_COLOURS.lilac;
+                    context.stroke();
+                }
+                context.font = draw.font;
+                context.textAlign = 'center';
+                context.fillStyle = draw.disabled ? PANEL_COLOURS.muted : down && (draw.primary || draw.on) ? PANEL_COLOURS.ink : PANEL_COLOURS.frame;
+                context.fillText(draw.label, draw.box.x + draw.box.w / 2, draw.box.y + draw.box.h / 2);
+                break;
+            }
+            case 'switch': {
+                const over = hovered(draw.target) || pressed(draw.target);
+                round(draw.box, draw.box.h / 2);
+                context.fillStyle = draw.disabled ? 'rgba(37, 26, 64, 0.5)' : draw.on ? PANEL_COLOURS.violet : PANEL_COLOURS.raised;
+                context.fill();
+                context.lineWidth = 3;
+                context.strokeStyle = over ? PANEL_COLOURS.lilac : PANEL_COLOURS.line;
+                context.stroke();
+                const r = draw.box.h / 2 - 6;
+                const cx = draw.on ? draw.box.x + draw.box.w - r - 6 : draw.box.x + r + 6;
+                context.beginPath();
+                context.arc(cx, draw.box.y + draw.box.h / 2, r, 0, Math.PI * 2);
+                context.fillStyle = draw.disabled ? PANEL_COLOURS.muted : PANEL_COLOURS.frame;
+                context.fill();
+                break;
+            }
+            case 'track': {
+                const over = hovered(draw.target) || pressed(draw.target);
+                round(draw.box, draw.box.h / 2);
+                context.fillStyle = PANEL_COLOURS.raised;
+                context.fill();
+                round({ ...draw.box, w: draw.box.w * draw.share }, draw.box.h / 2);
+                context.fillStyle = draw.disabled ? PANEL_COLOURS.muted : PANEL_COLOURS.violet;
+                context.fill();
+                context.beginPath();
+                context.arc(draw.box.x + draw.box.w * draw.share, draw.box.y + draw.box.h / 2, over ? 22 : 18, 0, Math.PI * 2);
+                context.fillStyle = draw.disabled ? PANEL_COLOURS.muted : PANEL_COLOURS.frame;
+                context.fill();
+                break;
+            }
+        }
+    }
+    /** Stop taking presses and following frames, and let go of what it drew with. */
+    dispose() {
+        for (const stop of this.stops)
+            stop();
+        this.stops.length = 0;
+        this.object.removeFromParent();
+        this.mesh.geometry.dispose();
+        this.mesh.material.dispose();
+        this.texture?.dispose();
+        for (const dot of this.dots) {
+            dot.geometry.dispose();
+            dot.material.dispose();
+        }
     }
 }
 
@@ -7931,7 +9194,7 @@ class SurfaceOutlines {
  *
  * A-Frame draws with Three.js and runs the frame loop itself, so the session
  * is made with `loop: 'page'` and driven from A-Frame's tick (before the
- * scene is drawn) and tock (after). Five components:
+ * scene is drawn) and tock (after). Six components:
  *
  * - `quar-ar`, on `<a-scene>`: makes the session from the scene's renderer,
  *   scene and camera, and drives it. The camera stands at the origin,
@@ -7945,6 +9208,10 @@ class SurfaceOutlines {
  * - `quar-pointer`, on the scene: draws the ray of the controller or hand
  *   the person aims with, on a headset (`session.pointer`); nothing on a
  *   phone.
+ * - `quar-panel`, on the scene: on a headset, the page's own controls on a
+ *   panel in the view (`XRPanel`): `from`, a selector of the page's
+ *   elements it is made from (`[data-xr-panel]` unless given), and `title`.
+ *   Nothing on a phone, where the page is over the view.
  *
  * Register them once, before A-Frame starts the scene: from a module script,
  * before anything is awaited (A-Frame starts its scenes once the document
@@ -7965,7 +9232,7 @@ class SurfaceOutlines {
  * ```
  */
 /** The components' names. */
-const AFRAME_COMPONENTS = ['quar-ar', 'quar-hold', 'quar-reticle', 'quar-surfaces', 'quar-pointer'];
+const AFRAME_COMPONENTS = ['quar-ar', 'quar-hold', 'quar-reticle', 'quar-surfaces', 'quar-pointer', 'quar-panel'];
 /** The session of each scene, once made. */
 const made = new WeakMap();
 const waiting = new WeakMap();
@@ -8221,7 +9488,33 @@ function registerAFrame(aframe, options = {}) {
     aframe.registerComponent('quar-hold', hold);
     aframe.registerComponent('quar-reticle', reticle);
     aframe.registerComponent('quar-surfaces', surfaces);
+    const panel = {
+        schema: {
+            from: { type: 'string', default: '[data-xr-panel]' },
+            title: { type: 'string', default: '' },
+        },
+        after: ['quar-ar'],
+        init() {
+            this.panel = null;
+        },
+        // Made once the scene's session is: it follows the session's frames itself.
+        tick() {
+            if (this.panel)
+                return;
+            const session = sessionOf(this.el);
+            if (!session)
+                return;
+            this.panel = new XRPanel(aframe.THREE, session, { from: this.data.from, title: this.data.title || undefined });
+            this.el.setObject3D('quar-panel', this.panel.object);
+        },
+        remove() {
+            this.el.removeObject3D('quar-panel');
+            this.panel?.dispose();
+            this.panel = null;
+        },
+    };
     aframe.registerComponent('quar-pointer', pointer);
+    aframe.registerComponent('quar-panel', panel);
 }
 
 /**
@@ -14552,4 +15845,4 @@ function checkCompatibility() {
     };
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, AdaptiveQuality, BUFFER_CONTROL_EMPTY, BUFFER_CONTROL_FILLED, BUFFER_CONTROL_OFFSET, BUFFER_CONTROL_PROCESSING, BUFFER_CONTROL_WRITING, BUFFER_DATA_OFFSET, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CalibrationState, CameraBackdrop, Coaching, ComplementaryFilter, index as CoordinateUtils, DEFAULT_FIELD_OF_VIEW, DEFAULT_WORKER_CONFIG, DebugOverlay, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FPSCounter, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, FrameTimeTracker, FrameTimer, GESTURE_QUIET_MS, GRAB_MARGIN_PX, GYRO_READING_KEY, Gestures, IMUFilter, IMUManager, IMURingBuffer, IMUState, Levelling, LightingEstimator, LightingManager, LowPassFilter, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PerformanceDashboard, PermissionState, PictureWay, PointerRay, QualityLevel, RingBuffer, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SharedFrameBuffer, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, Tracker6DoF, TrackerWorker, TransferableFrameBuffer, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, Vector3Filter, WAY_UP_KEY, WorkerBridge, WorkerErrorCode, add, adviceFor, aframeSession, backdropFromAddress, between$1 as between, calculateBufferSize, cameraErrorMessage, cameraFieldOfView, canRecord, checkCompatibility, coachingState, colorTemperatureToRgb, coverRect, createThreeLightingCallbacks, createTracker6DoF, currentMotionWatcher, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, forgetGyroReading, frameTime, getQualitySettings, gyroLabel, gyroReadingGiven, intrinsicsFrom, isDeviceMotionSupported, isSharedArrayBufferAvailable, isTap, isThePages, isWorkerAvailable, isWorkerPipelineAvailable, landingInWorld, lineOfSight, loadGyroReading, magnitude, measure, measureAsync, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, requiresPermission, rgbToHex, rotationReading, saveGyroReading, scale, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, sizedShare, slowDownAdvice, startCamera, stopCamera, subtract, surfacesInWorld, takeEvent, threadFromAddress, tooFastFor, trackFrame, trackerPoseToPose3D, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported, whereLinesMeet, zeroBias, zeroVector3 };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, AdaptiveQuality, BUFFER_CONTROL_EMPTY, BUFFER_CONTROL_FILLED, BUFFER_CONTROL_OFFSET, BUFFER_CONTROL_PROCESSING, BUFFER_CONTROL_WRITING, BUFFER_DATA_OFFSET, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CalibrationState, CameraBackdrop, Coaching, ComplementaryFilter, index as CoordinateUtils, DEFAULT_FIELD_OF_VIEW, DEFAULT_WORKER_CONFIG, DebugOverlay, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FOLLOW_AFTER_DEG, FPSCounter, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, FrameTimeTracker, FrameTimer, GESTURE_QUIET_MS, GRAB_MARGIN_PX, GYRO_READING_KEY, Gestures, IMUFilter, IMUManager, IMURingBuffer, IMUState, Levelling, LightingEstimator, LightingManager, LowPassFilter, PANEL_PX_PER_M, PANEL_WIDTH, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PerformanceDashboard, PermissionState, PictureWay, PointerRay, QualityLevel, RingBuffer, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SharedFrameBuffer, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, Tracker6DoF, TrackerWorker, TransferableFrameBuffer, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, Vector3Filter, WAY_UP_KEY, WorkerBridge, WorkerErrorCode, XRPanel, activate, add, adviceFor, aframeSession, backdropFromAddress, between$1 as between, calculateBufferSize, cameraErrorMessage, cameraFieldOfView, canRecord, checkCompatibility, choose, coachingState, colorTemperatureToRgb, coverRect, createThreeLightingCallbacks, createTracker6DoF, currentMotionWatcher, cut, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, forgetGyroReading, frameTime, getQualitySettings, gyroLabel, gyroReadingGiven, intrinsicsFrom, isDeviceMotionSupported, isSharedArrayBufferAvailable, isTap, isThePages, isWorkerAvailable, isWorkerPipelineAvailable, landingInWorld, layOut, lineOfSight, loadGyroReading, magnitude, measure, measureAsync, nameOf, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, readPanel, registerAFrame, rememberedGyroReading, requestSensorAccess, requiresPermission, rgbToHex, rotationReading, sameTarget, saveGyroReading, scale, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shareAlong, shiftBetween, shiftFromTurn, shown, signatureOf, sizedShare, slideEnd, slideTo, slowDownAdvice, startCamera, stopCamera, subtract, surfacesInWorld, takeEvent, targetAt, threadFromAddress, tooFastFor, trackFrame, trackerPoseToPose3D, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported, whereLinesMeet, wordsOf, wrap, zeroBias, zeroVector3 };

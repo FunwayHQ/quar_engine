@@ -19,7 +19,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ARSessionError, Gestures, isTap, isThePages, type ARHit, type ARSession } from 'quar-engine';
-import { AR, Held, Pointer, Reticle, Surfaces, createAR, useAR, useARFrame, useARStore, type AROptions, type ARStore } from 'quar-engine/react';
+import { AR, Held, Panel as HeadsetPanel, Pointer, Reticle, Surfaces, createAR, useAR, useARFrame, useARStore, type AROptions, type ARStore } from 'quar-engine/react';
+
+/** On a headset, these of the page's elements are drawn on a panel in the view (`<Panel>`). */
+const PANEL_FROM = '.hint, .readout-values, .actions, [data-xr-panel]';
 
 // ------------------------------------------------------------ the pieces
 
@@ -1044,6 +1047,7 @@ function Scene({ room, furniture, pieces, kind, chosen, gestures, overlapping, y
       <Sun room={room} />
       <Surfaces />
       <Pointer />
+      <HeadsetPanel from={PANEL_FROM} />
       <Outline kind={chosen ? pieces.find((p) => p.id === chosen)?.kind ?? kind : kind} store={store} onYaw={(y) => (yaw.current = y)} />
       {pieces.map((piece) => (
         <PlacedPiece key={piece.id} piece={piece} room={room} furniture={furniture} gestures={gestures} chosen={chosen === piece.id} overlapping={overlapping.has(piece.id)} />

@@ -210,6 +210,13 @@ export interface ARCapabilities {
   /** The page's own elements (`stage`) are shown over the AR view, so its buttons work. */
   overlay: boolean;
   /**
+   * The person points at things in the room rather than tapping a screen: a
+   * headset, in the browser's AR (WebXR's `interactionMode` 'world-space').
+   * Nothing of the page is shown there; `XRPanel` draws its controls in
+   * the view.
+   */
+  worldSpace: boolean;
+  /**
    * A photo of the AR view can be taken (`photo()`): the camera's picture
    * with the scene drawn over it. On the engine always; on WebXR where the
    * page asked for the camera's picture (`cameraPicture`) and the browser
@@ -304,6 +311,39 @@ export interface ARPointer {
   direction: Vec3;
   /** The hand it is held in or is: 'left', 'right', or 'none' where the browser does not say. */
   hand: 'left' | 'right' | 'none';
+  /**
+   * Which pointer it is: the same number for one controller or hand for as
+   * long as the browser keeps it, and for one look-and-pinch from its start
+   * to its end (`pointers()`, `takePresses`).
+   */
+  id: number;
+}
+
+/**
+ * Something drawn in the view that a pointer can press (a panel of the
+ * page's controls, `XRPanel`): it is asked first whether a press is its
+ * own, and the press then never reaches `onSelect`.
+ */
+export interface ARPressTaker {
+  /**
+   * How far along `ray` it is met, in the session's units, or null where the
+   * ray passes it by. A ray that meets it nearer than anything in the room
+   * aims at it (`ARSession.hitTest()` is then null, and the drawn ray stops
+   * there: `metAlong`).
+   */
+  meets?(ray: ARPointer): number | null;
+  /**
+   * A trigger pulled, a hand pinched, along `ray`: true to take the press
+   * for itself, from now until it ends.
+   */
+  pressStart(ray: ARPointer): boolean;
+  /**
+   * A press it took has ended: let go (`completed`), or broken off (the
+   * controller or hand lost, the session ended; `completed` false). `id` is
+   * the pointer's number (`ARPointer.id`); `ray` is where it pointed then,
+   * where the browser still says.
+   */
+  pressEnd(id: number, ray: ARPointer | null, completed: boolean): void;
 }
 
 /** A floor, a table top or a wall the back end has found. */

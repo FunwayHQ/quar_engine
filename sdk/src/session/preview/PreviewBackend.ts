@@ -15,7 +15,7 @@
 
 import type { Object3D } from 'three';
 import type { Backend, BackendHost } from '../backend';
-import type { ARCameraFrame, ARCameraPicture, ARCapabilities, ARHit, ARLight, ARSessionOptions, ARSurface, ARTrackingState, EngineDetails } from '../types';
+import type { ARCameraFrame, ARCameraPicture, ARCapabilities, ARHit, ARLight, ARPointer, ARSessionOptions, ARSurface, ARTrackingState, EngineDetails } from '../types';
 import { ARSessionError } from '../errors';
 import { canRecord } from '../capture';
 import { pictureSizeFor } from '../picture';
@@ -56,6 +56,7 @@ export class PreviewBackend implements Backend {
       light: false,
       cameraPicture: false,
       overlay: true,
+      worldSpace: false,
       photo: true,
       video: canRecord(),
     };
@@ -174,6 +175,10 @@ export class PreviewBackend implements Backend {
 
   pointer(): null {
     return null;
+  }
+
+  pointers(): ARPointer[] {
+    return [];
   }
 
   surfaces(): ARSurface[] {

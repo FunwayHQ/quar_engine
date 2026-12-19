@@ -29,6 +29,14 @@ export interface BackendHost {
   ended(): void;
   /** A tap on the AR view where the page has no control (WebXR's "select"). */
   select(): void;
+  /**
+   * A press begins along a pointer's ray (WebXR's "selectstart"): true where
+   * something drawn in the view takes it (`ARSession.takePresses`), and its
+   * select is then not the page's.
+   */
+  pressStart(ray: ARPointer): boolean;
+  /** A press that was taken has ended (WebXR's "selectend"). */
+  pressEnd(id: number, ray: ARPointer | null, completed: boolean): void;
   /** Something went wrong that stops the session. */
   error(err: unknown): void;
 }
@@ -74,6 +82,8 @@ export interface Backend {
   aim(): ARHit | null;
   /** The controller or hand the person aims with, or null (a phone; a headset without one). */
   pointer(): ARPointer | null;
+  /** Every controller and hand that points, and every look-and-pinch going on, this frame. */
+  pointers(): ARPointer[];
   surfaces(): ARSurface[];
   up(): Vec3;
   hold(object: Object3D): boolean;

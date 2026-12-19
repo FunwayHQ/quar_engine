@@ -817,6 +817,13 @@ interface ARCapabilities {
     /** The page's own elements (`stage`) are shown over the AR view, so its buttons work. */
     overlay: boolean;
     /**
+     * The person points at things in the room rather than tapping a screen: a
+     * headset, in the browser's AR (WebXR's `interactionMode` 'world-space').
+     * Nothing of the page is shown there; `XRPanel` draws its controls in
+     * the view.
+     */
+    worldSpace: boolean;
+    /**
      * A photo of the AR view can be taken (`photo()`): the camera's picture
      * with the scene drawn over it. On the engine always; on WebXR where the
      * page asked for the camera's picture (`cameraPicture`) and the browser
@@ -905,6 +912,38 @@ interface ARPointer {
     direction: Vec3$1;
     /** The hand it is held in or is: 'left', 'right', or 'none' where the browser does not say. */
     hand: 'left' | 'right' | 'none';
+    /**
+     * Which pointer it is: the same number for one controller or hand for as
+     * long as the browser keeps it, and for one look-and-pinch from its start
+     * to its end (`pointers()`, `takePresses`).
+     */
+    id: number;
+}
+/**
+ * Something drawn in the view that a pointer can press (a panel of the
+ * page's controls, `XRPanel`): it is asked first whether a press is its
+ * own, and the press then never reaches `onSelect`.
+ */
+interface ARPressTaker {
+    /**
+     * How far along `ray` it is met, in the session's units, or null where the
+     * ray passes it by. A ray that meets it nearer than anything in the room
+     * aims at it (`ARSession.hitTest()` is then null, and the drawn ray stops
+     * there: `metAlong`).
+     */
+    meets?(ray: ARPointer): number | null;
+    /**
+     * A trigger pulled, a hand pinched, along `ray`: true to take the press
+     * for itself, from now until it ends.
+     */
+    pressStart(ray: ARPointer): boolean;
+    /**
+     * A press it took has ended: let go (`completed`), or broken off (the
+     * controller or hand lost, the session ended; `completed` false). `id` is
+     * the pointer's number (`ARPointer.id`); `ray` is where it pointed then,
+     * where the browser still says.
+     */
+    pressEnd(id: number, ray: ARPointer | null, completed: boolean): void;
 }
 /** A floor, a table top or a wall the back end has found. */
 interface ARSurface {
@@ -1187,6 +1226,12 @@ declare class ARSession {
     private readonly rescales;
     private readonly selects;
     private readonly errors;
+    /** What is drawn in the view and takes presses (`takePresses`), the latest first. */
+    private takers;
+    /** Presses taken, by the pointer's number, and what took each. */
+    private readonly pressing;
+    /** Where the pointer last aimed in the room, kept while it is on a panel. */
+    private aimBeforePanel;
     private isRunning;
     private starting;
     private lastTime;
@@ -1344,6 +1389,22 @@ declare class ARSession {
      * go): a point that moves with a finger is answered only where it rests.
      */
     hitTest(x?: number, y?: number): ARHit | null;
+    /**
+     * Every controller and hand that points (a headset's, in the browser's
+     * AR), and every look-and-pinch going on: each with its number
+     * (`ARPointer.id`). Empty on a phone, on the engine and in the preview.
+     */
+    pointers(): ARPointer[];
+    /**
+     * Let something drawn in the view (a panel of the page's controls,
+     * `XRPanel`) take presses: a trigger pulled or a hand pinched along a ray
+     * is offered to it first (the latest given first), and a press it takes
+     * never reaches `onSelect`. Gives a function that stops it.
+     */
+    takePresses(taker: ARPressTaker): () => void;
+    /** How far along `ray` the nearest thing that takes presses is met, or null (`ARPressTaker.meets`). */
+    metAlong(ray: ARPointer): number | null;
+    private pressStart;
     /**
      * The line of sight through a point of the stage, each from 0 to 1 across
      * and down, in the session's world: from the camera, the way one long.
@@ -1518,7 +1579,7 @@ interface AFrameScene extends AFrameEntity {
  *
  * A-Frame draws with Three.js and runs the frame loop itself, so the session
  * is made with `loop: 'page'` and driven from A-Frame's tick (before the
- * scene is drawn) and tock (after). Five components:
+ * scene is drawn) and tock (after). Six components:
  *
  * - `quar-ar`, on `<a-scene>`: makes the session from the scene's renderer,
  *   scene and camera, and drives it. The camera stands at the origin,
@@ -1532,6 +1593,10 @@ interface AFrameScene extends AFrameEntity {
  * - `quar-pointer`, on the scene: draws the ray of the controller or hand
  *   the person aims with, on a headset (`session.pointer`); nothing on a
  *   phone.
+ * - `quar-panel`, on the scene: on a headset, the page's own controls on a
+ *   panel in the view (`XRPanel`): `from`, a selector of the page's
+ *   elements it is made from (`[data-xr-panel]` unless given), and `title`.
+ *   Nothing on a phone, where the page is over the view.
  *
  * Register them once, before A-Frame starts the scene: from a module script,
  * before anything is awaited (A-Frame starts its scenes once the document
@@ -1561,7 +1626,7 @@ interface AFrameScene extends AFrameEntity {
  */
 type AFrameSessionOptions = Partial<Omit<ARSessionOptions, 'renderer' | 'scene' | 'camera' | 'loop'>>;
 /** The components' names. */
-declare const AFRAME_COMPONENTS: readonly ["quar-ar", "quar-hold", "quar-reticle", "quar-surfaces", "quar-pointer"];
+declare const AFRAME_COMPONENTS: readonly ["quar-ar", "quar-hold", "quar-reticle", "quar-surfaces", "quar-pointer", "quar-panel"];
 /**
  * The session of a scene with `quar-ar`, once it is made (A-Frame has
  * started the scene, and the session has found which back end runs). Wait
@@ -1581,7 +1646,7 @@ declare function registerAFrame(aframe: AFrameLike, options?: AFrameSessionOptio
  * fill, floors and table tops in one colour, walls in another.
  */
 
-type Three$1 = typeof ThreeModule;
+type Three$2 = typeof ThreeModule;
 interface Shape {
     line: ThreeModule.LineLoop<ThreeModule.BufferGeometry, ThreeModule.LineBasicMaterial>;
     face: ThreeModule.Mesh<ThreeModule.BufferGeometry, ThreeModule.MeshBasicMaterial>;
@@ -1626,7 +1691,7 @@ declare class SurfaceOutlines {
         centre: Vec3$1;
         normal: Vec3$1;
     } | null;
-    constructor(THREE: Three$1, { level, floor, upright, fill }?: SurfaceColours);
+    constructor(THREE: Three$2, { level, floor, upright, fill }?: SurfaceColours);
     update(surfaces: readonly ARSurface[]): void;
     /** Forget what was drawn: the world has started afresh. */
     clear(): void;
@@ -1640,11 +1705,13 @@ declare class SurfaceOutlines {
  * phone, the engine).
  */
 
-type Three = typeof ThreeModule;
+type Three$1 = typeof ThreeModule;
 /** What the ray follows: an `ARSession`, as far as it is used here. */
 interface PointerSource {
     pointer(): ARPointer | null;
     hitTest(): ARHit | null;
+    /** Where along a ray a panel drawn in the view is met (`ARSession.metAlong`): the ray stops there. */
+    metAlong?(ray: ARPointer): number | null;
 }
 interface PointerRayOptions {
     /** Its colour. */
@@ -1669,11 +1736,368 @@ declare class PointerRay {
     private readonly reach;
     private readonly along;
     private readonly up;
-    constructor(THREE: Three, { colour, opacity, reach, thickness }?: PointerRayOptions);
+    constructor(THREE: Three$1, { colour, opacity, reach, thickness }?: PointerRayOptions);
     /** Follow the pointer the session aims with, to where `hitTest()` lands; hidden where there is none. */
     update(session: PointerSource): void;
     dispose(): void;
 }
+
+/**
+ * What a panel in the view shows: the page's own controls and words, read
+ * from the page as it stands (`readPanel`). Nothing is copied: each item
+ * keeps the element it was read from, and a press on the panel is handed
+ * back to that element (`activate`, `slideTo`, `slideEnd`), so the panel
+ * never disagrees with the page.
+ *
+ * What is read, from the elements a page marks (in document order):
+ * - buttons (`button`, `[role="button"]`): a row of buttons, side by side
+ *   while they share a parent; `.btn-primary` drawn as the main action, a
+ *   button with `aria-pressed` as one that stays down;
+ * - checkboxes and switches (`input[type="checkbox"]`, `[role="switch"]`):
+ *   a switch with its label;
+ * - radios of one name, and `select`: a row of choices, with the caption of
+ *   their `fieldset`'s `legend` or their group's `aria-label`;
+ * - sliders (`input[type="range"]`): its label and the words of its
+ *   `output` (else its value), over a track to slide along;
+ * - a description list (`dl`): its terms and values, as readings;
+ * - anything else with no control in it: its words. The page's hint (an
+ *   element with `aria-live`, `role="status"`, `data-coaching` or the class
+ *   `hint`) is drawn as a note, larger.
+ *
+ * Left out: whatever is not shown on the page (hidden, `display: none`),
+ * anything inside `[data-xr-panel="skip"]`, links (which would take the
+ * page away from its AR view), text fields (a headset has no keyboard for
+ * a page in its AR view), labels and outputs (read with their controls).
+ */
+/** One button of a row. */
+interface PanelButton {
+    el: HTMLElement;
+    label: string;
+    disabled: boolean;
+    /** The page's main action (`.btn-primary`). */
+    primary: boolean;
+    /** Where it stays down (`aria-pressed`): whether it is down now. */
+    pressed: boolean | null;
+}
+/** One choice of a row of choices: a radio, or an option of a `select`. */
+interface PanelOption {
+    /** The radio, or the `select` the option is of. */
+    el: HTMLElement;
+    /** The option's value, for a `select`. */
+    value: string | null;
+    label: string;
+    on: boolean;
+    disabled: boolean;
+}
+type PanelItem = {
+    kind: 'text';
+    el: Element;
+    text: string;
+    note: boolean;
+    warning: boolean;
+} | {
+    kind: 'readings';
+    el: Element;
+    pairs: Array<[string, string]>;
+} | {
+    kind: 'buttons';
+    caption: string | null;
+    buttons: PanelButton[];
+} | {
+    kind: 'toggle';
+    el: HTMLElement;
+    label: string;
+    on: boolean;
+    disabled: boolean;
+} | {
+    kind: 'choice';
+    caption: string | null;
+    options: PanelOption[];
+} | {
+    kind: 'slider';
+    el: HTMLInputElement;
+    label: string;
+    text: string;
+    share: number;
+    disabled: boolean;
+};
+/** Words as they read: runs of white space made one space, trimmed. */
+declare function wordsOf(text: string | null | undefined): string;
+/**
+ * Whether `el` is shown on the page: not hidden, nor inside anything hidden
+ * (by the attribute, by `display: none` or by `visibility: hidden`).
+ */
+declare function shown(el: Element): boolean;
+/** What a control is called: its `aria-label`, its labels' words, or its own. */
+declare function nameOf(el: Element): string;
+/**
+ * Read what a panel shows from `roots`, the page's elements it is made
+ * from, in the order they stand in the page. A root inside another is read
+ * once, with the outer one.
+ */
+declare function readPanel(roots: Iterable<Element>): PanelItem[];
+/** A short account of `items`, which changes whenever what they show does. */
+declare function signatureOf(items: PanelItem[]): string;
+/** Press a button, a switch, a checkbox or a radio, as a click on the page would. */
+declare function activate(el: HTMLElement): void;
+/** Choose `value` of a `select`, as the person choosing it on the page would. */
+declare function choose(el: HTMLSelectElement, value: string): void;
+/** Move a slider to `share` of its way (0 to 1), to its step, telling the page as a drag would (`input`). */
+declare function slideTo(el: HTMLInputElement, share: number): boolean;
+/** A slide has ended: the page hears `change`, as when a finger lets go of the slider. */
+declare function slideEnd(el: HTMLInputElement): void;
+
+/**
+ * The page's own controls on a panel inside a headset's view (`XRPanel`).
+ *
+ * A headset's browser shows nothing of the page over its AR view: the
+ * buttons, the readout and the hint stay on the flat page, out of sight.
+ * The panel reads them from the page (`readPanel`) several times a second,
+ * draws them on a canvas laid on a plane in the room, and hands every press
+ * back to the control it came from: a click, a choice, a slider moved. The
+ * page needs no second set of controls, and the two never disagree.
+ *
+ * Where it stands: at arm's length ahead and a little below the eyes, facing
+ * them. It follows lazily: it stays where it is while the person looks
+ * about, and comes round once they have turned away from it (by
+ * `FOLLOW_AFTER_DEG`) or walked off. "Pin here" leaves it where it is in the
+ * room; "Follow me" lets it follow again. "Fold" leaves only its header and
+ * the page's hint.
+ *
+ * How it is pressed: a controller's trigger or a hand's pinch along a ray
+ * that meets it, the press offered to it before the page hears a select
+ * (`ARSession.takePresses`), so that a press on the panel never places
+ * anything behind it. A button acts when let go over it, as a click does;
+ * a slider follows the ray while held. A dot shows where each ray meets it.
+ *
+ * Shown only where the person points at things in the room
+ * (`can.worldSpace`: a headset in the browser's AR), and only while the
+ * session runs. On a phone, the page's own controls are over the view.
+ */
+
+type Three = typeof ThreeModule;
+/** What the panel needs of the session (an `ARSession`). */
+interface PanelSession {
+    readonly running: boolean;
+    readonly can: ARCapabilities;
+    readonly stage: HTMLElement;
+    onFrame(callback: (frame: {
+        time: number;
+        delta: number;
+    }) => void): () => void;
+    /** Called when the session ends (no frames come after it). */
+    onEnd?(callback: () => void): () => void;
+    pointers(): ARPointer[];
+    takePresses(taker: ARPressTaker): () => void;
+    lineOfSight(x: number, y: number): ARSightLine | null;
+}
+interface XRPanelOptions {
+    /**
+     * What it is made from: elements, or a selector of the page's elements
+     * (the page's controls, its hint, its readings), read in the order they
+     * stand in the page. `[data-xr-panel]` unless given.
+     */
+    from?: string | Iterable<Element>;
+    /** Its heading: the page's `h1` (else its title) unless given. */
+    title?: string;
+    /** How far ahead of the eyes it stands, in metres. */
+    distance?: number;
+    /** How far below the eyes, in metres. */
+    below?: number;
+    /** How often the page is read again, in milliseconds. */
+    readEvery?: number;
+}
+/** Turned this far from it, the person has the panel come round. */
+declare const FOLLOW_AFTER_DEG = 40;
+declare class XRPanel implements ARPressTaker {
+    /** Add this to the scene (at its origin, unturned): the panel and the dots where rays meet it. */
+    readonly object: ThreeModule.Group;
+    private readonly THREE;
+    private readonly session;
+    private readonly options;
+    private readonly mesh;
+    private readonly dots;
+    private readonly canvas;
+    private readonly context;
+    private texture;
+    private items;
+    private layout;
+    private signature;
+    private lastRead;
+    private drawn;
+    private placed;
+    private following;
+    private pinnedHere;
+    private foldedUp;
+    private hovered;
+    private presses;
+    private readonly stops;
+    private readonly inverse;
+    private readonly local;
+    private readonly temp;
+    constructor(THREE: Three, session: PanelSession, options?: XRPanelOptions);
+    /** Whether it is shown now. */
+    get shown(): boolean;
+    /** Hidden, and placed afresh the next time it is shown; presses go with it. */
+    private hide;
+    /** Whether it is left where it is in the room. */
+    get pinned(): boolean;
+    set pinned(pinned: boolean);
+    /** Whether it is folded down to its header and the page's hint. */
+    get folded(): boolean;
+    set folded(folded: boolean);
+    /** What it shows now, as read from the page. */
+    get shows(): readonly PanelItem[];
+    /** Its size in metres, as drawn now: [width, height]. */
+    get size(): [number, number];
+    /** Bring it to where it goes ahead of the eyes now, at once (and let it follow again if pinned). */
+    bringHere(): void;
+    /** Read the page again at the next frame, without waiting. */
+    refresh(): void;
+    /**
+     * Where the middle of one of its controls is in the session's world, by
+     * what it shows ("Pin here", a button's or an option's words), or by the
+     * page's element (a slider at `share` along it, 0.5 unless given); null
+     * where it shows none such. For a look from the console, and for tests.
+     */
+    placeOf(control: string | Element, share?: number): [number, number, number] | null;
+    /**
+     * Where a ray crosses its plane: the distance along the ray in the
+     * session's units, and the point in its pixels (outside it too); null
+     * where the ray runs along the plane or away from it.
+     */
+    private crossing;
+    /** Where a ray meets it, as `crossing` says; null where it passes it by. */
+    private meeting;
+    meets(ray: ARPointer): number | null;
+    pressStart(ray: ARPointer): boolean;
+    pressEnd(id: number, ray: ARPointer | null, completed: boolean): void;
+    private act;
+    /** Each frame: shown or not, the page read again, the pointers followed, drawn, and brought round. */
+    private update;
+    private roots;
+    private title;
+    /** The dots where rays meet it, and which parts they are over. */
+    private follow;
+    /** Stood ahead of the eyes, at once the first time, then lazily (or not at all, pinned). */
+    private place;
+    /** Draw the panel again where anything it shows has changed. */
+    private draw;
+    /** What the pointers do to its look: what is pressed and what is pointed at. */
+    private stateKey;
+    private indexOf;
+    private paint;
+    /** Stop taking presses and following frames, and let go of what it drew with. */
+    dispose(): void;
+}
+
+/**
+ * Where everything on a panel goes (`layOut`): its items (`readPanel`) set
+ * out down a page of a fixed width, in the panel's own pixels, with what
+ * each pressable part does. Measuring text is handed in, so that this
+ * holds no canvas and can be tested anywhere.
+ */
+
+/** The panel's pixels to a metre: 960 across makes it 40 cm wide. */
+declare const PANEL_PX_PER_M = 2400;
+/** Its width, in its pixels. */
+declare const PANEL_WIDTH = 960;
+interface PanelBox {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+}
+/** What a pressable part of the panel does. */
+type PanelTarget = {
+    kind: 'button';
+    el: HTMLElement;
+} | {
+    kind: 'option';
+    el: HTMLElement;
+    value: string | null;
+} | {
+    kind: 'slider';
+    el: HTMLInputElement;
+    track: PanelBox;
+} | {
+    kind: 'pin';
+} | {
+    kind: 'fold';
+};
+/** Whether two targets are the same control. */
+declare function sameTarget(a: PanelTarget | null, b: PanelTarget | null): boolean;
+/** What is drawn. Boxes and points are in the panel's pixels, from its top left. */
+type PanelDraw = {
+    kind: 'back';
+    box: PanelBox;
+} | {
+    kind: 'text';
+    x: number;
+    y: number;
+    text: string;
+    font: string;
+    colour: string;
+    align: 'left' | 'right' | 'center';
+} | {
+    kind: 'bar';
+    box: PanelBox;
+    colour: string;
+} | {
+    kind: 'rule';
+    box: PanelBox;
+} | {
+    kind: 'button';
+    box: PanelBox;
+    target: PanelTarget;
+    label: string;
+    font: string;
+    primary: boolean;
+    on: boolean;
+    disabled: boolean;
+} | {
+    kind: 'switch';
+    box: PanelBox;
+    target: PanelTarget;
+    on: boolean;
+    disabled: boolean;
+} | {
+    kind: 'track';
+    box: PanelBox;
+    target: PanelTarget;
+    share: number;
+    disabled: boolean;
+};
+interface PanelLayout {
+    width: number;
+    height: number;
+    draws: PanelDraw[];
+    /** The pressable parts, each with what it does. */
+    hits: Array<{
+        box: PanelBox;
+        target: PanelTarget;
+    }>;
+}
+/** How wide `text` is in `font`, in the panel's pixels. */
+type Measure = (text: string, font: string) => number;
+/** `text` in lines no wider than `width` (at most `most` of them, the last cut short with an ellipsis). */
+declare function wrap(text: string, fontName: string, width: number, measure: Measure, most?: number): string[];
+/** `text` cut short, with an ellipsis, to no wider than `width`. */
+declare function cut(text: string, fontName: string, width: number, measure: Measure): string;
+interface LayOutOptions {
+    title: string;
+    /** Left where it is in the room, not following the person. */
+    pinned: boolean;
+    /** Folded down to its header and its notes. */
+    folded: boolean;
+    width?: number;
+}
+/** Lay out `items` on a panel. */
+declare function layOut(items: PanelItem[], measure: Measure, { title, pinned, folded, width }: LayOutOptions): PanelLayout;
+/** The pressable part at `x`, `y` of the panel's pixels, the topmost first; null where there is none. */
+declare function targetAt(layout: PanelLayout, x: number, y: number): PanelTarget | null;
+/** Where along a slider's track `x` lies, 0 to 1. */
+declare function shareAlong(track: PanelBox, x: number): number;
 
 /**
  * What the gestures helper (`Gestures`) tells the rest of the session.
@@ -3563,5 +3987,5 @@ declare class TrackerWorker implements AnchorTracker, MotionSink, OrientationSin
     push_orientation(timeMs: number, alpha: number, beta: number, gamma: number, screenAngle: number): void;
 }
 
-export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, GESTURE_QUIET_MS, GRAB_MARGIN_PX, Gestures, Levelling, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, adviceFor, aframeSession, backdropFromAddress, between, cameraErrorMessage, cameraFieldOfView, canRecord, coachingState, coverRect, currentMotionWatcher, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, lineOfSight, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shiftBetween, shiftFromTurn, sizedShare, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, takeEvent, threadFromAddress, tooFastFor, trackFrame, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported, whereLinesMeet };
-export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPointer, ARPreference, ARRecording, ARRecordingOptions, ARScaleFrom, ARSessionOptions, ARSightLine, ARSurface, ARTrackingState, AnchorTracker, BackdropMode, BackdropSource, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, DistanceMeasure, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, GestureChange, GestureKind, GestureOptions, GestureSession, GestureSizeFrom, Holdable, KeptGyroReading, MotionWatcher, OrientationWatcher, PictureLook, PictureSeenFrom, PictureWayState, PointerRayOptions, PointerSource, QrReading, RgbaFrame, SeeingCamera, SeenCode, SensorReading, SlowDownOptions, SurfaceColours, TargetSighting, ThingBox, ToWorker, VideoFrameInfo, WorkerScope };
+export { AFRAME_COMPONENTS, ARSession, ARSessionError, CHECK_LEAST_OPENING, CHECK_LEAST_SIGHTINGS, CHECK_MOST_SIGHTINGS, COACHING_GONE_AFTER_MS, COACHING_SETTLE_MS, COACHING_SHOWN_AT_LEAST_MS, COACHING_WORDS, CameraBackdrop, Coaching, DEFAULT_FIELD_OF_VIEW, DistanceCheck, EngineAnchors, FIELD_OF_VIEW_KEY, FOLLOW_AFTER_DEG, FRAME_RATE_SMOOTHING_MS, FrameGrabber, FrameRate, GESTURE_QUIET_MS, GRAB_MARGIN_PX, Gestures, Levelling, PANEL_PX_PER_M, PANEL_WIDTH, PHOTO_LONGEST, PICTURE_WAY_PROBE_EVERY, PINCH_DEAD, PictureWay, PointerRay, SIZE_CATCH, SIZE_LEAST, SIZE_MOST, SettledAdvice, SurfaceOutlines, TAP_MS, TAP_PX, TOO_FAST_DEG_PER_FRAME, TOO_FAST_DEG_PER_S, TURN_HELD_MS, TWIST_DEAD_DEG, TargetAnchor, TrackerWorker, TurnMeter, VIDEO_FRAME_RATE, VIDEO_LONGEST, VIDEO_TYPES, WAY_UP_KEY, XRPanel, activate, adviceFor, aframeSession, backdropFromAddress, between, cameraErrorMessage, cameraFieldOfView, canRecord, choose, coachingState, coverRect, currentMotionWatcher, cut, diagonalsMeet, engineFocal, eventTaken, flipYZ, flipYZQuat, frameTime, gyroLabel, gyroReadingGiven, intrinsicsFrom, isTap, isThePages, landingInWorld, layOut, lineOfSight, nameOf, newTracker, noteGyroReading, onVideoFrame, onVideoResize, orientationReading, outsideOutline, pictureSizeFor, preferenceFromAddress, processingSize, readPanel, registerAFrame, rememberedGyroReading, requestSensorAccess, rotationReading, sameTarget, screenAngle, seenAt, seenCode, serveTracker, setCameraFieldOfView, shareAlong, shiftBetween, shiftFromTurn, shown, signatureOf, sizedShare, slideEnd, slideTo, slowDownAdvice, startCamera, stopCamera, surfacesInWorld, takeEvent, targetAt, threadFromAddress, tooFastFor, trackFrame, turnBetween, turnedOver, unfeedTracker, videoTypeFor, wallAxes, watchMotion, watchOrientation, webxrSupported, whereLinesMeet, wordsOf, wrap };
+export type { AFrameEntity, AFrameLike, AFrameScene, AFrameSessionOptions, ARBackendName, ARCameraFrame, ARCameraPicture, ARCapabilities, ARFrame, ARHit, ARLight, ARLoop, ARPhotoOptions, ARPointer, ARPreference, ARPressTaker, ARRecording, ARRecordingOptions, ARScaleFrom, ARSessionOptions, ARSightLine, ARSurface, ARTrackingState, AnchorTracker, BackdropMode, BackdropSource, CameraOptions, CoachedSession, CoachingAdvice, CoachingOptions, CoachingState, CoachingTopic, DistanceMeasure, EngineDetails, EngineModule, EngineSource, EngineThread, FrameResult, FrameWay, FromWorker, GestureChange, GestureKind, GestureOptions, GestureSession, GestureSizeFrom, Holdable, KeptGyroReading, LayOutOptions, Measure, MotionWatcher, OrientationWatcher, PanelBox, PanelButton, PanelDraw, PanelItem, PanelLayout, PanelOption, PanelSession, PanelTarget, PictureLook, PictureSeenFrom, PictureWayState, PointerRayOptions, PointerSource, QrReading, RgbaFrame, SeeingCamera, SeenCode, SensorReading, SlowDownOptions, SurfaceColours, TargetSighting, ThingBox, ToWorker, VideoFrameInfo, WorkerScope, XRPanelOptions };

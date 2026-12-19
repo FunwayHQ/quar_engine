@@ -50,6 +50,7 @@ This page says what a page author needs of them, and why.
 | `onFrame(callback)` | Once per frame drawn, before it is drawn, with `{ time, delta, tracked }`. `tracked` is false on a frame with nothing new (the engine tracks the camera's 30 frames a second while the screen may draw 60 or more): work that follows the tracking can skip those. |
 | `hitTest(x?, y?)` | What the line of sight through a point of the stage lands on (0 to 1 across and down; without a point, where the person aims: the middle of the view on a phone, a controller's ray on a headset): `{ position, normal, upright, distance, kind, surface, points }` or null. `kind` is `'surface'` (a surface found), or on the engine `'points'` (mapped points lying level together, no surface yet) or `'beyond'` (a floor or wall continued past what is mapped of it). On WebXR a point other than the middle is answered from the next frame on. |
 | `pointer()` | On a headset, the ray of the controller or hand that aims (`{ origin, direction, hand }`): the one whose trigger or pinch came last, the right hand's at first. Null on a phone, on the engine and in the made-up room. `new PointerRay(THREE)` draws it: add its `object` to the scene and call `update(session)` every frame. |
+| `XRPanel` | On a headset, `new XRPanel(THREE, session, { from, title })` puts the page's own controls (from the elements `from` names, `[data-xr-panel]` unless given) on a panel in the view: add its `object` to the scene. It reads buttons, switches, radios, selects, sliders, a `dl` of readings and words every 150 ms; a trigger or pinch on it clicks the page's own control (a slider gets `input`, then `change`), never `onSelect`. It stands 55 cm ahead and 22 cm below the eyes, follows them once they have turned 40 degrees away, and can be pinned and folded. While the controller points at it, `hitTest()` keeps its last aim in the room. Nothing shows on a phone. |
 | `surfaces`, `floor`, `aboveFloor(position)` | The floors, table tops and walls found; the one taken for the floor; how far a place is above the floor along up (null until a floor is found). |
 | `lineOfSight(x, y)`, `seenAt(position)` | The camera's line of sight through a point of the stage (0 to 1 across and down: `{ origin, direction }`), and where a point of the world is seen on the stage (null behind the camera). |
 | `hold(object)`, `release(object)`, `releaseAll()`, `holds(object)`, `held`, `located(object)` | Keep a thing where it is against the world as tracking puts itself right. `located` is false while the engine cannot tell where a held thing is against what the camera sees (after a fast swing that smeared the picture, until its surroundings are seen again): it is drawn at a best guess meanwhile. |
@@ -71,7 +72,8 @@ This page says what a page author needs of them, and why.
 - A headset's browser (tried only in an emulator): WebXR, a view for each
   eye drawn by Three.js. People aim with a controller (`hitTest()`,
   `pointer()`), a trigger pull is `onSelect`, and nothing of the page is
-  shown over the AR view.
+  shown over the AR view (`can.worldSpace`): `XRPanel` puts the page's own
+  controls on a panel in the view, which a trigger presses.
 - Anything else with a camera, a laptop for one: the engine. A laptop has no
   motion sensors, so the engine tracks with the camera alone there, which
   reads a flat scene poorly.
@@ -276,7 +278,7 @@ realSizeButton.addEventListener('click', () => gestures.setShare(1));
   anything marked `data-xr-ui`. Keep panels out of where the thing stands.
 - On WebXR the fingers reach the page only where the browser shows it over
   its AR view (`can.overlay`); on a headset there is no such page, and only
-  `onSelect` arrives.
+  `onSelect` arrives (and presses on an `XRPanel`).
 - `on: 'upright'` is for something hung on a wall (its +Z out of the wall):
   dragged over walls, turned about the wall's normal. `realScale` is the
   thing's scale at its real size where it is not 1.
