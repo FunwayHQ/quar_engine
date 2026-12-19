@@ -13541,6 +13541,20 @@ test.describe('Gaussian splats', () => {
       await tall.goto('/splat-demo.html?tracking=preview');
       await tall.waitForFunction(() => typeof window.quarDemo?.splatNow === 'function', null, { timeout: 60_000 });
       expect(await tall.evaluate(() => window.quarDemo.renderer.getPixelRatio())).toBe(1.5);
+      await expect(tall.locator('#drawing')).toHaveText("1.5 pixels to the page's; each splat out to 2.24 of its spread; lighter, at most 500,000");
+      // The address's switches, for telling on a phone what costs what.
+      const drawing = () => tall.evaluate(() => {
+        const { spark, renderer, LIGHTER } = window.quarDemo;
+        return { pixels: renderer.getPixelRatio(), reach: spark.maxStdDev, budget: spark.lodSplatCount, above: LIGHTER.above };
+      });
+      await tall.goto('/splat-demo.html?tracking=preview&pixels=1&reach=2&budget=200000');
+      await tall.waitForFunction(() => typeof window.quarDemo?.splatNow === 'function', null, { timeout: 60_000 });
+      expect(await drawing()).toEqual({ pixels: 1, reach: 2, budget: 200_000, above: 200_000 });
+      await expect(tall.locator('#drawing')).toHaveText("1 pixel to the page's; each splat out to 2 of its spread; lighter, at most 200,000");
+      // Nonsense is not heard, and too little is raised to the least.
+      await tall.goto('/splat-demo.html?tracking=preview&pixels=many&reach=&budget=5');
+      await tall.waitForFunction(() => typeof window.quarDemo?.splatNow === 'function', null, { timeout: 60_000 });
+      expect(await drawing()).toEqual({ pixels: 1.5, reach: Math.sqrt(5), budget: 10_000, above: 10_000 });
       await phone.close();
 
       await page.goto('/splat-demo.html?tracking=preview');

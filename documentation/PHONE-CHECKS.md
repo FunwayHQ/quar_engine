@@ -1093,6 +1093,33 @@ filling the view. Not tried on a phone.
 On the A51 (Chrome, the browser's AR): the same, if it holds a splat that
 large at all.
 
+**What the iPhone said** (2026-12-19, the statue): 20 to 21 frames a second
+drawn lighter, 17 with Full detail on (13 before the round). The lighter
+drawing gained less there than on this Mac, where it halved the time a
+frame: the phone's time goes on something it hardly touches.
+
+**Where the time goes.** Each address below changes one thing (the row
+**Drawn at** under **More** says what is in use). Stand in one spot, with
+the statue filling most of the screen as in your first reading, and note
+the frames a second once they settle:
+
+1. <https://engine.quar.pro/splat-demo.html?spark=off>: no splat at all
+   (place the shadow alone). What the camera, the tracker and the page
+   cost by themselves.
+2. <https://engine.quar.pro/splat-demo.html>: the plant, placed as it
+   comes (128,411 splats, never drawn lighter).
+3. <https://engine.quar.pro/splat-demo.html?pixels=1>: the statue at one
+   pixel to the page's (1.5 now). If this gains most, the time goes on
+   blending pixels.
+4. <https://engine.quar.pro/splat-demo.html?budget=250000>: the statue
+   drawn lighter to 250,000 splats (500,000 now). If this gains most, the
+   time goes on the number of splats.
+5. <https://engine.quar.pro/splat-demo.html?reach=2>: each splat drawn
+   less far out (2 standard deviations, 2.24 now): the picture's edges a
+   little harder.
+6. <https://engine.quar.pro/splat-demo.html?pixels=1&budget=250000&reach=2>:
+   all three, and how it looks.
+
 ## When something goes wrong
 
 A screenshot with More open, which phone and browser, and what you did

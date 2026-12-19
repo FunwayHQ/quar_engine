@@ -243,6 +243,7 @@ splat: yes
         <div><dt>The splat</dt><dd id="name">Potted plant</dd></div>
         <div><dt>Splats</dt><dd id="count">Loading</dd></div>
         <div><dt>Full detail</dt><dd><button class="btn" type="button" id="detail-btn" role="switch" aria-checked="true">On</button> <span id="detail">Loading</span></dd></div>
+        <div><dt>Drawn at</dt><dd id="drawing">Loading</dd></div>
         <div><dt>At its real size</dt><dd id="real">Loading</dd></div>
         <div><dt>As shown</dt><dd id="shown">Not placed</dd></div>
         <div><dt>Its size goes by</dt><dd id="size-from">Not placed</dd></div>
@@ -353,6 +354,22 @@ splat: yes
     };
 
     /**
+     * To tell on a phone what a frame's time goes on (2026-12-19: drawn
+     * lighter, two large splats went from 17 to 20 or 21 frames a second on
+     * an iPhone 13 Pro, where this Mac's chip said half the time a frame):
+     * `?pixels=` the device pixels drawn to each of the page's (0.5 to 3),
+     * `?reach=` how far out each splat is drawn, in standard deviations
+     * (1 to √8), `?budget=` how many splats a splat drawn lighter keeps (at
+     * least 10,000). "Drawn at" under More says what is in use.
+     */
+    const ADDRESS = new URLSearchParams(window.location.search);
+    function fromAddress(name, least, most) {
+      const value = Number(ADDRESS.get(name));
+      if (!ADDRESS.get(name) || !Number.isFinite(value)) return null;
+      return Math.min(most, Math.max(least, value));
+    }
+
+    /**
      * A splat of more than this many splats is drawn lighter (on a phone,
      * unless Full detail is chosen): Spark merges neighbouring small splats
      * into larger ones and draws no more than this many, the merged ones
@@ -364,7 +381,7 @@ splat: yes
      * tests/site/splat/). `above` may be changed from the console, or by the
      * tests: `applyDetail()` then.
      */
-    const LIGHTER = { above: 500_000 };
+    const LIGHTER = { above: Math.round(fromAddress('budget', 10_000, 1e7) ?? 500_000) };
     /** Drawn lighter, Spark leaves out splats under this many pixels across, merged into larger ones. */
     const LIGHTER_LEAST_PX = 2;
     /**
@@ -373,11 +390,13 @@ splat: yes
      * at √5, 8%. The rim left out is three eighths of the pixels each
      * splat covers, and no difference could be seen.
      */
-    const SPLAT_REACH = Math.sqrt(5);
+    const SPLAT_REACH = fromAddress('reach', 1, Math.sqrt(8)) ?? Math.sqrt(5);
+    /** Device pixels drawn to each of the page's, at most. */
+    const PIXELS = fromAddress('pixels', 0.5, 3) ?? 1.5;
     /** Full detail or lighter, as last chosen on this device. */
     const DETAIL_KEY = 'quar-splat-detail';
     /** As the address asks (?detail=full or ?detail=lite), if it does. */
-    const askedDetail = ['full', 'lite'].find((d) => d === new URLSearchParams(window.location.search).get('detail')) || null;
+    const askedDetail = ['full', 'lite'].find((d) => d === ADDRESS.get('detail')) || null;
 
     let THREE, session, camera, scene, piece, gestures, coaching, ring, spark;
     let plant = null;     // the plant as loaded, kept to be shown again
@@ -728,7 +747,7 @@ splat: yes
     // A splat that fills the view costs by the pixel: 1.5 to each of the
     // page's took 49 ms a frame for one of 788,946 splats on this Mac's
     // Intel chip, where 2 took 70.
-    const ready = prepareSession({ capture: true, phoneHeight: PHONE_HEIGHT, antialias, pixelRatio: 1.5 }).then((prepared) => {
+    const ready = prepareSession({ capture: true, phoneHeight: PHONE_HEIGHT, antialias, pixelRatio: PIXELS }).then((prepared) => {
       ({ THREE, session, camera, scene } = prepared);
       const { renderer } = prepared;
       wireCapture(session);
@@ -741,6 +760,11 @@ splat: yes
         lodRenderScale: LIGHTER_LEAST_PX,
       }) : null;
       if (spark) scene.add(spark);
+      const across = Number(renderer.getPixelRatio().toFixed(2));
+      const pixels = `${across} pixel${across === 1 ? '' : 's'} to the page's`;
+      setText('drawing', spark
+        ? `${pixels}; each splat out to ${Number(SPLAT_REACH.toFixed(2))} of its spread; lighter, at most ${LIGHTER.above.toLocaleString('en-GB')}`
+        : `${pixels}; Spark left out`);
 
       piece = new SplatPiece(THREE, SplatMesh);
       piece.root.visible = false;

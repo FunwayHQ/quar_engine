@@ -58,7 +58,13 @@ All notable changes to QUAR Engine are documented in this file.
   `'quality'` version took 54 s. Leaving out the faintest or smallest
   splats instead streaked the fabric, and less colour detail (`maxSh`)
   changed nothing. `tests/site/splat/draw-cost.mjs` measures it
-  (`--light --fill --up y-down --scale 3`). Not tried on a phone.
+  (`--light --fill --up y-down --scale 3`). On the iPhone 13 Pro the
+  statue was then drawn 20 to 21 times a second, 17 with Full detail (13
+  before): far less gained than on this Mac. To find where the phone's
+  time goes, the demo hears `?pixels=` (device pixels to the page's),
+  `?reach=` (how far out each splat is drawn) and `?budget=` (how many
+  splats a splat drawn lighter keeps), and says what is in use under More
+  ("Drawn at").
 - **The car says it is being parked** (2026-12-19, asked for after "When
   the car is placed, sometimes it takes quite a moment"). The first
   "Park it here" stood the page still while the car was first drawn: the
